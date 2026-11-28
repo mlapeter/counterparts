@@ -75,7 +75,7 @@ export const STRIPPERS: readonly Stripper[] = [
       "Host-injected context. Not the user's experience. Either tag may carry attributes: the host writes " +
       "`<system-reminder id=\"…\">…</system-reminder id=\"…\">` around a peer's message delivered mid-turn " +
       "(2026-11-28: it reached the wake's \"Last said\" as the owner's words). The whole reminder goes, body too, as the bare form always did.",
-    pattern: /<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder(?:\s[^>]*)?>/gi,
+    pattern: /<system-reminder(?:\s[^<>]*)?>[\s\S]*?<\/system-reminder(?:\s[^<>]*)?>/gi,
   },
   {
     name: "command-echo",
@@ -117,7 +117,7 @@ export const STRIPPERS: readonly Stripper[] = [
     name: "peer-message-open",
     why:
       "The host's lead-in line and the opening tag of a peer's message or a subagent's hand-back: the sender's socket path, session name and mode are addressing, not the message.",
-    pattern: /(?:Another Claude session sent a message:[ \t]*\r?\n?[ \t]*)?<(?:cross-session-message|agent-message)(?:\s[^>]*)?>/gi,
+    pattern: /(?:Another Claude session sent a message:[ \t]*\r?\n?[ \t]*)?<(?:cross-session-message|agent-message)(?:[ \t][^<>\n]*)?>/gi,
   },
   {
     name: "peer-message-close",
@@ -141,7 +141,7 @@ export const STRIPPERS: readonly Stripper[] = [
     name: "task-notification",
     why:
       "A background task's notification: its ids, output path, status, usage, worktree and note are the host's bookkeeping. Its summary and result (what the task was and what it reported) stay.",
-    pattern: /<task-notification(?:\s[^>]*)?>([\s\S]*?)<\/task-notification\s*>/gi,
+    pattern: /<task-notification(?:[ \t][^<>\n]*)?>([\s\S]*?)<\/task-notification\s*>/gi,
     keep: (_match, inner) =>
       ` ${(inner ?? "")
         .replace(/<(task-id|tool-use-id|output-file|status|usage|worktree|note)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, " ")
@@ -155,7 +155,8 @@ export function stripBoilerplate(text: string): { text: string; stripped: string
   const fired: string[] = [];
   for (const s of STRIPPERS) {
     const keep = s.keep;
-    const next = keep === undefined ? out.replace(s.pattern, " ") : out.replace(s.pattern, (m: string, ...g: unknown[]) => keep(m, ...g.filter((x): x is string => typeof x === "string")));
+    // A replacer's arguments end with the offset and the whole input; the groups come before them.
+    const next = keep === undefined ? out.replace(s.pattern, " ") : out.replace(s.pattern, (m: string, ...g: unknown[]) => keep(m, ...g.slice(0, -2).map((x) => (typeof x === "string" ? x : ""))));
     if (next !== out) fired.push(s.name);
     out = next;
   }
