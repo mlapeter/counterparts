@@ -25,9 +25,9 @@
  * the Counterpart is opened as an observer, and the store's event and memory
  * counts are checked unchanged at the end of `replay`.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { Counterpart } from "../../src/core/counterpart.js";
 import { stripBoilerplate } from "../../src/core/recall/cues.js";
 import { openStaticEmbedder } from "../../src/adapters/claude-code/embed-client.js";
@@ -52,7 +52,19 @@ const storeDir = resolve(arg("store"));
 const workDir = resolve(arg("work"));
 const limit = Number(arg("limit", "0")) || Infinity;
 
-if (storeDir.startsWith(resolve(homedir(), ".counterparts"))) throw new Error("refusing: --store is under ~/.counterparts (use a copy)");
+/** The real path, case-folded (macOS volumes are case-insensitive), for comparing against the live store. A path that does not exist yet resolves through its nearest existing parent. */
+function realFolded(p: string): string {
+  let head = resolve(p);
+  const rest: string[] = [];
+  while (!existsSync(head) && head !== "/") {
+    rest.unshift(basename(head));
+    head = dirname(head);
+  }
+  return join(realpathSync(head), ...rest).toLowerCase();
+}
+const liveStore = realFolded(resolve(homedir(), ".counterparts"));
+const storeReal = realFolded(storeDir);
+if (storeReal === liveStore || storeReal.startsWith(`${liveStore}/`)) throw new Error("refusing: --store is the live store ~/.counterparts or under it (use a copy)");
 for (let d = workDir; d !== "/" && d.length > 1; d = resolve(d, "..")) {
   if (existsSync(join(d, ".git"))) throw new Error("refusing: --work is inside a git checkout (it holds private text)");
 }
@@ -477,7 +489,7 @@ function replay(): void {
   writeFileSync(replayPath, out.join("\n") + "\n");
   const after = counts(store);
   if (BODY) console.log(`body shorter than the stripped prompt on ${bodyShorter} turns`);
-  console.log(`REPLAY ${out.length / runs.length} long turns x ${runs.length} variants; copy events/memories before ${before} after ${after} (${before === after ? "unchanged" : "CHANGED"})`);
+  console.log(`REPLAY ${out.length / runs.length} long turns x ${runs.length} variants; copy events/memories before ${before} after ${after} (${before === "unknown" || after === "unknown" ? "unknown" : before === after ? "unchanged" : "CHANGED"})`);
   data.close();
   cp.close();
 }
@@ -507,12 +519,20 @@ function report(): void {
 
   // 4 first (5 needs it): ratings joined to the decision that showed the id (since < turn <= rated turn)
   const decisionsBySession = new Map<string, DecisionRow[]>();
-  for (const d of data.decisions) decisionsBySession.set(d.session, [...(decisionsBySession.get(d.session) ?? []), d]);
+  // Observer rows show nothing anyone rated: never a join target.
+  for (const d of data.decisions) if (!d.observer) decisionsBySession.set(d.session, [...(decisionsBySession.get(d.session) ?? []), d]);
   const ratedOn = new Map<number, Map<string, number>>(); // decision seq -> id -> score
   let ratingsJoined = 0;
+  // A rating covers the turns (since, turn] of its session; it lands on the one decision there that showed the id.
+  // More than one such decision would make the join a choice, so those are counted and NOT joined (0 on the 11-28 copy).
+  let ratingsAmbiguous = 0;
   for (const x of data.ratings) {
     const cands = (decisionsBySession.get(x.session) ?? []).filter((d) => d.turn > x.since && d.turn <= x.turn && (d.footnotes.includes(x.id) || d.surfaced.includes(x.id)));
-    const d = cands.sort((a, b) => b.turn - a.turn)[0];
+    if (cands.length > 1) {
+      ratingsAmbiguous += 1;
+      continue;
+    }
+    const d = cands[0];
     if (d === undefined) continue;
     ratingsJoined += 1;
     const m = ratedOn.get(d.seq) ?? new Map<string, number>();
@@ -563,7 +583,7 @@ function report(): void {
   console.log(`  born-before leaks (filtered calls ${filtered.length}): shown ${filtered.reduce((n, r) => n + r.leaks, 0)}, candidates ${filtered.reduce((n, r) => n + (r.leakCandidates ?? 0), 0)}; by lane ${JSON.stringify(Object.fromEntries([...lanes].sort((x, y) => y[1] - x[1])))}`);
   console.log(`  semantic sources: ${JSON.stringify(Object.fromEntries([...new Set(reps.map((r) => r.semantic))].map((k) => [k, reps.filter((r) => r.semantic === k).length])))}; replay ms per call p50 ${quantile(reps.map((r) => r.ms), 0.5)} p90 ${quantile(reps.map((r) => r.ms), 0.9)}`);
 
-  console.log(`DENOMINATOR: rating items ${data.ratings.length} (in ${new Set(data.ratings.map((x) => `${x.session}:${x.turn}`)).size} rows), joined to the decision that showed the id ${ratingsJoined}; decisions with any rating ${ratedOn.size}`);
+  console.log(`DENOMINATOR: rating items ${data.ratings.length} (in ${new Set(data.ratings.map((x) => `${x.session}:${x.turn}`)).size} rows), joined to the decision that showed the id ${ratingsJoined}; shown on more than one covered turn (not joined) ${ratingsAmbiguous}; observer decision rows excluded ${data.decisions.filter((d) => d.observer).length}; decisions with any rating ${ratedOn.size}`);
   for (const [g, pick] of [["all", (_: Aligned) => true], ["host-started", (a: Aligned) => groupOf(a.seq) === "host"], ["person-typed", (a: Aligned) => groupOf(a.seq) === "person"], ["unattended", (a: Aligned) => groupOf(a.seq) === "unattended"]] as const) {
     for (const t of [0, ...THRESHOLDS]) {
       const turns = aligned.filter((a) => (lenOf.get(a.seq) ?? 0) > t && ratedOn.has(a.seq) && (t === 0 || g === "all" || pick(a)));

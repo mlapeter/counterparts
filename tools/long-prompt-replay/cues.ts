@@ -7,9 +7,13 @@
  * in order and STOPS at `MAX_CUES * 3` (72). Document frequency is asked only
  * for those, and `buildCues` drops a df-0 word, so a word that first appears
  * after the 72nd distinct token can never be a cue, however rare. The 24 kept
- * are the 24 heaviest of that window. `window` below replicates exactly that
- * (checked against `Recall.build().cueWords` by `index.ts check-cues`);
- * `whole` is the same rule with no window, for comparison only.
+ * are the 24 heaviest of that window. `window` below replicates that by
+ * reading the code; no command checks it against `Recall.build()`. What does
+ * check it, indirectly, is `join`: a recorded cue row counts as matched only
+ * when 80%+ of its terms are in this window recomputed (88% of validated rows
+ * matched on the 11-28 copy, the rest near zero, so a mismatch is a different
+ * turn, not a drifted replica). `whole` is the same rule with no window, for
+ * comparison only.
  */
 import { buildCues, type Cue } from "../../src/core/recall/cues.js";
 import { TUNABLES as RECALL_TUNABLES, type RecallTunables } from "../../src/core/recall/tunables.js";
