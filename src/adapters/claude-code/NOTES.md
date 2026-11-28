@@ -3108,3 +3108,42 @@ nudge answered in words alone (the continuation calls nothing) clears `pending` 
 Named gaps, for later and only when earned by a real miss: a killed session (no Stop), auto-compact mid-read, a
 subagent's reads (sidechains), pages read as images, long autonomous runs. The social feed's reads were plain
 `python3` in the miss itself; only a configured pattern catches those.
+
+## 2026-11-28 — the host's `api-request-blob` lines are not turns
+
+**What they are.** Since Claude Code 2.1.308 (first seen on the measuring machine 2026-10-27; every version since
+writes them) a transcript holds, beside the ordinary entries, `{type:"api-request-blob", sessionId, hash,
+message:{role, content}}` — no uuid, timestamp, `isMeta` or `origin`. A run of them sits just before an
+`api-request` line whose `tail` lists their hashes (with `keep`, a count, and the request's `params`); an
+`api-request-shape` line holds the system prompt and tools by `shapeHash`. Read from the shape, not the host's
+source: each blob is one NEW message of a request (the earlier ones carried by `keep`), stored once — a copy of what
+the model was sent, after the host rendered attachments into text.
+
+**What they hold, measured** (read-only, counts only, every top-level session file on one machine: 1,199 files,
+1,183 with blobs, 32,452 blobs, median 7 a file, max 553). Roles: assistant 11,742, system 10,788, user 9,922.
+Every assistant blob duplicates ordinary entries (text, thinking, tool_use by id); user blobs repeat every
+tool_result and 2,937 text blocks, and add 7,356 text blocks found nowhere else — the host's renderings. Nothing a
+person or the model said was found only in a blob. Only `user`, `assistant` and `api-request-blob` lines carry a
+role; the other 27 types (`attachment`, `api-request`, `last-prompt`, `atis-latch`, `mode`, `session-owner`, …)
+carry none.
+
+**What the reader did with them.** It read every line with a role, so through master's parser the corpus gave 39,672
+turns against 27,133 for the same files without the blobs (+46%). Of the extra turns that enter capture, 4,393 repeat
+a real turn's text and 7,132 are host text: system-reminder blocks 4,624, `Tool loaded.` 1,327 (as conversation),
+local-command and image stand-ins. They entered spans (so "Last said", cues and the night's write-ups), paced the ask
+(`substanceOf`), doubled assistant text for recall credit, and doubled tool calls (66,559 vs 46,039) and recall
+expansions (785 vs 616), so noticing re-scanned calls it had seen.
+
+**The fix, and why it holds places.** `isTurnEntry`: `user`, `assistant` and untyped lines are turns; any other line
+with a role is HELD. The capture cursor is an integer index into the turn list (`spans.ts#capture` slices at it),
+and blobs interleave with real turns in every file that has them, so dropping their turns would shrink the list under
+every cursor written by the old reading and skip the next turns. A held line runs the unchanged path up to the push
+and leaves one empty `plumbing` turn for each turn it used to give: same length, same index for every real turn,
+nothing said. Over the whole corpus, master's parser against this one: equal length in 1,199 of 1,199 files, every
+index either a place or the identical turn, and the real turns, tool calls, recall expansions and model equal to
+the blob-stripped parse in every file. `test/api-request-blob.test.ts` captures half a transcript under the old
+reading and the rest under the new, through the Stop hook.
+
+**Costs, held lightly.** A capture's `excluded` count includes the places. Span `from/to` stay in the old index
+space. The places stay until a cursor migration retires them, which is a store change. Spans already captured from
+blobs are left as they are.
