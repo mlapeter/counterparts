@@ -1,7 +1,7 @@
 /**
  * The host's `api-request-blob` lines are not turns (2026-11-28).
  *
- * Since Claude Code 2.1.308 the host writes, beside the ordinary entries, one
+ * Seen from Claude Code 2.1.308, the host writes, beside the ordinary entries, one
  * `api-request-blob` line per new message of each request it sends to the
  * model (content-addressed by `hash`, listed by the next `api-request` line's
  * `tail`). They carry `message.role` and nothing else, so the reader took them

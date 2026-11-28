@@ -572,8 +572,9 @@ function isEntry(value: unknown): value is Record<string, unknown> {
  * kind of line carrying a `message.role` must not have it read as somebody
  * speaking.
  *
- * The one found: `api-request-blob`, written since host 2.1.308 (first on the
- * measuring machine 2026-10-27). Each holds one message of a request the host
+ * The one found: `api-request-blob`, seen from host 2.1.308 (first on the
+ * measuring machine 2026-10-27; absent from files last written by 2.1.299 or
+ * earlier — 2.1.300–2.1.307 were never seen). Each holds one message of a request the host
  * sent to the model, content-addressed by `hash` and listed by the next
  * `api-request` line's `tail` — so it is a COPY of what the model was shown:
  * the person's and the model's turns again, plus the host's own renderings

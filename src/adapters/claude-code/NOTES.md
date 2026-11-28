@@ -3111,7 +3111,8 @@ subagent's reads (sidechains), pages read as images, long autonomous runs. The s
 
 ## 2026-11-28 — the host's `api-request-blob` lines are not turns
 
-**What they are.** Since Claude Code 2.1.308 (first seen on the measuring machine 2026-10-27; every version since
+**What they are.** Seen from Claude Code 2.1.308 (first on the measuring machine 2026-10-27; absent from files last
+written by 2.1.299 or earlier, and no file covers 2.1.300–2.1.307; every version since
 writes them) a transcript holds, beside the ordinary entries, `{type:"api-request-blob", sessionId, hash,
 message:{role, content}}` — no uuid, timestamp, `isMeta` or `origin`. A run of them sits just before an
 `api-request` line whose `tail` lists their hashes (with `keep`, a count, and the request's `params`); an
@@ -3130,7 +3131,8 @@ carry none.
 **What the reader did with them.** It read every line with a role, so through master's parser the corpus gave 39,672
 turns against 27,133 for the same files without the blobs (+46%). Of the extra turns that enter capture, 4,393 repeat
 a real turn's text and 7,132 are host text: system-reminder blocks 4,624, `Tool loaded.` 1,327 (as conversation),
-local-command and image stand-ins. They entered spans (so "Last said", cues and the night's write-ups), paced the ask
+local-command and image stand-ins. They entered spans (so "Last said", promise detection in `owes.ts`, coverage and the night's write-ups; ambient
+recall's cues come from the hook's prompt, not this list), paced the ask
 (`substanceOf`), doubled assistant text for recall credit, and doubled tool calls (66,559 vs 46,039) and recall
 expansions (785 vs 616), so noticing re-scanned calls it had seen.
 
@@ -3143,6 +3145,12 @@ nothing said. Over the whole corpus, master's parser against this one: equal len
 index either a place or the identical turn, and the real turns, tool calls, recall expansions and model equal to
 the blob-stripped parse in every file. `test/api-request-blob.test.ts` captures half a transcript under the old
 reading and the rest under the new, through the Stop hook.
+
+**Pacing.** The copies counted as typed turns and bytes (`substanceOf`): over the corpus 7,212 typed turns read
+against 4,225 real ones, and 17.2 MB of text against 14.6 MB, so the ask came early; it now paces on what was said.
+A session live across the upgrade reads less substance than its stored watermark; `rebasedWatermark` does not apply
+(bytes fell too), so its re-ask waits until real substance passes the old mark — per file a median 1 turn and 334
+bytes, at the 90th percentile 6 turns and 5 KB. Once, and small; left alone.
 
 **Costs, held lightly.** A capture's `excluded` count includes the places. Span `from/to` stay in the old index
 space. The places stay until a cursor migration retires them, which is a store change. Spans already captured from

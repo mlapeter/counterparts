@@ -216,7 +216,7 @@ since 2026-09-24 (#213) this reader reads it as a typed turn where it stands
 inserted turns).
 **Only `user`, `assistant` and untyped lines are turns (2026-11-28,
 `transcript.ts#isTurnEntry`, held lightly).** Any other line that carries a role —
-`api-request-blob`, the host's copy of each message it sends the model (2.1.308 on) — is
+`api-request-blob`, the host's copy of each message it sends the model (seen from 2.1.308) — is
 read for nothing: no text, no tool call, no recall lookup, no model. It still HOLDS the
 places the old reading gave it, as empty `plumbing` turns, because the capture cursor is an
 index into this list and a session part-captured before the change must resume between the
