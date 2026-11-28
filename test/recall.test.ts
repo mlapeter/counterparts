@@ -16,6 +16,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { handBackPrompt, midTurnPeerReminder, PEER_FOOTER, PEER_LEAD_IN, peerPrompt, taskNotification } from "./host-frames-fixture.js";
 
 import { DEFAULT_LENGTH_NORM, Store } from "../src/core/store/index.js";
 import type { ProseDoc, PutInput } from "../src/core/store/index.js";
@@ -248,6 +249,79 @@ describe("cues — boilerplate, rarity, and the two subject rules", () => {
     const { text, stripped } = stripBoilerplate(`${injection}\nand my actual question`);
     expect(stripped).toContain("counterparts-injection");
     expect(text).not.toContain("zygomorphic");
+  });
+
+  describe("the host's frame around a peer's message is stripped; the message is kept (2026-11-28)", () => {
+    const BODY = "Zephyrine checked the quillwort beds and found the drainage blocked.";
+    const gone = (text: string, ...host: string[]): void => {
+      for (const h of host) expect(text).not.toContain(h);
+    };
+
+    test("a subagent's hand-back: lead-in, tag, preamble, harness note, closing tag and footer go; the report stays", () => {
+      const { text, stripped } = stripBoilerplate(handBackPrompt(`${BODY}\nSecond line of the report.`, { harnessNote: true }));
+      expect(text).toContain(BODY);
+      expect(text).toContain("Second line of the report.");
+      gone(text, PEER_LEAD_IN, "agent-message", "a0000000000000001", "[Subagent hand-back]", "The report follows:", "[harness:", "permission laundering", "subagent this session delegated");
+      expect(stripped).toEqual(expect.arrayContaining(["peer-message-open", "peer-message-close", "handback-preamble", "harness-note"]));
+    });
+
+    test("another session's message: the sender's path, name and mode go with the tags and the footer, in any attribute order", () => {
+      for (const reorder of [false, true]) {
+        const { text } = stripBoilerplate(peerPrompt(BODY, { reorder }));
+        expect(text.trim()).toBe(BODY);
+        gone(text, "uds:", "peer-one", "prompting", "cross-session-message", "permission laundering");
+      }
+    });
+
+    test("the id-attributed reminder (both tags carry the id) goes whole, as the bare one does", () => {
+      const { text, stripped } = stripBoilerplate(`My own words first.\n\n${midTurnPeerReminder(BODY)}`);
+      expect(text.trim()).toBe("My own words first.");
+      expect(stripped).toContain("system-reminder");
+      expect(stripBoilerplate("<system-reminder id='x1' data-kind=\"a\">quillwort</system-reminder>and after").text.trim()).toBe("and after");
+    });
+
+    test("a task notification: the bookkeeping goes, its summary and result stay", () => {
+      const { text } = stripBoilerplate(taskNotification("Zephyrine's survey finished", BODY));
+      expect(text).toContain("Zephyrine's survey finished");
+      expect(text).toContain(BODY);
+      gone(text, "task-notification", "b0000001", "toolu_", "output-file", "/tmp/tasks", "completed</status>", "subagent_tokens", "worktree", "This agent stopped");
+    });
+
+    test("a task's result keeps its own words, even ones shaped like the bookkeeping", () => {
+      const result = "The suite ran: <status>failing</status> on two files. <note>Zephyrine says retry after lunch.</note>";
+      const { text } = stripBoilerplate(taskNotification("Zephyrine's survey finished", result));
+      expect(text).toContain("<status>failing</status> on two files.");
+      expect(text).toContain("<note>Zephyrine says retry after lunch.</note>");
+      gone(text, "b0000001", "/tmp/tasks", "completed</status>", "This agent stopped");
+    });
+
+    test("linear on unclosed openers: 100 KB of task-notification openers strips in well under the quadratic time", () => {
+      const adversarial = "<task-notification>x ".repeat(5000);
+      expect(adversarial.length).toBeGreaterThanOrEqual(100_000);
+      const t0 = performance.now();
+      const { text } = stripBoilerplate(adversarial);
+      const ms = performance.now() - t0;
+      expect(text).toBe(adversarial);
+      expect(ms).toBeLessThan(80);
+    });
+
+    test("fails open, strictly: a person's own hand-back line, or a typed closing tag before a line that only starts like the footer, is kept", () => {
+      const own = "[Subagent hand-back] is what I call the report it sends me.";
+      expect(stripBoilerplate(own).text).toBe(own);
+      const startsLike = 'That "other Claude session" is an agent working inside this same session, I think, but which one?';
+      const typed = `I pasted </agent-message> here.\n${startsLike}`;
+      expect(stripBoilerplate(typed).text).toContain(startsLike);
+    });
+
+    test("fails open: a lone mention, a footer with no closing tag before it, or a hand-back line in prose is left as it is", () => {
+      // The footer is only the host's when it follows the closing tag.
+      expect(stripBoilerplate(PEER_FOOTER).text).toBe(PEER_FOOTER);
+      // A sentence that names the lead-in without a tag after it.
+      const said = `I keep seeing "${PEER_LEAD_IN}" in my prompts; why?`;
+      expect(stripBoilerplate(said).text).toBe(said);
+      const prose = "We discussed the [Subagent hand-back] marker yesterday.";
+      expect(stripBoilerplate(prose).text).toBe(prose);
+    });
   });
 
   test("a token spanning the whole store contributes NOTHING — no stop list needed", () => {

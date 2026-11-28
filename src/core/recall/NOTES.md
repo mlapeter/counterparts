@@ -2023,3 +2023,56 @@ to the write neighbours, the dream and reflection bundles and meaning mode. A pa
 for real later reads earlier as before. Nothing else moves: parts still fade and still count as
 not current. `FOLD_SOURCE` lives in `core/types.ts` now (recall → reconsolidation would cycle).
 Check later whether sessions treat folded parts as still holding.
+
+## 2026-11-28 — the host's frame is not the person's words (long-prompt recall, stage 2 step 1)
+
+What stage 1 found (`tools/long-prompt-replay/`, the owner's turns on a store copy): 685 of 726
+long prompts (over 2,000 stripped chars) were peer messages or subagent hand-backs, and
+`stripBoilerplate` left the host's frame around them in place. That frame is the lead-in line, the
+opening tag (the sender's socket path, session name and mode), the hand-back's ~400-char
+preamble, a rare `[harness: …]` note, the closing tag and a fixed 570-650-char footer. The frame
+sits at the head, inside the 72-token cue window (`activate.ts`). On the 726 turns, 7,393 of the
+17,424 kept cue terms (42.4%) were words found only in the frame. Stage 1's 9.3% counted the
+opening tag alone; most of the rest is the hand-back preamble.
+
+What changed: five strippers in `STRIPPERS` (`peer-message-open`, `peer-message-close` with its
+footer, `handback-preamble`, `harness-note`, `task-notification`). The `system-reminder` stripper
+now tolerates attributes on both tags: the host wraps a peer's mid-turn message in
+`<system-reminder id="…">…</system-reminder id="…">`, which reached the wake's "Last said" as the
+owner's words. The message between the tags is kept. A `Stripper` may now carry `keep` (what a
+match becomes) for the task notification, whose summary and result stay.
+
+Replay on the same 726 turns (born-before filtered; the noise floor is 0):
+
+| | shown | rated-2/3 shown of 145 (cand.) | rated-0 shown of 243 (cand.) |
+|---|---|---|---|
+| before | 1,319 | 43 (75) | 105 (172) |
+| after | 1,524 | 46 (75) | 55 (131) |
+
+The shown set changed on 583 turns. The guard was rated-2/3 shown at 43 or more and rated-0 shown
+at about 109 or less; it holds. Run with the preamble kept, the same replay gives 53 / 107: cutting
+the preamble costs 7 rated-2/3 shown and drops 52 rated-0 shown. The preamble is host text either
+way. Ratings are survivorship-biased toward the head path, so the 7 may be memories its words used
+to pull.
+
+Not this path: "Tool loaded." in "Last said" comes from capture
+(`claude-code/transcript.ts` reads the host's `api-request-blob` entries as turns). It is tracked
+in its own lane.
+
+Review of #873 (same day):
+- The task-notification stripper is linear (`mapBlocks`: find the opener, search for the closer
+  from there, never search again for a tag that has no closer). A lazy `<a>[\s\S]*?</a>` regex
+  took ~190 ms on 100 KB of unclosed openers. `ownerWords`' tag-pair wrappers use it too.
+  `system-reminder`, `command-echo` and `tool-result-block` have the same lazy shape and predate
+  this change; they are left as they were.
+- A task's summary and result are kept verbatim. Bookkeeping is swept only outside them, so a
+  result that says `<status>failing</status>` keeps it.
+- Fail open, strictly: `handback-preamble` matches only the host's whole fixed text through
+  `The report follows:`, and the footer goes only whole (its first words through `that's
+  permission laundering.`) and only right after a closing tag.
+- Accepted, not fixed: the attribute-tolerant `system-reminder` also strips a reminder pair a
+  person types or pastes with attributes, body included, as the bare form always did.
+- `ownerWords` marks a peer frame only as the host writes it: at the start of a line, with
+  `name="value"` attributes on that line. A tag the owner mentions in a sentence stays theirs.
+- On the 3,029 aligned turns the strip's output is byte-identical to the first version, and the
+  replay re-run gives the same 46 / 55.

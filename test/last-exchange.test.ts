@@ -58,6 +58,7 @@ import {
   tailAtSentence,
 } from "../src/core/handoff/last-exchange.js";
 import { standsLadder } from "../src/core/handoff/index.js";
+import { handBackPrompt, midTurnPeerReminder, peerPrompt, taskNotification } from "./host-frames-fixture.js";
 import { FRAMING, PAGE_END_LINES, readSentinel } from "../src/core/self/index.js";
 import { readableDate } from "../src/core/time.js";
 
@@ -754,6 +755,45 @@ describe("review of #392: host text is never the owner's words", () => {
     expect(line).toContain(`"${(expectSaid ?? "The earlier real question about the compost.").split(" ").slice(0, 3).join(" ")}`);
   }
 
+  // 2026-11-28: `stripBoilerplate` now drops the host's frame around a peer's
+  // message and KEEPS the message (for recall). Here the message is still not
+  // the owner's: each framed shape yields no owner words, and the
+  // id-attributed reminder the host wraps a mid-turn peer message in (both its
+  // tags carry the id) no longer rides along with the typed words.
+  test("the host's real frames: a hand-back, a peer's message, a task's result are none of them the owner's words", () => {
+    expect(ownerWords(handBackPrompt("PEERWORDS the beds are mapped.\nPEERWORDS second line.", { harnessNote: true }))).toBeNull();
+    expect(ownerWords(peerPrompt("PEERWORDS do the south bed."))).toBeNull();
+    expect(ownerWords(peerPrompt("PEERWORDS do the south bed.", { reorder: true }))).toBeNull();
+    expect(ownerWords(taskNotification("NOTIFYWORDS survey finished", "PEERWORDS the report."))).toBeNull();
+    expect(ownerWords(`Typed first.\n\n${handBackPrompt("PEERWORDS report.")}`)).toBe("Typed first.");
+    expect(ownerWords(`Typed first.\n\n${midTurnPeerReminder("PEERWORDS do the south bed.")}`)).toBe("Typed first.");
+  });
+  test("a tag the owner mentions inside a sentence, or one that runs across lines, leaves the owner's paragraph quoted", () => {
+    expect(ownerWords('Why does <agent-message from="a1"> show up in my log?')).toContain("show up in my log?");
+    expect(ownerWords("Why does <cross-session-message from-name=\"x\"> show up in my log?")).toContain("show up in my log?");
+    expect(ownerWords('Odd line:\n<agent-message\nfrom="a1"> came through split.')).toContain("came through split.");
+    // As the host writes it, at the start of a line, the frame still cuts: no peer body is the owner's.
+    expect(ownerWords('Typed first.\n\n<cross-session-message from="uds:/tmp/socks/1.sock" from-name="peer-one" from-mode="prompting">\nPEERWORDS south bed')).toBe("Typed first.");
+  });
+  test("linear on unclosed wrappers: 100 KB of hand-back openers reads in well under the quadratic time", () => {
+    const adversarial = '<agent-message from="a1">x\n'.repeat(4000);
+    expect(adversarial.length).toBeGreaterThanOrEqual(100_000);
+    const t0 = performance.now();
+    ownerWords(adversarial);
+    expect(performance.now() - t0).toBeLessThan(80);
+  });
+  test("typed words with a peer's mid-turn message glued on in an id-attributed reminder: the line quotes only the typed words", async () => {
+    await check((s) => s.add(typed(`Lime the north bed before the rain.\n\n${midTurnPeerReminder("PEERWORDS do the south bed.")}`), said("Limed.")).stop(at(9, 5)), "Lime the north bed before the rain.");
+  });
+  test("a hand-back in the host's full frame", async () => {
+    await check(
+      (s) => s.add({ type: "user", isMeta: true, origin: { kind: "peer" }, promptSource: "system", message: { role: "user", content: handBackPrompt("PEERWORDS the beds are mapped.", { harnessNote: true }) } }, said("Ok.")).stop(at(9, 5)),
+      null,
+    );
+  });
+  test("another session's message in the host's full frame", async () => {
+    await check((s) => s.add({ type: "user", isMeta: true, origin: { kind: "peer" }, promptSource: "system", message: { role: "user", content: peerPrompt("PEERWORDS do the south bed.") } }, said("Ok.")).stop(at(9, 5)), null);
+  });
   test("a user-typed skill: the command echo and the skill body", async () => {
     await check((s) => s.add(echo("garden-plan", "north bed"), skillBody(), said("Walked the beds.")).stop(at(9, 5)), null);
   });
