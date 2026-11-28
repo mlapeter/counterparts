@@ -565,6 +565,36 @@ function isEntry(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/**
+ * THE ENTRY TYPES WHOSE MESSAGE IS A TURN (2026-11-28): `user`, `assistant`,
+ * and a line with no `type` at all (older files and hand-made fixtures). An
+ * allow-list, not a deny-list of the one type found: a host that adds a new
+ * kind of line carrying a `message.role` must not have it read as somebody
+ * speaking.
+ *
+ * The one found: `api-request-blob`, written since host 2.1.308 (first on the
+ * measuring machine 2026-10-27). Each holds one message of a request the host
+ * sent to the model, content-addressed by `hash` and listed by the next
+ * `api-request` line's `tail` — so it is a COPY of what the model was shown:
+ * the person's and the model's turns again, plus the host's own renderings
+ * (system reminders, `Tool loaded.`, image stand-ins) that never stand as a
+ * turn of their own. Read as turns they put duplicates and host text into the
+ * span buffer and doubled tool calls and recall expansions.
+ *
+ * Such a line is HELD, not skipped: the cursor a session's capture keeps is an
+ * index into this turn list (`spans.ts#capture` slices at it), and every file
+ * written since then interleaves these lines with real turns. Dropping their
+ * turns would shrink the list under a cursor written by the old reading, and
+ * the next turns would be skipped. So each keeps the places it took — empty
+ * `plumbing` turns, which enter nothing — and the list's length and every real
+ * turn's index are what they were. A cursor migration could retire the places;
+ * that is a store change, not taken here.
+ */
+export function isTurnEntry(entry: Record<string, unknown>): boolean {
+  const type = entry["type"];
+  return type === undefined || type === "user" || type === "assistant";
+}
+
 /** Exported so the parse is testable without a file (and it is the whole rule). */
 export function parseTranscript(raw: string): TranscriptRead {
   const turns: TranscriptTurn[] = [];
@@ -620,11 +650,14 @@ export function parseTranscript(raw: string): TranscriptRead {
     const message = entry["message"] as Record<string, unknown> | undefined;
     const role = (message?.["role"] ?? entry["role"]) as unknown;
     if (role !== "user" && role !== "assistant") continue;
+    // A LINE OF A KIND THIS READER DOES NOT KNOW holds its places and says
+    // nothing (`isTurnEntry`, 2026-11-28).
+    const held = !isTurnEntry(entry);
     const content = message?.["content"] ?? entry["content"];
     const author = entryAuthor(entry, role);
     // Which model answered: the newest real assistant entry wins, so a
     // mid-session /model switch shows up at the next read.
-    if (role === "assistant" && author !== "host" && entry["isSidechain"] !== true) {
+    if (!held && role === "assistant" && author !== "host" && entry["isSidechain"] !== true) {
       const said = message?.["model"];
       if (typeof said === "string" && said.length > 0) model = said;
     }
@@ -647,6 +680,16 @@ export function parseTranscript(raw: string): TranscriptRead {
       pending = [];
     }
     ordinal += 1;
+    if (held) {
+      // One empty `plumbing` place for each turn the old reading emitted here:
+      // same count, same order, so a cursor written before the change still
+      // points between the same two real turns. No text, no calls, no recall.
+      for (const piece of pieces) {
+        if (piece.text.trim().length === 0) continue;
+        turns.push({ role, text: "", source: "plumbing", entry: ordinal });
+      }
+      continue;
+    }
     for (const piece of pieces) {
       // A recall call is the assistant's turn, kept as EVIDENCE beside the
       // turn list rather than in it (see `Expansion`). Only the assistant
