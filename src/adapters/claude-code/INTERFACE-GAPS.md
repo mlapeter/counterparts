@@ -738,6 +738,11 @@ entry-uuid cursor rather than an index, which is `remember/`'s to offer); (2) th
 rule, measured; (3) a fixture with one queued prompt that is later duplicated and one that
 is not, pacing as one and two turns respectively.
 
+**And for the cursor ask (2026-11-28):** the host's `api-request-blob` lines carry no uuid,
+yet hold empty places in the turn list (CONTRACT §5, "Only `user`, `assistant` and untyped
+lines are turns"; `transcript.ts#isTurnEntry`). A migration to an entry-uuid cursor must map
+an index at or after an empty place to the uuid of the next REAL entry.
+
 ## 15. On a mature store there is no room at SessionStart for the write-up's words — or the page writer's (2026-09-23, C2)
 
 **Measured, not guessed.** Beside the wake, the words of an ended session must fit both

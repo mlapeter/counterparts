@@ -91,10 +91,13 @@ import type { NightKind } from "./night-run.js";
 import { spawnDetached } from "../spawn.js";
 import { ONE_TAG_LINE, tagLead } from "../store-id.js";
 import type { SpawnOutcome } from "../spawn.js";
-import { NOTICE_OPENER, NO_ARRIVAL, STOP_ASK_OPENER, readWakeArrival, startedByHost } from "./transcript.js";
+import { KNOWN_HELD_TYPES, NOTICE_OPENER, NO_ARRIVAL, STOP_ASK_OPENER, readWakeArrival, startedByHost } from "./transcript.js";
 import type { ToolCall } from "./transcript.js";
 import { NOTICING_META_PREFIX, noticeLine, noticingKey, noticingSettings, readNoticingState, scanAtStop } from "./noticing.js";
 import type { WakeArrival } from "./transcript.js";
+
+/** The log line for a held transcript line of a type not known to be safe (`logUnknownHeld`). */
+export const HELD_UNKNOWN_EVENT = "adapter.transcript.held-unknown";
 
 /**
  * WHAT MOVED TO THE LIFECYCLE, named here too (2026-09-30): this file's public
@@ -1764,8 +1767,27 @@ export class ClaudeCodeAdapter extends Lifecycle {
    * shape (G3).
    */
   private claim(hook: SessionEndingHook, input: HookInput, out: HookResult): HookResult {
+    this.logUnknownHeld(input);
     const captured = this.captureBoundary(hook, BOUNDARY_KIND[hook], input);
     return { ...out, ok: true, reason: captured.reason, spansAppended: captured.spansAppended };
+  }
+
+  /**
+   * A HELD LINE OF A TYPE NOT KNOWN TO BE SAFE (2026-11-28): one log line per
+   * such type at each capture, its name and how many lines — never text. The
+   * boundary row carries every held type (`held`); this is the line someone
+   * reading the log sees, for the case that matters: a host writing what the
+   * person typed under a type this reader does not take turns from.
+   */
+  private logUnknownHeld(input: HookInput): void {
+    try {
+      for (const [type, lines] of Object.entries(input.held ?? {})) {
+        if (KNOWN_HELD_TYPES.includes(type)) continue;
+        this.emit(HELD_UNKNOWN_EVENT, { type, lines });
+      }
+    } catch {
+      /* telemetry never fails the host */
+    }
   }
 
   /**

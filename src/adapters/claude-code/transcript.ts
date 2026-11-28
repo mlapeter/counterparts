@@ -525,6 +525,14 @@ export interface TranscriptRead {
    * with a readable time. A sidechain's line is not this conversation's.
    */
   readonly compactedAt?: number;
+  /**
+   * LINES READ FOR NOTHING, by their own `type` (2026-11-28, `isTurnEntry`):
+   * every line that carried a role but is not a kind this reader takes turns
+   * from, counted once per line, over the whole file (so each boundary row
+   * carries the session's running total). Absent when there were none. Types and
+   * counts only, never text.
+   */
+  readonly held?: Readonly<Record<string, number>>;
 }
 
 /**
@@ -563,6 +571,22 @@ export function readTranscript(path: string | undefined): TranscriptRead {
 /** A parsed line that can be read as an entry: a plain object, nothing else. */
 function isEntry(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * The held types known to be safe to hold: a copy of what the model was sent,
+ * nothing the person or the model said only there (measured, NOTES
+ * 2026-11-28). Any OTHER held type is logged at each capture and named by
+ * doctor, because a host that began writing the person's prompts under a new
+ * type would otherwise capture nothing and say so nowhere.
+ */
+export const KNOWN_HELD_TYPES: readonly string[] = ["api-request-blob"];
+
+/** The name a held line is counted under: its `type`, or a stand-in for a non-string one. */
+export function heldTypeOf(entry: Record<string, unknown>): string {
+  const type = entry["type"];
+  // `,` and `=` would break the boundary row's `type=n` pairs (`lifecycle.ts#heldField`).
+  return typeof type === "string" ? type.slice(0, 80).replace(/[,=]/g, "_") : "(not a string)";
 }
 
 /**
@@ -608,6 +632,7 @@ export function parseTranscript(raw: string): TranscriptRead {
   let pending: string[] = [];
   let model: string | undefined;
   let compactedAt: number | undefined;
+  const held: Record<string, number> = Object.create(null) as Record<string, number>;
   for (const line of raw.split("\n")) {
     if (line.trim().length === 0) continue;
     let entry: Record<string, unknown>;
@@ -653,12 +678,16 @@ export function parseTranscript(raw: string): TranscriptRead {
     if (role !== "user" && role !== "assistant") continue;
     // A LINE OF A KIND THIS READER DOES NOT KNOW holds its places and says
     // nothing (`isTurnEntry`, 2026-11-28).
-    const held = !isTurnEntry(entry);
+    const isHeld = !isTurnEntry(entry);
+    if (isHeld) {
+      const kind = heldTypeOf(entry);
+      held[kind] = (held[kind] ?? 0) + 1;
+    }
     const content = message?.["content"] ?? entry["content"];
     const author = entryAuthor(entry, role);
     // Which model answered: the newest real assistant entry wins, so a
     // mid-session /model switch shows up at the next read.
-    if (!held && role === "assistant" && author !== "host" && entry["isSidechain"] !== true) {
+    if (!isHeld && role === "assistant" && author !== "host" && entry["isSidechain"] !== true) {
       const said = message?.["model"];
       if (typeof said === "string" && said.length > 0) model = said;
     }
@@ -681,7 +710,7 @@ export function parseTranscript(raw: string): TranscriptRead {
       pending = [];
     }
     ordinal += 1;
-    if (held) {
+    if (isHeld) {
       // One empty `plumbing` place for each turn the old reading emitted here:
       // same count, same order, so a cursor written before the change still
       // points between the same two real turns. No text, no calls, no recall.
@@ -716,6 +745,7 @@ export function parseTranscript(raw: string): TranscriptRead {
     toolCalls,
     ...(model === undefined ? {} : { model }),
     ...(compactedAt === undefined ? {} : { compactedAt }),
+    ...(Object.keys(held).length === 0 ? {} : { held }),
   };
 }
 

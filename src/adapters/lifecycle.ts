@@ -165,6 +165,12 @@ export interface SessionInput {
    * feedback-loop part C); absent, the whole session's.
    */
   readonly compactedAt?: number;
+  /**
+   * Lines of the host's transcript its reader read for nothing, by the host's
+   * own line type (Claude Code: `transcript.ts#isTurnEntry`, 2026-11-28).
+   * Carried onto the boundary row as `held`; absent, the row has no such field.
+   */
+  readonly held?: Readonly<Record<string, number>>;
   /** Today's calendar date, for the temporal channel and the horizon lane. */
   readonly at?: string;
   /**
@@ -1460,6 +1466,9 @@ export class Lifecycle implements HostLifecycle {
       spans: captured.spans.length,
       deduped: captured.deduped,
       excluded: captured.excluded,
+      // What the host's reader held back, beside what capture refused:
+      // `type=n` pairs, sorted (`heldField`). Absent when nothing was held.
+      ...heldField(input.held),
       cursorBefore: captured.cursorBefore,
       cursorAfter: captured.cursorAfter,
       ask: record.askRaised,
@@ -2162,6 +2171,33 @@ export class Lifecycle implements HostLifecycle {
       // the bootstrap line or nothing, and a clean exit").
     }
   }
+}
+
+/**
+ * THE BOUNDARY ROW'S `held` FIELD (2026-11-28): `type=n` pairs, sorted by type
+ * and joined by `,` — a payload value is a scalar, so the map travels as one
+ * string. Empty or absent: no field at all. Read back by `parseHeldField`.
+ */
+export function heldField(held: Readonly<Record<string, number>> | undefined): { held?: string } {
+  if (held === undefined) return {};
+  const pairs = Object.keys(held)
+    .sort()
+    .filter((k) => (held[k] ?? 0) > 0)
+    .map((k) => `${k}=${String(held[k])}`);
+  return pairs.length === 0 ? {} : { held: pairs.join(",") };
+}
+
+/** The `held` field back as a map; anything unreadable is left out. */
+export function parseHeldField(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeof value !== "string") return out;
+  for (const pair of value.split(",")) {
+    const at = pair.lastIndexOf("=");
+    if (at <= 0) continue;
+    const n = Number(pair.slice(at + 1));
+    if (Number.isInteger(n) && n > 0) out[pair.slice(0, at)] = n;
+  }
+  return out;
 }
 
 /**

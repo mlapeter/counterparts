@@ -3152,6 +3152,13 @@ A session live across the upgrade reads less substance than its stored watermark
 (bytes fell too), so its re-ask waits until real substance passes the old mark — per file a median 1 turn and 334
 bytes, at the 90th percentile 6 turns and 5 KB. Once, and small; left alone.
 
-**Costs, held lightly.** A capture's `excluded` count includes the places. Span `from/to` stay in the old index
+**What is held is counted (2026-11-28, review of #874).** The read counts held lines by their `type`
+(`TranscriptRead.held`), and the boundary row carries them beside `excluded` as `held`, `type=n` pairs sorted
+(`lifecycle.ts#heldField`; a payload field, no store change). `api-request-blob` is the one type known safe to hold
+(`KNOWN_HELD_TYPES`); any other logs `adapter.transcript.held-unknown` with its type and line count at each capture,
+and doctor's "Transcript lines" goes amber when a boundary row of the last week names one. Types and counts only: a
+host that began filing the person's prompts under a new type would otherwise capture nothing and say so nowhere.
+
+**Costs, held lightly.** A capture's `excluded` count (on the boundary row, beside `held`) includes the places. Span `from/to` stay in the old index
 space. The places stay until a cursor migration retires them, which is a store change. Spans already captured from
 blobs are left as they are.

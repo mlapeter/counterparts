@@ -6,3 +6,7 @@
   end-of-session ask counted the copies as typed turns and came early. A session already
   part-way through keeps its place: nothing is captured again and nothing new is skipped.
   What was captured that way before stays as it is.
+- **Doctor says so if a transcript line of an unrecognised kind was passed over.** Capture now
+  reads turns only from the transcript's ordinary user and assistant lines; any other line
+  that names a speaker is counted by its kind on each session-end record, and a kind not known
+  to be safe shows as an amber "Transcript lines" with its name and count (never its text).

@@ -75,6 +75,8 @@ import {
   paths,
 } from "../../core/store/index.js";
 import { heldCorrections } from "../../core/reconsolidation.js";
+import { parseHeldField } from "../lifecycle.js";
+import { KNOWN_HELD_TYPES } from "./transcript.js";
 import { CYCLE_LEASE_KEY, leaseStale, readLease, TUNABLES as SLEEP_TUNABLES, acceptsReflectedFeeling, laterFeelingWasAwake, laterFeelingWasReflections, selfRelevantFeeling } from "../../core/sleep/index.js";
 import { TUNABLES as ASSOCIATE_TUNABLES, isDead, pairKey } from "../../core/associate/index.js";
 import type { EventRow } from "../../core/store/index.js";
@@ -2014,6 +2016,40 @@ function wordIndexFindings(store: Store): Finding[] {
   ];
 }
 
+/** How far back the held-lines line looks, in lived days. */
+const HELD_WINDOW_DAYS = 7;
+
+/**
+ * A TRANSCRIPT LINE OF AN UNRECOGNISED TYPE, HELD (2026-11-28,
+ * `transcript.ts#isTurnEntry`). Silent unless a boundary row of the last week
+ * names a held type other than the ones known to be safe: then amber, by type
+ * and count, because a host writing the person's prompts under a new type
+ * would be captured as nothing. Types and counts only.
+ */
+export function heldFindings(store: Store): Finding[] {
+  const rows = store.eventLog({ name: BOUNDARY_EVENT, sinceDay: Math.max(0, store.livedDay() - HELD_WINDOW_DAYS), limit: 4000 });
+  const unknown: Record<string, number> = {};
+  for (const row of rows) {
+    for (const [type, n] of Object.entries(parseHeldField(payloadOf(row)["held"]))) {
+      if (KNOWN_HELD_TYPES.includes(type)) continue;
+      unknown[type] = Math.max(unknown[type] ?? 0, n);
+    }
+  }
+  const types = Object.keys(unknown).sort();
+  if (types.length === 0) return [];
+  const named = types.map((t) => `${t} (${String(unknown[t])} ${unknown[t] === 1 ? "line" : "lines"})`).join(", ");
+  return [
+    finding(
+      "transcript-held",
+      "amber",
+      "Transcript lines",
+      `this week the host's transcript held lines of a type this reader does not take turns from, and they were read as nothing: ${named}`,
+      "If what the person typed is in them, capture is missing it: tell the maintainers the type name (no text).",
+      { types: types.join(",") },
+    ),
+  ];
+}
+
 function vectorFindings(input: DoctorInput, store: Store): Finding[] {
   // NOTHING TO EMBED, NOTHING TO SAY (finding #24). With the embedder off every
   // live memory has no vector, so this line reported the whole store as a
@@ -3629,6 +3665,8 @@ export function doctorFindings(input: DoctorInput): Finding[] {
       : [["crash-write-up", (): Finding[] => crashWriteUpFindings(input, store, owedReading)] as const]),
     // F6: silent unless a copy failure is standing. Two bounded event reads.
     ["journal-copy", () => journalCopyFindings(store)],
+    // 2026-11-28: silent unless a held transcript line had an unrecognised type.
+    ["transcript-held", () => heldFindings(store)],
     // 2026-10-15: written vs automatic chapter summaries this week. Silent without any.
     ["chapter-summaries", () => chapterSummaryFindings(store)],
     // P2 (2026-10-28): open items, carried and parked; silent with none. Not in

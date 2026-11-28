@@ -472,6 +472,8 @@ export function toHookInput(
     ...(transcript.model === undefined ? {} : { model: transcript.model }),
     // The last compaction, for the echo skip's window (2026-10-19, part C).
     ...(transcript.compactedAt === undefined ? {} : { compactedAt: transcript.compactedAt }),
+    // Lines the reader held back, by type, for the boundary row (2026-11-28).
+    ...(transcript.held === undefined ? {} : { held: transcript.held }),
     // The host's re-fire of a blocked Stop, carried INTO the adapter and not
     // only handled at delivery: the pass that says nothing must also advance
     // nothing (`hooks.ts#askAtStop`).

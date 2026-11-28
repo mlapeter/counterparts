@@ -22,7 +22,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
-import { substanceOf } from "../src/adapters/claude-code/hooks.js";
+import { BOUNDARY_EVENT } from "../src/core/counterpart.js";
+import { heldFindings } from "../src/adapters/claude-code/doctor.js";
+import { payloadOf } from "../src/adapters/claude-code/doctor-finding.js";
+import { HELD_UNKNOWN_EVENT, substanceOf } from "../src/adapters/claude-code/hooks.js";
 import { openAdapter, parseTranscript } from "../src/adapters/claude-code/index.js";
 import type { ClaudeCodeAdapter } from "../src/adapters/claude-code/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
@@ -326,5 +329,60 @@ describe("capture through the Stop hook", () => {
     // Everything new, once.
     expect(occurrences(after, P2)).toBe(1);
     expect(occurrences(after, A2)).toBe(1);
+  });
+});
+
+describe("what the reader holds back is counted and said", () => {
+  const FUTURE = "prompt-v2";
+  const future = (text: string): Record<string, unknown> => ({ type: FUTURE, uuid: uuid(), message: { role: "user", content: text } });
+
+  test("held lines are counted by type, once per line; none held, no field", () => {
+    const read = parseTranscript(jsonl([...firstHalf(), future("Words a newer host filed under a new type."), ...secondHalf()]));
+    // Seven blob lines with a user or assistant role (the system-role ones carry no turn and are not held).
+    expect(read.held).toEqual({ "api-request-blob": 7, [FUTURE]: 1 });
+    expect(parseTranscript(jsonl([typed(P1), said(A1)])).held).toBeUndefined();
+  });
+
+  test("through the Stop hook: the boundary row carries `held`, and only the unknown type is logged", () => {
+    const path = join(tdir, "t.jsonl");
+    writeFileSync(path, jsonl([...firstHalf(), future("Words a newer host filed under a new type."), ...secondHalf()]));
+    const a = adapter();
+    recordSession(dir, { sessionId: "s1", scope: "proj", phase: "start" });
+    stopOver(a, path);
+    const rows = a.counterpart.store.eventLog({ name: BOUNDARY_EVENT, limit: 10 });
+    const row = payloadOf(rows.at(-1));
+    expect(row["held"]).toBe(`api-request-blob=7,${FUTURE}=1`);
+    expect(typeof row["excluded"]).toBe("number");
+    const logged = a.events(HELD_UNKNOWN_EVENT).map((e) => e.data);
+    expect(logged).toEqual([{ type: FUTURE, lines: 1 }]);
+    // Nothing of its text anywhere.
+    expect(allText(a)).not.toContain("a newer host filed");
+    expect(JSON.stringify(rows)).not.toContain("a newer host filed");
+    // Doctor names it, by type and count.
+    const found = heldFindings(a.counterpart.store);
+    expect(found.map((f) => [f.key, f.severity])).toEqual([["transcript-held", "amber"]]);
+    expect(found[0]!.detail).toContain(`${FUTURE} (1 line)`);
+  });
+
+  test("blobs alone: on the row, not logged, and doctor stays silent", () => {
+    const path = join(tdir, "t.jsonl");
+    writeFileSync(path, jsonl([...firstHalf(), ...secondHalf()]));
+    const a = adapter();
+    recordSession(dir, { sessionId: "s1", scope: "proj", phase: "start" });
+    stopOver(a, path);
+    const row = payloadOf(a.counterpart.store.eventLog({ name: BOUNDARY_EVENT, limit: 10 }).at(-1));
+    expect(row["held"]).toBe("api-request-blob=7");
+    expect(a.events(HELD_UNKNOWN_EVENT)).toEqual([]);
+    expect(heldFindings(a.counterpart.store)).toEqual([]);
+  });
+
+  test("a transcript with nothing held writes no `held` field", () => {
+    const path = join(tdir, "t.jsonl");
+    writeFileSync(path, jsonl([typed(P1), said(A1)]));
+    const a = adapter();
+    recordSession(dir, { sessionId: "s1", scope: "proj", phase: "start" });
+    stopOver(a, path);
+    const row = payloadOf(a.counterpart.store.eventLog({ name: BOUNDARY_EVENT, limit: 10 }).at(-1));
+    expect("held" in row).toBe(false);
   });
 });
