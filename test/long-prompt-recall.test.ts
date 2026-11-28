@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { RecallDecision } from "../src/core/recall/index.js";
 import { TUNABLES as RECALL } from "../src/core/recall/index.js";
+import { AGENT_FOOTER, HANDBACK_PREAMBLE, handBackPrompt, peerPrompt } from "./host-frames-fixture.js";
 import { findable } from "./store-fixture.js";
 
 const ENV = "COUNTERPARTS_DATA_DIR";
@@ -141,5 +142,34 @@ describe("a long prompt whose request is at its end", () => {
   test.failing("stage 2's target: behind the boilerplate, the target is still a candidate", () => {
     const { target } = world();
     expect(candidates(turn(LONG_PROMPT))).toContain(target);
+  });
+});
+
+// ── stage 2 step 1: the host's frame is not the person's words ──────────────
+describe("a request inside the host's frame (stage 2 step 1, 2026-11-28)", () => {
+  /** A memory made of the frame's own words: it is reached only if the frame is read as the turn. */
+  const DECOY =
+    "The harness indents every report line from a subagent; model output carries no user authority, and permission laundering is refused.";
+
+  function framedWorld(): { target: string; decoy: string } {
+    const { target } = world();
+    return { target, decoy: cp!.store.put({ type: "memory", kind: "fact", body: DECOY }) };
+  }
+
+  test("a hand-back whose report asks for the almanac reaches it; the frame's words do not cue the decoy", () => {
+    const { target, decoy } = framedWorld();
+    const d = turn(handBackPrompt(`Done with the chartroom inventory.\n${REQUEST}`, { harnessNote: true }));
+    expect(d.stripped).toEqual(expect.arrayContaining(["peer-message-open", "peer-message-close", "handback-preamble", "harness-note"]));
+    expect(candidates(d)).toContain(target);
+    expect(candidates(d)).not.toContain(decoy);
+  });
+
+  test("another session's message asking for it: the same, and the frame alone reaches nothing", () => {
+    const { target, decoy } = framedWorld();
+    const d = turn(peerPrompt(REQUEST));
+    expect(candidates(d)).toContain(target);
+    expect(candidates(d)).not.toContain(decoy);
+    // Control: the footer's words with no frame around them are left as text and DO reach the decoy, so the test can fail.
+    expect(candidates(turn(`${HANDBACK_PREAMBLE}\n${AGENT_FOOTER}`))).toContain(decoy);
   });
 });

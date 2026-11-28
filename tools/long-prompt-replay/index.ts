@@ -14,7 +14,11 @@
  *             born-before filtered, for the text variants (writes work/replay.jsonl);
  *             with --body, on the prompt's body (host frame and shared footer cut;
  *             writes work/replay-body.jsonl, which `report --body` reads)
+ *             with --as NAME, `whole` only, on the baseline's turns (pinned by seq),
+ *             into work/replay-NAME.jsonl: a strip change measured against the baseline
  *   report    reproduction, the rated denominator and the variant overlaps
+ *             (with --as NAME, NAME's rows beside the baseline's)
+ *   framing   the share of kept cue terms the host's peer frame takes (counts only)
  *   handread  the PRIVATE hand-read sheet (writes the path given by --out)
  *
  * PRIVACY: the work dir holds prompt text (aligned.jsonl, mode 0600) and must
@@ -29,11 +33,11 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { Counterpart } from "../../src/core/counterpart.js";
-import { stripBoilerplate } from "../../src/core/recall/cues.js";
+import { STRIPPERS, stripBoilerplate } from "../../src/core/recall/cues.js";
 import { openStaticEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { startedByHost } from "../../src/adapters/claude-code/transcript.js";
-import type { Store } from "../../src/core/store/index.js";
-import { analyseCues, keptTerms } from "./cues.js";
+import { stemTerm, type Store } from "../../src/core/store/index.js";
+import { analyseCues, keptTerms, tokensWithOffsets } from "./cues.js";
 import { readStoreData, type DecisionRow, type StoreData } from "./data.js";
 import { locateTranscripts, readTranscript, type PromptEntry } from "./transcripts.js";
 import { wrapBornBefore } from "./born-before.js";
@@ -118,7 +122,16 @@ interface Aligned {
 const alignedPath = join(workDir, "aligned.jsonl");
 /** `--body`: replay the prompt's BODY (host frame and shared footer cut, `bodyOf`) into its own file. */
 const BODY = argv.includes("--body");
+/**
+ * `--as NAME` (stage 2): replay `whole` only, on exactly the turns of the baseline
+ * `replay.jsonl` (pinned by seq, since a changed strip changes which turns are
+ * "long"), into `replay-NAME.jsonl`; `report --as NAME` then adds those rows as the
+ * variant NAME beside the baseline's, compared against its `whole`.
+ */
+const AS = argv.includes("--as") ? arg("as") : null;
+if (AS !== null && !/^[a-z0-9-]+$/.test(AS)) throw new Error("--as takes a short lowercase name");
 const replayPath = join(workDir, BODY ? "replay-body.jsonl" : "replay.jsonl");
+const asPath = AS === null ? null : join(workDir, `replay-${AS}.jsonl`);
 function readJsonl<T>(path: string): T[] {
   return readFileSync(path, "utf8").split("\n").filter((l) => l.length > 0).map((l) => JSON.parse(l) as T);
 }
@@ -434,12 +447,14 @@ function replay(): void {
   const before = counts(store);
   const data: StoreData = readStoreData(storeDir);
   const filter = wrapBornBefore(store, data.birthDay);
-  const rows = readJsonl<Aligned>(alignedPath).filter((r) => stripBoilerplate(r.text).text.length > LONG);
+  const pinned = AS === null ? null : new Set(readJsonl<ReplayRow>(replayPath).map((r) => r.seq));
+  const rows = readJsonl<Aligned>(alignedPath).filter((r) => (pinned === null ? stripBoilerplate(r.text).text.length > LONG : pinned.has(r.seq)));
+  const outPath = asPath ?? replayPath;
   const out: string[] = [];
   let n = 0;
   const footers = sharedFooters(rows.map((r) => stripBoilerplate(r.text).text));
   if (BODY) console.log(`body mode: ${footers.length} shared footers (${footers.map((f) => f.length).join(", ")} chars)`);
-  const runs: readonly Variant[] = BODY ? ["whole", "tail700", "cues-tail700", "vector-tail"] : ALL;
+  const runs: readonly Variant[] = AS !== null ? ["whole"] : BODY ? ["whole", "tail700", "cues-tail700", "vector-tail"] : ALL;
   let bodyShorter = 0;
   for (const r of rows.slice(0, limit === Infinity ? undefined : limit)) {
     const stripped = stripBoilerplate(r.text).text;
@@ -481,12 +496,12 @@ function replay(): void {
       out.push(JSON.stringify(row));
     }
     if ((out.length / runs.length) % 50 === 0) {
-      writeFileSync(replayPath, out.join("\n") + "\n");
+      writeFileSync(outPath, out.join("\n") + "\n");
       console.log(`  replayed ${out.length / runs.length} of ${rows.length}`);
     }
   }
   filter.restore();
-  writeFileSync(replayPath, out.join("\n") + "\n");
+  writeFileSync(outPath, out.join("\n") + "\n");
   const after = counts(store);
   if (BODY) console.log(`body shorter than the stripped prompt on ${bodyShorter} turns`);
   console.log(`REPLAY ${out.length / runs.length} long turns x ${runs.length} variants; copy events/memories before ${before} after ${after} (${before === "unknown" || after === "unknown" ? "unknown" : before === after ? "unchanged" : "CHANGED"})`);
@@ -502,6 +517,7 @@ function report(): void {
   const lenOf = new Map(aligned.map((a) => [a.seq, stripBoilerplate(a.text).text.length]));
   const live = new Map(aligned.map((a) => [a.seq, a]));
   const reps = readJsonl<ReplayRow>(replayPath);
+  if (asPath !== null) for (const r of readJsonl<ReplayRow>(asPath)) reps.push({ ...r, variant: AS as Variant });
   const by = new Map<string, ReplayRow>(reps.map((r) => [`${r.seq}:${r.variant}`, r]));
   const allSeqs = [...new Set(reps.map((r) => r.seq))];
   /** Who started it: the row's own `startedBy` says unattended (a headless or scheduled run); else typed (with or without a pasted block) is the person; else the host. */
@@ -598,7 +614,7 @@ function report(): void {
   // 5. variants
   for (const [g, seqs] of groups) {
     console.log(`VARIANTS ${g} (${seqs.length} long turns; born-before filtered):`);
-    for (const v of [...VARIANTS, ...ISOLATING].filter((x) => reps.some((r) => r.variant === x))) {
+    for (const v of [...VARIANTS, ...ISOLATING, ...(AS === null ? [] : [AS as Variant])].filter((x) => reps.some((r) => r.variant === x))) {
       let good = 0, zero = 0, goodCand = 0, zeroCand = 0, diffShown = 0, diffCand = 0, sizeShown = 0, sizeCand = 0, goodTotal = 0, zeroTotal = 0, turnsChanged = 0;
       for (const s of seqs) {
         const r = by.get(`${s}:${v}`);
@@ -683,7 +699,51 @@ function handread(): void {
   cp.close();
 }
 
+// ── framing (stage 2): the share of cue slots the host's frame takes ─────────
+
+/** The strippers stage 2 step 1 added for the host's peer frame (`recall/cues.ts`). */
+const FRAME_STRIPPERS = new Set(["peer-message-open", "peer-message-close", "handback-preamble", "harness-note", "task-notification"]);
+/** The strip as it was before them (the attribute-tolerant reminder is kept: no prompt here carried one). */
+function stripWithoutFrames(text: string): string {
+  let out = text;
+  for (const s of STRIPPERS) {
+    if (FRAME_STRIPPERS.has(s.name)) continue;
+    out = out.replace(s.pattern, " ");
+  }
+  return out;
+}
+
+/**
+ * On the pinned long turns: of the 24 kept cue terms on the text as it was
+ * stripped before (frames in), how many are FRAMING-ONLY — the term is not in
+ * the text stripped now (frames out, every message body kept), so it came from
+ * the frame alone. After the strip that count is 0 by construction; what is
+ * measured after is that no frame string survives. Counts only.
+ */
+function framing(): void {
+  const { store } = openCopy();
+  const pinned = new Set(readJsonl<ReplayRow>(replayPath).map((r) => r.seq));
+  const rows = readJsonl<Aligned>(alignedPath).filter((r) => pinned.has(r.seq));
+  let kept = 0, frameOnly = 0, turnsWith = 0, survived = 0;
+  const perTurn: number[] = [];
+  const termsOf = (t: string): Set<string> => new Set(tokensWithOffsets(t).map((x) => stemTerm(x.tok)));
+  for (const r of rows) {
+    const before = stripWithoutFrames(r.text);
+    const after = stripBoilerplate(r.text).text;
+    const afterTerms = termsOf(after);
+    const k = keptTerms(analyseCues(store, before), "kept");
+    const f = k.filter((t) => !afterTerms.has(t)).length;
+    kept += k.length;
+    frameOnly += f;
+    perTurn.push(f);
+    if (f > 0) turnsWith += 1;
+    if (/<\/?(?:cross-session-message|agent-message|task-notification)\b|\[Subagent hand-back\]|\[harness: |permission laundering/.test(after)) survived += 1;
+  }
+  console.log(`FRAMING ${rows.length} pinned long turns: kept cue terms before ${kept}, framing-only ${frameOnly} (${pct(frameOnly, kept)}); turns with any ${turnsWith} (per turn p50 ${quantile(perTurn, 0.5)}, p90 ${quantile(perTurn, 0.9)}); after the strip, turns where a frame string survives ${survived}`);
+}
+
 if (command === "join") join_();
+else if (command === "framing") framing();
 else if (command === "describe") describe();
 else if (command === "replay") replay();
 else if (command === "report") report();

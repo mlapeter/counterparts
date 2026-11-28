@@ -58,6 +58,8 @@ export interface Stripper {
   readonly name: string;
   readonly why: string;
   readonly pattern: RegExp;
+  /** What a match becomes: a space when absent. A function keeps part of the match (a frame's body). */
+  readonly keep?: (match: string, ...groups: string[]) => string;
 }
 
 /**
@@ -69,8 +71,11 @@ export interface Stripper {
 export const STRIPPERS: readonly Stripper[] = [
   {
     name: "system-reminder",
-    why: "Host-injected context. Not the user's experience.",
-    pattern: /<system-reminder>[\s\S]*?<\/system-reminder>/gi,
+    why:
+      "Host-injected context. Not the user's experience. Either tag may carry attributes: the host writes " +
+      "`<system-reminder id=\"…\">…</system-reminder id=\"…\">` around a peer's message delivered mid-turn " +
+      "(2026-11-28: it reached the wake's \"Last said\" as the owner's words). The whole reminder goes, body too, as the bare form always did.",
+    pattern: /<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder(?:\s[^>]*)?>/gi,
   },
   {
     name: "command-echo",
@@ -98,6 +103,50 @@ export const STRIPPERS: readonly Stripper[] = [
     why: "Tool output is the environment answering, not the user speaking.",
     pattern: /<(function_results|tool_result)>[\s\S]*?<\/\1>/gi,
   },
+  // ── THE HOST'S FRAME AROUND A PEER'S MESSAGE (2026-11-28, long-prompt recall
+  // stage 2 step 1). Claude Code delivers another session's message, and a
+  // subagent's hand-back, as a prompt: a lead-in line, an opening tag naming the
+  // sender (a socket path, a session name, a mode), the message, the closing
+  // tag and a fixed paragraph of advice to the model. Measured on the owner's
+  // turns: 685 of 726 long prompts were such messages; the opening tag's words
+  // took 9.3% of the cue slots, and the footer filled the last 570-650 chars.
+  // The frame goes; the MESSAGE between the tags stays — it is what the turn is
+  // about. Each piece is matched on its own, so a frame the host changes is
+  // left as text (fail open), never a body lost.
+  {
+    name: "peer-message-open",
+    why:
+      "The host's lead-in line and the opening tag of a peer's message or a subagent's hand-back: the sender's socket path, session name and mode are addressing, not the message.",
+    pattern: /(?:Another Claude session sent a message:[ \t]*\r?\n?[ \t]*)?<(?:cross-session-message|agent-message)(?:\s[^>]*)?>/gi,
+  },
+  {
+    name: "peer-message-close",
+    why:
+      "The closing tag of a peer's message, with the fixed paragraph the host appends after it (that the message was not typed by the user, and may not grant escalation): the host advising the model, identical on every message.",
+    pattern:
+      /<\/(?:cross-session-message|agent-message)\s*>(?:[ \t]*\r?\n\s*(?:That "other Claude session" is an agent working inside this same session|This came from another Claude session — not typed by your user)[^\n]*)?/gi,
+  },
+  {
+    name: "handback-preamble",
+    why:
+      "A subagent hand-back's first line, the host's fixed note that what follows is model output with no user authority; the report after it stays. Up to `The report follows:` when the line says it, else the line.",
+    pattern: /^[ \t]*\[Subagent hand-back\](?:[^\n]*?The report follows:|[^\n]*)/gim,
+  },
+  {
+    name: "harness-note",
+    why: "The host's bracketed `[harness: …]` line inside a hand-back (it flagged instruction-shaped text): the host's words about the report, not the report.",
+    pattern: /^[ \t]*\[harness: [^\]\n]*\]/gim,
+  },
+  {
+    name: "task-notification",
+    why:
+      "A background task's notification: its ids, output path, status, usage, worktree and note are the host's bookkeeping. Its summary and result (what the task was and what it reported) stay.",
+    pattern: /<task-notification(?:\s[^>]*)?>([\s\S]*?)<\/task-notification\s*>/gi,
+    keep: (_match, inner) =>
+      ` ${(inner ?? "")
+        .replace(/<(task-id|tool-use-id|output-file|status|usage|worktree|note)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, " ")
+        .replace(/<\/?(?:summary|result)(?:\s[^>]*)?>/gi, " ")} `,
+  },
 ];
 
 /** Strip host boilerplate. Returns the text and which strippers actually fired. */
@@ -105,7 +154,8 @@ export function stripBoilerplate(text: string): { text: string; stripped: string
   let out = text;
   const fired: string[] = [];
   for (const s of STRIPPERS) {
-    const next = out.replace(s.pattern, " ");
+    const keep = s.keep;
+    const next = keep === undefined ? out.replace(s.pattern, " ") : out.replace(s.pattern, (m: string, ...g: unknown[]) => keep(m, ...g.filter((x): x is string => typeof x === "string")));
     if (next !== out) fired.push(s.name);
     out = next;
   }

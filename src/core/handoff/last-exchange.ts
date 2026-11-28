@@ -114,6 +114,9 @@ const HOST_OPENERS: readonly RegExp[] = [
   /^Another Claude session sent a message:/,
   /^\[Subagent hand-back\]/,
   /^\[message from another Claude session,/,
+  // The fixed paragraph the host appends after a peer's message (2026-11-28).
+  /^That "other Claude session" is an agent working inside this same session/,
+  /^This came from another Claude session — not typed by your user/,
   /^[A-Z][A-Za-z]+ hook (?:success|additional context|system message):/,
   // The compaction summary: no closing mark, so nothing after it is known to
   // be the owner's (`ownerWords` steps back when it opens the slice).
@@ -133,6 +136,11 @@ const HOST_OPENERS: readonly RegExp[] = [
  * before it runs. Nobody types a `<command-name>` in front of their own words.
  */
 const COMMAND_ECHO = /<command-name>[\s\S]*?<\/command-name>/gi;
+
+/** A peer message's opening tag left after `HOST_WRAPPERS` (a `<cross-session-message>`, or a
+ *  wrapper with no closing tag), or a hand-back's first line outside its wrapper: cut there, like
+ *  an echo, since what follows is the peer's (`stripBoilerplate` would drop the mark and keep it). */
+const PEER_OPEN = /<(?:cross-session-message|agent-message|task-notification)(?:\s[^>]*)?>|^[ \t]*\[Subagent hand-back\]/gim;
 const ECHO_MARK = "\u0000echo\u0000";
 
 /** The host's one-line markers: dropped where they stand, since the typed
@@ -146,8 +154,13 @@ const HOST_MARKERS: readonly RegExp[] = [/^\[Request interrupted by user[^\]\n]*
  * pins each shape.
  */
 export function ownerWords(text: string): string | null {
-  let out = stripBoilerplate(text.replace(COMMAND_ECHO, ECHO_MARK)).text;
-  for (const re of HOST_WRAPPERS) out = out.replace(re, " ");
+  // The wrappers go, and a peer's opening tag is marked, BEFORE
+  // `stripBoilerplate`: since 2026-11-28 it keeps the message inside a peer
+  // frame (for recall, the message is what the turn is about) and drops the
+  // frame, which here would leave a peer's words reading as the owner's.
+  let pre = text.replace(COMMAND_ECHO, ECHO_MARK);
+  for (const re of HOST_WRAPPERS) pre = pre.replace(re, " ");
+  const out = stripBoilerplate(pre.replace(PEER_OPEN, ECHO_MARK)).text;
   const kept: string[] = [];
   for (const para of out.split(/\n[ \t]*\n/)) {
     const probe = para.trim();

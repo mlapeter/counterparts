@@ -34,7 +34,13 @@ reply actually used reconsolidates, where in humans every retrieval does.
   threw away a finished answer to save about 5 ms, on 5.5% of turns (measured 2026-10-30). A
   late turn is now shown, recorded and marked (§5 G2).
 - **Host boilerplate is stripped before cue extraction and before embedding** — measured: an
-  image placeholder token surfaced an unrelated image-cache memory. [v1 §9 G3]
+  image placeholder token surfaced an unrelated image-cache memory. [v1 §9 G3] Since
+  2026-11-28 that includes the host's FRAME around a peer's message or a subagent's hand-back
+  (lead-in line, attributed tags, hand-back preamble, harness note, fixed footer), task
+  notifications' bookkeeping and the id-attributed system reminder; the message inside a frame is
+  KEPT, since it is what the turn is about. Each frame piece is matched on its own and a shape that
+  does not match is left as text (fail open). Readers that need the frame to tell a peer from the
+  owner (`handoff/last-exchange.ts#ownerWords`) cut at it before they strip.
 - **Cue matching is word-bounded and rarity-weighted**; informativeness weighting replaces
   stop-lists — **and rarity is COUNTED, not inferred from a bounded top-K.** The pass read
   `df` off the LENGTH of its own `PER_CUE_FETCH` result, which is `min(trueDf, K)`, so the
