@@ -39,7 +39,7 @@
  * Pure: no model, no embedding, no write. Never throws past `lastExchange`.
  */
 import { redactSecrets } from "../encode/secrets.js";
-import { stripBoilerplate } from "../recall/cues.js";
+import { mapBlocks, stripBoilerplate } from "../recall/cues.js";
 import type { Span, SpanBuffer } from "../remember/spans.js";
 import { localStampAfter } from "../time.js";
 import { isKnownSession } from "../types.js";
@@ -96,10 +96,12 @@ export interface ExchangeSession {
 
 // ── the owner's words in a slice ─────────────────────────────────────────────
 
-/** Host text that comes wrapped: stripped wherever it sits (beside `STRIPPERS`). */
-const HOST_WRAPPERS: readonly RegExp[] = [
-  /<!--\s*counterparts:wake\b[\s\S]*?counterparts:wake\/end[^>]*-->/gi,
-  /<(task-notification|agent-message|bash-stdout|bash-stderr|local-command-caveat)\b[^>]*>[\s\S]*?<\/\1>/gi,
+/** Host text that comes wrapped: stripped wherever it sits (beside `STRIPPERS`). The tag
+ *  pairs go in one forward pass (`mapBlocks`, review of #873: the lazy regex was quadratic
+ *  on a slice full of unclosed openers). */
+const HOST_WRAPPERS: readonly ((text: string) => string)[] = [
+  (text) => text.replace(/<!--\s*counterparts:wake\b[\s\S]*?counterparts:wake\/end[^>]*-->/gi, " "),
+  (text) => mapBlocks(text, /<(task-notification|agent-message|bash-stdout|bash-stderr|local-command-caveat)\b[^<>]*>/gi, () => " "),
 ];
 
 /**
@@ -137,10 +139,15 @@ const HOST_OPENERS: readonly RegExp[] = [
  */
 const COMMAND_ECHO = /<command-name>[\s\S]*?<\/command-name>/gi;
 
-/** A peer message's opening tag left after `HOST_WRAPPERS` (a `<cross-session-message>`, or a
- *  wrapper with no closing tag), or a hand-back's first line outside its wrapper: cut there, like
- *  an echo, since what follows is the peer's (`stripBoilerplate` would drop the mark and keep it). */
-const PEER_OPEN = /<(?:cross-session-message|agent-message|task-notification)(?:\s[^>]*)?>|^[ \t]*\[Subagent hand-back\]/gim;
+/**
+ * A peer message's opening tag left after `HOST_WRAPPERS` (a `<cross-session-message>`, or a
+ * wrapper with no closing tag), or a hand-back's first line outside its wrapper: cut there, like
+ * an echo, since what follows is the peer's (`stripBoilerplate` would drop the mark and keep it).
+ * Only as the host writes it (review of #873): at the start of a line, its attributes
+ * `name="value"` pairs on that one line. A tag the owner mentions inside a sentence is theirs.
+ */
+const PEER_OPEN =
+  /^[ \t]*(?:<(?:cross-session-message|agent-message|task-notification)(?:[ \t]+[a-z][a-z-]*=(?:"[^"\n]*"|'[^'\n]*'))*[ \t]*>|\[Subagent hand-back\])/gim;
 const ECHO_MARK = "\u0000echo\u0000";
 
 /** The host's one-line markers: dropped where they stand, since the typed
@@ -159,7 +166,7 @@ export function ownerWords(text: string): string | null {
   // frame (for recall, the message is what the turn is about) and drops the
   // frame, which here would leave a peer's words reading as the owner's.
   let pre = text.replace(COMMAND_ECHO, ECHO_MARK);
-  for (const re of HOST_WRAPPERS) pre = pre.replace(re, " ");
+  for (const unwrap of HOST_WRAPPERS) pre = unwrap(pre);
   const out = stripBoilerplate(pre.replace(PEER_OPEN, ECHO_MARK)).text;
   const kept: string[] = [];
   for (const para of out.split(/\n[ \t]*\n/)) {

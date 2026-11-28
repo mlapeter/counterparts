@@ -2058,3 +2058,21 @@ to pull.
 Not this path: "Tool loaded." in "Last said" comes from capture
 (`claude-code/transcript.ts` reads the host's `api-request-blob` entries as turns). It is tracked
 in its own lane.
+
+Review of #873 (same day):
+- The task-notification stripper is linear (`mapBlocks`: find the opener, search for the closer
+  from there, never search again for a tag that has no closer). A lazy `<a>[\s\S]*?</a>` regex
+  took ~190 ms on 100 KB of unclosed openers. `ownerWords`' tag-pair wrappers use it too.
+  `system-reminder`, `command-echo` and `tool-result-block` have the same lazy shape and predate
+  this change; they are left as they were.
+- A task's summary and result are kept verbatim. Bookkeeping is swept only outside them, so a
+  result that says `<status>failing</status>` keeps it.
+- Fail open, strictly: `handback-preamble` matches only the host's whole fixed text through
+  `The report follows:`, and the footer goes only whole (its first words through `that's
+  permission laundering.`) and only right after a closing tag.
+- Accepted, not fixed: the attribute-tolerant `system-reminder` also strips a reminder pair a
+  person types or pastes with attributes, body included, as the bare form always did.
+- `ownerWords` marks a peer frame only as the host writes it: at the start of a line, with
+  `name="value"` attributes on that line. A tag the owner mentions in a sentence stays theirs.
+- On the 3,029 aligned turns the strip's output is byte-identical to the first version, and the
+  replay re-run gives the same 46 / 55.

@@ -27,7 +27,8 @@ import { join } from "node:path";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { RecallDecision } from "../src/core/recall/index.js";
 import { TUNABLES as RECALL } from "../src/core/recall/index.js";
-import { AGENT_FOOTER, HANDBACK_PREAMBLE, handBackPrompt, peerPrompt } from "./host-frames-fixture.js";
+import { stripBoilerplate } from "../src/core/recall/cues.js";
+import { AGENT_FOOTER, handBackPrompt, peerPrompt } from "./host-frames-fixture.js";
 import { findable } from "./store-fixture.js";
 
 const ENV = "COUNTERPARTS_DATA_DIR";
@@ -169,7 +170,10 @@ describe("a request inside the host's frame (stage 2 step 1, 2026-11-28)", () =>
     const d = turn(peerPrompt(REQUEST));
     expect(candidates(d)).toContain(target);
     expect(candidates(d)).not.toContain(decoy);
-    // Control: the footer's words with no frame around them are left as text and DO reach the decoy, so the test can fail.
-    expect(candidates(turn(`${HANDBACK_PREAMBLE}\n${AGENT_FOOTER}`))).toContain(decoy);
+    // Control: the footer typed on its own, with no closing tag before it, is not the host's frame and is kept;
+    // its words DO reach the decoy, so the assertions above can fail. (The preamble is not used here: its
+    // whole fixed text is stripped wherever a line starts with it, frame or not.)
+    expect(stripBoilerplate(AGENT_FOOTER).text).toBe(AGENT_FOOTER);
+    expect(candidates(turn(AGENT_FOOTER))).toContain(decoy);
   });
 });

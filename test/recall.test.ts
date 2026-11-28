@@ -287,6 +287,32 @@ describe("cues — boilerplate, rarity, and the two subject rules", () => {
       gone(text, "task-notification", "b0000001", "toolu_", "output-file", "/tmp/tasks", "completed</status>", "subagent_tokens", "worktree", "This agent stopped");
     });
 
+    test("a task's result keeps its own words, even ones shaped like the bookkeeping", () => {
+      const result = "The suite ran: <status>failing</status> on two files. <note>Zephyrine says retry after lunch.</note>";
+      const { text } = stripBoilerplate(taskNotification("Zephyrine's survey finished", result));
+      expect(text).toContain("<status>failing</status> on two files.");
+      expect(text).toContain("<note>Zephyrine says retry after lunch.</note>");
+      gone(text, "b0000001", "/tmp/tasks", "completed</status>", "This agent stopped");
+    });
+
+    test("linear on unclosed openers: 100 KB of task-notification openers strips in well under the quadratic time", () => {
+      const adversarial = "<task-notification>x ".repeat(5000);
+      expect(adversarial.length).toBeGreaterThanOrEqual(100_000);
+      const t0 = performance.now();
+      const { text } = stripBoilerplate(adversarial);
+      const ms = performance.now() - t0;
+      expect(text).toBe(adversarial);
+      expect(ms).toBeLessThan(80);
+    });
+
+    test("fails open, strictly: a person's own hand-back line, or a typed closing tag before a line that only starts like the footer, is kept", () => {
+      const own = "[Subagent hand-back] is what I call the report it sends me.";
+      expect(stripBoilerplate(own).text).toBe(own);
+      const startsLike = 'That "other Claude session" is an agent working inside this same session, I think, but which one?';
+      const typed = `I pasted </agent-message> here.\n${startsLike}`;
+      expect(stripBoilerplate(typed).text).toContain(startsLike);
+    });
+
     test("fails open: a lone mention, a footer with no closing tag before it, or a hand-back line in prose is left as it is", () => {
       // The footer is only the host's when it follows the closing tag.
       expect(stripBoilerplate(PEER_FOOTER).text).toBe(PEER_FOOTER);

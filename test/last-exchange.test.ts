@@ -768,6 +768,20 @@ describe("review of #392: host text is never the owner's words", () => {
     expect(ownerWords(`Typed first.\n\n${handBackPrompt("PEERWORDS report.")}`)).toBe("Typed first.");
     expect(ownerWords(`Typed first.\n\n${midTurnPeerReminder("PEERWORDS do the south bed.")}`)).toBe("Typed first.");
   });
+  test("a tag the owner mentions inside a sentence, or one that runs across lines, leaves the owner's paragraph quoted", () => {
+    expect(ownerWords('Why does <agent-message from="a1"> show up in my log?')).toContain("show up in my log?");
+    expect(ownerWords("Why does <cross-session-message from-name=\"x\"> show up in my log?")).toContain("show up in my log?");
+    expect(ownerWords('Odd line:\n<agent-message\nfrom="a1"> came through split.')).toContain("came through split.");
+    // As the host writes it, at the start of a line, the frame still cuts: no peer body is the owner's.
+    expect(ownerWords('Typed first.\n\n<cross-session-message from="uds:/tmp/socks/1.sock" from-name="peer-one" from-mode="prompting">\nPEERWORDS south bed')).toBe("Typed first.");
+  });
+  test("linear on unclosed wrappers: 100 KB of hand-back openers reads in well under the quadratic time", () => {
+    const adversarial = '<agent-message from="a1">x\n'.repeat(4000);
+    expect(adversarial.length).toBeGreaterThanOrEqual(100_000);
+    const t0 = performance.now();
+    ownerWords(adversarial);
+    expect(performance.now() - t0).toBeLessThan(80);
+  });
   test("typed words with a peer's mid-turn message glued on in an id-attributed reminder: the line quotes only the typed words", async () => {
     await check((s) => s.add(typed(`Lime the north bed before the rain.\n\n${midTurnPeerReminder("PEERWORDS do the south bed.")}`), said("Limed.")).stop(at(9, 5)), "Lime the north bed before the rain.");
   });
