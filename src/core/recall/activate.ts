@@ -56,8 +56,8 @@ import { TUNABLES as PHYSICS, belowReach, curveSal, salArm, softenedFeeling, str
 import type { FeelingRow, Hit, ProseDoc, Store } from "../store/index.js";
 import { askedNames, feelingTokens, isFeelingFrameWord, readFeelingAsk, stampCores } from "./feeling-ask.js";
 import type { FeelingAskInput } from "./feeling-ask.js";
-import { feelingValence, feltDay, reachExempt, rowToPhysics, stemTerm, tokenize } from "../store/index.js";
-import { buildCues, informativeness } from "./cues.js";
+import { feelingValence, feltDay, reachExempt, rowToPhysics, stemTerm } from "../store/index.js";
+import { buildCues, cueScanTokens, informativeness } from "./cues.js";
 import type { Cue } from "./cues.js";
 import type { RecallTunables, SemanticPath, SemanticTuning } from "./tunables.js";
 import { semanticTuning } from "./tunables.js";
@@ -647,12 +647,12 @@ export function activate(
     return false;
   };
   const seenTok = new Set<string>();
-  for (const tok of tokenize(input.text)) {
-    if (tok.length < t.MIN_CUE_LENGTH || seenTok.has(tok)) continue;
+  // Which words get a rarity at all: the head of the turn, and on a long one
+  // with the switch on its tail too (`cues.ts#cueScanTokens`, 2026-11-28).
+  for (const tok of cueScanTokens(input.text, t)) {
     seenTok.add(tok);
     searchTokens.push(tok);
     addForm(tok);
-    if (searchTokens.length >= t.MAX_CUES * 3) break;
   }
   for (const tok of input.carried ?? []) {
     if (tok.length < t.MIN_CUE_LENGTH || seenTok.has(tok)) continue;

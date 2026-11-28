@@ -324,6 +324,58 @@ export interface CueInput {
 }
 
 /**
+ * THE CUE SCAN (2026-11-28, long-prompt stage 2 step 2): the turn's distinct
+ * surface words (`MIN_CUE_LENGTH`+) whose rarity is measured. `buildCues` gives
+ * a word with no measured rarity no weight, so a word outside the scan can
+ * never be a cue, however rare. Pure; `activate` asks the index for these.
+ *
+ *   - off (`CUE_SCAN_LONG` false), or a text of `CUE_SCAN_LONG_CHARS` chars or
+ *     fewer: the first `MAX_CUES * 3` distinct words, in order (the scan since
+ *     v2's first recall, byte for byte).
+ *   - on and longer: the first `CUE_SCAN_HEAD` distinct words, then the last
+ *     `CUE_SCAN_TAIL` distinct words not already in the head, found walking back
+ *     from the end and returned in text order. A text with no more distinct
+ *     words than head plus tail gives them all; head and tail never overlap.
+ *
+ * `text` is the stripped turn text, so the threshold counts what is left once
+ * the host's framing is cut.
+ */
+export function cueScanTokens(text: string, t: Pick<RecallTunables, "MIN_CUE_LENGTH" | "MAX_CUES" | "CUE_SCAN_LONG" | "CUE_SCAN_LONG_CHARS" | "CUE_SCAN_HEAD" | "CUE_SCAN_TAIL">): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  if (!t.CUE_SCAN_LONG || text.length <= t.CUE_SCAN_LONG_CHARS) {
+    for (const tok of tokenize(text)) {
+      if (tok.length < t.MIN_CUE_LENGTH || seen.has(tok)) continue;
+      seen.add(tok);
+      out.push(tok);
+      if (out.length >= t.MAX_CUES * 3) break;
+    }
+    return out;
+  }
+  const head = Math.max(0, t.CUE_SCAN_HEAD);
+  const tail = Math.max(0, t.CUE_SCAN_TAIL);
+  const toks = tokenize(text);
+  let i = 0;
+  for (; i < toks.length && out.length < head; i++) {
+    const tok = toks[i] as string;
+    if (tok.length < t.MIN_CUE_LENGTH || seen.has(tok)) continue;
+    seen.add(tok);
+    out.push(tok);
+  }
+  if (tail === 0) return out;
+  // Walking back from the end to where the head stopped: a word's LAST place decides whether it is in the tail.
+  const back: string[] = [];
+  for (let j = toks.length - 1; j >= i && back.length < tail; j--) {
+    const tok = toks[j] as string;
+    if (tok.length < t.MIN_CUE_LENGTH || seen.has(tok)) continue;
+    seen.add(tok);
+    back.push(tok);
+  }
+  for (let k = back.length - 1; k >= 0; k--) out.push(back[k] as string);
+  return out;
+}
+
+/**
  * Turn text -> weighted cues. Pure: every corpus statistic it needs arrives in
  * `CueInput`, so this function is testable without a store and cannot smuggle in
  * an I/O call on the hot path.
