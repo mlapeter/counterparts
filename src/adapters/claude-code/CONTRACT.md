@@ -214,6 +214,13 @@ person types while the model is working is written as an `attachment` (`queued_c
 since 2026-09-24 (#213) this reader reads it as a typed turn where it stands
 (`INTERFACE-GAPS.md` §14, which keeps one ask open: a capture cursor that survives
 inserted turns).
+**Only `user`, `assistant` and untyped lines are turns (2026-11-28,
+`transcript.ts#isTurnEntry`, held lightly).** Any other line that carries a role —
+`api-request-blob`, the host's copy of each message it sends the model (seen from 2.1.308) — is
+read for nothing: no text, no tool call, no recall lookup, no model. It still HOLDS the
+places the old reading gave it, as empty `plumbing` turns, because the capture cursor is an
+index into this list and a session part-captured before the change must resume between the
+same two real turns. The places go only with a cursor migration (a store change).
 **Outputs** — an injected context block or the empty string; appended spans; the
 end-of-session ask; a detached worker spawn; capability reports (injection ceiling,
 execution ceiling, socket lifetime); delivery and stand-down telemetry. (A `credential`

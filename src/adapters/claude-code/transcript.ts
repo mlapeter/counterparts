@@ -525,6 +525,14 @@ export interface TranscriptRead {
    * with a readable time. A sidechain's line is not this conversation's.
    */
   readonly compactedAt?: number;
+  /**
+   * LINES READ FOR NOTHING, by their own `type` (2026-11-28, `isTurnEntry`):
+   * every line that carried a role but is not a kind this reader takes turns
+   * from, counted once per line, over the whole file (so each boundary row
+   * carries the session's running total). Absent when there were none. Types and
+   * counts only, never text.
+   */
+  readonly held?: Readonly<Record<string, number>>;
 }
 
 /**
@@ -565,6 +573,53 @@ function isEntry(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/**
+ * The held types known to be safe to hold: a copy of what the model was sent,
+ * nothing the person or the model said only there (measured, NOTES
+ * 2026-11-28). Any OTHER held type is logged at each capture and named by
+ * doctor, because a host that began writing the person's prompts under a new
+ * type would otherwise capture nothing and say so nowhere.
+ */
+export const KNOWN_HELD_TYPES: readonly string[] = ["api-request-blob"];
+
+/** The name a held line is counted under: its `type`, or a stand-in for a non-string one. */
+export function heldTypeOf(entry: Record<string, unknown>): string {
+  const type = entry["type"];
+  // `,` and `=` would break the boundary row's `type=n` pairs (`lifecycle.ts#heldField`).
+  return typeof type === "string" ? type.slice(0, 80).replace(/[,=]/g, "_") : "(not a string)";
+}
+
+/**
+ * THE ENTRY TYPES WHOSE MESSAGE IS A TURN (2026-11-28): `user`, `assistant`,
+ * and a line with no `type` at all (older files and hand-made fixtures). An
+ * allow-list, not a deny-list of the one type found: a host that adds a new
+ * kind of line carrying a `message.role` must not have it read as somebody
+ * speaking.
+ *
+ * The one found: `api-request-blob`, seen from host 2.1.308 (first on the
+ * measuring machine 2026-10-27; absent from files last written by 2.1.299 or
+ * earlier — 2.1.300–2.1.307 were never seen). Each holds one message of a request the host
+ * sent to the model, content-addressed by `hash` and listed by the next
+ * `api-request` line's `tail` — so it is a COPY of what the model was shown:
+ * the person's and the model's turns again, plus the host's own renderings
+ * (system reminders, `Tool loaded.`, image stand-ins) that never stand as a
+ * turn of their own. Read as turns they put duplicates and host text into the
+ * span buffer and doubled tool calls and recall expansions.
+ *
+ * Such a line is HELD, not skipped: the cursor a session's capture keeps is an
+ * index into this turn list (`spans.ts#capture` slices at it), and every file
+ * written since then interleaves these lines with real turns. Dropping their
+ * turns would shrink the list under a cursor written by the old reading, and
+ * the next turns would be skipped. So each keeps the places it took — empty
+ * `plumbing` turns, which enter nothing — and the list's length and every real
+ * turn's index are what they were. A cursor migration could retire the places;
+ * that is a store change, not taken here.
+ */
+export function isTurnEntry(entry: Record<string, unknown>): boolean {
+  const type = entry["type"];
+  return type === undefined || type === "user" || type === "assistant";
+}
+
 /** Exported so the parse is testable without a file (and it is the whole rule). */
 export function parseTranscript(raw: string): TranscriptRead {
   const turns: TranscriptTurn[] = [];
@@ -577,6 +632,7 @@ export function parseTranscript(raw: string): TranscriptRead {
   let pending: string[] = [];
   let model: string | undefined;
   let compactedAt: number | undefined;
+  const held: Record<string, number> = Object.create(null) as Record<string, number>;
   for (const line of raw.split("\n")) {
     if (line.trim().length === 0) continue;
     let entry: Record<string, unknown>;
@@ -620,11 +676,18 @@ export function parseTranscript(raw: string): TranscriptRead {
     const message = entry["message"] as Record<string, unknown> | undefined;
     const role = (message?.["role"] ?? entry["role"]) as unknown;
     if (role !== "user" && role !== "assistant") continue;
+    // A LINE OF A KIND THIS READER DOES NOT KNOW holds its places and says
+    // nothing (`isTurnEntry`, 2026-11-28).
+    const isHeld = !isTurnEntry(entry);
+    if (isHeld) {
+      const kind = heldTypeOf(entry);
+      held[kind] = (held[kind] ?? 0) + 1;
+    }
     const content = message?.["content"] ?? entry["content"];
     const author = entryAuthor(entry, role);
     // Which model answered: the newest real assistant entry wins, so a
     // mid-session /model switch shows up at the next read.
-    if (role === "assistant" && author !== "host" && entry["isSidechain"] !== true) {
+    if (!isHeld && role === "assistant" && author !== "host" && entry["isSidechain"] !== true) {
       const said = message?.["model"];
       if (typeof said === "string" && said.length > 0) model = said;
     }
@@ -647,6 +710,16 @@ export function parseTranscript(raw: string): TranscriptRead {
       pending = [];
     }
     ordinal += 1;
+    if (isHeld) {
+      // One empty `plumbing` place for each turn the old reading emitted here:
+      // same count, same order, so a cursor written before the change still
+      // points between the same two real turns. No text, no calls, no recall.
+      for (const piece of pieces) {
+        if (piece.text.trim().length === 0) continue;
+        turns.push({ role, text: "", source: "plumbing", entry: ordinal });
+      }
+      continue;
+    }
     for (const piece of pieces) {
       // A recall call is the assistant's turn, kept as EVIDENCE beside the
       // turn list rather than in it (see `Expansion`). Only the assistant
@@ -672,6 +745,7 @@ export function parseTranscript(raw: string): TranscriptRead {
     toolCalls,
     ...(model === undefined ? {} : { model }),
     ...(compactedAt === undefined ? {} : { compactedAt }),
+    ...(Object.keys(held).length === 0 ? {} : { held }),
   };
 }
 
