@@ -16,8 +16,13 @@
  *             writes work/replay-body.jsonl, which `report --body` reads)
  *             with --as NAME, `whole` only, on the baseline's turns (pinned by seq),
  *             into work/replay-NAME.jsonl: a strip change measured against the baseline
+ *             --tunables JSON sets recall tunables (keys this build has; others refuse);
+ *             --short (with --as) replays a fixed sample of 1,000 short turns instead
  *   report    reproduction, the rated denominator and the variant overlaps
  *             (with --as NAME, NAME's rows beside the baseline's)
+ *   scanreport --as NAME [--against base] [--short]: NAME beside another --as run on
+ *             the same turns (rated shown, lost/gained, changed turns, new unrated
+ *             ids, kept-cue positions, call ms); stage 2 step 2's cue-scan read
  *   framing   the share of kept cue terms the host's peer frame takes (counts only)
  *   handread  the PRIVATE hand-read sheet (writes the path given by --out)
  *
@@ -38,7 +43,7 @@ import { openStaticEmbedder } from "../../src/adapters/claude-code/embed-client.
 import { startedByHost } from "../../src/adapters/claude-code/transcript.js";
 import { stemTerm, type Store } from "../../src/core/store/index.js";
 import { analyseCues, keptTerms, scanCues, tokensWithOffsets } from "./cues.js";
-import { withTunables, type RecallTunables } from "../../src/core/recall/tunables.js";
+import { TUNABLES as RECALL_TUNABLES, withTunables, type RecallTunables } from "../../src/core/recall/tunables.js";
 import { readStoreData, type DecisionRow, type StoreData } from "./data.js";
 import { locateTranscripts, readTranscript, type PromptEntry } from "./transcripts.js";
 import { wrapBornBefore } from "./born-before.js";
@@ -98,6 +103,7 @@ function quantile(xs: number[], q: number): number {
 const TUNABLE_OVERRIDES: Partial<RecallTunables> = argv.includes("--tunables")
   ? (JSON.parse(arg("tunables"), (_k, v) => (v === "Infinity" ? Infinity : v)) as Partial<RecallTunables>)
   : {};
+for (const k of Object.keys(TUNABLE_OVERRIDES)) if (!(k in RECALL_TUNABLES)) throw new Error(`--tunables: ${k} is not a recall tunable on this build`);
 const RECALL_T = withTunables(TUNABLE_OVERRIDES);
 
 function openCopy(): { cp: Counterpart; store: Store } {
@@ -412,7 +418,7 @@ function laneOf(v: { cue: number; semantic: number; hops: number; via?: string; 
   return parts.length === 0 ? "other" : parts.join("+");
 }
 interface ReplayRow {
-  /** With `--as`: the kept cue terms under the run's tunables, their first char, the words scanned, and the scan's ms (`cues.ts#scanCues`). */
+  /** With `--as`: the kept cue terms, their first char (`cues.ts#scanCues`), the call's unrounded ms; `scanned`/`scanMs` only in runs made on the experiment branch. */
   kept?: string[];
   keptAt?: number[];
   scanned?: number;
@@ -526,7 +532,7 @@ function replay(): void {
       if (AS !== null) {
         const callMs = performance.now() - t0;
         const sc = scanCues(store, variantText(text, v), RECALL_T);
-        Object.assign(row, { kept: sc.kept, keptAt: sc.firstAt, scanned: sc.scanned, scanMs: sc.ms, callMs });
+        Object.assign(row, { kept: sc.kept, keptAt: sc.firstAt, callMs });
       }
       out.push(JSON.stringify(row));
     }
@@ -820,7 +826,7 @@ function scanreport(): void {
   const base = new Map(readJsonl<ReplayRow>(join(workDir, `replay-${SHORT ? "short-" : ""}${AGAINST}.jsonl`)).map((r) => [r.seq, r]));
   let good = 0, goodTotal = 0, zero = 0, zeroTotal = 0, goodCand = 0, zeroCand = 0, changed = 0, newUnrated = 0, newShown = 0, shownTotal = 0;
   let keptTotal = 0, past750 = 0, pastHalf = 0, turnsPast750 = 0, keptSame = 0, bothSame = 0, sizeCand = 0;
-  let followLong = 0, followLongDiffer = 0;
+  let followLong = 0, followLongDiffer = 0, keptCompared = 0;
   const lostGood = new Map<string, number>(), gainedGood = new Map<string, number>();
   const groupKind = (a: Aligned | undefined): string => (a === undefined ? "unknown" : a.startedBy === "unattended" ? "unattended" : startedKind(a).startsWith("typed") ? "person" : "host");
   const scanMs: number[] = [], baseScanMs: number[] = [], callMs: number[] = [], baseCallMs: number[] = [], scanned: number[] = [];
@@ -867,7 +873,8 @@ function scanreport(): void {
     newUnrated += fresh.filter((id) => !rated.has(id)).length;
     shownTotal += r.shown.length;
     sizeCand += r.candidates.length;
-    const sameKept = JSON.stringify(r.kept) === JSON.stringify(b.kept);
+    const sameKept = r.kept !== undefined && b.kept !== undefined && JSON.stringify(r.kept) === JSON.stringify(b.kept);
+    if (r.kept !== undefined && b.kept !== undefined) keptCompared += 1;
     if (sameKept) keptSame += 1;
     if (sameKept && JSON.stringify(r.shown) === JSON.stringify(b.shown) && JSON.stringify(r.candidates) === JSON.stringify(b.candidates)) bothSame += 1;
     const len = r.len;
@@ -892,7 +899,8 @@ function scanreport(): void {
       const prev = turnsBySession.get(a.session)?.get(a.turn - 1);
       if (prev !== undefined && long.has(prev)) {
         followLong += 1;
-        if (mineLong.get(prev) !== baseLong.get(prev)) followLongDiffer += 1;
+        const m = mineLong.get(prev), o = baseLong.get(prev);
+        if (m !== undefined && o !== undefined && m !== "null" && m !== o) followLongDiffer += 1;
       }
     }
   }
@@ -901,7 +909,7 @@ function scanreport(): void {
   console.log(`  shown ${shownTotal} (cand ${sizeCand}); rated-2/3 shown ${good}/${goodTotal} (cand ${goodCand}); rated-0 shown ${zero}/${zeroTotal} (cand ${zeroCand})`);
   console.log(`  rated-2/3 shown lost against ${AGAINST} ${JSON.stringify(Object.fromEntries(lostGood))}, gained ${JSON.stringify(Object.fromEntries(gainedGood))}`);
   console.log(`  turns whose shown set changed ${changed}; shown ids new against ${AGAINST} ${newShown}, of them unrated on that turn ${newUnrated}`);
-  console.log(`  kept cue terms ${keptTotal}: first seen at char 750+ ${past750} (on ${turnsPast750} turns), in the second half ${pastHalf}; turns with kept cues identical ${keptSame}, kept + candidates + shown identical ${bothSame}`);
+  console.log(`  kept cue terms ${keptTotal}: first seen at char 750+ ${past750} (on ${turnsPast750} turns), in the second half ${pastHalf}; turns with kept cues identical ${keptSame} of ${keptCompared} with both recorded, kept + candidates + shown identical ${bothSame}`);
   if (scanned.length > 0) console.log(`  words scanned ${q(scanned)}`);
   if (scanMs.length > 0) console.log(`  scan ms ${q(scanMs)}; ${AGAINST} ${baseScanMs.length > 0 ? q(baseScanMs) : "-"}`);
   if (callMs.length > 0) console.log(`  call ms ${q(callMs)}; ${AGAINST} ${baseCallMs.length > 0 ? q(baseCallMs) : "-"}`);
@@ -916,4 +924,4 @@ else if (command === "describe") describe();
 else if (command === "replay") replay();
 else if (command === "report") report();
 else if (command === "handread") handread();
-else console.log("commands: join | describe | replay | report | handread (see the header)");
+else console.log("commands: join | describe | replay | report | scanreport | framing | handread (see the header)");

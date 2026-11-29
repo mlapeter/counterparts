@@ -53,23 +53,6 @@ export interface RecallTunables {
   MIN_CUE_LENGTH: number;
   /** Cap on distinct cue tokens taken from one turn — a latency bound. CAL. */
   MAX_CUES: number;
-  /**
-   * THE CUE SCAN OF A LONG TURN (2026-11-28, long-prompt stage 2 step 2): which
-   * of a turn's distinct words get their rarity measured, and so may become one
-   * of the `MAX_CUES` (`cues.ts#cueScanTokens`). Off, or on a turn whose
-   * stripped text is `CUE_SCAN_LONG_CHARS` chars or shorter, the scan is the
-   * first `MAX_CUES * 3` distinct words, as before; on a long prompt that ends
-   * around char 750, so a request in its later lines can never be a cue. On and
-   * past the threshold, it is the first `CUE_SCAN_HEAD` distinct words and the
-   * last `CUE_SCAN_TAIL` others; rarity then picks the `MAX_CUES` as always.
-   * Head plus tail bounds the rarity lookup (one grouped count per word). CAL.
-   */
-  CUE_SCAN_LONG: boolean;
-  CUE_SCAN_LONG_CHARS: number;
-  CUE_SCAN_HEAD: number;
-  CUE_SCAN_TAIL: number;
-  /** On a long turn, how many of the old scan's own picks are always kept; the rest of `MAX_CUES` go to rarity over the whole scan (`cues.ts#buildScannedCues`). 0: rarity picks freely. CAL. */
-  CUE_SCAN_HEAD_KEPT: number;
   /** Docs fetched per cue token. A postings bound and NOTHING else: it used to
    *  double as the df ceiling for rarity weighting, which meant rarity stopped
    *  being measured once a store held more than this many documents carrying a
@@ -643,12 +626,6 @@ export interface RecallTunables {
 export const TUNABLES: RecallTunables = {
   MIN_CUE_LENGTH: 3,
   MAX_CUES: 24,
-  // Measured on a copy of the owner's store, 726 long turns (recall NOTES, 2026-11-28, "the cue scan").
-  CUE_SCAN_LONG: false,
-  CUE_SCAN_LONG_CHARS: 2000,
-  CUE_SCAN_HEAD: 72,
-  CUE_SCAN_TAIL: 72,
-  CUE_SCAN_HEAD_KEPT: 0,
   PER_CUE_FETCH: 24,
   // Decided by b2, 2026-10-10, lightly held. Why: it shifts what recall shows on small stores (new users: 2 → 0 footnotes at 40 memories); Lane 0 is meant to change speed, not behaviour. Re-enable after a recall-bench run on a store copy, with a minimum store size.
   CUE_FETCH_MIN_IDF: 0,

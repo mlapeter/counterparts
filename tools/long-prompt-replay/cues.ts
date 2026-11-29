@@ -15,7 +15,7 @@
  * turn, not a drifted replica). `whole` is the same rule with no window, for
  * comparison only.
  */
-import { buildCues, buildScannedCues, cueScanTokens, type Cue } from "../../src/core/recall/cues.js";
+import { buildCues, type Cue } from "../../src/core/recall/cues.js";
 import { TUNABLES as RECALL_TUNABLES, type RecallTunables } from "../../src/core/recall/tunables.js";
 import { stemTerm, tokenize } from "../../src/core/store/index.js";
 import type { Store } from "../../src/core/store/index.js";
@@ -102,38 +102,16 @@ export function analyseCues(store: Store, text: string, t: RecallTunables = RECA
 }
 
 /**
- * The kept cues under the SHIPPED scan rule for the given tunables
- * (`recall/cues.ts#cueScanTokens`, the function `activate` calls, 2026-11-28),
- * each kept term's first char offset, and the time the scan, the rarity lookup
- * and `buildCues` took together (ms, unrounded): the part of a turn the scan's
- * size drives. Minus the ambiguity discount (the alias map) and carried words,
- * which a fresh replay session has none of.
+ * The kept cues of a turn on the shipped path (`analyseCues`' window, the top
+ * `MAX_CUES`) and each kept term's first char offset, for `scanreport`. The
+ * window here is the shipped one whatever `--tunables` says: master has no
+ * other scan. The candidate scans of stage 2 step 2 (2026-11-28) lived on the
+ * branch `exp/recall-cue-scan-candidates`, where this read the candidate rule.
  */
-export function scanCues(store: Store, text: string, t: RecallTunables): { kept: string[]; firstAt: number[]; scanned: number; ms: number } {
-  const t0 = performance.now();
-  const forms = new Map<string, string[]>();
-  for (const tok of cueScanTokens(text, t)) {
-    const key = stemTerm(tok);
-    const f = forms.get(key) ?? [];
-    if (!f.includes(tok)) f.push(tok);
-    forms.set(key, f);
-  }
-  const storeSize = store.countMemories({ archived: false });
-  const wordNorm = (w: string): number | null => (store as unknown as { wordNorm?: (w: string) => number | null }).wordNorm?.(w) ?? null;
-  const cues = buildScannedCues({ text, carried: [], storeSize, df: dfFor(store, forms), term: stemTerm, wordNorm }, t);
-  const ms = performance.now() - t0;
-  const first = new Map<string, number>();
-  for (const { tok, at } of tokensWithOffsets(text)) {
-    if (tok.length < t.MIN_CUE_LENGTH) continue;
-    const key = stemTerm(tok);
-    if (!first.has(key)) first.set(key, at);
-  }
-  const kept: string[] = [];
-  for (const c of cues) {
-    const term = stemTerm(c.token);
-    if (term.length > 0 && !kept.includes(term)) kept.push(term);
-  }
-  return { kept, firstAt: kept.map((k) => first.get(k) ?? -1), scanned: forms.size, ms };
+export function scanCues(store: Store, text: string, t: RecallTunables): { kept: string[]; firstAt: number[] } {
+  const a = analyseCues(store, text, t);
+  const kept = keptTerms(a, "kept");
+  return { kept, firstAt: kept.map((k) => a.firstAt.get(k) ?? -1) };
 }
 
 /** The kept cues as recorded terms are written (`recall/index.ts#cueWordsOf`, minus the ambiguity drop, which needs the alias map). */
