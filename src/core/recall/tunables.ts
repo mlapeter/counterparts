@@ -68,6 +68,8 @@ export interface RecallTunables {
   CUE_SCAN_LONG_CHARS: number;
   CUE_SCAN_HEAD: number;
   CUE_SCAN_TAIL: number;
+  /** On a long turn, how many of the old scan's own picks are always kept; the rest of `MAX_CUES` go to rarity over the whole scan (`cues.ts#buildScannedCues`). 0: rarity picks freely. CAL. */
+  CUE_SCAN_HEAD_KEPT: number;
   /** Docs fetched per cue token. A postings bound and NOTHING else: it used to
    *  double as the df ceiling for rarity weighting, which meant rarity stopped
    *  being measured once a store held more than this many documents carrying a
@@ -646,6 +648,7 @@ export const TUNABLES: RecallTunables = {
   CUE_SCAN_LONG_CHARS: 2000,
   CUE_SCAN_HEAD: 72,
   CUE_SCAN_TAIL: 72,
+  CUE_SCAN_HEAD_KEPT: 0,
   PER_CUE_FETCH: 24,
   // Decided by b2, 2026-10-10, lightly held. Why: it shifts what recall shows on small stores (new users: 2 → 0 footnotes at 40 memories); Lane 0 is meant to change speed, not behaviour. Re-enable after a recall-bench run on a store copy, with a minimum store size.
   CUE_FETCH_MIN_IDF: 0,

@@ -15,7 +15,7 @@
  * turn, not a drifted replica). `whole` is the same rule with no window, for
  * comparison only.
  */
-import { buildCues, cueScanTokens, type Cue } from "../../src/core/recall/cues.js";
+import { buildCues, buildScannedCues, cueScanTokens, type Cue } from "../../src/core/recall/cues.js";
 import { TUNABLES as RECALL_TUNABLES, type RecallTunables } from "../../src/core/recall/tunables.js";
 import { stemTerm, tokenize } from "../../src/core/store/index.js";
 import type { Store } from "../../src/core/store/index.js";
@@ -120,7 +120,7 @@ export function scanCues(store: Store, text: string, t: RecallTunables): { kept:
   }
   const storeSize = store.countMemories({ archived: false });
   const wordNorm = (w: string): number | null => (store as unknown as { wordNorm?: (w: string) => number | null }).wordNorm?.(w) ?? null;
-  const cues = buildCues({ text, carried: [], storeSize, df: dfFor(store, forms), term: stemTerm, wordNorm }, t);
+  const cues = buildScannedCues({ text, carried: [], storeSize, df: dfFor(store, forms), term: stemTerm, wordNorm }, t);
   const ms = performance.now() - t0;
   const first = new Map<string, number>();
   for (const { tok, at } of tokensWithOffsets(text)) {

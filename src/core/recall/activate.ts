@@ -57,7 +57,7 @@ import type { FeelingRow, Hit, ProseDoc, Store } from "../store/index.js";
 import { askedNames, feelingTokens, isFeelingFrameWord, readFeelingAsk, stampCores } from "./feeling-ask.js";
 import type { FeelingAskInput } from "./feeling-ask.js";
 import { feelingValence, feltDay, reachExempt, rowToPhysics, stemTerm } from "../store/index.js";
-import { buildCues, cueScanTokens, informativeness } from "./cues.js";
+import { buildScannedCues, cueScanTokens, informativeness } from "./cues.js";
 import type { Cue } from "./cues.js";
 import type { RecallTunables, SemanticPath, SemanticTuning } from "./tunables.js";
 import { semanticTuning } from "./tunables.js";
@@ -689,7 +689,7 @@ export function activate(
     if (n !== undefined) df.set(key, n);
   }
 
-  const cues = buildCues(
+  const cues = buildScannedCues(
     {
       text: input.text,
       carried: input.carried ?? [],

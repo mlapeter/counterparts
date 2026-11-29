@@ -821,6 +821,8 @@ function scanreport(): void {
   let good = 0, goodTotal = 0, zero = 0, zeroTotal = 0, goodCand = 0, zeroCand = 0, changed = 0, newUnrated = 0, newShown = 0, shownTotal = 0;
   let keptTotal = 0, past750 = 0, pastHalf = 0, turnsPast750 = 0, keptSame = 0, bothSame = 0, sizeCand = 0;
   let followLong = 0, followLongDiffer = 0;
+  const lostGood = new Map<string, number>(), gainedGood = new Map<string, number>();
+  const groupKind = (a: Aligned | undefined): string => (a === undefined ? "unknown" : a.startedBy === "unattended" ? "unattended" : startedKind(a).startsWith("typed") ? "person" : "host");
   const scanMs: number[] = [], baseScanMs: number[] = [], callMs: number[] = [], baseCallMs: number[] = [], scanned: number[] = [];
   const long = new Set(readJsonl<ReplayRow>(replayPath).map((r) => r.seq));
   // For the carry hole: the LONG runs of both, whose kept cues a following short turn would carry live.
@@ -849,6 +851,13 @@ function scanreport(): void {
         if (r.shown.includes(id)) zero += 1;
         if (r.candidates.includes(id)) zeroCand += 1;
       }
+    }
+    const grp = groupKind(aligned.get(r.seq));
+    for (const [id, sc] of rated) {
+      if (sc < 2) continue;
+      const was = b.shown.includes(id), now = r.shown.includes(id);
+      if (was && !now) lostGood.set(grp, (lostGood.get(grp) ?? 0) + 1);
+      if (!was && now) gainedGood.set(grp, (gainedGood.get(grp) ?? 0) + 1);
     }
     const bs = new Set(b.shown);
     const fresh = r.shown.filter((id) => !bs.has(id));
@@ -890,6 +899,7 @@ function scanreport(): void {
   const q = (xs: number[]): string => `p50 ${quantile(xs, 0.5).toFixed(1)} p99 ${quantile(xs, 0.99).toFixed(1)} max ${Math.max(...xs).toFixed(1)}`;
   console.log(`SCAN ${AS} against ${AGAINST}${SHORT ? " (short sample)" : ""}: turns ${mine.length}`);
   console.log(`  shown ${shownTotal} (cand ${sizeCand}); rated-2/3 shown ${good}/${goodTotal} (cand ${goodCand}); rated-0 shown ${zero}/${zeroTotal} (cand ${zeroCand})`);
+  console.log(`  rated-2/3 shown lost against ${AGAINST} ${JSON.stringify(Object.fromEntries(lostGood))}, gained ${JSON.stringify(Object.fromEntries(gainedGood))}`);
   console.log(`  turns whose shown set changed ${changed}; shown ids new against ${AGAINST} ${newShown}, of them unrated on that turn ${newUnrated}`);
   console.log(`  kept cue terms ${keptTotal}: first seen at char 750+ ${past750} (on ${turnsPast750} turns), in the second half ${pastHalf}; turns with kept cues identical ${keptSame}, kept + candidates + shown identical ${bothSame}`);
   if (scanned.length > 0) console.log(`  words scanned ${q(scanned)}`);

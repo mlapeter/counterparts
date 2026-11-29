@@ -343,7 +343,7 @@ export interface CueInput {
 export function cueScanTokens(text: string, t: Pick<RecallTunables, "MIN_CUE_LENGTH" | "MAX_CUES" | "CUE_SCAN_LONG" | "CUE_SCAN_LONG_CHARS" | "CUE_SCAN_HEAD" | "CUE_SCAN_TAIL">): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  if (!t.CUE_SCAN_LONG || text.length <= t.CUE_SCAN_LONG_CHARS) {
+  if (!cueScanIsLong(text, t)) {
     for (const tok of tokenize(text)) {
       if (tok.length < t.MIN_CUE_LENGTH || seen.has(tok)) continue;
       seen.add(tok);
@@ -373,6 +373,37 @@ export function cueScanTokens(text: string, t: Pick<RecallTunables, "MIN_CUE_LEN
   }
   for (let k = back.length - 1; k >= 0; k--) out.push(back[k] as string);
   return out;
+}
+
+/** Whether the long-turn scan applies to this (stripped) text. */
+export function cueScanIsLong(text: string, t: Pick<RecallTunables, "CUE_SCAN_LONG" | "CUE_SCAN_LONG_CHARS">): boolean {
+  return t.CUE_SCAN_LONG && text.length > t.CUE_SCAN_LONG_CHARS;
+}
+
+/**
+ * The kept cues of a turn whose rarity was measured over `cueScanTokens`.
+ * `buildCues` as always, except on a long turn with `CUE_SCAN_HEAD_KEPT` above
+ * 0: the head's own top `CUE_SCAN_HEAD_KEPT` (the cues the old 72-word scan
+ * would have kept, carried words included) stay, and only the remaining
+ * `MAX_CUES - CUE_SCAN_HEAD_KEPT` slots go to the heaviest of everything else
+ * scanned. 0: rarity picks freely over the whole scan.
+ */
+export function buildScannedCues(input: CueInput, t: RecallTunables): Cue[] {
+  const keep = Math.min(t.MAX_CUES, Math.max(0, t.CUE_SCAN_HEAD_KEPT));
+  if (keep === 0 || !cueScanIsLong(input.text, t)) return buildCues(input, t);
+  const termOf = input.term ?? ((tok: string): string => tok);
+  const headKeys = new Set([...cueScanTokens(input.text, { ...t, CUE_SCAN_LONG: false }), ...(input.carried ?? [])].map(termOf));
+  const headDf = new Map([...input.df].filter(([k]) => headKeys.has(k)));
+  const kept = buildCues({ ...input, df: headDf }, t).slice(0, keep);
+  // One cue per index term in either list (`buildCues` never repeats one), so the term is the key.
+  const taken = new Set(kept.map((c) => termOf(c.token)));
+  for (const c of buildCues(input, { ...t, MAX_CUES: Number.MAX_SAFE_INTEGER })) {
+    if (kept.length >= t.MAX_CUES) break;
+    if (taken.has(termOf(c.token))) continue;
+    taken.add(termOf(c.token));
+    kept.push(c);
+  }
+  return kept.sort((a, b) => b.weight - a.weight || (a.token < b.token ? -1 : 1));
 }
 
 /**
