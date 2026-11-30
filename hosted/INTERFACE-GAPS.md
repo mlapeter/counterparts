@@ -121,9 +121,9 @@
     `sidecar.exit` then `sidecar.start`, with no back-off, and the control database replicated while no store database
     existed. The never-opened store then caused no failure on restore. In production (seen 2026-11-29/30) it does
     make one Litestream WARN a minute, `timeout waiting for db initialization`, listing every never-opened store:
-    compaction can't start on a file that isn't there, and moves on. Harmless, and in RUNBOOK §5 ("First boot checks"), step 5.
-    Leaving such stores out of the configuration would silence it, at the cost of a sidecar reload at each first
-    open and a window where the first writes aren't replicated; not done.
+    compaction can't start on a file that isn't there, and moves on. No store with data goes unreplicated, but the
+    30 s of one-second retries it causes cost R2 LIST requests (NOTES 2026-11-30). In RUNBOOK §5 ("First boot
+    checks"), step 5.
 
 ## Low, named so they are decisions
 

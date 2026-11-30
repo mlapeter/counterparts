@@ -190,13 +190,13 @@ the domain on Cloudflare.
    SSE-C key). These lines reach the log since the build with `logging.stderr`: before it, Litestream wrote them to
    stdout, which the sidecar drops, so `/readyz` showed only that the process ran.
 
-   **Expected, and not a failure: `level=WARN msg="timeout waiting for db initialization" … level=1 dbs="[…]"`**,
-   about once a minute (several at once after a reload), naming one `…/store/counterparts.sqlite` for each store
+   **Expected, and not a failure: `level=WARN msg="timeout waiting for db initialization" … dbs="[…]"`**,
+   about once a minute at `level=1` (and on their own schedules at levels 2, 3 and 9; several at once after a reload), naming one `…/store/counterparts.sqlite` for each store
    signed up and never opened. Such a store has no database file yet, so Litestream 0.5.17 can't learn its page size
-   and its compaction monitor gives up on it after 30 s, each round; every other database still compacts and
-   uploads in that same round. The store stays in the configuration on purpose (backup.ts `config()`), so its first
+   and its compaction monitor retries for 30 s and gives up on it, each round; every other database still compacts
+   and uploads in that same round (the retries do cost R2 LIST requests: hosted/NOTES.md, 2026-11-30). The store stays in the configuration on purpose (backup.ts `config()`), so its first
    write is replicated without a reload: when the person first connects, the file appears and the path drops off
-   the list. The count should match the never-opened stores (`signups`). **Don't follow the line's hint** ("try
+   the list. The count should match the stores signed up and never connected. **Don't follow the line's hint** ("try
    removing -litestream directory and restarting"): there is no such directory here, and removing a store's
    `litestream-meta/` costs it its replication position. It is worth a look only when the list names a store whose
    `/data/tenants/<id>/store/counterparts.sqlite` exists. Seen 2026-11-29/30: 7 named, all 7 never opened, no file,

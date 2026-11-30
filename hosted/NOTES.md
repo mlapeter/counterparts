@@ -720,13 +720,19 @@ The journal's two asks after #834 (Mike approved 11-16).
 ## 2026-11-30 — Litestream's "timeout waiting for db initialization" is the never-opened stores
 
 Production logs `level=WARN msg="timeout waiting for db initialization" system=store level=1 dbs="[…]"` about once
-a minute. Litestream 0.5.17's `Store.monitorCompactionLevel` skips a database whose page size isn't known
-(`CompactDB` → `DBNotReadyError`; `DB.init` returns early while the file doesn't exist), retries every second for
-`DefaultDBInitTimeout` (30 s) and then warns with the list; the other databases compact in the same loop, and
-`MaxLTXFileInfo` is cached after its first remote call, so the retries cost no R2 requests. `config()` keeps a
-never-opened store in on purpose (its first write replicates without a reload), so each one is named. Checked
-read-only on 11-30: the 7 named were exactly the 7 never-opened stores (no file, no objects, sealed key present);
-a store signed up and opened that day was an 8th for a few minutes, then dropped off and replicated. All 9 opened
-stores: bucket TXID equal to local, WAL last written when Litestream last wrote its LTX, a snapshot (level 9) for
-all but the one opened that day; control databases current; no other WARN or ERROR in about 43 hours. Left as it
-is; the runbook says what the line means and not to follow its hint.
+a minute (and at levels 2, 3 and 9 on their own schedules). Litestream 0.5.17's `Store.monitorCompactionLevel` skips
+a database whose page size isn't known (`CompactDB` → `DBNotReadyError`; `DB.init` returns early while the file
+doesn't exist), retries the WHOLE level every second for `DefaultDBInitTimeout` (30 s), then warns with the list.
+`config()` keeps a never-opened store in on purpose (its first write replicates without a reload), so each one is
+named. Checked read-only on 11-30: the 7 named were exactly the 7 never-opened stores (no file, no objects, sealed
+key present). All 9 opened stores: bucket TXID equal to local, WAL last written when Litestream last wrote its LTX,
+a snapshot (level 9) for all but the one opened that day; control databases current; no other WARN or ERROR in
+about 43 hours. So no store with data was missing a backup.
+
+**Not free, though (read from the source, an estimate):** each retry pass calls `CompactDB` for every ready
+database too. For an idle one whose newest destination-level file spans more than one TXID
+(`srcInfo.MaxTXID > dstInfo.MinTXID`), that falls through to `Compactor.Compact`, whose `LTXFiles` is one R2
+`ListObjectsV2` (Class A) that finds nothing. On 11-30 that was 2 of 11 replicas at level 1 and 9 at level 2: about
+31 passes a minute at level 1 instead of 2, and 30 per five minutes at level 2 instead of 1, so roughly 170k extra
+LISTs a day (~5M a month), growing with opened stores, for as long as one never-opened store exists. R2's Class A
+graph is the check.
