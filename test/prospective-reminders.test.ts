@@ -499,6 +499,17 @@ describe("Counterpart.recallForTurn spends the fires it surfaced", () => {
     expect(c.store.prospectiveFor(id)[0]?.fires).toBe(1);
   });
 
+  test("the footnote reaches the hook's context under the OQ4 step-2 header (2026-11-30)", () => {
+    const { c, id } = counterpartWithDate("2026-09-04");
+    const out = c.recallForTurn({ sessionId: "s-oq4", text: NOTHING }, { at: "2026-09-04" });
+    expect(out.decision.footnotes).toContain(id);
+    const lines = out.injection.split("\n");
+    const at = lines.indexOf("Quietly available (may be relevant; expand an id with recall before citing one):");
+    expect(at).toBeGreaterThan(-1);
+    expect(lines.slice(at + 1).some((l) => l.startsWith("- ") && l.includes(`[${id}]`))).toBe(true);
+    expect(out.injection).not.toContain("ignorable");
+  });
+
   test("the cap holds across lived days: FIRES_PER_WINDOW fires, then silence", () => {
     const { c, id } = counterpartWithDate("2026-09-04");
     const dates = ["2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05"];

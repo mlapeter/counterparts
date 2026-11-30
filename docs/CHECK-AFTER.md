@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| The footnote header, OQ4 step 2: "Quietly available (may be relevant; expand an id with recall before citing one):" in place of "(ignorable; …)", a two-week measured experiment | 2026-11-30 (#878) | ~2026-12-14, after the release carrying it has run a week+: `probe-oq4` expand rate, footnote hit rate, footnote rating mix | [below](#the-footnote-header-oq4-step-2) |
 | Noticing at a Stop (noticing v1, PR #864): after letters, pages or documents read, or a letter or post sent, with no `remember` after them, an attended Stop adds one counts-only line pointing at `remember` | 0.4.0, 11-26 (#864) | ~5 days of use after the install: the Noticing line in `counterparts mechanisms` | [below](#noticing-at-a-stop-noticing-v1) |
 | The night's page writers (PR #824): a line still ahead whose day has come says what became of it where a memory tells, or is set down (`AHEAD_PASSED_RULE`); a host's `PAGE_ROOM_BYTES` is the room the writers are told; after an empty yesterday, day's end is about the last day lived that no night closed, at most 7 days back (`NIGHT_LOOKBACK_DAYS`) | 0.4.0, 11-26 (#824, merged 11-13) | ~2026-11-18 on the live store: "ahead" lines after the thing happened, past-tense story lines unchurned, and a night after a skipped day about the day before the gap | [below](#the-nights-page-writers-pr-824) |
 | The wake as its reader read it (WK3): "shown earlier" only for a telling in this session's context, else the items by title and id (up to 5); the night's own line drops sentences the page or day's end already tell, and is a clause the second morning running; overdue is its own count with its oldest date; a handoff whose lead waits on the owner with nothing since sinks, and one past a week nothing refers to isn't listed; Elsewhere lines say when and what; "Last said" quotes a whole first sentence; "under way" never over a journaled dream; the head names the session | 0.3.53, 11-09 (WK3, #792) | ~7 lived days after install (dated reminder set at merge): a week of wakes read by a fresh session against the brief's six points (`~/counterparts-notes/2026-11-09-briefs/WK3-wake-feedback.md`), and the delivered size against ~8.6 KB | [below](#the-wake-as-its-reader-read-it-wk3) |
@@ -139,6 +140,31 @@ vs 14 days, Group 4 association; **10-19 the five overdue ones**: catch-up cost 
 reflection/dream child context (peak 127.5k of ~150k, creeping up from 114k: watch), verbatim trial (keep; barely
 exercised), Group 2/2b (fine, except head wins and the slot detector above), ongoing (head wins as above; the era's
 effect on archives folds into the late-October forgetting check). Details: `~/counterparts-notes/2026-10-19-overdue-checks.md`.
+
+## The footnote header, OQ4 step 2
+
+2026-11-30, Mike's go, a two-week measured experiment. The footnote header (`recall/render.ts#FRAMING.footnoteHeader`)
+moves from step 1, "Quietly available (ignorable; expand an id with recall before citing one):", to step 2, "Quietly
+available (may be relevant; expand an id with recall before citing one):". Why: the quiet tier carries nearly all
+the useful ambient recall, so "ignorable" is untrue of it; the expand-before-citing clause stays whole. The reasons
+are in the comment above the constants and in recall NOTES under the same date.
+
+**Baseline** (`counterparts probe-oq4` on Mike's store at 0.4.0): 3.0% of footnotes expanded in the same session;
+boundary hit rate footnotes 1.9%, loud 4.1%.
+
+**Check, ~2026-12-14**, once the release carrying it has run a week or more. Split by build (`recall.decision` and
+`recall.credit` carry `build`), not by date alone.
+- `counterparts probe-oq4`: the same-session expand rate against 3.0%; the footnote hit rate against 1.9% (loud
+  against 4.1%, as a control).
+- The footnote rating mix: ratings 0/1/2/3 on footnoted ids over the build's days against the two weeks before it
+  (the probe's Ratings table).
+- Read a few sessions where a footnote shaped a reply: was the id expanded before it was cited?
+
+**What would change it.** Reverse to step 1 if the expand rate rises with no rise in ratings of 2-3 (the word
+invites lookups that don't pay off), or if a model cites a footnote from its title without expanding it. Settles
+when read and keep / reverse is decided.
+
+**How to revert:** in `render.ts`, set `FRAMING.footnoteHeader` back to `FOOTNOTE_HEADER_STEP_1`.
 
 ## Noticing at a Stop (noticing v1)
 
