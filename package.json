@@ -38,7 +38,7 @@
   },
   "counterparts": {
     "updates": {
-      "tellBelow": null,
+      "tellBelow": "0.4.1",
       "urgentBelow": null,
       "tellBehind": 3,
       "plugin": true
