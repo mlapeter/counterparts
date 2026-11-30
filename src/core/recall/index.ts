@@ -48,7 +48,9 @@ import { NO_MOOD, currentMood } from "./mood.js";
 import { ASKED_KIND, askedCueRef, boundTurnCues, loadCueTrained, loadGateState, loadTurnCues, saveCueTrained, saveGateState, saveTurnCues, turnCueRecord, turnCueRef } from "./session.js";
 import type { GateRecordInput } from "../store/index.js";
 import type { CueWord, GateState, SemanticSource } from "./session.js";
-import { beliefLine, render } from "./render.js";
+import { FOOTNOTE_HEADER_STEP_1, beliefLine, render } from "./render.js";
+import { armOf } from "./arms.js";
+import type { TurnArms } from "./arms.js";
 import type { BeliefLine } from "./render.js";
 import { headOf, standingOf, unsettledCompetition } from "./standing.js";
 import type { RenderResult, Resolve, Resolved } from "./render.js";
@@ -304,6 +306,13 @@ export interface Turn {
    * only. Absent, or `BELIEFS_IN_RECALL` off: no slot, and the turn is what it was.
    */
   beliefs?: BeliefsFn;
+  /**
+   * THE SESSION'S ARMS (2026-11-30, `arms.ts`): which side of each armed
+   * change this session runs, and the old arms' "would have" tally. Ambient
+   * only — set by `Counterpart#recallForTurn` on a store that opted in.
+   * Absent: every change runs "new", the shipped default.
+   */
+  arms?: TurnArms;
 }
 
 /** One belief the lookup offers the slot (lane E). Reads only. */
@@ -1027,6 +1036,8 @@ export class Recall {
         gistBytes: this.tunables.GIST_BYTES,
         titleBytes: this.tunables.FOOTNOTE_TITLE_BYTES,
         pressureRatio: this.tunables.BUDGET_PRESSURE,
+        // OQ4's arm (`arms.ts`): the old arm's sessions keep step 1's header.
+        ...(armOf(turn.arms, "oq4-header") === "old" ? { footnoteHeader: FOOTNOTE_HEADER_STEP_1 } : {}),
       },
       resolve,
     );

@@ -190,6 +190,9 @@ export interface RenderInput {
   readonly gistBytes: number;
   readonly titleBytes: number;
   readonly pressureRatio: number;
+  /** The footnote block's header; absent: `FRAMING.footnoteHeader`. A session
+   *  arm (`arms.ts`, "oq4-header") hands step 1's here on its old arm. */
+  readonly footnoteHeader?: string;
 }
 
 export interface TrimEvent {
@@ -293,7 +296,7 @@ function compose(
     }
   }
   if (footnotes.length > 0) {
-    lines.push("", FRAMING.footnoteHeader);
+    lines.push("", input.footnoteHeader ?? FRAMING.footnoteHeader);
     // Pointers with short titles, NEVER bodies (§9 OUTPUTS).
     for (const id of footnotes) {
       const r = resolve(id);

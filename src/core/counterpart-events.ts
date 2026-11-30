@@ -2,6 +2,7 @@
 import { TERMINAL_ARCHIVE_LATCHES } from "./associate/index.js";
 import { whyShown } from "./recall/index.js";
 import type { CandidateVerdict, RecallDecision } from "./recall/index.js";
+import type { TurnArms } from "./recall/arms.js";
 import type { ProposalSource } from "./remember/index.js";
 import type {
   EncodeResult,
@@ -1080,9 +1081,14 @@ function round4(x: number): number {
  */
 export function recallDecisionRecord(
   d: RecallDecision,
-  ctx: { date: string | null },
+  ctx: { date: string | null; arms?: TurnArms },
 ): Record<string, unknown> {
   const surfaceSet = {
+    // SESSION ARMS (2026-11-30, `recall/arms.ts`): the session's side of each
+    // armed change, on an opted-in store only; `armsWould` when an old arm
+    // kept a result the new would have changed. Absent: not written.
+    ...(ctx.arms === undefined ? {} : { arms: { ...ctx.arms.arms } }),
+    ...(ctx.arms === undefined || Object.keys(ctx.arms.would).length === 0 ? {} : { armsWould: { ...ctx.arms.would } }),
     // The raw session id, as `gate.chunk` records it and as `gate_session` has
     // keyed its rows since SEAMS item B: hashing here would buy no privacy the
     // same store does not already give away, and would cost the join between a
