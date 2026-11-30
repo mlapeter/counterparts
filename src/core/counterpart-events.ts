@@ -975,6 +975,12 @@ export const RECALL_DECISION_FIELDS = [
   // Added the way `echoSkipped` was; `tools/parallel`'s hash moves with it.
   "journalAged",
   "journalCandidates",
+  // Session arms (2026-11-30, `recall/arms.ts`): which side of each armed
+  // change the session ran, and the old arms' "would have" tally. Undefined,
+  // so left out of the written row, on a store that did not opt in. Added the
+  // way `steps` was; `tools/parallel`'s hash moves with it.
+  "arms",
+  "armsWould",
 ] as const;
 
 export type SurfaceSetField = (typeof RECALL_DECISION_FIELDS)[number];
@@ -1084,11 +1090,6 @@ export function recallDecisionRecord(
   ctx: { date: string | null; arms?: TurnArms },
 ): Record<string, unknown> {
   const surfaceSet = {
-    // SESSION ARMS (2026-11-30, `recall/arms.ts`): the session's side of each
-    // armed change, on an opted-in store only; `armsWould` when an old arm
-    // kept a result the new would have changed. Absent: not written.
-    ...(ctx.arms === undefined ? {} : { arms: { ...ctx.arms.arms } }),
-    ...(ctx.arms === undefined || Object.keys(ctx.arms.would).length === 0 ? {} : { armsWould: { ...ctx.arms.would } }),
     // The raw session id, as `gate.chunk` records it and as `gate_session` has
     // keyed its rows since SEAMS item B: hashing here would buy no privacy the
     // same store does not already give away, and would cost the join between a
@@ -1153,6 +1154,12 @@ export function recallDecisionRecord(
     // AGED CHAPTERS AND THE JOURNAL'S SHARE (FD1 step 5): counts only.
     journalAged: d.journalAged,
     journalCandidates: d.journalCandidates,
+    // SESSION ARMS (2026-11-30, `recall/arms.ts`): the session's side of each
+    // armed change, on an opted-in store only; `armsWould` when an old arm
+    // kept a result the new would have changed. Undefined, so not written,
+    // otherwise: a store that did not opt in writes the row it always did.
+    arms: ctx.arms === undefined ? undefined : { ...ctx.arms.arms },
+    armsWould: ctx.arms === undefined || Object.keys(ctx.arms.would).length === 0 ? undefined : { ...ctx.arms.would },
   } satisfies Record<SurfaceSetField, unknown>;
   return surfaceSet;
 }

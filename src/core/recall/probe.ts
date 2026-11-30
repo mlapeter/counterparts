@@ -879,3 +879,102 @@ export function mergeRatings(reports: readonly RatingReport[]): RatingReport {
     .map(([date, d]) => ({ date, sessions: d.sessions, lanes: freeze(d.lanes) }));
   return { rows, unparseable, days, totals: freeze(totals), drewOnUnrated, usage, boundaries, before };
 }
+
+// ── by arm (2026-11-30; session arms, `arms.ts`) ──
+
+/** One arm's side of a change: the OQ4 numbers over its sessions alone. */
+export interface ArmSide {
+  readonly arm: string;
+  /** Sessions whose decision rows put them on this arm: the n. */
+  readonly sessions: number;
+  /** Every footnote this arm's sessions were handed (distinct per session). */
+  readonly footnotesDelivered: number;
+  /** Expanded in the same session, over measured days only (a credit row on
+   *  the day), as the main table counts it; `ratio` is over those days too. */
+  readonly footnotesExpanded: number;
+  readonly ratio: number | null;
+  /** Footnoted showings the boundaries scored, and how many a reply used. */
+  readonly hit: { readonly shown: number; readonly used: number };
+  /** Footnote-lane ratings: how many 0, 1, 2 and 3. */
+  readonly ratings: readonly [number, number, number, number];
+}
+
+export interface ByArmReport {
+  readonly change: string;
+  /** "old" first, then "new", then anything else a row named; only arms some row named. */
+  readonly arms: ArmSide[];
+  /** Sessions with decision rows that carry no arm for this change (before the arm, or not opted in). */
+  readonly unarmed: number;
+  /** Sessions whose rows named two arms for the change (should not happen): left out. */
+  readonly mixed: number;
+}
+
+/**
+ * THE PROBE BY ARM: each session's arm for `change` read off its
+ * `recall.decision` rows (`arms`), then the OQ4 report and the ratings report
+ * over that arm's sessions' rows alone — the decision, credit, rated and
+ * lookup rows joined by session. Held rows only: a day the sweep rolled up
+ * kept no per-session arms (`SHORT_RETENTION_DAYS`, 30 lived days, outlasts an
+ * arm's two weeks). Pure, like the rest of this file.
+ */
+export function probeByArm(rows: readonly ProbeRow[], change: string): ByArmReport {
+  const armOf = new Map<string, string | null>();
+  const decided = new Set<string>();
+  for (const row of rows) {
+    if (row.name !== "recall.decision") continue;
+    const p = parsePayload(row);
+    const session = p !== null && typeof p["session"] === "string" ? p["session"] : null;
+    if (p === null || session === null) continue;
+    decided.add(session);
+    const arms = p["arms"];
+    const a = arms !== null && typeof arms === "object" && !Array.isArray(arms) ? (arms as Record<string, unknown>)[change] : undefined;
+    if (typeof a !== "string") continue;
+    const had = armOf.get(session);
+    armOf.set(session, had === undefined || had === a ? a : null);
+  }
+  const mixed = [...armOf.values()].filter((a) => a === null).length;
+  const unarmed = [...decided].filter((s) => !armOf.has(s)).length;
+  const names = [...new Set([...armOf.values()].filter((a): a is string => a !== null))].sort(
+    (x, y) => (x === "old" ? -1 : y === "old" ? 1 : x === "new" ? -1 : y === "new" ? 1 : x.localeCompare(y)),
+  );
+  const sessionOf = (row: ProbeRow): string | null => {
+    const p = parsePayload(row);
+    return p !== null && typeof p["session"] === "string" ? p["session"] : null;
+  };
+  const arms: ArmSide[] = names.map((name) => {
+    const ours = new Set([...armOf].filter(([, a]) => a === name).map(([s]) => s));
+    const mine = rows.filter((r) => {
+      const s = sessionOf(r);
+      return s !== null && ours.has(s);
+    });
+    const oq4 = probeOQ4(mine);
+    const rated = probeRatings(mine).totals.footnotes.scores;
+    return {
+      arm: name,
+      sessions: ours.size,
+      footnotesDelivered: oq4.sessions.reduce((n, x) => n + x.footnotesDelivered, 0),
+      footnotesExpanded: oq4.totals.footnotesExpanded,
+      ratio: oq4.totals.ratio,
+      hit: { shown: oq4.hits.shown.footnotes, used: oq4.hits.shown.footnotes - oq4.hits.unused.footnotes },
+      ratings: [rated[0], rated[1], rated[2], rated[3]],
+    };
+  });
+  return { change, arms, unarmed, mixed };
+}
+
+/** The by-arm table a console prints; nothing at all when no row named an arm for the change. */
+export function renderByArm(report: ByArmReport): string[] {
+  if (report.arms.length === 0) return [];
+  const pct = (n: number, of: number): string => (of === 0 ? "     -" : `${((n / of) * 100).toFixed(1)}%`.padStart(6));
+  const lines: string[] = [];
+  lines.push(`by arm — ${report.change} (session arms; held rows only)`);
+  lines.push("arm   sessions  footnotes  expanded  expanded%  hit(used/shown)  ratings 0/1/2/3   (expanded% over measured days, as above)");
+  for (const a of report.arms) {
+    lines.push(
+      `${a.arm.padEnd(5)} ${String(a.sessions).padStart(8)}  ${String(a.footnotesDelivered).padStart(9)}  ${String(a.footnotesExpanded).padStart(8)}  ${a.ratio === null ? "        -" : `${(a.ratio * 100).toFixed(1)}%`.padStart(9)}  ${`${String(a.hit.used)}/${String(a.hit.shown)} ${pct(a.hit.used, a.hit.shown)}`.padStart(15)}  ${a.ratings.join("/")}`,
+    );
+  }
+  if (report.unarmed > 0) lines.push(`${String(report.unarmed)} session(s) carry no arm for ${report.change} (before it began, or a store not opted in): left out`);
+  if (report.mixed > 0) lines.push(`${String(report.mixed)} session(s) named both arms: left out`);
+  return lines;
+}
