@@ -759,7 +759,7 @@ only. The steps, and what each proves:
 | Step | What it does | What it proves |
 | --- | --- | --- |
 | 0 | Reads production's deployed commit from GitHub's deployments (or `--sha`, or HEAD with `--local`), builds the image from a worktree at it, checks Litestream's version, empties the drill bucket, makes throwaway recovery keypairs P1 and P2 (`recovery-keygen`) | the drill runs what production runs |
-| 1-2 | Serves sealing to P1, two invites, two sign-ups through the emailed link; user 2 never connects | a store signed up and never opened doesn't upset Litestream (INTERFACE-GAPS §16) |
+| 1-2 | Serves sealing to P1, two invites, two sign-ups through the emailed link; user 2 never connects | a store signed up and never opened doesn't upset Litestream: only a WARN each minute (§5 step 5, INTERFACE-GAPS §16) |
 | 3 | OAuth as claude.ai does it (DCR, PKCE, Allow), `wake`, `remember` A | the real door |
 | 4 | Waits for the store and both control databases to replicate, by TXID | Litestream replicates to R2 |
 | 5 | A plain GET of every replica object; the store's own object with its key; every key object | SSE-C: nothing readable without the key; every key object `keys/<id>.sealed`, sealed to P1, holding no SSE-C key |
