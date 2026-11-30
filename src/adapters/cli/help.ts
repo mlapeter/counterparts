@@ -396,6 +396,10 @@ export const COMMAND_DETAIL: Record<string, readonly string[]> = {
     "date and lane, beside drewOn and the hit rate. Since 2026-10-19 (an",
     "experiment) the scores also count as use; doctor's Feedback loop line says",
     "what they did.",
+    "",
+    "With \"sessionArms\": true in the configuration (recall/arms.ts), a",
+    "measured change runs its old path in about half the sessions; a table by",
+    "arm follows for each one live: footnotes, expanded %, hit rate, ratings, n.",
   ],
   mechanisms: [
     "One line per memory mechanism: ● working this week, ◐ built but not firing,",
