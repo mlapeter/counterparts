@@ -716,3 +716,17 @@ The journal's two asks after #834 (Mike approved 11-16).
   least once: a claim not confirmed in 15 minutes is taken again; a second storage level at 90%. (6) A malformed
   operator variable warns and turns its feature off instead of refusing the start: with one replica a refused boot
   is an outage. (7) `ref=producthunt` is a tag, not `https://producthunt`.
+
+## 2026-11-30 — Litestream's "timeout waiting for db initialization" is the never-opened stores
+
+Production logs `level=WARN msg="timeout waiting for db initialization" system=store level=1 dbs="[…]"` about once
+a minute. Litestream 0.5.17's `Store.monitorCompactionLevel` skips a database whose page size isn't known
+(`CompactDB` → `DBNotReadyError`; `DB.init` returns early while the file doesn't exist), retries every second for
+`DefaultDBInitTimeout` (30 s) and then warns with the list; the other databases compact in the same loop, and
+`MaxLTXFileInfo` is cached after its first remote call, so the retries cost no R2 requests. `config()` keeps a
+never-opened store in on purpose (its first write replicates without a reload), so each one is named. Checked
+read-only on 11-30: the 7 named were exactly the 7 never-opened stores (no file, no objects, sealed key present);
+a store signed up and opened that day was an 8th for a few minutes, then dropped off and replicated. All 9 opened
+stores: bucket TXID equal to local, WAL last written when Litestream last wrote its LTX, a snapshot (level 9) for
+all but the one opened that day; control databases current; no other WARN or ERROR in about 43 hours. Left as it
+is; the runbook says what the line means and not to follow its hint.

@@ -190,6 +190,18 @@ the domain on Cloudflare.
    SSE-C key). These lines reach the log since the build with `logging.stderr`: before it, Litestream wrote them to
    stdout, which the sidecar drops, so `/readyz` showed only that the process ran.
 
+   **Expected, and not a failure: `level=WARN msg="timeout waiting for db initialization" … level=1 dbs="[…]"`**,
+   about once a minute (several at once after a reload), naming one `…/store/counterparts.sqlite` for each store
+   signed up and never opened. Such a store has no database file yet, so Litestream 0.5.17 can't learn its page size
+   and its compaction monitor gives up on it after 30 s, each round; every other database still compacts and
+   uploads in that same round. The store stays in the configuration on purpose (backup.ts `config()`), so its first
+   write is replicated without a reload: when the person first connects, the file appears and the path drops off
+   the list. The count should match the never-opened stores (`signups`). **Don't follow the line's hint** ("try
+   removing -litestream directory and restarting"): there is no such directory here, and removing a store's
+   `litestream-meta/` costs it its replication position. It is worth a look only when the list names a store whose
+   `/data/tenants/<id>/store/counterparts.sqlite` exists. Seen 2026-11-29/30: 7 named, all 7 never opened, no file,
+   nothing in the bucket; the 9 opened stores' bucket TXIDs equal their local ones.
+
 6. **Uploads land** (G3): 35 minutes or more after the deploy, the `/readyz` curl still says `backups: "ok"`, and the
    log has no `backup.uploads.stale` line. That is the real binary's TXID seen rising after a heartbeat; until this
    check passes once, the signal is proven only against the test stand-in (INTERFACE-GAPS §7).
