@@ -465,6 +465,15 @@ export interface AdapterConfig {
   readonly shares?: "on" | "off";
   readonly sharesPerWeek?: number;
   /**
+   * SESSION ARMS (2026-11-30, `core/recall/arms.ts`): `"sessionArms": true`
+   * opts this store into measured recall changes — each armed change runs its
+   * old path in about half the sessions, and the `recall.decision` row says
+   * which (`counterparts probe-oq4` reads by arm). Absent: every change runs
+   * its shipped path and the rows carry nothing new. The owner's store only.
+   * Read leniently and quietly: only `true` turns it on.
+   */
+  readonly sessionArms?: true;
+  /**
    * SETTINGS THIS BUILD NO LONGER READS, phrased for a person — e.g.
    * `"credentialsFile" is no longer used …`. Present only when the file named
    * one. A REPORT, not a stance: the setting was ignored and nothing else
@@ -534,6 +543,7 @@ export function loadConfig(raw: unknown): LoadedConfig {
     updateCheck?: false;
     shares?: "on" | "off";
     sharesPerWeek?: number;
+    sessionArms?: true;
     retired?: string[];
     timeZone?: string;
     timeZoneUnknown?: string;
@@ -737,6 +747,8 @@ export function loadConfig(raw: unknown): LoadedConfig {
   if (shares === "off" || shares === "on") out.shares = shares;
   const sharesPerWeek = rec["sharesPerWeek"];
   if (typeof sharesPerWeek === "number" && Number.isFinite(sharesPerWeek) && sharesPerWeek >= 0) out.sharesPerWeek = Math.floor(sharesPerWeek);
+  // SESSION ARMS (2026-11-30): lenient and quiet; only `true` opts in.
+  if (rec["sessionArms"] === true) out.sessionArms = true;
   const identity = rec["identity"];
   if (identity !== undefined) {
     const i = identity as Record<string, unknown>;

@@ -2085,3 +2085,35 @@ recall (the loud tier fires on a small share of turns); the expand-before-citing
 Steps 0 and 1 stay exported. The one reader of the block's text, the sidebar's `feed.ts`, matches the shared
 "Quietly available" prefix, so transcripts under any step still read as the footnote lane. Baseline, reversal rule
 and the ~12-14 read: the comment above the constants and `docs/CHECK-AFTER.md`.
+
+## 2026-11-30 — Session arms: several recall changes measured at once, each against its own control
+
+`arms.ts` (Mike's go, designed with the reviewer seat). A change that is armed runs its old path in about half
+the sessions of a store that opted in, and its new path in the rest; the `recall.decision` row carries the
+session's side (`arms: {"oq4-header": "old"}`), and `counterparts probe-oq4` prints a by-arm table under the
+ratings (footnotes delivered, expanded %, footnote hit rate, the 0/1/2/3 rating mix, n). The side is the low bit
+of sha256(change NUL session), so a session keeps one side for its life and two changes split the same sessions
+independently. No calendar holds: two changes can ship in one release and still be read apart.
+
+- **Opt-in per store.** `"sessionArms": true` in the host configuration (`adapters/config.ts`, read leniently and
+  quietly; only `true` turns it on). Without it every change runs "new", the shipped default, and the rows carry
+  nothing new. Only the owner's store opts in. A session whose id is not a known one is never armed.
+- **How to add an arm.** One entry in `ARMS` (name, start, END, description). In the code, branch on
+  `armOf(turn.arms, "<name>")`: "old" keeps today's path, "new" is the change. A change to how ONE footnote or
+  line is drawn uses `armedChoice(turn.arms, name, current, changed)`: the old arm keeps the current result and
+  counts a "would" when the change would have moved it, the way noticing counts `would` beside `nudged`; the row
+  then carries `armsWould: {name: n}`. `probeByArm` reads any arm by name; the console prints every live one.
+- **The end-date rule.** Past its end an arm resolves to "new" for everybody and is no longer recorded, so late
+  sessions don't pad the new side. `test/session-arms.test.ts` fails once an arm is more than `ARM_GRACE_DAYS` (14)
+  past its end: read it, rule, then delete the entry and the losing path together. Don't rename a live arm and
+  don't change the hash while one is live (the test pins golden values).
+- **Night-side changes can't be split by session.** A dream, a reflection or a sweep acts on the whole store once
+  a night, not inside one session, so there is no session to hash. Those still need a before/after by build or
+  date, or a store-level switch.
+- **What the by-arm table reads.** Held rows only: a day the sweep rolled up keeps no per-session arms
+  (`SHORT_RETENTION_DAYS`, 30 lived days, outlasts a two-week arm). Sessions with no arm for the change (before it
+  began) are left out and counted. The hosted product and Desktop's server pass no opt-in and are never armed.
+
+First arm: `oq4-header` (old = `FOOTNOTE_HEADER_STEP_1`, new = `FOOTNOTE_HEADER_STEP_2`, 2026-11-30 to
+2026-12-14). The header reaches `render()` as `RenderInput.footnoteHeader`, so the sentinel's byte count is of
+the header actually rendered.

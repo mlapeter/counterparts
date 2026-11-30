@@ -1329,6 +1329,8 @@ export class Lifecycle implements HostLifecycle {
         // SO1 step 4's relevance lane: only a turn a person started may raise what
         // waits on them; the folder setting as the wake reads it.
         ...(opts.startedBy === "person" && input.nightRun !== true ? { attended: true, exportsFrom: this.chapterExports() } : {}),
+        // Session arms (`core/recall/arms.ts`): only a store whose configuration opted in.
+        ...(this.config.sessionArms === true ? { arms: true } : {}),
       },
     );
     const decision = result.decision;

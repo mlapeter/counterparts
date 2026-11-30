@@ -2,6 +2,7 @@
 import { TERMINAL_ARCHIVE_LATCHES } from "./associate/index.js";
 import { whyShown } from "./recall/index.js";
 import type { CandidateVerdict, RecallDecision } from "./recall/index.js";
+import type { TurnArms } from "./recall/arms.js";
 import type { ProposalSource } from "./remember/index.js";
 import type {
   EncodeResult,
@@ -974,6 +975,12 @@ export const RECALL_DECISION_FIELDS = [
   // Added the way `echoSkipped` was; `tools/parallel`'s hash moves with it.
   "journalAged",
   "journalCandidates",
+  // Session arms (2026-11-30, `recall/arms.ts`): which side of each armed
+  // change the session ran, and the old arms' "would have" tally. Undefined,
+  // so left out of the written row, on a store that did not opt in. Added the
+  // way `steps` was; `tools/parallel`'s hash moves with it.
+  "arms",
+  "armsWould",
 ] as const;
 
 export type SurfaceSetField = (typeof RECALL_DECISION_FIELDS)[number];
@@ -1080,7 +1087,7 @@ function round4(x: number): number {
  */
 export function recallDecisionRecord(
   d: RecallDecision,
-  ctx: { date: string | null },
+  ctx: { date: string | null; arms?: TurnArms },
 ): Record<string, unknown> {
   const surfaceSet = {
     // The raw session id, as `gate.chunk` records it and as `gate_session` has
@@ -1147,6 +1154,12 @@ export function recallDecisionRecord(
     // AGED CHAPTERS AND THE JOURNAL'S SHARE (FD1 step 5): counts only.
     journalAged: d.journalAged,
     journalCandidates: d.journalCandidates,
+    // SESSION ARMS (2026-11-30, `recall/arms.ts`): the session's side of each
+    // armed change, on an opted-in store only; `armsWould` when an old arm
+    // kept a result the new would have changed. Undefined, so not written,
+    // otherwise: a store that did not opt in writes the row it always did.
+    arms: ctx.arms === undefined ? undefined : { ...ctx.arms.arms },
+    armsWould: ctx.arms === undefined || Object.keys(ctx.arms.would).length === 0 ? undefined : { ...ctx.arms.would },
   } satisfies Record<SurfaceSetField, unknown>;
   return surfaceSet;
 }

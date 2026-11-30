@@ -1132,7 +1132,8 @@ describe("the surfacing decision is DURABLE — one row per turn, content-by-ref
       // The field NAMES are the schema `tools/parallel` hashes (§5 G12): a record
       // that grew or lost a field is a different surface set and must say so.
       // Plus `build`, the store's stamp on every payload (2026-10-22): provenance, not the surface set.
-      expect(Object.keys(row.payload)).toEqual([...surfaceSetFields(), "build"]);
+      // Less `arms`/`armsWould`: written only on a store that opted into session arms (`recall/arms.ts`).
+      expect(Object.keys(row.payload)).toEqual([...surfaceSetFields().filter((f) => f !== "arms" && f !== "armsWould"), "build"]);
       expect(row.ref).toBe("s1");
       expect(row.payload["session"]).toBe("s1");
       expect(row.payload["date"]).toBe("2026-01-02");

@@ -85,6 +85,8 @@ import {
   StepClock,
 } from "./recall/index.js";
 import { DREW_ON_MAX_PER_BOUNDARY, resolveReferences } from "./recall/reference.js";
+import { armsFor } from "./recall/arms.js";
+import type { TurnArms } from "./recall/arms.js";
 import type { ReferenceCandidate } from "./recall/reference.js";
 import type {
   CreditResult,
@@ -3229,6 +3231,10 @@ export class Counterpart {
       attended?: boolean;
       /** The host's folder setting as the wake reads it (`exportsFrom`), for where an item may come up. */
       exportsFrom?: (scope: string) => boolean;
+      /** SESSION ARMS (2026-11-30, `recall/arms.ts`): this store opted in
+       *  (`"sessionArms": true`). Absent or false: every change runs "new"
+       *  and the decision row carries no `arms`. */
+      arms?: boolean;
     } = {},
   ): RecallResult {
     // THE TEMPORAL CUES ARE COMPUTED HERE, not inside `composeTurn`, for one
@@ -3261,7 +3267,13 @@ export class Counterpart {
     clock.lap("place");
     const meant = this.withSemantic(withCues);
     clock.lap("embed");
-    const primed = this.withPrime(meant, opts.scope);
+    const prime = this.withPrime(meant, opts.scope);
+    // A session with no id to hash would put every such turn on one arm: none.
+    const turnArms =
+      opts.arms === true && prime.arms === undefined && isKnownSession(turn.sessionId)
+        ? armsFor(turn.sessionId, opts.at ?? this.store.today())
+        : null;
+    const primed: RecallTurn = turnArms === null ? prime : { ...prime, arms: turnArms };
     clock.lap("primeContext");
     // `retrieval.ts#recallTurn` in two steps, so the binding is timed apart.
     const composed = composeTurn(primed, {
@@ -3281,7 +3293,7 @@ export class Counterpart {
     const owedBytes = owed === null ? 0 : byteLength(`${owed.line}\n`);
     const room = (composed.budgetBytes ?? this.recall.budget()) - owedBytes;
     const result = this.recall.recall({ ...composed, budgetBytes: Math.max(0, room), clock });
-    this.recordDecision(result.decision, opts.at ?? null);
+    this.recordDecision(result.decision, opts.at ?? null, primed.arms);
     if (arrived !== null && opts.at !== undefined) this.spendArrivals(arrived, result.decision, opts.at);
     if (owed === null || room < 0) return result;
     // Shown only once the latch is this turn's: of two sessions racing, one raises it.
@@ -3833,7 +3845,7 @@ export class Counterpart {
    * second decision; and this is per-turn telemetry, which is exactly what the
    * log's existing retention window is for. No retention rule is added here.
    */
-  private recordDecision(d: RecallDecision, date: string | null): void {
+  private recordDecision(d: RecallDecision, date: string | null, arms?: TurnArms): void {
     let durable = !this.observer;
     if (durable) {
       // Guarded like `noteAdapterEvent`: a lock lost to the detached worker
@@ -3844,7 +3856,7 @@ export class Counterpart {
           name: RECALL_DECISION_EVENT,
           day: d.day,
           ref: d.sessionId,
-          payload: recallDecisionRecord(d, { date }),
+          payload: recallDecisionRecord(d, { date, ...(arms === undefined ? {} : { arms }) }),
         });
       } catch (err) {
         durable = false;

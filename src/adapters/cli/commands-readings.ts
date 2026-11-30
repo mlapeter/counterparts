@@ -4,7 +4,8 @@ import { isDay, localDate, localTime, resolveZone, startOfLocalDay, todayIn } fr
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { BOUNDARY_EVENT, MCP_RECALL_EVENT, RECALL_CREDIT_EVENT, RECALL_DECISION_EVENT, RECALL_RATED_EVENT } from "../../core/counterpart.js";
-import { PROBE_ROW_CEILING, mergeProbe, mergeRatings, probeOQ4, probeRatings, renderProbe, renderRatings } from "../../core/recall/probe.js";
+import { PROBE_ROW_CEILING, mergeProbe, mergeRatings, probeByArm, probeOQ4, probeRatings, renderByArm, renderProbe, renderRatings } from "../../core/recall/probe.js";
+import { ARMS } from "../../core/recall/arms.js";
 // `band` is imported rather than mirrored: the dashboard computes the live
 // band with this exact function, and two implementations of "which band is this
 // row in today" is how the two surfaces disagreed in the first place.
@@ -142,6 +143,14 @@ export function probeCommand(dir: string, io: Io, namedDir: boolean): number {
     const rated = [...rows, ...[...ratings, ...lookups].map((r) => ({ name: r.name, day: r.day, payload: r.payload }))];
     const rolledRatings = rolled.rows.flatMap((d) => (d.ratings === null ? [] : [d.ratings]));
     for (const line of renderRatings(mergeRatings([probeRatings(rated), ...rolledRatings]))) io.out(line);
+    // SESSION ARMS (2026-11-30, `recall/arms.ts`): each live arm's two sides,
+    // over held rows; printed only when some row carries the arm.
+    for (const a of ARMS) {
+      const lines = renderByArm(probeByArm(rated, a.name));
+      if (lines.length === 0) continue;
+      io.out("");
+      for (const line of lines) io.out(line);
+    }
     for (const [name, got] of [
       [RECALL_DECISION_EVENT, decisions.length],
       [RECALL_CREDIT_EVENT, credits.length],
