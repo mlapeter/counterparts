@@ -16,8 +16,13 @@
  *             writes work/replay-body.jsonl, which `report --body` reads)
  *             with --as NAME, `whole` only, on the baseline's turns (pinned by seq),
  *             into work/replay-NAME.jsonl: a strip change measured against the baseline
+ *             --tunables JSON sets recall tunables (keys this build has; others refuse);
+ *             --short (with --as) replays a fixed sample of 1,000 short turns instead
  *   report    reproduction, the rated denominator and the variant overlaps
  *             (with --as NAME, NAME's rows beside the baseline's)
+ *   scanreport --as NAME [--against base] [--short]: NAME beside another --as run on
+ *             the same turns (rated shown, lost/gained, changed turns, new unrated
+ *             ids, kept-cue positions, call ms); stage 2 step 2's cue-scan read
  *   framing   the share of kept cue terms the host's peer frame takes (counts only)
  *   handread  the PRIVATE hand-read sheet (writes the path given by --out)
  *
@@ -37,7 +42,8 @@ import { STRIPPERS, stripBoilerplate } from "../../src/core/recall/cues.js";
 import { openStaticEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { startedByHost } from "../../src/adapters/claude-code/transcript.js";
 import { stemTerm, type Store } from "../../src/core/store/index.js";
-import { analyseCues, keptTerms, tokensWithOffsets } from "./cues.js";
+import { analyseCues, keptTerms, scanCues, tokensWithOffsets } from "./cues.js";
+import { TUNABLES as RECALL_TUNABLES, withTunables, type RecallTunables } from "../../src/core/recall/tunables.js";
 import { readStoreData, type DecisionRow, type StoreData } from "./data.js";
 import { locateTranscripts, readTranscript, type PromptEntry } from "./transcripts.js";
 import { wrapBornBefore } from "./born-before.js";
@@ -89,9 +95,21 @@ function quantile(xs: number[], q: number): number {
 
 // ── the store copy, opened once ──────────────────────────────────────────────
 
+/**
+ * `--tunables JSON` (stage 2 step 2): recall tunables for the replay's
+ * Counterpart, e.g. '{"CUE_SCAN_LONG":true,"CUE_SCAN_HEAD":"Infinity"}'
+ * ("Infinity" reads as Infinity). Absent: the shipped defaults.
+ */
+const TUNABLE_OVERRIDES: Partial<RecallTunables> = argv.includes("--tunables")
+  ? (JSON.parse(arg("tunables"), (_k, v) => (v === "Infinity" ? Infinity : v)) as Partial<RecallTunables>)
+  : {};
+for (const k of Object.keys(TUNABLE_OVERRIDES)) if (!(k in RECALL_TUNABLES)) throw new Error(`--tunables: ${k} is not a recall tunable on this build`);
+const RECALL_T = withTunables(TUNABLE_OVERRIDES);
+
 function openCopy(): { cp: Counterpart; store: Store } {
   const emb = openStaticEmbedder({});
-  const cp = Counterpart.open({ dir: storeDir, observer: true, embed: emb.embed } as Parameters<typeof Counterpart.open>[0]);
+  const cp = Counterpart.open({ dir: storeDir, observer: true, embed: emb.embed, recallTunables: TUNABLE_OVERRIDES } as Parameters<typeof Counterpart.open>[0]);
+  if (Object.keys(TUNABLE_OVERRIDES).length > 0) console.log(`recall tunables set: ${JSON.stringify(TUNABLE_OVERRIDES)}`);
   const store = (cp as unknown as { store: Store }).store;
   const opened = resolve((store as unknown as { dir: string }).dir);
   console.log(`opened data dir: ${opened} (copy: ${opened === storeDir ? "yes" : "NO"}) observer: ${cp.observer}`);
@@ -130,8 +148,19 @@ const BODY = argv.includes("--body");
  */
 const AS = argv.includes("--as") ? arg("as") : null;
 if (AS !== null && !/^[a-z0-9-]+$/.test(AS)) throw new Error("--as takes a short lowercase name");
+/**
+ * `--short` (stage 2 step 2, with `--as NAME`): replay a FIXED SAMPLE of short
+ * aligned turns instead of the long ones, into `replay-short-NAME.jsonl`. The
+ * rule, fixed before any run: aligned turns whose text, stripped as now, is
+ * 2,000 chars or fewer and whose seq is not among the baseline's pinned long
+ * turns, ordered by FNV-1a of `session:turn`, the first 1,000.
+ */
+const SHORT = argv.includes("--short");
+const SHORT_SAMPLE = 1000;
 const replayPath = join(workDir, BODY ? "replay-body.jsonl" : "replay.jsonl");
-const asPath = AS === null ? null : join(workDir, `replay-${AS}.jsonl`);
+const asPath = AS === null ? null : join(workDir, `replay-${SHORT ? "short-" : ""}${AS}.jsonl`);
+/** `--against NAME`: the run a `scanreport` compares with (default `base`, current master's replay). */
+const AGAINST = argv.includes("--against") ? arg("against") : "base";
 function readJsonl<T>(path: string): T[] {
   return readFileSync(path, "utf8").split("\n").filter((l) => l.length > 0).map((l) => JSON.parse(l) as T);
 }
@@ -389,6 +418,12 @@ function laneOf(v: { cue: number; semantic: number; hops: number; via?: string; 
   return parts.length === 0 ? "other" : parts.join("+");
 }
 interface ReplayRow {
+  /** With `--as`: the kept cue terms, their first char (`cues.ts#scanCues`), the call's unrounded ms; `scanned`/`scanMs` only in runs made on the experiment branch. */
+  kept?: string[];
+  keptAt?: number[];
+  scanned?: number;
+  scanMs?: number;
+  callMs?: number;
   seq: number;
   session: string;
   turn: number;
@@ -448,7 +483,8 @@ function replay(): void {
   const data: StoreData = readStoreData(storeDir);
   const filter = wrapBornBefore(store, data.birthDay);
   const pinned = AS === null ? null : new Set(readJsonl<ReplayRow>(replayPath).map((r) => r.seq));
-  const rows = readJsonl<Aligned>(alignedPath).filter((r) => (pinned === null ? stripBoilerplate(r.text).text.length > LONG : pinned.has(r.seq)));
+  const rows = SHORT ? shortSample(pinned ?? new Set()) : readJsonl<Aligned>(alignedPath).filter((r) => (pinned === null ? stripBoilerplate(r.text).text.length > LONG : pinned.has(r.seq)));
+  if (SHORT && AS === null) throw new Error("--short needs --as NAME");
   const outPath = asPath ?? replayPath;
   const out: string[] = [];
   let n = 0;
@@ -493,6 +529,11 @@ function replay(): void {
         leakLanes: v === "whole-unfiltered" ? [] : d.verdicts.filter((x) => (data.birthDay.get(x.id) ?? Infinity) >= r.day).map((x) => `${laneOf(x)}${shown.includes(x.id) ? ":shown" : ""}`),
         ms: Math.round(performance.now() - t0),
       };
+      if (AS !== null) {
+        const callMs = performance.now() - t0;
+        const sc = scanCues(store, variantText(text, v), RECALL_T);
+        Object.assign(row, { kept: sc.kept, keptAt: sc.firstAt, callMs });
+      }
       out.push(JSON.stringify(row));
     }
     if ((out.length / runs.length) % 50 === 0) {
@@ -742,10 +783,145 @@ function framing(): void {
   console.log(`FRAMING ${rows.length} pinned long turns: kept cue terms before ${kept}, framing-only ${frameOnly} (${pct(frameOnly, kept)}); turns with any ${turnsWith} (per turn p50 ${quantile(perTurn, 0.5)}, p90 ${quantile(perTurn, 0.9)}); after the strip, turns where a frame string survives ${survived}`);
 }
 
+// ── the cue scan (stage 2 step 2) ────────────────────────────────────────────
+
+/** The short sample (rule in `SHORT`'s comment), in sample order. */
+function shortSample(pinnedLong: ReadonlySet<number>): Aligned[] {
+  return readJsonl<Aligned>(alignedPath)
+    .filter((a) => !pinnedLong.has(a.seq) && stripBoilerplate(a.text).text.length <= LONG)
+    .sort((a, b) => fnv(`${a.session}:${a.turn}`) - fnv(`${b.session}:${b.turn}`) || a.seq - b.seq)
+    .slice(0, SHORT_SAMPLE);
+}
+
+/** Ratings joined to the decision that showed the id (the rule in `report`): decision seq -> id -> score. */
+function ratedOnOf(data: StoreData): Map<number, Map<string, number>> {
+  const bySession = new Map<string, DecisionRow[]>();
+  for (const d of data.decisions) if (!d.observer) bySession.set(d.session, [...(bySession.get(d.session) ?? []), d]);
+  const out = new Map<number, Map<string, number>>();
+  for (const x of data.ratings) {
+    const cands = (bySession.get(x.session) ?? []).filter((d) => d.turn > x.since && d.turn <= x.turn && (d.footnotes.includes(x.id) || d.surfaced.includes(x.id)));
+    if (cands.length !== 1) continue;
+    const d = cands[0] as DecisionRow;
+    const m = out.get(d.seq) ?? new Map<string, number>();
+    m.set(x.id, x.score);
+    out.set(d.seq, m);
+  }
+  return out;
+}
+
+/**
+ * `scanreport --as NAME [--against base] [--short]`: NAME's replay beside the
+ * comparison run's, on the same turns. Counts only: rated-2/3 and rated-0 shown,
+ * turns whose shown set changed, shown ids new against the comparison and rated
+ * by nobody on that turn, kept cue terms first seen past char 750 and past the
+ * text's half, turns whose kept cues are identical, and the scan's and the
+ * call's ms. With --short, the short sample's files.
+ */
+function scanreport(): void {
+  if (AS === null) throw new Error("scanreport needs --as NAME");
+  const data = readStoreData(storeDir);
+  const ratedOn = ratedOnOf(data);
+  const aligned = new Map(readJsonl<Aligned>(alignedPath).map((a) => [a.seq, a]));
+  const mine = readJsonl<ReplayRow>(asPath as string);
+  const base = new Map(readJsonl<ReplayRow>(join(workDir, `replay-${SHORT ? "short-" : ""}${AGAINST}.jsonl`)).map((r) => [r.seq, r]));
+  let good = 0, goodTotal = 0, zero = 0, zeroTotal = 0, goodCand = 0, zeroCand = 0, changed = 0, newUnrated = 0, newShown = 0, shownTotal = 0;
+  let keptTotal = 0, past750 = 0, pastHalf = 0, turnsPast750 = 0, keptSame = 0, bothSame = 0, sizeCand = 0;
+  let followLong = 0, followLongDiffer = 0, keptCompared = 0;
+  const lostGood = new Map<string, number>(), gainedGood = new Map<string, number>();
+  const groupKind = (a: Aligned | undefined): string => (a === undefined ? "unknown" : a.startedBy === "unattended" ? "unattended" : startedKind(a).startsWith("typed") ? "person" : "host");
+  const scanMs: number[] = [], baseScanMs: number[] = [], callMs: number[] = [], baseCallMs: number[] = [], scanned: number[] = [];
+  const long = new Set(readJsonl<ReplayRow>(replayPath).map((r) => r.seq));
+  // For the carry hole: the LONG runs of both, whose kept cues a following short turn would carry live.
+  const keptLong = (name: string): Map<number, string> => {
+    const p = join(workDir, `replay-${name}.jsonl`);
+    return existsSync(p) ? new Map(readJsonl<ReplayRow>(p).map((r) => [r.seq, JSON.stringify(r.kept ?? null)])) : new Map();
+  };
+  const [mineLong, baseLong] = SHORT ? [keptLong(AS), keptLong(AGAINST)] : [new Map<number, string>(), new Map<number, string>()];
+  const turnsBySession = new Map<string, Map<number, number>>();
+  for (const a of aligned.values()) {
+    const m = turnsBySession.get(a.session) ?? new Map<number, number>();
+    m.set(a.turn, a.seq);
+    turnsBySession.set(a.session, m);
+  }
+  for (const r of mine) {
+    const b = base.get(r.seq);
+    if (b === undefined) continue;
+    const rated = ratedOn.get(r.seq) ?? new Map<string, number>();
+    for (const [id, sc] of rated) {
+      if (sc >= 2) {
+        goodTotal += 1;
+        if (r.shown.includes(id)) good += 1;
+        if (r.candidates.includes(id)) goodCand += 1;
+      } else if (sc === 0) {
+        zeroTotal += 1;
+        if (r.shown.includes(id)) zero += 1;
+        if (r.candidates.includes(id)) zeroCand += 1;
+      }
+    }
+    const grp = groupKind(aligned.get(r.seq));
+    for (const [id, sc] of rated) {
+      if (sc < 2) continue;
+      const was = b.shown.includes(id), now = r.shown.includes(id);
+      if (was && !now) lostGood.set(grp, (lostGood.get(grp) ?? 0) + 1);
+      if (!was && now) gainedGood.set(grp, (gainedGood.get(grp) ?? 0) + 1);
+    }
+    const bs = new Set(b.shown);
+    const fresh = r.shown.filter((id) => !bs.has(id));
+    const sameShown = fresh.length === 0 && b.shown.every((id) => r.shown.includes(id));
+    if (!sameShown) changed += 1;
+    newShown += fresh.length;
+    newUnrated += fresh.filter((id) => !rated.has(id)).length;
+    shownTotal += r.shown.length;
+    sizeCand += r.candidates.length;
+    const sameKept = r.kept !== undefined && b.kept !== undefined && JSON.stringify(r.kept) === JSON.stringify(b.kept);
+    if (r.kept !== undefined && b.kept !== undefined) keptCompared += 1;
+    if (sameKept) keptSame += 1;
+    if (sameKept && JSON.stringify(r.shown) === JSON.stringify(b.shown) && JSON.stringify(r.candidates) === JSON.stringify(b.candidates)) bothSame += 1;
+    const len = r.len;
+    let any = false;
+    for (const at of r.keptAt ?? []) {
+      keptTotal += 1;
+      if (at >= 750) {
+        past750 += 1;
+        any = true;
+      }
+      if (at >= len / 2) pastHalf += 1;
+    }
+    if (any) turnsPast750 += 1;
+    if (r.scanMs !== undefined) scanMs.push(r.scanMs);
+    if (b.scanMs !== undefined) baseScanMs.push(b.scanMs);
+    if (r.callMs !== undefined) callMs.push(r.callMs);
+    if (b.callMs !== undefined) baseCallMs.push(b.callMs);
+    if (r.scanned !== undefined) scanned.push(r.scanned);
+    // The carry hole: a short turn whose previous aligned turn in its session was a long one.
+    const a = aligned.get(r.seq);
+    if (SHORT && a !== undefined) {
+      const prev = turnsBySession.get(a.session)?.get(a.turn - 1);
+      if (prev !== undefined && long.has(prev)) {
+        followLong += 1;
+        const m = mineLong.get(prev), o = baseLong.get(prev);
+        if (m !== undefined && o !== undefined && m !== "null" && m !== o) followLongDiffer += 1;
+      }
+    }
+  }
+  const q = (xs: number[]): string => `p50 ${quantile(xs, 0.5).toFixed(1)} p99 ${quantile(xs, 0.99).toFixed(1)} max ${Math.max(...xs).toFixed(1)}`;
+  console.log(`SCAN ${AS} against ${AGAINST}${SHORT ? " (short sample)" : ""}: turns ${mine.length}`);
+  console.log(`  shown ${shownTotal} (cand ${sizeCand}); rated-2/3 shown ${good}/${goodTotal} (cand ${goodCand}); rated-0 shown ${zero}/${zeroTotal} (cand ${zeroCand})`);
+  console.log(`  rated-2/3 shown lost against ${AGAINST} ${JSON.stringify(Object.fromEntries(lostGood))}, gained ${JSON.stringify(Object.fromEntries(gainedGood))}`);
+  console.log(`  turns whose shown set changed ${changed}; shown ids new against ${AGAINST} ${newShown}, of them unrated on that turn ${newUnrated}`);
+  console.log(`  kept cue terms ${keptTotal}: first seen at char 750+ ${past750} (on ${turnsPast750} turns), in the second half ${pastHalf}; turns with kept cues identical ${keptSame} of ${keptCompared} with both recorded, kept + candidates + shown identical ${bothSame}`);
+  if (scanned.length > 0) console.log(`  words scanned ${q(scanned)}`);
+  if (scanMs.length > 0) console.log(`  scan ms ${q(scanMs)}; ${AGAINST} ${baseScanMs.length > 0 ? q(baseScanMs) : "-"}`);
+  if (callMs.length > 0) console.log(`  call ms ${q(callMs)}; ${AGAINST} ${baseCallMs.length > 0 ? q(baseCallMs) : "-"}`);
+  if (SHORT) console.log(`  short turns whose previous aligned turn was long: ${followLong} (of them, the long turn's kept cues differ between the runs on ${followLongDiffer}: live, those short turns would carry other words; not replayed)`);
+  data.close();
+}
+
 if (command === "join") join_();
+else if (command === "scanreport") scanreport();
 else if (command === "framing") framing();
 else if (command === "describe") describe();
 else if (command === "replay") replay();
 else if (command === "report") report();
 else if (command === "handread") handread();
-else console.log("commands: join | describe | replay | report | handread (see the header)");
+else console.log("commands: join | describe | replay | report | scanreport | framing | handread (see the header)");

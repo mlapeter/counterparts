@@ -101,6 +101,19 @@ export function analyseCues(store: Store, text: string, t: RecallTunables = RECA
   };
 }
 
+/**
+ * The kept cues of a turn on the shipped path (`analyseCues`' window, the top
+ * `MAX_CUES`) and each kept term's first char offset, for `scanreport`. The
+ * window here is the shipped one whatever `--tunables` says: master has no
+ * other scan. The candidate scans of stage 2 step 2 (2026-11-28) lived on the
+ * branch `exp/recall-cue-scan-candidates`, where this read the candidate rule.
+ */
+export function scanCues(store: Store, text: string, t: RecallTunables): { kept: string[]; firstAt: number[] } {
+  const a = analyseCues(store, text, t);
+  const kept = keptTerms(a, "kept");
+  return { kept, firstAt: kept.map((k) => a.firstAt.get(k) ?? -1) };
+}
+
 /** The kept cues as recorded terms are written (`recall/index.ts#cueWordsOf`, minus the ambiguity drop, which needs the alias map). */
 export function keptTerms(a: CueAnalysis, which: "kept" | "window" | "whole" = "kept"): string[] {
   const out: string[] = [];
