@@ -22,6 +22,8 @@
  */
 import { createHash } from "node:crypto";
 
+import { addDays } from "../time.js";
+
 export type Arm = "old" | "new";
 
 export interface ArmSpec {
@@ -50,10 +52,7 @@ export const ARMS: readonly ArmSpec[] = [
 
 /** Arms more than `ARM_GRACE_DAYS` past their end on `today`: overdue for deletion. */
 export function overdueArms(today: string, registry: readonly ArmSpec[] = ARMS): ArmSpec[] {
-  return registry.filter((a) => {
-    const deadline = new Date(Date.parse(`${a.end}T00:00:00Z`) + ARM_GRACE_DAYS * 86_400_000).toISOString().slice(0, 10);
-    return today > deadline;
-  });
+  return registry.filter((a) => today > addDays(a.end, ARM_GRACE_DAYS));
 }
 
 /** The hash's own arm, ignoring dates and the registry: stable across builds. */

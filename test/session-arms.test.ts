@@ -26,6 +26,7 @@ import { FOOTNOTE_HEADER_STEP_1, FOOTNOTE_HEADER_STEP_2 } from "../src/core/reca
 import { probeByArm, renderByArm } from "../src/core/recall/probe.js";
 import { recallDecisionRecord } from "../src/core/counterpart-events.js";
 import type { RecallDecision } from "../src/core/recall/index.js";
+import { utcDate } from "../src/core/time.js";
 import { findable } from "./store-fixture.js";
 
 const SCOPE = "/work/arms";
@@ -155,7 +156,7 @@ describe("arm(): the hash", () => {
 
   test("THE END-DATE RULE, live: no arm in the registry is overdue today — read it, rule, then delete the losing path", () => {
     setSystemTime(); // the real date, not the suite's frozen one
-    const today = new Date().toISOString().slice(0, 10);
+    const today = utcDate(Date.now());
     expect(overdueArms(today).map((a) => a.name)).toEqual([]);
     for (const a of ARMS) expect(a.start <= a.end).toBe(true);
     expect(new Set(ARMS.map((a) => a.name)).size).toBe(ARMS.length);
