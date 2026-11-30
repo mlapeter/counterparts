@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.2 — 2026-11-30
+
+A small release. The night's page writer is shown the shape of what it sends again: since 0.4.0 most night writes stopped naming what they took off the self page and why, so those lines were kept as "set down, unnamed", rewordings weren't credited and a practice meant for a skill wasn't kept as one. Each night list's fields are named again, every night list is counted, and one the tool can't read is said back to the writer instead of dropped. What was kept unnamed before stays as it is. The memories that come up quietly are introduced as "Quietly available" instead of "ignorable" (a two-week trial). A new setting, `"sessionArms": true` in the configuration file, lets some recall changes run the old way in about half your sessions so `counterparts probe-oq4` can compare them; it is off unless you set it. No store-format change (store v15, cache v7), no migration, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.1 is a reinstall with no store restore: `counterparts disconnect`, 0.4.1's install, then `counterparts connect`.
+
+- **Memories that come up quietly are no longer called "ignorable".** The line above them now reads
+  "Quietly available (may be relevant; expand an id with recall before citing one):". Those quiet
+  memories are where most of the useful recall turns up, so the old word undersold them; the ask to
+  open one before relying on it is unchanged. This is a two-week trial and may be reversed.
+- **The night's page writer is shown the shape of what it sends again.** Since 0.4.0 the self page
+  tool listed `setDown` and `claims` as bare lists, and the reflection's `page` as a bare object,
+  with no word on what goes in each entry. Most night writes then stopped naming what they took off
+  the page and why, so those lines were kept as "set down, unnamed", rewordings were not credited
+  to the writer, and a practice the writer meant to move to a skill was not kept as one. Each entry's
+  fields are listed again (a line and a why; a sentence and the memories it rests on), and so are the
+  other night lists whose fields no prompt names. Every night list is now counted (what was sent
+  beside what was taken), and one the tool can't read is said back to the writer instead of being
+  dropped without a word.
+- **A setting for measuring recall changes: `"sessionArms": true`.** In the configuration file, it lets
+  some recall changes run the old way in about half your sessions and the new way in the rest, and
+  `counterparts probe-oq4` compares the two. Off unless you set it; nothing changes without it.
+
 ## 0.4.1 — 2026-11-30
 
 A fixes release. The main one: recent Claude Code versions (from about 2.1.308) also write a copy of every message they send the model into the transcript, and Counterparts read those copies as conversation, so your words and replies were captured twice, the host's own lines ("Tool loaded.", system reminders) could reach memory and the start of a session's "Last said" line, and the end-of-session ask came early. Capture now skips them; a session already under way keeps its place, and what was captured before stays as it is. If Claude Code ever writes a kind of transcript line Counterparts doesn't know, doctor shows an amber "Transcript lines" with its name and count. Recall also stops reading the host's framing around another session's message or a subagent's report as your words, facts answers stop repeating a short memory's words under its own title, and settling two memories says to send the settle alone. No store-format change (store v15, cache v7), no migration, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.0 is a reinstall with no store restore: `counterparts disconnect`, 0.4.0's install, then `counterparts connect`.
