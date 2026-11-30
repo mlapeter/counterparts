@@ -196,7 +196,7 @@ export const SCHEMA_VERSION = 15;
  * `npm publish`, the release job, the plugin bundle and the single binaries
  * refuse while the two differ (`shippedFormatMismatch`).
  */
-export const SHIPPED_STORE_FORMAT = 15;
+export const SHIPPED_STORE_FORMAT = 14;
 /**
  * The oldest schema an OBSERVER may open without a migration having run.
  *
