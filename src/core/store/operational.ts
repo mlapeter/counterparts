@@ -194,9 +194,11 @@ export const SCHEMA_VERSION = 15;
  * release, a checkout carries a format no installed build can read, and it
  * will not migrate the default store forward (`unreleasedFormatRefusal`).
  * `npm publish`, the release job, the plugin bundle and the single binaries
- * refuse while the two differ (`shippedFormatMismatch`).
+ * refuse while the two differ (`shippedFormatMismatch`). Typed `number`, not
+ * the literal: `SCHEMA_VERSION === SHIPPED_STORE_FORMAT` must still compile
+ * when they differ.
  */
-export const SHIPPED_STORE_FORMAT = 15;
+export const SHIPPED_STORE_FORMAT: number = 15;
 /**
  * The oldest schema an OBSERVER may open without a migration having run.
  *
