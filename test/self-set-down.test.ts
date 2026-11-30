@@ -656,10 +656,10 @@ describe("S1: day's end's and the reflection's setDown and claims, through the t
       at,
     );
     expect(wrote["stored"]).toBe(true);
-    expect(String(wrote["setDownNotRead"])).toBe("2 of 3 setDown entries were not read (each needs line and why): send each as { line and why }.");
+    expect(String(wrote["setDownNotRead"])).toBe("2 of 3 setDown entries were not read (each needs a line): send each as { line, why }.");
     expect(finished["pageNotRead"]).toEqual([
-      "1 of 1 page.claims entries were not read (each needs text): send each as { text }.",
-      "page.setDown was not a list, so none of it was read: send [{ line and why }, …].",
+      "1 of 1 page.claims entries were not read (each needs a text): send each as { text, cites }.",
+      "page.setDown was not a list, so none of it was read: send [{ line, why }, …].",
     ]);
     const c = open(at);
     try {

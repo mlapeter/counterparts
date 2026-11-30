@@ -538,8 +538,8 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
           sentPage === null
             ? []
             : [
-                notReadNote("page.claims", sentPage["claims"], readPage?.claims?.length ?? 0, "text"),
-                notReadNote("page.setDown", sentPage["setDown"], readPage?.setDown?.length ?? 0, "line and why"),
+                notReadNote("page.claims", sentPage["claims"], readPage?.claims?.length ?? 0, "text", "{ text, cites }"),
+                notReadNote("page.setDown", sentPage["setDown"], readPage?.setDown?.length ?? 0, "line", "{ line, why }"),
               ].filter((x): x is string => x !== null);
         server["emit"]("mcp.reflect", reflection, { phase: "finish", nothingMuch: o.nothingMuch, page: o.page.written, share: o.share.offered, again: o.again });
         return server["result"](
@@ -803,7 +803,7 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
   }
   // WHAT IT SETS DOWN, as read, and what could not be read, said (S1).
   const setDownRead = Array.isArray(args["setDown"]) ? namedSetDowns(args["setDown"]) : undefined;
-  const setDownNotRead = notReadNote("setDown", args["setDown"], setDownRead?.length ?? 0, "line and why");
+  const setDownNotRead = notReadNote("setDown", args["setDown"], setDownRead?.length ?? 0, "line", "{ line, why }");
   const notReadAnswer = setDownNotRead === null ? {} : { setDownNotRead };
   const common = {
     ...(model === undefined ? {} : { model }),
@@ -1372,9 +1372,9 @@ function pageTraceArgs(server: McpServer, args: Record<string, unknown>): { trac
  * the same afterwards. Now the writer is told, with the shape to send. Null
  * when nothing was sent or every entry was read. Pure.
  */
-export function notReadNote(field: string, raw: unknown, read: number, keys: string): string | null {
+export function notReadNote(field: string, raw: unknown, read: number, needs: string, shape: string): string | null {
   if (raw === undefined || raw === null) return null;
-  if (!Array.isArray(raw)) return `${field} was not a list, so none of it was read: send [{ ${keys} }, …].`;
+  if (!Array.isArray(raw)) return `${field} was not a list, so none of it was read: send [${shape}, …].`;
   const dropped = raw.length - read;
-  return dropped <= 0 ? null : `${String(dropped)} of ${String(raw.length)} ${field} entries were not read (each needs ${keys}): send each as { ${keys} }.`;
+  return dropped <= 0 ? null : `${String(dropped)} of ${String(raw.length)} ${field} entries were not read (each needs a ${needs}): send each as ${shape}.`;
 }

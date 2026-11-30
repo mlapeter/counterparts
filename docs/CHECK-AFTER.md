@@ -148,7 +148,7 @@ effect on archives folds into the late-October forgetting check). Details: `~/co
 fields bare: `self_page.setDown` and `claims` as `{ type: "array" }`, `reflect.page` (which carries `claims` and
 `setDown`) as `{ type: "object" }`, and the reflection's other lists and the tagging child's answers likewise. On
 Mike's store `setDown` reached the engine (`self.page.set_down.sentNamed` > 0) on 13 of 13 page writes at 0.3.54
-and 1 of 6 at 0.4.0; the writer's `claimsCited` went from 3, 3, 1 to 0, 0, 0; night 67's writer said it moved
+and 1 of 6 at 0.4.0; the writer's `claimsCited` went from 2, 1, 1, 3, 3, 1 to 0, 0, 0; night 67's writer said it moved
 three practices to skills and no skill memory was made. The fix gives the item shapes back (names, types,
 required; no words) and says back a `setDown` or `claims` the door could not read (`setDownNotRead` on
 `self_page`, `pageNotRead` on reflect's finish). The cause is likely, not proven: night runs keep no transcript.
