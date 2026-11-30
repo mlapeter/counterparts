@@ -1,6 +1,6 @@
 {
   "name": "counterparts",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "BUSL-1.1",
   "description": "Long-term memory for Claude Code, written by Claude itself. Local MCP server and hooks; remembers you across sessions.",
   "repository": {
@@ -38,7 +38,7 @@
   },
   "counterparts": {
     "updates": {
-      "tellBelow": null,
+      "tellBelow": "0.4.1",
       "urgentBelow": null,
       "tellBehind": 3,
       "plugin": true

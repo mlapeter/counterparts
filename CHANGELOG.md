@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.4.1 — 2026-11-30
+
+A fixes release. The main one: recent Claude Code versions (from about 2.1.308) also write a copy of every message they send the model into the transcript, and Counterparts read those copies as conversation, so your words and replies were captured twice, the host's own lines ("Tool loaded.", system reminders) could reach memory and the start of a session's "Last said" line, and the end-of-session ask came early. Capture now skips them; a session already under way keeps its place, and what was captured before stays as it is. If Claude Code ever writes a kind of transcript line Counterparts doesn't know, doctor shows an amber "Transcript lines" with its name and count. Recall also stops reading the host's framing around another session's message or a subagent's report as your words, facts answers stop repeating a short memory's words under its own title, and settling two memories says to send the settle alone. No store-format change (store v15, cache v7), no migration, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.0 is a reinstall with no store restore: `counterparts disconnect`, 0.4.0's install, then `counterparts connect`.
+
+- **Settling two memories says to send the settle alone.** The `settle` field and the hint
+  that comes back with a write's neighbours now say: send settle by itself, the reason in
+  `why`; a `text` sent beside it is stored as a separate new memory. A writer had been
+  sending the new value as text too, and it was kept as a duplicate.
+- **A facts answer no longer says a short memory twice.** When a memory with no title (or
+  a title that is its words) fits whole on its numbered head line, its words aren't
+  repeated beneath it. A longer memory, or one whose title is only the start of its words,
+  still ends with its words.
+- Asking for facts no longer repeats a short memory's words under a title that says the same, apart from a leading "the", the case of its first letter, or a closing period.
+- `counterparts dream --help` no longer calls `ask` the default: a new install starts on `auto`; a memory started with `start-fresh`, or one with no setting, reads `ask`.
+- Recall no longer reads the host's framing around another session's message or a subagent's report as the person's words: the lead-in line, the sender's tag, the hand-back note and the fixed footer are dropped, and the message itself is kept. A message another session sends in the middle of a turn no longer shows up in the wake's "Last said" line as yours.
+- **Capture no longer reads the host's copies of what it sent the model as conversation.**
+  Recent Claude Code versions (seen from 2.1.308) also write into the transcript a copy of
+  every request message. These were taken for turns, so the person's words and replies were
+  captured twice, the host's own lines ("Tool loaded.", system reminders) reached memory and
+  the wake's "Last said" line, tool calls and recall lookups were counted twice, and the
+  end-of-session ask counted the copies as typed turns and came early. A session already
+  part-way through keeps its place: nothing is captured again and nothing new is skipped.
+  What was captured that way before stays as it is.
+- **Doctor says so if a transcript line of an unrecognised kind was passed over.** Capture now
+  reads turns only from the transcript's ordinary user and assistant lines; any other line
+  that names a speaker is counted by its kind on each session-end record, and a kind not known
+  to be safe shows as an amber "Transcript lines" with its name and count (never its text).
+
 ## 0.4.0 — 2026-11-26
 
 **From 0.4.0, Counterparts is source-available under the Business Source License 1.1, not MIT; 0.3.54 and every earlier version stay MIT.** Using it stays free for everyone, personally or at work, at a company of any size; building it into a product or service you offer others, or offering it as a hosted or API service, needs a commercial license, and each version becomes Apache 2.0 four years after its release. What you'll notice: on hosted, the sign-in email also carries a 6-digit code, the emailed link works in any browser after one press, and the account page opens with your dashboard and the setup steps. The memory tools take far less of every session's context (their text went from about 90,700 characters to about 26,300), `recall` is loaded from the start in Claude Code, and `remember` keeps a memory even when one of its fields can't be read, saying what it left out. Asking for facts reads a range of days and can look ahead ("next week"), and lists what else is due then. The start of a session no longer puts the same open item in front of you every day, dates "Coming up" by the sentence that names the day, and now carries a letter or person you wrote down in one folder into the next session in another, naming that folder. OpenAI's Codex can now use the same memory (`counterparts connect --host codex`, reading it as itself, not as your counterpart). In Claude Code, when a turn reads documents, web pages or letters, or sends a letter, and nothing is kept with `remember`, the end of the turn adds one line saying how many (never what or from whom); turn it off with `"noticing": {"enabled": false}` in `claude-code.json`. No store-format change (store v15, cache v7), no migration, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.3.54 is a reinstall with no store restore: `counterparts disconnect`, 0.3.54's install, then `counterparts connect`.
