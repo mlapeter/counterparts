@@ -8,7 +8,9 @@ clocks: a second time zone. Physics or tunables: harness `replay` (free). Dream 
 cheapest tier that shows the effect (§9). A release: §3. After a release: `docs/CHECK-AFTER.md`. Writer or recall
 quality against outside data: the benchmarks (§8).
 
-Two safety facts hold for everything below (`CLAUDE.md`): tests build and remove their own temp data dir (`test/preload.ts` points the home directory at a temp one), and nothing here opens `~/.counterparts`, `~/.bansai` or `~/.claude-engram`. Sessions set `COUNTERPARTS_REQUIRE_EXPLICIT_DIR=1`, so a store nobody named refuses to open. Tools that read real memory work on a copy (a snapshot), never the live file.
+Two safety facts hold for everything below (`CLAUDE.md`): tests build and remove their own temp data dir (`test/preload.ts` points the home directory at a temp one), and nothing here opens `~/.counterparts`, `~/.bansai` or `~/.claude-engram`. Outside the tests nothing guards `~/.counterparts`: `COUNTERPARTS_REQUIRE_EXPLICIT_DIR=1` refuses an unnamed store, but no session sets it, so a CLI or `tools/` command with no `--dir` opens the owner's live store. Name a temp store, and tools that read real memory work on a copy (a snapshot), never the live file.
+
+**Starting Claude Code from a harness, probe or script** (`claude -p`, the Agent SDK): pass `--setting-sources project,local --strict-mcp-config --mcp-config <its own file>`. Without the first flag the owner's user-scope hooks fire in any folder and hand the run his whole wake. Any Counterparts the run uses names its own dataDir, and a copy if it needs his real memory. That is how ten bench and probe sessions reached his store in November 2026; the runs that carried these flags did not.
 
 ## 1. Everyday checks (no model, hermetic)
 
