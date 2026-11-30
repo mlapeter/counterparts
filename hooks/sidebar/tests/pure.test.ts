@@ -172,6 +172,17 @@ describe('the feed', () => {
     expect(parseRecallBlock('<system-reminder>a wake, no recall</system-reminder>')).toBeNull()
   })
 
+  test('the footnote lane reads under every OQ4 header step, old transcripts included', () => {
+    for (const header of [
+      'Quietly available (ignorable):',
+      'Quietly available (ignorable; expand an id with recall before citing one):',
+      'Quietly available (may be relevant; expand an id with recall before citing one):',
+    ]) {
+      const text = ['<!-- counterparts:recall t=2 -->', '', header, '- Release notes go out on Fridays [mem_rel00001]', '<!-- counterparts:recall/end surfaced=0 footnotes=1 affect=0 bytes=1 -->'].join('\n')
+      expect(parseRecallBlock(text)?.footnotes).toEqual([{ title: 'Release notes go out on Fridays', id: 'mem_rel00001' }])
+    }
+  })
+
   test("footnotes with a standing: the lead becomes a word, the id is the memory's own (the last before any trailing pointers), the pointers are dropped", () => {
     const block = (...items: string[]): string =>
       ['<!-- counterparts:recall t=4 -->', '', 'Quietly available (ignorable; expand an id with recall before citing one):', ...items.map(i => `- ${i}`), '<!-- counterparts:recall/end surfaced=0 footnotes=3 affect=0 bytes=1 -->'].join('\n')
