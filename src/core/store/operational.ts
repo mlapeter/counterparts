@@ -196,7 +196,8 @@ export const SCHEMA_VERSION = 15;
  * `npm publish`, the release job, the plugin bundle and the single binaries
  * refuse while the two differ (`shippedFormatMismatch`). Typed `number`, not
  * the literal: `SCHEMA_VERSION === SHIPPED_STORE_FORMAT` must still compile
- * when they differ.
+ * when they differ. ONLY THE RELEASE COMMIT CHANGES THIS: a format-bump PR
+ * that sets it to quiet a refusal disarms the guard.
  */
 export const SHIPPED_STORE_FORMAT: number = 15;
 /**
