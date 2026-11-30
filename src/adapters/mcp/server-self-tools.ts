@@ -1,4 +1,5 @@
 /** `McpServer`'s `dream`, `reflect` and `self_page` tools, and the page writer's binding (bodies moved out of `server.ts`, 2026-10-11; the class keeps a delegate for each). */
+import { NIGHT_FIELD_SHAPES } from "./tools.js";
 import { NIGHT_CHILD_ENV, NIGHT_RUN_ENV } from "../spawn.js";
 import { readSession } from "../sessions.js";
 import { joinStillStands } from "../../core/dream/project-ask.js";
@@ -346,8 +347,18 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
             false,
           );
         }
-        const out = applyTagsAnswer(server.counterpart.store, { tagged: args["tagged"], merges: args["merges"], kinds: args["kinds"] }, { run });
-        server["emit"]("mcp.dream", undefined, { phase: "tags", memories: out.memories, tags: out.tags, merged: out.merged, notSame: out.notSame, kinds: out.kinds, refused: out.refused.length });
+        const lists = nightListsRead("dream", args);
+        const out = applyTagsAnswer(server.counterpart.store, { tagged: lists.clean["tagged"], merges: lists.clean["merges"], kinds: lists.clean["kinds"] }, { run });
+        server["emit"]("mcp.dream", undefined, {
+          phase: "tags",
+          memories: out.memories,
+          tags: out.tags,
+          merged: out.merged,
+          notSame: out.notSame,
+          kinds: out.kinds,
+          refused: out.refused.length,
+        });
+        recordNightLists(server, "dream", "tags", lists.received, { tagged: out.memories, merges: out.merged + out.notSame, kinds: out.kinds });
         return server["result"](
           {
             phase,
@@ -500,6 +511,9 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
         }
         const model = readSession(server["registryDir"], session)?.model;
         const folderOn = server["folderOn"]();
+        // The night's lists as received (S1 round 2): what is not a list or not an entry is said, not sent on.
+        const lists = nightListsRead("reflect", args);
+        const listed = (k: string): unknown[] => (Array.isArray(lists.clean[k]) ? (lists.clean[k] as unknown[]) : []);
         const out = reflections.finish({
           reflection,
           session,
@@ -507,17 +521,17 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
           ...(typeof entry === "string" ? { entry } : {}),
           ...(typeof args["title"] === "string" ? { title: args["title"] } : {}),
           cites: ids(args["cites"]),
-          share: part(args["share"]),
+          share: part(lists.clean["share"]),
           ...(typeof args["line"] === "string" ? { line: args["line"] } : {}),
           page: part(args["page"]),
-          feelings: Array.isArray(args["feelings"]) ? (args["feelings"] as never) : [],
-          about: Array.isArray(args["about"]) ? (args["about"] as never) : [],
-          core: Array.isArray(args["core"]) ? (args["core"] as never) : [],
-          traits: Array.isArray(args["traits"]) ? (args["traits"] as never) : [],
+          feelings: listed("feelings") as never,
+          about: listed("about") as never,
+          core: listed("core") as never,
+          traits: listed("traits") as never,
           close: ids(args["close"]),
-          closeNow: Array.isArray(args["closeNow"]) ? (args["closeNow"] as never) : [],
+          closeNow: listed("closeNow") as never,
           // Beliefs (lane C, 2026-10-21): checked item by item in the core.
-          ...(args["beliefs"] !== null && typeof args["beliefs"] === "object" && !Array.isArray(args["beliefs"]) ? { beliefs: args["beliefs"] as never } : {}),
+          ...(lists.clean["beliefs"] === undefined ? {} : { beliefs: lists.clean["beliefs"] as never }),
           scope: server.scope,
           model: model ?? null,
         });
@@ -541,7 +555,32 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
                 notReadNote("page.claims", sentPage["claims"], readPage?.claims?.length ?? 0, "text", "{ text, cites }"),
                 notReadNote("page.setDown", sentPage["setDown"], readPage?.setDown?.length ?? 0, "line", "{ line, why }"),
               ].filter((x): x is string => x !== null);
-        server["emit"]("mcp.reflect", reflection, { phase: "finish", nothingMuch: o.nothingMuch, page: o.page.written, share: o.share.offered, again: o.again });
+        const ok = (r: readonly { ok: boolean }[]): number => r.filter((x) => x.ok).length;
+        server["emit"]("mcp.reflect", reflection, {
+          phase: "finish",
+          nothingMuch: o.nothingMuch,
+          page: o.page.written,
+          share: o.share.offered,
+          again: o.again,
+        });
+        // THE NIGHT'S LISTS, COUNTED (S1 round 2): entries sent beside entries the engine took.
+        recordNightLists(server, "reflect", "finish", {
+            ...lists.received,
+            ...(sentPage === null || sentPage["claims"] === undefined ? {} : { "page.claims": Array.isArray(sentPage["claims"]) ? sentPage["claims"].length : 1 }),
+            ...(sentPage === null || sentPage["setDown"] === undefined ? {} : { "page.setDown": Array.isArray(sentPage["setDown"]) ? sentPage["setDown"].length : 1 }),
+          }, {
+            ...(lists.received["page"] === undefined ? {} : { page: o.page.written ? 1 : 0, "page.claims": readPage?.claims?.length ?? 0, "page.setDown": readPage?.setDown?.length ?? 0 }),
+            ...(lists.received["share"] === undefined ? {} : { share: o.share.offered ? 1 : 0 }),
+            ...(lists.received["feelings"] === undefined ? {} : { feelings: ok(o.feelings) }),
+            ...(lists.received["about"] === undefined ? {} : { about: ok(o.about) }),
+            ...(lists.received["core"] === undefined ? {} : { core: ok(o.core) }),
+            ...(lists.received["traits"] === undefined ? {} : { traits: ok(o.traits) }),
+            ...(lists.received["closeNow"] === undefined ? {} : { closeNow: o.close.closed.length }),
+            ...(lists.received["beliefs.births"] === undefined ? {} : { "beliefs.births": ok(o.beliefs.births) }),
+            ...(lists.received["beliefs.filings"] === undefined ? {} : { "beliefs.filings": ok(o.beliefs.filings) }),
+            ...(lists.received["beliefs.retire"] === undefined ? {} : { "beliefs.retire": ok(o.beliefs.retire) }),
+            ...(lists.received["beliefs.adopt"] === undefined ? {} : { "beliefs.adopt": ok(o.beliefs.adopt) }),
+          });
         return server["result"](
           {
             phase,
@@ -551,7 +590,7 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
             entry: o.entryId,
             entryNote: o.entry,
             page: o.page,
-            ...(pageNotRead.length > 0 ? { pageNotRead } : {}),
+            ...(pageNotRead.length + lists.notRead.length > 0 ? { notRead: [...lists.notRead, ...pageNotRead] } : {}),
             share: o.share,
             ...(o.line.reason === "no-line" ? {} : { line: o.line }),
             // A SHORT ANSWER (2026-10-23, lean): counts, notes and what was not written, part by part.
@@ -804,7 +843,10 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
   // WHAT IT SETS DOWN, as read, and what could not be read, said (S1).
   const setDownRead = Array.isArray(args["setDown"]) ? namedSetDowns(args["setDown"]) : undefined;
   const setDownNotRead = notReadNote("setDown", args["setDown"], setDownRead?.length ?? 0, "line", "{ line, why }");
-  const notReadAnswer = setDownNotRead === null ? {} : { setDownNotRead };
+  const lists = nightListsRead("self_page", args, ["setDown", "claims"]);
+  const claimsSent = args["claims"];
+  const notReadLines = [...(setDownNotRead === null ? [] : [setDownNotRead]), ...lists.notRead];
+  const notReadAnswer = notReadLines.length === 0 ? {} : { notRead: notReadLines };
   const common = {
     ...(model === undefined ? {} : { model }),
     by: writerFor === null && !writerChild ? ("session" as const) : ("writer" as const),
@@ -834,6 +876,14 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
     writerFor: writerFor?.about ?? null,
     writerMode: writerFor?.mode ?? null,
   });
+  // THE NIGHT'S LISTS, COUNTED (S1 round 2): entries sent beside entries read.
+  if (args["setDown"] !== undefined || claimsSent !== undefined) recordNightLists(server, "self_page", writerFor === null ? "session" : "writer", {
+      ...(args["setDown"] === undefined ? {} : { setDown: Array.isArray(args["setDown"]) ? args["setDown"].length : 1 }),
+      ...(claimsSent === undefined ? {} : { claims: Array.isArray(claimsSent) ? claimsSent.length : 1 }),
+    }, {
+      ...(args["setDown"] === undefined ? {} : { setDown: setDownRead?.length ?? 0 }),
+      ...(claimsSent === undefined ? {} : { claims: cited.trace?.claims?.length ?? 0 }),
+    });
   // THE NIGHT'S OWN ROW, closed here because this is where the answer arrives.
   // Both arms are recorded: a refused revision is the writer having run and
   // been turned away, which is a different fact from a night that never
@@ -1377,4 +1427,84 @@ export function notReadNote(field: string, raw: unknown, read: number, needs: st
   if (!Array.isArray(raw)) return `${field} was not a list, so none of it was read: send [${shape}, …].`;
   const dropped = raw.length - read;
   return dropped <= 0 ? null : `${String(dropped)} of ${String(raw.length)} ${field} entries were not read (each needs a ${needs}): send each as ${shape}.`;
+}
+
+/** The keys an entry of a night field takes, as the note shows them: `{ id, emotion, … }`. */
+function entryShape(whole: Record<string, unknown>): string {
+  const node = (whole["type"] === "array" ? whole["items"] : whole) as Record<string, unknown> | undefined;
+  return `{ ${Object.keys((node?.["properties"] ?? {}) as Record<string, unknown>).join(", ")} }`;
+}
+
+/**
+ * THE NIGHT'S LISTS AS RECEIVED (S1 round 2, 2026-11-30): for each list or
+ * object field a night tool takes (`tools.ts#NIGHT_FIELD_SHAPES`), how many
+ * entries came (`received`, for the night's row beside what was accepted),
+ * and what could not be read at all — a field that is not a list (or not an
+ * object), an entry that is not an object — said back in `notRead` and kept
+ * off the engine (`clean`), which would otherwise drop it unsaid or fail on
+ * it. An entry the engine reads and refuses says why in its own part. A
+ * list inside an object field (beliefs.filings) is read the same way; the
+ * page's own claims and setDown are read where they are parsed. Pure.
+ */
+export function nightListsRead(tool: keyof typeof NIGHT_FIELD_SHAPES, args: Record<string, unknown>, skip: readonly string[] = []): { received: Record<string, number>; notRead: string[]; clean: Record<string, unknown> } {
+  const received: Record<string, number> = {};
+  const notRead: string[] = [];
+  const clean: Record<string, unknown> = {};
+  const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+  const list = (path: string, raw: unknown, whole: Record<string, unknown>): unknown[] | undefined => {
+    if (!Array.isArray(raw)) {
+      received[path] = 1;
+      notRead.push(`${path} was not a list, so none of it was read: send [${entryShape(whole)}, …].`);
+      return undefined;
+    }
+    received[path] = raw.length;
+    const kept = raw.filter(isObject);
+    if (kept.length < raw.length) notRead.push(`${String(raw.length - kept.length)} of ${String(raw.length)} ${path} entries were not objects and were not read: send each as ${entryShape(whole)}.`);
+    return kept;
+  };
+  for (const [field, whole] of Object.entries(NIGHT_FIELD_SHAPES[tool])) {
+    const raw = args[field];
+    if (raw === undefined || raw === null || skip.includes(field)) continue;
+    if (whole["type"] === "array") {
+      const kept = list(field, raw, whole);
+      if (kept !== undefined) clean[field] = kept;
+      continue;
+    }
+    if (!isObject(raw)) {
+      received[field] = 1;
+      notRead.push(`${field} was not an object, so none of it was read: send ${entryShape(whole)}.`);
+      continue;
+    }
+    received[field] = 1;
+    const inner: Record<string, unknown> = { ...raw };
+    for (const [key, sub] of Object.entries((whole["properties"] ?? {}) as Record<string, Record<string, unknown>>)) {
+      if (sub["type"] !== "array" || (sub["items"] as Record<string, unknown> | undefined)?.["type"] !== "object" || raw[key] === undefined || raw[key] === null) continue;
+      if (field === "page") continue; // page.claims and page.setDown: read where they are parsed
+      const kept = list(`${field}.${key}`, raw[key], sub);
+      if (kept === undefined) delete inner[key];
+      else inner[key] = kept;
+    }
+    clean[field] = inner;
+  }
+  return { received, notRead, clean };
+}
+
+/** The night's lists' own row (S1 round 2): per field, entries received beside entries accepted, by tool and phase. */
+export const NIGHT_LISTS_EVENT = "night.lists";
+
+/**
+ * THE NIGHT'S LISTS, KEPT (S1 round 2, 2026-11-30): one durable row per night
+ * tool call that sent a list or object field — how many entries came and how
+ * many the engine took, per field — so a field that silently stops arriving
+ * (as `setDown` did on 0.4.0) reads as a count, not as an absence. Counts
+ * only, never words. A failure to record costs the row, never the call.
+ */
+function recordNightLists(server: McpServer, tool: string, phase: string, received: Record<string, number>, accepted: Record<string, number>): void {
+  if (Object.keys(received).length === 0) return;
+  try {
+    const store = server.counterpart.store;
+    store.appendEvent({ name: NIGHT_LISTS_EVENT, day: store.livedDay(), payload: { tool, phase, session: server.session, received, accepted } });
+  } catch {
+    /* the call stands; the row is bookkeeping */
+  }
 }

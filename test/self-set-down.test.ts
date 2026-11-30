@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { runNight } from "../src/adapters/claude-code/index.js";
 import type { NightAnswer } from "../src/adapters/claude-code/index.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
+import { NIGHT_LISTS_EVENT } from "../src/adapters/mcp/server-self-tools.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct, SeatAsk } from "../src/core/counterpart.js";
@@ -589,8 +590,8 @@ describe("S1: day's end's and the reflection's setDown and claims, through the t
       at,
     );
     expect(wrote["stored"]).toBe(true);
-    expect(wrote["setDownNotRead"]).toBeUndefined();
-    expect(finished["pageNotRead"]).toBeUndefined();
+    expect(wrote["notRead"]).toBeUndefined();
+    expect(finished["notRead"]).toBeUndefined();
     const c = open(at);
     try {
       const events = c.store.eventLog({ name: SET_DOWN_EVENT, sinceDay: 0, order: "asc", limit: 10 }).map((e) => JSON.parse(e.payload ?? "{}") as Record<string, unknown>);
@@ -608,6 +609,10 @@ describe("S1: day's end's and the reflection's setDown and claims, through the t
       const revised = c.store.eventLog({ name: "self.page.revised", sinceDay: 0, order: "asc", limit: 10 }).map((e) => JSON.parse(e.payload ?? "{}") as Record<string, unknown>);
       expect(revised.find((e) => e["by"] === "writer")?.["claimsCited"]).toBe(1);
       expect(revised.find((e) => e["by"] === "reflection")?.["claimsCited"]).toBe(1);
+      // The night's lists, counted: every entry sent was taken.
+      const lists = c.store.eventLog({ name: NIGHT_LISTS_EVENT, sinceDay: 0, order: "asc", limit: 50 }).map((x) => JSON.parse(x.payload ?? "{}") as Record<string, unknown>);
+      expect(lists.find((x) => x["tool"] === "self_page")).toMatchObject({ phase: "writer", received: { setDown: 4, claims: 1 }, accepted: { setDown: 4, claims: 1 } });
+      expect(lists.find((x) => x["tool"] === "reflect")).toMatchObject({ phase: "finish", received: { page: 1, "page.claims": 1, "page.setDown": 2 }, accepted: { page: 1, "page.claims": 1, "page.setDown": 2 } });
     } finally {
       c.close();
     }
@@ -646,6 +651,8 @@ describe("S1: day's end's and the reflection's setDown and claims, through the t
                 entry: "A night of small things.",
                 cites: [core],
                 page: { text: "## Core\n\nI say what I do not know before I guess.", cites: [core], claims: ["I say what I do not know before I guess."], setDown: "I keep my word small and keep it." },
+                feelings: ["warm", { id: core, emotion: "steady", core: "calm", strength: 0.5 }],
+                beliefs: { filings: "none tonight" },
               }),
             );
           },
@@ -656,8 +663,10 @@ describe("S1: day's end's and the reflection's setDown and claims, through the t
       at,
     );
     expect(wrote["stored"]).toBe(true);
-    expect(String(wrote["setDownNotRead"])).toBe("2 of 3 setDown entries were not read (each needs a line): send each as { line, why }.");
-    expect(finished["pageNotRead"]).toEqual([
+    expect(wrote["notRead"]).toEqual(["2 of 3 setDown entries were not read (each needs a line): send each as { line, why }."]);
+    expect(finished["notRead"]).toEqual([
+      "beliefs.filings was not a list, so none of it was read: send [{ belief, memory, stance }, …].",
+      "1 of 2 feelings entries were not objects and were not read: send each as { id, core, emotion, strength, carried_by }.",
       "1 of 1 page.claims entries were not read (each needs a text): send each as { text, cites }.",
       "page.setDown was not a list, so none of it was read: send [{ line, why }, …].",
     ]);
@@ -669,6 +678,14 @@ describe("S1: day's end's and the reflection's setDown and claims, through the t
         .find((e) => e["by"] === "writer");
       // The one well-formed entry was read; the rest fell to the engine.
       expect(writer?.["sentNamed"]).toBe(1);
+      // The night's rows count what was sent beside what was taken (S1 round 2).
+      type Lists = { tool: string; phase: string; received: Record<string, number>; accepted: Record<string, number> };
+      const lists = c.store.eventLog({ name: NIGHT_LISTS_EVENT, sinceDay: 0, order: "asc", limit: 50 }).map((x) => JSON.parse(x.payload ?? "{}") as Lists);
+      expect(lists.find((x) => x.tool === "self_page")).toMatchObject({ phase: "writer", received: { setDown: 3 }, accepted: { setDown: 1 } });
+      const r = lists.find((x) => x.tool === "reflect");
+      expect(r?.received).toMatchObject({ page: 1, feelings: 2, beliefs: 1, "beliefs.filings": 1, "page.claims": 1, "page.setDown": 1 });
+      expect(r?.accepted).toMatchObject({ "page.claims": 0, "page.setDown": 0 });
+      expect(r?.accepted["feelings"] ?? 9).toBeLessThanOrEqual(1);
     } finally {
       c.close();
     }
