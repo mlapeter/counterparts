@@ -1,1 +1,0 @@
-- Recall no longer reads the host's framing around another session's message or a subagent's report as the person's words: the lead-in line, the sender's tag, the hand-back note and the fixed footer are dropped, and the message itself is kept. A message another session sends in the middle of a turn no longer shows up in the wake's "Last said" line as yours.
