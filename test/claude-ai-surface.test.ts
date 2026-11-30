@@ -310,9 +310,9 @@ const REVIEWED: Record<string, unknown> = {
       "session": "eb045d78d2"
     },
     "drop": {
-      "tagged": "58305cb1cd",
-      "merges": "6c10b8a60e",
-      "kinds": "20dc58a9a9"
+      "tagged": "6a7f71a05a",
+      "merges": "6a7f71a05a",
+      "kinds": "6a7f71a05a"
     }
   },
   "reflect": {
@@ -468,9 +468,9 @@ describe("4. the tool words for chat", () => {
 
     // The size, loosely: 92,335 B before TT1 (on 0.3.47's words), 65,044 B after, 67,293 B on 0.3.54's,
     // 40,257 B after DIR1 (no claims served, field words cut), about 26,500 B after trim PR 2 (every
-    // host's words as short), about 29,800 B after S1 (the night's item shapes back: structure, no
-    // words). A ceiling, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThan(30_000);
+    // host's words as short), 29,358 B after S1 (the item shapes back where no night prompt names the
+    // keys: structure, no words). A ceiling at the size, so the words do not quietly grow back.
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(29_358);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));
