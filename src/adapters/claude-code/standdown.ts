@@ -148,6 +148,8 @@ const PLAIN_WORDS: Partial<Record<StoreErrorCode, string>> = {
   // printed the way on, and a session is where the owner meets it next.
   STORE_ROLLED_BACK:
     "this store was rolled back to an older version; install that version, or run counterparts rollback --upgrade-again to upgrade it again",
+  UNRELEASED_FORMAT_REFUSED:
+    "this build carries a store format no release has shipped, so it won't upgrade your default memory; name another store, or set COUNTERPARTS_ALLOW_DEV_MIGRATION=1",
   SQLITE_UNAVAILABLE: "this runtime has no SQLite binding",
   DATA_DIR_FORBIDDEN: "the configured data dir is one this build refuses to open",
   STORE_UNINITIALIZED: "there is no store here yet, or it is a schema behind",

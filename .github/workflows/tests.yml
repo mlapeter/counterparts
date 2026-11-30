@@ -194,6 +194,10 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
+      # `npm publish <tarball>` runs no scripts, so prepublishOnly never sees a
+      # release: the format check is made here, before the file is.
+      - name: The store format this release ships
+        run: bun tools/release/store-format-check.ts
       - name: Pack once
         id: pack
         run: |

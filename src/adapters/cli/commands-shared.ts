@@ -387,7 +387,10 @@ export function describeDirRefusal(err: unknown, dir?: string): string {
     preRowsInDisguise(err, dir) ??
     upgradePending(err) ??
     // A rollback's hold: its remedy is the sentence, not the JSON around it.
-    (isStoreError(err, "STORE_ROLLED_BACK") && typeof err.detail["remedy"] === "string" ? err.detail["remedy"] : null) ??
+    ((isStoreError(err, "STORE_ROLLED_BACK") || isStoreError(err, "UNRELEASED_FORMAT_REFUSED")) &&
+    typeof err.detail["remedy"] === "string"
+      ? err.detail["remedy"]
+      : null) ??
     String((err as Error).message ?? err)
   );
 }

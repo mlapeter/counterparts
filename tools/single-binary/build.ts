@@ -40,6 +40,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+import { shippedFormatMismatch } from "../../src/core/store/operational.js";
 
 const REPO = resolve(import.meta.dir, "../..");
 const HERE = import.meta.dir;
@@ -172,6 +173,9 @@ if (import.meta.main) {
   if (release && !signDarwin) {
     throw new Error("--release signs the macOS binaries with codesign, so it runs on macOS.");
   }
+  // A released binary ships the store format it carries; a dev build (no --release) may not.
+  const unshipped = release ? shippedFormatMismatch() : null;
+  if (unshipped !== null) throw new Error(unshipped);
   const version = (JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { version: string }).version;
   const outDir = resolve(REPO, arg("--out") ?? join("dist", "single-binary", version));
   mkdirSync(outDir, { recursive: true });

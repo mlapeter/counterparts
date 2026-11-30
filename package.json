@@ -89,6 +89,7 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "test:node": "node --import ./src/adapters/node-hooks.mjs --test test/node-smoke.ts",
+    "prepublishOnly": "bun tools/release/store-format-check.ts",
     "postinstall": "node src/adapters/windows-shims.mjs || exit 0"
   }
 }
