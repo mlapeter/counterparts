@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { runNight } from "../src/adapters/claude-code/index.js";
 import type { NightAnswer } from "../src/adapters/claude-code/index.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
+import { NIGHT_LISTS_EVENT } from "../src/adapters/mcp/server-self-tools.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct, SeatAsk } from "../src/core/counterpart.js";
@@ -524,6 +525,200 @@ describe("a night that rewrites the page", () => {
       c.revisePage(WRITER_PAGE, { reason: "a session trimmed it", by: "session" });
       expect(readSetDowns(c.store)).toEqual([]);
       expect(c.store.eventLog({ name: SET_DOWN_EVENT, sinceDay: 0, order: "asc", limit: 10 })).toEqual([]);
+    } finally {
+      c.close();
+    }
+  });
+});
+
+// ── S1 (2026-11-30): the night's lists reach the engine, or the writer is told ──
+
+describe("S1: day's end's and the reflection's setDown and claims, through the tools", () => {
+  test("well formed: day's end's setDown (with a skill) and claims, and the reflection's page.setDown and page.claims, are recorded as the writers' own", async () => {
+    const now = Date.parse("2026-11-08T07:00:00Z");
+    const at = (): number => now;
+    const { core } = setUp(at);
+    let wrote: Record<string, unknown> = {};
+    let finished: Record<string, unknown> = {};
+    await night(
+      seat(
+        {
+          writer: async (_ask, s) => {
+            const r = await s.call("dream", { phase: "writer", session: SESSION });
+            wrote = sc(
+              await s.call("self_page", {
+                body: WRITER_PAGE,
+                reason: "day's end",
+                session: SESSION,
+                ifVersion: sc(r)["ifVersion"],
+                setDown: [
+                  ...WRITER_NAMED,
+                  { line: "Fire when dried; cone color, not clock time, tells batches apart.", why: "reworded" },
+                  { line: "Form isn't a closing step.", why: "moved to a skill", skill: "Form is part of the work, never a closing step." },
+                ],
+                claims: [{ text: "I test through the real doors before I call a thing done.", cites: [core] }],
+              }),
+            );
+          },
+          reflection: async (_ask, s) => {
+            const b = sc(await s.call("reflect", { phase: "begin", session: SESSION }));
+            const id = String(b["reflection"]);
+            for (let p = 2; p <= Number(b["of"] ?? 1); p += 1) await s.call("reflect", { phase: "part", session: SESSION, reflection: id, part: p });
+            finished = sc(
+              await s.call("reflect", {
+                phase: "finish",
+                session: SESSION,
+                reflection: id,
+                entry: "A night of small things.",
+                cites: [core],
+                page: {
+                  text: "## Core\n\nI say plainly what I do not know before I guess.",
+                  cites: [core],
+                  claims: [{ text: "I say plainly what I do not know before I guess.", cites: [core] }],
+                  setDown: [
+                    { line: "I say what I do not know before I guess.", why: "reworded" },
+                    { line: "I keep my word small and keep it.", why: "retired by the 11-01 publishing ruling" },
+                  ],
+                },
+              }),
+            );
+          },
+        },
+        at,
+      ),
+      "nrn_s1_shapes",
+      at,
+    );
+    expect(wrote["stored"]).toBe(true);
+    expect(wrote["notRead"]).toBeUndefined();
+    expect(finished["notRead"]).toBeUndefined();
+    const c = open(at);
+    try {
+      const events = c.store.eventLog({ name: SET_DOWN_EVENT, sinceDay: 0, order: "asc", limit: 10 }).map((e) => JSON.parse(e.payload ?? "{}") as Record<string, unknown>);
+      const writer = events.find((e) => e["by"] === "writer");
+      const reflection = events.find((e) => e["by"] === "reflection");
+      expect(writer).toMatchObject({ sentNamed: 4, writerFolded: 1, writerReworded: 1, engineReworded: 0, unnamed: 0, unsure: 0 });
+      expect((writer?.["writerClaims"] as unknown[]).length).toBe(2);
+      expect(reflection).toMatchObject({ sentNamed: 2, writerReworded: 1, engineReworded: 0, named: 1 });
+      expect((reflection?.["writerClaims"] as unknown[]).length).toBe(1);
+      // The practice moved to a skill: a skill memory, named on its set-down.
+      const moved = readSetDowns(c.store).find((r) => r.line === "Form isn't a closing step.");
+      expect(moved?.why).toBe("moved to a skill");
+      expect(c.store.row(String(moved?.skill))?.kind).toBe("skill");
+      // Both writers' claims reached the page's trace.
+      const revised = c.store.eventLog({ name: "self.page.revised", sinceDay: 0, order: "asc", limit: 10 }).map((e) => JSON.parse(e.payload ?? "{}") as Record<string, unknown>);
+      expect(revised.find((e) => e["by"] === "writer")?.["claimsCited"]).toBe(1);
+      expect(revised.find((e) => e["by"] === "reflection")?.["claimsCited"]).toBe(1);
+      // The night's lists, counted: every entry sent was taken.
+      const lists = c.store.eventLog({ name: NIGHT_LISTS_EVENT, sinceDay: 0, order: "asc", limit: 50 }).map((x) => JSON.parse(x.payload ?? "{}") as Record<string, unknown>);
+      expect(lists.find((x) => x["tool"] === "self_page")).toMatchObject({ phase: "writer", received: { setDown: 4, claims: 1 }, accepted: { setDown: 4, claims: 1 } });
+      expect(lists.find((x) => x["tool"] === "reflect")).toMatchObject({ phase: "finish", received: { page: 1, "page.claims": 1, "page.setDown": 2 }, accepted: { page: 1, "page.claims": 1, "page.setDown": 2 } });
+    } finally {
+      c.close();
+    }
+  });
+
+  test("malformed: a setDown of strings, or entries without line, are said back rather than dropped without a word", async () => {
+    const now = Date.parse("2026-11-08T07:00:00Z");
+    const at = (): number => now;
+    const { core } = setUp(at);
+    let wrote: Record<string, unknown> = {};
+    let finished: Record<string, unknown> = {};
+    await night(
+      seat(
+        {
+          writer: async (_ask, s) => {
+            const r = await s.call("dream", { phase: "writer", session: SESSION });
+            wrote = sc(
+              await s.call("self_page", {
+                body: WRITER_PAGE,
+                reason: "day's end",
+                session: SESSION,
+                ifVersion: sc(r)["ifVersion"],
+                setDown: ["Kiln logs wander: check, then mend the log.", { sentence: "Form isn't a closing step.", why: "room" }, WRITER_NAMED[1]],
+              }),
+            );
+          },
+          reflection: async (_ask, s) => {
+            const b = sc(await s.call("reflect", { phase: "begin", session: SESSION }));
+            const id = String(b["reflection"]);
+            for (let p = 2; p <= Number(b["of"] ?? 1); p += 1) await s.call("reflect", { phase: "part", session: SESSION, reflection: id, part: p });
+            finished = sc(
+              await s.call("reflect", {
+                phase: "finish",
+                session: SESSION,
+                reflection: id,
+                entry: "A night of small things.",
+                cites: [core],
+                page: { text: "## Core\n\nI say what I do not know before I guess.", cites: [core], claims: ["I say what I do not know before I guess."], setDown: "I keep my word small and keep it." },
+                feelings: ["warm", { id: core, emotion: "steady", core: "calm", strength: 0.5 }],
+                beliefs: { filings: "none tonight" },
+              }),
+            );
+          },
+        },
+        at,
+      ),
+      "nrn_s1_malformed",
+      at,
+    );
+    expect(wrote["stored"]).toBe(true);
+    expect(wrote["notRead"]).toEqual(["2 of 3 setDown entries were not read (each needs a line): send each as { line, why }."]);
+    expect(finished["notRead"]).toEqual([
+      "beliefs.filings was not a list, so none of it was read: send [{ belief, memory, stance }, …].",
+      "1 of 2 feelings entries were not objects and were not read: send each as { id, core, emotion, strength, carried_by }.",
+      "1 of 1 page.claims entries were not read (each needs a text): send each as { text, cites }.",
+      "page.setDown was not a list, so none of it was read: send [{ line, why }, …].",
+    ]);
+    const c = open(at);
+    try {
+      const writer = c.store
+        .eventLog({ name: SET_DOWN_EVENT, sinceDay: 0, order: "asc", limit: 10 })
+        .map((e) => JSON.parse(e.payload ?? "{}") as Record<string, unknown>)
+        .find((e) => e["by"] === "writer");
+      // The one well-formed entry was read; the rest fell to the engine.
+      expect(writer?.["sentNamed"]).toBe(1);
+      // The night's rows count what was sent beside what was taken (S1 round 2).
+      type Lists = { tool: string; phase: string; received: Record<string, number>; accepted: Record<string, number> };
+      const lists = c.store.eventLog({ name: NIGHT_LISTS_EVENT, sinceDay: 0, order: "asc", limit: 50 }).map((x) => JSON.parse(x.payload ?? "{}") as Lists);
+      expect(lists.find((x) => x.tool === "self_page")).toMatchObject({ phase: "writer", received: { setDown: 3 }, accepted: { setDown: 1 } });
+      const r = lists.find((x) => x.tool === "reflect");
+      expect(r?.received).toMatchObject({ page: 1, feelings: 2, beliefs: 1, "beliefs.filings": 1, "page.claims": 1, "page.setDown": 1 });
+      expect(r?.accepted).toMatchObject({ "page.claims": 0, "page.setDown": 0 });
+      expect(r?.accepted["feelings"] ?? 9).toBeLessThanOrEqual(1);
+    } finally {
+      c.close();
+    }
+  });
+
+  test("omitted: day's end's page write and the reflection's finish with no lists still leave a night.lists row, with 0 for each", async () => {
+    const now = Date.parse("2026-11-08T07:00:00Z");
+    const at = (): number => now;
+    const { core } = setUp(at);
+    await night(
+      seat(
+        {
+          writer: async (_ask, s) => {
+            const r = await s.call("dream", { phase: "writer", session: SESSION });
+            expect(sc(await s.call("self_page", { body: WRITER_PAGE, reason: "day's end", session: SESSION, ifVersion: sc(r)["ifVersion"] }))["stored"]).toBe(true);
+          },
+          reflection: async (_ask, s) => {
+            const b = sc(await s.call("reflect", { phase: "begin", session: SESSION }));
+            const id = String(b["reflection"]);
+            for (let p = 2; p <= Number(b["of"] ?? 1); p += 1) await s.call("reflect", { phase: "part", session: SESSION, reflection: id, part: p });
+            await s.call("reflect", { phase: "finish", session: SESSION, reflection: id, entry: "A night of small things.", cites: [core], page: { text: "## Core\n\nI say plainly what I do not know before I guess.", cites: [core] } });
+          },
+        },
+        at,
+      ),
+      "nrn_s1_omitted",
+      at,
+    );
+    const c = open(at);
+    try {
+      const lists = c.store.eventLog({ name: NIGHT_LISTS_EVENT, sinceDay: 0, order: "asc", limit: 50 }).map((x) => JSON.parse(x.payload ?? "{}") as Record<string, unknown>);
+      expect(lists.find((x) => x["tool"] === "self_page")).toMatchObject({ phase: "writer", received: { setDown: 0, claims: 0 }, accepted: { setDown: 0, claims: 0 } });
+      expect(lists.find((x) => x["tool"] === "reflect")).toMatchObject({ phase: "finish", received: { page: 1, "page.setDown": 0, "page.claims": 0, feelings: 0, share: 0 }, accepted: { page: 1, "page.setDown": 0 } });
     } finally {
       c.close();
     }

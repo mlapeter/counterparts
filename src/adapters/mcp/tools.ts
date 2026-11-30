@@ -1243,6 +1243,67 @@ const SCOPE: ToolSpec = {
 };
 
 /**
+ * THE NIGHT'S ITEM SHAPES (S1, 2026-11-30). Trim PR 2 (#822) published the
+ * night writers' list and object fields bare (`{ type: "array" }`), leaving
+ * each entry's keys to the prompt's prose. On 0.4.0 the page writer's
+ * `setDown` reached the engine on 1 of 6 writes (13 of 13 on 0.3.54) and its
+ * `claims` cited nothing: neither the writer block nor the reflection's
+ * instructions name a set-down entry's keys, nor the writer's a claim's.
+ *
+ * `NIGHT_FIELD_SHAPES` is every night field's whole shape (names, types,
+ * required; no words). A field is published with it when the prompt its
+ * writer reads does not name its entry keys (`NIGHT_FIELDS_SHAPED`); the rest
+ * stay bare, as #822 left them, because their prompt states the keys.
+ * `night-item-shapes.test.ts` holds that line mechanically: every bare field's
+ * keys must appear in the prompt text its writer is handed, built as the
+ * night builds it, or the field must carry its shape.
+ */
+const STR = { type: "string" } as const;
+const NUM = { type: "number" } as const;
+const IDS = { type: "array", items: STR } as const;
+function shape(properties: Record<string, unknown>, required: readonly string[] = []): Record<string, unknown> {
+  return { type: "object", properties, ...(required.length === 0 ? {} : { required: [...required] }) };
+}
+function listOf(properties: Record<string, unknown>, required: readonly string[] = []): Record<string, unknown> {
+  return { type: "array", items: shape(properties, required) };
+}
+const CLAIMS_SHAPE = listOf({ text: STR, cites: IDS }, ["text"]);
+const SET_DOWN_SHAPE = listOf({ line: STR, why: STR, skill: STR }, ["line", "why"]);
+export const NIGHT_FIELD_SHAPES: Readonly<Record<"self_page" | "reflect" | "dream", Readonly<Record<string, Record<string, unknown>>>>> = {
+  self_page: { claims: CLAIMS_SHAPE, setDown: SET_DOWN_SHAPE },
+  reflect: {
+    page: shape({ text: STR, cites: IDS, short: STR, claims: CLAIMS_SHAPE, setDown: SET_DOWN_SHAPE }),
+    share: shape({ text: STR, cites: IDS }),
+    beliefs: shape({
+      filings: listOf({ belief: STR, memory: STR, stance: { type: "string", enum: ["support", "contrary"] } }, ["belief", "memory", "stance"]),
+      births: listOf({ subject: STR, statement: STR, about: { type: "string", enum: ["me", "us"] }, cites: IDS, replaces: STR }, ["subject", "statement", "cites"]),
+      retire: listOf({ belief: STR, why: STR }, ["belief", "why"]),
+      adopt: listOf({ candidate: STR, subject: STR, statement: STR }, ["candidate"]),
+    }),
+    feelings: listOf({ id: STR, core: STR, emotion: STR, strength: NUM, carried_by: STR }, ["id", "emotion"]),
+    about: listOf({ id: STR, about: { type: "string", enum: ["me", "us", "owner", "work", "world"] }, why: STR }, ["id", "about"]),
+    core: listOf({ id: STR, decision: { type: "string", enum: ["keep", "retire"] }, why: STR }, ["id", "decision", "why"]),
+    traits: listOf({ id: STR, axis: STR, toward: STR, strength: NUM, carried_by: STR }, ["id", "axis", "toward", "strength"]),
+    closeNow: listOf({ id: STR, why: STR, shows: STR }, ["id", "why"]),
+  },
+  dream: {
+    tagged: listOf({ id: STR, tags: IDS }, ["id", "tags"]),
+    merges: listOf({ a: STR, b: STR, same: { type: "boolean" } }, ["a", "b", "same"]),
+    kinds: listOf({ id: STR, kind: { type: "string", enum: ["person", "project", "place", "topic"] } }, ["id", "kind"]),
+  },
+};
+/** The night fields published with their shape: those whose writer's prompt does not name the entry keys. */
+// Bare, their prompts naming every key: reflect.feelings and reflect.traits (the
+// reflection's instructions), dream.tagged, merges and kinds (`dream/tags.ts#tagsPrompt`).
+export const NIGHT_FIELDS_SHAPED: ReadonlySet<string> = new Set(["self_page.claims", "self_page.setDown", "reflect.page", "reflect.share", "reflect.beliefs", "reflect.about", "reflect.core", "reflect.closeNow"]);
+/** A night field as published: its shape, or bare (`{ type }`) when its prompt names the keys. */
+function nightField(tool: keyof typeof NIGHT_FIELD_SHAPES, field: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const whole = NIGHT_FIELD_SHAPES[tool][field];
+  if (whole === undefined) throw new Error(`NIGHT_FIELD_SHAPES has no ${tool}.${field}`);
+  return NIGHT_FIELDS_SHAPED.has(`${tool}.${field}`) ? { ...whole, ...extra } : { type: whole["type"], ...extra };
+}
+
+/**
  * `self_page` — the page's door, and the answer to "which door reaches this?"
  *
  * The wake has printed a rotating list of identity memories since it shipped:
@@ -1251,8 +1312,9 @@ const SCOPE: ToolSpec = {
  * result, not a self. From 2026-09-18 the wake leads with a written page, and
  * this is how the session that wakes with it can write back to it. The night's
  * own fields (`session`, `cites`, `claims`, `setDown`, `summary`,
- * `summaryCites`) are typed only since trim PR 2: day's end and the writer
- * block state them (`server-self-tools.ts`, `self/writer.ts`).
+ * `summaryCites`) carry few words since trim PR 2 — day's end and the writer
+ * block state them (`server-self-tools.ts`, `self/writer.ts`) — but keep their
+ * item shapes (S1, 2026-11-30).
  */
 const SELF_PAGE: ToolSpec = {
   name: "self_page",
@@ -1331,8 +1393,8 @@ const SELF_PAGE: ToolSpec = {
       ifVersion: { type: "integer", minimum: -1, description: "The version your read gave (-1: no page)." },
       session: { type: "string", description: "Only when day's end asks, the id it named." },
       cites: { type: "array", items: { type: "string" }, description: "With body: ids of the memories the page rests on." },
-      claims: { type: "array" },
-      setDown: { type: "array" },
+      claims: nightField("self_page", "claims", { description: "With body: each sentence and the ids it rests on." }),
+      setDown: nightField("self_page", "setDown", { description: "Day's end, with body: each sentence removed or changed, as it was, with why." }),
       summary: { type: "string" },
       summaryCites: { type: "array", items: { type: "string" } },
     },
@@ -1434,9 +1496,9 @@ const DREAM: ToolSpec = {
       },
       title: { type: "string" },
       text: { type: "string" },
-      tagged: { type: "array" },
-      merges: { type: "array" },
-      kinds: { type: "array" },
+      tagged: nightField("dream", "tagged"),
+      merges: nightField("dream", "merges"),
+      kinds: nightField("dream", "kinds"),
     },
     required: ["phase"],
   },
@@ -1446,8 +1508,8 @@ const DREAM: ToolSpec = {
  * `reflect` — the ninth, added 2026-09-27. Reflection is its own act, with its
  * own record: usually right after a dream (the dream's launch prompt carries
  * the steps), or on its own (`launch`). `begin` hands it what to reflect on —
- * and, since trim PR 2, every `finish` field's shape and rules
- * (`dream/reflect.ts`), so the schema types them only; `finish` takes what it
+ * and, since trim PR 2, every `finish` field's rules (`dream/reflect.ts`), so
+ * the schema states only their shapes (S1); `finish` takes what it
  * wrote; `told` is the session saying the morning share a reflection it
  * launched handed back was told. A share a prompt or a wake CARRIED is marked
  * told as it is handed over (2026-11-04, TC1).
@@ -1535,14 +1597,14 @@ const REFLECT: ToolSpec = {
       cites: { type: "array", items: { type: "string" } },
       close: { type: "array", items: { type: "string" } },
       reopen: { type: "array", items: { type: "string" } },
-      page: { type: "object" },
-      share: { type: "object" },
-      beliefs: { type: "object" },
-      feelings: { type: "array" },
-      about: { type: "array" },
-      core: { type: "array" },
-      traits: { type: "array" },
-      closeNow: { type: "array" },
+      page: nightField("reflect", "page"),
+      share: nightField("reflect", "share"),
+      beliefs: nightField("reflect", "beliefs"),
+      feelings: nightField("reflect", "feelings"),
+      about: nightField("reflect", "about"),
+      core: nightField("reflect", "core"),
+      traits: nightField("reflect", "traits"),
+      closeNow: nightField("reflect", "closeNow"),
     },
     required: ["phase"],
   },
