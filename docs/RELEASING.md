@@ -24,6 +24,11 @@ sets the version in five places, moves one example, and sets the release date in
 The example of that entry in [plugin.md](plugin.md#releases-only-the-marketplace-pins-a-tag)
 (`"ref": "v<version>"`) moves with it.
 
+**A release that carries a store-format bump** also sets `SHIPPED_STORE_FORMAT` to
+`SCHEMA_VERSION` (`src/core/store/operational.ts`). Until then a dev build won't upgrade the
+default store, and the release job, `npm publish` from a folder, the plugin bundle and
+`single-binary/build.ts --release` all refuse while the two differ.
+
 **The split (two plugins, [plugin.md, "Two
 plugins"](plugin.md#two-plugins-2026-10-20-our-own-marketplace-lightly-held)).** First
 check whether this release is `FIRST_SPLIT_RELEASE` (`tools/plugin-bundle/build.ts`) or
