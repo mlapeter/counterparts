@@ -1243,6 +1243,29 @@ const SCOPE: ToolSpec = {
 };
 
 /**
+ * THE NIGHT'S ITEM SHAPES (S1, 2026-11-30). Trim PR 2 (#822) published the
+ * night writers' list and object fields bare (`{ type: "array" }`), leaving
+ * each item's shape to the prompt's prose. On 0.4.0 the page writer's
+ * `setDown` reached the engine on 1 of 6 writes (13 of 13 on 0.3.54) and its
+ * `claims` cited nothing. The shapes come back here as names, types and
+ * required alone: the prompts still say what each is for, and the schema is
+ * the one place an item's keys are stated.
+ */
+const STR = { type: "string" } as const;
+const NUM = { type: "number" } as const;
+const IDS = { type: "array", items: STR } as const;
+function shape(properties: Record<string, unknown>, required: readonly string[] = []): Record<string, unknown> {
+  return { type: "object", properties, ...(required.length === 0 ? {} : { required: [...required] }) };
+}
+function listOf(properties: Record<string, unknown>, required: readonly string[] = []): Record<string, unknown> {
+  return { type: "array", items: shape(properties, required) };
+}
+/** A page's claims: each sentence (or its first words) and the ids it rests on. */
+const CLAIMS_PROPERTY = listOf({ text: STR, cites: IDS }, ["text"]);
+/** What a page write removes or changes, word for word, with why; `skill` keeps a work practice as a skill. */
+const SET_DOWN_PROPERTY = listOf({ line: STR, why: STR, skill: STR }, ["line", "why"]);
+
+/**
  * `self_page` — the page's door, and the answer to "which door reaches this?"
  *
  * The wake has printed a rotating list of identity memories since it shipped:
@@ -1251,8 +1274,9 @@ const SCOPE: ToolSpec = {
  * result, not a self. From 2026-09-18 the wake leads with a written page, and
  * this is how the session that wakes with it can write back to it. The night's
  * own fields (`session`, `cites`, `claims`, `setDown`, `summary`,
- * `summaryCites`) are typed only since trim PR 2: day's end and the writer
- * block state them (`server-self-tools.ts`, `self/writer.ts`).
+ * `summaryCites`) carry few words since trim PR 2 — day's end and the writer
+ * block state them (`server-self-tools.ts`, `self/writer.ts`) — but keep their
+ * item shapes (S1, 2026-11-30).
  */
 const SELF_PAGE: ToolSpec = {
   name: "self_page",
@@ -1331,8 +1355,8 @@ const SELF_PAGE: ToolSpec = {
       ifVersion: { type: "integer", minimum: -1, description: "The version your read gave (-1: no page)." },
       session: { type: "string", description: "Only when day's end asks, the id it named." },
       cites: { type: "array", items: { type: "string" }, description: "With body: ids of the memories the page rests on." },
-      claims: { type: "array" },
-      setDown: { type: "array" },
+      claims: { ...CLAIMS_PROPERTY, description: "With body: each sentence and the ids it rests on." },
+      setDown: { ...SET_DOWN_PROPERTY, description: "Day's end, with body: each sentence removed or changed, as it was, with why." },
       summary: { type: "string" },
       summaryCites: { type: "array", items: { type: "string" } },
     },
@@ -1348,8 +1372,8 @@ const SELF_PAGE: ToolSpec = {
  * "not today". It is not a door into the identity band: a dream may NOMINATE a
  * memory for the core, and only a core lane, at consolidation, promotes.
  * Since trim PR 2 a change's fields are typed by `action` alone: the `begin`
- * prompt states each one's fields (`dream/index.ts`), and the tagging child's
- * prompt its answer's shapes (`dream/tags.ts#tagsPrompt`).
+ * prompt states each one's fields (`dream/index.ts`). The tagging child's
+ * answers keep their item shapes (S1, 2026-11-30).
  */
 const DREAM_PHASES = ["launch", "begin", "part", "propose", "journal", "writer", "decline", "setting", "undo", "tags"];
 const DREAM: ToolSpec = {
@@ -1434,9 +1458,9 @@ const DREAM: ToolSpec = {
       },
       title: { type: "string" },
       text: { type: "string" },
-      tagged: { type: "array" },
-      merges: { type: "array" },
-      kinds: { type: "array" },
+      tagged: listOf({ id: STR, tags: IDS }, ["id", "tags"]),
+      merges: listOf({ a: STR, b: STR, same: { type: "boolean" } }, ["a", "b", "same"]),
+      kinds: listOf({ id: STR, kind: { type: "string", enum: ["person", "project", "place", "topic"] } }, ["id", "kind"]),
     },
     required: ["phase"],
   },
@@ -1446,8 +1470,8 @@ const DREAM: ToolSpec = {
  * `reflect` — the ninth, added 2026-09-27. Reflection is its own act, with its
  * own record: usually right after a dream (the dream's launch prompt carries
  * the steps), or on its own (`launch`). `begin` hands it what to reflect on —
- * and, since trim PR 2, every `finish` field's shape and rules
- * (`dream/reflect.ts`), so the schema types them only; `finish` takes what it
+ * and, since trim PR 2, every `finish` field's rules (`dream/reflect.ts`), so
+ * the schema states only their shapes (S1); `finish` takes what it
  * wrote; `told` is the session saying the morning share a reflection it
  * launched handed back was told. A share a prompt or a wake CARRIED is marked
  * told as it is handed over (2026-11-04, TC1).
@@ -1535,14 +1559,19 @@ const REFLECT: ToolSpec = {
       cites: { type: "array", items: { type: "string" } },
       close: { type: "array", items: { type: "string" } },
       reopen: { type: "array", items: { type: "string" } },
-      page: { type: "object" },
-      share: { type: "object" },
-      beliefs: { type: "object" },
-      feelings: { type: "array" },
-      about: { type: "array" },
-      core: { type: "array" },
-      traits: { type: "array" },
-      closeNow: { type: "array" },
+      page: shape({ text: STR, cites: IDS, short: STR, claims: CLAIMS_PROPERTY, setDown: SET_DOWN_PROPERTY }),
+      share: shape({ text: STR, cites: IDS }),
+      beliefs: shape({
+        filings: listOf({ belief: STR, memory: STR, stance: { type: "string", enum: ["support", "contrary"] } }, ["belief", "memory", "stance"]),
+        births: listOf({ subject: STR, statement: STR, about: { type: "string", enum: ["me", "us"] }, cites: IDS, replaces: STR }, ["subject", "statement", "cites"]),
+        retire: listOf({ belief: STR, why: STR }, ["belief", "why"]),
+        adopt: listOf({ candidate: STR, subject: STR, statement: STR }, ["candidate"]),
+      }),
+      feelings: listOf({ id: STR, core: STR, emotion: STR, strength: NUM, carried_by: STR }, ["id", "emotion"]),
+      about: listOf({ id: STR, about: { type: "string", enum: ["me", "us", "owner", "work", "world"] }, why: STR }, ["id", "about"]),
+      core: listOf({ id: STR, decision: { type: "string", enum: ["keep", "retire"] }, why: STR }, ["id", "decision", "why"]),
+      traits: listOf({ id: STR, axis: STR, toward: STR, strength: NUM, carried_by: STR }, ["id", "axis", "toward", "strength"]),
+      closeNow: listOf({ id: STR, why: STR, shows: STR }, ["id", "why"]),
     },
     required: ["phase"],
   },
