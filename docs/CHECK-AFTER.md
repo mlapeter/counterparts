@@ -152,8 +152,9 @@ and 1 of 6 at 0.4.0; the writer's `claimsCited` went from 2, 1, 1, 3, 3, 1 to 0,
 three practices to skills and no skill memory was made. The fix gives the item shapes back (names, types,
 required; no words) where no prompt the field's writer reads names the entry keys: `self_page.setDown`, `claims`,
 `reflect.page`, `share`, `beliefs`, `about`, `core` and `closeNow` (`tools.ts#NIGHT_FIELDS_SHAPED`;
-`night-item-shapes.test.ts` holds the line against the prompts a real night builds). Every night tool call that
-sends a list records a `night.lists` event: per field, entries `received` and `accepted`. A field that is not a
+`night-item-shapes.test.ts` holds the line against the prompts a real night builds). Every night call (day's end's page
+write, each reflection finish, the tagging answer) records a `night.lists` event: per field, entries `received`
+and `accepted`, 0 for a field not sent. A field that is not a
 list or object, or an entry that is not an object, is said back in `notRead`. The cause is established by
 mechanism and counts, not yet by a model run: night runs keep no transcript, and the `readOutput` proof is
 owed. It does not explain N2 (beliefs about other people never forming).
