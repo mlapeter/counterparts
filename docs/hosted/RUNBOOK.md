@@ -190,6 +190,18 @@ the domain on Cloudflare.
    SSE-C key). These lines reach the log since the build with `logging.stderr`: before it, Litestream wrote them to
    stdout, which the sidecar drops, so `/readyz` showed only that the process ran.
 
+   **Expected, and not a failure: `level=WARN msg="timeout waiting for db initialization" … dbs="[…]"`**,
+   about once a minute at `level=1` (and on their own schedules at levels 2, 3 and 9; several at once after a reload), naming one `…/store/counterparts.sqlite` for each store
+   signed up and never opened. Such a store has no database file yet, so Litestream 0.5.17 can't learn its page size
+   and its compaction monitor retries for 30 s and gives up on it, each round; every other database still compacts
+   and uploads in that same round (the retries do cost R2 LIST requests: hosted/NOTES.md, 2026-11-30). The store stays in the configuration on purpose (backup.ts `config()`), so its first
+   write is replicated without a reload: when the person first connects, the file appears and the path drops off
+   the list. The count should match the stores signed up and never connected. **Don't follow the line's hint** ("try
+   removing -litestream directory and restarting"): there is no such directory here, and removing a store's
+   `litestream-meta/` costs it its replication position. It is worth a look only when the list names a store whose
+   `/data/tenants/<id>/store/counterparts.sqlite` exists. Seen 2026-11-29/30: 7 named, all 7 never opened, no file,
+   nothing in the bucket; the 9 opened stores' bucket TXIDs equal their local ones.
+
 6. **Uploads land** (G3): 35 minutes or more after the deploy, the `/readyz` curl still says `backups: "ok"`, and the
    log has no `backup.uploads.stale` line. That is the real binary's TXID seen rising after a heartbeat; until this
    check passes once, the signal is proven only against the test stand-in (INTERFACE-GAPS §7).
@@ -747,7 +759,7 @@ only. The steps, and what each proves:
 | Step | What it does | What it proves |
 | --- | --- | --- |
 | 0 | Reads production's deployed commit from GitHub's deployments (or `--sha`, or HEAD with `--local`), builds the image from a worktree at it, checks Litestream's version, empties the drill bucket, makes throwaway recovery keypairs P1 and P2 (`recovery-keygen`) | the drill runs what production runs |
-| 1-2 | Serves sealing to P1, two invites, two sign-ups through the emailed link; user 2 never connects | a store signed up and never opened doesn't upset Litestream (INTERFACE-GAPS §16) |
+| 1-2 | Serves sealing to P1, two invites, two sign-ups through the emailed link; user 2 never connects | a store signed up and never opened doesn't upset Litestream: only a WARN each minute (§5 step 5, INTERFACE-GAPS §16) |
 | 3 | OAuth as claude.ai does it (DCR, PKCE, Allow), `wake`, `remember` A | the real door |
 | 4 | Waits for the store and both control databases to replicate, by TXID | Litestream replicates to R2 |
 | 5 | A plain GET of every replica object; the store's own object with its key; every key object | SSE-C: nothing readable without the key; every key object `keys/<id>.sealed`, sealed to P1, holding no SSE-C key |
