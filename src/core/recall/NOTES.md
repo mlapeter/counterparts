@@ -2076,3 +2076,12 @@ Review of #873 (same day):
   `name="value"` attributes on that line. A tag the owner mentions in a sentence stays theirs.
 - On the 3,029 aligned turns the strip's output is byte-identical to the first version, and the
   replay re-run gives the same 46 / 55.
+
+## 2026-11-30 — OQ4 step 2: the footnote header says "may be relevant" (owner-approved, a two-week experiment)
+
+`FRAMING.footnoteHeader` is `FOOTNOTE_HEADER_STEP_2`: "Quietly available (may be relevant; expand an id with
+recall before citing one):". Step 1's "ignorable" was untrue of the tier that carries nearly all useful ambient
+recall (the loud tier fires on a small share of turns); the expand-before-citing clause stays word for word.
+Steps 0 and 1 stay exported. The one reader of the block's text, the sidebar's `feed.ts`, matches the shared
+"Quietly available" prefix, so transcripts under any step still read as the footnote lane. Baseline, reversal rule
+and the ~12-14 read: the comment above the constants and `docs/CHECK-AFTER.md`.

@@ -211,7 +211,7 @@ reply actually used reconsolidates, where in humans every retrieval does.
   (`pairsCompeted`, absent while off). Ambient only.
 - **Framing is load-bearing and part of the spec** — footnotes are pointers, and the "quietly
   available / ignorable" phrasing is a deliberate probe question, at step 1 since 2026-09-14
-  (§7 OQ4). [v1 §9 G17]
+  and step 2 since 2026-11-30 (§7 OQ4). [v1 §9 G17]
 - **A chapter is recallable and is LABELED, at every door.** An `epi_` row is the
   first-person account a memory was made from, not a memory: it sits outside every sleep
   phase (`sleep/types.ts#isJournal`) and the physics beside it is recorded, never acted on.
@@ -780,6 +780,11 @@ nothing about what is recallable or ranked moves. Episodes record their director
    delivered (`recall.decision`) vs. later expanded by id (`recall.credit.expandedIds`),
    and since 2026-10-09 a hit rate by lane from the credit row's own score (NOTES §28).
    Reversible by one string; the owner rules on the reading, not this file.
+   **Step 2, 2026-11-30** (owner-approved, a two-week measured experiment):
+   `FOOTNOTE_HEADER_STEP_2` reads "may be relevant" where step 1 read "ignorable"; the
+   expand-before-citing clause is unchanged. The quiet tier carries most useful ambient
+   recall, so "ignorable" was untrue of it. Steps 0 and 1 stay exported beside it; the
+   dated read is in `docs/CHECK-AFTER.md`.
 5. ~~**The absolute floors have never fired in v2, and the loud tier needs them.**~~
    **ANSWERED 2026-09-04. The floors are in cue units now, and the "cue-count half" was
    never a second half — it was a broken measurement.**

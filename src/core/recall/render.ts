@@ -23,21 +23,39 @@
  */
 
 /**
- * THE OQ4 PROBE, STEP 0 → STEP 1. The "quietly available / ignorable" header
- * was v1's deliberate, never-measured probe of whether footnotes are actually
- * ignorable to a model (contract §7 OQ4). On 2026-09-14 the model, asked "what
- * do you remember?", asserted counts and characterizations of five footnoted
- * memories from their 80-byte titles without expanding one (IMPROVEMENTS U5):
- * "ignorable" read as "not obligated", which is right for the ambient design
- * and says nothing about what to do before RELYING on one. Step 1 keeps the
- * word and adds the one instruction the failure lacked. The step-0 string is
- * kept beside it so the owner can reverse the step with a one-line ruling; the
- * measurement is `probe.ts` (`counterparts probe-oq4`), from rows the store
- * already keeps, so the before/after reads off the same table.
+ * THE OQ4 PROBE, STEP 0 → STEP 1 → STEP 2. The "quietly available / ignorable"
+ * header was v1's deliberate, never-measured probe of whether footnotes are
+ * actually ignorable to a model (contract §7 OQ4). On 2026-09-14 the model, asked
+ * "what do you remember?", asserted counts and characterizations of five
+ * footnoted memories from their 80-byte titles without expanding one
+ * (IMPROVEMENTS U5): "ignorable" read as "not obligated", which is right for the
+ * ambient design and says nothing about what to do before RELYING on one. Step 1
+ * kept the word and added the one instruction the failure lacked.
+ *
+ * Step 1 → step 2 on 2026-11-30 (owner ruling, a two-week measured experiment):
+ * "ignorable" becomes "may be relevant". The quiet tier carries nearly all of
+ * the useful ambient recall — the loud tier fires on a small share of turns — so
+ * "ignorable" is untrue of what it labels. The expand-before-citing clause stays
+ * whole, word for word. A benchmark lead prompted the look, but the change
+ * stands on its own: no benchmark scores this wording. Baseline, from
+ * `counterparts probe-oq4` on the owner's store at 0.4.0: 3.0% of footnotes
+ * expanded in the same session; boundary hit rate footnotes 1.9%, loud 4.1%.
+ * Reverse to step 1 if the expand rate rises with no rise in ratings of 2-3, or
+ * if a model cites a footnote from its title without expanding it
+ * (docs/CHECK-AFTER.md holds the dated read).
+ *
+ * Every earlier step's string is kept beside the live one, so a step reverses
+ * with a one-line ruling and text written under an older header (transcripts,
+ * fixtures) stays recognizable; anything that recognizes the block matches the
+ * shared "Quietly available" prefix. The measurement is `probe.ts`
+ * (`counterparts probe-oq4`), from rows the store already keeps, so the
+ * before/after reads off the same table.
  */
 export const FOOTNOTE_HEADER_STEP_0 = "Quietly available (ignorable):";
 export const FOOTNOTE_HEADER_STEP_1 =
   "Quietly available (ignorable; expand an id with recall before citing one):";
+export const FOOTNOTE_HEADER_STEP_2 =
+  "Quietly available (may be relevant; expand an id with recall before citing one):";
 
 /**
  * Framing is load-bearing and part of the spec (§9 G17). The footnote header
@@ -47,7 +65,7 @@ export const FRAMING = {
   /** Content-free by construction: no ids, no bodies, no feeling named. */
   affect: "Something here carries weight.",
   surfacedHeader: "Came to mind:",
-  footnoteHeader: FOOTNOTE_HEADER_STEP_1,
+  footnoteHeader: FOOTNOTE_HEADER_STEP_2,
   /**
    * ONE WORD, IN FRONT OF A CHAPTER (owner ruling, 2026-09-04 — LAUNCH-STATUS
    * §I14). A journal entry is the first-person ACCOUNT a memory was made from,
