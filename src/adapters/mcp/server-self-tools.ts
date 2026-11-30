@@ -556,6 +556,7 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
                 notReadNote("page.setDown", sentPage["setDown"], readPage?.setDown?.length ?? 0, "line", "{ line, why }"),
               ].filter((x): x is string => x !== null);
         const ok = (r: readonly { ok: boolean }[]): number => r.filter((x) => x.ok).length;
+        const countOf = (v: unknown): number => (v === undefined || v === null ? 0 : Array.isArray(v) ? v.length : 1);
         server["emit"]("mcp.reflect", reflection, {
           phase: "finish",
           nothingMuch: o.nothingMuch,
@@ -566,16 +567,18 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
         // THE NIGHT'S LISTS, COUNTED (S1 round 2): entries sent beside entries the engine took.
         recordNightLists(server, "reflect", "finish", {
             ...lists.received,
-            ...(sentPage === null || sentPage["claims"] === undefined ? {} : { "page.claims": Array.isArray(sentPage["claims"]) ? sentPage["claims"].length : 1 }),
-            ...(sentPage === null || sentPage["setDown"] === undefined ? {} : { "page.setDown": Array.isArray(sentPage["setDown"]) ? sentPage["setDown"].length : 1 }),
+            "page.claims": sentPage === null ? 0 : countOf(sentPage["claims"]),
+            "page.setDown": sentPage === null ? 0 : countOf(sentPage["setDown"]),
           }, {
-            ...(lists.received["page"] === undefined ? {} : { page: o.page.written ? 1 : 0, "page.claims": readPage?.claims?.length ?? 0, "page.setDown": readPage?.setDown?.length ?? 0 }),
-            ...(lists.received["share"] === undefined ? {} : { share: o.share.offered ? 1 : 0 }),
-            ...(lists.received["feelings"] === undefined ? {} : { feelings: ok(o.feelings) }),
-            ...(lists.received["about"] === undefined ? {} : { about: ok(o.about) }),
-            ...(lists.received["core"] === undefined ? {} : { core: ok(o.core) }),
-            ...(lists.received["traits"] === undefined ? {} : { traits: ok(o.traits) }),
-            ...(lists.received["closeNow"] === undefined ? {} : { closeNow: o.close.closed.length }),
+            page: o.page.written ? 1 : 0,
+            "page.claims": readPage?.claims?.length ?? 0,
+            "page.setDown": readPage?.setDown?.length ?? 0,
+            share: o.share.offered ? 1 : 0,
+            feelings: ok(o.feelings),
+            about: ok(o.about),
+            core: ok(o.core),
+            traits: ok(o.traits),
+            closeNow: o.close.closed.length,
             ...(lists.received["beliefs.births"] === undefined ? {} : { "beliefs.births": ok(o.beliefs.births) }),
             ...(lists.received["beliefs.filings"] === undefined ? {} : { "beliefs.filings": ok(o.beliefs.filings) }),
             ...(lists.received["beliefs.retire"] === undefined ? {} : { "beliefs.retire": ok(o.beliefs.retire) }),
@@ -877,13 +880,11 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
     writerMode: writerFor?.mode ?? null,
   });
   // THE NIGHT'S LISTS, COUNTED (S1 round 2): entries sent beside entries read.
-  if (args["setDown"] !== undefined || claimsSent !== undefined) recordNightLists(server, "self_page", writerFor === null ? "session" : "writer", {
-      ...(args["setDown"] === undefined ? {} : { setDown: Array.isArray(args["setDown"]) ? args["setDown"].length : 1 }),
-      ...(claimsSent === undefined ? {} : { claims: Array.isArray(claimsSent) ? claimsSent.length : 1 }),
-    }, {
-      ...(args["setDown"] === undefined ? {} : { setDown: setDownRead?.length ?? 0 }),
-      ...(claimsSent === undefined ? {} : { claims: cited.trace?.claims?.length ?? 0 }),
-    });
+  // Day's end's page write always (0 for a list not sent); a session's only when it sent one.
+  const countOf = (v: unknown): number => (v === undefined || v === null ? 0 : Array.isArray(v) ? v.length : 1);
+  if ((writerFor !== null && typeof body === "string") || args["setDown"] !== undefined || claimsSent !== undefined) {
+    recordNightLists(server, "self_page", writerFor === null ? "session" : "writer", { setDown: countOf(args["setDown"]), claims: countOf(claimsSent) }, { setDown: setDownRead?.length ?? 0, claims: cited.trace?.claims?.length ?? 0 });
+  }
   // THE NIGHT'S OWN ROW, closed here because this is where the answer arrives.
   // Both arms are recorded: a refused revision is the writer having run and
   // been turned away, which is a different fact from a night that never
@@ -1438,11 +1439,11 @@ function entryShape(whole: Record<string, unknown>): string {
 /**
  * THE NIGHT'S LISTS AS RECEIVED (S1 round 2, 2026-11-30): for each list or
  * object field a night tool takes (`tools.ts#NIGHT_FIELD_SHAPES`), how many
- * entries came (`received`, for the night's row beside what was accepted),
+ * entries came (`received`, 0 when the field was not sent, for the night's
+ * row beside what was accepted),
  * and what could not be read at all — a field that is not a list (or not an
  * object), an entry that is not an object — said back in `notRead` and kept
- * off the engine (`clean`), which would otherwise drop it unsaid or fail on
- * it. An entry the engine reads and refuses says why in its own part. A
+ * off the engine (`clean`), which would otherwise drop it unsaid. An entry the engine reads and refuses says why in its own part. A
  * list inside an object field (beliefs.filings) is read the same way; the
  * page's own claims and setDown are read where they are parsed. Pure.
  */
@@ -1464,7 +1465,12 @@ export function nightListsRead(tool: keyof typeof NIGHT_FIELD_SHAPES, args: Reco
   };
   for (const [field, whole] of Object.entries(NIGHT_FIELD_SHAPES[tool])) {
     const raw = args[field];
-    if (raw === undefined || raw === null || skip.includes(field)) continue;
+    if (skip.includes(field)) continue;
+    // Not sent counts as 0, so an omitted field reads as a count on the row, not as an absence.
+    if (raw === undefined || raw === null) {
+      received[field] = 0;
+      continue;
+    }
     if (whole["type"] === "array") {
       const kept = list(field, raw, whole);
       if (kept !== undefined) clean[field] = kept;
@@ -1494,13 +1500,15 @@ export const NIGHT_LISTS_EVENT = "night.lists";
 
 /**
  * THE NIGHT'S LISTS, KEPT (S1 round 2, 2026-11-30): one durable row per night
- * tool call that sent a list or object field — how many entries came and how
- * many the engine took, per field — so a field that silently stops arriving
- * (as `setDown` did on 0.4.0) reads as a count, not as an absence. Counts
- * only, never words. A failure to record costs the row, never the call.
+ * call — day's end's page write, every reflection finish, the tagging answer
+ * (and a session's page write that sent a list) — with how many entries came
+ * and how many the engine took, per field, 0 for a field not sent, so a field
+ * that silently stops arriving (as `setDown` did on 0.4.0) reads as a 0 on
+ * the row, not as a missing row. Counts only, never words. Observer stance
+ * stands down before any of these doors writes. A failure to record costs the
+ * row, never the call.
  */
 function recordNightLists(server: McpServer, tool: string, phase: string, received: Record<string, number>, accepted: Record<string, number>): void {
-  if (Object.keys(received).length === 0) return;
   try {
     const store = server.counterpart.store;
     store.appendEvent({ name: NIGHT_LISTS_EVENT, day: store.livedDay(), payload: { tool, phase, session: server.session, received, accepted } });

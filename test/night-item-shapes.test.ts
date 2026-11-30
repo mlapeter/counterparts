@@ -23,7 +23,8 @@ import { join } from "node:path";
 
 import { runNight } from "../src/adapters/claude-code/index.js";
 import type { NightAnswer } from "../src/adapters/claude-code/index.js";
-import { McpServer } from "../src/adapters/mcp/index.js";
+import { McpServer, openServer } from "../src/adapters/mcp/index.js";
+import type { SpawnPlan } from "../src/adapters/spawn.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { NIGHT_FIELD_SHAPES, toolDefinitions } from "../src/adapters/mcp/tools.js";
 import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../src/adapters/hosts.js";
@@ -38,6 +39,8 @@ let root: string;
 let dir: string;
 /** What each night writer was handed, by tool: its launch prompt and its tools' answers before it writes. */
 const read: Record<"self_page" | "reflect" | "dream", string> = { self_page: "", reflect: "", dream: "" };
+/** The same, as a claude.ai chat that runs the night itself is handed it (HN1): no night child, no tagging. */
+const hosted: Record<"self_page" | "reflect" | "dream", string> = { self_page: "", reflect: "", dream: "" };
 
 const sc = (r: ToolResult): Record<string, unknown> => r.structuredContent;
 const open = (at: () => number): Counterpart => Counterpart.open({ dir, identity: { name: "Mike" }, now: at, timeZone: "UTC" });
@@ -82,6 +85,36 @@ beforeAll(async () => {
     },
   };
   await runNight({ open: () => open(at), config: { dataDir: dir }, now: at, run: "nrn_night_shapes", session: SESSION, scope: "/proj", kind: { kind: "night" }, seat });
+
+  // A CLAUDE.AI CHAT'S NIGHT (HN1): the day's first chat follows the launch prompt itself, through the same tools.
+  // The server is opened each day, as the hosted door opens a tenant's store, so the store's day turns over.
+  let clock = Date.parse("2026-11-06T18:00:00Z");
+  const chatOn = (): McpServer =>
+    openServer({ dir: join(root, "store-claude-ai"), host: CLAUDE_AI_HOST, env: {}, lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null, now: () => clock, storeNow: () => clock });
+  for (const texts of [["Wren and I fixed the cold frame lid together."], ["The rain barrel overflows toward the shed.", "Wren talks plans through out loud first."]]) {
+    const chat = chatOn();
+    try {
+      const day = String(sc(await chat.call("wake", {}))["session"]);
+      for (const text of texts) await chat.call("remember", { session: day, text });
+    } finally {
+      chat.counterpart.close();
+    }
+    clock += DAY_MS;
+  }
+  const chat = chatOn();
+  try {
+    const night = String(sc(await chat.call("wake", { night: true }))["session"]);
+    const launched = sc(await chat.call("dream", { phase: "launch", session: night }));
+    const w = sc(await chat.call("dream", { phase: "writer", session: night }));
+    hosted.self_page = [launched["prompt"], launched["how"], w["read"], w["how"]].join("\n");
+    await chat.call("self_page", { body: "## Core\n\nI say what I do not know before I guess.", reason: "day's end", session: night, ifVersion: w["ifVersion"] });
+    const begun = sc(await chat.call("dream", { phase: "begin", session: night }));
+    await chat.call("dream", { phase: "journal", session: night, dream: begun["dream"], title: "The cold frame", text: "I dreamed the cold frame lid would not close." });
+    const b = sc(await chat.call("reflect", { phase: "begin", session: night, dream: begun["dream"] }));
+    hosted.reflect = [launched["prompt"], b["how"]].join("\n");
+  } finally {
+    chat.counterpart.close();
+  }
 });
 
 afterAll(() => {
@@ -153,6 +186,23 @@ describe("S1: a night field's entry keys are stated where its writer reads", () 
       expect(missing).toEqual([]);
     });
   }
+
+  test("claude.ai's own night (a chat following the launch prompt): every bare field's keys are named in what that chat is handed", () => {
+    expect(hosted.self_page).toContain("setDown");
+    expect(hosted.reflect).toContain("page.setDown");
+    const defs = toolDefinitions(CLAUDE_AI_HOST) as Schema[];
+    const missing: string[] = [];
+    for (const tool of ["self_page", "reflect"] as const) {
+      const published = props(defs.find((d) => d["name"] === tool)?.["inputSchema"]);
+      for (const [field, whole] of Object.entries(NIGHT_FIELD_SHAPES[tool])) {
+        const p = published[field];
+        if (p === undefined || shaped(p)) continue;
+        const absent = keysOf(whole, field).filter(([k, parent, siblings]) => !named(hosted[tool], k, siblings, parent)).map(([k]) => k);
+        if (absent.length > 0) missing.push(`${tool}.${field}: ${absent.join(", ")}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
 
   test("every array or object field the night's tools publish is listed in NIGHT_FIELD_SHAPES (a new one is checked too)", () => {
     for (const tool of ["self_page", "reflect"] as const) {

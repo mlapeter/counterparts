@@ -690,4 +690,37 @@ describe("S1: day's end's and the reflection's setDown and claims, through the t
       c.close();
     }
   });
+
+  test("omitted: day's end's page write and the reflection's finish with no lists still leave a night.lists row, with 0 for each", async () => {
+    const now = Date.parse("2026-11-08T07:00:00Z");
+    const at = (): number => now;
+    const { core } = setUp(at);
+    await night(
+      seat(
+        {
+          writer: async (_ask, s) => {
+            const r = await s.call("dream", { phase: "writer", session: SESSION });
+            expect(sc(await s.call("self_page", { body: WRITER_PAGE, reason: "day's end", session: SESSION, ifVersion: sc(r)["ifVersion"] }))["stored"]).toBe(true);
+          },
+          reflection: async (_ask, s) => {
+            const b = sc(await s.call("reflect", { phase: "begin", session: SESSION }));
+            const id = String(b["reflection"]);
+            for (let p = 2; p <= Number(b["of"] ?? 1); p += 1) await s.call("reflect", { phase: "part", session: SESSION, reflection: id, part: p });
+            await s.call("reflect", { phase: "finish", session: SESSION, reflection: id, entry: "A night of small things.", cites: [core], page: { text: "## Core\n\nI say plainly what I do not know before I guess.", cites: [core] } });
+          },
+        },
+        at,
+      ),
+      "nrn_s1_omitted",
+      at,
+    );
+    const c = open(at);
+    try {
+      const lists = c.store.eventLog({ name: NIGHT_LISTS_EVENT, sinceDay: 0, order: "asc", limit: 50 }).map((x) => JSON.parse(x.payload ?? "{}") as Record<string, unknown>);
+      expect(lists.find((x) => x["tool"] === "self_page")).toMatchObject({ phase: "writer", received: { setDown: 0, claims: 0 }, accepted: { setDown: 0, claims: 0 } });
+      expect(lists.find((x) => x["tool"] === "reflect")).toMatchObject({ phase: "finish", received: { page: 1, "page.setDown": 0, "page.claims": 0, feelings: 0, share: 0 }, accepted: { page: 1, "page.setDown": 0 } });
+    } finally {
+      c.close();
+    }
+  });
 });
