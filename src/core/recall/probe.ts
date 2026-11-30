@@ -907,6 +907,9 @@ export interface ByArmReport {
   readonly unarmed: number;
   /** Sessions whose rows named two arms for the change (should not happen): left out. */
   readonly mixed: number;
+  /** Counted sessions with some decision rows that carry no arm (opted in, or the arm
+   *  ended, mid-session): counted on their arm whole, and said. */
+  readonly partial: number;
 }
 
 /**
@@ -920,6 +923,7 @@ export interface ByArmReport {
 export function probeByArm(rows: readonly ProbeRow[], change: string): ByArmReport {
   const armOf = new Map<string, string | null>();
   const decided = new Set<string>();
+  const someUnarmed = new Set<string>();
   for (const row of rows) {
     if (row.name !== "recall.decision") continue;
     const p = parsePayload(row);
@@ -928,7 +932,10 @@ export function probeByArm(rows: readonly ProbeRow[], change: string): ByArmRepo
     decided.add(session);
     const arms = p["arms"];
     const a = arms !== null && typeof arms === "object" && !Array.isArray(arms) ? (arms as Record<string, unknown>)[change] : undefined;
-    if (typeof a !== "string") continue;
+    if (typeof a !== "string") {
+      someUnarmed.add(session);
+      continue;
+    }
     const had = armOf.get(session);
     armOf.set(session, had === undefined || had === a ? a : null);
   }
@@ -959,7 +966,8 @@ export function probeByArm(rows: readonly ProbeRow[], change: string): ByArmRepo
       ratings: [rated[0], rated[1], rated[2], rated[3]],
     };
   });
-  return { change, arms, unarmed, mixed };
+  const partial = [...armOf].filter(([s, a]) => a !== null && someUnarmed.has(s)).length;
+  return { change, arms, unarmed, mixed, partial };
 }
 
 /** The by-arm table a console prints; nothing at all when no row named an arm for the change. */
@@ -975,6 +983,7 @@ export function renderByArm(report: ByArmReport): string[] {
     );
   }
   if (report.unarmed > 0) lines.push(`${String(report.unarmed)} session(s) carry no arm for ${report.change} (before it began, or a store not opted in): left out`);
+  if (report.partial > 0) lines.push(`${String(report.partial)} session(s) have turns on both sides of the opt-in or the end date: counted on their arm whole`);
   if (report.mixed > 0) lines.push(`${String(report.mixed)} session(s) named both arms: left out`);
   return lines;
 }

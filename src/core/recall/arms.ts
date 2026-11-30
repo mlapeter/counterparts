@@ -48,6 +48,14 @@ export const ARMS: readonly ArmSpec[] = [
   },
 ];
 
+/** Arms more than `ARM_GRACE_DAYS` past their end on `today`: overdue for deletion. */
+export function overdueArms(today: string, registry: readonly ArmSpec[] = ARMS): ArmSpec[] {
+  return registry.filter((a) => {
+    const deadline = new Date(Date.parse(`${a.end}T00:00:00Z`) + ARM_GRACE_DAYS * 86_400_000).toISOString().slice(0, 10);
+    return today > deadline;
+  });
+}
+
 /** The hash's own arm, ignoring dates and the registry: stable across builds. */
 export function hashArm(change: string, sessionId: string): Arm {
   // The NUL keeps "ab"+"c" and "a"+"bc" apart.

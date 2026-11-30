@@ -20,10 +20,12 @@ import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
 import { probeCommand } from "../src/adapters/cli/commands-readings.js";
 import { loadConfig } from "../src/adapters/config.js";
 import type { AdapterConfig } from "../src/adapters/config.js";
-import { ARMS, ARM_GRACE_DAYS, arm, armedChoice, armsFor, hashArm } from "../src/core/recall/arms.js";
+import { ARMS, ARM_GRACE_DAYS, arm, armedChoice, armsFor, hashArm, overdueArms } from "../src/core/recall/arms.js";
 import type { TurnArms } from "../src/core/recall/arms.js";
 import { FOOTNOTE_HEADER_STEP_1, FOOTNOTE_HEADER_STEP_2 } from "../src/core/recall/index.js";
 import { probeByArm, renderByArm } from "../src/core/recall/probe.js";
+import { recallDecisionRecord } from "../src/core/counterpart-events.js";
+import type { RecallDecision } from "../src/core/recall/index.js";
 import { findable } from "./store-fixture.js";
 
 const SCOPE = "/work/arms";
@@ -145,13 +147,17 @@ describe("arm(): the hash", () => {
     expect(armsFor(oldSession, "2026-11-05", registry)?.arms).toEqual({ c: "old" });
   });
 
-  test(`THE END-DATE RULE: no arm is more than ${String(ARM_GRACE_DAYS)} days past its end — read it, then delete the losing path`, () => {
+  test(`THE END-DATE RULE: an arm more than ${String(ARM_GRACE_DAYS)} days past its end is overdue`, () => {
+    const registry = [{ name: "c", start: "2026-11-01", end: "2026-11-10", description: "" }];
+    expect(overdueArms("2026-11-24", registry)).toEqual([]);
+    expect(overdueArms("2026-11-25", registry).map((a) => a.name)).toEqual(["c"]);
+  });
+
+  test("THE END-DATE RULE, live: no arm in the registry is overdue today — read it, rule, then delete the losing path", () => {
+    setSystemTime(); // the real date, not the suite's frozen one
     const today = new Date().toISOString().slice(0, 10);
-    for (const a of ARMS) {
-      const deadline = new Date(Date.parse(`${a.end}T00:00:00Z`) + ARM_GRACE_DAYS * 86_400_000).toISOString().slice(0, 10);
-      expect({ arm: a.name, overdue: today > deadline }).toEqual({ arm: a.name, overdue: false });
-      expect(a.start <= a.end).toBe(true);
-    }
+    expect(overdueArms(today).map((a) => a.name)).toEqual([]);
+    for (const a of ARMS) expect(a.start <= a.end).toBe(true);
     expect(new Set(ARMS.map((a) => a.name)).size).toBe(ARMS.length);
   });
 
@@ -220,6 +226,18 @@ describe("OQ4's header, through the UserPromptSubmit hook", () => {
     }
   });
 
+  test("on the arm's last day the old arm still runs, and the row's date is the calendar date the arm compared", () => {
+    setSystemTime(new Date("2026-12-14T15:00:00.000Z"));
+    const a = adapter({ sessionArms: true });
+    world(a);
+    const oldS = sessionOn("oq4-header", "old", "sess-last");
+    const t = prompt(a, oldS, "the rotary compost tumbler again");
+    expect(t.injection).toContain(FOOTNOTE_HEADER_STEP_1);
+    const row = decisionRow(a, oldS);
+    expect(row["date"]).toBe("2026-12-14");
+    expect(row["arms"]).toEqual({ "oq4-header": "old" });
+  });
+
   test("past the arm's end an opted-in store runs new for everybody and records nothing", () => {
     setSystemTime(new Date("2026-12-15T15:00:00.000Z"));
     const a = adapter({ sessionArms: true });
@@ -229,6 +247,19 @@ describe("OQ4's header, through the UserPromptSubmit hook", () => {
     expect(t.footnotes.length).toBeGreaterThan(0);
     expect(t.injection).toContain(FOOTNOTE_HEADER_STEP_2);
     expect("arms" in decisionRow(a, oldS)).toBe(false);
+  });
+});
+
+describe("the decision row's would-have tally", () => {
+  test("`armsWould` is written beside `arms` only when an old arm counted one", () => {
+    const d = { sessionId: "s", turn: 1, day: 1, surfaced: [], footnotes: [], verdicts: [] } as unknown as RecallDecision;
+    const quiet = recallDecisionRecord(d, { date: TODAY, arms: { arms: { c: "old" }, would: {} } });
+    expect(quiet["arms"]).toEqual({ c: "old" });
+    expect(quiet["armsWould"]).toBeUndefined();
+    const counted = recallDecisionRecord(d, { date: TODAY, arms: { arms: { c: "old" }, would: { c: 2 } } });
+    expect(counted["armsWould"]).toEqual({ c: 2 });
+    const plain = recallDecisionRecord(d, { date: TODAY });
+    expect(plain["arms"]).toBeUndefined();
   });
 });
 
@@ -246,6 +277,8 @@ describe("probe-oq4 by arm", () => {
       row("recall.decision", { session: "n1", date: TODAY, turn: 1, footnotes: [{ id: "m5" }, { id: "m6" }], surfaced: [], arms: { "oq4-header": "new" } }),
       row("recall.credit", { session: "n1", date: TODAY, expandedIds: ["m5", "m6"], shownLoud: 0, unusedLoud: 0, shownFootnotes: 2, unusedFootnotes: 0, shownPointers: 0, unusedPointers: 0 }),
       row("recall.rated", { session: "n1", date: TODAY, ratings: [{ id: "m5", score: 2, lane: "footnotes" }] }),
+      // o2 had a turn before the opt-in: partial, counted on its arm
+      row("recall.decision", { session: "o2", date: TODAY, turn: 0, footnotes: [], surfaced: [] }),
       // a session from before the arms (or a store not opted in)
       row("recall.decision", { session: "x1", date: TODAY, turn: 1, footnotes: [{ id: "m7" }], surfaced: [] }),
     ];
@@ -266,6 +299,8 @@ describe("probe-oq4 by arm", () => {
     expect(text).toContain("oq4-header");
     expect(text).toMatch(/old\s+2\s+4\s+1\s+25\.0%/);
     expect(text).toContain("1 session(s) carry no arm");
+    expect(r.partial).toBe(1);
+    expect(text).toContain("1 session(s) have turns on both sides");
   });
 
   test("`counterparts probe-oq4` on an opted-in store prints the by-arm table from the hook's own rows", () => {
