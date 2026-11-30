@@ -1327,6 +1327,14 @@ if (import.meta.main) {
   } else if (args.length !== 1 || args[0]!.startsWith("-")) {
     usage();
   } else {
+    // A written bundle ships the store format it carries. Imported here, not at
+    // the top: `test/plugin-split.test.ts` runs this file in a tree with no `src/`.
+    const { shippedFormatMismatch } = await import("../../src/core/store/operational.js");
+    const unshipped = shippedFormatMismatch();
+    if (unshipped !== null) {
+      console.error(`plugin bundle ${unshipped}`);
+      process.exit(1);
+    }
     writeBundle(plan, args[0]!);
     const big = largeFiles(args[0]!, paths);
     const bytes = paths.reduce((n, p) => n + statSync(join(args[0]!, p)).size, 0);

@@ -181,6 +181,14 @@ export type StoreErrorCode =
    * `halfway` is a hold over no database (the rollback stopped before its copy went in).
    */
   | "STORE_ROLLED_BACK"
+  /**
+   * This build carries a store format no release has shipped
+   * (`SCHEMA_VERSION > SHIPPED_STORE_FORMAT`) and the store it was about to
+   * migrate is the default one, so it refused before writing anything: the
+   * installed release would refuse the upgraded store. `detail` carries
+   * `{ path, found, expected, shipped, remedy }`.
+   */
+  | "UNRELEASED_FORMAT_REFUSED"
   | "SQLITE_UNAVAILABLE"
   /**
    * A statement was run on a database handle after its `close()` (`db.ts`).
