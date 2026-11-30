@@ -979,14 +979,41 @@ describe("#653 review: restores and deletes", () => {
     assert.ok(s3.objects.has(tombstoneObject(who.storeId)));
   });
 
-  test("M4: the sidecar's configuration leaves out a store that lived and has no database, and keeps one never opened", async () => {
+  test("M4: the sidecar's configuration leaves out a store that lived and has no database, and one never opened", async () => {
     const { s3, ring, dataRoot, port, who } = await livedStore();
     rmSync(tenantDir(join(dataRoot, "tenants"), who.storeId), { recursive: true, force: true });
     const b = await rig({ dataRoot, port, backup: backupOptions(s3, ring, null) });
     const fresh = await connect(b, "never-opened@example.com");
     const config = readFileSync(b.app.backups!.configPath, "utf8");
     assert.doesNotMatch(config, new RegExp(who.storeId));
-    assert.match(config, new RegExp(fresh.storeId));
+    // 2026-11-30: a listed file that isn't there yet keeps Litestream 0.5.17 retrying, and LISTing the bucket, every second.
+    assert.doesNotMatch(config, new RegExp(fresh.storeId));
+    assert.equal(b.app.backups!.inConfig(fresh.storeId), false);
+  });
+
+  test("a store never opened is listed at its first open through the door, with one reload, and replicates", async () => {
+    const s3 = await s3StandIn();
+    const bin = standinBinary(s3.ca);
+    const ring = new Map([["v1", randomBytes(32)]]);
+    const dataRoot = join(tmp.root, "volume");
+    const real = sidecarFor(dataRoot, bin);
+    let reloads = 0;
+    const counted = { reload: async () => { reloads += 1; await real.reload(); }, stop: () => real.stop() };
+    const b = (await rig({ dataRoot, backup: backupOptions(s3, ring, counted) })) as Rig & { port: number; close: () => Promise<void> };
+    closers.push(() => b.close());
+    const who = await connect(b, "first-open@example.com");
+    const configPath = b.app.backups!.configPath;
+    assert.doesNotMatch(readFileSync(configPath, "utf8"), new RegExp(who.storeId), "signed up, not opened: not listed");
+    assert.equal(b.app.accounts.wasOpened(who.storeId), false);
+    const before = reloads;
+    const woke = await tool(`${b.origin}/mcp`, "wake", {}, bearer(who.access));
+    await tool(`${b.origin}/mcp`, "remember", { session: String(woke["session"]), text: "First open: the kettle is on the left." }, bearer(who.access));
+    await replicatedText(s3.objects, replicaPrefix(who.storeId), "the kettle is on the left");
+    assert.match(readFileSync(configPath, "utf8"), new RegExp(who.storeId));
+    assert.equal(b.app.backups!.inConfig(who.storeId), true);
+    assert.equal(b.app.accounts.wasOpened(who.storeId), true);
+    assert.equal(reloads - before, 1, "one reload at the first open");
+    assert.equal(await b.app.backups!.refresh(), false, "the timer's refresh finds nothing to change");
   });
 
   test("L1: the marker is written and the cache dropped BEFORE the file moves in: a move that fails leaves the marker", async () => {

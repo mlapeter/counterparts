@@ -1250,14 +1250,21 @@ export class Backups {
     for (const id of ids) {
       if (id === CONTROL_KEY_ID || !STORE_ID.test(id)) continue;
       const dir = tenantDir(this.tenantsRoot(), id);
+      const hasDatabase = existsSync(join(dir, "store", DATABASE_FILE));
       // A store that lived and has no database here waits for a restore (the
       // #653 review, M4): it is not handed to the sidecar, which would watch a
-      // missing file at its replica's prefix. A store never opened yet stays in,
-      // so its first database is replicated from the start.
-      if (id !== restoring && this.opts.openedBefore?.(id) === true && !existsSync(join(dir, "store", DATABASE_FILE))) continue;
-      // Its own state beside the store, never in it (`tenants.ts#LITESTREAM_META`).
-      lines.push(`  - path: ${yamlString(join(dir, "store", DATABASE_FILE))}`, `    meta-path: ${yamlString(join(dir, LITESTREAM_META))}`, ...replica(replicaPrefix(id).slice(0, -1), this.keyFile(id)));
-      listed.push(id);
+      // missing file at its replica's prefix.
+      if (id !== restoring && this.opts.openedBefore?.(id) === true && !hasDatabase) continue;
+      // A store never opened has no database yet, and isn't listed either (2026-11-30): Litestream 0.5.17
+      // retries a whole compaction level every second for 30 s while any listed database is missing, each
+      // round, and those passes LIST the bucket for the stores that are there. Its first open makes the file
+      // and, since it isn't `inConfig`, reloads (`app.ts` onCreated → `ensureStore`); Litestream's first sync
+      // after that takes the whole file. Its host databases (below) are listed all the same.
+      if (id === restoring || hasDatabase) {
+        // Its own state beside the store, never in it (`tenants.ts#LITESTREAM_META`).
+        lines.push(`  - path: ${yamlString(join(dir, "store", DATABASE_FILE))}`, `    meta-path: ${yamlString(join(dir, LITESTREAM_META))}`, ...replica(replicaPrefix(id).slice(0, -1), this.keyFile(id)));
+        listed.push(id);
+      }
       // The host's own databases (`tenantDatabases`), under the store's key and
       // inside its prefix: each only once its file exists (the product makes it
       // after sign-up; `refresh` picks it up), or while it is being restored.
@@ -1307,6 +1314,11 @@ export class Backups {
 
   /** The stores the configuration last generated listed. */
   private lastListed: string[] = [];
+
+  /** Does this volume hold this store's key? (A first open after sign-up: only its file was missing from the configuration.) */
+  hasKey(storeId: string): boolean {
+    return this.opts.keys.wrapped(storeId) !== null;
+  }
 
   /** Is this store in the configuration as last written (`reload`)? (The #653 re-review, N1.) */
   inConfig(storeId: string): boolean {

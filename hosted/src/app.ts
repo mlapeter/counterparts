@@ -389,7 +389,7 @@ export function createApp(opts: AppOptions): App {
       list: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]),
       disconnect: (personId: string, id: string): Promise<void> => oauth?.connections.disconnect(personId, id) ?? Promise.resolve(),
     },
-    ...(backups === null ? {} : { onSignup: (_personId: string, storeId: string) => backups.ensureStore(storeId) }),
+    ...(backups === null ? {} : { onSignup: async (_personId: string, storeId: string) => { await backups.ensureStore(storeId, { reload: false }); await backups.refresh(); } }),
     // AL1: a new account may cross a spots threshold. Not awaited: an alert never delays a sign-up.
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),
     exportStore,
@@ -452,6 +452,19 @@ export function createApp(opts: AppOptions): App {
       // gets a new one: it starts over as new.
       if (backups === null || backups.inConfig(storeId)) {
         accounts.markOpened(storeId);
+        return;
+      }
+      // A first open of a store signed up here: its key was made at sign-up, and only its file was missing from the
+      // configuration (2026-11-30). Listed now, with no bucket call; the timer's refresh is the fallback.
+      if (backups.hasKey(storeId)) {
+        accounts.markOpened(storeId);
+        void backups.refresh().catch(() => {
+          try {
+            opts.onEvent?.("backup.refresh.failed", storeTag(storeId));
+          } catch {
+            /* a log, not a gate */
+          }
+        });
         return;
       }
       void backups
@@ -967,8 +980,9 @@ export function createApp(opts: AppOptions): App {
         retryTimer = setInterval(() => {
           void finishPendingDeletes();
           void finishDueHolds();
-          // A host database made since the last tick (`Backups.refresh`): reloads only when the configuration changed.
-          if (backups !== null && (backups.tenantDatabases.length > 0 || backups.serverDatabases.length > 0)) void backups.refresh().catch(() => {
+          // A host database, or a store's first database, made since the last tick and not yet listed (a first
+          // open whose refresh failed): `Backups.refresh` reloads only when the configuration changed.
+          if (backups !== null) void backups.refresh().catch(() => {
               try {
                 opts.onEvent?.("backup.refresh.failed", "");
               } catch {
