@@ -531,6 +531,16 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
           );
         }
         const o = out.outcome;
+        // What of page.claims and page.setDown could not be read, said (S1).
+        const sentPage = args["page"] !== null && typeof args["page"] === "object" && !Array.isArray(args["page"]) ? (args["page"] as Record<string, unknown>) : null;
+        const readPage = part(args["page"]);
+        const pageNotRead =
+          sentPage === null
+            ? []
+            : [
+                notReadNote("page.claims", sentPage["claims"], readPage?.claims?.length ?? 0, "text"),
+                notReadNote("page.setDown", sentPage["setDown"], readPage?.setDown?.length ?? 0, "line and why"),
+              ].filter((x): x is string => x !== null);
         server["emit"]("mcp.reflect", reflection, { phase: "finish", nothingMuch: o.nothingMuch, page: o.page.written, share: o.share.offered, again: o.again });
         return server["result"](
           {
@@ -541,6 +551,7 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
             entry: o.entryId,
             entryNote: o.entry,
             page: o.page,
+            ...(pageNotRead.length > 0 ? { pageNotRead } : {}),
             share: o.share,
             ...(o.line.reason === "no-line" ? {} : { line: o.line }),
             // A SHORT ANSWER (2026-10-23, lean): counts, notes and what was not written, part by part.
@@ -790,6 +801,10 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
     // ALONE: the night answered as the page standing, with the day told.
     return daysEndAlone(server, { writerFor, claimedSession, told: keep });
   }
+  // WHAT IT SETS DOWN, as read, and what could not be read, said (S1).
+  const setDownRead = Array.isArray(args["setDown"]) ? namedSetDowns(args["setDown"]) : undefined;
+  const setDownNotRead = notReadNote("setDown", args["setDown"], setDownRead?.length ?? 0, "line and why");
+  const notReadAnswer = setDownNotRead === null ? {} : { setDownNotRead };
   const common = {
     ...(model === undefined ? {} : { model }),
     by: writerFor === null && !writerChild ? ("session" as const) : ("writer" as const),
@@ -808,7 +823,7 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
           ...(short === undefined ? {} : { short }),
           ...(cited.trace === null ? {} : { trace: cited.trace }),
           // WHAT IT SETS DOWN (PG1): read by the core at the nightly doors only.
-          ...(Array.isArray(args["setDown"]) ? { setDown: namedSetDowns(args["setDown"]) } : {}),
+          ...(setDownRead === undefined ? {} : { setDown: setDownRead }),
         })
       : server.counterpart.addPageShort(short ?? "", { ...common, ...(said === null ? {} : { reason: said }) });
   server["emit"]("mcp.self_page", written.id ?? undefined, {
@@ -901,6 +916,7 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
         ? {}
         : { currentVersion: written.current.version, currentBody: written.current.body }),
       ...toldAnswer,
+      ...notReadAnswer,
       detail: PAGE_REFUSAL_DETAIL[written.reason] ?? "The page was not written.",
     });
   }
@@ -933,6 +949,7 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
       ...(cited.refused.length === 0 ? {} : { refusedCites: cited.refused }),
       // WHAT IT SET DOWN, SAID (PG1, 2026-11-09).
       ...(setDownNote(written.setDown) === null ? {} : { setDown: setDownNote(written.setDown) }),
+      ...notReadAnswer,
       ...toldAnswer,
       // WHEN IT WILL BE READ, precisely. The bundle every session wakes with
       // is composed by a worker and served unchanged until the next render,
@@ -1346,4 +1363,18 @@ function pageTraceArgs(server: McpServer, args: Record<string, unknown>): { trac
   if (rawCites !== undefined && !Array.isArray(rawCites) && claims === null) return { trace: null, refused };
   if (rawCites === undefined && claims === null) return { trace: null, refused };
   return { trace: { cites, claims }, refused };
+}
+
+/**
+ * WHAT A NIGHT LIST SENT COULD NOT BE READ, SAID (S1, 2026-11-30): a `setDown`
+ * or `claims` that is not a list, or entries without the keys the door reads,
+ * were dropped without a word, so a malformed list and an omitted one read
+ * the same afterwards. Now the writer is told, with the shape to send. Null
+ * when nothing was sent or every entry was read. Pure.
+ */
+export function notReadNote(field: string, raw: unknown, read: number, keys: string): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (!Array.isArray(raw)) return `${field} was not a list, so none of it was read: send [{ ${keys} }, …].`;
+  const dropped = raw.length - read;
+  return dropped <= 0 ? null : `${String(dropped)} of ${String(raw.length)} ${field} entries were not read (each needs ${keys}): send each as { ${keys} }.`;
 }

@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| The night writers' item shapes back (S1): `self_page.setDown`/`claims` and `reflect.page` (and the other night lists) publish each entry's fields again, and a list the door can't read is said back | 2026-11-30 (#879) | about a week of nights after the release carrying it: `setDown` reaching the engine on N of N page writes, writer `claimsCited` non-zero, a practice-to-skill move when the writer says so | [below](#the-night-writers-item-shapes-s1) |
 | The footnote header, OQ4 step 2: "Quietly available (may be relevant; expand an id with recall before citing one):" in place of "(ignorable; …)", a two-week measured experiment | 2026-11-30 (#878) | ~2026-12-14, after the release carrying it has run a week+: `probe-oq4` expand rate, footnote hit rate, footnote rating mix | [below](#the-footnote-header-oq4-step-2) |
 | Noticing at a Stop (noticing v1, PR #864): after letters, pages or documents read, or a letter or post sent, with no `remember` after them, an attended Stop adds one counts-only line pointing at `remember` | 0.4.0, 11-26 (#864) | ~5 days of use after the install: the Noticing line in `counterparts mechanisms` | [below](#noticing-at-a-stop-noticing-v1) |
 | The night's page writers (PR #824): a line still ahead whose day has come says what became of it where a memory tells, or is set down (`AHEAD_PASSED_RULE`); a host's `PAGE_ROOM_BYTES` is the room the writers are told; after an empty yesterday, day's end is about the last day lived that no night closed, at most 7 days back (`NIGHT_LOOKBACK_DAYS`) | 0.4.0, 11-26 (#824, merged 11-13) | ~2026-11-18 on the live store: "ahead" lines after the thing happened, past-tense story lines unchurned, and a night after a skipped day about the day before the gap | [below](#the-nights-page-writers-pr-824) |
@@ -140,6 +141,33 @@ vs 14 days, Group 4 association; **10-19 the five overdue ones**: catch-up cost 
 reflection/dream child context (peak 127.5k of ~150k, creeping up from 114k: watch), verbatim trial (keep; barely
 exercised), Group 2/2b (fine, except head wins and the slot detector above), ongoing (head wins as above; the era's
 effect on archives folds into the late-October forgetting check). Details: `~/counterparts-notes/2026-10-19-overdue-checks.md`.
+
+## The night writers' item shapes (S1)
+
+2026-11-30, PR #879. Trim PR 2 (#822, first released in 0.4.0) published the night writers' list and object
+fields bare: `self_page.setDown` and `claims` as `{ type: "array" }`, `reflect.page` (which carries `claims` and
+`setDown`) as `{ type: "object" }`, and the reflection's other lists and the tagging child's answers likewise. On
+Mike's store `setDown` reached the engine (`self.page.set_down.sentNamed` > 0) on 13 of 13 page writes at 0.3.54
+and 1 of 6 at 0.4.0; the writer's `claimsCited` went from 3, 3, 1 to 0, 0, 0; night 67's writer said it moved
+three practices to skills and no skill memory was made. The fix gives the item shapes back (names, types,
+required; no words) and says back a `setDown` or `claims` the door could not read (`setDownNotRead` on
+`self_page`, `pageNotRead` on reflect's finish). The cause is likely, not proven: night runs keep no transcript.
+
+**Check, about a week of nights after the release carrying it.** Split by `build` on the event payloads.
+- `self.page.set_down`: `sentNamed` > 0 on N of N rows where the page lost or changed a line (`unnamed` and
+  `unsure` near 0; `writerClaims` non-empty when the writer reworded or folded).
+- `self.page.revised` by `writer`: `claimsCited` non-zero on most writes.
+- When a writer's `reason` says it moved a practice to a skill: a `kind: skill` memory born that night, named on
+  its set-down (`recall "set down"`).
+- No `setDownNotRead` / `pageNotRead` in what the night children were told (read one with `readOutput` if they
+  appear).
+
+**What would change it.** If `sentNamed` stays near 0 with the shapes back, the cause is elsewhere (the writer
+block's growth in 0.4.0, or the model): run one night child with `readOutput` on a store copy and read its
+`self_page` arguments. Settles when read.
+
+**How to revert:** in `src/adapters/mcp/tools.ts`, put the bare `{ type: "array" }` / `{ type: "object" }` back
+for the fields listed in the PR (not advised: the reason to revert would be bytes, and the shapes are ~3.2 KB).
 
 ## The footnote header, OQ4 step 2
 

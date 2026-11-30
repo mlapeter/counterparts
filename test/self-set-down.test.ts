@@ -529,3 +529,148 @@ describe("a night that rewrites the page", () => {
     }
   });
 });
+
+// ── S1 (2026-11-30): the night's lists reach the engine, or the writer is told ──
+
+describe("S1: day's end's and the reflection's setDown and claims, through the tools", () => {
+  test("well formed: day's end's setDown (with a skill) and claims, and the reflection's page.setDown and page.claims, are recorded as the writers' own", async () => {
+    const now = Date.parse("2026-11-08T07:00:00Z");
+    const at = (): number => now;
+    const { core } = setUp(at);
+    let wrote: Record<string, unknown> = {};
+    let finished: Record<string, unknown> = {};
+    await night(
+      seat(
+        {
+          writer: async (_ask, s) => {
+            const r = await s.call("dream", { phase: "writer", session: SESSION });
+            wrote = sc(
+              await s.call("self_page", {
+                body: WRITER_PAGE,
+                reason: "day's end",
+                session: SESSION,
+                ifVersion: sc(r)["ifVersion"],
+                setDown: [
+                  ...WRITER_NAMED,
+                  { line: "Fire when dried; cone color, not clock time, tells batches apart.", why: "reworded" },
+                  { line: "Form isn't a closing step.", why: "moved to a skill", skill: "Form is part of the work, never a closing step." },
+                ],
+                claims: [{ text: "I test through the real doors before I call a thing done.", cites: [core] }],
+              }),
+            );
+          },
+          reflection: async (_ask, s) => {
+            const b = sc(await s.call("reflect", { phase: "begin", session: SESSION }));
+            const id = String(b["reflection"]);
+            for (let p = 2; p <= Number(b["of"] ?? 1); p += 1) await s.call("reflect", { phase: "part", session: SESSION, reflection: id, part: p });
+            finished = sc(
+              await s.call("reflect", {
+                phase: "finish",
+                session: SESSION,
+                reflection: id,
+                entry: "A night of small things.",
+                cites: [core],
+                page: {
+                  text: "## Core\n\nI say plainly what I do not know before I guess.",
+                  cites: [core],
+                  claims: [{ text: "I say plainly what I do not know before I guess.", cites: [core] }],
+                  setDown: [
+                    { line: "I say what I do not know before I guess.", why: "reworded" },
+                    { line: "I keep my word small and keep it.", why: "retired by the 11-01 publishing ruling" },
+                  ],
+                },
+              }),
+            );
+          },
+        },
+        at,
+      ),
+      "nrn_s1_shapes",
+      at,
+    );
+    expect(wrote["stored"]).toBe(true);
+    expect(wrote["setDownNotRead"]).toBeUndefined();
+    expect(finished["pageNotRead"]).toBeUndefined();
+    const c = open(at);
+    try {
+      const events = c.store.eventLog({ name: SET_DOWN_EVENT, sinceDay: 0, order: "asc", limit: 10 }).map((e) => JSON.parse(e.payload ?? "{}") as Record<string, unknown>);
+      const writer = events.find((e) => e["by"] === "writer");
+      const reflection = events.find((e) => e["by"] === "reflection");
+      expect(writer).toMatchObject({ sentNamed: 4, writerFolded: 1, writerReworded: 1, engineReworded: 0, unnamed: 0, unsure: 0 });
+      expect((writer?.["writerClaims"] as unknown[]).length).toBe(2);
+      expect(reflection).toMatchObject({ sentNamed: 2, writerReworded: 1, engineReworded: 0, named: 1 });
+      expect((reflection?.["writerClaims"] as unknown[]).length).toBe(1);
+      // The practice moved to a skill: a skill memory, named on its set-down.
+      const moved = readSetDowns(c.store).find((r) => r.line === "Form isn't a closing step.");
+      expect(moved?.why).toBe("moved to a skill");
+      expect(c.store.row(String(moved?.skill))?.kind).toBe("skill");
+      // Both writers' claims reached the page's trace.
+      const revised = c.store.eventLog({ name: "self.page.revised", sinceDay: 0, order: "asc", limit: 10 }).map((e) => JSON.parse(e.payload ?? "{}") as Record<string, unknown>);
+      expect(revised.find((e) => e["by"] === "writer")?.["claimsCited"]).toBe(1);
+      expect(revised.find((e) => e["by"] === "reflection")?.["claimsCited"]).toBe(1);
+    } finally {
+      c.close();
+    }
+  });
+
+  test("malformed: a setDown of strings, or entries without line, are said back rather than dropped without a word", async () => {
+    const now = Date.parse("2026-11-08T07:00:00Z");
+    const at = (): number => now;
+    const { core } = setUp(at);
+    let wrote: Record<string, unknown> = {};
+    let finished: Record<string, unknown> = {};
+    await night(
+      seat(
+        {
+          writer: async (_ask, s) => {
+            const r = await s.call("dream", { phase: "writer", session: SESSION });
+            wrote = sc(
+              await s.call("self_page", {
+                body: WRITER_PAGE,
+                reason: "day's end",
+                session: SESSION,
+                ifVersion: sc(r)["ifVersion"],
+                setDown: ["Kiln logs wander: check, then mend the log.", { sentence: "Form isn't a closing step.", why: "room" }, WRITER_NAMED[1]],
+              }),
+            );
+          },
+          reflection: async (_ask, s) => {
+            const b = sc(await s.call("reflect", { phase: "begin", session: SESSION }));
+            const id = String(b["reflection"]);
+            for (let p = 2; p <= Number(b["of"] ?? 1); p += 1) await s.call("reflect", { phase: "part", session: SESSION, reflection: id, part: p });
+            finished = sc(
+              await s.call("reflect", {
+                phase: "finish",
+                session: SESSION,
+                reflection: id,
+                entry: "A night of small things.",
+                cites: [core],
+                page: { text: "## Core\n\nI say what I do not know before I guess.", cites: [core], claims: ["I say what I do not know before I guess."], setDown: "I keep my word small and keep it." },
+              }),
+            );
+          },
+        },
+        at,
+      ),
+      "nrn_s1_malformed",
+      at,
+    );
+    expect(wrote["stored"]).toBe(true);
+    expect(String(wrote["setDownNotRead"])).toBe("2 of 3 setDown entries were not read (each needs line and why): send each as { line and why }.");
+    expect(finished["pageNotRead"]).toEqual([
+      "1 of 1 page.claims entries were not read (each needs text): send each as { text }.",
+      "page.setDown was not a list, so none of it was read: send [{ line and why }, …].",
+    ]);
+    const c = open(at);
+    try {
+      const writer = c.store
+        .eventLog({ name: SET_DOWN_EVENT, sinceDay: 0, order: "asc", limit: 10 })
+        .map((e) => JSON.parse(e.payload ?? "{}") as Record<string, unknown>)
+        .find((e) => e["by"] === "writer");
+      // The one well-formed entry was read; the rest fell to the engine.
+      expect(writer?.["sentNamed"]).toBe(1);
+    } finally {
+      c.close();
+    }
+  });
+});
