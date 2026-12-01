@@ -143,10 +143,40 @@ export function clientLabel(clientId: string, redirectUris: readonly string[], c
 /**
  * Client metadata that would make this server fetch a URL the client chose, or
  * that a public client has no use for: refused at registration and in CIMD
- * documents alike. `sector_identifier_uri` is fetched AT REGISTRATION, on any
- * port, with no body limit (review of #646).
+ * documents alike, except `jwks_uri` and `jwks`, which a CIMD document may
+ * carry and has dropped unread (`CIMD_IGNORED_METADATA`, CG1).
+ * `sector_identifier_uri` is fetched AT REGISTRATION, on any port, with no body
+ * limit (review of #646).
  */
 const REFUSED_CLIENT_METADATA = ["sector_identifier_uri", "jwks_uri", "jwks", "backchannel_logout_uri", "request_uris"] as const;
+
+/**
+ * Key material a CIMD document may carry, dropped unread (CG1, 2026-12-01).
+ * ChatGPT's document (https://chatgpt.com/oauth/client.json) names a
+ * `jwks_uri` and `private_key_jwt`, and says it also does `none`. This server
+ * authenticates no client by key (`clientAuthMethods: ["none"]`), so a
+ * document is taken as a public client: these fields are deleted before the
+ * library builds the client, so no key set is ever fetched or read, and its
+ * token endpoint method is set to `none`. PKCE stays what binds the code.
+ * A REGISTRATION carrying them is still refused (its client_id is ours, never https).
+ */
+const CIMD_IGNORED_METADATA = ["jwks_uri", "jwks", "token_endpoint_auth_signing_alg"] as const;
+
+/**
+ * Is this client metadata a loaded CIMD document? Its `client_id` is the https
+ * URL it was fetched from (the library checks they match). A registered
+ * client's id is the library's `idFactory`, never a URL, and a registrant's own
+ * `client_id` is overwritten by it.
+ */
+export function isCimdMetadata(metadata: Record<string, unknown>): boolean {
+  return typeof metadata["client_id"] === "string" && /^https:\/\//.test(metadata["client_id"]);
+}
+
+/** A CIMD document taken as a public client (see `CIMD_IGNORED_METADATA`), in place. */
+export function asPublicClient(metadata: Record<string, unknown>): void {
+  for (const key of CIMD_IGNORED_METADATA) delete metadata[key];
+  metadata["token_endpoint_auth_method"] = "none";
+}
 
 export function protectedResourceMetadata(publicOrigin: string): Record<string, unknown> {
   return {
@@ -198,6 +228,15 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     extraClientMetadata: {
       properties: [...REFUSED_CLIENT_METADATA, "redirect_uris"],
       validator: (_ctx: unknown, key: string, value: unknown, metadata: Record<string, unknown>) => {
+        // A CIMD document is a public client, whatever keys it names (CG1): stripped on the
+        // first key the library asks about, before any refusal below is checked, and `value`
+        // read again after it. The library builds the client from this same object after these
+        // calls; unsupported grant types (ChatGPT's jwt-bearer) it filters out of a CIMD
+        // document itself (`client_schema.js` #enum, CIMD only).
+        if (isCimdMetadata(metadata)) {
+          asPublicClient(metadata);
+          value = metadata[key];
+        }
         if ((REFUSED_CLIENT_METADATA as readonly string[]).includes(key)) {
           if (value !== undefined) throw new errors.InvalidClientMetadata(`${key} is not accepted by this server`);
           return;
