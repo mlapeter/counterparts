@@ -46,8 +46,11 @@ import { Counterpart } from "../src/core/counterpart.js";
 import { nightRunWords } from "../src/core/dream/index.js";
 import { openDb } from "../src/core/store/db.js";
 import { Store } from "../src/core/store/index.js";
-import { SCHEMA_IDS_SQL } from "../src/core/store/reads-memories.js";
-import { notSourceCountSql } from "../src/core/store/shapes.js";
+import { SCHEMA_IDS_SQL, listSql } from "../src/core/store/reads-memories.js";
+import { memoryWhere, notSourceCountSql } from "../src/core/store/shapes.js";
+import type { MemoryFilter } from "../src/core/store/shapes.js";
+import { SCHEMA_ROWS_SQL, schemaRowsWalking } from "../src/core/store/walk-seam.js";
+import { Schemas } from "../src/core/schemas/index.js";
 
 // THE GUARD, ARMED HERE rather than trusted to the caller's shell: Node has no
 // `test/preload.ts`, so this is what keeps a forgotten path from reaching a real
@@ -240,6 +243,49 @@ describe("under Node", () => {
       // And the cache VACUUM runs under node:sqlite (one that failed here would leave no mark and retry every boundary).
       assert.equal(s.vacuumCache("2026-12-01").reason, "vacuumed");
       assert.equal(s.vacuumCache("2026-12-01").reason, "not-due");
+    } finally {
+      s.close();
+    }
+  });
+
+  test("the cold-open reads plan under node:sqlite as under bun (L1 cold open): the hinted schema list and the one-select load, same rows", () => {
+    const s = Store.open({ dir: join(work, "cold-open") });
+    try {
+      type Ops = { all<T>(sql: string, ...a: unknown[]): T[]; get<T>(sql: string, ...a: unknown[]): T | undefined };
+      const ops = (s as unknown as { ops: Ops }).ops;
+      for (let i = 0; i < 40; i++) s.put({ type: "memory", kind: i % 2 === 0 ? "self" : "fact", body: `lived ${String(i)}` });
+      for (let i = 0; i < 4; i++) s.put({ type: "schema", kind: "self", body: `self card ${String(i)}`, meta: { role: "page" } });
+      for (let i = 0; i < 3; i++) s.put({ type: "schema", kind: "place", body: `place ${String(i)}`, meta: { role: "entity", name: `Place${String(i)}`, aliases: [] } });
+      s.archive(s.list({ type: "schema", kind: "self" })[0] as string, "test");
+      const plan = (sql: string, ...a: unknown[]): string =>
+        ops.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...a).map((r) => r.detail).join(" | ");
+      const version = ops.get<{ v: string }>("SELECT sqlite_version() AS v")?.v;
+      const walk = (f: MemoryFilter): string[] => {
+        const { clause, args } = memoryWhere(f);
+        return ops.all<{ id: string }>(`SELECT id FROM memories ${clause}`, ...args).map((r) => r.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      };
+      for (const f of [
+        { type: "schema", kind: "self", archived: false },
+        { type: "schema", kind: "self", archived: true },
+        { type: "schema", kind: "place", archived: false },
+        { type: "schema", archived: false },
+      ] as MemoryFilter[]) {
+        const { sql, args } = listSql(f, true);
+        const p = plan(sql, ...args);
+        assert.ok(p.includes("memories_schema") && !p.includes("TEMP B-TREE"), `sqlite ${String(version)} ${JSON.stringify(f)}: ${p}`);
+        // `+archived` strips affinity and node binds numbers its own way: the rows, not only the plan.
+        assert.deepEqual(s.list(f), walk(f));
+      }
+      assert.equal(s.list({ type: "schema", kind: "self", archived: false }).length, 3);
+      const loadPlan = plan(SCHEMA_ROWS_SQL);
+      assert.ok(loadPlan.includes("memories_schema") && !loadPlan.includes("TEMP B-TREE"), `sqlite ${String(version)}: ${loadPlan}`);
+      const rows = schemaRowsWalking(s);
+      assert.deepEqual(rows.map((r) => r.id), s.schemaIds());
+      for (const r of rows) {
+        const full = s.row(r.id) as unknown as Record<string, unknown>;
+        for (const [k, v] of Object.entries(r)) assert.deepEqual(v, full[k], `${r.id}.${k}`);
+      }
+      assert.equal(Schemas.open({ store: s }).entities().length, 3);
     } finally {
       s.close();
     }
