@@ -631,6 +631,23 @@ export function mechMoments(events: readonly DashEvent[], session: string, since
   return [...out];
 }
 
+/**
+ * The fox's feelings (round 9 batch 2): of the rows of one poll that carry a feeling (`felt` on a `gate.deposit` or a
+ * `recall.decision`), written within MECH_FRESH_MS of `now` and this session's (`classify` says `here`: its own
+ * session, or none known and written after this session began), each row's first feeling word (the first memory's
+ * strongest), newest row first. Which family a word is, and whether it is one at all, is the fox's (`fox.ts#feelingOf`).
+ */
+export function feltWords(events: readonly DashEvent[], session: string, since: number, now: number): string[] {
+  return events
+    .filter(e => (e.name === 'gate.deposit' || e.name === 'recall.decision') && now - e.at < MECH_FRESH_MS)
+    .filter(e => classify(e, session, since)?.who === 'here')
+    .sort((a, b) => b.at - a.at || b.seq - a.seq)
+    .flatMap(e => {
+      const w = feltOf(e).find(f => f.words.length > 0)?.words[0];
+      return w === undefined ? [] : [w];
+    });
+}
+
 /** The ids a `recall` call opened by address: its `ids`, or a `handle` that is an id. */
 export function openedIds(tool: string, args: Record<string, unknown>): { ids: string[]; handle: string | null } {
   const ours = ourTool(tool);

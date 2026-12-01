@@ -29,8 +29,10 @@
 
 import { encodeCells } from './cells'
 import { FOX_FINAL } from './fox-art'
+import { SEXTANT_FRAMES } from './fox-art-sextant'
 
-const ART = FOX_FINAL
+/** The art, its sextant frames joined back in (they live in a module of their own: fox-art-sextant.ts). */
+const ART = { ...FOX_FINAL, sextant: { ...FOX_FINAL.sextant, frames: SEXTANT_FRAMES } }
 
 /** A Raster cell's colour that means the terminal's own default (RasterProps). */
 const DEFAULT_COLOR = 0x01000000
@@ -154,9 +156,21 @@ export const WORK = {
   resumeMs: 5000,
 } as const
 
+/**
+ * The variants of `note` and `came` (round 9 batch 2), each with its weight (the art's `variants`): one plays per save or
+ * recall, never the same one twice running (`pickVariant`). A variant's steps carry its base moment's name (`note`,
+ * `came`), so everything keyed on a moment's name (REAL, HELD, the after-tilt `came`, the hops' bookkeeping) treats it
+ * as the moment it stands in for.
+ */
+const VARIANTS = ART.variants as unknown as Readonly<Record<'note' | 'came', Readonly<Record<string, number>>>>
+const VARIANT_OF: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(VARIANTS).flatMap(([base, w]) => Object.keys(w).map(v => [v, base])),
+)
+
 export function momentSteps(name: string): Step[] {
   const k = name.startsWith('oversee') ? KITS.overseeStretch : 1
-  return (WORK_MOMENTS[name] ?? MOMENTS[name] ?? []).map(([frame, ms, ...fx]) => ({ frame, ms: Math.round(ms * k), fx, moment: name }))
+  const moment = VARIANT_OF[name] ?? name
+  return (WORK_MOMENTS[name] ?? MOMENTS[name] ?? []).map(([frame, ms, ...fx]) => ({ frame, ms: Math.round(ms * k), fx, moment }))
 }
 
 /** A frame and its effects, as one key: what is on screen. */
@@ -243,10 +257,14 @@ export type Director = {
   /** Where in the oversee loop the next plan picks up: it is planned a few steps at a time, so an expiry is seen soon. */
   overseeAt: number
   /** A mechanism moment heard while another moment held the stage: it plays when that ends, unless MECH.staleMs old by then. */
-  pending: { moment: MechMoment; at: number } | null
+  pending: { moment: MechMoment | FeelMoment; at: number } | null
   /** When each mechanism moment last began (MECH.cooldownMs), and when any last began (MECH.burstMs). */
   mechAt: Partial<Record<MechMoment, number>>
   mechLast: number
+  /** When a feeling last began (FEEL.cooldownMs). */
+  feelAt: number
+  /** The variant of `note` and of `came` played last: the next one is another. */
+  lastVariant: { note: string | null; came: string | null }
 }
 
 const STILL: Step = { frame: 'idle', ms: 0, fx: [], moment: 'rest' }
@@ -294,6 +312,68 @@ export function isMechMoment(v: string): v is MechMoment {
   return v === 'reminded' || v === 'linked' || v === 'letGo'
 }
 
+/** The feelings' moments (round 9 batch 2), one per family. */
+export type FeelMoment = 'feelJoy' | 'feelProud' | 'feelWarm' | 'feelCalm' | 'feelCurious' | 'feelSad' | 'feelUneasy' | 'feelAngry'
+
+/**
+ * The feelings (round 9 batch 2): a memory saved or brought to mind with a feeling (`felt` on a `gate.deposit` or
+ * `recall.decision` row, heard on the status poll, `feed.ts#feltWords`) plays its family's moment. Paced like the
+ * mechanism moments, more sparingly: one a poll, at most one in `cooldownMs` (counted from when one begins; one
+ * dropped spends nothing). One heard while a moment holds the stage takes the shared slot only if it is free (a
+ * mechanism moment outranks every feeling and replaces it there), and is dropped `staleMs` after it was heard. Lying
+ * down or napping it is skipped: the art has no lying feelings, and a feeling is not worth getting up for.
+ */
+export const FEEL = {
+  cooldownMs: 3 * 60000,
+  staleMs: 20000,
+} as const
+
+const FEELINGS = ART.feelings as unknown as {
+  familyMoment: Readonly<Record<string, FeelMoment>>
+  words: Readonly<Record<string, readonly string[]>>
+  aliases: Readonly<Record<string, string>>
+}
+
+/** Each wheel word's family's moment: the art's table, read once. */
+const FEEL_OF: ReadonlyMap<string, FeelMoment> = new Map(
+  Object.entries(FEELINGS.words).flatMap(([family, words]) => {
+    const m = FEELINGS.familyMoment[family]
+    return m === undefined ? [] : words.map((w): [string, FeelMoment] => [w, m])
+  }),
+)
+
+const FEEL_MOMENTS: ReadonlySet<string> = new Set(Object.values(FEELINGS.familyMoment))
+
+export function isFeelMoment(v: string): v is FeelMoment {
+  return FEEL_MOMENTS.has(v)
+}
+
+/**
+ * A feeling word's moment, or null (off the wheel: nothing plays). As the wheel reads a word: case and outer spaces
+ * ignored, an alias as its word, a first-wheel qualified key (`fear.insecure`) by its word.
+ */
+export function feelingOf(word: string): FeelMoment | null {
+  const raw = word.trim().toLowerCase()
+  const direct = FEEL_OF.get(raw) ?? FEEL_OF.get(FEELINGS.aliases[raw] ?? '')
+  if (direct !== undefined) return direct
+  const dot = raw.indexOf('.')
+  return dot > 0 ? (FEEL_OF.get(raw.slice(dot + 1)) ?? null) : null
+}
+
+/** Of a poll's rows' first feeling words (newest first), the moment of the newest one on the wheel, or null. */
+export function topFeeling(words: readonly string[]): FeelMoment | null {
+  for (const w of words) {
+    const m = feelingOf(w)
+    if (m !== null) return m
+  }
+  return null
+}
+
+/** A pending moment's rank in the shared slot: every mechanism moment above every feeling. */
+function slotRank(m: MechMoment | FeelMoment): number {
+  return isMechMoment(m) ? MECH.rank[m] : 0
+}
+
 /** The highest-ranked of the moments a poll heard, or null. */
 export function topMech(ms: readonly MechMoment[]): MechMoment | null {
   let best: MechMoment | null = null
@@ -314,7 +394,7 @@ const WORK_PLANNED = new Set(['work', ...Object.keys(WORK.weights), 'oversee1', 
  * Moments of what really happened, and the get-ups before them: a change between working and resting
  * lets these play out. The schedule's own (a hold, a blink, the tail) are cut, behind a blink.
  */
-const REAL = new Set(['came', 'cameLie', 'note', 'hello', 'napOut', 'lieOut', 'bridge', 'kitIn1', 'kitIn2', 'kitIn3', 'kitBack1', 'kitBack2', 'kitBack3', 'reminded', 'linked', 'letGo'])
+const REAL = new Set(['came', 'cameLie', 'note', 'hello', 'napOut', 'lieOut', 'bridge', 'kitIn1', 'kitIn2', 'kitIn3', 'kitBack1', 'kitBack2', 'kitBack3', 'reminded', 'linked', 'letGo', ...FEEL_MOMENTS])
 
 /** Moments a mechanism moment never cuts: it waits for them (MECH). */
 const HELD = new Set([...REAL, 'tilt', 'content', 'napIn', 'lieIn', 'lieNapIn', 'dream'])
@@ -325,7 +405,7 @@ function stageHeld(d: Director, now: number): boolean {
 }
 
 export function newDirector(now: number): Director {
-  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), quietAgents: new Set(), workSince: now, workEndAt: -Infinity, contentAt: -Infinity, kits: 0, overseeAt: 0, pending: null, mechAt: {}, mechLast: -Infinity }
+  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), quietAgents: new Set(), workSince: now, workEndAt: -Infinity, contentAt: -Infinity, kits: 0, overseeAt: 0, pending: null, mechAt: {}, mechLast: -Infinity, feelAt: -Infinity, lastVariant: { note: null, came: null } }
 }
 
 /** How many agents run now: what the kits count. */
@@ -356,6 +436,33 @@ function mechSteps(d: Director, m: MechMoment, now: number, up = true): Step[] {
   // Up from lying or a nap: sitting (or at work) from here.
   if (d.mode === 'lie' || d.mode === 'nap') d.mode = restMode(d)
   return steps
+}
+
+/** A feeling's steps, from where he is (sitting or at work: from the work face, a blink first); it counts as begun now. */
+function feelSteps(d: Director, m: FeelMoment, now: number, up = true): Step[] {
+  d.feelAt = now
+  d.idleSince = now
+  return [...(up ? getUp(d) : []), ...momentSteps(m)]
+}
+
+/** Whether a feeling may play where he is: not lying down or napping (nor settling into either). */
+function feelAllowed(d: Director): boolean {
+  return d.mode !== 'lie' && d.mode !== 'nap'
+}
+
+/** Which variant of `note` or `came` plays now: by the art's weights, never the one played last. */
+export function pickVariant(d: Director, base: 'note' | 'came', rand: () => number): string {
+  const last = d.lastVariant[base]
+  const weights = Object.fromEntries(Object.entries(VARIANTS[base]).filter(([v]) => v !== last))
+  const v = Object.keys(weights).length > 0 ? pick(rand, weights, base) : base
+  d.lastVariant[base] = v
+  return v
+}
+
+/** A save's or a recall's steps: its variant (`note` itself writes twice, as before the variants). */
+function variantSteps(d: Director, base: 'note' | 'came', rand: () => number): Step[] {
+  const v = pickVariant(d, base, rand)
+  return v === 'note' ? [...momentSteps('note'), ...momentSteps('note')] : momentSteps(v)
 }
 
 /**
@@ -477,7 +584,12 @@ function plan(d: Director, now: number, rand: () => number): void {
   if (d.pending !== null && d.mode !== 'dream') {
     const p = d.pending
     d.pending = null
-    if (now - p.at <= MECH.staleMs && (d.mode !== 'nap' || p.moment === 'reminded')) {
+    if (isFeelMoment(p.moment)) {
+      if (now - p.at <= FEEL.staleMs && feelAllowed(d)) {
+        d.queue.push(...feelSteps(d, p.moment, now))
+        return
+      }
+    } else if (now - p.at <= MECH.staleMs && (d.mode !== 'nap' || p.moment === 'reminded')) {
       d.queue.push(...mechSteps(d, p.moment, now))
       return
     }
@@ -633,7 +745,7 @@ export function advance(d: Director, now: number, rand: () => number = Math.rand
  * `look`: the person ran a slash command: someone is there, so he gets up
  * and the idle clock starts over, as for a prompt, but it is not work.
  */
-export type FoxEvent = 'came' | 'note' | 'hello' | 'dream' | 'dreamEnd' | 'prompt' | 'busy' | 'busyEnd' | 'turn' | 'turnEnd' | 'turnCall' | 'step' | 'look' | 'agents' | 'agentLife' | 'agentEnd' | MechMoment
+export type FoxEvent = 'came' | 'note' | 'hello' | 'dream' | 'dreamEnd' | 'prompt' | 'busy' | 'busyEnd' | 'turn' | 'turnEnd' | 'turnCall' | 'step' | 'look' | 'agents' | 'agentLife' | 'agentEnd' | MechMoment | FeelMoment
 
 /**
  * What gets him up from the pose on screen, so an event's first frame never
@@ -707,7 +819,7 @@ function recount(d: Director, now: number): boolean {
  * Something real happened: its moment plays at once, once he is up (from a nap or lying down); a dream holds until it ends.
  * Says whether what is on screen next changed (false: the timer already waiting still stands).
  */
-export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly string[] = []): boolean {
+export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly string[] = [], rand: () => number = Math.random): boolean {
   const pose = poseOf(d.cur.frame)
   // An agent's loop made a model request, a call or began a turn: a sign of life for it, before any expiry looks
   // (one at the boundary stays). Counted, nothing drawn; one gone quiet counts again.
@@ -785,16 +897,19 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   // While a dream runs, it is what the fox does.
   if (d.mode === 'dream') return false
   // A memory mechanism's moment (the status poll): once a burst, letGo and linked at most once a cooldown; one
-  // heard while something holds the stage waits for it (MECH).
-  if (isMechMoment(ev)) {
+  // heard while something holds the stage waits for it (MECH). A feeling likewise, at most once in FEEL.cooldownMs,
+  // never lying down or napping, and below every mechanism moment in the one slot (FEEL).
+  if (isMechMoment(ev) || isFeelMoment(ev)) {
+    const feel = isFeelMoment(ev)
     // Asleep (or settling into the nap), only a reminder wakes him; the rest are dropped, not kept for later.
     if (d.mode === 'nap' && ev !== 'reminded') return false
-    if (MECH.cooled.includes(ev) && now - (d.mechAt[ev] ?? -Infinity) < MECH.cooldownMs) return false
+    if (feel && !feelAllowed(d)) return false
+    if (feel ? now - d.feelAt < FEEL.cooldownMs : MECH.cooled.includes(ev) && now - (d.mechAt[ev] ?? -Infinity) < MECH.cooldownMs) return false
     if (d.pending !== null) {
-      if (MECH.rank[ev] > MECH.rank[d.pending.moment]) d.pending = { moment: ev, at: now }
+      if (slotRank(ev) > slotRank(d.pending.moment)) d.pending = { moment: ev, at: now }
       return false
     }
-    if (now - d.mechLast < MECH.burstMs) return false
+    if (!feel && now - d.mechLast < MECH.burstMs) return false
     if (stageHeld(d, now)) {
       d.pending = { moment: ev, at: now }
       // What the schedule planned past the held moment is dropped, so the wait ends with it.
@@ -805,7 +920,7 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
       return true
     }
     const home = leavingWork(d, now, expired)
-    d.queue = [...home, ...mechSteps(d, ev, now, home.length === 0)]
+    d.queue = [...home, ...(isFeelMoment(ev) ? feelSteps(d, ev, now, home.length === 0) : mechSteps(d, ev, now, home.length === 0))]
     d.mode = restMode(d)
     d.until = now
     return true
@@ -854,7 +969,7 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   // then a blink, then the moment. The step on screen runs on; the timer already waiting stands.
   if (ev === 'came' && (d.cur.moment === 'tilt' || d.queue.some(s => s.moment === 'tilt'))) {
     const last = d.queue.map(s => s.moment).lastIndexOf('tilt')
-    d.queue = [...d.queue.slice(0, last + 1), ...momentSteps('bridge'), ...momentSteps('came')]
+    d.queue = [...d.queue.slice(0, last + 1), ...momentSteps('bridge'), ...variantSteps(d, 'came', rand)]
     d.mode = restMode(d)
     return false
   }
@@ -862,8 +977,9 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   // Hops queued and not begun are dropped with the queue: their kits come off the count, to hop again after.
   unplanHops(d)
   const home = leavingWork(d, now, expired)
-  const moment = ev === 'came' && pose === 'lie' ? [...momentSteps('cameLie'), ...momentSteps('lieOut')] : [...home, ...(home.length > 0 ? [] : getUp(d)), ...momentSteps(ev)]
-  d.queue = [...moment, ...(ev === 'note' ? momentSteps('note') : [])]
+  // A save or a recall plays one of its variants (lying, `came` stays `cameLie`).
+  const play = (): Step[] => (ev === 'note' || ev === 'came' ? variantSteps(d, ev, rand) : momentSteps(ev))
+  d.queue = ev === 'came' && pose === 'lie' ? [...momentSteps('cameLie'), ...momentSteps('lieOut')] : [...home, ...(home.length > 0 ? [] : getUp(d)), ...play()]
   d.mode = restMode(d)
   d.until = now
   return true
@@ -1051,6 +1167,9 @@ export const TEXT_256: Readonly<Record<string, string>> = {
   '#44aa88': '#5faf87', // the trail's links
   '#eebb44': '#ffaf5f', // the falling leaf of letGo (kept off the pencil's #ffaf00)
   '#bb7722': '#af8700', // the leaf's vein
+  '#ff77aa': '#ff87af', // the heart of warm (kept off the nose's #ffaf87)
+  '#ddddee': '#d7d7ff', // the "?" of curious
+  '#9999aa': '#8787af', // the puff of angry
 }
 
 /** The 256-colour cube's levels, and the value each is spelt with so chalk's rounding and the nearest both land on it. */

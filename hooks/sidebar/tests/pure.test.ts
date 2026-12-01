@@ -24,6 +24,7 @@ import {
   savedItems,
   savedSince,
   mechMoments,
+  feltWords,
   MECH_FRESH_MS,
   shortDir,
   surfacedIds,
@@ -62,11 +63,18 @@ import {
   stageRows,
   stepKey,
   isMechMoment,
+  FEEL,
+  hex6,
+  feelingOf,
+  isFeelMoment,
+  pickVariant,
+  topFeeling,
   topMech,
   textHex,
   trigger,
 } from '../hooks/fox'
 import { FOX_FINAL } from '../hooks/fox-art'
+import { SEXTANT_FRAMES } from '../hooks/fox-art-sextant'
 import { hookConfig, lookup, parentOf, parseRegistry, settingsHookConfig, under } from '../hooks/scopes'
 import { MECHS } from '../hooks/mechanisms'
 import { MORE, OPEN_MAX_LINES, bar, clip, heading, layoutBody, openedLines, textOf, wrapN } from '../hooks/sections'
@@ -904,7 +912,7 @@ describe('the fox', () => {
     expect(used.has(textHex('#a42'))).toBe(true) // the fur: the palette is read from 1 ('1' the outline)
     // every cell's colour is in the palette (the notepad's 'j' is its last colour, not past its end)
     const P = FOX_FINAL.sextant.palette.length
-    for (const f of Object.values(FOX_FINAL.sextant.frames) as unknown as { fg: readonly string[]; bg: readonly string[] }[]) {
+    for (const f of Object.values(SEXTANT_FRAMES) as unknown as { fg: readonly string[]; bg: readonly string[] }[]) {
       for (const ch of [...f.fg, ...f.bg].join('')) if (ch !== '.') expect(parseInt(ch, 36)).toBeLessThanOrEqual(P)
     }
     const pad = new Set(fineCells({ frame: 'note0', fx: [] }).flat().flatMap(c => [c.fg, c.bg]))
@@ -942,7 +950,7 @@ describe('the fox', () => {
     expect(pngName({ frame: 'perk', fx: [['spark0', 'spark']] })).toBe('perk+spark0.png')
     expect(pngName({ frame: 'perk', fx: [['nothing', 'spark']] })).toBe('perk.png')
     expect(pngName({ frame: 'no-such', fx: [] })).toBe('idle.png')
-    expect(PNG_FRAMES.size).toBe(105) // 41 frames (round 9 added six, its batch 1 seven) and 64 frame + effect pairs (56 of them batch 1's kits, "!", leaf and trail)
+    expect(PNG_FRAMES.size).toBe(136) // 60 frames (round 9 added six, its batch 1 seven, batch 2 nineteen) and 76 frame + effect pairs (56 of them batch 1's kits, "!", leaf and trail; 12 batch 2's heart, "?", puff and the cames' sparks)
     const svg = foxSvg(idle, 'iVBORw0KGgo')
     expect(svg.source.length).toBeLessThan(131072)
     // the picture alone: the half-blocks under it showed as a ghost edge on the desktop's light page
@@ -1010,7 +1018,7 @@ describe('the fox', () => {
     // every frame a moment names is drawn in every tier
     for (const steps of Object.values(FOX_FINAL.moments) as unknown as (readonly [string, number])[][]) {
       for (const [f] of steps) {
-        expect(f in FOX_FINAL.png.frames && f in FOX_FINAL.sextant.frames && f in FOX_FINAL.half.frames).toBe(true)
+        expect(f in FOX_FINAL.png.frames && f in SEXTANT_FRAMES && f in FOX_FINAL.half.frames).toBe(true)
         expect(pngName({ frame: f, fx: [] })).toBe(`${f}.png`)
       }
     }
@@ -1127,7 +1135,8 @@ describe('the fox', () => {
     const came = advance(d, 1000, rand).step
     expect(came.frame).toBe('perk')
     expect(came.fx.map(f => f[0])).toContain('spark0')
-    trigger(d, 'note', 2000)
+    // the plain variant (round 9 batch 2: the save picks one; `note` itself writes twice)
+    trigger(d, 'note', 2000, [], () => 0)
     const notes: string[] = []
     let t = 2000
     for (let i = 0; i < 8; i++) {
@@ -1292,6 +1301,11 @@ describe('the fox', () => {
     expect(d.busy).toBe(0)
   })
 
+  /** The notepad's frames, every variant's (round 9 batch 2: note, noteThink, noteDone). */
+  const NOTEPAD_FRAMES = new Set(['note0', 'note1', 'note2', 'noteUp', 'noteSweep0', 'noteSweep1', 'noteGlad'])
+  /** Times he took up the notepad: runs of its frames (the plain `note` writes twice in one run). */
+  const notepadRuns = (frames: readonly string[]): number => frames.filter((f, i) => NOTEPAD_FRAMES.has(f) && !NOTEPAD_FRAMES.has(frames[i - 1] ?? '')).length
+
   test('a burst of saves writes on the notepad once (2026-10-20): a second save inside NOTE_SPAN_MS plays nothing more; one after it writes again', () => {
     const d = newDirector(0)
     const rand = seeded()
@@ -1304,7 +1318,7 @@ describe('the fox', () => {
       notes.push(a.step.frame)
       t = a.next
     }
-    expect(notes.filter(f => f === 'note0').length).toBe(2) // one save's two writes, not four
+    expect(notepadRuns(notes)).toBe(1) // one save's notepad (whichever variant), not two
     expect(trigger(d, 'note', 1000 + NOTE_SPAN_MS + 1)).toBe(true)
   })
 
@@ -1415,7 +1429,7 @@ describe('the fox', () => {
     t = r.t
     trigger(d, 'note', t)
     r = run(d, t, t + 12000, rand)
-    expect(r.shown.filter(s => s.frame === 'note0').length).toBe(2)
+    expect(notepadRuns(r.shown.map(s => s.frame))).toBe(1)
     const afterNote = r.shown.slice(r.shown.findLastIndex(s => s.frame.startsWith('note')) + 1).map(s => s.frame)
     expect(afterNote.length).toBeGreaterThan(0)
     // back to work, not to idle: from the notepad face a blink first (review of #549), then the alert face
@@ -1435,7 +1449,7 @@ describe('the fox', () => {
     advance(d, t, rand)
     trigger(d, 'turnEnd', t + 100)
     r = run(d, t, t + 8000, rand)
-    expect(r.shown.filter(s => s.frame === 'note0').length).toBe(2)
+    expect(notepadRuns(r.shown.map(s => s.frame))).toBe(1)
     const rest = r.shown.slice(r.shown.findLastIndex(s => s.frame.startsWith('note')) + 1).map(s => s.frame)
     expect(rest).toContain('idle')
     expect(rest).not.toContain('perk')
@@ -1478,7 +1492,7 @@ describe('the fox', () => {
     trigger(d, 'note', t)
     trigger(d, 'turnEnd', t + 1)
     const a = run(d, t + 1, t + 6000, rand).shown.map(s => s.frame)
-    expect(a.filter(f => f === 'note0').length).toBe(2)
+    expect(notepadRuns(a)).toBe(1)
     expect(d.mode).toBe('idle')
     // the notepad on screen: the end leaves its frame up until it is due
     const e = newDirector(0)
@@ -2294,7 +2308,7 @@ describe('the fox', () => {
     const all = mechMoments([row(1, 'memory.pruned'), row(2, 'associate.flush', { deposited: '1' }), row(3, 'prospective.fire')], 's', since, now)
     expect(topMech(all)).toBe('reminded')
     // the art: every new moment's frames and effects in every tier, each step's PNG prebuilt
-    const tiers = [FOX_FINAL.png, FOX_FINAL.sextant, FOX_FINAL.half] as unknown as { frames: Record<string, unknown>; fx: Record<string, unknown>; fxPlace: Record<string, unknown> }[]
+    const tiers = [FOX_FINAL.png, { ...FOX_FINAL.sextant, frames: SEXTANT_FRAMES }, FOX_FINAL.half] as unknown as { frames: Record<string, unknown>; fx: Record<string, unknown>; fxPlace: Record<string, unknown> }[]
     for (const m of ['oversee1', 'oversee2', 'oversee3', 'kitIn1', 'kitIn2', 'kitIn3', 'kitBack1', 'kitBack2', 'kitBack3', 'reminded', 'letGo', 'linked']) {
       const steps = momentSteps(m)
       expect(steps.length).toBeGreaterThan(0)
@@ -2311,6 +2325,254 @@ describe('the fox', () => {
     }
     expect(isMechMoment('letGo')).toBe(true)
     expect(isMechMoment('came')).toBe(false)
+  })
+
+  // ── round 9 batch 2 (2026-12-01): the feelings, and the variants of note and came ──
+
+  /** Each feeling's telling step: the frame (with its effect) only it draws. */
+  const FEEL_KEY: Record<string, string> = {
+    feelJoy: 'joyT2', feelProud: 'stretch', feelWarm: 'blink+heart1', feelCalm: 'nod', feelCurious: 'tiltR+q1', feelSad: 'sad', feelUneasy: 'worryL', feelAngry: 'huff+puff1',
+  }
+
+  test('feelings: a word of each family plays that family\'s moment, from sitting and at work (a blink first, then back to work); an alias, any case and a first-wheel key read as their word; a word off the wheel plays nothing', () => {
+    const words: Record<string, string> = { feelJoy: 'glad', feelProud: 'proud', feelWarm: 'grateful', feelCalm: 'at ease', feelCurious: 'surprised', feelSad: 'wistful', feelUneasy: 'anxious', feelAngry: 'annoyed' }
+    for (const [m, w] of Object.entries(words)) {
+      expect(feelingOf(w)).toBe(m as never)
+      expect(isFeelMoment(m)).toBe(true)
+      const d = newDirector(0)
+      const rand = seeded(131)
+      const t = play(d, 0, 8000, rand).t
+      expect(trigger(d, m as never, t)).toBe(true)
+      const p = play(d, t, t + 4000, rand)
+      expect(p.shown.filter(s => s.moment === m).map(s => s.key)).toContain(FEEL_KEY[m])
+      expect(d.mode).toBe('idle')
+    }
+    expect(feelingOf('thankful')).toBe('feelWarm')
+    expect(feelingOf('  Curious ')).toBe('feelCurious')
+    expect(feelingOf('fear.insecure')).toBe('feelUneasy')
+    expect(feelingOf('blorp')).toBeNull()
+    expect(feelingOf('')).toBeNull()
+    expect(isFeelMoment('came')).toBe(false)
+    // a poll's first words, newest first: the newest on the wheel; none on it, nothing
+    expect(topFeeling(['blorp', 'glad', 'sad'])).toBe('feelJoy')
+    expect(topFeeling(['blorp'])).toBeNull()
+    expect(topFeeling([])).toBeNull()
+    // at work: over the alert face behind a blink, then back to it
+    const d = newDirector(0)
+    const rand = seeded(137)
+    trigger(d, 'turn', 0)
+    const t = play(d, 0, 6000, rand).t
+    expect(trigger(d, 'feelSad', t)).toBe(true)
+    const p = play(d, t, t + 8000, rand)
+    const ms = momentsOf(p.shown)
+    expect(ms.slice(0, 2)).toEqual(['bridge', 'feelSad'])
+    expect(ms.slice(ms.indexOf('feelSad') + 1)[0]).toBe('bridge')
+    expect(p.shown.at(-1)?.frame === 'perk' || WORK_FRAMES.has(p.shown.at(-1)?.frame ?? '')).toBe(true)
+    expect(d.mode).toBe('work')
+  })
+
+  test('feelings, the pace: at most one in FEEL.cooldownMs (3 min), counted from when one begins; one dropped spends nothing; lying down or napping a feeling is skipped (nothing wakes or gets him up); a dream drops it', () => {
+    expect(FEEL.cooldownMs).toBe(3 * 60000)
+    const rand = seeded(139)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    expect(trigger(d, 'feelJoy', t)).toBe(true)
+    const t0 = t
+    t = play(d, t, t0 + 30000, rand).t
+    expect(trigger(d, 'feelSad', t)).toBe(false)
+    expect(d.pending).toBeNull()
+    // lying (45 s after the last activity): skipped, he stays down, and nothing is spent
+    const e = newDirector(0)
+    let u = play(e, 0, 50000, rand).t
+    expect(e.mode).toBe('lie')
+    expect(trigger(e, 'feelWarm', u)).toBe(false)
+    expect(e.pending).toBeNull()
+    expect(e.feelAt).toBe(-Infinity)
+    let p = play(e, u, u + 5000, rand)
+    expect(momentsOf(p.shown)).not.toContain('feelWarm')
+    expect(momentsOf(p.shown)).not.toContain('lieOut')
+    // napping: likewise
+    u = play(e, p.t, 130000, rand).t
+    expect(e.mode).toBe('nap')
+    expect(trigger(e, 'feelCalm', u)).toBe(false)
+    p = play(e, u, u + 5000, rand)
+    expect(p.shown.every(s => poseOf(s.frame) === 'asleep')).toBe(true)
+    // up again (a prompt), sitting after the turn: a feeling plays (the skipped ones spent nothing)
+    trigger(e, 'prompt', p.t)
+    trigger(e, 'turnEnd', p.t + 2000)
+    u = play(e, p.t, p.t + 6000, rand).t
+    expect(trigger(e, 'feelCalm', u)).toBe(true)
+    // past the cooldown, the first director's next feeling plays
+    t = play(d, t, t0 + FEEL.cooldownMs + 1000, rand).t
+    trigger(d, 'look', t)
+    t = play(d, t, t + 3000, rand).t
+    expect(trigger(d, 'feelSad', t)).toBe(true)
+    // a dream: dropped, never played after it
+    t = play(d, t, t + FEEL.cooldownMs + 1000, rand).t
+    trigger(d, 'dream', t)
+    expect(trigger(d, 'feelJoy', t + 1000)).toBe(false)
+    expect(d.pending).toBeNull()
+  })
+
+  test('feelings and the slot: a feeling never cuts a moment (a save, hello, a mechanism moment): it waits in the one slot if free and plays after; a mechanism moment outranks it there; a feeling waiting more than 20 s is dropped', () => {
+    const rand = seeded(149)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    // a save, then its feeling 2 s later: the notepad plays out, then the feeling
+    trigger(d, 'note', t)
+    expect(trigger(d, 'feelWarm', t + 2000)).toBe(false)
+    expect(d.pending?.moment).toBe('feelWarm')
+    let p = play(d, t, t + 10000, rand)
+    expect(momentsOf(p.shown).filter(m => m !== 'bridge').slice(0, 2)).toEqual(['note', 'feelWarm'])
+    // a mechanism moment and a feeling in the same poll: the mechanism plays, the feeling waits its turn in the slot
+    t = play(d, p.t, p.t + FEEL.cooldownMs, rand).t
+    trigger(d, 'turn', t)
+    t = play(d, t, t + 3000, rand).t
+    expect(trigger(d, 'reminded', t)).toBe(true)
+    expect(trigger(d, 'feelCurious', t)).toBe(false)
+    expect(d.pending?.moment).toBe('feelCurious')
+    p = play(d, t, t + 10000, rand)
+    expect(momentsOf(p.shown).filter(m => m !== 'bridge').slice(0, 2)).toEqual(['reminded', 'feelCurious'])
+    // the slot taken by a mechanism moment: the feeling is not kept; a mechanism replaces a waiting feeling
+    t = play(d, p.t, p.t + FEEL.cooldownMs + 40000, rand).t
+    trigger(d, 'hello', t)
+    trigger(d, 'linked', t + 100)
+    expect(trigger(d, 'feelJoy', t + 200)).toBe(false)
+    expect(d.pending?.moment).toBe('linked')
+    p = play(d, t, t + 12000, rand)
+    expect(momentsOf(p.shown)).not.toContain('feelJoy')
+    t = play(d, p.t, p.t + 40000, rand).t
+    trigger(d, 'hello', t)
+    trigger(d, 'feelJoy', t + 100)
+    expect(d.pending?.moment).toBe('feelJoy')
+    trigger(d, 'letGo', t + 200)
+    expect(d.pending?.moment).toBe('letGo')
+    // stale: a feeling queued behind a dream that runs a minute is dropped
+    t = play(d, t, t + 40000, rand).t
+    trigger(d, 'note', t)
+    trigger(d, 'feelSad', t + 100)
+    expect(d.pending?.moment).toBe('feelSad')
+    trigger(d, 'dream', t + 1000)
+    play(d, t, t + 61000, rand)
+    trigger(d, 'dreamEnd', t + 61000)
+    p = play(d, t + 61000, t + 70000, rand)
+    expect(momentsOf(p.shown)).not.toContain('feelSad')
+    expect(d.pending).toBeNull()
+    expect(FEEL.staleMs).toBe(20000)
+  })
+
+  test('variants: note and came each play one of their variants by the art\'s weights, never the same twice running; each variant\'s steps are named note or came', () => {
+    expect(FOX_FINAL.variants.note).toEqual({ note: 0.45, noteThink: 0.3, noteDone: 0.25 })
+    expect(FOX_FINAL.variants.came).toEqual({ came: 0.5, cameWag: 0.3, cameLook: 0.2 })
+    for (const v of ['noteThink', 'noteDone']) expect(momentSteps(v).every(s => s.moment === 'note')).toBe(true)
+    for (const v of ['cameWag', 'cameLook']) expect(momentSteps(v).every(s => s.moment === 'came')).toBe(true)
+    const rand = seeded(151)
+    for (const base of ['note', 'came'] as const) {
+      const d = newDirector(0)
+      const seen: string[] = []
+      for (let i = 0; i < 300; i++) seen.push(pickVariant(d, base, rand))
+      for (let i = 1; i < seen.length; i++) expect(seen[i]).not.toBe(seen[i - 1])
+      expect(new Set(seen)).toEqual(new Set(Object.keys(FOX_FINAL.variants[base])))
+    }
+    // through trigger: saves a while apart, came at each prompt; the frames each variant draws show up, never one twice running
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    const notes: string[] = []
+    const cames: string[] = []
+    for (let i = 0; i < 12; i++) {
+      trigger(d, 'note', t, [], rand)
+      notes.push(d.lastVariant.note ?? '')
+      t = play(d, t, t + 5000, rand).t
+      trigger(d, 'came', t, [], rand)
+      cames.push(d.lastVariant.came ?? '')
+      const p = play(d, t, t + 4000, rand)
+      expect(p.shown.filter(s => s.moment === 'came').length).toBeGreaterThan(0)
+      t = p.t
+    }
+    for (const list of [notes, cames]) for (let i = 1; i < list.length; i++) expect(list[i]).not.toBe(list[i - 1])
+    // lying, came stays cameLie (no variant spent)
+    t = play(d, t, t + 50000, rand).t
+    expect(d.mode).toBe('lie')
+    const last = d.lastVariant.came
+    trigger(d, 'came', t, [], rand)
+    expect(d.lastVariant.came).toBe(last)
+    expect(momentsOf(play(d, t, t + 4000, rand).shown)[0]).toBe('cameLie')
+  })
+
+  test('variants at a turn boundary: a noteThink or noteDone as the turn ends, and a cameWag or cameLook as work begins or ends, play through like note and came', () => {
+    /** A rand that picks the variant at `at` of the cumulative weights, then the seeded one. */
+    const pickAt = (at: number) => () => at
+    for (const [v, at, frame] of [['noteThink', 0.6, 'noteUp'], ['noteDone', 0.9, 'noteGlad']] as const) {
+      const rand = seeded(157)
+      const d = newDirector(0)
+      trigger(d, 'turn', 0)
+      const t = play(d, 0, 6000, rand).t
+      trigger(d, 'note', t, [], pickAt(at))
+      expect(d.lastVariant.note).toBe(v)
+      play(d, t, t + 500, rand)
+      expect(trigger(d, 'turnEnd', t + 500)).toBe(false)
+      const p = play(d, t + 500, t + 8000, rand)
+      expect(p.shown.map(s => s.frame)).toContain(frame)
+      const end = p.shown.findLastIndex(s => s.moment === 'note')
+      expect(p.shown.slice(end + 1).map(s => s.frame)).toContain('idle')
+      expect(d.mode).toBe('idle')
+    }
+    for (const [v, at, frame] of [['cameWag', 0.6, 'perkT2'], ['cameLook', 0.9, 'perkUp']] as const) {
+      const rand = seeded(163)
+      const d = newDirector(0)
+      let t = play(d, 0, 6000, rand).t
+      // after the prompt's tilt, as the turn begins: the variant plays out, then work
+      trigger(d, 'prompt', t)
+      trigger(d, 'came', t + 100, [], pickAt(at))
+      expect(d.lastVariant.came).toBe(v)
+      trigger(d, 'turn', t + 200)
+      let p = play(d, t, t + 6000, rand)
+      expect(momentsOf(p.shown).filter(m => m !== 'bridge').slice(0, 2)).toEqual(['tilt', 'came'])
+      expect(p.shown.map(s => s.key)).toContain(`${frame}+spark1`)
+      // at work, the variant again (another one) as the turn ends: it plays through
+      t = p.t
+      trigger(d, 'came', t, [], pickAt(0))
+      play(d, t, t + 300, rand)
+      expect(trigger(d, 'turnEnd', t + 300)).toBe(false)
+      p = play(d, t + 300, t + 6000, rand)
+      expect(p.shown.filter(s => s.moment === 'came').length).toBeGreaterThan(0)
+      expect(d.mode).toBe('idle')
+    }
+  })
+
+  test('feltWords: a deposit or a recall carrying a feeling, this session\'s and fresh, gives its first memory\'s first word, newest first; the art draws every new moment in every tier and the PNGs cover every step', () => {
+    const now = 1_000_000_000
+    const felt = (list: { id: string; words: string[] }[]) => ({ felt: JSON.stringify(list) })
+    const row = (seq: number, name: string, detail: Record<string, string> = {}, ago = 1000) => ({ seq, at: now - ago, day: 1, name, text: '', tone: 'calm', subject: null, detail: Object.entries(detail).map(([key, value]) => ({ key, value })) })
+    const since = now - 3600000
+    const mine = { session: 's', accepted: '1' }
+    expect(feltWords([row(1, 'gate.deposit', { ...mine, ...felt([{ id: 'mem_a', words: ['glad', 'proud'] }]) })], 's', since, now)).toEqual(['glad'])
+    expect(feltWords([row(1, 'recall.decision', { ...mine, surfacedCount: '2', ...felt([{ id: 'mem_a', words: [] }, { id: 'mem_b', words: ['wistful'] }]) })], 's', since, now)).toEqual(['wistful'])
+    // newest first; a row with no words, another session's, a stale one and one from before the session give nothing
+    expect(feltWords([row(1, 'gate.deposit', { ...mine, ...felt([{ id: 'mem_a', words: ['sad'] }]) }, 5000), row(2, 'gate.deposit', { ...mine, ...felt([{ id: 'mem_b', words: ['calm'] }]) }, 2000)], 's', since, now)).toEqual(['calm', 'sad'])
+    expect(feltWords([row(1, 'gate.deposit', mine)], 's', since, now)).toEqual([])
+    expect(feltWords([row(1, 'gate.deposit', { ...mine, session: 'other', ...felt([{ id: 'mem_a', words: ['sad'] }]) })], 's', since, now)).toEqual([])
+    expect(feltWords([row(1, 'gate.deposit', { ...mine, ...felt([{ id: 'mem_a', words: ['sad'] }]) }, MECH_FRESH_MS + 1)], 's', since, now)).toEqual([])
+    expect(feltWords([row(1, 'gate.deposit', { accepted: '1', ...felt([{ id: 'mem_a', words: ['sad'] }]) }, 1000)], 's', now - 500, now)).toEqual([])
+    expect(feltWords([row(1, 'gate.deposit', { accepted: '1', ...felt([{ id: 'mem_a', words: ['sad'] }]) }, 1000)], 's', since, now)).toEqual(['sad'])
+    // the art: every new moment's frames and effects in every tier, each step's PNG prebuilt
+    const tiers = [FOX_FINAL.png, { ...FOX_FINAL.sextant, frames: SEXTANT_FRAMES }, FOX_FINAL.half] as unknown as { frames: Record<string, unknown>; fx: Record<string, unknown>; fxPlace: Record<string, unknown> }[]
+    for (const m of [...Object.keys(FEEL_KEY), 'noteThink', 'noteDone', 'cameWag', 'cameLook']) {
+      const steps = momentSteps(m)
+      expect(steps.length).toBeGreaterThan(0)
+      for (const st of steps) {
+        for (const tier of tiers) {
+          expect(tier.frames[st.frame]).toBeDefined()
+          for (const [name, place] of st.fx) {
+            expect(tier.fx[name]).toBeDefined()
+            expect(tier.fxPlace[place]).toBeDefined()
+          }
+        }
+        expect(pngName(st)).toBe(`${stepKey(st)}.png`)
+      }
+    }
+    // the new colours land on hand-picked 256-colour entries
+    for (const c of ['#f7a', '#dde', '#99a']) expect(TEXT_256[hex6(c)]).toBeDefined()
   })
 
 })

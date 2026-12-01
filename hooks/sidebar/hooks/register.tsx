@@ -89,6 +89,7 @@ import {
   parseStoreMarker,
   savedItems,
   mechMoments,
+  feltWords,
   savedSince,
   savesMemory,
   surfacedIds,
@@ -116,6 +117,7 @@ import {
   stage,
   stageRows,
   stepKey,
+  topFeeling,
   topMech,
   trigger,
 } from './fox'
@@ -374,6 +376,9 @@ async function poll($: EngineInterface): Promise<boolean> {
     // A memory mechanism at work (a reminder, links laid, forgetting): one moment a poll, the highest-ranked.
     const mech = topMech(mechMoments(events, run.session, run.startedAt, await $.clock.now()))
     if (mech !== null) await foxEvent($, mech)
+    // A memory saved or brought to mind with a feeling: its family's moment, after the mechanism's (which outranks it).
+    const feel = topFeeling(feltWords(events, run.session, run.startedAt, await $.clock.now()))
+    if (feel !== null) await foxEvent($, feel)
     return first || events.length > 0
   } catch {
     return false

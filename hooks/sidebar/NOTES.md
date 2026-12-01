@@ -13,6 +13,37 @@ record of v0.2 and v0.1 (the brain, the switches, the intro button): where a
 later version changed something they say so, or v1's section does. Everything
 here is a working default.
 
+## Round 9 batch 2: feelings, and variants of note and came (2026-12-01)
+
+Mike kept all of batch 2. Art from `~/counterparts-notes/mockups/2026-12-01-fox-r9/b2/` merged into `fox-art.ts` as
+additions (by script: an existing value that differed would have stopped it). PNGs rebuilt as for batch 1 (the
+shipped x3 frames scaled back up, the stage's fx, the pilot's, batch 1's and batch 2's exports): the 105 existing files
+came back byte-identical, 31 are new (19 frames, 12 frame + effect pairs). `TEXT_256` gained the heart (#f7a ->
+#ff87af), the "?" (#dde -> #d7d7ff) and the puff (#99a -> #8787af).
+
+- **The art split.** With batch 2 `fox-art.ts` was 294 KB, over the plugin directory's 256 KiB a file. The sextant
+  frames now live in `fox-art-sextant.ts` (`SEXTANT_FRAMES`, ~174 KB) and `fox.ts` joins them back as
+  `ART.sextant.frames`; `fox-art.ts` is ~113 KB. The next merge puts a frame's sextant cells there.
+- **Variants** (`fox.ts`, `pickVariant`, `Director.lastVariant`): each save plays one of `note` (0.45, writing twice as
+  before), `noteThink` (0.3) or `noteDone` (0.25), each recall one of `came` (0.5), `cameWag` (0.3) or `cameLook`
+  (0.2): by the art's `variants`, never the one played last. A variant's steps carry the name `note` or `came`, so
+  REAL, HELD, the after-tilt `came` and everything else keyed on a moment's name treat it as the moment it stands in
+  for. NOTE_SPAN_MS stays 3.2 s for all (the fold window only needs to be about a notepad long). Lying, `came` stays
+  `cameLie`.
+- **Feelings** (`FEEL`, `feelingOf`, `feed.ts#feltWords`): a `gate.deposit` or `recall.decision` row carrying `felt`,
+  this session's (`classify` says `here`) and under 2 min old, gives its first memory's first (strongest) word; the
+  poll plays the newest row's family, a word off the wheel plays nothing. The word -> family table is the art's
+  `feelings` (by the word's home core, happy's proud group `proud`, plus the wheel's aliases), checked against
+  `src/core/feelings-wheel.ts` by `test/fox-feelings-table.test.ts`.
+  - Paced like the mechanism moments: one a poll, a cooldown of 3 min (`FEEL.cooldownMs`, from when one begins; one
+    dropped spends nothing), never cutting hello, a dream or a moment in progress. Waiting, it shares the mechanism
+    moments' one slot: it takes it only if free, any mechanism moment replaces it, and it is dropped 20 s after it was
+    heard. In one poll the mechanism moment goes first and the feeling waits behind it.
+  - Sitting or at work it plays (from the work face a blink first, then back to work). Lying down or napping it is
+    skipped: the art has no lying feelings, and getting him up for one would be too much.
+  - Latency: felt words come by the status poll, so a feeling lands after its notepad or spark, a few seconds to a
+    poll later. Unmeasured live.
+
 ## Round 9 batch 1: the kits and three memory moments (2026-12-01)
 
 Mike kept all four of batch 1. Art from `~/counterparts-notes/mockups/2026-12-01-fox-r9/b1/` merged into

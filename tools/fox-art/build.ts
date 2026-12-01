@@ -14,8 +14,10 @@
  * encoded data.)
  *
  * The frame names, effects and their places come from the art data module
- * (`hooks/sidebar/hooks/fox-art.ts`), so an art fix is: copy the new data
- * module over fox-art.ts, run this on the new PNG folder, commit both.
+ * (`hooks/sidebar/hooks/fox-art.ts`), so an art fix is: merge the new data
+ * into fox-art.ts (the sextant frames into fox-art-sextant.ts since
+ * 2026-12-01: the art outgrew 256 KiB a file), run this on the new PNG
+ * folder, commit both.
  *
  * Usage: bun tools/fox-art/build.ts <png folder> [--scale 3]
  */
