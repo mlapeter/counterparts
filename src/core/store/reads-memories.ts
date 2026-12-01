@@ -271,8 +271,10 @@ export function planCandidates(store: Store, input: {
 export const SCHEMA_IDS_SQL = `SELECT id FROM memories WHERE type = 'schema' ORDER BY id`;
 
 /**
- * Every schema row's id, in id order (L1 step 2, 2026-12-01): what `Schemas`
- * walks at every open. The same rows and order as `list({ type: "schema" })`,
+ * Every schema row's id, in id order (L1 step 2, 2026-12-01): the ids
+ * `Schemas` walks at every open, which since the cold-open change it reads
+ * with their columns in one select (`walk-seam.ts#schemaRowsWalking`, the same
+ * ids in this order). The same rows and order as `list({ type: "schema" })`,
  * through `memories_schema` (~1,200 index entries) rather than the primary
  * key's walk of every row. A store without the index walks as before.
  */
