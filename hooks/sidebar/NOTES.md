@@ -13,6 +13,58 @@ record of v0.2 and v0.1 (the brain, the switches, the intro button): where a
 later version changed something they say so, or v1's section does. Everything
 here is a working default.
 
+## Round 9 batch 3: the rest of the mechanisms, and the session's moments (2026-12-01)
+
+Mike kept all of batch 3. Art from `~/counterparts-notes/mockups/2026-12-01-fox-r9/b3/` merged into `fox-art.ts` and
+`fox-art-sextant.ts` as additions (by script, JSON round-trip exact; no existing key differed). PNGs rebuilt with
+`tools/fox-art/build.ts` from an x8 folder put together as before (the shipped x3 frames scaled back up, then the stage's,
+round 8's, the pilot's and batches 1-3's exports): the 136 existing files came back byte-identical, 43 are new (18 frames,
+25 frame + effect pairs). `TEXT_256` gained the check (#7d6 -> #87d75f), the star (#fc3 -> #ffd700, off the spark's
+#ffd75f), the air (#bcb -> #afd7af) and the ticks (#aab -> #a8a8a8, on the grey ramp); the dots reuse #dde.
+
+- **Sizes.** `fox-art-sextant.ts` is ~227 KB of the 256 KiB a file, `fox-art.ts` ~147 KB: no split this time, but the
+  sextant file has room for about one more batch this size. File counts: sidebar 207, directory 423 of 512 (the
+  plugin-bundle margins moved to 250 and 440). The fox's 179 PNGs are most of that growth; another batch like this one
+  should weigh composing fx at runtime over prebuilding every frame + effect pair.
+- **Mechanisms** (`MECH`, `feed.ts#mechMoments`): `weighed` (revision.pressure, contradiction.proposed/.flagged), `settled`
+  (contradiction.settled, not a dream's merge or fold), `weighSettle` (both in one poll), `merged` (memory.merged; a
+  dream.changed with merge or fold > 0), `becameCore` (band.promoted). Ranks reminded 3 > becameCore 2.6 > settled =
+  weighSettle 2.2 > linked 2 > merged 1.6 > weighed 1.3 > letGo 1. Cooldowns (`MECH.cooldownMs`, now per moment):
+  letGo, linked, merged 10 min; weighed, settled 5 min; reminded and becameCore none. weighSettle runs both its clocks:
+  with settled cooling it plays weighed alone, with weighed cooling settled alone, both cooling nothing.
+  - A settled within 60 s of a weighed beginning skips the burst rule: it waits for weighed in the slot and plays after.
+    A settled meeting a weighed still waiting in the slot makes it weighSettle.
+  - Napping or settled in, only `MECH.wakes` (reminded, becameCore) get him up.
+  - Most of these rows are night rows: written while no pane reads them fresh, they replay nothing today.
+- **Focus** (`FOCUS`): once the main turn has run 2 min (`turnSince`), the work schedule holds `focus` (behind one
+  `focusIn`) and draws focusTail / focusBlink after 3-7 s holds. The kits' oversee wins. A moment mid-focus returns to it
+  behind one blink, no second focusIn.
+- **Session moments** (`SESSION`):
+  - sniffAir: a main-loop WebSearch / WebFetch begins, at work, stage not held; 2 min cooldown; dropped (and unspent)
+    when held.
+  - shakeOff: a main-loop call ends with `isError` (a deny has none: not a failure); 3 min cooldown; dropped when held.
+  - welcome / welcomeNap: a prompt after 20 min with no prompt, turn, call, model request or agent's life (`lifeAt`;
+    mechanism moments, feelings and slash commands are not life). welcomeNap replaces napOut and the tilt; from lying,
+    lieOut then welcome. `came` follows either as it follows the tilt.
+  - settleIn: the session_end tool call (main loop, answered without error) marks its turn (`bye`); that turn's end plays
+    settleIn in place of content, and he holds `tailWrap` (mode `wrap`, `restMode` says so while `wrap` is set). The
+    rest of that turn, a slash command, the poll's rows (the write-up's links and feelings land a poll later) leave him
+    wrapped; a prompt, a new turn, an agent starting, a save, a recall, hello or reminded / becameCore get him up
+    (settleOut). A prompt after the call clears the mark (the session goes on); an expiry clears it too.
+  - session.end: the engine's ui.open doc says the pane outlasts /clear, and the pane test ends a session with the pane
+    mounted and sees settleIn drawn, so `clear` plays `bye` (no turn runs then: settleIn at once). The other reasons end
+    the process or the plugin; `resume` is not documented to keep the pane, so it is not wired.
+- **#892 review follow-ups.** A cooled moment (a feeling, a mechanism moment, sniffAir, shakeOff) cut by a save, a
+  recall, hello or a dream gives its clocks back (`refundCut`). The burst check now comes before the shared slot, so a
+  waiting feeling no longer lets a mechanism moment past it. `pick` at the float edge (a draw of 1, or rounding leaving
+  0) takes the last weighted key, never its fallback (which for a variant could be the one excluded).
+- **The flaky pane test** ("mechanism moments from the status file", ~1 run in 50 under 5 parallel runs, 0 in 40 alone):
+  not the engine racing. A row is read at the next look, up to 30 s away (POLL_IDLE_MS), and a tilt the idle schedule
+  chose at random (HELD, ~2 s) can then delay the moment; the test's fixed 19 s / 31 s windows lost it when both lined
+  up (traced: the poll landed in a tilt 1.4 s before the window closed). The test now advances until the moment is
+  drawn (`until`, capped at 45 s) and builds its nap deliberately; 290 runs under 5-6 parallel loads clean.
+- **Not seen live** (as batch 2: a temp HOME cannot log in, and the real one is out of bounds).
+
 ## Round 9 batch 2: feelings, and variants of note and came (2026-12-01)
 
 Mike kept all of batch 2. Art from `~/counterparts-notes/mockups/2026-12-01-fox-r9/b2/` merged into `fox-art.ts` as
