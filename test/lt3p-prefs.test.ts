@@ -22,6 +22,7 @@ import { firedCommand, probeCommand } from "../src/adapters/cli/commands-reading
 import { ARMS, hashArm } from "../src/core/recall/arms.js";
 import { FRAMING, LT3D_ARM, LT3P_ARM, ownerPreference, pickPreferences, render } from "../src/core/recall/index.js";
 import { aboutOwnerPreference, ownerPreference as shared } from "../src/core/recall/owner-preference.js";
+import { loadTurnCues, turnCueRef } from "../src/core/recall/session.js";
 import { findable } from "./store-fixture.js";
 
 const SCOPE = "/work/lt3p";
@@ -195,6 +196,17 @@ describe("through the UserPromptSubmit hook", () => {
     const again = prompt(a, s, TURN);
     expect(again.injection).not.toContain(BODY);
     expect(((decisionRow(a, s)["lt3p"] as { picks?: string[] } | undefined)?.picks ?? []).includes(preference)).toBe(false);
+  });
+
+  test("a turn that shows only a preference in full still records its cue words (R3), like any turn that showed a memory", () => {
+    const a = adapter({ sessionArms: true });
+    const { preference } = world(a);
+    const s = sessionOn("new", "cues");
+    const t = prompt(a, s, "paste-ready write-ups, quote blocks and formatting");
+    expect(t.footnotes).toEqual([]);
+    const r = decisionRow(a, s);
+    expect((r["lt3p"] as { full: string[] }).full).toEqual([preference]);
+    expect(loadTurnCues(a.counterpart.store, s, turnCueRef(r["turn"] as number))).not.toBeNull();
   });
 
   test("control: shown as a title, the pick logged, with the would-have tally", () => {

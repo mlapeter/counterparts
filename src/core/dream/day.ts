@@ -188,7 +188,10 @@ export function readDay(store: Pick<Store, "eventLog" | "livedReturnsSince">, wi
   }
   for (const e of rows(DAY_DECISION_EVENT)) {
     const p = payloadOf(e);
-    for (const id of [...idsOf(p["surfaced"]), ...idsOf(p["footnotes"])]) shown.add(id);
+    // LT3-P's full showings (`lt3p.full`, 2026-12-01) are shown too: the row's `surfaced` is loud lines only.
+    const lt3p = p["lt3p"];
+    const full = lt3p !== null && typeof lt3p === "object" && !Array.isArray(lt3p) ? idsOf((lt3p as Record<string, unknown>)["full"]) : [];
+    for (const id of [...idsOf(p["surfaced"]), ...full, ...idsOf(p["footnotes"])]) shown.add(id);
   }
   // SHOWN, AND NOT CALLED NOISE: a memory rated 0 in the stretch is not lifted
   // for having been shown (part D handles noise on the recall side).

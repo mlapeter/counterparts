@@ -3455,7 +3455,8 @@ export class Counterpart {
     at: string,
   ): void {
     if (arrived.length === 0) return;
-    const shown = new Set<string>([...decision.surfaced, ...decision.footnotes]);
+    // LT3-P's full showings (`lt3p.full`) were shown too.
+    const shown = new Set<string>([...decision.surfaced, ...(decision.lt3p?.full ?? []), ...decision.footnotes]);
     for (const a of arrived) {
       if (!shown.has(a.memoryId)) continue;
       try {

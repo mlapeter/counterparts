@@ -806,7 +806,10 @@ export function settledReading(store: SettledStore, today: string, window: numbe
       x.turns += 1;
       x.days.add(e.day);
       exposure.set(build, x);
-      for (const id of [...idList(p["surfaced"]), ...idList(p["footnotes"])]) loserHit("shown", id, e.day, e.at, build, `ev:${String(e.seq)}`);
+      // LT3-P's full showings (`lt3p.full`, 2026-12-01) are shown too: `surfaced` is loud lines only.
+      const lt3p = p["lt3p"];
+      const full = lt3p !== null && typeof lt3p === "object" && !Array.isArray(lt3p) ? idList((lt3p as Record<string, unknown>)["full"]) : [];
+      for (const id of [...idList(p["surfaced"]), ...full, ...idList(p["footnotes"])]) loserHit("shown", id, e.day, e.at, build, `ev:${String(e.seq)}`);
     }
     // Newer pairs naming either side.
     for (const n of store.contradictions({ limit: Number.MAX_SAFE_INTEGER })) {

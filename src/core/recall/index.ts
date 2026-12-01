@@ -1343,7 +1343,7 @@ export class Recall {
     // a turn that showed a memory, never under observer — in the same write
     // as the gate state, so the record step stays one transaction.
     const cueRow: GateRecordInput[] =
-      PHYSICS.CUE_LEARNING && !this.observer && built.cueWords !== undefined && built.cueWords.length > 0 && d.surfaced.length + d.footnotes.length > 0
+      PHYSICS.CUE_LEARNING && !this.observer && built.cueWords !== undefined && built.cueWords.length > 0 && d.surfaced.length + d.footnotes.length + (d.lt3p?.full.length ?? 0) > 0
         ? [turnCueRecord(this.store, { sessionId: turn.sessionId, ref: turnCueRef(d.turn), turn: d.turn, day: d.day, words: built.cueWords })]
         : [];
     this.persist(next, "recall", cueRow);
@@ -1860,7 +1860,8 @@ export class Recall {
         affect: d.affectFlag,
         bytes: d.bytes,
         budget: d.budgetBytes,
-        ids: [...d.surfaced, ...d.footnotes].join(","),
+        // LT3-P's full showings are shown too (`lt3p.full`, not in `surfaced`).
+        ids: [...d.surfaced, ...(d.lt3p?.full ?? []), ...d.footnotes].join(","),
         // The beliefs slot's lines (lane E): a turn may render with these alone.
         beliefs: d.beliefs?.shown.length ?? 0,
         elapsedMs: d.elapsedMs,
