@@ -1137,7 +1137,7 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   // A memory mechanism's moment (the status poll): once a burst, letGo and linked at most once a cooldown; one
   // heard while something holds the stage waits for it (MECH). A feeling likewise, at most once in FEEL.cooldownMs,
   // never lying down or napping, and below every mechanism moment in the one slot (FEEL).
-  // A web search or fetch (sniffAir), a failed call (shakeOff): only at work, each at most once a cooldown, and only
+  // A web search or fetch: sniffAir; a failed call: shakeOff: only at work, each at most once a cooldown, and only
   // onto a free stage: held, it is stale news, dropped and spending nothing (SESSION).
   if (ev === 'web' || ev === 'fail') {
     const sniff = ev === 'web'
