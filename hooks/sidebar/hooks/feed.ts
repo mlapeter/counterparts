@@ -598,6 +598,39 @@ export function savedSince(events: readonly DashEvent[], session: string, after:
   );
 }
 
+/** A mechanism row older than this when a poll reads it is past: a pane shown again after a while replays nothing. */
+export const MECH_FRESH_MS = 2 * 60000;
+
+/**
+ * The fox's mechanism moments (round 9 batch 1) the rows of one poll call for, written within MECH_FRESH_MS of
+ * `now`, leaving out rows `classify` calls another session's. `associate.flush` and `prospective.*` carry a session
+ * when it is known, so another session's links and reminders are dropped; one with no known session counts here when
+ * written after this session began. The night rows (`memory.pruned`, `band.transition`, `sleep.cycle`) are
+ * store-wide and play in every open session's fox.
+ * Which moment: `reminded` for a reminder (`prospective.fire`, `prospective.plain`),
+ * `linked` for links laid (`associate.flush`, `deposited` > 0), `letGo` for forgetting (`memory.pruned`, a decay
+ * `band.transition` not up, `sleep.cycle` with `faded` > 0). Keyed on the row's name and its rule's `when`, not on
+ * the mechanism (a turn's links and a dream's replay are association too, and are not this). The fox ranks them.
+ */
+export function mechMoments(events: readonly DashEvent[], session: string, since: number, now: number): ('reminded' | 'linked' | 'letGo')[] {
+  const out = new Set<'reminded' | 'linked' | 'letGo'>();
+  for (const e of events) {
+    if (now - e.at >= MECH_FRESH_MS) continue;
+    const m =
+      e.name === 'prospective.fire' || e.name === 'prospective.plain'
+        ? 'reminded'
+        : e.name === 'associate.flush' && num(e, 'deposited') > 0
+          ? 'linked'
+          : e.name === 'memory.pruned' || (e.name === 'sleep.cycle' && num(e, 'faded') > 0) || (e.name === 'band.transition' && detail(e, 'site') === 'decay' && detail(e, 'direction') !== 'up')
+            ? 'letGo'
+            : null;
+    if (m === null) continue;
+    if (classify(e, session, since)?.who === 'other') continue;
+    out.add(m);
+  }
+  return [...out];
+}
+
 /** The ids a `recall` call opened by address: its `ids`, or a `handle` that is an id. */
 export function openedIds(tool: string, args: Record<string, unknown>): { ids: string[]; handle: string | null } {
   const ours = ourTool(tool);
