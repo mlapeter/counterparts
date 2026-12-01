@@ -8,7 +8,7 @@ import { cpSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { FOX_FINAL } from "../hooks/sidebar/hooks/fox-art";
+import { FOX_FINAL } from "../hooks/sidebar/hooks/fox-art.js";
 
 const REPO = join(import.meta.dir, "..");
 const ART = join(REPO, "hooks/sidebar/art/fox");
