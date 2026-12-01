@@ -249,11 +249,13 @@ export function runningAgents(d: Director): number {
 }
 
 /**
- * An agent the list still calls running but whose loop has made no model request and no call for WORK.quietMs
- * stops counting (a list read that never came again, an end never heard); the next read that names it counts it
+ * An agent the list still calls running but whose loop has made no model request and no call for WORK.quietMs,
+ * with no call running now, stops counting (a list read that never came again, an end never heard); the next read that names it counts it
  * again. Says whether it dropped one.
  */
 function expireAgents(d: Director, now: number): boolean {
+  // A call still running (a permission prompt, a long command) is an agent alive, as for the main turn.
+  if (d.busy > 0 && now - d.busySince < BUSY_MAX_MS) return false
   let dropped = false
   for (const [id, at] of d.agents) {
     if (now - at >= WORK.quietMs) {

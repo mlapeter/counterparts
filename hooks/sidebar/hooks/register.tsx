@@ -901,10 +901,19 @@ async function syncAgents($: EngineInterface): Promise<void> {
   await foxEvent($, 'agents', list.filter(a => AGENT_WORKING.has(a.status)).map(a => a.id))
 }
 
+/**
+ * Loop ids a list read did not name (the engine's own forks, a workflow's agents): their requests and calls are
+ * not read for again. A later read that names one (a start, an end, the session's state) counts it as any other.
+ */
+const unlisted = new Set<string>()
+
 /** An agent's loop made a model request or a call: a sign of life for it, and a list read if it is not counted yet. */
 async function agentLife($: EngineInterface, id: string): Promise<void> {
   if (stage.director?.agents.has(id) === true) await foxEvent($, 'agentLife', [id])
-  else await syncAgents($)
+  else if (!unlisted.has(id)) {
+    await syncAgents($)
+    if (stage.director?.agents.has(id) !== true) unlisted.add(id)
+  }
 }
 
 function stopStage(): void {
@@ -1299,8 +1308,8 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // Each model request of the main loop's turn, as it begins and ends: a sign of life, so a turn that writes
-  // a long while without calling a tool stays at work. Passed through whole; nothing on screen changes for it.
+  // Each model request, as it begins and ends: a sign of life, so a turn that writes a long while without calling a
+  // tool stays at work; an agent's keeps that agent counted. Passed through whole; nothing on screen changes for it.
   on('turn.step', async function* ($, e, next) {
     if (e.agentId !== undefined) {
       const id = e.agentId

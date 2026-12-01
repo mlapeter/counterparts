@@ -42,8 +42,12 @@ rest of the fox.
   session start (a reload mid-run), and when an agent not counted shows
   signs of life. An agent's model requests and calls keep it alive
   (`agentLife`); one listed but silent 10 min (`WORK.quietMs`) stops
-  counting until a read names it again. `runningAgents(d)` is the count
-  the coming "kits" read.
+  counting until a read names it again (a call still running, a permission
+  prompt, keeps it). Ids a read did not name are not read for again.
+  `runningAgents(d)` is the count the coming "kits" read. Not covered: a
+  workflow's agents, which the list never names (a background workflow
+  leaves him as before); `session.state` stays busy for them, probably,
+  unmeasured.
 - **content** (existing frames: a long blink, drowsy, idle, the tail tip):
   where work ends, from a main turn's end or the last agent's, when work ran
   10 s or more (`WORK.contentAfterMs`); a quicker exchange ends in the

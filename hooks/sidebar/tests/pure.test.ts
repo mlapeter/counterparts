@@ -1711,6 +1711,25 @@ describe('the fox', () => {
     expect(run(d, t, t + 1000, rand).shown.map(s => s.frame)).not.toContain('drowsy')
   })
 
+  test('an agent inside one long call (a permission prompt, a 15 min command) stays counted while the call runs; 10 min after the call ends with nothing more, it stops counting', () => {
+    const rand = seeded(61)
+    const d = newDirector(0)
+    let t = run(d, 0, 8000, rand).t
+    trigger(d, 'agents', t, ['a1'])
+    trigger(d, 'agentLife', t, ['a1'])
+    trigger(d, 'busy', t)
+    t = run(d, t, t + 15 * 60000, rand).t
+    expect(d.mode).toBe('work')
+    expect(runningAgents(d)).toBe(1)
+    trigger(d, 'agentLife', t, ['a1'])
+    trigger(d, 'busyEnd', t)
+    const ended = t
+    t = run(d, t, ended + WORK.quietMs - 1000, rand).t
+    expect(d.mode).toBe('work')
+    run(d, t, ended + WORK.quietMs + 5000, rand)
+    expect(d.mode).toBe('idle')
+  })
+
   test('agents with no main turn: one starting gets him up from a nap and to work; two run, one ends, still at work; the list read again with the same agents changes nothing; one silent 10 min stops counting', () => {
     const rand = seeded(41)
     const d = newDirector(0)
