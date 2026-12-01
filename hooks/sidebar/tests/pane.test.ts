@@ -1538,7 +1538,8 @@ test('after two minutes with nothing happening it naps, and the person’s promp
 })
 
 // The fox and what is really happening (2026-10-20): any tool call is activity; a save the status file shows writes once.
-const NOTEPAD = ['note0', 'note1', 'note2'].map(frame => halfCells({ frame, fx: [] }))
+// Every variant's notepad frames (round 9 batch 2): a noteThink or noteDone is one notepad too.
+const NOTEPAD = ['note0', 'note1', 'note2', 'noteUp', 'noteSweep0', 'noteSweep1', 'noteGlad'].map(frame => halfCells({ frame, fx: [] }))
 /** Times he took up the notepad: runs of notepad frames (a step the mocked timer wakes late on may be skipped, never a run). */
 const notepads = (w: World): number => {
   let n = 0

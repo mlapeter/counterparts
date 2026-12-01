@@ -942,7 +942,7 @@ describe('the fox', () => {
     expect(pngName({ frame: 'perk', fx: [['spark0', 'spark']] })).toBe('perk+spark0.png')
     expect(pngName({ frame: 'perk', fx: [['nothing', 'spark']] })).toBe('perk.png')
     expect(pngName({ frame: 'no-such', fx: [] })).toBe('idle.png')
-    expect(PNG_FRAMES.size).toBe(105) // 41 frames (round 9 added six, its batch 1 seven) and 64 frame + effect pairs (56 of them batch 1's kits, "!", leaf and trail)
+    expect(PNG_FRAMES.size).toBe(136) // 60 frames (round 9 added six, its batch 1 seven, batch 2 nineteen) and 76 frame + effect pairs (56 of them batch 1's kits, "!", leaf and trail; 12 batch 2's heart, "?", puff and the cames' sparks)
     const svg = foxSvg(idle, 'iVBORw0KGgo')
     expect(svg.source.length).toBeLessThan(131072)
     // the picture alone: the half-blocks under it showed as a ghost edge on the desktop's light page
@@ -1292,6 +1292,11 @@ describe('the fox', () => {
     expect(d.busy).toBe(0)
   })
 
+  /** The notepad's frames, every variant's (round 9 batch 2: note, noteThink, noteDone). */
+  const NOTEPAD_FRAMES = new Set(['note0', 'note1', 'note2', 'noteUp', 'noteSweep0', 'noteSweep1', 'noteGlad'])
+  /** Times he took up the notepad: runs of its frames (the plain `note` writes twice in one run). */
+  const notepadRuns = (frames: readonly string[]): number => frames.filter((f, i) => NOTEPAD_FRAMES.has(f) && !NOTEPAD_FRAMES.has(frames[i - 1] ?? '')).length
+
   test('a burst of saves writes on the notepad once (2026-10-20): a second save inside NOTE_SPAN_MS plays nothing more; one after it writes again', () => {
     const d = newDirector(0)
     const rand = seeded()
@@ -1304,7 +1309,7 @@ describe('the fox', () => {
       notes.push(a.step.frame)
       t = a.next
     }
-    expect(notes.filter(f => f === 'note0').length).toBe(2) // one save's two writes, not four
+    expect(notepadRuns(notes)).toBe(1) // one save's notepad (whichever variant), not two
     expect(trigger(d, 'note', 1000 + NOTE_SPAN_MS + 1)).toBe(true)
   })
 
@@ -1415,7 +1420,7 @@ describe('the fox', () => {
     t = r.t
     trigger(d, 'note', t)
     r = run(d, t, t + 12000, rand)
-    expect(r.shown.filter(s => s.frame === 'note0').length).toBe(2)
+    expect(notepadRuns(r.shown.map(s => s.frame))).toBe(1)
     const afterNote = r.shown.slice(r.shown.findLastIndex(s => s.frame.startsWith('note')) + 1).map(s => s.frame)
     expect(afterNote.length).toBeGreaterThan(0)
     // back to work, not to idle: from the notepad face a blink first (review of #549), then the alert face
@@ -1435,7 +1440,7 @@ describe('the fox', () => {
     advance(d, t, rand)
     trigger(d, 'turnEnd', t + 100)
     r = run(d, t, t + 8000, rand)
-    expect(r.shown.filter(s => s.frame === 'note0').length).toBe(2)
+    expect(notepadRuns(r.shown.map(s => s.frame))).toBe(1)
     const rest = r.shown.slice(r.shown.findLastIndex(s => s.frame.startsWith('note')) + 1).map(s => s.frame)
     expect(rest).toContain('idle')
     expect(rest).not.toContain('perk')
@@ -1478,7 +1483,7 @@ describe('the fox', () => {
     trigger(d, 'note', t)
     trigger(d, 'turnEnd', t + 1)
     const a = run(d, t + 1, t + 6000, rand).shown.map(s => s.frame)
-    expect(a.filter(f => f === 'note0').length).toBe(2)
+    expect(notepadRuns(a)).toBe(1)
     expect(d.mode).toBe('idle')
     // the notepad on screen: the end leaves its frame up until it is due
     const e = newDirector(0)
