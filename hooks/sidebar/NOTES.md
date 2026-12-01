@@ -13,6 +13,40 @@ record of v0.2 and v0.1 (the brain, the switches, the intro button): where a
 later version changed something they say so, or v1's section does. Everything
 here is a working default.
 
+## Round 9 batch 1: the kits and three memory moments (2026-12-01)
+
+Mike kept all four of batch 1. Art from `~/counterparts-notes/mockups/2026-12-01-fox-r9/b1/` merged into
+`fox-art.ts` as additions (existing values checked unchanged). The PNGs were rebuilt with `tools/fox-art/build.ts`
+from an x8 folder put together as before: the shipped x3 PNGs scaled back up, the stage's fx, the pilot's and
+batch 1's exports. The 42 existing files came back byte-identical, and 63 are new: 7 frames and 56 frame + effect
+pairs (the kits are prebuilt, never composited at runtime). New fx colours are in `TEXT_256`. The plugin-bundle file
+margins moved up to make room for them (directory 380, sidebar 160).
+
+- **Kits** (`fox.ts`, `KITS`, `Director.kits`): while agents run he oversees one kit per agent (up to 3).
+  `oversee<n>` loops in place of the plain work face; the main turn alone keeps that face.
+  - When the count moves, the loop (or the work hold) is cut at once, then the kits change one at a time: `kitIn<n>`
+    for each new one, `kitBack<n>` for each one gone. A hop already playing finishes first.
+  - The last kit coming back is followed by work's own end (content or the blink).
+  - A dream hides the kits, and they hop out again after it.
+  - From lying or a nap, the get-up comes first.
+  - The kits exist only inside these moments. A save, `came` or a mechanism moment shows him without them, then
+    he oversees again (no second hop).
+- **Mechanism moments** (`MECH`, `feed.ts#mechMoments`, the poll in `register.tsx`):
+  - What triggers each: `reminded` on `prospective.fire`/`plain`; `linked` on `associate.flush` with `deposited` > 0;
+    `letGo` on `memory.pruned`, a decay `band.transition` (not up), or `sleep.cycle` with `faded` > 0.
+  - Which rows count: not another session's, and written within 2 min of the look (`MECH_FRESH_MS`).
+  - One a poll, ranked reminded > linked > letGo.
+  - One heard within 30 s of the last one starting plays nothing (`burstMs`).
+  - One heard while something holds the stage waits for it in one slot, where a higher rank replaces a lower. What
+    holds the stage: hello, a save, came, a get-up, the tilt, content, a kit hop, another mechanism moment, lying
+    down. It is dropped if it would start more than 20 s after it was heard (`staleMs`), and during a dream.
+  - letGo and linked each play at most once every 10 minutes (`cooldownMs`; Mike's counts: forgetting 91 a day,
+    association 52). reminded has no cooldown.
+  - From lying or a nap, he gets up first.
+- **Not seen live.** A temp HOME could not log in (`Not logged in`), and the brief rules out the real one, so the
+  live tmux run with two background agents was not done. The engine-run tests (`claude plugin test`) drive the
+  hooks and the status poll.
+
 ## The fox stays at work while agents run; round 9's moments (2026-12-01)
 
 Mike, 12-01: "when agents are working the fox just sleeps". And the round 9
