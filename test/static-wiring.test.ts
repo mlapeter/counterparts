@@ -9,7 +9,7 @@
  * directory or an empty env).
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -136,6 +136,31 @@ describe("openEmbedder — which embedder the knob switches on", () => {
     expect(await e.warm(["otter", "", "rota"])).toBe(2);
     expect(e.stats()).toMatchObject({ fetched: 0, failed: 0, lastFailures: [] });
     expect(e.stats().misses).toBe(1);
+  });
+});
+
+describe("openEmbedder remembers the identity check beside box 3 (L1 step 1)", () => {
+  test("with a dataDir whose cache/ exists: written once; under observer, with no dataDir, or no cache/: never", () => {
+    const file = join(dir, "cache", "embedder-identity.json");
+    // No cache/ yet (a store never opened): nothing is made.
+    expect(openEmbedder({ dataDir: dir, embedder: { enabled: true } }, { weightsDir: weights })?.model).toBe(loadStaticModel({ dir: weights }).model);
+    expect(existsSync(join(dir, "cache"))).toBe(false);
+    mkdirSync(join(dir, "cache"));
+    // An observer opens no embedder, so it writes nothing.
+    expect(openEmbedder({ dataDir: dir, observer: true, embedder: { enabled: true } }, { weightsDir: weights })).toBeNull();
+    expect(existsSync(file)).toBe(false);
+    // No dataDir named: hashed as before, nothing written anywhere.
+    openEmbedder({ embedder: { enabled: true } }, { weightsDir: weights });
+    expect(existsSync(file)).toBe(false);
+    // The first real open writes it; the next ones find it and leave it be.
+    const a = openEmbedder({ dataDir: dir, embedder: { enabled: true } }, { weightsDir: weights });
+    expect(existsSync(file)).toBe(true);
+    const bytes = readFileSync(file, "utf8");
+    const ino = statSync(file).ino;
+    const b = openEmbedder({ dataDir: dir, embedder: { enabled: true } }, { weightsDir: weights });
+    expect(b?.model).toBe(a?.model as string);
+    expect(readFileSync(file, "utf8")).toBe(bytes);
+    expect(statSync(file).ino).toBe(ino);
   });
 });
 
