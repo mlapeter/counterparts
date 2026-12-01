@@ -362,6 +362,7 @@ export {
 } from "./rollback-hold.js";
 export type { RollbackHold } from "./rollback-hold.js";
 export { normalizeTag } from "./wave2.js";
+export { ownerKeptRow } from "./operational.js";
 export type { CardLink, TagUse, UnkindedCard, UntaggedMemory } from "./tag-reads.js";
 export type { CueEdgeRow, CueEdgeWrite, RecallTurnInput, SupportInput, SupportRead } from "./wave2.js";
 export type { BuildLogLine, ChapterSummaryKind, SettingInForce } from "./operational.js";

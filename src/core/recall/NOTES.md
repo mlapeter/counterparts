@@ -2117,3 +2117,47 @@ independently. No calendar holds: two changes can ship in one release and still 
 First arm: `oq4-header` (old = `FOOTNOTE_HEADER_STEP_1`, new = `FOOTNOTE_HEADER_STEP_2`, 2026-11-30 to
 2026-12-14). The header reaches `render()` as `RenderInput.footnoteHeader`, so the sentinel's byte count is of
 the header actually rendered.
+
+## 2026-12-01 — LT3-D: hold back what keeps not helping (owner-approved, an experiment on his store)
+
+`demote.ts`. Mike's "yes buld it as experiment" on the LT3 brief's 05:39 section; the read is in
+`docs/CHECK-AFTER.md`, "LT3-D".
+
+- **An arm whose "new" is not a default.** OQ4's "new" is the shipped path, so `armOf` returns "new" when a turn
+  has no arms. Here "new" is the experiment, so `index.ts` reads `turn.arms.arms["lt3d-demote"]` directly: no arm
+  (a store not opted in, a deliberate ask, past the end date) is today's path with nothing written. A later armed
+  change whose "new" is the experiment should do the same, never `armOf`.
+- **Where the hold sits.** In the gate, after admission and before lateral inhibition, so `held` means "the quiet
+  tier would have taken it" and a held memory neither takes a slot nor hides a near-duplicate of itself. A
+  loud-eligible memory the loud slots left over is reached where it falls to the quiet tier; the loud tier itself is
+  untouched. Since the loud slot is decided after inhibition, such a memory is kept out of the near-duplicate test
+  on the hold's arm (review of #886): it hides no twin, and if it wins the slot the twin shows quiet beside it. Quiet
+  pointers and see-also are closed too (`SeeAlsoInput.held`, checked last of see-also's checks); see-also's
+  refusals are logged, and in control what see-also brought along that was eligible is logged too: the same set.
+- **A held head takes its earlier versions down** (they are inhibited whenever their head is admitted), so a head
+  is exempt when anything it stands for, or any candidate whose head it is, is a preference (review of #886).
+- **Logged at the same point in both arms.** `GateResult.held` is filled before the hold acts, so the control arm
+  logs exactly what the treatment arm holds. The control arm then shows it once and the session's dedup stops it;
+  the treatment arm never shows it, so it is reached (and logged) again each turn. The read counts distinct
+  session+memory for that reason.
+- **Eligibility from footnote ratings only** (the second read's fix): a loud, pointer, asked, opened or beliefs
+  rating never qualifies a memory, but a 2-3 in any of them clears it. The turn's own session never counts toward
+  the two (a session can rate mid-way). The note is habituation's pattern under its own key, so habituation's note
+  keeps its shape. It is never written on the prompt path (review of #886: prompt latency): `rateShown` writes it
+  after a rating row while the arm is live and `LT3D_HOLD` is on, when the session's newest decision row carries the
+  arm (`armedForHold`) or a note already exists — so a rating from an unarmed session (a night run, another host)
+  doesn't leave it stale and every armed prompt reading the rows. The prompt path reads a stale note's rows instead, under its own lap, `lt3dHold`.
+- **Two windows.** 0-1s count toward the sessions over 14 lived days (habituation's); a 2-3 clears over 30, what
+  the store keeps, because Mike was told "never rated 2-3": on the 12-01 copy 33 of 174 eligible memories on day
+  71 had a 2-3 only 15-30 days back.
+- **The exemption has no clean marker.** There is no ruling or preference kind, meta key or flag, and `protected`
+  is 0 on every memory the hold would reach. `owner-preference.ts#ownerPreference` errs toward exempting: the era's
+  exempt owner rule, now one function (`store#ownerKeptRow`: core, `protected`, `about` owner or us, `said_by`
+  owner), or a free-text tag that reads as a ruling, preference or feedback (`PREFERENCE_TAG`, `_` and `-` read as
+  spaces; tags only add exemptions), or no row to read. On the 12-01 copy it takes 83 of 141
+  eligible memories on day 71. What it misses: a ruling the counterpart wrote down as its own work note
+  (`said_by` self, `about` work, no such tag). LT3-P is to read the same function.
+- **The lapse is a safety promise.** Re-shown, rated-badly memories don't recover with time in the replay (13%,
+  13%, 8% useful by days since the last rating), so 7 lived days is the longest a memory waits for a re-test, not
+  a fitted number. On the copy, a 7- and a 14-day lapse held nearly the same set (172 and 180, before the
+  exemption and the 30-day clear).

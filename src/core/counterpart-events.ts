@@ -981,6 +981,11 @@ export const RECALL_DECISION_FIELDS = [
   // way `steps` was; `tools/parallel`'s hash moves with it.
   "arms",
   "armsWould",
+  // LT3-D (2026-12-01, `recall/demote.ts`, an experiment): the memories the
+  // hold reached on a turn of a session with an arm for it, held or (control)
+  // shown, and the exempt owner preferences. Undefined, so left out of the
+  // written row, otherwise. Added the way `arms` was.
+  "lt3d",
 ] as const;
 
 export type SurfaceSetField = (typeof RECALL_DECISION_FIELDS)[number];
@@ -1160,6 +1165,9 @@ export function recallDecisionRecord(
     // otherwise: a store that did not opt in writes the row it always did.
     arms: ctx.arms === undefined ? undefined : { ...ctx.arms.arms },
     armsWould: ctx.arms === undefined || Object.keys(ctx.arms.would).length === 0 ? undefined : { ...ctx.arms.would },
+    // LT3-D (2026-12-01, `recall/demote.ts`): what the hold reached, in both
+    // arms. Undefined, so not written, on a turn with no arm for it.
+    lt3d: d.lt3d,
   } satisfies Record<SurfaceSetField, unknown>;
   return surfaceSet;
 }

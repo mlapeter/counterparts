@@ -1767,7 +1767,7 @@ const NAMED_ID = /\bmem_[0-9a-f]{12,16}\b/g;
 export const SEE_ALSO_NAMES_READ = 4;
 
 /** Verdicts that mean the turn would not show the memory whatever named it. */
-const HELD: ReadonlySet<Verdict> = new Set<Verdict>(["inhibited", "echo-skipped", "project-skipped", "dedup-suppressed"]);
+const HELD: ReadonlySet<Verdict> = new Set<Verdict>(["inhibited", "echo-skipped", "project-skipped", "dedup-suppressed", "held"]);
 
 /** The ids a text names, first mention first, each once. */
 export function namedIds(text: string): string[] {
@@ -1794,6 +1794,8 @@ export interface SeeAlsoInput {
   /** Closed by the host's folder setting (FI1): a named id doesn't carry it across. */
   readonly closed?: (id: string) => boolean;
   readonly habituated?: ReadonlyMap<string, number>;
+  /** LT3-D (`demote.ts`), on the hold's arm only: held back, so a named id does not bring it along either. */
+  readonly held?: (id: string) => boolean;
   readonly background: number;
   readonly t: RecallTunables;
 }
@@ -1834,6 +1836,8 @@ export function seeAlso(input: SeeAlsoInput): SeeAlso[] {
         if (row === undefined || typeof row === "string") continue;
         // Last, because it reads the setting's file: only of what it would bring.
         if (input.closed?.(id) === true) continue;
+        // LT3-D: last of all, so a refusal it records is one see-also would otherwise have brought.
+        if (input.held?.(id) === true) continue;
         const cand = input.candidates.get(id);
         const physics = cand?.physics ?? rowToPhysics(row);
         const verdict: CandidateVerdict =
