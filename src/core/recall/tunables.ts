@@ -320,6 +320,22 @@ export interface RecallTunables {
    *  nearly the same set (172 vs 180). CAL. */
   LT3D_HOLD_DAYS: number;
 
+  // ── LT3-P: owner preferences in full when a turn cues them (an experiment, 2026-12-01) ──
+  // `prefs.ts`. Runs only on a store with `"sessionArms": true`, while the
+  // `lt3p-prefs` arm is live (`arms.ts`). Revert: `LT3P_PROMOTE` false (no full
+  // showing, nothing logged), or delete the arm, or revert the PR.
+  /** The switch. Off: no turn picks, shows in full or logs anything. */
+  LT3P_PROMOTE: boolean;
+  /** At most this many preferences in full on one turn, strongest first; the
+   *  rest stay titles (logged `capped`). Why 3: on the 12-01 copy, with the
+   *  narrower pick, 27 of 6,907 turns cued more than 3 and the p90 turn added about 1.4 KB; a cap keeps a
+   *  turn that touches many from becoming a wall of rules. CAL. */
+  LT3P_MAX_PER_TURN: number;
+  /** A preference in full is clipped at this many bytes. Why 1,000: the 12-01
+   *  copy's cued preferences run 455 bytes median, 777 at p90 (max 2,433);
+   *  this keeps nearly all whole. CAL. */
+  LT3P_FULL_BYTES: number;
+
   // ── what stopped a memory, counted (2026-10-25, N1 — observation only) ──
   /**
    * WHAT STOPPED A MEMORY, COUNTED (N1, 2026-10-25): the `recall.decision`
@@ -860,6 +876,11 @@ export const TUNABLES: RecallTunables = {
   LT3D_CLEAR_DAYS: 30,
   LT3D_MIN_SESSIONS: 2,
   LT3D_HOLD_DAYS: 7,
+
+  // LT3-P, 2026-12-01: an experiment, Mike's store only (`prefs.ts`).
+  LT3P_PROMOTE: true,
+  LT3P_MAX_PER_TURN: 3,
+  LT3P_FULL_BYTES: 1000,
 
   // N1, 2026-10-25: counted, never judged by.
   STOP_COUNTS: true,

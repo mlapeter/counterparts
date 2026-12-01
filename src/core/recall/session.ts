@@ -152,6 +152,8 @@ export const SEMANTIC_REF = "lag";
 export const POINTER_VALUE = "link";
 /** A `surfaced` row's `value` when a shown memory's text named it (see-also, 2026-10-29). */
 export const SEE_ALSO_VALUE = "see-also";
+/** A `surfaced` row's `value` when LT3-P showed an owner preference in full (2026-12-01, `prefs.ts`). */
+export const PREFERENCE_VALUE = "preference";
 
 /** What a memory got, the turn it got it, and whether it may ever train. */
 export interface SurfaceRecord {
@@ -163,8 +165,11 @@ export interface SurfaceRecord {
    *  (2026-09-28). Kept in the row's otherwise unused `value` column, so the
    *  credit pass can count pointers that were later expanded. No schema change.
    *  `"see-also"` (2026-10-29) when a shown memory's text named it; the same
-   *  column. Either way an ordinary footnote to credit and to rate. */
-  via?: "link" | "see-also";
+   *  column. Either way an ordinary footnote to credit and to rate.
+   *  `"preference"` (LT3-P, 2026-12-01) on a full showing (tier `surfaced`) of
+   *  an owner preference: credited and rated as a full showing, counted in
+   *  the boundary's coverage, never as a loud line. */
+  via?: "link" | "see-also" | "preference";
 }
 
 export interface CreditRecord {
@@ -273,7 +278,13 @@ export function loadGateState(store: Store, sessionId: string, max = Infinity): 
         turn: row.turn,
         tier: row.tier === "footnoted" ? "footnoted" : "surfaced",
         trains: row.trains !== 0,
-        ...(row.value === POINTER_VALUE ? { via: "link" as const } : row.value === SEE_ALSO_VALUE ? { via: "see-also" as const } : {}),
+        ...(row.value === POINTER_VALUE
+          ? { via: "link" as const }
+          : row.value === SEE_ALSO_VALUE
+            ? { via: "see-also" as const }
+            : row.value === PREFERENCE_VALUE
+              ? { via: "preference" as const }
+              : {}),
       };
     } else if (row.kind === "credited") {
       credited[row.ref] = { turn: row.turn, tier: (row.tier ?? "referenced") as UseTier, day: row.last_day };
@@ -342,7 +353,13 @@ export function saveGateState(store: Store, state: GateState, max: number, extra
       lastDay: state.lastDay,
       tier: rec.tier,
       trains: rec.trains,
-      ...(rec.via === "link" ? { value: POINTER_VALUE } : rec.via === "see-also" ? { value: SEE_ALSO_VALUE } : {}),
+      ...(rec.via === "link"
+        ? { value: POINTER_VALUE }
+        : rec.via === "see-also"
+          ? { value: SEE_ALSO_VALUE }
+          : rec.via === "preference"
+            ? { value: PREFERENCE_VALUE }
+            : {}),
     });
   }
   const keptSurfaced = bound(state.surfaced, max);

@@ -14,12 +14,14 @@
  * encoded data.)
  *
  * The frame names, effects and their places come from the art data module
- * (`hooks/sidebar/hooks/fox-art.ts`), so an art fix is: copy the new data
- * module over fox-art.ts, run this on the new PNG folder, commit both.
+ * (`hooks/sidebar/hooks/fox-art.ts`), so an art fix is: merge the new data
+ * into fox-art.ts (the sextant frames into fox-art-sextant.ts since
+ * 2026-12-01: the art outgrew 256 KiB a file), run this on the new PNG
+ * folder, commit both.
  *
  * Usage: bun tools/fox-art/build.ts <png folder> [--scale 3]
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
 
@@ -187,13 +189,20 @@ function main(): void {
   const scale = si >= 0 ? Number(args[si + 1]) : 3;
   const root = join(import.meta.dir, '..', '..', 'hooks', 'sidebar');
   const outDir = join(root, 'art', 'fox');
-  rmSync(outDir, { recursive: true, force: true });
-  mkdirSync(outDir, { recursive: true });
+  // Every source file is there before anything is removed: a wrong or missing folder leaves the shipped art as it is.
+  const need = [...Object.keys(FOX_FINAL.png.frames).map(n => `${n}.png`), ...Object.keys(FOX_FINAL.png.fx).map(n => `fx-${n}.png`)];
+  const missing = need.filter(f => !existsSync(join(src, f)));
+  if (missing.length > 0) {
+    throw new Error(`${src}: ${String(missing.length)} of ${String(need.length)} source PNGs missing (${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', ...' : ''}); nothing changed`);
+  }
+  // Every source is read and decoded before the old art goes, so a corrupt file cannot wipe it either.
   const read = (file: string): Rgba => rescale(decode(new Uint8Array(readFileSync(join(src, file)))), scale);
   const frames = new Map<string, Rgba>();
   for (const name of Object.keys(FOX_FINAL.png.frames)) frames.set(name, read(`${name}.png`));
   const fx = new Map<string, Rgba>();
   for (const name of Object.keys(FOX_FINAL.png.fx)) fx.set(name, read(`fx-${name}.png`));
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
   const places = FOX_FINAL.png.fxPlace as Record<string, readonly number[]>;
   const out = new Map<string, Rgba>(frames);
   for (const steps of Object.values(FOX_FINAL.moments) as unknown as (readonly unknown[])[][]) {

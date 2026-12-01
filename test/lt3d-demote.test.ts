@@ -309,7 +309,7 @@ describe("through the UserPromptSubmit hook", () => {
       const s = sessionOn(want, `plain-${want}`);
       const t = prompt(a, s, TURN);
       expect(t.footnotes).toContain(target);
-      expect(t.footnotes).toContain(preference);
+      expect(t.injection).toContain(preference);
       const r = decisionRow(a, s);
       expect((r["arms"] as Record<string, string>)[LT3D_ARM]).toBe(want);
       expect("lt3d" in r).toBe(false);
@@ -325,7 +325,8 @@ describe("through the UserPromptSubmit hook", () => {
     expect(t.footnotes).not.toContain(target);
     expect(t.injection).not.toContain(target);
     // Mike's 05:42 guard: a standing preference rated 1 again and again is never held.
-    expect(t.footnotes).toContain(preference);
+    // Shown: as a title, or in full when LT3-P's arm puts this session on "new".
+    expect(t.injection).toContain(preference);
     const r = decisionRow(a, s);
     expect(r["lt3d"]).toEqual({ held: [target], exempt: [preference] });
     expect(r["armsWould"]).toBeUndefined();
@@ -342,7 +343,7 @@ describe("through the UserPromptSubmit hook", () => {
     const s = sessionOn("old", "ctrl");
     const t = prompt(a, s, TURN);
     expect(t.footnotes).toContain(target);
-    expect(t.footnotes).toContain(preference);
+    expect(t.injection).toContain(preference);
     const r = decisionRow(a, s);
     expect(r["lt3d"]).toEqual({ held: [target], exempt: [preference] });
     expect((r["armsWould"] as Record<string, number>)[LT3D_ARM]).toBe(1);
@@ -358,7 +359,7 @@ describe("through the UserPromptSubmit hook", () => {
     tagMemory(a.counterpart.store, target, ["feedback"], "writer", Date.now());
     ratedTwice(a, [target]);
     const s = sessionOn("new", "tagged");
-    expect(prompt(a, s, TURN).footnotes).toContain(target);
+    expect(prompt(a, s, TURN).injection).toContain(target);
     expect(decisionRow(a, s)["lt3d"]).toEqual({ held: [], exempt: [target] });
   });
 

@@ -237,10 +237,10 @@ export function noticeLine(opener: string, counts: NoticeCounts): string {
   const did = [readPart, sendPart].filter((s) => s.length > 0).join(" and ");
   const keep =
     sends.length === 0
-      ? "Keep what struck you with remember: the lines word for word, who wrote them, and your reaction, one memory each."
+      ? "Keep what struck you with remember: the lines word for word, who wrote them, what surprised you, and your reaction, one memory each."
       : reads.length === 0
         ? "Keep what you did toward whom with remember, one memory each."
-        : "Keep what struck you, and what you did toward whom, with remember: the lines word for word, who wrote them, and your reaction, one memory each.";
+        : "Keep what struck you, and what you did toward whom, with remember: the lines word for word, who wrote them, what surprised you, and your reaction, one memory each.";
   return `${opener} you ${did}. ${keep}`;
 }
 

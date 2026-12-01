@@ -13,6 +13,80 @@ record of v0.2 and v0.1 (the brain, the switches, the intro button): where a
 later version changed something they say so, or v1's section does. Everything
 here is a working default.
 
+## Round 9 batch 2: feelings, and variants of note and came (2026-12-01)
+
+Mike kept all of batch 2. Art from `~/counterparts-notes/mockups/2026-12-01-fox-r9/b2/` merged into `fox-art.ts` as
+additions (by script: an existing value that differed would have stopped it). PNGs rebuilt as for batch 1 (the
+shipped x3 frames scaled back up, the stage's fx, the pilot's, batch 1's and batch 2's exports): the 105 existing files
+came back byte-identical, 31 are new (19 frames, 12 frame + effect pairs). `TEXT_256` gained the heart (#f7a ->
+#ff87af), the "?" (#dde -> #d7d7ff) and the puff (#99a -> #8787af).
+
+- **The art split.** With batch 2 `fox-art.ts` was 294 KB, over the plugin directory's 256 KiB a file. The sextant
+  frames now live in `fox-art-sextant.ts` (`SEXTANT_FRAMES`, ~174 KB) and `fox.ts` joins them back as
+  `ART.sextant.frames`; `fox-art.ts` is ~113 KB. The next merge puts a frame's sextant cells there.
+- **Variants** (`fox.ts`, `pickVariant`, `Director.lastVariant`): each save plays one of `note` (0.45, writing twice as
+  before), `noteThink` (0.3) or `noteDone` (0.25), each recall one of `came` (0.5), `cameWag` (0.3) or `cameLook`
+  (0.2): by the art's `variants`, never the one played last. A variant's steps carry the name `note` or `came`, so
+  REAL, HELD, the after-tilt `came` and everything else keyed on a moment's name treat it as the moment it stands in
+  for. NOTE_SPAN_MS stays 3.2 s for all (the fold window only needs to be about a notepad long). Lying, `came` stays
+  `cameLie`.
+- **Feelings** (`FEEL`, `feelingOf`, `feed.ts#feltWords`): a `gate.deposit` or `recall.decision` row carrying `felt`,
+  this session's (`classify` says `here`) and under 2 min old, gives its first memory's first (strongest) word; the
+  poll plays the newest row's family, a word off the wheel plays nothing. The word -> family table is the art's
+  `feelings` (by the word's home core, happy's proud group `proud`, plus the wheel's aliases), checked against
+  `src/core/feelings-wheel.ts` by `test/fox-feelings-table.test.ts`.
+  - Paced like the mechanism moments: one a poll, a cooldown of 3 min (`FEEL.cooldownMs`, from when one begins; one
+    dropped spends nothing), never cutting hello, a dream or a moment in progress. Waiting, it shares the mechanism
+    moments' one slot: it takes it only if free, any mechanism moment replaces it, and it is dropped 20 s after it was
+    heard. In one poll the mechanism moment goes first and the feeling waits behind it.
+  - Sitting or at work it plays (from the work face a blink first, then back to work). Lying down or napping it is
+    skipped: the art has no lying feelings, and getting him up for one would be too much.
+  - Latency: felt words come by the status poll, so a feeling lands after its notepad or spark, a few seconds to a
+    poll later. Unmeasured live.
+
+## Round 9 batch 1: the kits and three memory moments (2026-12-01)
+
+Mike kept all four of batch 1. Art from `~/counterparts-notes/mockups/2026-12-01-fox-r9/b1/` merged into
+`fox-art.ts` as additions (existing values checked unchanged). The PNGs were rebuilt with `tools/fox-art/build.ts`
+from an x8 folder put together as before: the shipped x3 PNGs scaled back up, the stage's fx, the pilot's and
+batch 1's exports. The 42 existing files came back byte-identical, and 63 are new: 7 frames and 56 frame + effect
+pairs (the kits are prebuilt, never composited at runtime). New fx colours are in `TEXT_256`. The plugin-bundle file
+margins moved up to make room for them (directory 380, sidebar 160).
+
+- **Kits** (`fox.ts`, `KITS`, `Director.kits`): while agents run he oversees one kit per agent (up to 3).
+  `oversee<n>` loops in place of the plain work face; the main turn alone keeps that face.
+  - When the count moves, the loop (or the work hold) is cut at once, then the kits change one at a time: `kitIn<n>`
+    for each new one, `kitBack<n>` for each one gone. A hop already playing finishes first.
+  - The last kit coming back is followed by work's own end (content or the blink).
+  - A dream hides the kits, and they hop out again after it.
+  - From lying or a nap, the get-up comes first.
+  - Cadence (coordinator, 12-01): the oversee loops' holds are stretched x2.7 (`KITS.overseeStretch`). At the art's
+    320 ms steps the picture changed about 3 times a second, each change a full redraw in the sextant and desktop
+    tiers. Stretched, it changes about 1.1 times a second, no faster than the plain work pose, with every frame kept.
+    The loop is planned 3 steps at a time, so an expiry is still noticed within seconds.
+  - The kits exist only inside these moments. A save, `came` or a mechanism moment shows him without them, then
+    he oversees again (no second hop). Hops queued but not begun when one of those cuts in come off the count and
+    play after it. Work ended by an expiry that one of them noticed first sends the kits home before the moment.
+- **Mechanism moments** (`MECH`, `feed.ts#mechMoments`, the poll in `register.tsx`):
+  - What triggers each: `reminded` on `prospective.fire`/`plain`; `linked` on `associate.flush` with `deposited` > 0;
+    `letGo` on `memory.pruned`, a decay `band.transition` (not up), or `sleep.cycle` with `faded` > 0.
+  - Which rows count: written within 2 min of the look (`MECH_FRESH_MS`). `associate.flush` and `prospective.*`
+    carry a session when it is known, so another session's links and reminders are dropped; one with no known
+    session counts when written after this session began. The night rows (`memory.pruned`, `band.transition`,
+    `sleep.cycle`) are store-wide and play in every open session's fox.
+  - One a poll, ranked reminded > linked > letGo.
+  - One heard within 30 s of the last one starting plays nothing (`burstMs`).
+  - One heard while something holds the stage waits for it in one slot, where a higher rank replaces a lower. What
+    holds the stage: hello, a save, came, a get-up, the tilt, content, a kit hop, another mechanism moment, lying
+    down. It is dropped if it would start more than 20 s after it was heard (`staleMs`), and during a dream.
+  - letGo and linked each play at most once every 10 minutes (`cooldownMs`; Mike's counts: forgetting 91 a day,
+    association 52). reminded has no cooldown.
+  - From lying, he gets up first. Napping, only `reminded` wakes him (the stretch, then the "!"); letGo and linked
+    arriving in a nap are dropped, not kept for later.
+- **Not seen live.** A temp HOME could not log in (`Not logged in`), and the brief rules out the real one, so the
+  live tmux run with two background agents was not done. The engine-run tests (`claude plugin test`) drive the
+  hooks and the status poll.
+
 ## The fox stays at work while agents run; round 9's moments (2026-12-01)
 
 Mike, 12-01: "when agents are working the fox just sleeps". And the round 9

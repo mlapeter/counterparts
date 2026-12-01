@@ -2161,3 +2161,39 @@ the header actually rendered.
   13%, 8% useful by days since the last rating), so 7 lived days is the longest a memory waits for a re-test, not
   a fitted number. On the copy, a 7- and a 14-day lapse held nearly the same set (172 and 180, before the
   exemption and the 30-day clear).
+
+## 2026-12-01 — LT3-P: the owner's standing preferences in full when a turn cues them (owner-approved, an experiment on his store)
+
+`prefs.ts`, `owner-preference.ts`. Mike 05:44, "yes build the preferences experiment"; the read is in
+`docs/CHECK-AFTER.md`, "LT3-P"; the floor bypass is named in CONTRACT §6d.
+
+- **The pick is narrower than the exemption** (Mike, 12-01 08:11: "go with the lean", lightly held):
+  `aboutOwnerPreference` takes only memories about him or us in his words (see below), apart from `ownerPreference`, which stays wide
+  for LT3-D. On the 12-01 copy that is 26 picks per 100 turns against the wide definition's 45. The arm starts 12-15,
+  after OQ4's last day, so it never hides OQ4's header during that read.
+- **One definition.** `ownerPreference` moved out of `demote.ts` into its own file, so either experiment can be
+  deleted without taking the other's definition with it; `demote.ts` re-exports it. Wide on purpose (LT3-D's
+  exemption wants wide); for LT3-P that means some picks are owner-said work facts or thanks, which the read counts.
+- **"The turn cues it" is today's quiet-tier candidacy.** The pick is read off the gate's footnotes after the gate
+  and see-also: a cued footnote (not `linkOnly`, not brought along by a named id) that is a preference. Nothing new
+  matches; the gate's verdicts don't change. The render shows the pick in its own block, which is where the loud
+  floor is bypassed.
+- **Recorded as a full showing, apart from the loud tier** (review of #887). The decision row's `surfaced` stays loud
+  lines only, so the probe's loud hit rate, `surfacedCount` and every reader of loud lines see what they always did;
+  the full showings are `lt3p.full`. The gate state records one as tier `surfaced` marked `via: "preference"`
+  (`PREFERENCE_VALUE` in the row's `value` column, as a pointer's is): the credit pass treats a verbatim quote of it
+  as use, a rating of it lands in the `loud` lane, `ratedCoverage` counts it in the boundary's denominator (or the
+  line could read 100% with every full showing unrated), and `scoreShowings` leaves it out of the loud and footnote
+  hit rates. The block shows the id and says "rate like footnotes", the beliefs slot's precedent.
+- **The pick is its own test.** `aboutOwnerPreference` was first `about` owner/us AND `ownerPreference`, which is
+  just `about` owner/us (the owner rule passes those): an inferred guess about him rendered in full as his
+  preference. Now: `about` owner or us AND `said_by` not `self` or `inferred` (owner, or a row from before
+  `said_by`). The header claims no authorship.
+- **Bytes.** A preference in full gives way to its title (put at the head of the footnotes, since it was cued first)
+  after the beliefs slot and before any footnote is cut; `trimmed` says so (lane `preference`) and the row's `lt3p`
+  lists it under `degraded`. On the 12-01 copy no turn would have needed it: the p99 injection goes from 753 to 2,410
+  bytes against 9,000.
+- **The non-rater measure is the credit pass.** Whether a reply opened (expanded) or quoted a pick is decided by
+  `reference.ts` from the assistant's own turns, not by the rater. It is a floor on use, not "followed the
+  preference": a reply that simply obeys "no quote blocks" quotes nothing. No cheap detector does that honestly; the
+  CHECK-AFTER read asks for a hand read of a few sessions.

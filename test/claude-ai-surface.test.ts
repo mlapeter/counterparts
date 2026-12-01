@@ -469,8 +469,9 @@ describe("4. the tool words for chat", () => {
     // The size, loosely: 92,335 B before TT1 (on 0.3.47's words), 65,044 B after, 67,293 B on 0.3.54's,
     // 40,257 B after DIR1 (no claims served, field words cut), about 26,500 B after trim PR 2 (every
     // host's words as short), 29,358 B after S1 (the item shapes back where no night prompt names the
-    // keys: structure, no words). A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(29_358);
+    // keys: structure, no words), 29,935 B on 2026-12-01 (the reading sentences on `remember` and
+    // `session_end`, a wording experiment). A ceiling at the size, so the words do not quietly grow back.
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(29_935);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));

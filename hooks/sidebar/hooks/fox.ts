@@ -29,8 +29,10 @@
 
 import { encodeCells } from './cells'
 import { FOX_FINAL } from './fox-art'
+import { SEXTANT_FRAMES } from './fox-art-sextant'
 
-const ART = FOX_FINAL
+/** The art, its sextant frames joined back in (they live in a module of their own: fox-art-sextant.ts). */
+const ART = { ...FOX_FINAL, sextant: { ...FOX_FINAL.sextant, frames: SEXTANT_FRAMES } }
 
 /** A Raster cell's colour that means the terminal's own default (RasterProps). */
 const DEFAULT_COLOR = 0x01000000
@@ -154,8 +156,21 @@ export const WORK = {
   resumeMs: 5000,
 } as const
 
+/**
+ * The variants of `note` and `came` (round 9 batch 2), each with its weight (the art's `variants`): one plays per save or
+ * recall, never the same one twice running (`pickVariant`). A variant's steps carry its base moment's name (`note`,
+ * `came`), so everything keyed on a moment's name (REAL, HELD, the after-tilt `came`, the hops' bookkeeping) treats it
+ * as the moment it stands in for.
+ */
+const VARIANTS = ART.variants as unknown as Readonly<Record<'note' | 'came', Readonly<Record<string, number>>>>
+const VARIANT_OF: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(VARIANTS).flatMap(([base, w]) => Object.keys(w).map(v => [v, base])),
+)
+
 export function momentSteps(name: string): Step[] {
-  return (WORK_MOMENTS[name] ?? MOMENTS[name] ?? []).map(([frame, ms, ...fx]) => ({ frame, ms, fx, moment: name }))
+  const k = name.startsWith('oversee') ? KITS.overseeStretch : 1
+  const moment = VARIANT_OF[name] ?? name
+  return (WORK_MOMENTS[name] ?? MOMENTS[name] ?? []).map(([frame, ms, ...fx]) => ({ frame, ms: Math.round(ms * k), fx, moment }))
 }
 
 /** A frame and its effects, as one key: what is on screen. */
@@ -233,27 +248,221 @@ export type Director = {
   workEndAt: number
   /** When `content` last played: once a stretch of work (one already played since `workSince` is not played again). */
   contentAt: number
+  /**
+   * The kits (agent sprites) the stage has announced: kitIn played up to this many, kitBack down from it. The running
+   * count (capped at KITS.max) is what it follows; while it is above none he oversees them (`oversee<n>`) at work.
+   * None outside work (a dream, sitting): kits shown again after one hop in again.
+   */
+  kits: number
+  /** Where in the oversee loop the next plan picks up: it is planned a few steps at a time, so an expiry is seen soon. */
+  overseeAt: number
+  /** A mechanism moment heard while another moment held the stage: it plays when that ends, unless MECH.staleMs old by then. */
+  pending: { moment: MechMoment | FeelMoment; at: number } | null
+  /** When each mechanism moment last began (MECH.cooldownMs), and when any last began (MECH.burstMs). */
+  mechAt: Partial<Record<MechMoment, number>>
+  mechLast: number
+  /** When a feeling last began (FEEL.cooldownMs). */
+  feelAt: number
+  /** The variant of `note` and of `came` played last: the next one is another. */
+  lastVariant: { note: string | null; came: string | null }
 }
 
 const STILL: Step = { frame: 'idle', ms: 0, fx: [], moment: 'rest' }
 const STILL_LIE: Step = { frame: 'lie0', ms: 0, fx: [], moment: 'lieRest' }
 const STILL_WORK: Step = { frame: 'perk', ms: 0, fx: [], moment: 'work' }
-/** What the work schedule plans: the hold and the moments it draws from. */
-const WORK_PLANNED = new Set(['work', ...Object.keys(WORK.weights)])
+
+/**
+ * The kits (round 9 batch 1, 2026-12-01): while agents run he oversees one small fox per agent at his feet, up to
+ * three (`oversee1..3`, looped like `dream`, in place of the plain work face). An agent starting: its kit hops out
+ * (`kitIn<n>`, n the new count); one ending: it hops back (`kitBack<n>`, n the count before) and he perks. The main
+ * turn alone, no agents, keeps the plain work face. The kits exist only inside these moments (prebuilt PNGs), so a
+ * moment of another kind (a save, something coming to mind) shows him without them and then he oversees again.
+ */
+export const KITS = {
+  max: 3,
+  /**
+   * The oversee loops' holds, stretched (coordinator, 12-01): the art's 320 ms steps changed the picture about three
+   * times a second, each a full redraw in the sextant and desktop tiers, for as long as agents run (many minutes).
+   * Stretched, it changes no faster than the plain work pose (about 1.2 a second); every frame is kept.
+   */
+  overseeStretch: 2.7,
+} as const
+
+/** The memory mechanisms' moments, heard on the status poll (`feed.ts#mechMoments`). */
+export type MechMoment = 'reminded' | 'linked' | 'letGo'
+
+/**
+ * The mechanism moments (round 9 batch 1): `reminded` (a reminder came due), `linked` (memories linked), `letGo`
+ * (forgetting, calm). Rows arrive in bursts, so one poll plays at most one, the highest `rank`; one heard within
+ * `burstMs` of the last one beginning is the same burst and plays nothing. One heard while another moment holds the
+ * stage (hello, a dream, a save, a get-up, the kits hopping) waits for it in one slot (a higher rank replaces a
+ * lower), and is dropped if it would start more than `staleMs` after it was heard. `cooldownMs`: letGo and linked
+ * fire tens of times a day (Mike's counts, 2026-12-01: forgetting 91, association 52, prospective 7), so each plays
+ * at most once in that long; reminded has none. Napping, only reminded wakes him: letGo and linked are dropped.
+ */
+export const MECH = {
+  rank: { reminded: 3, linked: 2, letGo: 1 } as Readonly<Record<MechMoment, number>>,
+  burstMs: 30000,
+  staleMs: 20000,
+  cooldownMs: 10 * 60000,
+  cooled: ['letGo', 'linked'] as readonly MechMoment[],
+} as const
+
+export function isMechMoment(v: string): v is MechMoment {
+  return v === 'reminded' || v === 'linked' || v === 'letGo'
+}
+
+/** The feelings' moments (round 9 batch 2), one per family. */
+export type FeelMoment = 'feelJoy' | 'feelProud' | 'feelWarm' | 'feelCalm' | 'feelCurious' | 'feelSad' | 'feelUneasy' | 'feelAngry'
+
+/**
+ * The feelings (round 9 batch 2): a memory saved or brought to mind with a feeling (`felt` on a `gate.deposit` or
+ * `recall.decision` row, heard on the status poll, `feed.ts#feltWords`) plays its family's moment. Paced like the
+ * mechanism moments, more sparingly: one a poll, at most one in `cooldownMs` (counted from when one begins; one
+ * dropped spends nothing). One heard while a moment holds the stage takes the shared slot only if it is free (a
+ * mechanism moment outranks every feeling and replaces it there), and is dropped `staleMs` after it was heard. Lying
+ * down or napping it is skipped: the art has no lying feelings, and a feeling is not worth getting up for.
+ */
+export const FEEL = {
+  cooldownMs: 3 * 60000,
+  staleMs: 20000,
+} as const
+
+const FEELINGS = ART.feelings as unknown as {
+  familyMoment: Readonly<Record<string, FeelMoment>>
+  words: Readonly<Record<string, readonly string[]>>
+  aliases: Readonly<Record<string, string>>
+}
+
+/** Each wheel word's family's moment: the art's table, read once. */
+const FEEL_OF: ReadonlyMap<string, FeelMoment> = new Map(
+  Object.entries(FEELINGS.words).flatMap(([family, words]) => {
+    const m = FEELINGS.familyMoment[family]
+    return m === undefined ? [] : words.map((w): [string, FeelMoment] => [w, m])
+  }),
+)
+
+const FEEL_MOMENTS: ReadonlySet<string> = new Set(Object.values(FEELINGS.familyMoment))
+
+export function isFeelMoment(v: string): v is FeelMoment {
+  return FEEL_MOMENTS.has(v)
+}
+
+/**
+ * A feeling word's moment, or null (off the wheel: nothing plays). As the wheel reads a word: case and outer spaces
+ * ignored, an alias as its word, a first-wheel qualified key (`fear.insecure`) by its word.
+ */
+export function feelingOf(word: string): FeelMoment | null {
+  const raw = word.trim().toLowerCase()
+  const direct = FEEL_OF.get(raw) ?? FEEL_OF.get(FEELINGS.aliases[raw] ?? '')
+  if (direct !== undefined) return direct
+  const dot = raw.indexOf('.')
+  return dot > 0 ? (FEEL_OF.get(raw.slice(dot + 1)) ?? null) : null
+}
+
+/** Of a poll's rows' first feeling words (newest first), the moment of the newest one on the wheel, or null. */
+export function topFeeling(words: readonly string[]): FeelMoment | null {
+  for (const w of words) {
+    const m = feelingOf(w)
+    if (m !== null) return m
+  }
+  return null
+}
+
+/** A pending moment's rank in the shared slot: every mechanism moment above every feeling. */
+function slotRank(m: MechMoment | FeelMoment): number {
+  return isMechMoment(m) ? MECH.rank[m] : 0
+}
+
+/** The highest-ranked of the moments a poll heard, or null. */
+export function topMech(ms: readonly MechMoment[]): MechMoment | null {
+  let best: MechMoment | null = null
+  for (const m of ms) if (best === null || MECH.rank[m] > MECH.rank[best]) best = m
+  return best
+}
+
+/** Steps of the oversee loop planned at once. */
+const OVERSEE_CHUNK = 3
+
+const KIT_MOMENT = /^(oversee|kitIn|kitBack)[1-3]$/
+const isKitMoment = (m: string): boolean => KIT_MOMENT.test(m)
+
+/** What the work schedule plans: the hold and the moments it draws from (the kits' loop among them). */
+const WORK_PLANNED = new Set(['work', ...Object.keys(WORK.weights), 'oversee1', 'oversee2', 'oversee3'])
 
 /**
  * Moments of what really happened, and the get-ups before them: a change between working and resting
  * lets these play out. The schedule's own (a hold, a blink, the tail) are cut, behind a blink.
  */
-const REAL = new Set(['came', 'cameLie', 'note', 'hello', 'napOut', 'lieOut', 'bridge'])
+const REAL = new Set(['came', 'cameLie', 'note', 'hello', 'napOut', 'lieOut', 'bridge', 'kitIn1', 'kitIn2', 'kitIn3', 'kitBack1', 'kitBack2', 'kitBack3', 'reminded', 'linked', 'letGo', ...FEEL_MOMENTS])
 
-export function newDirector(now: number): Director {
-  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), quietAgents: new Set(), workSince: now, workEndAt: -Infinity, contentAt: -Infinity }
+/** Moments a mechanism moment never cuts: it waits for them (MECH). */
+const HELD = new Set([...REAL, 'tilt', 'content', 'napIn', 'lieIn', 'lieNapIn', 'dream'])
+
+/** Whether something a mechanism moment must not cut is on screen (its own step, not a hold joined to it) or queued. */
+function stageHeld(d: Director, now: number): boolean {
+  return d.mode === 'dream' || (HELD.has(d.cur.moment) && now < d.stepEnd) || d.queue.some(s => HELD.has(s.moment))
 }
 
-/** How many agents run now: what the coming agent sprites ("kits") count. */
+export function newDirector(now: number): Director {
+  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), quietAgents: new Set(), workSince: now, workEndAt: -Infinity, contentAt: -Infinity, kits: 0, overseeAt: 0, pending: null, mechAt: {}, mechLast: -Infinity, feelAt: -Infinity, lastVariant: { note: null, came: null } }
+}
+
+/** How many agents run now: what the kits count. */
 export function runningAgents(d: Director): number {
   return d.agents.size
+}
+
+/** The kits the stage should show: one per running agent, up to KITS.max; none away from work. */
+function kitTarget(d: Director): number {
+  return restMode(d) === 'work' ? Math.min(KITS.max, runningAgents(d)) : 0
+}
+
+/** The hops from the kits announced to the kits wanted, one kit at a time (1 to 3: kitIn2, kitIn3); the count moves now. */
+function kitSteps(d: Director): Step[] {
+  const want = kitTarget(d)
+  const out: Step[] = []
+  while (d.kits < want) out.push(...momentSteps(`kitIn${String(++d.kits)}`))
+  while (d.kits > want) out.push(...momentSteps(`kitBack${String(d.kits--)}`))
+  return out
+}
+
+/** A mechanism moment's steps, from where he is (up from lying or a nap first); it counts as begun now. */
+function mechSteps(d: Director, m: MechMoment, now: number, up = true): Step[] {
+  d.mechAt[m] = now
+  d.mechLast = now
+  d.idleSince = now
+  const steps = [...(up ? getUp(d) : []), ...momentSteps(m)]
+  // Up from lying or a nap: sitting (or at work) from here.
+  if (d.mode === 'lie' || d.mode === 'nap') d.mode = restMode(d)
+  return steps
+}
+
+/** A feeling's steps, from where he is (sitting or at work: from the work face, a blink first); it counts as begun now. */
+function feelSteps(d: Director, m: FeelMoment, now: number, up = true): Step[] {
+  d.feelAt = now
+  d.idleSince = now
+  return [...(up ? getUp(d) : []), ...momentSteps(m)]
+}
+
+/** Whether a feeling may play where he is: not lying down or napping (nor settling into either). */
+function feelAllowed(d: Director): boolean {
+  return d.mode !== 'lie' && d.mode !== 'nap'
+}
+
+/** Which variant of `note` or `came` plays now: by the art's weights, never the one played last. */
+export function pickVariant(d: Director, base: 'note' | 'came', rand: () => number): string {
+  const last = d.lastVariant[base]
+  const weights = Object.fromEntries(Object.entries(VARIANTS[base]).filter(([v]) => v !== last))
+  const v = Object.keys(weights).length > 0 ? pick(rand, weights, base) : base
+  d.lastVariant[base] = v
+  return v
+}
+
+/** A save's or a recall's steps: its variant (`note` itself writes twice, as before the variants). */
+function variantSteps(d: Director, base: 'note' | 'came', rand: () => number): Step[] {
+  const v = pickVariant(d, base, rand)
+  return v === 'note' ? [...momentSteps('note'), ...momentSteps('note')] : momentSteps(v)
 }
 
 /**
@@ -371,6 +580,20 @@ function holdThen(d: Director, still: Step, moment: string, now: number, deadlin
 }
 
 function plan(d: Director, now: number, rand: () => number): void {
+  // A mechanism moment that waited for the stage: now, unless it went stale (a dream still holds it, so it waits on).
+  if (d.pending !== null && d.mode !== 'dream') {
+    const p = d.pending
+    d.pending = null
+    if (isFeelMoment(p.moment)) {
+      if (now - p.at <= FEEL.staleMs && feelAllowed(d)) {
+        d.queue.push(...feelSteps(d, p.moment, now))
+        return
+      }
+    } else if (now - p.at <= MECH.staleMs && (d.mode !== 'nap' || p.moment === 'reminded')) {
+      d.queue.push(...mechSteps(d, p.moment, now))
+      return
+    }
+  }
   if (d.mode === 'dream') {
     if (now - d.dreamSince > DREAM_MAX_MS) {
       d.mode = restMode(d)
@@ -399,12 +622,30 @@ function plan(d: Director, now: number, rand: () => number): void {
       d.mode = 'idle'
       d.idleSince = now
       d.workEndAt = now
-      d.queue.push(...momentSteps('bridge'))
+      // The kits still out hop back first (an expiry: the plain blink after).
+      d.queue.push(...kitSteps(d), ...momentSteps('bridge'))
       return
     }
     // From any face but the alert one or a blink (a moment ended on the sitting face, the notepad or hello, or
     // work began from a still hold), a blink first, never a cut. The work schedule's own moments go on as they are.
-    if (!WORK_PLANNED.has(d.cur.moment) && d.cur.frame !== 'blink' && d.cur.frame !== 'perk') d.queue.push(...momentSteps('bridge'))
+    const fromFace = !WORK_PLANNED.has(d.cur.moment) && !isKitMoment(d.cur.moment) && d.cur.frame !== 'blink' && d.cur.frame !== 'perk'
+    if (fromFace) d.queue.push(...momentSteps('bridge'))
+    // The kits: hop in or back to the running count, then oversee them; none, the plain work face.
+    const hops = kitSteps(d)
+    if (hops.length > 0) {
+      d.overseeAt = 0
+      d.queue.push(...hops)
+      return
+    }
+    if (d.kits > 0) {
+      // A few steps of the loop at a time (its holds are stretched: a whole loop is about 14 s), so an agent or a turn
+      // gone quiet is noticed within seconds, as with the plain work pose's holds.
+      const loop = momentSteps(`oversee${String(d.kits)}`)
+      const i = d.overseeAt % loop.length
+      d.queue.push(...loop.slice(i, i + OVERSEE_CHUNK))
+      d.overseeAt = i + OVERSEE_CHUNK >= loop.length ? 0 : i + OVERSEE_CHUNK
+      return
+    }
     holdThen(d, STILL_WORK, pick(rand, WORK.weights, 'workWag'), now, Infinity, WORK.holdMs, rand)
     return
   }
@@ -504,7 +745,7 @@ export function advance(d: Director, now: number, rand: () => number = Math.rand
  * `look`: the person ran a slash command: someone is there, so he gets up
  * and the idle clock starts over, as for a prompt, but it is not work.
  */
-export type FoxEvent = 'came' | 'note' | 'hello' | 'dream' | 'dreamEnd' | 'prompt' | 'busy' | 'busyEnd' | 'turn' | 'turnEnd' | 'turnCall' | 'step' | 'look' | 'agents' | 'agentLife' | 'agentEnd'
+export type FoxEvent = 'came' | 'note' | 'hello' | 'dream' | 'dreamEnd' | 'prompt' | 'busy' | 'busyEnd' | 'turn' | 'turnEnd' | 'turnCall' | 'step' | 'look' | 'agents' | 'agentLife' | 'agentEnd' | MechMoment | FeelMoment
 
 /**
  * What gets him up from the pose on screen, so an event's first frame never
@@ -521,10 +762,64 @@ function getUp(d: Director): Step[] {
 }
 
 /**
+ * Work over with kits out: they hop back, then work ends as ever (content or the blink). Content waits behind the
+ * hops, so it begins (and counts as seen from) when they end. None out: nothing (the caller ends work as it did).
+ */
+function kitsHome(d: Director, now: number, expired: boolean): Step[] {
+  const back = kitSteps(d)
+  if (back.length === 0) return []
+  const lead = back.reduce((ms, st) => ms + st.ms, 0)
+  const ending = [...back, ...endWork(d, now, expired)]
+  if (d.contentAt === now) d.contentAt = now + lead
+  return ending
+}
+
+/**
+ * A moment that plays from where he is: when work is over (an expiry this event noticed, or one the planner noticed
+ * whose hops home this moment's queue is about to replace) and kits are still counted out, they go home first, with
+ * work's end after them (the steps to put first; none otherwise). The planner had already ended work: the plain blink.
+ */
+function leavingWork(d: Director, now: number, expired: boolean): Step[] {
+  if (restMode(d) === 'work' || d.kits === 0) return []
+  if (d.mode !== 'work') return [...kitSteps(d), ...momentSteps('bridge')]
+  d.workEndAt = now
+  return kitsHome(d, now, expired)
+}
+
+/**
+ * Queued hops about to be dropped (a moment replacing the queue): the kits they were planned for are taken back off
+ * the count, so the next plan hops them in (or back) again rather than the picture jumping. A hop already on screen
+ * (its remaining steps continuing `cur`) counts as made.
+ */
+function unplanHops(d: Director): void {
+  d.queue.forEach((st, i) => {
+    const prev = i === 0 ? d.cur.moment : d.queue[i - 1]?.moment
+    if (st.moment === prev) return
+    if (st.moment.startsWith('kitIn')) d.kits -= 1
+    else if (st.moment.startsWith('kitBack')) d.kits += 1
+  })
+}
+
+/**
+ * At work, the running agents' count moved off the kits shown: the kits' loop (or the plain work face) is cut at
+ * once and the next plan hops kits in or back; a moment that must play out (a hop already going, a save) ends first.
+ */
+function recount(d: Director, now: number): boolean {
+  d.queue = d.queue.filter(s => HELD.has(s.moment))
+  if (d.queue.length === 0 && WORK_PLANNED.has(d.cur.moment)) {
+    d.until = now
+    return true
+  }
+  if (d.until <= d.stepEnd) return false
+  d.until = Math.max(now, d.stepEnd)
+  return true
+}
+
+/**
  * Something real happened: its moment plays at once, once he is up (from a nap or lying down); a dream holds until it ends.
  * Says whether what is on screen next changed (false: the timer already waiting still stands).
  */
-export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly string[] = []): boolean {
+export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly string[] = [], rand: () => number = Math.random): boolean {
   const pose = poseOf(d.cur.frame)
   // An agent's loop made a model request, a call or began a turn: a sign of life for it, before any expiry looks
   // (one at the boundary stays). Counted, nothing drawn; one gone quiet counts again.
@@ -582,6 +877,8 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     if (d.mode === 'dream') return false
     if (d.mode === 'work') d.workEndAt = now
     d.queue = pose === 'asleep' ? [] : momentSteps(pose === 'lie' ? 'lieNapIn' : 'napIn')
+    // The kits are not drawn in a dream: after it, they hop out again.
+    d.kits = 0
     d.mode = 'dream'
     d.dreamSince = now
     d.until = now
@@ -599,13 +896,42 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   }
   // While a dream runs, it is what the fox does.
   if (d.mode === 'dream') return false
+  // A memory mechanism's moment (the status poll): once a burst, letGo and linked at most once a cooldown; one
+  // heard while something holds the stage waits for it (MECH). A feeling likewise, at most once in FEEL.cooldownMs,
+  // never lying down or napping, and below every mechanism moment in the one slot (FEEL).
+  if (isMechMoment(ev) || isFeelMoment(ev)) {
+    const feel = isFeelMoment(ev)
+    // Asleep (or settling into the nap), only a reminder wakes him; the rest are dropped, not kept for later.
+    if (d.mode === 'nap' && ev !== 'reminded') return false
+    if (feel && !feelAllowed(d)) return false
+    if (feel ? now - d.feelAt < FEEL.cooldownMs : MECH.cooled.includes(ev) && now - (d.mechAt[ev] ?? -Infinity) < MECH.cooldownMs) return false
+    if (d.pending !== null) {
+      if (slotRank(ev) > slotRank(d.pending.moment)) d.pending = { moment: ev, at: now }
+      return false
+    }
+    if (!feel && now - d.mechLast < MECH.burstMs) return false
+    if (stageHeld(d, now)) {
+      d.pending = { moment: ev, at: now }
+      // What the schedule planned past the held moment is dropped, so the wait ends with it.
+      const last = d.queue.reduce((at, s, i) => (HELD.has(s.moment) ? i : at), -1)
+      d.queue = d.queue.slice(0, last + 1)
+      if (!HELD.has(d.cur.moment) || now >= d.stepEnd || d.until <= d.stepEnd) return false
+      d.until = Math.max(now, d.stepEnd)
+      return true
+    }
+    const home = leavingWork(d, now, expired)
+    d.queue = [...home, ...(isFeelMoment(ev) ? feelSteps(d, ev, now, home.length === 0) : mechSteps(d, ev, now, home.length === 0))]
+    d.mode = restMode(d)
+    d.until = now
+    return true
+  }
   d.idleSince = now
   // A save while the last one's notepad still runs: it is the same burst, written once.
   if (ev === 'note' && now - d.noteAt < NOTE_SPAN_MS) return false
   if (ev === 'prompt' || ev === 'busy' || ev === 'busyEnd' || ev === 'turn' || ev === 'turnEnd' || ev === 'turnCall' || ev === 'look' || ev === 'agents' || ev === 'agentEnd' || ev === 'agentLife') {
     // Awake and where he should be (sitting, or at work), it stands: only the clock starts over.
     const to = restMode(d)
-    if (d.mode === to) return false
+    if (d.mode === to) return to === 'work' && kitTarget(d) !== d.kits ? recount(d, now) : false
     const from = d.mode
     d.mode = to
     if (to === 'work' && now - d.workEndAt > WORK.resumeMs) d.workSince = now
@@ -624,14 +950,17 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     // Between resting and working: a moment of what really happened (a save, a get-up) plays out first;
     // the schedule's own is cut, behind a blink where the face is not the sitting one.
     const real = d.queue.filter(s => REAL.has(s.moment))
-    if (REAL.has(d.cur.moment)) {
-      d.queue = real
+    // Work over with kits out: they hop back, then work ends as ever (content or the blink).
+    const ending = from === 'work' ? kitsHome(d, now, expired) : []
+    // (A real moment whose last step ended, and only the schedule's hold of the same frame was joined to it, is over.)
+    if (REAL.has(d.cur.moment) && now < d.stepEnd) {
+      d.queue = [...real, ...ending]
       if (d.until <= d.stepEnd) return false
       d.until = Math.max(now, d.stepEnd)
       return true
     }
     // Work over: `content` after a long stretch of it, behind its long blink; else the plain blink.
-    d.queue = real.length > 0 ? real : from === 'work' ? endWork(d, now, expired) : [...getUp(d), ...looksUp]
+    d.queue = ending.length > 0 ? [...real, ...ending] : real.length > 0 ? real : from === 'work' ? endWork(d, now, expired) : [...getUp(d), ...looksUp]
     d.until = now
     return true
   }
@@ -640,13 +969,17 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   // then a blink, then the moment. The step on screen runs on; the timer already waiting stands.
   if (ev === 'came' && (d.cur.moment === 'tilt' || d.queue.some(s => s.moment === 'tilt'))) {
     const last = d.queue.map(s => s.moment).lastIndexOf('tilt')
-    d.queue = [...d.queue.slice(0, last + 1), ...momentSteps('bridge'), ...momentSteps('came')]
+    d.queue = [...d.queue.slice(0, last + 1), ...momentSteps('bridge'), ...variantSteps(d, 'came', rand)]
     d.mode = restMode(d)
     return false
   }
   // Lying, something coming to mind perks him up where he lies, then he sits up (round 8's lab).
-  const moment = ev === 'came' && pose === 'lie' ? [...momentSteps('cameLie'), ...momentSteps('lieOut')] : [...getUp(d), ...momentSteps(ev)]
-  d.queue = [...moment, ...(ev === 'note' ? momentSteps('note') : [])]
+  // Hops queued and not begun are dropped with the queue: their kits come off the count, to hop again after.
+  unplanHops(d)
+  const home = leavingWork(d, now, expired)
+  // A save or a recall plays one of its variants (lying, `came` stays `cameLie`).
+  const play = (): Step[] => (ev === 'note' || ev === 'came' ? variantSteps(d, ev, rand) : momentSteps(ev))
+  d.queue = ev === 'came' && pose === 'lie' ? [...momentSteps('cameLie'), ...momentSteps('lieOut')] : [...home, ...(home.length > 0 ? [] : getUp(d)), ...play()]
   d.mode = restMode(d)
   d.until = now
   return true
@@ -829,6 +1162,14 @@ export const TEXT_256: Readonly<Record<string, string>> = {
   '#ffee77': '#ffd75f', // a spark
   '#ffffee': '#ffffd7', // the pencil's white
   '#cc99ff': '#af87ff', // the dream
+  '#99ddff': '#87d7ff', // the "!" of reminded (kept off the z's #87afd7)
+  '#88eecc': '#87ffd7', // the trail of linked
+  '#44aa88': '#5faf87', // the trail's links
+  '#eebb44': '#ffaf5f', // the falling leaf of letGo (kept off the pencil's #ffaf00)
+  '#bb7722': '#af8700', // the leaf's vein
+  '#ff77aa': '#ff87af', // the heart of warm (kept off the nose's #ffaf87)
+  '#ddddee': '#d7d7ff', // the "?" of curious
+  '#9999aa': '#8787af', // the puff of angry
 }
 
 /** The 256-colour cube's levels, and the value each is spelt with so chalk's rounding and the nearest both land on it. */
