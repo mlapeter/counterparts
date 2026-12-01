@@ -23,6 +23,8 @@ import {
   parseRecallBlock,
   savedItems,
   savedSince,
+  mechMoments,
+  MECH_FRESH_MS,
   shortDir,
   surfacedIds,
   wrap,
@@ -37,6 +39,7 @@ import { leadDate } from '../hooks/sections'
 import { FOOTER_ITEMS, footerLines, normAvatar, resumeWords, statusFor } from '../hooks/words'
 import {
   BUSY_MAX_MS,
+  MECH,
   NOTE_SPAN_MS,
   STAGE_COLS,
   TEXT_256,
@@ -58,6 +61,8 @@ import {
   sextantGlyph,
   stageRows,
   stepKey,
+  isMechMoment,
+  topMech,
   textHex,
   trigger,
 } from '../hooks/fox'
@@ -937,7 +942,7 @@ describe('the fox', () => {
     expect(pngName({ frame: 'perk', fx: [['spark0', 'spark']] })).toBe('perk+spark0.png')
     expect(pngName({ frame: 'perk', fx: [['nothing', 'spark']] })).toBe('perk.png')
     expect(pngName({ frame: 'no-such', fx: [] })).toBe('idle.png')
-    expect(PNG_FRAMES.size).toBe(42) // 34 frames (round 9 added six) and 8 frame + effect pairs
+    expect(PNG_FRAMES.size).toBe(105) // 41 frames (round 9 added six, its batch 1 seven) and 64 frame + effect pairs (56 of them batch 1's kits, "!", leaf and trail)
     const svg = foxSvg(idle, 'iVBORw0KGgo')
     expect(svg.source.length).toBeLessThan(131072)
     // the picture alone: the half-blocks under it showed as a ghost edge on the desktop's light page
@@ -1316,6 +1321,12 @@ describe('the fox', () => {
     }
     return { shown, t }
   }
+  /** The frames after the kits' hop back (kitBack: watchL/watchR, then perk, nod, perk): what follows them. */
+  const pastKits = (frames: string[]): string[] => {
+    let i = 0
+    while (i < frames.length && ['watchL', 'watchR', 'nod', 'perk'].includes(frames[i] ?? '')) i++
+    return frames.slice(i)
+  }
   const WORK_FRAMES = new Set(['perk', 'tail1', 'tail2', 'tailSmall0', 'tailSmall1', 'ear', 'lookL', 'lookR'])
 
   test('working: a prompt puts him to work at once, the alert face with the tail going, short holds; never a yawn, a drowsy blink, a lie-down or a nap; more prompts, the start and calls change nothing', () => {
@@ -1685,7 +1696,9 @@ describe('the fox', () => {
     expect(trigger(d, 'agents', at(81.7), [])).toBe(true)
     expect(runningAgents(d)).toBe(0)
     const after = run(d, at(81.7), at(81.7) + 50000, rand)
-    expect(after.shown.slice(0, 2).map(s => s.frame)).toEqual(['blink', 'drowsy'])
+    // round 9 batch 1: its kit hops back to him first
+    expect(after.shown[0]?.key).toBe('watchL+kit1a')
+    expect(pastKits(after.shown.map(s => s.frame)).slice(0, 2)).toEqual(['blink', 'drowsy'])
     const lie = after.shown.find(s => s.frame === 'lieBlink')?.at ?? 0
     expect(lie - at(81.7)).toBeGreaterThanOrEqual(FOX_FINAL.schedule.lieAfterMs - 1000)
   })
@@ -1760,7 +1773,7 @@ describe('the fox', () => {
     const last = at + WORK.quietMs
     // an event arriving after the silence: the expiry it finds ends work behind the plain blink
     expect(trigger(d, 'busyEnd', last + WORK.quietMs + 10)).toBe(true)
-    const end = run(d, last + WORK.quietMs + 10, last + WORK.quietMs + 1500, rand).shown.map(s => s.frame)
+    const end = pastKits(run(d, last + WORK.quietMs + 10, last + WORK.quietMs + 4000, rand).shown.map(s => s.frame))
     expect(end[0]).toBe('blink')
     expect(end).not.toContain('drowsy')
   })
@@ -1783,9 +1796,9 @@ describe('the fox', () => {
     trigger(d, 'agents', t, ['a1'])
     t = run(d, t, t + 60000, rand).t
     trigger(d, 'agents', t, [])
-    const full = run(d, t, t + 3000, rand).shown.map(s => s.frame)
+    const full = pastKits(run(d, t, t + 5000, rand).shown.map(s => s.frame))
     expect(full.slice(0, 2)).toEqual(['blink', 'drowsy'])
-    t += 3000
+    t += 5000
     trigger(d, 'turn', t)
     t = run(d, t, t + 2000, rand).t
     trigger(d, 'turnEnd', t)
@@ -1875,6 +1888,278 @@ describe('the fox', () => {
     expect(otherStore(null, 'st_fedcba9876543210')).toBe(false)
     expect(otherStore('st_0123456789abcdef', null)).toBe(false)
   })
+
+  // ── round 9 batch 1 (2026-12-01): the kits, and the memory mechanisms' moments ──
+
+  /** Steps shown from `from` to `until`, each wake one entry, with its moment. */
+  const play = (d: ReturnType<typeof newDirector>, from: number, until: number, rand: () => number) => {
+    const shown: { moment: string; key: string; frame: string; at: number }[] = []
+    let t = from
+    while (t < until) {
+      const a = advance(d, t, rand)
+      shown.push({ moment: a.step.moment, key: stepKey(a.step), frame: a.step.frame, at: t })
+      t = a.next
+    }
+    return { shown, t }
+  }
+  /** The moments in order, a run of steps of one moment once. */
+  const momentsOf = (shown: { moment: string }[]): string[] => shown.map(s => s.moment).filter((m, i, a) => m !== a[i - 1])
+
+  test('kits: the running count 0 -> 1 -> 3 -> 1 -> 0: a kit hops out per agent (kitIn<n>), he oversees them (oversee<n>, looped), they hop back one by one (kitBack<n>), and work ends as ever', () => {
+    const rand = seeded(101)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    expect(trigger(d, 'agents', t, ['a'])).toBe(true)
+    let p = play(d, t, t + 20000, rand)
+    expect(momentsOf(p.shown).filter(m => m !== 'bridge').slice(0, 2)).toEqual(['kitIn1', 'oversee1'])
+    expect(p.shown.find(s => s.moment === 'kitIn1')?.key).toBe('perk+kit1g0')
+    expect(p.shown.filter(s => s.moment === 'oversee1').every(s => s.key.includes('+kit1'))).toBe(true)
+    expect(d.kits).toBe(1)
+    t = p.t
+    // two more start together: kitIn2 then kitIn3, then oversee3 with all three kits
+    expect(trigger(d, 'agents', t, ['a', 'b', 'c'])).toBe(true)
+    p = play(d, t, t + 15000, rand)
+    expect(momentsOf(p.shown).slice(0, 3)).toEqual(['kitIn2', 'kitIn3', 'oversee3'])
+    expect(p.shown.filter(s => s.moment === 'oversee3').every(s => s.key.includes('+kit1') && s.key.includes('+kit2') && s.key.includes('+kit3'))).toBe(true)
+    t = p.t
+    // two end: kitBack3 then kitBack2, back to oversee1
+    expect(trigger(d, 'agents', t, ['a'])).toBe(true)
+    p = play(d, t, t + 15000, rand)
+    expect(momentsOf(p.shown).slice(0, 3)).toEqual(['kitBack3', 'kitBack2', 'oversee1'])
+    expect(d.kits).toBe(1)
+    // he perks as each comes back
+    expect(p.shown.filter(s => s.moment === 'kitBack3').map(s => s.frame)).toContain('perk')
+    t = p.t
+    // the last ends: its kit hops back, then content (the stretch ran over 10 s)
+    expect(trigger(d, 'agents', t, [])).toBe(true)
+    p = play(d, t, t + 8000, rand)
+    expect(momentsOf(p.shown).slice(0, 2)).toEqual(['kitBack1', 'content'])
+    expect(d.kits).toBe(0)
+    expect(d.mode).toBe('idle')
+  })
+
+  test('kits: a fourth agent gets no kit; the plain work face for the main turn alone; a turn with agents oversees them, and their end goes back to the plain work face while the turn runs', () => {
+    const rand = seeded(103)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    let p = play(d, t, t + 15000, rand)
+    expect(p.shown.some(s => s.key.includes('kit'))).toBe(false)
+    expect(p.shown.some(s => s.moment === 'work')).toBe(true)
+    t = p.t
+    // agents start while he works: the work hold is cut at once for the kits
+    expect(trigger(d, 'agents', t, ['a', 'b', 'c', 'd'])).toBe(true)
+    p = play(d, t, t + 15000, rand)
+    expect(p.shown[0]?.moment).toBe('kitIn1')
+    expect(momentsOf(p.shown).slice(0, 4)).toEqual(['kitIn1', 'kitIn2', 'kitIn3', 'oversee3'])
+    expect(d.kits).toBe(3)
+    expect(p.shown.some(s => s.moment === 'work')).toBe(false)
+    t = p.t
+    // one of four ends: still three kits, nothing changes
+    expect(trigger(d, 'agents', t, ['a', 'b', 'c'])).toBe(false)
+    // all end while the turn runs: they hop back, then the plain work face; the turn's end, then, ends work
+    expect(trigger(d, 'agents', t, [])).toBe(true)
+    p = play(d, t, t + 10000, rand)
+    expect(momentsOf(p.shown).slice(0, 3)).toEqual(['kitBack3', 'kitBack2', 'kitBack1'])
+    expect(p.shown.at(-1)?.key.includes('kit')).toBe(false)
+    expect(p.shown.at(-1)?.moment.startsWith('kit')).toBe(false)
+    expect(d.mode).toBe('work')
+    t = p.t
+    trigger(d, 'turnEnd', t)
+    expect(play(d, t, t + 3000, rand).shown.some(s => s.key.includes('kit'))).toBe(false)
+  })
+
+  test('kits: an agent starting while he lies down gets him up (the get-up), then its kit hops out; asleep, the stretch first; a dream holds the stage and the kits hop out again after it', () => {
+    const rand = seeded(107)
+    const d = newDirector(0)
+    let t = play(d, 0, 60000, rand).t
+    expect(d.mode).toBe('lie')
+    expect(trigger(d, 'agents', t, ['a'])).toBe(true)
+    let p = play(d, t, t + 8000, rand)
+    const ms = momentsOf(p.shown)
+    expect(ms[0]).toBe('lieOut')
+    expect(ms.indexOf('kitIn1')).toBeGreaterThan(0)
+    expect(ms).toContain('oversee1')
+    expect(p.shown.slice(0, ms.indexOf('kitIn1')).some(s => s.key.includes('kit'))).toBe(false)
+    t = p.t
+    trigger(d, 'agents', t, [])
+    t = play(d, t, t + 200000, rand).t
+    expect(d.mode).toBe('nap')
+    trigger(d, 'agents', t, ['b'])
+    p = play(d, t, t + 8000, rand)
+    expect(momentsOf(p.shown)[0]).toBe('napOut')
+    expect(momentsOf(p.shown)).toContain('kitIn1')
+    t = p.t
+    trigger(d, 'dream', t)
+    expect(d.kits).toBe(0)
+    p = play(d, t, t + 30000, rand)
+    expect(p.shown.some(s => s.key.includes('kit'))).toBe(false)
+    t = p.t
+    trigger(d, 'dreamEnd', t)
+    p = play(d, t, t + 8000, rand)
+    expect(momentsOf(p.shown).slice(0, 2)).toEqual(['napOut', 'kitIn1'])
+  })
+
+  test('reminded, linked, letGo: each plays at once from sitting or at work (and back to work after); from lying he gets up first; a dream drops it', () => {
+    const rand = seeded(109)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    expect(trigger(d, 'reminded', t)).toBe(true)
+    let p = play(d, t, t + 3000, rand)
+    expect(p.shown.find(s => s.moment === 'reminded')?.key).toBe('alert+bang0')
+    expect(p.shown.map(s => s.key)).toContain('alert+bang1')
+    t = p.t + 60000
+    play(d, p.t, t, rand)
+    // lying: up first
+    expect(d.mode).toBe('lie')
+    expect(trigger(d, 'linked', t)).toBe(true)
+    p = play(d, t, t + 7000, rand)
+    expect(momentsOf(p.shown).slice(0, 2)).toEqual(['lieOut', 'linked'])
+    expect(p.shown.map(s => s.key)).toContain('sniff0+trailLink')
+    t = p.t + 40000
+    play(d, p.t, t, rand)
+    // at work: plays over the work face and goes back to it
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    t = play(d, t, t + 5000, rand).t
+    expect(trigger(d, 'letGo', t)).toBe(true)
+    p = play(d, t, t + 10000, rand)
+    expect(p.shown.map(s => s.key)).toContain('watchR+leaf6')
+    expect(p.shown.at(-1)?.moment).not.toBe('letGo')
+    expect(d.mode).toBe('work')
+    // a dream: dropped, never played after it
+    t = p.t + 60000
+    play(d, p.t, t, rand)
+    trigger(d, 'dream', t)
+    expect(trigger(d, 'reminded', t + 1000)).toBe(false)
+    expect(d.pending).toBeNull()
+  })
+
+  test('mechanism moments, debounce and rank: one per burst; one heard while a moment holds the stage waits for it, the highest rank wins (reminded > linked > letGo); it never cuts hello, a save or a kit hop; stale after 20 s, dropped', () => {
+    const rand = seeded(113)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    expect(topMech(['letGo', 'reminded', 'linked'])).toBe('reminded')
+    expect(topMech(['letGo', 'linked'])).toBe('linked')
+    expect(topMech([])).toBeNull()
+    // a burst: the second inside MECH.burstMs of the first plays nothing
+    expect(trigger(d, 'letGo', t)).toBe(true)
+    expect(trigger(d, 'reminded', t + 5000)).toBe(false)
+    t = play(d, t, t + 40000, rand).t
+    // a save on the notepad holds the stage: letGo then linked then letGo queue in one slot; linked plays after it
+    trigger(d, 'note', t)
+    expect(trigger(d, 'reminded', t + 100)).toBe(false)
+    expect(d.pending?.moment).toBe('reminded')
+    trigger(d, 'linked', t + 200)
+    expect(d.pending?.moment).toBe('reminded')
+    let p = play(d, t, t + 12000, rand)
+    const ms = momentsOf(p.shown).filter(m => m !== 'bridge')
+    expect(ms.slice(0, 2)).toEqual(['note', 'reminded'])
+    expect(ms).not.toContain('linked')
+    expect(d.pending).toBeNull()
+    // hello holds it too
+    t = p.t + 40000
+    play(d, p.t, t, rand)
+    trigger(d, 'hello', t)
+    expect(trigger(d, 'reminded', t + 100)).toBe(false)
+    p = play(d, t, t + 10000, rand)
+    expect(momentsOf(p.shown).filter(m => m !== 'bridge' && m !== 'lieOut').slice(0, 2)).toEqual(['hello', 'reminded'])
+    // a kit hop holds it
+    t = p.t + 40000
+    play(d, p.t, t, rand)
+    trigger(d, 'agents', t, ['a'])
+    play(d, t, t + 300, rand)
+    expect(trigger(d, 'reminded', t + 300)).toBe(false)
+    p = play(d, t + 300, t + 9000, rand)
+    expect(momentsOf(p.shown).filter(m => m !== 'bridge' && m !== 'lieOut').slice(0, 2)).toEqual(['kitIn1', 'reminded'])
+    // back to overseeing after it
+    expect(momentsOf(p.shown)).toContain('oversee1')
+    t = p.t
+    trigger(d, 'agents', t, [])
+    t = play(d, t, t + 40000, rand).t
+    // stale: queued behind a save, then a dream begins and runs a minute; after it, the moment is not played
+    trigger(d, 'note', t)
+    trigger(d, 'reminded', t + 100)
+    expect(d.pending).not.toBeNull()
+    trigger(d, 'dream', t + 1000)
+    play(d, t, t + 61000, rand)
+    trigger(d, 'dreamEnd', t + 61000)
+    p = play(d, t + 61000, t + 70000, rand)
+    expect(momentsOf(p.shown)).not.toContain('reminded')
+    expect(d.pending).toBeNull()
+    expect(MECH.staleMs).toBe(20000)
+  })
+
+  test('mechanism moments, the cooldown (Mike 12-01: forgetting fires 91 times a day, association 52): letGo and linked each at most once in MECH.cooldownMs; reminded only once a burst', () => {
+    const rand = seeded(127)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    expect(MECH.cooldownMs).toBe(10 * 60000)
+    const t0 = t
+    expect(trigger(d, 'letGo', t)).toBe(true)
+    t = play(d, t, t0 + 60000, rand).t
+    // past the burst, inside the cooldown: letGo nothing, linked (its own cooldown) plays
+    expect(trigger(d, 'letGo', t)).toBe(false)
+    expect(trigger(d, 'linked', t)).toBe(true)
+    const t1 = t
+    t = play(d, t, t1 + 60000, rand).t
+    expect(trigger(d, 'linked', t)).toBe(false)
+    // a letGo during the cooldown is not queued either (nothing waits for it)
+    trigger(d, 'note', t)
+    expect(trigger(d, 'letGo', t + 100)).toBe(false)
+    expect(d.pending).toBeNull()
+    t = play(d, t, t + 40000, rand).t
+    // reminded: no cooldown, once a burst
+    expect(trigger(d, 'reminded', t)).toBe(true)
+    t = play(d, t, t + 31000, rand).t
+    expect(trigger(d, 'reminded', t)).toBe(true)
+    // after the cooldown, letGo again
+    play(d, t, t0 + MECH.cooldownMs - 2000, rand)
+    expect(trigger(d, 'letGo', t0 + MECH.cooldownMs - 1000)).toBe(false)
+    expect(trigger(d, 'letGo', t0 + MECH.cooldownMs + 1000)).toBe(true)
+  })
+
+  test('mechMoments: which rows call for which moment, fresh and not another session\'s; the art draws every new moment in every tier and the PNGs cover every step', () => {
+    const now = 1_000_000_000
+    const row = (seq: number, name: string, detail: Record<string, string> = {}, ago = 1000) => ({ seq, at: now - ago, day: 1, name, text: '', tone: 'calm', subject: null, detail: Object.entries(detail).map(([key, value]) => ({ key, value })) })
+    const since = now - 3600000
+    expect(mechMoments([row(1, 'prospective.fire')], 's', since, now)).toEqual(['reminded'])
+    expect(mechMoments([row(1, 'prospective.plain')], 's', since, now)).toEqual(['reminded'])
+    expect(mechMoments([row(1, 'associate.flush', { deposited: '3' })], 's', since, now)).toEqual(['linked'])
+    expect(mechMoments([row(1, 'associate.flush', { deposited: '0' })], 's', since, now)).toEqual([])
+    expect(mechMoments([row(1, 'memory.pruned')], 's', since, now)).toEqual(['letGo'])
+    expect(mechMoments([row(1, 'sleep.cycle', { faded: '2' })], 's', since, now)).toEqual(['letGo'])
+    expect(mechMoments([row(1, 'sleep.cycle', { faded: '0' })], 's', since, now)).toEqual([])
+    expect(mechMoments([row(1, 'band.transition', { site: 'decay', direction: 'down' })], 's', since, now)).toEqual(['letGo'])
+    expect(mechMoments([row(1, 'band.transition', { site: 'decay', direction: 'up' })], 's', since, now)).toEqual([])
+    // a turn's links and a dream's replay are association, not this
+    expect(mechMoments([row(1, 'dream.begun', { replayLinks: '4' }), row(2, 'recall.decision', { linksReached: '2', surfacedCount: '1' })], 's', since, now)).toEqual([])
+    // stale rows (a pane shown again after a while) and rows from before this session began (another's) play nothing
+    expect(mechMoments([row(1, 'prospective.fire', {}, MECH_FRESH_MS + 1)], 's', since, now)).toEqual([])
+    expect(mechMoments([row(1, 'prospective.fire', {}, 1000)], 's', now - 500, now)).toEqual([])
+    const all = mechMoments([row(1, 'memory.pruned'), row(2, 'associate.flush', { deposited: '1' }), row(3, 'prospective.fire')], 's', since, now)
+    expect(topMech(all)).toBe('reminded')
+    // the art: every new moment's frames and effects in every tier, each step's PNG prebuilt
+    const tiers = [FOX_FINAL.png, FOX_FINAL.sextant, FOX_FINAL.half] as unknown as { frames: Record<string, unknown>; fx: Record<string, unknown>; fxPlace: Record<string, unknown> }[]
+    for (const m of ['oversee1', 'oversee2', 'oversee3', 'kitIn1', 'kitIn2', 'kitIn3', 'kitBack1', 'kitBack2', 'kitBack3', 'reminded', 'letGo', 'linked']) {
+      const steps = momentSteps(m)
+      expect(steps.length).toBeGreaterThan(0)
+      for (const st of steps) {
+        for (const tier of tiers) {
+          expect(tier.frames[st.frame]).toBeDefined()
+          for (const [name, place] of st.fx) {
+            expect(tier.fx[name]).toBeDefined()
+            expect(tier.fxPlace[place]).toBeDefined()
+          }
+        }
+        expect(pngName(st)).toBe(`${stepKey(st)}.png`)
+      }
+    }
+    expect(isMechMoment('letGo')).toBe(true)
+    expect(isMechMoment('came')).toBe(false)
+  })
+
 })
 
 describe('the desktop layout', () => {

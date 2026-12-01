@@ -305,9 +305,9 @@ const REAL = new Set(['came', 'cameLie', 'note', 'hello', 'napOut', 'lieOut', 'b
 /** Moments a mechanism moment never cuts: it waits for them (MECH). */
 const HELD = new Set([...REAL, 'tilt', 'content', 'napIn', 'lieIn', 'lieNapIn', 'dream'])
 
-/** Whether something a mechanism moment must not cut is on screen or queued. */
-function stageHeld(d: Director): boolean {
-  return d.mode === 'dream' || HELD.has(d.cur.moment) || d.queue.some(s => HELD.has(s.moment))
+/** Whether something a mechanism moment must not cut is on screen (its own step, not a hold joined to it) or queued. */
+function stageHeld(d: Director, now: number): boolean {
+  return d.mode === 'dream' || (HELD.has(d.cur.moment) && now < d.stepEnd) || d.queue.some(s => HELD.has(s.moment))
 }
 
 export function newDirector(now: number): Director {
@@ -734,12 +734,12 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
       return false
     }
     if (now - d.mechLast < MECH.burstMs) return false
-    if (stageHeld(d)) {
+    if (stageHeld(d, now)) {
       d.pending = { moment: ev, at: now }
       // What the schedule planned past the held moment is dropped, so the wait ends with it.
       const last = d.queue.reduce((at, s, i) => (HELD.has(s.moment) ? i : at), -1)
       d.queue = d.queue.slice(0, last + 1)
-      if (!HELD.has(d.cur.moment) || d.until <= d.stepEnd) return false
+      if (!HELD.has(d.cur.moment) || now >= d.stepEnd || d.until <= d.stepEnd) return false
       d.until = Math.max(now, d.stepEnd)
       return true
     }
@@ -776,7 +776,8 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     // Work over with kits out: they hop back, then work ends as ever (content or the blink).
     const back = from === 'work' ? kitSteps(d) : []
     const ending = back.length > 0 ? [...back, ...endWork(d, now, expired)] : []
-    if (REAL.has(d.cur.moment)) {
+    // (A real moment whose last step ended, and only the schedule's hold of the same frame was joined to it, is over.)
+    if (REAL.has(d.cur.moment) && now < d.stepEnd) {
       d.queue = [...real, ...ending]
       if (d.until <= d.stepEnd) return false
       d.until = Math.max(now, d.stepEnd)

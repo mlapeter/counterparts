@@ -8,7 +8,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { decodeCells } from '../hooks/cells'
-import { halfCells, textHex } from '../hooks/fox'
+import { halfCells, momentSteps, textHex } from '../hooks/fox'
 import { hex, stageOf } from '../hooks/mechanisms'
 import { cells } from '../hooks/width'
 import {
@@ -1665,6 +1665,8 @@ test('a call that throws or is denied still ends, so he lies down 45 s after; a 
 const PERK = halfCells({ frame: 'perk', fx: [] })
 const IDLE = halfCells({ frame: 'idle', fx: [] })
 const WAG = ['tail1', 'tail2'].map(frame => halfCells({ frame, fx: [] }))
+/** Round 9 batch 1: while agents run he oversees their kits (oversee1, the kit hopping out first). */
+const OVERSEE1 = new Set(['oversee1', 'kitIn1'].flatMap(m => momentSteps(m)).map(s => halfCells(s)))
 const NOT_AT_WORK = ['yawn', 'stretch', 'drowsy', 'lie0', 'lieBlink', 'nap0', 'nap1'].map(frame => halfCells({ frame, fx: [] }))
 /** The picture on the stage now: the last blit, else the drawing's Raster. */
 const onStage = async (w: World, ui: Awaited<ReturnType<typeof mount>>): Promise<string> => {
@@ -1740,13 +1742,15 @@ test('the bug (Mike, 12-01): a background agent still working after the main tur
   await w.clock.advance(180000)
   await settle(w)
   const during = stageBlits(w).slice(from).map(b => ('cells' in b ? b.cells : ''))
-  expect(during.filter(c => c === PERK).length).toBeGreaterThan(20)
+  // round 9 batch 1: he oversees its kit (watching it, perking, a nod) the whole while
+  expect(during.filter(c => OVERSEE1.has(c)).length).toBeGreaterThan(20)
   expect(during.some(c => NOT_AT_WORK.includes(c) || c === IDLE)).toBe(false)
   // it ends: the list says completed, then its turn's end is heard
   w.agents = [{ id: 'agent-bg', status: 'completed' }]
   await endTurn($, 'answer', 'agent-bg')
   await settle(w)
-  await w.clock.advance(3000)
+  // the kit hops back (2 s), then content
+  await w.clock.advance(5000)
   await settle(w)
   const ended = stageBlits(w).length
   expect(stageBlits(w).slice(from).some(b => 'cells' in b && b.cells === IDLE)).toBe(true)
@@ -1766,7 +1770,7 @@ test('agents read again as the session state changes: one already running at a r
   const ui = await mount($, w, 'terminal')
   await w.clock.advance(5000)
   await settle(w)
-  expect(stageBlits(w).some(b => 'cells' in b && b.cells === PERK)).toBe(true)
+  expect(stageBlits(w).some(b => 'cells' in b && OVERSEE1.has(b.cells))).toBe(true)
   // a teammate between turns waits on a message: not work
   w.agents = [{ id: 'agent-x', status: 'completed' }, { id: 'mate', status: 'idle' }]
   await $.session.state({ status: 'idle' } as never)
@@ -2285,3 +2289,112 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 }
+
+// Round 9 batch 1 (2026-12-01): the memory mechanisms' moments, read off the status file's rows at the next look.
+/** A moment's steps that carry an effect (the "!", the trail, the leaf, a kit), as half-block drawings. */
+const keysOf = (m: string): string[] => momentSteps(m).filter(s => s.fx.length > 0).map(s => halfCells(s))
+/** Whether a moment's effect frames (the "!", the trail, the leaf) were drawn since blit `from`. */
+const played = (w: World, m: string, from = 0): boolean => {
+  const want = new Set(keysOf(m))
+  return stageBlits(w).slice(from).some(b => 'cells' in b && want.has(b.cells))
+}
+
+test('mechanism moments from the status file: a reminder (prospective.fire) plays reminded at the next look; a burst of rows plays one, the highest-ranked; another session\'s or a stale row plays nothing; letGo and linked cool down 10 min', { timeoutMs: 20000 }, async ($, on) => {
+  const w = world(on, foxDetail('basic'))
+  // already in the file when the pane opens: the first look takes it as known
+  w.events.push({ ...ev(700, 'prospective.fire', 'A reminder came due.', 0), at: w.clock.now() - 2000 })
+  await start($, w)
+  const ui = await mount($, w, 'terminal')
+  await w.clock.advance(20000)
+  await settle(w)
+  expect(played(w, 'reminded')).toBe(false)
+  // a reminder, now
+  let from = stageBlits(w).length
+  w.events.push({ ...ev(701, 'prospective.fire', 'A reminder came due.', 0), at: w.clock.now() })
+  await w.clock.advance(16000)
+  await settle(w)
+  await w.clock.advance(3000)
+  await settle(w)
+  expect(played(w, 'reminded', from)).toBe(true)
+  // a burst a minute later, in one look: links laid, something let go, a reminder; reminded alone plays
+  await w.clock.advance(60000)
+  await settle(w)
+  from = stageBlits(w).length
+  const at = w.clock.now()
+  w.events.push({ ...ev(710, 'associate.flush', 'Linked 3 pairs.', 0, { deposited: '3' }), at })
+  w.events.push({ ...ev(711, 'memory.pruned', 'Let one go.', 0), at })
+  w.events.push({ ...ev(712, 'prospective.plain', 'A reminder.', 0), at })
+  await w.clock.advance(31000)
+  await settle(w)
+  expect(played(w, 'reminded', from)).toBe(true)
+  expect(played(w, 'linked', from)).toBe(false)
+  expect(played(w, 'letGo', from)).toBe(false)
+  // another session's reminder (it names its session): nothing
+  await w.clock.advance(60000)
+  await settle(w)
+  from = stageBlits(w).length
+  w.events.push({ ...ev(720, 'prospective.fire', 'Theirs.', 0, { session: 'sess-other' }), at: w.clock.now() })
+  await w.clock.advance(31000)
+  await settle(w)
+  expect(played(w, 'reminded', from)).toBe(false)
+  // links laid: linked plays; laid again 2 min later, the cooldown holds it; past 10 min it plays again
+  await w.clock.advance(60000)
+  await settle(w)
+  from = stageBlits(w).length
+  w.events.push({ ...ev(730, 'associate.flush', 'Linked.', 0, { deposited: '2' }), at: w.clock.now() })
+  await w.clock.advance(31000)
+  await settle(w)
+  expect(played(w, 'linked', from)).toBe(true)
+  await w.clock.advance(90000)
+  await settle(w)
+  from = stageBlits(w).length
+  w.events.push({ ...ev(731, 'associate.flush', 'Linked.', 0, { deposited: '2' }), at: w.clock.now() })
+  await w.clock.advance(31000)
+  await settle(w)
+  expect(played(w, 'linked', from)).toBe(false)
+  await w.clock.advance(9 * 60000)
+  await settle(w)
+  from = stageBlits(w).length
+  w.events.push({ ...ev(732, 'sleep.cycle', 'A cycle.', 0, { faded: '4' }), at: w.clock.now() })
+  await w.clock.advance(31000)
+  await settle(w)
+  expect(played(w, 'letGo', from)).toBe(true)
+  await ui.unmount()
+})
+
+test('kits on the stage: two agents start, two kits hop out and he oversees them; one ends, its kit hops back; the last ends, he rests', { timeoutMs: 20000 }, async ($, on) => {
+  const w = world(on, foxDetail('basic'))
+  await start($, w)
+  const ui = await mount($, w, 'terminal')
+  await w.clock.advance(8000)
+  await settle(w)
+  w.agents = [{ id: 'a1', status: 'running' }]
+  await startTurn($, 'a1')
+  await settle(w)
+  w.agents = [{ id: 'a1', status: 'running' }, { id: 'a2', status: 'running' }]
+  await startTurn($, 'a2')
+  await settle(w)
+  await w.clock.advance(10000)
+  await settle(w)
+  const two = new Set(momentSteps('oversee2').map(s => halfCells(s)))
+  expect(played(w, 'kitIn2')).toBe(true)
+  expect(stageBlits(w).some(b => 'cells' in b && two.has(b.cells))).toBe(true)
+  let from = stageBlits(w).length
+  w.agents = [{ id: 'a1', status: 'running' }, { id: 'a2', status: 'completed' }]
+  await endTurn($, 'answer', 'a2')
+  await settle(w)
+  await w.clock.advance(8000)
+  await settle(w)
+  const one = new Set(momentSteps('oversee1').map(s => halfCells(s)))
+  expect(played(w, 'kitBack2', from)).toBe(true)
+  expect(stageBlits(w).slice(from).some(b => 'cells' in b && one.has(b.cells))).toBe(true)
+  from = stageBlits(w).length
+  w.agents = [{ id: 'a1', status: 'completed' }, { id: 'a2', status: 'completed' }]
+  await endTurn($, 'answer', 'a1')
+  await settle(w)
+  await w.clock.advance(8000)
+  await settle(w)
+  expect(played(w, 'kitBack1', from)).toBe(true)
+  expect((await onStage(w, ui)) === IDLE).toBe(true)
+  await ui.unmount()
+})
