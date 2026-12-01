@@ -177,10 +177,15 @@ export function coverPostings(db: Db): boolean {
  * `VACUUM` rewrites the file in table order: the same scan, cold, ~25 ms.
  *
  * NOT A FORMAT CHANGE: the same tables, rows, values and version; only where
- * the pages sit. Every read orders by value with ties broken by id (`nearest`,
- * `search`), so the answer is the same by construction. Box 3 is in no backup,
- * snapshot or replica, so the rewrite ships nowhere. Never box 2 (Litestream
- * would ship the whole rewrite), never on a hook (a writer lock held ~0.8 s).
+ * the pages sit. The two scans order by value with ties broken by id (`nearest`,
+ * `searchIndex`), so their answer is the same by construction. The one read
+ * that leans on rowid order — the EX1 sample, `doc_lens` newest by rowid
+ * (`Store#indexFromAnotherFile`) — kept its answer too: SQLite 3.54 kept every
+ * rowid of `doc_lens` and `embeddings` through the VACUUM (measured on a copy of
+ * the owner's cache), and that check only asks whether ANY of the newest few is
+ * this file's. Box 3 is in no backup, snapshot or replica, so the rewrite ships
+ * nowhere. Never box 2 (Litestream would ship the whole rewrite), never on a
+ * hook (a writer lock held ~1-1.5 s on a 170 MB cache).
  *
  * WHEN: at most once a local day, and only once the file has drifted: more than
  * `CACHE_VACUUM_DRIFT_ROWS` embedding rows written since the last one (a

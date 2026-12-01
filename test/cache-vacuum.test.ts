@@ -106,6 +106,8 @@ function reads(c: Counterpart): unknown {
     reach: TOPICS.map((t) => c.store.nearestTo(embed(t), 5, { minStrength: 0.15 }).map((h) => h.id)),
     words: TOPICS.map((t) => c.store.search(t, 7).map((h) => [h.id, h.score])),
     rows: cacheOf(c).get<{ n: number }>("SELECT COUNT(*) AS n FROM embeddings")?.n,
+    // The one read that leans on rowid order: EX1's sample of the newest indexed ids (`indexFromAnotherFile`).
+    newest: cacheOf(c).all<{ memory_id: string }>("SELECT memory_id FROM doc_lens ORDER BY rowid DESC LIMIT 8").map((r) => r.memory_id),
   };
 }
 

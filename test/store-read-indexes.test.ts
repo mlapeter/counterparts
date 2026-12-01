@@ -110,6 +110,18 @@ describe("the read indexes (no format change)", () => {
     expect(s.schemaIds().length).toBeGreaterThanOrEqual(6);
   });
 
+  test("the bound list({ type }) an older build runs gives the walk's rows through one cached statement, schema then memory then schema", () => {
+    const s = store();
+    seed(s);
+    const walk = (type: string): string[] =>
+      opsOf(s)
+        .all<{ id: string; type: string }>("SELECT id, type FROM memories")
+        .filter((r) => r.type === type)
+        .map((r) => r.id)
+        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const type of ["schema", "memory", "schema", "memory"] as const) expect(s.list({ type })).toEqual(walk(type));
+  });
+
   test("the lived count is exact: the walk's answer for every filter shape, NULL sources included", () => {
     const s = store();
     seed(s);

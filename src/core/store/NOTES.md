@@ -2564,7 +2564,19 @@ No version moves, no migration (CONTRACT item 30). Design check: `~/counterparts
   `low-disk` (under 2x the file free, `statfs` beside the store), `busy`, `failed`. On the copy: 1.5 s, 171 → 145 MB.
   Order is unchanged by construction (`nearest` and `searchIndex` sort by score, then id; the word scores sum in
   index order, which a VACUUM does not change) and by test (`test/cache-vacuum.test.ts`, with exact cosine ties cut by
-  the limit) and on the copy (10 prompts identical).
+  the limit) and on the copy: 10 prompts identical through the hook, and, opened as an observer on the copy before
+  and after, `search(prompt, 200)` for 10 prompts and `nearestTo(vector, 200)` (and with the reach floor) for 10 ids
+  hashed the same. One read leans on rowid order, EX1's `doc_lens ORDER BY rowid DESC LIMIT 8`
+  (`indexFromAnotherFile`): SQLite 3.54 kept all 12,459 `doc_lens` and 13,364 `embeddings` rowids through the VACUUM,
+  so it read the same 8 ids; the check only needs any of them to be this file's, so a renumber would not matter.
+- **Plans, whole hook.** All 53 distinct statements one new-code prompt hook ran were `EXPLAIN`ed on the copy with and
+  without the indexes: exactly two plans changed, the schema list and the told half of the count. The bound
+  `SELECT id FROM memories WHERE type = ? ORDER BY id` an older build's `Schemas.load` runs picks `memories_schema` too
+  when `'schema'` is bound (bun 3.54; the same 1,202 rows), and keeps the primary-key walk for `'memory'`.
+- **When it runs.** "Nightly" is the first worker run of a local day once the cache has drifted, which is usually the
+  end of the first session of a morning, not the night. The lock was 1.3-1.5 s on this laptop (the design measured
+  0.76 s). No prompt hook writes box 3 (the 2,587 statements of one hold no cache write), so a prompt never waits on
+  it; a `remember` through the MCP server during it waits under the 5 s busy timeout, so for up to ~1.5 s.
 - **What it bought (whole prompt hook, APFS clone per run, n=10-12 interleaved):** cold DB 854-868 → 616-623 ms p50,
   warm 263-268 → 246-251. By part, cold: VACUUM alone ~−200 ms, indexes alone ~−30 ms, both ~−245. Warm: the indexes
   ~−15 ms, the VACUUM ~0. Live is the check (CHECK-AFTER): the clone reproduced about half the live cold penalty.

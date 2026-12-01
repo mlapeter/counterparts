@@ -233,6 +233,13 @@ describe("under Node", () => {
       assert.deepEqual(s.schemaIds(), s.list({ type: "schema" }));
       const walked = ops.get<{ n: number }>("SELECT COUNT(*) AS n FROM memories WHERE archived = 0 AND (source IS NULL OR source != 'told')")?.n;
       assert.equal(s.countMemories({ archived: false, notSource: "told" }), walked);
+      // The bound read an older build runs: the walk's rows through one cached statement, either type in turn.
+      const byType = (type: string): string[] =>
+        ops.all<{ id: string; type: string }>("SELECT id, type FROM memories").filter((r) => r.type === type).map((r) => r.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      for (const type of ["schema", "memory", "schema"] as const) assert.deepEqual(s.list({ type }), byType(type));
+      // And the cache VACUUM runs under node:sqlite (one that failed here would leave no mark and retry every boundary).
+      assert.equal(s.vacuumCache("2026-12-01").reason, "vacuumed");
+      assert.equal(s.vacuumCache("2026-12-01").reason, "not-due");
     } finally {
       s.close();
     }

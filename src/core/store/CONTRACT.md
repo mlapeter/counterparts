@@ -152,7 +152,8 @@ ended up with canonical state spread across a prose store plus half a dozen side
      300 embedding rows sit above the rowid mark the last one left in `cache_meta`
      (`vacuumDay`, `vacuumMark`), or any after 7 days, or none is recorded. It moves pages,
      never rows or values, so every read answers the same (both scans order by score with
-     the id as tie-break), and no version moves: an older build reads the file unchanged. It
+     the id as tie-break; the EX1 sample reads `doc_lens` by rowid, and a VACUUM kept every
+     rowid, measured), and no version moves: an older build reads the file unchanged. It
      tries the lock with no wait and a busy cache is the next run's; a cache from a newer
      build, a disk with under twice the file free, and an observer are named skips. Box 2 is
      never VACUUMed for this (Litestream would ship the whole rewrite).
