@@ -2389,6 +2389,69 @@ test('mechanism moments from the status file: a reminder (prospective.fire) play
   await ui.unmount()
 })
 
+// Round 9 batch 2 (2026-12-01): the feelings, read off the `felt` words on the status file's rows at the next look.
+/** A row carrying a feeling: a deposit (accepted) or a recall, this session's unless named otherwise. */
+const feltRow = (seq: number, name: 'gate.deposit' | 'recall.decision', words: string[], at: number, session = SESSION) =>
+  ({ ...ev(seq, name, 'With a feeling.', 0, { accepted: '1', surfacedCount: '1', session, felt: JSON.stringify([{ id: `mem_f${String(seq)}`, words }]) }), at })
+/** A prompt gets him up (left alone he lies down, and lying a feeling is skipped), then a few seconds pass. */
+const upAgain = async ($: Engine, w: World) => {
+  await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' }, wait: false })
+  await settle(w)
+  await w.clock.advance(5000)
+  await settle(w)
+}
+
+test('feelings from the status file: a save with a feeling writes on the notepad, then its family plays (warm: the heart); within 3 min another plays nothing; past it, a recall\'s plays (curious: the "?"); another session\'s or an unknown word plays nothing and spends nothing', { timeoutMs: 20000 }, async ($, on) => {
+  const w = world(on, foxDetail('basic'))
+  // already in the file when the pane opens: the first look takes it as known
+  w.events.push(feltRow(800, 'gate.deposit', ['grateful'], w.clock.now() - 2000))
+  await start($, w)
+  const ui = await mount($, w, 'terminal')
+  await w.clock.advance(20000)
+  await settle(w)
+  expect(played(w, 'feelWarm')).toBe(false)
+  // a save with a feeling: the notepad, then the heart
+  let from = stageBlits(w).length
+  w.events.push(feltRow(801, 'gate.deposit', ['grateful', 'calm'], w.clock.now()))
+  await w.clock.advance(16000)
+  await settle(w)
+  await w.clock.advance(5000)
+  await settle(w)
+  expect(played(w, 'feelWarm', from)).toBe(true)
+  const pad = new Set(momentSteps('note').map(st => halfCells(st)))
+  const blits = stageBlits(w).slice(from)
+  const firstPad = blits.findIndex(b => 'cells' in b && pad.has(b.cells))
+  const heart = new Set(keysOf('feelWarm'))
+  const firstHeart = blits.findIndex(b => 'cells' in b && heart.has(b.cells))
+  expect(firstPad).toBeGreaterThanOrEqual(0)
+  expect(firstHeart).toBeGreaterThan(firstPad)
+  // a minute later, a recall with a feeling: inside the cooldown, nothing
+  await w.clock.advance(40000)
+  await upAgain($, w)
+  from = stageBlits(w).length
+  w.events.push(feltRow(810, 'recall.decision', ['curious'], w.clock.now()))
+  await w.clock.advance(20000)
+  await settle(w)
+  expect(played(w, 'feelCurious', from)).toBe(false)
+  // past it: another session's, then a word off the wheel, play nothing
+  await w.clock.advance(3 * 60000)
+  await upAgain($, w)
+  from = stageBlits(w).length
+  w.events.push(feltRow(820, 'recall.decision', ['puzzled'], w.clock.now(), 'sess-other'))
+  w.events.push(feltRow(821, 'recall.decision', ['blorp'], w.clock.now()))
+  await w.clock.advance(20000)
+  await settle(w)
+  expect(played(w, 'feelCurious', from)).toBe(false)
+  // and they spent nothing: this session's recall with a curious word plays the "?"
+  await upAgain($, w)
+  from = stageBlits(w).length
+  w.events.push(feltRow(830, 'recall.decision', ['Puzzled'], w.clock.now()))
+  await w.clock.advance(20000)
+  await settle(w)
+  expect(played(w, 'feelCurious', from)).toBe(true)
+  await ui.unmount()
+})
+
 test('kits on the stage: two agents start, two kits hop out and he oversees them; one ends, its kit hops back; the last ends, he rests', { timeoutMs: 20000 }, async ($, on) => {
   const w = world(on, foxDetail('basic'))
   await start($, w)
