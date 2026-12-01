@@ -29,8 +29,10 @@
 
 import { encodeCells } from './cells'
 import { FOX_FINAL } from './fox-art'
+import { SEXTANT_FRAMES } from './fox-art-sextant'
 
-const ART = FOX_FINAL
+/** The art, its sextant frames joined back in (they live in a module of their own: fox-art-sextant.ts). */
+const ART = { ...FOX_FINAL, sextant: { ...FOX_FINAL.sextant, frames: SEXTANT_FRAMES } }
 
 /** A Raster cell's colour that means the terminal's own default (RasterProps). */
 const DEFAULT_COLOR = 0x01000000

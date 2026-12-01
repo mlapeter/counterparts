@@ -74,6 +74,7 @@ import {
   trigger,
 } from '../hooks/fox'
 import { FOX_FINAL } from '../hooks/fox-art'
+import { SEXTANT_FRAMES } from '../hooks/fox-art-sextant'
 import { hookConfig, lookup, parentOf, parseRegistry, settingsHookConfig, under } from '../hooks/scopes'
 import { MECHS } from '../hooks/mechanisms'
 import { MORE, OPEN_MAX_LINES, bar, clip, heading, layoutBody, openedLines, textOf, wrapN } from '../hooks/sections'
@@ -911,7 +912,7 @@ describe('the fox', () => {
     expect(used.has(textHex('#a42'))).toBe(true) // the fur: the palette is read from 1 ('1' the outline)
     // every cell's colour is in the palette (the notepad's 'j' is its last colour, not past its end)
     const P = FOX_FINAL.sextant.palette.length
-    for (const f of Object.values(FOX_FINAL.sextant.frames) as unknown as { fg: readonly string[]; bg: readonly string[] }[]) {
+    for (const f of Object.values(SEXTANT_FRAMES) as unknown as { fg: readonly string[]; bg: readonly string[] }[]) {
       for (const ch of [...f.fg, ...f.bg].join('')) if (ch !== '.') expect(parseInt(ch, 36)).toBeLessThanOrEqual(P)
     }
     const pad = new Set(fineCells({ frame: 'note0', fx: [] }).flat().flatMap(c => [c.fg, c.bg]))
@@ -1017,7 +1018,7 @@ describe('the fox', () => {
     // every frame a moment names is drawn in every tier
     for (const steps of Object.values(FOX_FINAL.moments) as unknown as (readonly [string, number])[][]) {
       for (const [f] of steps) {
-        expect(f in FOX_FINAL.png.frames && f in FOX_FINAL.sextant.frames && f in FOX_FINAL.half.frames).toBe(true)
+        expect(f in FOX_FINAL.png.frames && f in SEXTANT_FRAMES && f in FOX_FINAL.half.frames).toBe(true)
         expect(pngName({ frame: f, fx: [] })).toBe(`${f}.png`)
       }
     }
@@ -2307,7 +2308,7 @@ describe('the fox', () => {
     const all = mechMoments([row(1, 'memory.pruned'), row(2, 'associate.flush', { deposited: '1' }), row(3, 'prospective.fire')], 's', since, now)
     expect(topMech(all)).toBe('reminded')
     // the art: every new moment's frames and effects in every tier, each step's PNG prebuilt
-    const tiers = [FOX_FINAL.png, FOX_FINAL.sextant, FOX_FINAL.half] as unknown as { frames: Record<string, unknown>; fx: Record<string, unknown>; fxPlace: Record<string, unknown> }[]
+    const tiers = [FOX_FINAL.png, { ...FOX_FINAL.sextant, frames: SEXTANT_FRAMES }, FOX_FINAL.half] as unknown as { frames: Record<string, unknown>; fx: Record<string, unknown>; fxPlace: Record<string, unknown> }[]
     for (const m of ['oversee1', 'oversee2', 'oversee3', 'kitIn1', 'kitIn2', 'kitIn3', 'kitBack1', 'kitBack2', 'kitBack3', 'reminded', 'letGo', 'linked']) {
       const steps = momentSteps(m)
       expect(steps.length).toBeGreaterThan(0)
@@ -2555,7 +2556,7 @@ describe('the fox', () => {
     expect(feltWords([row(1, 'gate.deposit', { accepted: '1', ...felt([{ id: 'mem_a', words: ['sad'] }]) }, 1000)], 's', now - 500, now)).toEqual([])
     expect(feltWords([row(1, 'gate.deposit', { accepted: '1', ...felt([{ id: 'mem_a', words: ['sad'] }]) }, 1000)], 's', since, now)).toEqual(['sad'])
     // the art: every new moment's frames and effects in every tier, each step's PNG prebuilt
-    const tiers = [FOX_FINAL.png, FOX_FINAL.sextant, FOX_FINAL.half] as unknown as { frames: Record<string, unknown>; fx: Record<string, unknown>; fxPlace: Record<string, unknown> }[]
+    const tiers = [FOX_FINAL.png, { ...FOX_FINAL.sextant, frames: SEXTANT_FRAMES }, FOX_FINAL.half] as unknown as { frames: Record<string, unknown>; fx: Record<string, unknown>; fxPlace: Record<string, unknown> }[]
     for (const m of [...Object.keys(FEEL_KEY), 'noteThink', 'noteDone', 'cameWag', 'cameLook']) {
       const steps = momentSteps(m)
       expect(steps.length).toBeGreaterThan(0)

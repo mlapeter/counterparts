@@ -81,7 +81,9 @@ const paths = bundlePaths(plan);
 const FILE_MARGIN = 510;
 // 2026-12-01: the fox's round 9 batch 1 added 63 PNGs (7 frames, 56 prebuilt frame + effect pairs: the kits, the
 // "!", the leaf, the trail), so the directory (271 + the fox) and the sidebar margins moved up by about that.
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 380, core: 510, sidebar: 160 };
+// 2026-12-01, later: batch 2 added 31 PNGs (19 frames, 12 frame + effect pairs) and fox-art-sextant.ts (the art split
+// under the directory's 256 KiB a file), so the sidebar margin moved up again; the directory's still holds.
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 380, core: 510, sidebar: 200 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {
