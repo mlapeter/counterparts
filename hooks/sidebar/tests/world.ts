@@ -9,7 +9,7 @@
  */
 import { mock } from 'claude-code/testing'
 import type { MockClock } from 'claude-code/testing'
-import type { On, RenderPropsOf, UiBlitArgs } from 'claude-code'
+import type { AgentStatus, On, RenderPropsOf, UiBlitArgs } from 'claude-code'
 
 export const PLUGIN = 'counterparts'
 export const SESSION = 'sess-0001'
@@ -237,6 +237,8 @@ export type World = {
   statusAt: number;
   /** No status file: `down` to begin with; a test can write one later. */
   noStatus: boolean;
+  /** The session's agents (`$.agent.list()`), by id and status: none unless a test starts some. */
+  agents: { id: string; status: AgentStatus }[];
 }
 
 /** Registers the test's answers beneath the plugin; call before the first `$` call. */
@@ -279,6 +281,7 @@ export function world(on: On, opts: WorldOptions = {}): World {
     fills: [],
     onboarding: opts.onboarding,
     turns: opts.turns ?? 0,
+    agents: [],
     draft: opts.draft ?? '',
     dashStore: undefined,
     statusReads: () => w.fsReads.filter(f => f === statusPath).length,
@@ -353,6 +356,10 @@ export function world(on: On, opts: WorldOptions = {}): World {
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: SESSION }))
   on('session.turns', () => ({ value: w.turns }))
+  on('session.state', (_$, e) => ({ status: e.status }))
+  on('agent.list', () => ({
+    value: w.agents.map(a => ({ ...a, description: 'a task', type: 'general-purpose', kind: 'local_agent' as const, taskStatus: 'running' as const, label: 'a task', startTime: 0, cwd: HERE, tokenCount: 0 })) as never,
+  }))
   on('prompt.read', () => ({ value: { text: w.draft, cursor: w.draft.length } }))
   // The prompt box: it takes a fill (over the draft, as `replace` does) unless the test says it refuses.
   on('prompt.fill', (_$, e) => {

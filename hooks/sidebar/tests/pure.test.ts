@@ -51,6 +51,8 @@ import {
   pickTier,
   PNG_FRAMES,
   pngName,
+  poseOf,
+  runningAgents,
   runs,
   sextantBits,
   sextantGlyph,
@@ -935,7 +937,7 @@ describe('the fox', () => {
     expect(pngName({ frame: 'perk', fx: [['spark0', 'spark']] })).toBe('perk+spark0.png')
     expect(pngName({ frame: 'perk', fx: [['nothing', 'spark']] })).toBe('perk.png')
     expect(pngName({ frame: 'no-such', fx: [] })).toBe('idle.png')
-    expect(PNG_FRAMES.size).toBe(36)
+    expect(PNG_FRAMES.size).toBe(42) // 34 frames (round 9 added six) and 8 frame + effect pairs
     const svg = foxSvg(idle, 'iVBORw0KGgo')
     expect(svg.source.length).toBeLessThan(131072)
     // the picture alone: the half-blocks under it showed as a ghost edge on the desktop's light page
@@ -979,12 +981,27 @@ describe('the fox', () => {
     expect(new Set(seen).size).toBeGreaterThan(2)
   })
 
-  test('the moments: one ear twitch, the tail tip unhurried, the whole tail rare; no lick', () => {
+  test('the moments: one ear twitch, the tail tip unhurried, the whole tail rare; round 9 (2026-12-01): tilt, lick and scratch rarer still, sitting only; content by event only', () => {
     expect(momentSteps('ear').map(s => s.frame)).toEqual(['ear'])
     expect(momentSteps('tailSmall').reduce((a, s) => a + s.ms, 0)).toBeGreaterThan(1000)
     const w = FOX_FINAL.schedule.weights as Readonly<Record<string, number>>
     expect(w['tail']).toBeLessThan((w['tailSmall'] ?? 0) / 4)
-    expect('lick' in FOX_FINAL.moments).toBe(false)
+    expect([w['tilt'], w['lick'], w['scratch']]).toEqual([0.8, 0.4, 0.25])
+    expect('content' in w).toBe(false)
+    for (const m of ['tilt', 'lick', 'scratch', 'content']) {
+      expect(m in WORK.weights).toBe(false)
+      expect(m in FOX_FINAL.schedule.lieWeights).toBe(false)
+    }
+    // no step under the shipped 160 ms floor (the sextant tier redraws the pane at each); each enters and leaves
+    // on a face the schedule rests on or a blink, so nothing jumps
+    for (const m of ['tilt', 'lick', 'scratch', 'content']) {
+      const steps = momentSteps(m)
+      expect(steps.every(s => s.ms >= 160)).toBe(true)
+      expect(steps.every(s => poseOf(s.frame) === 'sit')).toBe(true)
+    }
+    expect(momentSteps('lick')[0]?.frame).toBe('blink')
+    expect(momentSteps('scratch')[0]?.frame).toBe('blink')
+    expect(momentSteps('content')[0]?.frame).toBe('blink')
     // every frame a moment names is drawn in every tier
     for (const steps of Object.values(FOX_FINAL.moments) as unknown as (readonly [string, number])[][]) {
       for (const [f] of steps) {
@@ -1030,7 +1047,13 @@ describe('the fox', () => {
       up.push(a.step.frame)
       t = a.next
     }
-    expect(up).toEqual(['lieBlink', 'blink', 'perk']) // up behind a blink, straight to the alert face
+    while (up.length < 8) {
+      const a = advance(d, t, rand)
+      up.push(a.step.frame)
+      t = a.next
+    }
+    // up behind a blink to the sitting face, he looks up (the head tilt, round 9), then a blink to the alert face
+    expect(up).toEqual(['lieBlink', 'blink', 'idle', 'tilt0', 'tilt', 'tilt0', 'blink', 'perk'])
     // the turn answered at once: he rests
     trigger(d, 'turnEnd', t)
     // left alone again: lying from 45 s, the nap at 2 min, asleep from lying behind the lying blink
@@ -1302,8 +1325,8 @@ describe('the fox', () => {
     expect(trigger(d, 'prompt', t)).toBe(true)
     expect(d.mode).toBe('work')
     const first = advance(d, t, rand).step.frame
-    // from a still hold straight to the alert face; from mid-moment, a blink first
-    expect(first === 'perk' || first === 'blink').toBe(true)
+    // he looks up first (round 9's tilt): from a still hold straight into it; from mid-moment, a blink first
+    expect(first === 'tilt0' || first === 'blink').toBe(true)
     // the turn starts, calls run, he is told again: nothing new to draw
     expect(trigger(d, 'turn', t + 10)).toBe(false)
     expect(trigger(d, 'busy', t + 20)).toBe(false)
@@ -1319,7 +1342,12 @@ describe('the fox', () => {
       trigger(d, 'busyEnd', t + 500)
     }
     expect(d.mode).toBe('work')
-    const frames = shown.map(s => s.frame).filter((f, i) => i > 0 || f !== 'blink')
+    // the look-up, then a blink to the alert face; from there only working frames
+    const atWork = shown.findIndex(s => s.frame === 'perk')
+    const lookUp = shown.slice(0, atWork).map(s => s.frame)
+    expect(lookUp.every(f => f === 'tilt0' || f === 'tilt' || f === 'blink')).toBe(true)
+    expect(lookUp.at(-1)).toBe('blink')
+    const frames = shown.slice(atWork).map(s => s.frame)
     expect(frames.every(f => WORK_FRAMES.has(f))).toBe(true)
     // the alert face holds for 1.5–3.5 s at most, never idle's 4–9 s
     const holds = shown.filter(s => s.key === 'perk').map(s => s.ms)
@@ -1505,7 +1533,7 @@ describe('the fox', () => {
 
   test('review of #549: from the sitting face to the alert one there is always a blink: a moment ending on it during work, work starting from a still hold, the stretch after a dream', () => {
     const rand = seeded(12)
-    const NOT_ALERT = new Set(['idle', 'note0', 'note1', 'note2', 'hello0', 'hello1'])
+    const NOT_ALERT = new Set(['idle', 'note0', 'note1', 'note2', 'hello0', 'hello1', 'tilt0', 'tilt'])
     const pairs = (frames: string[]) => frames.slice(1).filter((f, i) => NOT_ALERT.has(frames[i] ?? '') && f === 'perk').length
     const d = newDirector(0)
     let t = run(d, 0, 6000, rand).t
@@ -1585,6 +1613,112 @@ describe('the fox', () => {
     expect(f.mode).toBe('work')
     run(f, 1000 + WORK.askMs - 2000, 1000 + WORK.askMs + 5000, rand)
     expect(f.mode).toBe('idle')
+  })
+
+  test('round 9 (2026-12-01): a turn that worked a while ends in content (the long blink, the pleased opening, the tail tip), a quick one in the plain blink; content is cut by the next prompt, behind a blink', () => {
+    const rand = seeded(21)
+    const d = newDirector(0)
+    let t = run(d, 0, 10000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    t = run(d, t, t + 30000, rand).t
+    expect(trigger(d, 'turnEnd', t)).toBe(true)
+    const end = run(d, t, t + 2500, rand).shown.map(s => s.frame)
+    expect(end.slice(0, 6)).toEqual(['blink', 'drowsy', 'idle', 'tailSmall0', 'tailSmall1', 'tailSmall0'])
+    t += 2500
+    // a quick exchange: the prompt's look-up, an answer three seconds later, the plain blink back
+    t = run(d, t, t + 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    t = run(d, t, t + 3000, rand).t
+    trigger(d, 'turnEnd', t)
+    const quick = run(d, t, t + 1000, rand).shown.map(s => s.frame)
+    expect(quick[0]).toBe('blink')
+    expect(quick).not.toContain('drowsy')
+    // a prompt while content plays: it is cut, behind a blink, and he looks up
+    t = run(d, t, t + 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    t = run(d, t, t + 20000, rand).t
+    trigger(d, 'turnEnd', t)
+    t = run(d, t, t + 1400, rand).t // inside content (on the tail tip)
+    trigger(d, 'prompt', t)
+    const next = run(d, t, t + 3000, rand).shown.map(s => s.frame)
+    expect(next.slice(0, 2)).toEqual(['blink', 'tilt0'])
+    expect(next).toContain('perk')
+  })
+
+  test('the bug (Mike, 12-01: "when agents are working the fox just sleeps"): a background agent writing for minutes after the main turn ended keeps him at work; he rests, with content, once it finishes, and lies down 45 s later', () => {
+    const rand = seeded(31)
+    const d = newDirector(0)
+    // the live run's timeline (Claude Code 2.1.333, 2026-12-01), seconds from the prompt: the Agent call launched
+    // it in the background at 2.5, the main turn ended at 3.4, its calls ran to 34.3, then 47 s of writing with no
+    // call, its turn ended at 81.7; the old fox lay down at 79 with it still writing
+    let t = run(d, 0, 10000, rand).t
+    const at = (s: number) => t + s * 1000
+    const t0 = t
+    trigger(d, 'prompt', at(0))
+    trigger(d, 'turn', at(0))
+    run(d, t0, at(1.8), rand)
+    trigger(d, 'busy', at(1.8))
+    trigger(d, 'agents', at(2.5), ['a1'])
+    trigger(d, 'busyEnd', at(2.5))
+    expect(runningAgents(d)).toBe(1)
+    run(d, at(2.5), at(3.4), rand)
+    // the main turn ends: the agent still runs, so he stays at work (no content yet)
+    expect(trigger(d, 'turnEnd', at(3.4))).toBe(false)
+    expect(d.mode).toBe('work')
+    const shown: string[] = []
+    let u = at(3.4)
+    for (const [s, ev] of [[3.9, 'busy'], [4.0, 'busyEnd'], [7.1, 'busy'], [34.3, 'busyEnd']] as const) {
+      shown.push(...run(d, u, at(s), rand).shown.map(x => x.frame))
+      trigger(d, 'agentLife', at(s), ['a1'])
+      trigger(d, ev, at(s))
+      u = at(s)
+    }
+    // its long answer: a model request begun at 34.3, ended at 81.6, nothing between
+    shown.push(...run(d, u, at(81.6), rand).shown.map(x => x.frame))
+    expect(d.mode).toBe('work')
+    expect(shown.some(f => poseOf(f) !== 'sit' || f === 'yawn' || f === 'drowsy')).toBe(false)
+    expect(shown.filter(f => f === 'perk').length).toBeGreaterThan(10)
+    // it ends: the list no longer names it
+    expect(trigger(d, 'agents', at(81.7), [])).toBe(true)
+    expect(runningAgents(d)).toBe(0)
+    const after = run(d, at(81.7), at(81.7) + 50000, rand)
+    expect(after.shown.slice(0, 2).map(s => s.frame)).toEqual(['blink', 'drowsy'])
+    const lie = after.shown.find(s => s.frame === 'lieBlink')?.at ?? 0
+    expect(lie - at(81.7)).toBeGreaterThanOrEqual(FOX_FINAL.schedule.lieAfterMs - 1000)
+  })
+
+  test('agents with no main turn: one starting gets him up from a nap and to work; two run, one ends, still at work; the list read again with the same agents changes nothing; one silent 10 min stops counting', () => {
+    const rand = seeded(41)
+    const d = newDirector(0)
+    let t = run(d, 0, 200000, rand).t
+    expect(d.mode).toBe('nap')
+    expect(trigger(d, 'agents', t, ['a1', 'a2'])).toBe(true)
+    expect(d.mode).toBe('work')
+    const up = run(d, t, t + 4000, rand).shown.map(s => s.frame)
+    expect(up.slice(0, 2)).toEqual(['nap0', 'stretch'])
+    expect(up).toContain('perk')
+    t += 4000
+    expect(trigger(d, 'agents', t, ['a1', 'a2'])).toBe(false)
+    expect(trigger(d, 'agents', t, ['a2'])).toBe(false)
+    expect(d.mode).toBe('work')
+    expect(runningAgents(d)).toBe(1)
+    // a2 shows signs of life for 5 min, then nothing: 10 min after its last, it stops counting and he rests
+    for (let k = 0; k < 5; k++) {
+      t = run(d, t, t + 60000, rand).t
+      trigger(d, 'agentLife', t, ['a2'])
+    }
+    const last = t
+    t = run(d, t, last + WORK.quietMs - 1000, rand).t
+    expect(d.mode).toBe('work')
+    t = run(d, t, last + WORK.quietMs + 5000, rand).t
+    expect(runningAgents(d)).toBe(0)
+    expect(d.mode).toBe('idle')
+    // a sign of life from an agent not counted changes nothing by itself (the module reads the list for it)
+    expect(trigger(d, 'agentLife', t, ['a9'])).toBe(false)
+    expect(runningAgents(d)).toBe(0)
   })
 
   test('savedSince: a new deposit for this session, accepted, newer than the last notepad and fresh; not another session’s, a refused one, an old one, or one already written', () => {
