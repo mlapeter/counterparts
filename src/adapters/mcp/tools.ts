@@ -558,6 +558,21 @@ const SALIENCE_TEXT =
 const OWN_PLUMBING_NEGATIVE = "Do NOT save refused calls unless the person raised it.";
 
 /**
+ * WHAT A READING KEEPS (2026-12-01, wording experiment; docs/CHECK-AFTER.md).
+ * Capture saves tool results empty, so a page, document or letter survives
+ * only as the memories written from it. A transcript check found the losses
+ * were readings that WERE written up but kept only the headline: side facts
+ * dropped, a paraphrase dropped as "not verbatim", a single-source claim
+ * skipped. Quotes stay word for word; a paraphrase is kept, labelled. One
+ * sentence for `remember` (every host), one for `session_end` (every host),
+ * which is often loaded without `remember`.
+ */
+export const REMEMBER_READING =
+  "Reading: the lines that struck you word for word, with who wrote them; past the main point, what surprised you or what they'd care about, each its own memory. What you took from it in your own words is worth keeping, labelled a paraphrase: not being word for word is no reason to drop it. A striking claim you couldn't check is kept, marked unverified. Your reaction is its own memory.";
+export const SESSION_END_READING =
+  "From a reading: past the main point, what surprised you or they'd care about, each its own entry; a paraphrase kept, labelled so; a striking claim you couldn't check kept, marked unverified.";
+
+/**
  * `remember` — WAS `note` UNTIL 2026-10-10 (Group 1c, encoding). The old name
  * still answers (`TOOL_ALIASES`). Trimmed 2026-11-13 (trim PR 2): 20,219 →
  * about 4,500 characters; every claim an engine row.
@@ -568,7 +583,7 @@ const REMEMBER: ToolSpec = {
   summary:
     "Save one memory now, in your own words. Nothing reads the transcript later: what you don't save here or at the end-of-session ask is lost. Save what caught your attention: something they said about themselves or you, a decision, a line that struck you and why, news, a work event. One idea per call; keep exact words, numbers and lists when they matter.",
   admission:
-    'As it happens, not saved up for the end; small things too, since unused memories fade on their own. Err toward too many. Reading: the lines that struck you word for word, with who wrote them; your reaction is its own memory. A letter to you is about the person who wrote it: kind person. Leave salience unset for routine things. Field guide: recall "manual fields".',
+    `As it happens, not saved up for the end; small things too, since unused memories fade on their own. Err toward too many. ${REMEMBER_READING} A letter to you is about the person who wrote it: kind person. Leave salience unset for routine things. Field guide: recall "manual fields".`,
   negativeExamples: [
     "Do NOT fold several things into one call: a quote, a fact and a decision are three memories.",
     'Do NOT write a plan as done: that is status "planned".',
@@ -943,7 +958,7 @@ const SESSION_END: ToolSpec = {
   annotations: annotate("End session", { readOnly: false }),
   summary:
     "Hand back what caught your attention since you last wrote, one memory per entry, in your own words: what you read and why it struck you, what they said about themselves or you, what happened or was decided, routine work events in a line each. With remember, the only road from conversation to memory; chapter is the ask's other half.",
-  admission: "When the end-of-session ask arrives. Err toward too many. Add an entry that `updates` anything dated or open now done.",
+  admission: `When the end-of-session ask arrives. Err toward too many. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done.`,
   negativeExamples: [
     "Do NOT fold several things into one entry, or retell the session turn by turn.",
     "Do NOT pass any session id but the one the ask named.",
@@ -1899,7 +1914,7 @@ export const CLAUDE_AI_WORDS: Readonly<
       "Save to long-term memory, in the moment: something about the person, a decision, how they like to work, a plan or promise with its date, how the conversation felt, a line that struck you and why. Nothing reads the conversation afterwards: what isn't saved here or in a chapter is not kept. One idea per call; keep the exact words when they matter.",
     // DIR1: "Err toward too many" said as what it rests on (unused memories fade), not as a push.
     admission:
-      "As it comes up, not saved for the end: nothing on claude.ai asks at the end of a conversation. Small things too: unused memories fade on their own. Leave salience unset for routine things.",
+      `As it comes up, not saved for the end: nothing on claude.ai asks at the end of a conversation. Small things too: unused memories fade on their own. ${REMEMBER_READING} Leave salience unset for routine things.`,
   },
   recall: {
     summary:
@@ -1915,7 +1930,7 @@ export const CLAUDE_AI_WORDS: Readonly<
     summary:
       "Save several memories at once: what caught your attention since you last wrote, one idea per entry, in your own words. A tool result asks for this once a conversation has gone on a while; `chapter` is the other half.",
     admission:
-      "When a tool result asks for a write-up. Add an entry that `updates` anything dated or open now done.",
+      `When a tool result asks for a write-up. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done.`,
     // There is no end-of-session ask here: the chat's says where the id comes from.
     negativeExamples: SESSION_END.negativeExamples.map((n) =>
       n.includes("session id") ? "Do NOT pass another conversation's session id, or one you guessed at: pass this conversation's, from wake." : n,

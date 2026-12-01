@@ -202,7 +202,10 @@ describe("tool descriptions, as a host that serves only the first 2,048 characte
       // +167 on 2026-11-26 (noticing v1): one line on reading (struck lines
       // word for word with who wrote them, the reaction its own memory) and
       // one on letters (about the person who wrote it: kind person).
-      remember: { total: 929, beforeList: -1 },
+      // +282 on 2026-12-01 (reading wording experiment, `REMEMBER_READING`): past the
+      // main point, what surprised you; a paraphrase kept, labelled; an unchecked claim
+      // kept, marked unverified. session_end +191 for its own sentence (`SESSION_END_READING`).
+      remember: { total: 1211, beforeList: -1 },
       // −760 on 2026-11-13 (loaded up front on Claude Code, `ToolSpec.alwaysLoad`):
       // the claims tightened to fit the 4,096 cut, the journal claim an engine
       // row (each answer glosses a chapter itself). The head is untouched.
@@ -214,7 +217,7 @@ describe("tool descriptions, as a host that serves only the first 2,048 characte
       // season-one demo rerun. Back to 3,954.
       recall: { total: 3954, beforeList: 1200 },
       status: { total: 240, beforeList: -1 },
-      session_end: { total: 647, beforeList: -1 },
+      session_end: { total: 838, beforeList: -1 },
       chapter: { total: 531, beforeList: -1 },
       scope: { total: 414, beforeList: -1 },
       self_page: { total: 720, beforeList: -1 },
