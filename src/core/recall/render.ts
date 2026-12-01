@@ -106,7 +106,7 @@ export const FRAMING = {
    * standing preferences this turn cued, IN FULL, with their ids, so a reader
    * applies them and a session can rate them. In the session arm "new" only.
    */
-  preferencesHeader: "Standing preferences this touches, said by the person you work with (in full; rate like footnotes):",
+  preferencesHeader: "Standing preferences this touches (in full; rate like footnotes):",
 } as const;
 
 export type Lane = "belief" | "preference" | "footnote" | "surfaced" | "affect";

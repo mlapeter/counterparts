@@ -1043,8 +1043,13 @@ export function probeLt3d(rows: readonly ProbeRow[], change = "lt3d-demote"): Lt
     const p = parsePayload(row);
     if (p === null || typeof p["session"] !== "string") continue;
     const arms = p["arms"];
-    const arm = arms !== null && typeof arms === "object" && !Array.isArray(arms) ? (arms as Record<string, unknown>)[change] : undefined;
-    if (typeof arm !== "string") continue;
+    const armOfRow = arms !== null && typeof arms === "object" && !Array.isArray(arms) ? (arms as Record<string, unknown>)[change] : undefined;
+    if (typeof armOfRow !== "string") continue;
+    // STRATIFIED BY LT3-P'S ARM (review of #887): while both run (12-15 to
+    // 12-21), LT3-P's "new" moves picks out of the footnotes this read counts,
+    // so a session on LT3-P's arm is its own row ("old+Pnew", …).
+    const other = (arms as Record<string, unknown>)["lt3p-prefs"];
+    const arm = typeof other === "string" ? `${armOfRow}+P${other}` : armOfRow;
     const session = p["session"];
     sessionArm.set(session, arm);
     const a = of(arm);
@@ -1110,12 +1115,12 @@ export function probeLt3d(rows: readonly ProbeRow[], change = "lt3d-demote"): Lt
 /** The LT3-D table a console prints; nothing when no row named the arm. */
 export function renderLt3d(report: Lt3dReport): string[] {
   if (report.arms.length === 0) return [];
-  const lines = ["LT3-D hold by arm (old = shown as today, new = held back; held rows only)"];
+  const lines = ["LT3-D hold by arm (old = shown as today, new = held back; +Pold/+Pnew = also on LT3-P's arm; held rows only)"];
   lines.push("arm   sessions  turns  footnotes/turn  ratings 0/1/2/3   held  held shown  held rated 0/1/2/3 (unrated)  exempt");
   for (const a of report.arms) {
     const per = a.turns === 0 ? "-" : (a.footnotes / a.turns).toFixed(2);
     lines.push(
-      `${a.arm.padEnd(5)} ${String(a.sessions).padStart(8)}  ${String(a.turns).padStart(5)}  ${per.padStart(14)}  ${a.ratings.join("/").padEnd(16)}  ${String(a.held).padStart(4)}  ${String(a.shown).padStart(10)}  ${`${a.heldRatings.join("/")} (${String(a.heldUnrated)})`.padEnd(28)}  ${String(a.exempt).padStart(6)}`,
+      `${a.arm.padEnd(a.arm.length > 5 ? 9 : 5)} ${String(a.sessions).padStart(8)}  ${String(a.turns).padStart(5)}  ${per.padStart(14)}  ${a.ratings.join("/").padEnd(16)}  ${String(a.held).padStart(4)}  ${String(a.shown).padStart(10)}  ${`${a.heldRatings.join("/")} (${String(a.heldUnrated)})`.padEnd(28)}  ${String(a.exempt).padStart(6)}`,
     );
   }
   return lines;
@@ -1145,7 +1150,7 @@ export interface Lt3pSide {
   readonly turns: number;
   /** Footnotes (titles) delivered, summed over turns. */
   readonly footnotes: number;
-  /** Memories shown in full (`surfaced`, loud and LT3-P's together), summed over turns. */
+  /** LT3-P's full showings (`lt3p.full`), summed over turns; loud lines are not counted. */
   readonly full: number;
   /** The injection's bytes, summed over turns: bytes per turn = this / turns. */
   readonly bytes: number;
@@ -1163,6 +1168,10 @@ export interface Lt3pSide {
   readonly pickUnrated: number;
   /** THE NON-RATER MEASURE: picks a reply in the same session opened (expanded) or quoted verbatim, from the credit pass. */
   readonly pickUsed: number;
+  /** Of the picks, opened (expanded) in the session: the one use count that compares across arms. */
+  readonly pickOpened: number;
+  /** Of the picks, quoted verbatim: only a full showing can be (the credit pass quotes tier `surfaced`), so "new" only. */
+  readonly pickQuoted: number;
 }
 
 export interface Lt3pReport {
@@ -1211,7 +1220,8 @@ export function probeLt3p(rows: readonly ProbeRow[], change = "lt3p-prefs"): Lt3
     a.sessions.add(session);
     a.turns += 1;
     a.footnotes += ids(p["footnotes"]).length;
-    a.full += ids(p["surfaced"]).length;
+    const lp = p["lt3p"];
+    a.full += lp !== null && typeof lp === "object" && !Array.isArray(lp) ? ids((lp as Record<string, unknown>)["full"]).length : 0;
     a.bytes += typeof p["bytes"] === "number" ? p["bytes"] : 0;
     const trimmed = Array.isArray(p["trimmed"]) ? (p["trimmed"] as unknown[]) : [];
     a.trimmed += trimmed.filter((x) => x !== null && typeof x === "object" && (x as { lane?: unknown }).lane === "footnote").length;
@@ -1228,7 +1238,8 @@ export function probeLt3p(rows: readonly ProbeRow[], change = "lt3p-prefs"): Lt3
     }
   }
   const score = new Map<string, number>();
-  const used = new Set<string>();
+  const opened = new Set<string>();
+  const quoted = new Set<string>();
   for (const row of rows) {
     if (row.name !== "recall.rated" && row.name !== "recall.credit") continue;
     const p = parsePayload(row);
@@ -1241,11 +1252,11 @@ export function probeLt3p(rows: readonly ProbeRow[], change = "lt3p-prefs"): Lt3
         if (typeof id === "string" && typeof s === "number" && Number.isInteger(s) && s >= 0 && s <= 3) score.set(`${session}\u0000${id}`, s);
       }
     } else {
-      for (const id of ids(p["expandedIds"])) used.add(`${session}\u0000${id}`);
+      for (const id of ids(p["expandedIds"])) opened.add(`${session}\u0000${id}`);
       const credited = ids(p["ids"]);
       const how = Array.isArray(p["how"]) ? (p["how"] as unknown[]) : [];
       credited.forEach((id, i) => {
-        if (how[i] === "quoted") used.add(`${session}\u0000${id}`);
+        if (how[i] === "quoted") quoted.add(`${session}\u0000${id}`);
       });
     }
   }
@@ -1256,11 +1267,15 @@ export function probeLt3p(rows: readonly ProbeRow[], change = "lt3p-prefs"): Lt3
       const pr: [number, number, number, number] = [0, 0, 0, 0];
       let unrated = 0;
       let pickUsed = 0;
+      let pickOpened = 0;
+      let pickQuoted = 0;
       for (const key of a.picks.keys()) {
         const s = score.get(key);
         if (s === undefined) unrated += 1;
         else pr[s as 0 | 1 | 2 | 3] += 1;
-        if (used.has(key)) pickUsed += 1;
+        if (opened.has(key)) pickOpened += 1;
+        if (quoted.has(key)) pickQuoted += 1;
+        if (opened.has(key) || quoted.has(key)) pickUsed += 1;
       }
       return {
         arm,
@@ -1277,6 +1292,8 @@ export function probeLt3p(rows: readonly ProbeRow[], change = "lt3p-prefs"): Lt3
         pickRatings: pr,
         pickUnrated: unrated,
         pickUsed,
+        pickOpened,
+        pickQuoted,
       };
     }),
   };
@@ -1287,10 +1304,10 @@ export function renderLt3p(report: Lt3pReport): string[] {
   if (report.arms.length === 0) return [];
   const per = (n: number, d: number, k = 2): string => (d === 0 ? "-" : (n / d).toFixed(k));
   const lines = ["LT3-P preferences by arm (old = titles as today, new = in full; held rows only)"];
-  lines.push("arm   sessions  turns  footnotes/turn  full/turn  bytes/turn  trimmed  picks  in full  degraded  capped  pick rated 0/1/2/3 (unrated)  opened or quoted");
+  lines.push("arm   sessions  turns  footnotes/turn  full/turn  bytes/turn  trimmed  picks  in full  degraded  capped  pick rated 0/1/2/3 (unrated)  opened  quoted");
   for (const a of report.arms) {
     lines.push(
-      `${a.arm.padEnd(5)} ${String(a.sessions).padStart(8)}  ${String(a.turns).padStart(5)}  ${per(a.footnotes, a.turns).padStart(14)}  ${per(a.full, a.turns).padStart(9)}  ${per(a.bytes, a.turns, 0).padStart(10)}  ${String(a.footnotesTrimmed).padStart(7)}  ${String(a.picks).padStart(5)}  ${String(a.picksFull).padStart(7)}  ${String(a.degraded).padStart(8)}  ${String(a.capped).padStart(6)}  ${`${a.pickRatings.join("/")} (${String(a.pickUnrated)})`.padEnd(28)}  ${String(a.pickUsed).padStart(16)}`,
+      `${a.arm.padEnd(5)} ${String(a.sessions).padStart(8)}  ${String(a.turns).padStart(5)}  ${per(a.footnotes, a.turns).padStart(14)}  ${per(a.full, a.turns).padStart(9)}  ${per(a.bytes, a.turns, 0).padStart(10)}  ${String(a.footnotesTrimmed).padStart(7)}  ${String(a.picks).padStart(5)}  ${String(a.picksFull).padStart(7)}  ${String(a.degraded).padStart(8)}  ${String(a.capped).padStart(6)}  ${`${a.pickRatings.join("/")} (${String(a.pickUnrated)})`.padEnd(28)}  ${String(a.pickOpened).padStart(6)}  ${String(a.pickQuoted).padStart(6)}`,
     );
   }
   return lines;
@@ -1302,7 +1319,7 @@ export function lt3pConsoleLine(report: Lt3pReport): string | null {
   const side = (a: Lt3pSide): string => {
     const shown = a.arm === "new" ? `${String(a.picksFull)} in full` : `${String(a.picks)} picked, shown as titles`;
     const bytes = a.turns === 0 ? "-" : (a.bytes / a.turns).toFixed(0);
-    return `${a.arm} ${String(a.sessions)} sessions, ${bytes} bytes/turn, ${shown}, rated 0/1/2/3 ${a.pickRatings.join("/")} (${String(a.pickUnrated)} unrated), ${String(a.pickUsed)} opened or quoted, ${String(a.degraded)} degraded for bytes`;
+    return `${a.arm} ${String(a.sessions)} sessions, ${bytes} bytes/turn, ${shown}, rated 0/1/2/3 ${a.pickRatings.join("/")} (${String(a.pickUnrated)} unrated), ${String(a.pickOpened)} opened, ${String(a.pickQuoted)} quoted (only "opened" compares across arms), ${String(a.degraded)} degraded for bytes`;
   };
   return `LT3-P preferences (experiment, session arms), last 7 days: ${report.arms.map(side).join("; ")}`;
 }

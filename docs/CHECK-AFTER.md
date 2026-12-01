@@ -293,14 +293,17 @@ gets forgotten a lot". **It bypasses the loud tier's 4.5-unit floor for these me
 Mike, 08:11, on the narrower pick and the later start: "go with the lean", lightly held: review after a few days to a
 week and adjust, and reverting the whole thing is on the table if it never works well.
 
-**The rule.** An owner preference ABOUT HIM OR US (`owner-preference.ts#aboutOwnerPreference`: `about` owner or us,
-built on top of `ownerPreference`, the wider definition LT3-D's exemption keeps, which also takes owner-said work facts
-and tagged notes) that the gate
-footnoted from the turn's own words or meaning — today's quiet-tier candidacy, no new matcher; not a quiet pointer
-or a see-also — is shown in full with its id, in its own block ("Standing preferences this touches, said by the person you work with (in full;
-rate like footnotes):"), at most 3 a turn (`LT3P_MAX_PER_TURN`), clipped at 1,000 bytes. Once per session per
-preference: a shown memory is never shown again in the session. It is recorded as a full showing (tier
-`surfaced`), so a reply quoting it is credited and a rating of it lands in the `loud` lane.
+**The rule.** A memory ABOUT HIM OR US IN HIS WORDS (`owner-preference.ts#aboutOwnerPreference`: `about` owner or
+us, and `said_by` owner or empty — never the counterpart's own note or an inferred guess; its own test, apart from the
+wide `ownerPreference` LT3-D's exemption keeps) that the gate footnoted from the turn — today's quiet-tier candidacy,
+no new matcher, so "cued" includes whatever puts a memory there today: the turn's words and meaning, spreading along
+links into a cued candidate, context priming and a remembered date; not a quiet pointer (`linkOnly`) or a see-also —
+is shown in full with its id, in its own block ("Standing preferences this touches (in full; rate like
+footnotes):"), at most 3 a turn (`LT3P_MAX_PER_TURN`), clipped at 1,000 bytes. Once per session per preference: a
+shown memory is never shown again in the session. The decision row's `surfaced` stays loud lines only; the full
+showings are `lt3p.full`. The gate state records one as a full showing marked `via: "preference"`: a reply quoting
+it is credited, a rating of it lands in the `loud` lane, it counts in the boundary's rating coverage, and the
+credit pass's loud and footnote hit rates leave it out.
 
 **The arms.** `lt3p-prefs` in `recall/arms.ts`, 2026-12-15 to 2026-12-29 — it starts after OQ4's last day (12-14),
 so it never hides OQ4's header during that read, and overlaps LT3-D (to 12-21) for a week. Old = titles as today, the pick logged as
@@ -308,20 +311,23 @@ the shadow pick; new = in full. Both write `lt3p: {picks, full, degraded, capped
 `armsWould["lt3p-prefs"]`. A turn with no arm for it runs today's path. Its hash is independent of OQ4's and LT3-D's
 (eight cells of about 12.5% each, tested). LT3-D and LT3-P touch disjoint memories: an owner preference is never held.
 
-**Size, on a 12-01 copy of the store (6,907 turns, 11-01 to 12-01), with the narrower pick.** 19.7 turns in 100 would
-fire; about 28 picks per 100 turns with the cap of 3 (28.5 without), against 0.79 footnotes a turn, so about a third
-of quiet memories would show in full in "new" sessions; 223 of 298 sessions would see at least one. (The wide
-definition: 45 picks per 100 turns, more than half the footnotes.) A firing turn adds about 580 bytes (median);
-injections go from a 313-byte median (755 at p99) to 390 (2,252 at p99, 3,443 max) against a 9,000-byte budget: no
-turn on the copy would have had to degrade a preference or cut a footnote. What dominates: Mike's how-to-work-with-me
+**Size, on a 12-01 copy of the store (6,952 turns, 11-01 to 12-01), with the pick as built.** 18.7 turns in 100
+would fire; about 26 picks per 100 turns with the cap of 3 (26.5 without), against 0.79 footnotes a turn, so about a
+third of quiet memories would show in full in "new" sessions; 223 of 302 sessions would see at least one. (About him
+or us whoever said it: 28 per 100; the wide definition: 45.) A firing turn adds about 575 bytes (median); injections
+go from a 313-byte median (755 at p99) to 384 (2,161 at p99, 3,108 max) against a 9,000-byte budget: no turn on the
+copy would have had to degrade a preference or cut a footnote. What dominates: Mike's how-to-work-with-me
 rulings (titles stay in the private notes, the repo being public). A session's thanks (about us) still counts; the
 read counts those as picks.
 
 **Check, ~2026-12-22** (a week of the arm; a first look after a few days, ~12-18).
 - `counterparts probe-oq4`, the "LT3-P preferences by arm" table: per arm, footnotes, full showings and bytes per
-  turn, footnotes the render cut, picks, in full, degraded, capped, the picks' 0/1/2/3 ratings (unrated apart) and
-  the non-rater measure, picks a reply opened or quoted verbatim (the credit pass). `counterparts mechanisms` prints
-  the week in one line.
+  turn, footnotes the render cut, picks, in full, degraded, capped, the picks' 0/1/2/3 ratings (unrated apart), and
+  the non-rater measures from the credit pass: picks OPENED (expanded) and picks QUOTED verbatim, apart. **Only
+  "opened" compares across arms**: a quote is credited only of a full showing, so "quoted" is "new"'s alone.
+  `counterparts mechanisms` prints the week in one line.
+- LT3-D's table during the overlap (12-15 to 12-21) is stratified by LT3-P's arm by itself (rows "old+Pold",
+  "old+Pnew", …): read LT3-D off the "+Pold" rows, or both, not the "+Pnew" rows alone.
 - The question: in "new", are picks rated 2-3 more often than the same picks as titles in "old", and is the share
   left unrated small (the second read found 1 of 95 loud showings rated)? Are footnotes per turn and footnote ratings
   unchanged (concern 7: a full memory crowding the titles)? Read a handful of "new" sessions where a preference

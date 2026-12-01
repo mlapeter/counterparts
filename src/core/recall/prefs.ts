@@ -19,7 +19,8 @@
  *
  * ONCE PER SESSION PER PREFERENCE, to start: a memory shown is never shown
  * again in the session (the gate state's dedup), and a shown preference is
- * recorded as a full showing (tier `surfaced`), so a reply quoting it is
+ * recorded as a full showing (gate-state tier `surfaced`, `via: "preference"`;
+ * the decision row's `surfaced` stays loud only), so a reply quoting it is
  * credited as a loud one's would be and a rating names it in the `loud` lane.
  *
  * THE ARMS. `lt3p-prefs` in `arms.ts`, 12-15 to 12-29 (after OQ4's last day),

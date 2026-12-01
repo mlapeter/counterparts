@@ -4696,6 +4696,8 @@ export class Counterpart {
     if (!replied) return { shown, unused, shownNotUsed: [], judgedThrough: from };
     for (const [id, rec] of Object.entries(state.surfaced)) {
       if (rec.turn <= from) continue;
+      // LT3-P's full showings are neither loud lines nor footnotes: its own table reads them (review of #887).
+      if (rec.via === "preference") continue;
       const lane = rec.tier === "surfaced" ? "loud" : rec.via === "link" ? "pointers" : "footnotes";
       shown[lane] += 1;
       if (used.has(id)) continue;

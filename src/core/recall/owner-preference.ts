@@ -46,17 +46,17 @@ export function ownerPreference(
 export const PREFERENCE_TAG = /\b(feedback|rulings?|prefs?|preferences?|standing|how (we|i|mike) works?|how i work|working with|style guide|house rules)\b/i;
 
 /**
- * LT3-P'S PICK (Mike, 12-01 08:11: "go with the lean", lightly held): the
- * narrower set shown in full — an owner preference (`ownerPreference`) whose
- * `about` is the owner or us, so how to work with him, not every work fact he
- * said. Built ON TOP of `ownerPreference`, which stays wide for LT3-D's
- * exemption. A missing row is never picked (nothing to show).
+ * LT3-P'S PICK (Mike, 12-01 08:11: "go with the lean", lightly held; review of
+ * #887): the narrower set shown in full. Its own test, not `ownerPreference`
+ * narrowed (which stays wide for LT3-D's exemption, and passes anything about
+ * the owner or us whoever said it): about the owner or us, AND not said by the
+ * counterpart or inferred — the owner's words, or a row from before `said_by`
+ * (NULL). An inferred guess about him is never shown in full as his
+ * preference. A missing row is never picked (nothing to show).
  */
-export function aboutOwnerPreference(
-  row: Parameters<typeof ownerPreference>[0],
-  tags: readonly string[] = [],
-): boolean {
+export function aboutOwnerPreference(row: { readonly about?: string | null; readonly said_by?: string | null } | undefined): boolean {
   if (row === undefined) return false;
   const about = row.about ?? null;
-  return (about === "owner" || about === "us") && ownerPreference(row, tags);
+  const saidBy = row.said_by ?? null;
+  return (about === "owner" || about === "us") && saidBy !== "self" && saidBy !== "inferred";
 }

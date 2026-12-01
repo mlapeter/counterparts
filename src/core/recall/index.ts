@@ -1112,7 +1112,7 @@ export class Recall {
             // The narrower pick (Mike, 12-01 08:11): about him or us.
             (id: string) => {
               try {
-                return aboutOwnerPreference(this.store.row(id), this.store.tagsOf(id).map((t) => t.tag));
+                return aboutOwnerPreference(this.store.row(id));
               } catch {
                 return false;
               }
@@ -1208,8 +1208,8 @@ export class Recall {
       semanticFromTurn,
       candidates: act.candidates.length,
       verdicts,
-      // LT3-P: a preference shown in full is a full showing (tier `surfaced`); `lt3p` says which.
-      surfaced: [...rendered.surfaced, ...rendered.preferences],
+      // Loud only (review of #887): LT3-P's full showings are `lt3p.full`, recorded apart below.
+      surfaced: rendered.surfaced,
       footnotes: rendered.footnotes,
       affectFlag: rendered.affectFlag,
       affectReason: gated.affectReason,
@@ -1306,6 +1306,13 @@ export class Recall {
     for (const id of d.surfaced) {
       next.surfaced[id] = { turn: d.turn, tier: "surfaced", trains: trainsOf(d.verdicts, id) };
     }
+    // LT3-P (`prefs.ts`): a preference shown in full is remembered as a full
+    // showing marked as one, so the session doesn't show it again, a quote of
+    // it is credited, and a rating of it counts toward the boundary's coverage
+    // (`rated.ts#ratedCoverage`) — never as a loud line (`scoreShowings`).
+    for (const id of d.lt3p?.full ?? []) {
+      next.surfaced[id] = { turn: d.turn, tier: "surfaced", trains: trainsOf(d.verdicts, id), via: "preference" };
+    }
     for (const id of d.footnotes) {
       // A quiet pointer is remembered AS one (2026-09-28), so the credit pass
       // can count how many were later expanded — whether they are used at all.
@@ -1329,7 +1336,7 @@ export class Recall {
     // chapters the turn's cues actually reached, not every chapter's.
     if (built.folded !== undefined && built.folded.size > 0) {
       const folded: Record<string, string> = { ...(next.folded ?? {}) };
-      for (const id of [...d.surfaced, ...d.footnotes]) for (const row of built.folded.get(id) ?? []) folded[row] = id;
+      for (const id of [...d.surfaced, ...(d.lt3p?.full ?? []), ...d.footnotes]) for (const row of built.folded.get(id) ?? []) folded[row] = id;
       next.folded = folded;
     }
     // THE TURN'S CUE WORDS, beside what it showed (R3 cue learning): only on

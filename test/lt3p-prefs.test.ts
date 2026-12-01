@@ -65,14 +65,17 @@ describe("the pick, pure", () => {
     expect(r).toEqual({ picks: ["p1", "p3"], capped: ["p4"] });
   });
 
-  test("one definition, and LT3-P's narrower pick on top of it: about him or us only", () => {
+  test("LT3-D's exemption stays wide; LT3-P's pick is about him or us, in his words or from before said_by", () => {
     expect(ownerPreference).toBe(shared);
     expect(aboutOwnerPreference({ said_by: "owner", about: "us" })).toBe(true);
     expect(aboutOwnerPreference({ said_by: null, about: "owner" })).toBe(true);
-    // Wide for LT3-D's exemption, not picked for LT3-P: an owner-said work fact, a tagged work note, a missing row.
+    // An inferred guess or the counterpart's own note about him is never shown in full as his preference.
+    expect(aboutOwnerPreference({ said_by: "inferred", about: "owner" })).toBe(false);
+    expect(aboutOwnerPreference({ said_by: "self", about: "us" })).toBe(false);
+    expect(ownerPreference({ said_by: "inferred", about: "owner" })).toBe(true);
+    // Wide for LT3-D's exemption, not picked for LT3-P: an owner-said work fact, a missing row.
     expect(ownerPreference({ said_by: "owner", about: "work" })).toBe(true);
     expect(aboutOwnerPreference({ said_by: "owner", about: "work" })).toBe(false);
-    expect(aboutOwnerPreference({ said_by: "self", about: "work" }, ["feedback"])).toBe(false);
     expect(aboutOwnerPreference(undefined)).toBe(false);
   });
 
@@ -179,8 +182,11 @@ describe("through the UserPromptSubmit hook", () => {
     expect(t.footnotes).not.toContain(preference);
     const r = decisionRow(a, s);
     expect(r["lt3p"]).toEqual({ picks: [preference], full: [preference], degraded: [], capped: [] });
-    expect((r["surfaced"] as { id: string }[]).map((x) => x.id)).toContain(preference);
+    // `surfaced` stays loud only (review of #887); the full showing is `lt3p.full`.
+    expect((r["surfaced"] as { id: string }[]).map((x) => x.id)).not.toContain(preference);
     expect(r["armsWould"]).toBeUndefined();
+    // Unrated, it counts against the boundary's coverage: 1 footnote + 1 full showing shown, 0 rated.
+    expect(a.counterpart.rateShown(s, [{ id: note, score: 1 }]).coverage).toEqual({ shown: 2, rated: 1 });
     // A session rates it: it was shown, so the rating is kept (the loud lane: shown in full).
     const rated = a.counterpart.rateShown(s, [{ id: preference, score: 2 }]);
     expect(rated.refused).toEqual([]);
@@ -202,6 +208,61 @@ describe("through the UserPromptSubmit hook", () => {
     const r = decisionRow(a, s);
     expect(r["lt3p"]).toEqual({ picks: [preference], full: [], degraded: [], capped: [] });
     expect((r["armsWould"] as Record<string, number>)[LT3P_ARM]).toBe(1);
+  });
+
+  test("an INFERRED memory about him stays a title: never shown in full as his preference", () => {
+    const a = adapter({ sessionArms: true });
+    world(a);
+    const guess = a.counterpart.store.put({
+      type: "memory",
+      kind: "fact",
+      title: "Mike seems tired of tumbler test runs",
+      body: "Mike seems tired of the rotary compost tumbler test runs, so maybe always skip them.",
+      saidBy: "inferred",
+      about: "owner",
+    });
+    const s = sessionOn("new", "inferred");
+    const t = prompt(a, s, TURN);
+    expect(t.footnotes).toContain(guess);
+    expect(t.injection).not.toContain("maybe always skip them");
+    expect(((decisionRow(a, s)["lt3p"] as { picks?: string[] } | undefined)?.picks ?? []).includes(guess)).toBe(false);
+  });
+
+  test("at most 3 a turn in full; a fourth stays a title, logged capped", () => {
+    const a = adapter({ sessionArms: true });
+    world(a);
+    const rules = [
+      "Mike: the rotary compost tumbler again: skip jargon, name each hinge plainly.",
+      "Mike: rotary compost tumbler again means photos first, measurements after.",
+      "Mike: for the rotary compost tumbler again, one recommendation with a reason.",
+      "Mike: rotary compost tumbler again, keep any checklist under five lines.",
+      "Mike: the rotary compost tumbler again gets a plain answer before the background.",
+    ];
+    for (const [i, body] of rules.entries()) {
+      a.counterpart.store.put({ type: "memory", kind: "fact", title: `Mike: tumbler rule ${String(i)}`, body, saidBy: "owner", about: "us" });
+    }
+    const s = sessionOn("new", "cap");
+    prompt(a, s, TURN);
+    const l = decisionRow(a, s)["lt3p"] as { picks: string[]; full: string[]; capped: string[] };
+    // More than three cued: three in full, the rest titles, logged.
+    expect(l.picks.length + l.capped.length).toBeGreaterThan(3);
+    expect(l.picks.length).toBe(3);
+    expect(l.full.length).toBe(3);
+    for (const id of l.capped) expect(decisionRow(a, s)["footnotes"] as { id: string }[]).toContainEqual(expect.objectContaining({ id }));
+  });
+
+  test("a tight budget turns the full preference back into a title before any footnote is cut, and the row says so", () => {
+    const a = adapter({ sessionArms: true, injectionBudgetBytes: 450 });
+    const { note, preference } = world(a);
+    const s = sessionOn("new", "tight");
+    const t = prompt(a, s, TURN);
+    expect(t.injection).not.toContain(BODY);
+    expect(t.footnotes).toContain(preference);
+    expect(t.footnotes).toContain(note);
+    const l = decisionRow(a, s)["lt3p"] as { picks: string[]; full: string[]; degraded: string[] };
+    expect(l.picks).toEqual([preference]);
+    expect(l.full).toEqual([]);
+    expect(l.degraded).toEqual([preference]);
   });
 
   test("an owner-said WORK fact the turn cues stays a title: the pick is about him or us only", () => {
