@@ -2,7 +2,7 @@
 
 ## 0.4.3 — 2026-12-01
 
-Quicker prompts, a fox with more to say, and two recall trials. Each prompt's memory step does less work: measured one at a time on a 14,000-memory store, the three changes took from 15 to 240 ms off the prompt hook, most of it on the first prompt after a pause. To get there the background worker adds two small indexes to the store and, about once a day after enough new memories, compacts the search cache; the store's format is the same (store v15, cache v7), nothing is migrated, and 0.4.2 opens a store 0.4.3 has used. Memories of something read keep what surprised the assistant, labelled paraphrases and unverified claims. With `"sessionArms": true` (0.4.2's setting), two trials split your sessions: one holds back for up to a week a quiet memory that keeps being rated unhelpful (from 2026-12-01), and one shows your standing preferences in full (from 2026-12-15); both are off without the setting. The sidebar's fox stays at work while agents run, with kits beside him, and shows memory moments and feelings. No `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.2 is a reinstall with no store restore: `counterparts disconnect`, 0.4.2's install, then `counterparts connect`.
+Quicker prompts, a fox with more to say, and two recall trials. Each prompt's memory step does less work: measured one at a time on a 14,000-memory store, the three changes took from 15 to 240 ms off the prompt hook, most of it on the first prompt after a pause. To get there the background worker adds two small indexes to the store and, about once a day after enough new memories, compacts the search cache; the store's format is the same (store v15, cache v7), nothing is migrated, and 0.4.2 opens a store 0.4.3 has used. Memories of something read keep what surprised the assistant, labelled paraphrases and unverified claims. With `"sessionArms": true` (0.4.2's setting), two trials split your sessions: one holds back for up to a week a quiet memory that keeps being rated unhelpful (from 2026-12-01), and one shows your standing preferences in full (from 2026-12-15); both are off without the setting. The sidebar's fox stays at work while agents run, with kits beside him, and shows memory moments and feelings. On the hosted service, ChatGPT can now sign in. No `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.2 is a reinstall with no store restore: `counterparts disconnect`, 0.4.2's install, then `counterparts connect`.
 
 - **Each prompt's memory step is quicker.** Reminder dates, recurring dates, "already done" checks and
   beliefs are now read through indexes the store already had instead of walking every memory, and the
@@ -57,6 +57,10 @@ Quicker prompts, a fox with more to say, and two recall trials. Each prompt's me
   self-written rows (about a tenth of the store). They now read only those rows. On a 14,000-memory store, once the background worker has built its read indexes, the
   prompt hook took about 70 ms less with its files cold and about 15 ms less warm. Nothing it says changes, and the
   store's format is the same.
+- **Hosted: ChatGPT can sign in.** Adding `https://app.counterparts.ai/mcp` as a custom MCP server in ChatGPT now
+  reaches the Allow page, naming chatgpt.com, and connects (it was refused with "jwks_uri is not accepted by this
+  server"). ChatGPT signs in like claude.ai and Claude Code do, as an app with no key of its own; for now it sees the
+  same tools and wake as claude.ai.
 
 ## 0.4.2 — 2026-11-30
 
