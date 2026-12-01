@@ -308,7 +308,10 @@ export class Schemas {
     // this one, so the next `catchUp` looks again rather than calling it seen.
     const mark = this.store.changeMark();
     const denied = new Set(this.store.deniedIds());
-    for (const id of this.store.list({ type: "schema" })) {
+    // `schemaIds`, not `list({ type: "schema" })`: the same ids in the same
+    // order, through the partial `memories_schema` (L1 step 2), not a walk of
+    // every row on every open.
+    for (const id of this.store.schemaIds()) {
       this.walked.add(id);
       const row = this.store.row(id);
       if (row === undefined) continue;

@@ -68,8 +68,8 @@
  * **IT SAYS WHERE ITS TIME WENT** (2026-10-30, `stepClock`): one `runner.steps`
  * row in the process log, last before the end.
  */
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { readFileSync, statfsSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -87,7 +87,7 @@ import { pruneRetention } from "../../../core/remember/retention.js";
 // outside `adapters/cli/` on local, pinned by `test/cli.test.ts`.
 import { sweepHeldRemovals } from "../../cli/removal.js";
 import { dataDir, describeGuardRefusal } from "../../../core/store/index.js";
-import type { Store } from "../../../core/store/index.js";
+import type { CacheVacuumReport, Store } from "../../../core/store/index.js";
 import { hostSessionEvidence, installedVersion, rewindWriteUps, writeUpSources } from "../../sessions.js";
 import { openLog } from "../../log/index.js";
 import { BINARY, TRANSPILED } from "../../runtime.js";
@@ -167,6 +167,11 @@ export interface RunReport {
   /** The covering index on the word index (LT1, 2026-10-30), when this run built
    *  it: absent on every run but the one. */
   readonly postings?: { readonly ms: number };
+  /** The read indexes on box 2 (L1 step 2, 2026-12-01), when this run built any. */
+  readonly readIndexes?: { readonly built: readonly string[]; readonly ms: number };
+  /** The cache's VACUUM (L1 step 2), when this run reached the step: absent on a
+   *  run that refused before opening a store. */
+  readonly vacuum?: CacheVacuumReport;
   /** The sidebar's status file (`adapters/sidebar-status.ts`), written after the
    *  store closed; absent when the run was not asked to (no configuration path). */
   readonly sidebar?: SidebarWrite;
@@ -499,6 +504,17 @@ export async function runOnce(input: {
   }
   steps.lap("backfill");
 
+  // 0b'. INDEX WRITES THAT FOUND THE CACHE LOCKED (L1 step 2 review): a write
+  // committed in box 2 whose words and vector could not be filed in time
+  // (`Store#indexOne`) is indexed here, before the sweep and the VACUUM.
+  try {
+    const r = counterpart.store.reindexPending();
+    if (r.indexed + r.deindexed + r.failed + r.left > 0) emit("runner.reindexed", { indexed: r.indexed, deindexed: r.deindexed, failed: r.failed, left: r.left });
+  } catch (err) {
+    noteFailure(counterpart, emit, err instanceof Error ? err.name : "UNKNOWN", "reindex", today);
+  }
+  steps.lap("reindex");
+
   // 0c. THE WORD INDEX RE-STEM (v7 cache, 2026-10-19, an experiment; check
   // ~10-22). A cache migrated from v6 holds surface words until this step
   // re-stems it — bounded per run, resumable, never at open (a hook cannot pay
@@ -531,10 +547,27 @@ export async function runOnce(input: {
   }
   steps.lap("postings");
 
+  // 0e. THE READ INDEXES ON BOX 2 (L1 step 2, 2026-12-01): `memories_schema`
+  // and `memories_told`, once, on a store already at this version; a fresh store
+  // or the next migration has them from the DDL. Never at open, as 0d. A lock it
+  // loses is the next run's to try.
+  let readIndexes: RunReport["readIndexes"];
+  try {
+    const r = counterpart.store.buildReadIndexes();
+    if (r.built.length > 0) {
+      readIndexes = { built: r.built, ms: r.ms };
+      emit("runner.read-indexes", { built: r.built.join(","), ms: r.ms });
+    }
+  } catch (err) {
+    noteFailure(counterpart, emit, err instanceof Error ? err.name : "UNKNOWN", "read-indexes", today);
+  }
+  steps.lap("indexes");
+
   // Step 4's answer, filled in the `finally` below and joined to whichever of
   // the two results the boundary produced. A `let` rather than a fourth return
   // arm because the copy must happen on BOTH paths and before `close()`.
   let snapshotReport: SnapshotRunReport | null = null;
+  let vacuumReport: CacheVacuumReport | undefined;
   let retentionReport: RetentionJobReport | null = null;
   let result: RunReport;
   try {
@@ -604,6 +637,7 @@ export async function runOnce(input: {
       retention: null,
       ...(terms === undefined ? {} : { terms }),
       ...(postings === undefined ? {} : { postings }),
+      ...(readIndexes === undefined ? {} : { readIndexes }),
     };
   } catch (err) {
     const code =
@@ -702,6 +736,29 @@ export async function runOnce(input: {
       emit("snapshot.threw", { code: err instanceof Error ? err.name : "UNKNOWN" });
     }
     steps.lap("snapshot");
+    // 4a. THE CACHE'S VACUUM (L1 step 2, 2026-12-01): box 3 rewritten in table
+    // order, so a prompt after an idle minute reads its vectors in a few runs
+    // instead of thousands. Last of the writes, after the cycle's decay has
+    // rewritten `ranking`; at most once a local day and only once the file has
+    // drifted (`cache.ts#cacheVacuumDue`). Box 2 never. It never throws; the try
+    // is for the disk question.
+    try {
+      vacuumReport = counterpart.store.vacuumCache(today, { ...freeBeside(config.dataDir) });
+      if (vacuumReport.reason !== "not-due") {
+        emit("runner.vacuum", {
+          reason: vacuumReport.reason,
+          ms: vacuumReport.ms,
+          drift: vacuumReport.drift ?? null,
+          before: vacuumReport.bytesBefore ?? null,
+          after: vacuumReport.bytesAfter ?? null,
+          foldBusy: vacuumReport.foldBusy ?? null,
+          code: vacuumReport.code ?? null,
+        });
+      }
+    } catch (err) {
+      emit("vacuum.threw", { code: err instanceof Error ? err.name : "UNKNOWN" });
+    }
+    steps.lap("vacuum");
     counterpart.close();
     steps.lap("close");
   }
@@ -743,9 +800,34 @@ export async function runOnce(input: {
     ...result,
     snapshot: snapshotReport,
     retention: retentionReport,
+    ...(vacuumReport === undefined ? {} : { vacuum: vacuumReport }),
     ...(sidebar === undefined ? {} : { sidebar }),
     ...(updates === undefined ? {} : { updates }),
   };
+}
+
+/**
+ * The bytes free on the volume holding the store and on the one SQLite builds
+ * its VACUUM copy in, for the VACUUM's disk check; each left out when it cannot
+ * be asked (that check is then skipped, and a full disk fails the VACUUM softly
+ * as a failed day). SQLite's temporary directory on Unix is the first of
+ * `SQLITE_TMPDIR`, `TMPDIR`, `/var/tmp` that is set; on Windows the system's
+ * temporary path, which `os.tmpdir()` reads.
+ */
+function freeBeside(dir: string): { free?: number; tempFree?: number } {
+  const freeAt = (path: string): number | undefined => {
+    try {
+      const s = statfsSync(path);
+      return Number(s.bavail) * Number(s.bsize);
+    } catch {
+      return undefined;
+    }
+  };
+  const temp =
+    process.platform === "win32" ? tmpdir() : (process.env["SQLITE_TMPDIR"] || process.env["TMPDIR"] || "/var/tmp");
+  const free = freeAt(dir);
+  const tempFree = freeAt(temp);
+  return { ...(free === undefined ? {} : { free }), ...(tempFree === undefined ? {} : { tempFree }) };
 }
 
 /**

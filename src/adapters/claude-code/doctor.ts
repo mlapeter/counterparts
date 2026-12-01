@@ -109,6 +109,7 @@ import { TUNABLES, resolveEmbedder, retentionClocks, withEmbedderDefault } from 
 import type { EmbedderSource } from "../config.js";
 import { STATIC_WEIGHTS_ENV, STATIC_WEIGHTS_PACKAGE } from "../../core/embed/static.js";
 import { DATABASE_FILE, heldExits, readRollbackHold, rollbackHeld, runningBuild } from "../../core/store/index.js";
+import { CACHE_VACUUM_DRIFT_ROWS } from "../../core/store/cache.js";
 // Retention's own reading and its own week, so the Raw transcripts line cannot
 // promise a different number from the job that does the deleting. READ-ONLY:
 // `remember/index.ts` re-exports the plan and the readers, never the deleter.
@@ -2016,6 +2017,61 @@ function wordIndexFindings(store: Store): Finding[] {
   ];
 }
 
+/** How long the cache may go unvacuumed while it drifts before doctor says so, in days. */
+const CACHE_VACUUM_STALE_DAYS = 14;
+/** Failed attempt days in a row (one attempt a day at most) before doctor says so. */
+const CACHE_VACUUM_FAILED_DAYS = 3;
+
+/**
+ * THE CACHE'S NIGHTLY VACUUM, when it has stopped (L1 step 2, 2026-12-01). The
+ * worker compacts box 3 at most once a day once it has drifted
+ * (`Store#vacuumCache`); silent while it does. AMBER when the file has drifted
+ * past the line and the last VACUUM is more than two weeks old — the worker is
+ * not reaching it, and prompts after an idle minute pay for a scattered file.
+ * Silent before the first attempt (a store just upgraded, a reset cache): there
+ * is nothing to say until the worker has had a run. AMBER too when
+ * `CACHE_VACUUM_FAILED_DAYS` attempt days in a row failed (too large, too little
+ * disk, an error), whether or not one ever succeeded. One read of `cache_meta`
+ * and two rowid ranges.
+ */
+export function cacheLayoutFindings(store: Pick<Store, "cacheVacuumState" | "today">): Finding[] {
+  const state = store.cacheVacuumState();
+  if (state === null) return [];
+  // Over the size it is compacted at: nothing the owner can do, so nothing to
+  // say (the worker's `runner.vacuum` rows still name it).
+  if (state.error === "TOO_LARGE") return [];
+  const failures = state.failures ?? 0;
+  if (failures >= CACHE_VACUUM_FAILED_DAYS) {
+    const why: Record<string, string> = {
+      LOW_DISK: "too little free disk beside it or in the temporary directory",
+    };
+    const code = state.error ?? "UNKNOWN";
+    return [
+      finding(
+        "cache-layout",
+        "amber",
+        "Cache layout",
+        `not compacted on the last ${String(failures)} days it was tried (${why[code] ?? code}); last compacted ${state.day ?? "never"}`,
+        code === "LOW_DISK" ? "Free some disk space; the worker tries again once a day" : "The worker tries again once a day; prompts after a pause stay slower until one lands",
+        { day: state.day, drift: state.drift, failures, error: code },
+      ),
+    ];
+  }
+  if (state.day === null || state.drift <= CACHE_VACUUM_DRIFT_ROWS) return [];
+  const days = Math.round((Date.parse(`${store.today()}T00:00:00Z`) - Date.parse(`${state.day}T00:00:00Z`)) / 86_400_000);
+  if (!(days > CACHE_VACUUM_STALE_DAYS)) return [];
+  return [
+    finding(
+      "cache-layout",
+      "amber",
+      "Cache layout",
+      `last compacted ${state.day}, and ${String(state.drift)} rows written since: prompts after a pause read a scattered file`,
+      "The background worker compacts it once a day after a session ends; if this stays, look at the worker's runner.vacuum rows (busy, low-disk)",
+      { day: state.day, drift: state.drift },
+    ),
+  ];
+}
+
 /** How far back the held-lines line looks, in lived days. */
 const HELD_WINDOW_DAYS = 7;
 
@@ -3646,6 +3702,7 @@ export function doctorFindings(input: DoctorInput): Finding[] {
     ["authorship", () => authorshipFindings(input, store, owedReading)],
     ["journal", () => journalFindings(store)],
     ["word-index", () => wordIndexFindings(store)],
+    ["cache-layout", () => cacheLayoutFindings(store)],
     ["vectors", () => vectorFindings(input, store)],
     // The snapshot policy lives in the configuration, so with none read this
     // line would grade a default nobody chose.

@@ -604,3 +604,27 @@ export function memoryWhere(filter: MemoryFilter): { clause: string; args: (stri
   }
   return { clause: where.length ? `WHERE ${where.join(" AND ")}` : "", args };
 }
+
+/**
+ * THE `notSource` COUNT WITHOUT A WALK (L1 step 2, 2026-12-01). `source` is in
+ * no full index, so `(source IS NULL OR source != ?)` read every row the rest of
+ * the filter matched — recall's lived count did it on every prompt. Counted
+ * instead as the filter without it, minus the filter with `source = 'that'`,
+ * which is exact: a NULL source passes the first and never the second. One
+ * statement, so no commit lands between the two counts. The source is written
+ * as a LITERAL so the partial `memories_told` (`WHERE source = 'told'`) is
+ * provably usable for it whatever the planner does with a bound value; a store
+ * without the index counts the second half the old way, correct and slower.
+ */
+export function notSourceCountSql(filter: MemoryFilter): [string, ...(string | number)[]] {
+  const { notSource, ...rest } = filter;
+  const { clause, args } = memoryWhere(rest);
+  if (notSource === undefined) return [`SELECT COUNT(*) AS n FROM memories ${clause}`, ...args];
+  const and = clause === "" ? "WHERE" : `${clause} AND`;
+  const literal = `'${notSource.replace(/'/g, "''")}'`;
+  return [
+    `SELECT (SELECT COUNT(*) FROM memories ${clause}) - (SELECT COUNT(*) FROM memories ${and} source = ${literal}) AS n`,
+    ...args,
+    ...args,
+  ];
+}
