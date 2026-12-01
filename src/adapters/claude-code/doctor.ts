@@ -2037,10 +2037,12 @@ const CACHE_VACUUM_FAILED_DAYS = 3;
 export function cacheLayoutFindings(store: Pick<Store, "cacheVacuumState" | "today">): Finding[] {
   const state = store.cacheVacuumState();
   if (state === null) return [];
+  // Over the size it is compacted at: nothing the owner can do, so nothing to
+  // say (the worker's `runner.vacuum` rows still name it).
+  if (state.error === "TOO_LARGE") return [];
   const failures = state.failures ?? 0;
   if (failures >= CACHE_VACUUM_FAILED_DAYS) {
     const why: Record<string, string> = {
-      TOO_LARGE: "the cache is over the size it is compacted at",
       LOW_DISK: "too little free disk beside it or in the temporary directory",
     };
     const code = state.error ?? "UNKNOWN";

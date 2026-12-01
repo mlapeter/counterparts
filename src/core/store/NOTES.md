@@ -2600,3 +2600,12 @@ No version moves, no migration (CONTRACT item 30). Design check: `~/counterparts
   rowid would be renumbered.
 - **Drift counts words too:** the larger of `embeddings` and `doc_lens` rows above their marks, so a store with no
   vectors is compacted as well. A cache vacuumed before the words mark existed counts its words once from 0.
+
+**2026-12-01, the re-review (L1 step 2).** The pending list now names ids whose box 3 entry may be stale, not an
+action: `reindexPending` brings each in line with its row as it stands (live: indexed; archived or superseded: out of
+the word index; removed or gone: dropped), so a write deferred and then archived is not indexed back. `archive` and
+both `supersede` paths de-index through `deindexOne`, which defers on a locked cache the same way instead of throwing
+after box 2 committed (the reviewer saw a supersede throw after ~10.6 s, the old head's words kept for good).
+`pruneDeadIndex` stays direct (the worker's own). An id that fails is counted, left on the list, and the rest go on.
+A `busy` VACUUM takes back its attempt day (with no wait), so the next run tries. `too-large` no longer counts as a
+failed day and `doctor` is silent on it: nothing the owner can do about it.

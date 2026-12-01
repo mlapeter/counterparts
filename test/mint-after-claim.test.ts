@@ -158,7 +158,7 @@ describe("remember: a mint that threw, through the real door under a real lock",
     const retried = await s.call("remember", { text: NOTE });
     expect(payload(retried)["reason"]).toBe("duplicate-content");
     expect(memoryIds(s)).toEqual(ids);
-    expect(s.counterpart.store.reindexPending()).toEqual({ indexed: 1, left: 0 });
+    expect(s.counterpart.store.reindexPending()).toEqual({ indexed: 1, deindexed: 0, failed: 0, left: 0 });
     expect(s.counterpart.store.search("cabin booking March", 5).map((h) => h.id)).toContain(ids[0] as string);
   });
 

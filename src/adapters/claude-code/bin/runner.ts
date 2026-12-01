@@ -509,7 +509,7 @@ export async function runOnce(input: {
   // (`Store#indexOne`) is indexed here, before the sweep and the VACUUM.
   try {
     const r = counterpart.store.reindexPending();
-    if (r.indexed > 0 || r.left > 0) emit("runner.reindexed", { indexed: r.indexed, left: r.left });
+    if (r.indexed + r.deindexed + r.failed + r.left > 0) emit("runner.reindexed", { indexed: r.indexed, deindexed: r.deindexed, failed: r.failed, left: r.left });
   } catch (err) {
     noteFailure(counterpart, emit, err instanceof Error ? err.name : "UNKNOWN", "reindex", today);
   }

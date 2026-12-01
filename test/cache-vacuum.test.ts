@@ -307,15 +307,97 @@ describe("the VACUUM's review fixes (2026-12-01)", () => {
       expect(c.store.pendingIndexIds()).toEqual([id]);
       expect(c.store.search("lighthouse railing", 5).map((h) => h.id)).not.toContain(id);
       expect(c.store.vectorOf(id)).toBeNull();
-      expect(c.store.reindexPending()).toEqual({ indexed: 1, left: 0 });
+      expect(c.store.reindexPending()).toEqual({ indexed: 1, deindexed: 0, failed: 0, left: 0 });
       expect(c.store.pendingIndexIds()).toEqual([]);
       expect(c.store.search("lighthouse railing", 5).map((h) => h.id)).toContain(id);
       expect(c.store.vectorOf(id)).not.toBeNull();
       // Nothing pending: nothing to do.
-      expect(c.store.reindexPending()).toEqual({ indexed: 0, left: 0 });
+      expect(c.store.reindexPending()).toEqual({ indexed: 0, deindexed: 0, failed: 0, left: 0 });
     },
     20_000,
   );
+
+  test("the pending list follows the row as it stands: a write deferred then archived is not indexed back; a locked archive and supersede defer their removal instead of throwing", () => {
+    const c = brain();
+    fill(c);
+    // Short waits: the lock is real, the five seconds are not the point here.
+    (c.store as unknown as { cache: { exec(sql: string): void } }).cache.exec("PRAGMA busy_timeout = 50");
+    const mem = (body: string): string =>
+      c.store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } });
+    const found = (cue: string, id: string): boolean => c.store.search(cue, 10).some((h) => h.id === id);
+    const kept = mem("the ferry timetable changes in october");
+    const old = mem("the bakery opens at seven on weekdays");
+    expect(found("bakery weekdays", old)).toBe(true);
+
+    const other = openDb(paths.cache(dir), { wal: true });
+    let deferred = "";
+    let head = "";
+    try {
+      other.exec("BEGIN IMMEDIATE");
+      deferred = mem("the harbour crane is painted orange");
+      // Each committed in box 2; none throws.
+      c.store.archive(kept, "test");
+      head = c.store.supersede(old, { type: "memory", kind: "fact", body: "the bakery opens at eight on weekdays", salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } });
+      other.exec("ROLLBACK");
+    } finally {
+      other.close();
+    }
+    c.store.archive(deferred, "test");
+    expect(new Set(c.store.pendingIndexIds())).toEqual(new Set([deferred, kept, head, old]));
+    // Stale until the worker runs: the archived and superseded rows still sit in the word index.
+    expect(found("ferry timetable october", kept)).toBe(true);
+
+    expect(c.store.reindexPending()).toEqual({ indexed: 1, deindexed: 3, failed: 0, left: 0 });
+    expect(found("harbour crane orange", deferred)).toBe(false);
+    expect(found("ferry timetable october", kept)).toBe(false);
+    expect(found("bakery weekdays", old)).toBe(false);
+    expect(found("bakery eight weekdays", head)).toBe(true);
+  });
+
+  test("one id that will not index does not hold the rest: counted, left on the list, the others done", () => {
+    const c = brain();
+    fill(c);
+    (c.store as unknown as { cache: { exec(sql: string): void } }).cache.exec("PRAGMA busy_timeout = 50");
+    const other = openDb(paths.cache(dir), { wal: true });
+    const ids: string[] = [];
+    try {
+      other.exec("BEGIN IMMEDIATE");
+      for (const b of ["first quiet note about kites", "second quiet note about tides", "third quiet note about owls"]) {
+        ids.push(c.store.put({ type: "memory", kind: "fact", body: b, salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } }));
+      }
+      other.exec("ROLLBACK");
+    } finally {
+      other.close();
+    }
+    const store = c.store as unknown as { indexOneNow: (doc: { id: string }) => void };
+    const real = store.indexOneNow.bind(store);
+    store.indexOneNow = (doc) => {
+      if (doc.id === ids[0]) throw new Error("this one is broken");
+      real(doc);
+    };
+    expect(c.store.reindexPending()).toEqual({ indexed: 2, deindexed: 0, failed: 1, left: 1 });
+    expect(c.store.pendingIndexIds()).toEqual([ids[0] as string]);
+    store.indexOneNow = real;
+    expect(c.store.reindexPending()).toEqual({ indexed: 1, deindexed: 0, failed: 0, left: 0 });
+  });
+
+  test("a busy VACUUM leaves no attempt day (the next run tries); an over-size cache is silent in doctor", () => {
+    const c = brain();
+    fill(c);
+    const other = openDb(paths.cache(dir), { wal: true });
+    try {
+      other.exec("BEGIN IMMEDIATE");
+      expect(c.store.vacuumCache("2026-10-01").reason).toBe("busy");
+      other.exec("ROLLBACK");
+    } finally {
+      other.close();
+    }
+    expect(c.store.cacheVacuumState()?.triedDay).toBeNull();
+    // A cache over the cap: nothing the owner can do, so no amber, however many days.
+    expect(
+      cacheLayoutFindings({ cacheVacuumState: () => ({ day: "2026-09-01", drift: 50_000, triedDay: "2026-12-01", failures: 9, error: "TOO_LARGE" }), today: () => "2026-12-01" }),
+    ).toEqual([]);
+  });
 
   test("the real runner on a store at this version without the read indexes: builds them and VACUUMs, once", async () => {
     const s = Store.open({ dir });

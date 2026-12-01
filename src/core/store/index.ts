@@ -163,6 +163,7 @@ import {
   recordCacheVacuumFailed,
   recordCacheVacuumTried,
   CACHE_VACUUM_MAX_BYTES,
+  CACHE_VACUUM_TRIED_META_KEY,
   heldEmbedder,
   openCache,
   postingsCovered,
@@ -1868,7 +1869,7 @@ export class Store {
     // The head leaves box 3 as the successor enters it. Box 2 keeps the row,
     // the prose and the forwarding address — this is the INDEX, and the index
     // is the index of the live store (`cache.ts#deindexDoc`).
-    deindexDoc(this.cache, oldId);
+    this.deindexOne(oldId);
     this.emit("store.supersede", oldId, { successor: newId, reason });
     return newId;
   }
@@ -1888,7 +1889,7 @@ export class Store {
     // chain are untouched. An archived row was never deliverable — `activate`
     // discards the hit — and while it stayed indexed it went on voting on
     // rarity against a live denominator (`cache.ts#deindexDoc`, I13).
-    deindexDoc(this.cache, id);
+    this.deindexOne(id);
     this.emit("store.archive", id, { reason });
   }
 
@@ -2396,7 +2397,7 @@ export class Store {
       carryWriteFacts(this.ops, oldId, successorId);
       if (opts.carryReturns === true) this.copyReturnsRaw(oldId, successorId);
     });
-    deindexDoc(this.cache, oldId);
+    this.deindexOne(oldId);
     this.emit("store.supersede", oldId, { successor: successorId, reason });
   }
 
@@ -6142,12 +6143,14 @@ export class Store {
     }
     if (opts.force !== true && !cacheVacuumDue(state, today)) return { reason: "not-due", ms: 0, drift: state.drift };
     const failures = (state.failures ?? 0) + 1;
-    // A skip that will still be true tomorrow is a failed day: recorded, so it
-    // is asked once a day and `doctor` can say it keeps happening.
+    // A skip that will still be true tomorrow is asked once a day. `low-disk` is
+    // a failed day (`doctor` says so after three: the owner can free space);
+    // `too-large` is NOT counted — nothing the owner does fixes it, so an amber
+    // line would only nag. It is recorded as the reason, and `doctor` is silent.
     const skipFor = (reason: "low-disk" | "too-large", code: string, bytes: number): CacheVacuumReport => {
       try {
         recordCacheVacuumTried(this.cache, today);
-        recordCacheVacuumFailed(this.cache, failures, code);
+        recordCacheVacuumFailed(this.cache, reason === "too-large" ? (state.failures ?? 0) : failures, code);
       } catch {
         /* unrecorded: asked again at the next run, which is all it costs */
       }
@@ -6170,6 +6173,17 @@ export class Store {
     } catch (err) {
       const ms = Math.round(performance.now() - started);
       failure = { reason: isLocked(err) ? "busy" : "failed", ms, code: errorCode(err), drift: state.drift };
+      if (failure.reason === "busy") {
+        // BUSY is the next run's, not tomorrow's: take back the attempt day this
+        // run may have written before the VACUUM found the lock taken. Still
+        // with no wait; if that is locked too, the attempt day stands.
+        try {
+          if (state.triedDay === null || state.triedDay === undefined) this.cache.run("DELETE FROM cache_meta WHERE key = ?", CACHE_VACUUM_TRIED_META_KEY);
+          else this.cache.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", CACHE_VACUUM_TRIED_META_KEY, state.triedDay);
+        } catch {
+          /* locked: tomorrow tries */
+        }
+      }
     } finally {
       try {
         this.cache.exec(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)}`);
@@ -6698,43 +6712,69 @@ export class Store {
   }
 
   /**
-   * THE WORKER'S CATCH-UP OF DEFERRED INDEX WRITES (`indexOne`): each pending id
-   * that is still a live, readable row is indexed now (words, vector,
-   * neighbours) and leaves the list; one whose cache is still locked stays for
-   * the next run. Removed and vanished ids just leave.
+   * THE SAME FOR A REMOVAL FROM THE INDEX (archive, supersede): box 2 has
+   * committed, so a locked cache puts the id on the same pending list, and the
+   * worker brings box 3 in line with what the row IS by then (`reindexPending`).
    */
-  reindexPending(): { indexed: number; left: number } {
+  private deindexOne(id: string): void {
+    try {
+      deindexDoc(this.cache, id);
+    } catch (err) {
+      if (!isLocked(err)) throw err;
+      this.deferIndex(id, errorCode(err));
+    }
+  }
+
+  /**
+   * THE WORKER'S CATCH-UP OF DEFERRED INDEX WRITES (`indexOne`, `deindexOne`).
+   * The list holds ids whose box 3 entry may be stale, not what to do with
+   * them: each is brought in line with its row AS IT STANDS NOW. A live,
+   * readable row is indexed (words, vector, neighbours); an archived or
+   * superseded one is taken out of the word index (as `archive` would have); a
+   * removed or vanished one just leaves. An id whose cache is still locked, or
+   * whose index write fails, stays on the list for the next run and the rest go
+   * on (`failed` counts them).
+   */
+  reindexPending(): { indexed: number; deindexed: number; failed: number; left: number } {
     this.assertWritable("reindexPending");
     const pending = this.pendingIndexIds();
-    if (pending.length === 0) return { indexed: 0, left: 0 };
+    if (pending.length === 0) return { indexed: 0, deindexed: 0, failed: 0, left: 0 };
     const done = new Set<string>();
     let indexed = 0;
+    let deindexed = 0;
+    let failed = 0;
     for (const id of pending) {
-      if (this.isDenied(id) || this.row(id) === undefined) {
-        done.add(id);
-        continue;
-      }
-      let doc: ProseDoc;
       try {
-        doc = this.readProse(id);
-      } catch {
-        done.add(id);
-        continue;
-      }
-      try {
+        const row = this.isDenied(id) ? undefined : this.row(id);
+        if (row === undefined) {
+          done.add(id);
+          continue;
+        }
+        if (row.archived === 1 || row.superseded_by !== null) {
+          deindexDoc(this.cache, id);
+          done.add(id);
+          deindexed += 1;
+          continue;
+        }
+        let doc: ProseDoc;
+        try {
+          doc = this.readProse(id);
+        } catch {
+          done.add(id);
+          continue;
+        }
         this.indexOneNow(doc);
         done.add(id);
         indexed += 1;
-      } catch (err) {
-        if (isLocked(err)) break;
-        throw err;
+      } catch {
+        failed += 1;
       }
     }
     const left = this.updateMeta(INDEX_PENDING_META_KEY, (current) => {
       const rest = parsePending(current).filter((id) => !done.has(id));
       return rest.length === 0 ? null : JSON.stringify(rest);
     });
-    return { indexed, left: left === null || left === undefined ? 0 : parsePending(left).length };
+    return { indexed, deindexed, failed, left: left === null || left === undefined ? 0 : parsePending(left).length };
   }
 
   private indexOneNow(doc: ProseDoc): void {
