@@ -1135,3 +1135,174 @@ export function lt3dConsoleLine(report: Lt3dReport): string | null {
   const exempt = report.arms.reduce((n, a) => n + a.exempt, 0);
   return `LT3-D hold (experiment, session arms), last 7 days: ${report.arms.map(side).join("; ")}; ${String(exempt)} owner preferences exempt`;
 }
+
+// ── LT3-P by arm (2026-12-01; `prefs.ts`, an experiment) ──
+
+/** One arm's side of LT3-P. Picks are distinct per session and memory. */
+export interface Lt3pSide {
+  readonly arm: string;
+  readonly sessions: number;
+  readonly turns: number;
+  /** Footnotes (titles) delivered, summed over turns. */
+  readonly footnotes: number;
+  /** Memories shown in full (`surfaced`, loud and LT3-P's together), summed over turns. */
+  readonly full: number;
+  /** The injection's bytes, summed over turns: bytes per turn = this / turns. */
+  readonly bytes: number;
+  /** Footnotes the render cut for bytes (`trimmed` lane footnote), summed over turns. */
+  readonly footnotesTrimmed: number;
+  /** Distinct session+memory picked (`lt3p.picks`). */
+  readonly picks: number;
+  /** Of `picks`, shown in full (arm "new"). */
+  readonly picksFull: number;
+  /** Picks the render turned back into titles, and cued preferences past the per-turn cap (turn counts). */
+  readonly degraded: number;
+  readonly capped: number;
+  /** The picks' ratings in the same session, any lane: 0, 1, 2, 3; and the unrated. */
+  readonly pickRatings: readonly [number, number, number, number];
+  readonly pickUnrated: number;
+  /** THE NON-RATER MEASURE: picks a reply in the same session opened (expanded) or quoted verbatim, from the credit pass. */
+  readonly pickUsed: number;
+}
+
+export interface Lt3pReport {
+  readonly arms: Lt3pSide[];
+}
+
+/**
+ * LT3-P's read: per arm of `lt3p-prefs`, the turn costs (footnotes, full
+ * showings and bytes per turn, footnotes the render cut), the picks, their
+ * ratings, and the non-rater measure — whether a reply in the session opened
+ * or quoted the pick (`recall.credit`'s `expandedIds`, and its `ids` earned
+ * `quoted`). Rows: `recall.decision`, `recall.rated`, `recall.credit`. Pure.
+ */
+export function probeLt3p(rows: readonly ProbeRow[], change = "lt3p-prefs"): Lt3pReport {
+  type Acc = {
+    sessions: Set<string>;
+    turns: number;
+    footnotes: number;
+    full: number;
+    bytes: number;
+    trimmed: number;
+    picks: Map<string, boolean>;
+    degraded: number;
+    capped: number;
+  };
+  const sessionArm = new Map<string, string>();
+  const acc = new Map<string, Acc>();
+  const ids = (v: unknown): string[] =>
+    Array.isArray(v)
+      ? v.flatMap((x) => (typeof x === "string" ? [x] : x !== null && typeof x === "object" && typeof (x as { id?: unknown }).id === "string" ? [(x as { id: string }).id] : []))
+      : [];
+  for (const row of rows) {
+    if (row.name !== "recall.decision") continue;
+    const p = parsePayload(row);
+    if (p === null || typeof p["session"] !== "string") continue;
+    const arms = p["arms"];
+    const arm = arms !== null && typeof arms === "object" && !Array.isArray(arms) ? (arms as Record<string, unknown>)[change] : undefined;
+    if (typeof arm !== "string") continue;
+    const session = p["session"];
+    sessionArm.set(session, arm);
+    let a = acc.get(arm);
+    if (a === undefined) {
+      a = { sessions: new Set(), turns: 0, footnotes: 0, full: 0, bytes: 0, trimmed: 0, picks: new Map(), degraded: 0, capped: 0 };
+      acc.set(arm, a);
+    }
+    a.sessions.add(session);
+    a.turns += 1;
+    a.footnotes += ids(p["footnotes"]).length;
+    a.full += ids(p["surfaced"]).length;
+    a.bytes += typeof p["bytes"] === "number" ? p["bytes"] : 0;
+    const trimmed = Array.isArray(p["trimmed"]) ? (p["trimmed"] as unknown[]) : [];
+    a.trimmed += trimmed.filter((x) => x !== null && typeof x === "object" && (x as { lane?: unknown }).lane === "footnote").length;
+    const l = p["lt3p"];
+    if (l !== null && typeof l === "object" && !Array.isArray(l)) {
+      const o = l as Record<string, unknown>;
+      const full = new Set(ids(o["full"]));
+      for (const id of ids(o["picks"])) {
+        const key = `${session}\u0000${id}`;
+        a.picks.set(key, (a.picks.get(key) ?? false) || full.has(id));
+      }
+      a.degraded += ids(o["degraded"]).length;
+      a.capped += ids(o["capped"]).length;
+    }
+  }
+  const score = new Map<string, number>();
+  const used = new Set<string>();
+  for (const row of rows) {
+    if (row.name !== "recall.rated" && row.name !== "recall.credit") continue;
+    const p = parsePayload(row);
+    if (p === null || typeof p["session"] !== "string" || !sessionArm.has(p["session"])) continue;
+    const session = p["session"];
+    if (row.name === "recall.rated") {
+      for (const r of Array.isArray(p["ratings"]) ? (p["ratings"] as unknown[]) : []) {
+        if (r === null || typeof r !== "object") continue;
+        const { id, score: s } = r as { id?: unknown; score?: unknown };
+        if (typeof id === "string" && typeof s === "number" && Number.isInteger(s) && s >= 0 && s <= 3) score.set(`${session}\u0000${id}`, s);
+      }
+    } else {
+      for (const id of ids(p["expandedIds"])) used.add(`${session}\u0000${id}`);
+      const credited = ids(p["ids"]);
+      const how = Array.isArray(p["how"]) ? (p["how"] as unknown[]) : [];
+      credited.forEach((id, i) => {
+        if (how[i] === "quoted") used.add(`${session}\u0000${id}`);
+      });
+    }
+  }
+  const order = (x: string, y: string): number => (x === "old" ? -1 : y === "old" ? 1 : x === "new" ? -1 : y === "new" ? 1 : x.localeCompare(y));
+  return {
+    arms: [...acc.keys()].sort(order).map((arm) => {
+      const a = acc.get(arm) as Acc;
+      const pr: [number, number, number, number] = [0, 0, 0, 0];
+      let unrated = 0;
+      let pickUsed = 0;
+      for (const key of a.picks.keys()) {
+        const s = score.get(key);
+        if (s === undefined) unrated += 1;
+        else pr[s as 0 | 1 | 2 | 3] += 1;
+        if (used.has(key)) pickUsed += 1;
+      }
+      return {
+        arm,
+        sessions: a.sessions.size,
+        turns: a.turns,
+        footnotes: a.footnotes,
+        full: a.full,
+        bytes: a.bytes,
+        footnotesTrimmed: a.trimmed,
+        picks: a.picks.size,
+        picksFull: [...a.picks.values()].filter(Boolean).length,
+        degraded: a.degraded,
+        capped: a.capped,
+        pickRatings: pr,
+        pickUnrated: unrated,
+        pickUsed,
+      };
+    }),
+  };
+}
+
+/** The LT3-P table a console prints; nothing when no row named the arm. */
+export function renderLt3p(report: Lt3pReport): string[] {
+  if (report.arms.length === 0) return [];
+  const per = (n: number, d: number, k = 2): string => (d === 0 ? "-" : (n / d).toFixed(k));
+  const lines = ["LT3-P preferences by arm (old = titles as today, new = in full; held rows only)"];
+  lines.push("arm   sessions  turns  footnotes/turn  full/turn  bytes/turn  trimmed  picks  in full  degraded  capped  pick rated 0/1/2/3 (unrated)  opened or quoted");
+  for (const a of report.arms) {
+    lines.push(
+      `${a.arm.padEnd(5)} ${String(a.sessions).padStart(8)}  ${String(a.turns).padStart(5)}  ${per(a.footnotes, a.turns).padStart(14)}  ${per(a.full, a.turns).padStart(9)}  ${per(a.bytes, a.turns, 0).padStart(10)}  ${String(a.footnotesTrimmed).padStart(7)}  ${String(a.picks).padStart(5)}  ${String(a.picksFull).padStart(7)}  ${String(a.degraded).padStart(8)}  ${String(a.capped).padStart(6)}  ${`${a.pickRatings.join("/")} (${String(a.pickUnrated)})`.padEnd(28)}  ${String(a.pickUsed).padStart(16)}`,
+    );
+  }
+  return lines;
+}
+
+/** One line for `counterparts mechanisms`, or null when no row named the arm. */
+export function lt3pConsoleLine(report: Lt3pReport): string | null {
+  if (report.arms.length === 0) return null;
+  const side = (a: Lt3pSide): string => {
+    const shown = a.arm === "new" ? `${String(a.picksFull)} in full` : `${String(a.picks)} picked, shown as titles`;
+    const bytes = a.turns === 0 ? "-" : (a.bytes / a.turns).toFixed(0);
+    return `${a.arm} ${String(a.sessions)} sessions, ${bytes} bytes/turn, ${shown}, rated 0/1/2/3 ${a.pickRatings.join("/")} (${String(a.pickUnrated)} unrated), ${String(a.pickUsed)} opened or quoted, ${String(a.degraded)} degraded for bytes`;
+  };
+  return `LT3-P preferences (experiment, session arms), last 7 days: ${report.arms.map(side).join("; ")}`;
+}

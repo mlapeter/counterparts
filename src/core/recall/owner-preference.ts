@@ -1,7 +1,7 @@
 /**
  * AN OWNER RULING OR STANDING PREFERENCE — one definition (2026-12-01): LT3-D
- * never holds one back (`demote.ts`), and LT3-P is to show one in full when a
- * turn cues it. Mike, 12-01 05:42: "if anything we do loses those standing
+ * never holds one back (`demote.ts`), and LT3-P shows one in full when a
+ * turn cues it (`prefs.ts`). Mike, 12-01 05:42: "if anything we do loses those standing
  * preferences that would be a downside". Pure; no store.
  *
  * The store has no ruling or preference marker, so the nearest fields stand

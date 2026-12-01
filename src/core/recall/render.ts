@@ -101,9 +101,15 @@ export const FRAMING = {
    * a belief never reads as a footnote and a reader knows it may rate one.
    */
   beliefsHeader: "Held about what came up (beliefs; rate like footnotes):",
+  /**
+   * LT3-P'S HEADER (2026-12-01, an experiment, `prefs.ts`): the owner's
+   * standing preferences this turn cued, IN FULL, with their ids, so a reader
+   * applies them and a session can rate them. In the session arm "new" only.
+   */
+  preferencesHeader: "Mike's standing preferences this touches (in full; rate like footnotes):",
 } as const;
 
-export type Lane = "belief" | "footnote" | "surfaced" | "affect";
+export type Lane = "belief" | "preference" | "footnote" | "surfaced" | "affect";
 
 /**
  * The explicit trim order: cheapest-to-lose first. The beliefs slot is an
@@ -173,6 +179,8 @@ export interface Resolved {
    * clip, like the standing's pointer. Absent: an ordinary memory.
    */
   readonly reader?: string;
+  /** LT3-P: the memory's whole text, for a preference shown in full. Absent: its gist. */
+  readonly body?: string;
 }
 
 /** Id -> text, at render time. */
@@ -186,6 +194,17 @@ export interface RenderInput {
   readonly footnotes: readonly string[];
   /** The beliefs slot's lines, strongest first (lane E). Absent or empty: no slot, and the render is what it was. */
   readonly beliefs?: readonly BeliefLine[];
+  /**
+   * LT3-P (2026-12-01, `prefs.ts`): owner preferences to show IN FULL, in
+   * their own block before the footnotes, with ids. Under byte pressure one
+   * is DEGRADED to an ordinary footnote title (lane `preference` in
+   * `trimmed`) after the beliefs slot gives way and before any footnote is
+   * cut, so a full memory never starves the titles silently. Absent or empty:
+   * the render is what it was.
+   */
+  readonly preferences?: readonly string[];
+  /** LT3-P: a preference's body is clipped to this many bytes. Absent: `gistBytes`. */
+  readonly preferenceBytes?: number;
   readonly budgetBytes: number;
   readonly gistBytes: number;
   readonly titleBytes: number;
@@ -208,6 +227,8 @@ export interface RenderResult {
   readonly footnotes: string[];
   /** The belief ids the render carried, in order (lane E); empty when none. */
   readonly beliefs: string[];
+  /** LT3-P: the preference ids shown in full; empty when none. A degraded one is in `footnotes`. */
+  readonly preferences: string[];
   /** What the beliefs slot cost: its header, lines and blank line, in bytes; 0 when none. */
   readonly beliefBytes: number;
   readonly affectFlag: boolean;
@@ -265,10 +286,11 @@ function sentinelLine(
   affect: boolean,
   bytes: number,
   beliefs = 0,
+  preferences = 0,
 ): string {
-  // `beliefs=` only when the slot carried one (lane E): a turn without it ends
-  // on exactly the line it always did.
-  return `<!-- counterparts:recall/end surfaced=${surfaced} footnotes=${footnotes} affect=${affect ? 1 : 0}${beliefs > 0 ? ` beliefs=${beliefs}` : ""} bytes=${bytes} -->`;
+  // `beliefs=` only when the slot carried one (lane E), `preferences=` only
+  // when LT3-P showed one: a turn without them ends on exactly the line it always did.
+  return `<!-- counterparts:recall/end surfaced=${surfaced} footnotes=${footnotes} affect=${affect ? 1 : 0}${beliefs > 0 ? ` beliefs=${beliefs}` : ""}${preferences > 0 ? ` preferences=${preferences}` : ""} bytes=${bytes} -->`;
 }
 
 interface Composition {
@@ -285,6 +307,7 @@ function compose(
   footnotes: readonly string[],
   affect: boolean,
   beliefs: readonly BeliefLine[] = [],
+  preferences: readonly string[] = [],
 ): Composition {
   const lines: string[] = [openMarker(input.turn)];
   if (affect) lines.push(FRAMING.affect);
@@ -293,6 +316,14 @@ function compose(
     for (const id of surfaced) {
       const r = resolve(id);
       lines.push(`- ${label(r)}${clip(r.gist, input.gistBytes)}${after(r)}`);
+    }
+  }
+  // LT3-P: the owner's preferences in full, ids shown so they can be rated.
+  if (preferences.length > 0) {
+    lines.push("", FRAMING.preferencesHeader);
+    for (const id of preferences) {
+      const r = resolve(id);
+      lines.push(`- ${label(r)}${clip(r.body ?? r.gist, input.preferenceBytes ?? input.gistBytes)} [${id}]${after(r)}`);
     }
   }
   if (footnotes.length > 0) {
@@ -315,12 +346,12 @@ function compose(
   // Fixed point: the sentinel states the total byte count, and stating it changes
   // it. Two or three passes settle once the digit count stops moving.
   let total = byteLength(body) + 1;
-  let sentinel = sentinelLine(surfaced.length, footnotes.length, affect, total, beliefs.length);
+  let sentinel = sentinelLine(surfaced.length, footnotes.length, affect, total, beliefs.length, preferences.length);
   for (let i = 0; i < 5; i++) {
     const next = byteLength(body) + 1 + byteLength(sentinel);
     if (next === total) break;
     total = next;
-    sentinel = sentinelLine(surfaced.length, footnotes.length, affect, total, beliefs.length);
+    sentinel = sentinelLine(surfaced.length, footnotes.length, affect, total, beliefs.length, preferences.length);
   }
   const text = `${body}\n${sentinel}`;
   return { text, bytes: byteLength(text), sentinel, beliefBytes };
@@ -336,10 +367,11 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
   const surfaced = [...input.surfaced];
   const footnotes = [...input.footnotes];
   const beliefs = [...(input.beliefs ?? [])];
+  const preferences = [...(input.preferences ?? [])];
   let affect = input.affectFlag;
   const trimmed: TrimEvent[] = [];
 
-  if (surfaced.length === 0 && footnotes.length === 0 && beliefs.length === 0 && !affect) {
+  if (surfaced.length === 0 && footnotes.length === 0 && beliefs.length === 0 && preferences.length === 0 && !affect) {
     return {
       text: "",
       bytes: 0,
@@ -347,6 +379,7 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
       surfaced: [],
       footnotes: [],
       beliefs: [],
+      preferences: [],
       beliefBytes: 0,
       affectFlag: false,
       trimmed,
@@ -356,7 +389,7 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
   }
 
   for (;;) {
-    const c = compose(input, resolve, surfaced, footnotes, affect, beliefs);
+    const c = compose(input, resolve, surfaced, footnotes, affect, beliefs, preferences);
     if (c.bytes <= input.budgetBytes) {
       return {
         text: c.text,
@@ -365,6 +398,7 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
         surfaced,
         footnotes,
         beliefs: beliefs.map((b) => b.id),
+        preferences,
         beliefBytes: c.beliefBytes,
         affectFlag: affect,
         trimmed,
@@ -373,6 +407,14 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
       };
     }
     let cut = false;
+    // LT3-P: after the beliefs slot, before any footnote, a full preference
+    // gives way to its title, at the head of the footnotes (it was cued first).
+    if (beliefs.length === 0 && preferences.length > 0) {
+      const id = preferences.pop() as string;
+      footnotes.unshift(id);
+      trimmed.push({ lane: "preference", id });
+      continue;
+    }
     for (const lane of TRIM_ORDER) {
       if (lane === "belief" && beliefs.length > 0) {
         trimmed.push({ lane, id: beliefs.pop()?.id ?? null });
@@ -405,6 +447,7 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
         surfaced: [],
         footnotes: [],
         beliefs: [],
+        preferences: [],
         beliefBytes: 0,
         affectFlag: false,
         trimmed,

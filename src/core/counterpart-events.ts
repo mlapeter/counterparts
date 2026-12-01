@@ -986,6 +986,10 @@ export const RECALL_DECISION_FIELDS = [
   // shown, and the exempt owner preferences. Undefined, so left out of the
   // written row, otherwise. Added the way `arms` was.
   "lt3d",
+  // LT3-P (2026-12-01, `recall/prefs.ts`, an experiment): the owner preferences
+  // the turn cued, shown in full on "new", as titles on "old". Undefined, so
+  // left out of the written row, otherwise.
+  "lt3p",
 ] as const;
 
 export type SurfaceSetField = (typeof RECALL_DECISION_FIELDS)[number];
@@ -1168,6 +1172,8 @@ export function recallDecisionRecord(
     // LT3-D (2026-12-01, `recall/demote.ts`): what the hold reached, in both
     // arms. Undefined, so not written, on a turn with no arm for it.
     lt3d: d.lt3d,
+    // LT3-P (2026-12-01, `recall/prefs.ts`): the cued owner preferences, in both arms.
+    lt3p: d.lt3p,
   } satisfies Record<SurfaceSetField, unknown>;
   return surfaceSet;
 }
