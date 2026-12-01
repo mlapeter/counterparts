@@ -887,16 +887,57 @@ function redrawAfterRefusal($: EngineInterface): void {
 
 // ── the fox (fox.ts holds what it does and how each frame looks) ──
 
+/**
+ * An agent's loop status that is work: running a turn, or not started yet. Not `waiting` (held on background work
+ * it owns, a plan's approval, or its own agents, which count themselves): the engine counts a background shell
+ * alone as idle too, and a subagent left waiting on a dev server would keep him at work for good.
+ */
+const AGENT_WORKING: ReadonlySet<string> = new Set(['running', 'pending'])
+
+/**
+ * The agents running now, read from the engine and handed to the fox (`agents`): while any runs he is at work.
+ * The list, not the events, says which: the engine's own forks (compaction, memory) carry agent ids it lists not,
+ * and a reload starts with none heard. Read as an agent starts or ends, as one we did not count shows signs of
+ * life, and as the session's state changes.
+ */
+async function syncAgents($: EngineInterface): Promise<void> {
+  // Reads overlap (an agent's end, the session's state, a call): one that resolves after a newer one applied is stale.
+  const seq = ++agentReads.asked
+  const list = await $.agent.list()
+  if (seq < agentReads.applied) return
+  agentReads.applied = seq
+  await foxEvent($, 'agents', list.filter(a => AGENT_WORKING.has(a.status)).map(a => a.id))
+}
+
+/** List reads asked for, and the newest applied. */
+const agentReads = { asked: 0, applied: 0 }
+
+/**
+ * Loop ids a list read did not name (the engine's own forks, a workflow's agents): their requests and calls are
+ * not read for again. A later read that names one (a start, an end, the session's state) counts it as any other.
+ */
+const unlisted = new Set<string>()
+
+/** An agent's loop made a model request or a call: a sign of life for it, and a list read if it is not counted yet. */
+async function agentLife($: EngineInterface, id: string): Promise<void> {
+  const d = stage.director
+  if (d !== null && (d.agents.has(id) || d.quietAgents.has(id))) await foxEvent($, 'agentLife', [id])
+  else if (!unlisted.has(id)) {
+    await syncAgents($)
+    if (stage.director?.agents.has(id) !== true) unlisted.add(id)
+  }
+}
+
 function stopStage(): void {
   stage.gen += 1
   stage.live = false
 }
 
 /** Something real happened: the fox's moment for it plays now, if the stage is up (else the next drawing shows where it is). */
-async function foxEvent($: EngineInterface, ev: FoxEvent): Promise<void> {
+async function foxEvent($: EngineInterface, ev: FoxEvent, agents: readonly string[] = []): Promise<void> {
   const now = await $.clock.now()
   stage.director ??= newDirector(now)
-  if (!trigger(stage.director, ev, now)) return
+  if (!trigger(stage.director, ev, now, agents)) return
   if (stage.live) {
     stage.gen += 1
     const gen = stage.gen
@@ -1147,6 +1188,8 @@ export const register: Register = on => {
     // with the pane's own first drawing. One thing is read: where this folder
     // stands, so a session started in a paused folder says so at once.
     quiet(refreshStatus($))
+    // Agents already running (a reload mid-run): he is at work from the start.
+    quiet(syncAgents($))
     if (run.interactive) {
       // Where this folder stands, now and every few minutes.
       $.clock.after(0, () => quiet(refreshScope($)))
@@ -1226,8 +1269,9 @@ export const register: Register = on => {
       // Any call (any tool, a subagent's too) is the session working: the fox stays up while it runs.
       await foxEvent($, 'busy').catch(() => undefined)
       // A main-loop call means a turn is running, whether or not its start was heard here (a reload mid-turn);
-      // the fox takes it so only until a turn's end was heard (`turnCall` in fox.ts).
+      // the fox takes it so only until a turn's end was heard (`turnCall` in fox.ts). An agent's: it is alive.
       if (e.agentId === undefined) await foxEvent($, 'turnCall').catch(() => undefined)
+      else await agentLife($, e.agentId).catch(() => undefined)
       // The fox dreams while this session's dream runs.
       if (ours?.tool === 'dream') await foxEvent($, 'dream').catch(() => undefined)
       let ran: Awaited<ReturnType<typeof next>>
@@ -1237,6 +1281,8 @@ export const register: Register = on => {
         if (ours?.tool === 'dream') await foxEvent($, 'dreamEnd').catch(() => undefined)
         await foxEvent($, 'busyEnd').catch(() => undefined)
       }
+      // The Agent tool answered: a background agent has started (its own turn.start says so too).
+      if (name === 'Agent') await syncAgents($).catch(() => undefined)
       if (ran.deny !== undefined || ran.isError === true) return ran
       if (ours === null) return ran
       // Core's first-meeting tool ran: the fox says hello.
@@ -1265,18 +1311,30 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // Claude's turn, the main loop's only (a subagent's runs inside an Agent call, which keeps him busy anyway;
-  // and the hooks a spawn is nested in never hear its start): while it runs the fox is at work.
+  // Claude's turn: while it runs the fox is at work. An agent's turn (`e.agentId`, a subagent's, background or not,
+  // or a teammate's; every hook hears it, Claude Code 2.1.333) is read from the engine's list of agents: while any
+  // runs he works, after the main turn ended too (2026-12-01: he napped through background agents).
   on('turn.start', async ($, e, next) => {
-    if (e.agentId !== undefined) return next(e)
-    await foxEvent($, 'turn').catch(() => undefined)
+    if (e.agentId !== undefined) {
+      // a turn of its own is life: one gone quiet (its last turn's end heard, or expired) counts again
+      unlisted.delete(e.agentId)
+      await foxEvent($, 'agentLife', [e.agentId]).catch(() => undefined)
+      await syncAgents($).catch(() => undefined)
+    }
+    else await foxEvent($, 'turn').catch(() => undefined)
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // Each model request of the main loop's turn, as it begins and ends: a sign of life, so a turn that writes
-  // a long while without calling a tool stays at work. Passed through whole; nothing on screen changes for it.
+  // Each model request, as it begins and ends: a sign of life, so a turn that writes a long while without calling a
+  // tool stays at work; an agent's keeps that agent counted. Passed through whole; nothing on screen changes for it.
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId !== undefined) return yield* next(e)
+    if (e.agentId !== undefined) {
+      const id = e.agentId
+      await agentLife($, id).catch(() => undefined)
+      const r = yield* next(e)
+      await agentLife($, id).catch(() => undefined)
+      return r
+    }
     await foxEvent($, 'step').catch(() => undefined)
     const r = yield* next(e)
     await foxEvent($, 'step').catch(() => undefined)
@@ -1287,8 +1345,20 @@ export const register: Register = on => {
 
   // Its end, for any reason (an answer, an interrupt, a refusal, an error), whether or not its start was heard here.
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId !== undefined) return next(e)
+    if (e.agentId !== undefined) {
+      const done = await next(e)
+      await foxEvent($, 'agentEnd', [e.agentId]).catch(() => undefined)
+      await syncAgents($).catch(() => undefined)
+      return done
+    }
     await foxEvent($, 'turnEnd').catch(() => undefined)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // What the session is doing changed (busy while a turn or a background agent runs, idle once nothing does):
+  // the agents are read again, so an end heard nowhere else still ends work. Observe only.
+  on('session.state', async ($, e, next) => {
+    await syncAgents($).catch(() => undefined)
     return next(e)
   }).catch(($, e, next) => next(e))
 

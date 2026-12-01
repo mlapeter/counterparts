@@ -1683,7 +1683,8 @@ test('Claude’s turn: a prompt puts the fox to work at once (the alert face, th
   for (const reason of ['answer', 'aborted', 'error'] as const) {
     await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' }, wait: false })
     await settle(w)
-    await w.clock.advance(1000) // a blink first from mid-moment, from lying the get-up (under a second)
+    // a blink first from mid-moment, from lying the get-up (under a second); he looks up (the tilt, 1.8 s), a blink
+    await w.clock.advance(3000)
     await settle(w)
     expect((await onStage(w, ui)) === PERK).toBe(true)
     await startTurn($)
@@ -1714,6 +1715,112 @@ test('Claude’s turn: a prompt puts the fox to work at once (the alert face, th
     await settle(w)
     expect(stageBlits(w).slice(ended).some(b => 'cells' in b && LYING.includes(b.cells))).toBe(true)
   }
+  await ui.unmount()
+})
+
+test('the bug (Mike, 12-01): a background agent still working after the main turn ended keeps the fox at work, through a long answer with no call; when it ends he rests and lies down 45 s later', { timeoutMs: 20000 }, async ($, on) => {
+  const w = world(on, foxDetail('basic'))
+  on('tool.call', () => ({ result: 'ok', text: 'done' }))
+  await start($, w)
+  const ui = await mount($, w, 'terminal')
+  await w.clock.advance(20000)
+  await settle(w)
+  await $.prompt.submit({ text: 'launch an agent', origin: { kind: 'composer' }, wait: false })
+  await startTurn($)
+  // the Agent tool launches it in the background and answers at once; its loop's turn starts
+  w.agents = [{ id: 'agent-bg', status: 'running' }]
+  await $.tool.call({ tool: 'Agent', description: 'a task', prompt: 'go', run_in_background: true } as never)
+  await startTurn($, 'agent-bg')
+  await settle(w)
+  await endTurn($, 'answer')
+  await settle(w)
+  const from = stageBlits(w).length
+  // its calls, then three minutes of writing with no call (its model request only)
+  await $.tool.call({ tool: 'Bash', command: 'sleep 25', agentId: 'agent-bg' } as never)
+  await w.clock.advance(180000)
+  await settle(w)
+  const during = stageBlits(w).slice(from).map(b => ('cells' in b ? b.cells : ''))
+  expect(during.filter(c => c === PERK).length).toBeGreaterThan(20)
+  expect(during.some(c => NOT_AT_WORK.includes(c) || c === IDLE)).toBe(false)
+  // it ends: the list says completed, then its turn's end is heard
+  w.agents = [{ id: 'agent-bg', status: 'completed' }]
+  await endTurn($, 'answer', 'agent-bg')
+  await settle(w)
+  await w.clock.advance(3000)
+  await settle(w)
+  const ended = stageBlits(w).length
+  expect(stageBlits(w).slice(from).some(b => 'cells' in b && b.cells === IDLE)).toBe(true)
+  await w.clock.advance(40000)
+  await settle(w)
+  expect(stageBlits(w).slice(ended).some(b => 'cells' in b && LYING.includes(b.cells))).toBe(false)
+  await w.clock.advance(10000)
+  await settle(w)
+  expect(stageBlits(w).slice(ended).some(b => 'cells' in b && LYING.includes(b.cells))).toBe(true)
+  await ui.unmount()
+})
+
+test('agents read again as the session state changes: one already running at a reload puts him to work; the session going idle (an end heard nowhere else) rests him', { timeoutMs: 20000 }, async ($, on) => {
+  const w = world(on, foxDetail('basic'))
+  w.agents = [{ id: 'agent-x', status: 'running' }]
+  await start($, w)
+  const ui = await mount($, w, 'terminal')
+  await w.clock.advance(5000)
+  await settle(w)
+  expect(stageBlits(w).some(b => 'cells' in b && b.cells === PERK)).toBe(true)
+  // a teammate between turns waits on a message: not work
+  w.agents = [{ id: 'agent-x', status: 'completed' }, { id: 'mate', status: 'idle' }]
+  await $.session.state({ status: 'idle' } as never)
+  await settle(w)
+  await w.clock.advance(3000)
+  await settle(w)
+  expect((await onStage(w, ui)) === PERK).toBe(false)
+  await ui.unmount()
+})
+
+test('review of #888: an agent’s turn end rests him though the list still says running; a stale list read landing after a newer one is dropped; an agent only `waiting` is not work', { timeoutMs: 20000 }, async ($, on) => {
+  const w = world(on, foxDetail('basic'))
+  await start($, w)
+  const ui = await mount($, w, 'terminal')
+  await w.clock.advance(5000)
+  await settle(w)
+  w.agents = [{ id: 'agent-bg', status: 'running' }]
+  await startTurn($, 'agent-bg')
+  await w.clock.advance(60000)
+  await settle(w)
+  expect((await onStage(w, ui)) === IDLE).toBe(false)
+  // its turn ends; the engine's list has not caught up
+  await endTurn($, 'answer', 'agent-bg')
+  await settle(w)
+  await w.clock.advance(3000)
+  await settle(w)
+  expect(stageBlits(w).slice(-3).some(b => 'cells' in b && b.cells === IDLE)).toBe(true)
+  // a session.state read with the stale list: still resting
+  await $.session.state({ status: 'busy' } as never)
+  await settle(w)
+  await w.clock.advance(3000)
+  await settle(w)
+  const rested = stageBlits(w).length
+  // a slow read asked while another agent ran answers after a newer one that says none: dropped
+  w.agents = [{ id: 'agent-2', status: 'running' }]
+  w.agentListDelay = 2000
+  const slow = $.session.state({ status: 'busy' } as never)
+  await settle(w) // the slow read has asked
+  w.agents = []
+  await startTurn($, 'agent-fork') // another read, answered at once: none running
+  await settle(w)
+  await w.clock.advance(2500)
+  await slow
+  await settle(w)
+  await w.clock.advance(3000)
+  await settle(w)
+  expect(stageBlits(w).slice(rested).some(b => 'cells' in b && b.cells === PERK)).toBe(false)
+  // held on a background shell: `waiting` is not work
+  w.agents = [{ id: 'agent-3', status: 'waiting' }]
+  await $.session.state({ status: 'busy' } as never)
+  await settle(w)
+  await w.clock.advance(5000)
+  await settle(w)
+  expect(stageBlits(w).slice(rested).some(b => 'cells' in b && b.cells === PERK)).toBe(false)
   await ui.unmount()
 })
 
