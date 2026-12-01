@@ -76,7 +76,10 @@ memory, never in a `claude -p` run, a paused folder, or after you've typed).
   the text hooks add to the session, to find Counterparts' own markers; the name of each tool
   call, and for Counterparts' own the arguments and the result; when each of Claude's turns
   in the main session starts, takes a step and ends, so the fox is at work while a turn runs
-  (nothing of the turn's content).
+  (nothing of the turn's content); and, while background agents run, the session's list of
+  agents (each one's id and status), read when the session turns busy or idle and as their
+  calls show them at work, so the fox stays at work with a kit for each (nothing of what they
+  do).
 - **Runs.** No process, no command, no tool call. The one message above, and on a click a
   command put in your empty prompt box.
 - **Sends.** Nothing over the network.
