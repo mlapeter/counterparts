@@ -37,7 +37,7 @@
  * accessor, and an instrument reading the skeleton of a removed memory is how the
  * owner sees that something WAS here (constitution 16).
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { mkdirPrivate, storeNeedsTightening, tightenStore } from "./private.js";
 import { randomBytes } from "node:crypto";
@@ -61,7 +61,7 @@ import type { TraitInput, TraitRead, TraitRow, TraitSource } from "./traits.js";
 import { PARTIAL_RETURN_SOURCES, USE_TIER_WEIGHT, creditReturn, creditUse, partialSourceOf, sal } from "../physics/index.js";
 import type { CreditOutcome, ReturnOutcome, UseTier } from "../physics/index.js";
 import type { Db, Statement, WalFold } from "./db.js";
-import { foldWal, isLocked, wroteOn } from "./db.js";
+import { BUSY_TIMEOUT_MS, foldWal, isLocked, wroteOn } from "./db.js";
 import { StoreError } from "./errors.js";
 import { isObserver } from "../observer.js";
 import { isReaderHostRow } from "../reader-note.js";
@@ -84,6 +84,8 @@ import {
   deterministicSubjectKind,
   olderFirst,
   openOperational,
+  readIndexesMissing,
+  buildReadIndexes as buildReadIndexesIn,
   parseBuildLog,
   rowToPhysics,
   rowTombstoned,
@@ -154,6 +156,14 @@ import {
   heldExits,
   cacheAhead,
   coverPostings,
+  cacheVacuumDue,
+  cacheVacuumState,
+  vacuumCacheNow,
+  recordCacheVacuum,
+  recordCacheVacuumFailed,
+  recordCacheVacuumTried,
+  CACHE_VACUUM_MAX_BYTES,
+  CACHE_VACUUM_TRIED_META_KEY,
   heldEmbedder,
   openCache,
   postingsCovered,
@@ -171,7 +181,7 @@ import {
 import { STEMMER_VERSION } from "./stem.js";
 import { summarizeDay } from "../event-rollup.js";
 import type { RollupRow, RolledDay } from "../event-rollup.js";
-import type { EmbedderIdentity, EmbedderVerdict, Hit, LengthNorm, VectorRefusal } from "./cache.js";
+import type { CacheVacuumState, EmbedderIdentity, EmbedderVerdict, Hit, LengthNorm, VectorRefusal } from "./cache.js";
 import {
   occurredOnOf,
   saidByOf,
@@ -182,7 +192,7 @@ import {
   aboutMarkOf,
 } from "./marks.js";
 import type { SaidBy, MemoryStatus, AboutMark, AboutSetter } from "./marks.js";
-import { memoryWhere } from "./shapes.js";
+import { memoryWhere, notSourceCountSql } from "./shapes.js";
 import type {
   Embedder,
   StoreEvent,
@@ -510,6 +520,64 @@ export const REMOVAL_HOLD_MS = 24 * 60 * 60 * 1000;
 const HELD_HAVING =
   "COALESCE(MAX(CASE WHEN stage = 'held' THEN seq END), 0) > COALESCE(MAX(CASE WHEN stage = 'released' THEN seq END), 0)";
 
+/** What one `Store#vacuumCache` came to (L1 step 2, 2026-12-01). */
+export interface CacheVacuumReport {
+  /** `vacuumed`; `not-due` (today's is done, or too few rows moved); `cache-ahead`
+   *  (a newer build's file, never rewritten here); `low-disk` (under twice the
+   *  file free beside it or in the temporary directory); `too-large` (over
+   *  `CACHE_VACUUM_MAX_BYTES`); `busy` (another writer held the lock; no wait);
+   *  `failed` (anything else, named in `code`). The last three but `busy` count
+   *  as a failed day. */
+  readonly reason: "vacuumed" | "not-due" | "cache-ahead" | "low-disk" | "too-large" | "busy" | "failed";
+  readonly ms: number;
+  /** Embedding rows written since the last VACUUM, when read. */
+  readonly drift?: number;
+  readonly bytesBefore?: number;
+  readonly bytesAfter?: number;
+  /** The fold after it could not finish (a reader held the log); the next writer's close does. */
+  readonly foldBusy?: boolean;
+  /** False when the VACUUM landed and its mark did not: the next run does it again. */
+  readonly marked?: boolean;
+  readonly code?: string;
+}
+
+/** Box 2 `meta`: ids whose index write found box 3 locked, for the worker (`Store#reindexPending`). A JSON array. */
+export const INDEX_PENDING_META_KEY = "cacheIndexPending";
+/** At most this many wait; beyond it the oldest fall to the vector backfill (and a rebuild for their words). */
+const INDEX_PENDING_MAX = 1000;
+
+function parsePending(value: string | undefined): string[] {
+  if (value === undefined) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function withPending(list: readonly string[], id: string): string[] {
+  const next = list.filter((x) => x !== id);
+  next.push(id);
+  return next.slice(-INDEX_PENDING_MAX);
+}
+
+/** A thrown error's SQLite code (or name), for a skip's row. */
+function errorCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  if (typeof code === "string") return code;
+  return err instanceof Error ? err.name : "UNKNOWN";
+}
+
+/** A file's size in bytes, or null when it cannot be read. */
+function fileSize(path: string): number | null {
+  try {
+    return statSync(path).size;
+  } catch {
+    return null;
+  }
+}
+
 export const WRITE_METHODS = [
   "put",
   "putMany",
@@ -548,6 +616,10 @@ export const WRITE_METHODS = [
   "restemIndex",
   // The worker's covering index on the word index (LT1, 2026-10-30).
   "coverPostingsIndex",
+  // L1 step 2 (2026-12-01): the worker's read indexes on box 2, and its cache VACUUM.
+  "buildReadIndexes",
+  "vacuumCache",
+  "reindexPending",
   "embedOne",
   // v8 (2026-09-26, dreaming + consolidation).
   "replayReturn",
@@ -1797,7 +1869,7 @@ export class Store {
     // The head leaves box 3 as the successor enters it. Box 2 keeps the row,
     // the prose and the forwarding address — this is the INDEX, and the index
     // is the index of the live store (`cache.ts#deindexDoc`).
-    deindexDoc(this.cache, oldId);
+    this.deindexOne(oldId);
     this.emit("store.supersede", oldId, { successor: newId, reason });
     return newId;
   }
@@ -1817,7 +1889,7 @@ export class Store {
     // chain are untouched. An archived row was never deliverable — `activate`
     // discards the hit — and while it stayed indexed it went on voting on
     // rarity against a live denominator (`cache.ts#deindexDoc`, I13).
-    deindexDoc(this.cache, id);
+    this.deindexOne(id);
     this.emit("store.archive", id, { reason });
   }
 
@@ -2325,7 +2397,7 @@ export class Store {
       carryWriteFacts(this.ops, oldId, successorId);
       if (opts.carryReturns === true) this.copyReturnsRaw(oldId, successorId);
     });
-    deindexDoc(this.cache, oldId);
+    this.deindexOne(oldId);
     this.emit("store.supersede", oldId, { successor: successorId, reason });
   }
 
@@ -4757,6 +4829,11 @@ export class Store {
     return memoryReads.bornSchemaIds(this);
   }
 
+  /** Every schema row's id, in id order, through the partial `memories_schema` when the store has it (`reads-memories.ts#schemaIds`). */
+  schemaIds(): string[] {
+    return memoryReads.schemaIds(this);
+  }
+
   list(filter: MemoryFilter = {}): string[] {
     const { clause, args } = memoryWhere(filter);
     const sql = `SELECT id FROM memories ${clause} ORDER BY id`;
@@ -4840,6 +4917,7 @@ export class Store {
    * build an array of every id to take its length.
    */
   countMemories(filter: MemoryFilter = {}): number {
+    if (filter.notSource !== undefined) return this.ops.get<{ n: number }>(...notSourceCountSql(filter))?.n ?? 0;
     const { clause, args } = memoryWhere(filter);
     const sql = `SELECT COUNT(*) AS n FROM memories ${clause}`;
     return this.ops.get<{ n: number }>(sql, ...args)?.n ?? 0;
@@ -6025,6 +6103,139 @@ export class Store {
     return { built: true, ms: Math.round(performance.now() - started) };
   }
 
+  /**
+   * THE WORKER'S READ INDEXES (L1 step 2, 2026-12-01; `operational.ts#READ_INDEX_DDL`):
+   * once, on a store at this version that lacks them — each is a full read of
+   * `memories`, which a hook must not pay. A no-op when they are there.
+   */
+  buildReadIndexes(): { built: string[]; ms: number } {
+    this.assertWritable("buildReadIndexes");
+    if (readIndexesMissing(this.ops).length === 0) return { built: [], ms: 0 };
+    const started = performance.now();
+    const built = buildReadIndexesIn(this.ops);
+    return { built, ms: built.length === 0 ? 0 : Math.round(performance.now() - started) };
+  }
+
+  /**
+   * THE WORKER'S CACHE VACUUM (L1 step 2, 2026-12-01; `cache.ts#vacuumCacheNow`):
+   * box 3 only, at most once a local day and only once it has drifted
+   * (`cacheVacuumDue`). Never throws. A lock it cannot get is `busy` and the next
+   * run tries again (it costs nothing: no wait). Anything else that stops it — a
+   * full disk, a file over `CACHE_VACUUM_MAX_BYTES`, too little room — is counted
+   * as a failed day (`vacuumFailures`, for `doctor`) and waits for tomorrow,
+   * because the attempt day is recorded first. A cache from a newer build is
+   * never touched. The log is folded after, on the failure path too (`foldWal`,
+   * PASSIVE when a reader holds it).
+   *
+   * `free` and `tempFree` are the bytes free beside the cache and in SQLite's
+   * temporary directory, when the caller knows: a VACUUM builds a whole copy in
+   * the temporary directory and then writes it through the log beside the cache,
+   * so under twice the file's size on either it does not start.
+   */
+  vacuumCache(today: string, opts: { free?: number; tempFree?: number; force?: boolean } = {}): CacheVacuumReport {
+    this.assertWritable("vacuumCache");
+    if (cacheAhead(this.cache) !== null) return { reason: "cache-ahead", ms: 0 };
+    let state: CacheVacuumState;
+    try {
+      state = cacheVacuumState(this.cache);
+    } catch (err) {
+      return { reason: "failed", ms: 0, code: errorCode(err) };
+    }
+    if (opts.force !== true && !cacheVacuumDue(state, today)) return { reason: "not-due", ms: 0, drift: state.drift };
+    const failures = (state.failures ?? 0) + 1;
+    // A skip that will still be true tomorrow is asked once a day. `low-disk` is
+    // a failed day (`doctor` says so after three: the owner can free space);
+    // `too-large` is NOT counted — nothing the owner does fixes it, so an amber
+    // line would only nag. It is recorded as the reason, and `doctor` is silent.
+    const skipFor = (reason: "low-disk" | "too-large", code: string, bytes: number): CacheVacuumReport => {
+      try {
+        recordCacheVacuumTried(this.cache, today);
+        recordCacheVacuumFailed(this.cache, reason === "too-large" ? (state.failures ?? 0) : failures, code);
+      } catch {
+        /* unrecorded: asked again at the next run, which is all it costs */
+      }
+      return { reason, ms: 0, drift: state.drift, bytesBefore: bytes, code };
+    };
+    const before = fileSize(this.cache.path);
+    if (before !== null && before > CACHE_VACUUM_MAX_BYTES) return skipFor("too-large", "TOO_LARGE", before);
+    if (before !== null && ((opts.free !== undefined && opts.free < 2 * before) || (opts.tempFree !== undefined && opts.tempFree < 2 * before))) {
+      return skipFor("low-disk", "LOW_DISK", before);
+    }
+    const started = performance.now();
+    let failure: CacheVacuumReport | null = null;
+    try {
+      // NO WAIT FOR THE LOCK: a hook mid-write is busy for milliseconds, and a
+      // worker that queued behind it would then hold the lock for the whole
+      // rewrite while the next write waited on it. A busy cache is the next run's.
+      this.cache.exec("PRAGMA busy_timeout = 0");
+      recordCacheVacuumTried(this.cache, today);
+      vacuumCacheNow(this.cache);
+    } catch (err) {
+      const ms = Math.round(performance.now() - started);
+      failure = { reason: isLocked(err) ? "busy" : "failed", ms, code: errorCode(err), drift: state.drift };
+      if (failure.reason === "busy") {
+        // BUSY is the next run's, not tomorrow's: take back the attempt day this
+        // run may have written before the VACUUM found the lock taken. Still
+        // with no wait; if that is locked too, the attempt day stands.
+        try {
+          if (state.triedDay === null || state.triedDay === undefined) this.cache.run("DELETE FROM cache_meta WHERE key = ?", CACHE_VACUUM_TRIED_META_KEY);
+          else this.cache.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", CACHE_VACUUM_TRIED_META_KEY, state.triedDay);
+        } catch {
+          /* locked: tomorrow tries */
+        }
+      }
+    } finally {
+      try {
+        this.cache.exec(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)}`);
+      } catch {
+        /* a closed handle has no timeout to restore */
+      }
+    }
+    if (failure !== null) {
+      if (failure.reason === "failed") {
+        try {
+          recordCacheVacuumFailed(this.cache, failures, failure.code ?? "UNKNOWN");
+        } catch {
+          /* the attempt day stands; the count waits for the next failure */
+        }
+      }
+      // A failed VACUUM rolls back, but what it wrote to the log stays until a fold.
+      const fold = foldWal(this.cache);
+      this.emit("cache.vacuum.failed", undefined, { reason: failure.reason, code: failure.code ?? null, foldBusy: fold.busy });
+      return { ...failure, foldBusy: fold.busy };
+    }
+    // The marks with the ordinary wait: a VACUUM that landed is not undone by a
+    // mark that could not be written, only done again by tomorrow's run.
+    let marked = true;
+    try {
+      recordCacheVacuum(this.cache, today);
+    } catch {
+      marked = false;
+    }
+    const fold = foldWal(this.cache);
+    const ms = Math.round(performance.now() - started);
+    const after = fileSize(this.cache.path);
+    this.emit("cache.vacuum", undefined, { ms, drift: state.drift, before, after, foldBusy: fold.busy, marked });
+    return {
+      reason: "vacuumed",
+      ms,
+      drift: state.drift,
+      ...(before === null ? {} : { bytesBefore: before }),
+      ...(after === null ? {} : { bytesAfter: after }),
+      foldBusy: fold.busy,
+      ...(marked ? {} : { marked: false }),
+    };
+  }
+
+  /** When box 3 was last vacuumed (a local day, or null) and the vector rows written since (`cacheVacuumState`), for `doctor`. */
+  cacheVacuumState(): CacheVacuumState | null {
+    try {
+      return cacheVacuumState(this.cache);
+    } catch {
+      return null;
+    }
+  }
+
   nearestTo(vec: readonly number[], limit = 10, opts: { minStrength?: number } = {}): Hit[] {
     // A held mismatch ranks nothing: the rows are another model's, and a
     // cosine across two models is a number that means nothing (§2.15). A cache
@@ -6464,7 +6675,109 @@ export class Store {
    * `remove` flow and `expandHandle`'s exact-title match all read the lexical
    * index, and none of them is a recall candidate path.
    */
+  /**
+   * BOX 3 IS LAG, NEVER A LOST WRITE (L1 step 2 review, 2026-12-01). Every
+   * caller of this has already committed the row in box 2, so a throw here
+   * reached the caller as a failed write of a memory that WAS saved — and a
+   * model retrying a `remember` made a duplicate. The cache's writer lock can be
+   * held past the 5 s busy timeout (the worker's VACUUM holds it for the whole
+   * rewrite; a slow disk makes that longer), so a locked cache is now treated as
+   * the cache being behind: the id goes on the pending list in box 2's `meta`
+   * (`INDEX_PENDING_META_KEY`), and the worker indexes it (`reindexPending`,
+   * runner step 0b) — words, vector and neighbours, as this would have. Any
+   * other failure still throws, as before.
+   */
   private indexOne(doc: ProseDoc): void {
+    try {
+      this.indexOneNow(doc);
+    } catch (err) {
+      if (!isLocked(err)) throw err;
+      this.deferIndex(doc.id, errorCode(err));
+    }
+  }
+
+  /** Put an id on the pending list (bounded; the oldest fall off to the vector backfill and the next rebuild). Never throws. */
+  private deferIndex(id: string, code: string): void {
+    try {
+      this.updateMeta(INDEX_PENDING_META_KEY, (current) => JSON.stringify(withPending(parsePending(current), id)));
+    } catch {
+      /* box 2 refused too: the vector backfill still reaches the row's vector */
+    }
+    this.emit("cache.index.deferred", id, { code });
+  }
+
+  /** The ids whose index write found the cache locked and waits for the worker (`indexOne`). */
+  pendingIndexIds(): string[] {
+    return parsePending(this.getMeta(INDEX_PENDING_META_KEY));
+  }
+
+  /**
+   * THE SAME FOR A REMOVAL FROM THE INDEX (archive, supersede): box 2 has
+   * committed, so a locked cache puts the id on the same pending list, and the
+   * worker brings box 3 in line with what the row IS by then (`reindexPending`).
+   */
+  private deindexOne(id: string): void {
+    try {
+      deindexDoc(this.cache, id);
+    } catch (err) {
+      if (!isLocked(err)) throw err;
+      this.deferIndex(id, errorCode(err));
+    }
+  }
+
+  /**
+   * THE WORKER'S CATCH-UP OF DEFERRED INDEX WRITES (`indexOne`, `deindexOne`).
+   * The list holds ids whose box 3 entry may be stale, not what to do with
+   * them: each is brought in line with its row AS IT STANDS NOW. A live,
+   * readable row is indexed (words, vector, neighbours); an archived or
+   * superseded one is taken out of the word index (as `archive` would have); a
+   * removed or vanished one just leaves. An id whose cache is still locked, or
+   * whose index write fails, stays on the list for the next run and the rest go
+   * on (`failed` counts them).
+   */
+  reindexPending(): { indexed: number; deindexed: number; failed: number; left: number } {
+    this.assertWritable("reindexPending");
+    const pending = this.pendingIndexIds();
+    if (pending.length === 0) return { indexed: 0, deindexed: 0, failed: 0, left: 0 };
+    const done = new Set<string>();
+    let indexed = 0;
+    let deindexed = 0;
+    let failed = 0;
+    for (const id of pending) {
+      try {
+        const row = this.isDenied(id) ? undefined : this.row(id);
+        if (row === undefined) {
+          done.add(id);
+          continue;
+        }
+        if (row.archived === 1 || row.superseded_by !== null) {
+          deindexDoc(this.cache, id);
+          done.add(id);
+          deindexed += 1;
+          continue;
+        }
+        let doc: ProseDoc;
+        try {
+          doc = this.readProse(id);
+        } catch {
+          done.add(id);
+          continue;
+        }
+        this.indexOneNow(doc);
+        done.add(id);
+        indexed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    const left = this.updateMeta(INDEX_PENDING_META_KEY, (current) => {
+      const rest = parsePending(current).filter((id) => !done.has(id));
+      return rest.length === 0 ? null : JSON.stringify(rest);
+    });
+    return { indexed, deindexed, failed, left: left === null || left === undefined ? 0 : parsePending(left).length };
+  }
+
+  private indexOneNow(doc: ProseDoc): void {
     const text = indexText(doc);
     const vec = this.embed && !noVector(doc.type, doc.meta["role"]) ? this.embed(text) : null;
     if (vec === null) {

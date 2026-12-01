@@ -1954,6 +1954,63 @@ function copyBeforeMigrating(path: string, found: string, opts: OpenOperationalO
  * Indexes over columns that `ADDED_COLUMNS` may have just added, so they run
  * AFTER it: on a v6 store `event_date` does not exist while `DDL` runs.
  */
+/**
+ * THE READ INDEXES (L1 step 2, 2026-12-01). Two partial indexes over the rows
+ * a per-prompt read needs, so that no prompt walks every row of `memories`:
+ *
+ *   - `memories_schema`: `Schemas` lists its rows at every open
+ *     (`Store#schemaIds`, ~1,200 of ~14k rows). Partial, not `(type, id)`: a
+ *     full index on `type` flips the planner for `type = 'memory'` reads (88%
+ *     of rows) onto a worse plan, in this build and in older ones (measured in
+ *     the step 2 design check).
+ *   - `memories_told`: recall's lived count is the live count minus the told
+ *     rows (`Store#countMemories` with `notSource`), and `source` is in no
+ *     other index.
+ *
+ * NOT A FORMAT CHANGE, and no version moves. An older build never names them:
+ * SQLite maintains them on its writes and its planner may use them, and its
+ * `ensureCurrentTables` checks tables and triggers only. A store without them
+ * (an observer, a read-only open, a store the worker has not reached) plans as
+ * it did before, so nothing may say `INDEXED BY` either name. Keyed on their
+ * NAMES in `sqlite_master` (`readIndexesMissing`), so a later change to their
+ * columns or predicate needs a new name.
+ */
+export const READ_INDEX_DDL: readonly string[] = [
+  `CREATE INDEX IF NOT EXISTS memories_schema ON memories (id) WHERE type = 'schema'`,
+  `CREATE INDEX IF NOT EXISTS memories_told ON memories (archived, type) WHERE source = 'told'`,
+];
+
+/** The read indexes' names, read off `READ_INDEX_DDL`. */
+export const READ_INDEXES: readonly string[] = READ_INDEX_DDL.map((sql) => {
+  const m = /CREATE INDEX IF NOT EXISTS (\w+)/.exec(sql);
+  if (m === null) throw new Error(`READ_INDEX_DDL: no index name in ${sql}`);
+  return m[1] as string;
+});
+
+/** The read indexes this file does not have yet, by name. */
+export function readIndexesMissing(db: Db): string[] {
+  const have = new Set(
+    db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'memories'").map((r) => r.name),
+  );
+  return READ_INDEXES.filter((n) => !have.has(n));
+}
+
+/**
+ * Build the read indexes a store already at this version lacks, in one
+ * transaction (the worker's, `Store#buildReadIndexes`): each is a full read of
+ * `memories`, which a hook must not pay. The names built, none when another
+ * process built them while this one waited for the lock.
+ */
+export function buildReadIndexes(db: Db): string[] {
+  return db.transaction(() => {
+    const missing = readIndexesMissing(db);
+    for (const sql of READ_INDEX_DDL) {
+      if (missing.some((n) => sql.includes(` ${n} `))) db.exec(sql);
+    }
+    return missing;
+  });
+}
+
 export const DDL_AFTER_COLUMNS: readonly string[] = [
   // v7: `Store.datedMemories` without a scan (prospective/INTERFACE-GAPS §2).
   // Partial, because almost no memory carries one.
@@ -2034,6 +2091,11 @@ export const DDL_AFTER_COLUMNS: readonly string[] = [
   // carry either.
   `CREATE INDEX IF NOT EXISTS memories_subject_kind ON memories (subject_kind) WHERE subject_kind IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS memories_birth_route ON memories (birth_route) WHERE birth_route IS NOT NULL`,
+  // L1 step 2 (2026-12-01): the two per-prompt reads that still walked every
+  // row of `memories` (`READ_INDEXES` below). No version of their own: a store
+  // already at v15 gains them from the worker (`Store#buildReadIndexes`), and
+  // the next batched migration and every fresh store from these lines.
+  ...READ_INDEX_DDL,
 ];
 
 /** Every trigger `DDL_AFTER_COLUMNS` creates, read off the statements (`ensureCurrentTables`). */

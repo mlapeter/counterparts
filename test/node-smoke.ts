@@ -46,6 +46,8 @@ import { Counterpart } from "../src/core/counterpart.js";
 import { nightRunWords } from "../src/core/dream/index.js";
 import { openDb } from "../src/core/store/db.js";
 import { Store } from "../src/core/store/index.js";
+import { SCHEMA_IDS_SQL } from "../src/core/store/reads-memories.js";
+import { notSourceCountSql } from "../src/core/store/shapes.js";
 
 // THE GUARD, ARMED HERE rather than trusted to the caller's shell: Node has no
 // `test/preload.ts`, so this is what keeps a forgotten path from reaching a real
@@ -208,6 +210,38 @@ describe("under Node", () => {
       assert.deepEqual(again.schemaVersions(), versions);
     } finally {
       again.close();
+    }
+  });
+
+  test("the read indexes plan under node:sqlite as under bun (L1 step 2): schemaIds and the told count, same answers", () => {
+    const s = Store.open({ dir: join(work, "read-indexes") });
+    try {
+      type Ops = { all<T>(sql: string, ...a: unknown[]): T[]; get<T>(sql: string, ...a: unknown[]): T | undefined; run(sql: string, ...a: unknown[]): void };
+      const ops = (s as unknown as { ops: Ops }).ops;
+      for (let i = 0; i < 30; i++) s.put({ type: "memory", kind: "fact", body: `lived ${String(i)}` });
+      for (let i = 0; i < 4; i++) s.put({ type: "schema", kind: "person", title: `P${String(i)}`, body: `card ${String(i)}`, meta: { role: "entity", name: `P${String(i)}`, aliases: [] } });
+      ops.run("UPDATE memories SET source = 'told' WHERE body LIKE 'lived 2%'");
+      ops.run("UPDATE memories SET source = NULL WHERE body LIKE 'lived 1%'");
+      const plan = (sql: string, ...a: unknown[]): string =>
+        ops.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...a).map((r) => r.detail).join(" | ");
+      const version = ops.get<{ v: string }>("SELECT sqlite_version() AS v")?.v;
+      const schemaPlan = plan(SCHEMA_IDS_SQL);
+      assert.ok(schemaPlan.includes("memories_schema"), `sqlite ${String(version)}: ${schemaPlan}`);
+      const [sql, ...args] = notSourceCountSql({ archived: false, notSource: "told" });
+      const countPlan = plan(sql, ...args);
+      assert.ok(countPlan.includes("COVERING INDEX memories_told"), `sqlite ${String(version)}: ${countPlan}`);
+      assert.deepEqual(s.schemaIds(), s.list({ type: "schema" }));
+      const walked = ops.get<{ n: number }>("SELECT COUNT(*) AS n FROM memories WHERE archived = 0 AND (source IS NULL OR source != 'told')")?.n;
+      assert.equal(s.countMemories({ archived: false, notSource: "told" }), walked);
+      // The bound read an older build runs: the walk's rows through one cached statement, either type in turn.
+      const byType = (type: string): string[] =>
+        ops.all<{ id: string; type: string }>("SELECT id, type FROM memories").filter((r) => r.type === type).map((r) => r.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      for (const type of ["schema", "memory", "schema"] as const) assert.deepEqual(s.list({ type }), byType(type));
+      // And the cache VACUUM runs under node:sqlite (one that failed here would leave no mark and retry every boundary).
+      assert.equal(s.vacuumCache("2026-12-01").reason, "vacuumed");
+      assert.equal(s.vacuumCache("2026-12-01").reason, "not-due");
+    } finally {
+      s.close();
     }
   });
 
