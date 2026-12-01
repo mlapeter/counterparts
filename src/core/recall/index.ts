@@ -930,7 +930,7 @@ export class Recall {
       if (!preference.has(id)) {
         let p = true; // unreadable: err toward exempting
         try {
-          p = ownerPreference(this.store.row(id));
+          p = ownerPreference(this.store.row(id), this.store.tagsOf(id).map((t) => t.tag));
         } catch {
           p = true;
         }

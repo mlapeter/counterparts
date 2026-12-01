@@ -226,9 +226,10 @@ the LT3 second read's concern 10), against about 24% for footnotes overall. Habi
 twice; the larger group rated 1 again and again was not covered.
 
 **The rule.** On an ambient turn, a memory rated 0 or 1 in the `footnotes` lane in 2+ distinct earlier sessions
-(not this one), with no 2-3 rating in any lane inside the last 14 lived days, and whose newest such rating is under
-7 lived days old, is eligible. Owner rulings and standing preferences are exempt (`demote.ts#ownerPreference`:
-`said_by` owner, or `about` owner or us). The loud tier and deliberate `recall` are untouched.
+(not this one) inside the last 14 lived days, with no 2-3 rating in any lane inside the last 30, and whose newest
+0-1 is under 7 lived days old, is eligible. Owner rulings and standing preferences are exempt
+(`demote.ts#ownerPreference`: `said_by` owner, or `about` owner or us, or a tag that reads as a ruling, preference
+or feedback). The loud tier and deliberate `recall` are untouched.
 
 **The arms.** `lt3d-demote` in `recall/arms.ts`, 2026-12-01 to 2026-12-21, on a store with `"sessionArms": true`.
 Old = shown as today; new = held back (verdict `held`; its quiet slot goes to the next candidate). Both arms write
@@ -237,11 +238,15 @@ OQ4, a turn with no arm for it (not opted in, or past the end date) runs today's
 OQ4's, so about a quarter of sessions fall in each pairing, and every row carries both arms: the read can
 cross-tabulate, but a week's cells are thin, so read each change by its own arm first.
 
-**Size, on a 12-01 copy of the store (lived days 41-71 of ratings).** Without the exemption, 172 memories were
-eligible on lived day 71 (508 at some point in the month); 91 of the 172 were said by the owner. The exemption takes
-106 of them, leaving 66 held. Footnote ratings given while a memory would have been eligible: 285, 13% useful;
-those the exemption leaves eligible: 83, 16% useful. The control arm will see roughly half of that in a week, so the
-held picks' ratings are a small n: read them as a check that nothing useful is being lost, not as a measurement.
+**Size, on a 12-01 copy of the store (lived days 41-71 of ratings).** Without the exemption, 141 memories were
+eligible on lived day 71 (462 at some point in the month); 68 of the 141 were said by the owner. The exemption takes
+83 of them, leaving 58 held. Footnote ratings given while a memory would have been eligible, from the rows before
+each: exempt ones 189, 11% useful; the ones left to hold 78, 15% useful (the replay's 8% was over more history).
+The control arm will see roughly a quarter of the latter in a week, so the held picks' ratings are a small n: read
+them as a check that nothing useful is being lost, not as a measurement.
+
+**What the exemption misses:** a ruling the counterpart wrote down as its own work note (`said_by` self, `about`
+work, no such tag). No field marks it.
 
 **Check, one week after the release carrying it.**
 - `counterparts probe-oq4`, the "LT3-D hold by arm" table: per arm, sessions, turns, footnotes per turn, the footnote

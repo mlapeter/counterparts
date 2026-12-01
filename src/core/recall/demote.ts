@@ -9,14 +9,16 @@
  * group rated 1 again and again is not covered.
  *
  * THE RULE. On an ambient (per-prompt) turn, a memory is ELIGIBLE when, in
- * the `recall.rated` rows inside the last `LT3D_WINDOW_DAYS` lived days:
+ * the `recall.rated` rows:
  *
  *   - it was rated in the `footnotes` lane in at least `LT3D_MIN_SESSIONS`
- *     distinct sessions OTHER than this one (footnote ratings only: never
- *     `drewOn`, use credits, opens, or a loud, pointer, asked or opened
- *     rating, so nothing the hold changes can qualify a memory by itself);
- *   - no rating of it, in ANY lane and any session, this one included, is
- *     2 or 3 (a later 2-3 clears it at once, the conservative direction);
+ *     distinct sessions OTHER than this one inside the last
+ *     `LT3D_WINDOW_DAYS` lived days (footnote ratings only: never `drewOn`,
+ *     use credits, opens, or a loud, pointer, asked or opened rating, so
+ *     nothing the hold changes can qualify a memory by itself);
+ *   - no rating of it inside the last `LT3D_CLEAR_DAYS` lived days (what the
+ *     store keeps), in ANY lane and any session, this one included, is 2 or
+ *     3 (a later 2-3 clears it at once, the conservative direction);
  *   - the newest of those footnote ratings is less than `LT3D_HOLD_DAYS`
  *     lived days old: the hold LAPSES by itself, and the memory comes back.
  *
@@ -88,20 +90,38 @@ interface Note {
  *
  *   - `said_by` is `owner` (v12: the owner said it), whatever it is about; or
  *   - `about` is `owner` or `us` (v9: about Mike, or about how we work),
- *     whoever said it — an older preference may predate `said_by`.
+ *     whoever said it — an older preference may predate `said_by`; or
+ *   - a tag reads as a ruling or preference (`PREFERENCE_TAG`).
+ *
+ * What it misses: a ruling the counterpart wrote down as its own work note
+ * (`said_by` self, `about` work, no such tag) — no field says what it is.
  *
  * On the 12-01 store copy this exempts every "Mike: …" preference sampled
  * (the no-quote-blocks one is `said_by` owner, `about` us). What it leaves
  * eligible is mostly the counterpart's own work notes and chapters.
  */
-export function ownerPreference(row: { readonly said_by?: string | null; readonly about?: string | null } | undefined): boolean {
+export function ownerPreference(
+  row: { readonly said_by?: string | null; readonly about?: string | null } | undefined,
+  tags: readonly string[] = [],
+): boolean {
+  if (tags.some((t) => PREFERENCE_TAG.test(t))) return true;
   if (row === undefined) return false;
   return row.said_by === "owner" || row.about === "owner" || row.about === "us";
 }
 
+/**
+ * A free-text tag that says the memory is a ruling, a preference or how we
+ * work (`memory_tags`, the writer's own words: "feedback", "rulings", "mike
+ * ruling", "standing preferences", "how we work", "style guide", …). Not a
+ * marker anyone keeps on purpose, so it only ever ADDS exemptions. "rules"
+ * alone is left out: on the 12-01 copy it named a subreddit's rule and a
+ * benchmark's, not Mike's.
+ */
+export const PREFERENCE_TAG = /\b(feedback|rulings?|preferences?|standing|how (we|i|mike) works?|how-i-work|style guide|house rules)\b/i;
+
 /** The rating rows inside the window ending on `day`, reduced, oldest first. */
 export function holdRows(store: Pick<Store, "eventLog">, day: number, t: RecallTunables): Note {
-  const since = day - t.LT3D_WINDOW_DAYS + 1;
+  const since = day - Math.max(t.LT3D_WINDOW_DAYS, t.LT3D_CLEAR_DAYS) + 1;
   const rows: HoldRow[] = [];
   let through = 0;
   for (const row of store.eventLog({ name: RATED_EVENT_NAME, sinceDay: since, order: "desc", limit: HABITUATION_ROWS_MAX }).reverse()) {
@@ -137,13 +157,14 @@ export function holdRows(store: Pick<Store, "eventLog">, day: number, t: RecallT
  */
 export function heldFrom(rows: readonly HoldRow[], day: number, session: string, t: RecallTunables): Set<string> {
   const since = day - t.LT3D_WINDOW_DAYS + 1;
+  const clearSince = day - t.LT3D_CLEAR_DAYS + 1;
   const sessions = new Map<string, Set<string>>();
   const newest = new Map<string, number>();
   const cleared = new Set<string>();
   for (const r of rows) {
-    if (r.day < since || r.day > day) continue;
-    for (const id of r.useful) cleared.add(id);
-    if (r.session === session) continue;
+    if (r.day > day) continue;
+    if (r.day >= clearSince) for (const id of r.useful) cleared.add(id);
+    if (r.day < since || r.session === session) continue;
     for (const id of r.quiet) {
       const s = sessions.get(id) ?? new Set<string>();
       s.add(r.session);

@@ -2139,11 +2139,18 @@ the header actually rendered.
   rating never qualifies a memory, but a 2-3 in any of them clears it. The turn's own session never counts toward
   the two (a session can rate mid-way). The note is habituation's pattern under its own key, so habituation's note
   keeps its shape; the prompt path writes it when it had to rebuild, and `rateShown` refreshes it only when one
-  exists, so a store that never ran the arm pays nothing.
+  exists, so a store that never ran the arm pays nothing. (Habituation never writes on the prompt path; this does,
+  once per new rating row, and a failed write only means the rows are read again next turn.)
+- **Two windows.** 0-1s count toward the sessions over 14 lived days (habituation's); a 2-3 clears over 30, what
+  the store keeps, because Mike was told "never rated 2-3": on the 12-01 copy 33 of 174 eligible memories on day
+  71 had a 2-3 only 15-30 days back.
 - **The exemption has no clean marker.** There is no ruling or preference kind, meta key or flag, and `protected`
   is 0 on every memory the hold would reach. `ownerPreference` errs toward exempting: `said_by` owner (any
-  `about`), or `about` owner or us (anyone said it). On the 12-01 copy it takes 106 of 172 eligible memories;
-  titles of the 66 left are mostly the counterpart's own work notes. LT3-P is to read the same function.
+  `about`), or `about` owner or us (anyone said it), or a free-text tag that reads as a ruling, preference or
+  feedback (`PREFERENCE_TAG`; tags only add exemptions, never remove one). On the 12-01 copy it takes 83 of 141
+  eligible memories on day 71. What it misses: a ruling the counterpart wrote down as its own work note
+  (`said_by` self, `about` work, no such tag). LT3-P is to read the same function.
 - **The lapse is a safety promise.** Re-shown, rated-badly memories don't recover with time in the replay (13%,
   13%, 8% useful by days since the last rating), so 7 lived days is the longest a memory waits for a re-test, not
-  a fitted number. On the copy, 7 and 14 held nearly the same set (172 and 180).
+  a fitted number. On the copy, a 7- and a 14-day lapse held nearly the same set (172 and 180, before the
+  exemption and the 30-day clear).

@@ -297,11 +297,16 @@ export interface RecallTunables {
   // nothing logged), or delete the arm, or revert the PR.
   /** The switch. Off: no turn reads the hold, holds or logs anything. */
   LT3D_HOLD: boolean;
-  /** How far back, in lived days (today included), a rating counts. Why 14:
-   *  habituation's window and the same bounded read of the rating rows; the
-   *  live store keeps 30 days, and the 12-01 copy held about the same set at
-   *  30 (225 vs 172 on lived day 71, before the exemption). CAL. */
+  /** How far back, in lived days (today included), a 0-1 footnote rating
+   *  counts toward the sessions. Why 14: habituation's window; at 30 the
+   *  12-01 copy held a third more (225 vs 172 on lived day 71, before the
+   *  exemption) on older evidence. CAL. */
   LT3D_WINDOW_DAYS: number;
+  /** How far back a 2-3 rating, any lane, clears (so never qualifies) a
+   *  memory. Why 30: what the store keeps of per-turn rows (Mike was told
+   *  "never rated 2-3"); on the 12-01 copy 33 of 174 eligible on day 71 had
+   *  a 2-3 only 15-30 lived days back. */
+  LT3D_CLEAR_DAYS: number;
   /** Rated (0 or 1, footnotes lane) in at least this many distinct earlier
    *  sessions. Why 2: the evidence's own cut (concern 10, n=675). */
   LT3D_MIN_SESSIONS: number;
@@ -852,6 +857,7 @@ export const TUNABLES: RecallTunables = {
   // LT3-D, 2026-12-01: an experiment, Mike's store only (`demote.ts`).
   LT3D_HOLD: true,
   LT3D_WINDOW_DAYS: 14,
+  LT3D_CLEAR_DAYS: 30,
   LT3D_MIN_SESSIONS: 2,
   LT3D_HOLD_DAYS: 7,
 

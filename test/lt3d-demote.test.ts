@@ -24,6 +24,7 @@ import type { AdapterConfig } from "../src/adapters/config.js";
 import { firedCommand, probeCommand } from "../src/adapters/cli/commands-readings.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { ARMS, hashArm } from "../src/core/recall/arms.js";
+import { tagMemory } from "../src/core/store/wave2.js";
 import {
   LT3D_ARM,
   LT3D_NOTE_KEY,
@@ -105,6 +106,14 @@ describe("heldFrom: who the hold reaches", () => {
     expect(heldFrom(again, 11 + t.LT3D_HOLD_DAYS + 1, "now", t).has("m")).toBe(true);
   });
 
+  test("a 2-3 up to LT3D_CLEAR_DAYS back still clears, past the sessions' 14-day window", () => {
+    const day = 40;
+    const rows = [row(day - 20, "c", [], ["m"]), row(day - 2, "a", ["m"]), row(day - 1, "b", ["m"])];
+    expect(heldFrom(rows, day, "now", t).size).toBe(0);
+    const older = [row(day - t.LT3D_CLEAR_DAYS, "c", [], ["m"]), row(day - 2, "a", ["m"]), row(day - 1, "b", ["m"])];
+    expect(heldFrom(older, day, "now", t).has("m")).toBe(true);
+  });
+
   test("ratings older than the window are not read", () => {
     const rows = [row(1, "a", ["m"]), row(20, "b", ["m"])];
     expect(heldFrom(rows, 21, "now", t).size).toBe(0);
@@ -156,6 +165,14 @@ describe("ownerPreference: the exemption", () => {
     expect(ownerPreference({ said_by: null, about: null })).toBe(false);
     expect(ownerPreference({ said_by: "inferred", about: "me" })).toBe(false);
     expect(ownerPreference(undefined)).toBe(false);
+  });
+
+  test("a tag that reads as a ruling or preference exempts it too, whoever said it", () => {
+    const work = { said_by: "self", about: "work" };
+    for (const tag of ["feedback", "rulings", "mike ruling", "standing preferences", "preference", "how we work", "how-i-work", "style guide", "house rules"]) {
+      expect(ownerPreference(work, ["counterparts", tag])).toBe(true);
+    }
+    for (const tag of ["rules", "rule 10", "benchmark rules", "release", "mike"]) expect(ownerPreference(work, [tag])).toBe(false);
   });
 });
 
@@ -293,6 +310,16 @@ describe("through the UserPromptSubmit hook", () => {
     expect(((next["lt3d"] as { held?: string[] } | undefined)?.held ?? []).includes(target)).toBe(false);
   });
 
+  test("a work note the counterpart wrote, tagged as feedback, is exempt too", () => {
+    const a = adapter({ sessionArms: true });
+    const { target } = world(a);
+    tagMemory(a.counterpart.store, target, ["feedback"], "writer", Date.now());
+    ratedTwice(a, [target]);
+    const s = sessionOn("new", "tagged");
+    expect(prompt(a, s, TURN).footnotes).toContain(target);
+    expect(decisionRow(a, s)["lt3d"]).toEqual({ held: [], exempt: [target] });
+  });
+
   test("a store not opted in: no hold, no lt3d, the row as before", () => {
     const a = adapter();
     const { target } = world(a);
@@ -358,7 +385,7 @@ describe("the read: `counterparts mechanisms` and `probe-oq4`", () => {
     const line = out.find((l) => l.startsWith("LT3-D hold"));
     expect(line).toBeDefined();
     expect(line).toContain("old 1 sessions");
-    expect(line).toContain("1 would-be-held shown, rated 0/1/2/3 0/1/0/0 (0 unrated)");
+    expect(line).toContain("1 would-be-held (1 shown), rated 0/1/2/3 0/1/0/0 (0 unrated)");
     expect(line).toContain("new 1 sessions");
     expect(line).toContain("1 held back");
 

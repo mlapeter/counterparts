@@ -1128,8 +1128,8 @@ export function lt3dConsoleLine(report: Lt3dReport): string | null {
     const per = a.turns === 0 ? "-" : (a.footnotes / a.turns).toFixed(1);
     const held =
       a.arm === "old"
-        ? `${String(a.held)} would-be-held shown, rated 0/1/2/3 ${a.heldRatings.join("/")} (${String(a.heldUnrated)} unrated)`
-        : `${String(a.held)} held back`;
+        ? `${String(a.held)} would-be-held (${String(a.shown)} shown), rated 0/1/2/3 ${a.heldRatings.join("/")} (${String(a.heldUnrated)} unrated)`
+        : `${String(a.held)} held back (some past the quiet cap would not have shown anyway)`;
     return `${a.arm} ${String(a.sessions)} sessions, ${per} footnotes/turn, ${held}`;
   };
   const exempt = report.arms.reduce((n, a) => n + a.exempt, 0);
