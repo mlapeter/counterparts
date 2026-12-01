@@ -147,6 +147,15 @@ ended up with canonical state spread across a prose store plus half a dozen side
      every stemmed row; its way back is deleting `cache/cache.sqlite*` and
      `counterparts verify --rebuild --keep-vectors` (`rollback` restores store migrations
      only).
+     **The worker VACUUMs box 3** (L1 step 2, 2026-12-01; `Store#vacuumCache`, runner step
+     4a, after the cycle and the snapshot): at most once a local day, only once more than
+     300 embedding rows sit above the rowid mark the last one left in `cache_meta`
+     (`vacuumDay`, `vacuumMark`), or any after 7 days, or none is recorded. It moves pages,
+     never rows or values, so every read answers the same (both scans order by score with
+     the id as tie-break), and no version moves: an older build reads the file unchanged. It
+     tries the lock with no wait and a busy cache is the next run's; a cache from a newer
+     build, a disk with under twice the file free, and an observer are named skips. Box 2 is
+     never VACUUMed for this (Litestream would ship the whole rewrite).
 - **The markdown parser is gone, and with it the "refuses ambiguity" guarantee it carried**
   ([v1] §4.2 G7): the frontmatter reader, the authoritative `payload:` line that existed so
   a lossy YAML reading could never become the truth, and the six refusal codes around them
@@ -583,6 +592,21 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
     writes in it (the directory itself only when it holds nothing else and is not a home)
     (`adapters/private-base.ts`); the core never sets the umask, the package's own entry
     points do (`adapters/private-umask.ts`).
+30. **[M] An index is not a format change (L1 step 2, 2026-12-01; working default).** A
+    version moves for tables, columns and the read floor, not for an index: an older build
+    never names one, SQLite maintains it on that build's writes, and its `ensureCurrentTables`
+    checks tables and triggers only. So the two read indexes, `memories_schema` (`(id) WHERE
+    type = 'schema'`, `Schemas`' list at open) and `memories_told` (`(archived, type) WHERE
+    source = 'told'`, recall's lived count by subtraction), ride `DDL_AFTER_COLUMNS` for a
+    fresh store and the next migration, and the WORKER builds them on a store already at
+    this version, keyed on their names (`Store#buildReadIndexes`, runner step 0e): the first
+    worker-built index in box 2, as LT1's `doc_tokens_cover` was in box 3. Every read that
+    could use one answers the same without it (an observer, a read-only open, a store the
+    worker has not reached), so nothing says `INDEXED BY` either name, and the reads name the
+    partial predicate as a literal so the planner can use it whatever it does with a bound
+    value. Measured: the installed 0.4.2 hook answered byte-identically on a copy with them
+    and without, and the `type = 'memory'` plans did not move (a full `(type, id)` index
+    moved two of them, which is why both are partial).
 
 ## 6. Scars honored
 

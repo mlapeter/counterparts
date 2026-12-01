@@ -2527,3 +2527,44 @@ plan. `test/store-dated-index.test.ts` pins each plan with `EXPLAIN QUERY PLAN` 
 the answers against a full walk. Still a full read of `memories` on every prompt after this, so the cold first-read
 cost (~140-280 ms, step 2 design §1.5) moves rather than goes: `countMemories({archived:false, notSource:'told'})`
 (`recall/index.ts` counts step; `source` is in no index) and `Schemas.load`'s `list({type:"schema"})` at open.
+
+## 2026-12-01 — the last per-prompt full reads, and a nightly cache VACUUM (L1 step 2)
+
+No version moves, no migration (CONTRACT item 30). Design check: `~/counterparts-notes/2026-12-01-l1-step2-design.md`.
+
+- **`memories_schema ON memories (id) WHERE type = 'schema'`** serves `Store#schemaIds` (new; `Schemas#load` at
+  every open used `list({type:"schema"})`, `SCAN … sqlite_autoindex_memories_1`). Plan: `SCAN memories USING COVERING
+  INDEX memories_schema`, no temp b-tree for the order. The type is a literal in the SQL (`SCHEMA_IDS_SQL`), so the
+  partial predicate matches whatever the planner does with a bound value; `list()` is unchanged and its bound
+  `type = ?` still plans as before.
+- **`memories_told ON memories (archived, type) WHERE source = 'told'`** serves `countMemories` with `notSource`, now
+  `count(filter) − count(filter AND source = 'told')` in one statement (`shapes.ts#notSourceCountSql`; exact: a NULL
+  source passes the first half and never the second). Both halves are index-only: `memories_birth (archived=?)` and
+  `memories_told (archived=?)`. `(archived, type)` rather than `(archived)` so the wake's `type = 'memory'` count is
+  covered too. On Mike's store (14.2k rows, 1,202 schema, 0 told: his store predates the starter set) they are
+  36 KB and 4 KB.
+- **Where they come from.** `READ_INDEX_DDL` is spread into `DDL_AFTER_COLUMNS` (fresh stores, the next migration, and
+  an `ensureCurrentTables` that finds a table or trigger missing), and the worker's `Store#buildReadIndexes` (runner
+  step 0e) builds what a store at v15 lacks, keyed on the names, in one transaction: 175-180 ms on the copy, so never
+  at open. The first worker-built index in box 2 (LT1's was in box 3).
+- **Older builds.** The installed 0.4.2 hook ran SessionStart plus 10 prompts on a copy with both indexes (and the
+  VACUUM) and on the same copy without: byte-identical on every prompt, and the wake identical but for its "(24 min)"
+  ages. Its plans for the queries checked did not move (`test/store-read-indexes.test.ts` pins five `type = 'memory'`
+  plans unchanged by the build). Observers and stores without the indexes answer the same, walking as before.
+- **The list is closed for `memories`.** Every SQL statement one new-code prompt hook prepared (2,587, 54 distinct
+  SELECTs) was logged and `EXPLAIN`ed on the copy: no full read of `memories` is left. What still scans is small
+  (`feelings` 58 pages, `removal_record`, `reflections`/`dreams` at their LIMIT) and box 3's two by design: the vector
+  scan and `AVG(len)` over `doc_lens`.
+- **The cache VACUUM** (`Store#vacuumCache`, `cache.ts#vacuumCacheNow`, runner step 4a after the snapshot): box 3
+  only, at most once a local day, when more than 300 embedding rows sit above the rowid mark the last one left
+  (`cache_meta.vacuumDay`/`vacuumMark`; recorded after the VACUUM, which renumbers rowids), or any after 7 days, or no
+  mark (never run, or a reset). It tries the lock with `busy_timeout = 0` (a hook mid-write would otherwise queue a
+  0.8-1.5 s lock behind itself), puts the timeout back, writes the mark with the ordinary wait, and folds the log
+  (`foldWal`, PASSIVE when a reader holds it: the reader keeps its snapshot). Skips by name: `cache-ahead`,
+  `low-disk` (under 2x the file free, `statfs` beside the store), `busy`, `failed`. On the copy: 1.5 s, 171 → 145 MB.
+  Order is unchanged by construction (`nearest` and `searchIndex` sort by score, then id; the word scores sum in
+  index order, which a VACUUM does not change) and by test (`test/cache-vacuum.test.ts`, with exact cosine ties cut by
+  the limit) and on the copy (10 prompts identical).
+- **What it bought (whole prompt hook, APFS clone per run, n=10-12 interleaved):** cold DB 854-868 → 616-623 ms p50,
+  warm 263-268 → 246-251. By part, cold: VACUUM alone ~−200 ms, indexes alone ~−30 ms, both ~−245. Warm: the indexes
+  ~−15 ms, the VACUUM ~0. Live is the check (CHECK-AFTER): the clone reproduced about half the live cold penalty.

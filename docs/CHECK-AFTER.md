@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| The cache VACUUMed nightly and the last per-prompt full reads of `memories` indexed (L1 step 2): a prompt after an idle gap should lose most of the vector scan's cold cost, no output change | 2026-12-01 (L1 step 2 PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge), and the morning after the first `runner.vacuum` row: live `recall.decision` `steps.semantic` p50/p90 split by gap since the previous prompt (<1 min, ≥1 min), before vs after; then the same for the whole hook (`hook_success.durationMs`); `runner.vacuum` rows (ms, drift, before/after bytes, `busy`) | [below](#the-cache-vacuum-and-the-read-indexes-l1-step-2) |
 | Per-prompt reads through existing indexes, the embedder check remembered, `catchUp` skipped while nothing changed (L1 step 1): the prompt hook should be ~75 ms faster warm and ~60 ms on a cold store read, no output change | 2026-12-01 (L1 step 1 PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): live prompt-hook p50/p90 from transcripts' `hook_success.durationMs`, split by gap since the previous prompt (<1 min, ≥1 min), against the 12-01 baseline (p50 1,030 ms, p90 1,916 ms); recall `elapsedMs` p50 by build | [below](#per-prompt-reads-and-the-embedder-check-l1-step-1) |
 | The night writers' item shapes back (S1): `self_page.setDown`/`claims`, `reflect.page` and the night fields no prompt names the keys of publish each entry's shape again; every night list is counted (`night.lists`) and one the door can't read is said back | 2026-11-30 (#879) | about a week of nights after the release carrying it: `night.lists` received vs accepted per field, `setDown` reaching the engine on N of N page writes, writer `claimsCited` non-zero, a practice-to-skill move when the writer says so | [below](#the-night-writers-item-shapes-s1) |
 | The footnote header, OQ4 step 2: "Quietly available (may be relevant; expand an id with recall before citing one):" in place of "(ignorable; …)", a two-week measured experiment | 2026-11-30 (#878) | ~2026-12-14, after the release carrying it has run a week+: `probe-oq4`'s by-arm table (expand rate, footnote hit rate, footnote rating mix, old vs new) | [below](#the-footnote-header-oq4-step-2) |
@@ -342,6 +343,29 @@ later. Hand-read around the marker: 6 are development notes about SX1 itself (it
 password; one looks like a false positive, "pin" beside a commit hash in a work note (mem_dba9f6eae9b9, 0.3.54). No
 report from Mike. Whether that earns a `PROSE_STOP` word or a test row is Mike's call; otherwise **keep**. **Re-read**
 at the next report, or once non-development memories carry the marker.
+
+## The cache VACUUM and the read indexes (L1 step 2)
+
+L1 step 2 (2026-12-01; design `~/counterparts-notes/2026-12-01-l1-step2-design.md`). No format change. The worker
+VACUUMs `cache/cache.sqlite` at most once a local day once more than 300 vectors moved since the last (runner step
+4a), and builds `memories_schema` and `memories_told` once on a store already at v15 (step 0e). On a copy of Mike's
+store, whole prompt hook, APFS clone per run (DB files cold), n=10-12 interleaved: p50 854-868 → 616-623 ms cold,
+263-268 → 246-251 ms warm; most of the cold saving is the VACUUM (~200 ms), the indexes ~30-45 ms. Outputs identical
+(10 prompts and the wake), and the installed 0.4.2 hook identical with and without the indexes.
+
+- **`semantic` by idle gap, live.** `recall.decision` rows, `steps.semantic`, split by the gap since the session's
+  previous prompt (<1 min, ≥1 min): the profile measured 331-353 ms post-idle on 0.4.x against ~25 warm. The clone
+  reproduced only ~185 of that, so the live drop may be smaller than 185 → 25; that is what this row is for. Read it
+  the morning after the first `runner.vacuum` row and again ~5 days on (drift: simulated 32 ms after 300 writes, 51
+  after 1,000).
+- **`runner.vacuum` rows**: one a day at most; `busy` or `low-disk` more than now and then means the gate or the
+  timing needs a look.
+- **Whole hook p50/p90** split the same way, against step 1's numbers.
+- **What would change it:** no live drop in post-idle `semantic` (then the cold cost is not page layout: the query
+  embedding or machine load, the profile's unexplained half; H1); any recall difference after a VACUUM (it should be
+  impossible: file a bug with the two outputs).
+- **Revert:** drop the runner step; the indexes are harmless left in place (or `DROP INDEX memories_schema,
+  memories_told`, and the worker builds them again unless its step is removed too).
 
 ## Per-prompt reads and the embedder check (L1 step 1)
 

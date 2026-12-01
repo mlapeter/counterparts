@@ -950,3 +950,8 @@ beliefs slot shows one belief"). No change.
   was skipped for good before; now it is learned. Routes are set at birth, so this should not occur.
 Tests: `recall-plan-pins.test.ts` (a belief filed through a second connection is seen; a same-connection write
 rescans; nothing moved, no rescan).
+
+**2026-12-01 — `load` lists through `memories_schema` (L1 step 2).** `load` walks `store.schemaIds()` instead of
+`list({type:"schema"})`: the same ids in the same order, through a partial index of the ~1,200 schema rows rather
+than the primary key's walk of all 14k (12 ms warm, ~280 ms on a cold file). A store without the index (an observer,
+a store the worker has not reached) walks as before. The 1,200 `row()` reads after it are unchanged (~9 ms warm).
