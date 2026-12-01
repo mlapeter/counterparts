@@ -601,32 +601,77 @@ export function savedSince(events: readonly DashEvent[], session: string, after:
 /** A mechanism row older than this when a poll reads it is past: a pane shown again after a while replays nothing. */
 export const MECH_FRESH_MS = 2 * 60000;
 
+/** The fox's mechanism moments (fox.ts `MechMoment`), by name here so this module imports nothing of the fox's. */
+export type FoxMechMoment = 'reminded' | 'linked' | 'letGo' | 'weighed' | 'settled' | 'weighSettle' | 'merged' | 'becameCore';
+
+/** A row's mechanism moment, or null: keyed on the row's name and its rule's `when`, not on the mechanism. */
+function mechMomentOf(e: DashEvent): FoxMechMoment | null {
+  switch (e.name) {
+    case 'prospective.fire':
+    case 'prospective.plain':
+      return 'reminded';
+    case 'associate.flush':
+      return num(e, 'deposited') > 0 ? 'linked' : null;
+    case 'memory.pruned':
+      return 'letGo';
+    case 'sleep.cycle':
+      return num(e, 'faded') > 0 ? 'letGo' : null;
+    case 'band.transition':
+      return detail(e, 'site') === 'decay' && detail(e, 'direction') !== 'up' ? 'letGo' : null;
+    case 'revision.pressure':
+    case 'contradiction.flagged':
+      return 'weighed';
+    case 'contradiction.proposed':
+      // Core writes this row with no session (src/core/reconsolidation.ts, 2026-12-01), so `classify` would take any
+      // session's deposit as this one's and every open fox would play it: only one naming its session counts.
+      return detail(e, 'session') !== undefined || (detail(e, 'actor') === 'session' && detail(e, 'actorId') !== undefined) ? 'weighed' : null;
+    case 'contradiction.settled': {
+      // a dream's merge or fold settles by merging: that is `merged` (its dream.changed row), not a settle
+      const src = detail(e, 'source');
+      return src === 'dream-merge' || src === 'fold' ? null : 'settled';
+    }
+    case 'memory.merged':
+      return 'merged';
+    case 'dream.changed':
+      return num(e, 'merge') > 0 || num(e, 'fold') > 0 ? 'merged' : null;
+    case 'band.promoted':
+      return 'becameCore';
+    default:
+      return null;
+  }
+}
+
 /**
- * The fox's mechanism moments (round 9 batch 1) the rows of one poll call for, written within MECH_FRESH_MS of
- * `now`, leaving out rows `classify` calls another session's. `associate.flush` and `prospective.*` carry a session
- * when it is known, so another session's links and reminders are dropped; one with no known session counts here when
- * written after this session began. The night rows (`memory.pruned`, `band.transition`, `sleep.cycle`) are
- * store-wide and play in every open session's fox.
- * Which moment: `reminded` for a reminder (`prospective.fire`, `prospective.plain`),
- * `linked` for links laid (`associate.flush`, `deposited` > 0), `letGo` for forgetting (`memory.pruned`, a decay
- * `band.transition` not up, `sleep.cycle` with `faded` > 0). Keyed on the row's name and its rule's `when`, not on
- * the mechanism (a turn's links and a dream's replay are association too, and are not this). The fox ranks them.
+ * The fox's mechanism moments (round 9 batch 1 and 3) the rows of one poll call for, written within MECH_FRESH_MS of
+ * `now`, leaving out rows `classify` calls another session's. `associate.flush` and `prospective.*` carry a session when it
+ * is known, so another session's are dropped; one with no known session counts when written after this session
+ * began. `contradiction.proposed` is a session's deposit noticing a contradiction, but core stores no session on it
+ * yet (the deposit's actorId is not kept), so one with none plays nothing: taken as this session's, every open fox
+ * would play another session's. One naming its session (should core store it) counts as any other.
+ * The night rows (`memory.pruned`, `memory.merged`, `band.*`, `sleep.cycle`, `dream.changed`, `contradiction.flagged`
+ * and `.settled`, `revision.pressure`) are store-wide and play in every open session's fox; most are written at night,
+ * when no pane reads them fresh.
+ * Which moment: `reminded` for a reminder (`prospective.fire`, `prospective.plain`); `linked` for links laid
+ * (`associate.flush`, `deposited` > 0); `letGo` for forgetting (`memory.pruned`, a decay `band.transition` not up,
+ * `sleep.cycle` with `faded` > 0); `weighed` for a contradiction noticed or a revision weighed (`revision.pressure`,
+ * `contradiction.proposed`, `contradiction.flagged`); `settled` for one settled (`contradiction.settled`, not a dream's
+ * merge or fold); `merged` (`memory.merged`, a `dream.changed` with `merge` or `fold` > 0); `becameCore`
+ * (`band.promoted`). A weighed and a settled in one poll are `weighSettle` (the fox plays one moment a poll, and the
+ * pair would otherwise lose half). The fox ranks them.
  */
-export function mechMoments(events: readonly DashEvent[], session: string, since: number, now: number): ('reminded' | 'linked' | 'letGo')[] {
-  const out = new Set<'reminded' | 'linked' | 'letGo'>();
+export function mechMoments(events: readonly DashEvent[], session: string, since: number, now: number): FoxMechMoment[] {
+  const out = new Set<FoxMechMoment>();
   for (const e of events) {
     if (now - e.at >= MECH_FRESH_MS) continue;
-    const m =
-      e.name === 'prospective.fire' || e.name === 'prospective.plain'
-        ? 'reminded'
-        : e.name === 'associate.flush' && num(e, 'deposited') > 0
-          ? 'linked'
-          : e.name === 'memory.pruned' || (e.name === 'sleep.cycle' && num(e, 'faded') > 0) || (e.name === 'band.transition' && detail(e, 'site') === 'decay' && detail(e, 'direction') !== 'up')
-            ? 'letGo'
-            : null;
+    const m = mechMomentOf(e);
     if (m === null) continue;
     if (classify(e, session, since)?.who === 'other') continue;
     out.add(m);
+  }
+  if (out.has('weighed') && out.has('settled')) {
+    out.delete('weighed');
+    out.delete('settled');
+    out.add('weighSettle');
   }
   return [...out];
 }

@@ -64,6 +64,8 @@ import {
   stepKey,
   isMechMoment,
   FEEL,
+  FOCUS,
+  SESSION as FOX_SESSION,
   hex6,
   feelingOf,
   isFeelMoment,
@@ -950,7 +952,7 @@ describe('the fox', () => {
     expect(pngName({ frame: 'perk', fx: [['spark0', 'spark']] })).toBe('perk+spark0.png')
     expect(pngName({ frame: 'perk', fx: [['nothing', 'spark']] })).toBe('perk.png')
     expect(pngName({ frame: 'no-such', fx: [] })).toBe('idle.png')
-    expect(PNG_FRAMES.size).toBe(136) // 60 frames (round 9 added six, its batch 1 seven, batch 2 nineteen) and 76 frame + effect pairs (56 of them batch 1's kits, "!", leaf and trail; 12 batch 2's heart, "?", puff and the cames' sparks)
+    expect(PNG_FRAMES.size).toBe(179) // 78 frames (round 9 added six, its batch 1 seven, batch 2 nineteen, batch 3 eighteen) and 101 frame + effect pairs (56 of them batch 1's kits, "!", leaf and trail; 12 batch 2's heart, "?", puff and the cames' sparks; 25 batch 3's dots, check, notes, star, air and ticks)
     const svg = foxSvg(idle, 'iVBORw0KGgo')
     expect(svg.source.length).toBeLessThan(131072)
     // the picture alone: the half-blocks under it showed as a ghost edge on the desktop's light page
@@ -1341,7 +1343,8 @@ describe('the fox', () => {
     while (i < frames.length && ['watchL', 'watchR', 'nod', 'perk'].includes(frames[i] ?? '')) i++
     return frames.slice(i)
   }
-  const WORK_FRAMES = new Set(['perk', 'tail1', 'tail2', 'tailSmall0', 'tailSmall1', 'ear', 'lookL', 'lookR'])
+  // (round 9 batch 3: a turn past FOCUS.afterMs rests in the focus face, which comes in behind its own blink, focusIn)
+  const WORK_FRAMES = new Set(['perk', 'tail1', 'tail2', 'tailSmall0', 'tailSmall1', 'ear', 'lookL', 'lookR', 'focus', 'focusBlink', 'focusTs0', 'focusTs1', 'blink'])
 
   test('working: a prompt puts him to work at once, the alert face with the tail going, short holds; never a yawn, a drowsy blink, a lie-down or a nap; more prompts, the start and calls change nothing', () => {
     const rand = seeded(11)
@@ -2262,7 +2265,9 @@ describe('the fox', () => {
     const rand = seeded(127)
     const d = newDirector(0)
     let t = play(d, 0, 8000, rand).t
-    expect(MECH.cooldownMs).toBe(10 * 60000)
+    expect(MECH.cooldownMs.letGo).toBe(10 * 60000)
+    expect(MECH.cooldownMs.linked).toBe(10 * 60000)
+    expect(MECH.cooldownMs.reminded).toBeUndefined()
     const t0 = t
     expect(trigger(d, 'letGo', t)).toBe(true)
     t = play(d, t, t0 + 60000, rand).t
@@ -2282,9 +2287,9 @@ describe('the fox', () => {
     t = play(d, t, t + 31000, rand).t
     expect(trigger(d, 'reminded', t)).toBe(true)
     // after the cooldown, letGo again
-    play(d, t, t0 + MECH.cooldownMs - 2000, rand)
-    expect(trigger(d, 'letGo', t0 + MECH.cooldownMs - 1000)).toBe(false)
-    expect(trigger(d, 'letGo', t0 + MECH.cooldownMs + 1000)).toBe(true)
+    play(d, t, t0 + 10 * 60000 - 2000, rand)
+    expect(trigger(d, 'letGo', t0 + 10 * 60000 - 1000)).toBe(false)
+    expect(trigger(d, 'letGo', t0 + 10 * 60000 + 1000)).toBe(true)
   })
 
   test('mechMoments: which rows call for which moment, fresh and not another session\'s; the art draws every new moment in every tier and the PNGs cover every step', () => {
@@ -2573,6 +2578,645 @@ describe('the fox', () => {
     }
     // the new colours land on hand-picked 256-colour entries
     for (const c of ['#f7a', '#dde', '#99a']) expect(TEXT_256[hex6(c)]).toBeDefined()
+  })
+
+  // ── round 9 batch 3 (2026-12-01): the rest of the mechanisms, and the session's moments ──
+
+  test('batch 3 mechMoments: weighed (revision.pressure, contradiction.proposed/.flagged), settled (contradiction.settled, not a dream\'s merge or fold), both in one poll weighSettle, merged (memory.merged, a dream\'s merge or fold), becameCore (band.promoted); another session\'s and stale rows nothing', () => {
+    const now = 1_000_000_000
+    const row = (seq: number, name: string, detail: Record<string, string> = {}, ago = 1000) => ({ seq, at: now - ago, day: 1, name, text: '', tone: 'calm', subject: null, detail: Object.entries(detail).map(([key, value]) => ({ key, value })) })
+    const since = now - 3600000
+    const of = (...rows: ReturnType<typeof row>[]) => mechMoments(rows, 's', since, now)
+    for (const n of ['revision.pressure', 'contradiction.flagged']) expect(of(row(1, n))).toEqual(['weighed'])
+    // a proposal as core writes it today (pair, holds, over, rule, cosine, sameSession, faded, bandDrop, day; no session):
+    // whose deposit it was is unknown, so it plays nothing
+    const proposed = { pair: 'cp_1', holds: 'mem_a', over: 'mem_b', rule: 'slot', cosine: '0.91', sameSession: 'true', faded: 'false', bandDrop: '0', day: '1' }
+    expect(of(row(1, 'contradiction.proposed', proposed))).toEqual([])
+    // one naming this session (should core store it) plays; another session's does not
+    expect(of(row(1, 'contradiction.proposed', { ...proposed, session: 's' }))).toEqual(['weighed'])
+    expect(of(row(1, 'contradiction.settled', { source: 'session', actor: 'session', actorId: 's' }))).toEqual(['settled'])
+    expect(of(row(1, 'contradiction.settled', { source: 'slot' }))).toEqual(['settled'])
+    expect(of(row(1, 'contradiction.settled', { source: 'dream-merge' }))).toEqual([])
+    expect(of(row(1, 'contradiction.settled', { source: 'fold' }))).toEqual([])
+    expect(of(row(1, 'memory.merged'))).toEqual(['merged'])
+    expect(of(row(1, 'dream.changed', { merge: '2' }))).toEqual(['merged'])
+    expect(of(row(1, 'dream.changed', { fold: '1' }))).toEqual(['merged'])
+    expect(of(row(1, 'dream.changed', { applied: '3' }))).toEqual([])
+    expect(of(row(1, 'band.promoted'))).toEqual(['becameCore'])
+    // a weighed and a settled in one poll: the two in one
+    expect(of(row(1, 'revision.pressure'), row(2, 'contradiction.settled', { source: 'session' }))).toEqual(['weighSettle'])
+    // another session's (a settle it made names it as its actor; a proposal its session), a stale row: nothing
+    expect(of(row(1, 'contradiction.settled', { source: 'session', actor: 'session', actorId: 'other' }))).toEqual([])
+    expect(of(row(1, 'contradiction.proposed', { ...proposed, session: 'other' }))).toEqual([])
+    expect(of(row(1, 'band.promoted', {}, MECH_FRESH_MS + 1))).toEqual([])
+    // ranks: reminded 3 > becameCore 2.6 > settled = weighSettle 2.2 > linked 2 > merged 1.6 > weighed 1.3 > letGo 1
+    expect(topMech(['weighed', 'merged', 'letGo'])).toBe('merged')
+    expect(topMech(['merged', 'linked', 'weighSettle'])).toBe('weighSettle')
+    expect(topMech(['becameCore', 'settled', 'reminded'])).toBe('reminded')
+    expect(topMech(['becameCore', 'settled'])).toBe('becameCore')
+    expect(topMech(['weighed', 'letGo'])).toBe('weighed')
+    for (const m of ['weighed', 'settled', 'weighSettle', 'merged', 'becameCore']) expect(isMechMoment(m)).toBe(true)
+  })
+
+  test('batch 3 mechanism moments: each plays from sitting with its effect (the dots, the check, the notes, the star); weighSettle the dots then the check', () => {
+    const want: Record<string, string[]> = {
+      weighed: ['weighL+think1', 'weighR+think1+think2+think3'],
+      settled: ['idle+check0', 'nod+check1'],
+      weighSettle: ['weighR+think1+think2+think3', 'nod+check1'],
+      merged: ['patDown+notes1', 'watchL+notes3'],
+      becameCore: ['proudUp+star0', 'proudUp+star2'],
+    }
+    for (const [m, keys] of Object.entries(want)) {
+      const rand = seeded(201)
+      const d = newDirector(0)
+      const t = play(d, 0, 8000, rand).t
+      expect(trigger(d, m as Parameters<typeof trigger>[1], t)).toBe(true)
+      const p = play(d, t, t + 5000, rand)
+      const shown = p.shown.map(s => s.key)
+      for (const k of keys) expect(shown).toContain(k)
+      // in order
+      expect(shown.indexOf(keys[0] ?? '')).toBeLessThan(shown.indexOf(keys[1] ?? ''))
+    }
+  })
+
+  test('batch 3 cooldowns: weighed and settled 5 min, merged 10 min, becameCore none; weighSettle is held by both clocks (settled cooling: weighed alone; both: nothing)', () => {
+    expect(MECH.cooldownMs.weighed).toBe(5 * 60000)
+    expect(MECH.cooldownMs.settled).toBe(5 * 60000)
+    expect(MECH.cooldownMs.merged).toBe(10 * 60000)
+    expect(MECH.cooldownMs.becameCore).toBeUndefined()
+    const rand = seeded(203)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    // at work (a turn with a model request now and then), so he never lies down between them
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    const work = (until: number) => {
+      while (t < until) {
+        t = play(d, t, Math.min(until, t + 20000), rand).t
+        trigger(d, 'step', t)
+      }
+      return t
+    }
+    t = work(t + 5000)
+    const t0 = t
+    expect(trigger(d, 'merged', t)).toBe(true)
+    t = work(t0 + 60000)
+    expect(trigger(d, 'merged', t)).toBe(false)
+    // becameCore: none, only the burst
+    expect(trigger(d, 'becameCore', t)).toBe(true)
+    t = work(t + 40000)
+    expect(trigger(d, 'becameCore', t)).toBe(true)
+    t = work(t + 40000)
+    // settled now: its clock runs 5 min; weighSettle inside it plays weighed alone
+    expect(trigger(d, 'settled', t)).toBe(true)
+    const ts = t
+    t = work(t + 40000)
+    expect(trigger(d, 'weighSettle', t)).toBe(true)
+    let p = play(d, t, t + 5000, rand)
+    expect(momentsOf(p.shown)).toContain('weighed')
+    expect(momentsOf(p.shown)).not.toContain('weighSettle')
+    t = p.t
+    t = work(t + 40000)
+    // both cooling: nothing
+    expect(trigger(d, 'weighSettle', t)).toBe(false)
+    // past both: the two in one
+    t = work(ts + 6 * 60000)
+    expect(trigger(d, 'weighSettle', t)).toBe(true)
+    p = play(d, t, t + 6000, rand)
+    expect(momentsOf(p.shown)).toContain('weighSettle')
+    // the merged clock: 10 min from its start
+    expect(trigger(d, 'merged', t0 + 10 * 60000 - 1000)).toBe(false)
+  })
+
+  test('batch 3 burst: a settled within 60 s of a weighed beginning is exempt (it waits for weighed, then plays: the dots, then the check); a settled after another moment inside the burst plays nothing', () => {
+    const rand = seeded(207)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    expect(trigger(d, 'weighed', t)).toBe(true)
+    play(d, t, t + 1000, rand)
+    // one poll (15 s) later, mid-burst
+    expect(trigger(d, 'settled', t + 1000)).toBe(false)
+    expect(d.pending?.moment).toBe('settled')
+    let p = play(d, t + 1000, t + 8000, rand)
+    expect(momentsOf(p.shown).filter(m => m !== 'bridge').slice(0, 2)).toEqual(['weighed', 'settled'])
+    expect(p.shown.map(s => s.key)).toContain('nod+check1')
+    // after a merged, a settled inside the burst: nothing
+    t = play(d, p.t, p.t + 6 * 60000, rand).t
+    expect(trigger(d, 'merged', t)).toBe(true)
+    p = play(d, t, t + 5000, rand)
+    expect(trigger(d, 'settled', p.t)).toBe(false)
+    expect(d.pending).toBeNull()
+    // a weighed waiting in the slot behind a save, and its settled arriving: weighSettle plays after the save
+    const e = newDirector(0)
+    let u = play(e, 0, 8000, rand).t
+    trigger(e, 'note', u)
+    expect(trigger(e, 'weighed', u + 100)).toBe(false)
+    expect(trigger(e, 'settled', u + 200)).toBe(false)
+    expect(e.pending?.moment).toBe('weighSettle')
+    p = play(e, u, u + 12000, rand)
+    expect(momentsOf(p.shown).filter(m => m !== 'bridge')).toContain('weighSettle')
+    u = p.t
+  })
+
+  test('review of #892: a feeling waiting in the slot does not let a mechanism moment past the burst', () => {
+    const rand = seeded(211)
+    const d = newDirector(0)
+    const t = play(d, 0, 8000, rand).t
+    expect(trigger(d, 'letGo', t)).toBe(true)
+    play(d, t, t + 5000, rand)
+    // a save holds the stage; a feeling waits in the slot
+    trigger(d, 'note', t + 5000)
+    expect(trigger(d, 'feelJoy', t + 5100)).toBe(false)
+    expect(d.pending?.moment).toBe('feelJoy')
+    // 10 s after letGo began: the same burst; it must not replace the feeling and play
+    expect(trigger(d, 'reminded', t + 10000)).toBe(false)
+    expect(d.pending?.moment).toBe('feelJoy')
+    const p = play(d, t + 10000, t + 20000, rand)
+    expect(momentsOf(p.shown)).not.toContain('reminded')
+  })
+
+  test('review of #892: a feeling (or a cooled mechanism moment) cut by a save or a recall spends no cooldown', () => {
+    const rand = seeded(213)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    // at work, so he never lies down between them
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    t = play(d, t, t + 5000, rand).t
+    expect(trigger(d, 'feelJoy', t)).toBe(true)
+    play(d, t, t + 300, rand)
+    expect(d.feelAt).toBe(t)
+    // a save cuts it 300 ms in
+    trigger(d, 'note', t + 300)
+    expect(d.feelAt).toBe(-Infinity)
+    t = play(d, t + 300, t + 10000, rand).t
+    // so the next feeling plays (within 3 min of the cut one)
+    expect(trigger(d, 'feelSad', t)).toBe(true)
+    expect(d.feelAt).toBe(t)
+    t = play(d, t, t + 40000, rand).t
+    // a merged cut by a recall: its 10-min clock goes back
+    expect(trigger(d, 'merged', t)).toBe(true)
+    play(d, t, t + 400, rand)
+    trigger(d, 'came', t + 400)
+    expect(d.mechAt.merged ?? -Infinity).toBe(-Infinity)
+    t = play(d, t + 400, t + 40000, rand).t
+    expect(trigger(d, 'merged', t)).toBe(true)
+    // one that played out keeps its clock
+    t = play(d, t, t + 40000, rand).t
+    const kept = d.mechAt.merged
+    expect(kept).toBeGreaterThan(0)
+    trigger(d, 'note', t)
+    expect(d.mechAt.merged).toBe(kept)
+  })
+
+  test('review of #892: pickVariant at the float edge (a draw of 1, or one that leaves the remainder at 0) picks a valid variant, never the last one played', () => {
+    const d = newDirector(0)
+    for (const base of ['note', 'came'] as const) {
+      for (let i = 0; i < 4; i++) {
+        const last = d.lastVariant[base]
+        const v = pickVariant(d, base, () => 1)
+        expect(v).not.toBe(last)
+        expect(momentSteps(v).length).toBeGreaterThan(0)
+        const w = pickVariant(d, base, () => 0.9999999999999999)
+        expect(w).not.toBe(v)
+      }
+    }
+  })
+
+  test('becameCore wakes a nap (the stretch, then the star); merged and weighed arriving in a nap are dropped; a merged heard as a dream ends waits for the get-up', () => {
+    const rand = seeded(217)
+    const d = newDirector(0)
+    let t = play(d, 0, 130000, rand).t
+    expect(d.mode).toBe('nap')
+    expect(trigger(d, 'merged', t)).toBe(false)
+    expect(trigger(d, 'weighed', t)).toBe(false)
+    expect(d.pending).toBeNull()
+    expect(trigger(d, 'becameCore', t)).toBe(true)
+    let p = play(d, t, t + 6000, rand)
+    expect(momentsOf(p.shown).slice(0, 2)).toEqual(['napOut', 'becameCore'])
+    expect(p.shown.map(s => s.key)).toContain('proudUp+star2')
+    // a dream, its end and the night's merge in one poll: napOut, then merged
+    t = p.t + 1000
+    play(d, p.t, t, rand)
+    trigger(d, 'dream', t)
+    t = play(d, t, t + 30000, rand).t
+    trigger(d, 'dreamEnd', t)
+    expect(trigger(d, 'merged', t)).toBe(false)
+    expect(d.pending?.moment).toBe('merged')
+    p = play(d, t, t + 8000, rand)
+    expect(momentsOf(p.shown).slice(0, 2)).toEqual(['napOut', 'merged'])
+  })
+
+  test('focused: once a main turn has run 2 min he takes the focus face (focusIn once), its holds 3-7 s and its calm moments (the tail tip, a slow blink; no wag, no glance); the kits\' oversee wins; the turn\'s end ends it', () => {
+    expect(FOCUS.afterMs).toBe(120000)
+    const rand = seeded(221)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    const t0 = t
+    // keep the turn alive (a model request every 20 s)
+    const run = (until: number) => {
+      const shown: { moment: string; key: string; frame: string; at: number }[] = []
+      while (t < until) {
+        const next = Math.min(until, t + 20000)
+        shown.push(...play(d, t, next, rand).shown)
+        t = next
+        trigger(d, 'step', t)
+      }
+      return shown
+    }
+    const early = run(t0 + 119000)
+    expect(momentsOf(early)).not.toContain('focusIn')
+    expect(momentsOf(early)).toContain('workWag')
+    const late = run(t0 + 240000)
+    const ms = momentsOf(late)
+    expect(ms.filter(m => m === 'focusIn').length).toBe(1)
+    const focused = ms.slice(ms.indexOf('focusIn'))
+    expect(focused).not.toContain('workWag')
+    expect(focused).not.toContain('workGlance')
+    expect(ms.some(m => m === 'focusTail' || m === 'focusBlink')).toBe(true)
+    expect(late.filter(s => s.moment === 'focus').every(s => s.frame === 'focus')).toBe(true)
+    // a save mid-focus: one blink back to the focus face, no second focusIn
+    trigger(d, 'note', t)
+    const after = run(t + 15000)
+    expect(momentsOf(after)).not.toContain('focusIn')
+    expect(after.map(s => s.frame)).toContain('focus')
+    // an agent: the kits' loop, not the focus face
+    trigger(d, 'agents', t, ['a'])
+    const kits = run(t + 20000)
+    expect(momentsOf(kits)).toContain('oversee1')
+    trigger(d, 'agents', t, [])
+    // the turn ends: content (a long stretch), then sitting; the next turn starts over (no focus for 2 min)
+    trigger(d, 'turnEnd', t)
+    play(d, t, t + 5000, rand)
+    expect(d.focused).toBe(false)
+    expect(d.mode).toBe('idle')
+  })
+
+  test('sniffAir: a web call at work plays it (nose up, the air); at most once in 2 min; one while a moment holds the stage is dropped and spends nothing; not at work, nothing', () => {
+    expect(FOX_SESSION.sniffAirCooldownMs).toBe(120000)
+    const rand = seeded(223)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    expect(trigger(d, 'web', t)).toBe(false)
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    t = play(d, t, t + 5000, rand).t
+    expect(trigger(d, 'web', t)).toBe(true)
+    let p = play(d, t, t + 4000, rand)
+    expect(p.shown.map(s => s.key)).toContain('sniffUp2+air1')
+    expect(p.shown.at(-1)?.moment).not.toBe('sniffAir')
+    expect(d.mode).toBe('work')
+    t = p.t
+    trigger(d, 'step', t)
+    expect(trigger(d, 'web', t)).toBe(false)
+    // past the cooldown, a save on screen: dropped, the clock unspent
+    t = play(d, t, t + 20000, rand).t
+    trigger(d, 'step', t)
+    t = play(d, t, t + 20000, rand).t
+    trigger(d, 'step', t)
+    t = play(d, t, t + 20000, rand).t
+    trigger(d, 'step', t)
+    t = play(d, t, t + 20000, rand).t
+    trigger(d, 'step', t)
+    t = play(d, t, t + 20000, rand).t
+    trigger(d, 'step', t)
+    t = play(d, t, t + 21000, rand).t
+    trigger(d, 'step', t)
+    const before = d.sniffAt
+    trigger(d, 'note', t)
+    expect(trigger(d, 'web', t + 100)).toBe(false)
+    expect(d.sniffAt).toBe(before)
+    expect(d.pending).toBeNull()
+    p = play(d, t, t + 8000, rand)
+    expect(momentsOf(p.shown)).not.toContain('sniffAir')
+    expect(trigger(d, 'web', p.t)).toBe(true)
+  })
+
+  test('shakeOff: a failed call at work plays it (eyes squeezed, the shake, the ticks); at most once in 3 min; dropped while held', () => {
+    expect(FOX_SESSION.shakeOffCooldownMs).toBe(180000)
+    const rand = seeded(227)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    t = play(d, t, t + 5000, rand).t
+    expect(trigger(d, 'fail', t)).toBe(true)
+    const p = play(d, t, t + 3000, rand)
+    expect(p.shown.map(s => s.key)).toEqual(expect.arrayContaining(['shakeL+shk', 'shakeR+shk', 'shake0']))
+    t = p.t
+    trigger(d, 'step', t)
+    expect(trigger(d, 'fail', t + 1000)).toBe(false)
+    // held (a recall playing): dropped, the clock unspent
+    trigger(d, 'came', t + 200000)
+    expect(trigger(d, 'fail', t + 200100)).toBe(false)
+    expect(d.shakeAt).toBeLessThan(t + 200000)
+  })
+
+  test('welcome back: a prompt after 20 min with no prompt, turn, call or agent: welcome in place of the tilt (sitting), lieOut then welcome (lying), welcomeNap in place of napOut and the tilt (asleep); under 20 min, the tilt; mechanism moments are not life; came follows it', () => {
+    expect(FOX_SESSION.welcomeAfterMs).toBe(20 * 60000)
+    const rand = seeded(229)
+    // 21 min with nothing but a reminder (a mechanism moment is not life) and a slash command (not life either, but it
+    // gets him up and starts the idle clock over: from there he lies down at 45 s and naps at 2 min)
+    const at = (lieOrNap: 'lie' | 'nap') => {
+      const d = newDirector(0)
+      play(d, 0, 10 * 60000, rand)
+      trigger(d, 'reminded', 10 * 60000)
+      play(d, 10 * 60000, 21 * 60000, rand)
+      trigger(d, 'look', 21 * 60000)
+      const t = play(d, 21 * 60000, 21 * 60000 + (lieOrNap === 'lie' ? 60000 : 150000), rand).t
+      expect(d.mode).toBe(lieOrNap)
+      return { d, t }
+    }
+    const asleep = at('nap')
+    trigger(asleep.d, 'prompt', asleep.t)
+    let p = play(asleep.d, asleep.t, asleep.t + 5000, rand)
+    expect(momentsOf(p.shown)[0]).toBe('welcomeNap')
+    expect(momentsOf(p.shown)).not.toContain('napOut')
+    expect(momentsOf(p.shown)).not.toContain('tilt')
+    const lying = at('lie')
+    trigger(lying.d, 'prompt', lying.t)
+    p = play(lying.d, lying.t, lying.t + 5000, rand)
+    expect(momentsOf(p.shown).slice(0, 2)).toEqual(['lieOut', 'welcome'])
+    // under 20 min: the tilt; and something coming to mind as he looks up follows the welcome as it follows the tilt
+    const f = newDirector(0)
+    let v = play(f, 0, 8000, rand).t
+    trigger(f, 'prompt', v)
+    expect(momentsOf(play(f, v, v + 2000, rand).shown)).toContain('tilt')
+    trigger(f, 'turnEnd', v + 2000)
+    v = play(f, v + 2000, v + 2000 + 21 * 60000, rand).t
+    trigger(f, 'look', v)
+    v = play(f, v, v + 3000, rand).t
+    expect(f.mode).toBe('idle')
+    trigger(f, 'prompt', v)
+    trigger(f, 'came', v + 100)
+    p = play(f, v, v + 8000, rand)
+    expect(momentsOf(p.shown).filter(m => m !== 'bridge').slice(0, 2)).toEqual(['welcome', 'came'])
+  })
+
+  test('settleIn: the session_end call marks its turn, whose end plays settleIn in place of content; he holds the wrap through the rest of that turn, a slash command and the poll\'s rows; a prompt gets him up (settleOut, then the tilt); so do a save, a recall, hello and an agent starting', () => {
+    const rand = seeded(233)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    t = play(d, t, t + 20000, rand).t
+    trigger(d, 'note', t)
+    expect(trigger(d, 'bye', t)).toBe(false)
+    expect(d.bye).toBe(true)
+    t = play(d, t, t + 5000, rand).t
+    trigger(d, 'turnCall', t)
+    trigger(d, 'step', t)
+    expect(trigger(d, 'turnEnd', t)).toBe(true)
+    let p = play(d, t, t + 5000, rand)
+    expect(momentsOf(p.shown)).toContain('settleIn')
+    expect(momentsOf(p.shown)).not.toContain('content')
+    expect(p.shown.at(-1)?.frame).toBe('tailWrap')
+    expect(d.mode).toBe('wrap')
+    // the turn's stragglers, a slash command, the poll's rows: still wrapped, long past when he would lie down
+    t = p.shown.at(-1)?.at ?? t
+    for (const ev of ['busy', 'busyEnd', 'turnCall', 'step', 'turnEnd', 'look', 'linked', 'feelWarm', 'merged'] as const) trigger(d, ev, t)
+    p = play(d, t, t + 10 * 60000, rand)
+    expect(p.shown.every(s => s.frame === 'tailWrap')).toBe(true)
+    expect(d.mode).toBe('wrap')
+    // a prompt (10 min on: under the 20 of a welcome back): settleOut, then the tilt, then work
+    t += 10 * 60000
+    trigger(d, 'prompt', t)
+    p = play(d, t, t + 4000, rand)
+    expect(momentsOf(p.shown).slice(0, 2)).toEqual(['settleOut', 'tilt'])
+    expect(d.mode).toBe('work')
+    for (const [ev, then] of [['note', 'note'], ['came', 'came'], ['hello', 'hello'], ['agents', 'kitIn1'], ['reminded', 'reminded']] as const) {
+      const e = newDirector(0)
+      let u = play(e, 0, 8000, rand).t
+      expect(trigger(e, 'bye', u)).toBe(true)
+      u = play(e, u, u + 6000, rand).t
+      expect(e.mode).toBe('wrap')
+      trigger(e, ev, u, ev === 'agents' ? ['a'] : [])
+      const q = play(e, u, u + 8000, rand)
+      const ms = momentsOf(q.shown)
+      expect(ms[0]).toBe('settleOut')
+      expect(ms).toContain(then)
+      expect(e.mode).not.toBe('wrap')
+    }
+  })
+
+  test('settleIn: with no turn running (a /clear) it plays now; a prompt after the session_end call means the session goes on (no settling); a turn that expires unheard ends in the plain blink', () => {
+    const rand = seeded(239)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    expect(trigger(d, 'bye', t)).toBe(true)
+    expect(momentsOf(play(d, t, t + 5000, rand).shown)).toContain('settleIn')
+    expect(trigger(d, 'bye', t + 5000)).toBe(false)
+    // marked, then a prompt: the session goes on
+    const e = newDirector(0)
+    let u = play(e, 0, 8000, rand).t
+    trigger(e, 'prompt', u)
+    trigger(e, 'turn', u)
+    u = play(e, u, u + 15000, rand).t
+    trigger(e, 'bye', u)
+    trigger(e, 'prompt', u + 1000)
+    trigger(e, 'turnEnd', u + 2000)
+    let p = play(e, u + 2000, u + 8000, rand)
+    expect(momentsOf(p.shown)).not.toContain('settleIn')
+    // marked, then the turn's end never heard: it expires into the plain blink
+    const f = newDirector(0)
+    let v = play(f, 0, 8000, rand).t
+    trigger(f, 'prompt', v)
+    trigger(f, 'turn', v)
+    v = play(f, v, v + 5000, rand).t
+    trigger(f, 'bye', v)
+    p = play(f, v, v + 11 * 60000, rand)
+    expect(momentsOf(p.shown)).not.toContain('settleIn')
+    expect(f.mode).not.toBe('wrap')
+    void t
+  })
+
+  test('settled in, what still runs does not get him up: an agent\'s next sign of life and its end, then the turn reading its report (within 10 s of the end); an agent starting does', () => {
+    const rand = seeded(241)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    // an agent ran and went quiet (its end heard), then the session's end with no turn running: settled in now
+    trigger(d, 'agents', t, ['a'])
+    t = play(d, t, t + 5000, rand).t
+    trigger(d, 'agentEnd', t, ['a'])
+    t = play(d, t, t + 5000, rand).t
+    expect(trigger(d, 'bye', t)).toBe(true)
+    t = (play(d, t, t + 6000, rand).shown.at(-1)?.at ?? t) + 1000
+    expect(d.mode).toBe('wrap')
+    // its next sign of life (a teammate's next turn) and its end, then the main loop's turn reading its report
+    trigger(d, 'agentLife', t, ['a'])
+    trigger(d, 'agentEnd', t + 50, ['a'])
+    trigger(d, 'turn', t + 100)
+    trigger(d, 'turnCall', t + 200)
+    trigger(d, 'step', t + 300)
+    trigger(d, 'turnEnd', t + 400)
+    expect(d.mode).toBe('wrap')
+    const p = play(d, t, t + 120000, rand)
+    expect(p.shown.every(s => s.frame === 'tailWrap')).toBe(true)
+    // an agent starting: up (settleOut), then its kit
+    t += 120000
+    trigger(d, 'agents', t, ['b'])
+    expect(momentsOf(play(d, t, t + 8000, rand).shown).slice(0, 2)).toEqual(['settleOut', 'kitIn1'])
+  })
+
+  test('review of #895: session_end with a background agent still running: the turn\'s end sends the kit home and settles him in; the agent\'s end and the turn reading its report leave him wrapped', () => {
+    const rand = seeded(243)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    trigger(d, 'agents', t + 100, ['bg'])
+    t = play(d, t, t + 15000, rand).t
+    expect(d.kits).toBe(1)
+    trigger(d, 'note', t)
+    trigger(d, 'bye', t)
+    t = play(d, t, t + 5000, rand).t
+    trigger(d, 'turnEnd', t)
+    let p = play(d, t, t + 8000, rand)
+    const ms = momentsOf(p.shown).filter(m => m !== 'bridge')
+    expect(ms.indexOf('kitBack1')).toBeGreaterThanOrEqual(0)
+    expect(ms.indexOf('kitBack1')).toBeLessThan(ms.indexOf('settleIn'))
+    expect(d.mode).toBe('wrap')
+    expect(d.kits).toBe(0)
+    // the agent ends; the main loop's turn reads its report (a task notification): still wrapped
+    t = p.t
+    trigger(d, 'agentEnd', t, ['bg'])
+    trigger(d, 'agents', t + 100, [])
+    trigger(d, 'turn', t + 200)
+    trigger(d, 'step', t + 300)
+    trigger(d, 'turnEnd', t + 5000)
+    p = play(d, t, t + 60000, rand)
+    expect(p.shown.every(s => s.frame === 'tailWrap')).toBe(true)
+    expect(d.mode).toBe('wrap')
+  })
+
+  test('review of #895: settled in, a turn not started by a prompt gets him up (a slash command or skill running the model after a /clear, a /loop or a peer\'s message), all but the one reading an agent\'s report', () => {
+    const rand = seeded(253)
+    const wrapped = () => {
+      const d = newDirector(0)
+      const t = play(d, 0, 8000, rand).t
+      expect(trigger(d, 'bye', t)).toBe(true) // a /clear: no turn running, settled now
+      return { d, t: (play(d, t, t + 6000, rand).shown.at(-1)?.at ?? t) + 1000 }
+    }
+    // a slash command that runs the model: `look`, then its turn
+    let { d, t } = wrapped()
+    expect(trigger(d, 'look', t)).toBe(false)
+    expect(d.mode).toBe('wrap')
+    expect(trigger(d, 'turn', t + 100)).toBe(true)
+    expect(d.mode).toBe('work')
+    let p = play(d, t + 100, t + 5000, rand)
+    expect(momentsOf(p.shown)[0]).toBe('settleOut')
+    expect(p.shown.map(s => s.frame)).toContain('perk')
+    // a /loop's turn (no prompt, no agent): up
+    ;({ d, t } = wrapped())
+    trigger(d, 'turn', t)
+    expect(momentsOf(play(d, t, t + 5000, rand).shown)[0]).toBe('settleOut')
+    expect(d.mode).toBe('work')
+    // an agent's end, its report read 3 s later: still wrapped; a turn 11 s after an end is another, and gets him up
+    ;({ d, t } = wrapped())
+    trigger(d, 'agentEnd', t, ['bg'])
+    trigger(d, 'turn', t + 3000)
+    trigger(d, 'turnEnd', t + 6000)
+    p = play(d, t, t + 8000, rand)
+    expect(p.shown.every(s => s.frame === 'tailWrap')).toBe(true)
+    expect(d.mode).toBe('wrap')
+    trigger(d, 'agentEnd', t + 10000, ['bg2'])
+    trigger(d, 'turn', t + 21000)
+    expect(d.mode).toBe('work')
+  })
+
+  test('review of #895: the session\'s end heard during a dream is kept: after the dream he settles in', () => {
+    const rand = seeded(245)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'dream', t)
+    t = play(d, t, t + 20000, rand).t
+    expect(trigger(d, 'bye', t)).toBe(false)
+    expect(d.bye).toBe(true)
+    t = play(d, t, t + 20000, rand).t
+    trigger(d, 'dreamEnd', t)
+    const p = play(d, t, t + 10000, rand)
+    expect(momentsOf(p.shown).slice(0, 2)).toEqual(['napOut', 'settleIn'])
+    expect(d.mode).toBe('wrap')
+  })
+
+  test('review of #895: an agent starting while he is focused: a blink, then the kit hops out (never a cut from the focus face)', () => {
+    const rand = seeded(247)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    const t0 = t
+    while (t < t0 + 130000) {
+      t = play(d, t, t + 20000, rand).t
+      trigger(d, 'step', t)
+    }
+    expect(d.focused).toBe(true)
+    // land on the focus face itself
+    while (advance(d, t, rand).step.frame !== 'focus') t = advance(d, t, rand).next
+    trigger(d, 'agents', t, ['a'])
+    const p = play(d, t, t + 5000, rand)
+    const k = p.shown.findIndex(s => s.moment === 'kitIn1')
+    expect(k).toBeGreaterThan(0)
+    expect(p.shown[k - 1]?.frame).toBe('blink')
+  })
+
+  test('review of #895: a weighed cut by a recall gives back its burst clock too: the settled heard right after plays', () => {
+    const rand = seeded(249)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    t = play(d, t, t + 5000, rand).t
+    expect(trigger(d, 'weighed', t)).toBe(true)
+    play(d, t, t + 300, rand)
+    trigger(d, 'came', t + 300)
+    expect(d.mechLast).toBe(-Infinity)
+    t = play(d, t + 300, t + 6000, rand).t
+    expect(trigger(d, 'settled', t)).toBe(true)
+  })
+
+  test('focused, the kits hop out and home again: back to the focus face behind a blink, never cut from the alert face', () => {
+    const rand = seeded(251)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    const t0 = t
+    while (t < t0 + 130000) {
+      t = play(d, t, t + 20000, rand).t
+      trigger(d, 'step', t)
+    }
+    expect(d.focused).toBe(true)
+    trigger(d, 'agents', t, ['a'])
+    t = play(d, t, t + 15000, rand).t
+    trigger(d, 'agents', t, [])
+    const p = play(d, t, t + 15000, rand)
+    const i = p.shown.findIndex(s => s.frame === 'focus')
+    expect(i).toBeGreaterThan(0)
+    expect(p.shown[i - 1]?.frame).toBe('blink')
+  })
+
+  test('batch 3 art: every new moment\'s frames and effects in every tier, each step\'s PNG prebuilt; REAL/HELD and the work schedule know the names; the new colours have 256-colour entries', () => {
+    const tiers = [FOX_FINAL.png, { ...FOX_FINAL.sextant, frames: SEXTANT_FRAMES }, FOX_FINAL.half] as unknown as { frames: Record<string, unknown>; fx: Record<string, unknown>; fxPlace: Record<string, unknown> }[]
+    for (const m of ['weighed', 'settled', 'weighSettle', 'merged', 'becameCore', 'focusIn', 'focusTail', 'focusBlink', 'sniffAir', 'shakeOff', 'welcome', 'welcomeNap', 'settleIn', 'settleOut']) {
+      const steps = momentSteps(m)
+      expect(steps.length).toBeGreaterThan(0)
+      for (const st of steps) {
+        for (const tier of tiers) {
+          expect(tier.frames[st.frame]).toBeDefined()
+          for (const [name, place] of st.fx) {
+            expect(tier.fx[name]).toBeDefined()
+            expect(tier.fxPlace[place]).toBeDefined()
+          }
+        }
+        expect(pngName(st)).toBe(`${stepKey(st)}.png`)
+      }
+    }
+    for (const c of ['#7d6', '#fc3', '#bcb', '#aab', '#dde']) expect(TEXT_256[hex6(c)]).toBeDefined()
+    expect(poseOf('tailWrap')).toBe('wrap')
+    expect(poseOf('tailWrapBlink')).toBe('wrap')
   })
 
 })
