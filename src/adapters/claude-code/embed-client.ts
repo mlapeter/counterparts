@@ -25,6 +25,7 @@ import { hashText } from "../../core/store/index.js";
 
 import type { AdapterConfig, EmbedderKind } from "../config.js";
 import { bundledModelDir } from "../runtime.js";
+import { observerFromEnv } from "../stance-env.js";
 
 /** One fill's failure, named — what the worker's backfill row persists as `codes`. */
 export interface ChunkFailure {
@@ -109,13 +110,26 @@ export function openEmbedder(config: AdapterConfig, opts: StaticEmbedderOptions 
   // An instrument computes no vectors (docs/observer-mode.md, scar E7): an
   // observer's store takes no embedder at all.
   if (config.observer === true) return null;
-  // The identity check, remembered beside box 3 (L1 step 1): only where the
-  // configuration names the data directory, and only once `cache/` exists.
-  const identityCache =
-    opts.identityCache !== undefined || config.dataDir === undefined
-      ? opts.identityCache
-      : join(config.dataDir, "cache", EMBEDDER_IDENTITY_FILE);
-  return openStaticEmbedder({ ...opts, ...(identityCache === undefined ? {} : { identityCache }) });
+  // The identity check is remembered only where the CALLER names the file
+  // (`identityCacheFor`): the composition roots whose `config.dataDir` is the
+  // store they open, past every observer verdict (review of #884). Every other
+  // caller (a `--dir` console command, the MCP servers, Codex) hashes as before.
+  return openStaticEmbedder(opts);
+}
+
+/**
+ * Where a composition root keeps the identity check (L1 step 1): beside box 3
+ * of the store it is about to open — `config.dataDir`, which must BE that store
+ * — or nowhere. Never under observer: an instrument writes nothing (review of
+ * #884). Pass the config AFTER every observer verdict has been folded into it.
+ */
+export function identityCacheFor(
+  config: AdapterConfig,
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  if (config.observer === true || observerFromEnv(env).on) return undefined;
+  if (config.dataDir === undefined || config.dataDir.length === 0) return undefined;
+  return join(config.dataDir, "cache", EMBEDDER_IDENTITY_FILE);
 }
 
 /**

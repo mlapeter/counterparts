@@ -89,7 +89,7 @@ export type {
 export { HOST_SESSION_START, HOST_STOP, HOST_USER_PROMPT_SUBMIT, deliverTurn, envelopeJson, hostDelivery } from "./envelope.js";
 export type { Delivery, UpdateNoticeDoors } from "./envelope.js";
 
-export { openEmbedder } from "./embed-client.js";
+export { identityCacheFor, openEmbedder } from "./embed-client.js";
 export type { ChunkFailure, EmbedderStats, LiveEmbedder } from "./embed-client.js";
 
 export { DEFAULT_HOST_COMMAND, KILL_GRACE_MS, PERMISSION_MODE, REAP_GRACE_MS, startChild } from "./child.js";
@@ -178,7 +178,7 @@ export type {
 import { Counterpart } from "../../core/counterpart.js";
 import type { CounterpartEvent } from "../../core/counterpart.js";
 import type { AdapterConfig } from "../config.js";
-import { openEmbedder } from "./embed-client.js";
+import { identityCacheFor, openEmbedder } from "./embed-client.js";
 import type { LiveEmbedder } from "./embed-client.js";
 import { ClaudeCodeAdapter } from "./hooks.js";
 import type { AdapterOptions } from "./hooks.js";
@@ -201,7 +201,9 @@ export function openAdapter(
   } = {},
 ): ClaudeCodeAdapter {
   const { embedder: injected, onCounterpartEvent, ...adapterOpts } = opts;
-  const embedder = injected !== undefined ? injected : openEmbedder(config);
+  // The identity check remembered beside the store this opens (`config.dataDir`, below), never under observer.
+  const identityCache = identityCacheFor(config);
+  const embedder = injected !== undefined ? injected : openEmbedder(config, identityCache === undefined ? {} : { identityCache });
   const counterpart = Counterpart.open({
     // Both halves of the same embedder: the SYNC face the store's index holds,
     // and the LIVE face the novelty seam and the sweep's warm call use.

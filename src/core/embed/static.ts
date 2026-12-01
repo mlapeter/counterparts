@@ -52,7 +52,7 @@
  * provide. No `Bun.file`.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { endianness } from "node:os";
 import { dirname, join } from "node:path";
@@ -580,14 +580,19 @@ function readIdentityCache(path: string): IdentityEntry[] {
 }
 
 function writeIdentityCache(path: string, entry: IdentityEntry, prior: readonly IdentityEntry[]): void {
+  if (!existsSync(dirname(path))) return;
+  const tmp = `${path}.${String(process.pid)}.tmp`;
   try {
-    if (!existsSync(dirname(path))) return;
     const entries = [entry, ...prior.filter((e) => e.key !== entry.key)].slice(0, IDENTITY_CACHE_ENTRIES);
-    const tmp = `${path}.${String(process.pid)}.tmp`;
     writeFileSync(tmp, `${JSON.stringify({ entries })}\n`, { mode: 0o600 });
     renameSync(tmp, path);
   } catch {
-    /* a cache that cannot be written is a cache that is not used */
+    // A cache that cannot be written is a cache that is not used, and leaves no temp file behind.
+    try {
+      unlinkSync(tmp);
+    } catch {
+      /* never written, or already gone */
+    }
   }
 }
 

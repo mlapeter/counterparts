@@ -392,6 +392,16 @@ describe("loadStaticModel — the identity check, remembered (L1 step 1)", () =>
     expect(existsSync(join(dir, "absent"))).toBe(false);
   });
 
+  test("a record that cannot be put in place leaves no temp file behind", () => {
+    fresh();
+    // The record's path is a non-empty directory, so the rename fails.
+    mkdirSync(cacheOf());
+    writeFileSync(join(cacheOf(), "x"), "x");
+    const want = truth();
+    expect(seen(loadStaticModel({ dir, identityCache: cacheOf() }))).toEqual(want);
+    expect(readdirSync(join(dir, "box3")).sort()).toEqual(["embedder-identity.json"]);
+  });
+
   test("a table that is refused is never remembered", () => {
     makeTable(dir);
     mkdirSync(join(dir, "box3"));
