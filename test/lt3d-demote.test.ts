@@ -23,6 +23,7 @@ import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
 import type { AdapterConfig } from "../src/adapters/config.js";
 import { firedCommand, probeCommand } from "../src/adapters/cli/commands-readings.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
+import { Counterpart } from "../src/core/counterpart.js";
 import { ARMS, hashArm } from "../src/core/recall/arms.js";
 import { tagMemory } from "../src/core/store/wave2.js";
 import {
@@ -137,20 +138,29 @@ describe("holdRows: footnote ratings only", () => {
     expect(held.has("mem_two")).toBe(false);
   });
 
-  test("the note: the prompt path writes it; a rating refreshes one that exists, never makes one", () => {
+  test("the note: never written on the prompt path; a rating writes it only for an armed session, with the arm live and LT3D_HOLD on", () => {
     const a = adapter();
     const store = a.counterpart.store;
     const day = store.livedDay();
     rate(a, "s1", day, [{ id: "mem_x", score: 1, lane: "footnotes" }]);
-    refreshHold(store, day, RECALL);
+    // No decision row with the arm: nothing written.
+    refreshHold(store, "s1", day, TODAY, RECALL);
     expect(store.cacheNote(LT3D_NOTE_KEY)).toBeNull();
+    // The prompt path reads the rows and writes nothing.
     expect(heldIds(store, day, "now", RECALL).size).toBe(0);
-    expect(store.cacheNote(LT3D_NOTE_KEY)).not.toBeNull();
+    expect(store.cacheNote(LT3D_NOTE_KEY)).toBeNull();
     rate(a, "s2", day, [{ id: "mem_x", score: 0, lane: "footnotes" }]);
-    // Stale note: rebuilt from the rows.
     expect(heldIds(store, day, "now", RECALL).has("mem_x")).toBe(true);
+    // An armed session's rating writes it — not with LT3D_HOLD off, not past the arm's end.
+    store.appendEvent({ name: "recall.decision", day, ref: "s2", payload: { session: "s2", arms: { [LT3D_ARM]: "old" } } });
+    refreshHold(store, "s2", day, TODAY, { ...RECALL, LT3D_HOLD: false });
+    expect(store.cacheNote(LT3D_NOTE_KEY)).toBeNull();
+    refreshHold(store, "s2", day, "2027-01-30", RECALL);
+    expect(store.cacheNote(LT3D_NOTE_KEY)).toBeNull();
+    refreshHold(store, "s2", day, TODAY, RECALL);
+    expect(store.cacheNote(LT3D_NOTE_KEY)).not.toBeNull();
     rate(a, "s3", day, [{ id: "mem_x", score: 2, lane: "footnotes" }]);
-    refreshHold(store, day, RECALL);
+    // Stale note: read from the rows.
     expect(heldIds(store, day, "now", RECALL).has("mem_x")).toBe(false);
   });
 });
@@ -164,12 +174,33 @@ describe("ownerPreference: the exemption", () => {
     expect(ownerPreference({ said_by: "self", about: "work" })).toBe(false);
     expect(ownerPreference({ said_by: null, about: null })).toBe(false);
     expect(ownerPreference({ said_by: "inferred", about: "me" })).toBe(false);
-    expect(ownerPreference(undefined)).toBe(false);
+    // No row to read: counted as one (the safe side for a hold).
+    expect(ownerPreference(undefined)).toBe(true);
+    // In the core, or protected: the era's exempt rule, shared (`store#ownerKeptRow`).
+    expect(ownerPreference({ said_by: "self", about: "work", promoted_identity: 1 })).toBe(true);
+    expect(ownerPreference({ said_by: "self", about: "work", protected: 1 })).toBe(true);
   });
 
   test("a tag that reads as a ruling or preference exempts it too, whoever said it", () => {
     const work = { said_by: "self", about: "work" };
-    for (const tag of ["feedback", "rulings", "mike ruling", "standing preferences", "preference", "how we work", "how-i-work", "style guide", "house rules"]) {
+    for (const tag of [
+      "feedback",
+      "rulings",
+      "mike ruling",
+      "mike_ruling",
+      "standing preferences",
+      "standing_preferences",
+      "preference",
+      "pref",
+      "how we work",
+      "how-we-work",
+      "how-i-work",
+      "style guide",
+      "style-guide",
+      "house rules",
+      "house-rules",
+      "working-with-mike",
+    ]) {
       expect(ownerPreference(work, ["counterparts", tag])).toBe(true);
     }
     for (const tag of ["rules", "rule 10", "benchmark rules", "release", "mike"]) expect(ownerPreference(work, [tag])).toBe(false);
@@ -363,6 +394,57 @@ describe("through the UserPromptSubmit hook", () => {
     expect(asked["ids"] as string[]).toContain(target);
     const byId = (await server.call("recall", { ids: [target] })).structuredContent;
     expect(JSON.stringify(byId)).toContain(target);
+  });
+});
+
+describe("the review of #886: see-also, night runs, observer", () => {
+  /** A held memory no turn word reaches, named by id in a tumbler note the turn does reach. */
+  function named(a: Adapter): { far: string } {
+    world(a);
+    const store = a.counterpart.store;
+    const far = store.put({ type: "memory", kind: "fact", title: "Gazebo paint", body: "The gazebo trim takes the sage green paint, two coats." });
+    store.put({ type: "memory", kind: "fact", title: "Tumbler note 9", body: `The rotary compost tumbler again needs the hinge oiled; see ${far}.` });
+    ratedTwice(a, [far]);
+    return { far };
+  }
+
+  test("an eligible memory see-also brings along is logged in control, and its refusal logged in treatment", () => {
+    const a = adapter({ sessionArms: true });
+    const { far } = named(a);
+    const ctrl = sessionOn("old", "sa-ctrl");
+    expect(prompt(a, ctrl, TURN).footnotes).toContain(far);
+    expect((decisionRow(a, ctrl)["lt3d"] as { held: string[] }).held).toContain(far);
+    const treat = sessionOn("new", "sa-treat");
+    expect(prompt(a, treat, TURN).footnotes).not.toContain(far);
+    expect((decisionRow(a, treat)["lt3d"] as { held: string[] }).held).toContain(far);
+  });
+
+  test("a night run's turn carries no arms, so nothing is held or logged", () => {
+    const a = adapter({ sessionArms: true });
+    const { target } = world(a);
+    ratedTwice(a, [target]);
+    const s = sessionOn("new", "night");
+    const input = toHookInput(
+      { session_id: s, hook_event_name: "UserPromptSubmit", cwd: SCOPE, prompt: TURN },
+      { scope: SCOPE, timeZone: ZONE, env: { CLAUDE_CODE_ENTRYPOINT: "cli", COUNTERPARTS_NIGHT_RUN: "1" }, dataDir: dir },
+    );
+    a.userPromptSubmit(input);
+    const r = decisionRow(a, s);
+    expect("arms" in r).toBe(false);
+    expect("lt3d" in r).toBe(false);
+  });
+
+  test("under observer no turn holds, whatever arms it carries", () => {
+    const a = adapter({ sessionArms: true });
+    const { target } = world(a);
+    ratedTwice(a, [target]);
+    a.counterpart.close();
+    closers.splice(0);
+    const watcher = Counterpart.open({ dir, observer: true });
+    closers.push(watcher);
+    const d = watcher.recall.build({ sessionId: sessionOn("new", "obs"), text: TURN, arms: { arms: { [LT3D_ARM]: "new" }, would: {} } }).decision;
+    expect(d.footnotes).toContain(target);
+    expect(d.lt3d).toBeUndefined();
   });
 });
 

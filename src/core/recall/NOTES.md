@@ -2130,7 +2130,12 @@ the header actually rendered.
 - **Where the hold sits.** In the gate, after admission and before lateral inhibition, so `held` means "the quiet
   tier would have taken it" and a held memory neither takes a slot nor hides a near-duplicate of itself. A
   loud-eligible memory the loud slots left over is reached where it falls to the quiet tier; the loud tier itself is
-  untouched. Quiet pointers and see-also are closed too (`SeeAlsoInput.held`), or the hold would leak through them.
+  untouched. Since the loud slot is decided after inhibition, such a memory is kept out of the near-duplicate test
+  on the hold's arm (review of #886): it hides no twin, and if it wins the slot the twin shows quiet beside it. Quiet
+  pointers and see-also are closed too (`SeeAlsoInput.held`); see-also's refusals are logged, and in control what
+  see-also brought along that was eligible is logged too.
+- **A held head takes its earlier versions down** (they are inhibited whenever their head is admitted), so a head
+  is exempt when anything it stands for, or any candidate whose head it is, is a preference (review of #886).
 - **Logged at the same point in both arms.** `GateResult.held` is filled before the hold acts, so the control arm
   logs exactly what the treatment arm holds. The control arm then shows it once and the session's dedup stops it;
   the treatment arm never shows it, so it is reached (and logged) again each turn. The read counts distinct
@@ -2138,16 +2143,17 @@ the header actually rendered.
 - **Eligibility from footnote ratings only** (the second read's fix): a loud, pointer, asked, opened or beliefs
   rating never qualifies a memory, but a 2-3 in any of them clears it. The turn's own session never counts toward
   the two (a session can rate mid-way). The note is habituation's pattern under its own key, so habituation's note
-  keeps its shape; the prompt path writes it when it had to rebuild, and `rateShown` refreshes it only when one
-  exists, so a store that never ran the arm pays nothing. (Habituation never writes on the prompt path; this does,
-  once per new rating row, and a failed write only means the rows are read again next turn.)
+  keeps its shape. It is never written on the prompt path (review of #886: prompt latency): `rateShown` writes it
+  after a rating row, only when the session's newest decision row carries the arm, the arm is live and `LT3D_HOLD`
+  is on (`armedForHold`). The prompt path reads a stale note's rows instead, under its own lap, `lt3dHold`.
 - **Two windows.** 0-1s count toward the sessions over 14 lived days (habituation's); a 2-3 clears over 30, what
   the store keeps, because Mike was told "never rated 2-3": on the 12-01 copy 33 of 174 eligible memories on day
   71 had a 2-3 only 15-30 days back.
 - **The exemption has no clean marker.** There is no ruling or preference kind, meta key or flag, and `protected`
-  is 0 on every memory the hold would reach. `ownerPreference` errs toward exempting: `said_by` owner (any
-  `about`), or `about` owner or us (anyone said it), or a free-text tag that reads as a ruling, preference or
-  feedback (`PREFERENCE_TAG`; tags only add exemptions, never remove one). On the 12-01 copy it takes 83 of 141
+  is 0 on every memory the hold would reach. `owner-preference.ts#ownerPreference` errs toward exempting: the era's
+  exempt owner rule, now one function (`store#ownerKeptRow`: core, `protected`, `about` owner or us, `said_by`
+  owner), or a free-text tag that reads as a ruling, preference or feedback (`PREFERENCE_TAG`, `_` and `-` read as
+  spaces; tags only add exemptions), or no row to read. On the 12-01 copy it takes 83 of 141
   eligible memories on day 71. What it misses: a ruling the counterpart wrote down as its own work note
   (`said_by` self, `about` work, no such tag). LT3-P is to read the same function.
 - **The lapse is a safety promise.** Re-shown, rated-badly memories don't recover with time in the replay (13%,

@@ -747,7 +747,12 @@ export function gate(input: GateInput, t: RecallTunables): GateResult {
     // apart) would hide the older, the memory the turn asked about, behind
     // the weight — a filter. Only while competing, so off is as before.
     const paired = (x: string, y: string): boolean => competedIds.get(x)?.with === y || competedIds.get(y)?.with === x;
-    const dup = kept.some((k) => similarity(k.c, a.c) >= t.NEAR_DUPLICATE && !paired(k.c.id, a.c.id));
+    // LT3-D (review of #886): a loud-eligible memory the hold would take if it
+    // misses the loud slot hides no twin — the slot isn't decided until after
+    // this loop, and a twin lost behind a held memory would leave nothing shown.
+    // If it then wins the slot, the twin shows quiet beside it.
+    const mayFall = (k: { c: Candidate; loud: boolean }): boolean => k.loud && hold?.apply === true && holds(k.c.id);
+    const dup = kept.some((k) => similarity(k.c, a.c) >= t.NEAR_DUPLICATE && !paired(k.c.id, a.c.id) && !mayFall(k));
     if (dup) {
       record(a.c, "inhibited");
       continue;
@@ -819,7 +824,7 @@ export function gate(input: GateInput, t: RecallTunables): GateResult {
       record(p, "inhibited");
       continue;
     }
-    if (kept.some((k) => similarity(k.c, p) >= t.NEAR_DUPLICATE) || pointers.some((q) => similarity(q, p) >= t.NEAR_DUPLICATE)) {
+    if (kept.some((k) => !heldBack.has(k.c.id) && similarity(k.c, p) >= t.NEAR_DUPLICATE) || pointers.some((q) => similarity(q, p) >= t.NEAR_DUPLICATE)) {
       record(p, "inhibited");
       continue;
     }

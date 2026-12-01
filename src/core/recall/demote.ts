@@ -44,21 +44,30 @@
  * (`LT3D_NOTE_KEY`) is a derived cache: the window's rows reduced to the ids
  * each rated 0-1 in the footnotes lane and the ids it rated 2-3, and the
  * newest row's `seq` it was built through. A note that is stale or missing is
- * rebuilt from the rows on the spot. The prompt path writes the rebuilt note
- * (a store with no arm never reaches it, so never has one), and
- * `Counterpart#rateShown` refreshes a note that exists.
+ * read from the rows on the spot, and never written on the prompt path.
+ * `Counterpart#rateShown` writes it after a rating row lands, only for a
+ * session whose decision rows carry this arm (a store opted in, the arm live)
+ * and with `LT3D_HOLD` on (`armedForHold`), so a store with no arm never has one.
  *
  * Never throws: an unreadable note or row reads as nothing held.
  */
 import type { Store } from "../store/index.js";
+import { ARMS, armActive } from "./arms.js";
+import type { ArmSpec } from "./arms.js";
 import { HABITUATION_ROWS_MAX, RATED_EVENT_NAME } from "./habituation.js";
 import type { RecallTunables } from "./tunables.js";
+
+// The exemption's one definition (`owner-preference.ts`), re-exported where it was first read.
+export { PREFERENCE_TAG, ownerPreference } from "./owner-preference.js";
 
 /** The arm's name in `arms.ts#ARMS` and on the decision rows. Never renamed while live. */
 export const LT3D_ARM = "lt3d-demote";
 
 /** The box-3 note's key. */
 export const LT3D_NOTE_KEY = "lt3d-hold";
+
+/** The decision rows' event name (`counterpart-events.ts#RECALL_DECISION_EVENT`; `recall/` does not import the composition root). */
+export const DECISION_EVENT_NAME = "recall.decision";
 
 /** The one rating lane eligibility counts. */
 export const LT3D_LANE = "footnotes";
@@ -81,43 +90,6 @@ interface Note {
   readonly through: number;
   readonly rows: readonly HoldRow[];
 }
-
-/**
- * AN OWNER RULING OR STANDING PREFERENCE — the exemption, in one place (LT3-P
- * will read the same definition). The store has no ruling or preference
- * marker (no kind, meta key or flag; `protected` is 0 on every memory the hold
- * would reach), so the nearest fields stand in, erring toward exempting:
- *
- *   - `said_by` is `owner` (v12: the owner said it), whatever it is about; or
- *   - `about` is `owner` or `us` (v9: about Mike, or about how we work),
- *     whoever said it — an older preference may predate `said_by`; or
- *   - a tag reads as a ruling or preference (`PREFERENCE_TAG`).
- *
- * What it misses: a ruling the counterpart wrote down as its own work note
- * (`said_by` self, `about` work, no such tag) — no field says what it is.
- *
- * On the 12-01 store copy this exempts every "Mike: …" preference sampled
- * (the no-quote-blocks one is `said_by` owner, `about` us). What it leaves
- * eligible is mostly the counterpart's own work notes and chapters.
- */
-export function ownerPreference(
-  row: { readonly said_by?: string | null; readonly about?: string | null } | undefined,
-  tags: readonly string[] = [],
-): boolean {
-  if (tags.some((t) => PREFERENCE_TAG.test(t))) return true;
-  if (row === undefined) return false;
-  return row.said_by === "owner" || row.about === "owner" || row.about === "us";
-}
-
-/**
- * A free-text tag that says the memory is a ruling, a preference or how we
- * work (`memory_tags`, the writer's own words: "feedback", "rulings", "mike
- * ruling", "standing preferences", "how we work", "style guide", …). Not a
- * marker anyone keeps on purpose, so it only ever ADDS exemptions. "rules"
- * alone is left out: on the 12-01 copy it named a subreddit's rule and a
- * benchmark's, not Mike's.
- */
-export const PREFERENCE_TAG = /\b(feedback|rulings?|preferences?|standing|how (we|i|mike) works?|how-i-work|style guide|house rules)\b/i;
 
 /** The rating rows inside the window ending on `day`, reduced, oldest first. */
 export function holdRows(store: Pick<Store, "eventLog">, day: number, t: RecallTunables): Note {
@@ -200,22 +172,12 @@ function readNote(store: Pick<Store, "cacheNote">): Note | null {
 
 /**
  * THE PROMPT PATH'S READ: who is eligible on `day` for a turn of `session`.
- * The note when current, else the rows (and the rebuilt note is written, so
- * the next turn reads it). Never throws.
+ * The note when current, else the rows; nothing is written here. Never throws.
  */
-export function heldIds(store: Pick<Store, "eventLog" | "cacheNote" | "setCacheNote">, day: number, session: string, t: RecallTunables): Set<string> {
+export function heldIds(store: Pick<Store, "eventLog" | "cacheNote">, day: number, session: string, t: RecallTunables): Set<string> {
   try {
     const note = readNote(store);
-    let current: Note;
-    if (note !== null && note.through === newestSeq(store)) current = note;
-    else {
-      current = holdRows(store, day, t);
-      try {
-        store.setCacheNote(LT3D_NOTE_KEY, JSON.stringify(current));
-      } catch {
-        /* an observer's store, a busy cache: read the rows again next turn */
-      }
-    }
+    const current = note !== null && note.through === newestSeq(store) ? note : holdRows(store, day, t);
     return heldFrom(current.rows, day, session, t);
   } catch {
     return new Set();
@@ -223,14 +185,40 @@ export function heldIds(store: Pick<Store, "eventLog" | "cacheNote" | "setCacheN
 }
 
 /**
- * After a rating row lands: rebuild the note, only when one exists (a store
- * that never ran the arm has none, and pays nothing). Never throws.
+ * Whether a rating by `session` should (re)write the note: `LT3D_HOLD` on, the
+ * arm live on `today`, and the session's newest decision row carrying an arm
+ * for it — which only a store opted into session arms writes. Never throws.
  */
-export function refreshHold(store: Pick<Store, "eventLog" | "cacheNote" | "setCacheNote">, day: number, t: RecallTunables): void {
+export function armedForHold(store: Pick<Store, "eventLog">, session: string, today: string, t: RecallTunables, registry: readonly ArmSpec[] = ARMS): boolean {
   try {
-    if (store.cacheNote(LT3D_NOTE_KEY) === null) return;
+    if (!t.LT3D_HOLD) return false;
+    const spec = registry.find((a) => a.name === LT3D_ARM);
+    if (spec === undefined || !armActive(spec, today)) return false;
+    const row = store.eventLog({ name: DECISION_EVENT_NAME, ref: session, order: "desc", limit: 1 })[0];
+    const p = JSON.parse(row?.payload ?? "null") as { arms?: Record<string, unknown> } | null;
+    return typeof p?.arms?.[LT3D_ARM] === "string";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * After a rating row lands: rebuild the note, only for a session on an armed
+ * store while the arm is live (`armedForHold`); a store that never ran the arm
+ * has none, and pays one row read a rating. Never throws.
+ */
+export function refreshHold(
+  store: Pick<Store, "eventLog" | "setCacheNote">,
+  session: string,
+  day: number,
+  today: string,
+  t: RecallTunables,
+  registry: readonly ArmSpec[] = ARMS,
+): void {
+  try {
+    if (!armedForHold(store, session, today, t, registry)) return;
     store.setCacheNote(LT3D_NOTE_KEY, JSON.stringify(holdRows(store, day, t)));
   } catch {
-    /* the prompt path rebuilds from the rows */
+    /* the prompt path reads the rows */
   }
 }

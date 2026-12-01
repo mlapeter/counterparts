@@ -228,25 +228,33 @@ twice; the larger group rated 1 again and again was not covered.
 **The rule.** On an ambient turn, a memory rated 0 or 1 in the `footnotes` lane in 2+ distinct earlier sessions
 (not this one) inside the last 14 lived days, with no 2-3 rating in any lane inside the last 30, and whose newest
 0-1 is under 7 lived days old, is eligible. Owner rulings and standing preferences are exempt
-(`demote.ts#ownerPreference`: `said_by` owner, or `about` owner or us, or a tag that reads as a ruling, preference
-or feedback). The loud tier and deliberate `recall` are untouched.
+(`recall/owner-preference.ts#ownerPreference`: the owner rule the era's exempt reads too, `store#ownerKeptRow` — in
+the core, `protected`, `about` owner or us, `said_by` owner — or a tag that reads as a ruling, preference or feedback,
+`_` and `-` read as spaces, or no row to read). A chain head is exempt when what it stands for is. The loud tier and
+deliberate `recall` are untouched; night runs and observer stores carry no hold.
 
 **The arms.** `lt3d-demote` in `recall/arms.ts`, 2026-12-01 to 2026-12-21, on a store with `"sessionArms": true`.
 Old = shown as today; new = held back (verdict `held`; its quiet slot goes to the next candidate). Both arms write
-`lt3d: {held, exempt}` on the decision row, so the control arm shows how held memories were rated when shown. Unlike
+`lt3d: {held, exempt}` on the decision row, so the control arm shows how held memories were rated when shown
+(including what see-also would have brought along: shown in control, refused in treatment). Unlike
 OQ4, a turn with no arm for it (not opted in, or past the end date) runs today's path. Its hash is independent of
 OQ4's, so about a quarter of sessions fall in each pairing, and every row carries both arms: the read can
 cross-tabulate, but a week's cells are thin, so read each change by its own arm first.
 
 **Size, on a 12-01 copy of the store (lived days 41-71 of ratings).** Without the exemption, 141 memories were
 eligible on lived day 71 (462 at some point in the month); 68 of the 141 were said by the owner. The exemption takes
-83 of them, leaving 58 held. Footnote ratings given while a memory would have been eligible, from the rows before
+83 of them, leaving 58 held (a later copy the same day, with the review's wider exemption: 146 eligible, 63 held). Footnote ratings given while a memory would have been eligible, from the rows before
 each: exempt ones 189, 11% useful; the ones left to hold 78, 15% useful (the replay's 8% was over more history).
 The control arm will see roughly a quarter of the latter in a week, so the held picks' ratings are a small n: read
 them as a check that nothing useful is being lost, not as a measurement.
 
 **What the exemption misses:** a ruling the counterpart wrote down as its own work note (`said_by` self, `about`
-work, no such tag). No field marks it.
+work, no such tag). No field marks it; on the copy a handful of the still-eligible restate one of Mike's decisions.
+
+**Side effects to keep in mind when reading.** A held loud-eligible memory hides no near-duplicate twin (the hold is
+decided after the loud slot, so it is kept out of the inhibition test); if it then wins the loud slot, the twin shows
+quiet beside it. The converse: holding a quiet memory can let a loud-eligible twin it would have inhibited take its
+place, or the loud slot.
 
 **Check, one week after the release carrying it.**
 - `counterparts probe-oq4`, the "LT3-D hold by arm" table: per arm, sessions, turns, footnotes per turn, the footnote

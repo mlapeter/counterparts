@@ -41,7 +41,8 @@ import { buildCues, detectAffect, stripBoilerplate } from "./cues.js";
 import type { Cue } from "./cues.js";
 import { floorUnit, gate } from "./gate.js";
 import { habituatedIds } from "./habituation.js";
-import { LT3D_ARM, heldIds, ownerPreference } from "./demote.js";
+import { LT3D_ARM, heldIds } from "./demote.js";
+import { ownerPreference } from "./owner-preference.js";
 import { planPrime, saveTrain } from "./prime.js";
 import type { PrimeInput, PrimePlan, TrainState } from "./prime.js";
 import type { Background, CandidateVerdict, Verdict } from "./gate.js";
@@ -919,11 +920,12 @@ export class Recall {
     // HABITUATION (an experiment, 2026-10-19, light): who was rated 0 in enough
     // recent sessions. Ambient turns only: a deliberate feeling ask is untouched.
     const habituated = turn.feeling === undefined ? habituatedIds(this.store, day, this.tunables) : new Map<string, number>();
+    clock.lap("habituation");
     // LT3-D (2026-12-01, an experiment, `demote.ts`): only a turn whose session
     // carries an arm for it — never `armOf`, whose default "new" would hold on
-    // every store. Ambient turns only. Owner rulings and preferences are
-    // exempt: never held, logged as `exempt` when shown.
-    const lt3dArm = turn.feeling === undefined && this.tunables.LT3D_HOLD ? turn.arms?.arms[LT3D_ARM] : undefined;
+    // every store. Ambient turns only, never under observer. Owner rulings and
+    // preferences are exempt: never held, logged as `exempt` when shown.
+    const lt3dArm = turn.feeling === undefined && !this.observer && this.tunables.LT3D_HOLD ? turn.arms?.arms[LT3D_ARM] : undefined;
     const lt3dEligible = lt3dArm === undefined ? null : heldIds(this.store, day, turn.sessionId, this.tunables);
     const preference = new Map<string, boolean>();
     const isPreference = (id: string): boolean => {
@@ -941,13 +943,24 @@ export class Recall {
     const lt3dHold = new Set<string>();
     const lt3dExempt = new Set<string>();
     if (lt3dEligible !== null && lt3dEligible.size > 0) {
+      // A CHAIN HEAD STANDS FOR ITS EARLIER VERSIONS (review of #886): holding
+      // a head takes down the earlier one it inhibits, so a head is exempt when
+      // anything it stands for, or any candidate whose head it is, is a preference.
+      const earlierOf = new Map<string, string[]>();
+      for (const c of candidates) {
+        if (c.head === undefined) continue;
+        const list = earlierOf.get(c.head) ?? [];
+        list.push(c.id);
+        earlierOf.set(c.head, list);
+      }
       for (const c of candidates) {
         if (!lt3dEligible.has(c.id)) continue;
-        if (isPreference(c.id)) lt3dExempt.add(c.id);
+        const stands = [...(c.standsFor === undefined ? [] : [c.standsFor]), ...(earlierOf.get(c.id) ?? [])];
+        if (isPreference(c.id) || stands.some(isPreference)) lt3dExempt.add(c.id);
         else lt3dHold.add(c.id);
       }
     }
-    clock.lap("habituation");
+    clock.lap("lt3dHold");
     // AN UNSETTLED PAIR COMPETES (2026-10-24, E3, an experiment): the older of
     // a standing unsettled pair, its newer reached this turn too, counts at a
     // weight in the gate. Off: nothing is read.
@@ -987,6 +1000,8 @@ export class Recall {
     // credit pass then treat it as any footnote: a use trains this turn's
     // words to it. Off, or nothing named: the turn is as before.
     const byId = new Map(candidates.map((c) => [c.id, c]));
+    // LT3-D: named ids the hold kept see-also from bringing along (arm "new").
+    const seeAlsoHeld = new Set<string>();
     const along = seeAlso({
       store: this.store,
       day,
@@ -1005,8 +1020,15 @@ export class Recall {
       ...(turn.namedClosed === undefined ? {} : { closed: turn.namedClosed }),
       ...(habituated.size === 0 ? {} : { habituated }),
       // LT3-D: on the hold's arm, a named id brings no held memory along.
+      // Its suppressions are recorded, so the row says what the hold kept out this way.
       ...(lt3dArm === "new" && lt3dEligible !== null && lt3dEligible.size > 0
-        ? { held: (id: string) => lt3dEligible.has(id) && !isPreference(id) }
+        ? {
+            held: (id: string) => {
+              const hold = lt3dEligible.has(id) && !isPreference(id);
+              if (hold) seeAlsoHeld.add(id);
+              return hold;
+            },
+          }
         : {}),
       background: gated.background.bar,
       t: this.tunables,
@@ -1176,7 +1198,22 @@ export class Recall {
       dropped: act.dropped,
       journalAged: act.journalAged,
       journalCandidates: act.journal,
-      ...lt3dField(lt3dArm, gated.held, gated.footnotes.filter((c) => lt3dExempt.has(c.id)).map((c) => c.id), turn.arms),
+      // LT3-D, logged the same in both arms: what the gate held (or, on "old",
+      // would have), plus what see-also would have brought along — on "old"
+      // the eligible ids it did bring, on "new" the ones the hold refused.
+      ...lt3dField(
+        lt3dArm,
+        [
+          ...gated.held,
+          ...(lt3dArm === "new"
+            ? [...seeAlsoHeld]
+            : lt3dEligible === null
+              ? []
+              : along.map((x) => x.id).filter((id) => lt3dEligible.has(id) && !isPreference(id))),
+        ].filter((id, i, all) => all.indexOf(id) === i),
+        gated.footnotes.filter((c) => lt3dExempt.has(c.id)).map((c) => c.id),
+        turn.arms,
+      ),
       bytes: rendered.bytes,
       budgetBytes,
       sentinel: rendered.sentinel,

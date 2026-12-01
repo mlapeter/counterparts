@@ -1330,7 +1330,8 @@ export class Lifecycle implements HostLifecycle {
         // waits on them; the folder setting as the wake reads it.
         ...(opts.startedBy === "person" && input.nightRun !== true ? { attended: true, exportsFrom: this.chapterExports() } : {}),
         // Session arms (`core/recall/arms.ts`): only a store whose configuration opted in.
-        ...(this.config.sessionArms === true ? { arms: true } : {}),
+        // Never a night run's turn (review of #886): no person, no session to compare.
+        ...(this.config.sessionArms === true && input.nightRun !== true ? { arms: true } : {}),
       },
     );
     const decision = result.decision;

@@ -3113,6 +3113,24 @@ export function eraClaimOf(
 }
 
 /**
+ * THE OWNER'S OWN, BY THE ROW'S FIELDS — one rule, read by the era's exempt
+ * (below) and by recall's owner-preference test (`recall/owner-preference.ts`,
+ * LT3-D and LT3-P, 2026-12-01): in the core (`promoted_identity`), `protected`,
+ * about the owner or us, or said by the owner. A field a row does not carry
+ * reads as not set.
+ */
+export function ownerKeptRow(row: {
+  readonly about?: string | null;
+  readonly said_by?: string | null;
+  readonly promoted_identity?: number | null;
+  readonly protected?: number | null;
+}): boolean {
+  if (row.promoted_identity === 1 || row.protected === 1) return true;
+  const about = row.about ?? null;
+  return about === "owner" || about === "us" || (row.said_by ?? null) === "owner";
+}
+
+/**
  * THE ERA'S EXEMPT (2026-10-10): the core, `protected`, about the owner or us,
  * said by the owner, a pending date, a repeating date. Their explicit claims
  * are read as stored; a DEFAULT on one is still read at today's default
@@ -3125,9 +3143,7 @@ function eraExemptRow(
   meta: Record<string, unknown> | null,
   hold: DatedHold | null,
 ): boolean {
-  if (row.promoted_identity === 1 || row.protected === 1) return true;
-  const about = row.about ?? null;
-  if (about === "owner" || about === "us" || (row.said_by ?? null) === "owner") return true;
+  if (ownerKeptRow(row)) return true;
   if (hold !== null && hold.state === "pending") return true;
   return row.event_date !== null && row.event_date !== undefined && row.event_date !== "" && meta !== null && isRecurrence(meta[RECURRING_META]);
 }
