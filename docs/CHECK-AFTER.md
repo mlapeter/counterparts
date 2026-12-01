@@ -294,7 +294,7 @@ gets forgotten a lot". **It bypasses the loud tier's 4.5-unit floor for these me
 **The rule.** An owner ruling or standing preference (`owner-preference.ts#ownerPreference`, the same definition
 LT3-D exempts by: `said_by` owner, or `about` owner or us, or a ruling/preference/feedback tag) that the gate
 footnoted from the turn's own words or meaning — today's quiet-tier candidacy, no new matcher; not a quiet pointer
-or a see-also — is shown in full with its id, in its own block ("Mike's standing preferences this touches (in full;
+or a see-also — is shown in full with its id, in its own block ("Standing preferences this touches, said by the person you work with (in full;
 rate like footnotes):"), at most 3 a turn (`LT3P_MAX_PER_TURN`), clipped at 1,000 bytes. Once per session per
 preference: a shown memory is never shown again in the session. It is recorded as a full showing (tier
 `surfaced`), so a reply quoting it is credited and a rating of it lands in the `loud` lane.
