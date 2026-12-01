@@ -127,7 +127,7 @@ export function returnsTo(uri: string): string {
  * fake "(claude.ai)" (review of #646).
  */
 export function clientLabel(clientId: string, redirectUris: readonly string[], clientName?: string): string {
-  if (/^https:\/\//.test(clientId)) {
+  if (/^https:\/\//i.test(clientId)) {
     try {
       return new URL(clientId).host;
     } catch {
@@ -169,7 +169,7 @@ const CIMD_IGNORED_METADATA = ["jwks_uri", "jwks", "token_endpoint_auth_signing_
  * `client_id` is overwritten by it.
  */
 export function isCimdMetadata(metadata: Record<string, unknown>): boolean {
-  return typeof metadata["client_id"] === "string" && /^https:\/\//.test(metadata["client_id"]);
+  return typeof metadata["client_id"] === "string" && /^https:\/\//i.test(metadata["client_id"]);
 }
 
 /** A CIMD document taken as a public client (see `CIMD_IGNORED_METADATA`), in place. */
@@ -529,7 +529,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         // A CIMD client (an https client id) is labelled by its host with no
         // lookup: `Client.find` would FETCH its document, and an account page
         // must not depend on someone else's server.
-        const client = /^https:\/\//.test(g.clientId) ? undefined : await provider.Client.find(g.clientId).catch(() => undefined);
+        const client = /^https:\/\//i.test(g.clientId) ? undefined : await provider.Client.find(g.clientId).catch(() => undefined);
         out.push({
           id: g.id,
           client: client === undefined ? clientLabel(g.clientId, []) : clientLabel(client.clientId, client.redirectUris ?? [], client.clientName),

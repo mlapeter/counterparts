@@ -753,8 +753,11 @@ graph is the check.
   CIMD document is told by its `client_id` being an https URL; a registration's `client_id` is always the library's
   `idFactory` (a registrant's own `client_id` is overwritten), so registration still refuses `jwks_uri`/`jwks`.
 - **Left to the library:** unsupported grant types in a CIMD document are filtered out, not refused (`#enum`, CIMD
-  only), so the jwt-bearer grant goes; `token_endpoint_auth_signing_alg` isn't even recognised metadata while
-  `clientAuthMethods` is `["none"]` (no signing algs remain), but it's deleted too, explicitly.
+  only), so the jwt-bearer grant goes. `token_endpoint_auth_signing_alg` is recognised metadata only while the
+  library has `clientAuthSigningAlgValues` (with `clientAuthMethods: ["none"]` it has none, and drops the field as
+  unrecognised); the validator deletes it explicitly either way, so a later config change can't make it count.
+- **The https check is case-insensitive** (review L2): `isCimdMetadata`, `clientLabel` and the account page's
+  no-lookup test match `/^https:\/\//i`, as the library's own `isValidClientIdUrl` does (`/iu`).
 - **A `client_assertion` at the token endpoint is ignored, not refused.** The token and revocation endpoints
   read only the parameters `getClientAuthParams` lists, and with `none` alone that's `client_id`. So an
   assertion never reaches `authenticateClient`: a request with `client_id` beside it authenticates as `none`, and one

@@ -55,14 +55,16 @@ interface ChatGptRig extends Rig {
   fetched: string[];
 }
 
-async function open(): Promise<ChatGptRig> {
+/** A rig whose CIMD fetch serves `docs` (ChatGPT's alone by default) and records every URL. */
+async function open(docs: Record<string, unknown> = { [ID]: CHATGPT }): Promise<ChatGptRig> {
   const fetched: string[] = [];
   const r = await rig(tmp.root, {
     cimdFetch: async (input) => {
       fetched.push(String(input));
       // The fixture at its own URL; ANY other URL (its jwks_uri included) would answer a key set,
       // so a fetch of it would be both recorded and usable: the test sees it either way.
-      if (String(input) === ID) return new Response(JSON.stringify(CHATGPT), { status: 200, headers: { "content-type": "application/json", "cache-control": "public, max-age=300" } });
+      const doc = docs[String(input)];
+      if (doc !== undefined) return new Response(JSON.stringify(doc), { status: 200, headers: { "content-type": "application/json", "cache-control": "public, max-age=300" } });
       return new Response(JSON.stringify({ keys: [] }), { status: 200, headers: { "content-type": "application/json" } });
     },
   });
@@ -82,7 +84,7 @@ interface Authorized {
 }
 
 /** ChatGPT's side up to the code: the 401, discovery, authorize, sign-in, the Allow page, Allow. */
-async function authorize(r: Rig, email: string): Promise<Authorized> {
+async function authorize(r: Rig, email: string, clientId = ID, redirect = REDIRECT): Promise<Authorized> {
   const unauth = await rpc(`${r.origin}/mcp`, "tools/list");
   assert.equal(unauth.status, 401);
   const pointer = /resource_metadata="([^"]+)"/.exec(String(unauth.headers.get("www-authenticate")))![1]!;
@@ -94,8 +96,8 @@ async function authorize(r: Rig, email: string): Promise<Authorized> {
   const verifier = oauth.generateRandomCodeVerifier();
   const authz = new URL(as.authorization_endpoint!);
   authz.search = new URLSearchParams({
-    client_id: ID,
-    redirect_uri: REDIRECT,
+    client_id: clientId,
+    redirect_uri: redirect,
     response_type: "code",
     scope: "memory",
     resource: prm.resource,
@@ -118,12 +120,12 @@ async function authorize(r: Rig, email: string): Promise<Authorized> {
   const allowHtml = await res.text();
   res = await browser.form(allowPath, { csrf: csrfOf(allowHtml), decision: "allow" });
   let loc = new URL(res.headers.get("location")!, r.origin);
-  for (let i = 0; i < 5 && res.status === 303 && loc.origin !== "https://chatgpt.com"; i++) {
+  for (let i = 0; i < 5 && res.status === 303 && loc.origin !== new URL(redirect).origin; i++) {
     res = await browser.go(loc.toString());
     loc = new URL(res.headers.get("location")!, r.origin);
   }
-  assert.equal(loc.origin + loc.pathname, REDIRECT);
-  const params = oauth.validateAuthResponse(as, { client_id: ID, token_endpoint_auth_method: "none" }, loc, "cg-1");
+  assert.equal(loc.origin + loc.pathname, redirect);
+  const params = oauth.validateAuthResponse(as, { client_id: clientId, token_endpoint_auth_method: "none" }, loc, "cg-1");
   return { as, resource: prm.resource, code: params.get("code")!, params, verifier, allowHtml, browser };
 }
 
@@ -229,6 +231,47 @@ describe("CG1: ChatGPT signs in with its own client document", () => {
     assert.equal(((await basic.json()) as Record<string, unknown>)["error"], "invalid_request");
 
     assert.deepEqual([...new Set(r.fetched)], [ID], "the assertion's key set was never fetched");
+  });
+
+  test("other key-based documents: inline jwks and self_signed_tls_client_auth become `none` and sign in; an HTTPS:// id in capitals is the same", async () => {
+    const JWKS_ID = "https://jwks.example/client.json";
+    const TLS_ID = "https://tls.example/client.json";
+    const UPPER_ID = "HTTPS://upper.example/client.json";
+    const back = (host: string): string => `https://${host}/callback`;
+    const inlineKey = { kty: "RSA", kid: "k1", use: "sig", alg: "RS256", e: "AQAB", n: "sXchDaQebHnPiGvyDOAT4saGEUetSyo9MKLOoWFsueri23bOdgWp4Dy1WlUzewbgBHod5pcM9H95GQRV3JDXboIRROSBigeC5yjU1hGzHHyXss8UDprecbAYxknTcQkhslANGRUZmdTOQ5qTRsLAt6BTYuyvVRdhS8exSZEy_c4gs_7svlJJQ4H9_NxsiIoLwAEk7-Q3UXERGYw_75IDrGA84-lA_-Ct4eTlXHBIY2EaV7t7LjJaynVJCpkv4LKjTTAumiGUIuQhrNhZLuF_RJLqHpM2kgWFLU7-VTdL1VbC2tejvcI2BlMkEpk1BzBZI0KQB0GaDWFLN-aEAw3vRw" };
+    const r = await open({
+      [JWKS_ID]: { client_id: JWKS_ID, redirect_uris: [back("jwks.example")], token_endpoint_auth_method: "private_key_jwt", jwks: { keys: [inlineKey] }, grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
+      [TLS_ID]: { client_id: TLS_ID, redirect_uris: [back("tls.example")], token_endpoint_auth_method: "self_signed_tls_client_auth", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
+      [UPPER_ID]: { client_id: UPPER_ID, redirect_uris: [back("upper.example")], token_endpoint_auth_method: "private_key_jwt", jwks_uri: "https://upper.example/jwks.json" },
+    });
+    for (const [id, host] of [[JWKS_ID, "jwks.example"], [TLS_ID, "tls.example"], [UPPER_ID, "upper.example"]] as const) {
+      const a = await authorize(r, `${host}@example.com`, id, back(host));
+      assert.match(a.allowHtml, new RegExp(`<h1>Connect ${host.replace(".", "\\.")} to your memory\\?</h1>`), id);
+      const meta = (await r.app.oauth.provider.Client.find(id))!.metadata() as Record<string, unknown>;
+      assert.equal(meta["token_endpoint_auth_method"], "none", id);
+      assert.equal(meta["jwks"], undefined, id);
+      assert.equal(meta["jwks_uri"], undefined, id);
+      const tokens = await oauth.processAuthorizationCodeResponse(
+        a.as,
+        { client_id: id, token_endpoint_auth_method: "none" },
+        await oauth.authorizationCodeGrantRequest(a.as, { client_id: id, token_endpoint_auth_method: "none" }, oauth.None(), a.params, back(host), a.verifier, { additionalParameters: { resource: a.resource }, ...insecure }),
+      );
+      assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(tokens.access_token))).status, 200, id);
+    }
+    // Only the three documents were fetched; never a key set.
+    assert.deepEqual([...new Set(r.fetched)].sort(), [JWKS_ID, TLS_ID, UPPER_ID].sort());
+  });
+
+  test("a document with jwks_uri beside sector_identifier_uri is still refused, and only the document is fetched", async () => {
+    const SECTOR_ID = "https://sector.example/client.json";
+    const r = await open({ [SECTOR_ID]: { ...CHATGPT, client_id: SECTOR_ID, redirect_uris: ["https://sector.example/callback"], sector_identifier_uri: "https://internal.example/sector.json" } });
+    const as = await oauth.processDiscoveryResponse(new URL(r.origin), await oauth.discoveryRequest(new URL(r.origin), { algorithm: "oauth2", ...insecure }));
+    const u = new URL(as.authorization_endpoint!);
+    u.search = new URLSearchParams({ client_id: SECTOR_ID, redirect_uri: "https://sector.example/callback", response_type: "code", scope: "memory", code_challenge: await oauth.calculatePKCECodeChallenge(oauth.generateRandomCodeVerifier()), code_challenge_method: "S256", state: "s" }).toString();
+    const res = await fetch(u, { redirect: "manual" });
+    assert.equal(res.status, 400);
+    assert.match(await res.text(), /invalid_client_metadata: sector_identifier_uri is not accepted by this server/);
+    assert.deepEqual([...new Set(r.fetched)], [SECTOR_ID]);
   });
 
   test("registration still refuses jwks_uri and jwks, even beside an https client_id", async () => {
