@@ -1170,6 +1170,10 @@ export const TEXT_256: Readonly<Record<string, string>> = {
   '#ff77aa': '#ff87af', // the heart of warm (kept off the nose's #ffaf87)
   '#ddddee': '#d7d7ff', // the "?" of curious
   '#9999aa': '#8787af', // the puff of angry
+  '#77dd66': '#87d75f', // the check of settled
+  '#ffcc33': '#ffd700', // the star of becameCore (kept off the spark's #ffd75f and the pencil's #ffaf00)
+  '#bbccbb': '#afd7af', // the air sniffAir smells
+  '#aaaabb': '#afafaf', // the ticks of shakeOff (a grey: the grey ramp)
 }
 
 /** The 256-colour cube's levels, and the value each is spelt with so chalk's rounding and the nearest both land on it. */
