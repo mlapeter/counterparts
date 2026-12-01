@@ -758,7 +758,13 @@ graph is the check.
 - **A `client_assertion` at the token endpoint is ignored, not refused.** The token and revocation endpoints
   read only the parameters `getClientAuthParams` lists, and with `none` alone that's `client_id`. So an
   assertion never reaches `authenticateClient`: a request with `client_id` beside it authenticates as `none`, and one
-  with the assertion alone is `invalid_request` (no client named). Phone's 10-27 connect saw ChatGPT send `client_id`.
+  with the assertion alone is `invalid_request` (no client named). Whether ChatGPT sends an assertion at all is
+  unknown. Phone's 10-27 connect got a `client_id` from it, in the body or a Basic header (Phone's token route takes
+  either); here only the body works: `client_id` in Basic with an empty secret is `invalid_request` (the library reads
+  it as `client_secret_basic`). Both are pinned in `cg1-chatgpt.test.ts`; watch for either on the first live connect.
+- **Every CIMD document gets `none` now**, not only one that says or lists it (Phone's rule). A document that says
+  only `private_key_jwt` becomes a public client too. That gives it nothing a document saying `none` couldn't already
+  have: the code is still bound by PKCE, the redirect URIs by the document, and the Allow page names the host.
 - **A ChatGPT session on `/mcp` is a claude.ai session.** Every store's server is opened as `CLAUDE_AI_HOST`
   (`tenants.ts`), the `Caller` carries no client identity, and ChatGPT's `clientInfo.name` isn't one `hostOfClient`
   knows. So it gets claude.ai's tool list (with `delete_memory`), scope `claude-ai:`, claude.ai's instructions, and

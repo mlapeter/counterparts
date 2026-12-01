@@ -210,11 +210,23 @@ describe("CG1: ChatGPT signs in with its own client document", () => {
     assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body));
 
     // An assertion ALONE (no client_id in the body) names no client to this server: invalid_request,
-    // never a client found through the assertion's own `sub`. (Phone's 10-27 connect: ChatGPT sends client_id.)
+    // never a client found through the assertion's own `sub`. (Phone's 10-27 connect got a client_id from
+    // ChatGPT, in the body or a Basic header: its token route takes either, so which is unknown.)
     const c = await authorize(r, "assert3@example.com");
     const alone = await tokenRequest(c.as, { grant_type: "authorization_code", code: c.code, redirect_uri: REDIRECT, code_verifier: c.verifier, resource: c.resource, ...withAssertion });
     assert.equal(alone.status, 400, JSON.stringify(alone.body));
     assert.equal(alone.body["error"], "invalid_request");
+
+    // And the other shape to watch for: client_id only in a Basic header with an empty secret. The
+    // library reads Basic as client_secret_basic and refuses an empty secret, so here (unlike Phone)
+    // a public client's client_id has to be in the body. Pinned, so a live failure of this kind is known.
+    const basic = await fetch(c.as.token_endpoint!, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", authorization: `Basic ${Buffer.from(`${encodeURIComponent(ID)}:`).toString("base64")}` },
+      body: new URLSearchParams({ grant_type: "authorization_code", code: c.code, redirect_uri: REDIRECT, code_verifier: c.verifier, resource: c.resource }).toString(),
+    });
+    assert.equal(basic.status, 400, await basic.clone().text());
+    assert.equal(((await basic.json()) as Record<string, unknown>)["error"], "invalid_request");
 
     assert.deepEqual([...new Set(r.fetched)], [ID], "the assertion's key set was never fetched");
   });
