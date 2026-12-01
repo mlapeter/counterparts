@@ -3032,7 +3032,7 @@ describe('the fox', () => {
     void t
   })
 
-  test('settled in, what still runs does not get him up: an agent\'s next sign of life, a call, the turn reading its report; an agent starting does', () => {
+  test('settled in, what still runs does not get him up: an agent\'s next sign of life and its end, then the turn reading its report (within 10 s of the end); an agent starting does', () => {
     const rand = seeded(241)
     const d = newDirector(0)
     let t = play(d, 0, 8000, rand).t
@@ -3044,13 +3044,13 @@ describe('the fox', () => {
     expect(trigger(d, 'bye', t)).toBe(true)
     t = (play(d, t, t + 6000, rand).shown.at(-1)?.at ?? t) + 1000
     expect(d.mode).toBe('wrap')
-    // its next sign of life (a teammate's next turn), then a turn with a call (a task notification read), and their ends
+    // its next sign of life (a teammate's next turn) and its end, then the main loop's turn reading its report
     trigger(d, 'agentLife', t, ['a'])
+    trigger(d, 'agentEnd', t + 50, ['a'])
     trigger(d, 'turn', t + 100)
     trigger(d, 'turnCall', t + 200)
     trigger(d, 'step', t + 300)
     trigger(d, 'turnEnd', t + 400)
-    trigger(d, 'agentEnd', t + 500, ['a'])
     expect(d.mode).toBe('wrap')
     const p = play(d, t, t + 120000, rand)
     expect(p.shown.every(s => s.frame === 'tailWrap')).toBe(true)
@@ -3089,6 +3089,41 @@ describe('the fox', () => {
     p = play(d, t, t + 60000, rand)
     expect(p.shown.every(s => s.frame === 'tailWrap')).toBe(true)
     expect(d.mode).toBe('wrap')
+  })
+
+  test('review of #895: settled in, a turn not started by a prompt gets him up (a slash command or skill running the model after a /clear, a /loop or a peer\'s message), all but the one reading an agent\'s report', () => {
+    const rand = seeded(253)
+    const wrapped = () => {
+      const d = newDirector(0)
+      const t = play(d, 0, 8000, rand).t
+      expect(trigger(d, 'bye', t)).toBe(true) // a /clear: no turn running, settled now
+      return { d, t: (play(d, t, t + 6000, rand).shown.at(-1)?.at ?? t) + 1000 }
+    }
+    // a slash command that runs the model: `look`, then its turn
+    let { d, t } = wrapped()
+    expect(trigger(d, 'look', t)).toBe(false)
+    expect(d.mode).toBe('wrap')
+    expect(trigger(d, 'turn', t + 100)).toBe(true)
+    expect(d.mode).toBe('work')
+    let p = play(d, t + 100, t + 5000, rand)
+    expect(momentsOf(p.shown)[0]).toBe('settleOut')
+    expect(p.shown.map(s => s.frame)).toContain('perk')
+    // a /loop's turn (no prompt, no agent): up
+    ;({ d, t } = wrapped())
+    trigger(d, 'turn', t)
+    expect(momentsOf(play(d, t, t + 5000, rand).shown)[0]).toBe('settleOut')
+    expect(d.mode).toBe('work')
+    // an agent's end, its report read 3 s later: still wrapped; a turn 11 s after an end is another, and gets him up
+    ;({ d, t } = wrapped())
+    trigger(d, 'agentEnd', t, ['bg'])
+    trigger(d, 'turn', t + 3000)
+    trigger(d, 'turnEnd', t + 6000)
+    p = play(d, t, t + 8000, rand)
+    expect(p.shown.every(s => s.frame === 'tailWrap')).toBe(true)
+    expect(d.mode).toBe('wrap')
+    trigger(d, 'agentEnd', t + 10000, ['bg2'])
+    trigger(d, 'turn', t + 21000)
+    expect(d.mode).toBe('work')
   })
 
   test('review of #895: the session\'s end heard during a dream is kept: after the dream he settles in', () => {

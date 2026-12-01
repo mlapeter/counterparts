@@ -279,6 +279,8 @@ export type Director = {
   bye: boolean
   /** Settled in: where he rests when no turn or agent runs (`restMode` says `wrap`) until someone is there again. */
   wrap: boolean
+  /** When an agent's end was last heard: a main turn starting soon after reads its report (SESSION.reportTurnMs). */
+  agentEndAt: number
   /**
    * The cooldown clocks a moment set as it began, each with the value it replaced: a moment cut before it played out
    * (a save or a recall replaces the queue, a dream begins) gives them back (`refundCut`), so it spends nothing.
@@ -379,13 +381,20 @@ export function isMechMoment(v: string): v is MechMoment {
  * - `settleIn`: the session_end tool call marks its turn, and that turn's end plays settleIn (the tail wrapped round his
  *   feet) in place of content; so does a /clear (`session.end` with `clear`: the pane outlasts it). He then holds
  *   `tailWrap`: what the rest of that turn does (its steps, calls and end), a slash command, the poll's rows do not
- *   unwrap him. A prompt, a new turn, an agent starting, a save, something coming to mind or hello does: `settleOut`
- *   first. Napping's rule holds settled in too: only MECH.wakes get him up; feelings are skipped.
+ *   unwrap him, nor do background agents ending and the turn reading their report (one starting within
+ *   `reportTurnMs` of an agent's end). A prompt, any other turn (a slash command running the model, a /loop, a peer's
+ *   message), an agent starting, a save, something coming to mind or hello does: `settleOut` first. Napping's rule holds settled in too: only MECH.wakes get him up; feelings are skipped.
  */
 export const SESSION = {
   sniffAirCooldownMs: 2 * 60000,
   shakeOffCooldownMs: 3 * 60000,
   welcomeAfterMs: 20 * 60000,
+  /**
+   * Settled in, a main turn starting gets him up (a slash command or skill running the model, a /loop, a message from
+   * a peer or the SDK: he is not curled up while visibly working), except one starting within this long of an agent's
+   * end: that is the main loop reading the agent's report (a task notification), and he stays wrapped.
+   */
+  reportTurnMs: 10000,
 } as const
 
 /**
@@ -493,7 +502,7 @@ function stageHeld(d: Director, now: number): boolean {
 }
 
 export function newDirector(now: number): Director {
-  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), quietAgents: new Set(), workSince: now, workEndAt: -Infinity, contentAt: -Infinity, kits: 0, overseeAt: 0, pending: null, mechAt: {}, mechLast: -Infinity, feelAt: -Infinity, lastVariant: { note: null, came: null }, turnSince: -Infinity, focused: false, lifeAt: now, sniffAt: -Infinity, shakeAt: -Infinity, bye: false, wrap: false, coolPrev: {} }
+  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), quietAgents: new Set(), workSince: now, workEndAt: -Infinity, contentAt: -Infinity, kits: 0, overseeAt: 0, pending: null, mechAt: {}, mechLast: -Infinity, feelAt: -Infinity, lastVariant: { note: null, came: null }, turnSince: -Infinity, focused: false, lifeAt: now, sniffAt: -Infinity, shakeAt: -Infinity, bye: false, wrap: false, agentEndAt: -Infinity, coolPrev: {} }
 }
 
 /** How many agents run now: what the kits count. */
@@ -1046,6 +1055,8 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   if (ev === 'agentLife' && !revived) return false
   // An agent's turn ended: it stops counting now, whatever a list read not yet caught up says.
   if (ev === 'agentEnd') {
+    // its report is read next by a main turn (SESSION.reportTurnMs), whether or not it still counted here
+    d.agentEndAt = now
     let ended = false
     for (const id of agents) {
       if (d.agents.delete(id)) ended = true
@@ -1060,8 +1071,9 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     for (const id of d.quietAgents) if (!agents.includes(id)) d.quietAgents.delete(id)
     d.agents = new Map(agents.filter(id => !d.quietAgents.has(id)).map((id): [string, number] => [id, was.get(id) ?? now]))
     const same = was.size === d.agents.size && [...was.keys()].every(id => d.agents.has(id))
-    // An agent starting is someone at work: settled in, he gets up for it.
+    // An agent starting is someone at work: settled in, he gets up for it. One gone from the list has ended.
     if ([...d.agents.keys()].some(id => !was.has(id))) d.wrap = false
+    if ([...was.keys()].some(id => !d.agents.has(id))) d.agentEndAt = now
     if (same && !expired) return false
   }
   if (ev === 'busy') {
@@ -1071,9 +1083,10 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   else if (ev === 'note') d.saveAt = now
   // A turn beginning from none: FOCUS counts from here, and its focus face is still to come.
   const opening = (ev === 'turn' || ev === 'prompt' || ev === 'turnCall') && d.turn === 'none'
-  // Someone there again (a prompt, a new turn): settled in, he gets up; a prompt after the session_end call is the
-  // session going on, so that turn's end does not settle him.
-  if (ev === 'prompt') d.wrap = false
+  // Someone there again (a prompt, a turn but the one reading an agent's report): settled in, he gets up; a prompt
+  // after the session_end call is the session going on, so that turn's end does not settle him.
+  // A turn gets him up too, but for the one reading a background agent's report (SESSION.reportTurnMs).
+  if (ev === 'prompt' || (ev === 'turn' && now - d.agentEndAt > SESSION.reportTurnMs)) d.wrap = false
   if (ev === 'prompt') d.bye = false
   // The turn: a prompt asks, a start (or a main-loop call) opens it, any main-loop end closes it, whatever its id.
   if (ev === 'turn') d.turn = 'open'

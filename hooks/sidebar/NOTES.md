@@ -56,10 +56,12 @@ round 8's, the pilot's and batches 1-3's exports): the 136 existing files came b
   - settleIn: the session_end tool call (main loop, answered without error) marks its turn (`bye`); that turn's end plays
     settleIn in place of content, and he holds `tailWrap` (mode `wrap`: while `wrap` is set `restMode` says so,
     whatever still runs). The turn's end settles him even with background agents running: their kits hop home first,
-    and the agents' ends and the main loop's turn reading their reports (a task notification) leave him wrapped. So do
-    the rest of that turn, a slash command, an agent's next sign of life and the poll's rows (the write-up's links and
-    feelings land a poll later). A prompt, an agent starting, a save, a recall, hello or reminded / becameCore get him
-    up (settleOut); the last two go beyond the brief's list because they wake a nap too. A prompt after the call clears
+    and the agents' ends and the main loop's turn reading their reports (a task notification: a turn starting within
+    `SESSION.reportTurnMs`, 10 s, of an agent's end) leave him wrapped. So do the rest of that turn, a slash command
+    that runs no model, an agent's next sign of life and the poll's rows (the write-up's links and feelings land a poll
+    later). A prompt, any other turn (a slash command or skill that runs the model, a /loop, a peer's or the SDK's
+    message: he is not curled up while visibly working), an agent starting, a save, a recall, hello or reminded /
+    becameCore get him up (settleOut); the last two go beyond the brief's list because they wake a nap too. A prompt after the call clears
     the mark (the session goes on); an expiry clears it too. Marked with no main turn running (agents alone, or after
     a dream), he settles at once, kits home first. Heard during a dream, the mark is kept and he settles after it.
   - Left open: a call the person interrupts (Esc) likely ends with `isError` (the engine's doc: "it threw, was
