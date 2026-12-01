@@ -603,9 +603,10 @@ export const MECH_FRESH_MS = 2 * 60000;
 
 /**
  * The fox's mechanism moments (round 9 batch 1) the rows of one poll call for, written within MECH_FRESH_MS of
- * `now`, leaving out only rows `classify` calls another session's (one naming another session, or with no session
- * and from before this one began). Store-wide rows name no session: `memory.pruned`, `band.transition` and
- * `sleep.cycle` (night rows), and `associate.flush` and `prospective.*`, so each plays in every open session's fox.
+ * `now`, leaving out rows `classify` calls another session's. `associate.flush` and `prospective.*` carry a session
+ * when it is known, so another session's links and reminders are dropped; one with no known session counts here when
+ * written after this session began. The night rows (`memory.pruned`, `band.transition`, `sleep.cycle`) are
+ * store-wide and play in every open session's fox.
  * Which moment: `reminded` for a reminder (`prospective.fire`, `prospective.plain`),
  * `linked` for links laid (`associate.flush`, `deposited` > 0), `letGo` for forgetting (`memory.pruned`, a decay
  * `band.transition` not up, `sleep.cycle` with `faded` > 0). Keyed on the row's name and its rule's `when`, not on

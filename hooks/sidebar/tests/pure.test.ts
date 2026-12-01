@@ -2096,6 +2096,33 @@ describe('the fox', () => {
     }
   })
 
+  test('re-review of #889: the planner notices the expiry first (work over, the kit\'s hop home and the blink queued); came, a save or hello replacing that queue sends the kit home itself, never a phantom kit later', () => {
+    for (const ev of ['came', 'note', 'hello'] as const) {
+      const rand = () => 0.5
+      const d = newDirector(0)
+      trigger(d, 'agents', 0, ['a1'])
+      let t = 0
+      while (t < WORK.quietMs - 10) t = Math.max(t + 1, advance(d, t, rand).next)
+      // the plan ahead already ended work: idle, the kit counted home, its hop and the blink queued and not begun
+      expect(d.mode).toBe('idle')
+      expect(d.kits).toBe(0)
+      expect(d.queue.some(s => s.moment === 'kitBack1')).toBe(true)
+      expect(d.cur.moment).not.toBe('kitBack1')
+      expect(trigger(d, ev, WORK.quietMs + 1)).toBe(true)
+      expect(d.kits).toBe(0)
+      const ms = momentsOf(play(d, WORK.quietMs + 1, WORK.quietMs + 20000, rand).shown)
+      expect(ms.slice(0, 3)).toEqual(['kitBack1', 'bridge', ev])
+      const u = WORK.quietMs + 60000
+      play(d, WORK.quietMs + 20000, u, rand)
+      trigger(d, 'prompt', u)
+      trigger(d, 'turn', u + 5)
+      const later = play(d, u + 5, u + 15000, rand)
+      trigger(d, 'turnEnd', later.t)
+      const after = play(d, later.t, later.t + 5000, rand)
+      expect([...later.shown, ...after.shown].some(s => s.moment.startsWith('kit'))).toBe(false)
+    }
+  })
+
   test('review of #889: came, a save or hello cutting queued kit hops takes their kits back off the count, so they hop out after it (never a jump from 1 kit to 3)', () => {
     for (const ev of ['came', 'note', 'hello'] as const) {
       const rand = seeded(151)

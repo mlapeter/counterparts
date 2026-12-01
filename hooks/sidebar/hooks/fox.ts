@@ -663,11 +663,13 @@ function kitsHome(d: Director, now: number, expired: boolean): Step[] {
 }
 
 /**
- * A moment that plays from where he is, at work or not: when an expiry has just ended work (restMode is idle now),
- * the kits still out go home first, with work's end after them (the steps to put first; none otherwise).
+ * A moment that plays from where he is: when work is over (an expiry this event noticed, or one the planner noticed
+ * whose hops home this moment's queue is about to replace) and kits are still counted out, they go home first, with
+ * work's end after them (the steps to put first; none otherwise). The planner had already ended work: the plain blink.
  */
 function leavingWork(d: Director, now: number, expired: boolean): Step[] {
-  if (d.mode !== 'work' || restMode(d) === 'work') return []
+  if (restMode(d) === 'work' || d.kits === 0) return []
+  if (d.mode !== 'work') return [...kitSteps(d), ...momentSteps('bridge')]
   d.workEndAt = now
   return kitsHome(d, now, expired)
 }

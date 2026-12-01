@@ -39,10 +39,10 @@ margins moved up to make room for them (directory 380, sidebar 160).
 - **Mechanism moments** (`MECH`, `feed.ts#mechMoments`, the poll in `register.tsx`):
   - What triggers each: `reminded` on `prospective.fire`/`plain`; `linked` on `associate.flush` with `deposited` > 0;
     `letGo` on `memory.pruned`, a decay `band.transition` (not up), or `sleep.cycle` with `faded` > 0.
-  - Which rows count: written within 2 min of the look (`MECH_FRESH_MS`), leaving out a row that names another
-    session (or has no session and predates this one). Store-wide rows name no session (`memory.pruned`,
-    `band.transition`, `sleep.cycle`, and `associate.flush` and `prospective.*`), so each plays in every open
-    session's fox.
+  - Which rows count: written within 2 min of the look (`MECH_FRESH_MS`). `associate.flush` and `prospective.*`
+    carry a session when it is known, so another session's links and reminders are dropped; one with no known
+    session counts when written after this session began. The night rows (`memory.pruned`, `band.transition`,
+    `sleep.cycle`) are store-wide and play in every open session's fox.
   - One a poll, ranked reminded > linked > letGo.
   - One heard within 30 s of the last one starting plays nothing (`burstMs`).
   - One heard while something holds the stage waits for it in one slot, where a higher rank replaces a lower. What

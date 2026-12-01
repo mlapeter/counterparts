@@ -193,13 +193,14 @@ function main(): void {
   if (missing.length > 0) {
     throw new Error(`${src}: ${String(missing.length)} of ${String(need.length)} source PNGs missing (${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', ...' : ''}); nothing changed`);
   }
-  rmSync(outDir, { recursive: true, force: true });
-  mkdirSync(outDir, { recursive: true });
+  // Every source is read and decoded before the old art goes, so a corrupt file cannot wipe it either.
   const read = (file: string): Rgba => rescale(decode(new Uint8Array(readFileSync(join(src, file)))), scale);
   const frames = new Map<string, Rgba>();
   for (const name of Object.keys(FOX_FINAL.png.frames)) frames.set(name, read(`${name}.png`));
   const fx = new Map<string, Rgba>();
   for (const name of Object.keys(FOX_FINAL.png.fx)) fx.set(name, read(`fx-${name}.png`));
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
   const places = FOX_FINAL.png.fxPlace as Record<string, readonly number[]>;
   const out = new Map<string, Rgba>(frames);
   for (const steps of Object.values(FOX_FINAL.moments) as unknown as (readonly unknown[])[][]) {
