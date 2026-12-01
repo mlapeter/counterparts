@@ -304,6 +304,9 @@ export class Schemas {
    * difference is a fact rather than a silence. Nothing prints it yet.
    */
   private load(): void {
+    // Asked BEFORE the scan: a commit that lands during it moves the mark past
+    // this one, so the next `catchUp` looks again rather than calling it seen.
+    const mark = this.store.changeMark();
     const denied = new Set(this.store.deniedIds());
     for (const id of this.store.list({ type: "schema" })) {
       this.walked.add(id);
@@ -319,6 +322,7 @@ export class Schemas {
       }
       this.take(id, row);
     }
+    this.caughtUpAt = mark;
   }
 
   /**
@@ -355,15 +359,33 @@ export class Schemas {
     return true;
   }
 
-  /** Every BELIEF this index has not seen yet (`learn` each): a subject's beliefs read whole, across processes. */
+  /**
+   * Every BELIEF this index has not seen yet (`learn` each): a subject's beliefs
+   * read whole, across processes.
+   *
+   * **Not again while nothing changed** (L1 step 1, 2026-12-01): the list is a
+   * scan of `memories` (no index covers `type`), and a prompt paid it at open
+   * and again here. `Store.changeMark()` moves when another connection commits
+   * or this one changes a row; while it stands where the last full pass (or
+   * `load`) found it, that pass's answer still holds — this only ever adds
+   * what it had not seen, and nothing here forgets. A mark that cannot be read
+   * is a change. Taken before the scan, so a commit during it is looked at next
+   * time; kept only after the scan finished.
+   */
   private catchUp(): void {
+    const mark = this.store.changeMark();
+    if (mark !== null && mark === this.caughtUpAt) return;
     for (const id of this.store.list({ type: "schema" })) {
       if (this.meta.has(id) || this.notElements.has(id) || this.notBeliefs.has(id)) continue;
       const row = this.store.row(id);
       if (row === undefined || row.birth_route === null || row.birth_route === undefined) this.notBeliefs.add(id);
       else this.learn(id);
     }
+    this.caughtUpAt = mark;
   }
+
+  /** Where `Store.changeMark()` stood at the last full pass over the schema rows; null: never, or unreadable. */
+  private caughtUpAt: string | null = null;
 
   /** Schema rows that are not elements or cards (the page, a handoff): not read again. */
   private readonly notElements = new Set<string>();

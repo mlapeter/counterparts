@@ -284,8 +284,10 @@ describe("through recallForTurn", () => {
     expect(got).toEqual(before);
     expect(got.map((b) => b.id).sort()).toEqual([adaBelief, wrenBelief].sort());
 
-    // The whole turn, through the hook's door: one scan of the schema rows
-    // (the beliefs slot's catch-up), however many subjects the prompt names.
+    // The whole turn, through the hook's door: at most one scan of the schema
+    // rows (the beliefs slot's catch-up), however many subjects the prompt
+    // names — and none at all here (L1 step 1): nothing in the database moved
+    // since the last catch-up, so its answer still holds.
     schemaLists = 0;
     c.store.list = (filter = {}) => {
       if (filter.type === "schema") schemaLists += 1;
@@ -293,9 +295,53 @@ describe("through recallForTurn", () => {
     };
     const out = c.recallForTurn({ sessionId: "s-beliefs", text });
     c.store.list = list;
-    expect(schemaLists).toBe(1);
+    expect(schemaLists).toBe(0);
     expect(out.decision.beliefs?.offered).toBe(2);
     expect([...(out.decision.beliefs?.shown ?? [])].sort()).toEqual([adaBelief, wrenBelief].sort());
+
+    // A row changed since (any row, by this connection): the next turn scans once again.
+    c.store.put({ type: "memory", kind: "fact", body: "A ferry timetable change, noted." });
+    schemaLists = 0;
+    c.store.list = (filter = {}) => {
+      if (filter.type === "schema") schemaLists += 1;
+      return list(filter);
+    };
+    c.recallForTurn({ sessionId: "s-beliefs", text: `${text} Again?` });
+    c.store.list = list;
+    expect(schemaLists).toBe(1);
+  });
+
+  test("the skipped catch-up still sees a belief another CONNECTION filed (L1 step 1: data_version)", () => {
+    const c = brain("store");
+    const d0 = onDay(c, "2026-10-01");
+    for (const body of FILLER) c.store.put({ type: "memory", kind: "fact", body, physics: { birthDay: d0, lastUsedDay: d0 } });
+    const m = c.schemas.mention({ name: "Ada", kind: "person", source: "Ada", chunkRef: "t-Ada", day: d0 });
+    if (!m.ok || m.id === undefined || m.id === null) throw new Error(JSON.stringify(m));
+    const ada = m.id;
+    onDay(c, "2026-10-06");
+    const text = "Is Ada taking the ferry over on Saturday?";
+    let schemaLists = 0;
+    const list = c.store.list.bind(c.store);
+    c.store.list = (filter = {}) => {
+      if (filter.type === "schema") schemaLists += 1;
+      return list(filter);
+    };
+    const day = c.store.livedDay();
+    expect(c.schemas.beliefsNamedIn(text, day)).toEqual([]);
+    const settled = schemaLists;
+    expect(c.schemas.beliefsNamedIn(text, day)).toEqual([]);
+    expect(schemaLists).toBe(settled); // nothing moved: no second scan
+
+    // Another process: its own Store, its own SQLite connection, on the same files.
+    const other = Counterpart.open({ dir: join(root, "store"), now: () => clock, timeZone: "UTC" });
+    open.push(other);
+    const belief = backedBelief(other, other.schemas, ada, "Ada prefers the late ferry.", "Ada caught the late ferry home again", 0);
+    // Nothing on THIS connection changed since the last pass, so only the
+    // other connection's commit (SQLite's data_version) can move the mark.
+    const got = c.schemas.beliefsNamedIn(text, day);
+    c.store.list = list;
+    expect(schemaLists).toBe(settled + 1);
+    expect(got.map((b) => b.id)).toEqual([belief]);
   });
 
   test("priming: a source with 4+ tag words primes the same candidates with the pins as with the unpinned, unlimited reads", () => {
