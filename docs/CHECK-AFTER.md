@@ -350,7 +350,9 @@ L1 step 1 (2026-12-01, Mike's go 04:15; plan `~/counterparts-notes/2026-12-01-l1
 through `memories_event_date` / `memories_created` (`+archived`); `Schemas#catchUp` skips while `Store.changeMark()`
 stands still and reads only belief rows through `memories_birth_route`; the static table's sha256s and median are
 remembered in `<dataDir>/cache/embedder-identity.json`. On a copy of Mike's store the whole hook went from p50 349 to
-274 ms warm and 888 to 826 ms with the database cold (APFS clone per run); outputs identical.
+274 ms warm and 888 to 826 ms with the database cold (APFS clone per run); after a 65 s idle it was 966 to 907
+(n=8 each, 5 of 8 cold in each arm, too noisy to call). Outputs identical. Two full reads of `memories` remain on
+every prompt (`Schemas.load`'s schema list at open, and the `told` count), so the cold first read still lands; step 2.
 
 - **Hook p50/p90, live.** From Claude Code's transcripts (`hook_success.durationMs` for the UserPromptSubmit hook, our
   command only), by build, split by the gap since the previous prompt (<1 min vs ≥1 min, the profile's strongest
