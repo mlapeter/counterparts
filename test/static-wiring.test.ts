@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { Counterpart } from "../src/core/counterpart.js";
 import { EMBEDDER_KINDS, loadConfig } from "../src/adapters/config.js";
 import { STATIC_BACKFILL_LIMIT, backfillVectors, laggedSemantic } from "../src/adapters/claude-code/vectors.js";
-import { createStaticEmbedder, openEmbedder, openStaticEmbedder } from "../src/adapters/claude-code/embed-client.js";
+import { createStaticEmbedder, identityCacheFor, openEmbedder, openStaticEmbedder } from "../src/adapters/claude-code/embed-client.js";
 import { loadStaticModel } from "../src/core/embed/static.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { EMBEDDER_META_KEY, EMBED_SKIP_AFTER, Store, paths } from "../src/core/store/index.js";
@@ -139,25 +139,31 @@ describe("openEmbedder — which embedder the knob switches on", () => {
   });
 });
 
-describe("openEmbedder remembers the identity check beside box 3 (L1 step 1)", () => {
-  test("with a dataDir whose cache/ exists: written once; under observer, with no dataDir, or no cache/: never", () => {
+describe("the identity check, remembered where a composition root names it (L1 step 1)", () => {
+  test("written once beside cache/ when named; openEmbedder alone, an observer, no dataDir or no cache/: never", () => {
     const file = join(dir, "cache", "embedder-identity.json");
+    const writer = { dataDir: dir, embedder: { enabled: true } };
+    const named = (config: Parameters<typeof identityCacheFor>[0]): { identityCache?: string } => {
+      const at = identityCacheFor(config, {});
+      return at === undefined ? {} : { identityCache: at };
+    };
     // No cache/ yet (a store never opened): nothing is made.
-    expect(openEmbedder({ dataDir: dir, embedder: { enabled: true } }, { weightsDir: weights })?.model).toBe(loadStaticModel({ dir: weights }).model);
+    expect(openEmbedder(writer, { weightsDir: weights, ...named(writer) })?.model).toBe(loadStaticModel({ dir: weights }).model);
     expect(existsSync(join(dir, "cache"))).toBe(false);
     mkdirSync(join(dir, "cache"));
-    // An observer opens no embedder, so it writes nothing.
-    expect(openEmbedder({ dataDir: dir, observer: true, embedder: { enabled: true } }, { weightsDir: weights })).toBeNull();
+    // Not named (the MCP servers, `ask`): hashed as before, nothing written.
+    openEmbedder(writer, { weightsDir: weights });
     expect(existsSync(file)).toBe(false);
-    // No dataDir named: hashed as before, nothing written anywhere.
-    openEmbedder({ embedder: { enabled: true } }, { weightsDir: weights });
+    // An observer opens no embedder and is named no file.
+    const observer = { ...writer, observer: true };
+    expect(openEmbedder(observer, { weightsDir: weights, ...named(observer) })).toBeNull();
     expect(existsSync(file)).toBe(false);
-    // The first real open writes it; the next ones find it and leave it be.
-    const a = openEmbedder({ dataDir: dir, embedder: { enabled: true } }, { weightsDir: weights });
+    // Named: the first open writes it; the next finds it and leaves it be.
+    const a = openEmbedder(writer, { weightsDir: weights, ...named(writer) });
     expect(existsSync(file)).toBe(true);
     const bytes = readFileSync(file, "utf8");
     const ino = statSync(file).ino;
-    const b = openEmbedder({ dataDir: dir, embedder: { enabled: true } }, { weightsDir: weights });
+    const b = openEmbedder(writer, { weightsDir: weights, ...named(writer) });
     expect(b?.model).toBe(a?.model as string);
     expect(readFileSync(file, "utf8")).toBe(bytes);
     expect(statSync(file).ino).toBe(ino);

@@ -107,7 +107,7 @@ import type { ConfigChoice } from "../../config-path.js";
 
 import { loadConfig, retentionClocks, withBudgetDefault, withEmbedderDefault } from "../../config.js";
 import type { AdapterConfig } from "../../config.js";
-import { openEmbedder } from "../index.js";
+import { identityCacheFor, openEmbedder } from "../index.js";
 import type { LiveEmbedder } from "../embed-client.js";
 import { DATA_DIR_ENV, SCOPE_ENV, SESSION_ENV, STORE_CLOCK_OFFSET_ENV, WATCHDOG_ENV } from "../../spawn.js";
 import { backfillVectors, laggedSemantic } from "../vectors.js";
@@ -434,7 +434,12 @@ export async function runOnce(input: {
   // The embedder, when it is on. This is the composition root that backfills,
   // so an embedder wired only into `openAdapter` would be one the memories
   // never meet.
-  const embedder = input.embedder !== undefined ? input.embedder : openEmbedder(config, { onEvent: emit });
+  // Past the observer refusal above; `config.dataDir` is the store opened below.
+  const identityCache = identityCacheFor(config);
+  const embedder =
+    input.embedder !== undefined
+      ? input.embedder
+      : openEmbedder(config, { onEvent: emit, ...(identityCache === undefined ? {} : { identityCache }) });
   steps.lap("embedder");
 
   const counterpart = Counterpart.open({

@@ -104,3 +104,11 @@ sha256 is still checked at every load, against the remembered hash; if they disa
 first. Written once, by a load that hashed and passed every check; a hit writes nothing; an unreadable file is a
 miss; a missing `cache/` is never created (the first open of a new store makes it). The bytes are still read: the
 table is in them.
+
+**Where it is written (review of #884).** At first `openEmbedder` derived the path from `config.dataDir`, before any
+`--dir`, environment or folder stance: `counterparts ask --dir <copy>` wrote the file into the configured store, and
+the MCP servers, which open the embedder before their observer stance, wrote it under `COUNTERPARTS_OBSERVER=1`. Now
+only `adapters/claude-code/embed-client.ts#identityCacheFor` names it, called by the two roots whose `config.dataDir`
+IS the store they open, after the observer verdicts are folded in: `openAdapter` (the hooks) and the worker
+(`bin/runner.ts`). It returns nothing under an observer config or an observer environment. Every other caller hashes
+as before. A failed rename removes its temp file. Tests: `test/embedder-identity-cache.test.ts`.
