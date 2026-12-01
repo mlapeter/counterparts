@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { openAdapter } from "../src/adapters/claude-code/index.js";
 import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
 import type { AdapterConfig } from "../src/adapters/config.js";
+import { firedCommand, probeCommand } from "../src/adapters/cli/commands-readings.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { ARMS, hashArm } from "../src/core/recall/arms.js";
 import {
@@ -335,5 +336,37 @@ describe("through the UserPromptSubmit hook", () => {
     expect(asked["ids"] as string[]).toContain(target);
     const byId = (await server.call("recall", { ids: [target] })).structuredContent;
     expect(JSON.stringify(byId)).toContain(target);
+  });
+});
+
+describe("the read: `counterparts mechanisms` and `probe-oq4`", () => {
+  test("both arms' held picks are counted, and the control arm's are joined to their ratings", () => {
+    const a = adapter({ sessionArms: true });
+    const { target } = world(a);
+    ratedTwice(a, [target]);
+    const ctrl = sessionOn("old", "read-ctrl");
+    const treat = sessionOn("new", "read-treat");
+    expect(prompt(a, ctrl, TURN).footnotes).toContain(target);
+    expect(prompt(a, treat, TURN).footnotes).not.toContain(target);
+    // The control session rates what it was shown: the would-be-held memory a 1.
+    rate(a, ctrl, a.counterpart.store.livedDay(), [{ id: target, score: 1, lane: "footnotes" }]);
+    a.counterpart.close();
+    closers.splice(0);
+
+    const out: string[] = [];
+    expect(firedCommand(dir, { out: (l) => out.push(l), err: () => {} }, true, () => Date.now())).toBe(0);
+    const line = out.find((l) => l.startsWith("LT3-D hold"));
+    expect(line).toBeDefined();
+    expect(line).toContain("old 1 sessions");
+    expect(line).toContain("1 would-be-held shown, rated 0/1/2/3 0/1/0/0 (0 unrated)");
+    expect(line).toContain("new 1 sessions");
+    expect(line).toContain("1 held back");
+
+    const probe: string[] = [];
+    expect(probeCommand(dir, { out: (l) => probe.push(l), err: () => {} }, true)).toBe(0);
+    const at = probe.findIndex((l) => l.startsWith("LT3-D hold by arm"));
+    expect(at).toBeGreaterThan(-1);
+    expect(probe[at + 2]).toMatch(/^old\s+1\s+1\s/);
+    expect(probe[at + 3]).toMatch(/^new\s+1\s+1\s/);
   });
 });

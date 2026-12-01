@@ -987,3 +987,151 @@ export function renderByArm(report: ByArmReport): string[] {
   if (report.mixed > 0) lines.push(`${String(report.mixed)} session(s) named both arms: left out`);
   return lines;
 }
+
+// ── LT3-D by arm (2026-12-01; `demote.ts`, an experiment) ──
+
+/** One arm's side of LT3-D. Held picks and their ratings are distinct per session and memory. */
+export interface Lt3dSide {
+  readonly arm: string;
+  readonly sessions: number;
+  /** Decision rows (ambient turns) of this arm's sessions. */
+  readonly turns: number;
+  /** Footnotes delivered, summed over turns (the rows' `footnotes`): footnotes per turn = this / turns. */
+  readonly footnotes: number;
+  /** Footnote-lane ratings of anything shown in this arm's sessions: 0, 1, 2, 3. */
+  readonly ratings: readonly [number, number, number, number];
+  /** Distinct session+memory the hold reached (`lt3d.held`): held back on "new", shown on "old". */
+  readonly held: number;
+  /** Of `held`, the ones a turn actually delivered (the render can trim): "old" only, in practice. */
+  readonly shown: number;
+  /** The held picks' ratings in the same session, any lane (on "old": what the hold would have cost). */
+  readonly heldRatings: readonly [number, number, number, number];
+  /** Held picks the session left unrated. */
+  readonly heldUnrated: number;
+  /** Distinct session+memory exempt as an owner preference, and shown. */
+  readonly exempt: number;
+}
+
+export interface Lt3dReport {
+  /** "old" then "new"; only arms some row named. */
+  readonly arms: Lt3dSide[];
+}
+
+/**
+ * LT3-D's read (the CHECK-AFTER row): per arm of `lt3d-demote`, sessions,
+ * turns, footnotes per turn, the footnote rating mix, and the held picks with
+ * their ratings. Rows: `recall.decision` and `recall.rated`. Pure.
+ */
+export function probeLt3d(rows: readonly ProbeRow[], change = "lt3d-demote"): Lt3dReport {
+  type Acc = { sessions: Set<string>; turns: number; footnotes: number; held: Map<string, boolean>; exempt: Set<string> };
+  const sessionArm = new Map<string, string>();
+  const acc = new Map<string, Acc>();
+  const of = (arm: string): Acc => {
+    let a = acc.get(arm);
+    if (a === undefined) {
+      a = { sessions: new Set(), turns: 0, footnotes: 0, held: new Map(), exempt: new Set() };
+      acc.set(arm, a);
+    }
+    return a;
+  };
+  const ids = (v: unknown): string[] =>
+    Array.isArray(v)
+      ? v.flatMap((x) => (typeof x === "string" ? [x] : x !== null && typeof x === "object" && typeof (x as { id?: unknown }).id === "string" ? [(x as { id: string }).id] : []))
+      : [];
+  for (const row of rows) {
+    if (row.name !== "recall.decision") continue;
+    const p = parsePayload(row);
+    if (p === null || typeof p["session"] !== "string") continue;
+    const arms = p["arms"];
+    const arm = arms !== null && typeof arms === "object" && !Array.isArray(arms) ? (arms as Record<string, unknown>)[change] : undefined;
+    if (typeof arm !== "string") continue;
+    const session = p["session"];
+    sessionArm.set(session, arm);
+    const a = of(arm);
+    a.sessions.add(session);
+    a.turns += 1;
+    const shown = new Set(ids(p["footnotes"]));
+    a.footnotes += shown.size;
+    const l = p["lt3d"];
+    if (l !== null && typeof l === "object" && !Array.isArray(l)) {
+      for (const id of ids((l as Record<string, unknown>)["held"])) {
+        const key = `${session}\u0000${id}`;
+        a.held.set(key, (a.held.get(key) ?? false) || shown.has(id));
+      }
+      for (const id of ids((l as Record<string, unknown>)["exempt"])) a.exempt.add(`${session}\u0000${id}`);
+    }
+  }
+  const ratings = new Map<string, [number, number, number, number]>();
+  const heldScore = new Map<string, number>();
+  for (const row of rows) {
+    if (row.name !== "recall.rated") continue;
+    const p = parsePayload(row);
+    if (p === null || typeof p["session"] !== "string" || !Array.isArray(p["ratings"])) continue;
+    const session = p["session"];
+    const arm = sessionArm.get(session);
+    if (arm === undefined) continue;
+    const mix = ratings.get(arm) ?? [0, 0, 0, 0];
+    ratings.set(arm, mix);
+    for (const r of p["ratings"] as unknown[]) {
+      if (r === null || typeof r !== "object") continue;
+      const { id, score, lane } = r as { id?: unknown; score?: unknown; lane?: unknown };
+      if (typeof id !== "string" || typeof score !== "number" || !Number.isInteger(score) || score < 0 || score > 3) continue;
+      if (lane === "footnotes") mix[score as 0 | 1 | 2 | 3] += 1;
+      const key = `${session}\u0000${id}`;
+      if (acc.get(arm)?.held.has(key) === true) heldScore.set(key, score);
+    }
+  }
+  const order = (x: string, y: string): number => (x === "old" ? -1 : y === "old" ? 1 : x === "new" ? -1 : y === "new" ? 1 : x.localeCompare(y));
+  const arms: Lt3dSide[] = [...acc.keys()].sort(order).map((arm) => {
+    const a = acc.get(arm) as Acc;
+    const hr: [number, number, number, number] = [0, 0, 0, 0];
+    let unrated = 0;
+    for (const key of a.held.keys()) {
+      const s = heldScore.get(key);
+      if (s === undefined) unrated += 1;
+      else hr[s as 0 | 1 | 2 | 3] += 1;
+    }
+    return {
+      arm,
+      sessions: a.sessions.size,
+      turns: a.turns,
+      footnotes: a.footnotes,
+      ratings: ratings.get(arm) ?? [0, 0, 0, 0],
+      held: a.held.size,
+      shown: [...a.held.values()].filter(Boolean).length,
+      heldRatings: hr,
+      heldUnrated: unrated,
+      exempt: a.exempt.size,
+    };
+  });
+  return { arms };
+}
+
+/** The LT3-D table a console prints; nothing when no row named the arm. */
+export function renderLt3d(report: Lt3dReport): string[] {
+  if (report.arms.length === 0) return [];
+  const lines = ["LT3-D hold by arm (old = shown as today, new = held back; held rows only)"];
+  lines.push("arm   sessions  turns  footnotes/turn  ratings 0/1/2/3   held  held shown  held rated 0/1/2/3 (unrated)  exempt");
+  for (const a of report.arms) {
+    const per = a.turns === 0 ? "-" : (a.footnotes / a.turns).toFixed(2);
+    lines.push(
+      `${a.arm.padEnd(5)} ${String(a.sessions).padStart(8)}  ${String(a.turns).padStart(5)}  ${per.padStart(14)}  ${a.ratings.join("/").padEnd(16)}  ${String(a.held).padStart(4)}  ${String(a.shown).padStart(10)}  ${`${a.heldRatings.join("/")} (${String(a.heldUnrated)})`.padEnd(28)}  ${String(a.exempt).padStart(6)}`,
+    );
+  }
+  return lines;
+}
+
+/** One line for `counterparts mechanisms`: the week's counters, or null when no row named the arm. */
+export function lt3dConsoleLine(report: Lt3dReport): string | null {
+  if (report.arms.length === 0) return null;
+  const side = (a: Lt3dSide): string => {
+    const per = a.turns === 0 ? "-" : (a.footnotes / a.turns).toFixed(1);
+    const held =
+      a.arm === "old"
+        ? `${String(a.held)} would-be-held shown, rated 0/1/2/3 ${a.heldRatings.join("/")} (${String(a.heldUnrated)} unrated)`
+        : `${String(a.held)} held back`;
+    return `${a.arm} ${String(a.sessions)} sessions, ${per} footnotes/turn, ${held}`;
+  };
+  const exempt = report.arms.reduce((n, a) => n + a.exempt, 0);
+  return `LT3-D hold (experiment, session arms), last 7 days: ${report.arms.map(side).join("; ")}; ${String(exempt)} owner preferences exempt`;
+}
