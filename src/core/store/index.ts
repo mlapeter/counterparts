@@ -6110,6 +6110,8 @@ export class Store {
    */
   buildReadIndexes(): { built: string[]; ms: number } {
     this.assertWritable("buildReadIndexes");
+    // Ask the file again after this, built here or not: another process may have built them since this handle looked.
+    memoryReads.forgetSchemaIndex(this);
     if (readIndexesMissing(this.ops).length === 0) return { built: [], ms: 0 };
     const started = performance.now();
     const built = buildReadIndexesIn(this.ops);
