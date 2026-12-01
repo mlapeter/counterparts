@@ -145,9 +145,32 @@ describe("remember: a mint that threw, through the real door under a real lock",
     expect(due(15)).toBe(1);
   });
 
-  test("a store that took the row and threw at its index: the memory stands, claimed, and a retry doesn't mint a twin", async () => {
+  test("a locked cache is lag, not a failure (L1 step 2 review): stored, its index waits for the worker, a retry is a duplicate", async () => {
     const s = server();
-    const failed = await withLock(cacheFile(), () => s.call("remember", { text: NOTE }));
+    const landed = await withLock(cacheFile(), () => s.call("remember", { text: NOTE }));
+    expect(landed.isError).not.toBe(true);
+    expect(payload(landed)["stored"]).toBe(true);
+    const ids = memoryIds(s);
+    expect(ids).toHaveLength(1);
+    expect(s.counterpart.store.pendingIndexIds()).toEqual(ids);
+    expect(s.counterpart.events().some((e) => e.name === "counterpart.deposit.mint.failed")).toBe(false);
+
+    const retried = await s.call("remember", { text: NOTE });
+    expect(payload(retried)["reason"]).toBe("duplicate-content");
+    expect(memoryIds(s)).toEqual(ids);
+    expect(s.counterpart.store.reindexPending()).toEqual({ indexed: 1, left: 0 });
+    expect(s.counterpart.store.search("cabin booking March", 5).map((h) => h.id)).toContain(ids[0] as string);
+  });
+
+  test("a store that took the row and threw at its index (not a lock): the memory stands, claimed, and a retry doesn't mint a twin", async () => {
+    const s = server();
+    const store = s.counterpart.store as unknown as { indexOneNow: (doc: unknown) => void };
+    const real = store.indexOneNow.bind(store);
+    store.indexOneNow = () => {
+      throw Object.assign(new Error("disk I/O error"), { code: "SQLITE_IOERR" });
+    };
+    const failed = await s.call("remember", { text: NOTE });
+    store.indexOneNow = real;
     expect(payload(failed)["reason"]).toBe("threw");
     const ids = memoryIds(s);
     expect(ids).toHaveLength(1);
