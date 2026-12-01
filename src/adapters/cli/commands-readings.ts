@@ -4,7 +4,23 @@ import { isDay, localDate, localTime, resolveZone, startOfLocalDay, todayIn } fr
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { BOUNDARY_EVENT, MCP_RECALL_EVENT, RECALL_CREDIT_EVENT, RECALL_DECISION_EVENT, RECALL_RATED_EVENT } from "../../core/counterpart.js";
-import { PROBE_ROW_CEILING, lt3dConsoleLine, mergeProbe, mergeRatings, probeByArm, probeLt3d, probeOQ4, probeRatings, renderByArm, renderLt3d, renderProbe, renderRatings } from "../../core/recall/probe.js";
+import {
+  PROBE_ROW_CEILING,
+  lt3dConsoleLine,
+  lt3pConsoleLine,
+  mergeProbe,
+  mergeRatings,
+  probeByArm,
+  probeLt3d,
+  probeLt3p,
+  probeOQ4,
+  probeRatings,
+  renderByArm,
+  renderLt3d,
+  renderLt3p,
+  renderProbe,
+  renderRatings,
+} from "../../core/recall/probe.js";
 import { ARMS } from "../../core/recall/arms.js";
 // `band` is imported rather than mirrored: the dashboard computes the live
 // band with this exact function, and two implementations of "which band is this
@@ -44,7 +60,7 @@ import { MEMORY_MECHANISMS, mechanismsLines, consoleVerdicts, plumbingLine, read
 import type { SettledReading } from "./mechanisms.js";
 import { noticingConsoleLine, noticingTotals } from "../claude-code/noticing.js";
 import type { NoticingTotals } from "../claude-code/noticing.js";
-import type { Lt3dReport } from "../../core/recall/probe.js";
+import type { Lt3dReport, Lt3pReport } from "../../core/recall/probe.js";
 // The process log `log` prints (`adapters/log/`).
 import { LOG_DAYS, logDates, readLog } from "../log/index.js";
 import type { LogEntry } from "../log/index.js";
@@ -159,6 +175,13 @@ export function probeCommand(dir: string, io: Io, namedDir: boolean): number {
       io.out("");
       for (const line of lt3d) io.out(line);
     }
+    // LT3-P (2026-12-01, `recall/prefs.ts`): the turn costs, the picks, their
+    // ratings and whether a reply opened or quoted them, by arm.
+    const lt3p = renderLt3p(probeLt3p(rated));
+    if (lt3p.length > 0) {
+      io.out("");
+      for (const line of lt3p) io.out(line);
+    }
     for (const [name, got] of [
       [RECALL_DECISION_EVENT, decisions.length],
       [RECALL_CREDIT_EVENT, credits.length],
@@ -235,17 +258,22 @@ export function firedCommand(
     // the same seven calendar days, when some row names the arm. A read that
     // fails costs the line, never the view.
     let lt3d: Lt3dReport | undefined;
+    let lt3p: Lt3pReport | undefined;
     try {
       const since = startOfLocalDay(daysBefore(today, FIRED_DAYS - 1), store.zone());
       const fromDay = Math.max(0, store.livedDay() - FIRED_DAYS - 1);
-      const rows = [RECALL_DECISION_EVENT, RECALL_RATED_EVENT].flatMap((name) =>
+      const rows = [RECALL_DECISION_EVENT, RECALL_RATED_EVENT, RECALL_CREDIT_EVENT].flatMap((name) =>
         store.eventLog({ name, sinceDay: fromDay, order: "desc", limit: PROBE_ROW_CEILING }).filter((r) => r.at >= since),
       );
-      lt3d = probeLt3d(rows.map((r) => ({ name: r.name, day: r.day, payload: r.payload })));
+      const probeRows = rows.map((r) => ({ name: r.name, day: r.day, payload: r.payload }));
+      lt3d = probeLt3d(probeRows);
+      // LT3-P (2026-12-01, `recall/prefs.ts`): the same rows.
+      lt3p = probeLt3p(probeRows);
     } catch {
       lt3d = undefined;
+      lt3p = undefined;
     }
-    const lt3dLine = lt3d === undefined ? null : lt3dConsoleLine(lt3d);
+    const experiments = [lt3d === undefined ? null : lt3dConsoleLine(lt3d), lt3p === undefined ? null : lt3pConsoleLine(lt3p)].filter((l): l is string => l !== null);
     if (json) {
       const verdicts = consoleVerdicts(store, today);
       const byId = new Map(report.rows.map((r) => [r.id, r]));
@@ -258,13 +286,14 @@ export function firedCommand(
           settled: settled ?? null,
           noticing: noticing ?? null,
           ...(lt3d === undefined || lt3d.arms.length === 0 ? {} : { lt3d }),
+          ...(lt3p === undefined || lt3p.arms.length === 0 ? {} : { lt3p }),
         }),
       );
       return EXIT.ok;
     }
     for (const line of all
       ? firedLines(report, true)
-      : mechanismsLines(report, consoleVerdicts(store, today), settled, noticing === undefined ? undefined : noticingConsoleLine(noticing), lt3dLine ?? undefined))
+      : mechanismsLines(report, consoleVerdicts(store, today), settled, noticing === undefined ? undefined : noticingConsoleLine(noticing), experiments))
       io.out(line);
     return EXIT.ok;
   } finally {

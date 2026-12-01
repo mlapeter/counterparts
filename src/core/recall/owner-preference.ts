@@ -1,7 +1,7 @@
 /**
  * AN OWNER RULING OR STANDING PREFERENCE — one definition (2026-12-01): LT3-D
- * never holds one back (`demote.ts`), and LT3-P is to show one in full when a
- * turn cues it. Mike, 12-01 05:42: "if anything we do loses those standing
+ * never holds one back (`demote.ts`), and LT3-P shows one in full when a
+ * turn cues it (`prefs.ts`). Mike, 12-01 05:42: "if anything we do loses those standing
  * preferences that would be a downside". Pure; no store.
  *
  * The store has no ruling or preference marker, so the nearest fields stand
@@ -44,3 +44,19 @@ export function ownerPreference(
  * left out: on the 12-01 copy it named a subreddit's rule and a benchmark's.
  */
 export const PREFERENCE_TAG = /\b(feedback|rulings?|prefs?|preferences?|standing|how (we|i|mike) works?|how i work|working with|style guide|house rules)\b/i;
+
+/**
+ * LT3-P'S PICK (Mike, 12-01 08:11: "go with the lean", lightly held; review of
+ * #887): the narrower set shown in full. Its own test, not `ownerPreference`
+ * narrowed (which stays wide for LT3-D's exemption, and passes anything about
+ * the owner or us whoever said it): about the owner or us, AND not said by the
+ * counterpart or inferred — the owner's words, or a row from before `said_by`
+ * (NULL). An inferred guess about him is never shown in full as his
+ * preference. A missing row is never picked (nothing to show).
+ */
+export function aboutOwnerPreference(row: { readonly about?: string | null; readonly said_by?: string | null } | undefined): boolean {
+  if (row === undefined) return false;
+  const about = row.about ?? null;
+  const saidBy = row.said_by ?? null;
+  return (about === "owner" || about === "us") && saidBy !== "self" && saidBy !== "inferred";
+}

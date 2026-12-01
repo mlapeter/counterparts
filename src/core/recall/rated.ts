@@ -157,6 +157,8 @@ export interface ShownEntry {
   readonly lane: RatedLane;
   /** The recall turn of an ambient showing; null for `asked` and `opened`. */
   readonly turn: number | null;
+  /** LT3-P (2026-12-01): an owner preference shown in full, with its id (lane `loud`). Counted in coverage. */
+  readonly full?: true;
 }
 
 /**
@@ -166,7 +168,7 @@ export interface ShownEntry {
  * `beliefs` the slot's (`GateState.beliefs`, belief id → turn; lane E).
  */
 export function rateableSet(
-  surfaced: Readonly<Record<string, { turn: number; tier: "surfaced" | "footnoted"; via?: "link" | "see-also" }>>,
+  surfaced: Readonly<Record<string, { turn: number; tier: "surfaced" | "footnoted"; via?: "link" | "see-also" | "preference" }>>,
   asked: Iterable<string>,
   opened: Iterable<string>,
   beliefs: Readonly<Record<string, number>> = {},
@@ -174,7 +176,7 @@ export function rateableSet(
   const out = new Map<string, ShownEntry>();
   for (const [id, rec] of Object.entries(surfaced)) {
     const lane: RatedLane = rec.tier === "surfaced" ? "loud" : rec.via === "link" ? "pointers" : "footnotes";
-    out.set(id, { lane, turn: rec.turn });
+    out.set(id, { lane, turn: rec.turn, ...(rec.via === "preference" ? { full: true as const } : {}) });
   }
   for (const [id, turn] of Object.entries(beliefs)) if (!out.has(id)) out.set(id, { lane: "beliefs", turn });
   for (const id of asked) if (!out.has(id)) out.set(id, { lane: "asked", turn: null });
@@ -243,18 +245,32 @@ export function ratedCoverage(
   shown: ReadonlyMap<string, ShownEntry>,
   rated: readonly StoredRating[],
   floor: number,
-): { shown: LaneCount; rated: LaneCount; total: { shown: number; rated: number } } {
+): {
+  shown: LaneCount;
+  rated: LaneCount;
+  preferences: { shown: number; rated: number };
+  total: { shown: number; rated: number };
+} {
   const s: LaneCount = { footnotes: 0, pointers: 0 };
   const r: LaneCount = { footnotes: 0, pointers: 0 };
+  // LT3-P (review of #887): a preference shown in full shows its id and asks to
+  // be rated, so it is in the denominator too — or the line could read 100%
+  // with every full showing unrated.
+  const prefs = { shown: 0, rated: 0 };
   const ratedIds = new Set(rated.map((x) => x.id));
   for (const [id, e] of shown) {
     if (e.turn === null || e.turn <= floor) continue;
+    if (e.full === true) {
+      prefs.shown += 1;
+      if (ratedIds.has(id)) prefs.rated += 1;
+      continue;
+    }
     if (e.lane !== "footnotes" && e.lane !== "pointers") continue;
     s[e.lane] += 1;
     if (ratedIds.has(id)) r[e.lane] += 1;
   }
   const sum = (c: LaneCount): number => c.footnotes + c.pointers;
-  return { shown: s, rated: r, total: { shown: sum(s), rated: sum(r) } };
+  return { shown: s, rated: r, preferences: prefs, total: { shown: sum(s) + prefs.shown, rated: sum(r) + prefs.rated } };
 }
 
 // ── what the scores do (an experiment, 2026-10-19; check ~10-22) ────────────

@@ -751,6 +751,27 @@ session. Nothing is backfilled. A label, like standing:
 nothing about what is recallable or ranked moves. Episodes record their directory on
 `origin_scope` from 2026-09-30 on.
 
+## 6d. Two measured experiments on what the quiet tier shows (2026-12-01, LT3)
+
+Both run only on a store whose host configuration says `"sessionArms": true` (the owner's),
+each on its own session arm (`arms.ts`), and a turn with no arm for either runs the path
+above unchanged. The deliberate path is untouched by both. Owner rulings and standing
+preferences are ONE definition, `owner-preference.ts#ownerPreference`, read by both.
+
+- **LT3-D, hold back what keeps not helping (`demote.ts`).** A memory rated 0-1 as a
+  footnote in two or more earlier sessions and never 2-3 is turned away as `held` for up
+  to `LT3D_HOLD_DAYS`; an owner ruling or preference never is.
+- **LT3-P, owner preferences in full (`prefs.ts`). AN EXPERIMENT THAT BYPASSES THE LOUD
+  TIER'S FLOOR** (`FLOOR_STRONG_DEFAULT_UNITS`, 4.5 units) for these memories: an owner
+  preference about the owner or us in the owner's words (`aboutOwnerPreference`: never `said_by` self or inferred) the gate footnoted from the turn (today's quiet-tier candidacy: words, meaning, spreading, priming, a date; not a quiet
+  pointer or a see-also) is shown in full, with its id, in its own block, at most
+  `LT3P_MAX_PER_TURN` a turn, and recorded as a full showing (gate-state tier `surfaced`,
+  `via: "preference"`; the decision row's `surfaced` stays loud only, the picks are `lt3p`). The gate's
+  verdicts, the loud tier and its floors are not changed; the render shows the pick
+  differently. Under byte pressure a full preference becomes its title again (lane
+  `preference` in `trimmed`) after the beliefs slot gives way and before any footnote is cut.
+  Reverse by `LT3P_PROMOTE` false or deleting the arm.
+
 ## 7. Open questions
 
 1. **Is per-session gate state the right lifetime?** Persisting it is this contract's

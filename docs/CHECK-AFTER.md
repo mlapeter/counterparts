@@ -43,6 +43,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | The night writers' item shapes back (S1): `self_page.setDown`/`claims`, `reflect.page` and the night fields no prompt names the keys of publish each entry's shape again; every night list is counted (`night.lists`) and one the door can't read is said back | 2026-11-30 (#879) | about a week of nights after the release carrying it: `night.lists` received vs accepted per field, `setDown` reaching the engine on N of N page writes, writer `claimsCited` non-zero, a practice-to-skill move when the writer says so | [below](#the-night-writers-item-shapes-s1) |
 | The footnote header, OQ4 step 2: "Quietly available (may be relevant; expand an id with recall before citing one):" in place of "(ignorable; …)", a two-week measured experiment | 2026-11-30 (#878) | ~2026-12-14, after the release carrying it has run a week+: `probe-oq4`'s by-arm table (expand rate, footnote hit rate, footnote rating mix, old vs new) | [below](#the-footnote-header-oq4-step-2) |
 | LT3-D, hold back what keeps not helping: on Mike's store, in about half the sessions (arm `lt3d-demote`), a memory rated 0-1 as a footnote in 2+ earlier sessions and never 2-3 is held back from the quiet tier for up to 7 lived days; owner rulings and preferences exempt; logged in both arms | 2026-12-01 (#886) | one week after the release carrying it: `probe-oq4`'s "LT3-D hold by arm" table (0/1/2/3 footnote mix by arm, footnotes per turn, the control arm's held picks and their ratings), the `counterparts mechanisms` LT3-D line | [below](#lt3-d-hold-back-what-keeps-not-helping) |
+| LT3-P, Mike's standing preferences in full: on Mike's store, in about half the sessions (arm `lt3p-prefs`), an owner preference about him or us the turn cues into the quiet tier is shown in full with its id, once per session, at most 3 a turn; bypasses the loud floor; shadow pick logged in control; arm 12-15 to 12-29 | 2026-12-01 (#887); Mike 08:11 "go with the lean", lightly held | ~2026-12-22 (a week of the arm; a first look after a few days): `probe-oq4`'s "LT3-P preferences by arm" table (picks' rating mix and unrated share by arm, opened-or-quoted, footnotes and bytes per turn, trims), a hand read of a few "new" sessions for whether replies followed the preference | [below](#lt3-p-mikes-standing-preferences-in-full-when-a-turn-cues-them) |
 | Noticing at a Stop (noticing v1, PR #864): after letters, pages or documents read, or a letter or post sent, with no `remember` after them, an attended Stop adds one counts-only line pointing at `remember` | 0.4.0, 11-26 (#864) | ~5 days of use after the install: the Noticing line in `counterparts mechanisms` | [below](#noticing-at-a-stop-noticing-v1) |
 | The night's page writers (PR #824): a line still ahead whose day has come says what became of it where a memory tells, or is set down (`AHEAD_PASSED_RULE`); a host's `PAGE_ROOM_BYTES` is the room the writers are told; after an empty yesterday, day's end is about the last day lived that no night closed, at most 7 days back (`NIGHT_LOOKBACK_DAYS`) | 0.4.0, 11-26 (#824, merged 11-13) | ~2026-11-18 on the live store: "ahead" lines after the thing happened, past-tense story lines unchurned, and a night after a skipped day about the day before the gap | [below](#the-nights-page-writers-pr-824) |
 | The wake as its reader read it (WK3): "shown earlier" only for a telling in this session's context, else the items by title and id (up to 5); the night's own line drops sentences the page or day's end already tell, and is a clause the second morning running; overdue is its own count with its oldest date; a handoff whose lead waits on the owner with nothing since sinks, and one past a week nothing refers to isn't listed; Elsewhere lines say when and what; "Last said" quotes a whole first sentence; "under way" never over a journaled dream; the head names the session | 0.3.53, 11-09 (WK3, #792) | ~7 lived days after install (dated reminder set at merge): a week of wakes read by a fresh session against the brief's six points (`~/counterparts-notes/2026-11-09-briefs/WK3-wake-feedback.md`), and the delivered size against ~8.6 KB | [below](#the-wake-as-its-reader-read-it-wk3) |
@@ -284,6 +285,68 @@ keep / stop is decided.
 from the host configuration (stops every arm, OQ4's too). Either way, delete the `lt3d-demote` entry in
 `recall/arms.ts#ARMS` with its branch in `recall/index.ts` and the `demote.ts` module if it stops (the arms test
 fails 14 days past the end date until the entry is gone).
+
+## LT3-P: Mike's standing preferences in full when a turn cues them
+
+2026-12-01, Mike 05:44 ("yes build the preferences experiment"; the LT3 brief, 05:44 section), an experiment on his
+store only (`recall/prefs.ts`). His context, 05:42: "things like no quote blocks need to be mentioned a lot because it
+gets forgotten a lot". **It bypasses the loud tier's 4.5-unit floor for these memories** (recall CONTRACT §6d).
+Mike, 08:11, on the narrower pick and the later start: "go with the lean", lightly held: review after a few days to a
+week and adjust, and reverting the whole thing is on the table if it never works well.
+
+**The rule.** A memory ABOUT HIM OR US IN HIS WORDS (`owner-preference.ts#aboutOwnerPreference`: `about` owner or
+us, and `said_by` owner or empty — never the counterpart's own note or an inferred guess; its own test, apart from the
+wide `ownerPreference` LT3-D's exemption keeps) that the gate footnoted from the turn — today's quiet-tier candidacy,
+no new matcher, so "cued" includes whatever puts a memory there today: the turn's words and meaning, spreading along
+links into a cued candidate, context priming and a remembered date; not a quiet pointer (`linkOnly`) or a see-also —
+is shown in full with its id, in its own block ("Standing preferences this touches (in full; rate like
+footnotes):"), at most 3 a turn (`LT3P_MAX_PER_TURN`), clipped at 1,000 bytes. Once per session per preference: a
+shown memory is never shown again in the session. The decision row's `surfaced` stays loud lines only; the full
+showings are `lt3p.full`. The gate state records one as a full showing marked `via: "preference"`: a reply quoting
+it is credited, a rating of it lands in the `loud` lane, it counts in the boundary's rating coverage, and the
+credit pass's loud and footnote hit rates leave it out.
+
+**The arms.** `lt3p-prefs` in `recall/arms.ts`, 2026-12-15 to 2026-12-29 — it starts after OQ4's last day (12-14),
+so it never hides OQ4's header during that read, and overlaps LT3-D (to 12-21) for a week. Old = titles as today, the pick logged as
+the shadow pick; new = in full. Both write `lt3p: {picks, full, degraded, capped}` on the decision row; old adds
+`armsWould["lt3p-prefs"]`. A turn with no arm for it runs today's path. Its hash is independent of OQ4's and LT3-D's
+(eight cells of about 12.5% each, tested). LT3-D and LT3-P touch disjoint memories: an owner preference is never held.
+
+**Size, on a 12-01 copy of the store (6,952 turns, 11-01 to 12-01), with the pick as built.** 18.7 turns in 100
+would fire; about 26 picks per 100 turns with the cap of 3 (26.5 without), against 0.79 footnotes a turn, so about a
+third of quiet memories would show in full in "new" sessions; 223 of 302 sessions would see at least one. (About him
+or us whoever said it: 28 per 100; the wide definition: 45.) A firing turn adds about 575 bytes (median); injections
+go from a 313-byte median (755 at p99) to 384 (2,161 at p99, 3,108 max) against a 9,000-byte budget: no turn on the
+copy would have had to degrade a preference or cut a footnote. What dominates: Mike's how-to-work-with-me
+rulings (titles stay in the private notes, the repo being public). A session's thanks (about us) still counts; the
+read counts those as picks.
+
+**Check, ~2026-12-22** (a week of the arm; a first look after a few days, ~12-18).
+- `counterparts probe-oq4`, the "LT3-P preferences by arm" table: per arm, footnotes, full showings and bytes per
+  turn, footnotes the render cut, picks, in full, degraded, capped, the picks' 0/1/2/3 ratings (unrated apart), and
+  the non-rater measures from the credit pass: picks OPENED (expanded) and picks QUOTED verbatim, apart. **Only
+  "opened" compares across arms**: a quote is credited only of a full showing, so "quoted" is "new"'s alone.
+  `counterparts mechanisms` prints the week in one line.
+- LT3-D's table during the overlap (12-15 to 12-21) is stratified by LT3-P's arm by itself (rows "old+Pold",
+  "old+Pnew", …): read LT3-D off the "+Pold" rows, or both, not the "+Pnew" rows alone.
+- The question: in "new", are picks rated 2-3 more often than the same picks as titles in "old", and is the share
+  left unrated small (the second read found 1 of 95 loud showings rated)? Are footnotes per turn and footnote ratings
+  unchanged (concern 7: a full memory crowding the titles)? Read a handful of "new" sessions where a preference
+  showed and say whether the reply followed it: no cheap detector does that honestly; quoting is a floor on use, not
+  a measure of following.
+- Picks that aren't preferences (a thank-you, an "about us" event): count them in a sample; if they're a large share,
+  narrow `aboutOwnerPreference` further on Mike's word (LT3-D's `ownerPreference` stays wide).
+
+**What would change it.** Keep and widen (more than once a session) if "new" picks rate higher and Mike notices the
+preferences holding; stop if they go unrated or rated 0-1 as much as titles, or the full block reads as noise. Mike
+put reverting the whole thing on the table if it never works well. Settles when read and keep / adjust / revert is
+decided.
+
+**How to revert:** at once, `recall/tunables.ts` `LT3P_PROMOTE: false` (no full showing, nothing logged; a release),
+or remove `"sessionArms"` from the host configuration (stops every arm, no release). For good: revert the PR, or
+delete the `lt3p-prefs` entry, its branch in `recall/index.ts`, `prefs.ts`, `aboutOwnerPreference` and the render's
+preference block (the arms test fails 14 days past the end date until the entry is gone). Nothing it writes needs
+undoing: the decision rows' `lt3p` field is read by nothing else.
 
 ## Noticing at a Stop (noticing v1)
 
