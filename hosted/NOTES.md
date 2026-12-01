@@ -76,7 +76,8 @@ Status on 2026-10-26, late:
   - DCR issues a `registration_access_token`. That is a bearer, so it is hashed.
   - `memory` is both a plain scope and a resource scope, so the grant covers both.
   - Its endpoint URLs follow the `Host` header, so requests reach it with `Host` pinned to `PUBLIC_ORIGIN`.
-  - Remote client metadata (`sector_identifier_uri`, `jwks_uri`, …) is refused.
+  - Remote client metadata (`sector_identifier_uri`, `jwks_uri`, …) is refused. A CIMD document's `jwks_uri`/`jwks`
+    are dropped instead (CG1, below).
 - **node:sqlite's `secure_delete` defaults to 0** (bun's is FAST). Deleted rows stay in free cells, and so in every
   Litestream snapshot. `oauth.sqlite`, `accounts.sqlite` and `keys.sqlite` all set it on (the #648 review).
 - **A half-finished delete must stay a delete** (the #648 review). The store turns `deleting` durably, start-up finishes
@@ -736,3 +737,38 @@ database too. For an idle one whose newest destination-level file spans more tha
 31 passes a minute at level 1 instead of 2, and 30 per five minutes at level 2 instead of 1, so roughly 170k extra
 LISTs a day (~5M a month), growing with opened stores, for as long as one never-opened store exists. R2's Class A
 graph is the check.
+
+## 2026-12-01 — ChatGPT's client document (CG1)
+
+- **ChatGPT was refused at the Allow page** with "invalid_client_metadata: jwks_uri is not accepted by this server".
+  Its document (https://chatgpt.com/oauth/client.json, copied to `test/fixtures/chatgpt-client.json`) names
+  `jwks_uri`, `token_endpoint_auth_method: private_key_jwt`, `token_endpoint_auth_signing_alg: RS256`, a jwt-bearer
+  grant, and `token_endpoint_auth_methods_supported: ["none", "private_key_jwt"]`.
+- **The library would not have picked `none` from that list itself.** `token_endpoint_auth_methods_supported` is read
+  only under `features.rpMetadataChoices`, off by default; without it the field is stripped as unrecognised and
+  `private_key_jwt` fails the enum ("must be none"). So the validator sets `none` for any CIMD document.
+- **Where the strip happens.** `extraClientMetadata.validator` is called once per listed property, with the schema
+  object itself as `metadata`, BEFORE the library's own checks run on that object (`client_schema.js`
+  `processCustomMetadata` then `#initialize`). The validator deletes the key fields there and re-reads `value`. A
+  CIMD document is told by its `client_id` being an https URL; a registration's `client_id` is always the library's
+  `idFactory` (a registrant's own `client_id` is overwritten), so registration still refuses `jwks_uri`/`jwks`.
+- **Left to the library:** unsupported grant types in a CIMD document are filtered out, not refused (`#enum`, CIMD
+  only), so the jwt-bearer grant goes. `token_endpoint_auth_signing_alg` is recognised metadata only while the
+  library has `clientAuthSigningAlgValues` (with `clientAuthMethods: ["none"]` it has none, and drops the field as
+  unrecognised); the validator deletes it explicitly either way, so a later config change can't make it count.
+- **The https check is case-insensitive** (review L2): `isCimdMetadata`, `clientLabel` and the account page's
+  no-lookup test match `/^https:\/\//i`, as the library's own `isValidClientIdUrl` does (`/iu`).
+- **A `client_assertion` at the token endpoint is ignored, not refused.** The token and revocation endpoints
+  read only the parameters `getClientAuthParams` lists, and with `none` alone that's `client_id`. So an
+  assertion never reaches `authenticateClient`: a request with `client_id` beside it authenticates as `none`, and one
+  with the assertion alone is `invalid_request` (no client named). Whether ChatGPT sends an assertion at all is
+  unknown. Phone's 10-27 connect got a `client_id` from it, in the body or a Basic header (Phone's token route takes
+  either); here only the body works: `client_id` in Basic with an empty secret is `invalid_request` (the library reads
+  it as `client_secret_basic`). Both are pinned in `cg1-chatgpt.test.ts`; watch for either on the first live connect.
+- **Every CIMD document gets `none` now**, not only one that says or lists it (Phone's rule). A document that says
+  only `private_key_jwt` becomes a public client too. That gives it nothing a document saying `none` couldn't already
+  have: the code is still bound by PKCE, the redirect URIs by the document, and the Allow page names the host.
+- **A ChatGPT session on `/mcp` is a claude.ai session.** Every store's server is opened as `CLAUDE_AI_HOST`
+  (`tenants.ts`), the `Caller` carries no client identity, and ChatGPT's `clientInfo.name` isn't one `hostOfClient`
+  knows. So it gets claude.ai's tool list (with `delete_memory`), scope `claude-ai:`, claude.ai's instructions, and
+  the wake that asks the first chat of the day to run the night.

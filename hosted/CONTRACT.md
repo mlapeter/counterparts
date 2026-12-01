@@ -216,7 +216,16 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     DNS rebinding doesn't pass). A Node-only test proves the guard reaches our fetch. We add https-on-443 only.
     - **The library fetches nothing else a client names.** `sector_identifier_uri`, `jwks_uri`, `jwks`,
       `backchannel_logout_uri` and `request_uris` are refused at registration and in CIMD documents, and every body
-      limit is finite.
+      limit is finite. One exception (CG1, 2026-12-01): a CIMD document's `jwks_uri`, `jwks` and
+      `token_endpoint_auth_signing_alg` are deleted unread and its `token_endpoint_auth_method` set to `none`, so it
+      is a public client like every other (ChatGPT's document names keys and `private_key_jwt`, and says it does
+      `none` too). No client is authenticated by key, no key set is fetched, PKCE binds the code; a
+      `client_assertion` at the token endpoint is not a parameter this server reads (it offers only `none`).
+      **A document that asks for key binding loses it here:** a client naming `private_key_jwt` (or any other
+      key-based method) gets no key check at the token endpoint, so its codes and refresh tokens are redeemable on
+      PKCE alone (a code with its verifier; a refresh token by itself, rotated on use), the same public-client
+      model as claude.ai and Claude Code. That is an accepted trade-off (CG1 review, L1): this server keeps no
+      client keys and fetches no key set, and the client's keys would bind only its own tokens.
     - **Redirect URIs** are https, http on a loopback address only, or a native app's own scheme.
     - **A client whose redirect URIs are all http on loopback is a native app** (DIR1, 2026-11-10; RFC 8252
       §7.3, and the connector auth doc's "accept a loopback redirect on any port"): its return may come on any
