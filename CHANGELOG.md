@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.4.3 — 2026-12-01
+
+Quicker prompts, a fox with more to say, and two recall trials. Each prompt's memory step does less work: measured one at a time on a 14,000-memory store, the three changes took from 15 to 240 ms off the prompt hook, most of it on the first prompt after a pause. To get there the background worker adds two small indexes to the store and, about once a day after enough new memories, compacts the search cache; the store's format is the same (store v15, cache v7), nothing is migrated, and 0.4.2 opens a store 0.4.3 has used. Memories of something read keep what surprised the assistant, labelled paraphrases and unverified claims. With `"sessionArms": true` (0.4.2's setting), two trials split your sessions: one holds back for up to a week a quiet memory that keeps being rated unhelpful (from 2026-12-01), and one shows your standing preferences in full (from 2026-12-15); both are off without the setting. The sidebar's fox stays at work while agents run, with kits beside him, and shows memory moments and feelings. On the hosted service, ChatGPT can now sign in. No `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.2 is a reinstall with no store restore: `counterparts disconnect`, 0.4.2's install, then `counterparts connect`.
+
+- **Each prompt's memory step is quicker.** Reminder dates, recurring dates, "already done" checks and
+  beliefs are now read through indexes the store already had instead of walking every memory, and the
+  embedding table's identity check is remembered between prompts rather than re-hashed each time. On a
+  14,000-memory store the prompt hook took about 75 ms less. Nothing it says changes, and the store's
+  format is the same.
+- **Prompts after a pause are quicker.** Once a day, after enough new memories, the background worker compacts the
+  search cache so the first prompt after an idle minute reads it in a few large pieces instead of thousands of small
+  ones, and two small indexes let each prompt skip its last two reads of every memory. On a 14,000-memory store the
+  prompt hook took about 240 ms less with its files cold and about 15 ms less warm. Nothing it says changes, and the
+  store's format is the same: an older version opens it as before.
+- **With `"sessionArms": true`, a trial that holds back what keeps not helping.** In about half your sessions, a
+  memory that came up quietly in two or more earlier sessions and was rated "noise" or "on topic but not needed"
+  every time, never useful, is left out of the quiet list for up to a week, then comes back; a later useful rating
+  clears it at once. Memories you said, or about you or the two of you, are never held. Asking with `recall` still
+  finds everything. `counterparts probe-oq4` and `counterparts mechanisms` show what it held and how the sessions
+  that showed those memories rated them. Off unless the setting is on.
+- **The fox stays at work while agents run.** A background agent still working after
+  Claude's turn ended used to leave him lying down and napping; now he keeps the alert
+  face until the last agent finishes, then relaxes.
+- **Four new fox moments.** He tilts his head when you send a prompt, settles with a
+  slow, pleased blink and a flick of the tail tip when a long stretch of work ends, and
+  now and then licks a paw or scratches an ear with a hind foot while he sits.
+- **Memories of something read keep more than the headline.** The words the assistant sees for `remember` and the
+  end-of-session write-up now ask it to keep, past a reading's main point, what surprised it or what you would care
+  about as its own memory; to keep a paraphrase, labelled as one, rather than dropping it for not being word for
+  word; and to keep a striking claim it couldn't check, marked unverified. Quotes stay exact. On claude.ai,
+  `remember` now carries the same reading guidance.
+- **The fox's kits.** While agents work, he sits watching one small fox per agent at his
+  feet (up to three): each hops out as its agent starts and back to him as it finishes,
+  and he perks up when one returns.
+- **Three memory moments on the fox.** Both ears go up with a small blue "!" when a
+  reminder comes due; he noses the ground along a lighting trail when memories are
+  linked; and he watches a leaf fall, unbothered, when something is let go. Bursts play
+  one moment, and the linking and letting go play at most once every ten minutes.
+- **With `"sessionArms": true`, a trial that shows your standing preferences in full.** In about half your sessions,
+  when a memory about you or the two of you, like something you said about how you like to work, comes up quietly,
+  it is shown whole, with its id, instead of as a short title: once a session, at most three at a time. It gives
+  way to its title before any other quiet memory is dropped for room. `counterparts probe-oq4` and
+  `counterparts mechanisms` compare the two halves. Off unless the setting is on.
+- **The fox shows feelings.** When a memory is saved or comes to mind with a feeling, the
+  fox shows its family: joy (the tail up and over, happy eyes), proud (sitting tall), warm
+  (a slow blink and a small heart), calm (a long settling blink), curious (a head tilt and
+  a "?"), sad (ears down), uneasy (ears back, eyes darting) or angry (a mild huff). At most
+  one every three minutes, never while he lies down or naps, and never cutting another
+  moment short.
+- **Variety in writing and remembering.** A save now plays one of three notepads (writing,
+  pausing to think, underlining it pleased), and something coming to mind one of three
+  sparks (with a tail wag, or a glance and an ear flick), never the same one twice running.
+- **Opening the memory is quicker after a pause.** Each prompt starts by opening the store, and two of its first reads
+  used to pull most of the memories into the disk cache to answer questions about the cards, beliefs and other
+  self-written rows (about a tenth of the store). They now read only those rows. On a 14,000-memory store, once the background worker has built its read indexes, the
+  prompt hook took about 70 ms less with its files cold and about 15 ms less warm. Nothing it says changes, and the
+  store's format is the same.
+- **Hosted: ChatGPT can sign in.** Adding `https://app.counterparts.ai/mcp` as a custom MCP server in ChatGPT now
+  reaches the Allow page, naming chatgpt.com, and connects (it was refused with "jwks_uri is not accepted by this
+  server"). ChatGPT signs in like claude.ai and Claude Code do, as an app with no key of its own; for now it sees the
+  same tools and wake as claude.ai.
+
 ## 0.4.2 — 2026-11-30
 
 A small release. The night's page writer is shown the shape of what it sends again: since 0.4.0 most night writes stopped naming what they took off the self page and why, so those lines were kept as "set down, unnamed", rewordings weren't credited and a practice meant for a skill wasn't kept as one. Each night list's fields are named again, every night list is counted, and one the tool can't read is said back to the writer instead of dropped. What was kept unnamed before stays as it is. The memories that come up quietly are introduced as "Quietly available" instead of "ignorable" (a two-week trial). A new setting, `"sessionArms": true` in the configuration file, lets some recall changes run the old way in about half your sessions so `counterparts probe-oq4` can compare them; it is off unless you set it. No store-format change (store v15, cache v7), no migration, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.1 is a reinstall with no store restore: `counterparts disconnect`, 0.4.1's install, then `counterparts connect`.
