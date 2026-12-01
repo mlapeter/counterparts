@@ -19,7 +19,7 @@
  *
  * Usage: bun tools/fox-art/build.ts <png folder> [--scale 3]
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
 
@@ -187,6 +187,12 @@ function main(): void {
   const scale = si >= 0 ? Number(args[si + 1]) : 3;
   const root = join(import.meta.dir, '..', '..', 'hooks', 'sidebar');
   const outDir = join(root, 'art', 'fox');
+  // Every source file is there before anything is removed: a wrong or missing folder leaves the shipped art as it is.
+  const need = [...Object.keys(FOX_FINAL.png.frames).map(n => `${n}.png`), ...Object.keys(FOX_FINAL.png.fx).map(n => `fx-${n}.png`)];
+  const missing = need.filter(f => !existsSync(join(src, f)));
+  if (missing.length > 0) {
+    throw new Error(`${src}: ${String(missing.length)} of ${String(need.length)} source PNGs missing (${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', ...' : ''}); nothing changed`);
+  }
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
   const read = (file: string): Rgba => rescale(decode(new Uint8Array(readFileSync(join(src, file)))), scale);

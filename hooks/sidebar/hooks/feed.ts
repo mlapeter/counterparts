@@ -602,8 +602,11 @@ export function savedSince(events: readonly DashEvent[], session: string, after:
 export const MECH_FRESH_MS = 2 * 60000;
 
 /**
- * The fox's mechanism moments (round 9 batch 1) the rows of one poll call for, from rows not another session's,
- * written within MECH_FRESH_MS of `now`: `reminded` for a reminder (`prospective.fire`, `prospective.plain`),
+ * The fox's mechanism moments (round 9 batch 1) the rows of one poll call for, written within MECH_FRESH_MS of
+ * `now`, leaving out only rows `classify` calls another session's (one naming another session, or with no session
+ * and from before this one began). Store-wide rows name no session: `memory.pruned`, `band.transition` and
+ * `sleep.cycle` (night rows), and `associate.flush` and `prospective.*`, so each plays in every open session's fox.
+ * Which moment: `reminded` for a reminder (`prospective.fire`, `prospective.plain`),
  * `linked` for links laid (`associate.flush`, `deposited` > 0), `letGo` for forgetting (`memory.pruned`, a decay
  * `band.transition` not up, `sleep.cycle` with `faded` > 0). Keyed on the row's name and its rule's `when`, not on
  * the mechanism (a turn's links and a dream's replay are association too, and are not this). The fox ranks them.

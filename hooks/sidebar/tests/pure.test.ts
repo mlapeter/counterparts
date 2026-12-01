@@ -2068,6 +2068,65 @@ describe('the fox', () => {
     expect(e.pending).toBeNull()
   })
 
+  test('review of #889: an expiry noticed by a mechanism moment or by came / a save / hello ends work with its kits sent home first (kitBack, then the plain blink), never phantom kits hopping back later', () => {
+    for (const ev of ['reminded', 'came', 'note', 'hello'] as const) {
+      const rand = seeded(149)
+      const d = newDirector(0)
+      let t = play(d, 0, 8000, rand).t
+      trigger(d, 'agents', t, ['a'])
+      t = play(d, t, t + 20000, rand).t
+      expect(d.kits).toBe(1)
+      // the agent went quiet; nothing advanced the stage before this event noticed the expiry
+      const at = t + WORK.quietMs + 1000
+      expect(trigger(d, ev, at)).toBe(true)
+      expect(runningAgents(d)).toBe(0)
+      expect(d.kits).toBe(0)
+      expect(d.mode).not.toBe('work')
+      const ms = momentsOf(play(d, at, at + 12000, rand).shown)
+      expect(ms.slice(0, 3)).toEqual(['kitBack1', 'bridge', ev])
+      // the next turn and its end: no kit hops back from nowhere
+      const u = at + 60000
+      play(d, at + 12000, u, rand)
+      trigger(d, 'prompt', u)
+      trigger(d, 'turn', u)
+      const later = play(d, u, u + 8000, rand)
+      trigger(d, 'turnEnd', later.t)
+      const after = play(d, later.t, later.t + 5000, rand)
+      expect([...later.shown, ...after.shown].some(s => s.moment.startsWith('kit'))).toBe(false)
+    }
+  })
+
+  test('review of #889: came, a save or hello cutting queued kit hops takes their kits back off the count, so they hop out after it (never a jump from 1 kit to 3)', () => {
+    for (const ev of ['came', 'note', 'hello'] as const) {
+      const rand = seeded(151)
+      const d = newDirector(0)
+      let t = play(d, 0, 8000, rand).t
+      trigger(d, 'agents', t, ['a', 'b', 'c'])
+      expect(d.kits).toBe(0)
+      play(d, t, t + 500, rand)
+      expect(d.cur.moment).toBe('kitIn1')
+      trigger(d, ev, t + 500)
+      expect(d.kits).toBe(1)
+      const ms = momentsOf(play(d, t + 500, t + 20000, rand).shown).filter(m => m !== 'bridge')
+      const at = ms.indexOf(ev)
+      expect(at).toBeGreaterThanOrEqual(0)
+      const rest = ms.slice(at + 1).filter(m => m !== ev)
+      expect(rest.slice(0, 3)).toEqual(['kitIn2', 'kitIn3', 'oversee3'])
+      expect(d.kits).toBe(3)
+    }
+  })
+
+  test('review of #889: something comes to mind, then a reminder lands during it: the spark plays out, then the "!"', () => {
+    const rand = seeded(157)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'came', t)
+    expect(trigger(d, 'reminded', t + 300)).toBe(false)
+    expect(d.pending?.moment).toBe('reminded')
+    const ms = momentsOf(play(d, t, t + 8000, rand).shown).filter(m => m !== 'bridge')
+    expect(ms.slice(0, 2)).toEqual(['came', 'reminded'])
+  })
+
   test('reminded, linked, letGo: each plays at once from sitting or at work (and back to work after); from lying he gets up first; a dream drops it', () => {
     const rand = seeded(109)
     const d = newDirector(0)

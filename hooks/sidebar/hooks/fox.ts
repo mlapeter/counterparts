@@ -348,11 +348,11 @@ function kitSteps(d: Director): Step[] {
 }
 
 /** A mechanism moment's steps, from where he is (up from lying or a nap first); it counts as begun now. */
-function mechSteps(d: Director, m: MechMoment, now: number): Step[] {
+function mechSteps(d: Director, m: MechMoment, now: number, up = true): Step[] {
   d.mechAt[m] = now
   d.mechLast = now
   d.idleSince = now
-  const steps = [...getUp(d), ...momentSteps(m)]
+  const steps = [...(up ? getUp(d) : []), ...momentSteps(m)]
   // Up from lying or a nap: sitting (or at work) from here.
   if (d.mode === 'lie' || d.mode === 'nap') d.mode = restMode(d)
   return steps
@@ -650,6 +650,43 @@ function getUp(d: Director): Step[] {
 }
 
 /**
+ * Work over with kits out: they hop back, then work ends as ever (content or the blink). Content waits behind the
+ * hops, so it begins (and counts as seen from) when they end. None out: nothing (the caller ends work as it did).
+ */
+function kitsHome(d: Director, now: number, expired: boolean): Step[] {
+  const back = kitSteps(d)
+  if (back.length === 0) return []
+  const lead = back.reduce((ms, st) => ms + st.ms, 0)
+  const ending = [...back, ...endWork(d, now, expired)]
+  if (d.contentAt === now) d.contentAt = now + lead
+  return ending
+}
+
+/**
+ * A moment that plays from where he is, at work or not: when an expiry has just ended work (restMode is idle now),
+ * the kits still out go home first, with work's end after them (the steps to put first; none otherwise).
+ */
+function leavingWork(d: Director, now: number, expired: boolean): Step[] {
+  if (d.mode !== 'work' || restMode(d) === 'work') return []
+  d.workEndAt = now
+  return kitsHome(d, now, expired)
+}
+
+/**
+ * Queued hops about to be dropped (a moment replacing the queue): the kits they were planned for are taken back off
+ * the count, so the next plan hops them in (or back) again rather than the picture jumping. A hop already on screen
+ * (its remaining steps continuing `cur`) counts as made.
+ */
+function unplanHops(d: Director): void {
+  d.queue.forEach((st, i) => {
+    const prev = i === 0 ? d.cur.moment : d.queue[i - 1]?.moment
+    if (st.moment === prev) return
+    if (st.moment.startsWith('kitIn')) d.kits -= 1
+    else if (st.moment.startsWith('kitBack')) d.kits += 1
+  })
+}
+
+/**
  * At work, the running agents' count moved off the kits shown: the kits' loop (or the plain work face) is cut at
  * once and the next plan hops kits in or back; a moment that must play out (a hop already going, a save) ends first.
  */
@@ -765,7 +802,8 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
       d.until = Math.max(now, d.stepEnd)
       return true
     }
-    d.queue = mechSteps(d, ev, now)
+    const home = leavingWork(d, now, expired)
+    d.queue = [...home, ...mechSteps(d, ev, now, home.length === 0)]
     d.mode = restMode(d)
     d.until = now
     return true
@@ -796,11 +834,7 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     // the schedule's own is cut, behind a blink where the face is not the sitting one.
     const real = d.queue.filter(s => REAL.has(s.moment))
     // Work over with kits out: they hop back, then work ends as ever (content or the blink).
-    const back = from === 'work' ? kitSteps(d) : []
-    const lead = back.reduce((ms, st) => ms + st.ms, 0)
-    const ending = back.length > 0 ? [...back, ...endWork(d, now, expired)] : []
-    // Content waits behind the hops: it begins (and counts as seen from) when they end.
-    if (d.contentAt === now && back.length > 0) d.contentAt = now + lead
+    const ending = from === 'work' ? kitsHome(d, now, expired) : []
     // (A real moment whose last step ended, and only the schedule's hold of the same frame was joined to it, is over.)
     if (REAL.has(d.cur.moment) && now < d.stepEnd) {
       d.queue = [...real, ...ending]
@@ -823,7 +857,10 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     return false
   }
   // Lying, something coming to mind perks him up where he lies, then he sits up (round 8's lab).
-  const moment = ev === 'came' && pose === 'lie' ? [...momentSteps('cameLie'), ...momentSteps('lieOut')] : [...getUp(d), ...momentSteps(ev)]
+  // Hops queued and not begun are dropped with the queue: their kits come off the count, to hop again after.
+  unplanHops(d)
+  const home = leavingWork(d, now, expired)
+  const moment = ev === 'came' && pose === 'lie' ? [...momentSteps('cameLie'), ...momentSteps('lieOut')] : [...home, ...(home.length > 0 ? [] : getUp(d)), ...momentSteps(ev)]
   d.queue = [...moment, ...(ev === 'note' ? momentSteps('note') : [])]
   d.mode = restMode(d)
   d.until = now
