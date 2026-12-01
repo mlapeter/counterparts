@@ -260,12 +260,38 @@ export function planCandidates(store: Store, input: {
     .map((r) => r.id);
 }
 
+/**
+ * A live row, asked so that `archived` cannot pick the index: the dated reads
+ * below lead with `event_date` and the partial `memories_event_date` serves
+ * them (see `datedMemories`). `recurringMemories` also orders by `+id`, or the
+ * primary key's order would win and the planner would scan every row.
+ */
+const LIVE_BY_DATE = "+archived = 0";
+
+/** The SQL `datedMemories` runs (exported so a test can EXPLAIN exactly it). Binds `to~`, then `since` when given. */
+export function datedMemoriesSql(opts: { archived?: boolean; since?: string } = {}): string {
+  return `SELECT id, event_date FROM memories
+        WHERE event_date IS NOT NULL AND event_date <= ?${opts.since === undefined ? "" : " AND event_date >= ?"}${opts.archived === true ? "" : ` AND ${LIVE_BY_DATE}`}`;
+}
+
+/** The SQL `recurringMemories` runs (exported so a test can EXPLAIN exactly it). */
+export function recurringMemoriesSql(opts: { archived?: boolean } = {}): string {
+  return `SELECT id, event_date, meta FROM memories
+        WHERE event_date IS NOT NULL AND meta LIKE '%"${RECURRING_META}":"%'${opts.archived === true ? "" : ` AND ${LIVE_BY_DATE}`}
+        ORDER BY +id`;
+}
+
 export function datedMemories(store: Store, from: string, to: string, opts: { archived?: boolean; since?: string } = {}): DatedMemory[] {
   // `since` (round 3 of #780): a lexical floor on the stored date, for a caller
   // that knows nothing older can overlap its window. Absent: every dated row.
+  // `+archived` (L1 step 1, 2026-12-01): the unary plus keeps `archived` from
+  // choosing the index, so the planner walks the partial `memories_event_date`
+  // (the ~150 dated rows) rather than `memories_birth` (every live row). Same
+  // predicate, same rows; the calendar filter and the order below are the
+  // code's, untouched. A plus, not `INDEXED BY`: that one throws on a store
+  // without the index. Pinned by an EXPLAIN in store-dated-index.test.ts.
   const rows = store["ops"].all<{ id: string; event_date: string }>(
-    `SELECT id, event_date FROM memories
-        WHERE event_date IS NOT NULL AND event_date <= ?${opts.since === undefined ? "" : " AND event_date >= ?"}${opts.archived === true ? "" : " AND archived = 0"}`,
+    datedMemoriesSql(opts),
     `${to}~`,
     ...(opts.since === undefined ? [] : [opts.since]),
   );
@@ -276,11 +302,7 @@ export function datedMemories(store: Store, from: string, to: string, opts: { ar
 }
 
 export function recurringMemories(store: Store, opts: { archived?: boolean } = {}): RecurringMemory[] {
-  const rows = store["ops"].all<{ id: string; event_date: string; meta: string }>(
-    `SELECT id, event_date, meta FROM memories
-        WHERE event_date IS NOT NULL AND meta LIKE '%"${RECURRING_META}":"%'${opts.archived === true ? "" : " AND archived = 0"}
-        ORDER BY id`,
-  );
+  const rows = store["ops"].all<{ id: string; event_date: string; meta: string }>(recurringMemoriesSql(opts));
   const out: RecurringMemory[] = [];
   for (const r of rows) {
     const rule = recurrenceOfRow(r);
