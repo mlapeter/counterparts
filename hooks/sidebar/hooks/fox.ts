@@ -146,6 +146,12 @@ export const WORK = {
    * flick, about 2.2 s); a quicker exchange ends in the plain blink (`bridge`), so back-and-forth stays quiet.
    */
   contentAfterMs: 10000,
+  /**
+   * Work that starts again this soon after it ended is the same stretch: a background agent's end is followed at
+   * once by the main loop's turn reading its report (a task notification), and that turn's end should still read as
+   * the end of the whole stretch.
+   */
+  resumeMs: 5000,
 } as const
 
 export function momentSteps(name: string): Step[] {
@@ -217,6 +223,8 @@ export type Director = {
   agents: Map<string, number>
   /** When work last began: how long it ran decides how it ends (WORK.contentAfterMs). */
   workSince: number
+  /** When work last ended: work starting again inside WORK.resumeMs keeps its `workSince`. */
+  workEndAt: number
 }
 
 const STILL: Step = { frame: 'idle', ms: 0, fx: [], moment: 'rest' }
@@ -232,7 +240,7 @@ const WORK_PLANNED = new Set(['work', ...Object.keys(WORK.weights)])
 const REAL = new Set(['came', 'cameLie', 'note', 'hello', 'napOut', 'lieOut', 'bridge'])
 
 export function newDirector(now: number): Director {
-  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), workSince: now }
+  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), workSince: now, workEndAt: -Infinity }
 }
 
 /** How many agents run now: what the coming agent sprites ("kits") count. */
@@ -369,6 +377,7 @@ function plan(d: Director, now: number, rand: () => number): void {
     if (restMode(d) === 'idle') {
       d.mode = 'idle'
       d.idleSince = now
+      d.workEndAt = now
       d.queue.push(...momentSteps('bridge'))
       return
     }
@@ -553,7 +562,8 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     if (d.mode === to) return false
     const from = d.mode
     d.mode = to
-    if (to === 'work') d.workSince = now
+    if (to === 'work' && now - d.workEndAt > WORK.resumeMs) d.workSince = now
+    if (from === 'work') d.workEndAt = now
     // A prompt he hears: he looks up (the head tilt), then goes to work.
     const looksUp = ev === 'prompt' ? momentSteps('tilt') : []
     // A lie-down or nap, or one on its way, is called off.

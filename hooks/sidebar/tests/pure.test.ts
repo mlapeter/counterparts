@@ -1690,6 +1690,27 @@ describe('the fox', () => {
     expect(lie - at(81.7)).toBeGreaterThanOrEqual(FOX_FINAL.schedule.lieAfterMs - 1000)
   })
 
+  test('a background agent ends and the main loop at once takes a turn to read its report (a task notification, 2.4 s): that turn\'s end still ends the whole stretch in content', () => {
+    const rand = seeded(51)
+    const d = newDirector(0)
+    let t = run(d, 0, 8000, rand).t
+    trigger(d, 'agents', t, ['a1'])
+    t = run(d, t, t + 90000, rand).t
+    trigger(d, 'agents', t, [])
+    trigger(d, 'turn', t)
+    t = run(d, t, t + 2400, rand).t
+    trigger(d, 'turnEnd', t)
+    const end = run(d, t, t + 2500, rand).shown.map(s => s.frame)
+    expect(end.slice(0, 2)).toEqual(['blink', 'drowsy'])
+    // a quick exchange a minute later is its own stretch: the plain blink
+    t = run(d, t, t + 60000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    t = run(d, t, t + 4000, rand).t
+    trigger(d, 'turnEnd', t)
+    expect(run(d, t, t + 1000, rand).shown.map(s => s.frame)).not.toContain('drowsy')
+  })
+
   test('agents with no main turn: one starting gets him up from a nap and to work; two run, one ends, still at work; the list read again with the same agents changes nothing; one silent 10 min stops counting', () => {
     const rand = seeded(41)
     const d = newDirector(0)
