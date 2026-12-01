@@ -2424,11 +2424,8 @@ test('feelings from the status file: a save with a feeling writes on the notepad
   // a save with a feeling: the notepad, then the heart
   let from = stageBlits(w).length
   w.events.push(feltRow(801, 'gate.deposit', ['grateful', 'calm'], w.clock.now()))
-  await w.clock.advance(16000)
-  await settle(w)
-  await w.clock.advance(5000)
-  await settle(w)
-  expect(played(w, 'feelWarm', from)).toBe(true)
+  // (waiting on the drawing: the look is up to 30 s away, as for the mechanism moments)
+  expect(await until(w, () => played(w, 'feelWarm', from))).toBe(true)
   const pad = new Set(momentSteps('note').map(st => halfCells(st)))
   const blits = stageBlits(w).slice(from)
   const firstPad = blits.findIndex(b => 'cells' in b && pad.has(b.cells))
@@ -2457,9 +2454,7 @@ test('feelings from the status file: a save with a feeling writes on the notepad
   await upAgain($, w)
   from = stageBlits(w).length
   w.events.push(feltRow(830, 'recall.decision', ['Puzzled'], w.clock.now()))
-  await w.clock.advance(20000)
-  await settle(w)
-  expect(played(w, 'feelCurious', from)).toBe(true)
+  expect(await until(w, () => played(w, 'feelCurious', from))).toBe(true)
   await ui.unmount()
 })
 

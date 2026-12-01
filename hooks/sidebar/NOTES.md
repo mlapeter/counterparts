@@ -38,7 +38,7 @@ round 8's, the pilot's and batches 1-3's exports): the 136 existing files came b
   - Most of these rows are night rows: written while no pane reads them fresh, they replay nothing today.
 - **Focus** (`FOCUS`): once the main turn has run 2 min (`turnSince`), the work schedule holds `focus` (behind one
   `focusIn`) and draws focusTail / focusBlink after 3-7 s holds. The kits' oversee wins. A moment mid-focus returns to it
-  behind one blink, no second focusIn.
+  behind one blink, no second focusIn; so does the alert face the kits' hop home ends on.
 - **Session moments** (`SESSION`):
   - sniffAir: a main-loop WebSearch / WebFetch begins, at work, stage not held; 2 min cooldown; dropped (and unspent)
     when held.
@@ -50,7 +50,13 @@ round 8's, the pilot's and batches 1-3's exports): the 136 existing files came b
     settleIn in place of content, and he holds `tailWrap` (mode `wrap`, `restMode` says so while `wrap` is set). The
     rest of that turn, a slash command, the poll's rows (the write-up's links and feelings land a poll later) leave him
     wrapped; a prompt, a new turn, an agent starting, a save, a recall, hello or reminded / becameCore get him up
-    (settleOut). A prompt after the call clears the mark (the session goes on); an expiry clears it too.
+    (settleOut). A prompt after the call clears the mark (the session goes on); an expiry clears it too. Anything else
+    that takes him from the wrap to work (an agent's next sign of life, a call opening a turn) ends the wrap too, so
+    work's end leaves him sitting. A new turn and reminded / becameCore unwrapping him go beyond the brief's list
+    (prompt, came, note, hello, agent start): a turn is someone at work, and those two wake a nap too.
+  - Left open: a call the person interrupts (Esc) likely ends with `isError` (the engine's doc: "it threw, was
+    interrupted, or answered an error") and would shake; nothing in the result tells it apart. A permission prompt's No
+    resolves `{ deny }` as a refusal does (inferred from the doc, unmeasured), so it does not.
   - session.end: the engine's ui.open doc says the pane outlasts /clear, and the pane test ends a session with the pane
     mounted and sees settleIn drawn, so `clear` plays `bye` (no turn runs then: settleIn at once). The other reasons end
     the process or the plugin; `resume` is not documented to keep the pane, so it is not wired.
@@ -62,7 +68,8 @@ round 8's, the pilot's and batches 1-3's exports): the 136 existing files came b
   not the engine racing. A row is read at the next look, up to 30 s away (POLL_IDLE_MS), and a tilt the idle schedule
   chose at random (HELD, ~2 s) can then delay the moment; the test's fixed 19 s / 31 s windows lost it when both lined
   up (traced: the poll landed in a tilt 1.4 s before the window closed). The test now advances until the moment is
-  drawn (`until`, capped at 45 s) and builds its nap deliberately; 290 runs under 5-6 parallel loads clean.
+  drawn (`until`, capped at 45 s) and builds its nap deliberately; 290 runs under 5-6 parallel loads clean. The
+  feelings test had the same fixed windows for its two positive checks; they wait on the drawing too.
 - **Not seen live** (as batch 2: a temp HOME cannot log in, and the real one is out of bounds).
 
 ## Round 9 batch 2: feelings, and variants of note and came (2026-12-01)

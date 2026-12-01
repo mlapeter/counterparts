@@ -804,6 +804,9 @@ function plan(d: Director, now: number, rand: () => number): void {
       return
     }
     if (d.focused) {
+      // Back to the focus face from the alert one (the kits gone home end on perk): a blink between, never a cut.
+      const onFocus = d.cur.frame === 'blink' || d.cur.frame.startsWith('focus')
+      if (!fromFace && !onFocus) d.queue.push(...momentSteps('bridge'))
       holdThen(d, STILL_FOCUS, pick(rand, FOCUS.weights, 'focusBlink'), now, Infinity, FOCUS.holdMs, rand)
       return
     }
@@ -1170,6 +1173,9 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     if (d.mode === to) return to === 'work' && kitTarget(d) !== d.kits ? recount(d, now) : false
     const from = d.mode
     d.mode = to
+    // Up from settled in to work, whatever brought him (an agent's life, a call opening a turn): the wrap is over, so
+    // work's end does not drop him back into it.
+    if (from === 'wrap') d.wrap = false
     if (to === 'work' && now - d.workEndAt > WORK.resumeMs) d.workSince = now
     // Content cut inside its opening blink (work again at once: the task-notification turn after an agent's end)
     // was not seen: the stretch's end may still play it.

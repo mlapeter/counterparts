@@ -3026,6 +3026,58 @@ describe('the fox', () => {
     void t
   })
 
+  test('settled in, an agent coming back to life (or a call opening a turn) takes him to work, and its end leaves him sitting, not dropped back into the wrap', () => {
+    const rand = seeded(241)
+    for (const wake of ['agentLife', 'turnCall'] as const) {
+      const d = newDirector(0)
+      let t = play(d, 0, 8000, rand).t
+      // an agent ran and went quiet (its end heard), then the session's end: settled in
+      trigger(d, 'agents', t, ['a'])
+      t = play(d, t, t + 5000, rand).t
+      trigger(d, 'agentEnd', t, ['a'])
+      t = play(d, t, t + 5000, rand).t
+      expect(trigger(d, 'bye', t)).toBe(true)
+      t = (play(d, t, t + 6000, rand).shown.at(-1)?.at ?? t) + 1000
+      expect(d.mode).toBe('wrap')
+      // its next sign of life (a teammate's next turn), or a main-loop call with no turn's end heard yet
+      if (wake === 'agentLife') trigger(d, 'agentLife', t, ['a'])
+      else {
+        d.endAt = -Infinity
+        trigger(d, 'turnCall', t)
+      }
+      expect(d.mode).toBe('work')
+      let p = play(d, t, t + 5000, rand)
+      expect(momentsOf(p.shown)[0]).toBe('settleOut')
+      t = p.t
+      if (wake === 'agentLife') trigger(d, 'agentEnd', t, ['a'])
+      else trigger(d, 'turnEnd', t)
+      p = play(d, t, t + 20000, rand)
+      expect(d.mode).toBe('idle')
+      expect(p.shown.some(s => s.frame.startsWith('tailWrap'))).toBe(false)
+    }
+  })
+
+  test('focused, the kits hop out and home again: back to the focus face behind a blink, never cut from the alert face', () => {
+    const rand = seeded(251)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    const t0 = t
+    while (t < t0 + 130000) {
+      t = play(d, t, t + 20000, rand).t
+      trigger(d, 'step', t)
+    }
+    expect(d.focused).toBe(true)
+    trigger(d, 'agents', t, ['a'])
+    t = play(d, t, t + 15000, rand).t
+    trigger(d, 'agents', t, [])
+    const p = play(d, t, t + 15000, rand)
+    const i = p.shown.findIndex(s => s.frame === 'focus')
+    expect(i).toBeGreaterThan(0)
+    expect(p.shown[i - 1]?.frame).toBe('blink')
+  })
+
   test('batch 3 art: every new moment\'s frames and effects in every tier, each step\'s PNG prebuilt; REAL/HELD and the work schedule know the names; the new colours have 256-colour entries', () => {
     const tiers = [FOX_FINAL.png, { ...FOX_FINAL.sextant, frames: SEXTANT_FRAMES }, FOX_FINAL.half] as unknown as { frames: Record<string, unknown>; fx: Record<string, unknown>; fxPlace: Record<string, unknown> }[]
     for (const m of ['weighed', 'settled', 'weighSettle', 'merged', 'becameCore', 'focusIn', 'focusTail', 'focusBlink', 'sniffAir', 'shakeOff', 'welcome', 'welcomeNap', 'settleIn', 'settleOut']) {
