@@ -80,15 +80,37 @@ export function readProseWalking(store: Store, id: string, row?: WalkRow): Prose
 /** The columns a walking read of the prose uses (`readProseWalking`), with `content_hash` for `rowTombstoned`. */
 export type WalkRow = Pick<MemoryRow, "id" | "type" | "learned_on" | "birth_day" | "meta" | "body" | "title" | "happened_on" | "content_hash">;
 
-/** What `Schemas.load` reads of each schema row: the walking read's columns, and the two `take` files an entity by. */
-export type SchemaWalkRow = WalkRow & Pick<MemoryRow, "archived" | "archived_reason">;
+/**
+ * The columns `Schemas.load` reads of each schema row: the walking read's, and
+ * the two `take` files an entity by. One list, so the SQL and the type cannot
+ * drift apart.
+ */
+export const SCHEMA_WALK_COLUMNS = [
+  "id",
+  "type",
+  "archived",
+  "archived_reason",
+  "content_hash",
+  "learned_on",
+  "birth_day",
+  "happened_on",
+  "title",
+  "meta",
+  "body",
+] as const satisfies readonly (keyof MemoryRow)[];
+
+/** What `Schemas.load` reads of each schema row (`SCHEMA_WALK_COLUMNS`); it must cover `WalkRow`. */
+export type SchemaWalkRow = Pick<MemoryRow, (typeof SCHEMA_WALK_COLUMNS)[number]>;
+// A column the walking read needs and the list lacks fails here.
+const _coversWalkRow = (r: SchemaWalkRow): WalkRow => r;
+void _coversWalkRow;
 
 /**
  * The SQL `schemaRowsWalking` runs (exported so a test can EXPLAIN exactly it).
  * The type is a LITERAL, as `SCHEMA_IDS_SQL`'s is, so `memories_schema` serves
  * the order on a store that has it; one without walks the primary key, once.
  */
-export const SCHEMA_ROWS_SQL = `SELECT id, type, archived, archived_reason, content_hash, learned_on, birth_day, happened_on, title, meta, body
+export const SCHEMA_ROWS_SQL = `SELECT ${SCHEMA_WALK_COLUMNS.join(", ")}
   FROM memories WHERE type = 'schema' ORDER BY id`;
 
 /**

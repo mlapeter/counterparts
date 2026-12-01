@@ -23,7 +23,7 @@ import { paths } from "../src/core/store/paths.js";
 import { listSql } from "../src/core/store/reads-memories.js";
 import { memoryWhere } from "../src/core/store/shapes.js";
 import type { MemoryFilter } from "../src/core/store/shapes.js";
-import { SCHEMA_ROWS_SQL, schemaRowsWalking } from "../src/core/store/walk-seam.js";
+import { SCHEMA_ROWS_SQL, SCHEMA_WALK_COLUMNS, schemaRowsWalking } from "../src/core/store/walk-seam.js";
 import { Schemas, TUNABLES } from "../src/core/schemas/index.js";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
 
@@ -285,7 +285,7 @@ function seedSchemas(): { removed: string; tombstoned: string; faded: string; ar
   return { removed, tombstoned, faded: cy, archived: dee, superseded: first, successor };
 }
 
-const PICKED = ["id", "type", "archived", "archived_reason", "content_hash", "learned_on", "birth_day", "happened_on", "title", "meta", "body"] as const;
+const PICKED = SCHEMA_WALK_COLUMNS;
 
 describe("fix 2: Schemas.load reads the schema rows in one select", () => {
   for (const indexed of [true, false]) {
