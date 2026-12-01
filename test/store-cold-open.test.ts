@@ -165,6 +165,31 @@ describe("fix 1: a list of schema rows on memories_schema, only when the store h
     expect(seen.some((q) => q.includes("type = 'schema' AND +kind = ?"))).toBe(true);
   });
 
+  test("a store opened fresh on a file that already has memories_schema RUNS the hinted SQL (the live hook's case)", () => {
+    const s0 = store();
+    seedLists(s0);
+    const want = walked(s0, { type: "schema", kind: "self", archived: false });
+    close(s0);
+
+    const s = store();
+    const seen: string[] = [];
+    const ops = opsOf(s);
+    const all = ops.all.bind(ops);
+    ops.all = <T>(sql: string, ...a: unknown[]): T[] => {
+      seen.push(sql);
+      return all<T>(sql, ...a);
+    };
+    expect(s.list({ type: "schema", kind: "self", archived: false })).toEqual(want);
+    expect(s.list({ type: "schema", kind: "place", archived: false })).toEqual(walked(s, { type: "schema", kind: "place", archived: false }));
+    // `list`'s statements end in ORDER BY id; the test's own `walked` reads do not.
+    const lists = seen.filter((q) => q.startsWith("SELECT id FROM memories WHERE") && q.endsWith("ORDER BY id"));
+    expect(lists).toEqual([
+      "SELECT id FROM memories WHERE type = 'schema' AND +kind = ? AND +archived = ? ORDER BY id",
+      "SELECT id FROM memories WHERE type = 'schema' AND +kind = ? AND +archived = ? ORDER BY id",
+    ]);
+    expect(seen.filter((q) => q.includes("sqlite_master"))).toHaveLength(1);
+  });
+
   test("a schema list with any other filter keeps today's SQL; memory lists never change", () => {
     const s = store();
     seedLists(s);
