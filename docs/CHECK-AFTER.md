@@ -207,6 +207,9 @@ same weeks, on the same work.
 - **If the arms were off for a period** (the store not opted in yet, or a stretch on a build without them), read
   `probe-oq4`'s by-date table for that period split by model and by folder, or call that part of the read rough:
   a date-only before/after mixes the header with whatever else moved that week.
+- **Night runs:** decision rows written before the release carrying LT3-D (#886) include the night run's turns
+  on an arm; from that release on, a night run's turns carry no `arms`. Drop `nightRun` sessions from the earlier
+  rows, or call that part rough.
 - **Citing a footnote from its title without expanding it is not in any table.** The probe sees expansions, not
   citations; it is noticed only when a seat or Mike reports it. Ask the seats before ruling.
 
@@ -236,7 +239,8 @@ deliberate `recall` are untouched; night runs and observer stores carry no hold.
 **The arms.** `lt3d-demote` in `recall/arms.ts`, 2026-12-01 to 2026-12-21, on a store with `"sessionArms": true`.
 Old = shown as today; new = held back (verdict `held`; its quiet slot goes to the next candidate). Both arms write
 `lt3d: {held, exempt}` on the decision row, so the control arm shows how held memories were rated when shown
-(including what see-also would have brought along: shown in control, refused in treatment). Unlike
+(including what see-also would have brought along: shown in control, refused in treatment — the refusal is the
+last of see-also's checks, so both arms count the same set). Unlike
 OQ4, a turn with no arm for it (not opted in, or past the end date) runs today's path. Its hash is independent of
 OQ4's, so about a quarter of sessions fall in each pairing, and every row carries both arms: the read can
 cross-tabulate, but a week's cells are thin, so read each change by its own arm first.

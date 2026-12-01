@@ -2132,8 +2132,8 @@ the header actually rendered.
   loud-eligible memory the loud slots left over is reached where it falls to the quiet tier; the loud tier itself is
   untouched. Since the loud slot is decided after inhibition, such a memory is kept out of the near-duplicate test
   on the hold's arm (review of #886): it hides no twin, and if it wins the slot the twin shows quiet beside it. Quiet
-  pointers and see-also are closed too (`SeeAlsoInput.held`); see-also's refusals are logged, and in control what
-  see-also brought along that was eligible is logged too.
+  pointers and see-also are closed too (`SeeAlsoInput.held`, checked last of see-also's checks); see-also's
+  refusals are logged, and in control what see-also brought along that was eligible is logged too: the same set.
 - **A held head takes its earlier versions down** (they are inhibited whenever their head is admitted), so a head
   is exempt when anything it stands for, or any candidate whose head it is, is a preference (review of #886).
 - **Logged at the same point in both arms.** `GateResult.held` is filled before the hold acts, so the control arm
@@ -2144,8 +2144,9 @@ the header actually rendered.
   rating never qualifies a memory, but a 2-3 in any of them clears it. The turn's own session never counts toward
   the two (a session can rate mid-way). The note is habituation's pattern under its own key, so habituation's note
   keeps its shape. It is never written on the prompt path (review of #886: prompt latency): `rateShown` writes it
-  after a rating row, only when the session's newest decision row carries the arm, the arm is live and `LT3D_HOLD`
-  is on (`armedForHold`). The prompt path reads a stale note's rows instead, under its own lap, `lt3dHold`.
+  after a rating row while the arm is live and `LT3D_HOLD` is on, when the session's newest decision row carries the
+  arm (`armedForHold`) or a note already exists — so a rating from an unarmed session (a night run, another host)
+  doesn't leave it stale and every armed prompt reading the rows. The prompt path reads a stale note's rows instead, under its own lap, `lt3dHold`.
 - **Two windows.** 0-1s count toward the sessions over 14 lived days (habituation's); a 2-3 clears over 30, what
   the store keeps, because Mike was told "never rated 2-3": on the 12-01 copy 33 of 174 eligible memories on day
   71 had a 2-3 only 15-30 days back.

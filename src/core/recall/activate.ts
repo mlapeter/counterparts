@@ -1829,7 +1829,6 @@ export function seeAlso(input: SeeAlsoInput): SeeAlso[] {
         if (taken.has(id) || id === by) continue;
         if (input.seen[id] !== undefined || input.echo?.has(id) === true || input.habituated?.has(id) === true) continue;
         if (input.elsewhere?.(id) === true) continue;
-        if (input.held?.(id) === true) continue;
         const prior = verdictOf.get(id);
         if (prior !== undefined && HELD.has(prior.verdict)) continue;
         denied ??= new Set(store.deniedIds());
@@ -1837,6 +1836,8 @@ export function seeAlso(input: SeeAlsoInput): SeeAlso[] {
         if (row === undefined || typeof row === "string") continue;
         // Last, because it reads the setting's file: only of what it would bring.
         if (input.closed?.(id) === true) continue;
+        // LT3-D: last of all, so a refusal it records is one see-also would otherwise have brought.
+        if (input.held?.(id) === true) continue;
         const cand = input.candidates.get(id);
         const physics = cand?.physics ?? rowToPhysics(row);
         const verdict: CandidateVerdict =

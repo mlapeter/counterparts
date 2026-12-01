@@ -203,12 +203,15 @@ export function armedForHold(store: Pick<Store, "eventLog">, session: string, to
 }
 
 /**
- * After a rating row lands: rebuild the note, only for a session on an armed
- * store while the arm is live (`armedForHold`); a store that never ran the arm
- * has none, and pays one row read a rating. Never throws.
+ * After a rating row lands: rebuild the note for a session on an armed store
+ * while the arm is live (`armedForHold`), or — `LT3D_HOLD` on and the arm live —
+ * whenever a note already exists, so a rating from an unarmed session (a night
+ * run, another host) never leaves it stale and every armed prompt reading the
+ * rows. A store that never ran the arm has no note, and pays one row read a
+ * rating. Never throws.
  */
 export function refreshHold(
-  store: Pick<Store, "eventLog" | "setCacheNote">,
+  store: Pick<Store, "eventLog" | "setCacheNote" | "cacheNote">,
   session: string,
   day: number,
   today: string,
@@ -216,7 +219,10 @@ export function refreshHold(
   registry: readonly ArmSpec[] = ARMS,
 ): void {
   try {
-    if (!armedForHold(store, session, today, t, registry)) return;
+    const spec = registry.find((a) => a.name === LT3D_ARM);
+    const live = t.LT3D_HOLD && spec !== undefined && armActive(spec, today);
+    if (!live) return;
+    if (store.cacheNote(LT3D_NOTE_KEY) === null && !armedForHold(store, session, today, t, registry)) return;
     store.setCacheNote(LT3D_NOTE_KEY, JSON.stringify(holdRows(store, day, t)));
   } catch {
     /* the prompt path reads the rows */

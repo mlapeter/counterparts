@@ -162,6 +162,17 @@ describe("holdRows: footnote ratings only", () => {
     rate(a, "s3", day, [{ id: "mem_x", score: 2, lane: "footnotes" }]);
     // Stale note: read from the rows.
     expect(heldIds(store, day, "now", RECALL).has("mem_x")).toBe(false);
+    // A rating from an UNARMED session (a night run, another host) still refreshes a note that exists, while the arm is live.
+    const before = store.cacheNote(LT3D_NOTE_KEY);
+    refreshHold(store, "s3", day, TODAY, RECALL);
+    const after = store.cacheNote(LT3D_NOTE_KEY);
+    expect(after).not.toBe(before);
+    expect(JSON.parse(after ?? "{}").through).toBe(store.eventLog({ name: RATED_EVENT_NAME, order: "desc", limit: 1 })[0]?.seq);
+    // ... but not past the arm's end, nor with LT3D_HOLD off.
+    rate(a, "s4", day, [{ id: "mem_y", score: 1, lane: "footnotes" }]);
+    refreshHold(store, "s4", day, "2027-01-30", RECALL);
+    refreshHold(store, "s4", day, TODAY, { ...RECALL, LT3D_HOLD: false });
+    expect(store.cacheNote(LT3D_NOTE_KEY)).toBe(after);
   });
 });
 
