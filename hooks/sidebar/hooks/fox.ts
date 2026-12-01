@@ -1051,6 +1051,9 @@ export const TEXT_256: Readonly<Record<string, string>> = {
   '#44aa88': '#5faf87', // the trail's links
   '#eebb44': '#ffaf5f', // the falling leaf of letGo (kept off the pencil's #ffaf00)
   '#bb7722': '#af8700', // the leaf's vein
+  '#ff77aa': '#ff87af', // the heart of warm (kept off the nose's #ffaf87)
+  '#ddddee': '#d7d7ff', // the "?" of curious
+  '#9999aa': '#8787af', // the puff of angry
 }
 
 /** The 256-colour cube's levels, and the value each is spelt with so chalk's rounding and the nearest both land on it. */
