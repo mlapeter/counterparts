@@ -53,7 +53,7 @@ import type { Store } from "./index.js";
  * reader would delete that guard too, and it did. Without this line a caller
  * that passed the wrong row would be handed the wrong memory's body, silently.
  */
-export function readProseWalking(store: Store, id: string, row?: MemoryRow): ProseDoc {
+export function readProseWalking(store: Store, id: string, row?: WalkRow): ProseDoc {
   const r = row ?? store.row(id);
   if (r === undefined) throw new StoreError("ID_UNKNOWN", { id });
   if (r.id !== id) throw new StoreError("PROSE_PAYLOAD_MISMATCH", { expected: id, found: r.id });
@@ -75,4 +75,33 @@ export function readProseWalking(store: Store, id: string, row?: MemoryRow): Pro
   if (r.title !== null) doc.title = r.title;
   if (r.happened_on !== null) doc.happenedOn = r.happened_on;
   return doc;
+}
+
+/** The columns a walking read of the prose uses (`readProseWalking`), with `content_hash` for `rowTombstoned`. */
+export type WalkRow = Pick<MemoryRow, "id" | "type" | "learned_on" | "birth_day" | "meta" | "body" | "title" | "happened_on" | "content_hash">;
+
+/** What `Schemas.load` reads of each schema row: the walking read's columns, and the two `take` files an entity by. */
+export type SchemaWalkRow = WalkRow & Pick<MemoryRow, "archived" | "archived_reason">;
+
+/**
+ * The SQL `schemaRowsWalking` runs (exported so a test can EXPLAIN exactly it).
+ * The type is a LITERAL, as `SCHEMA_IDS_SQL`'s is, so `memories_schema` serves
+ * the order on a store that has it; one without walks the primary key, once.
+ */
+export const SCHEMA_ROWS_SQL = `SELECT id, type, archived, archived_reason, content_hash, learned_on, birth_day, happened_on, title, meta, body
+  FROM memories WHERE type = 'schema' ORDER BY id`;
+
+/**
+ * EVERY SCHEMA ROW IN ONE READ (L1 cold open, 2026-12-01): the rows
+ * `Schemas.load` walks at every open, in id order (the ids `schemaIds()`
+ * gives), each with the columns `Store#row` would have given for them. `load`
+ * used to ask `row(id)` ~1,200 times, each a statement with feelings and meta
+ * subqueries `take` never reads: 73 ms of a cold open's SQL, 12 warm. One
+ * select of eleven columns reads the same pages once. Typed narrow on purpose:
+ * a field `take` starts reading that is not here fails to compile rather than
+ * reading `undefined`. Here, beside `readProseWalking`, because these rows
+ * carry bodies past the deny-list (`load` skips the denied ids itself).
+ */
+export function schemaRowsWalking(store: Store): SchemaWalkRow[] {
+  return store["ops"].all<SchemaWalkRow>(SCHEMA_ROWS_SQL);
 }

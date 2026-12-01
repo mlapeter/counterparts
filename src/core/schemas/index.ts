@@ -56,7 +56,8 @@ import { Store, hashText } from "../store/index.js";
 // The WALKING read — not a `Store` method on purpose (`store/walk-seam.ts`): it
 // skips the archived-read telemetry AND the deny-list, and this module is one of
 // the two files `test/cli.test.ts` allows to import it.
-import { readProseWalking } from "../store/walk-seam.js";
+import { readProseWalking, schemaRowsWalking } from "../store/walk-seam.js";
+import type { SchemaWalkRow } from "../store/walk-seam.js";
 import { rowTombstoned } from "../store/index.js";
 import type { BirthRoute, MemoryRow, PutInput } from "../store/index.js";
 import type { Band, Kind, Salience } from "../types.js";
@@ -308,13 +309,13 @@ export class Schemas {
     // this one, so the next `catchUp` looks again rather than calling it seen.
     const mark = this.store.changeMark();
     const denied = new Set(this.store.deniedIds());
-    // `schemaIds`, not `list({ type: "schema" })`: the same ids in the same
-    // order, through the partial `memories_schema` (L1 step 2), not a walk of
-    // every row on every open.
-    for (const id of this.store.schemaIds()) {
+    // One read of every schema row (`schemaRowsWalking`, L1 cold open): the
+    // ids `schemaIds()` gives, in its order, through `memories_schema`, each
+    // with the columns `take` reads; not `row(id)` per id, whose feelings and
+    // meta subqueries `take` never used.
+    for (const row of schemaRowsWalking(this.store)) {
+      const id = row.id;
       this.walked.add(id);
-      const row = this.store.row(id);
-      if (row === undefined) continue;
       if (denied.has(id)) {
         this.skips.removed += 1;
         continue;
@@ -402,7 +403,7 @@ export class Schemas {
   private readonly notBeliefs = new Set<string>();
 
   /** One schema row into the index, as `load` reads it. */
-  private take(id: string, row: MemoryRow): void {
+  private take(id: string, row: SchemaWalkRow): void {
     const doc = readProseWalking(this.store, id, row);
     const rec = toMetaRecord(doc.meta);
     if (rec === null) return;

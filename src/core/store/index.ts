@@ -4835,10 +4835,9 @@ export class Store {
     return memoryReads.schemaIds(this);
   }
 
+  /** The ids a filter names, in id order; a list of schema rows goes through `memories_schema` when the store has it (`reads-memories.ts#listSql`). */
   list(filter: MemoryFilter = {}): string[] {
-    const { clause, args } = memoryWhere(filter);
-    const sql = `SELECT id FROM memories ${clause} ORDER BY id`;
-    return this.ops.all<{ id: string }>(sql, ...args).map((r) => r.id);
+    return memoryReads.list(this, filter);
   }
 
   /**
@@ -6114,6 +6113,7 @@ export class Store {
     if (readIndexesMissing(this.ops).length === 0) return { built: [], ms: 0 };
     const started = performance.now();
     const built = buildReadIndexesIn(this.ops);
+    memoryReads.forgetSchemaIndex(this);
     return { built, ms: built.length === 0 ? 0 : Math.round(performance.now() - started) };
   }
 
