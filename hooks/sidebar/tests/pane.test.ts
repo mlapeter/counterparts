@@ -2499,3 +2499,102 @@ test('kits on the stage: two agents start, two kits hop out and he oversees them
   expect((await onStage(w, ui)) === IDLE).toBe(true)
   await ui.unmount()
 })
+
+// Round 9 batch 3 (2026-12-01): the rest of the mechanisms off the status file, and the session's moments off the hooks.
+/** Whether any of these frames (no effects) was drawn since blit `from`. */
+const drew = (w: World, frames: readonly string[], from = 0): boolean => {
+  const want = new Set(frames.map(frame => halfCells({ frame, fx: [] })))
+  return stageBlits(w).slice(from).some(b => 'cells' in b && want.has(b.cells))
+}
+
+test('batch 3 mechanisms from the status file: a revision weighed and a contradiction this session settled, in one look, play weighSettle (the dots, then the check); a promotion plays becameCore (the star)', { timeoutMs: 20000 }, async ($, on) => {
+  const w = world(on, foxDetail('basic'))
+  await start($, w)
+  const ui = await mount($, w, 'terminal')
+  await w.clock.advance(LOOK_MS)
+  await settle(w)
+  let from = stageBlits(w).length
+  const at = w.clock.now()
+  w.events.push({ ...ev(900, 'revision.pressure', 'A revision weighed.', 0), at })
+  w.events.push({ ...ev(901, 'contradiction.settled', 'Settled.', 0, { source: 'session', actor: 'session', actorId: SESSION }), at })
+  expect(await until(w, () => played(w, 'weighed', from) && played(w, 'settled', from))).toBe(true)
+  // the dots before the check
+  const blits = stageBlits(w).slice(from)
+  const first = (m: string) => blits.findIndex(b => 'cells' in b && keysOf(m).includes(b.cells))
+  expect(first('weighed')).toBeLessThan(first('settled'))
+  await w.clock.advance(60000)
+  await settle(w)
+  from = stageBlits(w).length
+  w.events.push({ ...ev(902, 'band.promoted', 'Became core.', 0), at: w.clock.now() })
+  expect(await until(w, () => played(w, 'becameCore', from))).toBe(true)
+  await ui.unmount()
+})
+
+test('batch 3 session moments through the hooks: at work a failed call shakes it off (a denied one does not), a web search sniffs the air; the session_end call\'s turn ends in settleIn and he holds the wrap; a prompt gets him up; a /clear, the pane still up, settles him again', { timeoutMs: 20000 }, async ($, on) => {
+  const w = world(on, foxDetail('basic'))
+  let answer: 'ok' | 'deny' | 'error' = 'ok'
+  on('tool.call', () => (answer === 'deny' ? { deny: 'not now' } : answer === 'error' ? { isError: true, result: 'boom', text: 'boom' } : { result: 'ok', text: '{"stored":true,"id":"mem_new00001"}' }))
+  await start($, w)
+  const ui = await mount($, w, 'terminal')
+  await w.clock.advance(20000)
+  await settle(w)
+  await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' }, wait: false })
+  await startTurn($)
+  await settle(w)
+  await w.clock.advance(5000)
+  await settle(w)
+  // refused by the person: no shake
+  let from = stageBlits(w).length
+  answer = 'deny'
+  await $.tool.call({ tool: 'Bash', command: 'rm -rf /' } as never).catch(() => undefined)
+  await w.clock.advance(4000)
+  await settle(w)
+  expect(played(w, 'shakeOff', from)).toBe(false)
+  // failed: the shake
+  answer = 'error'
+  await $.tool.call({ tool: 'Bash', command: 'false' } as never).catch(() => undefined)
+  await w.clock.advance(4000)
+  await settle(w)
+  expect(played(w, 'shakeOff', from)).toBe(true)
+  // a web search: the sniff
+  from = stageBlits(w).length
+  answer = 'ok'
+  await $.tool.call({ tool: 'WebSearch', query: 'foxes' } as never).catch(() => undefined)
+  await w.clock.advance(4000)
+  await settle(w)
+  expect(played(w, 'sniffAir', from)).toBe(true)
+  // the session's write-up, then its turn ends: settleIn, and the wrap holds a minute on (past when he would lie down)
+  from = stageBlits(w).length
+  await $.tool.call({ tool: 'mcp__counterparts__session_end', memories: [{ title: 'The day', text: 'x' }] } as never)
+  await settle(w)
+  await w.clock.advance(4000)
+  await settle(w)
+  expect(drew(w, ['tailWrap'], from)).toBe(false)
+  await endTurn($)
+  await settle(w)
+  await w.clock.advance(8000)
+  await settle(w)
+  expect(drew(w, ['tailWrap0', 'tailWrapDrowsy'], from)).toBe(true)
+  await w.clock.advance(60000)
+  await settle(w)
+  expect(stageBlits(w).at(-1)).toEqual(expect.objectContaining({ cells: halfCells({ frame: 'tailWrap', fx: [] }) }))
+  // a prompt: up (settleOut), then to work
+  from = stageBlits(w).length
+  await $.prompt.submit({ text: 'one more thing', origin: { kind: 'composer' }, wait: false })
+  await settle(w)
+  await w.clock.advance(4000)
+  await settle(w)
+  expect(drew(w, ['perk'], from)).toBe(true)
+  await endTurn($)
+  await settle(w)
+  await w.clock.advance(5000)
+  await settle(w)
+  // a /clear: the pane outlasts it (the engine's ui.open doc), and the fox settles in on it
+  from = stageBlits(w).length
+  await $.session.end({ reason: 'clear', sessionId: SESSION, resume: { id: SESSION } } as never)
+  await settle(w)
+  await w.clock.advance(6000)
+  await settle(w)
+  expect(drew(w, ['tailWrap0', 'tailWrapDrowsy'], from)).toBe(true)
+  await ui.unmount()
+})
