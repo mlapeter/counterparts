@@ -149,14 +149,27 @@ ended up with canonical state spread across a prose store plus half a dozen side
      only).
      **The worker VACUUMs box 3** (L1 step 2, 2026-12-01; `Store#vacuumCache`, runner step
      4a, after the cycle and the snapshot): at most once a local day, only once more than
-     300 embedding rows sit above the rowid mark the last one left in `cache_meta`
-     (`vacuumDay`, `vacuumMark`), or any after 7 days, or none is recorded. It moves pages,
-     never rows or values, so every read answers the same (both scans order by score with
-     the id as tie-break; the EX1 sample reads `doc_lens` by rowid, and a VACUUM kept every
-     rowid, measured), and no version moves: an older build reads the file unchanged. It
-     tries the lock with no wait and a busy cache is the next run's; a cache from a newer
-     build, a disk with under twice the file free, and an observer are named skips. Box 2 is
-     never VACUUMed for this (Litestream would ship the whole rewrite).
+     300 rows of `embeddings` or of `doc_lens` sit above the rowid marks the last one left
+     in `cache_meta` (`vacuumDay`, `vacuumMark`, `vacuumLensMark`), or any after 7 days, or
+     none is recorded. It moves pages, never rows or values, so every read answers the same
+     (both scans order by score with the id as tie-break; the EX1 sample reads `doc_lens` by
+     rowid, and a VACUUM kept every rowid, measured), and no version moves: an older build
+     reads the file unchanged. **Rowids survive a VACUUM here only because every cache table
+     has an index (its primary key); SQLite promises it only for an INTEGER PRIMARY KEY, so a
+     future table read by rowid needs one or the other.** It tries the lock with no wait and
+     a busy cache is the next run's. A file over 400 MB (`too-large`), under twice its size
+     free beside it or in SQLite's temporary directory (`low-disk`), or any other failure is
+     a failed day: the attempt day is recorded first (`vacuumTriedDay`), so it is asked once
+     a day, and `doctor` is amber after three in a row (`vacuumFailures`); the log is folded
+     on that path too. A cache from a newer build and an observer are skips. Box 2 is never
+     VACUUMed for this (Litestream would ship the whole rewrite).
+     **A write's index is lag, never a lost write** (same day, the step's review): every
+     write commits box 2 first, so `indexOne` no longer throws when box 3's lock outlasts
+     the busy timeout (a VACUUM, a slow disk). The id goes on a pending list in box 2's
+     `meta` (`cacheIndexPending`, at most 1,000) and the worker indexes it — words, vector,
+     neighbours — before its sweep (`Store#reindexPending`, runner step 0b'). Until then the
+     memory is saved and readable by id, and missing from search. Any other cache error
+     still throws, as before.
 - **The markdown parser is gone, and with it the "refuses ambiguity" guarantee it carried**
   ([v1] §4.2 G7): the frontmatter reader, the authoritative `payload:` line that existed so
   a lossy YAML reading could never become the truth, and the six refusal codes around them

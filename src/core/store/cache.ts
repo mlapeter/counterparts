@@ -188,45 +188,95 @@ export function coverPostings(db: Db): boolean {
  * hook (a writer lock held ~1-1.5 s on a 170 MB cache).
  *
  * WHEN: at most once a local day, and only once the file has drifted: more than
- * `CACHE_VACUUM_DRIFT_ROWS` embedding rows written since the last one (a
- * rowid range above the mark it left), or any at all after
- * `CACHE_VACUUM_MAX_DAYS`. A cache with no mark (never vacuumed, or reset by
- * any build, which drops `cache_meta` with the rest) is due.
+ * `CACHE_VACUUM_DRIFT_ROWS` rows written since the last one, counted as a rowid
+ * range above the marks it left in `embeddings` and in `doc_lens` (one row per
+ * document indexed, so a store without vectors drifts too; the larger count is
+ * the drift), or any at all after `CACHE_VACUUM_MAX_DAYS`. A cache with no mark
+ * (never vacuumed, or reset by any build, which drops `cache_meta` with the
+ * rest) is due. An ATTEMPT is recorded before it starts (`vacuumTriedDay`), so a
+ * VACUUM that fails for a reason other than a busy lock is tried again the next
+ * day, not at every worker run, and failed attempt days in a row are counted
+ * (`vacuumFailures`, `vacuumError`) for `doctor`.
+ *
+ * NOT ABOVE `CACHE_VACUUM_MAX_BYTES`. The writer lock lasts as long as the
+ * rewrite: ~1.5 s for 171 MB here (~110 MB/s) on a fast SSD. A writer that
+ * waits past its 5 s busy timeout defers its index write to the worker
+ * (`Store#indexOne`), so nothing is lost, but every write in that window waits.
+ * 400 MB is ~3.5 s at this laptop's rate, about 2.3 times the largest cache
+ * measured, under the 5 s timeout; above it the step is a named skip
+ * (`too-large`) until a shape that does not rewrite the whole file exists.
+ *
+ * ROWIDS: SQLite promises to keep rowids through a VACUUM only for a table with
+ * an INTEGER PRIMARY KEY. In practice it kept every rowid of `doc_lens` and
+ * `embeddings` (measured on 3.54), as it does for a table that has an index;
+ * all six cache tables have one (their primary keys). A table added later that
+ * is read by rowid and has neither would see its rowids renumbered.
  */
 export const CACHE_VACUUM_DRIFT_ROWS = 300;
 export const CACHE_VACUUM_MAX_DAYS = 7;
-/** `cache_meta`: the local day of the last VACUUM, and `max(rowid)` of `embeddings` after it. */
+export const CACHE_VACUUM_MAX_BYTES = 400 * 1024 * 1024;
+/** `cache_meta`: the local day of the last VACUUM, and `max(rowid)` of `embeddings` and of `doc_lens` after it. */
 export const CACHE_VACUUM_DAY_META_KEY = "vacuumDay";
 export const CACHE_VACUUM_MARK_META_KEY = "vacuumMark";
+export const CACHE_VACUUM_LENS_MARK_META_KEY = "vacuumLensMark";
+/** `cache_meta`: the local day of the last attempt, failed attempt days in a row, and the last failure's code. */
+export const CACHE_VACUUM_TRIED_META_KEY = "vacuumTriedDay";
+export const CACHE_VACUUM_FAILURES_META_KEY = "vacuumFailures";
+export const CACHE_VACUUM_ERROR_META_KEY = "vacuumError";
 
 export interface CacheVacuumState {
   /** The local day of the last VACUUM, or null when none is recorded. */
   readonly day: string | null;
-  /** Embedding rows written since it (above its mark); every row when none is recorded. */
+  /** Rows written since it (above its marks; the larger of vectors and indexed documents); every row when none is recorded. */
   readonly drift: number;
+  /** The local day of the last attempt, successful or not; null when none. */
+  readonly triedDay?: string | null;
+  /** Attempt days in a row that failed (0 after a success). */
+  readonly failures?: number;
+  /** The last failure's code, while the failures run. */
+  readonly error?: string | null;
 }
 
-/** When the cache was last vacuumed and how far it has drifted since: two reads of `cache_meta` and a rowid range. */
+const VACUUM_META_KEYS = [
+  CACHE_VACUUM_DAY_META_KEY,
+  CACHE_VACUUM_MARK_META_KEY,
+  CACHE_VACUUM_LENS_MARK_META_KEY,
+  CACHE_VACUUM_TRIED_META_KEY,
+  CACHE_VACUUM_FAILURES_META_KEY,
+  CACHE_VACUUM_ERROR_META_KEY,
+] as const;
+
+const asCount = (v: string | undefined): number | null => (v !== undefined && /^[0-9]+$/.test(v) ? Number(v) : null);
+
+/** When the cache was last vacuumed and tried, and how far it has drifted since: one read of `cache_meta` and two rowid ranges. */
 export function cacheVacuumState(db: Db): CacheVacuumState {
   const meta = new Map(
     db
       .all<{ key: string; value: string }>(
-        "SELECT key, value FROM cache_meta WHERE key IN (?, ?)",
-        CACHE_VACUUM_DAY_META_KEY,
-        CACHE_VACUUM_MARK_META_KEY,
+        `SELECT key, value FROM cache_meta WHERE key IN (${VACUUM_META_KEYS.map(() => "?").join(", ")})`,
+        ...VACUUM_META_KEYS,
       )
       .map((r) => [r.key, r.value]),
   );
-  const day = meta.get(CACHE_VACUUM_DAY_META_KEY) ?? null;
-  const markText = meta.get(CACHE_VACUUM_MARK_META_KEY);
-  const mark = markText !== undefined && /^[0-9]+$/.test(markText) ? Number(markText) : null;
-  const drift =
-    db.get<{ n: number }>("SELECT COUNT(*) AS n FROM embeddings WHERE rowid > ?", day === null || mark === null ? 0 : mark)?.n ?? 0;
-  return { day: day === null || mark === null ? null : day, drift };
+  const recorded = meta.get(CACHE_VACUUM_DAY_META_KEY) ?? null;
+  const mark = asCount(meta.get(CACHE_VACUUM_MARK_META_KEY));
+  const day = recorded === null || mark === null ? null : recorded;
+  // A cache vacuumed before the words mark existed counts its words from 0 once: due, then marked.
+  const lensMark = day === null ? 0 : (asCount(meta.get(CACHE_VACUUM_LENS_MARK_META_KEY)) ?? 0);
+  const above = (table: "embeddings" | "doc_lens", from: number): number =>
+    db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table} WHERE rowid > ?`, from)?.n ?? 0;
+  const drift = Math.max(above("embeddings", day === null ? 0 : (mark ?? 0)), above("doc_lens", lensMark));
+  return {
+    day,
+    drift,
+    triedDay: meta.get(CACHE_VACUUM_TRIED_META_KEY) ?? null,
+    failures: asCount(meta.get(CACHE_VACUUM_FAILURES_META_KEY)) ?? 0,
+    error: meta.get(CACHE_VACUUM_ERROR_META_KEY) ?? null,
+  };
 }
 
 /** Whole days from `from` to `to`, both `YYYY-MM-DD`; NaN when either is not a day. */
-function daysApart(from: string, to: string): number {
+export function daysApart(from: string, to: string): number {
   const a = Date.parse(`${from}T00:00:00Z`);
   const b = Date.parse(`${to}T00:00:00Z`);
   return Math.round((b - a) / 86_400_000);
@@ -234,6 +284,8 @@ function daysApart(from: string, to: string): number {
 
 /** Is a VACUUM due on `today` (`YYYY-MM-DD`, the local day)? Pure, for the test. */
 export function cacheVacuumDue(state: CacheVacuumState, today: string): boolean {
+  // Tried today already, and it did not land (or `day` would be today): tomorrow's.
+  if (state.triedDay === today) return false;
   if (state.day === null) return true;
   if (state.day === today) return false;
   if (state.drift > CACHE_VACUUM_DRIFT_ROWS) return true;
@@ -254,12 +306,28 @@ export function vacuumCacheNow(db: Db): void {
   db.exec("VACUUM");
 }
 
-/** Record today and the new mark, AFTER the VACUUM: it may renumber rowids. */
+/** Record an attempt before it starts: a failure that is not a busy lock waits for tomorrow. */
+export function recordCacheVacuumTried(db: Db, today: string): void {
+  db.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", CACHE_VACUUM_TRIED_META_KEY, today);
+}
+
+/** Record a failed attempt: one more failed day in a row, and its code. */
+export function recordCacheVacuumFailed(db: Db, failures: number, code: string): void {
+  db.transaction(() => {
+    db.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", CACHE_VACUUM_FAILURES_META_KEY, String(failures));
+    db.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", CACHE_VACUUM_ERROR_META_KEY, code);
+  });
+}
+
+/** Record today and the new marks, AFTER the VACUUM (it may renumber rowids), and clear the failure count. */
 export function recordCacheVacuum(db: Db, today: string): void {
   const mark = db.get<{ m: number | null }>("SELECT MAX(rowid) AS m FROM embeddings")?.m ?? 0;
+  const lensMark = db.get<{ m: number | null }>("SELECT MAX(rowid) AS m FROM doc_lens")?.m ?? 0;
   db.transaction(() => {
     db.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", CACHE_VACUUM_DAY_META_KEY, today);
     db.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", CACHE_VACUUM_MARK_META_KEY, String(mark));
+    db.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", CACHE_VACUUM_LENS_MARK_META_KEY, String(lensMark));
+    db.run("DELETE FROM cache_meta WHERE key IN (?, ?)", CACHE_VACUUM_FAILURES_META_KEY, CACHE_VACUUM_ERROR_META_KEY);
   });
 }
 

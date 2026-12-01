@@ -2580,3 +2580,23 @@ No version moves, no migration (CONTRACT item 30). Design check: `~/counterparts
 - **What it bought (whole prompt hook, APFS clone per run, n=10-12 interleaved):** cold DB 854-868 → 616-623 ms p50,
   warm 263-268 → 246-251. By part, cold: VACUUM alone ~−200 ms, indexes alone ~−30 ms, both ~−245. Warm: the indexes
   ~−15 ms, the VACUUM ~0. Live is the check (CHECK-AFTER): the clone reproduced about half the live cold penalty.
+
+**2026-12-01, the step's review (L1 step 2).** Five fixes before merge:
+- **A `remember` during the VACUUM could fail after its memory was saved.** `put` commits box 2, then `indexOne`
+  wrote box 3; with the cache's writer lock held past the 5 s busy timeout it threw `SQLITE_BUSY` (the reviewer
+  measured 5,284 ms, then the throw, row committed), and a model that retried made a duplicate. Now a locked cache is
+  lag: the id goes on `meta.cacheIndexPending` and the worker's `reindexPending` (runner step 0b', before the sweep)
+  indexes it whole. Other errors still throw. Test: a `put` while another connection holds `BEGIN IMMEDIATE` on the
+  cache returns after the timeout, is readable by id and absent from search, and is found (words and vector) after
+  `reindexPending`.
+- **A cap:** over 400 MB the VACUUM is a named skip (`too-large`): the lock lasts the whole rewrite (~110 MB/s here),
+  and 400 MB is ~3.5 s, under the busy timeout, about 2.3 times the largest cache measured.
+- **A failure no longer retries at every run.** The attempt day is written before the VACUUM (with no wait, so a busy
+  lock costs nothing and is simply the next run's); a failed day, `too-large` or `low-disk` adds to `vacuumFailures`
+  with its code, a success clears it, and `doctor`'s Cache layout line goes amber after three failed days in a row.
+  The failure path folds the log. The disk check now covers SQLite's temporary directory too (`SQLITE_TMPDIR`,
+  `TMPDIR`, `/var/tmp` on Unix; `os.tmpdir()` on Windows), where VACUUM builds its copy.
+- **Rowids** (CONTRACT box 3): kept here because every cache table has an index; a future index-less table read by
+  rowid would be renumbered.
+- **Drift counts words too:** the larger of `embeddings` and `doc_lens` rows above their marks, so a store with no
+  vectors is compacted as well. A cache vacuumed before the words mark existed counts its words once from 0.

@@ -434,6 +434,7 @@ describe("SEAMS A — the observer predicate is hoisted, and stand-down totality
       coverPostingsIndex: [],
       buildReadIndexes: [],
       vacuumCache: ["2026-08-26"],
+      reindexPending: [],
       embedOne: ["mem_0"],
       replayReturn: [seedId, 1, "drm_x"],
       recordHintDisplay: [1, [{ id: seedId, load: 1 }]],

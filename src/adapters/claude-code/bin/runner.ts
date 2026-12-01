@@ -69,7 +69,7 @@
  * row in the process log, last before the end.
  */
 import { readFileSync, statfsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -504,6 +504,17 @@ export async function runOnce(input: {
   }
   steps.lap("backfill");
 
+  // 0b'. INDEX WRITES THAT FOUND THE CACHE LOCKED (L1 step 2 review): a write
+  // committed in box 2 whose words and vector could not be filed in time
+  // (`Store#indexOne`) is indexed here, before the sweep and the VACUUM.
+  try {
+    const r = counterpart.store.reindexPending();
+    if (r.indexed > 0 || r.left > 0) emit("runner.reindexed", { indexed: r.indexed, left: r.left });
+  } catch (err) {
+    noteFailure(counterpart, emit, err instanceof Error ? err.name : "UNKNOWN", "reindex", today);
+  }
+  steps.lap("reindex");
+
   // 0c. THE WORD INDEX RE-STEM (v7 cache, 2026-10-19, an experiment; check
   // ~10-22). A cache migrated from v6 holds surface words until this step
   // re-stems it — bounded per run, resumable, never at open (a hook cannot pay
@@ -795,14 +806,28 @@ export async function runOnce(input: {
   };
 }
 
-/** The bytes free on the volume holding the store, for the VACUUM's disk check; nothing when it cannot be asked (the check is then skipped and a full disk fails the VACUUM softly). */
-function freeBeside(dir: string): { free?: number } {
-  try {
-    const s = statfsSync(dir);
-    return { free: Number(s.bavail) * Number(s.bsize) };
-  } catch {
-    return {};
-  }
+/**
+ * The bytes free on the volume holding the store and on the one SQLite builds
+ * its VACUUM copy in, for the VACUUM's disk check; each left out when it cannot
+ * be asked (that check is then skipped, and a full disk fails the VACUUM softly
+ * as a failed day). SQLite's temporary directory on Unix is the first of
+ * `SQLITE_TMPDIR`, `TMPDIR`, `/var/tmp` that is set; on Windows the system's
+ * temporary path, which `os.tmpdir()` reads.
+ */
+function freeBeside(dir: string): { free?: number; tempFree?: number } {
+  const freeAt = (path: string): number | undefined => {
+    try {
+      const s = statfsSync(path);
+      return Number(s.bavail) * Number(s.bsize);
+    } catch {
+      return undefined;
+    }
+  };
+  const temp =
+    process.platform === "win32" ? tmpdir() : (process.env["SQLITE_TMPDIR"] || process.env["TMPDIR"] || "/var/tmp");
+  const free = freeAt(dir);
+  const tempFree = freeAt(temp);
+  return { ...(free === undefined ? {} : { free }), ...(tempFree === undefined ? {} : { tempFree }) };
 }
 
 /**

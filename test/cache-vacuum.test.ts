@@ -19,12 +19,16 @@ import {
   CACHE_VACUUM_DAY_META_KEY,
   CACHE_VACUUM_DRIFT_ROWS,
   CACHE_VACUUM_MARK_META_KEY,
+  CACHE_VACUUM_MAX_BYTES,
   CACHE_VACUUM_MAX_DAYS,
   cacheVacuumDue,
 } from "../src/core/store/cache.js";
 import { cacheLayoutFindings } from "../src/adapters/claude-code/doctor.js";
 import { openDb } from "../src/core/store/db.js";
 import { paths } from "../src/core/store/paths.js";
+import { Store } from "../src/core/store/index.js";
+import { READ_INDEXES } from "../src/core/store/operational.js";
+import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 
 let dir: string;
 const open: Counterpart[] = [];
@@ -132,7 +136,7 @@ describe("the cache VACUUM (no format change)", () => {
       [CACHE_VACUUM_DAY_META_KEY]: "2026-10-01",
       [CACHE_VACUUM_MARK_META_KEY]: String(cacheOf(c).get<{ m: number }>("SELECT MAX(rowid) AS m FROM embeddings")?.m),
     });
-    expect(c.store.cacheVacuumState()).toEqual({ day: "2026-10-01", drift: 0 });
+    expect(c.store.cacheVacuumState()).toEqual({ day: "2026-10-01", drift: 0, triedDay: "2026-10-01", failures: 0, error: null });
     // The same answers from a second process opened on the vacuumed file.
     c.close();
     const again = brain();
@@ -165,7 +169,7 @@ describe("the cache VACUUM (no format change)", () => {
     const c = brain();
     fill(c);
     expect(c.store.vacuumCache("2026-10-01").reason).toBe("vacuumed");
-    cacheOf(c).run("DELETE FROM cache_meta WHERE key IN (?, ?)", CACHE_VACUUM_DAY_META_KEY, CACHE_VACUUM_MARK_META_KEY);
+    cacheOf(c).run("DELETE FROM cache_meta WHERE key LIKE ?", "vacuum%");
     expect(c.store.cacheVacuumState()?.day).toBeNull();
     expect(c.store.vacuumCache("2026-10-01").reason).toBe("vacuumed");
   });
@@ -238,5 +242,97 @@ describe("the cache VACUUM (no format change)", () => {
     const o = Counterpart.open({ dir, identity: { name: "Mike" }, embed, observer: true });
     open.push(o);
     expect(() => o.store.vacuumCache("2026-10-01")).toThrow();
+  });
+});
+
+describe("the VACUUM's review fixes (2026-12-01)", () => {
+  test("a store without vectors drifts too: its indexed documents count", () => {
+    const s = Store.open({ dir });
+    try {
+      for (let i = 0; i < 5; i++) s.put({ type: "memory", kind: "fact", body: `words only ${String(i)}` });
+      expect(s.vacuumCache("2026-10-01").reason).toBe("vacuumed");
+      for (let i = 0; i < CACHE_VACUUM_DRIFT_ROWS + 5; i++) s.put({ type: "memory", kind: "fact", body: `more words ${String(i)}` });
+      expect(s.embeddingCount()).toBe(0);
+      expect(s.cacheVacuumState()?.drift).toBeGreaterThan(CACHE_VACUUM_DRIFT_ROWS);
+      expect(s.vacuumCache("2026-10-02").reason).toBe("vacuumed");
+      expect(s.cacheVacuumState()?.drift).toBe(0);
+    } finally {
+      s.close();
+    }
+  });
+
+  test("a skip that will hold tomorrow is one failed day: asked once a day, counted, said by doctor, cleared by a success", () => {
+    const c = brain();
+    fill(c);
+    const size = Bun.file(paths.cache(dir)).size;
+    expect(c.store.vacuumCache("2026-10-01", { free: 1 })).toMatchObject({ reason: "low-disk", code: "LOW_DISK" });
+    // The same day: not asked again at every worker run.
+    expect(c.store.vacuumCache("2026-10-01")).toMatchObject({ reason: "not-due" });
+    // The temporary directory's volume counts too.
+    expect(c.store.vacuumCache("2026-10-02", { free: 10 * size, tempFree: size })).toMatchObject({ reason: "low-disk" });
+    expect(c.store.vacuumCache("2026-10-03", { free: 1 })).toMatchObject({ reason: "low-disk" });
+    expect(c.store.cacheVacuumState()).toMatchObject({ day: null, failures: 3, error: "LOW_DISK", triedDay: "2026-10-03" });
+    const said = cacheLayoutFindings({ cacheVacuumState: () => c.store.cacheVacuumState(), today: () => "2026-10-03" });
+    expect(said.map((f) => [f.key, f.severity])).toEqual([["cache-layout", "amber"]]);
+    expect(said[0]?.detail).toContain("too little free disk");
+    // Room again: it lands, and the count is gone.
+    expect(c.store.vacuumCache("2026-10-04", { free: 10 * size, tempFree: 10 * size }).reason).toBe("vacuumed");
+    expect(c.store.cacheVacuumState()).toMatchObject({ day: "2026-10-04", failures: 0, error: null });
+    expect(cacheLayoutFindings({ cacheVacuumState: () => c.store.cacheVacuumState(), today: () => "2026-10-04" })).toEqual([]);
+    // The size cap is a named skip of the same kind (400 MB, far above any test file).
+    expect(CACHE_VACUUM_MAX_BYTES).toBe(400 * 1024 * 1024);
+  });
+
+  test(
+    "a remember while another process holds the cache's write lock: saved, not thrown, and indexed by the worker after",
+    () => {
+      const c = brain();
+      fill(c);
+      const other = openDb(paths.cache(dir), { wal: true });
+      let id = "";
+      try {
+        other.exec("BEGIN IMMEDIATE");
+        // Waits the busy timeout (5 s), then defers the index write instead of throwing.
+        id = c.store.put({
+          type: "memory",
+          kind: "fact",
+          body: "the lighthouse keeper paints the railing every spring",
+          salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 },
+        });
+        other.exec("ROLLBACK");
+      } finally {
+        other.close();
+      }
+      expect(c.store.row(id)).toBeDefined();
+      expect(c.store.pendingIndexIds()).toEqual([id]);
+      expect(c.store.search("lighthouse railing", 5).map((h) => h.id)).not.toContain(id);
+      expect(c.store.vectorOf(id)).toBeNull();
+      expect(c.store.reindexPending()).toEqual({ indexed: 1, left: 0 });
+      expect(c.store.pendingIndexIds()).toEqual([]);
+      expect(c.store.search("lighthouse railing", 5).map((h) => h.id)).toContain(id);
+      expect(c.store.vectorOf(id)).not.toBeNull();
+      // Nothing pending: nothing to do.
+      expect(c.store.reindexPending()).toEqual({ indexed: 0, left: 0 });
+    },
+    20_000,
+  );
+
+  test("the real runner on a store at this version without the read indexes: builds them and VACUUMs, once", async () => {
+    const s = Store.open({ dir });
+    for (let i = 0; i < 12; i++) s.put({ type: "memory", kind: "fact", body: `seeded ${String(i)}` });
+    s.put({ type: "schema", kind: "person", title: "Wren", body: "Wren", meta: { role: "entity", name: "Wren", aliases: [] } });
+    s.close();
+    const raw = openDb(paths.operational(dir));
+    try {
+      for (const n of READ_INDEXES) raw.exec(`DROP INDEX IF EXISTS ${n}`);
+    } finally {
+      raw.close();
+    }
+    const first = await runOnce({ config: { dataDir: dir }, embedder: null, date: "2026-10-01" });
+    expect(first.readIndexes?.built).toEqual(["memories_schema", "memories_told"]);
+    expect(first.vacuum?.reason).toBe("vacuumed");
+    const again = await runOnce({ config: { dataDir: dir }, embedder: null, date: "2026-10-01" });
+    expect(again.readIndexes).toBeUndefined();
+    expect(again.vacuum?.reason).toBe("not-due");
   });
 });
