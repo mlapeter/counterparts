@@ -1804,6 +1804,7 @@ test('review of #888: an agent’s turn end rests him though the list still says
   w.agents = [{ id: 'agent-2', status: 'running' }]
   w.agentListDelay = 2000
   const slow = $.session.state({ status: 'busy' } as never)
+  await settle(w) // the slow read has asked
   w.agents = []
   await startTurn($, 'agent-fork') // another read, answered at once: none running
   await settle(w)

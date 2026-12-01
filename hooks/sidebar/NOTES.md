@@ -32,8 +32,8 @@ rest of the fox.
   it still writing (and an agent writing 2 min would have had him asleep).
   The `sleep 25` held him up only because a call was running.
 - **The fix.** The agents running are read from `$.agent.list()` (status
-  `running`, `waiting` or `pending`; a teammate between turns is `idle`,
-  not work), handed to the fox as `agents`. While any runs he is at work,
+  `running` or `pending`; not `waiting`, held on its own background work,
+  which the engine counts as idle too; a teammate between turns is `idle`), handed to the fox as `agents`. While any runs he is at work,
   main turn or not; the last one ending ends work as a turn's end does. The
   list, not the events, says which: the engine's own forks (compaction,
   memory) carry agent ids it never lists, and a reload hears no starts. It
@@ -42,8 +42,12 @@ rest of the fox.
   session start (a reload mid-run), and when an agent not counted shows
   signs of life. An agent's model requests and calls keep it alive
   (`agentLife`); one listed but silent 10 min (`WORK.quietMs`) stops
-  counting until a read names it again (a call still running, a permission
-  prompt, keeps it). Ids a read did not name are not read for again.
+  counting (a call still running, a permission prompt, keeps it), and list
+  reads do not count it again: only its own sign of life does (review of
+  #888: a subagent held on a dev server, or a pane teammate whose `running`
+  outlived its pane, kept him at work for good). An agent's `turn.complete`
+  stops it counting at once, whatever a lagging list says; its next turn
+  counts it again. A list read that resolves after a newer one is dropped. Ids a read did not name are not read for again.
   `runningAgents(d)` is the count the coming "kits" read. Not covered: a
   workflow's agents, which the list never names (a background workflow
   leaves him as before); `session.state` stays busy for them, probably,
@@ -51,13 +55,16 @@ rest of the fox.
 - **content** (existing frames: a long blink, drowsy, idle, the tail tip):
   where work ends, from a main turn's end or the last agent's, when work ran
   10 s or more (`WORK.contentAfterMs`); a quicker exchange ends in the
-  plain blink as before, so back-and-forth stays quiet. Not a real moment:
-  a prompt cuts it, behind a blink. The quiet expiry (an end never heard)
-  still ends in the plain blink.
+  plain blink as before, so back-and-forth stays quiet. Once a stretch
+  (work resumed within 5 s is the same stretch; content cut in its opening
+  blink was not seen and may still play). Not a real moment: a prompt cuts
+  it, behind a blink. An expiry (an end never heard) ends in the plain
+  blink. Work after a dream counts its stretch from the dream's end.
 - **tilt** on a prompt from resting: after any get-up (from lying or the
   nap the get-up first, to the sitting face), the head tilt (1.8 s), then a
   blink to the alert face. So work's first alert face comes about 2 s after
-  the prompt. Also a sitting moment by weight (0.8).
+  the prompt. Something coming to mind (the recall block, right after most
+  prompts) waits for the tilt to finish, then plays. Also a sitting moment by weight (0.8).
 - **lick** (0.4) and **scratch** (0.25): sitting moments by weight, never at
   work or lying. With tilt they are about 11% of the sitting picks.
 - PNGs: build.ts needs the whole x8 export folder, which no longer exists
