@@ -22,6 +22,7 @@ import {
   CACHE_VACUUM_MAX_DAYS,
   cacheVacuumDue,
 } from "../src/core/store/cache.js";
+import { cacheLayoutFindings } from "../src/adapters/claude-code/doctor.js";
 import { openDb } from "../src/core/store/db.js";
 import { paths } from "../src/core/store/paths.js";
 
@@ -209,6 +210,17 @@ describe("the cache VACUUM (no format change)", () => {
       reader.close();
     }
     expect(reads(c)).toEqual(before);
+  });
+
+  test("doctor is silent while the worker keeps up, before its first run, and amber when a drifted cache went two weeks without", () => {
+    const at = (day: string | null, drift: number): ReturnType<typeof cacheLayoutFindings> =>
+      cacheLayoutFindings({ cacheVacuumState: () => ({ day, drift }), today: () => "2026-12-01" });
+    expect(at("2026-11-30", 5_000)).toEqual([]);
+    expect(at(null, 13_000)).toEqual([]);
+    expect(at("2026-10-01", CACHE_VACUUM_DRIFT_ROWS)).toEqual([]);
+    const amber = at("2026-11-10", 900);
+    expect(amber.map((f) => [f.key, f.severity])).toEqual([["cache-layout", "amber"]]);
+    expect(cacheLayoutFindings({ cacheVacuumState: () => null, today: () => "2026-12-01" })).toEqual([]);
   });
 
   test("a newer build's cache is never rewritten; a short disk is a skip; an observer cannot run it", () => {
