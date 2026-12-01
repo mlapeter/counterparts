@@ -887,8 +887,12 @@ function redrawAfterRefusal($: EngineInterface): void {
 
 // ── the fox (fox.ts holds what it does and how each frame looks) ──
 
-/** An agent's loop status that is work: running a turn, held on its own agents or a plan, or not started yet. */
-const AGENT_WORKING: ReadonlySet<string> = new Set(['running', 'waiting', 'pending'])
+/**
+ * An agent's loop status that is work: running a turn, or not started yet. Not `waiting` (held on background work
+ * it owns, a plan's approval, or its own agents, which count themselves): the engine counts a background shell
+ * alone as idle too, and a subagent left waiting on a dev server would keep him at work for good.
+ */
+const AGENT_WORKING: ReadonlySet<string> = new Set(['running', 'pending'])
 
 /**
  * The agents running now, read from the engine and handed to the fox (`agents`): while any runs he is at work.
@@ -897,9 +901,16 @@ const AGENT_WORKING: ReadonlySet<string> = new Set(['running', 'waiting', 'pendi
  * life, and as the session's state changes.
  */
 async function syncAgents($: EngineInterface): Promise<void> {
+  // Reads overlap (an agent's end, the session's state, a call): one that resolves after a newer one applied is stale.
+  const seq = ++agentReads.asked
   const list = await $.agent.list()
+  if (seq < agentReads.applied) return
+  agentReads.applied = seq
   await foxEvent($, 'agents', list.filter(a => AGENT_WORKING.has(a.status)).map(a => a.id))
 }
+
+/** List reads asked for, and the newest applied. */
+const agentReads = { asked: 0, applied: 0 }
 
 /**
  * Loop ids a list read did not name (the engine's own forks, a workflow's agents): their requests and calls are
@@ -909,7 +920,8 @@ const unlisted = new Set<string>()
 
 /** An agent's loop made a model request or a call: a sign of life for it, and a list read if it is not counted yet. */
 async function agentLife($: EngineInterface, id: string): Promise<void> {
-  if (stage.director?.agents.has(id) === true) await foxEvent($, 'agentLife', [id])
+  const d = stage.director
+  if (d !== null && (d.agents.has(id) || d.quietAgents.has(id))) await foxEvent($, 'agentLife', [id])
   else if (!unlisted.has(id)) {
     await syncAgents($)
     if (stage.director?.agents.has(id) !== true) unlisted.add(id)
@@ -1303,7 +1315,12 @@ export const register: Register = on => {
   // or a teammate's; every hook hears it, Claude Code 2.1.333) is read from the engine's list of agents: while any
   // runs he works, after the main turn ended too (2026-12-01: he napped through background agents).
   on('turn.start', async ($, e, next) => {
-    if (e.agentId !== undefined) await syncAgents($).catch(() => undefined)
+    if (e.agentId !== undefined) {
+      // a turn of its own is life: one gone quiet (its last turn's end heard, or expired) counts again
+      unlisted.delete(e.agentId)
+      await foxEvent($, 'agentLife', [e.agentId]).catch(() => undefined)
+      await syncAgents($).catch(() => undefined)
+    }
     else await foxEvent($, 'turn').catch(() => undefined)
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -1330,6 +1347,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId !== undefined) {
       const done = await next(e)
+      await foxEvent($, 'agentEnd', [e.agentId]).catch(() => undefined)
       await syncAgents($).catch(() => undefined)
       return done
     }

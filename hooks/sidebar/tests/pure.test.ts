@@ -1730,6 +1730,84 @@ describe('the fox', () => {
     expect(d.mode).toBe('idle')
   })
 
+  test('review of #888: an agent\'s turn end stops it counting at once, whatever a list read not yet caught up says; its next turn counts it again', () => {
+    const rand = seeded(71)
+    const d = newDirector(0)
+    let t = run(d, 0, 8000, rand).t
+    trigger(d, 'agents', t, ['a1'])
+    t = run(d, t, t + 30000, rand).t
+    expect(trigger(d, 'agentEnd', t, ['a1'])).toBe(true)
+    expect(d.mode).toBe('idle')
+    // the list read right after still says running: no matter
+    expect(trigger(d, 'agents', t + 5, ['a1'])).toBe(false)
+    expect(d.mode).toBe('idle')
+    // a teammate's next turn
+    t = run(d, t, t + 20000, rand).t
+    expect(trigger(d, 'agentLife', t, ['a1'])).toBe(true)
+    expect(d.mode).toBe('work')
+  })
+
+  test('review of #888: an expiry ends work in the plain blink, never content; a sign of life exactly at the boundary keeps the agent', () => {
+    const rand = seeded(81)
+    const d = newDirector(0)
+    let t = run(d, 0, 8000, rand).t
+    trigger(d, 'agents', t, ['a1'])
+    const at = t
+    t = run(d, t, at + WORK.quietMs - 2000, rand).t
+    // at the boundary: life first, then the expiry looks
+    expect(trigger(d, 'agentLife', at + WORK.quietMs, ['a1'])).toBe(false)
+    expect(runningAgents(d)).toBe(1)
+    const last = at + WORK.quietMs
+    // an event arriving after the silence: the expiry it finds ends work behind the plain blink
+    expect(trigger(d, 'busyEnd', last + WORK.quietMs + 10)).toBe(true)
+    const end = run(d, last + WORK.quietMs + 10, last + WORK.quietMs + 1500, rand).shown.map(s => s.frame)
+    expect(end[0]).toBe('blink')
+    expect(end).not.toContain('drowsy')
+  })
+
+  test('review of #888: work after a dream is its own stretch (a quick turn after it ends in the plain blink); content plays once a stretch, and again only if it was cut unseen', () => {
+    const rand = seeded(91)
+    const d = newDirector(0)
+    let t = run(d, 0, 8000, rand).t
+    trigger(d, 'prompt', t)
+    trigger(d, 'turn', t)
+    t = run(d, t, t + 60000, rand).t
+    trigger(d, 'dream', t)
+    t = run(d, t, t + 60000, rand).t
+    trigger(d, 'dreamEnd', t)
+    t = run(d, t, t + 3000, rand).t
+    trigger(d, 'turnEnd', t)
+    expect(run(d, t, t + 1500, rand).shown.map(s => s.frame)).not.toContain('drowsy')
+    // an agent's long stretch: content plays in full; the task-notification turn 3 s later and 2 s long ends in the blink
+    t = run(d, t, t + 10000, rand).t
+    trigger(d, 'agents', t, ['a1'])
+    t = run(d, t, t + 60000, rand).t
+    trigger(d, 'agents', t, [])
+    const full = run(d, t, t + 3000, rand).shown.map(s => s.frame)
+    expect(full.slice(0, 2)).toEqual(['blink', 'drowsy'])
+    t += 3000
+    trigger(d, 'turn', t)
+    t = run(d, t, t + 2000, rand).t
+    trigger(d, 'turnEnd', t)
+    expect(run(d, t, t + 2500, rand).shown.map(s => s.frame)).not.toContain('drowsy')
+  })
+
+  test('review of #888: something came to mind as he looks up at a prompt: the tilt finishes, then a blink, then the spark', () => {
+    const rand = seeded(101)
+    const d = newDirector(0)
+    let t = run(d, 0, 6000, rand).t
+    trigger(d, 'prompt', t)
+    const before = run(d, t, t + 300, rand) // into the tilt
+    t = before.t
+    expect(d.cur.frame).toBe('tilt')
+    trigger(d, 'came', t)
+    const shown = [...before.shown, ...run(d, t, t + 5000, rand).shown].map(s => s.frame)
+    const at = shown.indexOf('tilt')
+    // the tilt runs its course (back through tilt0), a blink, then the spark on the alert face
+    expect(shown.slice(at + 1, at + 4)).toEqual(['tilt0', 'blink', 'perk'])
+    expect(d.mode).toBe('work')
+  })
+
   test('agents with no main turn: one starting gets him up from a nap and to work; two run, one ends, still at work; the list read again with the same agents changes nothing; one silent 10 min stops counting', () => {
     const rand = seeded(41)
     const d = newDirector(0)
@@ -1756,6 +1834,21 @@ describe('the fox', () => {
     t = run(d, t, last + WORK.quietMs + 5000, rand).t
     expect(runningAgents(d)).toBe(0)
     expect(d.mode).toBe('idle')
+    // review of #888: the list still naming it (a subagent held on a background shell, a pane teammate whose
+    // `running` outlived its pane) does not count it again, read after read; its own sign of life does
+    for (let k = 0; k < 5; k++) {
+      expect(trigger(d, 'agents', t, ['a2'])).toBe(false)
+      t = run(d, t, t + 60000, rand).t
+    }
+    expect(runningAgents(d)).toBe(0)
+    expect(d.mode).not.toBe('work')
+    expect(trigger(d, 'agentLife', t, ['a2'])).toBe(true)
+    expect(d.mode).toBe('work')
+    expect(runningAgents(d)).toBe(1)
+    // once the list stops naming it, it is forgotten: a later id of that name is counted afresh by a read
+    trigger(d, 'agentEnd', t, ['a2'])
+    trigger(d, 'agents', t + 10, [])
+    expect(d.quietAgents.size).toBe(0)
     // a sign of life from an agent not counted changes nothing by itself (the module reads the list for it)
     expect(trigger(d, 'agentLife', t, ['a9'])).toBe(false)
     expect(runningAgents(d)).toBe(0)

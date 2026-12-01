@@ -221,10 +221,18 @@ export type Director = {
    * (`agentLife`). While any runs he is at work, whether or not the main turn is.
    */
   agents: Map<string, number>
+  /**
+   * Agents that stopped counting while the list may still name them: expired (silent WORK.quietMs) or whose turn's
+   * end was heard. A list read does not count them again; a sign of life from one (its next model request, call or
+   * turn) does. Gone from the list, they are forgotten.
+   */
+  quietAgents: Set<string>
   /** When work last began: how long it ran decides how it ends (WORK.contentAfterMs). */
   workSince: number
   /** When work last ended: work starting again inside WORK.resumeMs keeps its `workSince`. */
   workEndAt: number
+  /** When `content` last played: once a stretch of work (one already played since `workSince` is not played again). */
+  contentAt: number
 }
 
 const STILL: Step = { frame: 'idle', ms: 0, fx: [], moment: 'rest' }
@@ -240,7 +248,7 @@ const WORK_PLANNED = new Set(['work', ...Object.keys(WORK.weights)])
 const REAL = new Set(['came', 'cameLie', 'note', 'hello', 'napOut', 'lieOut', 'bridge'])
 
 export function newDirector(now: number): Director {
-  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), workSince: now, workEndAt: -Infinity }
+  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), quietAgents: new Set(), workSince: now, workEndAt: -Infinity, contentAt: -Infinity }
 }
 
 /** How many agents run now: what the coming agent sprites ("kits") count. */
@@ -250,8 +258,9 @@ export function runningAgents(d: Director): number {
 
 /**
  * An agent the list still calls running but whose loop has made no model request and no call for WORK.quietMs,
- * with no call running now, stops counting (a list read that never came again, an end never heard); the next read that names it counts it
- * again. Says whether it dropped one.
+ * with no call running now, stops counting (an end never heard; a subagent held on a background shell; a pane
+ * teammate whose `running` outlived its pane). It stays out (`quietAgents`) until a sign of life from it: list
+ * reads alone never bring it back. Says whether it dropped one.
  */
 function expireAgents(d: Director, now: number): boolean {
   // A call still running (a permission prompt, a long command) is an agent alive, as for the main turn.
@@ -260,6 +269,7 @@ function expireAgents(d: Director, now: number): boolean {
   for (const [id, at] of d.agents) {
     if (now - at >= WORK.quietMs) {
       d.agents.delete(id)
+      d.quietAgents.add(id)
       dropped = true
     }
   }
@@ -309,9 +319,17 @@ function restMode(d: Director): 'work' | 'idle' {
   return d.turn === 'none' && d.agents.size === 0 ? 'idle' : 'work'
 }
 
-/** Work ends: `content` after a long enough stretch of it, else the plain blink back to the sitting face. */
-function endWork(d: Director, now: number): Step[] {
-  return momentSteps(now - d.workSince >= WORK.contentAfterMs ? 'content' : 'bridge')
+/** Content cut sooner than this after it began showed only its opening blink (650 ms): it was not seen. */
+const CONTENT_SEEN_MS = 650
+
+/**
+ * Work ends: `content` after a long enough stretch of it, once a stretch; else (a quick exchange, an expiry, the
+ * stretch's content already played) the plain blink back to the sitting face.
+ */
+function endWork(d: Director, now: number, expired = false): Step[] {
+  if (expired || now - d.workSince < WORK.contentAfterMs || d.contentAt >= d.workSince) return momentSteps('bridge')
+  d.contentAt = now
+  return momentSteps('content')
 }
 
 /** A get-up going to work ends on its blink: the sitting face it would end on is left out, so the alert face follows the blink. */
@@ -357,6 +375,7 @@ function plan(d: Director, now: number, rand: () => number): void {
     if (now - d.dreamSince > DREAM_MAX_MS) {
       d.mode = restMode(d)
       d.idleSince = now
+      if (d.mode === 'work') d.workSince = now
       d.queue.push(...upTo(momentSteps('napOut'), d.mode))
       return
     }
@@ -465,7 +484,9 @@ export function advance(d: Director, now: number, rand: () => number = Math.rand
  * session's state changes. While any runs he is at work, the main turn or
  * not; the last one ending ends work as a turn's end does. `agentLife`: an
  * agent's loop made a model request or a call, a sign of life only (a listed
- * agent silent WORK.quietMs stops counting).
+ * agent silent WORK.quietMs stops counting, and only its own sign of life
+ * counts it again). `agentEnd`: an agent's turn ended; it stops counting at
+ * once, whatever a list read not yet caught up says.
  *
  * A turn's work ends in `content` when it ran WORK.contentAfterMs or more,
  * else in the plain blink. A `prompt` from resting first plays `tilt` (he
@@ -483,7 +504,7 @@ export function advance(d: Director, now: number, rand: () => number = Math.rand
  * `look`: the person ran a slash command: someone is there, so he gets up
  * and the idle clock starts over, as for a prompt, but it is not work.
  */
-export type FoxEvent = 'came' | 'note' | 'hello' | 'dream' | 'dreamEnd' | 'prompt' | 'busy' | 'busyEnd' | 'turn' | 'turnEnd' | 'turnCall' | 'step' | 'look' | 'agents' | 'agentLife'
+export type FoxEvent = 'came' | 'note' | 'hello' | 'dream' | 'dreamEnd' | 'prompt' | 'busy' | 'busyEnd' | 'turn' | 'turnEnd' | 'turnCall' | 'step' | 'look' | 'agents' | 'agentLife' | 'agentEnd'
 
 /**
  * What gets him up from the pose on screen, so an event's first frame never
@@ -505,20 +526,40 @@ function getUp(d: Director): Step[] {
  */
 export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly string[] = []): boolean {
   const pose = poseOf(d.cur.frame)
-  if (ev === 'busy' || ev === 'busyEnd') expireBusy(d, now)
-  expireWork(d, now)
-  expireAgents(d, now)
-  // An agent's loop made a model request or a call: a sign of life for it, nothing drawn.
+  // An agent's loop made a model request, a call or began a turn: a sign of life for it, before any expiry looks
+  // (one at the boundary stays). Counted, nothing drawn; one gone quiet counts again.
+  let revived = false
   if (ev === 'agentLife') {
-    for (const id of agents) if (d.agents.has(id)) d.agents.set(id, now)
-    return false
+    for (const id of agents) {
+      if (d.agents.has(id)) d.agents.set(id, now)
+      else if (d.quietAgents.delete(id)) {
+        d.agents.set(id, now)
+        revived = true
+      }
+    }
   }
-  // The agents running now, as the engine lists them: the ones no longer listed have ended.
+  if (ev === 'busy' || ev === 'busyEnd') expireBusy(d, now)
+  // An end never heard: the work it ends goes behind the plain blink, never content.
+  const workExpired = expireWork(d, now)
+  const expired = expireAgents(d, now) || workExpired
+  if (ev === 'agentLife' && !revived) return false
+  // An agent's turn ended: it stops counting now, whatever a list read not yet caught up says.
+  if (ev === 'agentEnd') {
+    let ended = false
+    for (const id of agents) {
+      if (d.agents.delete(id)) ended = true
+      d.quietAgents.add(id)
+    }
+    if (!ended) return false
+  }
+  // The agents running now, as the engine lists them: the ones no longer listed have ended. One gone quiet (expired,
+  // or its end heard) is not counted again by a read; one the list no longer names is forgotten.
   if (ev === 'agents') {
     const was = d.agents
-    d.agents = new Map(agents.map((id): [string, number] => [id, was.get(id) ?? now]))
+    for (const id of d.quietAgents) if (!agents.includes(id)) d.quietAgents.delete(id)
+    d.agents = new Map(agents.filter(id => !d.quietAgents.has(id)).map((id): [string, number] => [id, was.get(id) ?? now]))
     const same = was.size === d.agents.size && [...was.keys()].every(id => d.agents.has(id))
-    if (same) return false
+    if (same && !expired) return false
   }
   if (ev === 'busy') {
     if (d.busy === 0) d.busySince = now
@@ -539,6 +580,7 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   if (ev === 'step') return false
   if (ev === 'dream') {
     if (d.mode === 'dream') return false
+    if (d.mode === 'work') d.workEndAt = now
     d.queue = pose === 'asleep' ? [] : momentSteps(pose === 'lie' ? 'lieNapIn' : 'napIn')
     d.mode = 'dream'
     d.dreamSince = now
@@ -549,6 +591,8 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     if (d.mode !== 'dream') return false
     d.mode = restMode(d)
     d.idleSince = now
+    // Work after a dream is a stretch of its own: how long it ran counts from here.
+    if (d.mode === 'work') d.workSince = now
     d.queue = upTo(momentSteps('napOut'), d.mode)
     d.until = now
     return true
@@ -558,13 +602,16 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   d.idleSince = now
   // A save while the last one's notepad still runs: it is the same burst, written once.
   if (ev === 'note' && now - d.noteAt < NOTE_SPAN_MS) return false
-  if (ev === 'prompt' || ev === 'busy' || ev === 'busyEnd' || ev === 'turn' || ev === 'turnEnd' || ev === 'turnCall' || ev === 'look' || ev === 'agents') {
+  if (ev === 'prompt' || ev === 'busy' || ev === 'busyEnd' || ev === 'turn' || ev === 'turnEnd' || ev === 'turnCall' || ev === 'look' || ev === 'agents' || ev === 'agentEnd' || ev === 'agentLife') {
     // Awake and where he should be (sitting, or at work), it stands: only the clock starts over.
     const to = restMode(d)
     if (d.mode === to) return false
     const from = d.mode
     d.mode = to
     if (to === 'work' && now - d.workEndAt > WORK.resumeMs) d.workSince = now
+    // Content cut inside its opening blink (work again at once: the task-notification turn after an agent's end)
+    // was not seen: the stretch's end may still play it.
+    if (to === 'work' && now - d.contentAt < CONTENT_SEEN_MS) d.contentAt = -Infinity
     if (from === 'work') d.workEndAt = now
     // A prompt he hears: he looks up (the head tilt), then goes to work.
     const looksUp = ev === 'prompt' ? momentSteps('tilt') : []
@@ -584,11 +631,19 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
       return true
     }
     // Work over: `content` after a long stretch of it, behind its long blink; else the plain blink.
-    d.queue = real.length > 0 ? real : from === 'work' ? endWork(d, now) : [...getUp(d), ...looksUp]
+    d.queue = real.length > 0 ? real : from === 'work' ? endWork(d, now, expired) : [...getUp(d), ...looksUp]
     d.until = now
     return true
   }
   if (ev === 'note') d.noteAt = now
+  // Something came to mind as he looks up at a prompt (the recall block lands right after it): the tilt finishes,
+  // then a blink, then the moment. The step on screen runs on; the timer already waiting stands.
+  if (ev === 'came' && (d.cur.moment === 'tilt' || d.queue.some(s => s.moment === 'tilt'))) {
+    const last = d.queue.map(s => s.moment).lastIndexOf('tilt')
+    d.queue = [...d.queue.slice(0, last + 1), ...momentSteps('bridge'), ...momentSteps('came')]
+    d.mode = restMode(d)
+    return false
+  }
   // Lying, something coming to mind perks him up where he lies, then he sits up (round 8's lab).
   const moment = ev === 'came' && pose === 'lie' ? [...momentSteps('cameLie'), ...momentSteps('lieOut')] : [...getUp(d), ...momentSteps(ev)]
   d.queue = [...moment, ...(ev === 'note' ? momentSteps('note') : [])]

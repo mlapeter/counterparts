@@ -239,6 +239,8 @@ export type World = {
   noStatus: boolean;
   /** The session's agents (`$.agent.list()`), by id and status: none unless a test starts some. */
   agents: { id: string; status: AgentStatus }[];
+  /** The next `$.agent.list()` answers late by this long (on the mocked clock), with the list as it stood when asked. */
+  agentListDelay: number;
 }
 
 /** Registers the test's answers beneath the plugin; call before the first `$` call. */
@@ -282,6 +284,7 @@ export function world(on: On, opts: WorldOptions = {}): World {
     onboarding: opts.onboarding,
     turns: opts.turns ?? 0,
     agents: [],
+    agentListDelay: 0,
     draft: opts.draft ?? '',
     dashStore: undefined,
     statusReads: () => w.fsReads.filter(f => f === statusPath).length,
@@ -357,9 +360,13 @@ export function world(on: On, opts: WorldOptions = {}): World {
   on('session.id', () => ({ value: SESSION }))
   on('session.turns', () => ({ value: w.turns }))
   on('session.state', (_$, e) => ({ status: e.status }))
-  on('agent.list', () => ({
-    value: w.agents.map(a => ({ ...a, description: 'a task', type: 'general-purpose', kind: 'local_agent' as const, taskStatus: 'running' as const, label: 'a task', startTime: 0, cwd: HERE, tokenCount: 0 })) as never,
-  }))
+  on('agent.list', async () => {
+    const now = w.agents.slice()
+    const delay = w.agentListDelay
+    w.agentListDelay = 0
+    if (delay > 0) await w.clock.sleep(delay)
+    return { value: now.map(a => ({ ...a, description: 'a task', type: 'general-purpose', kind: 'local_agent' as const, taskStatus: 'running' as const, label: 'a task', startTime: 0, cwd: HERE, tokenCount: 0 })) as never }
+  })
   on('prompt.read', () => ({ value: { text: w.draft, cursor: w.draft.length } }))
   // The prompt box: it takes a fill (over the draft, as `replace` does) unless the test says it refuses.
   on('prompt.fill', (_$, e) => {

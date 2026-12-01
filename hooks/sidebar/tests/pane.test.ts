@@ -1777,6 +1777,52 @@ test('agents read again as the session state changes: one already running at a r
   await ui.unmount()
 })
 
+test('review of #888: an agent’s turn end rests him though the list still says running; a stale list read landing after a newer one is dropped; an agent only `waiting` is not work', { timeoutMs: 20000 }, async ($, on) => {
+  const w = world(on, foxDetail('basic'))
+  await start($, w)
+  const ui = await mount($, w, 'terminal')
+  await w.clock.advance(5000)
+  await settle(w)
+  w.agents = [{ id: 'agent-bg', status: 'running' }]
+  await startTurn($, 'agent-bg')
+  await w.clock.advance(60000)
+  await settle(w)
+  expect((await onStage(w, ui)) === IDLE).toBe(false)
+  // its turn ends; the engine's list has not caught up
+  await endTurn($, 'answer', 'agent-bg')
+  await settle(w)
+  await w.clock.advance(3000)
+  await settle(w)
+  expect(stageBlits(w).slice(-3).some(b => 'cells' in b && b.cells === IDLE)).toBe(true)
+  // a session.state read with the stale list: still resting
+  await $.session.state({ status: 'busy' } as never)
+  await settle(w)
+  await w.clock.advance(3000)
+  await settle(w)
+  const rested = stageBlits(w).length
+  // a slow read asked while another agent ran answers after a newer one that says none: dropped
+  w.agents = [{ id: 'agent-2', status: 'running' }]
+  w.agentListDelay = 2000
+  const slow = $.session.state({ status: 'busy' } as never)
+  w.agents = []
+  await startTurn($, 'agent-fork') // another read, answered at once: none running
+  await settle(w)
+  await w.clock.advance(2500)
+  await slow
+  await settle(w)
+  await w.clock.advance(3000)
+  await settle(w)
+  expect(stageBlits(w).slice(rested).some(b => 'cells' in b && b.cells === PERK)).toBe(false)
+  // held on a background shell: `waiting` is not work
+  w.agents = [{ id: 'agent-3', status: 'waiting' }]
+  await $.session.state({ status: 'busy' } as never)
+  await settle(w)
+  await w.clock.advance(5000)
+  await settle(w)
+  expect(stageBlits(w).slice(rested).some(b => 'cells' in b && b.cells === PERK)).toBe(false)
+  await ui.unmount()
+})
+
 test('a turn whose start was not heard (a reload mid-turn): its first main-loop call puts him to work, its end relaxes him; one whose end is never heard ends by itself; a call waiting on the person keeps him at work', { timeoutMs: 20000 }, async ($, on) => {
   const w = world(on, foxDetail('basic'))
   let wait = 0
