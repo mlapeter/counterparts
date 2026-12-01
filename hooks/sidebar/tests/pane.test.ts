@@ -2300,23 +2300,35 @@ const played = (w: World, m: string, from = 0): boolean => {
   return stageBlits(w).slice(from).some(b => 'cells' in b && want.has(b.cells))
 }
 
-test('mechanism moments from the status file: a reminder (prospective.fire) plays reminded at the next look; a burst of rows plays one, the highest-ranked; another session\'s or a stale row plays nothing; letGo and linked cool down 10 min', { timeoutMs: 20000 }, async ($, on) => {
+/**
+ * Advances the clock a second at a time until `done`, or `capMs` have passed (2026-12-01, B4: the mechanism test
+ * failed about 1 run in 10 under load). A row is read at the next look, up to POLL_IDLE_MS (30 s) away, and a moment
+ * then waits for one the schedule chose at random that holds the stage (the tilt: about 2 s). A fixed window shorter
+ * than both lost the moment when the look came late and a tilt was playing; waiting on the drawing does not.
+ */
+const until = async (w: World, done: () => boolean, capMs = 45000): Promise<boolean> => {
+  for (let t = 0; t < capMs && !done(); t += 1000) {
+    await w.clock.advance(1000)
+    await settle(w)
+  }
+  return done()
+}
+/** A look away and then some: a row pushed now has been read, and its moment (if any) begun. */
+const LOOK_MS = 36000
+
+test('mechanism moments from the status file: a reminder (prospective.fire) plays reminded at the next look; a burst of rows plays one, the highest-ranked; another session\'s or a stale row plays nothing; letGo and linked cool down 10 min', { timeoutMs: 30000 }, async ($, on) => {
   const w = world(on, foxDetail('basic'))
   // already in the file when the pane opens: the first look takes it as known
   w.events.push({ ...ev(700, 'prospective.fire', 'A reminder came due.', 0), at: w.clock.now() - 2000 })
   await start($, w)
   const ui = await mount($, w, 'terminal')
-  await w.clock.advance(20000)
+  await w.clock.advance(LOOK_MS)
   await settle(w)
   expect(played(w, 'reminded')).toBe(false)
   // a reminder, now
   let from = stageBlits(w).length
   w.events.push({ ...ev(701, 'prospective.fire', 'A reminder came due.', 0), at: w.clock.now() })
-  await w.clock.advance(16000)
-  await settle(w)
-  await w.clock.advance(3000)
-  await settle(w)
-  expect(played(w, 'reminded', from)).toBe(true)
+  expect(await until(w, () => played(w, 'reminded', from))).toBe(true)
   // a burst a minute later, in one look: links laid, something let go, a reminder; reminded alone plays
   await w.clock.advance(60000)
   await settle(w)
@@ -2325,7 +2337,7 @@ test('mechanism moments from the status file: a reminder (prospective.fire) play
   w.events.push({ ...ev(710, 'associate.flush', 'Linked 3 pairs.', 0, { deposited: '3' }), at })
   w.events.push({ ...ev(711, 'memory.pruned', 'Let one go.', 0), at })
   w.events.push({ ...ev(712, 'prospective.plain', 'A reminder.', 0), at })
-  await w.clock.advance(31000)
+  await w.clock.advance(LOOK_MS)
   await settle(w)
   expect(played(w, 'reminded', from)).toBe(true)
   expect(played(w, 'linked', from)).toBe(false)
@@ -2335,7 +2347,7 @@ test('mechanism moments from the status file: a reminder (prospective.fire) play
   await settle(w)
   from = stageBlits(w).length
   w.events.push({ ...ev(720, 'prospective.fire', 'Theirs.', 0, { session: 'sess-other' }), at: w.clock.now() })
-  await w.clock.advance(31000)
+  await w.clock.advance(LOOK_MS)
   await settle(w)
   expect(played(w, 'reminded', from)).toBe(false)
   // links laid: linked plays; laid again 2 min later, the cooldown holds it; past 10 min it plays again
@@ -2347,9 +2359,8 @@ test('mechanism moments from the status file: a reminder (prospective.fire) play
   await settle(w)
   from = stageBlits(w).length
   w.events.push({ ...ev(730, 'associate.flush', 'Linked.', 0, { deposited: '2' }), at: w.clock.now() })
-  await w.clock.advance(31000)
-  await settle(w)
-  expect(played(w, 'linked', from)).toBe(true)
+  expect(await until(w, () => played(w, 'linked', from))).toBe(true)
+  const linkedAt = w.clock.now()
   await w.clock.advance(90000)
   await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' }, wait: false })
   await settle(w)
@@ -2357,7 +2368,7 @@ test('mechanism moments from the status file: a reminder (prospective.fire) play
   await settle(w)
   from = stageBlits(w).length
   w.events.push({ ...ev(731, 'associate.flush', 'Linked.', 0, { deposited: '2' }), at: w.clock.now() })
-  await w.clock.advance(31000)
+  await w.clock.advance(LOOK_MS)
   await settle(w)
   expect(played(w, 'linked', from)).toBe(false)
   await w.clock.advance(9 * 60000)
@@ -2369,23 +2380,23 @@ test('mechanism moments from the status file: a reminder (prospective.fire) play
   await settle(w)
   from = stageBlits(w).length
   w.events.push({ ...ev(732, 'sleep.cycle', 'A cycle.', 0, { faded: '4' }), at: w.clock.now() })
-  await w.clock.advance(31000)
+  expect(await until(w, () => played(w, 'letGo', from))).toBe(true)
+  // napping, links laid (past linked's cooldown) are dropped; a reminder wakes him. A prompt, then 3 min: the ask
+  // expires at 30 s, he lies down 45 s later and naps at 2 min, and stays asleep the 4 min a nap lasts.
+  await w.clock.advance(Math.max(0, linkedAt + 10 * 60000 - w.clock.now()))
+  await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' }, wait: false })
   await settle(w)
-  expect(played(w, 'letGo', from)).toBe(true)
-  // napping, links laid (past linked's cooldown) are dropped; a reminder wakes him
-  await w.clock.advance(11 * 60000)
+  await w.clock.advance(180000)
   await settle(w)
   from = stageBlits(w).length
   w.events.push({ ...ev(740, 'associate.flush', 'Linked.', 0, { deposited: '2' }), at: w.clock.now() })
-  await w.clock.advance(31000)
+  await w.clock.advance(LOOK_MS)
   await settle(w)
   expect(played(w, 'linked', from)).toBe(false)
   const asleep = new Set(momentSteps('nap').map(st => halfCells(st)))
   expect(stageBlits(w).slice(from).some(b => 'cells' in b && asleep.has(b.cells))).toBe(true)
   w.events.push({ ...ev(741, 'prospective.fire', 'A reminder came due.', 0), at: w.clock.now() })
-  await w.clock.advance(31000)
-  await settle(w)
-  expect(played(w, 'reminded', from)).toBe(true)
+  expect(await until(w, () => played(w, 'reminded', from))).toBe(true)
   await ui.unmount()
 })
 
