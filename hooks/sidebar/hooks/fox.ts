@@ -775,7 +775,10 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     const real = d.queue.filter(s => REAL.has(s.moment))
     // Work over with kits out: they hop back, then work ends as ever (content or the blink).
     const back = from === 'work' ? kitSteps(d) : []
+    const lead = back.reduce((ms, st) => ms + st.ms, 0)
     const ending = back.length > 0 ? [...back, ...endWork(d, now, expired)] : []
+    // Content waits behind the hops: it begins (and counts as seen from) when they end.
+    if (d.contentAt === now && back.length > 0) d.contentAt = now + lead
     // (A real moment whose last step ended, and only the schedule's hold of the same frame was joined to it, is over.)
     if (REAL.has(d.cur.moment) && now < d.stepEnd) {
       d.queue = [...real, ...ending]

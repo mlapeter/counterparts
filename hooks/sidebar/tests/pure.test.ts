@@ -2001,6 +2001,33 @@ describe('the fox', () => {
     expect(momentsOf(p.shown).slice(0, 2)).toEqual(['napOut', 'kitIn1'])
   })
 
+  test('kits: work resumed while the last kit hops back (a task-notification turn 1.5 s after the agent ended) cuts content before it was seen, so the stretch still ends in it', () => {
+    const rand = seeded(131)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'agents', t, ['a'])
+    t = play(d, t, t + 60000, rand).t
+    const T = t
+    trigger(d, 'agents', T, [])
+    play(d, T, T + 1500, rand)
+    trigger(d, 'turn', T + 1500)
+    play(d, T + 1500, T + 4500, rand)
+    trigger(d, 'turnEnd', T + 4500)
+    expect(momentsOf(play(d, T + 4500, T + 8000, rand).shown)).toContain('content')
+  })
+
+  test('kits: overseeing changes what is on screen about three times a second (each change a redraw in the sextant and desktop tiers), against plain work\'s one or so', () => {
+    const rand = seeded(137)
+    const d = newDirector(0)
+    let t = play(d, 0, 8000, rand).t
+    trigger(d, 'agents', t, ['a', 'b', 'c'])
+    t = play(d, t, t + 10000, rand).t
+    const p = play(d, t, t + 60000, rand)
+    const rate = p.shown.length / 60
+    expect(rate).toBeGreaterThan(2.5)
+    expect(rate).toBeLessThan(3.5)
+  })
+
   test('reminded, linked, letGo: each plays at once from sitting or at work (and back to work after); from lying he gets up first; a dream drops it', () => {
     const rand = seeded(109)
     const d = newDirector(0)
