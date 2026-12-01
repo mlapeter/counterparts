@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Store } from "../src/core/store/index.js";
-import { datedMemoriesSql, recurringMemoriesSql } from "../src/core/store/reads-memories.js";
+import { BORN_SCHEMA_SQL, DONE_WRITTEN_SINCE_SQL, datedMemoriesSql, recurringMemoriesSql } from "../src/core/store/reads-memories.js";
 import { calendarOverlaps, compareCalendarDates } from "../src/core/time.js";
 import { CUE_MODE_META, RECURRING_META } from "../src/core/prospective/index.js";
 
@@ -128,5 +128,46 @@ describe("dated reads use memories_event_date (no format change)", () => {
     expect(s.recurringMemories().map((r) => r.id)).toEqual([a, c].sort());
     expect(s.recurringMemories().map((r) => r.id)).not.toContain(b);
     expect(s.recurringMemories({ archived: true }).map((r) => r.id)).toEqual([a, c, d].sort());
+  });
+});
+
+describe("the other per-prompt reads an existing index serves (no format change)", () => {
+  test("bornSchemaIds: plan names memories_birth_route; the schema rows with a birth_route, in id order", () => {
+    const s = store();
+    for (let i = 0; i < 30; i++) s.put({ type: "memory", kind: "fact", body: `filler ${String(i)}` });
+    const plain = [0, 1, 2].map((i) => s.put({ type: "schema", kind: "person", body: `card ${String(i)}`, meta: { role: "entity", name: `N${String(i)}` } }));
+    const born = (["reflection", "session", "dream"] as const).map((r, i) =>
+      s.put({ type: "schema", kind: "fact", body: `belief ${String(i)}`, birthRoute: r }),
+    );
+    s.put({ type: "memory", kind: "fact", body: "a memory with a route is not a belief row", birthRoute: "session" });
+    expect(plan(s, BORN_SCHEMA_SQL)).toContain("memories_birth_route");
+    const want = s.list({ type: "schema" }).filter((id) => s.row(id)?.birth_route != null);
+    expect(s.bornSchemaIds()).toEqual(want);
+    expect(s.bornSchemaIds()).toEqual([...born].sort());
+    expect(s.bornSchemaIds()).not.toContain(plain[0]);
+  });
+
+  test("doneWrittenSince: plan names memories_created; same rows as a full walk", () => {
+    let at = Date.parse("2026-11-01T12:00:00Z");
+    const s = Store.open({ dir, now: () => at });
+    open.push(s);
+    const ids: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      at += 60_000;
+      ids.push(s.put({ type: "memory", kind: "fact", body: `row ${String(i)}`, ...(i % 3 === 0 ? { status: "done" as const } : {}) }));
+    }
+    s.archive(ids[3] as string, "test");
+    s.put({ type: "memory", kind: "fact", body: "dreamed done", status: "done", source: "dreamed" });
+    expect(plan(s, DONE_WRITTEN_SINCE_SQL, 0, 10)).toContain("memories_created");
+    const ops = (s as unknown as { ops: { all<T>(sql: string, ...a: unknown[]): T[] } }).ops;
+    const full = (since: number, limit: number): string[] =>
+      ops
+        .all<{ id: string }>(DONE_WRITTEN_SINCE_SQL.replace("+archived", "archived").replace("SELECT id FROM memories", "SELECT id FROM memories NOT INDEXED"), since, limit)
+        .map((r) => r.id);
+    for (const [since, limit] of [[0, 100], [Date.parse("2026-11-01T12:15:00Z"), 3], [Date.parse("2026-11-01T12:30:00Z"), 100], [at, 5]] as const) {
+      expect(s.doneWrittenSince(since, limit).map((r) => r.id)).toEqual(full(since, limit));
+    }
+    expect(s.doneWrittenSince(0, 100).map((r) => r.id)).not.toContain(ids[3]);
+    expect(s.doneWrittenSince(0, 100).length).toBe(13);
   });
 });

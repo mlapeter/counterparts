@@ -363,19 +363,25 @@ export class Schemas {
    * Every BELIEF this index has not seen yet (`learn` each): a subject's beliefs
    * read whole, across processes.
    *
-   * **Not again while nothing changed** (L1 step 1, 2026-12-01): the list is a
-   * scan of `memories` (no index covers `type`), and a prompt paid it at open
-   * and again here. `Store.changeMark()` moves when another connection commits
+   * **Not again while nothing changed** (L1 step 1, 2026-12-01): `load` scans
+   * `memories` for schema rows (no index covers `type`) and this one used to,
+   * on the same prompt. `Store.changeMark()` moves when another connection commits
    * or this one changes a row; while it stands where the last full pass (or
    * `load`) found it, that pass's answer still holds — this only ever adds
    * what it had not seen, and nothing here forgets. A mark that cannot be read
    * is a change. Taken before the scan, so a commit during it is looked at next
    * time; kept only after the scan finished.
+   *
+   * **And when it does look, only at beliefs** (same day, the step 2 design
+   * check): a schema row with no `birth_route` was only ever put in
+   * `notBeliefs` here, so the rows that HAVE one are the whole of what this can
+   * learn. `Store.bornSchemaIds()` reads them through `memories_birth_route`
+   * (a few dozen rows), in the id order `list` gave.
    */
   private catchUp(): void {
     const mark = this.store.changeMark();
     if (mark !== null && mark === this.caughtUpAt) return;
-    for (const id of this.store.list({ type: "schema" })) {
+    for (const id of this.store.bornSchemaIds()) {
       if (this.meta.has(id) || this.notElements.has(id) || this.notBeliefs.has(id)) continue;
       const row = this.store.row(id);
       if (row === undefined || row.birth_route === null || row.birth_route === undefined) this.notBeliefs.add(id);

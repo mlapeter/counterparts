@@ -267,14 +267,14 @@ describe("through recallForTurn", () => {
     const text = "Are Wren, Ada and Ines all taking the ferry over on Saturday?";
 
     let schemaLists = 0;
-    const list = c.store.list.bind(c.store);
-    c.store.list = (filter = {}) => {
-      if (filter.type === "schema") schemaLists += 1;
-      return list(filter);
+    const born = c.store.bornSchemaIds.bind(c.store);
+    c.store.bornSchemaIds = () => {
+      schemaLists += 1;
+      return born();
     };
     const got = c.schemas.beliefsNamedIn(text, day);
     expect(schemaLists).toBe(1);
-    c.store.list = list;
+    c.store.bornSchemaIds = born;
 
     // Before: each subject caught up and read on its own (`beliefStanding`, which still does).
     const before = [wren, ada, ines].sort().flatMap((id) => {
@@ -289,12 +289,12 @@ describe("through recallForTurn", () => {
     // names — and none at all here (L1 step 1): nothing in the database moved
     // since the last catch-up, so its answer still holds.
     schemaLists = 0;
-    c.store.list = (filter = {}) => {
-      if (filter.type === "schema") schemaLists += 1;
-      return list(filter);
+    c.store.bornSchemaIds = () => {
+      schemaLists += 1;
+      return born();
     };
     const out = c.recallForTurn({ sessionId: "s-beliefs", text });
-    c.store.list = list;
+    c.store.bornSchemaIds = born;
     expect(schemaLists).toBe(0);
     expect(out.decision.beliefs?.offered).toBe(2);
     expect([...(out.decision.beliefs?.shown ?? [])].sort()).toEqual([adaBelief, wrenBelief].sort());
@@ -302,12 +302,12 @@ describe("through recallForTurn", () => {
     // A row changed since (any row, by this connection): the next turn scans once again.
     c.store.put({ type: "memory", kind: "fact", body: "A ferry timetable change, noted." });
     schemaLists = 0;
-    c.store.list = (filter = {}) => {
-      if (filter.type === "schema") schemaLists += 1;
-      return list(filter);
+    c.store.bornSchemaIds = () => {
+      schemaLists += 1;
+      return born();
     };
     c.recallForTurn({ sessionId: "s-beliefs", text: `${text} Again?` });
-    c.store.list = list;
+    c.store.bornSchemaIds = born;
     expect(schemaLists).toBe(1);
   });
 
@@ -321,10 +321,10 @@ describe("through recallForTurn", () => {
     onDay(c, "2026-10-06");
     const text = "Is Ada taking the ferry over on Saturday?";
     let schemaLists = 0;
-    const list = c.store.list.bind(c.store);
-    c.store.list = (filter = {}) => {
-      if (filter.type === "schema") schemaLists += 1;
-      return list(filter);
+    const born = c.store.bornSchemaIds.bind(c.store);
+    c.store.bornSchemaIds = () => {
+      schemaLists += 1;
+      return born();
     };
     const day = c.store.livedDay();
     expect(c.schemas.beliefsNamedIn(text, day)).toEqual([]);
@@ -339,7 +339,7 @@ describe("through recallForTurn", () => {
     // Nothing on THIS connection changed since the last pass, so only the
     // other connection's commit (SQLite's data_version) can move the mark.
     const got = c.schemas.beliefsNamedIn(text, day);
-    c.store.list = list;
+    c.store.bornSchemaIds = born;
     expect(schemaLists).toBe(settled + 1);
     expect(got.map((b) => b.id)).toEqual([belief]);
   });

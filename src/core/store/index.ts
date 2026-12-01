@@ -4752,6 +4752,11 @@ export class Store {
     }
   }
 
+  /** The schema rows with a `birth_route` (beliefs), by id, through `memories_birth_route` (`reads-memories.ts#bornSchemaIds`). */
+  bornSchemaIds(): string[] {
+    return memoryReads.bornSchemaIds(this);
+  }
+
   list(filter: MemoryFilter = {}): string[] {
     const { clause, args } = memoryWhere(filter);
     const sql = `SELECT id FROM memories ${clause} ORDER BY id`;
