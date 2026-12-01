@@ -168,6 +168,93 @@ export function coverPostings(db: Db): boolean {
   });
 }
 
+/**
+ * THE CACHE'S NIGHTLY VACUUM (L1 step 2, 2026-12-01). A write replaces a vector
+ * and adds postings wherever the file has room, so over weeks the 13k vectors a
+ * prompt scans came to sit in ~3,000 separate runs across a 170 MB file, and the
+ * first scan after an idle minute read them off the disk one run at a time
+ * (~185 ms cold against ~13 warm, on an APFS clone of the owner's cache). A
+ * `VACUUM` rewrites the file in table order: the same scan, cold, ~25 ms.
+ *
+ * NOT A FORMAT CHANGE: the same tables, rows, values and version; only where
+ * the pages sit. Every read orders by value with ties broken by id (`nearest`,
+ * `search`), so the answer is the same by construction. Box 3 is in no backup,
+ * snapshot or replica, so the rewrite ships nowhere. Never box 2 (Litestream
+ * would ship the whole rewrite), never on a hook (a writer lock held ~0.8 s).
+ *
+ * WHEN: at most once a local day, and only once the file has drifted: more than
+ * `CACHE_VACUUM_DRIFT_ROWS` embedding rows written since the last one (a
+ * rowid range above the mark it left), or any at all after
+ * `CACHE_VACUUM_MAX_DAYS`. A cache with no mark (never vacuumed, or reset by
+ * any build, which drops `cache_meta` with the rest) is due.
+ */
+export const CACHE_VACUUM_DRIFT_ROWS = 300;
+export const CACHE_VACUUM_MAX_DAYS = 7;
+/** `cache_meta`: the local day of the last VACUUM, and `max(rowid)` of `embeddings` after it. */
+export const CACHE_VACUUM_DAY_META_KEY = "vacuumDay";
+export const CACHE_VACUUM_MARK_META_KEY = "vacuumMark";
+
+export interface CacheVacuumState {
+  /** The local day of the last VACUUM, or null when none is recorded. */
+  readonly day: string | null;
+  /** Embedding rows written since it (above its mark); every row when none is recorded. */
+  readonly drift: number;
+}
+
+/** When the cache was last vacuumed and how far it has drifted since: two reads of `cache_meta` and a rowid range. */
+export function cacheVacuumState(db: Db): CacheVacuumState {
+  const meta = new Map(
+    db
+      .all<{ key: string; value: string }>(
+        "SELECT key, value FROM cache_meta WHERE key IN (?, ?)",
+        CACHE_VACUUM_DAY_META_KEY,
+        CACHE_VACUUM_MARK_META_KEY,
+      )
+      .map((r) => [r.key, r.value]),
+  );
+  const day = meta.get(CACHE_VACUUM_DAY_META_KEY) ?? null;
+  const markText = meta.get(CACHE_VACUUM_MARK_META_KEY);
+  const mark = markText !== undefined && /^[0-9]+$/.test(markText) ? Number(markText) : null;
+  const drift =
+    db.get<{ n: number }>("SELECT COUNT(*) AS n FROM embeddings WHERE rowid > ?", day === null || mark === null ? 0 : mark)?.n ?? 0;
+  return { day: day === null || mark === null ? null : day, drift };
+}
+
+/** Whole days from `from` to `to`, both `YYYY-MM-DD`; NaN when either is not a day. */
+function daysApart(from: string, to: string): number {
+  const a = Date.parse(`${from}T00:00:00Z`);
+  const b = Date.parse(`${to}T00:00:00Z`);
+  return Math.round((b - a) / 86_400_000);
+}
+
+/** Is a VACUUM due on `today` (`YYYY-MM-DD`, the local day)? Pure, for the test. */
+export function cacheVacuumDue(state: CacheVacuumState, today: string): boolean {
+  if (state.day === null) return true;
+  if (state.day === today) return false;
+  if (state.drift > CACHE_VACUUM_DRIFT_ROWS) return true;
+  const apart = daysApart(state.day, today);
+  // A recorded day this build cannot read, or one in the future (a clock moved
+  // back): due, so a bad mark cannot hold the file unvacuumed for good.
+  if (!Number.isFinite(apart) || apart < 0) return true;
+  return state.drift > 0 && apart >= CACHE_VACUUM_MAX_DAYS;
+}
+
+/**
+ * VACUUM the cache, then record today and the new mark (after it: a VACUUM may
+ * renumber rowids). Throws what SQLite throws: a writer that holds the lock past
+ * the busy timeout (`SQLITE_BUSY`), a full disk (`SQLITE_FULL`), a statement
+ * still open on this handle. The caller (`Store#vacuumCache`) turns each into a
+ * named skip; a failed VACUUM leaves the file as it was.
+ */
+export function vacuumCacheNow(db: Db, today: string): void {
+  db.exec("VACUUM");
+  const mark = db.get<{ m: number | null }>("SELECT MAX(rowid) AS m FROM embeddings")?.m ?? 0;
+  db.transaction(() => {
+    db.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", CACHE_VACUUM_DAY_META_KEY, today);
+    db.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", CACHE_VACUUM_MARK_META_KEY, String(mark));
+  });
+}
+
 const TABLES = ["doc_tokens", "doc_lens", "embeddings", "cache_meta", "ranking", "neighbours"] as const;
 
 /**

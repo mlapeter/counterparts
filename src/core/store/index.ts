@@ -37,7 +37,7 @@
  * accessor, and an instrument reading the skeleton of a removed memory is how the
  * owner sees that something WAS here (constitution 16).
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { mkdirPrivate, storeNeedsTightening, tightenStore } from "./private.js";
 import { randomBytes } from "node:crypto";
@@ -84,6 +84,8 @@ import {
   deterministicSubjectKind,
   olderFirst,
   openOperational,
+  readIndexesMissing,
+  buildReadIndexes as buildReadIndexesIn,
   parseBuildLog,
   rowToPhysics,
   rowTombstoned,
@@ -154,6 +156,9 @@ import {
   heldExits,
   cacheAhead,
   coverPostings,
+  cacheVacuumDue,
+  cacheVacuumState,
+  vacuumCacheNow,
   heldEmbedder,
   openCache,
   postingsCovered,
@@ -171,7 +176,7 @@ import {
 import { STEMMER_VERSION } from "./stem.js";
 import { summarizeDay } from "../event-rollup.js";
 import type { RollupRow, RolledDay } from "../event-rollup.js";
-import type { EmbedderIdentity, EmbedderVerdict, Hit, LengthNorm, VectorRefusal } from "./cache.js";
+import type { CacheVacuumState, EmbedderIdentity, EmbedderVerdict, Hit, LengthNorm, VectorRefusal } from "./cache.js";
 import {
   occurredOnOf,
   saidByOf,
@@ -182,7 +187,7 @@ import {
   aboutMarkOf,
 } from "./marks.js";
 import type { SaidBy, MemoryStatus, AboutMark, AboutSetter } from "./marks.js";
-import { memoryWhere } from "./shapes.js";
+import { memoryWhere, notSourceCountSql } from "./shapes.js";
 import type {
   Embedder,
   StoreEvent,
@@ -510,6 +515,39 @@ export const REMOVAL_HOLD_MS = 24 * 60 * 60 * 1000;
 const HELD_HAVING =
   "COALESCE(MAX(CASE WHEN stage = 'held' THEN seq END), 0) > COALESCE(MAX(CASE WHEN stage = 'released' THEN seq END), 0)";
 
+/** What one `Store#vacuumCache` came to (L1 step 2, 2026-12-01). */
+export interface CacheVacuumReport {
+  /** `vacuumed`; `not-due` (today's is done, or too few rows moved); `cache-ahead`
+   *  (a newer build's file, never rewritten here); `low-disk` (under twice the
+   *  file free); `busy` (another writer held the lock past the timeout);
+   *  `failed` (anything else, named in `code`). */
+  readonly reason: "vacuumed" | "not-due" | "cache-ahead" | "low-disk" | "busy" | "failed";
+  readonly ms: number;
+  /** Embedding rows written since the last VACUUM, when read. */
+  readonly drift?: number;
+  readonly bytesBefore?: number;
+  readonly bytesAfter?: number;
+  /** The fold after it could not finish (a reader held the log); the next writer's close does. */
+  readonly foldBusy?: boolean;
+  readonly code?: string;
+}
+
+/** A thrown error's SQLite code (or name), for a skip's row. */
+function errorCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  if (typeof code === "string") return code;
+  return err instanceof Error ? err.name : "UNKNOWN";
+}
+
+/** A file's size in bytes, or null when it cannot be read. */
+function fileSize(path: string): number | null {
+  try {
+    return statSync(path).size;
+  } catch {
+    return null;
+  }
+}
+
 export const WRITE_METHODS = [
   "put",
   "putMany",
@@ -548,6 +586,9 @@ export const WRITE_METHODS = [
   "restemIndex",
   // The worker's covering index on the word index (LT1, 2026-10-30).
   "coverPostingsIndex",
+  // L1 step 2 (2026-12-01): the worker's read indexes on box 2, and its cache VACUUM.
+  "buildReadIndexes",
+  "vacuumCache",
   "embedOne",
   // v8 (2026-09-26, dreaming + consolidation).
   "replayReturn",
@@ -4757,6 +4798,11 @@ export class Store {
     return memoryReads.bornSchemaIds(this);
   }
 
+  /** Every schema row's id, in id order, through the partial `memories_schema` when the store has it (`reads-memories.ts#schemaIds`). */
+  schemaIds(): string[] {
+    return memoryReads.schemaIds(this);
+  }
+
   list(filter: MemoryFilter = {}): string[] {
     const { clause, args } = memoryWhere(filter);
     const sql = `SELECT id FROM memories ${clause} ORDER BY id`;
@@ -4840,6 +4886,7 @@ export class Store {
    * build an array of every id to take its length.
    */
   countMemories(filter: MemoryFilter = {}): number {
+    if (filter.notSource !== undefined) return this.ops.get<{ n: number }>(...notSourceCountSql(filter))?.n ?? 0;
     const { clause, args } = memoryWhere(filter);
     const sql = `SELECT COUNT(*) AS n FROM memories ${clause}`;
     return this.ops.get<{ n: number }>(sql, ...args)?.n ?? 0;
@@ -6023,6 +6070,73 @@ export class Store {
     const started = performance.now();
     if (!coverPostings(this.cache)) return { built: false, ms: 0 };
     return { built: true, ms: Math.round(performance.now() - started) };
+  }
+
+  /**
+   * THE WORKER'S READ INDEXES (L1 step 2, 2026-12-01; `operational.ts#READ_INDEX_DDL`):
+   * once, on a store at this version that lacks them — each is a full read of
+   * `memories`, which a hook must not pay. A no-op when they are there.
+   */
+  buildReadIndexes(): { built: string[]; ms: number } {
+    this.assertWritable("buildReadIndexes");
+    if (readIndexesMissing(this.ops).length === 0) return { built: [], ms: 0 };
+    const started = performance.now();
+    const built = buildReadIndexesIn(this.ops);
+    return { built, ms: built.length === 0 ? 0 : Math.round(performance.now() - started) };
+  }
+
+  /**
+   * THE WORKER'S CACHE VACUUM (L1 step 2, 2026-12-01; `cache.ts#vacuumCacheNow`):
+   * box 3 only, at most once a local day and only once it has drifted
+   * (`cacheVacuumDue`). Never throws: a lock it cannot get, a full disk, a cache
+   * from a newer build are each a named skip, and the next run tries again. The
+   * log it leaves is folded after (`foldWal`), PASSIVE when a reader holds it.
+   *
+   * `free` is the bytes free beside the cache, when the caller knows: a VACUUM
+   * writes a whole copy (a temp file, then the log), so under twice the file's
+   * size it does not start.
+   */
+  vacuumCache(today: string, opts: { free?: number; force?: boolean } = {}): CacheVacuumReport {
+    this.assertWritable("vacuumCache");
+    if (cacheAhead(this.cache) !== null) return { reason: "cache-ahead", ms: 0 };
+    let state: CacheVacuumState;
+    try {
+      state = cacheVacuumState(this.cache);
+    } catch (err) {
+      return { reason: "failed", ms: 0, code: errorCode(err) };
+    }
+    if (opts.force !== true && !cacheVacuumDue(state, today)) return { reason: "not-due", ms: 0, drift: state.drift };
+    const before = fileSize(this.cache.path);
+    if (opts.free !== undefined && before !== null && opts.free < 2 * before) {
+      return { reason: "low-disk", ms: 0, drift: state.drift, bytesBefore: before };
+    }
+    const started = performance.now();
+    try {
+      vacuumCacheNow(this.cache, today);
+    } catch (err) {
+      return { reason: isLocked(err) ? "busy" : "failed", ms: Math.round(performance.now() - started), code: errorCode(err), drift: state.drift };
+    }
+    const fold = foldWal(this.cache);
+    const ms = Math.round(performance.now() - started);
+    const after = fileSize(this.cache.path);
+    this.emit("cache.vacuum", undefined, { ms, drift: state.drift, before, after, foldBusy: fold.busy });
+    return {
+      reason: "vacuumed",
+      ms,
+      drift: state.drift,
+      ...(before === null ? {} : { bytesBefore: before }),
+      ...(after === null ? {} : { bytesAfter: after }),
+      foldBusy: fold.busy,
+    };
+  }
+
+  /** When box 3 was last vacuumed (a local day, or null) and the vector rows written since (`cacheVacuumState`), for `doctor`. */
+  cacheVacuumState(): CacheVacuumState | null {
+    try {
+      return cacheVacuumState(this.cache);
+    } catch {
+      return null;
+    }
   }
 
   nearestTo(vec: readonly number[], limit = 10, opts: { minStrength?: number } = {}): Hit[] {

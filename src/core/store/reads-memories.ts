@@ -260,6 +260,24 @@ export function planCandidates(store: Store, input: {
     .map((r) => r.id);
 }
 
+/**
+ * The SQL `schemaIds` runs (exported so a test can EXPLAIN exactly it). The
+ * type is a LITERAL, so the partial `memories_schema` (`WHERE type = 'schema'`)
+ * matches it whatever the planner does with a bound value; never `INDEXED BY`,
+ * which throws on a store without the index.
+ */
+export const SCHEMA_IDS_SQL = `SELECT id FROM memories WHERE type = 'schema' ORDER BY id`;
+
+/**
+ * Every schema row's id, in id order (L1 step 2, 2026-12-01): what `Schemas`
+ * walks at every open. The same rows and order as `list({ type: "schema" })`,
+ * through `memories_schema` (~1,200 index entries) rather than the primary
+ * key's walk of every row. A store without the index walks as before.
+ */
+export function schemaIds(store: Store): string[] {
+  return store["ops"].all<{ id: string }>(SCHEMA_IDS_SQL).map((r) => r.id);
+}
+
 /** The SQL `bornSchemaIds` runs (exported so a test can EXPLAIN exactly it). No ORDER BY: one by id would pick the primary key's full scan. */
 export const BORN_SCHEMA_SQL = `SELECT id FROM memories WHERE birth_route IS NOT NULL AND type = 'schema'`;
 
