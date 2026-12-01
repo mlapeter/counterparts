@@ -619,9 +619,12 @@ function mechMomentOf(e: DashEvent): FoxMechMoment | null {
     case 'band.transition':
       return detail(e, 'site') === 'decay' && detail(e, 'direction') !== 'up' ? 'letGo' : null;
     case 'revision.pressure':
-    case 'contradiction.proposed':
     case 'contradiction.flagged':
       return 'weighed';
+    case 'contradiction.proposed':
+      // Core writes this row with no session (src/core/reconsolidation.ts, 2026-12-01), so `classify` would take any
+      // session's deposit as this one's and every open fox would play it: only one naming its session counts.
+      return detail(e, 'session') !== undefined || (detail(e, 'actor') === 'session' && detail(e, 'actorId') !== undefined) ? 'weighed' : null;
     case 'contradiction.settled': {
       // a dream's merge or fold settles by merging: that is `merged` (its dream.changed row), not a settle
       const src = detail(e, 'source');
@@ -640,9 +643,11 @@ function mechMomentOf(e: DashEvent): FoxMechMoment | null {
 
 /**
  * The fox's mechanism moments (round 9 batch 1 and 3) the rows of one poll call for, written within MECH_FRESH_MS of
- * `now`, leaving out rows `classify` calls another session's. `associate.flush`, `prospective.*` and
- * `contradiction.proposed` carry a session when it is known (a settle or a revision a session made names it as its
- * actor), so another session's are dropped; one with no known session counts when written after this session began.
+ * `now`, leaving out rows `classify` calls another session's. `associate.flush` and `prospective.*` carry a session when it
+ * is known, so another session's are dropped; one with no known session counts when written after this session
+ * began. `contradiction.proposed` is a session's deposit noticing a contradiction, but core stores no session on it
+ * yet (the deposit's actorId is not kept), so one with none plays nothing: taken as this session's, every open fox
+ * would play another session's. One naming its session (should core store it) counts as any other.
  * The night rows (`memory.pruned`, `memory.merged`, `band.*`, `sleep.cycle`, `dream.changed`, `contradiction.flagged`
  * and `.settled`, `revision.pressure`) are store-wide and play in every open session's fox; most are written at night,
  * when no pane reads them fresh.

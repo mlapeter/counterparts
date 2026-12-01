@@ -2517,6 +2517,11 @@ test('batch 3 mechanisms from the status file: a revision weighed and a contradi
   const blits = stageBlits(w).slice(from)
   const first = (m: string) => blits.findIndex(b => 'cells' in b && keysOf(m).includes(b.cells))
   expect(first('weighed')).toBeLessThan(first('settled'))
+  // as one moment, weighSettle: settled played on its own opens on the check's first stroke (idle+check0), which
+  // weighSettle leaves out (from the dots straight to the nod with the check)
+  const half = (frame: string, fx: [string, string][]) => halfCells({ frame, fx })
+  expect(blits.some(b => 'cells' in b && b.cells === half('nod', [['check1', 'check']]))).toBe(true)
+  expect(blits.some(b => 'cells' in b && b.cells === half('idle', [['check0', 'check']]))).toBe(false)
   await w.clock.advance(60000)
   await settle(w)
   from = stageBlits(w).length
@@ -2579,6 +2584,8 @@ test('batch 3 session moments through the hooks: at work a failed call shakes it
   await settle(w)
   await w.clock.advance(4000)
   await settle(w)
+  // settleOut (the tail unwrapping: tailWrap0, drawn only by it after settleIn ended), then work
+  expect(drew(w, ['tailWrap0'], from)).toBe(true)
   expect(drew(w, ['perk'], from)).toBe(true)
   await endTurn($)
   await settle(w)

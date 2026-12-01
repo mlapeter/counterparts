@@ -26,7 +26,8 @@ round 8's, the pilot's and batches 1-3's exports): the 136 existing files came b
   sextant file has room for about one more batch this size. File counts: sidebar 207, directory 423 of 512 (the
   plugin-bundle margins moved to 250 and 440). The fox's 179 PNGs are most of that growth; another batch like this one
   should weigh composing fx at runtime over prebuilding every frame + effect pair.
-- **Mechanisms** (`MECH`, `feed.ts#mechMoments`): `weighed` (revision.pressure, contradiction.proposed/.flagged), `settled`
+- **Mechanisms** (`MECH`, `feed.ts#mechMoments`): `weighed` (revision.pressure, contradiction.flagged, and a
+  contradiction.proposed naming its session: see below), `settled`
   (contradiction.settled, not a dream's merge or fold), `weighSettle` (both in one poll), `merged` (memory.merged; a
   dream.changed with merge or fold > 0), `becameCore` (band.promoted). Ranks reminded 3 > becameCore 2.6 > settled =
   weighSettle 2.2 > linked 2 > merged 1.6 > weighed 1.3 > letGo 1. Cooldowns (`MECH.cooldownMs`, now per moment):
@@ -36,9 +37,15 @@ round 8's, the pilot's and batches 1-3's exports): the 136 existing files came b
     A settled meeting a weighed still waiting in the slot makes it weighSettle.
   - Napping or settled in, only `MECH.wakes` (reminded, becameCore) get him up.
   - Most of these rows are night rows: written while no pane reads them fresh, they replay nothing today.
+  - `contradiction.proposed` is a session's deposit noticing a contradiction, but core writes it with no session
+    (`src/core/reconsolidation.ts`; the deposit's actorId is passed in and not stored), so `classify` would take any
+    session's as this one's and every open fox would play it. One with no session (every one today) plays nothing.
+    Core could store the session (or `actor`/`actorId`) on it later; the fox already plays one that names this
+    session.
 - **Focus** (`FOCUS`): once the main turn has run 2 min (`turnSince`), the work schedule holds `focus` (behind one
   `focusIn`) and draws focusTail / focusBlink after 3-7 s holds. The kits' oversee wins. A moment mid-focus returns to it
-  behind one blink, no second focusIn; so does the alert face the kits' hop home ends on.
+  behind one blink, no second focusIn; so does the alert face the kits' hop home ends on, and a kit hopping out from
+  the focus face comes behind a blink.
 - **Session moments** (`SESSION`):
   - sniffAir: a main-loop WebSearch / WebFetch begins, at work, stage not held; 2 min cooldown; dropped (and unspent)
     when held.
@@ -47,13 +54,14 @@ round 8's, the pilot's and batches 1-3's exports): the 136 existing files came b
     mechanism moments, feelings and slash commands are not life). welcomeNap replaces napOut and the tilt; from lying,
     lieOut then welcome. `came` follows either as it follows the tilt.
   - settleIn: the session_end tool call (main loop, answered without error) marks its turn (`bye`); that turn's end plays
-    settleIn in place of content, and he holds `tailWrap` (mode `wrap`, `restMode` says so while `wrap` is set). The
-    rest of that turn, a slash command, the poll's rows (the write-up's links and feelings land a poll later) leave him
-    wrapped; a prompt, a new turn, an agent starting, a save, a recall, hello or reminded / becameCore get him up
-    (settleOut). A prompt after the call clears the mark (the session goes on); an expiry clears it too. Anything else
-    that takes him from the wrap to work (an agent's next sign of life, a call opening a turn) ends the wrap too, so
-    work's end leaves him sitting. A new turn and reminded / becameCore unwrapping him go beyond the brief's list
-    (prompt, came, note, hello, agent start): a turn is someone at work, and those two wake a nap too.
+    settleIn in place of content, and he holds `tailWrap` (mode `wrap`: while `wrap` is set `restMode` says so,
+    whatever still runs). The turn's end settles him even with background agents running: their kits hop home first,
+    and the agents' ends and the main loop's turn reading their reports (a task notification) leave him wrapped. So do
+    the rest of that turn, a slash command, an agent's next sign of life and the poll's rows (the write-up's links and
+    feelings land a poll later). A prompt, an agent starting, a save, a recall, hello or reminded / becameCore get him
+    up (settleOut); the last two go beyond the brief's list because they wake a nap too. A prompt after the call clears
+    the mark (the session goes on); an expiry clears it too. Marked with no main turn running (agents alone, or after
+    a dream), he settles at once, kits home first. Heard during a dream, the mark is kept and he settles after it.
   - Left open: a call the person interrupts (Esc) likely ends with `isError` (the engine's doc: "it threw, was
     interrupted, or answered an error") and would shake; nothing in the result tells it apart. A permission prompt's No
     resolves `{ deny }` as a refusal does (inferred from the doc, unmeasured), so it does not.
@@ -61,7 +69,8 @@ round 8's, the pilot's and batches 1-3's exports): the 136 existing files came b
     mounted and sees settleIn drawn, so `clear` plays `bye` (no turn runs then: settleIn at once). The other reasons end
     the process or the plugin; `resume` is not documented to keep the pane, so it is not wired.
 - **#892 review follow-ups.** A cooled moment (a feeling, a mechanism moment, sniffAir, shakeOff) cut by a save, a
-  recall, hello or a dream gives its clocks back (`refundCut`). The burst check now comes before the shared slot, so a
+  recall, hello or a dream gives its clocks back (`refundCut`), the mechanism moments' burst clock (`mechLast`) too, so a
+  settled right after a cut weighed is not held off as its burst. The burst check now comes before the shared slot, so a
   waiting feeling no longer lets a mechanism moment past it. `pick` at the float edge (a draw of 1, or rounding leaving
   0) takes the last weighted key, never its fallback (which for a variant could be the one excluded).
 - **The flaky pane test** ("mechanism moments from the status file", ~1 run in 50 under 5 parallel runs, 0 in 40 alone):

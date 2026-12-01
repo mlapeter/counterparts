@@ -287,7 +287,7 @@ export type Director = {
 }
 
 /** A cooldown clock: a mechanism moment's, the feelings', sniffAir's or shakeOff's. */
-type CoolKey = MechMoment | 'feel' | 'sniff' | 'shake'
+type CoolKey = MechMoment | 'feel' | 'sniff' | 'shake' | 'burst'
 
 const STILL: Step = { frame: 'idle', ms: 0, fx: [], moment: 'rest' }
 const STILL_LIE: Step = { frame: 'lie0', ms: 0, fx: [], moment: 'lieRest' }
@@ -516,13 +516,14 @@ function kitSteps(d: Director): Step[] {
 }
 
 function coolGet(d: Director, k: CoolKey): number {
-  return k === 'feel' ? d.feelAt : k === 'sniff' ? d.sniffAt : k === 'shake' ? d.shakeAt : (d.mechAt[k] ?? -Infinity)
+  return k === 'feel' ? d.feelAt : k === 'sniff' ? d.sniffAt : k === 'shake' ? d.shakeAt : k === 'burst' ? d.mechLast : (d.mechAt[k] ?? -Infinity)
 }
 
 function coolSet(d: Director, k: CoolKey, at: number): void {
   if (k === 'feel') d.feelAt = at
   else if (k === 'sniff') d.sniffAt = at
   else if (k === 'shake') d.shakeAt = at
+  else if (k === 'burst') d.mechLast = at
   else d.mechAt[k] = at
 }
 
@@ -550,7 +551,8 @@ function refundCut(d: Director, now: number): void {
 
 /** A mechanism moment's steps, from where he is (up from lying or a nap first); it counts as begun now. */
 function mechSteps(d: Director, m: MechMoment, now: number, up = true): Step[] {
-  beginCool(d, m, [...new Set([m, ...mechClocks(m)])], now)
+  // the burst clock too: a moment cut before it played out does not hold the next one off as its burst
+  beginCool(d, m, [...new Set<CoolKey>([m, ...mechClocks(m), 'burst'])], now)
   d.mechLast = now
   d.idleSince = now
   const steps = [...(up ? getUp(d) : []), ...momentSteps(m)]
@@ -650,7 +652,10 @@ function expireWork(d: Director, now: number): boolean {
 
 /** Where he rests when nothing plays: at work while a turn or an agent runs, else sitting idle (settled in, after settleIn). */
 function restMode(d: Director): 'work' | 'idle' | 'wrap' {
-  return d.turn === 'none' && d.agents.size === 0 ? (d.wrap ? 'wrap' : 'idle') : 'work'
+  // Settled in, he stays so whatever still runs (a background agent, the turn reading its report) until something
+  // gets him up and clears `wrap` (a prompt, a save, a recall, hello, an agent starting, reminded or becameCore).
+  if (d.wrap) return 'wrap'
+  return d.turn === 'none' && d.agents.size === 0 ? 'idle' : 'work'
 }
 
 /** Content cut sooner than this after it began showed only its opening blink (650 ms): it was not seen. */
@@ -750,6 +755,11 @@ function plan(d: Director, now: number, rand: () => number): void {
     return
   }
   if (d.mode === 'wrap') {
+    // The session_end turn ended while a moment played out (its end left to the plan): settleIn first.
+    if (d.bye) {
+      d.queue.push(...settle(d))
+      return
+    }
     // Settled in: the wrap holds until someone is there (a prompt, a save, an agent starting: `trigger`).
     d.queue.push({ ...STILL_WRAP, ms: 60000 })
     return
@@ -767,6 +777,14 @@ function plan(d: Director, now: number, rand: () => number): void {
   if (d.mode === 'work') {
     expireWork(d, now)
     expireAgents(d, now)
+    // Marked for the session's end with no main turn running (agents only, after a dream): settle in now, kits home.
+    if (d.bye && d.turn === 'none') {
+      d.wrap = true
+      d.mode = 'wrap'
+      d.workEndAt = now
+      d.queue.push(...kitSteps(d), ...settle(d))
+      return
+    }
     if (restMode(d) === 'idle') {
       d.mode = 'idle'
       d.idleSince = now
@@ -785,6 +803,8 @@ function plan(d: Director, now: number, rand: () => number): void {
     const hops = kitSteps(d)
     if (hops.length > 0) {
       d.overseeAt = 0
+      // From the focus face the kits' hop (which starts on the alert face) comes behind a blink, never a cut.
+      if (!fromFace && d.cur.frame.startsWith('focus')) d.queue.push(...momentSteps('bridge'))
       d.queue.push(...hops)
       return
     }
@@ -1053,7 +1073,7 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   const opening = (ev === 'turn' || ev === 'prompt' || ev === 'turnCall') && d.turn === 'none'
   // Someone there again (a prompt, a new turn): settled in, he gets up; a prompt after the session_end call is the
   // session going on, so that turn's end does not settle him.
-  if (ev === 'prompt' || ev === 'turn') d.wrap = false
+  if (ev === 'prompt') d.wrap = false
   if (ev === 'prompt') d.bye = false
   // The turn: a prompt asks, a start (or a main-loop call) opens it, any main-loop end closes it, whatever its id.
   if (ev === 'turn') d.turn = 'open'
@@ -1096,8 +1116,11 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     d.until = now
     return true
   }
-  // While a dream runs, it is what the fox does.
-  if (d.mode === 'dream') return false
+  // While a dream runs, it is what the fox does. The session's end heard meanwhile is kept for after it.
+  if (d.mode === 'dream') {
+    if (ev === 'bye' && !d.wrap) d.bye = true
+    return false
+  }
   // A memory mechanism's moment (the status poll): once a burst, letGo and linked at most once a cooldown; one
   // heard while something holds the stage waits for it (MECH). A feeling likewise, at most once in FEEL.cooldownMs,
   // never lying down or napping, and below every mechanism moment in the one slot (FEEL).
@@ -1120,9 +1143,16 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   if (ev === 'bye') {
     if (d.wrap) return false
     d.bye = true
-    if (restMode(d) === 'work') return false
-    d.queue = [...getUp(d), ...settle(d)]
+    // A main turn running: its end settles him (agents still running or not).
+    if (d.turn !== 'none') return false
+    // None (a /clear, a reload that lost the turn): now. At work for agents alone, their kits go home first.
+    unplanHops(d)
+    const from = d.mode
+    d.wrap = true
     d.mode = 'wrap'
+    if (from === 'work') d.workEndAt = now
+    const back = from === 'work' ? kitSteps(d) : []
+    d.queue = [...(back.length > 0 ? back : getUp(d)), ...settle(d)]
     d.until = now
     return true
   }
@@ -1168,6 +1198,8 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   // A save while the last one's notepad still runs: it is the same burst, written once.
   if (ev === 'note' && now - d.noteAt < NOTE_SPAN_MS) return false
   if (ev === 'prompt' || ev === 'busy' || ev === 'busyEnd' || ev === 'turn' || ev === 'turnEnd' || ev === 'turnCall' || ev === 'look' || ev === 'agents' || ev === 'agentEnd' || ev === 'agentLife') {
+    // The session_end call's turn ends: he settles in now, even with agents still running (their kits go home first).
+    if (ev === 'turnEnd' && d.bye && d.mode === 'work') d.wrap = true
     // Awake and where he should be (sitting, or at work), it stands: only the clock starts over.
     const to = restMode(d)
     if (d.mode === to) return to === 'work' && kitTarget(d) !== d.kits ? recount(d, now) : false
