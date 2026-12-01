@@ -13,6 +13,55 @@ record of v0.2 and v0.1 (the brain, the switches, the intro button): where a
 later version changed something they say so, or v1's section does. Everything
 here is a working default.
 
+## The fox stays at work while agents run; round 9's moments (2026-12-01)
+
+Mike, 12-01: "when agents are working the fox just sleeps". And the round 9
+pilot moments he picked the same morning: content, lick, tilt, scratch
+(`~/counterparts-notes/mockups/2026-12-01-fox-r9/`). Lightly held, as the
+rest of the fox.
+
+- **The cause, measured.** A log-only probe mod in a real session (Claude
+  Code 2.1.333, a background agent that ran `sleep 25` and then wrote a long
+  answer with no call): every event of the agent's loop reached the mods,
+  its `turn.start` (with `agentId`; the note below that a spawn's start is
+  never heard no longer holds), each `turn.step`, its calls, its
+  `turn.complete`; `session.state` stayed `busy` from the prompt until the
+  agent finished. The fox took only the calls: they restarted the idle
+  clock, and the main turn's end had put him back to sitting. The agent's
+  answer was a 47 s model request with no call, so he lay down at 45 s with
+  it still writing (and an agent writing 2 min would have had him asleep).
+  The `sleep 25` held him up only because a call was running.
+- **The fix.** The agents running are read from `$.agent.list()` (status
+  `running`, `waiting` or `pending`; a teammate between turns is `idle`,
+  not work), handed to the fox as `agents`. While any runs he is at work,
+  main turn or not; the last one ending ends work as a turn's end does. The
+  list, not the events, says which: the engine's own forks (compaction,
+  memory) carry agent ids it never lists, and a reload hears no starts. It
+  is read as an agent's turn starts or ends, as the Agent tool answers, as
+  `session.state` changes (so an end heard nowhere else still lands), at
+  session start (a reload mid-run), and when an agent not counted shows
+  signs of life. An agent's model requests and calls keep it alive
+  (`agentLife`); one listed but silent 10 min (`WORK.quietMs`) stops
+  counting until a read names it again. `runningAgents(d)` is the count
+  the coming "kits" read.
+- **content** (existing frames: a long blink, drowsy, idle, the tail tip):
+  where work ends, from a main turn's end or the last agent's, when work ran
+  10 s or more (`WORK.contentAfterMs`); a quicker exchange ends in the
+  plain blink as before, so back-and-forth stays quiet. Not a real moment:
+  a prompt cuts it, behind a blink. The quiet expiry (an end never heard)
+  still ends in the plain blink.
+- **tilt** on a prompt from resting: after any get-up (from lying or the
+  nap the get-up first, to the sitting face), the head tilt (1.8 s), then a
+  blink to the alert face. So work's first alert face comes about 2 s after
+  the prompt. Also a sitting moment by weight (0.8).
+- **lick** (0.4) and **scratch** (0.25): sitting moments by weight, never at
+  work or lying. With tilt they are about 11% of the sitting picks.
+- PNGs: build.ts needs the whole x8 export folder, which no longer exists
+  as one place. Rebuilt from the shipped x3 PNGs scaled back up (exact,
+  since the build samples each art pixel's centre), the stage's `fx-*.png`
+  (`2026-10-12-stage/fox-png/`) and the six new exports; the 36 shipped
+  files came back byte-identical.
+
 ## The fox at work (2026-10-20, later; an experiment)
 
 Mike, after trying #545: "nap timers are fine, he can stay sitting while
@@ -38,7 +87,9 @@ lightly held.
   an `agentId` passes straight to `next`. A subagent runs inside an Agent
   call, which already holds the busy count up; and the hooks a spawn is
   nested in never hear its start, so following agents' turns could never be
-  made to balance. Any main-loop end ends work, whatever its reason
+  made to balance. (2026-12-01: agents' turns now count, read from the
+  engine's list of agents, not balanced from events; see "The fox stays at
+  work while agents run" above.) Any main-loop end ends work, whatever its reason
   (answer, aborted, refusal, error) and whatever its id: after a reload the
   module hears ends it never saw start. A prompt (composer or bridge) puts
   him to work at once, ahead of `turn.start` (the UserPromptSubmit hooks run
@@ -91,7 +142,9 @@ lightly held.
   request and no call, he has lain down meanwhile) still gets him up: the
   turn ended, he looks up. Kept on purpose; a guard is two lines if not.
 - Background agents' calls after the main turn ended keep him up (busy) but
-  not at work. Untested in the rig: whether `turn.complete` reaches the
+  not at work. (Superseded 2026-12-01: that left him napping through an
+  agent's long answers; agents running now keep him at work, above.)
+  Untested in the rig: whether `turn.complete` reaches the
   module on the turn that hot-reloads it (if not, the 10 min expiry, or the
   next turn's end, cleans up).
 - **New art, not made (report only).** One frame would make it clearly
