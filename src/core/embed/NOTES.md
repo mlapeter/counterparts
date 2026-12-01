@@ -91,3 +91,24 @@ store keeps holding its paid rows, and nothing new is written for it — a findi
 would need new Voyage behaviour is documented rather than built. (Removed outright on
 2026-09-24 with the API keys; see `adapters/claude-code/CONTRACT.md` §1a.)
 
+
+## 2026-12-01 — the identity check, remembered (L1 step 1)
+
+Every hook process sha256'd both weights files (~10 ms) and sorted the vocabulary's token lengths for the median
+(~8 ms). `loadStaticModel({ identityCache })` now keeps both answers in a small JSON file the adapters put at
+`<dataDir>/cache/embedder-identity.json` (box 3: rebuildable, never backed up), keyed by each file's real path,
+device, inode, size, mtime and ctime in nanoseconds, read before and after the bytes. Size + mtime alone was not
+enough: npm extracts with a fixed mtime and two tables of one shape share a size; and ctime at millisecond
+precision let a same-millisecond rewrite through in the test, hence the bigint stat. A declared package.json
+sha256 is still checked at every load, against the remembered hash; if they disagree the files are hashed again
+first. Written once, by a load that hashed and passed every check; a hit writes nothing; an unreadable file is a
+miss; a missing `cache/` is never created (the first open of a new store makes it). The bytes are still read: the
+table is in them.
+
+**Where it is written (review of #884).** At first `openEmbedder` derived the path from `config.dataDir`, before any
+`--dir`, environment or folder stance: `counterparts ask --dir <copy>` wrote the file into the configured store, and
+the MCP servers, which open the embedder before their observer stance, wrote it under `COUNTERPARTS_OBSERVER=1`. Now
+only `adapters/claude-code/embed-client.ts#identityCacheFor` names it, called by the two roots whose `config.dataDir`
+IS the store they open, after the observer verdicts are folded in: `openAdapter` (the hooks) and the worker
+(`bin/runner.ts`). It returns nothing under an observer config or an observer environment. Every other caller hashes
+as before. A failed rename removes its temp file. Tests: `test/embedder-identity-cache.test.ts`.

@@ -2508,3 +2508,22 @@ it saw in `cache_meta` (`index.tokenlessLive`) and writes no event when the inde
   `meta.readerSelf = {host, model}` (no schema change: the meta bag). `Store#setAbout` refuses `me`/`us` on such a
   row to every setter but the owner (`ABOUT_READER_SELF`); `isReaderSelfRow` is re-exported here so `sleep/`, which
   imports only types, physics and the store, can read it.
+
+## 2026-12-01 — per-prompt reads an existing index serves (L1 step 1)
+
+No index added, no format change. The 12-01 latency profile found several per-prompt reads walking every live row
+(14k on Mike's store) because an `archived = 0` term let the planner pick `memories_birth (archived=?)`:
+- `datedMemories`, `recurringMemories`: `+archived = 0` (and `ORDER BY +id` for the recurring read, or the primary
+  key's order wins) leaves the partial `memories_event_date` (~150 rows) the only choice. ~4.6 ms → 0.1 ms warm.
+- `doneWrittenSince`: `+archived` moves it onto the partial `memories_created` range. ~5.4 → 0.1 ms warm.
+- `bornSchemaIds()` (new): schema rows with a `birth_route`, through `memories_birth_route` (19 rows on Mike's
+  store, 0.01 ms against 11 ms for `list({type:"schema"})`). No `ORDER BY`: one by id sends the planner back to the
+  primary key's full scan (the step 2 design check measured 12 ms warm, ~296 ms cold). Sorted in code.
+- `changeMark()` (new): `data_version` (another connection committed) beside `total_changes()` (this one changed a
+  row). Equal marks mean no row of box 2 changed between them; `Schemas#catchUp` uses it to skip.
+
+A unary plus, never `INDEXED BY`: that throws on a store without the index, and a plus only falls back to the old
+plan. `test/store-dated-index.test.ts` pins each plan with `EXPLAIN QUERY PLAN` under bun's SQLite (3.54) and checks
+the answers against a full walk. Still a full read of `memories` on every prompt after this, so the cold first-read
+cost (~140-280 ms, step 2 design §1.5) moves rather than goes: `countMemories({archived:false, notSource:'told'})`
+(`recall/index.ts` counts step; `source` is in no index) and `Schemas.load`'s `list({type:"schema"})` at open.

@@ -14,7 +14,8 @@
  *   COUNTERPARTS_STATIC_RETRIEVAL_DIR=<dir with static-retrieval-mrl-en-v1's, vocab derived>
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -293,6 +294,120 @@ describe("loadStaticModel — a synthetic table", () => {
     expect(m.tokenIds("hello hello hello")).toEqual([5, 5]);
     // And the ids are capped after: six one-character tokens, three kept.
     expect(m.tokenIds(",,,,,,")).toEqual([9, 9, 9]);
+  });
+});
+
+describe("loadStaticModel — the identity check, remembered (L1 step 1)", () => {
+  const cacheOf = (): string => join(dir, "box3", "embedder-identity.json");
+  const fresh = (): void => {
+    makeTable(dir);
+    mkdirSync(join(dir, "box3"));
+  };
+  /** The same answer a load with no cache gives — what a remembered check must never change. */
+  const truth = (): { sha256: unknown; identity: string; maxChars: number } => {
+    const m = loadStaticModel({ dir });
+    return { sha256: m.sha256, identity: m.identity, maxChars: m.maxChars };
+  };
+  const seen = (m: { sha256: unknown; identity: string; maxChars: number }): unknown => ({
+    sha256: m.sha256,
+    identity: m.identity,
+    maxChars: m.maxChars,
+  });
+
+  test("the first load records it once; the next finds it and writes nothing", () => {
+    fresh();
+    const want = truth();
+    expect(seen(loadStaticModel({ dir, identityCache: cacheOf() }))).toEqual(want);
+    expect(existsSync(cacheOf())).toBe(true);
+    const before = { bytes: readFileSync(cacheOf(), "utf8"), mtime: statSync(cacheOf()).mtimeMs, ino: statSync(cacheOf()).ino };
+    // Back-date the record so a rewrite within the same clock tick would still show.
+    utimesSync(cacheOf(), new Date(1_000_000_000_000), new Date(1_000_000_000_000));
+    const dated = statSync(cacheOf()).mtimeMs;
+    for (let i = 0; i < 3; i++) expect(seen(loadStaticModel({ dir, identityCache: cacheOf() }))).toEqual(want);
+    expect(readFileSync(cacheOf(), "utf8")).toBe(before.bytes);
+    expect(statSync(cacheOf()).mtimeMs).toBe(dated);
+    expect(statSync(cacheOf()).ino).toBe(before.ino);
+    expect(readdirSync(join(dir, "box3"))).toEqual(["embedder-identity.json"]);
+  });
+
+  test("a file changed in place — same size, mtime set back — is hashed again", () => {
+    fresh();
+    loadStaticModel({ dir, identityCache: cacheOf() });
+    const vocab = join(dir, "vocab.txt");
+    const was = statSync(vocab);
+    // Same length, one token different: every id after it would mean another word.
+    writeFileSync(vocab, `${[...VOCAB.slice(0, -1), "kafe"].join("\n")}\n`);
+    utimesSync(vocab, was.atime, was.mtime);
+    expect(statSync(vocab).size).toBe(was.size);
+    expect(statSync(vocab).mtimeMs).toBe(was.mtimeMs);
+    const want = truth();
+    const got = loadStaticModel({ dir, identityCache: cacheOf() });
+    expect(seen(got)).toEqual(want);
+    expect(got.sha256.vocab).not.toBe(createHash("sha256").update(`${VOCAB.join("\n")}\n`).digest("hex"));
+
+    // The model too: rewritten (by rename, as an upgrade would) with one row changed and the old mtime.
+    const model = join(dir, "model.safetensors");
+    const m0 = statSync(model);
+    const bytes = readFileSync(model);
+    bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 0x01;
+    writeFileSync(`${model}.new`, bytes);
+    renameSync(`${model}.new`, model);
+    utimesSync(model, m0.atime, m0.mtime);
+    const want2 = truth();
+    expect(want2.sha256).not.toEqual(want.sha256);
+    expect(seen(loadStaticModel({ dir, identityCache: cacheOf() }))).toEqual(want2);
+  });
+
+  test("a remembered pair a declaration disagrees with is not trusted: hashed again, then checked", () => {
+    fresh();
+    const good = loadStaticModel({ dir, identityCache: cacheOf() }).sha256;
+    // A stale or tampered record for these very files.
+    const rec = JSON.parse(readFileSync(cacheOf(), "utf8")) as { entries: { model: string }[] };
+    (rec.entries[0] as { model: string }).model = "0".repeat(64);
+    writeFileSync(cacheOf(), JSON.stringify(rec));
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ counterparts: { sha256: { "model.safetensors": good.model, "vocab.txt": good.vocab } } }),
+    );
+    expect(loadStaticModel({ dir, identityCache: cacheOf() }).sha256).toEqual(good);
+    // And a declaration the real bytes break is still refused, cache or not.
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ counterparts: { sha256: { "model.safetensors": "1".repeat(64) } } }));
+    let code: string | null = null;
+    try {
+      loadStaticModel({ dir, identityCache: cacheOf() });
+    } catch (err) {
+      code = err instanceof StaticEmbedderError ? err.code : "OTHER";
+    }
+    expect(code).toBe("HASH_MISMATCH");
+  });
+
+  test("an unreadable record is a miss, never an error; a missing directory is never made", () => {
+    fresh();
+    const want = truth();
+    writeFileSync(cacheOf(), "{not json");
+    expect(seen(loadStaticModel({ dir, identityCache: cacheOf() }))).toEqual(want);
+    expect(JSON.parse(readFileSync(cacheOf(), "utf8"))).toHaveProperty("entries");
+    const nowhere = join(dir, "absent", "embedder-identity.json");
+    expect(seen(loadStaticModel({ dir, identityCache: nowhere }))).toEqual(want);
+    expect(existsSync(join(dir, "absent"))).toBe(false);
+  });
+
+  test("a record that cannot be put in place leaves no temp file behind", () => {
+    fresh();
+    // The record's path is a non-empty directory, so the rename fails.
+    mkdirSync(cacheOf());
+    writeFileSync(join(cacheOf(), "x"), "x");
+    const want = truth();
+    expect(seen(loadStaticModel({ dir, identityCache: cacheOf() }))).toEqual(want);
+    expect(readdirSync(join(dir, "box3")).sort()).toEqual(["embedder-identity.json"]);
+  });
+
+  test("a table that is refused is never remembered", () => {
+    makeTable(dir);
+    mkdirSync(join(dir, "box3"));
+    writeFileSync(join(dir, "vocab.txt"), `${VOCAB.slice(0, -1).join("\n")}\n`);
+    expect(() => loadStaticModel({ dir, identityCache: cacheOf() })).toThrow();
+    expect(existsSync(cacheOf())).toBe(false);
   });
 });
 

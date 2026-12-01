@@ -4734,6 +4734,29 @@ export class Store {
     return memoryReads.resolve(this, id);
   }
 
+  /**
+   * A MARK THAT MOVES WHEN THE DATABASE MAY HAVE (L1 step 1, 2026-12-01): SQLite's
+   * `data_version`, which changes when ANOTHER connection commits to box 2,
+   * beside `total_changes()`, the rows THIS connection has changed. Two equal
+   * marks mean no row of box 2 changed between them, by anyone; two different
+   * ones mean only that something may have. Null when it cannot be asked (a
+   * closed handle) — which a caller reads as "changed". Costs one statement and
+   * no page of `memories`.
+   */
+  changeMark(): string | null {
+    try {
+      const r = this.ops.get<{ v: number; n: number }>("SELECT (SELECT data_version FROM pragma_data_version) AS v, total_changes() AS n");
+      return r === undefined ? null : `${String(r.v)}:${String(r.n)}`;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The schema rows with a `birth_route` (beliefs), by id, through `memories_birth_route` (`reads-memories.ts#bornSchemaIds`). */
+  bornSchemaIds(): string[] {
+    return memoryReads.bornSchemaIds(this);
+  }
+
   list(filter: MemoryFilter = {}): string[] {
     const { clause, args } = memoryWhere(filter);
     const sql = `SELECT id FROM memories ${clause} ORDER BY id`;

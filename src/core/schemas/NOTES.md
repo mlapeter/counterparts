@@ -933,3 +933,20 @@ beliefs slot shows one belief"). No change.
 - `fileSupport`, the one door support comes through, refuses a reader host's note about itself
   (`reader-self-note`, `core/reader-note.ts`): another model's words about that model are never a belief's evidence,
   whichever road asks (a session's belief, a reflection's birth, a dream candidate's adoption).
+
+## 2026-12-01 — catchUp: not again while nothing changed, and only beliefs (L1 step 1)
+
+`load` scanned `memories` for schema rows at open and `catchUp` scanned again in the same prompt (`beliefsNamedIn`),
+~11 ms warm each on Mike's store and far more cold. Two changes, no index:
+- `catchUp` returns early while `Store.changeMark()` stands where its last full pass (or `load`) took it. The mark is
+  taken BEFORE the scan and kept only after it finishes, so a commit during the scan is looked at next time; an
+  unreadable mark is a change. Safe because `catchUp` only ever adds to `meta`/`notElements`/`notBeliefs` (nothing
+  here deletes from them) and reads nothing outside box 2's rows. Another process's belief moves `data_version`;
+  this process's own writes move `total_changes()`, which counts every table, so any write at all in between makes
+  the next call look again (conservative). In the real hook the skip fired on every prompt measured.
+- When it does look, it reads `Store.bornSchemaIds()` (schema rows with a `birth_route`, through
+  `memories_birth_route`) rather than every schema row: a row without one was only ever put in `notBeliefs`, so the
+  rows with one are all it could learn. One small difference: a row first seen without a route and given one later
+  was skipped for good before; now it is learned. Routes are set at birth, so this should not occur.
+Tests: `recall-plan-pins.test.ts` (a belief filed through a second connection is seen; a same-connection write
+rescans; nothing moved, no rescan).

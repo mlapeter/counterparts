@@ -61,7 +61,10 @@ channel beside the lexical one (`recall/activate.ts` fuses the two), never the o
   the installed `counterparts-model-potion` package, resolved from this module. Nothing
   else — no search of the filesystem, no download.
 - **G5 — Identity from the bytes** (review of #190, MAJOR 5). The sha256 of
-  `model.safetensors` and of `vocab.txt` are computed at every load (~10 ms for 30 MB);
+  `model.safetensors` and of `vocab.txt` are computed at a load (~10 ms for 30 MB), or
+  read from the caller's identity cache when both files are, by real path, device, inode,
+  size, mtime and ctime, the very files it hashed (L1 step 1, 2026-12-01; the adapters
+  keep it at `<dataDir>/cache/embedder-identity.json`, written only by a load that hashed);
   the pair names the table through `KNOWN_TABLES` (`potion-base-8M`,
   `static-retrieval-mrl-en-v1`), else `static-<12 hex of their combined hash>`. The same
   bytes give the same identity through any directory, symlink or package; different

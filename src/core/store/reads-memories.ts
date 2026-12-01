@@ -260,12 +260,56 @@ export function planCandidates(store: Store, input: {
     .map((r) => r.id);
 }
 
+/** The SQL `bornSchemaIds` runs (exported so a test can EXPLAIN exactly it). No ORDER BY: one by id would pick the primary key's full scan. */
+export const BORN_SCHEMA_SQL = `SELECT id FROM memories WHERE birth_route IS NOT NULL AND type = 'schema'`;
+
+/**
+ * The schema rows that carry a `birth_route` (beliefs), by id (L1 step 1,
+ * 2026-12-01): what `Schemas#catchUp` can learn from, through the partial
+ * `memories_birth_route` index (a few dozen rows) rather than a scan of every
+ * row for `type = 'schema'`. Sorted in code, in the order `list` gives. A store
+ * without the column (before v14) has no belief rows: none.
+ */
+export function bornSchemaIds(store: Store): string[] {
+  if (!hasBirthRoute(store)) return [];
+  return store["ops"]
+    .all<{ id: string }>(BORN_SCHEMA_SQL)
+    .map((r) => r.id)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/**
+ * A live row, asked so that `archived` cannot pick the index: the dated reads
+ * below lead with `event_date` and the partial `memories_event_date` serves
+ * them (see `datedMemories`). `recurringMemories` also orders by `+id`, or the
+ * primary key's order would win and the planner would scan every row.
+ */
+const LIVE_BY_DATE = "+archived = 0";
+
+/** The SQL `datedMemories` runs (exported so a test can EXPLAIN exactly it). Binds `to~`, then `since` when given. */
+export function datedMemoriesSql(opts: { archived?: boolean; since?: string } = {}): string {
+  return `SELECT id, event_date FROM memories
+        WHERE event_date IS NOT NULL AND event_date <= ?${opts.since === undefined ? "" : " AND event_date >= ?"}${opts.archived === true ? "" : ` AND ${LIVE_BY_DATE}`}`;
+}
+
+/** The SQL `recurringMemories` runs (exported so a test can EXPLAIN exactly it). */
+export function recurringMemoriesSql(opts: { archived?: boolean } = {}): string {
+  return `SELECT id, event_date, meta FROM memories
+        WHERE event_date IS NOT NULL AND meta LIKE '%"${RECURRING_META}":"%'${opts.archived === true ? "" : ` AND ${LIVE_BY_DATE}`}
+        ORDER BY +id`;
+}
+
 export function datedMemories(store: Store, from: string, to: string, opts: { archived?: boolean; since?: string } = {}): DatedMemory[] {
   // `since` (round 3 of #780): a lexical floor on the stored date, for a caller
   // that knows nothing older can overlap its window. Absent: every dated row.
+  // `+archived` (L1 step 1, 2026-12-01): the unary plus keeps `archived` from
+  // choosing the index, so the planner walks the partial `memories_event_date`
+  // (the ~150 dated rows) rather than `memories_birth` (every live row). Same
+  // predicate, same rows; the calendar filter and the order below are the
+  // code's, untouched. A plus, not `INDEXED BY`: that one throws on a store
+  // without the index. Pinned by an EXPLAIN in store-dated-index.test.ts.
   const rows = store["ops"].all<{ id: string; event_date: string }>(
-    `SELECT id, event_date FROM memories
-        WHERE event_date IS NOT NULL AND event_date <= ?${opts.since === undefined ? "" : " AND event_date >= ?"}${opts.archived === true ? "" : " AND archived = 0"}`,
+    datedMemoriesSql(opts),
     `${to}~`,
     ...(opts.since === undefined ? [] : [opts.since]),
   );
@@ -276,11 +320,7 @@ export function datedMemories(store: Store, from: string, to: string, opts: { ar
 }
 
 export function recurringMemories(store: Store, opts: { archived?: boolean } = {}): RecurringMemory[] {
-  const rows = store["ops"].all<{ id: string; event_date: string; meta: string }>(
-    `SELECT id, event_date, meta FROM memories
-        WHERE event_date IS NOT NULL AND meta LIKE '%"${RECURRING_META}":"%'${opts.archived === true ? "" : " AND archived = 0"}
-        ORDER BY id`,
-  );
+  const rows = store["ops"].all<{ id: string; event_date: string; meta: string }>(recurringMemoriesSql(opts));
   const out: RecurringMemory[] = [];
   for (const r of rows) {
     const rule = recurrenceOfRow(r);
@@ -410,13 +450,21 @@ export function aboutUsWrittenSince(store: Store, since: number, until: number, 
 }
 
 /** The live memories marked done written after a moment, any folder, oldest first: what may show a dated item already happened (WF1). Not the nightly run's. */
+/**
+ * The SQL `doneWrittenSince` runs (exported so a test can EXPLAIN exactly it).
+ * `+archived` (L1 step 1, 2026-12-01): the plain term picked `memories_birth`
+ * and walked every live row on each prompt; with the plus the partial
+ * `memories_created` serves the `created_at` range and the order. Same rows.
+ */
+export const DONE_WRITTEN_SINCE_SQL = `SELECT id FROM memories
+        WHERE type = 'memory' AND +archived = 0 AND superseded_by IS NULL AND status = 'done'
+          AND created_at IS NOT NULL AND created_at > ? AND NOT ${NIGHTLY_SQL}
+        ORDER BY created_at, id LIMIT ?`;
+
 export function doneWrittenSince(store: Store, since: number, limit: number): MemoryRow[] {
   return store["ops"]
     .all<{ id: string }>(
-      `SELECT id FROM memories
-        WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND status = 'done'
-          AND created_at IS NOT NULL AND created_at > ? AND NOT ${NIGHTLY_SQL}
-        ORDER BY created_at, id LIMIT ?`,
+      DONE_WRITTEN_SINCE_SQL,
       since,
       Math.max(0, Math.floor(limit)),
     )

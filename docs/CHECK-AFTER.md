@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| Per-prompt reads through existing indexes, the embedder check remembered, `catchUp` skipped while nothing changed (L1 step 1): the prompt hook should be ~75 ms faster warm and ~60 ms on a cold store read, no output change | 2026-12-01 (L1 step 1 PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): live prompt-hook p50/p90 from transcripts' `hook_success.durationMs`, split by gap since the previous prompt (<1 min, ≥1 min), against the 12-01 baseline (p50 1,030 ms, p90 1,916 ms); recall `elapsedMs` p50 by build | [below](#per-prompt-reads-and-the-embedder-check-l1-step-1) |
 | The night writers' item shapes back (S1): `self_page.setDown`/`claims`, `reflect.page` and the night fields no prompt names the keys of publish each entry's shape again; every night list is counted (`night.lists`) and one the door can't read is said back | 2026-11-30 (#879) | about a week of nights after the release carrying it: `night.lists` received vs accepted per field, `setDown` reaching the engine on N of N page writes, writer `claimsCited` non-zero, a practice-to-skill move when the writer says so | [below](#the-night-writers-item-shapes-s1) |
 | The footnote header, OQ4 step 2: "Quietly available (may be relevant; expand an id with recall before citing one):" in place of "(ignorable; …)", a two-week measured experiment | 2026-11-30 (#878) | ~2026-12-14, after the release carrying it has run a week+: `probe-oq4`'s by-arm table (expand rate, footnote hit rate, footnote rating mix, old vs new) | [below](#the-footnote-header-oq4-step-2) |
 | Noticing at a Stop (noticing v1, PR #864): after letters, pages or documents read, or a letter or post sent, with no `remember` after them, an attended Stop adds one counts-only line pointing at `remember` | 0.4.0, 11-26 (#864) | ~5 days of use after the install: the Noticing line in `counterparts mechanisms` | [below](#noticing-at-a-stop-noticing-v1) |
@@ -341,6 +342,26 @@ later. Hand-read around the marker: 6 are development notes about SX1 itself (it
 password; one looks like a false positive, "pin" beside a commit hash in a work note (mem_dba9f6eae9b9, 0.3.54). No
 report from Mike. Whether that earns a `PROSE_STOP` word or a test row is Mike's call; otherwise **keep**. **Re-read**
 at the next report, or once non-development memories carry the marker.
+
+## Per-prompt reads and the embedder check (L1 step 1)
+
+L1 step 1 (2026-12-01, Mike's go 04:15; plan `~/counterparts-notes/2026-12-01-l1-plan.md`, evidence
+`2026-12-01-l1-latency-profile.md`). No format change. `datedMemories`, `recurringMemories` and `doneWrittenSince` read
+through `memories_event_date` / `memories_created` (`+archived`); `Schemas#catchUp` skips while `Store.changeMark()`
+stands still and reads only belief rows through `memories_birth_route`; the static table's sha256s and median are
+remembered in `<dataDir>/cache/embedder-identity.json`. On a copy of Mike's store the whole hook went from p50 349 to
+274 ms warm and 888 to 826 ms with the database cold (APFS clone per run); after a 65 s idle it was 966 to 907
+(n=8 each, 5 of 8 cold in each arm, too noisy to call). Outputs identical. Two full reads of `memories` remain on
+every prompt (`Schemas.load`'s schema list at open, and the `told` count), so the cold first read still lands; step 2.
+
+- **Hook p50/p90, live.** From Claude Code's transcripts (`hook_success.durationMs` for the UserPromptSubmit hook, our
+  command only), by build, split by the gap since the previous prompt (<1 min vs ≥1 min, the profile's strongest
+  signal). Baseline 11-23..11-30: p50 1,030 ms, p90 1,916 ms (n=1,038).
+- **Recall p50 by build**: `recall.decision` `elapsedMs`, and `steps.beliefs` (the catch-up's step) should fall.
+- **What would change it:** a hook no faster live (then the floor and the cold reads dominate: step 2 and 3); any
+  belief another process filed that a session did not see (the skip's correctness), or an embedder identity that
+  changed without a re-hash (`embed.static.loaded` model name against the store's tag).
+- **Revert:** each change is one commit on the PR; the cache file can be deleted at any time (one re-hash).
 
 ## Recall's steps are timed (LT2 part 1)
 
