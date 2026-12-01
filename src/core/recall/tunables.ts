@@ -327,8 +327,8 @@ export interface RecallTunables {
   /** The switch. Off: no turn picks, shows in full or logs anything. */
   LT3P_PROMOTE: boolean;
   /** At most this many preferences in full on one turn, strongest first; the
-   *  rest stay titles (logged `capped`). Why 3: on the 12-01 copy 69 of 6,832
-   *  turns cued more than 3 and the p90 turn added about 1.4 KB; a cap keeps a
+   *  rest stay titles (logged `capped`). Why 3: on the 12-01 copy, with the
+   *  narrower pick, 27 of 6,907 turns cued more than 3 and the p90 turn added about 1.4 KB; a cap keeps a
    *  turn that touches many from becoming a wall of rules. CAL. */
   LT3P_MAX_PER_TURN: number;
   /** A preference in full is clipped at this many bytes. Why 1,000: the 12-01

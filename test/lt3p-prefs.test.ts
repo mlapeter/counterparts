@@ -21,12 +21,12 @@ import type { AdapterConfig } from "../src/adapters/config.js";
 import { firedCommand, probeCommand } from "../src/adapters/cli/commands-readings.js";
 import { ARMS, hashArm } from "../src/core/recall/arms.js";
 import { FRAMING, LT3D_ARM, LT3P_ARM, ownerPreference, pickPreferences, render } from "../src/core/recall/index.js";
-import { ownerPreference as shared } from "../src/core/recall/owner-preference.js";
+import { aboutOwnerPreference, ownerPreference as shared } from "../src/core/recall/owner-preference.js";
 import { findable } from "./store-fixture.js";
 
 const SCOPE = "/work/lt3p";
 const ZONE = "UTC";
-const TODAY = "2026-12-02";
+const TODAY = "2026-12-16";
 
 let dir: string;
 const closers: { close(): void }[] = [];
@@ -65,8 +65,23 @@ describe("the pick, pure", () => {
     expect(r).toEqual({ picks: ["p1", "p3"], capped: ["p4"] });
   });
 
-  test("one definition: LT3-D's exemption and LT3-P's pick are the same function", () => {
+  test("one definition, and LT3-P's narrower pick on top of it: about him or us only", () => {
     expect(ownerPreference).toBe(shared);
+    expect(aboutOwnerPreference({ said_by: "owner", about: "us" })).toBe(true);
+    expect(aboutOwnerPreference({ said_by: null, about: "owner" })).toBe(true);
+    // Wide for LT3-D's exemption, not picked for LT3-P: an owner-said work fact, a tagged work note, a missing row.
+    expect(ownerPreference({ said_by: "owner", about: "work" })).toBe(true);
+    expect(aboutOwnerPreference({ said_by: "owner", about: "work" })).toBe(false);
+    expect(aboutOwnerPreference({ said_by: "self", about: "work" }, ["feedback"])).toBe(false);
+    expect(aboutOwnerPreference(undefined)).toBe(false);
+  });
+
+  test("the arm starts 12-15, after OQ4's last day, and ends 12-29", () => {
+    const a = ARMS.find((x) => x.name === LT3P_ARM);
+    expect(a?.start).toBe("2026-12-15");
+    expect(a?.end).toBe("2026-12-29");
+    const oq4 = ARMS.find((x) => x.name === "oq4-header");
+    expect(oq4 === undefined || oq4.end < (a?.start ?? "")).toBe(true);
   });
 
   test("the arm is live and splits independently of OQ4's and LT3-D's", () => {
@@ -187,6 +202,34 @@ describe("through the UserPromptSubmit hook", () => {
     const r = decisionRow(a, s);
     expect(r["lt3p"]).toEqual({ picks: [preference], full: [], degraded: [], capped: [] });
     expect((r["armsWould"] as Record<string, number>)[LT3P_ARM]).toBe(1);
+  });
+
+  test("an owner-said WORK fact the turn cues stays a title: the pick is about him or us only", () => {
+    const a = adapter({ sessionArms: true });
+    world(a);
+    const work = a.counterpart.store.put({
+      type: "memory",
+      kind: "fact",
+      title: "Mike: the tumbler order goes through the garden supplier",
+      body: "Mike said the rotary compost tumbler order goes through the garden supplier on Main Street, not online.",
+      saidBy: "owner",
+      about: "work",
+    });
+    const s = sessionOn("new", "work");
+    const t = prompt(a, s, TURN);
+    expect(t.footnotes).toContain(work);
+    expect(((decisionRow(a, s)["lt3p"] as { picks?: string[] } | undefined)?.picks ?? []).includes(work)).toBe(false);
+  });
+
+  test("before 12-15 the arm isn't live: today's path, nothing written", () => {
+    setSystemTime(new Date("2026-12-14T15:00:00.000Z"));
+    const a = adapter({ sessionArms: true });
+    const { preference } = world(a);
+    const s = sessionOn("new", "early");
+    const t = prompt(a, s, TURN);
+    expect(t.footnotes).toContain(preference);
+    expect(t.injection).not.toContain(BODY);
+    expect("lt3p" in decisionRow(a, s)).toBe(false);
   });
 
   test("a store not opted in, or LT3P_PROMOTE off: today's path, nothing written", () => {

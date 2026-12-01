@@ -5,9 +5,9 @@
  * like no quote blocks need to be mentioned a lot because it gets forgotten a
  * lot".
  *
- * THE RULE. On an ambient turn, a memory that is an owner ruling or standing
- * preference (`owner-preference.ts#ownerPreference`, the one definition LT3-D
- * exempts by) and that the turn CUED into the quiet tier — today's footnote
+ * THE RULE. On an ambient turn, a memory that is an owner preference ABOUT HIM
+ * OR US (`owner-preference.ts#aboutOwnerPreference`, built on the one wider
+ * definition LT3-D exempts by; Mike 08:11, "go with the lean") and that the turn CUED into the quiet tier — today's footnote
  * candidacy, nothing new: the gate footnoted it, by the turn's words or
  * meaning, not as a quiet pointer (`via: "link"`) or a see-also — is shown IN
  * FULL, with its id, in its own block, instead of as an 80-byte title. At most
@@ -22,8 +22,8 @@
  * recorded as a full showing (tier `surfaced`), so a reply quoting it is
  * credited as a loud one's would be and a rating names it in the `loud` lane.
  *
- * THE ARMS. `lt3p-prefs` in `arms.ts`, independent of OQ4's and LT3-D's
- * hashes. "new" shows the pick in full; "old" shows it as a title, as today,
+ * THE ARMS. `lt3p-prefs` in `arms.ts`, 12-15 to 12-29 (after OQ4's last day),
+ * independent of OQ4's and LT3-D's hashes. "new" shows the pick in full; "old" shows it as a title, as today,
  * and logs it as the pick (the shadow pick). A turn with no arm for it runs
  * today's path and writes nothing new. Both arms write `RecallDecision.lt3p`.
  *

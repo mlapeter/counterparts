@@ -254,8 +254,8 @@ describe("OQ4's header, through the UserPromptSubmit hook", () => {
     expect("oq4-header" in ((decisionRow(a, oldS)["arms"] ?? {}) as Record<string, unknown>)).toBe(false);
   });
 
-  test("past every arm's end (12-21): an opted-in store's row carries no `arms` at all", () => {
-    setSystemTime(new Date("2026-12-22T15:00:00.000Z"));
+  test("past every arm's end (12-29): an opted-in store's row carries no `arms` at all", () => {
+    setSystemTime(new Date("2026-12-30T15:00:00.000Z"));
     const a = adapter({ sessionArms: true });
     world(a);
     const s = sessionOn("oq4-header", "old", "sess-after");

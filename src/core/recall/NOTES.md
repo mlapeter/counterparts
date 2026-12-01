@@ -2167,6 +2167,10 @@ the header actually rendered.
 `prefs.ts`, `owner-preference.ts`. Mike 05:44, "yes build the preferences experiment"; the read is in
 `docs/CHECK-AFTER.md`, "LT3-P"; the floor bypass is named in CONTRACT §6d.
 
+- **The pick is narrower than the exemption** (Mike, 12-01 08:11: "go with the lean", lightly held):
+  `aboutOwnerPreference` takes only owner preferences about him or us, on top of `ownerPreference`, which stays wide
+  for LT3-D. On the 12-01 copy that is 28 picks per 100 turns against the wide definition's 45. The arm starts 12-15,
+  after OQ4's last day, so it never hides OQ4's header during that read.
 - **One definition.** `ownerPreference` moved out of `demote.ts` into its own file, so either experiment can be
   deleted without taking the other's definition with it; `demote.ts` re-exports it. Wide on purpose (LT3-D's
   exemption wants wide); for LT3-P that means some picks are owner-said work facts or thanks, which the read counts.

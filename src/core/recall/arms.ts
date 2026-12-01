@@ -62,10 +62,11 @@ export const ARMS: readonly ArmSpec[] = [
     // As LT3-D: "new" is the experiment, and a turn with no arm for it runs
     // today's path (`index.ts` reads `turn.arms.arms[LT3P_ARM]`, never `armOf`).
     name: "lt3p-prefs",
-    start: "2026-12-01",
-    end: "2026-12-21",
+    // After OQ4's last day (12-14), so it never hides OQ4's header mid-read (Mike, 12-01 08:11).
+    start: "2026-12-15",
+    end: "2026-12-29",
     description:
-      "LT3-P: old = an owner preference the turn cues shown as a title, as today (the pick logged), new = shown in full with its id, once per session, at most 3 a turn. recall/prefs.ts; docs/CHECK-AFTER.md, LT3-P.",
+      "LT3-P: old = an owner preference about him or us the turn cues shown as a title, as today (the pick logged), new = shown in full with its id, once per session, at most 3 a turn. recall/prefs.ts; docs/CHECK-AFTER.md, LT3-P.",
   },
 ];
 

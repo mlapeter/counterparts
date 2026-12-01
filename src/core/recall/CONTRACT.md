@@ -763,7 +763,7 @@ preferences are ONE definition, `owner-preference.ts#ownerPreference`, read by b
   to `LT3D_HOLD_DAYS`; an owner ruling or preference never is.
 - **LT3-P, owner preferences in full (`prefs.ts`). AN EXPERIMENT THAT BYPASSES THE LOUD
   TIER'S FLOOR** (`FLOOR_STRONG_DEFAULT_UNITS`, 4.5 units) for these memories: an owner
-  ruling or preference the gate footnoted from the turn's own words or meaning (not a quiet
+  preference about the owner or us (`aboutOwnerPreference`, on top of the wider definition) the gate footnoted from the turn's own words or meaning (not a quiet
   pointer or a see-also) is shown in full, with its id, in its own block, at most
   `LT3P_MAX_PER_TURN` a turn, and recorded as a full showing (tier `surfaced`). The gate's
   verdicts, the loud tier and its floors are not changed; the render shows the pick

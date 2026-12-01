@@ -42,7 +42,7 @@ import type { Cue } from "./cues.js";
 import { floorUnit, gate } from "./gate.js";
 import { habituatedIds } from "./habituation.js";
 import { LT3D_ARM, heldIds } from "./demote.js";
-import { ownerPreference } from "./owner-preference.js";
+import { aboutOwnerPreference, ownerPreference } from "./owner-preference.js";
 import { LT3P_ARM, pickPreferences } from "./prefs.js";
 import { planPrime, saveTrain } from "./prime.js";
 import type { PrimeInput, PrimePlan, TrainState } from "./prime.js";
@@ -1109,7 +1109,14 @@ export class Recall {
         ? null
         : pickPreferences(
             gated.footnotes.map((c) => ({ id: c.id, uncued: c.linkOnly === true || alongIds.has(c.id) })),
-            isPreference,
+            // The narrower pick (Mike, 12-01 08:11): about him or us.
+            (id: string) => {
+              try {
+                return aboutOwnerPreference(this.store.row(id), this.store.tagsOf(id).map((t) => t.tag));
+              } catch {
+                return false;
+              }
+            },
             this.tunables.LT3P_MAX_PER_TURN,
           );
     const promoted = lt3pArm === "new" && lt3p !== null ? new Set(lt3p.picks) : new Set<string>();
