@@ -174,13 +174,13 @@ describe("each kind of perception gets the one counts-only line", () => {
 
   test("the line's words, pinned: reads, sends, and both", () => {
     expect(noticeLine(NOTICE_OPENER, { letter: 1, document: 2 })).toBe(
-      "Counterparts, since you last wrote: you read 3 things (1 letter, 2 documents). Keep what struck you with remember: the lines word for word, who wrote them, and your reaction, one memory each.",
+      "Counterparts, since you last wrote: you read 3 things (1 letter, 2 documents). Keep what struck you with remember: the lines word for word, who wrote them, what surprised you, and your reaction, one memory each.",
     );
     expect(noticeLine(NOTICE_OPENER, { sentLetter: 1 })).toBe(
       "Counterparts, since you last wrote: you sent 1 letter. Keep what you did toward whom with remember, one memory each.",
     );
     expect(noticeLine(NOTICE_OPENER, { document: 2, sentLetter: 1 })).toBe(
-      "Counterparts, since you last wrote: you read 2 documents and sent 1 letter. Keep what struck you, and what you did toward whom, with remember: the lines word for word, who wrote them, and your reaction, one memory each.",
+      "Counterparts, since you last wrote: you read 2 documents and sent 1 letter. Keep what struck you, and what you did toward whom, with remember: the lines word for word, who wrote them, what surprised you, and your reaction, one memory each.",
     );
   });
 

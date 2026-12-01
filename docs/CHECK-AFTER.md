@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| Reading memories keep their surprises (wording only): `remember`, `session_end`, the noticing line and the manual say to keep, past a reading's main point, what surprised or would matter to the person as its own memory, a paraphrase labelled as one, and a striking unverified claim marked unverified | 2026-12-01 (reading-wording PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): re-run the transcript check on new sessions | [below](#reading-memories-keep-their-surprises-wording-experiment) |
 | The cache VACUUMed nightly and the last per-prompt full reads of `memories` indexed (L1 step 2): a prompt after an idle gap should lose most of the vector scan's cold cost, no output change | 2026-12-01 (L1 step 2 PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge), and the morning after the first `runner.vacuum` row: live `recall.decision` `steps.semantic` p50/p90 split by gap since the previous prompt (<1 min, ≥1 min), before vs after; then the same for the whole hook (`hook_success.durationMs`); `runner.vacuum` rows (ms, drift, before/after bytes, `busy`) | [below](#the-cache-vacuum-and-the-read-indexes-l1-step-2) |
 | Per-prompt reads through existing indexes, the embedder check remembered, `catchUp` skipped while nothing changed (L1 step 1): the prompt hook should be ~75 ms faster warm and ~60 ms on a cold store read, no output change | 2026-12-01 (L1 step 1 PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): live prompt-hook p50/p90 from transcripts' `hook_success.durationMs`, split by gap since the previous prompt (<1 min, ≥1 min), against the 12-01 baseline (p50 1,030 ms, p90 1,916 ms); recall `elapsedMs` p50 by build | [below](#per-prompt-reads-and-the-embedder-check-l1-step-1) |
 | The night writers' item shapes back (S1): `self_page.setDown`/`claims`, `reflect.page` and the night fields no prompt names the keys of publish each entry's shape again; every night list is counted (`night.lists`) and one the door can't read is said back | 2026-11-30 (#879) | about a week of nights after the release carrying it: `night.lists` received vs accepted per field, `setDown` reaching the engine on N of N page writes, writer `claimsCited` non-zero, a practice-to-skill move when the writer says so | [below](#the-night-writers-item-shapes-s1) |
@@ -295,8 +296,9 @@ the Claude Code adapter's NOTES under the same date.
   nudge beside the full ask is answered with `session_end`, which `taken` does not count.
 - **Is it noise?** In coding sessions it should stay under about one a working hour (calibrated at 0.10).
   `bun tools/noticing-replay.ts --folders <folder> --days 7` re-reads the transcripts in counts only.
-- **What it writes.** The memories after a nudge: a struck line word for word with who wrote it, the reaction as its
-  own memory, a letter's writer as `kind: person`.
+- **What it writes.** The memories after a nudge: a struck line word for word with who wrote it, what surprised it
+  (since 2026-12-01, [reading memories](#reading-memories-keep-their-surprises-wording-experiment)), the reaction as
+  its own memory, a letter's writer as `kind: person`.
 - **Known first-Stop effect.** A session running across the upgrade has no row yet, so its first Stop scans the whole
   file and may nudge once for an old reading.
 
@@ -408,6 +410,28 @@ later. Hand-read around the marker: 6 are development notes about SX1 itself (it
 password; one looks like a false positive, "pin" beside a commit hash in a work note (mem_dba9f6eae9b9, 0.3.54). No
 report from Mike. Whether that earns a `PROSE_STOP` word or a test row is Mike's call; otherwise **keep**. **Re-read**
 at the next report, or once non-development memories carry the marker.
+
+## Reading memories keep their surprises (wording experiment)
+
+2026-12-01, lightly held, text only. Capture saves tool results empty, so a page, PDF, letter or feed read through a
+tool survives only as what the model says or writes about it. A read-only transcript check over two weeks found
+nearly every notable reading survived; the few losses were personal reading where a memory WAS written but kept too
+little: the headline kept and striking side facts dropped, a paraphrase dropped on purpose as "not verbatim", and a
+single-source claim never mentioned. The change adds one sentence to `remember` (`REMEMBER_READING`, every host,
+hosted included) and one to `session_end` (`SESSION_END_READING`), a clause to the noticing line, and a bullet to
+the manual's "Remembering well": past the main point, keep what surprised you or what they'd care about as its own
+memory; a paraphrase is kept, labelled a paraphrase (quotes stay word for word); a striking claim you couldn't check
+is kept, marked unverified.
+
+- **Do readings keep their side facts?** Re-run the transcript check (the same survival scoring as the 2026-12-01
+  intake check, read-only on transcripts, no store opened) on sessions since the release: for each notable reading,
+  is a striking side fact, a paraphrase, or an unchecked claim in a memory, not only the headline?
+- **More memories per reading, without noise?** Memories written per reading should rise a little; watch for
+  near-copies of one point, whole pages retold, or "unverified" stuck on ordinary facts.
+- **Labels honest?** A paraphrase should read as one ("paraphrase", "my summary"), and quotes should still be exact.
+
+Revert: text only. Remove the two constants' uses in `src/adapters/mcp/tools.ts` (back to the old Reading sentence
+in `remember`), the noticing clause in `src/adapters/claude-code/noticing.ts`, and the manual bullet.
 
 ## The cache VACUUM and the read indexes (L1 step 2)
 
