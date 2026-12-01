@@ -2338,7 +2338,11 @@ test('mechanism moments from the status file: a reminder (prospective.fire) play
   await settle(w)
   expect(played(w, 'reminded', from)).toBe(false)
   // links laid: linked plays; laid again 2 min later, the cooldown holds it; past 10 min it plays again
+  // (left alone this long he naps, and napping only a reminder wakes him: a prompt has him up first)
   await w.clock.advance(60000)
+  await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' }, wait: false })
+  await settle(w)
+  await w.clock.advance(5000)
   await settle(w)
   from = stageBlits(w).length
   w.events.push({ ...ev(730, 'associate.flush', 'Linked.', 0, { deposited: '2' }), at: w.clock.now() })
@@ -2346,6 +2350,9 @@ test('mechanism moments from the status file: a reminder (prospective.fire) play
   await settle(w)
   expect(played(w, 'linked', from)).toBe(true)
   await w.clock.advance(90000)
+  await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' }, wait: false })
+  await settle(w)
+  await w.clock.advance(5000)
   await settle(w)
   from = stageBlits(w).length
   w.events.push({ ...ev(731, 'associate.flush', 'Linked.', 0, { deposited: '2' }), at: w.clock.now() })
@@ -2354,11 +2361,30 @@ test('mechanism moments from the status file: a reminder (prospective.fire) play
   expect(played(w, 'linked', from)).toBe(false)
   await w.clock.advance(9 * 60000)
   await settle(w)
+  // (he naps by now, and napping only a reminder wakes him: a prompt has him up first)
+  await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' }, wait: false })
+  await settle(w)
+  await w.clock.advance(5000)
+  await settle(w)
   from = stageBlits(w).length
   w.events.push({ ...ev(732, 'sleep.cycle', 'A cycle.', 0, { faded: '4' }), at: w.clock.now() })
   await w.clock.advance(31000)
   await settle(w)
   expect(played(w, 'letGo', from)).toBe(true)
+  // napping, links laid (past linked's cooldown) are dropped; a reminder wakes him
+  await w.clock.advance(11 * 60000)
+  await settle(w)
+  from = stageBlits(w).length
+  w.events.push({ ...ev(740, 'associate.flush', 'Linked.', 0, { deposited: '2' }), at: w.clock.now() })
+  await w.clock.advance(31000)
+  await settle(w)
+  expect(played(w, 'linked', from)).toBe(false)
+  const asleep = new Set(momentSteps('nap').map(st => halfCells(st)))
+  expect(stageBlits(w).slice(from).some(b => 'cells' in b && asleep.has(b.cells))).toBe(true)
+  w.events.push({ ...ev(741, 'prospective.fire', 'A reminder came due.', 0), at: w.clock.now() })
+  await w.clock.advance(31000)
+  await settle(w)
+  expect(played(w, 'reminded', from)).toBe(true)
   await ui.unmount()
 })
 

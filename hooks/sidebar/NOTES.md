@@ -29,6 +29,10 @@ margins moved up to make room for them (directory 380, sidebar 160).
   - The last kit coming back is followed by work's own end (content or the blink).
   - A dream hides the kits, and they hop out again after it.
   - From lying or a nap, the get-up comes first.
+  - Cadence (coordinator, 12-01): the oversee loops' holds are stretched x2.7 (`KITS.overseeStretch`). At the art's
+    320 ms steps the picture changed about 3 times a second, each change a full redraw in the sextant and desktop
+    tiers. Stretched, it changes about 1.1 times a second, no faster than the plain work pose, with every frame kept.
+    The loop is planned 3 steps at a time, so an expiry is still noticed within seconds.
   - The kits exist only inside these moments. A save, `came` or a mechanism moment shows him without them, then
     he oversees again (no second hop).
 - **Mechanism moments** (`MECH`, `feed.ts#mechMoments`, the poll in `register.tsx`):
@@ -42,7 +46,8 @@ margins moved up to make room for them (directory 380, sidebar 160).
     down. It is dropped if it would start more than 20 s after it was heard (`staleMs`), and during a dream.
   - letGo and linked each play at most once every 10 minutes (`cooldownMs`; Mike's counts: forgetting 91 a day,
     association 52). reminded has no cooldown.
-  - From lying or a nap, he gets up first.
+  - From lying, he gets up first. Napping, only `reminded` wakes him (the stretch, then the "!"); letGo and linked
+    arriving in a nap are dropped, not kept for later.
 - **Not seen live.** A temp HOME could not log in (`Not logged in`), and the brief rules out the real one, so the
   live tmux run with two background agents was not done. The engine-run tests (`claude plugin test`) drive the
   hooks and the status poll.

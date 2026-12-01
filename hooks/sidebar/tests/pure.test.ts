@@ -2016,7 +2016,7 @@ describe('the fox', () => {
     expect(momentsOf(play(d, T + 4500, T + 8000, rand).shown)).toContain('content')
   })
 
-  test('kits: overseeing changes what is on screen about three times a second (each change a redraw in the sextant and desktop tiers), against plain work\'s one or so', () => {
+  test('kits: overseeing changes what is on screen no faster than the plain work pose (about 1.2 a second; each change a redraw in the sextant and desktop tiers), its holds stretched, every frame kept', () => {
     const rand = seeded(137)
     const d = newDirector(0)
     let t = play(d, 0, 8000, rand).t
@@ -2024,8 +2024,48 @@ describe('the fox', () => {
     t = play(d, t, t + 10000, rand).t
     const p = play(d, t, t + 60000, rand)
     const rate = p.shown.length / 60
-    expect(rate).toBeGreaterThan(2.5)
-    expect(rate).toBeLessThan(3.5)
+    expect(rate).toBeGreaterThan(0.9)
+    expect(rate).toBeLessThanOrEqual(1.2)
+    // the plain work pose, measured the same way
+    const w = newDirector(0)
+    let u = play(w, 0, 8000, rand).t
+    trigger(w, 'prompt', u)
+    trigger(w, 'turn', u)
+    u = play(w, u, u + 10000, rand).t
+    expect(rate).toBeLessThanOrEqual(play(w, u, u + 120000, rand).shown.length / 120 + 0.05)
+    // every frame of the art's loop is still drawn
+    const keys = new Set(p.shown.map(s => s.key))
+    for (const st of momentSteps('oversee3')) expect(keys.has(stepKey(st))).toBe(true)
+  })
+
+  test('napping: only reminded wakes him (the stretch, then the "!"); letGo and linked arriving in the nap are dropped, not kept for when he wakes', () => {
+    const rand = seeded(139)
+    const d = newDirector(0)
+    let t = play(d, 0, 200000, rand).t
+    expect(d.mode).toBe('nap')
+    expect(trigger(d, 'letGo', t)).toBe(false)
+    expect(trigger(d, 'linked', t + 100)).toBe(false)
+    expect(d.pending).toBeNull()
+    let p = play(d, t, t + 20000, rand)
+    expect(p.shown.some(s => s.moment === 'letGo' || s.moment === 'linked')).toBe(false)
+    expect(d.mode).toBe('nap')
+    t = p.t
+    // woken by a prompt a few seconds later: nothing of them plays then either
+    trigger(d, 'prompt', t)
+    p = play(d, t, t + 10000, rand)
+    expect(p.shown.some(s => s.moment === 'letGo' || s.moment === 'linked')).toBe(false)
+    trigger(d, 'turnEnd', p.t)
+    t = play(d, p.t, p.t + 200000, rand).t
+    expect(d.mode).toBe('nap')
+    expect(trigger(d, 'reminded', t)).toBe(true)
+    p = play(d, t, t + 6000, rand)
+    expect(momentsOf(p.shown).slice(0, 2)).toEqual(['napOut', 'reminded'])
+    // a letGo queued while he settles into the nap (lieNapIn holds the stage) is dropped once he is asleep
+    const e = newDirector(0)
+    let u = play(e, 0, 119000, rand).t
+    while (e.mode !== 'nap') u = play(e, u, u + 200, rand).t
+    expect(trigger(e, 'letGo', u)).toBe(false)
+    expect(e.pending).toBeNull()
   })
 
   test('reminded, linked, letGo: each plays at once from sitting or at work (and back to work after); from lying he gets up first; a dream drops it', () => {

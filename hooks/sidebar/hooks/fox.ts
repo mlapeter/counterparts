@@ -155,7 +155,8 @@ export const WORK = {
 } as const
 
 export function momentSteps(name: string): Step[] {
-  return (WORK_MOMENTS[name] ?? MOMENTS[name] ?? []).map(([frame, ms, ...fx]) => ({ frame, ms, fx, moment: name }))
+  const k = name.startsWith('oversee') ? KITS.overseeStretch : 1
+  return (WORK_MOMENTS[name] ?? MOMENTS[name] ?? []).map(([frame, ms, ...fx]) => ({ frame, ms: Math.round(ms * k), fx, moment: name }))
 }
 
 /** A frame and its effects, as one key: what is on screen. */
@@ -239,6 +240,8 @@ export type Director = {
    * None outside work (a dream, sitting): kits shown again after one hop in again.
    */
   kits: number
+  /** Where in the oversee loop the next plan picks up: it is planned a few steps at a time, so an expiry is seen soon. */
+  overseeAt: number
   /** A mechanism moment heard while another moment held the stage: it plays when that ends, unless MECH.staleMs old by then. */
   pending: { moment: MechMoment; at: number } | null
   /** When each mechanism moment last began (MECH.cooldownMs), and when any last began (MECH.burstMs). */
@@ -257,7 +260,15 @@ const STILL_WORK: Step = { frame: 'perk', ms: 0, fx: [], moment: 'work' }
  * turn alone, no agents, keeps the plain work face. The kits exist only inside these moments (prebuilt PNGs), so a
  * moment of another kind (a save, something coming to mind) shows him without them and then he oversees again.
  */
-export const KITS = { max: 3 } as const
+export const KITS = {
+  max: 3,
+  /**
+   * The oversee loops' holds, stretched (coordinator, 12-01): the art's 320 ms steps changed the picture about three
+   * times a second, each a full redraw in the sextant and desktop tiers, for as long as agents run (many minutes).
+   * Stretched, it changes no faster than the plain work pose (about 1.2 a second); every frame is kept.
+   */
+  overseeStretch: 2.7,
+} as const
 
 /** The memory mechanisms' moments, heard on the status poll (`feed.ts#mechMoments`). */
 export type MechMoment = 'reminded' | 'linked' | 'letGo'
@@ -269,7 +280,7 @@ export type MechMoment = 'reminded' | 'linked' | 'letGo'
  * stage (hello, a dream, a save, a get-up, the kits hopping) waits for it in one slot (a higher rank replaces a
  * lower), and is dropped if it would start more than `staleMs` after it was heard. `cooldownMs`: letGo and linked
  * fire tens of times a day (Mike's counts, 2026-12-01: forgetting 91, association 52, prospective 7), so each plays
- * at most once in that long; reminded has none.
+ * at most once in that long; reminded has none. Napping, only reminded wakes him: letGo and linked are dropped.
  */
 export const MECH = {
   rank: { reminded: 3, linked: 2, letGo: 1 } as Readonly<Record<MechMoment, number>>,
@@ -289,6 +300,9 @@ export function topMech(ms: readonly MechMoment[]): MechMoment | null {
   for (const m of ms) if (best === null || MECH.rank[m] > MECH.rank[best]) best = m
   return best
 }
+
+/** Steps of the oversee loop planned at once. */
+const OVERSEE_CHUNK = 3
 
 const KIT_MOMENT = /^(oversee|kitIn|kitBack)[1-3]$/
 const isKitMoment = (m: string): boolean => KIT_MOMENT.test(m)
@@ -311,7 +325,7 @@ function stageHeld(d: Director, now: number): boolean {
 }
 
 export function newDirector(now: number): Director {
-  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), quietAgents: new Set(), workSince: now, workEndAt: -Infinity, contentAt: -Infinity, kits: 0, pending: null, mechAt: {}, mechLast: -Infinity }
+  return { mode: 'idle', queue: [], cur: STILL, until: now, stepEnd: now, turn: 'none', turnAt: -Infinity, endAt: -Infinity, idleSince: now, napSince: 0, dreamSince: 0, fresh: true, busy: 0, busySince: 0, noteAt: -Infinity, saveAt: -Infinity, agents: new Map(), quietAgents: new Set(), workSince: now, workEndAt: -Infinity, contentAt: -Infinity, kits: 0, overseeAt: 0, pending: null, mechAt: {}, mechLast: -Infinity }
 }
 
 /** How many agents run now: what the kits count. */
@@ -463,7 +477,7 @@ function plan(d: Director, now: number, rand: () => number): void {
   if (d.pending !== null && d.mode !== 'dream') {
     const p = d.pending
     d.pending = null
-    if (now - p.at <= MECH.staleMs) {
+    if (now - p.at <= MECH.staleMs && (d.mode !== 'nap' || p.moment === 'reminded')) {
       d.queue.push(...mechSteps(d, p.moment, now))
       return
     }
@@ -507,11 +521,17 @@ function plan(d: Director, now: number, rand: () => number): void {
     // The kits: hop in or back to the running count, then oversee them; none, the plain work face.
     const hops = kitSteps(d)
     if (hops.length > 0) {
+      d.overseeAt = 0
       d.queue.push(...hops)
       return
     }
     if (d.kits > 0) {
-      d.queue.push(...momentSteps(`oversee${String(d.kits)}`))
+      // A few steps of the loop at a time (its holds are stretched: a whole loop is about 14 s), so an agent or a turn
+      // gone quiet is noticed within seconds, as with the plain work pose's holds.
+      const loop = momentSteps(`oversee${String(d.kits)}`)
+      const i = d.overseeAt % loop.length
+      d.queue.push(...loop.slice(i, i + OVERSEE_CHUNK))
+      d.overseeAt = i + OVERSEE_CHUNK >= loop.length ? 0 : i + OVERSEE_CHUNK
       return
     }
     holdThen(d, STILL_WORK, pick(rand, WORK.weights, 'workWag'), now, Infinity, WORK.holdMs, rand)
@@ -728,6 +748,8 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
   // A memory mechanism's moment (the status poll): once a burst, letGo and linked at most once a cooldown; one
   // heard while something holds the stage waits for it (MECH).
   if (isMechMoment(ev)) {
+    // Asleep (or settling into the nap), only a reminder wakes him; the rest are dropped, not kept for later.
+    if (d.mode === 'nap' && ev !== 'reminded') return false
     if (MECH.cooled.includes(ev) && now - (d.mechAt[ev] ?? -Infinity) < MECH.cooldownMs) return false
     if (d.pending !== null) {
       if (MECH.rank[ev] > MECH.rank[d.pending.moment]) d.pending = { moment: ev, at: now }
