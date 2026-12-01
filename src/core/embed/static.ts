@@ -52,7 +52,7 @@
  * provide. No `Bun.file`.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { endianness } from "node:os";
 import { dirname, join } from "node:path";
@@ -148,6 +148,13 @@ export interface StaticModelOptions {
   readonly dim?: number;
   /** Token cap; see `DEFAULT_MAX_TOKENS`. */
   readonly maxTokens?: number;
+  /**
+   * A file that remembers the two sha256s and the median token length, keyed
+   * by the files' identity on disk (L1 step 1, 2026-12-01): see
+   * `IdentityEntry`. Absent: hash at every load, as before. Never written into
+   * a directory that does not already exist.
+   */
+  readonly identityCache?: string;
 }
 
 /** A loaded table. Everything a caller needs, and one method that matters. */
@@ -163,7 +170,11 @@ export interface StaticModel {
   readonly model: string;
   /** For people: the package's `counterparts.model`, else `model`. Never compared. */
   readonly label: string;
-  /** sha256 of `model.safetensors` and `vocab.txt`, hex. Computed at every load (~10 ms for 30 MB). */
+  /**
+   * sha256 of `model.safetensors` and `vocab.txt`, hex. Computed at a load (~10 ms
+   * for 30 MB), or read from `identityCache` when both files are the very files
+   * it hashed.
+   */
   readonly sha256: { readonly model: string; readonly vocab: string };
   /** The OUTPUT width (after any slice). */
   readonly dim: number;
@@ -508,6 +519,78 @@ function medianTokenLength(tokens: readonly string[]): number {
   return Math.max(1, Math.trunc(median));
 }
 
+/**
+ * THE IDENTITY CHECK, REMEMBERED (L1 step 1, 2026-12-01). Hashing both files
+ * and finding the median token length cost ~20 ms of every hook, for an answer
+ * that changes only when the files do. The key is each file's identity on disk:
+ * its real path, device, inode, size, mtime and ctime. A file replaced by a
+ * rename gets a new inode; one rewritten in place gets a new ctime, which no
+ * tool can set back. Size and mtime alone would not do: npm extracts every file
+ * with the same fixed mtime, and two tables of one shape have one size.
+ *
+ * The file holds a few entries (one per weights directory loaded), is rewritten
+ * only when an entry is new — never on a load that found its entry — and
+ * anything unreadable in it is a miss, never an error. A package.json that
+ * declares a sha256 is still read at every load and checked against the
+ * remembered hash; when they disagree the entry is not trusted and the bytes
+ * are hashed again before anything is decided.
+ */
+interface IdentityEntry {
+  readonly key: string;
+  readonly model: string;
+  readonly vocab: string;
+  readonly median: number;
+}
+
+const IDENTITY_CACHE_ENTRIES = 4;
+const HEX64 = /^[0-9a-f]{64}$/;
+
+function fileKey(path: string): string | null {
+  try {
+    const st = statSync(path, { bigint: true });
+    return [realpathSync(path), st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join("|");
+  } catch {
+    return null;
+  }
+}
+
+function isIdentityEntry(e: unknown): e is IdentityEntry {
+  if (e === null || typeof e !== "object") return false;
+  const r = e as Record<string, unknown>;
+  return (
+    typeof r["key"] === "string" &&
+    typeof r["model"] === "string" &&
+    HEX64.test(r["model"]) &&
+    typeof r["vocab"] === "string" &&
+    HEX64.test(r["vocab"]) &&
+    typeof r["median"] === "number" &&
+    Number.isInteger(r["median"]) &&
+    r["median"] >= 1
+  );
+}
+
+function readIdentityCache(path: string): IdentityEntry[] {
+  try {
+    if (!existsSync(path)) return [];
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { entries?: unknown };
+    return Array.isArray(parsed.entries) ? parsed.entries.filter(isIdentityEntry) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeIdentityCache(path: string, entry: IdentityEntry, prior: readonly IdentityEntry[]): void {
+  try {
+    if (!existsSync(dirname(path))) return;
+    const entries = [entry, ...prior.filter((e) => e.key !== entry.key)].slice(0, IDENTITY_CACHE_ENTRIES);
+    const tmp = `${path}.${String(process.pid)}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify({ entries })}\n`, { mode: 0o600 });
+    renameSync(tmp, path);
+  } catch {
+    /* a cache that cannot be written is a cache that is not used */
+  }
+}
+
 export function loadStaticModel(opts: StaticModelOptions): StaticModel {
   const t0 = performance.now();
   // Named, where CONTRACT G2 used to say "in a comment": safetensors is
@@ -518,14 +601,33 @@ export function loadStaticModel(opts: StaticModelOptions): StaticModel {
   if (!existsSync(modelPath)) throw new StaticEmbedderError("MISSING_FILE", { file: MODEL_FILE });
   if (!existsSync(vocabPath)) throw new StaticEmbedderError("MISSING_FILE", { file: VOCAB_FILE });
 
+  // The files' identity on disk, asked before and after the read: a file that
+  // changed while it was read is neither trusted from the cache nor recorded.
+  const cachePath = opts.identityCache;
+  const identityNow = (): string | null => {
+    const m = fileKey(modelPath);
+    const v = fileKey(vocabPath);
+    return m === null || v === null ? null : `${m}#${v}`;
+  };
+  const keyBefore = cachePath === undefined ? null : identityNow();
   const modelBytes = readFileSync(modelPath);
   const vocabBytes = readFileSync(vocabPath);
+  const key = keyBefore !== null && keyBefore === identityNow() ? keyBefore : null;
+  const claims = packageClaims(opts.dir);
   // IDENTITY FROM CONTENT (review of #190, MAJOR 5). Both files: a changed
   // vocabulary changes every token id, so it is as much the table as the
   // matrix is. Checked against whatever the directory's package.json DECLARES,
-  // before a byte of the table is used.
-  const sha = { model: sha256Hex(modelBytes), vocab: sha256Hex(vocabBytes) };
-  const claims = packageClaims(opts.dir);
+  // before a byte of the table is used. Remembered by the files' identity on
+  // disk (`IdentityEntry`): a remembered pair a declaration disagrees with is
+  // not trusted, and the bytes are hashed again.
+  const prior = cachePath === undefined || key === null ? [] : readIdentityCache(cachePath);
+  const hit = key === null ? undefined : prior.find((e) => e.key === key);
+  const declares = (file: string, hex: string): boolean => claims.sha256[file] === undefined || claims.sha256[file] === hex;
+  const cached = hit !== undefined && declares(MODEL_FILE, hit.model) && declares(VOCAB_FILE, hit.vocab) ? hit : undefined;
+  const sha =
+    cached !== undefined
+      ? { model: cached.model, vocab: cached.vocab }
+      : { model: sha256Hex(modelBytes), vocab: sha256Hex(vocabBytes) };
   for (const [file, got] of [
     [MODEL_FILE, sha.model],
     [VOCAB_FILE, sha.vocab],
@@ -558,7 +660,13 @@ export function loadStaticModel(opts: StaticModelOptions): StaticModel {
     throw new StaticEmbedderError("BAD_DIM", { dim, width: table.width });
   }
   const maxTokens = opts.maxTokens ?? DEFAULT_MAX_TOKENS;
-  const maxChars = maxTokens * medianTokenLength(tokens);
+  const median = cached?.median ?? medianTokenLength(tokens);
+  const maxChars = maxTokens * median;
+  // Recorded once, by the load that had to hash: only after every check above
+  // passed, so a table that would be refused is never remembered.
+  if (cachePath !== undefined && key !== null && cached === undefined) {
+    writeIdentityCache(cachePath, { key, model: sha.model, vocab: sha.vocab, median }, prior);
+  }
   const model =
     KNOWN_TABLES.get(`${sha.model}:${sha.vocab}`) ?? `static-${sha256Hex(`${sha.model}:${sha.vocab}`).slice(0, 12)}`;
   const label = opts.label ?? claims.label ?? model;

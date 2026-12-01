@@ -19,6 +19,8 @@
 import { StaticEmbedderError, loadStaticModel, resolveStaticWeights } from "../../core/embed/static.js";
 import type { StaticModel } from "../../core/embed/static.js";
 import type { Embedder, EmbedderIdentity } from "../../core/store/index.js";
+import { join } from "node:path";
+
 import { hashText } from "../../core/store/index.js";
 
 import type { AdapterConfig, EmbedderKind } from "../config.js";
@@ -107,8 +109,22 @@ export function openEmbedder(config: AdapterConfig, opts: StaticEmbedderOptions 
   // An instrument computes no vectors (docs/observer-mode.md, scar E7): an
   // observer's store takes no embedder at all.
   if (config.observer === true) return null;
-  return openStaticEmbedder(opts);
+  // The identity check, remembered beside box 3 (L1 step 1): only where the
+  // configuration names the data directory, and only once `cache/` exists.
+  const identityCache =
+    opts.identityCache !== undefined || config.dataDir === undefined
+      ? opts.identityCache
+      : join(config.dataDir, "cache", EMBEDDER_IDENTITY_FILE);
+  return openStaticEmbedder({ ...opts, ...(identityCache === undefined ? {} : { identityCache }) });
 }
+
+/**
+ * `<dataDir>/cache/embedder-identity.json`: the static table's two sha256s and
+ * median token length, keyed by the files' identity on disk
+ * (`core/embed/static.ts#IdentityEntry`). Box 3: rebuildable, never backed up;
+ * deleting it costs one hash at the next load.
+ */
+export const EMBEDDER_IDENTITY_FILE = "embedder-identity.json";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // The static tier
@@ -120,6 +136,8 @@ export interface StaticEmbedderOptions {
   /** The environment the weights directory is resolved from. Defaults to `process.env`. */
   env?: Record<string, string | undefined>;
   onEvent?: EmitFn;
+  /** Where the identity check is remembered (`StaticModelOptions.identityCache`). Absent: hashed at every load. */
+  identityCache?: string;
 }
 
 /**
@@ -237,7 +255,7 @@ export function openStaticEmbedder(opts: StaticEmbedderOptions = {}): LiveEmbedd
     return unavailableStaticEmbedder("NO_WEIGHTS");
   }
   try {
-    const model = loadStaticModel({ dir: found.dir });
+    const model = loadStaticModel({ dir: found.dir, ...(opts.identityCache === undefined ? {} : { identityCache: opts.identityCache }) });
     emit("embed.static.loaded", {
       model: model.model,
       dim: model.dim,
