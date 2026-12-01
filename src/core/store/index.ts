@@ -61,7 +61,7 @@ import type { TraitInput, TraitRead, TraitRow, TraitSource } from "./traits.js";
 import { PARTIAL_RETURN_SOURCES, USE_TIER_WEIGHT, creditReturn, creditUse, partialSourceOf, sal } from "../physics/index.js";
 import type { CreditOutcome, ReturnOutcome, UseTier } from "../physics/index.js";
 import type { Db, Statement, WalFold } from "./db.js";
-import { foldWal, isLocked, wroteOn } from "./db.js";
+import { BUSY_TIMEOUT_MS, foldWal, isLocked, wroteOn } from "./db.js";
 import { StoreError } from "./errors.js";
 import { isObserver } from "../observer.js";
 import { isReaderHostRow } from "../reader-note.js";
@@ -159,6 +159,7 @@ import {
   cacheVacuumDue,
   cacheVacuumState,
   vacuumCacheNow,
+  recordCacheVacuum,
   heldEmbedder,
   openCache,
   postingsCovered,
@@ -529,6 +530,8 @@ export interface CacheVacuumReport {
   readonly bytesAfter?: number;
   /** The fold after it could not finish (a reader held the log); the next writer's close does. */
   readonly foldBusy?: boolean;
+  /** False when the VACUUM landed and its mark did not: the next run does it again. */
+  readonly marked?: boolean;
   readonly code?: string;
 }
 
@@ -6112,14 +6115,32 @@ export class Store {
     }
     const started = performance.now();
     try {
-      vacuumCacheNow(this.cache, today);
+      // NO WAIT FOR THE LOCK: a hook mid-write is busy for milliseconds, and a
+      // worker that queued behind it would then hold the lock ~0.8 s while the
+      // next hook's write waited on it. A busy cache is the next run's.
+      this.cache.exec("PRAGMA busy_timeout = 0");
+      vacuumCacheNow(this.cache);
     } catch (err) {
       return { reason: isLocked(err) ? "busy" : "failed", ms: Math.round(performance.now() - started), code: errorCode(err), drift: state.drift };
+    } finally {
+      try {
+        this.cache.exec(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)}`);
+      } catch {
+        /* a closed handle has no timeout to restore */
+      }
+    }
+    // The mark with the ordinary wait: a VACUUM that landed is not undone by a
+    // mark that could not be written, only done again by the next run.
+    let marked = true;
+    try {
+      recordCacheVacuum(this.cache, today);
+    } catch {
+      marked = false;
     }
     const fold = foldWal(this.cache);
     const ms = Math.round(performance.now() - started);
     const after = fileSize(this.cache.path);
-    this.emit("cache.vacuum", undefined, { ms, drift: state.drift, before, after, foldBusy: fold.busy });
+    this.emit("cache.vacuum", undefined, { ms, drift: state.drift, before, after, foldBusy: fold.busy, marked });
     return {
       reason: "vacuumed",
       ms,
@@ -6127,6 +6148,7 @@ export class Store {
       ...(before === null ? {} : { bytesBefore: before }),
       ...(after === null ? {} : { bytesAfter: after }),
       foldBusy: fold.busy,
+      ...(marked ? {} : { marked: false }),
     };
   }
 

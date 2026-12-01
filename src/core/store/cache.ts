@@ -240,14 +240,17 @@ export function cacheVacuumDue(state: CacheVacuumState, today: string): boolean 
 }
 
 /**
- * VACUUM the cache, then record today and the new mark (after it: a VACUUM may
- * renumber rowids). Throws what SQLite throws: a writer that holds the lock past
+ * VACUUM the cache. Throws what SQLite throws: a writer that holds the lock past
  * the busy timeout (`SQLITE_BUSY`), a full disk (`SQLITE_FULL`), a statement
  * still open on this handle. The caller (`Store#vacuumCache`) turns each into a
  * named skip; a failed VACUUM leaves the file as it was.
  */
-export function vacuumCacheNow(db: Db, today: string): void {
+export function vacuumCacheNow(db: Db): void {
   db.exec("VACUUM");
+}
+
+/** Record today and the new mark, AFTER the VACUUM: it may renumber rowids. */
+export function recordCacheVacuum(db: Db, today: string): void {
   const mark = db.get<{ m: number | null }>("SELECT MAX(rowid) AS m FROM embeddings")?.m ?? 0;
   db.transaction(() => {
     db.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", CACHE_VACUUM_DAY_META_KEY, today);

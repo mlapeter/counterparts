@@ -1917,6 +1917,8 @@ describe("observer mode is enforced at the store seam", () => {
     pruneDeadIndex: [],
     restemIndex: [],
     coverPostingsIndex: [],
+    buildReadIndexes: [],
+    vacuumCache: ["2026-08-26"],
     embedOne: ["mem_0"],
     // v8 (2026-09-26, dreaming + consolidation).
     replayReturn: ["mem_000000000000", 1, "drm_x"],
