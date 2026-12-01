@@ -39,6 +39,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 |---|---|---|---|
 | The night writers' item shapes back (S1): `self_page.setDown`/`claims`, `reflect.page` and the night fields no prompt names the keys of publish each entry's shape again; every night list is counted (`night.lists`) and one the door can't read is said back | 2026-11-30 (#879) | about a week of nights after the release carrying it: `night.lists` received vs accepted per field, `setDown` reaching the engine on N of N page writes, writer `claimsCited` non-zero, a practice-to-skill move when the writer says so | [below](#the-night-writers-item-shapes-s1) |
 | The footnote header, OQ4 step 2: "Quietly available (may be relevant; expand an id with recall before citing one):" in place of "(ignorable; …)", a two-week measured experiment | 2026-11-30 (#878) | ~2026-12-14, after the release carrying it has run a week+: `probe-oq4`'s by-arm table (expand rate, footnote hit rate, footnote rating mix, old vs new) | [below](#the-footnote-header-oq4-step-2) |
+| LT3-D, hold back what keeps not helping: on Mike's store, in about half the sessions (arm `lt3d-demote`), a memory rated 0-1 as a footnote in 2+ earlier sessions and never 2-3 is held back from the quiet tier for up to 7 lived days; owner rulings and preferences exempt; logged in both arms | 2026-12-01 (#886) | one week after the release carrying it: `probe-oq4`'s "LT3-D hold by arm" table (0/1/2/3 footnote mix by arm, footnotes per turn, the control arm's held picks and their ratings), the `counterparts mechanisms` LT3-D line | [below](#lt3-d-hold-back-what-keeps-not-helping) |
 | Noticing at a Stop (noticing v1, PR #864): after letters, pages or documents read, or a letter or post sent, with no `remember` after them, an attended Stop adds one counts-only line pointing at `remember` | 0.4.0, 11-26 (#864) | ~5 days of use after the install: the Noticing line in `counterparts mechanisms` | [below](#noticing-at-a-stop-noticing-v1) |
 | The night's page writers (PR #824): a line still ahead whose day has come says what became of it where a memory tells, or is set down (`AHEAD_PASSED_RULE`); a host's `PAGE_ROOM_BYTES` is the room the writers are told; after an empty yesterday, day's end is about the last day lived that no night closed, at most 7 days back (`NIGHT_LOOKBACK_DAYS`) | 0.4.0, 11-26 (#824, merged 11-13) | ~2026-11-18 on the live store: "ahead" lines after the thing happened, past-tense story lines unchurned, and a night after a skipped day about the day before the gap | [below](#the-nights-page-writers-pr-824) |
 | The wake as its reader read it (WK3): "shown earlier" only for a telling in this session's context, else the items by title and id (up to 5); the night's own line drops sentences the page or day's end already tell, and is a clause the second morning running; overdue is its own count with its oldest date; a handoff whose lead waits on the owner with nothing since sinks, and one past a week nothing refers to isn't listed; Elsewhere lines say when and what; "Last said" quotes a whole first sentence; "under way" never over a journaled dream; the head names the session | 0.3.53, 11-09 (WK3, #792) | ~7 lived days after install (dated reminder set at merge): a week of wakes read by a fresh session against the brief's six points (`~/counterparts-notes/2026-11-09-briefs/WK3-wake-feedback.md`), and the delivered size against ~8.6 KB | [below](#the-wake-as-its-reader-read-it-wk3) |
@@ -216,6 +217,53 @@ when read and keep / reverse is decided.
 **How to revert:** in `render.ts`, set `FRAMING.footnoteHeader` back to `FOOTNOTE_HEADER_STEP_1`. Either way, delete
 the `oq4-header` entry in `recall/arms.ts#ARMS` and its branch in `recall/index.ts` (the test fails 14 days past the
 end date until that is done).
+
+## LT3-D: hold back what keeps not helping
+
+2026-12-01, Mike's "yes buld it as experiment" (the LT3 brief, 05:39 section), an experiment on his store only
+(`recall/demote.ts`). Evidence: memories with 2+ earlier ratings, none 2-3, were 8% useful when shown again (n=675,
+the LT3 second read's concern 10), against about 24% for footnotes overall. Habituation covers only the ones rated 0
+twice; the larger group rated 1 again and again was not covered.
+
+**The rule.** On an ambient turn, a memory rated 0 or 1 in the `footnotes` lane in 2+ distinct earlier sessions
+(not this one), with no 2-3 rating in any lane inside the last 14 lived days, and whose newest such rating is under
+7 lived days old, is eligible. Owner rulings and standing preferences are exempt (`demote.ts#ownerPreference`:
+`said_by` owner, or `about` owner or us). The loud tier and deliberate `recall` are untouched.
+
+**The arms.** `lt3d-demote` in `recall/arms.ts`, 2026-12-01 to 2026-12-21, on a store with `"sessionArms": true`.
+Old = shown as today; new = held back (verdict `held`; its quiet slot goes to the next candidate). Both arms write
+`lt3d: {held, exempt}` on the decision row, so the control arm shows how held memories were rated when shown. Unlike
+OQ4, a turn with no arm for it (not opted in, or past the end date) runs today's path. Its hash is independent of
+OQ4's, so about a quarter of sessions fall in each pairing, and every row carries both arms: the read can
+cross-tabulate, but a week's cells are thin, so read each change by its own arm first.
+
+**Size, on a 12-01 copy of the store (lived days 41-71 of ratings).** Without the exemption, 172 memories were
+eligible on lived day 71 (508 at some point in the month); 91 of the 172 were said by the owner. The exemption takes
+106 of them, leaving 66 held. Footnote ratings given while a memory would have been eligible: 285, 13% useful;
+those the exemption leaves eligible: 83, 16% useful. The control arm will see roughly half of that in a week, so the
+held picks' ratings are a small n: read them as a check that nothing useful is being lost, not as a measurement.
+
+**Check, one week after the release carrying it.**
+- `counterparts probe-oq4`, the "LT3-D hold by arm" table: per arm, sessions, turns, footnotes per turn, the footnote
+  0/1/2/3 mix, held picks (distinct per session), and in the control arm the held picks' own ratings (unrated
+  counted apart). `counterparts mechanisms` prints the week's counters in one line.
+- The question: does the hold arm's footnote mix move toward 2-3 (fewer 0-1s per turn) without the control arm's held
+  picks showing a 2-3 share near the overall ~24%? A control-arm held pick rated 3 is worth reading by hand.
+- Check that no owner preference was held: every `lt3d.held` id should fail `ownerPreference`; spot-read a few held
+  titles for a preference the marker missed (one `said_by` null, `about` work, for example).
+- Note what the week can't show: whether a held memory is missed later (its lapse is 7 days, so few lapse and come
+  back inside the week), and anything on the rows rolled up after 30 lived days.
+
+**What would change it.** Stop if the control arm's held picks run near the overall useful rate (the 8% doesn't hold
+on fresh data), if Mike or a session notices a preference gone missing, or if the hold arm's useful share drops. Keep
+and widen if the hold arm shows fewer 0-1 footnotes per turn and the held picks' ratings in control stay near 8-16%
+useful. Mike's call on H14 (whether owner rulings are exempt from habituation too) is separate. Settles when read and
+keep / stop is decided.
+
+**How to revert:** `recall/tunables.ts` `LT3D_HOLD: false` (no hold, nothing logged), or remove `"sessionArms"`
+from the host configuration (stops every arm, OQ4's too). Either way, delete the `lt3d-demote` entry in
+`recall/arms.ts#ARMS` with its branch in `recall/index.ts` and the `demote.ts` module if it stops (the arms test
+fails 14 days past the end date until the entry is gone).
 
 ## Noticing at a Stop (noticing v1)
 

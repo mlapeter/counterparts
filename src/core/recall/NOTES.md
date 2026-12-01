@@ -2117,3 +2117,33 @@ independently. No calendar holds: two changes can ship in one release and still 
 First arm: `oq4-header` (old = `FOOTNOTE_HEADER_STEP_1`, new = `FOOTNOTE_HEADER_STEP_2`, 2026-11-30 to
 2026-12-14). The header reaches `render()` as `RenderInput.footnoteHeader`, so the sentinel's byte count is of
 the header actually rendered.
+
+## 2026-12-01 — LT3-D: hold back what keeps not helping (owner-approved, an experiment on his store)
+
+`demote.ts`. Mike's "yes buld it as experiment" on the LT3 brief's 05:39 section; the read is in
+`docs/CHECK-AFTER.md`, "LT3-D".
+
+- **An arm whose "new" is not a default.** OQ4's "new" is the shipped path, so `armOf` returns "new" when a turn
+  has no arms. Here "new" is the experiment, so `index.ts` reads `turn.arms.arms["lt3d-demote"]` directly: no arm
+  (a store not opted in, a deliberate ask, past the end date) is today's path with nothing written. A later armed
+  change whose "new" is the experiment should do the same, never `armOf`.
+- **Where the hold sits.** In the gate, after admission and before lateral inhibition, so `held` means "the quiet
+  tier would have taken it" and a held memory neither takes a slot nor hides a near-duplicate of itself. A
+  loud-eligible memory the loud slots left over is reached where it falls to the quiet tier; the loud tier itself is
+  untouched. Quiet pointers and see-also are closed too (`SeeAlsoInput.held`), or the hold would leak through them.
+- **Logged at the same point in both arms.** `GateResult.held` is filled before the hold acts, so the control arm
+  logs exactly what the treatment arm holds. The control arm then shows it once and the session's dedup stops it;
+  the treatment arm never shows it, so it is reached (and logged) again each turn. The read counts distinct
+  session+memory for that reason.
+- **Eligibility from footnote ratings only** (the second read's fix): a loud, pointer, asked, opened or beliefs
+  rating never qualifies a memory, but a 2-3 in any of them clears it. The turn's own session never counts toward
+  the two (a session can rate mid-way). The note is habituation's pattern under its own key, so habituation's note
+  keeps its shape; the prompt path writes it when it had to rebuild, and `rateShown` refreshes it only when one
+  exists, so a store that never ran the arm pays nothing.
+- **The exemption has no clean marker.** There is no ruling or preference kind, meta key or flag, and `protected`
+  is 0 on every memory the hold would reach. `ownerPreference` errs toward exempting: `said_by` owner (any
+  `about`), or `about` owner or us (anyone said it). On the 12-01 copy it takes 106 of 172 eligible memories;
+  titles of the 66 left are mostly the counterpart's own work notes. LT3-P is to read the same function.
+- **The lapse is a safety promise.** Re-shown, rated-badly memories don't recover with time in the replay (13%,
+  13%, 8% useful by days since the last rating), so 7 lived days is the longest a memory waits for a re-test, not
+  a fitted number. On the copy, 7 and 14 held nearly the same set (172 and 180).
