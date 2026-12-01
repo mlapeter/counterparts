@@ -955,3 +955,10 @@ rescans; nothing moved, no rescan).
 `list({type:"schema"})`: the same ids in the same order, through a partial index of the ~1,200 schema rows rather
 than the primary key's walk of all 14k (12 ms warm, ~280 ms on a cold file). A store without the index (an observer,
 a store the worker has not reached) walks as before. The 1,200 `row()` reads after it are unchanged (~9 ms warm).
+
+**2026-12-01 — `load` reads the schema rows in one select (L1 cold open).** `load` iterates
+`store/walk-seam.ts#schemaRowsWalking` (the eleven columns `take` reads, in id order, through `memories_schema`)
+instead of `schemaIds()` plus a `row(id)` per id: 73 ms of a cold open's SQL and 12 ms warm went to the per-row
+statement's feelings and meta subqueries, which `take` never read. The `changeMark` is still taken before the read;
+the denied, tombstoned and walked bookkeeping is unchanged; `take` is typed on the narrow row. Equivalence against the
+old loop: `test/store-cold-open.test.ts`; store NOTES has the numbers.

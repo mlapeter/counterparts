@@ -2609,3 +2609,43 @@ after box 2 committed (the reviewer saw a supersede throw after ~10.6 s, the old
 `pruneDeadIndex` stays direct (the worker's own). An id that fails is counted, left on the list, and the rest go on.
 A `busy` VACUUM takes back its attempt day (with no wait), so the next run tries. `too-large` no longer counts as a
 failed day and `doctor` is silent on it: nothing the owner can do about it.
+
+## 2026-12-01 — the cold open: schema lists on `memories_schema`, `Schemas.load` in one read (L1 cold open)
+
+No version moves, no new index. Evidence: `~/counterparts-notes/2026-12-01-l1-step3-floor.md` §4 (a cold open of
+Mike's 14k-row store was 216 ms, ~190 of it page reads: two access patterns pulled ~30 MB of `memories` into the page
+cache to answer questions about ~1,200 rows).
+
+- **`list()` for schema rows** (`reads-memories.ts#listSql`). Bound, `list({type:'schema', kind:'self',
+  archived:false})` planned `SEARCH memories USING INDEX memories_kind (kind=? AND archived=?)` and checked `type` on
+  every `kind='self'` row (2,618, most of them memories): 110 ms cold for 6 ids, at `findIdentityCore` and three more
+  times in the prompt hook (`kind:'place'` too). With the type a literal and `+kind`/`+archived` it is `SCAN memories
+  USING INDEX memories_schema`, in id order with no sort, over rows `Schemas.load` just read. Both `+` are needed: with
+  `+kind` alone the planner takes `memories_birth (archived=?)`. Only for filters on `kind`/`archived` (the shapes
+  measured); anything else keeps `memoryWhere`'s SQL.
+- **Gated on the index.** Without `memories_schema` the hinted form is a primary-key walk of every row (297 ms cold, 14
+  warm, against 121/3 bound), so `list` asks `sqlite_master` once per `Store` (`hasSchemaIndex`, a `WeakMap` beside
+  `birthRouteSeen`) and keeps today's SQL exactly when it is missing. `buildReadIndexes` forgets the answer. A stale
+  answer either way is slower, never different: the two forms return the same ids in the same order. A long-lived
+  server opened before the worker built the index keeps the bound form until it reopens.
+- **`Schemas.load`** reads `walk-seam.ts#schemaRowsWalking`: the eleven columns `take` reads (typed
+  `SchemaWalkRow`, a `Pick` of `MemoryRow`, so reading another field fails to compile), `WHERE type = 'schema' ORDER
+  BY id`, through `memories_schema` when present. It replaced `schemaIds()` plus 1,209 `row(id)`, each with four
+  `feelings` subqueries and two `meta` reads `take` never used (73 ms cold / 12 warm of SQL). It lives in the walk
+  seam, not on `Store`, because its rows carry bodies past the deny-list (`load` skips denied ids itself). `learn`,
+  `adopt` and `catchUp` still use `row()`.
+- **Same answers.** `test/store-cold-open.test.ts`: each narrow row equals `row(id)` on those columns, in `schemaIds()`
+  order, with and without the index; the whole private state `load` builds equals the old loop's (replayed in the
+  test) on a fixture with removed, unexplained-tombstone, faded, archived and superseded rows; list plans and rows with
+  and without the index, and the legacy SQL text when it is missing. `test/node-smoke.ts` checks plans and rows under
+  node:sqlite (Node 22, SQLite 3.51.3; Node 24, 3.53.4) as bun's (3.54.0). On a copy of the live store, master and
+  this build gave the same `Schemas` state (sha of the whole state, 1,206 walked, 752 entities, 19 beliefs) with and
+  without the index, and the same hook output for SessionStart plus 10 prompts, both ways.
+- **What it bought (whole prompt hook, wall, APFS clone per run, A/B interleaved, first round dropped).** With the
+  read indexes (the state the worker leaves), n=16: cold p50 858 → 787 ms, paired −70 (p10 −121 .. p90 −9, faster in
+  15/16); warm 323 → 305, paired −14 (−28 .. +10, 14/16). Without them, n=22: no change outside noise (cold +9, warm
+  −9). The hook's own `process.end` ms *rose* ~70 ms cold: it starts after the open, and the hook's reads now pay
+  for pages the old open had warmed (§4.3's caveat). Wall is the whole process.
+- **Not done here:** the covering partial index (`memories_schema_rows`, the open to ~32 ms cold) waits on a
+  removal-chase test that proves its copy of `body` is scrubbed; moving `refileStrayV10Cores`' `feelings` scan off the
+  open (~4 ms cold).
