@@ -78,6 +78,7 @@ import {
   readRatings,
   planRatedUse,
   refreshHabituation,
+  refreshHold,
   NO_RATED_USE,
   RATED_SAME_TURN_ROWS,
   isBeliefRow,
@@ -4475,6 +4476,8 @@ export class Counterpart {
     }
     // The habituation note, rebuilt from the rows this one now belongs to.
     if (recorded) used = { ...used, habituated: refreshHabituation(this.store, day, this.recall.tunables) };
+    // LT3-D (`recall/demote.ts`): its note too, only on a store that has one.
+    if (recorded) refreshHold(this.store, day, this.recall.tunables);
     this.emit("counterpart.rated", sessionId, {
       day,
       sent: entries.length,

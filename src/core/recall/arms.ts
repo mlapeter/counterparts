@@ -48,6 +48,16 @@ export const ARMS: readonly ArmSpec[] = [
     description:
       "OQ4 footnote header: old = FOOTNOTE_HEADER_STEP_1 (\"ignorable; …\"), new = FOOTNOTE_HEADER_STEP_2 (\"may be relevant; …\"). docs/CHECK-AFTER.md, OQ4 step 2.",
   },
+  {
+    // UNLIKE OQ4: "new" is the experiment, not a shipped default. A turn with
+    // no arm for it (a store not opted in, or past the end) runs today's path
+    // (`index.ts` reads `turn.arms.arms[LT3D_ARM]`, never `armOf`).
+    name: "lt3d-demote",
+    start: "2026-12-01",
+    end: "2026-12-21",
+    description:
+      "LT3-D: old = shown as today (the would-be hold logged), new = a memory rated 0-1 in 2+ earlier sessions and never 2-3 held back from the quiet tier for up to 7 lived days. recall/demote.ts; docs/CHECK-AFTER.md, LT3-D.",
+  },
 ];
 
 /** Arms more than `ARM_GRACE_DAYS` past their end on `today`: overdue for deletion. */

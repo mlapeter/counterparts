@@ -41,6 +41,7 @@ import { buildCues, detectAffect, stripBoilerplate } from "./cues.js";
 import type { Cue } from "./cues.js";
 import { floorUnit, gate } from "./gate.js";
 import { habituatedIds } from "./habituation.js";
+import { LT3D_ARM, heldIds, ownerPreference } from "./demote.js";
 import { planPrime, saveTrain } from "./prime.js";
 import type { PrimeInput, PrimePlan, TrainState } from "./prime.js";
 import type { Background, CandidateVerdict, Verdict } from "./gate.js";
@@ -163,6 +164,7 @@ export * from "./gate.js";
 export * from "./mood.js";
 export * from "./rated.js";
 export * from "./habituation.js";
+export * from "./demote.js";
 export * from "./prime.js";
 export * from "./render.js";
 export * from "./session.js";
@@ -525,6 +527,16 @@ export interface RecallDecision {
    * share is `kept / of`, read live rather than replayed. Counts only.
    */
   readonly journalCandidates: { readonly pool: number; readonly kept: number; readonly of: number };
+  /**
+   * LT3-D (2026-12-01, an experiment, `demote.ts`): on a turn of a session
+   * with an arm for `lt3d-demote`, the memories the hold reached. `held`: the
+   * eligible ones the quiet tier took (arm "new": held back, not shown; arm
+   * "old": shown as ever, unless the render trimmed them — `footnotes` says).
+   * `exempt`: eligible by their ratings, but owner rulings or preferences
+   * (`ownerPreference`), and shown. Absent when the turn has no arm for it, or
+   * both are empty: a store not opted in writes the row it always did.
+   */
+  readonly lt3d?: { readonly held: readonly string[]; readonly exempt: readonly string[] };
   readonly bytes: number;
   readonly budgetBytes: number;
   readonly sentinel: string | null;
@@ -907,6 +919,34 @@ export class Recall {
     // HABITUATION (an experiment, 2026-10-19, light): who was rated 0 in enough
     // recent sessions. Ambient turns only: a deliberate feeling ask is untouched.
     const habituated = turn.feeling === undefined ? habituatedIds(this.store, day, this.tunables) : new Map<string, number>();
+    // LT3-D (2026-12-01, an experiment, `demote.ts`): only a turn whose session
+    // carries an arm for it — never `armOf`, whose default "new" would hold on
+    // every store. Ambient turns only. Owner rulings and preferences are
+    // exempt: never held, logged as `exempt` when shown.
+    const lt3dArm = turn.feeling === undefined && this.tunables.LT3D_HOLD ? turn.arms?.arms[LT3D_ARM] : undefined;
+    const lt3dEligible = lt3dArm === undefined ? null : heldIds(this.store, day, turn.sessionId, this.tunables);
+    const preference = new Map<string, boolean>();
+    const isPreference = (id: string): boolean => {
+      if (!preference.has(id)) {
+        let p = true; // unreadable: err toward exempting
+        try {
+          p = ownerPreference(this.store.row(id));
+        } catch {
+          p = true;
+        }
+        preference.set(id, p);
+      }
+      return preference.get(id) ?? true;
+    };
+    const lt3dHold = new Set<string>();
+    const lt3dExempt = new Set<string>();
+    if (lt3dEligible !== null && lt3dEligible.size > 0) {
+      for (const c of candidates) {
+        if (!lt3dEligible.has(c.id)) continue;
+        if (isPreference(c.id)) lt3dExempt.add(c.id);
+        else lt3dHold.add(c.id);
+      }
+    }
     clock.lap("habituation");
     // AN UNSETTLED PAIR COMPETES (2026-10-24, E3, an experiment): the older of
     // a standing unsettled pair, its newer reached this turn too, counts at a
@@ -933,6 +973,7 @@ export class Recall {
         ...(turn.elsewhere !== undefined && !this.tunables.RECALL_BY_PROJECT && this.tunables.CROSS_PROJECT_BAR_LIFT > 1 ? { crossing: turn.elsewhere } : {}),
         ...(habituated.size === 0 ? {} : { habituated }),
         ...(competing === null || competing.size === 0 ? {} : { competing }),
+        ...(lt3dHold.size === 0 ? {} : { hold: { ids: lt3dHold, apply: lt3dArm === "new" } }),
       },
       this.tunables,
     );
@@ -963,6 +1004,10 @@ export class Recall {
         : {}),
       ...(turn.namedClosed === undefined ? {} : { closed: turn.namedClosed }),
       ...(habituated.size === 0 ? {} : { habituated }),
+      // LT3-D: on the hold's arm, a named id brings no held memory along.
+      ...(lt3dArm === "new" && lt3dEligible !== null && lt3dEligible.size > 0
+        ? { held: (id: string) => lt3dEligible.has(id) && !isPreference(id) }
+        : {}),
       background: gated.background.bar,
       t: this.tunables,
     });
@@ -1131,6 +1176,7 @@ export class Recall {
       dropped: act.dropped,
       journalAged: act.journalAged,
       journalCandidates: act.journal,
+      ...lt3dField(lt3dArm, gated.held, gated.footnotes.filter((c) => lt3dExempt.has(c.id)).map((c) => c.id), turn.arms),
       bytes: rendered.bytes,
       budgetBytes,
       sentinel: rendered.sentinel,
@@ -1932,6 +1978,24 @@ export function loudRefusal(
   const size = (x: LoudRefusal): number => new TextEncoder().encode(JSON.stringify(x)).length;
   while (top.length > 0 && size(out()) >= bytesCap) top.pop();
   return out();
+}
+
+/**
+ * LT3-D's decision-row field (`RecallDecision.lt3d`), and on the control arm
+ * the "would have" tally (`TurnArms.would`, written as `armsWould`): how many
+ * memories the hold would have taken from this turn. Nothing when the turn
+ * has no arm for it or nothing to say.
+ */
+export function lt3dField(
+  arm: string | undefined,
+  held: readonly string[],
+  exempt: readonly string[],
+  arms: TurnArms | undefined,
+): { lt3d?: { held: string[]; exempt: string[] } } {
+  if (arm === undefined) return {};
+  if (arm === "old" && held.length > 0 && arms !== undefined) arms.would[LT3D_ARM] = (arms.would[LT3D_ARM] ?? 0) + held.length;
+  if (held.length === 0 && exempt.length === 0) return {};
+  return { lt3d: { held: [...held], exempt: [...exempt] } };
 }
 
 /**

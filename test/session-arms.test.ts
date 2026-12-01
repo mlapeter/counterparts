@@ -200,13 +200,13 @@ describe("OQ4's header, through the UserPromptSubmit hook", () => {
     // The sentinel states the true total with step 1's (shorter) header in it.
     const block = t1.injection.slice(t1.injection.indexOf("<!-- counterparts:recall t="));
     expect(block.split("\n").at(-1)).toContain(`bytes=${String(new TextEncoder().encode(block).length)}`);
-    expect(decisionRow(a, oldS)["arms"]).toEqual({ "oq4-header": "old" });
+    expect(decisionRow(a, oldS)["arms"]).toMatchObject({ "oq4-header": "old" });
 
     const t2 = prompt(a, newS, "the rotary compost tumbler again");
     expect(t2.footnotes.length).toBeGreaterThan(0);
     expect(t2.injection).toContain(FOOTNOTE_HEADER_STEP_2);
     expect(t2.injection).not.toContain(FOOTNOTE_HEADER_STEP_1);
-    expect(decisionRow(a, newS)["arms"]).toEqual({ "oq4-header": "new" });
+    expect(decisionRow(a, newS)["arms"]).toMatchObject({ "oq4-header": "new" });
     // Nothing would-have on this arm: the header is a whole-turn change, not a per-footnote one.
     expect(decisionRow(a, oldS)["armsWould"]).toBeUndefined();
   });
@@ -236,7 +236,7 @@ describe("OQ4's header, through the UserPromptSubmit hook", () => {
     expect(t.injection).toContain(FOOTNOTE_HEADER_STEP_1);
     const row = decisionRow(a, oldS);
     expect(row["date"]).toBe("2026-12-14");
-    expect(row["arms"]).toEqual({ "oq4-header": "old" });
+    expect(row["arms"]).toMatchObject({ "oq4-header": "old" });
   });
 
   test("past the arm's end an opted-in store runs new for everybody and records nothing", () => {
@@ -247,7 +247,8 @@ describe("OQ4's header, through the UserPromptSubmit hook", () => {
     const t = prompt(a, oldS, "the rotary compost tumbler again");
     expect(t.footnotes.length).toBeGreaterThan(0);
     expect(t.injection).toContain(FOOTNOTE_HEADER_STEP_2);
-    expect("arms" in decisionRow(a, oldS)).toBe(false);
+    // Other arms may still be live that day (LT3-D runs to 12-21): OQ4 is absent.
+    expect("oq4-header" in ((decisionRow(a, oldS)["arms"] ?? {}) as Record<string, unknown>)).toBe(false);
   });
 });
 
