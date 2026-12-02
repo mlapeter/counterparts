@@ -206,9 +206,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       same person as the library's own session. A sign-out of ours brings the page, and the login, back.
     - **Allow grants `memory` and nothing else; any other scope asked for is recorded as declined** (CG2,
       2026-12-01). ChatGPT asks for `openid memory`: `openid` is never granted, so no ID token is issued and its
-      token response says `scope: memory`. A refresh naming `memory` among other scopes is narrowed to `memory`; one
-      naming no `memory` is `invalid_scope`. A request that doesn't ask for `memory` (`openid` alone, or no scope)
-      gets `access_denied` at Allow, and no grant or `oauth.allowed` row is saved. Only scopes the library could
+      token response says `scope: memory`. A GET authorize naming no `memory` and nothing but `DECLINABLE`
+      scopes (`openid profile email`, Gemini's), or no scope at all, has `memory` added before the library sees
+      it (GM1, 2026-12-02): the Allow page still asks, and only `memory` is granted. A refresh naming `memory`
+      among other scopes, or only `DECLINABLE` ones, or an empty `scope`, is narrowed to `memory` (never wider:
+      the library checks it against the refresh token); one naming anything else and no `memory` is
+      `invalid_scope`. A request that still doesn't ask for `memory` (`admin`, `openid admin`, or a sign-in
+      begun by POST or PAR) gets `access_denied` at Allow, and no grant or `oauth.allowed` row is saved. Only scopes the library could
       count (`DECLINABLE` in `oauth.ts`) are recorded as declined; anything else named is not stored. If the library
       still wants consent after Allow, the sign-in ends with `access_denied` back to the app and the grant that
       Allow made is removed (that one only: the person's other grants stay), never a second Allow page. The

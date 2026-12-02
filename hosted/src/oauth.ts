@@ -537,10 +537,12 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       await handBack(req, res, { error: "access_denied", error_description: "the person declined" });
       return;
     }
-    // A request that doesn't ask for `memory` (`openid` alone, or no scope at all) can't be given
-    // anything: end it with `access_denied` before a grant is made, so nothing shows as connected
-    // on the account page and a retry adds nothing (the library would refuse it after a saved
-    // grant anyway: "no scope was granted").
+    // A request that still doesn't ask for `memory` can't be given anything: end it with
+    // `access_denied` before a grant is made, so nothing shows as connected on the account page and a
+    // retry adds nothing (the library would refuse it after a saved grant anyway: "no scope was
+    // granted"). Since GM1 a GET authorize naming only OIDC scopes, or none, already asks for
+    // `memory` (`askForMemory`), so this is what names something else (`admin`, `openid admin`), or
+    // a sign-in started another way (a POST to authorize, PAR).
     const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
     if (!requested.includes(SCOPE)) {
       await handBack(req, res, { error: "access_denied", error_description: `this server offers only ${SCOPE}` });
@@ -577,8 +579,10 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    * the library would answer `invalid_scope` (`refresh_token.js`: any scope beyond the refresh
    * token's), an hour after connecting. So a refresh whose one `scope` names `memory` among others
    * goes on as `scope=memory`. The library still checks that against the refresh token, so this
-   * never widens. A refresh that names `memory` not at all is left as it is, and refused as before:
-   * narrowing it to `memory` would hand out a scope it didn't ask for.
+   * never widens. Since GM1 (2026-12-02) a refresh naming only scopes Allow declines (`openid profile
+   * email`), or an empty `scope`, goes on as `scope=memory` too: the same rule as `askForMemory` at
+   * authorize, where such a request was already given `memory`. A refresh naming something else and
+   * no `memory` (`admin profile`) is left as it is, and refused as before.
    *
    * The library has no hook before that check, so the body is read here (the library's own limit,
    * 56 KiB) and handed on as `req.body`, which it reads when the stream is spent
@@ -624,13 +628,39 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     const scope = form["scope"];
     if (form["grant_type"] === "refresh_token" && typeof scope === "string") {
       const asked = scope.split(" ").filter((s) => s.length > 0);
-      if (asked.includes(SCOPE) && asked.some((s) => s !== SCOPE)) {
+      // `memory` among others, or (GM1) only scopes Allow declines, or an empty `scope`: the same
+      // rule as `askForMemory` at authorize, so a client that asked for `openid profile email` and
+      // was given `memory` can refresh with what it first asked. Never wider: the library checks
+      // `memory` against the refresh token's own scope.
+      const narrowable = asked.includes(SCOPE) || asked.every((s) => DECLINABLE.has(s));
+      if (narrowable && !(asked.length === 1 && asked[0] === SCOPE)) {
         form["scope"] = SCOPE;
         body = querystring.stringify(form);
       }
     }
     (req as IncomingMessage & { body?: string }).body = body;
     return true;
+  };
+
+  /**
+   * A SIGN-IN NAMING ONLY OIDC SCOPES, OR NONE, ASKS FOR `memory` (GM1, 2026-12-02). Google's guide
+   * for Gemini's connected apps tells servers to expect `openid profile email`; gemini-cli sends no
+   * scope unless configured. Either used to end at Allow with `access_denied`. So a GET authorize
+   * whose one `scope` doesn't name `memory`, and names nothing but scopes Allow declines
+   * (`DECLINABLE`), or no scope at all, goes on with `memory` added. The person still sees the Allow
+   * page, which says what is asked: read and add to their memory. Only `memory` is ever granted (the
+   * rest is declined at Allow, as for ChatGPT), and a request naming anything else (`admin`,
+   * `openid admin`) is left as it is and still refused at Allow. A repeated `scope` is left for the
+   * library to refuse. The query is rebuilt by URLSearchParams, which keeps every value as decoded.
+   */
+  const askForMemory = (req: IncomingMessage, url: URL): void => {
+    const given = url.searchParams.getAll("scope");
+    if (given.length > 1) return;
+    const asked = (given[0] ?? "").split(" ").filter((s) => s.length > 0);
+    if (asked.includes(SCOPE) || !asked.every((s) => DECLINABLE.has(s))) return;
+    const rebuilt = new URLSearchParams(url.searchParams);
+    rebuilt.set("scope", [...asked, SCOPE].join(" "));
+    req.url = `${url.pathname}?${rebuilt.toString()}`;
   };
 
   const route: Route = async (req, res, url) => {
@@ -683,6 +713,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         res.end(JSON.stringify({ error: "invalid_request", error_description: "failed to parse the request body" }));
         return true;
       }
+      if (req.method === "GET" && p === "/oauth/authorize") askForMemory(req, url);
       await toProvider(req, res);
       return true;
     }

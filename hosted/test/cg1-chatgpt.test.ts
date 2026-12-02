@@ -382,7 +382,7 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(String(ok.body["access_token"])))).status, 200);
   });
 
-  test("a refresh can't gain a scope: extras beside `memory` are dropped, and one naming only scopes it doesn't hold is refused", async () => {
+  test("a refresh can't gain a scope: extras beside `memory` are dropped, only-OIDC is `memory`, and one naming something else without `memory` is refused", async () => {
     const r = await open();
     const a = await authorize(r, "refresh-gain@example.com", ID, REDIRECT, "openid memory");
     const ok = await tokenRequest(a.as, { grant_type: "authorization_code", code: a.code, redirect_uri: REDIRECT, client_id: ID, code_verifier: a.verifier, resource: a.resource });
@@ -395,8 +395,16 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     assert.equal(extras.body["id_token"], undefined);
     refresh = String(extras.body["refresh_token"]);
 
-    // Asking only for what was never granted: refused as before, never narrowed to `memory`.
-    for (const scope of ["openid", "admin profile"]) {
+    // Only scopes Allow declines (GM1): narrowed to `memory`, as authorize does, never wider.
+    for (const scope of ["openid", "openid profile email", ""]) {
+      const oidc = await tokenRequest(a.as, { grant_type: "refresh_token", refresh_token: refresh, client_id: ID, scope });
+      assert.equal(oidc.status, 200, `${scope}: ${JSON.stringify(oidc.body)}`);
+      assert.equal(oidc.body["scope"], "memory", scope);
+      assert.equal(oidc.body["id_token"], undefined, scope);
+      refresh = String(oidc.body["refresh_token"]);
+    }
+    // Asking for something else and not `memory`: refused as before, never narrowed to `memory`.
+    for (const scope of ["admin", "admin profile", "openid admin"]) {
       const none = await tokenRequest(a.as, { grant_type: "refresh_token", refresh_token: refresh, client_id: ID, scope });
       assert.equal(none.status, 400, `${scope}: ${JSON.stringify(none.body)}`);
       assert.equal(none.body["error"], "invalid_scope", scope);
@@ -412,9 +420,9 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     assert.equal(big.body["error"], "invalid_request");
   });
 
-  test("`openid` alone, or no scope at all: Allow sends the app access_denied, and saves no grant and no audit row, however often it's retried", async () => {
+  test("no `memory` and something besides OIDC scopes (`admin`, `openid admin`): Allow sends the app access_denied, and saves no grant and no audit row, however often it's retried", async () => {
     const r = await open();
-    for (const [n, scope] of [["openid", "openid"], ["openid-again", "openid"], ["empty-scope", ""], ["no-scope", null]] as const) {
+    for (const [n, scope] of [["admin", "admin"], ["admin-again", "admin"], ["openid-admin", "openid admin"]] as const) {
       const at = await toAllow(r, `nomem-${n}@example.com`, ID, REDIRECT, scope);
       const loc = await pressAllow(r, at.browser, at.allowPath, at.allowHtml);
       assert.equal(loc.searchParams.get("code"), null, n);
@@ -427,10 +435,10 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
       assert.ok(!actions.includes("oauth.allowed"), `${n}: ${actions.join(",")}`);
     }
     // The same person retrying, in the same browser: still nothing saved.
-    const at = await toAllow(r, "retry@example.com", ID, REDIRECT, "openid");
+    const at = await toAllow(r, "retry@example.com", ID, REDIRECT, "openid admin");
     await pressAllow(r, at.browser, at.allowPath, at.allowHtml);
     const authz = new URL(at.as.authorization_endpoint!);
-    authz.search = new URLSearchParams({ client_id: ID, redirect_uri: REDIRECT, response_type: "code", scope: "openid", resource: at.resource, code_challenge: await oauth.calculatePKCECodeChallenge(oauth.generateRandomCodeVerifier()), code_challenge_method: "S256", state: "cg-1" }).toString();
+    authz.search = new URLSearchParams({ client_id: ID, redirect_uri: REDIRECT, response_type: "code", scope: "openid admin", resource: at.resource, code_challenge: await oauth.calculatePKCECodeChallenge(oauth.generateRandomCodeVerifier()), code_challenge_method: "S256", state: "cg-1" }).toString();
     const res = await at.browser.go(authz.toString());
     assert.equal(res.status, 303);
     const allowPath = new URL(res.headers.get("location")!, r.origin).pathname;

@@ -861,3 +861,16 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   `SameSite=Lax`) rides the same-origin refresh. The page carries no code, state or app URL: the resume's own 303
   delivers them, as before. Allow, Deny, no-`memory` and the loop guard all go through it.
   Not proven in a real Chrome here: the tests are fetch-based. The Developer Mode run (its Event Log) is the proof.
+- **A sign-in naming only OIDC scopes, or none, asks for `memory`** (`oauth.ts#askForMemory`). Google's guide for
+  connected apps tells servers to expect `openid profile email`, and gemini-cli sends no scope unless configured;
+  both ended at Allow with `access_denied` ("this server offers only memory"). A GET authorize whose single
+  `scope` names no `memory` and only `DECLINABLE` scopes (or is absent or empty) goes on with `memory` added; Allow
+  then declines the rest as for ChatGPT. `admin` or `openid admin` is left alone and still refused; a repeated
+  `scope` is left for the library to refuse. The query is rebuilt with URLSearchParams (a 3,600-char state with
+  `+ / = %2B` and a space comes back byte for byte). Only GET: a POST to authorize or a PAR still meets the Allow
+  refusal. `offline_access` the library drops before Allow without `prompt=consent`, so it isn't recorded as
+  declined.
+- **The refresh narrowing follows the same rule**: only-`DECLINABLE` or an empty `scope` becomes `scope=memory`.
+  A client given `memory` for an `openid profile email` ask may refresh with that ask; before, it was
+  `invalid_scope` an hour in. Never wider: the library checks `memory` against the token. Changes what CG2 pinned
+  (`openid` alone on refresh was refused); `admin`, `admin profile` and `openid admin` still are.

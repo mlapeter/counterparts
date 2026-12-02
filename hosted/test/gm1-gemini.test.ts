@@ -13,6 +13,9 @@
  *   1. Allow, Deny and every other end of a sign-in answer 200 with a meta refresh to the resume,
  *      never a redirect, so the Allow page's CSP is `form-action 'self'` (Chrome holds a form's whole
  *      redirect chain to it, and Google's relay redirects on);
+ *   2. a GET authorize naming only OIDC scopes (`openid profile email`, what Google's guide says to
+ *      expect), or none, asks for `memory`; a refresh naming only those is narrowed to `memory`;
+ *      anything else without `memory` is still refused;
  *
  * Hermetic: a temp data root per test, removed after; an in-memory mailer; a CIMD fetch that serves
  * nothing; a stub spawner. No network, no live store.
@@ -200,5 +203,62 @@ describe("GM1 step 1: the sign-in hands back with a page, so form-action is 'sel
     const forged = await at.browser.form(at.allowPath, { csrf: "stale", decision: "allow" });
     assert.equal(forged.status, 403);
     assert.equal(refreshTarget(await forged.text()), null);
+  });
+});
+
+describe("GM1 step 2: a sign-in naming only OIDC scopes, or none, asks for `memory`", () => {
+  for (const scope of ["openid profile email", "openid", "", null, "openid profile email offline_access"]) {
+    test(`scope ${scope === null ? "absent" : JSON.stringify(scope)}: the Allow page, then \`memory\` alone, the rest declined, no ID token; a refresh with the first ask still works`, async () => {
+      const r = await open();
+      const clientId = await registerGemini(r);
+      const email = `scope-${String(scope).replace(/\W+/g, "-") || "empty"}@example.com`;
+      const at = await toAllow(r, clientId, email, scope);
+      assert.match(at.allowHtml, /read and add to your Counterparts memory/, "the person is told what is asked");
+      const loc = await press(r, at, "allow");
+      const t = await finish(r, at, clientId, loc);
+      const personId = r.app.accounts.personByIdentity("email", email)!;
+      const [conn] = await r.app.oauth.connections.list(personId);
+      const grant = await r.app.oauth.provider.Grant.find(conn!.id);
+      assert.equal(grant!.getOIDCScope(), "memory");
+      // Declined: what was asked, less `offline_access`, which the library drops from a request without `prompt=consent` (OIDC Core §11).
+      const expected = (scope ?? "").split(" ").filter((s) => s.length > 0 && s !== "offline_access");
+      assert.deepEqual(grant!.getRejectedOIDCScope().split(" ").filter(Boolean).sort(), expected.sort());
+      // A refresh repeating what it first asked (or naming nothing): `memory`, never an error an hour in.
+      const again = await tokenRequest(at.as, { grant_type: "refresh_token", refresh_token: String(t["refresh_token"]), client_id: clientId, ...(scope === null ? {} : { scope }) });
+      assert.equal(again.status, 200, JSON.stringify(again.body));
+      assert.equal(again.body["scope"], "memory");
+      assert.equal(again.body["id_token"], undefined);
+    });
+  }
+
+  test("after an `openid profile email` connect, signing in again in the same browser is silent and still `memory`", async () => {
+    const r = await open();
+    const clientId = await registerGemini(r);
+    const at = await toAllow(r, clientId, "silent@example.com", "openid profile email");
+    await finish(r, at, clientId, await press(r, at, "allow"));
+    const verifier = oauth.generateRandomCodeVerifier();
+    const authz = new URL(at.as.authorization_endpoint!);
+    authz.search = new URLSearchParams({ client_id: clientId, redirect_uri: RELAY, response_type: "code", scope: "openid profile email", resource: at.resource, code_challenge: await oauth.calculatePKCECodeChallenge(verifier), code_challenge_method: "S256", state: STATE }).toString();
+    const res = await at.browser.go(authz.toString());
+    assert.equal(res.status, 303);
+    const direct = new URL(res.headers.get("location")!, r.origin);
+    assert.equal(direct.origin + direct.pathname, RELAY, `not silent: sent to ${direct.pathname}`);
+    await finish(r, { ...at, verifier }, clientId, direct);
+  });
+
+  test("anything besides OIDC scopes is left alone and still refused at Allow; a repeated scope is the library's to refuse", async () => {
+    const r = await open();
+    const clientId = await registerGemini(r);
+    for (const scope of ["admin", "openid admin"]) {
+      const at = await toAllow(r, clientId, `other-${scope.replace(/\W+/g, "-")}@example.com`, scope);
+      const loc = await press(r, at, "allow");
+      assert.equal(loc.searchParams.get("code"), null, scope);
+      assert.equal(loc.searchParams.get("error"), "access_denied", scope);
+      assert.equal(loc.searchParams.get("state"), STATE);
+    }
+    const twice = `${r.origin}/oauth/authorize?${new URLSearchParams([["client_id", clientId], ["redirect_uri", RELAY], ["response_type", "code"], ["scope", "openid"], ["scope", "email"], ["code_challenge", "x".repeat(43)], ["code_challenge_method", "S256"], ["state", "s"]]).toString()}`;
+    const res = await fetch(twice, { redirect: "manual" });
+    const back = res.headers.get("location");
+    assert.ok(back === null || !back.includes("/oauth/allow/"), `a repeated scope reached Allow: ${String(back)}`);
   });
 });
