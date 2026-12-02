@@ -240,11 +240,6 @@ const BETA_NOTE_HTML =
   escapeHtml(" (please don't paste memories into it). For anything else, write to ") +
   `<a href="mailto:${FEEDBACK_EMAIL}">${FEEDBACK_EMAIL}</a>.</p>`;
 
-/**
- * THE DELETE EMAILS (R9, Mike 2026-10-27): one at a delete (24 hours), one at
- * delete everything now. Plain text, the pages' own words. No link that carries
- * a token (the person signs in at the plain /login), no ids, nothing of the memory.
- */
 /** How the account page writes a connection's times: `2026-11-04 14:32` in the person's zone, or UTC when it has none (or an unknown one). */
 export function connectionTimes(timeZone: string | null): { when: (t: number) => string; zoneName: string } {
   let zone = "UTC";
@@ -264,6 +259,11 @@ export function connectionTimes(timeZone: string | null): { when: (t: number) =>
   return { when, zoneName: zone === "UTC" ? "in UTC" : `in your time zone (${zone})` };
 }
 
+/**
+ * THE DELETE EMAILS (R9, Mike 2026-10-27): one at a delete (24 hours), one at
+ * delete everything now. Plain text, the pages' own words. No link that carries
+ * a token (the person signs in at the plain /login), no ids, nothing of the memory.
+ */
 export function deleteLaterMail(to: string, deadline: string, origin: string): { to: string; subject: string; text: string } {
   return {
     to,

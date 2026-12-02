@@ -142,6 +142,28 @@ describe("the account page's connections (OB1)", () => {
     assert.equal([...html.matchAll(/action="\/account\/disconnect"/g)].length, 3);
   });
 
+  test("a rotated refresh token: active while the newer one is unspent; signed out once its only refresh token is consumed and no access token lives", async () => {
+    const r = await open();
+    const c = await connect(r, { clientId: CLAUDE_AI_ID, email: "rotate@example.com", invite: r.app.accounts.createInvite().code });
+    const personId = r.app.accounts.personByIdentity("email", "rotate@example.com")!;
+    const [conn] = await r.app.oauth.connections.list(personId);
+    const store = r.app.oauth.store;
+    const db = store.db;
+    // A real refresh: the old refresh token is consumed, a newer unconsumed one is issued.
+    const res = await fetch(`${r.origin}/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: c.refresh, client_id: CLAUDE_AI_ID }).toString() });
+    assert.equal(res.status, 200, await res.clone().text());
+    const refreshRows = (): { consumed_at: number | null }[] => db.all("SELECT consumed_at FROM oidc WHERE model = 'RefreshToken' AND grant_id = ?", conn!.id);
+    assert.ok(refreshRows().some((x) => x.consumed_at !== null), "the old refresh token is consumed");
+    assert.ok(refreshRows().some((x) => x.consumed_at === null), "a newer one is unspent");
+    // No access token alive: the newer unconsumed refresh token alone keeps it active.
+    db.run("UPDATE oidc SET expires_at = ? WHERE grant_id = ? AND model = 'AccessToken'", Date.now() - 1000, conn!.id);
+    assert.equal(store.grantActive(conn!.id), true);
+    // Every refresh token consumed (its only one spent, none newer): signed out.
+    db.run("UPDATE oidc SET consumed_at = ? WHERE grant_id = ? AND model = 'RefreshToken'", Math.floor(Date.now() / 1000), conn!.id);
+    assert.equal(store.grantActive(conn!.id), false);
+    assert.match(await (await c.browser.go("/account")).text(), /signed out: it can't reach your memory until it's connected again/);
+  });
+
   test("names: known CIMD ids by product, by exact id only; anything else keeps clientLabel's host", () => {
     assert.equal(connectionName("https://claude.ai/oauth/mcp-oauth-client-metadata", []), "claude.ai");
     assert.equal(connectionName("https://claude.ai/oauth/claude-code-client-metadata", []), "Claude Code");
