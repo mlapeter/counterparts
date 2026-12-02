@@ -799,7 +799,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     The sign-up page, "Check your email" and a sign-up's email say what comes next (NX1), except while hosted is
     full or busy and mid-connect (`next` an Allow page).
     **SU3 (12-02, the second stranger walk):** with no connected AI the page offers a choice first ("Which AI do
-    you use? claude.ai or ChatGPT", plain links, no script needed), then the claude.ai steps (`#setup`) and the
+    you use: claude.ai or ChatGPT?", plain links, no script needed), then the claude.ai steps (`#setup`) and the
     ChatGPT steps as their own section (`#chatgpt`, no longer folded), the dashboard link, "Connected AIs", then
     the time zone, download, delete and the beta note in a closed `<details id="your-account">` fold (the roadmap's
     call: delete never sits right under the steps; a link to an id inside it, such as `#privacy`, opens it), and
