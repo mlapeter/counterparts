@@ -2446,7 +2446,7 @@ Recall's description is back to 3,954.
   stated on or before the date. Of 101 "after" misses where a memory held the evidence and the context did not, in
   95 every such memory was dated on or before the cutoff: the window removed exactly what answered, and the header
   said "N more match outside it" without showing any.
-- **Now:** after the window's results, at most `FACTS_BEYOND_SIZE` (3) matches wholly before the window, labelled
+- **Now:** after the window's results, at most `FACTS_FROM_BEFORE_SIZE` (3) matches wholly before the window, labelled
   `outside the window, from before it`. "After" still filters the results: "what did we decide after the
   cut-over" gets the window's own answer first and whole.
 - **Only when they would have ranked, not always:** a pick must outscore the window's third result (any match

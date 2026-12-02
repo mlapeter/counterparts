@@ -25,7 +25,7 @@
  *     only memories inside it, by when the thing happened (`occurred_on`) or,
  *     with no event date, when it was learned (and the line says which), plus a
  *     count of the matches outside it, and after the results its best few
- *     matches from BEFORE it, labeled (TW1, 2026-12-02; `FACTS_BEYOND_SIZE`,
+ *     matches from BEFORE it, labeled (TW1, 2026-12-02; `FACTS_FROM_BEFORE_SIZE`,
  *     `beforeWindow`, `beforeLines`). A window that reaches past today ("next
  *     week", "between 12 and 18 October" asked on the 11th), or is today alone,
  *     also takes a memory whose REMINDER date (`event_date`) falls in its days
@@ -251,15 +251,15 @@ export const FACTS_ALSO_DUE_TITLE_CHARS = 80;
  * BEFORE THE WINDOW (TW1, 2026-12-02, from the OM-5 HaluMem read; lightly
  * held, revisit after the re-run): a window that filters shows, after its own
  * results, at most this many of its best matches from BEFORE it — those that
- * would have ranked among the top `FACTS_BEYOND_SIZE` had the window been
- * lifted, so the bar is this many too (`beyondPicks`). Three: the bench's
+ * would have ranked among the top `FACTS_FROM_BEFORE_SIZE` had the window been
+ * lifted, so the bar is this many too (`FactsResult.fromBefore`). Three: the bench's
  * forward-looking "after <date>" questions turn on one or two stated
  * preferences, and three bodies cost about what three results cost (some
  * 1.5 KB) inside `RECALL_RESULT_CHARS`, the first thing after "also due" to go
  * when room runs short. One would miss the second of a pair; five would start
  * to read as a second page.
  */
-export const FACTS_BEYOND_SIZE = 3;
+export const FACTS_FROM_BEFORE_SIZE = 3;
 
 /**
  * SOFT TIME WORDS (2026-10-20, from the benchmark loss read; helps real recall
@@ -520,13 +520,14 @@ export interface FactsResult {
   /** The page's results, in order. */
   readonly memories: readonly FactItem[];
   /**
-   * The window's best matches from before it (TW1; `FACTS_BEYOND_SIZE` at
+   * The window's best matches from before it (TW1; `FACTS_FROM_BEFORE_SIZE` at
    * most), shown after the results under their own label: outside the time
    * asked, never in `matched`, never displacing a result. Shown with their
-   * words, so they are in the answer's `ids`, seen and quotable. Page 1 only;
-   * absent when there are none.
+   * words, so they are in the answer's `ids`, seen and quotable. `of`: the
+   * matches wholly before the window above the outside count's weak bar, these
+   * among them. Page 1 only; absent when there are none.
    */
-  readonly beyond?: readonly FactItem[];
+  readonly fromBefore?: { readonly items: readonly FactItem[]; readonly of: number };
   /**
    * The title tail: up to `FACTS_TAIL_SIZE` matches after this page's, in
    * rank order (they are the next page's results). Not results: never in the
@@ -1285,22 +1286,25 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // asked about a time, a person answers from it and still knows what came
   // before ("what might she enjoy after the move?" turns on what she said she
   // liked before it). Only those that would have ranked among the window's
-  // top `FACTS_BEYOND_SIZE` had it been lifted — every one when the window
+  // top `FACTS_FROM_BEFORE_SIZE` had it been lifted — every one when the window
   // holds fewer than that, none when it holds that many stronger ones — and
   // only those above the bar the outside count uses. From after the window,
   // nothing: "as of", "until" and "before" ask for the state then. Shown after
   // the results under their own label; never counted in `matched`, never one
   // of the page's results. Page 1 only.
   const before: FactItem[] = [];
+  let beforeOf = 0;
   if (window !== null && !onlyTime && page === 1 && outside > 0) {
-    const firstK = kept.slice(0, FACTS_BEYOND_SIZE);
-    const rankBar = firstK.length < FACTS_BEYOND_SIZE ? 0 : Math.min(...firstK.map((c) => c.score));
+    const firstK = kept.slice(0, FACTS_FROM_BEFORE_SIZE);
+    const rankBar = firstK.length < FACTS_FROM_BEFORE_SIZE ? 0 : Math.min(...firstK.map((c) => c.score));
     const picks: Candidate[] = [];
     for (const c of [...beyond.values()].sort(order)) {
-      if (picks.length >= FACTS_BEYOND_SIZE) break;
       const weakBar = told(c.id) ? topAll : topAllLived;
       if (weakBar > 0 && c.score < FACTS_WEAK_FRACTION * weakBar) continue;
-      if (c.score <= rankBar || !beforeWindow(rows.get(c.id) as RecallRow, window, zone, chapterDates)) continue;
+      if (!beforeWindow(rows.get(c.id) as RecallRow, window, zone, chapterDates)) continue;
+      // Counted whether shown or not: the label's "of" is what lies before the window.
+      beforeOf += 1;
+      if (picks.length >= FACTS_FROM_BEFORE_SIZE || c.score <= rankBar) continue;
       const doc = read(c.id);
       if (doc === null) continue;
       const toks = likeness(doc);
@@ -1382,7 +1386,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     page,
     pages,
     memories,
-    ...(before.length === 0 ? {} : { beyond: before }),
+    ...(before.length === 0 ? {} : { fromBefore: { items: before, of: beforeOf } }),
     tail,
     ...(alsoDue === undefined ? {} : { alsoDue }),
     faded: fadedMatched,
@@ -1952,9 +1956,9 @@ function alsoDueLines(r: FactsResult, today: string): string[] {
  *      …
  */
 function beforeLines(r: FactsResult, today: string, excerpt: number): string[] {
-  const b = r.beyond ?? [];
+  const b = r.fromBefore?.items ?? [];
   if (b.length === 0) return [];
-  const of = r.time?.outside ?? b.length;
+  const of = Math.max(b.length, r.fromBefore?.of ?? 0);
   const out = [`outside the window, from before it (the best ${String(b.length)} of ${String(of)}; not in the time asked):`];
   for (const m of b) out.push(...itemLines(m, "-", today, excerpt, undefined, null));
   return out;
@@ -2015,19 +2019,15 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
   }
   const also = withAlso ? alsoDueLines(r, today) : [];
   const earlier = withBefore ? beforeLines(r, today, excerpt) : [];
-  if (r.matched === 0) {
+  if (r.matched === 0 && earlier.length === 0) {
     lines.push("");
-    if (earlier.length > 0) {
-      // Nothing inside the time asked, but the best matches before it (TW1).
-      lines.push("Nothing matched inside the time asked.", "", ...earlier);
-      if (also.length > 0) lines.push("", ...also);
-      const whole = r.beyond?.some((m) => !m.whole) === true ? [`\nread any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)}).`] : [];
-      return [...lines, ...whole].join("\n").trimEnd();
-    }
     lines.push("Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
     if (also.length > 0) lines.push("", ...also);
     return lines.join("\n");
   }
+  // Nothing inside the time asked, but the best matches before it follow (TW1).
+  if (r.matched === 0) lines.push("", "Nothing matched inside the time asked.");
+  const shownBefore = earlier.length > 0 ? (r.fromBefore?.items ?? []) : [];
   const times = sameDayTimes(r.memories);
   // A soft word's past week is not a window the facts were kept by: no "may be inside the time asked".
   const asked = r.time?.soft === true ? null : (r.time?.said ?? r.time?.window ?? null);
@@ -2044,9 +2044,9 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
   if (also.length > 0) lines.push("", ...also);
   lines.push("");
   const foot: string[] = [];
-  if (r.memories.some((m) => !m.whole) || tail.length > 0 || (earlier.length > 0 && r.beyond?.some((m) => !m.whole) === true)) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
+  if (r.memories.some((m) => !m.whole) || tail.length > 0 || shownBefore.some((m) => !m.whole)) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
   if (r.page < r.pages) foot.push(`page: ${String(r.page + 1)} for the next`);
   if (foot.length > 0) lines.push(`${foot.join(" · ")}.`);
-  if (r.memories.some((m) => m.journal) || (tail.length > 0 && r.tail.some((t) => t.journal)) || (earlier.length > 0 && r.beyond?.some((m) => m.journal) === true)) lines.push(FACTS_JOURNAL_GLOSS);
+  if (r.memories.some((m) => m.journal) || (tail.length > 0 && r.tail.some((t) => t.journal)) || shownBefore.some((m) => m.journal)) lines.push(FACTS_JOURNAL_GLOSS);
   return lines.join("\n").trimEnd();
 }

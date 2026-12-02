@@ -2,7 +2,7 @@
  * TW1 (2026-12-02, from the OM-5 HaluMem read): "as of <date>" is every day
  * up to and including the date, and a hard window shows its best matches from
  * before it under their own label (`src/core/recall/time-ask.ts`,
- * `src/adapters/mcp/facts.ts#beyondPicks`). Through the MCP `recall` door.
+ * `src/adapters/mcp/facts.ts#factsRecall`, `FactsResult.fromBefore`). Through the MCP `recall` door.
  *
  * Hermetic: every test makes its own temp store and removes it.
  */
@@ -166,6 +166,22 @@ describe("a hard window shows its best matches from before it", () => {
     expect(answer).not.toContain(LABEL);
   });
 
+  test("\"on <date>\": a match from before the day follows, one from after it never does, and the label counts only what lies before", async () => {
+    const c = brain();
+    seed(c);
+    const day = c.store.put({ type: "memory", kind: "fact", body: "Zqlena said her zqfavourite tea is jasmine.", occurredOn: "2026-06-10" });
+    const earlier = c.store.put({ type: "memory", kind: "fact", body: "Zqlena's zqfavourite zqdrink was oolong zqtea back then.", occurredOn: "2026-05-01" });
+    const later = c.store.put({ type: "memory", kind: "fact", body: "Zqlena's zqfavourite zqdrink is now green zqtea.", occurredOn: "2026-08-01" });
+    const s = server(c);
+    const { answer, ids } = await facts(s, "zqlena zqfavourite zqdrink zqtea on 6/10/2026");
+    expect(ids[0]).toBe(day);
+    expect(ids).toContain(earlier);
+    expect(ids).not.toContain(later);
+    // The header counts both sides; the label only the side it shows from.
+    expect(answer).toContain("2 more match outside it");
+    expect(answer).toContain(`${LABEL} (the best 1 of 1; not in the time asked):`);
+  });
+
   test("a window with an open start (\"before\", \"until\", \"as of\") has nothing before it to show; what came after is never shown", async () => {
     const c = brain();
     seed(c);
@@ -203,10 +219,10 @@ describe("a hard window shows its best matches from before it", () => {
 
     // Short of room, the block goes first, before the title tail and before any result's words are cut.
     const r = factsRecall({ counterpart: c, sessionId: SESSION, vector: null, semantic: "embedder-off" }, question);
-    expect(r.beyond?.length).toBe(3);
+    expect(r.fromBefore?.items.length).toBe(3);
     const pad = (n: number): FactsResult => ({ ...r, memories: r.memories.map((m) => ({ ...m, line: `${m.line}${"p".repeat(n)}` })) });
     const without = (x: FactsResult): FactsResult => {
-      const { beyond: _dropped, ...rest } = x;
+      const { fromBefore: _dropped, ...rest } = x;
       return rest;
     };
     let squeezed: number | null = null;

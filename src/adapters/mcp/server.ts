@@ -3378,7 +3378,7 @@ export class McpServer {
       // too; lightly held, revisit).
       // The window's best matches from before it (TW1) are shown with their
       // words, as results are: seen and quotable, so in `ids` too.
-      ids = [...r.memories, ...(r.beyond ?? [])].map((m) => m.id);
+      ids = [...r.memories, ...(r.fromBefore?.items ?? [])].map((m) => m.id);
       body = {
         matched: r.matched,
         page: r.page,

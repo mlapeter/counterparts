@@ -818,7 +818,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
 - **[M]** **A window that filters shows its best matches from before it** (TW1,
   2026-12-02, from the OM-5 HaluMem read; lightly held, revisit after the re-run). After
   the results, under `outside the window, from before it (the best N of M; not in the
-  time asked):`, at most `FACTS_BEYOND_SIZE` (3) matches wholly before the window
+  time asked):`, at most `FACTS_FROM_BEFORE_SIZE` (3) matches wholly before the window
   (`beforeWindow`: event date, else learned date), each shown as a result is but led by a
   dash: only those that would have ranked among the window's top 3 had it been lifted
   (all of them when it holds fewer than 3 results, none when its top 3 all score at least
@@ -829,7 +829,9 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   quotable). Page 1 only; not for a question that is only time. Dropped when room runs
   short right after "also due", before the title tail and before any excerpt is cut.
   With nothing inside the window, the answer says "Nothing matched inside the time
-  asked." and shows them.
+  asked." and shows them. M counts only the matches before the window above that bar
+  (the header's "N more match outside it" counts both sides). On the result (and
+  `counterparts ask --json`) they are `fromBefore: { items, of }`.
 - **[M]** **Soft time words do not filter** (2026-10-20, from the benchmark loss read;
   helps real recall too; lightly held, revisit — an experiment, Mike's go via BENCHMARK).
   "lately", "recently", "these days", "nowadays" (`time-ask.ts#SOFT_WORDS`, read after
