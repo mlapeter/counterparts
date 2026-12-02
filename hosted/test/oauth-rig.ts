@@ -121,6 +121,9 @@ export interface Connected {
   refresh: string;
   browser: Browser;
   clientId: string;
+  /** The token response's `scope`, and its `id_token` if one came (none should). */
+  scope: string | undefined;
+  idToken: string | undefined;
 }
 
 export interface ConnectOptions {
@@ -132,6 +135,8 @@ export interface ConnectOptions {
   signIn?: (browser: Browser, next: string) => Promise<Response>;
   email?: string;
   invite?: string;
+  /** The `scope` asked for at authorize. Default `memory` (claude.ai's). */
+  scope?: string;
 }
 
 /** Everything a connector client does, from the 401 to a token. */
@@ -158,7 +163,7 @@ export async function connect(r: Rig, opts: ConnectOptions = {}): Promise<Connec
     client_id: client.client_id,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: "memory",
+    scope: opts.scope ?? "memory",
     resource: prm.resource,
     code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
     code_challenge_method: "S256",
@@ -193,7 +198,7 @@ export async function connect(r: Rig, opts: ConnectOptions = {}): Promise<Connec
     client,
     await oauth.authorizationCodeGrantRequest(as, client, oauth.None(), params, redirectUri, verifier, { additionalParameters: { resource: prm.resource }, ...insecure }),
   );
-  return { access: tokens.access_token, refresh: tokens.refresh_token!, browser, clientId: client.client_id };
+  return { access: tokens.access_token, refresh: tokens.refresh_token!, browser, clientId: client.client_id, scope: tokens.scope, idToken: tokens.id_token };
 }
 
 export const bearer = (t: string): Record<string, string> => ({ authorization: `Bearer ${t}` });

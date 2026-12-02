@@ -20,12 +20,14 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { request } from "node:http";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import * as oauth from "oauth4webapi";
 
 import { rpc, tempRoot } from "./helpers.js";
-import { Browser, bearer, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
+import { DECLINABLE } from "../src/oauth.js";
+import { Browser, CLAUDE_CODE_CIMD, CLAUDE_CODE_CIMD_URL, bearer, connect, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 /** ChatGPT's document, copied verbatim from https://chatgpt.com/oauth/client.json on 2026-12-01. */
@@ -101,7 +103,8 @@ interface AtAllow {
 }
 
 /** The 401, discovery, authorize with `scope`, sign-in: up to the Allow page, signed in. */
-async function toAllow(r: Rig, email: string, clientId = ID, redirect = REDIRECT, scope = "memory"): Promise<AtAllow> {
+/** `scope` null: no `scope` parameter at all. */
+async function toAllow(r: Rig, email: string, clientId = ID, redirect = REDIRECT, scope: string | null = "memory"): Promise<AtAllow> {
   const unauth = await rpc(`${r.origin}/mcp`, "tools/list");
   assert.equal(unauth.status, 401);
   const pointer = /resource_metadata="([^"]+)"/.exec(String(unauth.headers.get("www-authenticate")))![1]!;
@@ -116,7 +119,7 @@ async function toAllow(r: Rig, email: string, clientId = ID, redirect = REDIRECT
     client_id: clientId,
     redirect_uri: redirect,
     response_type: "code",
-    scope,
+    ...(scope === null ? {} : { scope }),
     resource: prm.resource,
     code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
     code_challenge_method: "S256",
@@ -152,6 +155,18 @@ async function pressAllow(r: Rig, browser: Browser, allowPath: string, allowHtml
     res = await browser.go(loc.toString());
     assert.equal(res.status, 303, `hop ${String(i)} to ${loc.pathname} answered ${String(res.status)}: ${(await res.clone().text()).slice(0, 300)}`);
     loc = new URL(res.headers.get("location")!, r.origin);
+  }
+  assert.equal(loc.origin + loc.pathname, redirect);
+  return loc;
+}
+
+/** Follow a 303 chain from `res` until it leaves for the app's redirect URI: the URL the app is sent to. */
+async function followToApp(r: Rig, browser: Browser, res: Response, redirect = REDIRECT): Promise<URL> {
+  let loc = new URL(res.headers.get("location")!, r.origin);
+  for (let i = 0; i < 8 && loc.origin !== new URL(redirect).origin; i++) {
+    const next = await browser.go(loc.toString());
+    assert.equal(next.status, 303, `hop ${String(i)} to ${loc.pathname} answered ${String(next.status)}: ${(await next.clone().text()).slice(0, 300)}`);
+    loc = new URL(next.headers.get("location")!, r.origin);
   }
   assert.equal(loc.origin + loc.pathname, redirect);
   return loc;
@@ -397,16 +412,35 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     assert.equal(big.body["error"], "invalid_request");
   });
 
-  test("`openid` alone, without `memory`: Allow sends ChatGPT an error, not a code and not another Allow page", async () => {
+  test("`openid` alone, or no scope at all: Allow sends the app access_denied, and saves no grant and no audit row, however often it's retried", async () => {
     const r = await open();
-    const errs: { error?: string; error_detail?: string }[] = [];
-    r.app.oauth.provider.on("authorization.error", (_ctx: unknown, err: { error?: string; error_detail?: string }) => errs.push(err));
-    const at = await toAllow(r, "openid-only@example.com", ID, REDIRECT, "openid");
-    const loc = await pressAllow(r, at.browser, at.allowPath, at.allowHtml);
-    assert.equal(loc.searchParams.get("code"), null);
-    assert.equal(loc.searchParams.get("error"), "access_denied", loc.toString());
-    // The library's own check after consent is met: nothing it may put in a code was granted.
-    assert.deepEqual(errs.map((e) => [e.error, e.error_detail]), [["access_denied", "authorization request resolved without requesting interactions but no scope was granted"]]);
+    for (const [n, scope] of [["openid", "openid"], ["openid-again", "openid"], ["empty-scope", ""], ["no-scope", null]] as const) {
+      const at = await toAllow(r, `nomem-${n}@example.com`, ID, REDIRECT, scope);
+      const loc = await pressAllow(r, at.browser, at.allowPath, at.allowHtml);
+      assert.equal(loc.searchParams.get("code"), null, n);
+      assert.equal(loc.searchParams.get("error"), "access_denied", loc.toString());
+      assert.equal(loc.searchParams.get("error_description"), "this server offers only memory", n);
+      const personId = r.app.accounts.personByIdentity("email", `nomem-${n}@example.com`)!;
+      assert.deepEqual(await r.app.oauth.connections.list(personId), [], `${n}: nothing shows as connected`);
+      assert.equal(r.app.oauth.store.grantsOf(personId).length, 0, n);
+      const actions = r.app.accounts.auditOf(personId).map((a) => a.action);
+      assert.ok(!actions.includes("oauth.allowed"), `${n}: ${actions.join(",")}`);
+    }
+    // The same person retrying, in the same browser: still nothing saved.
+    const at = await toAllow(r, "retry@example.com", ID, REDIRECT, "openid");
+    await pressAllow(r, at.browser, at.allowPath, at.allowHtml);
+    const authz = new URL(at.as.authorization_endpoint!);
+    authz.search = new URLSearchParams({ client_id: ID, redirect_uri: REDIRECT, response_type: "code", scope: "openid", resource: at.resource, code_challenge: await oauth.calculatePKCECodeChallenge(oauth.generateRandomCodeVerifier()), code_challenge_method: "S256", state: "cg-1" }).toString();
+    const res = await at.browser.go(authz.toString());
+    assert.equal(res.status, 303);
+    const allowPath = new URL(res.headers.get("location")!, r.origin).pathname;
+    assert.match(allowPath, /^\/oauth\/allow\//);
+    const html = await (await at.browser.go(allowPath)).text();
+    const again = await pressAllow(r, at.browser, allowPath, html);
+    assert.equal(again.searchParams.get("error"), "access_denied");
+    const retrier = r.app.accounts.personByIdentity("email", "retry@example.com")!;
+    assert.equal(r.app.oauth.store.grantsOf(retrier).length, 0);
+    assert.ok(!r.app.accounts.auditOf(retrier).some((a) => a.action === "oauth.allowed"));
   });
 
   test("`memory` alone (claude.ai's shape) is unchanged: nothing declined, `memory` granted, no ID token", async () => {
@@ -423,24 +457,166 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     assert.equal(grant!.getRejectedOIDCScope(), "");
   });
 
-  test("if Allow still can't satisfy the library, the person sees a plain error page, not a fresh Allow page", async () => {
+  test("if Allow still can't satisfy the library (its grant revoked first), the app is sent access_denied, not a fresh Allow page", async () => {
     const r = await open();
     const at = await toAllow(r, "guard@example.com");
-    let res = await at.browser.form(at.allowPath, { csrf: csrfOf(at.allowHtml), decision: "allow" });
+    const res = await at.browser.form(at.allowPath, { csrf: csrfOf(at.allowHtml), decision: "allow" });
     assert.equal(res.status, 303);
     // The grant Allow just made is gone before the resume reads it: the library asks for consent again.
     r.app.oauth.revokeAll(r.app.accounts.personByIdentity("email", "guard@example.com")!);
-    let loc = new URL(res.headers.get("location")!, r.origin);
-    for (let i = 0; i < 5 && !loc.pathname.startsWith("/oauth/allow/"); i++) {
-      res = await at.browser.go(loc.toString());
-      assert.equal(res.status, 303, `hop ${String(i)}: ${String(res.status)}`);
-      loc = new URL(res.headers.get("location")!, r.origin);
+    const loc = await followToApp(r, at.browser, res);
+    assert.equal(loc.searchParams.get("code"), null);
+    assert.equal(loc.searchParams.get("error"), "access_denied", loc.toString());
+    assert.equal(loc.searchParams.get("error_description"), "the sign-in could not finish after Allow; start connecting again from the app");
+  });
+
+  test("the guard with the grant still there (its declined `openid` stripped): access_denied to the app, that grant alone is removed, and the failure is audited", async () => {
+    const r = await open();
+    const at = await toAllow(r, "guard2@example.com", ID, REDIRECT, "openid memory");
+    const personId = r.app.accounts.personByIdentity("email", "guard2@example.com")!;
+    // Earlier connections of the same person: one for ChatGPT itself, one for another app. They stay.
+    const earlier: string[] = [];
+    for (const clientId of [ID, "https://other.example/client.json"]) {
+      const g = new r.app.oauth.provider.Grant({ accountId: personId, clientId });
+      g.addResourceScope(at.resource, "memory");
+      g.addOIDCScope("memory");
+      earlier.push(await g.save());
     }
-    assert.match(loc.pathname, /^\/oauth\/allow\//, "the library asked for consent again");
-    res = await at.browser.go(loc.pathname);
-    assert.equal(res.status, 400);
-    const html = await res.text();
-    assert.match(html, /That app can't connect yet/);
-    assert.doesNotMatch(html, /<form/, "no Allow button to press again");
+    const res = await at.browser.form(at.allowPath, { csrf: csrfOf(at.allowHtml), decision: "allow" });
+    assert.equal(res.status, 303);
+    const made = r.app.oauth.store.grantsOf(personId).find((g) => !earlier.includes(g.id));
+    assert.ok(made !== undefined, "Allow saved a grant");
+    // Strip what Allow declined: the resume finds `openid` neither granted nor declined, and asks again.
+    const grant = (await r.app.oauth.provider.Grant.find(made.id))!;
+    (grant as unknown as { rejected?: unknown }).rejected = undefined;
+    await grant.save();
+    const loc = await followToApp(r, at.browser, res);
+    assert.equal(loc.searchParams.get("code"), null);
+    assert.equal(loc.searchParams.get("error"), "access_denied", loc.toString());
+    assert.equal(loc.searchParams.get("error_description"), "the sign-in could not finish after Allow; start connecting again from the app");
+    assert.deepEqual(r.app.oauth.store.grantsOf(personId).map((g) => g.id).sort(), [...earlier].sort(), "the first Allow's grant is gone, the earlier two stay");
+    assert.equal((await r.app.oauth.connections.list(personId)).length, 2);
+    const actions = r.app.accounts.auditOf(personId).map((a) => a.action);
+    assert.ok(actions.includes("oauth.allowed") && actions.includes("oauth.failed"), actions.join(","));
+  });
+
+  test("`openid memory` from a dynamically registered client and from Claude Code's loopback client: `memory`, no ID token", async () => {
+    const r = await open({ [CLAUDE_CODE_CIMD_URL]: CLAUDE_CODE_CIMD });
+    const dcr = await connect(r, { scope: "openid memory", email: "dcr-openid@example.com", invite: r.app.accounts.createInvite().code });
+    assert.equal(dcr.scope, "memory");
+    assert.equal(dcr.idToken, undefined);
+    assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(dcr.access))).status, 200);
+    const cc = await connect(r, { clientId: CLAUDE_CODE_CIMD_URL, redirectUri: "http://localhost:3118/callback", scope: "openid memory", email: "cc-openid@example.com", invite: r.app.accounts.createInvite().code });
+    assert.equal(cc.scope, "memory");
+    assert.equal(cc.idToken, undefined);
+    assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(cc.access))).status, 200);
+  });
+
+  test("after an `openid memory` connect, a silent re-authorization (no Allow page) gets `memory` and no ID token", async () => {
+    const r = await open();
+    const a = await authorize(r, "silent@example.com", ID, REDIRECT, "openid memory");
+    const first = await tokenRequest(a.as, { grant_type: "authorization_code", code: a.code, redirect_uri: REDIRECT, client_id: ID, code_verifier: a.verifier, resource: a.resource });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    // Again, in the same browser: the grant (memory granted, openid declined) meets consent at once.
+    const verifier = oauth.generateRandomCodeVerifier();
+    const authz = new URL(a.as.authorization_endpoint!);
+    authz.search = new URLSearchParams({ client_id: ID, redirect_uri: REDIRECT, response_type: "code", scope: "openid memory", resource: a.resource, code_challenge: await oauth.calculatePKCECodeChallenge(verifier), code_challenge_method: "S256", state: "cg-2" }).toString();
+    const res = await a.browser.go(authz.toString());
+    assert.equal(res.status, 303);
+    const direct = new URL(res.headers.get("location")!, r.origin);
+    assert.equal(direct.origin + direct.pathname, REDIRECT, `not silent: sent to ${direct.pathname}`);
+    const code = direct.searchParams.get("code");
+    assert.ok(code !== null, `no code: ${direct.toString()}`);
+    const again = await tokenRequest(a.as, { grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: ID, code_verifier: verifier, resource: a.resource });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body["scope"], "memory");
+    assert.equal(again.body["id_token"], undefined);
+    const personId = r.app.accounts.personByIdentity("email", "silent@example.com")!;
+    assert.equal(r.app.oauth.store.grantsOf(personId).length, 1, "the same one grant, reused");
+  });
+
+  test("the token body reader: a declared length over 56 KiB is refused up front, a chunked one while reading, both as the library answers; another charset goes to the library", async () => {
+    const r = await open();
+    const token = `${r.origin}/oauth/token`;
+    // What the server saw of each token request's framing.
+    const framing: { length: string | undefined; te: string | undefined }[] = [];
+    r.app.server.on("request", (req: import("node:http").IncomingMessage) => {
+      if (req.url === "/oauth/token") framing.push({ length: req.headers["content-length"], te: req.headers["transfer-encoding"] });
+    });
+    const pad = `grant_type=refresh_token&refresh_token=x&client_id=${encodeURIComponent(ID)}&pad=${"x".repeat(57 * 1024)}`;
+    const shape = async (res: Response): Promise<Record<string, unknown>> => {
+      const h = res.headers;
+      return { status: res.status, body: await res.json(), type: h.get("content-type"), cache: h.get("cache-control"), acao: h.get("access-control-allow-origin"), aceh: h.get("access-control-expose-headers"), vary: h.get("vary") };
+    };
+    // The library's own answer: a charset it decodes itself, so the pre-read leaves it alone.
+    const library = await shape(await fetch(token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded; charset=iso-8859-1" }, body: pad }));
+    assert.equal(library["status"], 400);
+    assert.deepEqual(library["body"], { error: "invalid_request", error_description: "failed to parse the request body" });
+    // Declared length (fetch sets it from a string body): refused before reading, the same answer.
+    assert.deepEqual(await shape(await fetch(token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: pad })), library);
+    // Chunked, no declared length: refused once the read passes the limit, the same answer.
+    // node:http with several writes and no Content-Length sends `Transfer-Encoding: chunked`.
+    const chunkedResponse = (): Promise<Response> => new Promise<Response>((done, fail) => {
+      const req = request(token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" } }, (res) => {
+        const parts: Buffer[] = [];
+        res.on("data", (c: Buffer) => parts.push(c));
+        res.on("end", () => {
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(res.headers)) if (typeof v === "string") headers.set(k, v);
+          done(new Response(Buffer.concat(parts), { status: res.statusCode ?? 0, headers }));
+        });
+      });
+      req.on("error", fail);
+      for (let o = 0; o < pad.length; o += 8192) req.write(pad.slice(o, o + 8192));
+      req.end();
+    });
+    framing.length = 0;
+    assert.deepEqual(await shape(await chunkedResponse()), library);
+    assert.deepEqual(framing, [{ length: undefined, te: "chunked" }], "the server saw no declared length");
+    // The refusal closes the connection: a request after it isn't read as the rest of the old body
+    // (CI on bun, #898: a bare `400` with no CORS, now and then). Several times, as it was intermittent.
+    for (let i = 0; i < 40; i++) {
+      const refused = await chunkedResponse();
+      assert.equal(refused.headers.get("connection"), "close");
+      await refused.arrayBuffer();
+      const next = await fetch(token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://chatgpt.com" }, body: pad });
+      await next.arrayBuffer();
+      assert.equal(next.headers.get("access-control-allow-origin"), "https://chatgpt.com", `after refusal ${String(i)}: ${String(next.status)}`);
+    }
+    // With an Origin, the library reflects it; so do we.
+    const withOrigin = async (cty: string): Promise<string | null> => (await fetch(token, { method: "POST", headers: { "content-type": cty, origin: "https://chatgpt.com" }, body: pad })).headers.get("access-control-allow-origin");
+    assert.equal(await withOrigin("application/x-www-form-urlencoded"), "https://chatgpt.com");
+    assert.equal(await withOrigin("application/x-www-form-urlencoded; charset=iso-8859-1"), "https://chatgpt.com");
+
+    // A refresh in another charset isn't narrowed (left to the library, which refuses the extra scope
+    // as before); in UTF-8, any case, quoted or not, it is.
+    const a = await authorize(r, "charset@example.com", ID, REDIRECT, "openid memory");
+    const ok = await tokenRequest(a.as, { grant_type: "authorization_code", code: a.code, redirect_uri: REDIRECT, client_id: ID, code_verifier: a.verifier, resource: a.resource });
+    let refresh = String(ok.body["refresh_token"]);
+    const send = async (cty: string): Promise<{ status: number; body: Record<string, unknown> }> => {
+      const res = await fetch(token, { method: "POST", headers: { "content-type": cty }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: ID, scope: "openid memory" }).toString() });
+      return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+    };
+    const latin = await send("application/x-www-form-urlencoded; charset=iso-8859-1");
+    assert.equal(latin.status, 400, JSON.stringify(latin.body));
+    assert.equal(latin.body["error"], "invalid_scope");
+    for (const cty of ["application/x-www-form-urlencoded; charset=UTF-8", 'application/x-www-form-urlencoded; charset="utf-8"']) {
+      const utf = await send(cty);
+      assert.equal(utf.status, 200, `${cty}: ${JSON.stringify(utf.body)}`);
+      assert.equal(utf.body["scope"], "memory");
+      refresh = String(utf.body["refresh_token"]);
+    }
+  });
+
+  test("only scopes the library could count are recorded as declined: `admin` and a URL are not stored in the grant", async () => {
+    const r = await open();
+    const a = await authorize(r, "declinable@example.com", ID, REDIRECT, "openid memory admin https://evil.example/x profile openid");
+    // Everything the library counts as a scope is covered, or consent would loop again.
+    for (const s of a.as.scopes_supported ?? []) assert.ok(s === "memory" || DECLINABLE.has(s), s);
+    const personId = r.app.accounts.personByIdentity("email", "declinable@example.com")!;
+    const [made] = r.app.oauth.store.grantsOf(personId);
+    const grant = (await r.app.oauth.provider.Grant.find(made!.id))!;
+    assert.equal(grant.getOIDCScope(), "memory");
+    assert.equal(grant.getRejectedOIDCScope(), "openid profile");
   });
 });
