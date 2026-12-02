@@ -470,13 +470,21 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     assert.equal(loc.searchParams.get("error_description"), "the sign-in could not finish after Allow; start connecting again from the app");
   });
 
-  test("the guard with the grant still there (its declined `openid` stripped): access_denied to the app, and that grant is removed", async () => {
+  test("the guard with the grant still there (its declined `openid` stripped): access_denied to the app, that grant alone is removed, and the failure is audited", async () => {
     const r = await open();
     const at = await toAllow(r, "guard2@example.com", ID, REDIRECT, "openid memory");
+    const personId = r.app.accounts.personByIdentity("email", "guard2@example.com")!;
+    // Earlier connections of the same person: one for ChatGPT itself, one for another app. They stay.
+    const earlier: string[] = [];
+    for (const clientId of [ID, "https://other.example/client.json"]) {
+      const g = new r.app.oauth.provider.Grant({ accountId: personId, clientId });
+      g.addResourceScope(at.resource, "memory");
+      g.addOIDCScope("memory");
+      earlier.push(await g.save());
+    }
     const res = await at.browser.form(at.allowPath, { csrf: csrfOf(at.allowHtml), decision: "allow" });
     assert.equal(res.status, 303);
-    const personId = r.app.accounts.personByIdentity("email", "guard2@example.com")!;
-    const [made] = r.app.oauth.store.grantsOf(personId);
+    const made = r.app.oauth.store.grantsOf(personId).find((g) => !earlier.includes(g.id));
     assert.ok(made !== undefined, "Allow saved a grant");
     // Strip what Allow declined: the resume finds `openid` neither granted nor declined, and asks again.
     const grant = (await r.app.oauth.provider.Grant.find(made.id))!;
@@ -486,8 +494,10 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     assert.equal(loc.searchParams.get("code"), null);
     assert.equal(loc.searchParams.get("error"), "access_denied", loc.toString());
     assert.equal(loc.searchParams.get("error_description"), "the sign-in could not finish after Allow; start connecting again from the app");
-    assert.equal(r.app.oauth.store.grantsOf(personId).length, 0, "the first Allow's grant is gone");
-    assert.deepEqual(await r.app.oauth.connections.list(personId), []);
+    assert.deepEqual(r.app.oauth.store.grantsOf(personId).map((g) => g.id).sort(), [...earlier].sort(), "the first Allow's grant is gone, the earlier two stay");
+    assert.equal((await r.app.oauth.connections.list(personId)).length, 2);
+    const actions = r.app.accounts.auditOf(personId).map((a) => a.action);
+    assert.ok(actions.includes("oauth.allowed") && actions.includes("oauth.failed"), actions.join(","));
   });
 
   test("`openid memory` from a dynamically registered client and from Claude Code's loopback client: `memory`, no ID token", async () => {
@@ -528,6 +538,11 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
   test("the token body reader: a declared length over 56 KiB is refused up front, a chunked one while reading, both as the library answers; another charset goes to the library", async () => {
     const r = await open();
     const token = `${r.origin}/oauth/token`;
+    // What the server saw of each token request's framing.
+    const framing: { length: string | undefined; te: string | undefined }[] = [];
+    r.app.server.on("request", (req: import("node:http").IncomingMessage) => {
+      if (req.url === "/oauth/token") framing.push({ length: req.headers["content-length"], te: req.headers["transfer-encoding"] });
+    });
     const pad = `grant_type=refresh_token&refresh_token=x&client_id=${encodeURIComponent(ID)}&pad=${"x".repeat(57 * 1024)}`;
     const shape = async (res: Response): Promise<Record<string, unknown>> => {
       const h = res.headers;
@@ -541,7 +556,7 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     assert.deepEqual(await shape(await fetch(token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: pad })), library);
     // Chunked, no declared length: refused once the read passes the limit, the same answer.
     // node:http with several writes and no Content-Length sends `Transfer-Encoding: chunked`.
-    const chunked = await new Promise<Response>((done, fail) => {
+    const chunkedResponse = (): Promise<Response> => new Promise<Response>((done, fail) => {
       const req = request(token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" } }, (res) => {
         const parts: Buffer[] = [];
         res.on("data", (c: Buffer) => parts.push(c));
@@ -552,12 +567,22 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
         });
       });
       req.on("error", fail);
-      assert.equal(req.getHeader("content-length"), undefined);
       for (let o = 0; o < pad.length; o += 8192) req.write(pad.slice(o, o + 8192));
-      assert.equal(req.getHeader("transfer-encoding") ?? "chunked", "chunked");
       req.end();
     });
-    assert.deepEqual(await shape(chunked), library);
+    framing.length = 0;
+    assert.deepEqual(await shape(await chunkedResponse()), library);
+    assert.deepEqual(framing, [{ length: undefined, te: "chunked" }], "the server saw no declared length");
+    // The refusal closes the connection: a request after it isn't read as the rest of the old body
+    // (CI on bun, #898: a bare `400` with no CORS, now and then). Several times, as it was intermittent.
+    for (let i = 0; i < 40; i++) {
+      const refused = await chunkedResponse();
+      assert.equal(refused.headers.get("connection"), "close");
+      await refused.arrayBuffer();
+      const next = await fetch(token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://chatgpt.com" }, body: pad });
+      await next.arrayBuffer();
+      assert.equal(next.headers.get("access-control-allow-origin"), "https://chatgpt.com", `after refusal ${String(i)}: ${String(next.status)}`);
+    }
     // With an Origin, the library reflects it; so do we.
     const withOrigin = async (cty: string): Promise<string | null> => (await fetch(token, { method: "POST", headers: { "content-type": cty, origin: "https://chatgpt.com" }, body: pad })).headers.get("access-control-allow-origin");
     assert.equal(await withOrigin("application/x-www-form-urlencoded"), "https://chatgpt.com");

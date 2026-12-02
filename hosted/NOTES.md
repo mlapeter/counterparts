@@ -822,6 +822,13 @@ graph is the check.
   `WWW-Authenticate` exposed), compared against the library's answer in the test.
 - **The pre-read relies on the library's "already parsed body" fallback** (`shared/selective_body.js`). If an
   upgrade changes it, every form token request breaks, so every oidc-provider upgrade runs the CG2 and oauth tests.
+- **The guard audits `oauth.failed`** after the `oauth.allowed` row the first Allow wrote, and removes only that
+  Allow's grant (tested with an earlier grant for the same client and one for another client, both kept).
+- **An oversize token body closes the connection** (`Connection: close`, then `socket.end()` once the answer is
+  sent). CI on bun/Linux (#898) failed now and then: after a chunked body refused mid-read, bun reused the
+  kept-alive connection while the server's parser was still inside the old body, so the next request got a bare
+  `400` (`HPE_INTERNAL`, no CORS headers). Reproduced locally on bun about 2 in 100; never on Node 24. The header
+  alone didn't stop it; ending the socket did. The read also settles on `close`, so an aborted request can't hang.
 - **Declined scopes are filtered** to `DECLINABLE` (`openid offline_access profile email address phone`): a superset
   of what the library counts today (`memory openid`, the `scopes_supported` the test checks against it), so a
   default scope coming back in an upgrade still meets consent. `admin` or a URL is no longer stored in a grant.

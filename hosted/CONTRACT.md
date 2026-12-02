@@ -210,7 +210,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       gets `access_denied` at Allow, and no grant or `oauth.allowed` row is saved. Only scopes the library could
       count (`DECLINABLE` in `oauth.ts`) are recorded as declined; anything else named is not stored. If the library
       still wants consent after Allow, the sign-in ends with `access_denied` back to the app and the grant that
-      Allow made is removed, never a second Allow page.
+      Allow made is removed (that one only: the person's other grants stay), never a second Allow page. The
+      `oauth.allowed` row it wrote stays, followed by an `oauth.failed` row.
     - **The refresh narrowing relies on oidc-provider's "already parsed body" fallback**
       (`shared/selective_body.js`: once the stream is spent it reads `req.body`). Every form token request goes
       through that pre-read (UTF-8 or no charset; other charsets are left to the library), so if a library upgrade

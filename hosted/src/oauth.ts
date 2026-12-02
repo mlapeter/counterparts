@@ -439,6 +439,8 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         // very interaction among them, and the resume would find no sign-in to end.
         if (grant?.clientId === String((details.params as Record<string, unknown>)["client_id"])) await grant.destroy();
       }
+      // Beside the `oauth.allowed` row the first Allow wrote: that sign-in didn't finish.
+      if (accountId !== undefined) accounts.audit(accountId, null, "oauth.failed", String((details.params as Record<string, unknown>)["client_id"] ?? "").slice(0, 120));
       try {
         await provider.interactionFinished(req, res, { error: "access_denied", error_description: STUCK_DESCRIPTION }, { mergeWithLastSubmission: false });
       } catch {
@@ -559,23 +561,22 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       return false;
     }
     // Events, not `for await`: leaving that loop early destroys the request, and under bun the
-    // answer is then lost. Past the limit, the rest is drained unread and the caller answers 400.
+    // answer is then lost. Past the limit the caller answers 400 at once; the rest is still read
+    // and dropped, and the caller closes the connection after its answer (see the route).
     const chunks: Buffer[] = [];
     let size = 0;
     const fits = await new Promise<boolean>((done) => {
       const onData = (chunk: Buffer): void => {
         size += chunk.length;
-        if (size <= TOKEN_BODY_LIMIT) {
-          chunks.push(chunk);
-          return;
-        }
-        req.off("data", onData);
-        req.resume();
-        done(false);
+        if (size <= TOKEN_BODY_LIMIT) chunks.push(chunk);
+        else done(false);
       };
       req.on("data", onData);
       req.once("end", () => done(size <= TOKEN_BODY_LIMIT));
       req.once("error", () => done(false));
+      // An aborted request may never end (under bun): settle on its close too. After an end,
+      // the promise is already settled and this does nothing.
+      req.once("close", () => done(false));
     });
     if (!fits) return false;
     let body = Buffer.concat(chunks).toString("utf8");
@@ -632,7 +633,13 @@ export function createOAuth(opts: OAuthOptions): OAuth {
           "Access-Control-Allow-Origin": typeof from === "string" && from.length > 0 ? from : "*",
           "Access-Control-Expose-Headers": "WWW-Authenticate",
           Vary: "Origin",
+          Connection: "close",
         });
+        // And close the connection after it (CI, bun on Linux, #898): answered before its body
+        // ended, a kept-alive connection was reused while the server's parser was still inside
+        // the old body, and the next request on it got a bare 400 (`HPE_INTERNAL`). Seen after a
+        // chunked body refused mid-read; the library's own refusal didn't show it in the same probe.
+        res.once("finish", () => req.socket.end());
         res.end(JSON.stringify({ error: "invalid_request", error_description: "failed to parse the request body" }));
         return true;
       }
