@@ -802,3 +802,26 @@ graph is the check.
 - **The loop guard**: an Allow page whose interaction carries `lastSubmission.consent` (Allow already pressed in this
   sign-in; the library saves `oidc.result` into the next interaction) and asks for consent again renders a "can't
   connect" page with the library's reasons, no form. Tested by revoking the fresh grant between Allow and the resume.
+
+### CG2 follow-ups (review of #896)
+
+- **No `memory` asked, nothing saved.** Allow for an `openid`-only or scope-less request ended in the library's own
+  `access_denied`, but only after `addResourceScope` + `grant.save` + `oauth.allowed`: each try left a "connected"
+  entry on the account page. Allow now finishes such a request with `access_denied` ("this server offers only
+  memory") before making a grant.
+- **The loop guard ends the sign-in** with `interactionFinished({ error: "access_denied" })`, so the app is sent
+  back an error instead of the person being stranded on a 400 page, with one plain description for both causes
+  (a scope Allow can't settle, or the grant gone before the resume) and no library reason codes. The first Allow's
+  grant is destroyed when it is this person's and this client's. `grant.destroy()`, not `store.revokeGrant`: that
+  deletes every row with the grant's id, and the interaction itself carries it, so the resume found no sign-in
+  (`SessionNotFound`, the 400 fallback page). Tested with the grant intact, its declined `openid` stripped.
+- **The token pre-read** now reads only a body with no charset or UTF-8 (any case, quoted or not); another charset
+  goes to the library's reader untouched (so a refresh in, say, ISO-8859-1 isn't narrowed). A declared
+  `Content-Length` over 56 KiB is refused before reading, as the library does. The 400 carries the library's own
+  headers (`application/json; charset=utf-8`, `no-store`, its token CORS: the Origin or `*`, `Vary: Origin`,
+  `WWW-Authenticate` exposed), compared against the library's answer in the test.
+- **The pre-read relies on the library's "already parsed body" fallback** (`shared/selective_body.js`). If an
+  upgrade changes it, every form token request breaks, so every oidc-provider upgrade runs the CG2 and oauth tests.
+- **Declined scopes are filtered** to `DECLINABLE` (`openid offline_access profile email address phone`): a superset
+  of what the library counts today (`memory openid`, the `scopes_supported` the test checks against it), so a
+  default scope coming back in an upgrade still meets consent. `admin` or a URL is no longer stored in a grant.

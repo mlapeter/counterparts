@@ -206,8 +206,16 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **Allow grants `memory` and nothing else; any other scope asked for is recorded as declined** (CG2,
       2026-12-01). ChatGPT asks for `openid memory`: `openid` is never granted, so no ID token is issued and its
       token response says `scope: memory`. A refresh naming `memory` among other scopes is narrowed to `memory`; one
-      naming no `memory` is `invalid_scope`. A client that asks for `openid` alone gets `access_denied`. If the
-      library still wants consent after Allow, the person sees a "can't connect" page, never a second Allow page.
+      naming no `memory` is `invalid_scope`. A request that doesn't ask for `memory` (`openid` alone, or no scope)
+      gets `access_denied` at Allow, and no grant or `oauth.allowed` row is saved. Only scopes the library could
+      count (`DECLINABLE` in `oauth.ts`) are recorded as declined; anything else named is not stored. If the library
+      still wants consent after Allow, the sign-in ends with `access_denied` back to the app and the grant that
+      Allow made is removed, never a second Allow page.
+    - **The refresh narrowing relies on oidc-provider's "already parsed body" fallback**
+      (`shared/selective_body.js`: once the stream is spent it reads `req.body`). Every form token request goes
+      through that pre-read (UTF-8 or no charset; other charsets are left to the library), so if a library upgrade
+      drops or changes that fallback, every token request breaks: **every oidc-provider upgrade runs
+      `hosted/test/cg1-chatgpt.test.ts` and `hosted/test/oauth.test.ts`**.
 20. **Discovery.** Protected Resource Metadata is at `/.well-known/oauth-protected-resource/mcp` and the root form.
     The authorization-server document is at both `/.well-known/oauth-authorization-server` and
     `/.well-known/openid-configuration`. Every URL is built from `PUBLIC_ORIGIN`: requests reach the library with
