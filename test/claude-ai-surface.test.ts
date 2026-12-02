@@ -269,7 +269,7 @@ const REVIEWED: Record<string, unknown> = {
       "10aa831937",
       "056871d394",
       "c914c85898",
-      "df100cc372",
+      "4370307445", // TW1 (2026-12-02): the time claim adds "as of" and the labelled matches from before the window; claude.ai's trimmed question words ("filters a facts answer to that window") still hold, read against it
       "dab0653dc7",
       "50182c13e0"
     ],
