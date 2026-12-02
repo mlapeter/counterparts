@@ -515,7 +515,10 @@ export const PAGE_WRITER_TOOL = "counterparts self_page";
  *     same `session_end` call, not a third tool and not a second ask: §13 G3),
  *     and, since 2026-10-01, `retireHandoff` for a handoff here whose work is
  *     done, whoever left it (a handoff that waited on a release never learned
- *     the release landed: random-f2's item 1),
+ *     the release landed: random-f2's item 1) — since 2026-12-01 worded so a
+ *     new `handoff` is read as replacing your own and `retireHandoff` as for
+ *     others' (or yours when no `handoff` is sent): models that sent both for
+ *     their own id had the retire clear the note they had just written,
  *     and, also since 2026-10-01 (lane 8), to `updates` anything dated or open
  *     that got done here — a dated follow-up kept arriving after it was done,
  *     because nothing prompted the session to close it; how (`eventDate:
@@ -608,7 +611,7 @@ export function openHereLine(open: readonly { readonly id: string; readonly titl
 export function stopAsk(sessionId: string, chapter: number, open: readonly { readonly id: string; readonly title: string }[] = []): string {
   const here = openHereLine(open);
   return [
-    `${STOP_ASK_OPENER} 1) hand back what caught your attention since you last wrote, one idea each — what you read, what they said, what happened — with the counterparts session_end tool, session: ${sessionId}. \`handoff\` only if work here is unfinished; \`retireHandoff\` any now done; \`updates\` anything dated or open now done; ${OPEN_MEANS}; ${RATE_CLAUSE}. ${PRONOUN_RULE}`,
+    `${STOP_ASK_OPENER} 1) hand back what caught your attention since you last wrote, one idea each — what you read, what they said, what happened — with the counterparts session_end tool, session: ${sessionId}. \`handoff\` only if work here is unfinished (replaces yours); \`retireHandoff\` others now done, or yours if no \`handoff\`; \`updates\` anything dated or open now done; ${OPEN_MEANS}; ${RATE_CLAUSE}. ${PRONOUN_RULE}`,
     `2) Write chapter ${String(chapter)} with the counterparts chapter tool, session: ${sessionId}.`,
     ...(here === null ? [] : [here]),
   ].join("\n");

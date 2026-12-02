@@ -1039,7 +1039,7 @@ const SESSION_END: ToolSpec = {
     },
     {
       claim:
-        "`retireHandoff` retires handoffs in THIS directory by id, whoever wrote them — for one whose work this session finished. An id that is not a handoff here not yet retired is refused by name and nothing is touched. A successful `handoff` write lists the other sessions' handoffs standing here (`others`), so a finished one can be retired in the same call.",
+        "`retireHandoff` retires handoffs in THIS directory by id, whoever wrote them — for one whose work this session finished. An id that is not a handoff here not yet retired is refused by name and nothing is touched. A successful `handoff` write lists the other sessions' handoffs standing here (`others`), so a finished one can be retired in the same call. The handoff the same call writes is never retired by it: its id comes back `kept`.",
       mechanizedBy: "src/core/handoff/index.ts#Handoffs.retire",
     },
     {
@@ -1091,7 +1091,7 @@ const SESSION_END: ToolSpec = {
         description:
           "Not a memory: where unfinished work here stands, leading with \"next: …\". Replaces your earlier one; \"\" retires it. Not needed when the work is done and a chapter says so.",
       },
-      retireHandoff: { type: "array", items: { type: "string" }, description: "Ids (sch_…) of handoffs here whose work is done." },
+      retireHandoff: { type: "array", items: { type: "string" }, description: "Ids (sch_…) of handoffs here whose work is done; a `handoff` in this call already replaces yours." },
       writeUp: { type: "string", description: "Only the ended session a write-up pointer named, as it says." },
       part: { type: "integer", minimum: 1 },
       nothing: { type: "string", description: "With writeUp and memories: []: why nothing was worth keeping." },

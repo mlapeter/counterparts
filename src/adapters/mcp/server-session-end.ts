@@ -94,10 +94,24 @@ export async function sessionEndTool(server: McpServer, args: Record<string, unk
   // Retiring others' handoffs here by id (2026-09-30) rides the same rules:
   // it lands before the memories check, it counts as landing something, and
   // its outcomes ride out beside the answer.
+  //
+  // THE HANDOFF THIS CALL JUST WROTE IS NEVER RETIRED BY IT (2026-12-01).
+  // A session's write revises its own row in place, so the id stays the same;
+  // a model that sent a new `handoff` plus `retireHandoff: [its old id]`
+  // ("the old note is done, here is the new one") had the retire archive the
+  // note it had just written, and the folder was left with none. That id is
+  // answered `kept` instead; every other id retires as before.
   const retiredRaw = args["retireHandoff"];
+  const justWritten =
+    handoff !== null &&
+    handoff["written"] === true &&
+    (handoff["reason"] === "created" || handoff["reason"] === "revised") &&
+    typeof handoff["id"] === "string"
+      ? handoff["id"]
+      : null;
   let retired: Record<string, unknown>[] | null = null;
   if (!unnamed) {
-    retired = server["retireHandoffField"](retiredRaw);
+    retired = server["retireHandoffField"](retiredRaw, justWritten);
   } else if (!(Array.isArray(retiredRaw) && retiredRaw.length === 0)) {
     const refused = server["unnamedHandoffField"](retiredRaw);
     retired = refused === null ? null : [refused];
@@ -166,8 +180,9 @@ export async function sessionEndTool(server: McpServer, args: Record<string, unk
     const handoffFailed =
       (handoff !== null && handoff["written"] !== true && handoff["reason"] !== "nothing-to-clear") ||
       // `not-here` is the retire's `nothing-to-clear`: an id already
-      // retired (by its writer or another session) is not a failure to fix.
-      (retired !== null && retired.some((r) => r["written"] !== true && r["reason"] !== "not-here"));
+      // retired (by its writer or another session) is not a failure to fix,
+      // and neither is `kept`, the id this call's own handoff just replaced.
+      (retired !== null && retired.some((r) => r["written"] !== true && r["reason"] !== "not-here" && r["reason"] !== "kept"));
     server["emit"]("mcp.session_end", session, {
       entries: 0,
       deposited: 0,
@@ -714,8 +729,12 @@ export function unnamedHandoffField(server: McpServer, raw: unknown): Record<str
  * carries back, one per id. Null when the field is absent or an empty list.
  * A lone string is read as a list of one; anything else is one `not-text`
  * refusal. The directory rule is `writeHandoffField`'s, asked the same way.
+ *
+ * `justWritten` is the id of the handoff this same call wrote, if it wrote
+ * one: that id is not retired but answered `kept`. Nothing is touched, so
+ * nothing is refused or recorded; the write already replaced the old note.
  */
-export function retireHandoffField(server: McpServer, raw: unknown): Record<string, unknown>[] | null {
+export function retireHandoffField(server: McpServer, raw: unknown, justWritten: string | null = null): Record<string, unknown>[] | null {
   if (raw === undefined || raw === null) return null;
   const ids = typeof raw === "string" ? [raw] : raw;
   if (Array.isArray(ids) && ids.length === 0) return null;
@@ -731,7 +750,9 @@ export function retireHandoffField(server: McpServer, raw: unknown): Record<stri
       return [outcome(null, server.counterpart.refuseHandoff("no-scope", { session: server.session }))];
     }
     return [...new Set(ids as string[])].map((id) =>
-      outcome(id, server.counterpart.retireHandoff(id, { scope: server.scope, session: server.session })),
+      justWritten !== null && id.trim() === justWritten
+        ? { id, written: false, reason: "kept", bytes: 0, detail: "This call's handoff replaced it already; nothing retired." }
+        : outcome(id, server.counterpart.retireHandoff(id, { scope: server.scope, session: server.session })),
     );
   } catch (err) {
     return [{ written: false, reason: "threw", detail: String((err as Error).message ?? err) }];

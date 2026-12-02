@@ -4512,8 +4512,8 @@ export class McpServer {
     return sessionEndPart.unnamedHandoffField(this, raw);
   }
 
-  private retireHandoffField(raw: unknown): Record<string, unknown>[] | null {
-    return sessionEndPart.retireHandoffField(this, raw);
+  private retireHandoffField(raw: unknown, justWritten: string | null = null): Record<string, unknown>[] | null {
+    return sessionEndPart.retireHandoffField(this, raw, justWritten);
   }
 
   private chapterTool(args: Record<string, unknown>): Promise<ToolResult> {
