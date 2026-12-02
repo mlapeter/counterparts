@@ -2409,3 +2409,32 @@ Recall's description is back to 3,954.
   both. A Codex `updates` at the counterpart's identity is not taken (`updatesNotTaken`), and a Codex note never
   blocks the counterpart's own write of the same words (`codex/INTERFACE-GAPS.md` §1).
 - **`initialize` carries `CODEX_INSTRUCTIONS`** (under 512 characters: Codex keeps that much).
+
+## The query-focused excerpt (QX1, 2026-12-01)
+
+- **Why:** OM-3 (full OmniMemEval LoCoMo, 87.66%) found 26 of 190 misses with the answer inside a memory the list
+  showed, past its 300-character head ("Trans Lives Matter" at about character 528 of the #1 result).
+- **The window:** `deliberate.ts#focusExcerpt` scores windows by the summed weight of the DISTINCT question terms they
+  hold — stemmed with `stemTerm`, as the index is, each weighed by the rarity `facts.ts#words` already ranked by. It
+  moves off the head only when a later window scores strictly more, so a name that opens every memory of a person
+  does not pin the excerpt to the opening when a rarer asked word sits further down, and a tie keeps the head.
+  Opens at the sentence the match sits in when that fits; a window pulled back from the body's end prefers a
+  sentence that starts within 80 characters. No lead-in: the head line already carries the title (or the body's
+  first 80 characters), and a lead-in would spend the excerpt's room on words the reader has.
+- **On a copy of the live store:** 20 of 80 shown results moved over eight work questions; most moves land on the
+  sentence holding the asked words, some shift only a few dozen characters (a term just past the head's cut).
+- **Human memory:** cue-dependent recall (Tulving's encoding specificity) — a cue brings back the part of an
+  episode it matches, not the episode's opening. Where it holds: the question is the cue and the window is what
+  it reaches. Where it doesn't: a person's cue also reshapes what comes back (reconstruction, the gist around it),
+  and here the words are verbatim and the rest of the memory is one `ids` read away, unchanged; and a human cue
+  matches meaning, this one matches stemmed words only.
+- **Variant B (same day, from the OM-3 re-run on the first version):** 88.38 against 87.66, 33 fixed and 22
+  broken (p about 0.18); excerpts moved on 1,423 of 1,540 questions, and about 5 breaks were real: the window slid
+  off a head holding the date or the main fact onto generic question words; journal chapters were hit hardest. So
+  a moved excerpt now keeps the head's first sentence (100 characters at most) in front of the window, and moving
+  needs a margin: a term the head lacks weighing at least half the question's heaviest term. The share-of-heaviest
+  rule was chosen over a median: it needs no count of terms (a one-term question still moves), and with one rare
+  name and several common words the median is a common word, which is what broke. Lead-in decision revised: the
+  first version had none, because the head line shows the title; the bench showed the head's facts matter more
+  than the room they take, so the first sentence comes back unless it only repeats the title.
+

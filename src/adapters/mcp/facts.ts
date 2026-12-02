@@ -178,10 +178,13 @@ import {
   RECALL_MAX_IDS,
   RECALL_RESULT_CHARS,
   cutExcerpt,
+  refocus,
+  focusExcerpt,
   hasFaded,
   nightlyMade,
   provenanceParts,
 } from "./deliberate.js";
+import type { ExcerptFocus } from "./deliberate.js";
 import { isTold } from "../../core/told.js";
 import { readerNoteLine } from "../../core/reader-note.js";
 import { CODEX_HOST, CODEX_HOST_NAME } from "../hosts.js";
@@ -368,6 +371,12 @@ export interface FactItem {
   readonly chapter?: { readonly n: number; readonly of: number };
   /** The words: whole when short, else an excerpt. */
   readonly body: string;
+  /**
+   * Where the question's words matched in `body`, when the excerpt was moved
+   * off the head to them (QX1, `deliberate.ts#focusExcerpt`): a smaller
+   * excerpt, short of room, stays on it.
+   */
+  readonly focus?: ExcerptFocus;
   readonly bodyChars: number;
   readonly whole: boolean;
   /** The words hold a list or a table (`blockOf`): said on a cut excerpt, so a reader knows to read it whole. */
@@ -771,7 +780,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   let anchorSession: string | null = null;
   let anchorStretch: Stretch | null = null;
 
-  const words = (text: string): { scores: Map<string, number>; idfTotal: number; tokens: string[] } => {
+  const words = (text: string): { scores: Map<string, number>; idfTotal: number; tokens: string[]; weights: Map<string, number> } => {
     const tokens = contentTokens(text);
     // One word per index term: "bake … baking" is asked once, over both forms
     // (the store stems them, and asks for the forms as written too, so a row
@@ -784,6 +793,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     const asked = [...groups.values()].map((forms) => forms.join(" "));
     const df = safe(() => store.docFrequency(asked), new Map<string, number>());
     const scores = new Map<string, number>();
+    // Each stemmed term's weight, as it ranked: the excerpt's focus reads it (QX1).
+    const weights = new Map<string, number>();
     let idfTotal = 0;
     const tunables = ctx.counterpart.recall.tunables;
     for (const forms of groups.values()) {
@@ -795,6 +806,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       const idf = informativeness(n, storeSize) * plain;
       if (n <= 0 || idf <= 0) continue;
       idfTotal += idf;
+      weights.set(stemTerm(forms[0] as string), idf);
       const hits = safe(() => store.search(tok, n), []);
       const top = hits[0]?.score ?? 0;
       for (const h of hits) {
@@ -803,7 +815,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       }
     }
     if (idfTotal > 0) for (const [id, s] of scores) scores.set(id, s / idfTotal);
-    return { scores, idfTotal, tokens };
+    return { scores, idfTotal, tokens, weights };
   };
 
   if (time?.anchor?.kind === "event") {
@@ -1223,7 +1235,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
    */
   const canName = (id: string): boolean => !denied.has(id);
   const memories = shown.map((c) =>
-    factItem(ctx, c, rows.get(c.id) as RecallRow, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, today, zone, window, canName, fadedIds.has(c.id), dueLine(rows.get(c.id) as RecallRow, c.timeBy)),
+    factItem(ctx, c, rows.get(c.id) as RecallRow, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, window, canName, fadedIds.has(c.id), dueLine(rows.get(c.id) as RecallRow, c.timeBy)),
   );
   // The title tail: the next matches, one line each, from what the walk kept.
   const tail: FactTailItem[] = kept.slice(page * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE + FACTS_TAIL_SIZE).map((c) => {
@@ -1327,6 +1339,7 @@ function factItem(
   doc: { title: string | null; body: string },
   pairs: readonly ContradictionRow[],
   tokens: readonly string[],
+  weights: ReadonlyMap<string, number>,
   today: string,
   zone: string,
   window: DayWindow | null,
@@ -1361,7 +1374,9 @@ function factItem(
     }
   }
   const flat = text.replace(/^[ \t]*#{1,6}[ \t]+/gm, "").replace(/\s+/g, " ").trim();
-  const body = cutExcerpt(flat, RECALL_EXCERPT_CHARS);
+  // The part the question's words reach, when that is past the head (QX1).
+  const excerpt = focusExcerpt(flat, weights, RECALL_EXCERPT_CHARS, row.title ?? doc.title);
+  const body = excerpt.text;
   const parts = provenanceParts(store, c.id, ctx.sessionId, ctx.counterpart.spans);
   const learned = learnedOf(row, zone);
   const lastWritten = journal && row.updated_at !== null ? localDate(row.updated_at, zone) : null;
@@ -1468,6 +1483,7 @@ function factItem(
     journal,
     ...(chapter === undefined ? {} : { chapter }),
     body,
+    ...(excerpt.focus === undefined ? {} : { focus: excerpt.focus }),
     bodyChars: doc.body.length,
     whole: body.length === flat.length && chapter === undefined,
     ...(block === null ? {} : { block }),
@@ -1702,7 +1718,8 @@ function itemLines(m: FactItem, i: number, today: string, excerptChars: number, 
   // The head line stays — rank, id and ways ride on it. A title that is only
   // the start of the words keeps them.
   if (!m.journal && m.whole && m.block === undefined && sameWords(m.line, m.body)) return out;
-  const words = m.body.length <= excerptChars ? m.body : cutExcerpt(m.body, excerptChars);
+  // A focused excerpt cut shorter stays on its span (QX1).
+  const words = m.body.length <= excerptChars ? m.body : m.focus === undefined ? cutExcerpt(m.body, excerptChars) : refocus(m.body, m.focus, excerptChars);
   // The verbatim trial (2026-10-11): a list or a table kept word for word is
   // flattened into the excerpt; saying it is there tells a reader the rest is
   // worth the read by id.

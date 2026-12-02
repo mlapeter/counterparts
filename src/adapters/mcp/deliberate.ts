@@ -30,6 +30,7 @@ import { handoffAuthorship, sessionWords } from "../../core/handoff/index.js";
 import { belowReach, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/types.js";
 import { isSelfPage, standingOf } from "../../core/recall/index.js";
+import { stemTerm } from "../../core/store/index.js";
 import { parseChapterAddress, resolveChapter } from "../../core/self/chapter-address.js";
 import { nightKindOf, readNight } from "./nights.js";
 import type { NightSummary } from "./nights.js";
@@ -200,6 +201,256 @@ export function cutExcerpt(body: string, limit: number): string {
   const hard = body.slice(0, Math.max(0, limit - 1));
   const space = hard.lastIndexOf(" ");
   return `${space > limit * 0.6 ? hard.slice(0, space) : hard}…`;
+}
+
+/**
+ * Where a moved excerpt's match sits (`focusExcerpt`), so a smaller cut for
+ * room can be made again around it (`refocus`). Offsets into the excerpt.
+ */
+export interface ExcerptFocus {
+  /** The match kept: the window's heaviest term. */
+  readonly start: number;
+  readonly end: number;
+  /** The head's first sentence kept in front: its length (variant B). Absent: no head part. */
+  readonly lead?: number;
+  /** Where the window's words begin, after the " … " (or " ", or "…") that joins them on. */
+  readonly from: number;
+}
+
+/** A query-focused excerpt (`focusExcerpt`): its words, and where the match sits in them. */
+export interface FocusedExcerpt {
+  readonly text: string;
+  /** Absent when the excerpt is the head (`cutExcerpt`), byte for byte. */
+  readonly focus?: ExcerptFocus;
+}
+
+/** The head part kept in front of a moved window: at most this many characters (variant B, 2026-12-01). */
+export const EXCERPT_LEAD_CHARS = 100;
+/**
+ * THE MARGIN TO MOVE (variant B): the window must hold a term the head does
+ * not, weighing at least this share of the question's heaviest term. A
+ * common word the window adds (one the ranking weighs little) does not move
+ * it; the bench's breaks were windows that slid onto such words.
+ */
+export const EXCERPT_MOVE_SHARE = 0.5;
+
+/**
+ * THE PART THE QUESTION REACHES (QX1, 2026-12-01; OM-3: 26 of 190 misses had
+ * the answer inside a memory shown, past its 300-character head) — cue-
+ * dependent recall: a cue brings back the part of a memory it matches, not
+ * only the memory's first line.
+ *
+ * `weights` are the question's terms, STEMMED (`stemTerm`, as the index is),
+ * each with its weight in the answer's ranking (its rarity, `words` in
+ * facts.ts). A window's score is the summed weight of the DISTINCT terms it
+ * holds. It moves only when (1) it scores strictly more than the head (the
+ * words `cutExcerpt` shows) AND (2) it holds a term the head lacks weighing
+ * at least `EXCERPT_MOVE_SHARE` of the question's heaviest term. Otherwise —
+ * a tie, a gain of common words only, no term, or a body that fits — it
+ * returns `cutExcerpt` exactly, byte for byte. Among windows that qualify
+ * the best score wins; a tie goes to the earliest.
+ *
+ * VARIANT B (2026-12-01, from the OM-3 re-run: the head often holds the main
+ * fact or the date, and windows that dropped it broke about 5 answers): a
+ * moved excerpt KEEPS the head's first sentence (up to `EXCERPT_LEAD_CHARS`,
+ * at a word), then " … ", then the window in the room left, all within
+ * `limit`. When that sentence only repeats the title (`title`), which the
+ * head line already shows, the window has the room alone, "…" in front.
+ */
+export function focusExcerpt(body: string, weights: ReadonlyMap<string, number>, limit: number, title: string | null = null): FocusedExcerpt {
+  const head = cutExcerpt(body, limit);
+  if (body.length <= limit || weights.size === 0 || limit < 20) return { text: head };
+  const hits: { start: number; end: number; term: string }[] = [];
+  for (const m of body.matchAll(/[a-z0-9]+/gi)) {
+    if (m[0].length < 2) continue;
+    const term = stemTerm(m[0].toLowerCase());
+    if (weights.has(term)) hits.push({ start: m.index, end: m.index + m[0].length, term });
+  }
+  if (hits.length === 0) return { text: head };
+  const score = (terms: Iterable<string>): number => {
+    let s = 0;
+    for (const t of new Set(terms)) s += weights.get(t) ?? 0;
+    return s;
+  };
+  const headEnd = head.length - 1; // the ellipsis is not body
+  const headTerms = new Set(hits.filter((h) => h.end <= headEnd).map((h) => h.term));
+  const headScore = score(headTerms);
+  const heaviest = Math.max(...weights.values());
+  const lead = leadOf(body, title);
+  // The window's room: what the head part and its " … " leave.
+  const room = lead.length === 0 ? limit - 1 : limit - lead.length - 3;
+  if (room < 20) return { text: head };
+  // The best qualifying cluster of hits that fits in the window. Each cluster
+  // remembers its heaviest hit (the earliest of equals): the focus a smaller
+  // cut keeps, so a cheap term that opens the cluster never crowds out the
+  // rare one at 150 or 60 (review of #900).
+  const budget = room - 2;
+  type Hit = { start: number; end: number; term: string };
+  let best: { start: number; end: number; score: number; heavy: Hit } | null = null;
+  for (let i = 0; i < hits.length; i++) {
+    const from = hits[i] as Hit;
+    if (from.start < lead.length) continue;
+    const terms: string[] = [];
+    let end = from.end;
+    let heavy = from;
+    for (let j = i; j < hits.length; j++) {
+      const h = hits[j] as Hit;
+      if (h.end - from.start > budget) break;
+      terms.push(h.term);
+      end = h.end;
+      if ((weights.get(h.term) ?? 0) > (weights.get(heavy.term) ?? 0)) heavy = h;
+    }
+    const gains = terms.some((t) => !headTerms.has(t) && (weights.get(t) ?? 0) >= EXCERPT_MOVE_SHARE * heaviest);
+    if (!gains) continue;
+    const s = score(terms);
+    if (best === null || s > best.score) best = { start: from.start, end, score: s, heavy };
+  }
+  if (best === null || best.score <= headScore) return { text: head };
+  // The window's words: the body after the head part, which they follow.
+  let partFrom = lead.length;
+  while (partFrom < body.length && body[partFrom] === " ") partFrom += 1;
+  const part = body.slice(partFrom);
+  return joinHead(body.slice(0, lead.length), part, best.heavy.start - partFrom, best.heavy.end - partFrom, limit, false, best.start - partFrom, best.end - partFrom);
+}
+
+/**
+ * The head part kept in front of a moved window: the body's first sentence,
+ * or its first `cap` characters at a word when the sentence runs longer;
+ * empty when it only says the title again.
+ */
+function leadOf(body: string, title: string | null, cap = EXCERPT_LEAD_CHARS): string {
+  let lead = "";
+  for (let i = 0; i < Math.min(body.length, cap); i++) {
+    if (/[.!?]/.test(body[i] ?? "") && (i + 1 === body.length || body[i + 1] === " ")) {
+      lead = body.slice(0, i + 1);
+      break;
+    }
+  }
+  if (lead.length === 0) lead = capWords(body, cap);
+  const words = (t: string): string => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/^the /, "");
+  if (title !== null && words(lead) === words(title)) return "";
+  return lead;
+}
+
+/** `text` cut to at most `cap` characters at a word, no mark (the " … " that follows is the mark). */
+function capWords(text: string, cap: number): string {
+  if (text.length <= cap) return text;
+  let hard = text.slice(0, cap);
+  if (isHighSurrogate(hard.charCodeAt(hard.length - 1))) hard = hard.slice(0, -1);
+  const space = text[cap] === " " ? hard.length : hard.lastIndexOf(" ");
+  return (space > cap * 0.5 ? hard.slice(0, space) : hard).replace(/[\s,;:–—-]+$/, "");
+}
+
+/**
+ * The head part, then the window placed on [clusterStart, clusterEnd) of
+ * `part` in the room left, all within `limit`: "<lead> … <window>". `gap`
+ * says the window's words do not follow the head part's directly; when they
+ * do and the window is not cut in front, a space joins them. No head part:
+ * "…<window>", or the window alone when it opens the body. The focus kept is
+ * [start, end) of `part`.
+ */
+function joinHead(lead: string, part: string, start: number, end: number, limit: number, gap: boolean, clusterStart = start, clusterEnd = end): FocusedExcerpt {
+  const room = lead.length === 0 ? limit - 1 : limit - lead.length - 3;
+  const w = excerptAround(part, clusterStart, clusterEnd, room);
+  const placed = w.focus === undefined ? 0 : w.focus.start - clusterStart; // part offsets -> w.text offsets
+  let words = w.text;
+  const cutInFront = words.startsWith("…");
+  if (cutInFront) words = words.slice(1);
+  const joint = cutInFront || gap ? (lead.length === 0 ? "…" : " … ") : lead.length === 0 ? "" : " ";
+  const from = lead.length + joint.length;
+  const shift = placed - (cutInFront ? 1 : 0) + from;
+  return {
+    text: `${lead}${joint}${words}`,
+    focus: { start: start + shift, end: end + shift, ...(lead.length === 0 ? {} : { lead: lead.length }), from },
+  };
+}
+
+/**
+ * A moved excerpt cut again, smaller, for room (`renderFacts` steps 300 →
+ * 150 → 60): it stays on its match. At 150 the head part is cut to half its
+ * room at a word; below that it is dropped and the window has the room alone.
+ */
+export function refocus(text: string, focus: ExcerptFocus, limit: number): string {
+  if (text.length <= limit) return text;
+  if (limit < 20) return headCut(text, limit);
+  const lead = focus.lead === undefined || limit < 150 ? "" : capWords(text.slice(0, focus.lead), Math.floor(EXCERPT_LEAD_CHARS / 2));
+  return joinHead(lead, text.slice(focus.from), focus.start - focus.from, focus.end - focus.from, limit, true).text;
+}
+
+const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;
+const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+/** `cutExcerpt`, never closing on half an emoji (`cutExcerpt` itself keeps that edge, as it was). */
+function headCut(text: string, limit: number): string {
+  const cut = cutExcerpt(text, limit);
+  return cut.length >= 2 && cut.endsWith("…") && isHighSurrogate(cut.charCodeAt(cut.length - 2)) ? `${cut.slice(0, -2)}…` : cut;
+}
+
+/**
+ * `text` cut to `limit` around the span [start, end) (`focusExcerpt`; also
+ * the smaller excerpts an answer short of room steps down to). Each cut side
+ * is marked "…", inside the budget; the span is kept whole when it fits.
+ */
+export function excerptAround(text: string, start: number, end: number, limit: number): { readonly text: string; readonly focus?: { readonly start: number; readonly end: number } } {
+  if (text.length <= limit) return { text, focus: { start, end } };
+  // Too little room to centre anything (the answer's last step is 0): the head's cut.
+  if (limit < 20) return { text: headCut(text, limit) };
+  const budget = limit - 2;
+  const spanEnd = Math.min(end, start + budget);
+  const slack = budget - (spanEnd - start);
+  // Open at the sentence the span sits in, when its start is within reach;
+  // else about a third of the slack before the span, at a word. A sentence
+  // end is a . ! ? ; or : before a space — a clause after ; or : reads as a
+  // start too, and an abbreviation ("Dr. Smith") can be taken for one.
+  let from = -1;
+  for (let k = start - 1; k >= Math.max(1, start - slack); k--) {
+    if (/[.!?;:]/.test(text[k - 1] ?? "") && text[k] === " ") {
+      from = k + 1;
+      break;
+    }
+  }
+  if (from < 0) {
+    from = Math.max(0, start - Math.floor(slack / 3));
+    if (from > 0 && text[from - 1] !== " ") {
+      const space = text.indexOf(" ", from);
+      from = space >= 0 && space < start ? space + 1 : start;
+    }
+  }
+  // Past the end: pull the window back so the room is used, at a word.
+  if (from + limit - 1 >= text.length) {
+    from = Math.max(0, text.length - (limit - 1));
+    if (from > 0 && text[from - 1] !== " ") {
+      const space = text.indexOf(" ", from);
+      if (space >= 0 && space < start) from = space + 1;
+    }
+    // A sentence that starts a little later, before the span, reads better
+    // than the room it gives up.
+    for (let k = from + 1; from > 0 && k < Math.min(start, from + 80); k++) {
+      if (/[.!?;:]/.test(text[k - 1] ?? "") && text[k] === " ") {
+        from = k + 1;
+        break;
+      }
+    }
+  }
+  // Never open on the second half of a surrogate pair (an emoji cut in two).
+  if (from > 0 && from < start && isLowSurrogate(text.charCodeAt(from))) from += 1;
+  if (from === 0) {
+    // The head after all (a short body whose span sits near its end): the
+    // head's cut, but it must still hold the span.
+    const cut = headCut(text, limit);
+    if (cut.length - 1 >= spanEnd) return { text: cut, focus: { start, end: spanEnd } };
+  }
+  const lead = from > 0 ? "…" : "";
+  const room = limit - lead.length;
+  if (from + room >= text.length) {
+    const words = text.slice(from);
+    return { text: `${lead}${words}`, focus: { start: start - from + lead.length, end: spanEnd - from + lead.length } };
+  }
+  let hard = text.slice(from, from + room - 1);
+  // Nor close on the first half of one (`cutExcerpt` has the same edge; it is left as it was).
+  if (hard.length > 0 && isHighSurrogate(hard.charCodeAt(hard.length - 1))) hard = hard.slice(0, -1);
+  const space = hard.lastIndexOf(" ");
+  const words = space >= spanEnd - from && space > hard.length * 0.6 ? hard.slice(0, space) : hard;
+  return { text: `${lead}${words}…`, focus: { start: start - from + lead.length, end: spanEnd - from + lead.length } };
 }
 
 /**

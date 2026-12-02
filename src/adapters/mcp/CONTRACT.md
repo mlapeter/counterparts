@@ -839,7 +839,31 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   never naming a removed memory.
   Unknown fields say so. Short bodies whole, long ones a 300-character excerpt; a short
   body the head line already says (no title, or a title that is the words) is not said
-  again under it (2026-11-27).
+  again under it (2026-11-27). The excerpt is the body's head unless the question's words
+  reach a later part better (QX1, 2026-12-01; `deliberate.ts#focusExcerpt`). Each window
+  scores the question's distinct stemmed terms it holds, each weighed by its rarity as
+  the ranking weighs it. A window moves the excerpt only when it scores strictly more
+  than the head AND holds a term the head lacks weighing at least half the question's
+  heaviest term (`EXCERPT_MOVE_SHARE`; variant B — a gain of common words is not
+  enough). Otherwise — a tie, no term, no match — the head, byte for byte. A moved
+  excerpt KEEPS the head (variant B, from the OM-3 re-run, where windows that dropped a
+  head's date or main fact broke answers): the body's first sentence, or its first 100
+  characters at a word, then " … ", then the window in the room left, all within 300.
+  When that sentence only repeats the title (the head line shows it), the window has the
+  room alone, "…" in front. A memory with no title has its first 80 characters on the head line,
+  and the kept head part may say them again: on purpose — the excerpt is read as one piece,
+  and the head line is cut at 80 where the head part runs to its sentence's end. "Heaviest"
+  is taken over all the question's terms, not only those the body holds. The window opens at the sentence its match sits in when
+  that fits; a cut end is marked "…". Among qualifying windows a tie goes to the
+  earliest. Cut shorter for room it stays on the window's heaviest term: at 150 the head
+  part is cut to 50 characters at a word, at 60 it is dropped (review of #900). A journal
+  chapter's excerpt moves the same way, inside the chapter the question reached, its
+  heading line in the head part. The match's place rides on the item as `focus`
+  (offsets into its excerpt), so `counterparts ask --json` shows it too. From OM-3: 26 of
+  190 misses had the answer in a shown memory past its head; the first version (moving
+  without a margin, dropping the head) moved 1,423 of 1,540 questions' excerpts for net +11
+  at about twice the noise. Lightly held: kept if the OM-3 re-run helps or is neutral and
+  it reads well to a strong reader.
 - **[M]** The header counts distinct facts; "may not be everything" only when the meaning
   cap cut or weak matches (below a fifth of the best score) were left out. Faded matches
   (below reach — `deliberate.ts#hasFaded`, the rule meaning mode shares) are ranked with

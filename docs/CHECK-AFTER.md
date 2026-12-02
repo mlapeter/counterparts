@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| Query-focused excerpt (QX1, variant B): a facts-mode excerpt keeps the head's first sentence and adds the window the question's rarer words reach past 300, " … " between; it moves only on a term the head lacks of at least half the heaviest weight | 2026-12-01 (#900) | 2026-12-09: sample facts answers from Mike's live use, count moved excerpts, check moved ones kept the date / main fact | [below](#query-focused-excerpt-qx1-variant-b) |
 | Reading memories keep their surprises (wording only): `remember`, `session_end`, the noticing line and the manual say to keep, past a reading's main point, what surprised or would matter to the person as its own memory, a paraphrase labelled as one, and a striking unverified claim marked unverified | 2026-12-01 (reading-wording PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): re-run the transcript check on new sessions | [below](#reading-memories-keep-their-surprises-wording-experiment) |
 | The cache VACUUMed nightly and the last per-prompt full reads of `memories` indexed (L1 step 2), then the cold open's schema reads put on that index (L1 cold open: schema lists on `memories_schema`, `Schemas.load` in one select, ~70 ms off a cold prompt hook): a prompt after an idle gap should lose most of the vector scan's cold cost, no output change | 2026-12-01 (L1 step 2 PR; cold open PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge), and the morning after the first `runner.vacuum` row: live `recall.decision` `steps.semantic` p50/p90 split by gap since the previous prompt (<1 min, ≥1 min), before vs after; then the same for the whole hook (`hook_success.durationMs`); `runner.vacuum` rows (ms, drift, before/after bytes, `busy`). #884, #885 and #891 ship in one release; the in-process timers (recall `elapsedMs`, `steps.*`, `process.end`) absorb up to ~70 ms of cold page reads moved out of the open, so `hook_success.durationMs` decides; per-step numbers don't. | [below](#the-cache-vacuum-and-the-read-indexes-l1-step-2) |
 | Per-prompt reads through existing indexes, the embedder check remembered, `catchUp` skipped while nothing changed (L1 step 1): the prompt hook should be ~75 ms faster warm and ~60 ms on a cold store read, no output change | 2026-12-01 (L1 step 1 PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): live prompt-hook p50/p90 from transcripts' `hook_success.durationMs`, split by gap since the previous prompt (<1 min, ≥1 min), against the 12-01 baseline (p50 1,030 ms, p90 1,916 ms); recall `elapsedMs` p50 by build. #884, #885 and #891 ship in one release; the in-process timers (recall `elapsedMs`, `steps.*`, `process.end`) absorb up to ~70 ms of cold page reads moved out of the open, so `hook_success.durationMs` decides; per-step numbers don't. | [below](#per-prompt-reads-and-the-embedder-check-l1-step-1) |
@@ -473,6 +474,32 @@ later. Hand-read around the marker: 6 are development notes about SX1 itself (it
 password; one looks like a false positive, "pin" beside a commit hash in a work note (mem_dba9f6eae9b9, 0.3.54). No
 report from Mike. Whether that earns a `PROSE_STOP` word or a test row is Mike's call; otherwise **keep**. **Re-read**
 at the next report, or once non-development memories carry the marker.
+
+## Query-focused excerpt (QX1, variant B)
+
+2026-12-01, lightly held (#900; `src/adapters/mcp/deliberate.ts#focusExcerpt`). A facts-mode list excerpt was always
+the body's first 300 characters; OM-3 found 26 of 190 misses with the answer in a shown memory past them. Now, when
+a later window holds more of the question's weight than the head AND a term the head lacks weighing at least half the
+question's heaviest term, the excerpt is the head's first sentence (at most 100 characters) + " … " + that window,
+within the same 300. Otherwise it is byte-identical to before. Bench (OmniMemEval LoCoMo, bench ca6ad29d): OM-3
+baseline 87.66%; the first version (no margin, head dropped) 88.38%, with 5 real harms; variant B 88.51% (net +13,
+p 0.07), the 5 harms fixed.
+
+Check on 2026-12-09, on Mike's live use (session logs read-only, or a COPY of the store run with `--dir`; never the
+live store):
+
+- **How often does it move?** Sample facts-mode `recall` answers from the week (the `mcp.recall` rows say which
+  questions were facts mode; re-ask them on a copy, or read the answers in session transcripts). Count results whose
+  excerpt has " … " after a head part or opens with "…" (moved) against all long-body results shown.
+- **Did a moved one lose what mattered?** For each moved excerpt, compare with the head it replaced
+  (`cutExcerpt` of the same body): did the head carry a date, a number or the main fact the window does not? Count
+  those; any that a reader then got wrong is a harm.
+- **Does it read well?** A few moved excerpts read cold: does the " … " join read naturally, and is the window the
+  part the question was about?
+
+Keep if moves are a minority and no harm shows; tune `EXCERPT_MOVE_SHARE` (0.5) or `EXCERPT_LEAD_CHARS` (100) if
+moves land on the wrong part or the head part crowds the window. Revert: in `src/adapters/mcp/facts.ts#factItem` use
+`cutExcerpt(flat, RECALL_EXCERPT_CHARS)` again and `cutExcerpt` in `itemLines` (the `focus` field then never appears).
 
 ## Reading memories keep their surprises (wording experiment)
 
