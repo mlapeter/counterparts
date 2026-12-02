@@ -19,7 +19,7 @@ import type { Rig } from "./oauth-rig.js";
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
 const CLAUDE_AI_DOC = { client_id: CLAUDE_AI_ID, client_name: "Claude", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] };
 const CONNECT = "https://counterparts.ai/claude-ai/#connect";
-const NEXT = "Next: connect Counterparts to your AI (claude.ai, ChatGPT…). Your setup steps are on your account page, where signing in takes you.";
+const NEXT = "Next: connect Counterparts to your AI (claude.ai, ChatGPT…). Your setup steps are on your account page.";
 
 let tmp: { root: string; remove: () => void };
 const closers: (() => unknown)[] = [];
@@ -85,7 +85,7 @@ describe("SU2: the account page with nothing connected", () => {
     // ChatGPT: the same address, Add custom MCP server, and plainly that it needs @Counterparts.
     const gpt = html.slice(at(html, '<details id="chatgpt">'), at(html, "</details>"));
     assert.ok(gpt.includes(`<pre class="cp-paste" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
-    assert.ok(gpt.includes("<strong>Add custom MCP server</strong>"));
+    assert.ok(gpt.includes("<strong>Add custom MCP server</strong> (not Create plugin). Name it <strong>Counterparts</strong> if it asks"));
     assert.ok(gpt.includes("<strong>ChatGPT uses your memory only when you name it.</strong> Start a message with <strong>@Counterparts</strong>"));
     assert.doesNotMatch(html, /Gemini/);
 

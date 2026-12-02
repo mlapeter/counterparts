@@ -137,7 +137,7 @@ export const PRIVACY_URL = "https://counterparts.ai/privacy/";
  * WHAT COMES NEXT (NX1, the 12-02 stranger walk, #3/#10): one line on the sign-up and "Check your email" pages,
  * the same for every visitor and every address (it says nothing of who has an account).
  */
-export const NEXT_STEP_WORDS = "Next: connect Counterparts to your AI (claude.ai, ChatGPT…). Your setup steps are on your account page, where signing in takes you.";
+export const NEXT_STEP_WORDS = "Next: connect Counterparts to your AI (claude.ai, ChatGPT…). Your setup steps are on your account page.";
 
 /*
  * THE SETUP STEPS, A SECOND COPY (leak 4 of the 11-25 funnel walk): a new account's
@@ -196,7 +196,7 @@ ${copyBlock("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude")}
  */
 function chatgptStepsHtml(mcp: string): string {
   return `<details id="chatgpt"><summary>Using ChatGPT instead?</summary>
-<p>On ChatGPT, open <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right and choose <strong>Add custom MCP server</strong> (not Create plugin). Paste the same address:</p>
+<p>On ChatGPT, open <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right and choose <strong>Add custom MCP server</strong> (not Create plugin). Name it <strong>${CONNECTOR_NAME}</strong> if it asks, and paste the same address:</p>
 ${copyBlock("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 <p>Sign in with your email if it asks, and click <strong>Allow</strong>.</p>
 <p><strong>ChatGPT uses your memory only when you name it.</strong> Start a message with <strong>@Counterparts</strong>, such as &ldquo;@Counterparts what do you remember about me?&rdquo; Without it, ChatGPT answers from its own memory.</p>
@@ -395,8 +395,7 @@ ${from.source === null ? "" : `<input type="hidden" name="r" value="${escapeHtml
 </details>
 <button type="submit">Email me a link</button>
 </form>
-${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : ""}
-<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>
+${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : `<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>`}
 <p class="muted"><a href="${PRIVACY_URL}">Privacy: what we keep</a></p>
 <script nonce="${nonce}">try{document.getElementById("tz").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}</script>`,
     });
@@ -710,8 +709,8 @@ ${switching}${form}`,
       // Date AND time, in the person's own zone (OB1): two connections made the same day must differ.
       const { when, zoneName } = connectionTimes(person.timeZone);
       // The order is what a returning person came for (11-25): who's signed in and Sign out, the
-      // dashboard, then the setup steps while no AI is connected (leak 4) or the connected AIs,
-      // the time zone, download, delete, and last the beta note under its own heading.
+      // dashboard, the connected AIs, the time zone, download, delete, and last the beta note under
+      // its own heading. With no AI connected, the setup steps lead instead (leak 4, SU2 below).
       // SU2 (12-02 stranger walk, #9): with nothing connected the page leads with the one thing left, the
       // steps, then a quiet dashboard link (it is empty until an AI writes to it), and the settings below.
       const setUp = connections.length === 0;
