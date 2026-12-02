@@ -454,6 +454,18 @@ export function csrfKey(cookieKey: string): Buffer {
   return Buffer.from(hkdfSync("sha256", Buffer.from(cookieKey, "utf8"), Buffer.alloc(0), Buffer.from(CSRF_KEY_INFO, "utf8"), 32));
 }
 
+/** The HKDF info label of the email unsubscribe links' key (EM2): a key family of its own, apart from the CSRF key's. */
+export const UNSUB_KEY_INFO = "counterparts unsubscribe v1";
+
+/**
+ * THE UNSUBSCRIBE LINKS' KEY from a cookie key (EM2, 2026-12-02): HKDF-SHA256 like `csrfKey`, under its own label,
+ * so a link's MAC and a form's token can never stand in for each other. `unsubscribe.ts` signs with the current
+ * cookie key's and checks every key in COOKIE_KEYS, so a rotation keeps old links working until the old key is dropped.
+ */
+export function unsubKey(cookieKey: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", Buffer.from(cookieKey, "utf8"), Buffer.alloc(0), Buffer.from(UNSUB_KEY_INFO, "utf8"), 32));
+}
+
 /** A purpose-bound key from a DEK. Never the DEK itself. */
 export function deriveKey(dek: Buffer, purpose: string): Buffer {
   return Buffer.from(hkdfSync("sha256", dek, Buffer.alloc(0), Buffer.from(`counterparts/${purpose}`, "utf8"), 32));

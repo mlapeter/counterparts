@@ -172,9 +172,15 @@ function paraHtml(p: Para): string {
   return p.map((s) => (typeof s === "string" ? esc(s) : rawLink(s.link))).join("");
 }
 
-function build(opts: { subject: string; preheader: string; label: string; title: string; body: readonly Para[]; sign: string }): { subject: string; text: string; html: string } {
-  const text = `${[...opts.body.map(paraText), opts.sign].join("\n\n")}\n`;
-  const html = layout({ preheader: opts.preheader, label: opts.label, title: opts.title, body: opts.body.map(paraHtml), footer: [esc(opts.sign)] });
+/** EM2: the one line that stops these emails (`unsubscribe.ts`), last in the text and in the HTML's footer. */
+function unsubscribePara(url: string): Para {
+  return ["Don't want these emails? Stop them: ", { link: url }];
+}
+
+function build(opts: { subject: string; preheader: string; label: string; title: string; body: readonly Para[]; sign: string; unsubscribe: string }): { subject: string; text: string; html: string } {
+  const stop = unsubscribePara(opts.unsubscribe);
+  const text = `${[...opts.body.map(paraText), opts.sign, paraText(stop)].join("\n\n")}\n`;
+  const html = layout({ preheader: opts.preheader, label: opts.label, title: opts.title, body: opts.body.map(paraHtml), footer: [esc(opts.sign), paraHtml(stop)] });
   return { subject: opts.subject, text, html };
 }
 
@@ -186,8 +192,12 @@ function pagesOf(origin: string): { account: string; setup: string; chatgpt: str
   return { account: `${o}/account`, setup: `${o}/account#setup`, chatgpt: `${o}/account#chatgpt`, mcp: `${o}/mcp` };
 }
 
-/** The welcome: once, right after the sign-up's first sign-in (never with the sign-in link). */
-export function welcomeMail(origin: string): { subject: string; text: string; html: string } {
+/**
+ * The welcome: once, right after the sign-up's first sign-in (never with the sign-in link). `unsubscribe` is this
+ * person's "stop these emails" link (`unsubscribe.ts#UnsubscribeTokens.url`), required: the welcome needs it most,
+ * since the one reminder is the only other email.
+ */
+export function welcomeMail(origin: string, unsubscribe: string): { subject: string; text: string; html: string } {
   const u = pagesOf(origin);
   return build({
     subject: "Counterparts: four steps left, about five minutes",
@@ -208,11 +218,12 @@ export function welcomeMail(origin: string): { subject: string; text: string; ht
       ["Keep this email so you can find your account page again: ", { link: u.account }],
     ],
     sign: SIGN,
+    unsubscribe,
   });
 }
 
-/** The day-two nudge: once, 48 hours after sign-up, only while nothing has connected. */
-export function nudgeMail(origin: string): { subject: string; text: string; html: string } {
+/** The day-two nudge: once, 48 hours after sign-up, only while nothing has connected. With the person's stop link, as the welcome. */
+export function nudgeMail(origin: string, unsubscribe: string): { subject: string; text: string; html: string } {
   const u = pagesOf(origin);
   return build({
     subject: "Your Counterparts memory is still empty",
@@ -233,5 +244,6 @@ export function nudgeMail(origin: string): { subject: string; text: string; html
       ["This is the only reminder we'll send. If you'd rather delete your account, you can do that on the same account page."],
     ],
     sign: SIGN,
+    unsubscribe,
   });
 }

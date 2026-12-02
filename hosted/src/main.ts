@@ -1212,7 +1212,7 @@ async function main(): Promise<void> {
   // One embedder for every store (the static table, ~30 MB).
   const embedder = openEmbedder(withEmbedderDefault({}));
   const cookieKeys = env["COOKIE_KEYS"]?.split(",").map((k) => k.trim()).filter((k) => k.length >= 32);
-  if (cookieKeys === undefined || cookieKeys.length === 0) process.stderr.write("[hosted] COOKIE_KEYS is not set (or no key in it is 32+ characters): the form keys are random per process, so open sign-in and account forms expire on every restart\n");
+  if (cookieKeys === undefined || cookieKeys.length === 0) process.stderr.write("[hosted] COOKIE_KEYS is not set (or no key in it is 32+ characters): the form keys are random per process, so open sign-in and account forms expire on every restart, and no welcome or day-two email is sent (their stop links would too)\n");
   const allowedOrigins = mcpAllowedOrigins(env["MCP_ALLOWED_ORIGINS"]);
   // CN1, AL1: a bad value turns that one feature off with a warning, never stops the start (Mike's guards
   // loose-first: one replica and a refused boot is an outage).
@@ -1235,7 +1235,9 @@ async function main(): Promise<void> {
     ...(allowedOrigins.length === 0 ? {} : { allowedOrigins }),
     onEvent: (name, store) => process.stderr.write(eventLine(name, store)),
     // EM1 (Mike, 2026-12-02): a new account's welcome and one day-two nudge if nothing connected; accounts made from now on only.
-    onboardingMail: true,
+    // EM2: only with COOKIE_KEYS, whose keys sign the emails' "stop these emails" links: without them the key is
+    // random per process, and a link would stop working at the next restart (the line below says so).
+    onboardingMail: cookieKeys !== undefined && cookieKeys.length > 0,
     // CN1, AL1 (2026-11-17): the counts endpoint's token and the operator's alerts, each off when unset.
     ...(ops.countsToken === undefined ? {} : { countsToken: ops.countsToken }),
     ...(ops.alerts === undefined ? {} : { alerts: ops.alerts }),

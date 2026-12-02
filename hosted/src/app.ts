@@ -48,6 +48,7 @@ import type { Readiness } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
 import { onboarding } from "./onboarding.js";
+import { UnsubscribeTokens, unsubscribeRoute } from "./unsubscribe.js";
 import type { KeyWrapper, RecoverySealer } from "./keys.js";
 import type { SharedEmbedder, TenantsOptions } from "./tenants.js";
 import type { Spawner } from "../../src/adapters/spawn.js";
@@ -363,6 +364,8 @@ export function createApp(opts: AppOptions): App {
   // Allow page needs the signed-in person), and pages need the delete that
   // needs OAuth and the tenants. Bound late, through these holders.
   let oauth: OAuth | null = null;
+  // EM2: the emails' "stop these emails" links, signed under the cookie keys (every one checks; none: random per process).
+  const unsubscribeTokens = new UnsubscribeTokens(opts.cookieKeys);
   // EM1: a new account's welcome and its day-two nudge, only when the entry point turns it on.
   const onboard =
     opts.onboardingMail === true
@@ -370,6 +373,7 @@ export function createApp(opts: AppOptions): App {
           accounts,
           mailer: opts.mailer,
           publicOrigin,
+          unsubscribeUrl: (personId) => unsubscribeTokens.url(publicOrigin, personId),
           connected: (personId) => (oauth?.store.grantsOf(personId).length ?? 0) > 0,
           onFailed: (which, storeId) => opts.onEvent?.(`mail.${which}.failed`, storeId === null ? "none" : storeTag(storeId)),
         })
@@ -844,7 +848,7 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }) }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, onError: (storeId, err) => opts.onError?.("route", storeId === null ? null : storeTag(storeId), err) })],
+    routes: [countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, onError: (storeId, err) => opts.onError?.("route", storeId === null ? null : storeTag(storeId), err) })],
     limits,
     readiness,
     ...(opts.allowedOrigins === undefined ? {} : { allowedOrigins: opts.allowedOrigins }),

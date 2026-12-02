@@ -402,7 +402,7 @@ describe("EM1: the mail itself", () => {
   test("Resend is sent reply_to when a mail has one, and nothing extra when not", async () => {
     const bodies: Record<string, unknown>[] = [];
     const m = resendMailer({ apiKey: "re_test_generated", from: "Counterparts <memory@counterparts.ai>", fetchFn: (async (url: string, init: RequestInit) => (assert.equal(url, RESEND_ENDPOINT), bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>), new Response("{}", { status: 200 }))) as unknown as typeof fetch });
-    await m.send({ to: "a@example.com", ...welcomeMail("https://app.counterparts.ai"), replyTo: SUPPORT_REPLY_TO });
+    await m.send({ to: "a@example.com", ...welcomeMail("https://app.counterparts.ai", "https://app.counterparts.ai/unsubscribe?t=x"), replyTo: SUPPORT_REPLY_TO });
     await m.send({ to: "a@example.com", subject: "s", text: "t" });
     assert.equal(bodies[0]!["reply_to"], "support@counterparts.ai");
     assert.ok(typeof bodies[0]!["html"] === "string");
@@ -410,7 +410,7 @@ describe("EM1: the mail itself", () => {
   });
 
   test("both emails: the text and HTML say the same, with production's addresses", () => {
-    for (const m of [welcomeMail("https://app.counterparts.ai"), nudgeMail("https://app.counterparts.ai/")]) {
+    for (const m of [welcomeMail("https://app.counterparts.ai", "https://app.counterparts.ai/unsubscribe?t=x"), nudgeMail("https://app.counterparts.ai/", "https://app.counterparts.ai/unsubscribe?t=x")]) {
       partsAgree(m);
       assert.ok(m.text.includes("https://app.counterparts.ai/mcp") && m.text.includes("https://app.counterparts.ai/account#setup"));
       assert.ok(!m.text.includes("counterparts.ai//"));

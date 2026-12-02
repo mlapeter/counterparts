@@ -525,6 +525,14 @@ export class Accounts {
     // A tombstone never keeps it either (as the columns above): cleared by `markDeleted`, and here for one erased by
     // a build from before it. A no-op write when there is nothing to clear.
     this.db.run("UPDATE people SET onboard_mail = NULL WHERE state = 'deleted' AND onboard_mail IS NOT NULL");
+    // EM2 (2026-12-02): when this person used an email's "stop these emails" link (`unsubscribe.ts`); NULL: never.
+    // Durable, apart from `onboard_mail` (whose 'done' also means sent, connected or expired), so every email
+    // that isn't one they asked for checks it (`mailOptedOut`): the nudge here, and any later one. Added by ALTER
+    // like the ones above; a tombstone never keeps it.
+    if (!this.db.all<{ name: string }>("PRAGMA table_info(people)").some((c) => c.name === "mail_opt_out")) {
+      this.db.exec("ALTER TABLE people ADD COLUMN mail_opt_out INTEGER");
+    }
+    this.db.run("UPDATE people SET mail_opt_out = NULL WHERE state = 'deleted' AND mail_opt_out IS NOT NULL");
     this.now = opts.now ?? ((): number => Date.now());
     this.onboardingMail = opts.onboardingMail ?? false;
   }
@@ -537,7 +545,7 @@ export class Accounts {
    * goes at most once; a failed send is audited by the caller and not tried again.
    */
   claimWelcome(personId: string): boolean {
-    this.db.run("UPDATE people SET onboard_mail = 'welcomed' WHERE id = ? AND onboard_mail = 'new' AND state = 'active'", personId);
+    this.db.run("UPDATE people SET onboard_mail = 'welcomed' WHERE id = ? AND onboard_mail = 'new' AND state = 'active' AND mail_opt_out IS NULL", personId);
     if ((this.db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0) !== 1) return false;
     this.audit(personId, null, "mail.welcome", null);
     return true;
@@ -551,7 +559,7 @@ export class Accounts {
   nudgesDue(): string[] {
     return this.db
       .all<{ id: string }>(
-        "SELECT id FROM people WHERE onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND created_at <= ? AND created_at > ? ORDER BY created_at",
+        "SELECT id FROM people WHERE onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND mail_opt_out IS NULL AND created_at <= ? AND created_at > ? ORDER BY created_at",
         this.now() - NUDGE_AFTER_MS,
         this.now() - NUDGE_UNTIL_MS,
       )
@@ -565,7 +573,7 @@ export class Accounts {
   claimNudge(personId: string): boolean {
     return this.db.transaction((): boolean => {
       this.db.run(
-        "UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND created_at <= ? AND created_at > ?",
+        "UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND mail_opt_out IS NULL AND created_at <= ? AND created_at > ?",
         personId,
         this.now() - NUDGE_AFTER_MS,
         this.now() - NUDGE_UNTIL_MS,
@@ -585,6 +593,26 @@ export class Accounts {
   /** An AI connected (the first grant: `oauth.ts`'s Allow), or found connected by the sweep: no nudge, ever (not audited; nothing was sent). */
   skipNudge(personId: string): void {
     this.db.run("UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed')", personId);
+  }
+
+  /**
+   * EM2: "stop these emails" (`unsubscribe.ts`'s POST). Marks `mail_opt_out` and settles the nudge unsent, in one
+   * write; audited `mail.unsubscribed` only the first time (a second press, or a provider's retried one-click POST,
+   * changes nothing). A person who isn't there, or is deleted: nothing, and no error (the page says the same).
+   */
+  unsubscribe(personId: string): boolean {
+    return this.db.transaction((): boolean => {
+      this.db.run("UPDATE people SET mail_opt_out = ? WHERE id = ? AND state != 'deleted' AND mail_opt_out IS NULL", this.now(), personId);
+      if ((this.db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0) !== 1) return false;
+      this.db.run("UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed')", personId);
+      this.audit(personId, null, "mail.unsubscribed", null);
+      return true;
+    });
+  }
+
+  /** EM2: did this person stop our emails? Every email they didn't ask for checks it first (a sign-in link doesn't). */
+  mailOptedOut(personId: string): boolean {
+    return (this.db.get<{ at: number | null }>("SELECT mail_opt_out AS at FROM people WHERE id = ?", personId)?.at ?? null) !== null;
   }
 
   /** Nudges claimed in this clock hour (their audit rows), for the hourly email cap. */
@@ -1424,7 +1452,7 @@ export class Accounts {
       this.db.run("DELETE FROM reviewer_codes WHERE person_id = ?", personId);
       this.db.run("DELETE FROM web_sessions WHERE person_id = ?", personId);
       this.db.run("UPDATE stores SET state = 'deleted' WHERE person_id = ?", personId);
-      this.db.run("UPDATE people SET state = 'deleted', deleted_at = ?, delete_after = NULL, display_name = NULL, time_zone = NULL, last_wake_on = NULL, last_seen_on = NULL, signup_source = NULL, signup_referrer = NULL, signup_landing = NULL, onboard_mail = NULL WHERE id = ?", at, personId);
+      this.db.run("UPDATE people SET state = 'deleted', deleted_at = ?, delete_after = NULL, display_name = NULL, time_zone = NULL, last_wake_on = NULL, last_seen_on = NULL, signup_source = NULL, signup_referrer = NULL, signup_landing = NULL, onboard_mail = NULL, mail_opt_out = NULL WHERE id = ?", at, personId);
     });
     this.audit(personId, null, "account.deleted", null);
   }
