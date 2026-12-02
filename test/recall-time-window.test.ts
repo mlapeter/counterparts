@@ -123,6 +123,32 @@ describe("\"as of\" reads up to and including the day", () => {
     expect(now.ids[0]).toBe(v2);
   });
 
+  // The coordinator's ruling on #904: only a window with an open start caps the fold.
+  test("through the tool: the cap is for an open start only — \"until\" caps as \"as of\" does; \"last week\" and \"on <date>\" lead with the current version", async () => {
+    const c = brain();
+    seed(c);
+    // Asked Saturday 10-03: last week is 09-21..09-27 (stretched 09-19..09-29).
+    const v1 = c.store.put({ type: "memory", kind: "fact", body: "Zqgym zqslot is at seven in the morning.", occurredOn: "2026-09-24" });
+    const v2 = c.store.put({ type: "memory", kind: "fact", body: "Zqgym zqslot moved to six in the evening.", occurredOn: "2026-10-01" });
+    expect(settle(c.store, { holds: v2, over: v1, how: "changed", why: "moved", actor: "session" }).ok).toBe(true);
+    const s = server(c);
+    // A cue, not a cutoff: the current version leads, the older one on its earlier: line (master's fold).
+    for (const q of ["what was the zqgym zqslot last week?", "the zqgym zqslot on 9/24/2026"]) {
+      const { answer, ids } = await facts(s, q);
+      expect(ids[0]).toBe(v2);
+      expect(ids).not.toContain(v1);
+      expect(answer).toMatch(new RegExp(`^1\\. Zqgym zqslot moved to six in the evening\\. · ${v2}`, "m"));
+      expect(answer).toContain(`earlier: "Zqgym zqslot is at seven in the morning.`);
+    }
+    // An open start with a closed end is a cutoff: the version that held then stays the result.
+    for (const q of ["what was the zqgym zqslot until 9/27/2026?", "what was the zqgym zqslot as of 9/27/2026?"]) {
+      const { answer, ids } = await facts(s, q);
+      expect(ids).toEqual([v1]);
+      expect(answer).toContain(`earlier — now ${v2}`);
+      expect(answer).not.toContain("six in the evening");
+    }
+  });
+
   test("through the tool: of two unpaired values inside an \"as of\" window that tie, the one that happened later leads", async () => {
     const c = brain();
     seed(c);

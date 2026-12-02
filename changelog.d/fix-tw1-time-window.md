@@ -2,8 +2,9 @@
   read "as of" (and "as at") a date as that one day, so a value written down before it was cut out. It now reads
   like "until" and "by": everything through the date ("as of 12/20" asked in October is last December's). "On
   <date>" is still that day, and "as of today" or "as of last week" still mean that period. A value changed
-  after the as-of date no longer replaces the one that held then: the earlier value is the answer, marked as
-  changed since.
+  after an "as of", "until", "by" or "before" date no longer replaces the one that held then: the earlier value is
+  the answer, marked as changed since. Other times ("last week", "on <date>") still lead with the current value,
+  the older one shown beneath it.
 - **A time window in a facts question now shows its best matches from before it.** After the window's own
   results, up to three memories from before the window follow under "outside the window, from before it", when
   they match the question better than what the window holds (any of them when the window holds fewer than three).

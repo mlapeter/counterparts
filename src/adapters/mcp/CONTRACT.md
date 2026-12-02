@@ -827,10 +827,14 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   as high), above the outside count's weak bar, never a near-duplicate of a result or of
   each other. The block never takes a match from after the window ("as of", "until" and
   "before" ask for the state then, so a window with an open start shows none), and a
-  window with a closed end never folds a version up to one dated after it (review of
-  #904): asked "as of Sep 5", a job changed in November does not replace the one that
-  held then, which stays the result with its `earlier — now <id>` line; the later one is
-  counted outside. A window still to come ("next week", "tomorrow", today read as ahead)
+  window with an open start and a closed end ("as of", "until", "by", "before") never
+  folds a version up to one dated after it (review of #904): asked "as of Sep 5", a job
+  changed in November does not replace the one that held then, which stays the result
+  with its `earlier — now <id>` line; the later one is counted outside. Every other
+  window ("last week", "in September", "on <date>", an anchor, the last session) folds
+  as before, the current version leading with the older one on its `earlier:` line:
+  there a time is often only a cue, and the person wants the state now (coordinator's
+  ruling, 2026-12-02). A window still to come ("next week", "tomorrow", today read as ahead)
   has no block: everything learned by now lies before it. Never in `matched`, never a
   result or a rank; in the answer's `ids` only when the answer kept the block
   (`renderFactsShown`: shown with their words, seen and quotable; dropped for room, not).

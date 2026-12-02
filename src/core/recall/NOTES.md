@@ -2209,6 +2209,7 @@ the header actually rendered.
   reached through the coming December. "As of" asks the state on a day that has come, so a yearless one not yet
   come this year is last year's (`lastCome`, as "since" reads it); a yearless range likewise.
 - **And the fold (review of #904):** a `changed` pair whose newer side is dated after the as-of day used to fold
-  the older one under it (`facts.ts#foldEarlier`), answering with the later value marked CURRENT. A window with a
-  closed end now stops the fold at the last version not dated after it; see `src/adapters/mcp/NOTES.md`.
+  the older one under it (`facts.ts#foldEarlier`), answering with the later value marked CURRENT. A window with an
+  open start and a closed end ("as of", "until", "by", "before") now stops the fold at the last version not dated
+  after it; other windows ("last week", "on <date>") fold as before. See `src/adapters/mcp/NOTES.md`.
 - The facts side (a hard window shows its best matches from before it) is in `src/adapters/mcp/NOTES.md`.

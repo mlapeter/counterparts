@@ -2471,9 +2471,13 @@ Recall's description is back to 3,954.
   deliberately leaves out so "as of" stays the state then.
 - **Review of #904 (same day):** two bugs and two gaps, fixed.
   - Under "as of", the in-window version was folded up to its `changed` head dated after the day and shown
-    CURRENT (asking a job "as of Sep 5" answered with November's). A window with a closed end now stops the fold
-    at the last version not dated after it (`afterWindow`); that version is the result, its line says
-    `earlier — now <id>`, and the later one is counted outside. Not for a window still to come (`lookAhead`).
+    CURRENT (asking a job "as of Sep 5" answered with November's). A window with an open start and a closed end
+    ("as of", "until", "by", "before") now stops the fold at the last version not dated after it
+    (`afterWindow`); that version is the result, its line says `earlier — now <id>`, and the later one is
+    counted outside. The first fix capped every closed window; the coordinator narrowed it the same day: "last
+    week", "in September", "on <date>", an anchor and the last session keep the fold, the current version
+    leading, because there a time is often only a cue and the person wants the state now. Not for a window
+    still to come (`lookAhead`).
   - Under a window still to come, a reminder due after it was shown "from before it" (learned today, so before
     next week). Such windows have no block now, and `beforeWindow` also refuses a row whose reminder date is on or
     after the window's start, or a repeat.

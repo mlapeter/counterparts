@@ -1120,11 +1120,15 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
 
   // ── current first: an earlier version that matched brings its current one ──
   // (`pairs` and `nowOf` are read above, where the reminder dates are.)
-  // A WINDOW WITH A CLOSED END never folds a version up to one dated after it
-  // (review of #904): asked "as of Sep 5", a job changed in November is not the
-  // answer, so the version the window holds stays the result (its line says
-  // `earlier — now <id>`), and the later one is counted outside.
-  const capFold = window !== null && window.to !== OPEN_END && !lookAhead ? window : null;
+  // A WINDOW WITH AN OPEN START AND A CLOSED END ("as of", "until", "by",
+  // "before") never folds a version up to one dated after it (review of #904):
+  // asked "as of Sep 5", a job changed in November is not the answer, so the
+  // version the window holds stays the result (its line says `earlier — now
+  // <id>`), and the later one is counted outside. Every other window ("last
+  // week", "in September", "on <date>", an anchor, the last session) folds as
+  // ever, the current version leading: there a time is often only a cue, and
+  // the person wants the state now (coordinator's ruling, 2026-12-02).
+  const capFold = window !== null && window.from === OPEN_START && window.to !== OPEN_END && !lookAhead ? window : null;
   const foldEarlier = (into: Map<string, Candidate>, capped: DayWindow | null): void => {
     for (const [id, c] of [...into]) {
       let head = id;
