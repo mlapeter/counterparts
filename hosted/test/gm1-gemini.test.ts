@@ -16,6 +16,8 @@
  *   2. a GET authorize naming only OIDC scopes (`openid profile email`, what Google's guide says to
  *      expect), or none, asks for `memory`; a refresh naming only those is narrowed to `memory`;
  *      anything else without `memory` is still refused;
+ *   3. registration drops `scope` and answers every client `none`, with no secret; a Basic header at
+ *      the token endpoint is read as the client's id alone.
  *
  * Hermetic: a temp data root per test, removed after; an in-memory mailer; a CIMD fetch that serves
  * nothing; a stub spawner. No network, no live store.
@@ -260,5 +262,99 @@ describe("GM1 step 2: a sign-in naming only OIDC scopes, or none, asks for `memo
     const res = await fetch(twice, { redirect: "manual" });
     const back = res.headers.get("location");
     assert.ok(back === null || !back.includes("/oauth/allow/"), `a repeated scope reached Allow: ${String(back)}`);
+  });
+});
+
+describe("GM1 step 3: registration takes any client as a public one, with no scope of its own", () => {
+  test("gemini-cli's own registration body (scope '', a localhost callback) -> 201 `none`, no secret -> sign in with no scope -> token -> /mcp", async () => {
+    const r = await open();
+    const callback = "http://localhost:54123/oauth/callback";
+    // As packages/core/src/mcp/oauth-provider.ts#registerClient builds it, with no scopes configured.
+    const reg = await register(r, { client_name: "Gemini CLI MCP Client", redirect_uris: [callback], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none", scope: "" });
+    assert.equal(reg.status, 201, JSON.stringify(reg.body));
+    assert.equal(reg.body["token_endpoint_auth_method"], "none");
+    assert.equal(reg.body["client_secret"], undefined);
+    assert.equal(reg.body["scope"], undefined);
+    const clientId = String(reg.body["client_id"]);
+    const at = await toAllow(r, clientId, "cli@example.com", null, callback);
+    assert.match(at.allowHtml, /an app on this computer/);
+    await finish(r, at, clientId, await press(r, at, "allow", callback), callback);
+  });
+
+  for (const method of ["none", "client_secret_basic", "client_secret_post", undefined]) {
+    for (const scope of ["openid profile email", "", "openid profile email memory", "memory", "openid", undefined]) {
+      test(`auth method ${String(method)}, scope ${scope === undefined ? "absent" : JSON.stringify(scope)}: 201, \`none\`, no secret, no scope kept`, async () => {
+        const r = await open();
+        const reg = await register(r, { client_name: "Google", redirect_uris: RELAYS, grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], ...(method === undefined ? {} : { token_endpoint_auth_method: method }), ...(scope === undefined ? {} : { scope }) });
+        assert.equal(reg.status, 201, JSON.stringify(reg.body));
+        assert.equal(reg.body["token_endpoint_auth_method"], "none");
+        assert.equal(reg.body["client_secret"], undefined, "no secret is issued");
+        assert.equal(reg.body["scope"], undefined);
+        // The stored client is as answered: a public client with no scope list of its own.
+        const client = await r.app.oauth.provider.Client.find(String(reg.body["client_id"]));
+        assert.equal(client!.tokenEndpointAuthMethod, "none");
+        assert.equal(client!.clientSecret, undefined);
+        assert.equal(client!.scope, undefined);
+      });
+    }
+  }
+
+  test("registered as client_secret_basic with `openid profile email`, asking the same at authorize: connects with `memory`", async () => {
+    const r = await open();
+    const reg = await register(r, { client_name: "Google", redirect_uris: RELAYS, grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "client_secret_basic", scope: "openid profile email" });
+    assert.equal(reg.status, 201, JSON.stringify(reg.body));
+    const clientId = String(reg.body["client_id"]);
+    const at = await toAllow(r, clientId, "basic@example.com", "openid profile email");
+    await finish(r, at, clientId, await press(r, at, "allow"));
+  });
+
+  test("a client that keeps to client_secret_basic: `Basic <id>:` (empty or made-up secret) is read as its client id, for the code and the refresh; a Basic id unlike the body's is still refused", async () => {
+    const r = await open();
+    const reg = await register(r, { client_name: "Google", redirect_uris: RELAYS, token_endpoint_auth_method: "client_secret_basic" });
+    const clientId = String(reg.body["client_id"]);
+    const basicOf = (id: string, secret: string): Record<string, string> => ({ authorization: `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString("base64")}` });
+    const at = await toAllow(r, clientId, "basic-token@example.com", "openid profile email");
+    const loc = await press(r, at, "allow");
+    const code = loc.searchParams.get("code")!;
+    // Another client's id in the body beside this Basic header: refused, and the code isn't spent.
+    const other = await registerGemini(r);
+    const crossed = await tokenRequest(at.as, { grant_type: "authorization_code", code, redirect_uri: RELAY, code_verifier: at.verifier, client_id: other }, basicOf(clientId, ""));
+    assert.ok(crossed.status === 400 || crossed.status === 401, JSON.stringify(crossed.body));
+    const t = await tokenRequest(at.as, { grant_type: "authorization_code", code, redirect_uri: RELAY, code_verifier: at.verifier, resource: at.resource }, basicOf(clientId, ""));
+    assert.equal(t.status, 200, JSON.stringify(t.body));
+    assert.equal(t.body["scope"], "memory");
+    assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(String(t.body["access_token"])))).status, 200);
+    const refreshed = await tokenRequest(at.as, { grant_type: "refresh_token", refresh_token: String(t.body["refresh_token"]) }, basicOf(clientId, "made-up"));
+    assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body));
+    assert.equal(refreshed.body["scope"], "memory");
+    // The refresh token is still its client's: another client's Basic id can't use it.
+    const stolen = await tokenRequest(at.as, { grant_type: "refresh_token", refresh_token: String(refreshed.body["refresh_token"]) }, basicOf(other, ""));
+    assert.equal(stolen.status, 400, JSON.stringify(stolen.body));
+    assert.equal(stolen.body["error"], "invalid_grant");
+  });
+
+  test("registered with `openid` (accepted before GM1 too), then asking `openid` at authorize: no longer `invalid_scope` once `memory` is added", async () => {
+    const r = await open();
+    const clientId = await registerGemini(r, { scope: "openid" });
+    const at = await toAllow(r, clientId, "registered-openid@example.com", "openid");
+    await finish(r, at, clientId, await press(r, at, "allow"));
+  });
+
+  test("what registration refused before it still refuses: jwks_uri, an http redirect off loopback, a body that isn't JSON", async () => {
+    const r = await open();
+    const keys = await register(r, { client_name: "Google", redirect_uris: [RELAY], token_endpoint_auth_method: "private_key_jwt", jwks_uri: "https://keys.example/jwks.json" });
+    assert.equal(keys.status, 400, JSON.stringify(keys.body));
+    assert.equal(keys.body["error"], "invalid_client_metadata");
+    const http = await register(r, { client_name: "Google", redirect_uris: ["http://relay.example/r/x"], token_endpoint_auth_method: "client_secret_basic" });
+    assert.equal(http.status, 400, JSON.stringify(http.body));
+    assert.equal(http.body["error"], "invalid_redirect_uri");
+    const junk = await fetch(`${r.origin}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: "{not json" });
+    assert.equal(junk.status, 400);
+    assert.equal(((await junk.json()) as Record<string, unknown>)["error"], "invalid_request");
+    const big = await fetch(`${r.origin}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: [RELAY], pad: "x".repeat(57 * 1024) }) });
+    assert.equal(big.status, 400);
+    assert.equal(((await big.json()) as Record<string, unknown>)["error"], "invalid_request");
+    // And the server still answers on a fresh connection after that refusal.
+    assert.equal((await register(r, { redirect_uris: [RELAY] })).status, 201);
   });
 });

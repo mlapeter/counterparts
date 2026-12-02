@@ -181,6 +181,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - CIMD is an experiment in this version (`ack: "draft-02"`), so every upgrade is a test run and a changelog read.
     - `token_endpoint_auth_methods_supported` is exactly `["none"]`. Together with
       `client_id_metadata_document_supported: true`, that is what makes claude.ai choose CIMD.
+    - **Every registered client is public, with no scope of its own** (GM1, 2026-12-02). Before the library reads
+      a JSON registration, its `scope` is dropped and its `token_endpoint_auth_method` set to `none`, whatever was
+      asked (`client_secret_basic`, `client_secret_post`, or nothing): it answers 201 with `none`, no secret, no
+      scope. What a client gets is settled at Allow (`memory`). At the token endpoint a `Basic <id>:<anything>`
+      header is read as that client's id alone (moved to the body, the header dropped) when the body names no
+      other id; no client here has a secret to check. Everything else registration refused, it still refuses.
 17. **A token is for `/mcp` and nothing else.** Another resource is `invalid_target` at authorize. `authenticate`
     checks:
     - expiry;

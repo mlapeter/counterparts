@@ -874,3 +874,23 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   A client given `memory` for an `openid profile email` ask may refresh with that ask; before, it was
   `invalid_scope` an hour in. Never wider: the library checks `memory` against the token. Changes what CG2 pinned
   (`openid` alone on refresh was refused); `admin`, `admin profile` and `openid admin` still are.
+- **Registration takes any client as a public one, with no scope of its own** (`oauth.ts#lenientRegistration`), as
+  Phone's does. Before: `client_secret_post`/`_basic` were 400 (`token_endpoint_auth_method must be 'none'`);
+  `scope: "openid profile email"` (Google's guide) and `scope: ""` (gemini-cli with no scopes configured) were 400;
+  an omitted method gave a `none` client a `client_secret` it then couldn't use by Basic (401). Now the JSON body
+  loses `scope` and gets `token_endpoint_auth_method: none` before the library reads it (`req.body`, the same
+  "already parsed body" fallback the token pre-read uses, `readBody` shared by both, 56 KiB, `Connection: close` on
+  an oversize body). Dropping `scope`, not narrowing it to `memory`: a client's registered scope is an allow-list
+  for the scopes the library knows (`scopes.js`), so `memory` registered would refuse a later `openid memory`
+  authorize, and `openid` registered refused `openid` + `askForMemory`'s `memory`. With the method `none` in the
+  body `Client.needsSecret` is false, so no secret is issued.
+- **A Basic header at the token endpoint is read as the client's id** (in the token pre-read). The library refused
+  `Basic <id>:` (400 "client_secret must be provided") and `Basic <id>:<junk>` (401), while it took the same
+  client's id in the body with any `client_secret` beside it, unread. A client that registered asking for
+  `client_secret_basic` and ignored the `none` answer would have died at the token step. The header's id is moved
+  to the body when the body names none or the same id, and the header dropped; a different id in the body is left
+  for the library to refuse. Changes what CG1 pinned (Basic-only was `invalid_request`, "unlike Phone").
+  Revocation is not covered: a Basic revoke still gets the library's answer.
+- **Unknown, until a real run**: which scope and auth method Gemini's web app sends, whether it sends `resource`,
+  and whether Chrome now carries it past the relay. The Allow page heading lists all three relay hosts (long but
+  true). Gemini Enterprise takes a manually entered client id and secret, which hosted doesn't issue; not covered.

@@ -590,19 +590,25 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    * other than UTF-8, is left unread for the library's own reader. False: a body over the limit (declared
    * or read), or one that failed to arrive; the caller answers 400 as the library would.
    */
-  const TOKEN_BODY_LIMIT = 56 * 1024;
-  const narrowRefreshScope = async (req: IncomingMessage): Promise<boolean> => {
-    const type = req.headers["content-type"];
-    if (typeof type !== "string" || !/^application\/x-www-form-urlencoded\s*(;|$)/i.test(type)) return true;
+  const BODY_LIMIT = 56 * 1024;
+  /**
+   * Read a body of the media type `type` matches, for the library to read after us as `req.body`.
+   * `undefined`: not ours to read (another type, or a charset other than UTF-8: the library's own
+   * reader decodes it, as before). `null`: over the library's limit (declared or read) or failed to
+   * arrive; the caller answers 400 as the library would, and closes the connection.
+   */
+  const readBody = async (req: IncomingMessage, type: RegExp): Promise<string | null | undefined> => {
+    const given = req.headers["content-type"];
+    if (typeof given !== "string" || !type.test(given)) return undefined;
     // Only a body the library would read as UTF-8 too (no charset, or utf-8): any other charset is
     // left to the library's own reader, which decodes it, as before.
-    const charset = /;\s*charset\s*=\s*"?([^";\s]+)"?/i.exec(type)?.[1]?.toLowerCase();
-    if (charset !== undefined && charset !== "utf-8" && charset !== "utf8") return true;
+    const charset = /;\s*charset\s*=\s*"?([^";\s]+)"?/i.exec(given)?.[1]?.toLowerCase();
+    if (charset !== undefined && charset !== "utf-8" && charset !== "utf8") return undefined;
     // A declared length over the limit is refused before reading, as the library does.
     const declared = req.headers["content-length"];
-    if (declared !== undefined && Number(declared) > TOKEN_BODY_LIMIT) {
+    if (declared !== undefined && Number(declared) > BODY_LIMIT) {
       req.resume();
-      return false;
+      return null;
     }
     // Events, not `for await`: leaving that loop early destroys the request, and under bun the
     // answer is then lost. Past the limit the caller answers 400 at once; the rest is still read
@@ -612,18 +618,25 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     const fits = await new Promise<boolean>((done) => {
       const onData = (chunk: Buffer): void => {
         size += chunk.length;
-        if (size <= TOKEN_BODY_LIMIT) chunks.push(chunk);
+        if (size <= BODY_LIMIT) chunks.push(chunk);
         else done(false);
       };
       req.on("data", onData);
-      req.once("end", () => done(size <= TOKEN_BODY_LIMIT));
+      req.once("end", () => done(size <= BODY_LIMIT));
       req.once("error", () => done(false));
       // An aborted request may never end (under bun): settle on its close too. After an end,
       // the promise is already settled and this does nothing.
       req.once("close", () => done(false));
     });
-    if (!fits) return false;
-    let body = Buffer.concat(chunks).toString("utf8");
+    return fits ? Buffer.concat(chunks).toString("utf8") : null;
+  };
+
+  /** False: a body the library would refuse unread (see `readBody`). */
+  const narrowRefreshScope = async (req: IncomingMessage): Promise<boolean> => {
+    const read = await readBody(req, /^application\/x-www-form-urlencoded\s*(;|$)/i);
+    if (read === undefined) return true;
+    if (read === null) return false;
+    let body = read;
     const form = querystring.parse(body);
     const scope = form["scope"];
     if (form["grant_type"] === "refresh_token" && typeof scope === "string") {
@@ -637,6 +650,69 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         form["scope"] = SCOPE;
         body = querystring.stringify(form);
       }
+    }
+    // BASIC CREDENTIALS NAME A PUBLIC CLIENT (GM1, 2026-12-02). Registration now answers every
+    // client `none` with no secret (`lenientRegistration`), so one that asked for
+    // `client_secret_basic` and kept to it sends `Authorization: Basic <id>:` with an empty or
+    // made-up secret; the library refused that (400, or 401 "client authentication failed") while it
+    // takes the same client's id in the body with any `client_secret` beside it, unread. No client
+    // here has a secret to check, so a Basic header is read as the client id alone: moved to the body
+    // when the body names none or the same id, and the header dropped. A Basic id that differs from
+    // the body's is left for the library to refuse. PKCE still binds the code, and a refresh token
+    // still belongs to its client. Phone's token endpoint does the same.
+    const basic = /^Basic\s+(\S+)\s*$/i.exec(String(req.headers["authorization"] ?? ""));
+    if (basic !== null) {
+      const decoded = Buffer.from(basic[1]!, "base64").toString("utf8");
+      const colon = decoded.indexOf(":");
+      let id = colon === -1 ? decoded : decoded.slice(0, colon);
+      try {
+        id = decodeURIComponent(id.replace(/\+/g, " "));
+      } catch {
+        /* not form-encoded: taken as it is */
+      }
+      const named = form["client_id"];
+      if (id.length > 0 && (named === undefined || named === id)) {
+        form["client_id"] = id;
+        body = querystring.stringify(form);
+        delete req.headers["authorization"];
+      }
+    }
+    (req as IncomingMessage & { body?: string }).body = body;
+    return true;
+  };
+
+  /**
+   * REGISTRATION TAKES ANY CLIENT AS A PUBLIC ONE, WITH NO SCOPE OF ITS OWN (GM1, 2026-12-02), as
+   * Phone's does (Gemini connected there). Before the library sees a JSON registration:
+   *   - `scope` is dropped. The library refuses one naming a scope it doesn't offer
+   *     (`openid profile email`, which Google tells Gemini to use) and an empty one (gemini-cli sends
+   *     `scope: ''` when it has none); and a scope it did keep would bind the client to it, so a later
+   *     authorize asking for more than that (`openid` registered, `openid memory` asked, after
+   *     `askForMemory`) would be `invalid_scope`. What a client gets is settled at Allow: `memory`.
+   *   - `token_endpoint_auth_method` is `none`, whatever was asked (`client_secret_basic`,
+   *     `client_secret_post`, or nothing). The library offers only `none` and refused the others; and
+   *     when it was omitted it issued a `client_secret` that a client then sent by Basic and was
+   *     refused (401). Now no secret is issued: PKCE binds the code, as for every client here.
+   * The answer (201) says so: `token_endpoint_auth_method: none`, no secret, no scope (RFC 7591 §3.2.1
+   * lets the server replace what was asked). Anything else the body names is the library's to judge
+   * as before: `jwks_uri`, a bad redirect URI. A body that isn't a JSON object goes on unchanged.
+   * False: a body the library would refuse unread (see `readBody`).
+   */
+  const lenientRegistration = async (req: IncomingMessage): Promise<boolean> => {
+    const read = await readBody(req, /^application\/json\s*(;|$)/i);
+    if (read === undefined) return true;
+    if (read === null) return false;
+    let body = read;
+    try {
+      const metadata: unknown = JSON.parse(read);
+      if (typeof metadata === "object" && metadata !== null && !Array.isArray(metadata)) {
+        const m = metadata as Record<string, unknown>;
+        delete m["scope"];
+        m["token_endpoint_auth_method"] = "none";
+        body = JSON.stringify(m);
+      }
+    } catch {
+      /* not JSON: the library says so */
     }
     (req as IncomingMessage & { body?: string }).body = body;
     return true;
@@ -693,9 +769,11 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         limited(res);
         return true;
       }
-      if (req.method === "POST" && p === "/oauth/token" && !(await narrowRefreshScope(req))) {
+      const readable = req.method !== "POST" ? true : p === "/oauth/token" ? await narrowRefreshScope(req) : p === "/oauth/register" ? await lenientRegistration(req) : true;
+      if (!readable) {
         // The library's own answer to a body it can't read, headers and all (its token CORS: the
         // request's Origin or `*`, `Vary: Origin`, `WWW-Authenticate` exposed; pinned in the CG2 tests).
+        // Registration (GM1) answers the same.
         const from = req.headers["origin"];
         res.writeHead(400, {
           "Content-Type": "application/json; charset=utf-8",
