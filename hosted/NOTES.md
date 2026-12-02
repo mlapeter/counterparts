@@ -860,7 +860,11 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   navigation, so the Allow page's `form-action` is `'self'` alone. The resume cookie (path-scoped to the resume,
   `SameSite=Lax`) rides the same-origin refresh. The page carries no code, state or app URL: the resume's own 303
   delivers them, as before. Allow, Deny, no-`memory` and the loop guard all go through it.
-  Not proven in a real Chrome here: the tests are fetch-based. The Developer Mode run (its Event Log) is the proof.
+  Checked once in a local Chromium (Playwright, 2026-12-02, not a test in the suite): a control page with the old
+  CSP (`form-action 'self' <relay origin>`) POSTing to a 303 to a "relay" that 302s to a third origin was blocked
+  ("violates the following Content Security Policy directive"); the real hosted flow with this change (DCR as
+  `client_secret_basic` with `openid profile email`, sign-up by link, Allow) landed on the third origin with a
+  code. A real Gemini run (Developer Mode's Event Log) is still the proof for Gemini itself.
 - **A sign-in naming only OIDC scopes, or none, asks for `memory`** (`oauth.ts#askForMemory`). Google's guide for
   connected apps tells servers to expect `openid profile email`, and gemini-cli sends no scope unless configured;
   both ended at Allow with `access_denied` ("this server offers only memory"). A GET authorize whose single
