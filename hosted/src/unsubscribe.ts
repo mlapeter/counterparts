@@ -53,6 +53,8 @@ export class UnsubscribeTokens {
     // base64url decoding is lenient: only the canonical spelling of the id counts.
     if (personId.length === 0 || Buffer.from(personId, "utf8").toString("base64url") !== m[1]) return null;
     const got = Buffer.from(m[2]!, "base64url");
+    // The same for the MAC: its last character carries 4 bits, and the decoder ignores the other 2.
+    if (got.toString("base64url") !== m[2]) return null;
     let ok = false;
     for (const key of this.keys) {
       const want = this.mac(key, personId);

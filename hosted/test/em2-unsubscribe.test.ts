@@ -228,15 +228,23 @@ describe("EM2: following the link", () => {
   test("a deleted account: the link does nothing and says nothing different; the tombstone keeps no flag", async () => {
     clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
     const r = await open();
-    const id = await signUp(r, "gone@example.com");
+    const browser = new Browser(r.origin);
+    await signInByLink(r, browser, "gone@example.com", r.app.accounts.createInvite().code, "/account");
+    await settle();
+    const id = r.app.accounts.personByIdentity("email", "gone@example.com")!;
     const link = stopLink(ofSubject(r, WELCOME)[0]!);
     assert.equal(r.app.accounts.unsubscribe(id), true);
-    assert.ok((await r.app.scheduleDelete(id)) !== null);
+    // Delete from the account page (its email goes), then finish it.
+    const page = await (await browser.go("/account")).text();
+    assert.ok((await browser.form("/account/delete", { csrf: /name="csrf" value="([^"]+)"/.exec(page)![1]!, when: "later", confirm: "gone@example.com" })).status < 400);
+    await settle();
     await r.app.deleteAccount(id);
     assert.equal(r.app.accounts.mailOptedOut(id), false, "cleared with the rest of the row");
     assert.equal((await oneClick(link)).status, 200);
     assert.equal(r.app.accounts.mailOptedOut(id), false);
-    // The delete's own emails carry no stop link.
+    // The delete's own emails carry no stop link (and there is one to check).
+    const others = r.mail.sent.filter((x) => x.subject !== WELCOME && x.to === "gone@example.com" && !/sign/i.test(x.subject));
+    assert.ok(others.length >= 1, "a delete email was sent");
     for (const m of r.mail.sent.filter((x) => x.subject !== WELCOME)) assert.ok(!m.text.includes("/unsubscribe") && m.headers === undefined, m.subject);
   });
 });
@@ -263,8 +271,12 @@ describe("EM2: tokens that aren't one", () => {
     const signInToken = new URL(/https?:\/\/\S+/.exec(signInMail.text)![0]).searchParams.get("token")!;
     assert.ok(signInToken.startsWith("cpl_"));
 
+    // The MAC's last character carries 4 bits: flip a data bit, and (the same MAC once decoded) a spare one.
+    const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const lastAt = B64.indexOf(token.at(-1)!);
     const bad = [
-      token.slice(0, -1) + (token.endsWith("A") ? "B" : "A"),
+      token.slice(0, -1) + B64[lastAt ^ 4]!,
+      token.slice(0, -1) + B64[lastAt ^ 1]!, // decodes to the very same MAC: refused as not canonical
       `u1.${Buffer.from(other, "utf8").toString("base64url")}.${token.split(".")[2]!}`, // another person's id under this MAC
       `u1.${otherToken.split(".")[1]!}.${token.split(".")[2]!}`,
       forged(unsubKey(KEY_A), `signin\0u1\0${id}`), // the right key, another purpose
