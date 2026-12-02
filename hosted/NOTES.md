@@ -905,6 +905,47 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   (the first unused on the account page), as a double-click could before. `page()` lost its `formAction` option:
   nothing widens `form-action` now. The drill client follows the hand-back refresh too.
 
+## 2026-12-02 — the readable download (OWN1)
+
+- **Why a copy, and why the copy is opened as an observer.** `exportStore` takes a `Store`; the markdown arm reads
+  rows and writes nothing to the store, but the CLI that runs it opens its store writable (the durable `store.export`
+  row), and a writable open of the live tenant file beside its MCP server is the thing to never do. So the queue holds
+  only for `VACUUM INTO` (`core/store/pre-migration.ts#vacuumInto`, the same consistent-snapshot path the SQLite download
+  takes), into `scratch/export-*/copy/counterparts.sqlite`; then `Store.open({ dir: copy, observer: true })`, the CLI
+  exporter on it with `target: scratch/export-*/out`, close, zip. The render and zip run outside the queue but are
+  synchronous, so for their duration they block the whole process (every tenant), as the SQLite download's copy does;
+  fine at today's sizes, noted in INTERFACE-GAPS. No refactor of `cli/export.ts` was needed.
+- **The zip writer is ours** (`src/zip.ts`, ~130 lines): neither bun nor Node writes zips, and the default is zero
+  dependencies. DEFLATE from `node:zlib` (stored when that isn't smaller), a table CRC-32 (not `zlib.crc32`, which is
+  newer than some runtimes), UTF-8 names, one entry at a time to disk. No ZIP64: it refuses past 65,535 files or
+  4 GiB rather than write a wrapped count; the 100 MB quota keeps every store we know of far below. The test reads
+  the zip with its own reader and with the system's `unzip -t` when present.
+- **One top folder** (`counterparts-YYYY-MM-DD/`) inside the zip, so unzipping makes one folder rather than spilling
+  `README.md` and `memories/` into Downloads. Inside it the tree is exactly the CLI's.
+- **A separate form and route** (`/account/export-readable`), not a second button on the SQLite form: the edit to
+  the page is one added form under the first, and `formFields(html, action)` stays unambiguous.
+- **Not built**: a rate limit (neither download has one; loose-first), and ZIP64.
+
+### OWN1 review fixes (#910)
+
+- **A hang-up during the copy leaked the plaintext scratch.** The send's listeners were attached after `await make()`,
+  so a socket closed during the copy left the scratch on disk and the file open. Now the close is watched from before
+  the copy; the send is `stream/promises#pipeline` (closes the file and the response either way); cleanup is in a
+  `finally`; the audit row only after the whole file went. Shared with the SQLite download.
+- **bun reports no hang-up that comes after the request body was read**: no `close` on the response or the socket,
+  `res.destroyed` undefined, and a pipe into the dead response waits forever (bun 1.3.10, measured with a raw TCP
+  close; Node 24 reports it at once). Production is Node, but a pipe that never settles would hold the scratch and the
+  single-flight slot, so the send has a deadline (`EXPORT_SEND_MS`, 30 minutes; `exportSendMs` for tests), which
+  ends it in both runtimes.
+- **Single-flight**: one readable download per process (a flag in `accountPages`), `429` with a plain sentence to a
+  second. The real fix for the synchronous render is a worker thread, left for later (INTERFACE-GAPS §50).
+- **Zip limits at the sentinels**: `>=`, since 0xFFFF / 0xFFFFFFFF in the classic records mean "see ZIP64". A failed
+  zip removes its half-written file. Limits are a parameter so the test lowers them.
+- **Memory titles in the front matter are JSON strings** (`title: "…"`, valid YAML whatever the title holds), with every
+  line-break character (CR, LF, VT, FF, NEL, LS, PS) made a space first. `core/store/render.ts`, shared with the journal
+  copy, so the local `--markdown` export and the journal files change too; a journal file already on disk keeps the old line
+  until it is next written. Dreams' and reflections' front matter (`cli/export.ts#nightFrontMatter`) is not changed here.
+
 ## 2026-12-02 — a new account's welcome and one day-two nudge (EM1)
 
 The 12-02 stranger walk: 8 of 16 hosted accounts never connected an AI. Mike's terms (12-02): new sign-ups only,

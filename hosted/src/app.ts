@@ -35,7 +35,10 @@ import { createHostedServer } from "./server.js";
 import { Csrf } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
 import { STORE_ID, Tenants, storeTag, tenantDir } from "./tenants.js";
-import { DATABASE_FILE } from "../../src/core/store/paths.js";
+import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
+import { Store } from "../../src/core/store/index.js";
+import { vacuumInto } from "../../src/core/store/pre-migration.js";
+import { zipDirectory } from "./zip.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./backup.js";
 import { McpLimits, dirBytes, storeBytes } from "./limits.js";
@@ -108,6 +111,8 @@ export interface AppOptions {
   readonly maxOpenStores?: number;
   readonly backup?: AppBackupOptions;
   /** `/mcp`'s per-account limits (`limits.ts`); each absent number is that file's default. */
+  /** `PagesOptions.exportSendMs`: a download's sending deadline (OWN1). Absent: `EXPORT_SEND_MS`. */
+  readonly exportSendMs?: number;
   readonly mcpLimits?: { readonly perMinute?: number; readonly perHour?: number; readonly inFlight?: number; readonly quotaBytes?: number };
   /**
    * Limit refusals and stores waiting for a restore, by hashed store tag (the
@@ -121,7 +126,7 @@ export interface AppOptions {
    * `leftover`, `forget`), and `retention.waiting` with how many tombstones
    * wait (when that count changes).
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | AlertEvent, store: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | AlertEvent, store: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -398,6 +403,54 @@ export function createApp(opts: AppOptions): App {
     return { path: join(target, file), filename: `counterparts-${day}.sqlite`, cleanup: () => rmSync(scratch, { recursive: true, force: true }) };
   };
 
+  // THE READABLE DOWNLOAD (OWN1): the tree `counterparts export --markdown
+  // --plaintext` writes, zipped. Built from a COPY, never the live file: the
+  // tenant's serial queue (export's door) holds only for `VACUUM INTO`; the
+  // copy is then opened as an observer, rendered by the local exporter's own
+  // code, and zipped. Everything sits in one scratch dir on the data volume
+  // (outside the tenant's folder, so off its quota), removed on every path.
+  const exportReadable = async (personId: string): Promise<{ path: string; filename: string; cleanup: () => void }> => {
+    const storeId = accounts.person(personId)?.storeId;
+    if (storeId === null || storeId === undefined || tenantsRef === null) throw new Error("no store");
+    const tenants = tenantsRef;
+    mkdirSync(scratchRoot, { recursive: true, mode: 0o700 });
+    const scratch = mkdtempSync(join(scratchRoot, "export-"));
+    const cleanup = (): void => rmSync(scratch, { recursive: true, force: true });
+    try {
+      const copyDir = join(scratch, "copy");
+      mkdirSync(copyDir, { mode: 0o700 });
+      const copied = await tenants.withTenant(storeId, {}, (t, server) =>
+        t.serial(async () => vacuumInto(paths.operational(server.counterpart.store.dir), join(copyDir, DATABASE_FILE))),
+      );
+      if (!copied.ok) throw new Error("export copy failed");
+      const copy = Store.open({ dir: copyDir, observer: true });
+      let report;
+      try {
+        report = exportCoreStore(copy, { target: join(scratch, "out"), markdown: true, plaintext: true });
+      } finally {
+        copy.close();
+      }
+      if (!report.ok) throw new Error("export failed");
+      const name = `counterparts-${new Date().toISOString().slice(0, 10)}`;
+      const zip = join(scratch, `${name}.zip`);
+      zipDirectory(join(scratch, "out"), zip, name);
+      try {
+        opts.onEvent?.("export.readable", storeTag(storeId));
+      } catch {
+        /* a log, not a gate */
+      }
+      return { path: zip, filename: `${name}.zip`, cleanup };
+    } catch (err) {
+      cleanup();
+      try {
+        opts.onEvent?.("export.readable.failed", storeTag(storeId));
+      } catch {
+        /* a log, not a gate */
+      }
+      throw err;
+    }
+  };
+
   const pages = accountPages({
     accounts,
     mailer: opts.mailer,
@@ -415,6 +468,8 @@ export function createApp(opts: AppOptions): App {
     // EM1: the welcome, once, after the sign-up's first sign-in. Not awaited: it never delays the page.
     ...(onboard === null ? {} : { onWelcome: (personId: string) => void onboard.welcome(personId) }),
     exportStore,
+    exportReadable,
+    ...(opts.exportSendMs === undefined ? {} : { exportSendMs: opts.exportSendMs }),
     deleteAccount: (personId: string) => (deleteRef === null ? Promise.reject(new Error("not ready")) : deleteRef(personId)),
     scheduleDelete: (personId: string) => (scheduleRef === null ? Promise.reject(new Error("not ready")) : scheduleRef(personId)),
     keepAccount: (personId: string) => (keepRef === null ? false : keepRef(personId)),

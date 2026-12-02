@@ -467,6 +467,20 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 28. **Export** is the core's own database export (`cli/export.ts`): one SQLite file. It is made inside the store's
     queue, sent only to the signed-in person behind CSRF, and the scratch copy (on the data volume, under `scratch/`, swept at
     start-up) is removed after sending.
+    - **The readable download** (OWN1, `POST /account/export-readable`) is the core's own markdown export
+      (`cli/export.ts`, `--markdown --plaintext`'s tree), zipped (`src/zip.ts`, no dependency) as
+      `counterparts-YYYY-MM-DD.zip` with one top folder. It is rendered from a COPY: inside the store's queue only
+      `VACUUM INTO` a fresh folder under `scratch/`; the copy is opened as an observer outside the queue, so the live
+      database is never the exporter's store. The scratch folder is removed on every path, a failure included. Same
+      guard as the SQLite download (signed in, not pending delete, same origin, CSRF); audited as `account.exported`
+      with detail `readable`; logged as `export.readable` / `export.readable.failed` by `storeTag`. Scratch sits outside
+      the tenant's folder, so it never counts against the store's quota, and a store over its quota can still take it.
+      One readable download at a time per process: a second while one is being made gets `429` and "Another
+      download is being prepared; try again in a minute." (the SQLite download is not held). Over 65,535 files or
+      4 GiB the zip refuses (no ZIP64; the format's top values are its sentinels).
+    - **Both downloads, on a hang-up**: the close is watched from before the copy is made; a person gone by then gets
+      nothing sent, and the send itself is a `pipeline` with a deadline (`EXPORT_SEND_MS`, 30 minutes), so the file
+      is closed and the scratch removed whatever happens. The audit row is written only when the whole file went.
 
 ### Operations (OL2b: `src/limits.ts`, `src/backup.ts#restore`, `src/main.ts`, `src/counts.ts`, `src/alerts.ts`, `Dockerfile`, `docs/hosted/RUNBOOK.md`)
 

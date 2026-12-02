@@ -290,3 +290,16 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
       `["array","null"]`). Legal JSON Schema, accepted by Claude; every host's schema shares them, so changing them
       is a both-doors change, left for now.
 
+
+## The readable download (OWN1, 2026-12-02)
+
+50. **What OWN1 left open** (`/account/export-readable`, CONTRACT §28).
+    - **No ZIP64.** `src/zip.ts` refuses past 65,535 files or 4 GiB (the download fails, named in the log as
+      `export.readable.failed`). The 100 MB quota keeps every store we know of far below; a store with more than
+      65,535 memory files would need the ZIP64 end records.
+    - **Synchronous render and zip.** Outside the store's queue, but on the one process: a very large store's
+      download holds every tenant's requests for its duration (as the SQLite download's copy does). Bounded to one at
+      a time per process (single-flight, `429`); the fix is a worker thread, left for later.
+    - **No rate limit** on either download beyond that (loose-first); add one if a real misuse shows.
+    - **Under bun a hang-up after the form was read is invisible**; the send deadline (30 minutes) is what ends it
+      there. Production runs Node, which sees it at once.
