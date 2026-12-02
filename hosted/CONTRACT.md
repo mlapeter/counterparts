@@ -831,6 +831,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       both say "just reply". The sender is `MAIL_FROM`. Links are the server's own origin (`/mcp`,
       `/account#setup`, `/account#chatgpt`) and the site's setup and support pages. Text and HTML are built from one
       list of paragraphs. No plan claim for claude.ai; ChatGPT "works on the free plan, on the web" (SU2's run).
+    - A tombstone never keeps `onboard_mail` (`markDeleted`, and the open's clean-up, as `last_seen_on`).
 
 ## What it drops, for now
 

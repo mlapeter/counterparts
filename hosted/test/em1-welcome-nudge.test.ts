@@ -229,6 +229,43 @@ describe("EM1: the day-two nudge", () => {
     assert.equal(await r.app.sendDueNudges(), 0);
   });
 
+  test("a welcome that fails to send: audited and logged by tag, the sign-up lands on /account, the nudge still goes", async () => {
+    clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
+    const mem = memoryMailer();
+    const events: string[] = [];
+    const r = await open({
+      mailer: {
+        async send(m: Mail): Promise<void> {
+          if (m.subject === WELCOME) throw new Error("provider down");
+          await mem.send(m);
+        },
+      },
+      onEvent: (name, store) => events.push(eventLine(name, store)),
+    });
+    (r as { mail: { sent: Mail[] } }).mail = mem;
+    const pressed = await signInByLink(r, new Browser(r.origin), "first@example.com", r.app.accounts.createInvite().code, "/account");
+    assert.equal(pressed.headers.get("location"), "/account");
+    await settle();
+    const id = r.app.accounts.personByIdentity("email", "first@example.com")!;
+    assert.deepEqual(r.app.accounts.auditOf(id).filter((a) => a.action.startsWith("mail.")).map((a) => a.action), ["mail.welcome", "mail.welcome.failed"]);
+    assert.ok(events.some((e) => /mail\.welcome\.failed storeTag=[0-9a-f]+/.test(e)));
+    assert.ok(!events.some((e) => e.includes("first@")), "never the address");
+    clock.t += NUDGE_AFTER_MS + HOUR;
+    assert.equal(await r.app.sendDueNudges(), 1);
+    assert.equal(ofSubject(r, NUDGE).length, 1);
+  });
+
+  test("a deleted account's row keeps no mark", async () => {
+    clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
+    const r = await open();
+    const id = await signUp(r, "gone@example.com");
+    assert.equal(r.app.accounts.onboardMail(id), "welcomed");
+    await r.app.deleteAccount(id);
+    assert.equal(r.app.accounts.onboardMail(id), null);
+    clock.t += NUDGE_AFTER_MS + HOUR;
+    assert.equal(await r.app.sendDueNudges(), 0);
+  });
+
   test("a failed send is audited and logged by tag, and not tried again", async () => {
     clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
     const mem = memoryMailer();

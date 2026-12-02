@@ -37,11 +37,13 @@ export interface Onboarding {
 export function onboarding(opts: OnboardingOptions): Onboarding {
   const { accounts } = opts;
   const failed = (which: "welcome" | "nudge", personId: string): void => {
-    const storeId = accounts.person(personId)?.storeId ?? null;
+    // It can land long after the page (a provider's timeout), on a closed or busy database: never a throw from here.
+    let storeId: string | null = null;
     try {
+      storeId = accounts.person(personId)?.storeId ?? null;
       accounts.audit(personId, storeId, `mail.${which}.failed`, null);
     } catch {
-      /* a late failure on a closed or busy database: the log line below still says it */
+      /* the log line below still says it */
     }
     try {
       opts.onFailed?.(which, storeId);

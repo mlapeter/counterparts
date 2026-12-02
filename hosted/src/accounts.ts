@@ -520,6 +520,9 @@ export class Accounts {
     if (!this.db.all<{ name: string }>("PRAGMA table_info(people)").some((c) => c.name === "onboard_mail")) {
       this.db.exec("ALTER TABLE people ADD COLUMN onboard_mail TEXT");
     }
+    // A tombstone never keeps it either (as the columns above): cleared by `markDeleted`, and here for one erased by
+    // a build from before it. A no-op write when there is nothing to clear.
+    this.db.run("UPDATE people SET onboard_mail = NULL WHERE state = 'deleted' AND onboard_mail IS NOT NULL");
     this.now = opts.now ?? ((): number => Date.now());
     this.onboardingMail = opts.onboardingMail ?? false;
   }
@@ -1411,7 +1414,7 @@ export class Accounts {
       this.db.run("DELETE FROM reviewer_codes WHERE person_id = ?", personId);
       this.db.run("DELETE FROM web_sessions WHERE person_id = ?", personId);
       this.db.run("UPDATE stores SET state = 'deleted' WHERE person_id = ?", personId);
-      this.db.run("UPDATE people SET state = 'deleted', deleted_at = ?, delete_after = NULL, display_name = NULL, time_zone = NULL, last_wake_on = NULL, last_seen_on = NULL, signup_source = NULL, signup_referrer = NULL, signup_landing = NULL WHERE id = ?", at, personId);
+      this.db.run("UPDATE people SET state = 'deleted', deleted_at = ?, delete_after = NULL, display_name = NULL, time_zone = NULL, last_wake_on = NULL, last_seen_on = NULL, signup_source = NULL, signup_referrer = NULL, signup_landing = NULL, onboard_mail = NULL WHERE id = ?", at, personId);
     });
     this.audit(personId, null, "account.deleted", null);
   }
