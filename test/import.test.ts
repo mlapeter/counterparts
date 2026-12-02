@@ -18,7 +18,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -121,6 +121,7 @@ describe("counterparts import", () => {
   test("a hosted download replaces the local memory: the old store and its backups set aside whole, 700/600, and ask and recall find the memory at once", async () => {
     const ex = await hostedDownload();
     const { base, store } = localInstall();
+    const downloaded = readFileSync(ex.file);
 
     const r = cli(["import", ex.file, "--dir", store]);
     expect(r.status).toBe(0);
@@ -152,8 +153,52 @@ describe("counterparts import", () => {
     expect(ask.out).not.toContain("word index is empty");
     expect(cli(["recall", "red bicycle garage", "--dir", store]).out).not.toContain("red bicycle");
     expect(cli(["recall", "blue kayak boathouse", "--dir", store]).out).toContain(ex.kayak);
-    // The download is left where it was.
-    expect(existsSync(ex.file)).toBe(true);
+    // The download is left where it was, byte for byte, with nothing beside it.
+    expect(readFileSync(ex.file).equals(downloaded)).toBe(true);
+    expect(readdirSync(join(root, "Downloads"))).toEqual(["counterparts-2026-12-02.sqlite"]);
+  }, 60_000);
+
+  test("the door a person uses: no --dir, the configuration names the store; start-fresh --undo is the way back", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const config = join(base, "claude-code.json");
+    const r = cli(["import", ex.file, "--config", config]);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain(`Store: ${store}`);
+    expect(r.out).toContain("run: counterparts start-fresh --undo");
+    expect(cli(["ask", "blue kayak boathouse", "--dir", store]).out).toContain(ex.kayak);
+
+    // The way back it names, run: the old memory is in use again, the import set aside.
+    // At a terminal it asks for the parked name; a pipe says the two sentences.
+    const undo = cli(["start-fresh", "--undo", "--config", config, "--yes", "--nothing-is-open"]);
+    expect(undo.status).toBe(0);
+    expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
+    expect(readdirSync(base).some((n) => n.startsWith("store.blank-"))).toBe(true);
+
+    // A configuration whose dataDir isn't absolute is refused, never resolved against this shell.
+    writeFileSync(config, JSON.stringify({ dataDir: "~/.counterparts/store" }), "utf8");
+    const rel = cli(["import", ex.file, "--config", config]);
+    expect(rel.status).toBe(2);
+    expect(rel.err).toContain("not an absolute path");
+    expect(existsSync(join(root, "~"))).toBe(false);
+  }, 60_000);
+
+  test("a file that won't open as a memory after the swap: the copy goes and the old memory comes back", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    // An older file, whose upgrade needs a copy first, into a snapshots folder that can't be made.
+    const older = join(root, "older.sqlite");
+    copyFileSync(ex.file, older);
+    stamp(older, String(SCHEMA_VERSION - 1));
+    writeFileSync(join(root, "not-a-folder"), "x");
+    writeFileSync(join(base, "claude-code.json"), JSON.stringify({ dataDir: store, snapshots: { dir: join(root, "not-a-folder") } }), "utf8");
+    const before = readdirSync(base).sort();
+    const r = cli(["import", older, "--dir", store]);
+    expect(r.status).toBe(3);
+    expect(r.err).toContain("stopped: the file would not open as a memory");
+    expect(r.err).toContain("The memory that was here is back where it was.");
+    expect(readdirSync(base).sort()).toEqual(before);
+    expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
   }, 60_000);
 
   test("no store yet: the file lands where named, nothing is set aside, and the next step is install", async () => {
@@ -240,5 +285,10 @@ describe("counterparts import", () => {
     writeFileSync(text, "hello");
     expect(cli(["import", text, "--dir", store]).err).toContain("not a Counterparts memory");
     expect(cli(["import", join(store, "counterparts.sqlite"), "--dir", store]).err).toContain("inside the store it would replace");
+    // A store's database copied without its non-empty write-ahead file.
+    const loose = join(root, "loose.sqlite");
+    copyFileSync(join(store, "counterparts.sqlite"), loose);
+    writeFileSync(`${loose}-wal`, "uncheckpointed");
+    expect(cli(["import", loose, "--dir", store]).err).toContain("write-ahead file beside it");
   }, 60_000);
 });

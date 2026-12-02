@@ -32,7 +32,7 @@
  */
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 import {
   DATABASE_FILE,
@@ -53,6 +53,7 @@ import { OPEN_WINDOW_MS, PARKED_INFIX, guardedMove, park, parkedPath, planStartF
 import { realProcessLister } from "./wire.js";
 import { EXIT, customConfigPath, describeDirRefusal, hostConfigFor, newerMemoryLine, snapshotsDirBeside } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
+import { STORE_PREVIOUS_PARKED_KEY } from "./commands-start-fresh.js";
 
 /** The oldest memory format a writer open still upgrades (`upgradePending`'s floor). */
 const OLDEST_READABLE = 6;
@@ -107,6 +108,13 @@ export function inspectSource(file: string, storeDir: string, env: Record<string
     if (basename(path) === BLOB_NAME || path.endsWith(".cpx")) return { ok: false, why: `refused: ${path} ${PASSPHRASE_WORDS}` };
     return { ok: false, why: `refused: ${path} is not a Counterparts memory (it isn't a SQLite database).` };
   }
+  // A database copied without its write-ahead file is missing what that file
+  // still holds. A download never has one; a store copied by hand may. Asked
+  // before anything opens the file, since an open may fold or drop that file.
+  const wal = `${path}-wal`;
+  if (existsSync(wal) && statSync(wal).size > 0) {
+    return { ok: false, why: `refused: ${path} has a write-ahead file beside it (${basename(wal)}) holding changes not yet in the database. Copy that store with counterparts backup and import the copy.` };
+  }
   if (isPreRowsDatabase(path)) {
     return { ok: false, why: `refused: ${path} is a memory from a Counterparts before 0.1.0, which this version can't read.` };
   }
@@ -115,7 +123,7 @@ export function inspectSource(file: string, storeDir: string, env: Record<string
   if (!Number.isFinite(found)) {
     return { ok: false, why: `refused: ${path} is a SQLite database but not a Counterparts memory (it has no memory format stamp).` };
   }
-  if (found > SCHEMA_VERSION) return { ok: false, why: `refused: ${newerMemoryLine(String(found), String(SCHEMA_VERSION), env)}` };
+  if (found > SCHEMA_VERSION) return { ok: false, why: `refused: ${newerMemoryLine(String(found), String(SCHEMA_VERSION), env)} Nothing has changed.` };
   if (found < OLDEST_READABLE) {
     return { ok: false, why: `refused: ${path} is on memory format v${String(found)}, older than this version can upgrade (v${String(OLDEST_READABLE)} and up).` };
   }
@@ -165,6 +173,12 @@ export async function importCommand(
         io.err(`refused: ${configPath} names no store this can read, so there is no telling where the memory goes. Name it: --dir <absolute path to the store>.`);
         return EXIT.refused;
       }
+      // As written, never resolved against this shell's directory: a relative
+      // or `~` path means a different folder in every process (start-fresh's M5).
+      if (!isAbsolute(dataDir)) {
+        io.err(`refused: ${configPath}'s "dataDir" is "${dataDir}", not an absolute path, so there is no telling which folder the hooks open. Fix it (install writes an absolute one), or name the store: --dir <absolute path>.`);
+        return EXIT.refused;
+      }
       storeDir = resolve(dataDir);
       snapshotsConfigured = host.config.snapshots?.dir;
     } else {
@@ -179,9 +193,17 @@ export async function importCommand(
   io.out(`${BIN.cli} import — this file becomes the memory in use; the current one is set aside, not deleted.`);
   io.out(`Store: ${storeDir}`);
 
-  const held = (at: number): number | null => {
+  const held = (at: number, sayMaybe: boolean): number | null => {
     const holders = readHolders({ storeDir, configPath, now: at, lister });
     const refusing = holders.filter((h) => h.refuse);
+    const maybe = holders.filter((h) => !h.refuse);
+    // `rollback`'s words for what runs and may be on this store: its command
+    // line doesn't say which, so it is said, not refused.
+    if (sayMaybe && maybe.length > 0) {
+      io.out("  Running, and maybe on this store (its command line does not say which):");
+      for (const h of maybe) io.out(`    ${h.what} — ${h.detail}`);
+      io.out("  If one of them is on this store, stop it and run this again: it would keep the memory being set aside open.");
+    }
     if (refusing.length === 0) return null;
     io.err("refused: this store is open in:");
     for (const h of refusing) io.err(`  ${h.what} — ${h.detail}`);
@@ -194,7 +216,7 @@ export async function importCommand(
     return EXIT.refused;
   };
 
-  const first = held(now());
+  const first = held(now(), true);
   if (first !== null) return first;
 
   const source = inspectSource(file, storeDir, env);
@@ -239,7 +261,7 @@ export async function importCommand(
   }
 
   // ── the swap ───────────────────────────────────────────────────────────────
-  const again = held(now());
+  const again = held(now(), false);
   if (again !== null) {
     rmSync(staged, { recursive: true, force: true });
     return again;
@@ -296,12 +318,35 @@ export async function importCommand(
       // this builds the word index whole; vectors come at the first session.
       store.rebuildCache({ keepVectors: true });
       memories = store.countMemories({ type: "memory", archived: false });
+      // Which store this one replaced, as `start-fresh` records it, so
+      // `start-fresh --undo` is a one-command way back. Overwrites any record
+      // the file carried in from wherever it was before.
+      if (asideStore !== null) store.setMeta(STORE_PREVIOUS_PARKED_KEY, asideStore);
     } finally {
       store.close();
     }
   } catch (err) {
-    io.err(`The file is in place, but it would not open: ${describeDirRefusal(err, storeDir)}`);
-    io.err(wayBack(storeDir, asideStore, asideSnaps, plan.snapshotsDir, at));
+    // A FILE THAT WOULD NOT OPEN (a download cut short, most likely) must not
+    // leave the person on it: the copy goes, and the memory that was here
+    // comes back. The copy is ours; the downloaded file is untouched.
+    io.err(`stopped: the file would not open as a memory (${describeDirRefusal(err, storeDir)}).`);
+    try {
+      renameSync(storeDir, staged);
+      rmSync(staged, { recursive: true, force: true });
+    } catch {
+      io.err(`  The copy is still at ${storeDir}; move it away before putting the old memory back.`);
+    }
+    let back = true;
+    for (const step of [...outcome.done].reverse()) {
+      try {
+        renameSync(step.to, step.from);
+      } catch {
+        back = false;
+        io.err(`  ${step.label} is at ${step.to}; put it back with:`);
+        io.err(guardedMove(step.to, step.from));
+      }
+    }
+    if (back) io.err("The memory that was here is back where it was. Download the file again and retry.");
     return EXIT.failed;
   }
 
@@ -323,15 +368,20 @@ export async function importCommand(
   }
   if (asideStore !== null) {
     io.out("");
-    io.out(wayBack(storeDir, asideStore, asideSnaps, plan.snapshotsDir, at));
+    // `start-fresh --undo` reads the configuration, never `--dir`: offered
+    // only when the store is the one the configuration names.
+    if (dirFlag === undefined && configPresent) {
+      io.out(`To go back to the memory that was here: quit Claude Code and Claude Desktop, then run: ${BIN.cli} start-fresh --undo`);
+      io.out("(It sets this one aside and puts the old one back, nothing deleted.) Or by hand:");
+    }
+    io.out(wayBack(storeDir, asideStore, asideSnaps, plan.snapshotsDir, at, dirFlag === undefined && configPresent));
   }
   return EXIT.ok;
 }
 
 /** The way back, as lines to paste: the imported store aside, the old one back. */
-function wayBack(storeDir: string, asideStore: string | null, asideSnaps: string | null, snapshotsDir: string | null, at: number): string {
-  if (asideStore === null) return "Nothing was set aside: there was no memory here before.";
-  const out = ["To go back to the memory that was here: quit Claude Code and Claude Desktop, then:"];
+function wayBack(storeDir: string, asideStore: string, asideSnaps: string | null, snapshotsDir: string | null, at: number, saidAbove: boolean): string {
+  const out = saidAbove ? [] : ["To go back to the memory that was here: quit Claude Code and Claude Desktop, then:"];
   const date = dateOf(at);
   out.push(guardedMove(storeDir, parkedPath(storeDir, PARKED_INFIX, date)));
   out.push(guardedMove(asideStore, storeDir));

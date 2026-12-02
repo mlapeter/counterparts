@@ -2,7 +2,8 @@
   Counterparts Online's "Download my memory" saves, and it becomes this install's memory: the memory in
   use (and its backups folder) is set aside beside itself under a dated name, never deleted, the file goes
   in its place private to you, and the word index is built so questions find things at once. It prints
-  how many memories came in, where the old one went and the two commands that put it back. It refuses
+  how many memories came in, where the old one went and how to go back (`counterparts start-fresh --undo`),
+  and a file that won't open as a memory puts the old one back by itself. It refuses
   while a session, the memory tools or the dashboard has the memory open; a file from an older version is
   upgraded, and one from a newer version is refused with the update to run. With no install yet it puts
   the memory where `counterparts install` finds and keeps it. The account page's download now names the

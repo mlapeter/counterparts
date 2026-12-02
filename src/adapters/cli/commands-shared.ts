@@ -440,7 +440,7 @@ export function newerMemory(err: unknown, env: Record<string, string | undefined
 export function newerMemoryLine(found: string, expected: string, env: Record<string, string | undefined> = process.env): string {
   return (
     `this memory was written by a newer version of Counterparts (memory format v${found}; this one reads up to v${expected}). ` +
-    `Update Counterparts (${byRoute(installRoute(env), npmUpdateCommand())}), then run this again. Nothing was changed. (SCHEMA_AHEAD)`
+    `Update Counterparts (${byRoute(installRoute(env), npmUpdateCommand())}), then run this again. (SCHEMA_AHEAD)`
   );
 }
 
