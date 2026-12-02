@@ -71,12 +71,14 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
       at(html, '<a href="/dashboard/">your dashboard</a>'),
       at(html, "<h2>Connected AIs</h2>"),
       // H: the fold, closed, holding the settings and the beta note.
-      at(html, '<details id="your-account"><summary>Your account: time zone, download, delete, privacy</summary>'),
+      // The beta note stays in view (Mike, 11-25): above the fold, not in it.
+      at(html, '<h2 id="privacy">What we keep, and your choices</h2>'),
+      at(html, "Hosted Counterparts is a free beta."),
+      at(html, `<a href="mailto:${SUPPORT}">${SUPPORT}</a>`),
+      at(html, '<details id="your-account"><summary>Your account: time zone, download, delete</summary>'),
       at(html, "<h2>Your day</h2>"),
       at(html, "<h2>Take your memory with you</h2>"),
       at(html, "<h2>Delete your account</h2>"),
-      at(html, '<h2 id="privacy">What we keep, and your choices</h2>'),
-      at(html, `<a href="mailto:${SUPPORT}">${SUPPORT}</a>`),
       at(html, "</details>"),
       // C: who's signed in and Sign out at the foot, outside the fold.
       at(html, "Signed in as <strong>choice@example.com</strong>"),
@@ -88,10 +90,11 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     const body = html.slice(at(html, "<h1>")); // the page, not its style sheet
     assert.doesNotMatch(html, /<details[^>]* open/);
     const fold = html.slice(at(html, '<details id="your-account">'), at(html, "</details>"));
-    for (const inside of ['action="/account/delete"', 'action="/account/export"', 'action="/account/timezone"', "Delete everything now", "Hosted Counterparts is a free beta."]) {
+    for (const inside of ['action="/account/delete"', 'action="/account/export"', 'action="/account/timezone"', "Delete everything now"]) {
       assert.ok(fold.includes(inside), `${inside} is in the fold`);
       assert.equal(body.split(inside).length - 1, fold.split(inside).length - 1, `${inside} only in the fold`);
     }
+    assert.ok(!fold.includes("Hosted Counterparts is a free beta.") && !fold.includes('id="privacy"'), "the beta note is not folded");
     // Nothing before the steps but the heading and the choice: no button, no form.
     const lead = html.slice(0, at(html, '<h2 id="setup">'));
     assert.doesNotMatch(lead, /<form|<button|Sign out/);
@@ -100,7 +103,7 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     assert.doesNotMatch(html, /<details id="chatgpt"|Using ChatGPT instead\?|d\.open=true/);
     // One id each for the anchors the emails and the page use.
     for (const id of ["connect", "setup", "chatgpt", "privacy", "your-account"]) assert.equal(html.split(`id="${id}"`).length - 1, 1, id);
-    // A link into the fold (#privacy) opens it, for a browser that doesn't by itself.
+    // A link to an id inside the fold opens it, for a browser that doesn't by itself.
     assert.ok(html.includes('closest("details")') && html.includes("f.open=true"));
   });
 
@@ -180,14 +183,19 @@ describe("SU3 E: no personal address faces a user", () => {
     assert.ok(!seen.join("\n").includes("resonant"));
   });
 
-  test("hosted/src: every address in a string a user could see is support@ (operator config and comments aside)", () => {
-    const dir = join(import.meta.dirname, "..", "src");
-    for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts"))) {
-      const code = readFileSync(join(dir, f), "utf8")
-        .split("\n")
-        .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
-        .join("\n");
-      assert.deepEqual(strangers(code), [], f);
+  test("hosted/src and the CLI (src/adapters/cli): every address in a string a user could see is support@ (comments aside)", () => {
+    const dirs = [join(import.meta.dirname, "..", "src"), join(import.meta.dirname, "..", "..", "src", "adapters", "cli")];
+    let files = 0;
+    for (const dir of dirs) {
+      for (const f of readdirSync(dir, { recursive: true }).map(String).filter((n) => n.endsWith(".ts"))) {
+        files++;
+        const code = readFileSync(join(dir, f), "utf8")
+          .split("\n")
+          .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+          .join("\n");
+        assert.deepEqual(strangers(code), [], join(dir, f));
+      }
     }
+    assert.ok(files > 40, "both folders were read");
   });
 });

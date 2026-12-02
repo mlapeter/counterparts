@@ -67,10 +67,10 @@ describe("SU2: the account page with nothing connected", () => {
       at(html, '<h2 id="chatgpt">Setting it up in ChatGPT</h2>'),
       at(html, '<a href="/dashboard/">your dashboard</a>'),
       at(html, "<h2>Connected AIs</h2>"),
+      at(html, '<h2 id="privacy">What we keep, and your choices</h2>'),
       at(html, "<h2>Your day</h2>"),
       at(html, "<h2>Take your memory with you</h2>"),
       at(html, "<h2>Delete your account</h2>"),
-      at(html, '<h2 id="privacy">What we keep, and your choices</h2>'),
       at(html, "Signed in as <strong>new@example.com</strong>"),
     ];
     assert.deepEqual([...order].sort((x, y) => x - y), order);

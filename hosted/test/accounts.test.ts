@@ -308,7 +308,7 @@ describe("signing up and signing in", () => {
       return i;
     };
     // The lead, the steps in order, the quiet dashboard link, then the settings, and the beta note at the foot (SU2, 12-02).
-    const order = [at("<h1>One thing left: connect Counterparts to your AI</h1>"), at('<h2 id="setup">Setting it up in claude.ai</h2>'), at("<h3>1. Make your account: done</h3>"), at("<h3>2. Add the connector</h3>"), at("<strong>Always allow</strong>"), at("<h3>4. Tell Claude to use it</h3>"), at("<h3>5. Say hi</h3>"), at('<h2 id="chatgpt">Setting it up in ChatGPT</h2>'), at('<a href="/dashboard/">your dashboard</a>'), at("<h2>Connected AIs</h2>"), at("<h2>Your day</h2>"), at('<h2 id="privacy">What we keep, and your choices</h2>'), at("Hosted Counterparts is a free beta.")];
+    const order = [at("<h1>One thing left: connect Counterparts to your AI</h1>"), at('<h2 id="setup">Setting it up in claude.ai</h2>'), at("<h3>1. Make your account: done</h3>"), at("<h3>2. Add the connector</h3>"), at("<strong>Always allow</strong>"), at("<h3>4. Tell Claude to use it</h3>"), at("<h3>5. Say hi</h3>"), at('<h2 id="chatgpt">Setting it up in ChatGPT</h2>'), at('<a href="/dashboard/">your dashboard</a>'), at("<h2>Connected AIs</h2>"), at('<h2 id="privacy">What we keep, and your choices</h2>'), at("Hosted Counterparts is a free beta."), at("<h2>Your day</h2>")];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
     assert.ok(html.includes('<pre class="cp-paste" id="cp-mcp">http://127.0.0.1/mcp</pre>'));
     // The site's SITE1 wording (12-02), in the second copy too.
@@ -690,9 +690,10 @@ describe("G4: the beta note, and the bare address", () => {
     assert.equal(visible(html).split(NOTE).length, 2, "once");
     assert.match(html, /<a href="https:\/\/github\.com\/mlapeter\/counterparts\/issues">https:\/\/github\.com\/mlapeter\/counterparts\/issues<\/a>/);
     assert.match(html, /<a href="mailto:support@counterparts\.ai">support@counterparts\.ai<\/a>/);
-    // Under its own heading at the foot (11-25), after the dashboard and the rest of the page.
+    // Under its own heading (11-25), after the dashboard link; on a new account's page (nothing connected), above the
+    // closed "Your account" fold that holds the time zone, download and delete (SU3), so it is never folded.
     const head = html.indexOf('<h2 id="privacy">What we keep, and your choices</h2>');
-    assert.ok(html.indexOf('href="/dashboard/"') < head && html.indexOf("<h2>Your day</h2>") > 0 && html.indexOf("<h2>Your day</h2>") < head);
+    assert.ok(html.indexOf('href="/dashboard/"') < head && head < html.indexOf('<details id="your-account">') && html.indexOf('<details id="your-account">') < html.indexOf("<h2>Your day</h2>"));
     assert.ok(head < html.indexOf("Hosted Counterparts is a free beta."));
   });
 

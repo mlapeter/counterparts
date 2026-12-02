@@ -756,6 +756,9 @@ ${switching}${form}`,
       const who = `<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="${token}"><button type="submit">Sign out</button></form></div>
 `;
+      // The beta note (G4) stays in view, never folded (Mike, 11-25): with nothing connected it sits above the
+      // "Your account" fold (SU3, H), otherwise at the foot as before.
+      const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
       const elsewhereLine = elsewhere ? `<p><strong>Signed in here. To finish connecting Claude, go back to the browser where you started.</strong></p>\n` : "";
       const head = setUp
         ? `${elsewhere ? "<h1>Your Counterparts account</h1>" : "<h1>One thing left: connect Counterparts to your AI</h1>"}
@@ -784,7 +787,7 @@ ${
         )
         .join("\n")}</ul>`
 }
-${setUp ? `<details id="your-account"><summary>Your account: time zone, download, delete, privacy</summary>\n` : ""}<h2>Your day</h2>
+${setUp ? `${privacy}\n<details id="your-account"><summary>Your account: time zone, download, delete</summary>\n` : ""}<h2>Your day</h2>
 <form method="post" action="/account/timezone"><input type="hidden" name="csrf" value="${token}">
 <label>Time zone (your memory's day turns over at your midnight)<br><input type="text" name="tz" value="${escapeHtml(person.timeZone ?? "")}"></label>
 <button type="submit">Save</button></form>
@@ -807,8 +810,7 @@ ${opts.scheduleDelete === undefined ? "" : `<button type="submit" name="when" va
 <button type="submit" name="when" value="now">Delete everything now</button>
 <p class="muted">${escapeHtml(AFTER_ERASE_WORDS)} ${escapeHtml(FORGET_WORDS)}</p></form>`
 }
-<h2 id="privacy">What we keep, and your choices</h2>
-${BETA_NOTE_HTML}${setUp ? `\n</details>\n${who}<script nonce="${nonce}">${COPY_SCRIPT};${OPEN_FOLD}</script>` : ""}`,
+${setUp ? `</details>\n${who}<script nonce="${nonce}">${COPY_SCRIPT};${OPEN_FOLD}</script>` : privacy}`,
       });
       return true;
     }

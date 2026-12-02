@@ -270,7 +270,7 @@ const HOME_PAGE = "https://www.npmjs.com/package/counterparts";
 /** Where to send a bug, and anything else (Mike, 2026-11-04). */
 const FEEDBACK = [
   "Bugs: https://github.com/mlapeter/counterparts/issues",
-  "Anything else: mike@resonantventures.com",
+  "Anything else: support@counterparts.ai",
 ];
 
 /**
