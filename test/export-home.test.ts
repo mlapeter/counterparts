@@ -36,7 +36,7 @@ import { McpServer, openServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { INDEX_REBUILT_AT_OPEN_EVENT, Store } from "../src/core/store/index.js";
-import { TOLD_SET_KEY, TOLD_SET_VERSION, TOLD_SURFACE_KEY, TOLD_SURFACE_REASON, plantTold, toldSet } from "../src/core/told.js";
+import { HOSTED_NIGHTS_V2_AUTO_WORDS, TOLD_SET_KEY, TOLD_SET_VERSION, TOLD_SURFACE_KEY, TOLD_SURFACE_REASON, plantTold, toldSet } from "../src/core/told.js";
 
 const CLI = resolve(import.meta.dir, "../src/adapters/cli/bin/counterparts.ts");
 const SERVE = resolve(import.meta.dir, "../src/adapters/mcp/bin/serve.ts");
@@ -326,6 +326,29 @@ describe("the surface a door names", () => {
       expect(s.getMeta(TOLD_SURFACE_KEY)).toBe("hosted");
       const bodies = s.toldIds().map((i) => s.row(i)!.body).sort();
       expect(bodies).toEqual(toldSet("hosted").map((m) => m.body).sort());
+    } finally {
+      s.close();
+    }
+  });
+
+  // DIR2 (2026-12-01) changed hosted's nights words for new stores only; an account planted before it still holds the
+  // earlier ones, and a download of it opened locally must still read as local's (`HOSTED_NIGHTS_V2_AUTO_WORDS`).
+  test("a hosted store planted before DIR2 (its nights words the earlier ones) still reads as local when a local install opens it", () => {
+    const dir = join(root, "store");
+    const made = Store.open({ dir });
+    plantTold(made, "hosted");
+    for (const [title, [earlier]] of HOSTED_NIGHTS_V2_AUTO_WORDS) {
+      const id = made.toldIds().find((i) => made.row(i)?.title === title);
+      expect(id).toBeDefined();
+      made.revise(id ?? "", { body: earlier ?? "", meta: { told: "v2" } });
+    }
+    made.close();
+    Counterpart.open({ dir, toldSurface: "local" }).close();
+    const s = Store.open({ dir, observer: true });
+    try {
+      expect(s.getMeta(TOLD_SURFACE_KEY)).toBe("local");
+      const bodies = s.toldIds().map((i) => s.row(i)!.body).sort();
+      expect(bodies).toEqual(toldSet("local").map((m) => m.body).sort());
     } finally {
       s.close();
     }
