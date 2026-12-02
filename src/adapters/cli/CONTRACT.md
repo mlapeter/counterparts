@@ -123,6 +123,14 @@ hold the store's own constructor honours (`store/rollback-hold.ts`). Unlike `sta
 takes `--dir` — a name, as for `doctor` — and without one reads the configuration's
 `dataDir`. It asks for a typed word at a terminal and refuses `--yes` there; `--yes` is the
 door for a pipe. Rules and reasons: `cli/rollback.ts`.*
+*`import <file.sqlite>` (2026-12-02, OWN2) takes a memory file (Counterparts Online's
+"Download my memory") in as the store: `start-fresh`'s plan and renames set the store in
+use (and its snapshots) aside, a staged copy of the file goes in its place at 700/600, and a
+writer open upgrades an older file and builds the word index. It resolves its store as
+`rollback` does (with no configuration, where `install` would put it), refuses while
+`rollback`'s holders hold it, and refuses a newer file before anything moves. It does NOT
+ask: nothing is lost by it (the old store is renamed whole, the file is a copy, the way
+back is printed), and naming the file is the yes. Rules and reasons: `cli/commands-import.ts`.*
 *`self-page` is deliberately NOT on `OWNER_OPS`, and it is the second command with a
 reason of its own for that (`scope` is the first). It both READS and writes: reading the
 page must work from an instrument, because "what does my page actually say" is the first
