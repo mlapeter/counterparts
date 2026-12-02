@@ -104,7 +104,29 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     // One id each for the anchors the emails and the page use.
     for (const id of ["connect", "setup", "chatgpt", "privacy", "your-account"]) assert.equal(html.split(`id="${id}"`).length - 1, 1, id);
     // A link to an id inside the fold opens it, for a browser that doesn't by itself.
-    assert.ok(html.includes('closest("details")') && html.includes("f.open=true"));
+    // At load and on a later hash change on the page, under the page's nonce.
+    assert.ok(html.includes('closest("details")') && html.includes("f.open=true") && html.includes('window.addEventListener("hashchange",o)'));
+    const nonce = /<script nonce="([^"]+)">[^<]*hashchange/.exec(html)?.[1];
+    assert.ok(nonce !== undefined && /<style nonce="([^"]+)">/.exec(html)?.[1] === nonce, "the fold's script runs under the page's nonce");
+    // The fold's label reads as a section: the headings' face and size, for this fold only.
+    assert.ok(html.includes("#your-account>summary{font:600 1.15rem/1.2 var(--serif)"));
+  });
+
+  test("/account#your-account survives sign-in (safeNext keeps a hyphenated section), and the login page carries it", async () => {
+    const { safeNext } = await import("../src/web.js");
+    assert.equal(safeNext("/account#your-account"), "/account#your-account");
+    assert.equal(safeNext("/account#-x"), "/account", "starts with a letter");
+    assert.equal(safeNext("/account#Your-Account"), "/account", "lowercase only");
+    assert.equal(safeNext("/account#a-very-long-section-name-here"), "/account", "20 at most");
+    assert.equal(safeNext("/dashboard/#your-account"), "/dashboard/", "the account page's sections only");
+    const r = await open();
+    const login = await (await new Browser(r.origin).go("/login?next=/account")).text();
+    assert.ok(login.includes("/^#[a-z][a-z-]{0,19}$/.test(h)"), "the login page's hash-into-next takes a hyphen too");
+    const browser = new Browser(r.origin);
+    const res = await signInByLink(r, browser, "fold@example.com", r.app.accounts.createInvite().code, "/account#your-account");
+    assert.equal(res.headers.get("location"), "/account#your-account");
+    const html = await (await browser.go("/account")).text();
+    assert.ok(html.includes('<details id="your-account">'));
   });
 
   test("/account#chatgpt from an email: through sign-in, onto the ChatGPT section itself", async () => {

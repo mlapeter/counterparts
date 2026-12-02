@@ -217,17 +217,17 @@ ${copyBlock("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
  * browser keeps the fragment across the redirect to /login, and this puts it on `next` (`safeNext` keeps a short
  * lowercase one, for /account only). Text only: nothing of it reaches the page but the hidden field.
  */
-const HASH_INTO_NEXT = `try{var h=location.hash,n=document.querySelector('input[name="next"]');if(n&&/^#[a-z]{1,20}$/.test(h)&&n.value==="/account")n.value+=h}catch(e){}`;
+const HASH_INTO_NEXT = `try{var h=location.hash,n=document.querySelector('input[name="next"]');if(n&&/^#[a-z][a-z-]{0,19}$/.test(h)&&n.value==="/account")n.value+=h}catch(e){}`;
 /**
  * THE CHOICE (SU3, the second 12-02 walk, B): which AI, at the top of the unconnected page. Plain links to the two
  * sections, so it works with no JavaScript; /account#setup and /account#chatgpt (the emails' links) land on them.
  */
 const CHOICE_HTML = `<p id="connect">Which AI do you use: <a href="#setup">claude.ai</a> or <a href="#chatgpt">ChatGPT</a>?</p>`;
 /**
- * SU3 (H): a link into the closed "Your account" fold (/account#privacy, or any id in it) opens the fold. Browsers
- * that open a <details> for a fragment by themselves do it without this.
+ * SU3 (H): a link to the closed "Your account" fold (/account#your-account, or any id in it) opens the fold, at load
+ * and when the hash changes on the page. Browsers that open a <details> for a fragment by themselves do it without this.
  */
-const OPEN_FOLD = `try{var t=location.hash.length>1&&document.getElementById(location.hash.slice(1)),f=t&&t.closest("details");if(f){f.open=true;t.scrollIntoView()}}catch(e){}`;
+const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1&&document.getElementById(location.hash.slice(1)),f=t&&t.closest("details");if(f){f.open=true;t.scrollIntoView()}}catch(e){}};o();window.addEventListener("hashchange",o)})()`;
 const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEach(function(b){var w=b.firstChild;b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy"));if(!t)return;var done=function(s){w.nodeValue=s;setTimeout(function(){w.nodeValue="Copy"},2000)};try{navigator.clipboard.writeText(t.textContent).then(function(){done("Copied")},function(){done("Select it and copy")})}catch(e){done("Select it and copy")}})})`;
 
 /** Where a new person goes when hosted is full: the site's hosted waiting list. */
