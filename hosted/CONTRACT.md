@@ -839,6 +839,24 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       links the site's `#connect` (EM1 deploys after SITE1). The ChatGPT line says to start with @Counterparts.
     - `/account#setup` and `/account#chatgpt` survive a sign-in: the login page's script puts a short lowercase
       fragment on `next`, `safeNext` keeps it for `/account` only; `/account#chatgpt` opens the folded ChatGPT steps.
+46. **"Stop these emails"** (EM2, 2026-12-02; `src/unsubscribe.ts`). The welcome and the nudge each end with "Don't
+    want these emails? Stop them: <link>", in the text and the HTML, and carry RFC 8058's `List-Unsubscribe:
+    <link>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (`Mail.headers`, Resend's `headers`). Sign-in
+    and delete emails are transactional: neither.
+    - **The link** is `/unsubscribe?t=u1.<person id, base64url>.<MAC>`, the MAC HMAC-SHA256 over
+      `unsub\0u1\0<person id>` under `keys.ts#unsubKey` (HKDF of a COOKIE_KEYS key, its own label, apart from the
+      CSRF key's). Signed with the first key, checked against every one. No address in it; no expiry. It is not a
+      sign-in link and can't become one: those are random `cpl_` secrets found by their hash.
+    - **GET (and HEAD) changes nothing**, since mail scanners fetch links: a page with one button. **POST** stops
+      them, the button's and a provider's one-click alike; the body is not read (it may be multipart). The route
+      reads no cookie and sets none, so it takes no CSRF token or Origin check: the token is the only authority,
+      and it can do this one thing to the one person it names. A bad token: 400, nothing changed.
+    - **What a stop does** (`Accounts#unsubscribe`): `people.mail_opt_out` = now (ALTER-added; durable, apart from
+      `onboard_mail`), the nudge settled unsent (`onboard_mail = 'done'`), audited `mail.unsubscribed` the first
+      time only. `claimWelcome`, `nudgesDue` and `claimNudge` skip an opted-out person; any later email that isn't
+      asked for checks `Accounts#mailOptedOut` first. A deleted account: nothing; a tombstone keeps no flag.
+    - **`main.ts serve` sends neither email without COOKIE_KEYS**: the key would be random per process, and links
+      would die at a restart.
 
 ## What it drops, for now
 

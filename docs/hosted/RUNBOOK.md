@@ -48,6 +48,10 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    The first key also derives the sign-in forms' CSRF key, so forms survive a redeploy. To rotate, put the new key
    first (comma-separated, newest first) and keep the old one after it for a while; each form open at that moment
    expires once ("This form expired"), which a reload fixes.
+   The keys also sign the onboarding emails' "stop these emails" links (EM2): signed with the first, checked
+   against every key listed. A link keeps working while the key that signed it stays in the list; drop a key and
+   the links signed under it stop working (the page asks them to reply instead). Without COOKIE_KEYS `serve`
+   sends no welcome or day-two email at all.
 3. **Resend.** The sending domain (`counterparts.ai`) must be verified. You'll need an API key that can send only.
 
 ## 2. Railway (about 15 minutes)
@@ -695,6 +699,8 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
   day-two nudge, didn't send. Not tried again (each goes at most once); the audit has it. Many in a row: check Resend.
   "At most once" lives in control's `accounts.sqlite` (`people.onboard_mail`): a deliberate point-in-time restore of
   the control database to before a nudge was claimed can send that nudge again (only within a week of sign-up).
+  Who stopped these emails (EM2) is `people.mail_opt_out` in the same database, audited `mail.unsubscribed`; a
+  restore to before it forgets that too, so anyone who unsubscribed in the restored gap would get the nudge again.
 - **`delete.mail.failed storeTag=<tag>`** (not a refusal): a person deleted their account and its confirmation email
   (R9) didn't send. The delete stands and their page said so; nothing retries the email. If it repeats, check Resend
   (`RESEND_API_KEY`, `MAIL_FROM`'s domain); sign-in links would be failing too. `storeTag=none` is possible: the

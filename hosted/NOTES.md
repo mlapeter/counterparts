@@ -935,3 +935,26 @@ words are the distribution seat's (`~/distribution/walks/2026-12-02/emails.md`).
   "nothing has connected" before); nudges only within 7 days of sign-up, older ones settled unsent; the ChatGPT
   line names @Counterparts; `#chatgpt`/`#setup` survive sign-in. A point-in-time restore of control to before a
   claim can resend that nudge (RUNBOOK): the once-only flag lives in the database it restores.
+
+## 2026-12-02 — "stop these emails" for the welcome and the nudge (EM2)
+
+The site's /privacy/ says "you can unsubscribe from our emails any time"; EM1's two emails had no way to. Built
+before EM1 deploys.
+
+- **A durable flag, not `skipNudge` alone.** `skipNudge` only settles a nudge still to come: it does nothing once the
+  nudge went, and its `'done'` also means sent, connected or expired, so "did this person opt out?" couldn't be
+  answered from it (a later email, or the NUDGE-8 hand-sent note's recipient list, needs exactly that). So
+  `people.mail_opt_out` (a timestamp), and `unsubscribe` also settles the nudge.
+- **The token is a MAC, not a stored secret.** Nothing to keep or clean up per email, and it can't collide with
+  sign-in links (random `cpl_` secrets found by hash): an unsubscribe token looked up as a link finds nothing, and
+  a `cpl_` token fails the MAC. Keyed from COOKIE_KEYS under its own HKDF label, checked against every key, so a
+  rotation (new first, old kept) keeps old links. No expiry: an email kept for months still works. The cost: a
+  dropped key ends its links, and with no COOKIE_KEYS the key is per process, so `serve` sends no onboarding email
+  then (production sets them).
+- **No CSRF on the POST, on purpose.** RFC 8058's POST comes from a mail provider's server with no cookie and no
+  page of ours. The route reads and sets no cookie, so a forged POST can do only what its token says, and getting
+  the token means having the email. GET never writes (scanners prefetch). The body is never read: Gmail sends
+  urlencoded, the RFC allows multipart, and `readForm` takes only the former.
+- **One line, last**, after the signature in the text and the second footer line in HTML, both from one `Para` so
+  EM1's "text and HTML say the same" still holds.
+
