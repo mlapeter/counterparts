@@ -308,7 +308,7 @@ describe("signing up and signing in", () => {
       return i;
     };
     // The lead, the steps in order, the quiet dashboard link, then the settings, and the beta note at the foot (SU2, 12-02).
-    const order = [at("<h1>One thing left: connect it to your AI</h1>"), at('<h2 id="setup">Set it up in claude.ai</h2>'), at("<h3>1. Make your account: done</h3>"), at("<h3>2. Add Counterparts to claude.ai</h3>"), at("<strong>Always allow</strong>"), at("<h3>4. Tell Claude to use it</h3>"), at("<h3>5. Say hi</h3>"), at('<details id="chatgpt">'), at('<a href="/dashboard/">your dashboard</a>'), at("<h2>Connected AIs</h2>"), at("<h2>Your day</h2>"), at('<h2 id="privacy">What we keep, and your choices</h2>'), at("Hosted Counterparts is a free beta.")];
+    const order = [at("<h1>One thing left: connect Counterparts to your AI</h1>"), at('<h2 id="setup">Setting it up in claude.ai</h2>'), at("<h3>1. Make your account: done</h3>"), at("<h3>2. Add the connector</h3>"), at("<strong>Always allow</strong>"), at("<h3>4. Tell Claude to use it</h3>"), at("<h3>5. Say hi</h3>"), at('<details id="chatgpt">'), at('<a href="/dashboard/">your dashboard</a>'), at("<h2>Connected AIs</h2>"), at("<h2>Your day</h2>"), at('<h2 id="privacy">What we keep, and your choices</h2>'), at("Hosted Counterparts is a free beta.")];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
     assert.ok(html.includes('<pre class="cp-paste" id="cp-mcp">http://127.0.0.1/mcp</pre>'));
     // The site's SITE1 wording (12-02), in the second copy too.

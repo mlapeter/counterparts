@@ -1,6 +1,6 @@
 /**
  * SU2 + NX1 (the 12-02 stranger walk: 8 of 16 hosted accounts never connected an AI), through the real doors:
- *   - GET /account with nothing connected leads with "One thing left: connect it to your AI", the claude.ai steps
+ *   - GET /account with nothing connected leads with "One thing left: connect Counterparts to your AI", the claude.ai steps
  *     on the Plugins path (all tools Always allow except Delete a memory), the ChatGPT steps (which say it needs
  *     @Counterparts), a quiet dashboard link, and the settings below; connected, the page is as it was;
  *   - the sign-up page and "Check your email" say what comes next, the same for every address; the sign-up page
@@ -58,9 +58,11 @@ describe("SU2: the account page with nothing connected", () => {
     const html = await (await browser.go("/account")).text();
 
     const order = [
-      at(html, "<h1>One thing left: connect it to your AI</h1>"),
+      at(html, "<h1>One thing left: connect Counterparts to your AI</h1>"),
+      at(html, "<p>Connect an AI to use your memory.</p>"),
       at(html, "Signed in as <strong>new@example.com</strong>"),
-      at(html, '<h2 id="setup">Set it up in claude.ai</h2>'),
+      at(html, '<h2 id="setup">Setting it up in claude.ai</h2>'),
+      at(html, "<h3>2. Add the connector</h3>"),
       at(html, 'open <a href="https://claude.ai/plugins">claude.ai/plugins</a>'),
       at(html, "<strong>Always allow</strong> except <strong>Delete a memory</strong>, which stays on <strong>Needs approval</strong>"),
       at(html, "<h3>5. Say hi</h3>"),
@@ -79,13 +81,20 @@ describe("SU2: the account page with nothing connected", () => {
     assert.doesNotMatch(html, /set every Counterparts tool to <strong>Always allow<\/strong>\./);
     // No primary dashboard button until something is connected.
     assert.doesNotMatch(html, /class="cp-button"|Open your dashboard/);
+    assert.ok(html.includes('Once an AI is connected, <a href="/dashboard/">your dashboard</a> shows your memory as it keeps it.'));
+    // Words that hold for a returning person who disconnected their last AI too.
+    assert.doesNotMatch(html, /Your account is ready|starts keeping memories|it&rsquo;s empty/);
+    // Signed in mid-connect in another browser (?from=elsewhere): no "one thing left", the reason instead.
+    const elsewhere = await (await browser.go("/account?from=elsewhere")).text();
+    assert.ok(elsewhere.includes("<h1>Your Counterparts account</h1>") && elsewhere.includes("go back to the browser where you started"));
+    assert.doesNotMatch(elsewhere, /One thing left/);
     // The paste-in block is the current one, unchanged.
     assert.ok(html.includes(`<pre class="cp-paste" id="cp-instructions">${SETUP_INSTRUCTIONS.replace(/'/g, "&#39;")}</pre>`));
     assert.match(SETUP_INSTRUCTIONS, /^Always, in every conversation: I use Counterparts/);
     // ChatGPT: the same address, Add custom MCP server, and plainly that it needs @Counterparts.
     const gpt = html.slice(at(html, '<details id="chatgpt">'), at(html, "</details>"));
     assert.ok(gpt.includes(`<pre class="cp-paste" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
-    assert.ok(gpt.includes("<strong>Add custom MCP server</strong> (not Create plugin). Name it <strong>Counterparts</strong> if it asks"));
+    assert.ok(gpt.includes("On the web (chatgpt.com), not the mobile app: open <a href=\"https://chatgpt.com/plugins\">chatgpt.com/plugins</a>, click <strong>+</strong> and choose <strong>Add custom MCP server</strong>. Name it exactly <strong>Counterparts</strong> and paste the same address:")); assert.ok(gpt.includes("If it asks how to sign in, choose <strong>OAuth</strong>. Accept the warning about custom servers, then click <strong>Create as a plugin</strong>."));
     assert.ok(gpt.includes("<strong>ChatGPT uses your memory only when you name it.</strong> Start a message with <strong>@Counterparts</strong>"));
     assert.doesNotMatch(html, /Gemini/);
 
@@ -109,7 +118,7 @@ describe("NX1: what comes next, before the account page", () => {
     const browser = new Browser(r.origin);
     const login = await (await browser.go("/login")).text();
     assert.ok(login.includes(`<p class="muted">${NEXT}</p>`));
-    assert.ok(login.includes('<a href="https://counterparts.ai/privacy/">Privacy: what we keep</a>'));
+    assert.ok(login.includes('<a href="https://counterparts.ai/privacy/#hosted">Privacy: what we keep</a>'));
     const sentNew = await (await browser.form("/login", { csrf: csrfOf(login), email: "brand-new@example.com", invite: "", tz: "UTC", next: "/account" })).text();
     assert.match(sentNew, /<h1>Check your email<\/h1>/);
     assert.ok(sentNew.includes(`<p class="muted">${NEXT}</p>`));
@@ -121,8 +130,36 @@ describe("NX1: what comes next, before the account page", () => {
     assert.ok(sentMember.includes(`<p class="muted">${NEXT}</p>`));
   });
 
+  test("while full, POST /login with a new address and no invite: 'Hosted is full', and no next-step line", async () => {
+    const r = await open();
+    assert.equal(r.app.accounts.spots().left, 0, "the rig starts full");
+    const browser = new Browser(r.origin);
+    const login = await (await browser.go("/login")).text();
+    const sent = await (await browser.form("/login", { csrf: csrfOf(login), email: "stranger@example.com", invite: "", tz: "UTC", next: "/account" })).text();
+    assert.match(sent, /<h1>Check your email<\/h1>/);
+    assert.match(sent, /Hosted is full for now/);
+    assert.ok(!sent.includes(NEXT) && !sent.includes("Next: connect"));
+  });
+
+  test("mid-connect (next is an Allow page): no next-step line on the sign-up page, 'Check your email' or the sign-up email", async () => {
+    const r = await open();
+    r.app.accounts.setSpots(10);
+    const browser = new Browser(r.origin);
+    const next = "/oauth/allow/abc";
+    const login = await (await browser.go(`/login?next=${encodeURIComponent(next)}`)).text();
+    assert.ok(!login.includes("Next: connect"));
+    assert.ok(login.includes("https://counterparts.ai/privacy/#hosted"), "the privacy link stays");
+    const sent = await (await browser.form("/login", { csrf: csrfOf(login), email: "connecting@example.com", invite: "", tz: "UTC", next })).text();
+    assert.match(sent, /<h1>Check your email<\/h1>/);
+    assert.ok(!sent.includes("Next: connect"));
+    const mail = r.mail.sent.at(-1)!;
+    assert.equal(mail.subject, "Finish signing up for Counterparts");
+    assert.ok(!mail.text.includes("Next: connect") && !mail.html!.includes("Next: connect") && !mail.text.includes(CONNECT));
+  });
+
   test("POST /login: a sign-up's email, text and HTML, says what comes next and links #connect; a sign-in's doesn't", async () => {
     const r = await open();
+    r.app.accounts.setSpots(10);
     const ask = async (email: string, invite: string) => {
       const browser = new Browser(r.origin);
       const form = await (await browser.go("/login")).text();
@@ -131,13 +168,13 @@ describe("NX1: what comes next, before the account page", () => {
     };
     const { browser, mail } = await ask("fresh@example.com", r.app.accounts.createInvite().code);
     assert.equal(mail.subject, "Finish signing up for Counterparts");
-    const words = "Next: connect Counterparts to your AI (claude.ai, ChatGPT…). Your setup steps are on your account page once you're in, and here:";
+    const words = "Next: connect Counterparts to your AI (claude.ai, ChatGPT...). Your setup steps are on your account page once you're in, and here:";
     // Text: after the code, before the warning; the sign-in link is still the first URL.
     assert.ok(mail.text.includes(`${words} ${CONNECT}\n\nIf you didn't ask`));
     assert.ok(mail.text.indexOf("in that same browser:") < mail.text.indexOf(words));
     assert.ok(/https?:\/\/\S+/.exec(mail.text)![0].startsWith(`${r.origin}/login/link?token=`));
     // HTML: the same words and the link, exactly.
-    assert.ok(mail.html!.includes(`Next: connect Counterparts to your AI (claude.ai, ChatGPT…). Your setup steps are on your account page once you&#39;re in, and here: <a href="${CONNECT}" target="_blank"`));
+    assert.ok(mail.html!.includes(`Next: connect Counterparts to your AI (claude.ai, ChatGPT...). Your setup steps are on your account page once you&#39;re in, and here: <a href="${CONNECT}" target="_blank"`));
     assert.ok(mail.html!.includes(`>${CONNECT}</a>`));
     // Signing up through it still works and lands on the account page.
     const link = /https?:\/\/\S+/.exec(mail.text)![0];

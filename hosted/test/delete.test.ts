@@ -424,7 +424,7 @@ describe("the account page with a connected AI (11-25): what a returning person 
       at("Found a bug?"),
     ];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
-    assert.doesNotMatch(html.replace(/<style[\s\S]*?<\/style>/, ""), /Set it up in claude\.ai|1\. Make your account: done|class="cp-paste"|None yet\./,"a connected account sees no setup steps");
+    assert.doesNotMatch(html.replace(/<style[\s\S]*?<\/style>/, ""), /Setting it up in claude\.ai|One thing left|1\. Make your account: done|class="cp-paste"|None yet\./,"a connected account sees no setup steps");
     assert.doesNotMatch(html, /<script/, "and no copy script");
   });
 });

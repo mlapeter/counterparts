@@ -781,9 +781,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     (`pages.ts#SETUP_URL`, `https://counterparts.ai/claude-ai/#setup`). The Copy buttons are a few lines of nonce'd
     script (§15); the boxes are selectable without it. With a connection, the steps are gone.
     **SU2 (12-02, the stranger walk):** the steps follow the site's SITE1 wording (claude.ai/plugins; every tool on
-    Always allow except Delete a memory). With no connected AI the page leads with "One thing left: connect it to
-    your AI", then the steps, a folded ChatGPT section (it uses the memory only when named with @Counterparts), and
-    the dashboard as a plain link, not the button (it is empty until then); the order below is a connected account's.
+    Always allow except Delete a memory). With no connected AI (a new account, or a returning one that disconnected
+    its last AI) the page leads with "One thing left: connect Counterparts to your AI" ("Your Counterparts account"
+    on `?from=elsewhere`), then the steps, a folded ChatGPT section (it uses the memory only when named with
+    @Counterparts), and the dashboard as a plain link, not the button; the order below is a connected account's.
+    The sign-up page, "Check your email" and a sign-up's email say what comes next (NX1), except while hosted is
+    full or busy and mid-connect (`next` an Allow page).
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
     as" with Sign out beside it; the dashboard as a primary button-styled link (`a.cp-button`); the steps or the
     connected AIs; the time zone; download; delete; and last, under its own heading "What we keep, and your

@@ -132,11 +132,13 @@ export const CODE_LIMITS = { perIpHour: 20, perEmailHour: 10, perEmailDay: 20 } 
 /** The step-by-step for adding Counterparts as a connector in Claude (the account page's empty state). */
 export const SETUP_URL = "https://counterparts.ai/claude-ai/#setup";
 /** The site's privacy page (NX1): linked from the sign-up page. */
-export const PRIVACY_URL = "https://counterparts.ai/privacy/";
+export const PRIVACY_URL = "https://counterparts.ai/privacy/#hosted";
 /**
  * WHAT COMES NEXT (NX1, the 12-02 stranger walk, #3/#10): one line on the sign-up and "Check your email" pages,
- * the same for every visitor and every address (it says nothing of who has an account).
+ * the same for every visitor and every address (it says nothing of who has an account). Left out while hosted
+ * is full (the page says that instead) and mid-connect (`next` is an Allow page: they are connecting already).
  */
+export const midConnect = (next: string): boolean => next.startsWith("/oauth/");
 export const NEXT_STEP_WORDS = "Next: connect Counterparts to your AI (claude.ai, ChatGPT…). Your setup steps are on your account page.";
 
 /*
@@ -170,10 +172,10 @@ function copyBlock(id: string, text: string, label: string): string {
 
 /** The account page's setup steps, for a person with no connected AI. `mcp` is this server's connector address. */
 function setupStepsHtml(mcp: string): string {
-  return `<h2 id="setup">Set it up in claude.ai</h2>
+  return `<h2 id="setup">Setting it up in claude.ai</h2>
 <p class="muted">About five minutes, once. Steps 3 and 4 matter most: skip either and Claude often won&rsquo;t read its memory. <a href="${SETUP_URL}">The same steps on counterparts.ai</a>.</p>
 <h3>1. Make your account: done</h3>
-<h3>2. Add Counterparts to claude.ai</h3>
+<h3>2. Add the connector</h3>
 <p>On claude.ai, open <a href="https://claude.ai/plugins">claude.ai/plugins</a> (or <strong>Settings &gt; Plugins &gt; Browse plugins</strong>), click <strong>Add</strong> at the top right and choose <strong>Add custom connector</strong>. Name it exactly <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBlock("cp-mcp", mcp, "connector address")}
 <p>Keep the suggested sign-in settings and finish adding it, sign in with your email if it asks, and click <strong>Allow</strong>.</p>
@@ -193,12 +195,15 @@ ${copyBlock("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude")}
  * (0.4.3, 12-01). From the roadmap seat's first test (~/counterparts-notes/2026-12-01-other-vendors/CHATGPT-STEPS.md,
  * run 3: connected, and a save from ChatGPT read back in claude.ai). That test saw ChatGPT use Counterparts only
  * when a chat names it with @Counterparts, so the steps say so plainly. No instructions block: untested there.
+ * The clicks follow OpenAI's help article "Connecting custom MCP servers in ChatGPT" (12584461, updated 12-01,
+ * read by the roadmap seat): +, Add custom MCP server, the risk warning, Create as a plugin; on the web; no
+ * developer mode; no claim about plans.
  */
 function chatgptStepsHtml(mcp: string): string {
   return `<details id="chatgpt"><summary>Using ChatGPT instead?</summary>
-<p>On ChatGPT, open <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right and choose <strong>Add custom MCP server</strong> (not Create plugin). Name it <strong>${CONNECTOR_NAME}</strong> if it asks, and paste the same address:</p>
+<p>On the web (chatgpt.com), not the mobile app: open <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>+</strong> and choose <strong>Add custom MCP server</strong>. Name it exactly <strong>${CONNECTOR_NAME}</strong> and paste the same address:</p>
 ${copyBlock("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
-<p>Sign in with your email if it asks, and click <strong>Allow</strong>.</p>
+<p>If it asks how to sign in, choose <strong>OAuth</strong>. Accept the warning about custom servers, then click <strong>Create as a plugin</strong>. Sign in with your email if it asks, and click <strong>Allow</strong>.</p>
 <p><strong>ChatGPT uses your memory only when you name it.</strong> Start a message with <strong>@Counterparts</strong>, such as &ldquo;@Counterparts what do you remember about me?&rdquo; Without it, ChatGPT answers from its own memory.</p>
 </details>`;
 }
@@ -395,7 +400,7 @@ ${from.source === null ? "" : `<input type="hidden" name="r" value="${escapeHtml
 </details>
 <button type="submit">Email me a link</button>
 </form>
-${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : `<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>`}
+${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : midConnect(next) ? "" : `<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>`}
 <p class="muted"><a href="${PRIVACY_URL}">Privacy: what we keep</a></p>
 <script nonce="${nonce}">try{document.getElementById("tz").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}</script>`,
     });
@@ -413,7 +418,7 @@ ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : `<p class="muted">${esca
    * THE CODE BOX (PR B) under them, the same for every ask, sent or not: the address as typed (normalized), and
    * `next`, ride in hidden fields to `POST /login/code`.
    */
-  const sentPage = (res: ServerResponse, html: string, box: { browser: string; email: string; next: string }, status = 200): void => {
+  const sentPage = (res: ServerResponse, html: string, box: { browser: string; email: string; next: string }, status = 200, nextStep = true): void => {
     const nonce = randomBytes(16).toString("base64");
     const codeForm = `<form method="post" action="/login/code">
 <input type="hidden" name="csrf" value="${escapeHtml(csrf.token(box.browser))}">
@@ -422,8 +427,7 @@ ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : `<p class="muted">${esca
 <label>The 6-digit code from the email<br><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required></label>
 <button type="submit">Sign in with the code</button>
 </form>
-<p class="muted">The code works only here, in this browser. The link works on any device.</p>
-<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>`;
+<p class="muted">The code works only here, in this browser. The link works on any device.</p>${nextStep && !midConnect(box.next) ? `\n<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>` : ""}`;
     page(res, status, { title: "Check your email", nonce, warm: true, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>${html}\n${codeForm}` });
   };
 
@@ -583,7 +587,7 @@ ${
         // or the page would say who has an account by how long it took.
         // Styled HTML with its plain text beside it (OB1); the link, code and expiry are the same in both.
         void opts.mailer
-          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes }) })
+          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes, nextStep: asked.signUp && !midConnect(next) }) })
           .catch(() => {
             // The page says the same thing either way; the failure is the operator's to see.
             try {
@@ -595,9 +599,10 @@ ${
       }
       // The box carries the address as typed and normalized, sent or not (a refused ask's box can never sign in).
       const box = { browser: browser!, email: email.slice(0, 320), next };
-      if (busy) sentPage(res, `<p>${escapeHtml(SENT_WORDS_BUSY)}</p><p>${escapeHtml(BUSY_WORDS)}</p>`, box);
+      // The next-step line (NX1) only while spots are open: busy and full pages tell a newcomer to wait instead.
+      if (busy) sentPage(res, `<p>${escapeHtml(SENT_WORDS_BUSY)}</p><p>${escapeHtml(BUSY_WORDS)}</p>`, box, 200, false);
       else if (open) sentPage(res, `<p>${escapeHtml(SENT_WORDS_OPEN)}</p>`, box);
-      else sentPage(res, `<p>${escapeHtml(SENT_WORDS_FULL)}</p><p>${NEWCOMER_FULL_HTML}</p>`, box);
+      else sentPage(res, `<p>${escapeHtml(SENT_WORDS_FULL)}</p><p>${NEWCOMER_FULL_HTML}</p>`, box, 200, false);
       return true;
     }
     if (p === "/login/code" && req.method === "POST") {
@@ -617,7 +622,7 @@ ${
         : ({ ok: false, reason: "wrong" } as const);
       if (!used.ok) {
         if (used.reason === "full") fullAtTheClick(res);
-        else sentPage(res, `<p>${escapeHtml(CODE_WRONG_WORDS)}</p>`, { browser: browser!, email, next }, 400);
+        else sentPage(res, `<p>${escapeHtml(CODE_WRONG_WORDS)}</p>`, { browser: browser!, email, next }, 400, opts.accounts.spots().left > 0);
         return true;
       }
       await signIn(req, res, used, next);
@@ -712,19 +717,20 @@ ${switching}${form}`,
       // dashboard, the connected AIs, the time zone, download, delete, and last the beta note under
       // its own heading. With no AI connected, the setup steps lead instead (leak 4, SU2 below).
       // SU2 (12-02 stranger walk, #9): with nothing connected the page leads with the one thing left, the
-      // steps, then a quiet dashboard link (it is empty until an AI writes to it), and the settings below.
+      // steps, then a quiet dashboard link, and the settings below. Nothing connected is also a returning
+      // person who disconnected their last AI, or kept the account after a delete: the words fit both.
       const setUp = connections.length === 0;
+      const elsewhere = url.searchParams.get("from") === "elsewhere";
       const nonce = randomBytes(16).toString("base64");
       const mcp = `${opts.publicOrigin}/mcp`;
       const who = `<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="${token}"><button type="submit">Sign out</button></form></div>
-${url.searchParams.get("from") === "elsewhere" ? `<p><strong>Signed in here. To finish connecting Claude, go back to the browser where you started.</strong></p>\n` : ""}`;
+${elsewhere ? `<p><strong>Signed in here. To finish connecting Claude, go back to the browser where you started.</strong></p>\n` : ""}`;
       const head = setUp
-        ? `<h1>One thing left: connect it to your AI</h1>
-<p>Your account is ready. Counterparts starts keeping memories once your AI is connected to it.</p>
+        ? `${elsewhere ? "<h1>Your Counterparts account</h1>" : "<h1>One thing left: connect Counterparts to your AI</h1>\n<p>Connect an AI to use your memory.</p>"}
 ${who}${setupStepsHtml(mcp)}
 ${chatgptStepsHtml(mcp)}
-<p class="muted">Once it&rsquo;s connected, <a href="/dashboard/">your dashboard</a> shows your memory as your AI keeps it. Until then it&rsquo;s empty.</p>
+<p class="muted">Once an AI is connected, <a href="/dashboard/">your dashboard</a> shows your memory as it keeps it.</p>
 `
         : `<h1>Your Counterparts account</h1>
 ${who}<p><a class="cp-button" href="/dashboard/">Open your dashboard</a></p>
