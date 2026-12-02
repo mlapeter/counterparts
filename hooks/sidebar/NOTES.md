@@ -13,6 +13,68 @@ record of v0.2 and v0.1 (the brain, the switches, the intro button): where a
 later version changed something they say so, or v1's section does. Everything
 here is a working default.
 
+## Round 9 batch 4: the last idle and sleep moments, final weights, effects laid at run time (2026-12-01)
+
+Mike kept all of batch 4. Art from `~/counterparts-notes/mockups/2026-12-01-fox-r9/b4/` was merged into `fox-art.ts` and
+`fox-art-sextant.ts` by script. These were additions: an existing key would have stopped it, and the JSON round-trip is
+exact. Two things were replaced: `schedule.weights` and `lieWeights` (the batch's final pass), and `order`. `sleep` is new.
+
+- **Frames:** earL, sneeze, crouch, crouchT, hop, lieYawn, napPaw, napEar (8 PNGs).
+- **Effects:** bfly0..7, spr0/1, bug, dust0/1, twkP/twkE (15). None has a PNG of its own.
+- **TEXT_256:** the butterfly (#fa7 -> #ff875f, kept off the nose's #ffaf87 and the leaf's #ffaf5f) and the beetle
+  (#9c5 -> #afd75f, kept off the check's #87d75f).
+- **The PNG rebuild:** `tools/fox-art/build.ts` ran on an x8 folder. Its frames were the shipped x3 frames scaled back
+  up, plus batch 4's exports. Its effects were drawn from `fxNative` at x8 (no earlier export's fx PNGs). The 179
+  existing files came back byte-identical, so `fxNative` is exactly the drawing build.ts composed from. 8 files are new.
+
+- **Effects laid at run time (the 512-file budget).** A frame + effect pair is prebuilt only when every effect in it has
+  a PNG of its own (`png.fx`). `fox.ts#prebuiltFx` and `PNG_FRAMES` hold this rule, and build.ts holds the same one. Batch
+  4's effects have none, so every tier lays them as it draws:
+  - **half-blocks and sextants:** as they always did, from `half.fx` / `sextant.fx`;
+  - **the terminal's Image:** a laid step (`laidFx`) is blitted as raw pixels, `{ rgba, width, height }` at the PNGs'
+    228 x 243 (`fox.ts#pngPixels`, base64 by `cells.ts#base64`, the last 8 kept in `register.tsx#laidPictures`). The
+    frame comes from `fox-art-native.ts`: native art-pixel rows that build.ts writes for exactly the frames a laid effect
+    sits on (11 today, ~75 KB). The effects are `fxNative` at `png.fxPlace`. A frame with no rows falls back to its PNG
+    alone.
+  - **the desktop's Svg:** the frame's PNG and the effects as rects over it, in a nested `<svg>` with the image's own
+    viewport and fit. That also clips at the PNG's box, as build.ts does.
+  - **Why the pixels, not a decode:** the module has no zlib, so composing over a shipped PNG would need an inflate of
+    our own. Native rows are synchronous and small, and testable without the engine.
+    `test/fox-art-build.test.ts` checks three things:
+    - the rows are each shipped frame pixel for pixel;
+    - every shipped pair over those frames (20) comes out of `pngPixels` exactly as build.ts wrote it;
+    - every PNG the mod can name is on disk, and the other way round.
+  - **Not seen live:** whether a 220 KB rgba blit looks the same as the file blit in kitty or Ghostty (the engine says
+    it takes either), and whether it costs more. A laid step's picture crosses `$` (about 300 KB base64) where a file
+    path did not. Flutter changes it about 3 times a second for 3 s.
+  - **Files:** directory 432 of 512, sidebar 216 (+8 PNGs, +1 module). The margins stand (440, 250).
+  - **Room left:** with laying proven equal to build.ts's composites, the 101 prebuilt pairs could go too. That needs
+    native rows for their frames, about 40 more (~270 KB of rows: a split, or a denser encoding).
+  - **Sizes:** `fox-art-sextant.ts` is 249.6 KB of 256 KiB, so the next batch's sextant frames need a new file.
+- **Wiring** (`fox.ts`):
+  - **Idle:** sniffGround, flutter, sneeze, pounce and earFlick are plain `schedule.weights` entries. lieYawn is a
+    `lieWeights` entry.
+  - **Variants:** a nap pass is drawn by `SLEEP.napWeights` (nap 20, napPaw 0.5, napEar 0.35) and a dream pass by
+    `SLEEP.dreamWeights` (dream 12, dreamPaw 0.6, dreamEar 0.4). A lie-down is circleIn with `SLEEP.circleP` 0.35, else
+    lieIn. The catch-up path straight to a nap is untouched. Each variant's steps carry the base name (`VARIANT_OF`:
+    nap, dream, lieIn), so HELD, the dream's handling and everything else keyed on those names treat them alike.
+  - **poseOf:** every `nap*` frame is asleep, so an event on a twitch step gets him up behind napOut.
+  - **Getting up from a lie-down not yet lying:** a call, turn or slash command during circleIn's sitting part now gets
+    the blink (`getUp`) and is never a cut from the stretch. lieIn's sitting frames are only the blink, so nothing
+    changes for it.
+  - **The pounce** (`PLAYS_OUT`, also in HELD):
+    - begun and on screen, a prompt (or a call or turn starting work) lets it land, then the tilt;
+    - planned behind a hold and not begun, it is dropped as any idle moment is;
+    - a mechanism moment waits for it.
+- **Tests:**
+  - pure: art and laid effects, poses, the weights, the idle schedule's new moments over hours of sitting, the lying
+    and sleep variants (circleIn about 1 lie-down in 3, all named lieIn, nap and dream), turn boundaries mid-variant,
+    the pounce under a prompt, the composer in every tier;
+  - one pane test: a dream's twitch pass blitted as laid pixels, with the other steps still shipped files;
+  - two older tests were updated for the new art: the PNG count went to 187, and one seed changed because 127's draws
+    now put the tilt on screen at the test's first letGo.
+- **Not seen live,** as before.
+
 ## Round 9 batch 3: the rest of the mechanisms, and the session's moments (2026-12-01)
 
 Mike kept all of batch 3. Art from `~/counterparts-notes/mockups/2026-12-01-fox-r9/b3/` merged into `fox-art.ts` and
