@@ -82,7 +82,7 @@ A night pass runs day's end, a dream and a reflection, set to `auto`, `ask` or `
 - [local] On `auto` (a new install's default), the next day's first Claude Code session starts the night in the background, as a separate claude -p run, and says so in one line. On `ask`, that session asks first. `counterparts dream --setting off` (or `ask`, `auto`) sets it from a terminal.
 - [local] `counterparts night` lists recent nights, and `counterparts night last` shows last night's dream and reflection (since 0.3.28). `counterparts dream --undo <id>` reverses one dream as a whole.
 - [local] `counterparts catch-up` writes up, now, sessions that ended without a write-up. The night does it too.
-- [hosted] On `auto` (a new account's default), the day's first claude.ai chat runs the night, then answers in the same reply and says so in one line; on `ask` it asks first. One chat at a time is told (a later one only if the first never ran it), and none once a night has run. It also runs when the person's nightly routine (a scheduled run they set up in Claude) calls the `dream` tool, or when they say "dream" in a chat. To use a scheduled routine, set Counterparts' tools to Always allow first: the routine's form lists only those.
+- [hosted] On `ask` (a new account's default), the day's first claude.ai chat that owes a night answers, then asks once whether to sort yesterday's memories now, and runs the night only on a yes; "just do it each day" sets `auto`. On `auto` (accounts made before 2026-12-01 started there), that chat runs the night, then answers in the same reply and says so in one line. One chat a day is told (on `auto`, a later one too if the first never ran it), and none once a night has run. It also runs when the person's nightly routine (a scheduled run they set up in Claude) calls the `dream` tool, or when they say "dream" in a chat. To use a scheduled routine, set Counterparts' tools to Always allow first: the routine's form lists only those.
 - Either surface: the handle `last dream` (or `last night`) reads the newest dream whole, and the reflection after it.
 
 ## Seeing and changing what's kept
@@ -143,7 +143,7 @@ If something seems off (no wake, no night), check before guessing: `status`, and
 - Sign-up is by email while the beta has spots left; when it's full, the sign-in page links counterparts.ai's waiting list, and an invite code still signs up. Sign-in is by an emailed link. The account page has the connected AIs, the time zone (the memory's day turns over at their midnight), "Download my memory", and delete.
 - There are no hooks: the `wake` tool starts each chat, and nothing asks for a write-up at the end. There are no terminal commands. The account page links a read-only dashboard (Home, Memories, Self); its other pages are local only.
 - One account is one memory, with no folders: the `scope` tool pauses it or turns it off.
-- Nights run in the day's first chat, after the `wake` and before the answer (see Nights and dreams), or from the person's own routine.
+- Nights run in the day's first chat when the person says yes to its one question (on `auto`, after the `wake` and before the answer; see Nights and dreams), or from the person's own routine.
 - Limits in the beta: about 120 calls a minute and 1,500 an hour; a store of up to 100 MB. Over a limit, the tool says so; nothing is lost.
 - A hosted memory and a local one are separate. [local] `counterparts connect` keeps the hosted connector out of Claude Code, so one session never sees two memories.
 

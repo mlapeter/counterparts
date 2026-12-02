@@ -6,9 +6,20 @@
  *   hooks/sidebar/art/fox/<key>.png   every frame, and every frame + effects
  *                                     pair a moment draws, at x SCALE (crisp)
  *
+ *   hooks/sidebar/hooks/fox-art-native.ts
+ *                                     the frames an effect with no PNG of its
+ *                                     own is laid over, as native art-pixel
+ *                                     rows (round 9 batch 4, 2026-12-01)
+ *
  * The mod reads them as files under `$.plugin.root` (an `Image` `{ file }` on
  * the terminal, the bytes once for the desktop's Svg); `fox.ts#PNG_FRAMES` names
- * the same set from the art data, and `PNG_SCALE` must match --scale. (Until
+ * the same set from the art data, and `PNG_SCALE` must match --scale.
+ *
+ * Prebuilt or laid at run time: a frame + effects pair is prebuilt only when every
+ * effect in it has a PNG of its own (`png.fx`). Batch 4's effects have none (the
+ * plugin's 512-file limit): the mod lays them over the frame as it draws, in every
+ * tier, the picture's from fox-art-native.ts (`fox.ts#pngPixels`; the desktop's
+ * Svg draws them as rects over the frame's PNG). (Until
  * 2026-10-14 this also wrote hooks/sidebar/hooks/fox-png.ts, the PNGs as
  * base64; the plugin directory's validator refuses a module that looks like
  * encoded data.)
@@ -205,10 +216,16 @@ function main(): void {
   mkdirSync(outDir, { recursive: true });
   const places = FOX_FINAL.png.fxPlace as Record<string, readonly number[]>;
   const out = new Map<string, Rgba>(frames);
+  // The frames a run-time effect is laid over (fox-art-native.ts), each at x 1.
+  const laid = new Set<string>();
   for (const steps of Object.values(FOX_FINAL.moments) as unknown as (readonly unknown[])[][]) {
     for (const step of steps) {
       const [frame, , ...rest] = step as [string, number, ...[string, string][]];
       if (rest.length === 0) continue;
+      if (!prebuilt(rest)) {
+        laid.add(frame);
+        continue;
+      }
       let img = frames.get(frame);
       if (img === undefined) throw new Error(`no frame ${frame}`);
       for (const [name, place] of rest) {
@@ -227,6 +244,54 @@ function main(): void {
   }
   const first = out.values().next().value as Rgba;
   console.log(`${String(out.size)} PNGs, ${String(bytes)} bytes, ${String(first.w)} x ${String(first.h)}`);
+  const native = new Map([...laid].sort().map(name => [name, rescale(decode(new Uint8Array(readFileSync(join(src, `${name}.png`)))), 1)] as const));
+  writeFileSync(join(root, 'hooks', 'fox-art-native.ts'), nativeModule(native));
+  console.log(`fox-art-native.ts: ${String(native.size)} frames (${[...native.keys()].join(', ')})`);
+}
+
+/** Whether a frame + effects pair is prebuilt as a PNG: every effect in it has a PNG of its own (fox.ts#PNG_FRAMES, the same rule). */
+function prebuilt(fx: readonly (readonly [string, string])[]): boolean {
+  return fx.every(([name]) => name in FOX_FINAL.png.fx);
+}
+
+/**
+ * The frames as rows of palette letters (base 36, '.' transparent), one letter an art pixel, and their palette: what
+ * fox.ts lays a run-time effect over for the picture. Fully opaque or fully clear pixels only (the art's are).
+ */
+function nativeModule(frames: ReadonlyMap<string, Rgba>): string {
+  const colours = new Set<string>();
+  const hex = (px: Uint8Array, i: number): string => `#${[px[i], px[i + 1], px[i + 2]].map(v => (v ?? 0).toString(16).padStart(2, '0')).join('')}`;
+  for (const img of frames.values()) {
+    for (let i = 0; i < img.px.length; i += 4) {
+      const a = img.px[i + 3] ?? 0;
+      if (a !== 0 && a !== 255) throw new Error(`a pixel of alpha ${String(a)}: the native rows hold only opaque or clear`);
+      if (a === 255) colours.add(hex(img.px, i));
+    }
+  }
+  const palette = [...colours].sort();
+  if (palette.length > 36) throw new Error(`${String(palette.length)} colours: more than base 36 letters`);
+  const rows: Record<string, string[]> = {};
+  for (const [name, img] of frames) {
+    const lines: string[] = [];
+    for (let y = 0; y < img.h; y++) {
+      let line = '';
+      for (let x = 0; x < img.w; x++) {
+        const i = (y * img.w + x) * 4;
+        line += (img.px[i + 3] ?? 0) === 0 ? '.' : palette.indexOf(hex(img.px, i)).toString(36);
+      }
+      lines.push(line);
+    }
+    rows[name] = lines;
+  }
+  const head = `/**
+ * Written by tools/fox-art/build.ts: do not edit. The frames a run-time effect (one with no PNG of its own, round 9
+ * batch 4) is laid over, as native art pixels: per frame, rows of palette letters (base 36 into \`palette\`; '.' is
+ * clear), in the PNGs' box. fox.ts#pngPixels scales them by PNG_SCALE and lays the effects over (fxNative at
+ * png.fxPlace), for the terminal's Image as raw pixels.
+ */
+`;
+  return `${head}export const FOX_NATIVE = ${JSON.stringify({ palette, frames: rows }, null, 1)} as const
+`;
 }
 
 if (import.meta.main) main();

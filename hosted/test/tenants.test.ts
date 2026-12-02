@@ -191,17 +191,19 @@ describe("two people, two stores, one door", () => {
 });
 
 describe("a new person's store", () => {
-  test("starts like a new install: the first meeting offered, dreaming auto — no night run starts on its own (a day's first chat or the person's routine runs it)", async () => {
+  test("starts like a new install: the first meeting offered, dreaming ask (DIR2: no setting written) — no night run starts on its own (a day's first chat asks, or the person's routine runs it)", async () => {
     const r = await rig();
     const wake = await rpc(r.url, "tools/call", { name: "wake", arguments: {} }, auth(r.tokens.a));
     const session = String(((wake.body["result"] as Record<string, unknown>)["structuredContent"] as Record<string, unknown>)["session"]);
     await r.tenants.withTenant(r.callers.a.storeId, {}, async (_t, server) => {
-      assert.equal(server.counterpart.store.getMeta("dream.setting"), "auto");
+      // DIR2: nothing written, so the store reads the default, `ask` (`night-ask-default.test.ts` has day two).
+      assert.equal(server.counterpart.store.getMeta("dream.setting"), undefined);
+      assert.equal(server.counterpart.dreams.setting(), "ask");
       assert.notEqual(server.counterpart.store.getMeta("onboarding.meet"), "done");
     });
     // The wake offers the meeting (its offer line mentions it).
     assert.match(JSON.stringify(wake.body), /counterparts-meet/);
-    // Under auto, no night run starts on this host: a first day owes no night,
+    // No night run starts on this host: a first day owes no night,
     // so the wake carries no night line (`first-chat-night.test.ts` has the day
     // that does), and every child planned is the worker (runner.ts), none a night run.
     assert.doesNotMatch(JSON.stringify(wake.body), /nightly run|no dreams/i);
@@ -211,7 +213,7 @@ describe("a new person's store", () => {
       assert.equal(p.env["COUNTERPARTS_NIGHT_RUN"], undefined);
       assert.equal(p.env["COUNTERPARTS_NIGHT_CHILD"], undefined);
     }
-    // The routine's way in: `dream` launch works under auto.
+    // The routine's way in: `dream` launch works under ask too.
     const launch = await rpc(r.url, "tools/call", { name: "dream", arguments: { session, phase: "launch" } }, auth(r.tokens.a));
     const out = (launch.body["result"] as Record<string, unknown>)["structuredContent"] as Record<string, unknown>;
     assert.notEqual((launch.body["result"] as Record<string, unknown>)["isError"], true, JSON.stringify(out));

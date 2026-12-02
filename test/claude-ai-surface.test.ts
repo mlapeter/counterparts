@@ -333,6 +333,8 @@ describe("4. the tool words for chat", () => {
       const d = String(t["description"]);
       expect(d).not.toMatch(/call (this|it) first/i);
       expect(d).not.toContain("in every conversation");
+      // DIR2 (O8, the directory's 2.F): a description says what a tool returns, never to follow what it returns.
+      expect(d).not.toMatch(/follow (the|its) (steps|prompt)|steps it returns/i);
     }
     // The chat's own words name no ask claude.ai never makes (the negative
     // examples too, since TT1: session_end's second is the chat's own).
@@ -826,7 +828,9 @@ describe("dream and reflect name the routine on claude.ai (OL1c)", () => {
       for (const phrase of SHARED) expect(d).not.toContain(phrase);
       expect(d.toLowerCase()).not.toContain("background");
     }
-    expect(dream).toContain("then follow the steps it returns, in order, passing the same session");
+    // DIR2 (O8): the launch is said as what it returns, not as steps to follow (`4.`'s guard holds every tool to it).
+    expect(dream).toContain("it returns the night's procedure as text, its calls on the same session");
+    expect(reflect).toContain("it returns the procedure as text");
     expect(dream).toContain("Do NOT start a dream nobody asked for");
     // HN1: the wake that tells a conversation to run the night is not "nobody asked".
     expect(dream).toContain("when the wake says this conversation runs the night");

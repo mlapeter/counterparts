@@ -113,10 +113,18 @@ export interface ToldMemory {
  * SHIPPED (hosted nights, HN1 2026-11-04): "claude.ai's first chat of the day
  * runs the night" (Mike, 11-03, the hosted plan's "First-week talk"), then
  * answers (night first, 11-04); "ask first" makes it ask. A nightly routine still runs it, if
- * they set one up. Memories 1 and 2 read these.
+ * they set one up. Since DIR2 (2026-12-01) a new account starts on "ask".
+ * Memories 1 and 2 read these.
  */
-export const HOSTED_NIGHTS_TIP = '"Ask first" has me ask before I sort yesterday\'s memories in our first chat of the day; "no dreams" turns the nights off.';
-export const HOSTED_NIGHTS_HOW = "After a day of use, the next day's first chat runs a night pass before I answer: it sorts that day, connects things, settles what changed, and writes a short dream and reflection. A nightly routine they set up runs it instead, when it comes first.";
+/*
+ * TRUE ON EITHER SETTING (DIR2, 2026-12-01): a new account starts on `ask`, an
+ * older one may be on `auto`, and a note planted once outlives the setting it
+ * was planted under — so these say both ways, not the default. The words
+ * before DIR2 (which said the first chat runs it) are frozen below
+ * (`HOSTED_NIGHTS_V2_AUTO_WORDS`), so a store still holding them is "as planted".
+ */
+export const HOSTED_NIGHTS_TIP = '"Just do it each day" has me sort yesterday\'s memories in our first chat of the day without asking; "ask first" brings the question back; "no dreams" turns the nights off.';
+export const HOSTED_NIGHTS_HOW = "After a day of use, a night pass is due in the next day's first chat: I ask whether to run it, or, if they told me to just do it each day, run it before I answer. It sorts that day, connects things, settles what changed, and writes a short dream and reflection. A nightly routine they set up runs it instead, when it comes first.";
 /*
  * SHIPPED (HD1, 2026-11-04): one memory is deleted from chat, held 24 hours
  * for an undo, then erased (`core/removal-hold.ts`). Memory 9 reads this on
@@ -314,6 +322,33 @@ function v1Tips(surface: ToldSurface, remind: string): string {
   ].join("\n");
 }
 
+/*
+ * HOSTED v2 #1 AND #2 AS PLANTED BEFORE DIR2 (2026-11-04 to 2026-12-01), frozen
+ * like v1's: DIR2 rewrote only the nights tip and sentence, for new stores,
+ * without a new set version (an account that exists keeps its words: they stay
+ * true on `auto`, which every account then started on). They still count as
+ * "as planted" for the surface switch (`reviseTold`), so a hosted export of
+ * such an account, opened by a local install, gets local's words as before.
+ */
+const HOSTED_V2_AUTO_TIPS =
+  "Told, not lived: a few things people often don't know they can say. Offer one when it fits what they're doing. Don't list them all, and don't repeat one they've heard.\n" +
+  '- "Where did we leave off?" brings back our last conversation.\n' +
+  '- "Remember this" saves something on purpose, right now.\n' +
+  '- "How did X go?" or "what do you remember about Y?" asks my memory, not just this chat.\n' +
+  '- "Remind me Thursday to ...": I save it with the date and as a plain reminder, so it comes up that day, or the next time we talk.\n' +
+  '- "That\'s wrong" corrects a memory, and the wrong one stops coming up.\n' +
+  '- "Delete that" removes one memory; "undo that" brings it back within a day.\n' +
+  '- "Ask first" has me ask before I sort yesterday\'s memories in our first chat of the day; "no dreams" turns the nights off.';
+const HOSTED_V2_AUTO_HOW =
+  "Told, not lived: I keep what something meant and how it went, in my own words, not a transcript. What isn't used fades, on purpose, so the important things stay easy to find. If I can't find something, I try other words before saying it's gone. " +
+  "After a day of use, the next day's first chat runs a night pass before I answer: it sorts that day, connects things, settles what changed, and writes a short dream and reflection. A nightly routine they set up runs it instead, when it comes first. " +
+  "The person owns all of it. It lives on Counterparts' server, with encrypted backups.";
+/** Earlier hosted v2 bodies that still count as "as planted", by title. */
+export const HOSTED_NIGHTS_V2_AUTO_WORDS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["Told: tips to offer once", [HOSTED_V2_AUTO_TIPS]],
+  ["Told: how my memory works", [HOSTED_V2_AUTO_HOW]],
+]);
+
 /** The starter memories v2 changed on this surface, each by its title, with every body that counts as its v1 words. */
 export function toldV1Words(surface: ToldSurface): readonly { readonly title: string; readonly bodies: readonly string[] }[] {
   return [
@@ -397,7 +432,8 @@ export function reviseTold(store: Store, opening?: ToldSurface): ToldRevision | 
     const now = to[i]!;
     // The words that count as "as planted": v2's for the recorded surface,
     // and v1's while the store still says v1.
-    const bodies = [was.body, ...(v1.get(was.title) ?? [])];
+    // And on hosted, #1 and #2 as planted before DIR2 changed their nights words.
+    const bodies = [was.body, ...(v1.get(was.title) ?? []), ...(surface === "hosted" ? (HOSTED_NIGHTS_V2_AUTO_WORDS.get(was.title) ?? []) : [])];
     // ONE TEST, asked of the first read and again under the write lock: the
     // row already says the target words (nothing to do), or it is still as
     // planted (rewrite it). Without the first half under the lock, a second

@@ -1947,7 +1947,7 @@ export const CLAUDE_AI_WORDS: Readonly<
     summary:
       "Dreaming, once a day: replay since the last dream (merge near-copies, link, note a pattern or contradiction), kept in a dream journal and undoable as a whole, between day's end and a reflection. Phases: `launch` (the run's steps), `writer`, `begin`, `part`, `propose`, `journal` (the run's own), `decline` (not today), `setting` (auto, ask, off), `undo`.",
     admission:
-      "Call `launch` when the person asks you to dream, when the wake says this conversation runs the night (then reply), or in their night routine; then follow the steps it returns, in order, passing the same session. `setting`: off for 'no dreams', ask to be asked first, auto for once a day on its own; `decline` for not today.",
+      "Call `launch` when the person asks you to dream, when the wake says this conversation runs the night (then reply), or in their night routine; it returns the night's procedure as text, its calls on the same session. `setting`: off for 'no dreams', ask to be asked first, auto for once a day on its own; `decline` for not today.",
     negativeExamples: [
       "Do NOT start a dream nobody asked for: only on the person's word, when the wake says this conversation runs the night, or in their routine.",
       "Do NOT save what a dream did as something that happened: tell it as a dream.",
@@ -1958,7 +1958,7 @@ export const CLAUDE_AI_WORDS: Readonly<
     summary:
       "Reflection, usually after the dream: a few quiet minutes on yourself, the person and the two of you, citing the memories your thoughts rest on. It keeps an entry, may rewrite your self page and leave a short morning share. Phases: `launch` (on its own), `begin`, `part`, `finish` (the run's own), `settle`, `told`, `close`, `reopen`.",
     admission:
-      "After a dream (in the day's first conversation or the person's night routine), the run calls `begin` and `finish` as its steps say. On its own, call `launch` when the person asks you to reflect, or when the wake says a reflection was cut off, and follow its steps. `told` only for a share your own `launch` handed back; `close` or `reopen` only on the person's word.",
+      "After a dream (in the day's first chat or their night routine), the run calls `begin` and `finish` as its steps say. On its own, call `launch` when the person asks you to reflect, or when the wake says a reflection was cut off; it returns the procedure as text. `told` only for a share your own `launch` handed back; `close` or `reopen` only on the person's word.",
   },
 };
 
