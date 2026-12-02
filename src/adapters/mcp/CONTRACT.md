@@ -845,8 +845,11 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   ranking weighs it, wins only when it scores strictly more than the head — a tie, no
   term, or no match keeps the head byte for byte. A moved excerpt opens at the sentence
   its match sits in when that fits, marks each cut side "…" inside the same 300, and has
-  no lead-in (the head line already says the title, or the first 80 characters). Cut
-  shorter for room (150, 60), it stays on its match. From OM-3: 26 of 190 misses had the
+  no lead-in (the head line already says the title, or the first 80 characters). A tie
+  between later windows goes to the earliest. Cut shorter for room (150, 60), it stays
+  on the window's heaviest term (review of #900). A journal chapter's excerpt moves the
+  same way, inside the chapter the question reached. The match's place rides on the item
+  as `focus` (offsets into its excerpt), so `counterparts ask --json` shows it too. From OM-3: 26 of 190 misses had the
   answer in a shown memory past its head. Lightly held: kept if the OM-3 re-run helps or
   is neutral and it reads well to a strong reader.
 - **[M]** The header counts distinct facts; "may not be everything" only when the meaning

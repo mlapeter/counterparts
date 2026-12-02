@@ -14,6 +14,8 @@ import { join } from "node:path";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { RECALL_EXCERPT_CHARS, cutExcerpt, excerptAround, focusExcerpt } from "../src/adapters/mcp/deliberate.js";
+import { factsRecall, renderFacts } from "../src/adapters/mcp/facts.js";
+import type { FactsResult } from "../src/adapters/mcp/facts.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { stemTerm } from "../src/core/store/index.js";
 import { findable } from "./store-fixture.js";
@@ -170,11 +172,94 @@ describe("focusExcerpt / excerptAround (the pure parts)", () => {
     const got = focusExcerpt(text, terms([["trans", 2], ["lives", 2], ["matter", 2]]), 300);
     expect(got.text).toContain("Trans Lives Matter");
     const f = got.focus as { start: number; end: number };
-    expect(got.text.slice(f.start, f.end)).toBe("Trans Lives Matter");
+    // Equal weights: the focus is the first of them, the heaviest's earliest.
+    expect(got.text.slice(f.start, f.end)).toBe("Trans");
     for (const limit of [150, 60]) {
       const smaller = excerptAround(got.text, f.start, f.end, limit);
       expect(smaller.text).toContain("Trans Lives Matter");
       expect(smaller.text.length).toBeLessThanOrEqual(limit);
+    }
+  });
+});
+
+describe("review of #900", () => {
+  function brain(): Counterpart {
+    const c = Counterpart.open({ dir: join(dir, "store"), now: () => NOW, timeZone: ZONE });
+    findable(c.store);
+    open.push(c);
+    return c;
+  }
+  const ask = (c: Counterpart, q: string): FactsResult =>
+    factsRecall({ counterpart: c, sessionId: SESSION, vector: null, semantic: "embedder-off" }, q, {});
+  /** The excerpt lines of a rendered answer: indented, not a labeled line. */
+  const excerpts = (answer: string, id: string): string[] => {
+    const out: string[] = [];
+    const lines = answer.split("\n");
+    lines.forEach((l, i) => {
+      if (!/^\d+\. /.test(l) || !l.includes(id)) return;
+      const end = lines.findIndex((x, k) => k > i && (x === "" || /^\d+\. /.test(x)));
+      const block = lines.slice(i + 1, end < 0 ? undefined : end);
+      out.push((block[block.length - 1] ?? "").replace(/^ {3}/, ""));
+    });
+    return out;
+  };
+
+  test("cut to 150 and 60 for room, a mixed-weight excerpt keeps its rare term, not the cheap one that opens the cluster", () => {
+    const c = brain();
+    // "zqmira" is in four memories (cheaper, still weighed); "zqlantern" in one (rare).
+    FILLER.forEach((f, i) => c.store.put({ type: "memory", kind: "fact", body: i < 3 ? `Zqmira: ${f}` : f }));
+    // The cheap term opens the cluster and the rare one closes it, past the
+    // head's cut: the cluster's first hit is the cheap one (the review's repro).
+    let before = "Out early. Zqmira walked";
+    while (before.length < 290) before += " and on";
+    const long = `${before} with a zqlantern lit. ` + "Then she went home, made tea, and read until it got dark, and nothing else happened that day that she thought worth writing down at all.";
+    expect(long.indexOf("zqlantern")).toBeGreaterThanOrEqual(cutExcerpt(long, 300).length - 1);
+    expect(long.indexOf("zqlantern") + "zqlantern".length - long.indexOf("Zqmira")).toBeLessThan(298);
+    const id = c.store.put({ type: "memory", kind: "fact", title: "Zqmira's walk", body: long });
+    const r = ask(c, "zqmira zqlantern");
+    const item = r.memories.find((m) => m.id === id);
+    expect(item?.body).toContain("zqlantern");
+    expect(item?.focus).toBeDefined();
+    // The cheap term is in the 300 too: both weighed, the window holds both.
+    expect(item?.body).toContain("Zqmira");
+    // Room forces the smaller cuts: the same result many times over, as many
+    // as it takes to reach each step.
+    const reached = new Set<number>();
+    for (let copies = 10; copies <= 120 && reached.size < 2; copies += 2) {
+      const crowded: FactsResult = { ...r, tail: [], memories: Array.from({ length: copies }, () => item as FactsResult["memories"][number]) };
+      const shown = excerpts(renderFacts(crowded), id);
+      expect(shown.length).toBe(copies);
+      const longest = Math.max(...shown.map((e) => e.length));
+      const step = longest <= 1 ? 0 : longest <= 60 ? 60 : longest <= 150 ? 150 : 300;
+      if (step !== 150 && step !== 60) continue;
+      reached.add(step);
+      for (const e of shown) expect(e).toContain("zqlantern");
+    }
+    expect([...reached].sort()).toEqual([150, 60]);
+  });
+
+  test("a journal chapter's excerpt moves too, onto the part the question reaches", () => {
+    const c = brain();
+    for (const f of FILLER) c.store.put({ type: "memory", kind: "fact", body: f });
+    c.episodeAsk("s1", { turns: 12, bytes: 9_000 });
+    const written = c.appendEpisode("s1", OPENING + LATE + AFTER, { title: "The zqharbour evening" });
+    const r = ask(c, "Zqcaroline sign march");
+    const item = r.memories.find((m) => m.id === written.episodeId);
+    expect(item?.journal).toBe(true);
+    expect(item?.body).toContain("sign for the march");
+    expect(item?.body.startsWith("…")).toBe(true);
+    expect((item?.body ?? "").length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
+  });
+
+  test("no lone surrogate at either cut", () => {
+    const lone = (t: string): boolean => /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(t);
+    const terms = new Map([[stemTerm("march"), 1]]);
+    for (const text of ["😀".repeat(200) + "march" + "😀".repeat(200), "a ".repeat(200) + "march" + "😀".repeat(100), "a ".repeat(200) + "march " + "😀".repeat(200)]) {
+      const got = focusExcerpt(text, terms, 300);
+      expect(got.text).toContain("march");
+      expect(lone(got.text)).toBe(false);
+      const f = got.focus as { start: number; end: number };
+      for (const limit of [150, 60]) expect(lone(excerptAround(got.text, f.start, f.end, limit).text)).toBe(false);
     }
   });
 });

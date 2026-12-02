@@ -246,24 +246,44 @@ export function focusExcerpt(body: string, weights: ReadonlyMap<string, number>,
   };
   const headEnd = head.length - 1; // the ellipsis is not body
   const headScore = score(hits.filter((h) => h.end <= headEnd).map((h) => h.term));
-  // The best cluster of hits that fits in a window, both ellipses spent.
+  // The best cluster of hits that fits in a window, both ellipses spent. A
+  // tie between clusters goes to the earliest (strictly more to replace it).
+  // Each cluster remembers its heaviest hit (the earliest of equals): the
+  // focus a smaller cut keeps, so a cheap term that opens the cluster never
+  // crowds out the rare one at 150 or 60 (review of #900).
   const budget = limit - 2;
-  let best: { start: number; end: number; score: number } | null = null;
+  type Hit = { start: number; end: number; term: string };
+  let best: { start: number; end: number; score: number; heavy: Hit } | null = null;
   for (let i = 0; i < hits.length; i++) {
-    const from = hits[i] as { start: number; end: number; term: string };
+    const from = hits[i] as Hit;
     const terms: string[] = [];
     let end = from.end;
+    let heavy = from;
     for (let j = i; j < hits.length; j++) {
-      const h = hits[j] as { start: number; end: number; term: string };
+      const h = hits[j] as Hit;
       if (h.end - from.start > budget) break;
       terms.push(h.term);
       end = h.end;
+      if ((weights.get(h.term) ?? 0) > (weights.get(heavy.term) ?? 0)) heavy = h;
     }
     const s = score(terms);
-    if (best === null || s > best.score) best = { start: from.start, end, score: s };
+    if (best === null || s > best.score) best = { start: from.start, end, score: s, heavy };
   }
   if (best === null || best.score <= headScore) return { text: head };
-  return excerptAround(body, best.start, best.end, limit);
+  // The window is placed on the whole cluster; the focus it reports is the
+  // heaviest hit, at the same shift.
+  const got = excerptAround(body, best.start, best.end, limit);
+  if (got.focus === undefined) return got;
+  const shift = got.focus.start - best.start;
+  return { text: got.text, focus: { start: best.heavy.start + shift, end: best.heavy.end + shift } };
+}
+
+const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;
+const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+/** `cutExcerpt`, never closing on half an emoji (`cutExcerpt` itself keeps that edge, as it was). */
+function headCut(text: string, limit: number): string {
+  const cut = cutExcerpt(text, limit);
+  return cut.length >= 2 && cut.endsWith("…") && isHighSurrogate(cut.charCodeAt(cut.length - 2)) ? `${cut.slice(0, -2)}…` : cut;
 }
 
 /**
@@ -273,12 +293,15 @@ export function focusExcerpt(body: string, weights: ReadonlyMap<string, number>,
  */
 export function excerptAround(text: string, start: number, end: number, limit: number): FocusedExcerpt {
   if (text.length <= limit) return { text, focus: { start, end } };
-  if (limit < 20) return { text: cutExcerpt(text, limit) };
+  // Too little room to centre anything (the answer's last step is 0): the head's cut.
+  if (limit < 20) return { text: headCut(text, limit) };
   const budget = limit - 2;
   const spanEnd = Math.min(end, start + budget);
   const slack = budget - (spanEnd - start);
   // Open at the sentence the span sits in, when its start is within reach;
-  // else about a third of the slack before the span, at a word.
+  // else about a third of the slack before the span, at a word. A sentence
+  // end is a . ! ? ; or : before a space — a clause after ; or : reads as a
+  // start too, and an abbreviation ("Dr. Smith") can be taken for one.
   let from = -1;
   for (let k = start - 1; k >= Math.max(1, start - slack); k--) {
     if (/[.!?;:]/.test(text[k - 1] ?? "") && text[k] === " ") {
@@ -309,10 +332,12 @@ export function excerptAround(text: string, start: number, end: number, limit: n
       }
     }
   }
+  // Never open on the second half of a surrogate pair (an emoji cut in two).
+  if (from > 0 && from < start && isLowSurrogate(text.charCodeAt(from))) from += 1;
   if (from === 0) {
     // The head after all (a short body whose span sits near its end): the
     // head's cut, but it must still hold the span.
-    const cut = cutExcerpt(text, limit);
+    const cut = headCut(text, limit);
     if (cut.length - 1 >= spanEnd) return { text: cut, focus: { start, end: spanEnd } };
   }
   const lead = from > 0 ? "…" : "";
@@ -321,7 +346,9 @@ export function excerptAround(text: string, start: number, end: number, limit: n
     const words = text.slice(from);
     return { text: `${lead}${words}`, focus: { start: start - from + lead.length, end: spanEnd - from + lead.length } };
   }
-  const hard = text.slice(from, from + room - 1);
+  let hard = text.slice(from, from + room - 1);
+  // Nor close on the first half of one (`cutExcerpt` has the same edge; it is left as it was).
+  if (hard.length > 0 && isHighSurrogate(hard.charCodeAt(hard.length - 1))) hard = hard.slice(0, -1);
   const space = hard.lastIndexOf(" ");
   const words = space >= spanEnd - from && space > hard.length * 0.6 ? hard.slice(0, space) : hard;
   return { text: `${lead}${words}…`, focus: { start: start - from + lead.length, end: spanEnd - from + lead.length } };
