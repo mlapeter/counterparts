@@ -11,6 +11,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { RECALL_RESULT_CHARS } from "../src/adapters/mcp/deliberate.js";
+import { factsRecall, renderFacts } from "../src/adapters/mcp/facts.js";
+import type { FactsResult } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
@@ -107,5 +110,115 @@ describe("\"as of\" reads up to and including the day", () => {
     expect(ids).not.toContain(later);
     expect(answer).not.toContain(later);
     expect(answer).toContain("1 more match outside it");
+  });
+});
+
+describe("a hard window shows its best matches from before it", () => {
+  const LABEL = "outside the window, from before it";
+
+  test("\"after <date>\" with nothing inside: the evidence before the date is shown under the label, with its words, in ids", async () => {
+    const c = brain();
+    seed(c);
+    const rabbit = c.store.put({ type: "memory", kind: "fact", body: "Zqdonald played with a zqpet rabbit at the farm and loved it.", occurredOn: "2034-05-06" });
+    const s = server(c);
+    const { answer, ids } = await facts(s, "What zqpet might zqdonald consider after May 06, 2034?");
+    expect(answer).toContain("time: after May 06, 2034 → 2034-05-07 onward · 1 more match outside it");
+    expect(answer).toContain("Nothing matched inside the time asked.");
+    expect(answer).toContain(`${LABEL} (the best 1 of 1; not in the time asked):`);
+    expect(answer).toContain(`- Zqdonald played with a zqpet rabbit at the farm and loved it. · ${rabbit}`);
+    expect(answer).toContain("happened Sat 2034-05-06");
+    // Shown with its words, so seen and quotable.
+    expect(ids).toEqual([rabbit]);
+  });
+
+  test("\"after <date>\" with a weaker match inside: it stays the result, and the stronger one before the date follows under the label", async () => {
+    const c = brain();
+    seed(c);
+    const rabbit = c.store.put({ type: "memory", kind: "fact", body: "Zqdonald wants a zqpet rabbit, a calm zqfluffy one.", occurredOn: "2034-05-06" });
+    const birds = c.store.put({ type: "memory", kind: "fact", body: "Zqdonald saw exotic birds at the zoo.", occurredOn: "2037-02-11" });
+    const s = server(c);
+    const { answer, ids } = await facts(s, "What zqpet zqfluffy might zqdonald want after May 06, 2034?");
+    // The window's own result comes first and keeps its rank; the earlier match never displaces it.
+    expect(ids[0]).toBe(birds);
+    expect(answer).toMatch(new RegExp(`^1\\. Zqdonald saw exotic birds at the zoo\\. · ${birds}`, "m"));
+    const [results, earlier] = answer.split(LABEL);
+    expect(results).not.toContain(rabbit);
+    expect(earlier).toContain(`- Zqdonald wants a zqpet rabbit, a calm zqfluffy one. · ${rabbit}`);
+    expect(ids).toEqual([birds, rabbit]);
+    // "After" still filters the results: the header says what the window holds.
+    expect(answer).toContain("1 match · showing 1");
+  });
+
+  test("unchanged: a window holding enough stronger matches shows nothing from before it, only the count", async () => {
+    const c = brain();
+    seed(c);
+    const inside = [
+      c.store.put({ type: "memory", kind: "fact", body: "Zqcutover zqdecided to keep the zqrollback script.", occurredOn: "2026-09-22" }),
+      c.store.put({ type: "memory", kind: "fact", body: "Zqcutover zqdecided the zqrollback window is one hour.", occurredOn: "2026-09-23" }),
+      c.store.put({ type: "memory", kind: "fact", body: "Zqcutover zqdecided who owns the zqrollback pager.", occurredOn: "2026-09-24" }),
+    ];
+    // Before the date, and weaker: one of the question's words.
+    c.store.put({ type: "memory", kind: "fact", body: "Drafted the zqrollback checklist.", occurredOn: "2026-09-10" });
+    const s = server(c);
+    const { answer, ids } = await facts(s, "what zqdecided about zqrollback after 9/21?");
+    expect(new Set(ids)).toEqual(new Set(inside));
+    expect(answer).toContain("1 more match outside it");
+    expect(answer).not.toContain(LABEL);
+  });
+
+  test("a window with an open start (\"before\", \"until\", \"as of\") has nothing before it to show; what came after is never shown", async () => {
+    const c = brain();
+    seed(c);
+    c.store.put({ type: "memory", kind: "fact", body: "Zqmira lives in a zqcity flat by the river.", occurredOn: "2026-09-25" });
+    const s = server(c);
+    for (const q of ["where does zqmira live in the zqcity before 9/1?", "where does zqmira live in the zqcity as of 9/1?", "where does zqmira live in the zqcity until 9/1?"]) {
+      const { answer, ids } = await facts(s, q);
+      expect(ids).toEqual([]);
+      expect(answer).toContain("1 more match outside it");
+      expect(answer).not.toContain(LABEL);
+    }
+  });
+
+  test("the room: the block goes before the title tail and before any result's words are cut; the answer stays inside RECALL_RESULT_CHARS", async () => {
+    const c = brain();
+    seed(c);
+    // Many long matches inside the window, each with one of the question's words.
+    const inside: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      inside.push(c.store.put({ type: "memory", kind: "fact", title: `zqhike ${String(i)} ${"t".repeat(150)}`, body: `zqhike ${"word ".repeat(400)}${String(i)}`, occurredOn: "2026-07-01" }));
+    }
+    // Before the window, stronger (three of its words), and unlike each other.
+    for (let i = 0; i < 3; i++) {
+      const words = Array.from({ length: 60 }, (_, k) => `n${String(i)}w${String(k)}`).join(" ");
+      c.store.put({ type: "memory", kind: "fact", body: `Zqhike zqboots zqtrail note ${String(i)}: ${words}`, occurredOn: "2026-05-01" });
+    }
+    const s = server(c);
+    const question = "zqhike zqboots zqtrail after 6/1/2026";
+    const { answer, ids } = await facts(s, question);
+    expect(answer.length).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
+    expect(answer).toContain(`${LABEL} (the best 3 of 3; not in the time asked):`);
+    // The page's ten results come first, the three from before after them.
+    expect(ids.length).toBe(13);
+    for (const id of ids.slice(0, 10)) expect(inside).toContain(id);
+
+    // Short of room, the block goes first, before the title tail and before any result's words are cut.
+    const r = factsRecall({ counterpart: c, sessionId: SESSION, vector: null, semantic: "embedder-off" }, question);
+    expect(r.beyond?.length).toBe(3);
+    const pad = (n: number): FactsResult => ({ ...r, memories: r.memories.map((m) => ({ ...m, line: `${m.line}${"p".repeat(n)}` })) });
+    const without = (x: FactsResult): FactsResult => {
+      const { beyond: _dropped, ...rest } = x;
+      return rest;
+    };
+    let squeezed: number | null = null;
+    for (let n = 0; n <= 1_000 && squeezed === null; n += 10) {
+      const alone = renderFacts(without(pad(n)));
+      // The padding where the answer without the block still fits whole, tail and all, but the block does not.
+      if (alone.includes("titles only") && !renderFacts(pad(n)).includes(LABEL)) squeezed = n;
+    }
+    expect(squeezed).not.toBeNull();
+    const at = pad(squeezed as number);
+    expect(renderFacts(at)).toBe(renderFacts(without(at)));
+    expect(renderFacts(at)).toContain("titles only");
+    expect(renderFacts(at).length).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
   });
 });

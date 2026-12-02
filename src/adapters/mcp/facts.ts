@@ -246,6 +246,20 @@ export const FACTS_ALSO_DUE_SIZE = 10;
 export const FACTS_ALSO_DUE_TITLE_CHARS = 80;
 
 /**
+ * BEFORE THE WINDOW (TW1, 2026-12-02, from the OM-5 HaluMem read; lightly
+ * held, revisit after the re-run): a window that filters shows, after its own
+ * results, at most this many of its best matches from BEFORE it — those that
+ * would have ranked among the top `FACTS_BEYOND_SIZE` had the window been
+ * lifted, so the bar is this many too (`beyondPicks`). Three: the bench's
+ * forward-looking "after <date>" questions turn on one or two stated
+ * preferences, and three bodies cost about what three results cost (some
+ * 1.5 KB) inside `RECALL_RESULT_CHARS`, the first thing after "also due" to go
+ * when room runs short. One would miss the second of a pair; five would start
+ * to read as a second page.
+ */
+export const FACTS_BEYOND_SIZE = 3;
+
+/**
  * SOFT TIME WORDS (2026-10-20, from the benchmark loss read; helps real recall
  * too; lightly held, revisit): with "lately" (`recall/time-ask.ts#SOFT_WORDS`)
  * nothing is filtered by date; a match inside the past week gains this share
@@ -504,6 +518,14 @@ export interface FactsResult {
   /** The page's results, in order. */
   readonly memories: readonly FactItem[];
   /**
+   * The window's best matches from before it (TW1; `FACTS_BEYOND_SIZE` at
+   * most), shown after the results under their own label: outside the time
+   * asked, never in `matched`, never displacing a result. Shown with their
+   * words, so they are in the answer's `ids`, seen and quotable. Page 1 only;
+   * absent when there are none.
+   */
+  readonly beyond?: readonly FactItem[];
+  /**
    * The title tail: up to `FACTS_TAIL_SIZE` matches after this page's, in
    * rank order (they are the next page's results). Not results: never in the
    * answer's `ids`, never credited for being listed.
@@ -667,6 +689,25 @@ function inWindow(
     return localKey(last, zone) >= clock.from && localKey(first, zone) <= clock.to ? "learned" : null;
   }
   return localDate(last, zone) >= window.from && localDate(first, zone) <= window.to ? "learned" : null;
+}
+
+/**
+ * Is the row wholly BEFORE the window (TW1)? By its event date when it has
+ * one (its last day before the window's first), else by when it was learned
+ * (a chapter: its latest write, and every dated heading, before it). A row
+ * after the window, or straddling it, is not.
+ */
+function beforeWindow(row: RecallRow, window: DayWindow, zone: string, chapterDates: (id: string) => readonly string[]): boolean {
+  if (window.from === OPEN_START) return false;
+  if (row.type === "episode" && chapterDates(row.id).some((d) => d >= window.from)) return false;
+  if (row.occurred_on !== null) {
+    const c = parseCalendarDate(row.occurred_on);
+    if (c !== null) return c.last < window.from;
+  }
+  const first = row.created_at;
+  if (first === null || first <= 0) return row.learned_on.length > 0 && row.learned_on < window.from;
+  const last = row.type === "episode" && row.updated_at !== null ? Math.max(first, row.updated_at) : first;
+  return localDate(last, zone) < window.from;
 }
 
 /** A date for a header or a line: `MM-DD` this year, else the whole date. */
@@ -1237,6 +1278,40 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   const memories = shown.map((c) =>
     factItem(ctx, c, rows.get(c.id) as RecallRow, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, window, canName, fadedIds.has(c.id), dueLine(rows.get(c.id) as RecallRow, c.timeBy)),
   );
+  // ── the best of what came before the window (TW1, 2026-12-02) ─────────
+  // A window that filters keeps its few best matches from BEFORE it in sight:
+  // asked about a time, a person answers from it and still knows what came
+  // before ("what might she enjoy after the move?" turns on what she said she
+  // liked before it). Only those that would have ranked among the window's
+  // top `FACTS_BEYOND_SIZE` had it been lifted — every one when the window
+  // holds fewer than that, none when it holds that many stronger ones — and
+  // only those above the bar the outside count uses. From after the window,
+  // nothing: "as of", "until" and "before" ask for the state then. Shown after
+  // the results under their own label; never counted in `matched`, never one
+  // of the page's results. Page 1 only.
+  const before: FactItem[] = [];
+  if (window !== null && !onlyTime && page === 1 && outside > 0) {
+    const firstK = kept.slice(0, FACTS_BEYOND_SIZE);
+    const rankBar = firstK.length < FACTS_BEYOND_SIZE ? 0 : Math.min(...firstK.map((c) => c.score));
+    const picks: Candidate[] = [];
+    for (const c of [...beyond.values()].sort(order)) {
+      if (picks.length >= FACTS_BEYOND_SIZE) break;
+      const weakBar = told(c.id) ? topAll : topAllLived;
+      if (weakBar > 0 && c.score < FACTS_WEAK_FRACTION * weakBar) continue;
+      if (c.score <= rankBar || !beforeWindow(rows.get(c.id) as RecallRow, window, zone, chapterDates)) continue;
+      const doc = read(c.id);
+      if (doc === null) continue;
+      const toks = likeness(doc);
+      if (keptLikeness.some((k) => alike(k, toks) >= FACTS_NEAR_DUPLICATE)) continue;
+      keptLikeness.push(toks);
+      picks.push(c);
+    }
+    for (const c of picks) {
+      const r = rows.get(c.id) as RecallRow;
+      const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
+      before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, dueLine(r, undefined)));
+    }
+  }
   // The title tail: the next matches, one line each, from what the walk kept.
   const tail: FactTailItem[] = kept.slice(page * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE + FACTS_TAIL_SIZE).map((c) => {
     const r = rows.get(c.id) as RecallRow;
@@ -1305,6 +1380,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     page,
     pages,
     memories,
+    ...(before.length === 0 ? {} : { beyond: before }),
     tail,
     ...(alsoDue === undefined ? {} : { alsoDue }),
     faded: fadedMatched,
@@ -1657,11 +1733,12 @@ function sameWords(a: string, b: string): boolean {
  * who said it and when, earlier and corrected versions, then the words — left
  * out when the head line already said them whole (`sameWords`).
  */
-function itemLines(m: FactItem, i: number, today: string, excerptChars: number, time: string | undefined, window: DayWindow | null): string[] {
+function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: number, time: string | undefined, window: DayWindow | null): string[] {
   const out: string[] = [];
   const mark = m.journal ? "[journal] " : "";
   const ch = m.chapter === undefined ? "" : ` (chapter ${String(m.chapter.n)} of ${String(m.chapter.of)})`;
-  out.push(`${String(i)}. ${mark}${m.line} · ${m.id}${ch} · ${m.ways.join(", ")}${m.faded ? " · faded: weak, below reach" : ""}`);
+  // A match from before the window (TW1) is not one of the page's ranks: a dash, not a number.
+  out.push(`${i === "-" ? "-" : `${String(i)}.`} ${mark}${m.line} · ${m.id}${ch} · ${m.ways.join(", ")}${m.faded ? " · faded: weak, below reach" : ""}`);
   if (m.journal) {
     out.push(`   my journal · written ${shortDate(m.learned, today)}${m.lastWritten === undefined || m.lastWritten === null ? "" : `..${shortDate(m.lastWritten, today)}`}${m.where === null ? "" : ` in ${m.where}`}${m.who === null ? "" : ` · ${m.who}`}`);
   } else {
@@ -1800,16 +1877,19 @@ export function renderFacts(r: FactsResult): string {
   // own results outrank a sight of the next ones.
   // "Also due in this window" goes first of all (2026-11-13): it is not a
   // match, and never pushes one off the page.
-  const steps: readonly (readonly [number, boolean, boolean])[] = [
-    [RECALL_EXCERPT_CHARS, true, true],
-    [RECALL_EXCERPT_CHARS, true, false],
-    [RECALL_EXCERPT_CHARS, false, false],
-    [150, false, false],
-    [60, false, false],
-    [0, false, false],
+  // The matches from before the window (TW1, 2026-12-02) go next, before the
+  // tail: they are outside the time asked, and never cost a result its room.
+  const steps: readonly (readonly [number, boolean, boolean, boolean])[] = [
+    [RECALL_EXCERPT_CHARS, true, true, true],
+    [RECALL_EXCERPT_CHARS, true, false, true],
+    [RECALL_EXCERPT_CHARS, true, false, false],
+    [RECALL_EXCERPT_CHARS, false, false, false],
+    [150, false, false, false],
+    [60, false, false, false],
+    [0, false, false, false],
   ];
-  for (const [excerpt, withTail, withAlso] of steps) {
-    const text = renderAt(r, r.today, excerpt, withTail, withAlso);
+  for (const [excerpt, withTail, withAlso, withBefore] of steps) {
+    const text = renderAt(r, r.today, excerpt, withTail, withAlso, withBefore);
     if (text.length <= RECALL_RESULT_CHARS || excerpt === 0) return text.length <= RECALL_RESULT_CHARS ? text : cutExcerpt(text, RECALL_RESULT_CHARS);
   }
   return "";
@@ -1860,7 +1940,25 @@ function alsoDueLines(r: FactsResult, today: string): string[] {
   return out;
 }
 
-function renderAt(r: FactsResult, today: string, excerpt: number, withTail = true, withAlso = true): string {
+/**
+ * The window's best matches from before it (TW1, 2026-12-02), after the
+ * results, each as a result is shown but led by a dash, not a rank:
+ *
+ *   outside the window, from before it (the best 2 of 5; not in the time asked):
+ *   - Prefers rabbits to cats · mem_… · words
+ *      you said · done · happened 2034-05-06
+ *      …
+ */
+function beforeLines(r: FactsResult, today: string, excerpt: number): string[] {
+  const b = r.beyond ?? [];
+  if (b.length === 0) return [];
+  const of = r.time?.outside ?? b.length;
+  const out = [`outside the window, from before it (the best ${String(b.length)} of ${String(of)}; not in the time asked):`];
+  for (const m of b) out.push(...itemLines(m, "-", today, excerpt, undefined, null));
+  return out;
+}
+
+function renderAt(r: FactsResult, today: string, excerpt: number, withTail = true, withAlso = true, withBefore = true): string {
   const lines: string[] = [];
   const first = (r.page - 1) * FACTS_PAGE_SIZE;
   const shown = r.memories.length;
@@ -1914,8 +2012,16 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
     lines.push(`${String(r.duplicates)} near-duplicate${r.duplicates === 1 ? "" : "s"} of a result shown left out`);
   }
   const also = withAlso ? alsoDueLines(r, today) : [];
+  const earlier = withBefore ? beforeLines(r, today, excerpt) : [];
   if (r.matched === 0) {
     lines.push("");
+    if (earlier.length > 0) {
+      // Nothing inside the time asked, but the best matches before it (TW1).
+      lines.push("Nothing matched inside the time asked.", "", ...earlier);
+      if (also.length > 0) lines.push("", ...also);
+      const whole = r.beyond?.some((m) => !m.whole) === true ? [`\nread any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)}).`] : [];
+      return [...lines, ...whole].join("\n").trimEnd();
+    }
     lines.push("Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
     if (also.length > 0) lines.push("", ...also);
     return lines.join("\n");
@@ -1927,6 +2033,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
     lines.push("");
     lines.push(...itemLines(m, first + i + 1, today, excerpt, times.get(m.id), asked));
   });
+  if (earlier.length > 0) lines.push("", ...earlier);
   const tail = withTail ? tailLines(r, today) : [];
   if (tail.length > 0) {
     lines.push("");
@@ -1935,9 +2042,9 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
   if (also.length > 0) lines.push("", ...also);
   lines.push("");
   const foot: string[] = [];
-  if (r.memories.some((m) => !m.whole) || tail.length > 0) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
+  if (r.memories.some((m) => !m.whole) || tail.length > 0 || (earlier.length > 0 && r.beyond?.some((m) => !m.whole) === true)) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
   if (r.page < r.pages) foot.push(`page: ${String(r.page + 1)} for the next`);
   if (foot.length > 0) lines.push(`${foot.join(" · ")}.`);
-  if (r.memories.some((m) => m.journal) || (tail.length > 0 && r.tail.some((t) => t.journal))) lines.push(FACTS_JOURNAL_GLOSS);
+  if (r.memories.some((m) => m.journal) || (tail.length > 0 && r.tail.some((t) => t.journal)) || (earlier.length > 0 && r.beyond?.some((m) => m.journal) === true)) lines.push(FACTS_JOURNAL_GLOSS);
   return lines.join("\n").trimEnd();
 }

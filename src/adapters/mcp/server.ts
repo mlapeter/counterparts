@@ -3376,7 +3376,9 @@ export class McpServer {
       // shown with its words, so it is not seen, not quotable and not in
       // `ids` (2026-10-20, from the benchmark loss read; helps real recall
       // too; lightly held, revisit).
-      ids = r.memories.map((m) => m.id);
+      // The window's best matches from before it (TW1) are shown with their
+      // words, as results are: seen and quotable, so in `ids` too.
+      ids = [...r.memories, ...(r.beyond ?? [])].map((m) => m.id);
       body = {
         matched: r.matched,
         page: r.page,
