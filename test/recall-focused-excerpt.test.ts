@@ -247,7 +247,12 @@ describe("review of #900", () => {
       const step = longest <= 1 ? 0 : longest <= 60 ? 60 : longest <= 150 ? 150 : 300;
       if (step !== 150 && step !== 60) continue;
       reached.add(step);
-      for (const e of shown) expect(e).toContain("zqlantern");
+      for (const e of shown) {
+        expect(e).toContain("zqlantern");
+        // The head part stays in front at 150 and is gone at 60.
+        if (step === 150) expect(e.startsWith("Out early. … ")).toBe(true);
+        else expect(e.startsWith("…") && !e.includes("Out early.")).toBe(true);
+      }
     }
     expect([...reached].sort()).toEqual([150, 60]);
   });
@@ -339,3 +344,54 @@ describe("variant B: the head kept, a margin to move", () => {
     expect(got.text.length).toBeLessThanOrEqual(300);
   });
 });
+
+describe("variant B: the margin's edges and a 150 cut's focus (review)", () => {
+  // A body whose head holds "zqhead" and whose later part holds it again beside the term under test, so a later
+  // window always outscores the head when both are weighed: what is left to decide a move is the margin.
+  const body =
+    "Zqhead opened the day early. " +
+    "The rest of the morning went on small errands about the town, the post office and the bank, the long queue at the chemist and the walk back. ".repeat(3) +
+    "At dusk Zqhead saw the zqlater arrive by the river, and everyone came out to watch it go by.";
+  const later = body.indexOf("zqlater");
+
+  test("a term weighing exactly half the heaviest is enough to move", () => {
+    expect(later).toBeGreaterThan(300);
+    const got = focusExcerpt(body, new Map([[stemTerm("zqhead"), 2], [stemTerm("zqlater"), 1]]), 300);
+    expect(got.focus).toBeDefined();
+    expect(got.text).toContain("zqlater");
+  });
+
+  test("a term weighing just under half the heaviest is not", () => {
+    const got = focusExcerpt(body, new Map([[stemTerm("zqhead"), 2], [stemTerm("zqlater"), 0.999]]), 300);
+    expect(got).toEqual({ text: cutExcerpt(body, 300) });
+  });
+
+  test("\"heaviest\" is over all the question's terms, the ones the body lacks too", () => {
+    const got = focusExcerpt(body, new Map([[stemTerm("zqlater"), 1], [stemTerm("zqabsent"), 3]]), 300);
+    expect(got).toEqual({ text: cutExcerpt(body, 300) });
+  });
+
+  test("a one-term question moves when the head lacks its term", () => {
+    const got = focusExcerpt(body, new Map([[stemTerm("zqlater"), 1]]), 300);
+    expect(got.text.startsWith("Zqhead opened the day early. … ")).toBe(true);
+    expect(got.text).toContain("zqlater");
+    expect(got.text.length).toBeLessThanOrEqual(300);
+  });
+
+  test("a 150 cut keeps lead and from pointing at its parts, the match inside the window", () => {
+    const got = focusExcerpt(body, new Map([[stemTerm("zqlater"), 1]]), 300);
+    const f = got.focus as ExcerptFocus;
+    expect(got.text.slice(0, f.lead)).toBe("Zqhead opened the day early.");
+    expect(got.text.slice(f.lead, f.from)).toBe(" … ");
+    expect(got.text.slice(f.start, f.end)).toBe("zqlater");
+    const at150 = refocus(got.text, f, 150);
+    expect(at150.length).toBeLessThanOrEqual(150);
+    // The head part (under 50, kept whole), the joint, then a window holding the match.
+    expect(at150.startsWith("Zqhead opened the day early. … ")).toBe(true);
+    expect(at150.indexOf("zqlater")).toBeGreaterThan("Zqhead opened the day early. … ".length - 1);
+    const at60 = refocus(got.text, f, 60);
+    expect(at60).toContain("zqlater");
+    expect(at60).not.toContain("Zqhead opened");
+  });
+});
+

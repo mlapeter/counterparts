@@ -850,7 +850,10 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   head's date or main fact broke answers): the body's first sentence, or its first 100
   characters at a word, then " … ", then the window in the room left, all within 300.
   When that sentence only repeats the title (the head line shows it), the window has the
-  room alone, "…" in front. The window opens at the sentence its match sits in when
+  room alone, "…" in front. A memory with no title has its first 80 characters on the head line,
+  and the kept head part may say them again: on purpose — the excerpt is read as one piece,
+  and the head line is cut at 80 where the head part runs to its sentence's end. "Heaviest"
+  is taken over all the question's terms, not only those the body holds. The window opens at the sentence its match sits in when
   that fits; a cut end is marked "…". Among qualifying windows a tie goes to the
   earliest. Cut shorter for room it stays on the window's heaviest term: at 150 the head
   part is cut to 50 characters at a word, at 60 it is dropped (review of #900). A journal
