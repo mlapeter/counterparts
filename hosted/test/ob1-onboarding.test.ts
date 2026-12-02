@@ -71,7 +71,8 @@ describe("the sign-in email (OB1)", () => {
       const html = mail.html!;
       assert.ok(html.startsWith("<!doctype html>"));
       const hrefs = [...html.matchAll(/<a href="([^"]+)"/g)].map((m) => unescape(m[1]!));
-      assert.deepEqual(hrefs, [link, link], "the button and the raw link, nothing else");
+      // A sign-up's email adds the site's connect step after the code (NX1, 12-02); a sign-in's doesn't.
+      assert.deepEqual(hrefs, signUp ? [link, link, "https://counterparts.ai/claude-ai/#connect"] : [link, link], "the button and the raw link (and a sign-up's next step), nothing else");
       assert.match(html, new RegExp(`>${signUp ? "Finish signing up" : "Sign in to Counterparts"}</a>`));
       assert.ok(unescape(html).includes(`>${link}</a>`), "the raw link is shown as text");
       assert.match(html, /If the button doesn&#39;t work, copy this link into your browser:/);

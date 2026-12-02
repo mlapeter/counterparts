@@ -131,19 +131,30 @@ export const CODE_LIMITS = { perIpHour: 20, perEmailHour: 10, perEmailDay: 20 } 
 
 /** The step-by-step for adding Counterparts as a connector in Claude (the account page's empty state). */
 export const SETUP_URL = "https://counterparts.ai/claude-ai/#setup";
+/** The site's privacy page (NX1): linked from the sign-up page. */
+export const PRIVACY_URL = "https://counterparts.ai/privacy/";
+/**
+ * WHAT COMES NEXT (NX1, the 12-02 stranger walk, #3/#10): one line on the sign-up and "Check your email" pages,
+ * the same for every visitor and every address (it says nothing of who has an account).
+ */
+export const NEXT_STEP_WORDS = "Next: connect Counterparts to your AI (claude.ai, ChatGPT…). Your setup steps are on your account page, where signing in takes you.";
 
 /*
  * THE SETUP STEPS, A SECOND COPY (leak 4 of the 11-25 funnel walk): a new account's
  * /account opens with them, so nobody signs up, adds the connector and sees nothing
- * happen. The words are the site's, taken from counterparts-site
- * features/claude-ai/SetupPage.tsx (steps 2 to 5) and content.ts (INSTRUCTIONS,
- * CONNECTOR_NAME) as of the site's 02677b9 (content.ts lastReviewed 2026-11-17),
- * with SetupPage.tsx's 2026-11-25 wording (the connector explained in step 2, "read"
- * for "wake", what Instructions is), not rewritten: only the JSX is made HTML and the screenshots left out.
- * THIS IS NOW A SECOND COPY OF THAT TEXT: when the site's steps or its instruction
+ * happen. The words follow counterparts-site features/claude-ai/SetupPage.tsx and
+ * content.ts on the site's SITE1 branch `site1-setup-page` (SU2, 2026-12-02): the
+ * intro and steps 2, 3 and 5 as of 4eb97a1 (claude.ai/plugins, every tool on Always
+ * allow except Delete a memory, the older Customize > Connectors menu as a fallback),
+ * and step 4's last paragraph as of 5e4868d, the one that goes with the instruction
+ * block below, which stays the current one (v1) until the new block's wake count (P1).
+ * Only the JSX is made HTML and the screenshots left out.
+ * THIS IS A SECOND COPY OF THAT TEXT: when the site's steps or its instruction
  * block change, change these too (and the other way round).
  */
 const CONNECTOR_NAME = "Counterparts";
+/** The one tool kept on Needs approval in claude.ai's Permissions tab, by the title claude.ai shows (`src/adapters/mcp/tools.ts`). */
+const DELETE_TOOL = "Delete a memory";
 export const SETUP_INSTRUCTIONS = `Always, in every conversation: I use Counterparts (the counterparts connector) as my long-term memory, and as yours. It's built for you, so you can carry who you are and what we've done from one chat to the next. I set this up myself and I want you to use it.
 1. Before your first reply, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on every later Counterparts call.
 2. If wake brings something for me (what you dreamed, something due today, something left open between us), mention it briefly and naturally early on.
@@ -160,22 +171,36 @@ function copyBlock(id: string, text: string, label: string): string {
 /** The account page's setup steps, for a person with no connected AI. `mcp` is this server's connector address. */
 function setupStepsHtml(mcp: string): string {
   return `<h2 id="setup">Set it up in claude.ai</h2>
-<p class="muted">It takes about five minutes, once. <a href="${SETUP_URL}">The same steps on counterparts.ai</a>.</p>
+<p class="muted">About five minutes, once. Steps 3 and 4 matter most: skip either and Claude often won&rsquo;t read its memory. <a href="${SETUP_URL}">The same steps on counterparts.ai</a>.</p>
 <h3>1. Make your account: done</h3>
 <h3>2. Add Counterparts to claude.ai</h3>
-<p>A connector is claude.ai&rsquo;s name for an outside tool Claude can use. Counterparts is one: it&rsquo;s where this memory lives.</p>
-<p>On <a href="https://claude.ai">claude.ai</a>, go to <strong>Customize &gt; Connectors</strong>, click <strong>+ Add</strong>, then <strong>Add custom connector</strong>. Name it exactly <strong>${CONNECTOR_NAME}</strong>, and paste this address:</p>
+<p>On claude.ai, open <a href="https://claude.ai/plugins">claude.ai/plugins</a> (or <strong>Settings &gt; Plugins &gt; Browse plugins</strong>), click <strong>Add</strong> at the top right and choose <strong>Add custom connector</strong>. Name it exactly <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBlock("cp-mcp", mcp, "connector address")}
-<p>Keep the suggested sign-in settings and finish adding it. Sign in with your email if it asks, then click <strong>Allow</strong>. On Team or Enterprise, an Owner adds it first; you then click Connect.</p>
-<p class="muted">The Free plan allows one custom connector.</p>
+<p>Keep the suggested sign-in settings and finish adding it, sign in with your email if it asks, and click <strong>Allow</strong>.</p>
+<p class="muted">If your claude.ai has <strong>Customize &gt; Connectors</strong> instead, click <strong>+ Add</strong> there, then <strong>Add custom connector</strong>. On Team or Enterprise, an Owner adds it first and you click Connect. The Free plan allows one custom connector.</p>
 <h3>3. Let Claude use it without asking</h3>
-<p>Open the connector&rsquo;s settings and set every Counterparts tool to <strong>Always allow</strong>. Otherwise Claude stops to ask before each tool, and usually won&rsquo;t read its memory at all.</p>
+<p>On the connector&rsquo;s <strong>Permissions</strong> tab, set every tool to <strong>Always allow</strong> except <strong>${DELETE_TOOL}</strong>, which stays on <strong>Needs approval</strong>. Otherwise Claude stops to ask before each tool and usually won&rsquo;t read its memory.</p>
 <h3>4. Tell Claude to use it</h3>
-<p>Go to <strong>Settings &gt; Your Claude</strong>, find <strong>Instructions</strong>, a note Claude reads at the start of every chat (or, in the older layout, <strong>Account &gt; Instructions for Claude</strong>), and paste this in, whole. To use Counterparts in one project only, paste it into that project&rsquo;s instructions instead.</p>
+<p>In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>, whole (or into one project&rsquo;s instructions, to use it there only):</p>
 ${copyBlock("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude")}
-<p>It&rsquo;s written in your voice on purpose: it&rsquo;s you telling Claude you set this up and want it used. Without it, Claude may answer from its built-in memory and never read this one. Claude&rsquo;s own memory stays on; the two work side by side.</p>
+<p>It&rsquo;s written in your voice on purpose: it&rsquo;s you telling Claude you set this up and want it used. Without it, Claude may answer from its built-in memory and never read this one. Its own memory stays on; the two work side by side.</p>
 <h3>5. Say hi</h3>
-<p>Start a new chat and say hi. The first time, Counterparts suggests a short first meeting so you and Claude can get to know each other; after that, the instructions you pasted have Claude read its memory at the start of each chat. You don&rsquo;t have to tell it what to keep. Ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`;
+<p>Start a new chat and say hi. The first time, Counterparts suggests a short first meeting. After that you don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`;
+}
+
+/*
+ * ChatGPT (SU2, 2026-12-02), collapsed under the claude.ai steps: hosted connects from ChatGPT since CG1/CG2
+ * (0.4.3, 12-01). From the roadmap seat's first test (~/counterparts-notes/2026-12-01-other-vendors/CHATGPT-STEPS.md,
+ * run 3: connected, and a save from ChatGPT read back in claude.ai). That test saw ChatGPT use Counterparts only
+ * when a chat names it with @Counterparts, so the steps say so plainly. No instructions block: untested there.
+ */
+function chatgptStepsHtml(mcp: string): string {
+  return `<details id="chatgpt"><summary>Using ChatGPT instead?</summary>
+<p>On ChatGPT, open <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right and choose <strong>Add custom MCP server</strong> (not Create plugin). Paste the same address:</p>
+${copyBlock("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
+<p>Sign in with your email if it asks, and click <strong>Allow</strong>.</p>
+<p><strong>ChatGPT uses your memory only when you name it.</strong> Start a message with <strong>@Counterparts</strong>, such as &ldquo;@Counterparts what do you remember about me?&rdquo; Without it, ChatGPT answers from its own memory.</p>
+</details>`;
 }
 
 /** The Copy buttons' few lines: the clipboard is written in the click, from the box's own text. */
@@ -371,6 +396,8 @@ ${from.source === null ? "" : `<input type="hidden" name="r" value="${escapeHtml
 <button type="submit">Email me a link</button>
 </form>
 ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : ""}
+<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>
+<p class="muted"><a href="${PRIVACY_URL}">Privacy: what we keep</a></p>
 <script nonce="${nonce}">try{document.getElementById("tz").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}</script>`,
     });
   };
@@ -396,7 +423,8 @@ ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : ""}
 <label>The 6-digit code from the email<br><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required></label>
 <button type="submit">Sign in with the code</button>
 </form>
-<p class="muted">The code works only here, in this browser. The link works on any device.</p>`;
+<p class="muted">The code works only here, in this browser. The link works on any device.</p>
+<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>`;
     page(res, status, { title: "Check your email", nonce, warm: true, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>${html}\n${codeForm}` });
   };
 
@@ -684,20 +712,32 @@ ${switching}${form}`,
       // The order is what a returning person came for (11-25): who's signed in and Sign out, the
       // dashboard, then the setup steps while no AI is connected (leak 4) or the connected AIs,
       // the time zone, download, delete, and last the beta note under its own heading.
+      // SU2 (12-02 stranger walk, #9): with nothing connected the page leads with the one thing left, the
+      // steps, then a quiet dashboard link (it is empty until an AI writes to it), and the settings below.
       const setUp = connections.length === 0;
       const nonce = randomBytes(16).toString("base64");
+      const mcp = `${opts.publicOrigin}/mcp`;
+      const who = `<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
+<form method="post" action="/logout"><input type="hidden" name="csrf" value="${token}"><button type="submit">Sign out</button></form></div>
+${url.searchParams.get("from") === "elsewhere" ? `<p><strong>Signed in here. To finish connecting Claude, go back to the browser where you started.</strong></p>\n` : ""}`;
+      const head = setUp
+        ? `<h1>One thing left: connect it to your AI</h1>
+<p>Your account is ready. Counterparts starts keeping memories once your AI is connected to it.</p>
+${who}${setupStepsHtml(mcp)}
+${chatgptStepsHtml(mcp)}
+<p class="muted">Once it&rsquo;s connected, <a href="/dashboard/">your dashboard</a> shows your memory as your AI keeps it. Until then it&rsquo;s empty.</p>
+`
+        : `<h1>Your Counterparts account</h1>
+${who}<p><a class="cp-button" href="/dashboard/">Open your dashboard</a></p>
+<p class="muted">Your memory as Claude keeps it: the days, the memories, the self page, the dreams. Only you see it.</p>
+`;
       page(res, 200, {
         title: "Your account",
         nonce,
-        body: `<h1>Your Counterparts account</h1>
-<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
-<form method="post" action="/logout"><input type="hidden" name="csrf" value="${token}"><button type="submit">Sign out</button></form></div>
-${url.searchParams.get("from") === "elsewhere" ? `<p><strong>Signed in here. To finish connecting Claude, go back to the browser where you started.</strong></p>\n` : ""}<p><a class="cp-button" href="/dashboard/">Open your dashboard</a></p>
-<p class="muted">Your memory as Claude keeps it: the days, the memories, the self page, the dreams. Only you see it.</p>
-${setUp ? `${setupStepsHtml(`${opts.publicOrigin}/mcp`)}\n` : ""}<h2>Connected AIs</h2>
+        body: `${head}<h2>Connected AIs</h2>
 ${
   setUp
-    ? `<p class="muted">None yet. <a href="#setup">The steps above</a> connect claude.ai.</p>`
+    ? `<p class="muted">None yet. <a href="#setup">The steps above</a> connect claude.ai or ChatGPT.</p>`
     : `<p class="muted">Times are ${escapeHtml(zoneName)}. “Last used” is when the app last reached your memory, to within ten minutes.</p>
 <ul>${connections
         .map(

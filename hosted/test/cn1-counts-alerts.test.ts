@@ -123,8 +123,10 @@ describe("SA1: where a sign-up came from", () => {
     assert.equal(res.status, 303);
     const person = r.app.accounts.person(await personOf(r, "from-reddit@example.com"))!;
     assert.deepEqual(r.app.accounts.attributionOf(person.id), { source: "reddit", referrer: "https://www.reddit.com", landing: "/claude-ai/" });
-    // The emailed link carries no source: the fields ride the link's row, not its URL.
-    assert.doesNotMatch(r.mail.sent.at(-1)!.text, /reddit|claude-ai/);
+    // The emailed link carries no source: the fields ride the link's row, not its URL. (The email's own
+    // next-step link to counterparts.ai/claude-ai/#connect, NX1, is the same for every sign-up.)
+    assert.doesNotMatch(/https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0], /reddit|claude-ai/);
+    assert.doesNotMatch(r.mail.sent.at(-1)!.text, /reddit/);
     // A member signing in again through a tagged link changes nothing.
     await signUpFrom(r, new Browser(r.origin), "from-reddit@example.com", "r=other&land=/other/");
     assert.equal(r.app.accounts.attributionOf(person.id).source, "reddit");

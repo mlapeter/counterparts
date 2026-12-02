@@ -120,6 +120,11 @@ ${footer}
 `;
 }
 
+/** The site's "Add the connector" step, exactly as the site seat gave it (NX1, 12-02): the sign-up email's next step. */
+export const CONNECT_URL = "https://counterparts.ai/claude-ai/#connect";
+/** What comes next, said in a sign-up's email only (NX1): a returning person's sign-in is not told to connect again. */
+const NEXT_WORDS = "Next: connect Counterparts to your AI (claude.ai, ChatGPT…). Your setup steps are on your account page once you're in, and here:";
+
 /**
  * The sign-in (or sign-up) email: the same link, code and expiry as its plain
  * text, with the link as a button and again as a raw link to copy.
@@ -127,7 +132,7 @@ ${footer}
 export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string }): { subject: string; text: string; html: string } {
   const { signUp, link, code, minutes } = opts;
   const subject = signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link";
-  const text = `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it:\n\n${link}\n\nOr type this code on the page where you asked, in that same browser: ${code}\n\nIf you didn't ask, ignore this email: nobody can sign in without it. Don't give this code or link to anyone, a person or an AI.\n`;
+  const text = `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it:\n\n${link}\n\nOr type this code on the page where you asked, in that same browser: ${code}\n\n${signUp ? `${NEXT_WORDS} ${CONNECT_URL}\n\n` : ""}If you didn't ask, ignore this email: nobody can sign in without it. Don't give this code or link to anyone, a person or an AI.\n`;
   const html = layout({
     preheader: `Your link works once, for ${minutes} minutes, on the device that opens it.`,
     label: signUp ? "Sign up" : "Sign in",
@@ -135,7 +140,7 @@ export function signInMail(opts: { readonly signUp: boolean; readonly link: stri
     body: [esc(`Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it.`)],
     button: { text: signUp ? "Finish signing up" : "Sign in to Counterparts", href: link },
     aside: `${esc("If the button doesn't work, copy this link into your browser:")}<br>${rawLink(link)}`,
-    after: [esc("Or type this code on the page where you asked, in that same browser:"), exact(code)],
+    after: [esc("Or type this code on the page where you asked, in that same browser:"), exact(code), ...(signUp ? [`${esc(NEXT_WORDS)} ${a(CONNECT_URL, CONNECT_URL)}`] : [])],
     footer: [esc("If you didn't ask, ignore this email: nobody can sign in without it. Don't give this code or link to anyone, a person or an AI.")],
   });
   return { subject, text, html };
