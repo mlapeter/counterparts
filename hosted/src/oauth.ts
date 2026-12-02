@@ -22,6 +22,7 @@
  */
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import * as querystring from "node:querystring";
 
 import Provider, { errors } from "oidc-provider";
 import type { Configuration, KoaContextWithOIDC } from "oidc-provider";
@@ -29,6 +30,7 @@ import type { Configuration, KoaContextWithOIDC } from "oidc-provider";
 import type { Accounts } from "./accounts.js";
 import { cimdFetch } from "./egress.js";
 import type { CimdFetch } from "./egress.js";
+import { QUOTA_CONTACT } from "./limits.js";
 import { OidcStore } from "./oauth-adapter.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { resourceMetadataUrl, resourceUrl } from "./server.js";
@@ -208,8 +210,9 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   const RESOURCE = resourceUrl(origin);
   const { accounts, pages } = opts;
 
-  // Signing keys: no ID tokens are issued (no `openid` scope) and access tokens
-  // are opaque, but the library wants a key set. A fresh EC key per process,
+  // Signing keys: no ID tokens are issued (`openid` is never granted: a client
+  // that asks for it, as ChatGPT does, has it recorded as declined at Allow, CG2)
+  // and access tokens are opaque, but the library wants a key set. A fresh EC key per process,
   // generated at start; nothing persisted is signed with it.
   const jwk = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" });
 
@@ -407,6 +410,14 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       page(res, 400, { title: "Start again", body: `<h1>Start again</h1><p>This sign-in doesn't match. Start connecting again from the app.</p>` });
       return;
     }
+    // Allow was already pressed in this sign-in (the library carries it as `lastSubmission`) and the
+    // library still wants consent: another Allow page would only loop (the 0.4.3 ChatGPT loop, CG2).
+    // Say so plainly instead, and end it.
+    if (details.prompt.name === "consent" && details.lastSubmission?.consent !== undefined) {
+      const why = details.prompt.reasons.join(", ");
+      page(res, 400, { title: "Can't connect", body: `<h1>That app can't connect yet</h1><p>It asked for access this server doesn't offer, so pressing Allow can't finish the sign-in${why.length > 0 ? ` (${escapeHtml(why)})` : ""}.</p><p>If you'd like it to work, tell us which app it was at ${escapeHtml(QUOTA_CONTACT)}.</p>` });
+      return;
+    }
     const browser = pages.browserOf(req, res);
     const personId = pages.personOf(req);
     if (personId === null) {
@@ -462,13 +473,75 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     for (const r of resources.length === 0 ? [RESOURCE] : resources) grant.addResourceScope(r, SCOPE);
     // `memory` asked for as a plain scope too (it is in `scopes`): granted as
     // such, and nothing else — no other scope exists to grant.
-    if (String(params["scope"] ?? "").split(" ").includes(SCOPE)) grant.addOIDCScope(SCOPE);
+    const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
+    if (requested.includes(SCOPE)) grant.addOIDCScope(SCOPE);
+    // Every other scope asked for is recorded as DECLINED (CG2, 2026-12-01). ChatGPT asks for
+    // `openid memory`; the library counts `openid` as an OIDC scope (its default `claims.openid`
+    // survives our `claims: {}`), and a requested OIDC scope the grant never "encountered", granted
+    // or declined, is `op_scopes_missing`: the resume asked for consent again, a fresh Allow page,
+    // forever. Declined, it is encountered, so consent is met; the code carries only what was
+    // granted (`memory`), and with no `openid` in it no ID token is issued at the token endpoint.
+    // Declining never widens: nothing here is granted that wasn't `memory`.
+    const declined = requested.filter((s) => s !== SCOPE);
+    if (declined.length > 0) grant.rejectOIDCScope(declined.join(" "));
     const grantId = await grant.save();
     accounts.audit(personId, null, "oauth.allowed", client.clientId.slice(0, 120));
     await provider.interactionFinished(req, res, { login: { accountId: personId }, consent: { grantId } }, { mergeWithLastSubmission: false });
   };
 
   // ── routes ────────────────────────────────────────────────────────────────
+
+  /**
+   * A REFRESH NAMING MORE THAN IT HOLDS IS NARROWED, NOT REFUSED (CG2, 2026-12-01). ChatGPT asks
+   * for `openid memory` and is granted `memory`; were it to refresh with `scope=openid memory`,
+   * the library would answer `invalid_scope` (`refresh_token.js`: any scope beyond the refresh
+   * token's), an hour after connecting. So a refresh whose one `scope` names `memory` among others
+   * goes on as `scope=memory`. The library still checks that against the refresh token, so this
+   * never widens. A refresh that names `memory` not at all is left as it is, and refused as before:
+   * narrowing it to `memory` would hand out a scope it didn't ask for.
+   *
+   * The library has no hook before that check, so the body is read here (the library's own limit,
+   * 56 KiB) and handed on as `req.body`, which it reads when the stream is spent
+   * (`shared/selective_body.js`; it logs a one-time notice). Anything not a form is left unread.
+   * False: a body too large to read.
+   */
+  const TOKEN_BODY_LIMIT = 56 * 1024;
+  const narrowRefreshScope = async (req: IncomingMessage): Promise<boolean> => {
+    const type = req.headers["content-type"];
+    if (typeof type !== "string" || !/^application\/x-www-form-urlencoded\s*(;|$)/i.test(type)) return true;
+    // Events, not `for await`: leaving that loop early destroys the request, and under bun the
+    // answer is then lost. Past the limit, the rest is drained unread and the caller answers 400.
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const fits = await new Promise<boolean>((done) => {
+      const onData = (chunk: Buffer): void => {
+        size += chunk.length;
+        if (size <= TOKEN_BODY_LIMIT) {
+          chunks.push(chunk);
+          return;
+        }
+        req.off("data", onData);
+        req.resume();
+        done(false);
+      };
+      req.on("data", onData);
+      req.once("end", () => done(size <= TOKEN_BODY_LIMIT));
+      req.once("error", () => done(false));
+    });
+    if (!fits) return false;
+    let body = Buffer.concat(chunks).toString("utf8");
+    const form = querystring.parse(body);
+    const scope = form["scope"];
+    if (form["grant_type"] === "refresh_token" && typeof scope === "string") {
+      const asked = scope.split(" ").filter((s) => s.length > 0);
+      if (asked.includes(SCOPE) && asked.some((s) => s !== SCOPE)) {
+        form["scope"] = SCOPE;
+        body = querystring.stringify(form);
+      }
+    }
+    (req as IncomingMessage & { body?: string }).body = body;
+    return true;
+  };
 
   const route: Route = async (req, res, url) => {
     const p = url.pathname;
@@ -498,6 +571,11 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       if ((req.method === "POST" && ((p === "/oauth/register" && !registerLimit.take(ip)) || (p === "/oauth/token" && !tokenLimit.take(ip)))) || (starts && !authorizeLimit.take(ip))) {
         req.resume();
         limited(res);
+        return true;
+      }
+      if (req.method === "POST" && p === "/oauth/token" && !(await narrowRefreshScope(req))) {
+        res.writeHead(400, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ error: "invalid_request", error_description: "failed to parse the request body" }));
         return true;
       }
       await toProvider(req, res);
