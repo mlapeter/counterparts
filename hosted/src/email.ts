@@ -129,7 +129,7 @@ export function signInMail(opts: { readonly signUp: boolean; readonly link: stri
   const subject = signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link";
   const text = `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it:\n\n${link}\n\nOr type this code on the page where you asked, in that same browser: ${code}\n\nIf you didn't ask, ignore this email: nobody can sign in without it. Don't give this code or link to anyone, a person or an AI.\n`;
   const html = layout({
-    preheader: `Your link works once, for ${minutes} minutes. Or type the code ${code}.`,
+    preheader: `Your link works once, for ${minutes} minutes, on the device that opens it.`,
     label: signUp ? "Sign up" : "Sign in",
     title: signUp ? "Finish signing up" : "Your sign-in link",
     body: [esc(`Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it.`)],
