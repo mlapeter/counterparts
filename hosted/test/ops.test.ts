@@ -42,7 +42,7 @@ import { recoverKeys } from "../src/keyops.js";
 import { controlAside, controlAsideAtStart, eventLine, newBucketValue, overrideGuard, prepareVolume, restoreCommand, startOverCommand, storeTag, uploadsLine } from "../src/main.js";
 import { RESTORED_MARKER, tenantDir } from "../src/tenants.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
-import { MAIN, RECOVERY, freePort, pressLink, rpc, s3StandIn as sharedS3StandIn, spawnServe, tempRoot, testRecovery, tool } from "./helpers.js";
+import { followRefresh, MAIN, RECOVERY, freePort, pressLink, rpc, s3StandIn as sharedS3StandIn, spawnServe, tempRoot, testRecovery, tool } from "./helpers.js";
 import type { S3StandIn, Stored } from "./helpers.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -147,7 +147,7 @@ async function connect(r: Rig, email: string): Promise<{ access: string; storeId
     await pressLink(browser, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0]);
     res = await browser.go(allowPath);
   }
-  res = await browser.form(allowPath, { csrf: csrfOf(await res.text()), decision: "allow" });
+  res = await followRefresh(browser, await browser.form(allowPath, { csrf: csrfOf(await res.text()), decision: "allow" }));
   let loc = new URL(res.headers.get("location")!, r.origin);
   for (let i = 0; i < 5 && res.status === 303 && loc.origin !== "https://claude.ai"; i++) {
     res = await browser.go(loc.toString());

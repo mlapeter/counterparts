@@ -181,6 +181,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - CIMD is an experiment in this version (`ack: "draft-02"`), so every upgrade is a test run and a changelog read.
     - `token_endpoint_auth_methods_supported` is exactly `["none"]`. Together with
       `client_id_metadata_document_supported: true`, that is what makes claude.ai choose CIMD.
+    - **Every registered client is public, with no scope of its own** (GM1, 2026-12-02). Before the library reads
+      a JSON registration, its `scope` is dropped and its `token_endpoint_auth_method` set to `none`, whatever was
+      asked (`client_secret_basic`, `client_secret_post`, or nothing): it answers 201 with `none`, no secret, no
+      scope. What a client gets is settled at Allow (`memory`). At the token and revocation endpoints a `Basic <id>:<anything>`
+      header is read as that client's id alone (moved to the body, the header dropped) when the body names no
+      other id; no client here has a secret to check. Everything else registration refused, it still refuses.
 17. **A token is for `/mcp` and nothing else.** Another resource is `invalid_target` at authorize. `authenticate`
     checks:
     - expiry;
@@ -196,8 +202,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 19. **The Allow page**:
     - requires our own signed-in person;
     - belongs to the browser that started the authorization (the library's interaction cookie);
-    - is CSRF-bound, with `frame-ancestors 'none'`, and its `form-action` allows only us and the app's own return
-      origin;
+    - is CSRF-bound, with `frame-ancestors 'none'` and `form-action 'self'`: every answer to it (Allow, Deny, no
+      `memory`, the loop guard) is our own 200 page whose meta refresh goes to the library's resume, never a
+      redirect, so a redirect URI that bounces on to another origin (Google's relay, GM1 2026-12-02) isn't blocked;
     - names the app by where it really is: a CIMD client by its URL's host, a registered one by its return host
       FIRST, with its self-declared name after as a quoted claim. Only a loopback http return is "an app on this
       computer".
@@ -205,9 +212,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       same person as the library's own session. A sign-out of ours brings the page, and the login, back.
     - **Allow grants `memory` and nothing else; any other scope asked for is recorded as declined** (CG2,
       2026-12-01). ChatGPT asks for `openid memory`: `openid` is never granted, so no ID token is issued and its
-      token response says `scope: memory`. A refresh naming `memory` among other scopes is narrowed to `memory`; one
-      naming no `memory` is `invalid_scope`. A request that doesn't ask for `memory` (`openid` alone, or no scope)
-      gets `access_denied` at Allow, and no grant or `oauth.allowed` row is saved. Only scopes the library could
+      token response says `scope: memory`. A GET authorize naming no `memory` and nothing but `DECLINABLE`
+      scopes (`openid profile email`, Gemini's), or no scope at all, has `memory` added before the library sees
+      it (GM1, 2026-12-02): the Allow page still asks, and only `memory` is granted. A refresh naming `memory`
+      among other scopes, or only `DECLINABLE` ones, or an empty `scope`, is narrowed to `memory` (never wider:
+      the library checks it against the refresh token); one naming anything else and no `memory` is
+      `invalid_scope`. A request that still doesn't ask for `memory` (`admin`, `openid admin`, or a sign-in
+      pushed by PAR) gets `access_denied` at Allow, and no grant or `oauth.allowed` row is saved. Only scopes the library could
       count (`DECLINABLE` in `oauth.ts`) are recorded as declined; anything else named is not stored. If the library
       still wants consent after Allow, the sign-in ends with `access_denied` back to the app and the grant that
       Allow made is removed (that one only: the person's other grants stay), never a second Allow page. The

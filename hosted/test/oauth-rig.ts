@@ -15,7 +15,7 @@ import * as oauth from "oauth4webapi";
 import { createApp } from "../src/app.js";
 import type { App, AppOptions } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
-import { freePort, pressLink, rpc } from "./helpers.js";
+import { followRefresh, freePort, pressLink, rpc } from "./helpers.js";
 
 export const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 export const insecure = { [oauth.allowInsecureRequests]: true } as const;
@@ -184,7 +184,7 @@ export async function connect(r: Rig, opts: ConnectOptions = {}): Promise<Connec
   }
   assert.equal(res.status, 200);
   const html = await res.text();
-  res = await browser.form(allowPath, { csrf: csrfOf(html), decision: "allow" });
+  res = await followRefresh(browser, await browser.form(allowPath, { csrf: csrfOf(html), decision: "allow" }));
   const back = new URL(redirectUri);
   for (let i = 0; i < 5 && res.status === 303; i++) {
     loc = new URL(res.headers.get("location")!, r.origin);

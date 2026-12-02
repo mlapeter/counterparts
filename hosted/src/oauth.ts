@@ -435,6 +435,28 @@ export function createOAuth(opts: OAuthOptions): OAuth {
 
   // ── the Allow page ────────────────────────────────────────────────────────
 
+  /**
+   * END A SIGN-IN WITH A PAGE, NOT A REDIRECT (GM1, 2026-12-02). The library's `interactionFinished`
+   * answers the Allow POST with a 303 to the resume, which 303s on to the app's redirect URI. Chrome
+   * holds a form's whole redirect chain to the page's CSP `form-action`, so that had to name the
+   * app's origin, and an app whose redirect URI bounces on to another origin was blocked: Gemini's
+   * relay (`oauth-redirect.googleusercontent.com`) does, and Gemini never got its code (Google's
+   * forum, 177327). Here the result is saved with `interactionResult` and the POST answers 200 with a
+   * meta refresh to the resume (`<origin>/oauth/authorize/<uid>`): a fresh navigation, not part of the
+   * form's, so `form-action` is `'self'` and nothing past it is checked. The resume cookie is the
+   * library's, scoped to that path and same-site, so the refresh carries it. Every way a sign-in
+   * ends goes through here: Allow, Deny, no `memory`, and the loop guard. The link is the fallback
+   * for a browser that ignores the refresh; neither carries a code, a state or the app's URL.
+   */
+  const handBack = async (req: IncomingMessage, res: ServerResponse, result: Parameters<Provider["interactionResult"]>[2]): Promise<void> => {
+    const to = await provider.interactionResult(req, res, result, { mergeWithLastSubmission: false });
+    page(res, 200, {
+      title: "Back to the app",
+      head: `<meta http-equiv="refresh" content="0;url=${escapeHtml(to)}">`,
+      body: `<h1>Going back to the app</h1><p>If nothing happens, <a href="${escapeHtml(to)}">continue</a>.</p>`,
+    });
+  };
+
   const allowPage = async (req: IncomingMessage, res: ServerResponse, uid: string): Promise<void> => {
     pin(req);
     let details: Awaited<ReturnType<Provider["interactionDetails"]>>;
@@ -467,7 +489,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       // Beside the `oauth.allowed` row the first Allow wrote: that sign-in didn't finish.
       if (accountId !== undefined) accounts.audit(accountId, null, "oauth.failed", String((details.params as Record<string, unknown>)["client_id"] ?? "").slice(0, 120));
       try {
-        await provider.interactionFinished(req, res, { error: "access_denied", error_description: STUCK_DESCRIPTION }, { mergeWithLastSubmission: false });
+        await handBack(req, res, { error: "access_denied", error_description: STUCK_DESCRIPTION });
       } catch {
         page(res, 400, { title: "Can't connect", body: `<h1>That app couldn't connect</h1><p>Pressing Allow didn't finish the sign-in. Start connecting again from the app.</p><p>If it keeps happening, tell us which app it was at ${escapeHtml(QUOTA_CONTACT)}.</p>` });
       }
@@ -488,17 +510,10 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     }
     const redirectUri = String(params["redirect_uri"] ?? "");
     const label = clientLabel(client.clientId, client.redirectUris ?? [], client.clientName);
-    let formAction = "'self'";
-    try {
-      const back = new URL(redirectUri);
-      if (back.protocol === "https:" || back.protocol === "http:") formAction = `'self' ${back.origin}`;
-    } catch {
-      /* the library validated it; nothing to add */
-    }
     if (req.method === "GET") {
+      // `form-action 'self'` (page()'s default): the answer to the form is our own page (`handBack`), never a redirect to the app.
       page(res, 200, {
         title: "Allow access",
-        formAction,
         body: `<h1>Connect ${escapeHtml(label)} to your memory?</h1>
 <p><strong>${escapeHtml(label)}</strong> is asking to <strong>read and add to your Counterparts memory</strong>, as you.</p>
 <p class="muted">It will send you back to ${escapeHtml(returnsTo(redirectUri))}. You can disconnect it any time from your account page.</p>
@@ -519,16 +534,18 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     }
     if (form.get("decision") !== "allow") {
       accounts.audit(personId, null, "oauth.denied", null);
-      await provider.interactionFinished(req, res, { error: "access_denied", error_description: "the person declined" }, { mergeWithLastSubmission: false });
+      await handBack(req, res, { error: "access_denied", error_description: "the person declined" });
       return;
     }
-    // A request that doesn't ask for `memory` (`openid` alone, or no scope at all) can't be given
-    // anything: end it with `access_denied` before a grant is made, so nothing shows as connected
-    // on the account page and a retry adds nothing (the library would refuse it after a saved
-    // grant anyway: "no scope was granted").
+    // A request that still doesn't ask for `memory` can't be given anything: end it with
+    // `access_denied` before a grant is made, so nothing shows as connected on the account page and a
+    // retry adds nothing (the library would refuse it after a saved grant anyway: "no scope was
+    // granted"). Since GM1 a GET authorize naming only OIDC scopes, or none, already asks for
+    // `memory` (`askForMemory`), so this is what names something else (`admin`, `openid admin`), or
+    // a sign-in pushed by PAR (POST to authorize is not served: the library's enableHttpPostMethods is off).
     const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
     if (!requested.includes(SCOPE)) {
-      await provider.interactionFinished(req, res, { error: "access_denied", error_description: `this server offers only ${SCOPE}` }, { mergeWithLastSubmission: false });
+      await handBack(req, res, { error: "access_denied", error_description: `this server offers only ${SCOPE}` });
       return;
     }
     const grant = new provider.Grant({ accountId: personId, clientId: client.clientId });
@@ -551,7 +568,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     if (declined.length > 0) grant.rejectOIDCScope(declined.join(" "));
     const grantId = await grant.save();
     accounts.audit(personId, null, "oauth.allowed", client.clientId.slice(0, 120));
-    await provider.interactionFinished(req, res, { login: { accountId: personId }, consent: { grantId } }, { mergeWithLastSubmission: false });
+    await handBack(req, res, { login: { accountId: personId }, consent: { grantId } });
   };
 
   // ── routes ────────────────────────────────────────────────────────────────
@@ -562,8 +579,10 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    * the library would answer `invalid_scope` (`refresh_token.js`: any scope beyond the refresh
    * token's), an hour after connecting. So a refresh whose one `scope` names `memory` among others
    * goes on as `scope=memory`. The library still checks that against the refresh token, so this
-   * never widens. A refresh that names `memory` not at all is left as it is, and refused as before:
-   * narrowing it to `memory` would hand out a scope it didn't ask for.
+   * never widens. Since GM1 (2026-12-02) a refresh naming only scopes Allow declines (`openid profile
+   * email`), or an empty `scope`, goes on as `scope=memory` too: the same rule as `askForMemory` at
+   * authorize, where such a request was already given `memory`. A refresh naming something else and
+   * no `memory` (`admin profile`) is left as it is, and refused as before.
    *
    * The library has no hook before that check, so the body is read here (the library's own limit,
    * 56 KiB) and handed on as `req.body`, which it reads when the stream is spent
@@ -571,19 +590,25 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    * other than UTF-8, is left unread for the library's own reader. False: a body over the limit (declared
    * or read), or one that failed to arrive; the caller answers 400 as the library would.
    */
-  const TOKEN_BODY_LIMIT = 56 * 1024;
-  const narrowRefreshScope = async (req: IncomingMessage): Promise<boolean> => {
-    const type = req.headers["content-type"];
-    if (typeof type !== "string" || !/^application\/x-www-form-urlencoded\s*(;|$)/i.test(type)) return true;
+  const BODY_LIMIT = 56 * 1024;
+  /**
+   * Read a body of the media type `type` matches, for the library to read after us as `req.body`.
+   * `undefined`: not ours to read (another type, or a charset other than UTF-8: the library's own
+   * reader decodes it, as before). `null`: over the library's limit (declared or read) or failed to
+   * arrive; the caller answers 400 as the library would, and closes the connection.
+   */
+  const readBody = async (req: IncomingMessage, type: RegExp): Promise<string | null | undefined> => {
+    const given = req.headers["content-type"];
+    if (typeof given !== "string" || !type.test(given)) return undefined;
     // Only a body the library would read as UTF-8 too (no charset, or utf-8): any other charset is
     // left to the library's own reader, which decodes it, as before.
-    const charset = /;\s*charset\s*=\s*"?([^";\s]+)"?/i.exec(type)?.[1]?.toLowerCase();
-    if (charset !== undefined && charset !== "utf-8" && charset !== "utf8") return true;
+    const charset = /;\s*charset\s*=\s*"?([^";\s]+)"?/i.exec(given)?.[1]?.toLowerCase();
+    if (charset !== undefined && charset !== "utf-8" && charset !== "utf8") return undefined;
     // A declared length over the limit is refused before reading, as the library does.
     const declared = req.headers["content-length"];
-    if (declared !== undefined && Number(declared) > TOKEN_BODY_LIMIT) {
+    if (declared !== undefined && Number(declared) > BODY_LIMIT) {
       req.resume();
-      return false;
+      return null;
     }
     // Events, not `for await`: leaving that loop early destroys the request, and under bun the
     // answer is then lost. Past the limit the caller answers 400 at once; the rest is still read
@@ -593,29 +618,135 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     const fits = await new Promise<boolean>((done) => {
       const onData = (chunk: Buffer): void => {
         size += chunk.length;
-        if (size <= TOKEN_BODY_LIMIT) chunks.push(chunk);
+        if (size <= BODY_LIMIT) chunks.push(chunk);
         else done(false);
       };
       req.on("data", onData);
-      req.once("end", () => done(size <= TOKEN_BODY_LIMIT));
+      req.once("end", () => done(size <= BODY_LIMIT));
       req.once("error", () => done(false));
       // An aborted request may never end (under bun): settle on its close too. After an end,
       // the promise is already settled and this does nothing.
       req.once("close", () => done(false));
     });
-    if (!fits) return false;
-    let body = Buffer.concat(chunks).toString("utf8");
+    return fits ? Buffer.concat(chunks).toString("utf8") : null;
+  };
+
+  /** False: a body the library would refuse unread (see `readBody`). */
+  const narrowRefreshScope = async (req: IncomingMessage): Promise<boolean> => preReadClientForm(req, true);
+
+  /**
+   * The form pre-read shared by the token and revocation endpoints: on a token request (`refresh`
+   * true) the refresh narrowing above; on both, a Basic header read as the client id (below). False:
+   * a body the library would refuse unread (see `readBody`).
+   */
+  const preReadClientForm = async (req: IncomingMessage, refresh: boolean): Promise<boolean> => {
+    const read = await readBody(req, /^application\/x-www-form-urlencoded\s*(;|$)/i);
+    if (read === undefined) return true;
+    if (read === null) return false;
+    let body = read;
     const form = querystring.parse(body);
     const scope = form["scope"];
-    if (form["grant_type"] === "refresh_token" && typeof scope === "string") {
+    if (refresh && form["grant_type"] === "refresh_token" && typeof scope === "string") {
       const asked = scope.split(" ").filter((s) => s.length > 0);
-      if (asked.includes(SCOPE) && asked.some((s) => s !== SCOPE)) {
+      // `memory` among others, or (GM1) only scopes Allow declines, or an empty `scope`: the same
+      // rule as `askForMemory` at authorize, so a client that asked for `openid profile email` and
+      // was given `memory` can refresh with what it first asked. Never wider: the library checks
+      // `memory` against the refresh token's own scope.
+      const narrowable = asked.includes(SCOPE) || asked.every((s) => DECLINABLE.has(s));
+      if (narrowable && !(asked.length === 1 && asked[0] === SCOPE)) {
         form["scope"] = SCOPE;
         body = querystring.stringify(form);
       }
     }
+    // BASIC CREDENTIALS NAME A PUBLIC CLIENT (GM1, 2026-12-02). Registration now answers every
+    // client `none` with no secret (`lenientRegistration`), so one that asked for
+    // `client_secret_basic` and kept to it sends `Authorization: Basic <id>:` with an empty or
+    // made-up secret; the library refused that (400, or 401 "client authentication failed") while it
+    // takes the same client's id in the body with any `client_secret` beside it, unread. No client
+    // here has a secret to check, so a Basic header is read as the client id alone: moved to the body
+    // when the body names none or the same id, and the header dropped. A Basic id that differs from
+    // the body's is left for the library to refuse. PKCE still binds the code, and a refresh token
+    // still belongs to its client. Phone's token endpoint does the same. Revocation too (review of
+    // #906): a Basic `<id>:` revoke was a 400 and the token went on refreshing.
+    const basic = /^Basic\s+(\S+)\s*$/i.exec(String(req.headers["authorization"] ?? ""));
+    if (basic !== null) {
+      const decoded = Buffer.from(basic[1]!, "base64").toString("utf8");
+      const colon = decoded.indexOf(":");
+      let id = colon === -1 ? decoded : decoded.slice(0, colon);
+      try {
+        id = decodeURIComponent(id.replace(/\+/g, " "));
+      } catch {
+        /* not form-encoded: taken as it is */
+      }
+      const named = form["client_id"];
+      if (id.length > 0 && (named === undefined || named === id)) {
+        form["client_id"] = id;
+        body = querystring.stringify(form);
+        delete req.headers["authorization"];
+      }
+    }
     (req as IncomingMessage & { body?: string }).body = body;
     return true;
+  };
+
+  /**
+   * REGISTRATION TAKES ANY CLIENT AS A PUBLIC ONE, WITH NO SCOPE OF ITS OWN (GM1, 2026-12-02), as
+   * Phone's does (Gemini connected there). Before the library sees a JSON registration:
+   *   - `scope` is dropped. The library refuses one naming a scope it doesn't offer
+   *     (`openid profile email`, which Google tells Gemini to use) and an empty one (gemini-cli sends
+   *     `scope: ''` when it has none); and a scope it did keep would bind the client to it, so a later
+   *     authorize asking for more than that (`openid` registered, `openid memory` asked, after
+   *     `askForMemory`) would be `invalid_scope`. What a client gets is settled at Allow: `memory`.
+   *   - `token_endpoint_auth_method` is `none`, whatever was asked (`client_secret_basic`,
+   *     `client_secret_post`, or nothing). The library offers only `none` and refused the others; and
+   *     when it was omitted it issued a `client_secret` that a client then sent by Basic and was
+   *     refused (401). Now no secret is issued: PKCE binds the code, as for every client here.
+   * The answer (201) says so: `token_endpoint_auth_method: none`, no secret, no scope (RFC 7591 §3.2.1
+   * lets the server replace what was asked). Anything else the body names is the library's to judge
+   * as before: `jwks_uri`, a bad redirect URI. A body that isn't a JSON object goes on unchanged.
+   * False: a body the library would refuse unread (see `readBody`).
+   */
+  const lenientRegistration = async (req: IncomingMessage): Promise<boolean> => {
+    const read = await readBody(req, /^application\/json\s*(;|$)/i);
+    if (read === undefined) return true;
+    if (read === null) return false;
+    let body = read;
+    try {
+      const metadata: unknown = JSON.parse(read);
+      if (typeof metadata === "object" && metadata !== null && !Array.isArray(metadata)) {
+        const m = metadata as Record<string, unknown>;
+        delete m["scope"];
+        m["token_endpoint_auth_method"] = "none";
+        body = JSON.stringify(m);
+      }
+    } catch {
+      /* not JSON: the library says so */
+    }
+    (req as IncomingMessage & { body?: string }).body = body;
+    return true;
+  };
+
+  /**
+   * A SIGN-IN NAMING ONLY OIDC SCOPES, OR NONE, ASKS FOR `memory` (GM1, 2026-12-02). Google's guide
+   * for Gemini's connected apps tells servers to expect `openid profile email`; gemini-cli sends no
+   * scope unless configured. Either used to end at Allow with `access_denied`. So a GET authorize
+   * whose one `scope` doesn't name `memory`, and names nothing but scopes Allow declines
+   * (`DECLINABLE`), or no scope at all, goes on with `memory` added. The person still sees the Allow
+   * page, which says what is asked: read and add to their memory. Only `memory` is ever granted (the
+   * rest is declined at Allow, as for ChatGPT), and a request naming anything else (`admin`,
+   * `openid admin`) is left as it is and still refused at Allow. A repeated `scope` is left for the
+   * library to refuse. The query is rebuilt by URLSearchParams, which keeps every value as decoded.
+   */
+  const askForMemory = (req: IncomingMessage, url: URL): void => {
+    const given = url.searchParams.getAll("scope");
+    if (given.length > 1) return;
+    // A pushed or signed request carries its own parameters; the query's are not the request's.
+    if (url.searchParams.has("request_uri") || url.searchParams.has("request")) return;
+    const asked = (given[0] ?? "").split(" ").filter((s) => s.length > 0);
+    if (asked.includes(SCOPE) || !asked.every((s) => DECLINABLE.has(s))) return;
+    const rebuilt = new URLSearchParams(url.searchParams);
+    rebuilt.set("scope", [...asked, SCOPE].join(" "));
+    req.url = `${url.pathname}?${rebuilt.toString()}`;
   };
 
   const route: Route = async (req, res, url) => {
@@ -648,9 +779,11 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         limited(res);
         return true;
       }
-      if (req.method === "POST" && p === "/oauth/token" && !(await narrowRefreshScope(req))) {
+      const readable = req.method !== "POST" ? true : p === "/oauth/token" ? await narrowRefreshScope(req) : p === "/oauth/revoke" ? await preReadClientForm(req, false) : p === "/oauth/register" ? await lenientRegistration(req) : true;
+      if (!readable) {
         // The library's own answer to a body it can't read, headers and all (its token CORS: the
         // request's Origin or `*`, `Vary: Origin`, `WWW-Authenticate` exposed; pinned in the CG2 tests).
+        // Registration (GM1) answers the same.
         const from = req.headers["origin"];
         res.writeHead(400, {
           "Content-Type": "application/json; charset=utf-8",
@@ -668,6 +801,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         res.end(JSON.stringify({ error: "invalid_request", error_description: "failed to parse the request body" }));
         return true;
       }
+      if (req.method === "GET" && p === "/oauth/authorize") askForMemory(req, url);
       await toProvider(req, res);
       return true;
     }

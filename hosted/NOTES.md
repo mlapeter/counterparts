@@ -843,3 +843,64 @@ graph is the check.
 - **Declined scopes are filtered** to `DECLINABLE` (`openid offline_access profile email address phone`): a superset
   of what the library counts today (`memory openid`, the `scopes_supported` the test checks against it), so a
   default scope coming back in an upgrade still meets consent. `admin` or a URL is no longer stored in a grant.
+
+## 2026-12-02 — Gemini (GM1)
+
+Gemini's web app ("custom apps", and Developer Mode at gemini.google.com/devmode) registers by DCR, signs the
+person in, and comes back through Google's relay, `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-...`.
+Before GM1 the probe (a Gemini-shaped client through the real door) found two blockers and two possible ones; the
+diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `hosted/test/gm1-gemini.test.ts` pins each fix.
+
+- **Every end of a sign-in hands back with a 200 page and a meta refresh, never a redirect** (`oauth.ts#handBack`).
+  Chrome holds the whole redirect chain after a form POST to the page's CSP `form-action` (MDN form-action;
+  w3c/webappsec-csp#8; Chromium CL 2689653003), so the Allow page had to list the app's origin, and Google's relay
+  redirects on to another Google origin: the forum's "Gemini never calls /token" (discuss.ai.google.dev 177327), one
+  of whose posters fixed it exactly this way. `interactionResult` saves the result; the page refreshes to the
+  library's resume (`<origin>/oauth/authorize/<uid>`) with a plain link as the fallback. The refresh is a new
+  navigation, so the Allow page's `form-action` is `'self'` alone. The resume cookie (path-scoped to the resume,
+  `SameSite=Lax`) rides the same-origin refresh. The page carries no code, state or app URL: the resume's own 303
+  delivers them, as before. Allow, Deny, no-`memory` and the loop guard all go through it.
+  Checked once in a local Chromium (Playwright, 2026-12-02, not a test in the suite): a control page with the old
+  CSP (`form-action 'self' <relay origin>`) POSTing to a 303 to a "relay" that 302s to a third origin was blocked
+  ("violates the following Content Security Policy directive"); the real hosted flow with this change (DCR as
+  `client_secret_basic` with `openid profile email`, sign-up by link, Allow) landed on the third origin with a
+  code. A real Gemini run (Developer Mode's Event Log) is still the proof for Gemini itself.
+- **A sign-in naming only OIDC scopes, or none, asks for `memory`** (`oauth.ts#askForMemory`). Google's guide for
+  connected apps tells servers to expect `openid profile email`, and gemini-cli sends no scope unless configured;
+  both ended at Allow with `access_denied` ("this server offers only memory"). A GET authorize whose single
+  `scope` names no `memory` and only `DECLINABLE` scopes (or is absent or empty) goes on with `memory` added; Allow
+  then declines the rest as for ChatGPT. `admin` or `openid admin` is left alone and still refused; a repeated
+  `scope` is left for the library to refuse. The query is rebuilt with URLSearchParams (a 3,600-char state with
+  `+ / = %2B` and a space comes back byte for byte). Only GET without `request_uri`/`request`: a PAR (POST to authorize is not served at all) still meets the Allow
+  refusal. `offline_access` the library drops before Allow without `prompt=consent`, so it isn't recorded as
+  declined.
+- **The refresh narrowing follows the same rule**: only-`DECLINABLE` or an empty `scope` becomes `scope=memory`.
+  A client given `memory` for an `openid profile email` ask may refresh with that ask; before, it was
+  `invalid_scope` an hour in. Never wider: the library checks `memory` against the token. Changes what CG2 pinned
+  (`openid` alone on refresh was refused); `admin`, `admin profile` and `openid admin` still are.
+- **Registration takes any client as a public one, with no scope of its own** (`oauth.ts#lenientRegistration`), as
+  Phone's does. Before: `client_secret_post`/`_basic` were 400 (`token_endpoint_auth_method must be 'none'`);
+  `scope: "openid profile email"` (Google's guide) and `scope: ""` (gemini-cli with no scopes configured) were 400;
+  an omitted method gave a `none` client a `client_secret` it then couldn't use by Basic (401). Now the JSON body
+  loses `scope` and gets `token_endpoint_auth_method: none` before the library reads it (`req.body`, the same
+  "already parsed body" fallback the token pre-read uses, `readBody` shared by both, 56 KiB, `Connection: close` on
+  an oversize body). Dropping `scope`, not narrowing it to `memory`: a client's registered scope is an allow-list
+  for the scopes the library knows (`scopes.js`), so `memory` registered would refuse a later `openid memory`
+  authorize, and `openid` registered refused `openid` + `askForMemory`'s `memory`. With the method `none` in the
+  body `Client.needsSecret` is false, so no secret is issued.
+- **A Basic header at the token endpoint is read as the client's id** (in the token pre-read). The library refused
+  `Basic <id>:` (400 "client_secret must be provided") and `Basic <id>:<junk>` (401), while it took the same
+  client's id in the body with any `client_secret` beside it, unread. A client that registered asking for
+  `client_secret_basic` and ignored the `none` answer would have died at the token step. The header's id is moved
+  to the body when the body names none or the same id, and the header dropped; a different id in the body is left
+  for the library to refuse. Changes what CG1 pinned (Basic-only was `invalid_request`, "unlike Phone").
+  Revocation reads it the same way (review of #906: a Basic `<id>:` revoke was a 400 and the token kept refreshing);
+  the form pre-read is shared (`preReadClientForm`), the refresh narrowing runs on the token endpoint only.
+- **Unknown, until a real run**: which scope and auth method Gemini's web app sends, whether it sends `resource`,
+  and whether Chrome now carries it past the relay. The Allow page heading lists all three relay hosts (long but
+  true). Gemini Enterprise takes a manually entered client id and secret, which hosted doesn't issue; not covered.
+- **Not covered by GM1**: a client DOCUMENT (CIMD) naming its own `scope` with `profile`/`email` is still refused
+  (the library's schema checks it before our validator; pinned in the GM1 test), and a document with a
+  shared-secret method is refused by the CIMD draft. Pressing Allow twice before the refresh fires saves two grants
+  (the first unused on the account page), as a double-click could before. `page()` lost its `formAction` option:
+  nothing widens `form-action` now. The drill client follows the hand-back refresh too.
