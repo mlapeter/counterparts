@@ -74,7 +74,13 @@ import {
   topMech,
   textHex,
   trigger,
+  SLEEP,
+  laidFx,
+  pngPixels,
+  PNG_SCALE,
+  PNG_SIZE,
 } from '../hooks/fox'
+import { FOX_NATIVE } from '../hooks/fox-art-native'
 import { FOX_FINAL } from '../hooks/fox-art'
 import { SEXTANT_FRAMES } from '../hooks/fox-art-sextant'
 import { hookConfig, lookup, parentOf, parseRegistry, settingsHookConfig, under } from '../hooks/scopes'
@@ -952,7 +958,7 @@ describe('the fox', () => {
     expect(pngName({ frame: 'perk', fx: [['spark0', 'spark']] })).toBe('perk+spark0.png')
     expect(pngName({ frame: 'perk', fx: [['nothing', 'spark']] })).toBe('perk.png')
     expect(pngName({ frame: 'no-such', fx: [] })).toBe('idle.png')
-    expect(PNG_FRAMES.size).toBe(179) // 78 frames (round 9 added six, its batch 1 seven, batch 2 nineteen, batch 3 eighteen) and 101 frame + effect pairs (56 of them batch 1's kits, "!", leaf and trail; 12 batch 2's heart, "?", puff and the cames' sparks; 25 batch 3's dots, check, notes, star, air and ticks)
+    expect(PNG_FRAMES.size).toBe(187) // 86 frames (round 9 added six, its batch 1 seven, batch 2 nineteen, batch 3 eighteen, batch 4 eight) and 101 frame + effect pairs (56 of them batch 1's kits, "!", leaf and trail; 12 batch 2's heart, "?", puff and the cames' sparks; 25 batch 3's dots, check, notes, star, air and ticks; batch 4's effects are laid at run time, no pair)
     const svg = foxSvg(idle, 'iVBORw0KGgo')
     expect(svg.source.length).toBeLessThan(131072)
     // the picture alone: the half-blocks under it showed as a ghost edge on the desktop's light page
@@ -2262,7 +2268,8 @@ describe('the fox', () => {
   })
 
   test('mechanism moments, the cooldown (Mike 12-01: forgetting fires 91 times a day, association 52): letGo and linked each at most once in MECH.cooldownMs; reminded only once a burst', () => {
-    const rand = seeded(127)
+    // (seed 127 until batch 4's weights: its draws now put the tilt on screen at the first letGo, which then waits)
+    const rand = seeded(3)
     const d = newDirector(0)
     let t = play(d, 0, 8000, rand).t
     expect(MECH.cooldownMs.letGo).toBe(10 * 60000)
@@ -3217,6 +3224,267 @@ describe('the fox', () => {
     for (const c of ['#7d6', '#fc3', '#bcb', '#aab', '#dde']) expect(TEXT_256[hex6(c)]).toBeDefined()
     expect(poseOf('tailWrap')).toBe('wrap')
     expect(poseOf('tailWrapBlink')).toBe('wrap')
+  })
+
+  // ── round 9 batch 4: the last idle and sleep moments ──
+
+  const B4 = ['sniffGround', 'flutter', 'sneeze', 'pounce', 'earFlick', 'circleIn', 'lieYawn', 'napPaw', 'napEar', 'dreamPaw', 'dreamEar']
+  /** A director put into a moment now (its steps queued and begun), in `mode`: the pure tests' way to stand him mid-moment. */
+  const into = (d: ReturnType<typeof newDirector>, name: string, mode: ReturnType<typeof newDirector>['mode'], t: number) => {
+    d.mode = mode
+    d.queue = momentSteps(name)
+    d.until = t
+    return advance(d, t, () => 0.5)
+  }
+  /** Steps on, without new draws mattering, until `frame` is on screen; the time it is. */
+  const until = (d: ReturnType<typeof newDirector>, t: number, done: (frame: string) => boolean): number => {
+    let u = t
+    for (let i = 0; i < 100 && !done(d.cur.frame); i++) {
+      u = d.until
+      advance(d, u, () => 0.5)
+    }
+    return u
+  }
+
+  test('batch 4 art: every new moment in every tier; its effects have no PNG of their own (no prebuilt pair: the frame\'s PNG, the effects laid over), with native rows for every frame they are laid on; the new colours have 256-colour entries of their own', () => {
+    // (the picture tier's effects: fxNative, laid at run time; png.fx holds only the effects with a PNG of their own)
+    const tiers = [{ ...FOX_FINAL.png, fx: FOX_FINAL.fxNative }, { ...FOX_FINAL.sextant, frames: SEXTANT_FRAMES }, FOX_FINAL.half] as unknown as { frames: Record<string, unknown>; fx: Record<string, unknown>; fxPlace: Record<string, unknown> }[]
+    for (const m of B4) {
+      const steps = momentSteps(m)
+      expect(steps.length).toBeGreaterThan(0)
+      for (const st of steps) {
+        for (const tier of tiers) {
+          expect(tier.frames[st.frame]).toBeDefined()
+          for (const [name, place] of st.fx) {
+            expect(tier.fx[name]).toBeDefined()
+            expect(tier.fxPlace[place]).toBeDefined()
+          }
+        }
+        if (laidFx(st)) {
+          // no file holds the pair: the frame's own, and the picture laid at run time from the native rows
+          expect(pngName(st)).toBe(`${st.frame}.png`)
+          expect(pngPixels(st)).not.toBeNull()
+        } else expect(pngName(st)).toBe(`${stepKey(st)}.png`)
+      }
+    }
+    // the shipped pairs stay prebuilt (nap0+z, nap1+zSmall+z, nap0+dream0 inside the twitch passes)
+    expect(laidFx({ frame: 'nap0', fx: [['z', 'z']] })).toBe(false)
+    expect(laidFx({ frame: 'napPaw', fx: [['z', 'z'], ['twkP', 'twkP']] })).toBe(true)
+    expect(laidFx({ frame: 'napPaw', fx: [] })).toBe(false)
+    // the butterfly and the beetle: entries of their own, kept off the nose, the leaf and the check
+    const fly = TEXT_256[hex6('#fa7')], bug = TEXT_256[hex6('#9c5')]
+    expect(fly).toBeDefined()
+    expect(bug).toBeDefined()
+    const others = Object.entries(TEXT_256).filter(([k]) => k !== hex6('#fa7') && k !== hex6('#9c5')).map(([, v]) => v)
+    expect(others).not.toContain(fly)
+    expect(others).not.toContain(bug)
+  })
+
+  test('batch 4 poses: the twitch frames are asleep (an event on one gets him up behind napOut), lieYawn lying, the crouch, the hop, the sneeze and earL sitting', () => {
+    expect(poseOf('napPaw')).toBe('asleep')
+    expect(poseOf('napEar')).toBe('asleep')
+    expect(poseOf('nap0')).toBe('asleep')
+    expect(poseOf('lieYawn')).toBe('lie')
+    for (const f of ['crouch', 'crouchT', 'hop', 'sneeze', 'earL']) expect(poseOf(f)).toBe('sit')
+  })
+
+  test('batch 4 weights: the final pass (sitting and lying REPLACED), the sleep passes and circleIn\'s odds', () => {
+    expect(FOX_FINAL.schedule.weights).toEqual({ blink: 4, tailSmall: 3, glance: 2, ear: 1.4, earFlick: 1.4, tilt: 0.8, sniffGround: 0.6, flutter: 0.45, tail: 0.5, lick: 0.4, yawn: 0.3, scratch: 0.25, sneeze: 0.2, pounce: 0.15 })
+    expect(FOX_FINAL.schedule.lieWeights).toEqual({ lieBlink: 4, lieEar: 2, lieGlance: 1.5, lieBreathe: 1.5, lieYawn: 0.3 })
+    expect(SLEEP.napWeights).toEqual({ nap: 20, napPaw: 0.5, napEar: 0.35 })
+    expect(SLEEP.dreamWeights).toEqual({ dream: 12, dreamPaw: 0.6, dreamEar: 0.4 })
+    expect(SLEEP.circleP).toBe(0.35)
+  })
+
+  test('batch 4 sitting: sniffGround, flutter, sneeze, pounce and earFlick come up in the idle schedule (seeded, hours of sitting), the fillers most, the sneeze and the pounce rarest; the ear flicks on both sides', () => {
+    const rand = seeded(41)
+    const d = newDirector(0)
+    const count: Record<string, number> = {}
+    let t = 0
+    // six hours sitting: someone looks in every 30 s (a slash command), so he never lies down
+    while (t < 6 * 3600000) {
+      const r = play(d, t, t + 30000, rand)
+      for (const m of momentsOf(r.shown)) count[m] = (count[m] ?? 0) + 1
+      t = r.t
+      trigger(d, 'look', t)
+    }
+    for (const m of ['sniffGround', 'flutter', 'sneeze', 'pounce', 'earFlick', 'ear']) expect(count[m] ?? 0).toBeGreaterThan(0)
+    expect(count['lieIn'] ?? 0).toBe(0)
+    const n = (m: string) => count[m] ?? 0
+    expect(n('earFlick')).toBeGreaterThan(n('sniffGround'))
+    expect(n('sniffGround')).toBeGreaterThan(n('sneeze'))
+    expect(n('flutter')).toBeGreaterThan(n('pounce'))
+    expect(n('earFlick')).toBeGreaterThan(n('sneeze') + n('pounce'))
+  })
+
+  test('batch 4 lying and sleep: lieYawn among the lying moments; about one lie-down in three is circleIn, named lieIn, ending on lie0; the nap\'s and the dream\'s twitch passes are named nap and dream, their twitch steps drawn with the ticks', () => {
+    const rand = seeded(17)
+    const d = newDirector(0)
+    // hours of nothing happening: sit, lie down, nap, wake after napMaxMs, again
+    const r = play(d, 0, 8 * 3600000, rand)
+    const lieDowns = r.shown.filter((s, i, a) => s.moment === 'lieIn' && a[i - 1]?.moment !== 'lieIn')
+    const circles = r.shown.filter((s, i, a) => s.moment === 'lieIn' && s.frame === 'stretch' && a[i - 1]?.frame !== 'stretch')
+    expect(lieDowns.length).toBeGreaterThan(30)
+    expect(circles.length / lieDowns.length).toBeGreaterThan(0.2)
+    expect(circles.length / lieDowns.length).toBeLessThan(0.5)
+    // no moment is named circleIn: it is lieIn wherever names count
+    expect(r.shown.some(s => s.moment === 'circleIn' || s.moment === 'napPaw' || s.moment === 'napEar')).toBe(false)
+    expect(momentSteps('circleIn').at(-1)?.frame).toBe('lie0')
+    expect(momentSteps('circleIn').every(s => s.moment === 'lieIn')).toBe(true)
+    expect(r.shown.some(s => s.moment === 'lieYawn' && s.frame === 'lieYawn')).toBe(true)
+    const twitch = r.shown.filter(s => s.frame === 'napPaw' || s.frame === 'napEar')
+    expect(twitch.length).toBeGreaterThan(0)
+    expect(twitch.every(s => s.moment === 'nap' && (s.key.endsWith('+twkP') || s.key.endsWith('+twkE')))).toBe(true)
+    // a dream: its passes drawn by dreamWeights, the twitch ones named dream
+    const dd = newDirector(0)
+    trigger(dd, 'dream', 1000)
+    const dr = play(dd, 1000, 1000 + 18 * 60000, rand)
+    const dt = dr.shown.filter(s => s.frame === 'napPaw' || s.frame === 'napEar')
+    expect(dt.length).toBeGreaterThan(0)
+    expect(dt.every(s => s.moment === 'dream' && s.key.includes('+dream0+'))).toBe(true)
+    expect(['dreamPaw', 'dreamEar'].every(m => momentSteps(m).every(st => st.moment === 'dream'))).toBe(true)
+    expect(['napPaw', 'napEar'].every(m => momentSteps(m).every(st => st.moment === 'nap'))).toBe(true)
+  })
+
+  test('batch 4 at a turn boundary: a prompt during circleIn\'s sitting part gets the blink (not lieOut), then the tilt; in its lying part lieOut; a call during its stretch a blink, never a cut; a prompt on a nap twitch gets him up behind napOut; a dream twitch ends behind napOut', () => {
+    let d = newDirector(0)
+    let t = 60000
+    into(d, 'circleIn', 'lie', t)
+    t = until(d, t, f => f === 'lookR')
+    expect(d.cur.moment).toBe('lieIn')
+    expect(trigger(d, 'prompt', t)).toBe(true)
+    let seq = play(d, t, t + 3000, () => 0.5).shown
+    expect(seq[0]?.frame).toBe('blink')
+    expect(momentsOf(seq).slice(0, 2)).toEqual(['bridge', 'tilt'])
+    expect(d.mode).toBe('work')
+    // its lying part: lieOut
+    d = newDirector(0)
+    into(d, 'circleIn', 'lie', t)
+    t = until(d, t, f => f === 'lieBlink')
+    trigger(d, 'prompt', t)
+    seq = play(d, t, t + 3000, () => 0.5).shown
+    expect(momentsOf(seq).slice(0, 2)).toEqual(['lieOut', 'tilt'])
+    // a call (no prompt) during its stretch: the blink back to the sitting face, never a cut to it
+    d = newDirector(0)
+    into(d, 'circleIn', 'lie', t)
+    t = until(d, t, f => f === 'stretch')
+    expect(trigger(d, 'busy', t)).toBe(true)
+    seq = play(d, t, t + 1000, () => 0.5).shown
+    expect(seq[0]?.frame).toBe('blink')
+    // a nap twitch on screen: napOut (the stretch), then the tilt
+    d = newDirector(0)
+    into(d, 'napPaw', 'nap', t)
+    t = until(d, t, f => f === 'napPaw')
+    expect(d.cur.moment).toBe('nap')
+    trigger(d, 'prompt', t)
+    seq = play(d, t, t + 3000, () => 0.5).shown
+    expect(momentsOf(seq).slice(0, 2)).toEqual(['napOut', 'tilt'])
+    // a dream twitch: the dream's end is napOut, as from any dream pass
+    d = newDirector(0)
+    trigger(d, 'dream', t)
+    into(d, 'dreamEar', 'dream', t)
+    t = until(d, t, f => f === 'napEar')
+    expect(d.cur.moment).toBe('dream')
+    expect(trigger(d, 'dreamEnd', t)).toBe(true)
+    seq = play(d, t, t + 2000, () => 0.5).shown
+    expect(seq[0]?.moment).toBe('napOut')
+    // a mechanism moment heard during circleIn waits for it (it is lieIn, which HELD keeps), then plays
+    d = newDirector(0)
+    into(d, 'circleIn', 'lie', t)
+    t = until(d, t, f => f === 'tail1')
+    expect(trigger(d, 'linked', t)).toBe(false)
+    expect(d.pending?.moment).toBe('linked')
+    seq = play(d, t, t + 8000, () => 0.5).shown
+    const ms = momentsOf(seq)
+    expect(ms.indexOf('linked')).toBeGreaterThan(ms.indexOf('lieIn'))
+  })
+
+  test('batch 4 pounce: a prompt mid-hop lets it land (the dust, the crouch, sitting up), then the tilt; one only planned behind a hold is dropped; a mechanism moment waits for it', () => {
+    let d = newDirector(0)
+    let t = 10000
+    into(d, 'pounce', 'idle', t)
+    t = until(d, t, f => f === 'hop')
+    expect(d.cur.moment).toBe('pounce')
+    trigger(d, 'prompt', t)
+    expect(d.mode).toBe('work')
+    let seq = play(d, t, t + 5000, () => 0.5).shown
+    // the hop on screen goes on, then the rest of the pounce, then the tilt: never the hop cut to tilt0
+    expect(seq[0]?.frame).toBe('hop')
+    const keys = seq.map(s => s.key)
+    expect(keys.indexOf('crouch+dust0')).toBeGreaterThan(0)
+    expect(keys.indexOf('crouch+dust0')).toBeLessThan(seq.findIndex(s => s.moment === 'tilt'))
+    expect(momentsOf(seq).slice(0, 2)).toEqual(['pounce', 'tilt'])
+    // planned behind a still hold, not begun: the prompt drops it, as it drops any idle moment
+    d = newDirector(0)
+    d.queue = [{ frame: 'idle', ms: 5000, fx: [], moment: 'rest' }, ...momentSteps('pounce')]
+    d.until = t
+    advance(d, t, () => 0.5)
+    trigger(d, 'prompt', t + 100)
+    seq = play(d, t + 100, t + 4000, () => 0.5).shown
+    expect(seq.some(s => s.moment === 'pounce')).toBe(false)
+    expect(momentsOf(seq)[0]).toBe('tilt')
+    // a mechanism moment during it waits, then plays
+    d = newDirector(0)
+    into(d, 'pounce', 'idle', t)
+    t = until(d, t, f => f === 'crouchT')
+    expect(trigger(d, 'linked', t)).toBe(false)
+    expect(d.pending?.moment).toBe('linked')
+    seq = play(d, t, t + 8000, () => 0.5).shown
+    const ms = momentsOf(seq)
+    expect(ms[0]).toBe('pounce')
+    expect(ms).toContain('linked')
+  })
+
+  test('batch 4 composer: an effect with no PNG is laid over the frame in every tier: the picture\'s pixels (the frame scaled, the butterfly at its place), the half-blocks, the sextants and the desktop\'s rects', () => {
+    const fly = { frame: 'idle', fx: [['bfly0', 'bfly0']] as const }
+    const plain = { frame: 'idle', fx: [] }
+    const a = pngPixels(fly), b = pngPixels(plain)
+    expect(a).not.toBeNull()
+    expect(b).not.toBeNull()
+    if (a === null || b === null) return
+    expect([a.width, a.height]).toEqual([...PNG_SIZE])
+    expect(a.rgba.length).toBe(PNG_SIZE[0] * PNG_SIZE[1] * 4)
+    // the frame alone: its native rows, each art pixel PNG_SCALE square
+    const rows = (FOX_NATIVE.frames as Record<string, readonly string[]>)['idle'] ?? []
+    const y = rows.findIndex(r => /[^.]/.test(r)), x = rows[y]?.search(/[^.]/) ?? 0
+    const at = (px: Uint8Array, X: number, Y: number) => [...px.subarray((Y * PNG_SIZE[0] + X) * 4, (Y * PNG_SIZE[0] + X) * 4 + 4)]
+    expect(at(b.rgba, x * PNG_SCALE, y * PNG_SCALE)).toEqual(at(b.rgba, x * PNG_SCALE + PNG_SCALE - 1, y * PNG_SCALE + PNG_SCALE - 1))
+    expect(at(b.rgba, x * PNG_SCALE, y * PNG_SCALE)[3]).toBe(255)
+    expect(at(b.rgba, 0, 0)[3]).toBe(0)
+    // the butterfly: its peach where the effect draws, the rest of the picture the frame's
+    const place = FOX_FINAL.png.fxPlace as Record<string, readonly number[]>
+    const sprite = (FOX_FINAL.fxNative as unknown as Record<string, readonly string[]>)['bfly0'] ?? []
+    const [px0, py0] = place['bfly0'] ?? [0, 0]
+    let peach = 0, diff = 0
+    for (let Y = 0; Y < PNG_SIZE[1]; Y++) for (let X = 0; X < PNG_SIZE[0]; X++) {
+      const p = at(a.rgba, X, Y), q = at(b.rgba, X, Y)
+      if (p.join() !== q.join()) {
+        diff++
+        const sx = Math.floor(X / PNG_SCALE) - (px0 ?? 0), sy = Math.floor(Y / PNG_SCALE) - (py0 ?? 0)
+        expect((sprite[sy] ?? '')[sx] ?? '.').not.toBe('.')
+      }
+      if (p.join() === [0xff, 0xaa, 0x77, 255].join()) peach++
+    }
+    expect(diff).toBeGreaterThan(0)
+    expect(peach).toBeGreaterThan(0)
+    // a frame with no native rows: no laid picture (the caller draws the frame's PNG)
+    expect(pngPixels({ frame: 'scratch0', fx: [['bfly0', 'bfly0']] })).toBeNull()
+    // the half-blocks and the sextants lay it too
+    expect([...decodeCells(halfCells(fly))].some((v, i) => i % 3 !== 0 && v === 0xffaa77)).toBe(true)
+    expect([...decodeCells(halfCells(plain))].some((v, i) => i % 3 !== 0 && v === 0xffaa77)).toBe(false)
+    const peachText = textHex('#fa7')
+    expect(fineCells(fly).flat().some(c => c.fg === peachText || c.bg === peachText)).toBe(true)
+    expect(fineCells(plain).flat().some(c => c.fg === peachText || c.bg === peachText)).toBe(false)
+    // the desktop: the frame's PNG, the butterfly as rects over it in the PNG's art pixels
+    const svg = foxSvg(fly, 'iVBORw0KGgo')
+    expect(svg.source).toContain('data:image/png;base64,iVBORw0KGgo')
+    expect(svg.source).toContain('fill="#ffaa77"')
+    expect(svg.source).toContain(`viewBox="0 0 ${String(FOX_FINAL.png.box[0])} ${String(FOX_FINAL.png.box[1])}"`)
+    expect(foxSvg(plain, 'iVBORw0KGgo').source).not.toContain('<rect')
+    // a prebuilt pair stays the PNG alone
+    expect(foxSvg({ frame: 'nap0', fx: [['z', 'z']] }, 'iVBORw0KGgo').source).not.toContain('<rect')
+    // every laid step of every batch 4 moment draws in the picture tier
+    for (const m of B4) for (const st of momentSteps(m)) if (laidFx(st)) expect(pngPixels(st)?.rgba.length).toBe(PNG_SIZE[0] * PNG_SIZE[1] * 4)
   })
 
 })

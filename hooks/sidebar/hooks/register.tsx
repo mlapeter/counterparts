@@ -108,11 +108,13 @@ import {
   advance,
   fineCells,
   halfCells,
+  laidFx,
   newDirector,
   normDetail,
   pickTier,
   PNG_DIRS,
   pngName,
+  pngPixels,
   runs,
   stage,
   stageRows,
@@ -122,6 +124,7 @@ import {
   trigger,
 } from './fox'
 import type { FoxDetail, FoxEvent, FoxTier, Step } from './fox'
+import { base64 } from './cells'
 import { foxSvg } from './fox-svg'
 import { footer, footerRows, frame, pausedBanner, plainBody } from './pane'
 import type { PaneEls } from './pane'
@@ -986,7 +989,7 @@ async function stageStep($: EngineInterface, gen: number): Promise<void> {
       const args =
         tier === 'basic'
           ? { requestId: PANE, key: 'stage', cells: halfCells(step), columns: STAGE_COLS, rows: stageRows('basic') }
-          : { requestId: PANE, key: 'stage', source: pngFile(step), columns: IMAGE_COLS, rows: IMAGE_ROWS }
+          : { requestId: PANE, key: 'stage', source: imageSource(step), columns: IMAGE_COLS, rows: IMAGE_ROWS }
       // Not awaited: the next wait is set below at once, whatever the blit's answer.
       quiet(
         (async () => {
@@ -1038,6 +1041,33 @@ function pngFile(step: Step): { file: string; format: 'png' } {
   return { file: `${stage.pngDir ?? ''}/${pngName(step)}`, format: 'png' }
 }
 
+type RgbaSource = { rgba: string; width: number; height: number }
+
+/** Run-time pictures made lately, by stepKey (a moment draws a handful; a few kept so a redraw and its blit share one). */
+const laidPictures = new Map<string, RgbaSource>()
+const LAID_KEEP = 8
+
+/**
+ * The Image's source for a step: its PNG file, or, for effects no PNG holds (round 9 batch 4: the butterfly, the
+ * sneeze's droplets, the beetle and its dust, the nap's twitch ticks), the frame with them laid over as raw pixels
+ * (`fox.ts#pngPixels`, about 220 KB a picture, base64), which the engine hands the terminal as it does a file's.
+ */
+function imageSource(step: Step): { file: string; format: 'png' } | RgbaSource {
+  if (!laidFx(step)) return pngFile(step)
+  const key = stepKey(step)
+  const known = laidPictures.get(key)
+  if (known !== undefined) return known
+  const px = pngPixels(step)
+  if (px === null) return pngFile(step)
+  const made = { rgba: base64(px.rgba), width: px.width, height: px.height }
+  laidPictures.set(key, made)
+  for (const k of laidPictures.keys()) {
+    if (laidPictures.size <= LAID_KEEP) break
+    laidPictures.delete(k)
+  }
+  return made
+}
+
 /** The folder of the fox's PNGs under the plugin's, or null when neither place holds them. */
 async function findPngDir($: EngineInterface): Promise<string | null> {
   const root = $.plugin.root.replace(/[/\\]+$/, '')
@@ -1078,7 +1108,7 @@ function stageElement(els: ReturnType<EngineInterface['ui']['resolve']>, tier: F
     const { Box, Image } = els
     return (
       <Box key="stage-box" flexDirection="row" paddingLeft={IMAGE_X0}>
-        <Image key="stage" source={pngFile(step)} columns={IMAGE_COLS} rows={IMAGE_ROWS} alt="a small fox" />
+        <Image key="stage" source={imageSource(step)} columns={IMAGE_COLS} rows={IMAGE_ROWS} alt="a small fox" />
       </Box>
     )
   }
