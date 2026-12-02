@@ -38,6 +38,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
 | Query-focused excerpt (QX1, variant B): a facts-mode excerpt keeps the head's first sentence and adds the window the question's rarer words reach past 300, " … " between; it moves only on a term the head lacks of at least half the heaviest weight | 2026-12-01 (#900) | 2026-12-09: sample facts answers from Mike's live use, count moved excerpts, check moved ones kept the date / main fact | [below](#query-focused-excerpt-qx1-variant-b) |
+| Time windows (TW1): "as of"/"as at" a date takes in every day up to it; a past window shows up to 3 earlier matches under "outside the window, from before it"; open-start windows never fold up to a later version | 2026-12-02 (#904) | 2026-12-10: sample time-phrased facts answers from Mike's live use; count before-blocks shown and whether they helped or crowded; check "as of" answers chose the right version | [below](#time-windows-tw1) |
 | Reading memories keep their surprises (wording only): `remember`, `session_end`, the noticing line and the manual say to keep, past a reading's main point, what surprised or would matter to the person as its own memory, a paraphrase labelled as one, and a striking unverified claim marked unverified | 2026-12-01 (reading-wording PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): re-run the transcript check on new sessions | [below](#reading-memories-keep-their-surprises-wording-experiment) |
 | The cache VACUUMed nightly and the last per-prompt full reads of `memories` indexed (L1 step 2), then the cold open's schema reads put on that index (L1 cold open: schema lists on `memories_schema`, `Schemas.load` in one select, ~70 ms off a cold prompt hook): a prompt after an idle gap should lose most of the vector scan's cold cost, no output change | 2026-12-01 (L1 step 2 PR; cold open PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge), and the morning after the first `runner.vacuum` row: live `recall.decision` `steps.semantic` p50/p90 split by gap since the previous prompt (<1 min, ≥1 min), before vs after; then the same for the whole hook (`hook_success.durationMs`); `runner.vacuum` rows (ms, drift, before/after bytes, `busy`). #884, #885 and #891 ship in one release; the in-process timers (recall `elapsedMs`, `steps.*`, `process.end`) absorb up to ~70 ms of cold page reads moved out of the open, so `hook_success.durationMs` decides; per-step numbers don't. | [below](#the-cache-vacuum-and-the-read-indexes-l1-step-2) |
 | Per-prompt reads through existing indexes, the embedder check remembered, `catchUp` skipped while nothing changed (L1 step 1): the prompt hook should be ~75 ms faster warm and ~60 ms on a cold store read, no output change | 2026-12-01 (L1 step 1 PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): live prompt-hook p50/p90 from transcripts' `hook_success.durationMs`, split by gap since the previous prompt (<1 min, ≥1 min), against the 12-01 baseline (p50 1,030 ms, p90 1,916 ms); recall `elapsedMs` p50 by build. #884, #885 and #891 ship in one release; the in-process timers (recall `elapsedMs`, `steps.*`, `process.end`) absorb up to ~70 ms of cold page reads moved out of the open, so `hook_success.durationMs` decides; per-step numbers don't. | [below](#per-prompt-reads-and-the-embedder-check-l1-step-1) |
@@ -3804,3 +3805,24 @@ the word and the order. **What to look at:** a week of wakes on Mike's store. Co
 "overdue" lines, and read each "Was" title: was it a follow-up someone needed to act on? **What would change it:**
 real follow-ups reading "Was" and getting missed. The fix there is at write time (a status or plain remind), not a
 wider rule. **Revert:** make `owedOf` return true.
+
+## Time windows (TW1)
+
+2026-12-02, lightly held (#904; `src/core/recall/time-ask.ts`, `src/adapters/mcp/facts.ts#beforeWindow`, `capFold`).
+Bench (OmniMemEval HaluMem Medium, same OM-5 stores, bench 0fd0483e): 78.02% to 81.66% (290 fixed / 164 broke,
+p about 4e-9). "After" questions gained most (+108). "As of" netted -22: boundary and basic-fact questions got the
+person's longer history and the answer drifted or over-reached. Dynamic update gained (+13).
+
+Check on 2026-12-10, on Mike's live use (session logs read-only, or a COPY of the store with `--dir`; never the live
+store):
+
+- **How often does the before-block show?** Count facts answers with a time window, and those with the "outside the
+  window, from before it" block.
+- **Did it help or crowd?** For each block, read whether its items bore on the question, or were noise beside an
+  answer the window already gave.
+- **"As of" / "until" / "by":** did the answer give the version that held then, with a later change noted? Any answer
+  that took an old value as current is a harm.
+
+Keep if blocks mostly bear on the question and no harm shows. Candidate follow-up (unmeasured): inside an open-start
+window, rank memories nearer its end higher (the bench's "as of" breaks). **Revert:** set `FACTS_FROM_BEFORE_SIZE`
+to 0 and drop the "as of" bound in `time-ask.ts`.
