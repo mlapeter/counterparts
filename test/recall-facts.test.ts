@@ -769,7 +769,11 @@ describe("time filters", () => {
     const text = renderFacts(ask(c, "zqplant in the last month"));
     expect(text).toContain("happened 2026-09 · may be inside the time asked\n");
     expect(text).toContain("happened Sun 09-20\n");
-    expect(text).not.toContain("2026-08");
+    // August is not a result: wholly before the window, it is shown after the results under its own label (TW1).
+    const [results, earlier] = text.split("outside the window, from before it");
+    expect(results).not.toContain("2026-08");
+    expect(earlier).toContain("- Got the zqplant from my sister.");
+    expect(earlier).toContain("happened 2026-08\n");
     // "last month" (09-01..09-30) is stretched 2 days each side for the filter; August touches it only there (review of #516).
     const stretched = renderFacts(ask(c, "zqplant last month"));
     expect(stretched).toContain("time: last month → 09-01..09-30, stretched 2 days each side");

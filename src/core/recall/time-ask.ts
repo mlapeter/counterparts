@@ -68,7 +68,7 @@
  *     an amount is no end; "between 3 and 5 may" asks a capital May; two
  *     bare days alone are no range. A word that bounds a date in front of a
  *     range bounds the range (review of #815): "until" / "till" / "by" / "up
- *     to" through its last day, "before" every day before its first, "after"
+ *     to" / "as of" through its last day, "before" every day before its first, "after"
  *     every day after its last, "since" from its first day to today ("by
  *     10/12-10/18" is through 10-18), exact;
  *   - **dates**: `2026-09-21`, `2026-09`, `09-21`, `9/21` (month first),
@@ -77,7 +77,9 @@
  *     `yearFor` picks it. A word in front of a date bounds it (2026-10-09):
  *     "since" runs from the date to today (a month too); "before" / "prior to"
  *     is every day before it, "after" every day after it, open-ended; "until",
- *     "till", "up to", "up until" and "by" every day through it — but a date
+ *     "till", "up to", "up until", "by", "as of" and "as at" every day through
+ *     it ("as of" is the state then, so what was said before the day counts:
+ *     TW1, 2026-12-02, the OM-5 read; it had been that day alone) — but a date
  *     that names a thing on it ("before the 7/22 flight", "after July 22's
  *     standup") keeps its own day under "before" and "after" (review of #338).
  *     An open end is `OPEN_START` / `OPEN_END`, and a bounded window never
@@ -86,7 +88,10 @@
  *     10-03); under "before", "until" or "by" it is the year whose date is
  *     nearest today, last, this or next ("by 12/20" asked on 10-09 is this
  *     year's; "by 1/5" asked on 12-28 is next year's; "until Dec 30" asked on
- *     Jan 3 is still last year's; 2026-10-10). An amount is not a date: "7-8
+ *     Jan 3 is still last year's; 2026-10-10); under "as of" or "as at", the
+ *     most recent one that has come ("as of 12/20" asked on 10-03 is last
+ *     year's: the state on a day that has come; review of #904). An amount
+ *     is not a date: "7-8
  *     hours", "3/4 cup", "$5-10", and a
  *     fraction after a word of quantity ("cut it by 1/2"; "finish by 1/2" is
  *     still January 2) (2026-10-09); a leading zero ("09-28 minutes") keeps
@@ -185,7 +190,7 @@ const MONTH_ALT = MONTH_NAMES.flat().sort((a, b) => b.length - a.length).join("|
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 
 /** The words that bound a date in front of it, longest first ("up until" before "until"). */
-const BOUND_ALT = "prior to|up until|up to|before|after|since|until|till|by";
+const BOUND_ALT = "prior to|up until|up to|as of|as at|before|after|since|until|till|by";
 type Bound = "before" | "after" | "since" | "through";
 
 /**
@@ -382,7 +387,18 @@ function dated(
   // back (the year-end mirror, 2026-10-10); "until Dec 30" asked on Jan 3 is
   // still the one four days back. A cutoff moved ahead hides nothing that has
   // happened. A Feb 29 a year lacks is not a choice.
-  const moved = opts.yearless === true && (b.bound === "before" || b.bound === "through") ? nearestYear(firstDay, today) : firstDay;
+  // "As of" asks the state on a day that has come (review of #904): "as of
+  // 12/20" asked on 10-03 is last year's 12/20, as "since" reads it, never the
+  // coming one (which would reach every day through it).
+  const asOf = b.word === "as of" || b.word === "as at";
+  const moved =
+    opts.yearless === true && asOf
+      ? firstDay > today
+        ? lastCome(firstDay, today)
+        : firstDay
+      : opts.yearless === true && (b.bound === "before" || b.bound === "through")
+        ? nearestYear(firstDay, today)
+        : firstDay;
   const first = roll ? lastCome(firstDay, today) : moved;
   const last = roll || moved !== firstDay ? first : lastDay;
   if (b.event !== null) {
@@ -605,6 +621,11 @@ function rangeAsk(text: string, today: string): TimeAsk | null {
       if ((word === "since" || word === "after") && a.year === null && b.year === null && from > today) {
         const back = (d: string): string => `${String(Number(d.slice(0, 4)) - 1).padStart(4, "0")}${d.slice(4)}`;
         if (isDay(back(from)) && isDay(back(to))) return ask(text.slice(bound.index, b.end), word === "since" ? { from: back(from), to: today } : { from: addDays(back(to), 1), to: OPEN_END }, 0, without(text, text.slice(bound.index, b.end)));
+      }
+      // "As of" a range not yet come this year is last year's, as for one date (review of #904).
+      if ((word === "as of" || word === "as at") && a.year === null && b.year === null && from > today) {
+        const back = (d: string): string => `${String(Number(d.slice(0, 4)) - 1).padStart(4, "0")}${d.slice(4)}`;
+        if (isDay(back(to))) return ask(text.slice(bound.index, b.end), { from: OPEN_START, to: back(to) }, 0, without(text, text.slice(bound.index, b.end)));
       }
       const said: DayWindow =
         word === "before" || word === "prior to"

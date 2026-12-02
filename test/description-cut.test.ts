@@ -215,7 +215,9 @@ describe("tool descriptions, as a host that serves only the first 2,048 characte
       // 2026-11-16: #830's "search before answering" line, and #835's rewording
       // of it, were added and then rolled back the same day, before the
       // season-one demo rerun. Back to 3,954.
-      recall: { total: 3954, beforeList: 1200 },
+      // +87 on 2026-12-02 (TW1): the time claim says a window's best few from
+      // before it follow, labelled, and that "as of" a date takes the day in.
+      recall: { total: 4041, beforeList: 1200 },
       status: { total: 240, beforeList: -1 },
       session_end: { total: 838, beforeList: -1 },
       chapter: { total: 531, beforeList: -1 },

@@ -203,7 +203,7 @@ const QUESTION_NIGHT_WHY: Readonly<Record<QuestionNightWhy, string>> = {
   "names-dreams": "the question asks about dreams; this is the newest",
 };
 import type { NightSummary } from "./nights.js";
-import { factsRecall, renderFacts } from "./facts.js";
+import { factsRecall, renderFactsShown } from "./facts.js";
 import { meaningRecall, renderMeaning } from "./meaning.js";
 import {
   ERROR_CODES,
@@ -3371,12 +3371,16 @@ export class McpServer {
     const startedAt = this.nowFn();
     if (mode === "facts") {
       const r = factsRecall(ctx, question, { page });
-      answer = renderFacts(r);
+      const rendered = renderFactsShown(r);
+      answer = rendered.text;
       // The page's results only: the title tail (`r.tail`) is listed, not
       // shown with its words, so it is not seen, not quotable and not in
       // `ids` (2026-10-20, from the benchmark loss read; helps real recall
       // too; lightly held, revisit).
-      ids = r.memories.map((m) => m.id);
+      // The window's best matches from before it (TW1) are shown with their
+      // words, as results are: seen and quotable, so in `ids` too.
+      // Only when the answer kept them: dropped for room, they were not shown (review of #904).
+      ids = [...r.memories, ...(rendered.fromBeforeShown ? (r.fromBefore?.items ?? []) : [])].map((m) => m.id);
       body = {
         matched: r.matched,
         page: r.page,
