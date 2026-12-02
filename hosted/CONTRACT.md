@@ -205,7 +205,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       same person as the library's own session. A sign-out of ours brings the page, and the login, back.
     - **Allow grants `memory` and nothing else; any other scope asked for is recorded as declined** (CG2,
       2026-12-01). ChatGPT asks for `openid memory`: `openid` is never granted, so no ID token is issued and its
-      token response says `scope: memory`. A client that asks for `openid` alone gets `access_denied`. If the
+      token response says `scope: memory`. A refresh naming `memory` among other scopes is narrowed to `memory`; one
+      naming no `memory` is `invalid_scope`. A client that asks for `openid` alone gets `access_denied`. If the
       library still wants consent after Allow, the person sees a "can't connect" page, never a second Allow page.
 20. **Discovery.** Protected Resource Metadata is at `/.well-known/oauth-protected-resource/mcp` and the root form.
     The authorization-server document is at both `/.well-known/oauth-authorization-server` and

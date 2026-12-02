@@ -22,6 +22,7 @@
  */
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import * as querystring from "node:querystring";
 
 import Provider, { errors } from "oidc-provider";
 import type { Configuration, KoaContextWithOIDC } from "oidc-provider";
@@ -490,6 +491,58 @@ export function createOAuth(opts: OAuthOptions): OAuth {
 
   // ── routes ────────────────────────────────────────────────────────────────
 
+  /**
+   * A REFRESH NAMING MORE THAN IT HOLDS IS NARROWED, NOT REFUSED (CG2, 2026-12-01). ChatGPT asks
+   * for `openid memory` and is granted `memory`; were it to refresh with `scope=openid memory`,
+   * the library would answer `invalid_scope` (`refresh_token.js`: any scope beyond the refresh
+   * token's), an hour after connecting. So a refresh whose one `scope` names `memory` among others
+   * goes on as `scope=memory`. The library still checks that against the refresh token, so this
+   * never widens. A refresh that names `memory` not at all is left as it is, and refused as before:
+   * narrowing it to `memory` would hand out a scope it didn't ask for.
+   *
+   * The library has no hook before that check, so the body is read here (the library's own limit,
+   * 56 KiB) and handed on as `req.body`, which it reads when the stream is spent
+   * (`shared/selective_body.js`; it logs a one-time notice). Anything not a form is left unread.
+   * False: a body too large to read.
+   */
+  const TOKEN_BODY_LIMIT = 56 * 1024;
+  const narrowRefreshScope = async (req: IncomingMessage): Promise<boolean> => {
+    const type = req.headers["content-type"];
+    if (typeof type !== "string" || !/^application\/x-www-form-urlencoded\s*(;|$)/i.test(type)) return true;
+    // Events, not `for await`: leaving that loop early destroys the request, and under bun the
+    // answer is then lost. Past the limit, the rest is drained unread and the caller answers 400.
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const fits = await new Promise<boolean>((done) => {
+      const onData = (chunk: Buffer): void => {
+        size += chunk.length;
+        if (size <= TOKEN_BODY_LIMIT) {
+          chunks.push(chunk);
+          return;
+        }
+        req.off("data", onData);
+        req.resume();
+        done(false);
+      };
+      req.on("data", onData);
+      req.once("end", () => done(size <= TOKEN_BODY_LIMIT));
+      req.once("error", () => done(false));
+    });
+    if (!fits) return false;
+    let body = Buffer.concat(chunks).toString("utf8");
+    const form = querystring.parse(body);
+    const scope = form["scope"];
+    if (form["grant_type"] === "refresh_token" && typeof scope === "string") {
+      const asked = scope.split(" ").filter((s) => s.length > 0);
+      if (asked.includes(SCOPE) && asked.some((s) => s !== SCOPE)) {
+        form["scope"] = SCOPE;
+        body = querystring.stringify(form);
+      }
+    }
+    (req as IncomingMessage & { body?: string }).body = body;
+    return true;
+  };
+
   const route: Route = async (req, res, url) => {
     const p = url.pathname;
     if (p === "/.well-known/oauth-protected-resource/mcp" || p === "/.well-known/oauth-protected-resource" || p === "/.well-known/oauth-protected-resource/mcp/") {
@@ -518,6 +571,11 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       if ((req.method === "POST" && ((p === "/oauth/register" && !registerLimit.take(ip)) || (p === "/oauth/token" && !tokenLimit.take(ip)))) || (starts && !authorizeLimit.take(ip))) {
         req.resume();
         limited(res);
+        return true;
+      }
+      if (req.method === "POST" && p === "/oauth/token" && !(await narrowRefreshScope(req))) {
+        res.writeHead(400, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ error: "invalid_request", error_description: "failed to parse the request body" }));
         return true;
       }
       await toProvider(req, res);

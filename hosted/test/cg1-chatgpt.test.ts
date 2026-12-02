@@ -339,13 +339,15 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     assert.equal(refreshed.body["scope"], "memory");
     assert.equal(refreshed.body["id_token"], undefined);
     assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(String(refreshed.body["access_token"])))).status, 200);
-    // One naming `memory` works too; one naming `openid memory` again is refused, as RFC 6749 §6
-    // allows (no scope beyond what was granted): pinned, since it is the shape to watch for live.
+    // One naming `memory` works too; one naming `openid memory` again is narrowed to `memory`, not
+    // refused (the library alone would say `invalid_scope`, an hour after ChatGPT connects).
     const named = await tokenRequest(a.as, { grant_type: "refresh_token", refresh_token: String(refreshed.body["refresh_token"]), client_id: ID, scope: "memory" });
     assert.equal(named.status, 200, JSON.stringify(named.body));
     const wider = await tokenRequest(a.as, { grant_type: "refresh_token", refresh_token: String(named.body["refresh_token"]), client_id: ID, scope: "openid memory" });
-    assert.equal(wider.status, 400, JSON.stringify(wider.body));
-    assert.equal(wider.body["error"], "invalid_scope");
+    assert.equal(wider.status, 200, JSON.stringify(wider.body));
+    assert.equal(wider.body["scope"], "memory");
+    assert.equal(wider.body["id_token"], undefined);
+    assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(String(wider.body["access_token"])))).status, 200);
 
     // The grant records `openid` as declined, `memory` alone as granted.
     const personId = r.app.accounts.personByIdentity("email", "openid@example.com")!;
@@ -363,6 +365,36 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     assert.equal(ok.body["scope"], "memory");
     assert.equal(ok.body["id_token"], undefined);
     assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(String(ok.body["access_token"])))).status, 200);
+  });
+
+  test("a refresh can't gain a scope: extras beside `memory` are dropped, and one naming only scopes it doesn't hold is refused", async () => {
+    const r = await open();
+    const a = await authorize(r, "refresh-gain@example.com", ID, REDIRECT, "openid memory");
+    const ok = await tokenRequest(a.as, { grant_type: "authorization_code", code: a.code, redirect_uri: REDIRECT, client_id: ID, code_verifier: a.verifier, resource: a.resource });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    let refresh = String(ok.body["refresh_token"]);
+
+    const extras = await tokenRequest(a.as, { grant_type: "refresh_token", refresh_token: refresh, client_id: ID, scope: "memory admin profile openid offline_access" });
+    assert.equal(extras.status, 200, JSON.stringify(extras.body));
+    assert.equal(extras.body["scope"], "memory");
+    assert.equal(extras.body["id_token"], undefined);
+    refresh = String(extras.body["refresh_token"]);
+
+    // Asking only for what was never granted: refused as before, never narrowed to `memory`.
+    for (const scope of ["openid", "admin profile"]) {
+      const none = await tokenRequest(a.as, { grant_type: "refresh_token", refresh_token: refresh, client_id: ID, scope });
+      assert.equal(none.status, 400, `${scope}: ${JSON.stringify(none.body)}`);
+      assert.equal(none.body["error"], "invalid_scope", scope);
+    }
+    // A refused refresh leaves the refresh token as it was: it still works for `memory`.
+    const after = await tokenRequest(a.as, { grant_type: "refresh_token", refresh_token: refresh, client_id: ID });
+    assert.equal(after.status, 200, JSON.stringify(after.body));
+    assert.equal(after.body["scope"], "memory");
+
+    // The token body is read up front now: one past the library's own 56 KiB limit is still refused.
+    const big = await tokenRequest(a.as, { grant_type: "refresh_token", refresh_token: refresh, client_id: ID, pad: "x".repeat(57 * 1024) });
+    assert.equal(big.status, 400, JSON.stringify(big.body).slice(0, 300));
+    assert.equal(big.body["error"], "invalid_request");
   });
 
   test("`openid` alone, without `memory`: Allow sends ChatGPT an error, not a code and not another Allow page", async () => {

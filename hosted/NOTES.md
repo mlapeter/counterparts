@@ -789,8 +789,16 @@ graph is the check.
 - **Still advertised**: the authorization-server document lists `scopes_supported: ["memory", "openid"]` and
   `claims_supported` from the same default (pinned in `cg1-chatgpt.test.ts`). Left as is: declining keeps the
   promise, and changing the advertisement could change what ChatGPT does in ways not testable here.
-- **A refresh naming `scope=openid memory` is `invalid_scope`** (`refresh_token.js`: no scope beyond the refresh
-  token's), as RFC 6749 §6 allows. Pinned. Watch for it on the first live refresh, an hour after connecting.
+- **A refresh naming `scope=openid memory` is narrowed to `memory`**, not refused. The library alone says
+  `invalid_scope` for any scope beyond the refresh token's (`refresh_token.js`), which would break ChatGPT an hour in
+  if it refreshes that way. It has no hook before that check (re-registering the grant needs its internal bound
+  helpers; no token-endpoint callback runs earlier), so `oauth.ts#narrowRefreshScope` reads the token body first
+  (the library's 56 KiB limit) and hands it on as `req.body`, which `shared/selective_body.js` reads when the stream
+  is spent (and logs once: "already parsed request body detected"). Only a refresh whose single `scope` names
+  `memory` among others is rewritten, to `scope=memory`, and the library still checks that against the token. A
+  refresh naming no `memory` at all is left alone and refused as before: narrowing it to `memory` would grant a scope
+  it didn't ask for. Read with events, not `for await`: leaving that loop early destroys the request, and under bun
+  the 400 was then lost (an empty 200).
 - **The loop guard**: an Allow page whose interaction carries `lastSubmission.consent` (Allow already pressed in this
   sign-in; the library saves `oidc.result` into the next interaction) and asks for consent again renders a "can't
   connect" page with the library's reasons, no form. Tested by revoking the fresh grant between Allow and the resume.
