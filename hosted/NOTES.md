@@ -78,6 +78,10 @@ Status on 2026-10-26, late:
   connecting, unless that browser signed in again, and a second Claude Code sign-in in the same browser killed
   the first connection. Now `expiresWithSession: async () => false`; `oauth-session.test.ts` expires and deletes
   the Session row and signs in twice.
+- **Existing tokens kept the binding**: the flag is stamped into each code and token's payload at mint and copied
+  forward on rotation (`actions/grants/refresh_token.js`), and `checkSessionBinding` reads the token's own flag. So
+  `OidcStore` sets it to `false` at open, for rows still `true` only (a second open changes nothing), and logs the
+  count. Tested by stamping the flag back on, deleting the Session (401), reopening the store, and refreshing.
 - **More oidc-provider details:**
   - It defaults ID tokens to RS256 and refuses DCR unless its keys match, so we configure ES256.
   - DCR issues a `registration_access_token`. That is a bearer, so it is hashed.

@@ -10,14 +10,18 @@
  *   - the Session row expired, then deleted: `/mcp` and refresh still work;
  *   - a second Claude Code sign-in in the same browser (a loopback client: Allow every time, a new grant)
  *     leaves the first connection's tokens working, and the account page lists both;
- *   - sign-out still leaves connections alone, as before; account delete or suspension
- *     (`revokeAll`) and disconnect still end them at once.
+ *   - tokens minted before the fix (`expiresWithSession: true` in their payload, copied forward on every
+ *     refresh) are unbound when the store opens, once: they too outlive the Session;
+ *   - sign-out still leaves connections alone, as before; disconnect and account delete (`revokeAll`) still
+ *     end them at once; suspension pauses them (`isLive`) and restoring the account revives them.
  *
  * Hermetic: a temp data root per test, removed after; an in-memory mailer; a stub spawner; no network.
  */
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
+import { OidcStore } from "../src/oauth-adapter.js";
 import { rpc, tempRoot } from "./helpers.js";
 import { CLAUDE_CODE_CIMD, CLAUDE_CODE_CIMD_URL, bearer, connect, csrfOf, rig } from "./oauth-rig.js";
 import type { Connected, Rig } from "./oauth-rig.js";
@@ -97,7 +101,42 @@ describe("a connection outlives the library's 24 h login session", () => {
     assert.equal((await r.app.oauth.connections.list(personId)).length, 2, "two live connections, two rows");
   });
 
-  test("sign-out leaves connections alone, as before; disconnect and revokeAll (delete, suspension) still end them at once", async () => {
+  test("tokens minted before the fix are unbound when the store opens: they outlive a deleted Session; a second open changes nothing", async () => {
+    const r = await open();
+    const c = await connect(r, { email: "older@example.com", invite: r.app.accounts.createInvite().code });
+    const db = r.app.oauth.store.db;
+    // As a pre-fix server minted them: every code and token bound to the library's login session.
+    db.run("UPDATE oidc SET payload = json_set(payload, '$.expiresWithSession', json('true')) WHERE model IN ('AccessToken', 'RefreshToken', 'AuthorizationCode')");
+    const bound = (): number => db.get<{ n: number }>("SELECT count(*) AS n FROM oidc WHERE json_extract(payload, '$.expiresWithSession') = 1")!.n;
+    assert.ok(bound() >= 2, "an access and a refresh token, bound");
+    // While bound, the Session's loss is fatal (the bug the open heals).
+    const sessions = db.all<Record<string, unknown>>("SELECT * FROM oidc WHERE model = 'Session'");
+    db.run("DELETE FROM oidc WHERE model = 'Session'");
+    assert.equal(await mcp(r, c.access), 401, "bound and session-less: refused, as before the fix");
+    // Put the Session back, so the open below is what heals, not the order of events.
+    for (const row of sessions) db.run("INSERT INTO oidc (model, key, payload, grant_id, uid_hash, account_id, expires_at, consumed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", ...(["model", "key", "payload", "grant_id", "uid_hash", "account_id", "expires_at", "consumed_at"].map((k) => row[k] ?? null) as (string | number | null)[]));
+    assert.equal(await mcp(r, c.access), 200);
+
+    // The store opens again (a restart): every bound row is unbound, once.
+    const path = join(tmp.root, "data", "control", "oauth.sqlite");
+    const reopened = new OidcStore(path);
+    assert.ok(reopened.unboundAtOpen >= 2, String(reopened.unboundAtOpen));
+    reopened.close();
+    assert.equal(bound(), 0);
+    const again = new OidcStore(path);
+    assert.equal(again.unboundAtOpen, 0, "a second open changes nothing");
+    again.close();
+
+    db.run("DELETE FROM oidc WHERE model = 'Session'");
+    assert.equal(await mcp(r, c.access), 200, "the old access token outlives the Session now");
+    const renewed = await refresh(r, c, c.refresh);
+    assert.equal(renewed.status, 200, JSON.stringify(renewed.body));
+    assert.equal(await mcp(r, String(renewed.body["access_token"])), 200);
+    const next = await refresh(r, c, String(renewed.body["refresh_token"]));
+    assert.equal(next.status, 200, JSON.stringify(next.body));
+  });
+
+  test("sign-out leaves connections alone, as before; suspension pauses them and restoring revives them; disconnect and revokeAll (delete) end them at once", async () => {
     const r = await open();
     const c = await connect(r, { email: "ends@example.com", invite: r.app.accounts.createInvite().code });
     const account = await (await c.browser.go("/account")).text();
@@ -105,13 +144,29 @@ describe("a connection outlives the library's 24 h login session", () => {
     assert.equal(await mcp(r, c.access), 200, "signing out of the web pages doesn't disconnect the app");
     const renewed = await refresh(r, c, c.refresh);
     assert.equal(renewed.status, 200, JSON.stringify(renewed.body));
+    const access = String(renewed.body["access_token"]);
 
     const personId = r.app.accounts.personByIdentity("email", "ends@example.com")!;
+    r.app.accounts.setState(personId, "suspended");
+    assert.equal(await mcp(r, access), 401, "suspended: paused");
+    r.app.accounts.setState(personId, "active");
+    assert.equal(await mcp(r, access), 200, "restored: the same connection works again");
+
+    // Disconnect, from the account page: that connection ends.
+    const d = await connect(r, { email: "ends-d@example.com", invite: r.app.accounts.createInvite().code });
+    const page = await (await d.browser.go("/account")).text();
+    const id = /name="id" value="([^"]+)"/.exec(page)![1]!;
+    assert.equal((await d.browser.form("/account/disconnect", { csrf: csrfOf(page), id })).status, 303);
+    assert.equal(await mcp(r, d.access), 401);
+    const gone = await refresh(r, d, d.refresh);
+    assert.equal(gone.body["error"], "invalid_grant");
+
+    // revokeAll (account delete): every connection of that person ends, and the library's sessions.
     r.app.oauth.revokeAll(personId);
-    assert.equal(await mcp(r, String(renewed.body["access_token"])), 401);
+    assert.equal(await mcp(r, access), 401);
     const dead = await refresh(r, c, String(renewed.body["refresh_token"]));
     assert.equal(dead.status, 400);
     assert.equal(dead.body["error"], "invalid_grant");
-    assert.equal(sessionRows(r), 0, "revokeAll ends the library's sessions too");
+    assert.equal(r.app.oauth.store.db.get<{ n: number }>("SELECT count(*) AS n FROM oidc WHERE model = 'Session' AND json_extract(payload, '$.accountId') = ?", personId)!.n, 0, "revokeAll ends that person's library sessions too");
   });
 });
