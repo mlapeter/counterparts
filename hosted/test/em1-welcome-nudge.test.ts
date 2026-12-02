@@ -7,16 +7,18 @@
  * Hermetic: a temp data root per test, removed after it. No network, no live store.
  */
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { NUDGE_AFTER_MS } from "../src/accounts.js";
+import { openDb } from "../../src/core/store/db.js";
 import type { AppOptions } from "../src/app.js";
 import type { Mail } from "../src/egress.js";
 import { RESEND_ENDPOINT, memoryMailer, resendMailer } from "../src/egress.js";
 import { SUPPORT_REPLY_TO, nudgeMail, welcomeMail } from "../src/email.js";
 import { eventLine } from "../src/main.js";
-import { pressLink, tempRoot } from "./helpers.js";
-import { Browser, connect, rig, signInByLink } from "./oauth-rig.js";
+import { formFields, pressLink, tempRoot } from "./helpers.js";
+import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -112,7 +114,12 @@ describe("EM1: the welcome", () => {
     // The server's own origin in its links; the words as approved.
     assert.ok(welcome[0]!.text.includes(`paste this address and finish adding it: ${r.origin}/mcp`));
     assert.ok(welcome[0]!.text.includes(`Copy it from your account page: ${r.origin}/account#setup`));
-    assert.ok(welcome[0]!.text.includes(`Using ChatGPT? Steps on your account page (it works on ChatGPT's free plan, on the web): ${r.origin}/account#chatgpt`));
+    assert.ok(welcome[0]!.text.includes(`Using ChatGPT? Start a message with @Counterparts to use it. Steps on your account page (it works on ChatGPT's free plan, on the web): ${r.origin}/account#chatgpt`));
+    // Numbered as /account numbers them (step 1, the account, is done); the site's #connect, no "pictures".
+    assert.ok(welcome[0]!.text.includes("\n\n2. Open https://claude.ai/plugins") && welcome[0]!.text.includes("\n\n5. Start a new chat"));
+    assert.ok(welcome[0]!.text.includes("Steps 3 and 4 matter most."));
+    assert.ok(welcome[0]!.text.includes("The same steps on counterparts.ai: https://counterparts.ai/claude-ai/#connect"));
+    assert.doesNotMatch(welcome[0]!.text, /pictures|\n\n1\. /);
     assert.ok(welcome[0]!.text.includes("just reply to this email"));
     assert.doesNotMatch(welcome[0]!.text, /Free plan|Pro plan|Max plan|Team plan/, "no plan claim for claude.ai");
     partsAgree(welcome[0]!);
@@ -301,6 +308,93 @@ describe("EM1: the day-two nudge", () => {
     assert.equal(ofSubject(r, NUDGE).length, 1);
     await new Promise((res) => setTimeout(res, 100));
     assert.equal(ofSubject(r, NUDGE).length, 1, "still one after more ticks");
+  });
+});
+
+describe("EM1: review round (12-02)", () => {
+  test("a sign-up by the emailed CODE (POST /login/code) gets the welcome once too", async () => {
+    clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
+    const r = await open();
+    const browser = new Browser(r.origin);
+    const form = await (await browser.go("/login?next=/account")).text();
+    const sent = await (await browser.form("/login", { csrf: csrfOf(form), email: "coded@example.com", invite: r.app.accounts.createInvite().code, tz: "UTC", next: "/account" })).text();
+    const code = /in that same browser: (\d{6})/.exec(r.mail.sent.at(-1)!.text)![1]!;
+    const res = await browser.form("/login/code", { ...formFields(sent, "/login/code")!, code });
+    assert.equal(res.headers.get("location"), "/account");
+    await settle();
+    assert.deepEqual(ofSubject(r, WELCOME).map((m) => m.to), ["coded@example.com"]);
+  });
+
+  test("the first grant settles it: connect, then disconnect inside 48 hours, and no nudge", async () => {
+    clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
+    const r = await open();
+    const browser = new Browser(r.origin);
+    await signInByLink(r, browser, "flaky@example.com", r.app.accounts.createInvite().code, "/account");
+    const id = r.app.accounts.personByIdentity("email", "flaky@example.com")!;
+    assert.equal(r.app.accounts.onboardMail(id), "welcomed");
+    await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
+    assert.equal(r.app.accounts.onboardMail(id), "done", "settled at the grant, before any sweep");
+    const account = await (await browser.go("/account")).text();
+    await browser.form("/account/disconnect", formFields(account, "/account/disconnect")!);
+    assert.match(await (await browser.go("/account")).text(), /One thing left/, "disconnected: nothing connected now");
+    clock.t += NUDGE_AFTER_MS + HOUR;
+    assert.equal(await r.app.sendDueNudges(), 0);
+    assert.equal(ofSubject(r, NUDGE).length, 0);
+  });
+
+  test("never late: suspended through the window, reactivated on day 10, no nudge (settled unsent)", async () => {
+    clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
+    const r = await open();
+    const id = await signUp(r, "paused@example.com");
+    r.app.accounts.setState(id, "suspended");
+    clock.t += NUDGE_AFTER_MS + HOUR;
+    assert.equal(await r.app.sendDueNudges(), 0);
+    clock.t += 8 * 24 * HOUR;
+    r.app.accounts.setState(id, "active");
+    assert.equal(await r.app.sendDueNudges(), 0);
+    assert.equal(r.app.accounts.onboardMail(id), "done");
+    assert.equal(ofSubject(r, NUDGE).length, 0);
+  });
+
+  test("a real accounts database from before the column: the ALTER adds it, its accounts get neither email", async () => {
+    clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
+    const before = await open({ onboardingMail: false });
+    const old = await signUp(before, "veteran@example.com");
+    await before.close();
+    closers.splice(0);
+    // The file as an older build left it: no onboard_mail column at all.
+    const path = join(tmp.root, "data", "control", "accounts.sqlite");
+    const db = openDb(path);
+    db.exec("ALTER TABLE people DROP COLUMN onboard_mail");
+    assert.ok(!db.all<{ name: string }>("PRAGMA table_info(people)").some((c) => c.name === "onboard_mail"));
+    db.close();
+    const r = await open();
+    assert.equal(r.app.accounts.onboardMail(old), null);
+    await signInByLink(r, new Browser(r.origin), "veteran@example.com", "", "/account");
+    clock.t += NUDGE_AFTER_MS + HOUR;
+    assert.equal(await r.app.sendDueNudges(), 0);
+    await settle();
+    assert.equal(ofSubject(r, WELCOME).length + ofSubject(r, NUDGE).length, 0);
+    // A sign-up on the upgraded file is marked as any.
+    const fresh = await signUp(r, "newcomer@example.com");
+    assert.equal(r.app.accounts.onboardMail(fresh), "welcomed");
+  });
+
+  test("an emailed /account#chatgpt survives sign-in, and the page opens the ChatGPT steps for it", async () => {
+    clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
+    const { safeNext } = await import("../src/web.js");
+    assert.equal(safeNext("/account#chatgpt"), "/account#chatgpt");
+    assert.equal(safeNext("/account#setup"), "/account#setup");
+    assert.equal(safeNext("/account#x\"><script>"), "/account");
+    assert.equal(safeNext("/oauth/allow/abc#chatgpt"), "/oauth/allow/abc");
+    const r = await open();
+    const login = await (await new Browser(r.origin).go("/login?next=/account")).text();
+    assert.ok(login.includes("n.value+=h"), "the login page carries the hash into next");
+    const browser = new Browser(r.origin);
+    const res = await signInByLink(r, browser, "hash@example.com", r.app.accounts.createInvite().code, "/account#chatgpt");
+    assert.equal(res.headers.get("location"), "/account#chatgpt");
+    const account = await (await browser.go("/account")).text();
+    assert.ok(account.includes('if(location.hash==="#chatgpt"){var d=document.getElementById("chatgpt");if(d)d.open=true}'));
   });
 });
 

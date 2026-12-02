@@ -73,6 +73,8 @@ export function onboarding(opts: OnboardingOptions): Onboarding {
       sweeping = true;
       let sent = 0;
       try {
+        // Past the window (a week after sign-up) and never sent: settled, never sent late.
+        accounts.expireNudges();
         const due = accounts.nudgesDue();
         if (due.length === 0) return 0;
         let left = accounts.emailCap().perHour - accounts.nudgesThisHour();

@@ -430,6 +430,8 @@ export interface AccountsOptions {
 
 /** EM1: the day-two nudge goes this long after sign-up, once, to an account still unconnected. */
 export const NUDGE_AFTER_MS = 48 * 60 * 60 * 1000;
+/** EM1: and never later than this after sign-up (a suspension lifted on day 10, a long outage): settled unsent. */
+export const NUDGE_UNTIL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export class Accounts {
   private readonly db: Db;
@@ -549,8 +551,9 @@ export class Accounts {
   nudgesDue(): string[] {
     return this.db
       .all<{ id: string }>(
-        "SELECT id FROM people WHERE onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND created_at <= ? ORDER BY created_at",
+        "SELECT id FROM people WHERE onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND created_at <= ? AND created_at > ? ORDER BY created_at",
         this.now() - NUDGE_AFTER_MS,
+        this.now() - NUDGE_UNTIL_MS,
       )
       .map((r) => r.id);
   }
@@ -562,9 +565,10 @@ export class Accounts {
   claimNudge(personId: string): boolean {
     return this.db.transaction((): boolean => {
       this.db.run(
-        "UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND created_at <= ?",
+        "UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND created_at <= ? AND created_at > ?",
         personId,
         this.now() - NUDGE_AFTER_MS,
+        this.now() - NUDGE_UNTIL_MS,
       );
       if ((this.db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0) !== 1) return false;
       this.audit(personId, null, "mail.nudge", null);
@@ -572,7 +576,13 @@ export class Accounts {
     });
   }
 
-  /** An AI connected before the nudge was due: no nudge, ever (not audited; nothing was sent). */
+  /** Accounts past `NUDGE_AFTER_MS` + the window (`NUDGE_UNTIL_MS`) whose nudge never went: settled unsent. How many. */
+  expireNudges(): number {
+    this.db.run("UPDATE people SET onboard_mail = 'done' WHERE onboard_mail IN ('new', 'welcomed') AND created_at <= ?", this.now() - NUDGE_UNTIL_MS);
+    return this.db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
+  }
+
+  /** An AI connected (the first grant: `oauth.ts`'s Allow), or found connected by the sweep: no nudge, ever (not audited; nothing was sent). */
   skipNudge(personId: string): void {
     this.db.run("UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed')", personId);
   }

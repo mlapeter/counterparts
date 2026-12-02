@@ -930,3 +930,8 @@ words are the distribution seat's (`~/distribution/walks/2026-12-02/emails.md`).
 - **Mid-connect sign-ups get the welcome too** ("four steps left" while they are on the Allow page): the welcome
   goes at the press, before they finish. Left as is; a sign-up mid-connect usually connects within the minute, so
   the nudge never follows.
+- **Review round (12-02):** steps renumbered 2–5 to match /account; "with pictures" dropped (the site page has
+  none), linking `#connect`; the first grant settles the nudge (a connect-then-disconnect inside 48 h read as
+  "nothing has connected" before); nudges only within 7 days of sign-up, older ones settled unsent; the ChatGPT
+  line names @Counterparts; `#chatgpt`/`#setup` survive sign-in. A point-in-time restore of control to before a
+  claim can resend that nudge (RUNBOOK): the once-only flag lives in the database it restores.

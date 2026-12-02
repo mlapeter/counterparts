@@ -568,6 +568,8 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     if (declined.length > 0) grant.rejectOIDCScope(declined.join(" "));
     const grantId = await grant.save();
     accounts.audit(personId, null, "oauth.allowed", client.clientId.slice(0, 120));
+    // EM1: an AI connected: the day-two nudge ("nothing has connected") is settled for good, even if it disconnects.
+    accounts.skipNudge(personId);
     await handBack(req, res, { login: { accountId: personId }, consent: { grantId } });
   };
 

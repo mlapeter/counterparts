@@ -212,6 +212,14 @@ ${copyBlock("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 }
 
 /** The Copy buttons' few lines: the clipboard is written in the click, from the box's own text. */
+/**
+ * EM1: an emailed link to a section of /account (`#setup`, `#chatgpt`) keeps its section through a sign-in: the
+ * browser keeps the fragment across the redirect to /login, and this puts it on `next` (`safeNext` keeps a short
+ * lowercase one, for /account only). Text only: nothing of it reaches the page but the hidden field.
+ */
+const HASH_INTO_NEXT = `try{var h=location.hash,n=document.querySelector('input[name="next"]');if(n&&/^#[a-z]{1,20}$/.test(h)&&n.value==="/account")n.value+=h}catch(e){}`;
+/** EM1: /account#chatgpt (the emails' ChatGPT line) opens the folded ChatGPT steps. */
+const OPEN_CHATGPT = `try{if(location.hash==="#chatgpt"){var d=document.getElementById("chatgpt");if(d)d.open=true}}catch(e){}`;
 const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEach(function(b){var w=b.firstChild;b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy"));if(!t)return;var done=function(s){w.nodeValue=s;setTimeout(function(){w.nodeValue="Copy"},2000)};try{navigator.clipboard.writeText(t.textContent).then(function(){done("Copied")},function(){done("Select it and copy")})}catch(e){done("Select it and copy")}})})`;
 
 /** Where a new person goes when hosted is full: the site's hosted waiting list. */
@@ -405,7 +413,7 @@ ${from.source === null ? "" : `<input type="hidden" name="r" value="${escapeHtml
 </form>
 ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : midConnect(next) ? "" : `<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>`}
 <p class="muted"><a href="${PRIVACY_URL}">Privacy: what we keep</a></p>
-<script nonce="${nonce}">try{document.getElementById("tz").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}</script>`,
+<script nonce="${nonce}">try{document.getElementById("tz").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}${HASH_INTO_NEXT}</script>`,
     });
   };
 
@@ -784,7 +792,7 @@ ${opts.scheduleDelete === undefined ? "" : `<button type="submit" name="when" va
 <p class="muted">${escapeHtml(AFTER_ERASE_WORDS)} ${escapeHtml(FORGET_WORDS)}</p></form>`
 }
 <h2 id="privacy">What we keep, and your choices</h2>
-${BETA_NOTE_HTML}${setUp ? `\n<script nonce="${nonce}">${COPY_SCRIPT}</script>` : ""}`,
+${BETA_NOTE_HTML}${setUp ? `\n<script nonce="${nonce}">${COPY_SCRIPT};${OPEN_CHATGPT}</script>` : ""}`,
       });
       return true;
     }

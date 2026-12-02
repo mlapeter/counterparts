@@ -818,8 +818,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       sign-in email, and not awaited by the page.
     - **The nudge** goes once, when 48 hours (`NUDGE_AFTER_MS`) have passed since sign-up and nothing has connected:
       no OAuth grant (`OidcStore#grantsOf`) and no tool call (`last_seen_on`). Never to a suspended account, a
-      delete pending, a deleted one or a reviewer's. An account found connected is settled (`'done'`) with no nudge,
-      for good. The ten-minute timer sweeps (`App#sendDueNudges`).
+      delete pending, a deleted one or a reviewer's. The FIRST GRANT settles it (`'done'`, at Allow in `oauth.ts`),
+      so connect-then-disconnect inside 48 hours is never told "nothing has connected"; the sweep settles one it
+      finds with a grant too. Never late: only within a week of sign-up (`NUDGE_UNTIL_MS`); older ones still due
+      are settled unsent (`Accounts#expireNudges`; a suspension lifted on day 10). The ten-minute timer sweeps
+      (`App#sendDueNudges`).
     - **At most once each, across restarts:** each is claimed by a guarded UPDATE of `onboard_mail` (`'new'` →
       `'welcomed'` → `'done'`) and audited (`mail.welcome`, `mail.nudge`) BEFORE the send, and the claim is never
       released: a failed send is audited (`mail.welcome.failed`, `mail.nudge.failed`), logged by `storeTag`, never
@@ -832,6 +835,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `/account#setup`, `/account#chatgpt`) and the site's setup and support pages. Text and HTML are built from one
       list of paragraphs. No plan claim for claude.ai; ChatGPT "works on the free plan, on the web" (SU2's run).
     - A tombstone never keeps `onboard_mail` (`markDeleted`, and the open's clean-up, as `last_seen_on`).
+    - Steps are numbered 2 to 5, as on /account (step 1, the account, is done); "the same steps on counterparts.ai"
+      links the site's `#connect` (EM1 deploys after SITE1). The ChatGPT line says to start with @Counterparts.
+    - `/account#setup` and `/account#chatgpt` survive a sign-in: the login page's script puts a short lowercase
+      fragment on `next`, `safeNext` keeps it for `/account` only; `/account#chatgpt` opens the folded ChatGPT steps.
 
 ## What it drops, for now
 

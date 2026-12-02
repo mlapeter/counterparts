@@ -111,7 +111,9 @@ export function safeNext(raw: unknown): string {
   if (path.startsWith("//") || path.includes("\\")) return "/account";
   // `/dashboard/` (HD2): the page a signed-out visitor to the dashboard was sent from.
   if (!(path === "/account" || path === "/dashboard/" || path.startsWith("/oauth/"))) return "/account";
-  return path + u.search;
+  // EM1: the account page's own sections (`#setup`, `#chatgpt`, the emails' links) survive a sign-in; nothing else.
+  const hash = path === "/account" && /^#[a-z]{1,20}$/.test(u.hash) ? u.hash : "";
+  return path + u.search + hash;
 }
 
 /**
