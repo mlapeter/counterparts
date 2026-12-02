@@ -261,7 +261,9 @@ const MAIL_ON_ITS_WAY = "An email with this is on its way to you.";
 // "which invite you used, if any (a reference, not the code)" to match /privacy/:
 // the account keeps `people.invite_id`, and codes are stored only hashed.
 const ISSUES_URL = "https://github.com/mlapeter/counterparts/issues";
-const FEEDBACK_EMAIL = "mike@resonantventures.com";
+// SU3 (12-02 second stranger walk, E): the contact line names the product's own address, which forwards to
+// Mike, never a personal one (the same address the quota words give, `limits.ts#QUOTA_CONTACT`).
+const FEEDBACK_EMAIL = "support@counterparts.ai";
 /**
  * The note as the account page shows it (11-25, Mike: "a weird wall of text"): the
  * same sentences, word for word and in the same order, split only at sentence ends
