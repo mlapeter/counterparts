@@ -84,7 +84,7 @@ interface Authorized {
 }
 
 /** ChatGPT's side up to the code: the 401, discovery, authorize, sign-in, the Allow page, Allow. */
-async function authorize(r: Rig, email: string, clientId = ID, redirect = REDIRECT): Promise<Authorized> {
+async function authorize(r: Rig, email: string, clientId = ID, redirect = REDIRECT, scope = "memory"): Promise<Authorized> {
   const unauth = await rpc(`${r.origin}/mcp`, "tools/list");
   assert.equal(unauth.status, 401);
   const pointer = /resource_metadata="([^"]+)"/.exec(String(unauth.headers.get("www-authenticate")))![1]!;
@@ -99,7 +99,7 @@ async function authorize(r: Rig, email: string, clientId = ID, redirect = REDIRE
     client_id: clientId,
     redirect_uri: redirect,
     response_type: "code",
-    scope: "memory",
+    scope,
     resource: prm.resource,
     code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
     code_challenge_method: "S256",
@@ -119,9 +119,13 @@ async function authorize(r: Rig, email: string, clientId = ID, redirect = REDIRE
   assert.equal(res.status, 200);
   const allowHtml = await res.text();
   res = await browser.form(allowPath, { csrf: csrfOf(allowHtml), decision: "allow" });
+  assert.equal(res.status, 303, `Allow answered ${String(res.status)}`);
   let loc = new URL(res.headers.get("location")!, r.origin);
   for (let i = 0; i < 5 && res.status === 303 && loc.origin !== new URL(redirect).origin; i++) {
+    // The resume after Allow reaches the app, never a fresh Allow page (the 0.4.3 loop, CG2).
+    assert.doesNotMatch(loc.pathname, /^\/oauth\/allow\//, `Allow led back to the Allow page (hop ${String(i)})`);
     res = await browser.go(loc.toString());
+    assert.equal(res.status, 303, `hop ${String(i)} to ${loc.pathname} answered ${String(res.status)}: ${(await res.clone().text()).slice(0, 300)}`);
     loc = new URL(res.headers.get("location")!, r.origin);
   }
   assert.equal(loc.origin + loc.pathname, redirect);
@@ -284,5 +288,27 @@ describe("CG1: ChatGPT signs in with its own client document", () => {
       assert.equal(body["error"], "invalid_client_metadata", JSON.stringify(body));
     }
     assert.equal(r.fetched.length, 0, "registration fetched nothing");
+  });
+});
+
+describe("CG2: ChatGPT asks for `openid memory`", () => {
+  test("authorize with `openid memory` -> Allow -> back to ChatGPT with a code (no second Allow page) -> token -> /mcp -> refresh", async () => {
+    const r = await open();
+    const a = await authorize(r, "openid@example.com", ID, REDIRECT, "openid memory");
+    const client = { client_id: ID, token_endpoint_auth_method: "none" } as const;
+    const res = await oauth.authorizationCodeGrantRequest(a.as, client, oauth.None(), a.params, REDIRECT, a.verifier, { additionalParameters: { resource: a.resource }, ...insecure });
+    const raw = (await res.clone().json()) as Record<string, unknown>;
+    assert.equal(res.status, 200, JSON.stringify(raw));
+    assert.equal(raw["scope"], "memory", "granted `memory` only");
+    assert.equal(raw["id_token"], undefined, "no ID token is issued");
+    assert.equal(typeof raw["refresh_token"], "string");
+    const access = String(raw["access_token"]);
+    assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(access))).status, 200);
+
+    const refreshed = await tokenRequest(a.as, { grant_type: "refresh_token", refresh_token: String(raw["refresh_token"]), client_id: ID });
+    assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body));
+    assert.equal(refreshed.body["scope"], "memory");
+    assert.equal(refreshed.body["id_token"], undefined);
+    assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(String(refreshed.body["access_token"])))).status, 200);
   });
 });
