@@ -217,13 +217,13 @@ export const WARM_STYLE = [
 ].join("");
 
 /** The page frame. `nonce` gates the one inline style and any inline script; `warm` is the sign-in pages' look (WARM_STYLE); `head` is markup the caller built and escaped, put in `<head>` (the OAuth hand-back's meta refresh). */
-export function page(res: ServerResponse, status: number, opts: { title: string; body: string; nonce?: string; headers?: Record<string, string | string[]>; formAction?: string; warm?: boolean; head?: string }): void {
+export function page(res: ServerResponse, status: number, opts: { title: string; body: string; nonce?: string; headers?: Record<string, string | string[]>; warm?: boolean; head?: string }): void {
   const nonce = opts.nonce ?? randomBytes(16).toString("base64");
   const csp = [
     "default-src 'none'",
     `style-src 'nonce-${nonce}'`,
     `script-src 'nonce-${nonce}'`,
-    `form-action ${opts.formAction ?? "'self'"}`,
+    "form-action 'self'",
     "frame-ancestors 'none'",
     "base-uri 'none'",
   ].join("; ");

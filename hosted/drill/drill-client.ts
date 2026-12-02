@@ -30,7 +30,7 @@ import { AwsClient } from "aws4fetch";
 import * as oauth from "oauth4webapi";
 
 import { r2ObjectStore } from "../src/egress.js";
-import { rpc, s3StandIn } from "../test/helpers.js";
+import { followRefresh, rpc, s3StandIn } from "../test/helpers.js";
 
 const ORIGIN = "http://127.0.0.1:8080"; // exactly this: the token's audience is ORIGIN/mcp
 const MCP = `${ORIGIN}/mcp`;
@@ -176,7 +176,8 @@ async function connect(): Promise<string> {
   const allowPath = loc.pathname;
   res = await b.go(allowPath);
   if (res.status !== 200) fail("the Allow page 200 (the browser is signed in)", String(res.status));
-  res = await b.form(allowPath, { csrf: csrfOf(await res.text()), decision: "allow" });
+  // Allow answers 200 with a meta refresh to the resume (GM1), which a browser follows.
+  res = await followRefresh(b, await b.form(allowPath, { csrf: csrfOf(await res.text()), decision: "allow" }));
   for (let i = 0; i < 5 && res.status === 303; i++) {
     loc = new URL(res.headers.get("location")!, ORIGIN);
     if (loc.origin === "https://claude.ai") break;

@@ -898,3 +898,8 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
 - **Unknown, until a real run**: which scope and auth method Gemini's web app sends, whether it sends `resource`,
   and whether Chrome now carries it past the relay. The Allow page heading lists all three relay hosts (long but
   true). Gemini Enterprise takes a manually entered client id and secret, which hosted doesn't issue; not covered.
+- **Not covered by GM1**: a client DOCUMENT (CIMD) naming its own `scope` with `profile`/`email` is still refused
+  (the library's schema checks it before our validator; pinned in the GM1 test), and a document with a
+  shared-secret method is refused by the CIMD draft. Pressing Allow twice before the refresh fires saves two grants
+  (the first unused on the account page), as a double-click could before. `page()` lost its `formAction` option:
+  nothing widens `form-action` now. The drill client follows the hand-back refresh too.
