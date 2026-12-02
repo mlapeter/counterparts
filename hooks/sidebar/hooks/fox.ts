@@ -29,6 +29,7 @@
 
 import { encodeCells } from './cells'
 import { FOX_FINAL } from './fox-art'
+import { FOX_NATIVE } from './fox-art-native'
 import { SEXTANT_FRAMES } from './fox-art-sextant'
 
 /** The art, its sextant frames joined back in (they live in a module of their own: fox-art-sextant.ts). */
@@ -163,9 +164,27 @@ export const WORK = {
  * as the moment it stands in for.
  */
 const VARIANTS = ART.variants as unknown as Readonly<Record<'note' | 'came', Readonly<Record<string, number>>>>
-const VARIANT_OF: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.entries(VARIANTS).flatMap(([base, w]) => Object.keys(w).map(v => [v, base])),
-)
+
+/**
+ * Sleep and lying down (round 9 batch 4, the art's `sleep`): each nap pass is drawn by `napWeights` and each dream pass
+ * by `dreamWeights` (a twitch of the paw or the ear now and then: `napPaw`, `napEar`, `dreamPaw`, `dreamEar`, whole
+ * passes of the same length with the twitch inside), and with probability `circleP` he gets comfortable first
+ * (`circleIn`: up tall, a look back at his tail, the tail sweeping) in place of the plain `lieIn`. Like note's and came's,
+ * these variants carry their base moment's name (`nap`, `dream`, `lieIn`), so HELD and everything else keyed on a
+ * moment's name treat them as the moment they stand in for.
+ */
+export const SLEEP = ART.sleep as unknown as {
+  readonly napWeights: Readonly<Record<string, number>>
+  readonly dreamWeights: Readonly<Record<string, number>>
+  readonly circleP: number
+}
+
+const VARIANT_OF: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(Object.entries(VARIANTS).flatMap(([base, w]) => Object.keys(w).map(v => [v, base]))),
+  ...Object.fromEntries(Object.keys(SLEEP.napWeights).map(v => [v, 'nap'])),
+  ...Object.fromEntries(Object.keys(SLEEP.dreamWeights).map(v => [v, 'dream'])),
+  circleIn: 'lieIn',
+}
 
 export function momentSteps(name: string): Step[] {
   const k = name.startsWith('oversee') ? KITS.overseeStretch : 1
@@ -493,8 +512,14 @@ const WORK_PLANNED = new Set(['work', ...Object.keys(WORK.weights), 'oversee1', 
  */
 const REAL = new Set(['came', 'cameLie', 'note', 'hello', 'napOut', 'lieOut', 'bridge', 'kitIn1', 'kitIn2', 'kitIn3', 'kitBack1', 'kitBack2', 'kitBack3', ...MECH_MOMENTS, ...FEEL_MOMENTS, 'sniffAir', 'shakeOff', 'welcome', 'welcomeNap', 'settleIn', 'settleOut'])
 
+/**
+ * Idle moments a prompt (or a turn, a call) lets finish once begun, then the tilt (round 9 batch 4): the pounce, so a
+ * prompt mid-hop does not cut him out of the air. One planned and not yet begun is dropped as the others are.
+ */
+const PLAYS_OUT: ReadonlySet<string> = new Set(['pounce'])
+
 /** Moments a mechanism moment never cuts: it waits for them (MECH). */
-const HELD = new Set([...REAL, 'tilt', 'content', 'napIn', 'lieIn', 'lieNapIn', 'dream'])
+const HELD = new Set([...REAL, ...PLAYS_OUT, 'tilt', 'content', 'napIn', 'lieIn', 'lieNapIn', 'dream'])
 
 /** Whether something a mechanism moment must not cut is on screen (its own step, not a hold joined to it) or queued. */
 function stageHeld(d: Director, now: number): boolean {
@@ -718,7 +743,8 @@ function pick(rand: () => number, weights: Readonly<Record<string, number>>, fal
 
 /** How a frame holds him: sitting, lying (the loaf) or asleep. A real event gets him up from where he is. */
 export function poseOf(frame: string): 'sit' | 'lie' | 'asleep' | 'wrap' {
-  if (frame === 'nap0' || frame === 'nap1') return 'asleep'
+  // nap0, nap1 and the twitches (napPaw, napEar): an event on a twitch still gets him up behind napOut.
+  if (frame.startsWith('nap')) return 'asleep'
   if (frame.startsWith('tailWrap')) return 'wrap'
   return frame.startsWith('lie') ? 'lie' : 'sit'
 }
@@ -760,7 +786,7 @@ function plan(d: Director, now: number, rand: () => number): void {
       d.queue.push(...upTo(momentSteps('napOut'), d.mode))
       return
     }
-    d.queue.push(...momentSteps('dream'))
+    d.queue.push(...momentSteps(pick(rand, SLEEP.dreamWeights, 'dream')))
     return
   }
   if (d.mode === 'wrap') {
@@ -780,7 +806,7 @@ function plan(d: Director, now: number, rand: () => number): void {
       d.queue.push(...momentSteps('napOut'))
       return
     }
-    d.queue.push(...momentSteps('nap'))
+    d.queue.push(...momentSteps(pick(rand, SLEEP.napWeights, 'nap')))
     return
   }
   if (d.mode === 'work') {
@@ -869,7 +895,8 @@ function plan(d: Director, now: number, rand: () => number): void {
   const lieAt = since + SCHEDULE.lieAfterMs
   if (now >= lieAt) {
     d.mode = 'lie'
-    d.queue.push(...momentSteps('lieIn'))
+    // Now and then he gets comfortable first (circleIn, named lieIn): not on the catch-up path straight to a nap.
+    d.queue.push(...momentSteps(rand() < SLEEP.circleP ? 'circleIn' : 'lieIn'))
     return
   }
   if (d.fresh) {
@@ -964,11 +991,15 @@ const LIFE: ReadonlySet<FoxEvent> = new Set<FoxEvent>(['prompt', 'turn', 'turnCa
  * sitting face (`bridge`).
  */
 function getUp(d: Director): Step[] {
-  const pose = poseOf(d.cur.frame)
+  return upFrom(d.cur.frame)
+}
+
+/** The get-up from a frame (getUp's, for a frame still to come: the last of a moment that plays out). */
+function upFrom(f: string): Step[] {
+  const pose = poseOf(f)
   if (pose === 'asleep') return momentSteps('napOut')
   if (pose === 'lie') return momentSteps('lieOut')
   if (pose === 'wrap') return momentSteps('settleOut')
-  const f = d.cur.frame
   return f === 'idle' || f === 'blink' || f === 'drowsy' ? [] : momentSteps('bridge')
 }
 
@@ -1232,8 +1263,20 @@ export function trigger(d: Director, ev: FoxEvent, now: number, agents: readonly
     const looksUp = ev === 'prompt' ? momentSteps(welcome) : []
     // A lie-down, a nap or settling in, or one on its way, is called off.
     if (from === 'lie' || from === 'nap' || from === 'wrap') {
-      d.queue = looksUp.length > 0 ? [...(welcome === 'welcomeNap' ? [] : getUp(d)), ...looksUp] : pose === 'sit' ? [] : upTo(getUp(d), to)
+      // (From a sitting frame of a lie-down on its way: the blink back, unless the face is already the sitting one, as
+      // lieIn's blink is; circleIn's stretch or its look back gets one.)
+      d.queue = looksUp.length > 0 ? [...(welcome === 'welcomeNap' ? [] : getUp(d)), ...looksUp] : upTo(getUp(d), to)
       d.until = now
+      return true
+    }
+    // The pounce, begun: it lands first, then the tilt (PLAYS_OUT). What else was planned after it is dropped.
+    if (from === 'idle' && PLAYS_OUT.has(d.cur.moment) && now < d.stepEnd) {
+      const end = d.queue.findIndex(s => s.moment !== d.cur.moment)
+      const rest = end < 0 ? d.queue : d.queue.slice(0, end)
+      const last = rest.at(-1)?.frame ?? d.cur.frame
+      d.queue = [...rest, ...(looksUp.length > 0 ? [...upFrom(last), ...looksUp] : [])]
+      if (d.until <= d.stepEnd) return false
+      d.until = Math.max(now, d.stepEnd)
       return true
     }
     // Between resting and working: a moment of what really happened (a save, a get-up) plays out first;
@@ -1466,6 +1509,8 @@ export const TEXT_256: Readonly<Record<string, string>> = {
   '#ffcc33': '#ffd700', // the star of becameCore (kept off the spark's #ffd75f and the pencil's #ffaf00)
   '#bbccbb': '#afd7af', // the air sniffAir smells
   '#aaaabb': '#a8a8a8', // the ticks of shakeOff (a grey on the grey ramp, which lands on itself)
+  '#ffaa77': '#ff875f', // the butterfly of flutter (kept off the nose's #ffaf87 and the leaf's #ffaf5f)
+  '#99cc55': '#afd75f', // the beetle of pounce (kept off the check's #87d75f)
 }
 
 /** The 256-colour cube's levels, and the value each is spelt with so chalk's rounding and the nearest both land on it. */
@@ -1548,14 +1593,28 @@ export function runs(line: readonly FineCell[]): FineCell[] {
 
 // ── image: the PNG files ────────────────────────────────────────────────────
 
+/** Effects with a PNG of their own (`png.fx`): a pair of a frame and only these is prebuilt; any other is laid at run time. */
+const PNG_FX: ReadonlySet<string> = new Set(Object.keys(ART.png.fx))
+
+/** Whether a step's effects are all prebuilt into its PNG (no effects: the frame's own PNG). build.ts keeps the same rule. */
+export function prebuiltFx(fx: readonly FxRef[]): boolean {
+  return fx.every(([name]) => PNG_FX.has(name))
+}
+
 /**
  * The PNGs `tools/fox-art/build.ts` writes to `art/fox/<key>.png`: every frame, and every frame + effects pair a
- * moment draws (`frame+fx+fx`, as `stepKey` spells it).
+ * moment draws (`frame+fx+fx`, as `stepKey` spells it) whose effects all have a PNG of their own. Round 9 batch 4's
+ * effects have none (the plugin directory's 512 files): they are laid over the frame as it is drawn (`laidFx`).
  */
 export const PNG_FRAMES: ReadonlySet<string> = new Set([
   ...Object.keys(ART.png.frames),
-  ...Object.values(MOMENTS).flatMap(m => m.filter(s => s.length > 2).map(([frame, , ...fx]) => stepKey({ frame, fx }))),
+  ...Object.values(MOMENTS).flatMap(m => m.filter(s => s.length > 2 && prebuiltFx(s.slice(2) as FxRef[])).map(([frame, , ...fx]) => stepKey({ frame, fx }))),
 ])
+
+/** Whether the picture tiers lay this step's effects over its frame as they draw it: no PNG holds the pair. */
+export function laidFx(step: Pick<Step, 'frame' | 'fx'>): boolean {
+  return step.fx.length > 0 && !PNG_FRAMES.has(stepKey(step))
+}
 
 /** Where the PNGs sit, from the plugin's folder: the repository's plugin, or this folder as a plugin of its own. */
 export const PNG_DIRS = ['hooks/sidebar/art/fox', 'art/fox'] as const
@@ -1571,6 +1630,57 @@ export const PNG_SCALE = 3
 
 /** The PNGs' pixel size, for a test. */
 export const PNG_SIZE = [ART.png.box[0] * PNG_SCALE, ART.png.box[1] * PNG_SCALE] as const
+
+/**
+ * The picture of a step whose effects are laid at run time (`laidFx`), as RGBA pixels at the PNGs' size (round 9
+ * batch 4): the frame's native rows (`fox-art-native.ts`, written by build.ts for exactly these frames) scaled by
+ * PNG_SCALE, each effect's native pixels (`fxNative`, `fxPalette`) laid over at its `png.fxPlace`, clipped at the box.
+ * The same pixels build.ts would have written as a PNG (it lays fxNative's drawing the same way; a test holds the two
+ * equal on the shipped pairs). Null for a frame with no native rows (the caller draws the frame's PNG alone).
+ */
+export function pngPixels(step: Pick<Step, 'frame' | 'fx'>): { width: number; height: number; rgba: Uint8Array } | null {
+  const rows = (FOX_NATIVE.frames as Readonly<Record<string, readonly string[]>>)[step.frame]
+  if (rows === undefined) return null
+  const [W, H] = PNG_SIZE
+  const k = PNG_SCALE
+  const rgba = new Uint8Array(W * H * 4)
+  const paint = (x: number, y: number, c: number): void => {
+    for (let dy = 0; dy < k; dy++) {
+      const Y = y * k + dy
+      if (Y < 0 || Y >= H) continue
+      for (let dx = 0; dx < k; dx++) {
+        const X = x * k + dx
+        if (X < 0 || X >= W) continue
+        const o = (Y * W + X) * 4
+        rgba[o] = c >> 16
+        rgba[o + 1] = (c >> 8) & 255
+        rgba[o + 2] = c & 255
+        rgba[o + 3] = 255
+      }
+    }
+  }
+  const pal = (FOX_NATIVE.palette as readonly string[]).map(hexNum)
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const ch = row[x] ?? '.'
+      if (ch !== '.') paint(x, y, pal[parseInt(ch, 36)] ?? 0)
+    }
+  })
+  const native = ART.fxNative as unknown as Readonly<Record<string, readonly string[]>>
+  const places = ART.png.fxPlace as Readonly<Record<string, readonly number[]>>
+  for (const [name, place] of step.fx) {
+    const p = places[place]
+    const r = native[name]
+    if (p === undefined || r === undefined) continue
+    r.forEach((row, y) => {
+      ;[...row].forEach((ch, x) => {
+        const c = FX_PAL[ch]
+        if (c !== undefined) paint((p[0] ?? 0) + x, (p[1] ?? 0) + y, hexNum(c))
+      })
+    })
+  }
+  return { width: W, height: H, rgba }
+}
 
 // ── the module's own ────────────────────────────────────────────────────────
 
