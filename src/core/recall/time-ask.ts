@@ -88,7 +88,10 @@
  *     10-03); under "before", "until" or "by" it is the year whose date is
  *     nearest today, last, this or next ("by 12/20" asked on 10-09 is this
  *     year's; "by 1/5" asked on 12-28 is next year's; "until Dec 30" asked on
- *     Jan 3 is still last year's; 2026-10-10). An amount is not a date: "7-8
+ *     Jan 3 is still last year's; 2026-10-10); under "as of" or "as at", the
+ *     most recent one that has come ("as of 12/20" asked on 10-03 is last
+ *     year's: the state on a day that has come; review of #904). An amount
+ *     is not a date: "7-8
  *     hours", "3/4 cup", "$5-10", and a
  *     fraction after a word of quantity ("cut it by 1/2"; "finish by 1/2" is
  *     still January 2) (2026-10-09); a leading zero ("09-28 minutes") keeps

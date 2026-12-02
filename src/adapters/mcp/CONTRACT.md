@@ -759,7 +759,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   header says "through 07-21", "07-23 onward"); "until", "till", "up to", "up until",
   "by", "as of" and "as at" every day through it ("as of" since 2026-12-02, TW1: it had
   been that day alone, which cut every value stored before it); "since" from it to
-  today, as before. When the date names a
+  today, as before (a yearless "as of" not yet come this year is last year's: review of
+  #904). When the date names a
   thing on that day ("before the 7/22 flight", "after July 22's standup": a "the" in front
   and a word after it, or an 's), "before" and "after" keep that day (review of #338). A
   bound does not stretch ("since" keeps a month's two days). A date is `2026-07-22`, `2026-07`, `7/22`
@@ -819,19 +820,30 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   2026-12-02, from the OM-5 HaluMem read; lightly held, revisit after the re-run). After
   the results, under `outside the window, from before it (the best N of M; not in the
   time asked):`, at most `FACTS_FROM_BEFORE_SIZE` (3) matches wholly before the window
-  (`beforeWindow`: event date, else learned date), each shown as a result is but led by a
+  (`beforeWindow`: event date, else learned date; never one with a reminder date on or
+  after the window's first day, or a repeat), each shown as a result is but led by a
   dash: only those that would have ranked among the window's top 3 had it been lifted
   (all of them when it holds fewer than 3 results, none when its top 3 all score at least
   as high), above the outside count's weak bar, never a near-duplicate of a result or of
-  each other. Nothing from after the window is shown ("as of", "until" and "before" ask
-  for the state then, so a window with an open start shows none). Never in `matched`,
-  never a result or a rank; in the answer's `ids` (shown with their words: seen and
-  quotable). Page 1 only; not for a question that is only time. Dropped when room runs
+  each other. The block never takes a match from after the window ("as of", "until" and
+  "before" ask for the state then, so a window with an open start shows none), and a
+  window with a closed end never folds a version up to one dated after it (review of
+  #904): asked "as of Sep 5", a job changed in November does not replace the one that
+  held then, which stays the result with its `earlier — now <id>` line; the later one is
+  counted outside. A window still to come ("next week", "tomorrow", today read as ahead)
+  has no block: everything learned by now lies before it. Never in `matched`, never a
+  result or a rank; in the answer's `ids` only when the answer kept the block
+  (`renderFactsShown`: shown with their words, seen and quotable; dropped for room, not).
+  Page 1 only; not for a question that is only time. Dropped when room runs
   short right after "also due", before the title tail and before any excerpt is cut.
   With nothing inside the window, the answer says "Nothing matched inside the time
   asked." and shows them. M counts only the matches before the window above that bar
   (the header's "N more match outside it" counts both sides). On the result (and
-  `counterparts ask --json`) they are `fromBefore: { items, of }`.
+  `counterparts ask --json`) they are `fromBefore: { items, of }`; `counterparts ask`'s
+  short list and the dashboard's ask do not show them yet (`ask --full` does). In a
+  window with an open start, of two matches that tie, the one that happened later leads
+  (event date, before the learned time). A yearless "as of" a day not yet come this year
+  is last year's (`time-ask.ts`), where "by" and "until" take the nearest.
 - **[M]** **Soft time words do not filter** (2026-10-20, from the benchmark loss read;
   helps real recall too; lightly held, revisit — an experiment, Mike's go via BENCHMARK).
   "lately", "recently", "these days", "nowadays" (`time-ask.ts#SOFT_WORDS`, read after

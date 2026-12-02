@@ -2203,8 +2203,12 @@ the header actually rendered.
 - **Why:** OM-5 (HaluMem Medium on 0.4.3) read "as of Sep 05, 2025" as that day alone. Of 59 dynamic-update misses
   asking "as of" a date that parses, 26 had the updated value stored only before the day, so the window cut it.
 - **Now:** "as of" and "as at" bound a date as "until" and "by" do (`BOUND_ALT` → "through"): every day up to and
-  including it, the nearest year when none is written, a range through its last day. "On <date>" stays the day.
-- **Not changed:** a `changed` pair whose newer side is dated after the as-of day still folds the older one under
-  it (`facts.ts#foldEarlier`), so the result can be the later value with the as-of value on its `earlier:` line.
-  That is every window's rule, older than this; noted, not widened here.
+  including it, a range through its last day. "On <date>" stays the day; "as of today" and "as of last week" are
+  read as before (the bound applies to a date).
+- **Review of #904:** a yearless "as of" first took `nearestYear`, as "by" does, so "as of 12/20" asked in October
+  reached through the coming December. "As of" asks the state on a day that has come, so a yearless one not yet
+  come this year is last year's (`lastCome`, as "since" reads it); a yearless range likewise.
+- **And the fold (review of #904):** a `changed` pair whose newer side is dated after the as-of day used to fold
+  the older one under it (`facts.ts#foldEarlier`), answering with the later value marked CURRENT. A window with a
+  closed end now stops the fold at the last version not dated after it; see `src/adapters/mcp/NOTES.md`.
 - The facts side (a hard window shows its best matches from before it) is in `src/adapters/mcp/NOTES.md`.
