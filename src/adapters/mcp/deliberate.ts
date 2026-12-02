@@ -30,6 +30,7 @@ import { handoffAuthorship, sessionWords } from "../../core/handoff/index.js";
 import { belowReach, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/types.js";
 import { isSelfPage, standingOf } from "../../core/recall/index.js";
+import { stemTerm } from "../../core/store/index.js";
 import { parseChapterAddress, resolveChapter } from "../../core/self/chapter-address.js";
 import { nightKindOf, readNight } from "./nights.js";
 import type { NightSummary } from "./nights.js";
@@ -200,6 +201,122 @@ export function cutExcerpt(body: string, limit: number): string {
   const hard = body.slice(0, Math.max(0, limit - 1));
   const space = hard.lastIndexOf(" ");
   return `${space > limit * 0.6 ? hard.slice(0, space) : hard}…`;
+}
+
+/** A query-focused excerpt (`focusExcerpt`): its words, and where the matched span sits in them. */
+export interface FocusedExcerpt {
+  readonly text: string;
+  /** Character offsets of the matched span in `text`; absent when the excerpt is the head (`cutExcerpt`). */
+  readonly focus?: { readonly start: number; readonly end: number };
+}
+
+/**
+ * THE PART THE QUESTION REACHES (QX1, 2026-12-01; OM-3: 26 of 190 misses had
+ * the answer inside a memory shown, past its 300-character head). A body cut
+ * to `limit` around the span the question's words match best, instead of
+ * from its start — cue-dependent recall: a cue brings back the part of a
+ * memory it matches, not the memory's first line.
+ *
+ * `weights` are the question's terms, STEMMED (`stemTerm`, as the index is),
+ * each with its weight in the answer's ranking (its rarity, `words` in
+ * facts.ts). A window's score is the summed weight of the DISTINCT terms it
+ * holds. The window moves only when one past the head scores strictly more
+ * than the head (the words `cutExcerpt` shows) — a tie, no term, or a body
+ * that fits returns `cutExcerpt` exactly, byte for byte.
+ *
+ * Moved, the window opens at the start of the sentence the span sits in when
+ * that fits, else a little before the span at a word; each cut side is marked
+ * "…", inside the budget. No lead-in: the head line above an excerpt already
+ * says the title, or the body's first 80 characters when there is none.
+ */
+export function focusExcerpt(body: string, weights: ReadonlyMap<string, number>, limit: number): FocusedExcerpt {
+  const head = cutExcerpt(body, limit);
+  if (body.length <= limit || weights.size === 0 || limit < 20) return { text: head };
+  const hits: { start: number; end: number; term: string }[] = [];
+  for (const m of body.matchAll(/[a-z0-9]+/gi)) {
+    if (m[0].length < 2) continue;
+    const term = stemTerm(m[0].toLowerCase());
+    if (weights.has(term)) hits.push({ start: m.index, end: m.index + m[0].length, term });
+  }
+  if (hits.length === 0) return { text: head };
+  const score = (terms: Iterable<string>): number => {
+    let s = 0;
+    for (const t of new Set(terms)) s += weights.get(t) ?? 0;
+    return s;
+  };
+  const headEnd = head.length - 1; // the ellipsis is not body
+  const headScore = score(hits.filter((h) => h.end <= headEnd).map((h) => h.term));
+  // The best cluster of hits that fits in a window, both ellipses spent.
+  const budget = limit - 2;
+  let best: { start: number; end: number; score: number } | null = null;
+  for (let i = 0; i < hits.length; i++) {
+    const from = hits[i] as { start: number; end: number; term: string };
+    const terms: string[] = [];
+    let end = from.end;
+    for (let j = i; j < hits.length; j++) {
+      const h = hits[j] as { start: number; end: number; term: string };
+      if (h.end - from.start > budget) break;
+      terms.push(h.term);
+      end = h.end;
+    }
+    const s = score(terms);
+    if (best === null || s > best.score) best = { start: from.start, end, score: s };
+  }
+  if (best === null || best.score <= headScore) return { text: head };
+  return excerptAround(body, best.start, best.end, limit);
+}
+
+/**
+ * `text` cut to `limit` around the span [start, end) (`focusExcerpt`; also
+ * the smaller excerpts an answer short of room steps down to). Each cut side
+ * is marked "…", inside the budget; the span is kept whole when it fits.
+ */
+export function excerptAround(text: string, start: number, end: number, limit: number): FocusedExcerpt {
+  if (text.length <= limit) return { text, focus: { start, end } };
+  if (limit < 20) return { text: cutExcerpt(text, limit) };
+  const budget = limit - 2;
+  const spanEnd = Math.min(end, start + budget);
+  const slack = budget - (spanEnd - start);
+  // Open at the sentence the span sits in, when its start is within reach;
+  // else about a third of the slack before the span, at a word.
+  let from = -1;
+  for (let k = start - 1; k >= Math.max(1, start - slack); k--) {
+    if (/[.!?;:]/.test(text[k - 1] ?? "") && text[k] === " ") {
+      from = k + 1;
+      break;
+    }
+  }
+  if (from < 0) {
+    from = Math.max(0, start - Math.floor(slack / 3));
+    if (from > 0 && text[from - 1] !== " ") {
+      const space = text.indexOf(" ", from);
+      from = space >= 0 && space < start ? space + 1 : start;
+    }
+  }
+  // Past the end: pull the window back so the room is used, at a word.
+  if (from + limit - 1 >= text.length) {
+    from = Math.max(0, text.length - (limit - 1));
+    if (from > 0 && text[from - 1] !== " ") {
+      const space = text.indexOf(" ", from);
+      if (space >= 0 && space < start) from = space + 1;
+    }
+  }
+  if (from === 0) {
+    // The head after all (a short body whose span sits near its end): the
+    // head's cut, but it must still hold the span.
+    const cut = cutExcerpt(text, limit);
+    if (cut.length - 1 >= spanEnd) return { text: cut, focus: { start, end: spanEnd } };
+  }
+  const lead = from > 0 ? "…" : "";
+  const room = limit - lead.length;
+  if (from + room >= text.length) {
+    const words = text.slice(from);
+    return { text: `${lead}${words}`, focus: { start: start - from + lead.length, end: spanEnd - from + lead.length } };
+  }
+  const hard = text.slice(from, from + room - 1);
+  const space = hard.lastIndexOf(" ");
+  const words = space >= spanEnd - from && space > hard.length * 0.6 ? hard.slice(0, space) : hard;
+  return { text: `${lead}${words}…`, focus: { start: start - from + lead.length, end: spanEnd - from + lead.length } };
 }
 
 /**
