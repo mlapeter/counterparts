@@ -511,7 +511,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     // `memory` asked for as a plain scope too (it is in `scopes`): granted as
     // such, and nothing else — no other scope exists to grant.
     grant.addOIDCScope(SCOPE);
-    // Every other scope asked for is recorded as DECLINED (CG2, 2026-12-01). ChatGPT asks for
+    // Every other scope asked for that the library counts is recorded as DECLINED (CG2, 2026-12-01). ChatGPT asks for
     // `openid memory`; the library counts `openid` as an OIDC scope (its default `claims.openid`
     // survives our `claims: {}`), and a requested OIDC scope the grant never "encountered", granted
     // or declined, is `op_scopes_missing`: the resume asked for consent again, a fresh Allow page,
@@ -540,8 +540,9 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    *
    * The library has no hook before that check, so the body is read here (the library's own limit,
    * 56 KiB) and handed on as `req.body`, which it reads when the stream is spent
-   * (`shared/selective_body.js`; it logs a one-time notice). Anything not a form is left unread.
-   * False: a body too large to read.
+   * (`shared/selective_body.js`; it logs a one-time notice). Anything not a form, or a form in a charset
+   * other than UTF-8, is left unread for the library's own reader. False: a body over the limit (declared
+   * or read), or one that failed to arrive; the caller answers 400 as the library would.
    */
   const TOKEN_BODY_LIMIT = 56 * 1024;
   const narrowRefreshScope = async (req: IncomingMessage): Promise<boolean> => {

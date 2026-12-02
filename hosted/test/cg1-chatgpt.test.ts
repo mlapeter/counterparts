@@ -20,6 +20,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { request } from "node:http";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import * as oauth from "oauth4webapi";
@@ -102,7 +103,8 @@ interface AtAllow {
 }
 
 /** The 401, discovery, authorize with `scope`, sign-in: up to the Allow page, signed in. */
-async function toAllow(r: Rig, email: string, clientId = ID, redirect = REDIRECT, scope = "memory"): Promise<AtAllow> {
+/** `scope` null: no `scope` parameter at all. */
+async function toAllow(r: Rig, email: string, clientId = ID, redirect = REDIRECT, scope: string | null = "memory"): Promise<AtAllow> {
   const unauth = await rpc(`${r.origin}/mcp`, "tools/list");
   assert.equal(unauth.status, 401);
   const pointer = /resource_metadata="([^"]+)"/.exec(String(unauth.headers.get("www-authenticate")))![1]!;
@@ -117,7 +119,7 @@ async function toAllow(r: Rig, email: string, clientId = ID, redirect = REDIRECT
     client_id: clientId,
     redirect_uri: redirect,
     response_type: "code",
-    scope,
+    ...(scope === null ? {} : { scope }),
     resource: prm.resource,
     code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
     code_challenge_method: "S256",
@@ -412,7 +414,7 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
 
   test("`openid` alone, or no scope at all: Allow sends the app access_denied, and saves no grant and no audit row, however often it's retried", async () => {
     const r = await open();
-    for (const [n, scope] of [["openid", "openid"], ["openid-again", "openid"], ["no-scope", ""]] as const) {
+    for (const [n, scope] of [["openid", "openid"], ["openid-again", "openid"], ["empty-scope", ""], ["no-scope", null]] as const) {
       const at = await toAllow(r, `nomem-${n}@example.com`, ID, REDIRECT, scope);
       const loc = await pressAllow(r, at.browser, at.allowPath, at.allowHtml);
       assert.equal(loc.searchParams.get("code"), null, n);
@@ -538,14 +540,24 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     // Declared length (fetch sets it from a string body): refused before reading, the same answer.
     assert.deepEqual(await shape(await fetch(token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: pad })), library);
     // Chunked, no declared length: refused once the read passes the limit, the same answer.
-    const bytes = new TextEncoder().encode(pad);
-    const stream = new ReadableStream<Uint8Array>({
-      start(c) {
-        for (let o = 0; o < bytes.length; o += 8192) c.enqueue(bytes.slice(o, o + 8192));
-        c.close();
-      },
+    // node:http with several writes and no Content-Length sends `Transfer-Encoding: chunked`.
+    const chunked = await new Promise<Response>((done, fail) => {
+      const req = request(token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" } }, (res) => {
+        const parts: Buffer[] = [];
+        res.on("data", (c: Buffer) => parts.push(c));
+        res.on("end", () => {
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(res.headers)) if (typeof v === "string") headers.set(k, v);
+          done(new Response(Buffer.concat(parts), { status: res.statusCode ?? 0, headers }));
+        });
+      });
+      req.on("error", fail);
+      assert.equal(req.getHeader("content-length"), undefined);
+      for (let o = 0; o < pad.length; o += 8192) req.write(pad.slice(o, o + 8192));
+      assert.equal(req.getHeader("transfer-encoding") ?? "chunked", "chunked");
+      req.end();
     });
-    assert.deepEqual(await shape(await fetch(token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: stream, duplex: "half" } as RequestInit)), library);
+    assert.deepEqual(await shape(chunked), library);
     // With an Origin, the library reflects it; so do we.
     const withOrigin = async (cty: string): Promise<string | null> => (await fetch(token, { method: "POST", headers: { "content-type": cty, origin: "https://chatgpt.com" }, body: pad })).headers.get("access-control-allow-origin");
     assert.equal(await withOrigin("application/x-www-form-urlencoded"), "https://chatgpt.com");

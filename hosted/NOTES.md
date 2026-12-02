@@ -782,7 +782,7 @@ graph is the check.
   `claims.openid: ['sub']`, and `collectScopes` adds every claims key to `scopes`. `requestParamOIDCScopes`
   (`oidc_context.js`) is the request filtered by that set, and our grant held `memory` only.
 - **Fixed by declining, not granting** (option (a)): Allow calls `grant.rejectOIDCScope(...)` with every requested
-  scope but `memory`. `getOIDCScopeEncountered` counts rejected scopes, so consent is met. The code's scope is
+  scope but `memory` (since the follow-ups below, only those in `DECLINABLE`). `getOIDCScopeEncountered` counts rejected scopes, so consent is met. The code's scope is
   `combinedScope` (granted, filtered by the request: `memory`), and `issueIdToken` (`grant_common.js`) returns nothing
   unless the code's scopes have `openid`, so no ID token, at the code exchange or a refresh. Granting `openid`
   (option (b)) would have issued ES256 ID tokens signed by a per-process key: no gain for an MCP client.
@@ -799,7 +799,7 @@ graph is the check.
   refresh naming no `memory` at all is left alone and refused as before: narrowing it to `memory` would grant a scope
   it didn't ask for. Read with events, not `for await`: leaving that loop early destroys the request, and under bun
   the 400 was then lost (an empty 200).
-- **The loop guard**: an Allow page whose interaction carries `lastSubmission.consent` (Allow already pressed in this
+- **The loop guard** (superseded below: it now ends the sign-in with `access_denied`): an Allow page whose interaction carries `lastSubmission.consent` (Allow already pressed in this
   sign-in; the library saves `oidc.result` into the next interaction) and asks for consent again renders a "can't
   connect" page with the library's reasons, no form. Tested by revoking the fresh grant between Allow and the resume.
 
