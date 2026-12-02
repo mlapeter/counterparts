@@ -542,7 +542,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     // retry adds nothing (the library would refuse it after a saved grant anyway: "no scope was
     // granted"). Since GM1 a GET authorize naming only OIDC scopes, or none, already asks for
     // `memory` (`askForMemory`), so this is what names something else (`admin`, `openid admin`), or
-    // a sign-in started another way (a POST to authorize, PAR).
+    // a sign-in pushed by PAR (POST to authorize is not served: the library's enableHttpPostMethods is off).
     const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
     if (!requested.includes(SCOPE)) {
       await handBack(req, res, { error: "access_denied", error_description: `this server offers only ${SCOPE}` });
@@ -632,14 +632,21 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   };
 
   /** False: a body the library would refuse unread (see `readBody`). */
-  const narrowRefreshScope = async (req: IncomingMessage): Promise<boolean> => {
+  const narrowRefreshScope = async (req: IncomingMessage): Promise<boolean> => preReadClientForm(req, true);
+
+  /**
+   * The form pre-read shared by the token and revocation endpoints: on a token request (`refresh`
+   * true) the refresh narrowing above; on both, a Basic header read as the client id (below). False:
+   * a body the library would refuse unread (see `readBody`).
+   */
+  const preReadClientForm = async (req: IncomingMessage, refresh: boolean): Promise<boolean> => {
     const read = await readBody(req, /^application\/x-www-form-urlencoded\s*(;|$)/i);
     if (read === undefined) return true;
     if (read === null) return false;
     let body = read;
     const form = querystring.parse(body);
     const scope = form["scope"];
-    if (form["grant_type"] === "refresh_token" && typeof scope === "string") {
+    if (refresh && form["grant_type"] === "refresh_token" && typeof scope === "string") {
       const asked = scope.split(" ").filter((s) => s.length > 0);
       // `memory` among others, or (GM1) only scopes Allow declines, or an empty `scope`: the same
       // rule as `askForMemory` at authorize, so a client that asked for `openid profile email` and
@@ -659,7 +666,8 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     // here has a secret to check, so a Basic header is read as the client id alone: moved to the body
     // when the body names none or the same id, and the header dropped. A Basic id that differs from
     // the body's is left for the library to refuse. PKCE still binds the code, and a refresh token
-    // still belongs to its client. Phone's token endpoint does the same.
+    // still belongs to its client. Phone's token endpoint does the same. Revocation too (review of
+    // #906): a Basic `<id>:` revoke was a 400 and the token went on refreshing.
     const basic = /^Basic\s+(\S+)\s*$/i.exec(String(req.headers["authorization"] ?? ""));
     if (basic !== null) {
       const decoded = Buffer.from(basic[1]!, "base64").toString("utf8");
@@ -732,6 +740,8 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   const askForMemory = (req: IncomingMessage, url: URL): void => {
     const given = url.searchParams.getAll("scope");
     if (given.length > 1) return;
+    // A pushed or signed request carries its own parameters; the query's are not the request's.
+    if (url.searchParams.has("request_uri") || url.searchParams.has("request")) return;
     const asked = (given[0] ?? "").split(" ").filter((s) => s.length > 0);
     if (asked.includes(SCOPE) || !asked.every((s) => DECLINABLE.has(s))) return;
     const rebuilt = new URLSearchParams(url.searchParams);
@@ -769,7 +779,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         limited(res);
         return true;
       }
-      const readable = req.method !== "POST" ? true : p === "/oauth/token" ? await narrowRefreshScope(req) : p === "/oauth/register" ? await lenientRegistration(req) : true;
+      const readable = req.method !== "POST" ? true : p === "/oauth/token" ? await narrowRefreshScope(req) : p === "/oauth/revoke" ? await preReadClientForm(req, false) : p === "/oauth/register" ? await lenientRegistration(req) : true;
       if (!readable) {
         // The library's own answer to a body it can't read, headers and all (its token CORS: the
         // request's Origin or `*`, `Vary: Origin`, `WWW-Authenticate` exposed; pinned in the CG2 tests).

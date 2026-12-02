@@ -871,7 +871,7 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   `scope` names no `memory` and only `DECLINABLE` scopes (or is absent or empty) goes on with `memory` added; Allow
   then declines the rest as for ChatGPT. `admin` or `openid admin` is left alone and still refused; a repeated
   `scope` is left for the library to refuse. The query is rebuilt with URLSearchParams (a 3,600-char state with
-  `+ / = %2B` and a space comes back byte for byte). Only GET: a POST to authorize or a PAR still meets the Allow
+  `+ / = %2B` and a space comes back byte for byte). Only GET without `request_uri`/`request`: a PAR (POST to authorize is not served at all) still meets the Allow
   refusal. `offline_access` the library drops before Allow without `prompt=consent`, so it isn't recorded as
   declined.
 - **The refresh narrowing follows the same rule**: only-`DECLINABLE` or an empty `scope` becomes `scope=memory`.
@@ -894,7 +894,8 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   `client_secret_basic` and ignored the `none` answer would have died at the token step. The header's id is moved
   to the body when the body names none or the same id, and the header dropped; a different id in the body is left
   for the library to refuse. Changes what CG1 pinned (Basic-only was `invalid_request`, "unlike Phone").
-  Revocation is not covered: a Basic revoke still gets the library's answer.
+  Revocation reads it the same way (review of #906: a Basic `<id>:` revoke was a 400 and the token kept refreshing);
+  the form pre-read is shared (`preReadClientForm`), the refresh narrowing runs on the token endpoint only.
 - **Unknown, until a real run**: which scope and auth method Gemini's web app sends, whether it sends `resource`,
   and whether Chrome now carries it past the relay. The Allow page heading lists all three relay hosts (long but
   true). Gemini Enterprise takes a manually entered client id and secret, which hosted doesn't issue; not covered.

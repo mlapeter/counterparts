@@ -404,3 +404,109 @@ describe("GM1 step 3: registration takes any client as a public one, with no sco
     assert.equal((await register(r, { redirect_uris: [RELAY] })).status, 201);
   });
 });
+
+describe("GM1 review of #906", () => {
+  const basicOf = (id: string, secret = ""): Record<string, string> => ({ authorization: `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString("base64")}` });
+
+  test("a Basic `<id>:` revoke is the client's own: 200, and the revoked refresh token is then invalid_grant", async () => {
+    const r = await open();
+    const reg = await register(r, { client_name: "Google", redirect_uris: RELAYS, token_endpoint_auth_method: "client_secret_basic" });
+    const clientId = String(reg.body["client_id"]);
+    const at = await toAllow(r, clientId, "revoke-basic@example.com", "memory");
+    const tokens = await finish(r, at, clientId, await press(r, at, "allow"));
+    const res = await fetch(`${r.origin}/oauth/revoke`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...basicOf(clientId) }, body: new URLSearchParams({ token: String(tokens["refresh_token"]), token_type_hint: "refresh_token" }).toString() });
+    assert.equal(res.status, 200, await res.clone().text());
+    const after = await tokenRequest(at.as, { grant_type: "refresh_token", refresh_token: String(tokens["refresh_token"]), client_id: clientId });
+    assert.equal(after.status, 400, JSON.stringify(after.body));
+    assert.equal(after.body["error"], "invalid_grant");
+  });
+
+  test("PKCE still binds a client registered as client_secret_*: no challenge, or `plain`, is invalid_request at authorize", async () => {
+    const r = await open();
+    for (const method of ["client_secret_basic", "client_secret_post"]) {
+      const reg = await register(r, { client_name: "Google", redirect_uris: [RELAY], token_endpoint_auth_method: method });
+      const clientId = String(reg.body["client_id"]);
+      for (const pkce of [{}, { code_challenge: "x".repeat(43), code_challenge_method: "plain" }] as Record<string, string>[]) {
+        const q = new URLSearchParams({ client_id: clientId, redirect_uri: RELAY, response_type: "code", scope: "memory", state: "s", ...pkce });
+        const res = await fetch(`${r.origin}/oauth/authorize?${q.toString()}`, { redirect: "manual" });
+        const loc = res.headers.get("location");
+        assert.ok(loc !== null && !loc.includes("/oauth/allow/"), `${method} ${JSON.stringify(pkce)} reached Allow`);
+        assert.equal(new URL(loc).searchParams.get("error"), "invalid_request", `${method} ${JSON.stringify(pkce)}: ${loc}`);
+      }
+    }
+  });
+
+  test("the Basic path still needs the PKCE verifier: missing or wrong is refused", async () => {
+    const r = await open();
+    const reg = await register(r, { client_name: "Google", redirect_uris: RELAYS, token_endpoint_auth_method: "client_secret_basic" });
+    const clientId = String(reg.body["client_id"]);
+    const at = await toAllow(r, clientId, "basic-pkce@example.com", "memory");
+    const code = (await press(r, at, "allow")).searchParams.get("code")!;
+    const missing = await tokenRequest(at.as, { grant_type: "authorization_code", code, redirect_uri: RELAY }, basicOf(clientId));
+    assert.equal(missing.status, 400, JSON.stringify(missing.body));
+    assert.ok(["invalid_grant", "invalid_request"].includes(String(missing.body["error"])), JSON.stringify(missing.body));
+    const wrong = await tokenRequest(at.as, { grant_type: "authorization_code", code, redirect_uri: RELAY, code_verifier: oauth.generateRandomCodeVerifier() }, basicOf(clientId));
+    assert.equal(wrong.status, 400, JSON.stringify(wrong.body));
+    assert.equal(wrong.body["error"], "invalid_grant");
+  });
+
+  test("a registration in another charset is the library's to read, unchanged: a secret method or OIDC scopes still fail closed", async () => {
+    const r = await open();
+    for (const body of [{ redirect_uris: [RELAY], token_endpoint_auth_method: "client_secret_basic" }, { redirect_uris: [RELAY], scope: "openid profile email" }]) {
+      const res = await fetch(`${r.origin}/oauth/register`, { method: "POST", headers: { "content-type": "application/json; charset=latin1" }, body: JSON.stringify(body) });
+      const out = (await res.json()) as Record<string, unknown>;
+      assert.equal(res.status, 400, JSON.stringify(out));
+      assert.equal(out["client_secret"], undefined);
+    }
+  });
+
+  test("an attacker's client_secret, client_secret_jwt or tls_client_auth: registered as `none`, no secret returned or stored", async () => {
+    const r = await open();
+    for (const extra of [{ token_endpoint_auth_method: "client_secret_post", client_secret: "attacker-chosen" }, { token_endpoint_auth_method: "client_secret_jwt", client_secret: "attacker-chosen" }, { token_endpoint_auth_method: "tls_client_auth", tls_client_auth_subject_dn: "CN=attacker" }]) {
+      const reg = await register(r, { client_name: "Google", redirect_uris: [RELAY], ...extra });
+      assert.equal(reg.status, 201, JSON.stringify(reg.body));
+      assert.equal(reg.body["token_endpoint_auth_method"], "none");
+      assert.equal(reg.body["client_secret"], undefined);
+      const client = await r.app.oauth.provider.Client.find(String(reg.body["client_id"]));
+      assert.equal(client!.tokenEndpointAuthMethod, "none");
+      assert.equal(client!.clientSecret, undefined, JSON.stringify(extra));
+    }
+  });
+
+  test("a POST to authorize is not served at all (the library's enableHttpPostMethods is off): 404, nothing started", async () => {
+    const r = await open();
+    const clientId = await registerGemini(r);
+    const res = await new Browser(r.origin).form("/oauth/authorize", { client_id: clientId, redirect_uri: RELAY, response_type: "code", scope: "openid", code_challenge: "x".repeat(43), code_challenge_method: "S256", state: "s" });
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get("location"), null);
+  });
+
+  test("PAR with `openid` or no scope is not rewritten (the pushed request is the request): still access_denied at Allow", async () => {
+    const r = await open();
+    const clientId = await registerGemini(r);
+    for (const [how, scope] of [["par", "openid"], ["par", null]] as const) {
+      const email = `${how}-${String(scope)}@example.com`;
+      const fields: Record<string, string> = { client_id: clientId, redirect_uri: RELAY, response_type: "code", code_challenge: await oauth.calculatePKCECodeChallenge(oauth.generateRandomCodeVerifier()), code_challenge_method: "S256", state: STATE, ...(scope === null ? {} : { scope }) };
+      const browser = new Browser(r.origin);
+      let res: Response;
+      if (how === "par") {
+        const pushed = await fetch(`${r.origin}/oauth/par`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
+        const body = (await pushed.json()) as Record<string, unknown>;
+        assert.equal(pushed.status, 201, JSON.stringify(body));
+        res = await browser.go(`/oauth/authorize?${new URLSearchParams({ client_id: clientId, request_uri: String(body["request_uri"]) }).toString()}`);
+      } else {
+        res = await browser.form("/oauth/authorize", fields);
+      }
+      assert.equal(res.status, 303, `${how}: ${await res.clone().text()}`);
+      const allowPath = new URL(res.headers.get("location")!, r.origin).pathname;
+      assert.match(allowPath, /^\/oauth\/allow\//, how);
+      await signInByLink(r, browser, email, r.app.accounts.createInvite().code, allowPath);
+      const allowHtml = await (await browser.go(allowPath)).text();
+      const loc = await press(r, { as: {} as oauth.AuthorizationServer, resource: "", verifier: "", allowPath, allowHtml, allowCsp: "", browser }, "allow");
+      assert.equal(loc.searchParams.get("code"), null, `${how} ${String(scope)}`);
+      assert.equal(loc.searchParams.get("error"), "access_denied", `${how} ${String(scope)}`);
+      const personId = r.app.accounts.personByIdentity("email", email)!;
+      assert.equal(r.app.oauth.store.grantsOf(personId).length, 0);
+    }
+  });
+});

@@ -184,7 +184,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **Every registered client is public, with no scope of its own** (GM1, 2026-12-02). Before the library reads
       a JSON registration, its `scope` is dropped and its `token_endpoint_auth_method` set to `none`, whatever was
       asked (`client_secret_basic`, `client_secret_post`, or nothing): it answers 201 with `none`, no secret, no
-      scope. What a client gets is settled at Allow (`memory`). At the token endpoint a `Basic <id>:<anything>`
+      scope. What a client gets is settled at Allow (`memory`). At the token and revocation endpoints a `Basic <id>:<anything>`
       header is read as that client's id alone (moved to the body, the header dropped) when the body names no
       other id; no client here has a secret to check. Everything else registration refused, it still refuses.
 17. **A token is for `/mcp` and nothing else.** Another resource is `invalid_target` at authorize. `authenticate`
@@ -218,7 +218,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       among other scopes, or only `DECLINABLE` ones, or an empty `scope`, is narrowed to `memory` (never wider:
       the library checks it against the refresh token); one naming anything else and no `memory` is
       `invalid_scope`. A request that still doesn't ask for `memory` (`admin`, `openid admin`, or a sign-in
-      begun by POST or PAR) gets `access_denied` at Allow, and no grant or `oauth.allowed` row is saved. Only scopes the library could
+      pushed by PAR) gets `access_denied` at Allow, and no grant or `oauth.allowed` row is saved. Only scopes the library could
       count (`DECLINABLE` in `oauth.ts`) are recorded as declined; anything else named is not stored. If the library
       still wants consent after Allow, the sign-in ends with `access_denied` back to the app and the grant that
       Allow made is removed (that one only: the person's other grants stay), never a second Allow page. The
