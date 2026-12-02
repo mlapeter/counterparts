@@ -904,3 +904,29 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   shared-secret method is refused by the CIMD draft. Pressing Allow twice before the refresh fires saves two grants
   (the first unused on the account page), as a double-click could before. `page()` lost its `formAction` option:
   nothing widens `form-action` now. The drill client follows the hand-back refresh too.
+
+## 2026-12-02 — a new account's welcome and one day-two nudge (EM1)
+
+The 12-02 stranger walk: 8 of 16 hosted accounts never connected an AI. Mike's terms (12-02): new sign-ups only,
+the nudge at most once per account (a persisted flag), reply-to support@counterparts.ai, sender `MAIL_FROM`. The
+words are the distribution seat's (`~/distribution/walks/2026-12-02/emails.md`).
+
+- **Eligibility is written at creation, not derived.** `people.onboard_mail` (ALTER-added, like `last_seen_on`) is
+  set in `finishLink`'s transaction only while `AccountsOptions.onboardingMail` is on. Deriving it from `created_at`
+  against a deploy date would have needed the date stored somewhere and broken on a rollback; NULL already means
+  "before", and reviewers and other ways in (JS1) never pass through `finishLink`'s sign-up branch.
+- **Off by default in `createApp`**, on in `main.ts serve`. Another host on `createApp` (the living journal) would
+  otherwise send Counterparts' words, and many tests count `mail.sent`.
+- **At most once beats at least once here** (the opposite of AL1's alerts): the claim is written before the send
+  and never released. A Resend timeout (10 s) can still have delivered; a second "only reminder" would be a broken
+  promise in the email's own words. A crash between claim and send loses that email; the audit row stays.
+- **The cap reading:** "respect the email caps" read as: nudges in a clock hour stay within `spots emails M`,
+  counted from their audit rows (no new table). Counting them in `email_hours` would have spent sign-up asks, and a
+  sweep of 100 would make the next stranger "busy". `perHour = 0` sends none.
+- **48 hours, not the draft's 24:** the brief said ~48 h; the nudge says "two days ago" (the draft said
+  "yesterday"). Changed from the draft too: "just reply" (replies now reach a person), the ChatGPT line (the account
+  page has had `#chatgpt` since SU2), step 1 says "paste this address" as the account page does (the draft's
+  "address field" name was unverified, its note (c)).
+- **Mid-connect sign-ups get the welcome too** ("four steps left" while they are on the Allow page): the welcome
+  goes at the press, before they finish. Left as is; a sign-up mid-connect usually connects within the minute, so
+  the nudge never follows.
