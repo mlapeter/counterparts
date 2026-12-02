@@ -45,6 +45,19 @@ export const GRANT_TTL_S = 5 * 365 * 24 * 60 * 60;
 export const CODE_TTL_S = 120;
 export const INTERACTION_TTL_S = 60 * 60;
 
+/**
+ * Scopes Allow may record as DECLINED (CG2 follow-up, 2026-12-01): every scope the library could
+ * count as an OIDC scope in a request (its scope set is `scopes` plus the scope names in `claims`,
+ * defaults included), so a declined one still meets consent. A superset of what it counts today
+ * (`memory openid`, the AS document's `scopes_supported`, pinned in cg1-chatgpt.test.ts): the
+ * standard OIDC scopes, so an upgrade that brings back a default one doesn't loop again. Anything
+ * else a client names (`admin`, a URL) is not stored in the grant; the library ignores it anyway.
+ */
+export const DECLINABLE: ReadonlySet<string> = new Set(["openid", "offline_access", "profile", "email", "address", "phone"]);
+
+/** What the app is told when Allow couldn't finish its sign-in (the loop guard, CG2). Plain, for either cause. */
+const STUCK_DESCRIPTION = "the sign-in could not finish after Allow; start connecting again from the app";
+
 export interface OAuthOptions {
   readonly publicOrigin: string;
   readonly accounts: Accounts;
@@ -412,10 +425,25 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     }
     // Allow was already pressed in this sign-in (the library carries it as `lastSubmission`) and the
     // library still wants consent: another Allow page would only loop (the 0.4.3 ChatGPT loop, CG2).
-    // Say so plainly instead, and end it.
+    // End the sign-in instead: the app is sent back `access_denied`, and the grant that Allow made
+    // is removed, so no "connected" entry is left behind. That grant is this sign-in's own:
+    // `lastSubmission` is the result the resume just read (`interactions.js`), and Allow always
+    // makes a new grant; no code was issued from it, or the library wouldn't be asking again.
     if (details.prompt.name === "consent" && details.lastSubmission?.consent !== undefined) {
-      const why = details.prompt.reasons.join(", ");
-      page(res, 400, { title: "Can't connect", body: `<h1>That app can't connect yet</h1><p>It asked for access this server doesn't offer, so pressing Allow can't finish the sign-in${why.length > 0 ? ` (${escapeHtml(why)})` : ""}.</p><p>If you'd like it to work, tell us which app it was at ${escapeHtml(QUOTA_CONTACT)}.</p>` });
+      const last = details.lastSubmission as { login?: { accountId?: string }; consent?: { grantId?: string } };
+      const grantId = last.consent?.grantId;
+      const accountId = last.login?.accountId ?? details.session?.accountId;
+      if (grantId !== undefined && accountId !== undefined && store.grantAccount(grantId) === accountId) {
+        const grant = await provider.Grant.find(grantId);
+        // The grant alone, not `revokeGrant`: that also deletes every row naming the grant, this
+        // very interaction among them, and the resume would find no sign-in to end.
+        if (grant?.clientId === String((details.params as Record<string, unknown>)["client_id"])) await grant.destroy();
+      }
+      try {
+        await provider.interactionFinished(req, res, { error: "access_denied", error_description: STUCK_DESCRIPTION }, { mergeWithLastSubmission: false });
+      } catch {
+        page(res, 400, { title: "Can't connect", body: `<h1>That app couldn't connect</h1><p>Pressing Allow didn't finish the sign-in. Start connecting again from the app.</p><p>If it keeps happening, tell us which app it was at ${escapeHtml(QUOTA_CONTACT)}.</p>` });
+      }
       return;
     }
     const browser = pages.browserOf(req, res);
@@ -467,22 +495,32 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       await provider.interactionFinished(req, res, { error: "access_denied", error_description: "the person declined" }, { mergeWithLastSubmission: false });
       return;
     }
+    // A request that doesn't ask for `memory` (`openid` alone, or no scope at all) can't be given
+    // anything: end it with `access_denied` before a grant is made, so nothing shows as connected
+    // on the account page and a retry adds nothing (the library would refuse it after a saved
+    // grant anyway: "no scope was granted").
+    const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
+    if (!requested.includes(SCOPE)) {
+      await provider.interactionFinished(req, res, { error: "access_denied", error_description: `this server offers only ${SCOPE}` }, { mergeWithLastSubmission: false });
+      return;
+    }
     const grant = new provider.Grant({ accountId: personId, clientId: client.clientId });
     const asked = params["resource"];
     const resources = (Array.isArray(asked) ? asked : asked === undefined ? [RESOURCE] : [asked]).map(String).filter((r) => isOurResource(r, origin));
     for (const r of resources.length === 0 ? [RESOURCE] : resources) grant.addResourceScope(r, SCOPE);
     // `memory` asked for as a plain scope too (it is in `scopes`): granted as
     // such, and nothing else — no other scope exists to grant.
-    const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
-    if (requested.includes(SCOPE)) grant.addOIDCScope(SCOPE);
+    grant.addOIDCScope(SCOPE);
     // Every other scope asked for is recorded as DECLINED (CG2, 2026-12-01). ChatGPT asks for
     // `openid memory`; the library counts `openid` as an OIDC scope (its default `claims.openid`
     // survives our `claims: {}`), and a requested OIDC scope the grant never "encountered", granted
     // or declined, is `op_scopes_missing`: the resume asked for consent again, a fresh Allow page,
     // forever. Declined, it is encountered, so consent is met; the code carries only what was
     // granted (`memory`), and with no `openid` in it no ID token is issued at the token endpoint.
-    // Declining never widens: nothing here is granted that wasn't `memory`.
-    const declined = requested.filter((s) => s !== SCOPE);
+    // Declining never widens: nothing here is granted that wasn't `memory`. Only scopes the
+    // library could count are recorded (`DECLINABLE`), so a client's arbitrary strings aren't
+    // stored in grants; the rest it ignores anyway (`requestParamOIDCScopes`).
+    const declined = [...new Set(requested.filter((s) => DECLINABLE.has(s)))];
     if (declined.length > 0) grant.rejectOIDCScope(declined.join(" "));
     const grantId = await grant.save();
     accounts.audit(personId, null, "oauth.allowed", client.clientId.slice(0, 120));
@@ -509,6 +547,16 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   const narrowRefreshScope = async (req: IncomingMessage): Promise<boolean> => {
     const type = req.headers["content-type"];
     if (typeof type !== "string" || !/^application\/x-www-form-urlencoded\s*(;|$)/i.test(type)) return true;
+    // Only a body the library would read as UTF-8 too (no charset, or utf-8): any other charset is
+    // left to the library's own reader, which decodes it, as before.
+    const charset = /;\s*charset\s*=\s*"?([^";\s]+)"?/i.exec(type)?.[1]?.toLowerCase();
+    if (charset !== undefined && charset !== "utf-8" && charset !== "utf8") return true;
+    // A declared length over the limit is refused before reading, as the library does.
+    const declared = req.headers["content-length"];
+    if (declared !== undefined && Number(declared) > TOKEN_BODY_LIMIT) {
+      req.resume();
+      return false;
+    }
     // Events, not `for await`: leaving that loop early destroys the request, and under bun the
     // answer is then lost. Past the limit, the rest is drained unread and the caller answers 400.
     const chunks: Buffer[] = [];
@@ -574,7 +622,16 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         return true;
       }
       if (req.method === "POST" && p === "/oauth/token" && !(await narrowRefreshScope(req))) {
-        res.writeHead(400, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        // The library's own answer to a body it can't read, headers and all (its token CORS: the
+        // request's Origin or `*`, `Vary: Origin`, `WWW-Authenticate` exposed; pinned in the CG2 tests).
+        const from = req.headers["origin"];
+        res.writeHead(400, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Access-Control-Allow-Origin": typeof from === "string" && from.length > 0 ? from : "*",
+          "Access-Control-Expose-Headers": "WWW-Authenticate",
+          Vary: "Origin",
+        });
         res.end(JSON.stringify({ error: "invalid_request", error_description: "failed to parse the request body" }));
         return true;
       }
