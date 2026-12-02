@@ -78,12 +78,14 @@ function hiddenFields(html: string): Record<string, string> {
 async function signUpFrom(r: { origin: string; mail: { sent: { to: string; text: string }[] } }, browser: Browser, email: string, query: string, next = "/account"): Promise<Response> {
   const html = await (await browser.go(`/login?next=${encodeURIComponent(next)}&${query}`)).text();
   const fields = hiddenFields(html);
-  const before = r.mail.sent.length;
+  // Sign-in emails only: a sign-up's welcome (EM1, on in a spawned serve) can land in between.
+  const links = (): { text: string }[] => r.mail.sent.filter((m) => m.text.includes("/login/link?token="));
+  const before = links().length;
   await browser.form("/login", { ...fields, email, invite: "", tz: "America/Denver" });
   // The page answers before the mail is handed over (never awaited, CONTRACT §12); a log's line can come a moment later.
-  for (let i = 0; i < 200 && r.mail.sent.length === before; i++) await new Promise((res) => setTimeout(res, 50));
-  assert.equal(r.mail.sent.length, before + 1, "a link was mailed");
-  return pressLink(browser, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0]);
+  for (let i = 0; i < 200 && links().length === before; i++) await new Promise((res) => setTimeout(res, 50));
+  assert.equal(links().length, before + 1, "a link was mailed");
+  return pressLink(browser, /https?:\/\/\S+/.exec(links().at(-1)!.text)![0]);
 }
 
 const counts = async (origin: string, token?: string): Promise<Response> => fetch(`${origin}/ops/counts`, token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } });

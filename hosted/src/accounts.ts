@@ -420,11 +420,23 @@ export interface AccountsOptions {
   /** `HOSTED_DATA_ROOT/control/accounts.sqlite`. */
   readonly path: string;
   readonly now?: () => number;
+  /**
+   * EM1 (Mike, 2026-12-02): an account an email sign-up makes from now on is marked for the welcome and the one
+   * day-two nudge (`people.onboard_mail = 'new'`). Off: nothing is marked, so no account made while it was off
+   * ever gets either (the hosted entry point turns it on; other hosts and tests don't).
+   */
+  readonly onboardingMail?: boolean;
 }
+
+/** EM1: the day-two nudge goes this long after sign-up, once, to an account still unconnected. */
+export const NUDGE_AFTER_MS = 48 * 60 * 60 * 1000;
+/** EM1: and never later than this after sign-up (a suspension lifted on day 10, a long outage): settled unsent. */
+export const NUDGE_UNTIL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export class Accounts {
   private readonly db: Db;
   private readonly now: () => number;
+  private readonly onboardingMail: boolean;
 
   constructor(opts: AccountsOptions) {
     mkdirSync(dirname(opts.path), { recursive: true, mode: 0o700 });
@@ -502,7 +514,88 @@ export class Accounts {
     this.db.run(
       "UPDATE people SET signup_source = NULL, signup_referrer = NULL, signup_landing = NULL, last_seen_on = NULL WHERE state = 'deleted' AND (signup_source IS NOT NULL OR signup_referrer IS NOT NULL OR signup_landing IS NOT NULL OR last_seen_on IS NOT NULL)",
     );
+    // EM1 (Mike, 2026-12-02): which of a new account's two emails is still to come: 'new' (the welcome, then
+    // the nudge), 'welcomed' (the nudge), 'done' (neither; claimed before each send, so each goes at most
+    // once, across restarts). NULL for every account made before this column, or while
+    // `AccountsOptions.onboardingMail` was off, and for reviewers and other ways in: they never get either.
+    // Added by ALTER like the ones above: purely additive, safe twice and on the beta volume.
+    if (!this.db.all<{ name: string }>("PRAGMA table_info(people)").some((c) => c.name === "onboard_mail")) {
+      this.db.exec("ALTER TABLE people ADD COLUMN onboard_mail TEXT");
+    }
+    // A tombstone never keeps it either (as the columns above): cleared by `markDeleted`, and here for one erased by
+    // a build from before it. A no-op write when there is nothing to clear.
+    this.db.run("UPDATE people SET onboard_mail = NULL WHERE state = 'deleted' AND onboard_mail IS NOT NULL");
     this.now = opts.now ?? ((): number => Date.now());
+    this.onboardingMail = opts.onboardingMail ?? false;
+  }
+
+  // ── a new account's welcome and its one day-two nudge (EM1) ─────────────
+
+  /**
+   * Claim the welcome: true once per account, and only for one an email sign-up made with
+   * `onboardingMail` on. The claim is written (and audited `mail.welcome`) BEFORE the send, so it
+   * goes at most once; a failed send is audited by the caller and not tried again.
+   */
+  claimWelcome(personId: string): boolean {
+    this.db.run("UPDATE people SET onboard_mail = 'welcomed' WHERE id = ? AND onboard_mail = 'new' AND state = 'active'", personId);
+    if ((this.db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0) !== 1) return false;
+    this.audit(personId, null, "mail.welcome", null);
+    return true;
+  }
+
+  /**
+   * The accounts a day-two nudge may be due for: marked, still to come, active (not suspended, not a
+   * delete pending, not deleted), not a reviewer's, no tool call ever (`last_seen_on`), signed up at
+   * least `NUDGE_AFTER_MS` ago. Oldest first. Whether an AI holds a grant is the caller's to check.
+   */
+  nudgesDue(): string[] {
+    return this.db
+      .all<{ id: string }>(
+        "SELECT id FROM people WHERE onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND created_at <= ? AND created_at > ? ORDER BY created_at",
+        this.now() - NUDGE_AFTER_MS,
+        this.now() - NUDGE_UNTIL_MS,
+      )
+      .map((r) => r.id);
+  }
+
+  /**
+   * Claim the nudge: true once per account, under the same conditions as `nudgesDue`, audited
+   * `mail.nudge` in the same write. Claimed before the send and never released: at most once.
+   */
+  claimNudge(personId: string): boolean {
+    return this.db.transaction((): boolean => {
+      this.db.run(
+        "UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND created_at <= ? AND created_at > ?",
+        personId,
+        this.now() - NUDGE_AFTER_MS,
+        this.now() - NUDGE_UNTIL_MS,
+      );
+      if ((this.db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0) !== 1) return false;
+      this.audit(personId, null, "mail.nudge", null);
+      return true;
+    });
+  }
+
+  /** Accounts past `NUDGE_AFTER_MS` + the window (`NUDGE_UNTIL_MS`) whose nudge never went: settled unsent. How many. */
+  expireNudges(): number {
+    this.db.run("UPDATE people SET onboard_mail = 'done' WHERE onboard_mail IN ('new', 'welcomed') AND created_at <= ?", this.now() - NUDGE_UNTIL_MS);
+    return this.db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
+  }
+
+  /** An AI connected (the first grant: `oauth.ts`'s Allow), or found connected by the sweep: no nudge, ever (not audited; nothing was sent). */
+  skipNudge(personId: string): void {
+    this.db.run("UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed')", personId);
+  }
+
+  /** Nudges claimed in this clock hour (their audit rows), for the hourly email cap. */
+  nudgesThisHour(): number {
+    const start = Math.floor(this.now() / HOUR_MS) * HOUR_MS;
+    return this.db.get<{ n: number }>("SELECT count(*) AS n FROM audit WHERE action = 'mail.nudge' AND at >= ?", start)?.n ?? 0;
+  }
+
+  /** Which of the two emails is still to come for this person (tests, and the operator): the column as it stands. */
+  onboardMail(personId: string): string | null {
+    return this.db.get<{ onboard_mail: string | null }>("SELECT onboard_mail FROM people WHERE id = ?", personId)?.onboard_mail ?? null;
   }
 
   close(): void {
@@ -1054,7 +1147,7 @@ export class Accounts {
       const personId = id128();
       const storeId = id128();
       this.db.run(
-        "INSERT INTO people (id, created_at, state, time_zone, invite_id, signup_source, signup_referrer, signup_landing) VALUES (?, ?, 'active', ?, ?, ?, ?, ?)",
+        "INSERT INTO people (id, created_at, state, time_zone, invite_id, signup_source, signup_referrer, signup_landing, onboard_mail) VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)",
         personId,
         at,
         row.time_zone,
@@ -1062,6 +1155,8 @@ export class Accounts {
         row.signup_source,
         row.signup_referrer,
         row.signup_landing,
+        // EM1: marked for the welcome and the nudge only while that is on; NULL never gets either.
+        this.onboardingMail ? "new" : null,
       );
       this.db.run("INSERT INTO identities (id, person_id, kind, value, verified_at, created_at) VALUES (?, ?, 'email', ?, ?, ?)", id128(), personId, row.email, at, at);
       this.db.run("INSERT INTO stores (id, person_id, created_at, state) VALUES (?, ?, ?, 'active')", storeId, personId, at);
@@ -1329,7 +1424,7 @@ export class Accounts {
       this.db.run("DELETE FROM reviewer_codes WHERE person_id = ?", personId);
       this.db.run("DELETE FROM web_sessions WHERE person_id = ?", personId);
       this.db.run("UPDATE stores SET state = 'deleted' WHERE person_id = ?", personId);
-      this.db.run("UPDATE people SET state = 'deleted', deleted_at = ?, delete_after = NULL, display_name = NULL, time_zone = NULL, last_wake_on = NULL, last_seen_on = NULL, signup_source = NULL, signup_referrer = NULL, signup_landing = NULL WHERE id = ?", at, personId);
+      this.db.run("UPDATE people SET state = 'deleted', deleted_at = ?, delete_after = NULL, display_name = NULL, time_zone = NULL, last_wake_on = NULL, last_seen_on = NULL, signup_source = NULL, signup_referrer = NULL, signup_landing = NULL, onboard_mail = NULL WHERE id = ?", at, personId);
     });
     this.audit(personId, null, "account.deleted", null);
   }
