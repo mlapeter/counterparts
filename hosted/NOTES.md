@@ -904,3 +904,23 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   shared-secret method is refused by the CIMD draft. Pressing Allow twice before the refresh fires saves two grants
   (the first unused on the account page), as a double-click could before. `page()` lost its `formAction` option:
   nothing widens `form-action` now. The drill client follows the hand-back refresh too.
+
+## 2026-12-02 — the readable download (OWN1)
+
+- **Why a copy, and why the copy is opened as an observer.** `exportStore` takes a `Store`; the markdown arm reads
+  rows and writes nothing to the store, but the CLI that runs it opens its store writable (the durable `store.export`
+  row), and a writable open of the live tenant file beside its MCP server is the thing to never do. So the queue holds
+  only for `VACUUM INTO` (`core/store/pre-migration.ts#vacuumInto`, the same consistent-snapshot path the SQLite download
+  takes), into `scratch/export-*/copy/counterparts.sqlite`; then `Store.open({ dir: copy, observer: true })`, the CLI
+  exporter on it with `target: scratch/export-*/out`, close, zip. The render runs outside the queue, so a big store's
+  download doesn't hold the person's chats. No refactor of `cli/export.ts` was needed.
+- **The zip writer is ours** (`src/zip.ts`, ~130 lines): neither bun nor Node writes zips, and the default is zero
+  dependencies. DEFLATE from `node:zlib` (stored when that isn't smaller), a table CRC-32 (not `zlib.crc32`, which is
+  newer than some runtimes), UTF-8 names, one entry at a time to disk. No ZIP64: it refuses past 65,535 files or
+  4 GiB rather than write a wrapped count; the 100 MB quota keeps every store we know of far below. The test reads
+  the zip with its own reader and with the system's `unzip -t` when present.
+- **One top folder** (`counterparts-YYYY-MM-DD/`) inside the zip, so unzipping makes one folder rather than spilling
+  `README.md` and `memories/` into Downloads. Inside it the tree is exactly the CLI's.
+- **A separate form and route** (`/account/export-readable`), not a second button on the SQLite form: the edit to
+  the page is one added form under the first, and `formFields(html, action)` stays unambiguous.
+- **Not built**: a rate limit (neither download has one; loose-first), and ZIP64.
