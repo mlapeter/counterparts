@@ -222,7 +222,7 @@ const HASH_INTO_NEXT = `try{var h=location.hash,n=document.querySelector('input[
  * THE CHOICE (SU3, the second 12-02 walk, B): which AI, at the top of the unconnected page. Plain links to the two
  * sections, so it works with no JavaScript; /account#setup and /account#chatgpt (the emails' links) land on them.
  */
-const CHOICE_HTML = `<p id="connect">Which AI do you use? <a href="#setup">claude.ai</a> or <a href="#chatgpt">ChatGPT</a>. About five minutes, once.</p>`;
+const CHOICE_HTML = `<p id="connect">Which AI do you use: <a href="#setup">claude.ai</a> or <a href="#chatgpt">ChatGPT</a>?</p>`;
 /**
  * SU3 (H): a link into the closed "Your account" fold (/account#privacy, or any id in it) opens the fold. Browsers
  * that open a <details> for a fragment by themselves do it without this.

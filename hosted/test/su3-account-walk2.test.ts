@@ -63,7 +63,7 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     const order = [
       at(html, "<h1>One thing left: connect Counterparts to your AI</h1>"),
       // B: the choice, plain links (no JavaScript needed), before any step.
-      at(html, '<p id="connect">Which AI do you use? <a href="#setup">claude.ai</a> or <a href="#chatgpt">ChatGPT</a>. About five minutes, once.</p>'),
+      at(html, '<p id="connect">Which AI do you use: <a href="#setup">claude.ai</a> or <a href="#chatgpt">ChatGPT</a>?</p>'),
       at(html, '<h2 id="setup">Setting it up in claude.ai</h2>'),
       at(html, "<h3>5. Say hi</h3>"),
       at(html, '<h2 id="chatgpt">Setting it up in ChatGPT</h2>'),
