@@ -112,7 +112,11 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
    it, as `clear` takes them). Its `handoff.cleared` row says `byId` and whose it was. A
    successful write names the other sessions' handoffs standing here (`others`), and both
    door lines of the pointer say how to retire one, so the session that finishes the
-   work is told they are there.
+   work is told they are there. **The handoff a `session_end` call writes is never retired
+   by the same call** (2026-12-01): a write revises the session's own row in place, so a
+   `retireHandoff` naming that id would clear the note just written. The MCP door answers
+   that id `kept` (`written: false`, nothing touched, nothing recorded); every other id
+   retires as before, and a retire with no `handoff` in the call is unchanged.
 3d. **[M] A Claude Desktop call that named no session leaves and retires no handoff.**
    It was bound to the most recent live Desktop session, which may be another chat's, and
    a handoff is keyed by its session. `handoff` and `retireHandoff` are refused
@@ -244,7 +248,8 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
     full is stale** (2026-10-18, lightly held), the block lists the newest in full and the
     rest by id ("+3 older here: …"); the boundary's reserve is still sized to the whole
     ladder (`pointerLadder`'s `collapseStale: false`). The Stop ask names `retireHandoff`
-    for any handoff here whose work is done, whoever left it.
+    for others' handoffs here whose work is done, or the session's own when it sends no
+    new `handoff` (a new one already replaces its own, 2026-12-01).
 
 12. **[A] The "Yesterday" line is composed here, carried by the wake** (2026-10-01, wake
     build 3). `last-here.ts#chaptersOn` reads, per episode, the chapters WRITTEN on a date
