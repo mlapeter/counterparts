@@ -38,7 +38,6 @@ import {
   DATABASE_FILE,
   SCHEMA_VERSION,
   Store,
-  dateOf,
   isPreRowsDatabase,
   peekMeta,
 } from "../../core/store/index.js";
@@ -374,15 +373,15 @@ export async function importCommand(
       io.out(`To go back to the memory that was here: quit Claude Code and Claude Desktop, then run: ${BIN.cli} start-fresh --undo`);
       io.out("(It sets this one aside and puts the old one back, nothing deleted.) Or by hand:");
     }
-    io.out(wayBack(storeDir, asideStore, asideSnaps, plan.snapshotsDir, at, dirFlag === undefined && configPresent));
+    io.out(wayBack(storeDir, asideStore, asideSnaps, plan.snapshotsDir, plan.date, dirFlag === undefined && configPresent));
   }
   return EXIT.ok;
 }
 
 /** The way back, as lines to paste: the imported store aside, the old one back. */
-function wayBack(storeDir: string, asideStore: string, asideSnaps: string | null, snapshotsDir: string | null, at: number, saidAbove: boolean): string {
+function wayBack(storeDir: string, asideStore: string, asideSnaps: string | null, snapshotsDir: string | null, date: string, saidAbove: boolean): string {
   const out = saidAbove ? [] : ["To go back to the memory that was here: quit Claude Code and Claude Desktop, then:"];
-  const date = dateOf(at);
+
   out.push(guardedMove(storeDir, parkedPath(storeDir, PARKED_INFIX, date)));
   out.push(guardedMove(asideStore, storeDir));
   if (asideSnaps !== null && snapshotsDir !== null) {
