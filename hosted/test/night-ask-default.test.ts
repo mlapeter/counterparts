@@ -106,13 +106,28 @@ async function call(r: Rig, name: string, args: Record<string, unknown>): Promis
   return { isError: result.isError === true, text: result.content[0]?.text ?? "", out: result.structuredContent };
 }
 
-/** A new person's first day, all through the door: the first wake makes the store; a few things are remembered. */
-async function firstDay(r: Rig): Promise<void> {
+/**
+ * A new person's first day, all through the door: the first wake makes the store (and its worker runs); with
+ * `met`, the first meeting is held and finished; a few things are remembered. A later chat that day is told
+ * nothing about a night: a first day owes none.
+ */
+async function firstDay(r: Rig, opts: { met?: boolean } = {}): Promise<void> {
   const session = String((await call(r, "wake", {})).out["session"]);
+  await workerRuns(r);
+  if (opts.met === true) {
+    assert.equal((await call(r, "meet", { session })).isError, false);
+    assert.equal((await call(r, "meet", { session, step: "name", answer: "Wren" })).isError, false);
+    assert.equal((await call(r, "meet", { session, step: "work", answer: "Wren is building a cold frame for the seedlings." })).isError, false);
+    assert.equal((await call(r, "meet", { session, step: "done" })).isError, false);
+    assert.equal(await meta(r, "onboarding.meet"), "done");
+  }
   for (const text of ["Wren keeps the seed trays on the porch until the frost is past.", "Wren wants the bean trellis taller this year.", "The rain barrel overflows toward the shed after a storm."]) {
     const saved = await call(r, "remember", { session, text });
     assert.equal(saved.isError, false, saved.text);
   }
+  const again = await call(r, "wake", {});
+  await workerRuns(r);
+  assert.doesNotMatch(again.text, /dreaming asks first|Run it now, before you reply/);
 }
 
 async function meta(r: Rig, key: string): Promise<string | undefined> {
@@ -128,9 +143,10 @@ const RUNS = /Run it now, before you reply/;
 const ASKS = /dreaming asks first\. After you answer .*, ask once, in one plain sentence of your own/;
 
 describe("DIR2: a new hosted account starts on dreaming ask", () => {
-  test("day two: the first wake asks one plain question, once, and never says to run the night; the day is offered, not launched", async () => {
+  for (const met of [false, true]) {
+  test(`day two (${met ? "met on day one" : "never met"}): the first wake asks one plain question, once, and never says to run the night; the day is offered, not launched`, async () => {
     const r = await rig();
-    await firstDay(r);
+    await firstDay(r, { met });
     assert.equal(await meta(r, "dream.setting"), undefined);
     await nextDay(r);
     const woke = await call(r, "wake", {});
@@ -152,6 +168,7 @@ describe("DIR2: a new hosted account starts on dreaming ask", () => {
     // Nothing rewrote the setting.
     assert.equal(await meta(r, "dream.setting"), undefined);
   });
+  }
 
   test("after a yes, the night runs as it does today: launch, writer, begin, journal, under this chat", async () => {
     const r = await rig();
