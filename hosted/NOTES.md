@@ -912,8 +912,9 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   row), and a writable open of the live tenant file beside its MCP server is the thing to never do. So the queue holds
   only for `VACUUM INTO` (`core/store/pre-migration.ts#vacuumInto`, the same consistent-snapshot path the SQLite download
   takes), into `scratch/export-*/copy/counterparts.sqlite`; then `Store.open({ dir: copy, observer: true })`, the CLI
-  exporter on it with `target: scratch/export-*/out`, close, zip. The render runs outside the queue, so a big store's
-  download doesn't hold the person's chats. No refactor of `cli/export.ts` was needed.
+  exporter on it with `target: scratch/export-*/out`, close, zip. The render and zip run outside the queue but are
+  synchronous, so for their duration they block the whole process (every tenant), as the SQLite download's copy does;
+  fine at today's sizes, noted in INTERFACE-GAPS. No refactor of `cli/export.ts` was needed.
 - **The zip writer is ours** (`src/zip.ts`, ~130 lines): neither bun nor Node writes zips, and the default is zero
   dependencies. DEFLATE from `node:zlib` (stored when that isn't smaller), a table CRC-32 (not `zlib.crc32`, which is
   newer than some runtimes), UTF-8 names, one entry at a time to disk. No ZIP64: it refuses past 65,535 files or

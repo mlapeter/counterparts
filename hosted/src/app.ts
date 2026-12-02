@@ -412,7 +412,11 @@ export function createApp(opts: AppOptions): App {
       const name = `counterparts-${new Date().toISOString().slice(0, 10)}`;
       const zip = join(scratch, `${name}.zip`);
       zipDirectory(join(scratch, "out"), zip, name);
-      opts.onEvent?.("export.readable", storeTag(storeId));
+      try {
+        opts.onEvent?.("export.readable", storeTag(storeId));
+      } catch {
+        /* a log, not a gate */
+      }
       return { path: zip, filename: `${name}.zip`, cleanup };
     } catch (err) {
       cleanup();

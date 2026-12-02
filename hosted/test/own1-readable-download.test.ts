@@ -187,7 +187,7 @@ describe("OWN1: the readable download", () => {
     assert.deepEqual(existsSync(scratch) ? readdirSync(scratch) : [], []);
   });
 
-  test("a failure on the way removes the scratch copy and logs by tag", async () => {
+  test("a failure after the copy was made removes the scratch copy and logs by tag", async () => {
     const events: string[] = [];
     const me = await connected(events);
     const page = await (await me.browser.go("/account")).text();
@@ -195,15 +195,28 @@ describe("OWN1: the readable download", () => {
     const scratch = join(tmp.root, "data", "scratch");
     mkdirSync(scratch, { recursive: true });
     writeFileSync(join(scratch, "marker"), "");
-    // The tenant's door throws after the scratch dir was made.
-    const realOpen = me.r.app.tenants.withTenant.bind(me.r.app.tenants);
-    (me.r.app.tenants as { withTenant: unknown }).withTenant = () => Promise.reject(new Error("boom"));
+    // The real door makes the copy; then a pre-rows marker planted beside it makes the copy's open refuse.
+    const tenants = me.r.app.tenants as unknown as { withTenant: (...a: unknown[]) => Promise<unknown> };
+    const real = tenants.withTenant.bind(tenants);
+    let copied = false;
+    tenants.withTenant = async (...a: unknown[]) => {
+      const out = await real(...a);
+      for (const d of readdirSync(scratch).filter((n) => n.startsWith("export-"))) {
+        const copy = join(scratch, d, "copy");
+        if (existsSync(join(copy, "counterparts.sqlite"))) {
+          writeFileSync(join(copy, "operational.sqlite"), "");
+          copied = true;
+        }
+      }
+      return out;
+    };
     try {
       const res = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
       assert.ok(res.status >= 500, String(res.status));
     } finally {
-      (me.r.app.tenants as { withTenant: unknown }).withTenant = realOpen;
+      tenants.withTenant = real;
     }
+    assert.ok(copied, "the copy was made before the failure");
     assert.deepEqual(readdirSync(scratch), ["marker"]);
     assert.ok(events.includes(`export.readable.failed ${storeTag(me.storeId)}`), events.join("\n"));
   });
