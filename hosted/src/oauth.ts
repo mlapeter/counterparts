@@ -435,6 +435,28 @@ export function createOAuth(opts: OAuthOptions): OAuth {
 
   // ── the Allow page ────────────────────────────────────────────────────────
 
+  /**
+   * END A SIGN-IN WITH A PAGE, NOT A REDIRECT (GM1, 2026-12-02). The library's `interactionFinished`
+   * answers the Allow POST with a 303 to the resume, which 303s on to the app's redirect URI. Chrome
+   * holds a form's whole redirect chain to the page's CSP `form-action`, so that had to name the
+   * app's origin, and an app whose redirect URI bounces on to another origin was blocked: Gemini's
+   * relay (`oauth-redirect.googleusercontent.com`) does, and Gemini never got its code (Google's
+   * forum, 177327). Here the result is saved with `interactionResult` and the POST answers 200 with a
+   * meta refresh to the resume (`<origin>/oauth/authorize/<uid>`): a fresh navigation, not part of the
+   * form's, so `form-action` is `'self'` and nothing past it is checked. The resume cookie is the
+   * library's, scoped to that path and same-site, so the refresh carries it. Every way a sign-in
+   * ends goes through here: Allow, Deny, no `memory`, and the loop guard. The link is the fallback
+   * for a browser that ignores the refresh; neither carries a code, a state or the app's URL.
+   */
+  const handBack = async (req: IncomingMessage, res: ServerResponse, result: Parameters<Provider["interactionResult"]>[2]): Promise<void> => {
+    const to = await provider.interactionResult(req, res, result, { mergeWithLastSubmission: false });
+    page(res, 200, {
+      title: "Back to the app",
+      head: `<meta http-equiv="refresh" content="0;url=${escapeHtml(to)}">`,
+      body: `<h1>Going back to the app</h1><p>If nothing happens, <a href="${escapeHtml(to)}">continue</a>.</p>`,
+    });
+  };
+
   const allowPage = async (req: IncomingMessage, res: ServerResponse, uid: string): Promise<void> => {
     pin(req);
     let details: Awaited<ReturnType<Provider["interactionDetails"]>>;
@@ -467,7 +489,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       // Beside the `oauth.allowed` row the first Allow wrote: that sign-in didn't finish.
       if (accountId !== undefined) accounts.audit(accountId, null, "oauth.failed", String((details.params as Record<string, unknown>)["client_id"] ?? "").slice(0, 120));
       try {
-        await provider.interactionFinished(req, res, { error: "access_denied", error_description: STUCK_DESCRIPTION }, { mergeWithLastSubmission: false });
+        await handBack(req, res, { error: "access_denied", error_description: STUCK_DESCRIPTION });
       } catch {
         page(res, 400, { title: "Can't connect", body: `<h1>That app couldn't connect</h1><p>Pressing Allow didn't finish the sign-in. Start connecting again from the app.</p><p>If it keeps happening, tell us which app it was at ${escapeHtml(QUOTA_CONTACT)}.</p>` });
       }
@@ -488,17 +510,10 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     }
     const redirectUri = String(params["redirect_uri"] ?? "");
     const label = clientLabel(client.clientId, client.redirectUris ?? [], client.clientName);
-    let formAction = "'self'";
-    try {
-      const back = new URL(redirectUri);
-      if (back.protocol === "https:" || back.protocol === "http:") formAction = `'self' ${back.origin}`;
-    } catch {
-      /* the library validated it; nothing to add */
-    }
     if (req.method === "GET") {
+      // `form-action 'self'` (page()'s default): the answer to the form is our own page (`handBack`), never a redirect to the app.
       page(res, 200, {
         title: "Allow access",
-        formAction,
         body: `<h1>Connect ${escapeHtml(label)} to your memory?</h1>
 <p><strong>${escapeHtml(label)}</strong> is asking to <strong>read and add to your Counterparts memory</strong>, as you.</p>
 <p class="muted">It will send you back to ${escapeHtml(returnsTo(redirectUri))}. You can disconnect it any time from your account page.</p>
@@ -519,7 +534,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     }
     if (form.get("decision") !== "allow") {
       accounts.audit(personId, null, "oauth.denied", null);
-      await provider.interactionFinished(req, res, { error: "access_denied", error_description: "the person declined" }, { mergeWithLastSubmission: false });
+      await handBack(req, res, { error: "access_denied", error_description: "the person declined" });
       return;
     }
     // A request that doesn't ask for `memory` (`openid` alone, or no scope at all) can't be given
@@ -528,7 +543,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     // grant anyway: "no scope was granted").
     const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
     if (!requested.includes(SCOPE)) {
-      await provider.interactionFinished(req, res, { error: "access_denied", error_description: `this server offers only ${SCOPE}` }, { mergeWithLastSubmission: false });
+      await handBack(req, res, { error: "access_denied", error_description: `this server offers only ${SCOPE}` });
       return;
     }
     const grant = new provider.Grant({ accountId: personId, clientId: client.clientId });
@@ -551,7 +566,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     if (declined.length > 0) grant.rejectOIDCScope(declined.join(" "));
     const grantId = await grant.save();
     accounts.audit(personId, null, "oauth.allowed", client.clientId.slice(0, 120));
-    await provider.interactionFinished(req, res, { login: { accountId: personId }, consent: { grantId } }, { mergeWithLastSubmission: false });
+    await handBack(req, res, { login: { accountId: personId }, consent: { grantId } });
   };
 
   // ── routes ────────────────────────────────────────────────────────────────

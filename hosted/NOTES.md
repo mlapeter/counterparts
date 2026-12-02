@@ -843,3 +843,21 @@ graph is the check.
 - **Declined scopes are filtered** to `DECLINABLE` (`openid offline_access profile email address phone`): a superset
   of what the library counts today (`memory openid`, the `scopes_supported` the test checks against it), so a
   default scope coming back in an upgrade still meets consent. `admin` or a URL is no longer stored in a grant.
+
+## 2026-12-02 — Gemini (GM1)
+
+Gemini's web app ("custom apps", and Developer Mode at gemini.google.com/devmode) registers by DCR, signs the
+person in, and comes back through Google's relay, `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-...`.
+Before GM1 the probe (a Gemini-shaped client through the real door) found two blockers and two possible ones; the
+diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `hosted/test/gm1-gemini.test.ts` pins each fix.
+
+- **Every end of a sign-in hands back with a 200 page and a meta refresh, never a redirect** (`oauth.ts#handBack`).
+  Chrome holds the whole redirect chain after a form POST to the page's CSP `form-action` (MDN form-action;
+  w3c/webappsec-csp#8; Chromium CL 2689653003), so the Allow page had to list the app's origin, and Google's relay
+  redirects on to another Google origin: the forum's "Gemini never calls /token" (discuss.ai.google.dev 177327), one
+  of whose posters fixed it exactly this way. `interactionResult` saves the result; the page refreshes to the
+  library's resume (`<origin>/oauth/authorize/<uid>`) with a plain link as the fallback. The refresh is a new
+  navigation, so the Allow page's `form-action` is `'self'` alone. The resume cookie (path-scoped to the resume,
+  `SameSite=Lax`) rides the same-origin refresh. The page carries no code, state or app URL: the resume's own 303
+  delivers them, as before. Allow, Deny, no-`memory` and the loop guard all go through it.
+  Not proven in a real Chrome here: the tests are fetch-based. The Developer Mode run (its Event Log) is the proof.

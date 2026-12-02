@@ -216,8 +216,8 @@ export const WARM_STYLE = [
   ".cp-fox{display:block;width:152px;height:162px;margin:-4px auto 14px;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
 ].join("");
 
-/** The page frame. `nonce` gates the one inline style and any inline script; `warm` is the sign-in pages' look (WARM_STYLE). */
-export function page(res: ServerResponse, status: number, opts: { title: string; body: string; nonce?: string; headers?: Record<string, string | string[]>; formAction?: string; warm?: boolean }): void {
+/** The page frame. `nonce` gates the one inline style and any inline script; `warm` is the sign-in pages' look (WARM_STYLE); `head` is markup the caller built and escaped, put in `<head>` (the OAuth hand-back's meta refresh). */
+export function page(res: ServerResponse, status: number, opts: { title: string; body: string; nonce?: string; headers?: Record<string, string | string[]>; formAction?: string; warm?: boolean; head?: string }): void {
   const nonce = opts.nonce ?? randomBytes(16).toString("base64");
   const csp = [
     "default-src 'none'",
@@ -241,7 +241,7 @@ export function page(res: ServerResponse, status: number, opts: { title: string;
   });
   res.end(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(opts.title)} · Counterparts</title>
+<title>${escapeHtml(opts.title)} · Counterparts</title>${opts.head === undefined ? "" : `\n${opts.head}`}
 <style nonce="${nonce}">${PAGE_STYLE}${opts.warm === true ? WARM_STYLE : ""}</style>
 </head><body${opts.warm === true ? ' class="cp-warm"' : ""}>
 <header class="cp-top"><span class="cp-mark">Counterparts</span></header>

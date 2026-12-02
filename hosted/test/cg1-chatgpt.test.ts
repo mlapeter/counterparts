@@ -25,7 +25,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import * as oauth from "oauth4webapi";
 
-import { rpc, tempRoot } from "./helpers.js";
+import { followRefresh, rpc, tempRoot } from "./helpers.js";
 import { DECLINABLE } from "../src/oauth.js";
 import { Browser, CLAUDE_CODE_CIMD, CLAUDE_CODE_CIMD_URL, bearer, connect, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -146,13 +146,13 @@ async function toAllow(r: Rig, email: string, clientId = ID, redirect = REDIRECT
  * (a code, or an error). Never a fresh Allow page on the way (the 0.4.3 loop, CG2).
  */
 async function pressAllow(r: Rig, browser: Browser, allowPath: string, allowHtml: string, redirect = REDIRECT): Promise<URL> {
-  let res = await browser.form(allowPath, { csrf: csrfOf(allowHtml), decision: "allow" });
+  let res = await followRefresh(browser, await browser.form(allowPath, { csrf: csrfOf(allowHtml), decision: "allow" }));
   assert.equal(res.status, 303, `Allow answered ${String(res.status)}`);
   let loc = new URL(res.headers.get("location")!, r.origin);
   for (let i = 0; i < 5 && res.status === 303 && loc.origin !== new URL(redirect).origin; i++) {
     // The resume after Allow reaches the app, never a fresh Allow page (the 0.4.3 loop, CG2).
     assert.doesNotMatch(loc.pathname, /^\/oauth\/allow\//, `Allow led back to the Allow page (hop ${String(i)})`);
-    res = await browser.go(loc.toString());
+    res = await followRefresh(browser, await browser.go(loc.toString()));
     assert.equal(res.status, 303, `hop ${String(i)} to ${loc.pathname} answered ${String(res.status)}: ${(await res.clone().text()).slice(0, 300)}`);
     loc = new URL(res.headers.get("location")!, r.origin);
   }
@@ -164,7 +164,7 @@ async function pressAllow(r: Rig, browser: Browser, allowPath: string, allowHtml
 async function followToApp(r: Rig, browser: Browser, res: Response, redirect = REDIRECT): Promise<URL> {
   let loc = new URL(res.headers.get("location")!, r.origin);
   for (let i = 0; i < 8 && loc.origin !== new URL(redirect).origin; i++) {
-    const next = await browser.go(loc.toString());
+    const next = await followRefresh(browser, await browser.go(loc.toString()));
     assert.equal(next.status, 303, `hop ${String(i)} to ${loc.pathname} answered ${String(next.status)}: ${(await next.clone().text()).slice(0, 300)}`);
     loc = new URL(next.headers.get("location")!, r.origin);
   }
@@ -461,10 +461,10 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
     const r = await open();
     const at = await toAllow(r, "guard@example.com");
     const res = await at.browser.form(at.allowPath, { csrf: csrfOf(at.allowHtml), decision: "allow" });
-    assert.equal(res.status, 303);
+    assert.equal(res.status, 200, "Allow answers with its own page; the resume waits for the refresh");
     // The grant Allow just made is gone before the resume reads it: the library asks for consent again.
     r.app.oauth.revokeAll(r.app.accounts.personByIdentity("email", "guard@example.com")!);
-    const loc = await followToApp(r, at.browser, res);
+    const loc = await followToApp(r, at.browser, await followRefresh(at.browser, res));
     assert.equal(loc.searchParams.get("code"), null);
     assert.equal(loc.searchParams.get("error"), "access_denied", loc.toString());
     assert.equal(loc.searchParams.get("error_description"), "the sign-in could not finish after Allow; start connecting again from the app");
@@ -483,14 +483,14 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
       earlier.push(await g.save());
     }
     const res = await at.browser.form(at.allowPath, { csrf: csrfOf(at.allowHtml), decision: "allow" });
-    assert.equal(res.status, 303);
+    assert.equal(res.status, 200, "Allow answers with its own page; the resume waits for the refresh");
     const made = r.app.oauth.store.grantsOf(personId).find((g) => !earlier.includes(g.id));
     assert.ok(made !== undefined, "Allow saved a grant");
     // Strip what Allow declined: the resume finds `openid` neither granted nor declined, and asks again.
     const grant = (await r.app.oauth.provider.Grant.find(made.id))!;
     (grant as unknown as { rejected?: unknown }).rejected = undefined;
     await grant.save();
-    const loc = await followToApp(r, at.browser, res);
+    const loc = await followToApp(r, at.browser, await followRefresh(at.browser, res));
     assert.equal(loc.searchParams.get("code"), null);
     assert.equal(loc.searchParams.get("error"), "access_denied", loc.toString());
     assert.equal(loc.searchParams.get("error_description"), "the sign-in could not finish after Allow; start connecting again from the app");

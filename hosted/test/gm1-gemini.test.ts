@@ -1,0 +1,204 @@
+/**
+ * GM1 (2026-12-02): Google Gemini connects to the hosted connector, through the real hosted door
+ * (`createApp` on a free port, real OAuth, real `/mcp`), as a Gemini-shaped client:
+ *
+ *   - Gemini's web app registers by DCR (client_name "Google") and comes back through Google's
+ *     relay, `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-...`, which
+ *     redirects on to another Google origin; its `state` is long (Phone saw over 1,024 chars);
+ *   - gemini-cli registers with the body its source builds (`registerClient` in
+ *     packages/core/src/mcp/oauth-provider.ts, read 2026-12-02): `token_endpoint_auth_method: none`,
+ *     `scope: ''` when it has none, a `http://localhost:<port>/oauth/callback` redirect.
+ *
+ * What GM1 changed, each pinned here:
+ *   1. Allow, Deny and every other end of a sign-in answer 200 with a meta refresh to the resume,
+ *      never a redirect, so the Allow page's CSP is `form-action 'self'` (Chrome holds a form's whole
+ *      redirect chain to it, and Google's relay redirects on);
+ *
+ * Hermetic: a temp data root per test, removed after; an in-memory mailer; a CIMD fetch that serves
+ * nothing; a stub spawner. No network, no live store.
+ */
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, test } from "node:test";
+
+import * as oauth from "oauth4webapi";
+
+import { followRefresh, refreshTarget, rpc, tempRoot } from "./helpers.js";
+import { Browser, bearer, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
+import type { Rig } from "./oauth-rig.js";
+
+let tmp: { root: string; remove: () => void };
+const closers: (() => unknown)[] = [];
+beforeEach(() => {
+  tmp = tempRoot("gm1");
+});
+afterEach(async () => {
+  for (const c of closers.splice(0).reverse()) {
+    try {
+      await c();
+    } catch {
+      /* closed */
+    }
+  }
+  tmp.remove();
+});
+
+const PROJECT = "user_bound_custom-mcp-1234567890abcdef-counterparts_ai";
+const RELAY = `https://oauth-redirect.googleusercontent.com/r/${PROJECT}`;
+const RELAYS = [RELAY, `https://oauth-redirect-sandbox.googleusercontent.com/r/${PROJECT}`, `https://oauth-redirect-test.googleusercontent.com/r/${PROJECT}`];
+/** A long state with every character a form or query could mangle: `+`, `%2B`, `/`, `=`, a space. */
+const STATE = `${"Gx9/+=".repeat(600)}%2B a+b/c==`;
+
+async function open(): Promise<Rig> {
+  const r = await rig(tmp.root);
+  closers.push(() => r.close());
+  return r;
+}
+
+async function register(r: Rig, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await fetch(`${r.origin}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+/** Gemini's web app, as Phone saw it register (client_name "Google", the relay), method `none`. */
+async function registerGemini(r: Rig, extra: Record<string, unknown> = {}): Promise<string> {
+  const reg = await register(r, { client_name: "Google", redirect_uris: RELAYS, grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none", ...extra });
+  assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  return String(reg.body["client_id"]);
+}
+
+interface AtAllow {
+  as: oauth.AuthorizationServer;
+  resource: string;
+  verifier: string;
+  allowPath: string;
+  allowHtml: string;
+  allowCsp: string;
+  browser: Browser;
+}
+
+/** The 401, discovery, authorize (`scope` null: no parameter), sign-up by link: up to the Allow page. */
+async function toAllow(r: Rig, clientId: string, email: string, scope: string | null, redirect = RELAY, state = STATE): Promise<AtAllow> {
+  const unauth = await rpc(`${r.origin}/mcp`, "tools/list");
+  assert.equal(unauth.status, 401);
+  const pointer = /resource_metadata="([^"]+)"/.exec(String(unauth.headers.get("www-authenticate")))![1]!;
+  const prm = (await (await fetch(pointer)).json()) as { resource: string; authorization_servers: string[] };
+  const issuer = new URL(prm.authorization_servers[0]!);
+  const as = await oauth.processDiscoveryResponse(issuer, await oauth.discoveryRequest(issuer, { algorithm: "oauth2", ...insecure }));
+  const verifier = oauth.generateRandomCodeVerifier();
+  const authz = new URL(as.authorization_endpoint!);
+  authz.search = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirect,
+    response_type: "code",
+    ...(scope === null ? {} : { scope }),
+    resource: prm.resource,
+    code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
+    code_challenge_method: "S256",
+    state,
+  }).toString();
+  const browser = new Browser(r.origin);
+  let res = await browser.go(authz.toString());
+  assert.equal(res.status, 303, `authorize answered ${String(res.status)}: ${await res.clone().text()}`);
+  const allowPath = new URL(res.headers.get("location")!, r.origin).pathname;
+  assert.match(allowPath, /^\/oauth\/allow\//);
+  res = await browser.go(allowPath);
+  assert.equal(res.status, 303, "not signed in yet");
+  await signInByLink(r, browser, email, r.app.accounts.createInvite().code, allowPath);
+  res = await browser.go(allowPath);
+  assert.equal(res.status, 200);
+  return { as, resource: prm.resource, verifier, allowPath, allowHtml: await res.text(), allowCsp: String(res.headers.get("content-security-policy")), browser };
+}
+
+/**
+ * Press a button on the Allow page as a browser does: the POST answers 200 with a meta refresh (no
+ * redirect, so `form-action 'self'` holds), the refresh goes to the resume, the resume 303s to the app.
+ * Returns where the app is sent, checking the hand-back page on the way.
+ */
+async function press(r: Rig, at: AtAllow, decision: "allow" | "deny", redirect = RELAY): Promise<URL> {
+  const posted = await at.browser.form(at.allowPath, { csrf: csrfOf(at.allowHtml), decision });
+  assert.equal(posted.status, 200, `the ${decision} POST answers with a page, never a redirect`);
+  assert.equal(posted.headers.get("location"), null);
+  assert.match(String(posted.headers.get("content-security-policy")), /form-action 'self';/);
+  const html = await posted.clone().text();
+  const uid = at.allowPath.split("/").at(-1)!;
+  assert.equal(refreshTarget(html), `${r.origin}/oauth/authorize/${uid}`, "the refresh goes to the library's resume, on our origin");
+  assert.ok(html.includes(`href="${r.origin}/oauth/authorize/${uid}"`), "a plain link too, for a browser that ignores the refresh");
+  for (const leak of ["code=", "state=", "googleusercontent", STATE.slice(0, 40)]) assert.ok(!html.includes(leak), `the hand-back page carries no ${leak}`);
+  const resumed = await followRefresh(at.browser, posted);
+  assert.equal(resumed.status, 303);
+  const loc = new URL(resumed.headers.get("location")!, r.origin);
+  assert.equal(loc.origin + loc.pathname, redirect, `the resume went to ${loc.pathname}, not the app`);
+  return loc;
+}
+
+async function tokenRequest(as: oauth.AuthorizationServer, fields: Record<string, string>, headers: Record<string, string> = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await fetch(as.token_endpoint!, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", ...headers }, body: new URLSearchParams(fields).toString() });
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+/** The code from where the app was sent -> token -> one `/mcp` call; the token answer. */
+async function finish(r: Rig, at: AtAllow, clientId: string, loc: URL, redirect = RELAY): Promise<Record<string, unknown>> {
+  assert.equal(loc.searchParams.get("error"), null, loc.toString().slice(0, 400));
+  assert.equal(loc.searchParams.get("state"), STATE, "the state comes back byte for byte");
+  const code = loc.searchParams.get("code");
+  assert.ok(code !== null);
+  const t = await tokenRequest(at.as, { grant_type: "authorization_code", code, redirect_uri: redirect, client_id: clientId, code_verifier: at.verifier, resource: at.resource });
+  assert.equal(t.status, 200, JSON.stringify(t.body));
+  assert.equal(t.body["scope"], "memory");
+  assert.equal(t.body["id_token"], undefined, "no ID token");
+  assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(String(t.body["access_token"])))).status, 200);
+  return t.body;
+}
+
+describe("GM1 step 1: the sign-in hands back with a page, so form-action is 'self'", () => {
+  test("Gemini through its relay: Allow page CSP `form-action 'self'`, Allow -> 200 refresh -> resume -> relay with code and state -> token -> /mcp -> refresh", async () => {
+    const r = await open();
+    const clientId = await registerGemini(r);
+    const at = await toAllow(r, clientId, "gemini@example.com", "memory");
+    assert.match(at.allowCsp, /(^|; )form-action 'self';/, at.allowCsp);
+    assert.doesNotMatch(at.allowCsp, /googleusercontent/, "the app's origin is no longer in form-action");
+    const loc = await press(r, at, "allow");
+    const t = await finish(r, at, clientId, loc);
+    const refreshed = await tokenRequest(at.as, { grant_type: "refresh_token", refresh_token: String(t["refresh_token"]), client_id: clientId });
+    assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body));
+    assert.equal(refreshed.body["scope"], "memory");
+  });
+
+  test("Deny hands back the same way: access_denied at the relay, the state intact, no grant", async () => {
+    const r = await open();
+    const clientId = await registerGemini(r);
+    const at = await toAllow(r, clientId, "deny@example.com", "memory");
+    const loc = await press(r, at, "deny");
+    assert.equal(loc.searchParams.get("code"), null);
+    assert.equal(loc.searchParams.get("error"), "access_denied");
+    assert.equal(loc.searchParams.get("state"), STATE);
+    const personId = r.app.accounts.personByIdentity("email", "deny@example.com")!;
+    assert.equal(r.app.oauth.store.grantsOf(personId).length, 0);
+  });
+
+  test("the refresh can't be replayed into a second code, and without the resume cookie it starts nothing", async () => {
+    const r = await open();
+    const clientId = await registerGemini(r);
+    const at = await toAllow(r, clientId, "replay@example.com", "memory");
+    const posted = await at.browser.form(at.allowPath, { csrf: csrfOf(at.allowHtml), decision: "allow" });
+    const to = refreshTarget(await posted.text())!;
+    // Another browser (no resume cookie) following the same refresh gets no code.
+    const stranger = await new Browser(r.origin).go(to);
+    assert.ok(stranger.status >= 400 || !String(stranger.headers.get("location")).includes("code="), `a stranger got ${String(stranger.status)} ${String(stranger.headers.get("location"))}`);
+    // The person's own browser still finishes, once.
+    const first = await at.browser.go(to);
+    assert.equal(first.status, 303);
+    assert.ok(new URL(first.headers.get("location")!).searchParams.has("code"));
+    const again = await at.browser.go(to);
+    assert.ok(again.status >= 400 || !String(again.headers.get("location")).includes("code="), "a second pass mints no second code");
+  });
+
+  test("a POST with a stale form is still refused with a page and no hand-back", async () => {
+    const r = await open();
+    const clientId = await registerGemini(r);
+    const at = await toAllow(r, clientId, "stale@example.com", "memory");
+    const forged = await at.browser.form(at.allowPath, { csrf: "stale", decision: "allow" });
+    assert.equal(forged.status, 403);
+    assert.equal(refreshTarget(await forged.text()), null);
+  });
+});

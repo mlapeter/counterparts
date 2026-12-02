@@ -196,8 +196,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 19. **The Allow page**:
     - requires our own signed-in person;
     - belongs to the browser that started the authorization (the library's interaction cookie);
-    - is CSRF-bound, with `frame-ancestors 'none'`, and its `form-action` allows only us and the app's own return
-      origin;
+    - is CSRF-bound, with `frame-ancestors 'none'` and `form-action 'self'`: every answer to it (Allow, Deny, no
+      `memory`, the loop guard) is our own 200 page whose meta refresh goes to the library's resume, never a
+      redirect, so a redirect URI that bounces on to another origin (Google's relay, GM1 2026-12-02) isn't blocked;
     - names the app by where it really is: a CIMD client by its URL's host, a registered one by its return host
       FIRST, with its self-declared name after as a quoted claim. Only a loopback http return is "an app on this
       computer".

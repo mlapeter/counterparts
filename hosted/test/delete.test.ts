@@ -32,7 +32,7 @@ import { StoreLocked, storeTag, tenantDir } from "../src/tenants.js";
 import { PAGE_STYLE } from "../src/web.js";
 import { openDb } from "../../src/core/store/db.js";
 import { REFUSED_ERROR } from "../../src/adapters/remote/http.js";
-import { RECOVERY, pressLink, rpc, tempRoot, tool } from "./helpers.js";
+import { followRefresh, RECOVERY, pressLink, rpc, tempRoot, tool } from "./helpers.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const insecure = { [oauth.allowInsecureRequests]: true } as const;
@@ -236,7 +236,7 @@ async function connect(r: Rig, browser: Browser, seen: { allow?: string } = {}):
   res = await browser.go(allowPath);
   assert.equal(res.status, 200, "the Allow page (the browser is signed in)");
   seen.allow = await res.text();
-  res = await browser.form(allowPath, { csrf: csrfOf(seen.allow), decision: "allow" });
+  res = await followRefresh(browser, await browser.form(allowPath, { csrf: csrfOf(seen.allow), decision: "allow" }));
   for (let i = 0; i < 5 && res.status === 303; i++) {
     loc = new URL(res.headers.get("location")!, r.origin);
     if (loc.origin === "https://claude.ai") break;

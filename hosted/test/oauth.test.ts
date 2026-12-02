@@ -26,7 +26,7 @@ import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { cimdFetch, memoryMailer } from "../src/egress.js";
 import { clientLabel, returnsTo } from "../src/oauth.js";
-import { listen, pressLink, rpc, tempRoot, tool } from "./helpers.js";
+import { followRefresh, listen, pressLink, rpc, tempRoot, tool } from "./helpers.js";
 import { toldSet } from "../../src/core/told.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -202,7 +202,7 @@ async function connect(r: Rig, email: string, opts: { invite?: string; browser?:
   }
   assert.equal(res.status, 200);
   const html = await res.text();
-  res = await browser.form(allowPath, { csrf: csrfOf(html), decision: opts.decision ?? "allow" });
+  res = await followRefresh(browser, await browser.form(allowPath, { csrf: csrfOf(html), decision: opts.decision ?? "allow" }));
   for (let i = 0; i < 5 && res.status === 303; i++) {
     loc = new URL(res.headers.get("location")!, r.origin);
     if (loc.origin === "https://claude.ai") break;
@@ -508,7 +508,7 @@ describe("the MCP SDK's own client, as a second real client", () => {
     const allowPath = new URL(res.headers.get("location")!, r.origin).pathname;
     await signIn(r, browser, "sdk@example.com", invite, allowPath);
     const html = await (await browser.go(allowPath)).text();
-    res = await browser.form(allowPath, { csrf: csrfOf(html), decision: "allow" });
+    res = await followRefresh(browser, await browser.form(allowPath, { csrf: csrfOf(html), decision: "allow" }));
     let loc = new URL(res.headers.get("location")!, r.origin);
     for (let i = 0; i < 5 && loc.origin !== "https://claude.ai"; i++) {
       res = await browser.go(loc.toString());

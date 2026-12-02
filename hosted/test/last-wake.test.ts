@@ -23,7 +23,7 @@ import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
 import { openDb } from "../../src/core/store/db.js";
-import { freePort, pressLink, rpc, tempRoot, tool } from "./helpers.js";
+import { followRefresh, freePort, pressLink, rpc, tempRoot, tool } from "./helpers.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const insecure = { [oauth.allowInsecureRequests]: true } as const;
@@ -125,7 +125,7 @@ async function connect(r: Rig, email: string): Promise<{ access: string; personI
     await pressLink(browser, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0]);
     res = await browser.go(allowPath);
   }
-  res = await browser.form(allowPath, { csrf: csrfOf(await res.text()), decision: "allow" });
+  res = await followRefresh(browser, await browser.form(allowPath, { csrf: csrfOf(await res.text()), decision: "allow" }));
   let loc = new URL(res.headers.get("location")!, r.origin);
   for (let i = 0; i < 5 && res.status === 303 && loc.origin !== "https://claude.ai"; i++) {
     res = await browser.go(loc.toString());

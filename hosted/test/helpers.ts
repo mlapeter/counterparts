@@ -319,3 +319,19 @@ export async function pressLink(browser: { go(target: string, init?: RequestInit
   if (fields === null) return new Response(html, { status: opened.status, headers: opened.headers });
   return browser.go("/login/link", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
 }
+
+/** Where a page's `<meta http-equiv="refresh">` sends the browser, or null (GM1: how an OAuth sign-in hands back). */
+export function refreshTarget(html: string): string | null {
+  const m = /<meta http-equiv="refresh" content="0;url=([^"]+)">/.exec(html);
+  return m === null ? null : m[1]!.replaceAll("&amp;", "&");
+}
+
+/**
+ * Carry an OAuth Allow/Deny answer on, as a browser does (GM1): a 200 page with a meta refresh is
+ * followed to its target (the library's resume, a 303); any other answer comes back as it was.
+ */
+export async function followRefresh(browser: { go(target: string, init?: RequestInit): Promise<Response> }, res: Response): Promise<Response> {
+  if (res.status !== 200) return res;
+  const to = refreshTarget(await res.clone().text());
+  return to === null ? res : browser.go(to);
+}
