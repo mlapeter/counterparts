@@ -295,7 +295,7 @@ describe("signing up and signing in", () => {
     assert.doesNotMatch(a.body, /once, in this browser/);
   });
 
-  test("a new account sees the dashboard, then the setup steps (leak 4): the address and the instructions to copy; the beta note at the foot", async () => {
+  test("a new account leads with the one thing left (SU2), then the setup steps (leak 4): the address and the instructions to copy; the beta note at the foot", async () => {
     const r = await rig();
     const { code } = r.accounts.createInvite();
     const me = new Browser(r.base);
@@ -307,17 +307,18 @@ describe("signing up and signing in", () => {
       assert.ok(i >= 0, `the page has ${s}`);
       return i;
     };
-    // The dashboard first, then the steps in order, and the beta note at the foot (11-25).
-    const order = [at('href="/dashboard/">Open your dashboard</a>'), at('<h2 id="setup">Set it up in claude.ai</h2>'), at("<h3>1. Make your account: done</h3>"), at("<h3>2. Add Counterparts to claude.ai</h3>"), at("<strong>Always allow</strong>"), at("<h3>4. Tell Claude to use it</h3>"), at("<h3>5. Say hi</h3>"), at("<h2>Connected AIs</h2>"), at("<h2>Your day</h2>"), at('<h2 id="privacy">What we keep, and your choices</h2>'), at("Hosted Counterparts is a free beta.")];
+    // The lead, the steps in order, the quiet dashboard link, then the settings, and the beta note at the foot (SU2, 12-02).
+    const order = [at("<h1>One thing left: connect Counterparts to your AI</h1>"), at('<h2 id="setup">Setting it up in claude.ai</h2>'), at("<h3>1. Make your account: done</h3>"), at("<h3>2. Add the connector</h3>"), at("<strong>Always allow</strong>"), at("<h3>4. Tell Claude to use it</h3>"), at("<h3>5. Say hi</h3>"), at('<details id="chatgpt">'), at('<a href="/dashboard/">your dashboard</a>'), at("<h2>Connected AIs</h2>"), at("<h2>Your day</h2>"), at('<h2 id="privacy">What we keep, and your choices</h2>'), at("Hosted Counterparts is a free beta.")];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
     assert.ok(html.includes('<pre class="cp-paste" id="cp-mcp">http://127.0.0.1/mcp</pre>'));
-    // The site's 11-25 wording, in the second copy too.
-    assert.ok(html.includes("A connector is claude.ai&rsquo;s name for an outside tool Claude can use. Counterparts is one: it&rsquo;s where this memory lives."));
-    assert.ok(html.includes("<strong>Instructions</strong>, a note Claude reads at the start of every chat (or, in the older layout,"));
-    assert.ok(html.includes("and usually won&rsquo;t read its memory at all.") && html.includes("never read this one.") && html.includes("have Claude read its memory at the start of each chat."));
+    // The site's SITE1 wording (12-02), in the second copy too.
+    assert.ok(html.includes('open <a href="https://claude.ai/plugins">claude.ai/plugins</a> (or <strong>Settings &gt; Plugins &gt; Browse plugins</strong>)'));
+    assert.ok(html.includes("set every tool to <strong>Always allow</strong> except <strong>Delete a memory</strong>, which stays on <strong>Needs approval</strong>."));
+    assert.ok(html.includes("In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>, whole"));
+    assert.ok(html.includes("usually won&rsquo;t read its memory.") && html.includes("never read this one."));
     // The instruction block, exactly the site's (escaped once), with its own Copy button.
     assert.ok(html.includes(`<pre class="cp-paste" id="cp-instructions">${SETUP_INSTRUCTIONS.replace(/'/g, "&#39;")}</pre>`));
-    assert.equal(html.match(/<button type="button" class="cp-copy" data-copy="cp-(mcp|instructions)">/g)?.length, 2);
+    assert.equal(html.match(/<button type="button" class="cp-copy" data-copy="cp-(mcp|instructions|mcp-chatgpt)">/g)?.length, 3);
     // The copy script runs under the page's nonce; the CSP is unchanged otherwise.
     const nonce = /script-src 'nonce-([^']+)'/.exec(res.headers.get("content-security-policy") ?? "")![1]!;
     assert.ok(html.includes(`<script nonce="${nonce}">`));

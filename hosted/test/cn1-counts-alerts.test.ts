@@ -35,6 +35,7 @@ import { Alerts } from "../src/alerts.js";
 import { memoryMailer } from "../src/egress.js";
 import { McpLimits, STORE_QUOTA_BYTES, storeBytes } from "../src/limits.js";
 import { opsEnv } from "../src/main.js";
+import { CONNECT_URL } from "../src/email.js";
 import { SETUP_URL } from "../src/pages.js";
 import { freePort, pressLink, rpc, tempRoot, tool } from "./helpers.js";
 import { Browser, bearer, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
@@ -123,8 +124,11 @@ describe("SA1: where a sign-up came from", () => {
     assert.equal(res.status, 303);
     const person = r.app.accounts.person(await personOf(r, "from-reddit@example.com"))!;
     assert.deepEqual(r.app.accounts.attributionOf(person.id), { source: "reddit", referrer: "https://www.reddit.com", landing: "/claude-ai/" });
-    // The emailed link carries no source: the fields ride the link's row, not its URL.
-    assert.doesNotMatch(r.mail.sent.at(-1)!.text, /reddit|claude-ai/);
+    // The emailed link carries no source: the fields ride the link's row, not its URL. (The email's own
+    // next-step link, CONNECT_URL (NX1), is the same for every sign-up, so it is taken out first.)
+    const sentMail = r.mail.sent.at(-1)!;
+    assert.doesNotMatch(sentMail.text.replace(CONNECT_URL, ""), /reddit|claude-ai/);
+    assert.doesNotMatch(sentMail.html!.split(CONNECT_URL).join(""), /reddit|claude-ai/);
     // A member signing in again through a tagged link changes nothing.
     await signUpFrom(r, new Browser(r.origin), "from-reddit@example.com", "r=other&land=/other/");
     assert.equal(r.app.accounts.attributionOf(person.id).source, "reddit");
@@ -184,7 +188,7 @@ describe("CN1: /ops/counts, and AL1's spots alert, through the real door", () =>
     await tool(`${r.origin}/mcp`, "status", {}, bearer(c.access));
     // Connected: the steps are gone, the connection listed.
     const connected = await (await first.go("/account")).text();
-    assert.doesNotMatch(connected, /Set it up in claude\.ai|id="cp-mcp"|data-copy=/);
+    assert.doesNotMatch(connected, /Setting it up in claude\.ai|id="cp-mcp"|data-copy=/);
 
     // The counts: 401 without the token, or a wrong one; 200 with it, counts only.
     assert.equal((await counts(r.origin)).status, 401);
