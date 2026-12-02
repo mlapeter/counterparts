@@ -1,0 +1,210 @@
+/**
+ * OWN1 (2026-12-02): "Download as readable files" on /account — the tree
+ * `counterparts export --markdown --plaintext` writes, zipped, one file.
+ *
+ * Through the real door: sign up and connect by OAuth, write memories and a
+ * self page through `/mcp`, press the button, unzip the answer in the test (and
+ * with the system's `unzip -t` when there is one, a reader we did not write).
+ * The live database is unchanged, no scratch is left behind, the CSRF check and
+ * a pending delete refuse, and the audit and the log name the store by tag.
+ *
+ * Hermetic: a temp data root per test, removed after; in-memory mail; a stub
+ * spawner. No network, no live store.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import { inflateRawSync } from "node:zlib";
+
+import { openDb } from "../../src/core/store/db.js";
+import { storeTag, tenantDir } from "../src/tenants.js";
+import { READABLE_EXPORT_WORDS } from "../src/pages.js";
+import { crc32 } from "../src/zip.js";
+import { tempRoot, tool } from "./helpers.js";
+import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
+import type { Browser, Rig } from "./oauth-rig.js";
+
+let tmp: { root: string; remove: () => void };
+const closers: (() => unknown)[] = [];
+beforeEach(() => {
+  tmp = tempRoot("own1");
+});
+afterEach(async () => {
+  for (const c of closers.splice(0).reverse()) {
+    try {
+      await c();
+    } catch {
+      /* closed */
+    }
+  }
+  tmp.remove();
+});
+
+/** A zip's entries by name, read from its central directory (stored or DEFLATE), CRCs checked. */
+function unzip(buf: Buffer): Map<string, string> {
+  let end = buf.length - 22;
+  while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
+  assert.ok(end >= 0, "an end-of-central-directory record");
+  const count = buf.readUInt16LE(end + 10);
+  let at = buf.readUInt32LE(end + 16);
+  const out = new Map<string, string>();
+  for (let i = 0; i < count; i++) {
+    assert.equal(buf.readUInt32LE(at), 0x02014b50);
+    const method = buf.readUInt16LE(at + 10);
+    const crc = buf.readUInt32LE(at + 16);
+    const size = buf.readUInt32LE(at + 20);
+    const nameLen = buf.readUInt16LE(at + 28);
+    const extra = buf.readUInt16LE(at + 30);
+    const comment = buf.readUInt16LE(at + 32);
+    const local = buf.readUInt32LE(at + 42);
+    const name = buf.subarray(at + 46, at + 46 + nameLen).toString("utf8");
+    assert.equal(buf.readUInt32LE(local), 0x04034b50);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const raw = buf.subarray(start, start + size);
+    const data = method === 0 ? raw : inflateRawSync(raw);
+    assert.equal(crc32(data), crc, `crc of ${name}`);
+    out.set(name, data.toString("utf8"));
+    at += 46 + nameLen + extra + comment;
+  }
+  return out;
+}
+
+const sha = (p: string): string => (existsSync(p) ? createHash("sha256").update(readFileSync(p)).digest("hex") : "absent");
+
+/** Every file under `dir`, relative, with its size and mtime: what "unchanged" means for a folder. */
+function listing(dir: string, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir).sort()) {
+    const full = join(dir, name);
+    const st = statSync(full);
+    if (st.isDirectory()) out.push(...listing(full, `${prefix}${name}/`));
+    else out.push(`${prefix}${name} ${String(st.size)} ${String(st.mtimeMs)}`);
+  }
+  return out;
+}
+
+async function connected(events: string[] = []): Promise<{ r: Rig; access: string; browser: Browser; storeId: string; personId: string; session: string }> {
+  const r = await rig(tmp.root, { onEvent: (name, store) => events.push(`${name} ${store}`) });
+  closers.push(() => r.close());
+  const c = await connect(r, { email: "owner@example.com", invite: r.app.accounts.createInvite().code });
+  const personId = r.app.accounts.sessionPerson([...c.browser.jar].find(([k]) => k.startsWith("cp_session|"))?.[1].v ?? null)!;
+  const storeId = r.app.accounts.person(personId)!.storeId!;
+  const woke = await tool(`${r.origin}/mcp`, "wake", {}, bearer(c.access));
+  return { r, access: c.access, browser: c.browser, storeId, personId, session: String(woke["session"]) };
+}
+
+describe("OWN1: the readable download", () => {
+  test("the button sits beside the SQLite one and says what it is; the zip holds the README, the self page and one file per memory; the live store is untouched and nothing is left behind", async () => {
+    const events: string[] = [];
+    const me = await connected(events);
+    const mcp = `${me.r.origin}/mcp`;
+    const kept = await tool(mcp, "remember", { session: me.session, text: "The heron nests by the mill pond every April.", title: "Heron by the mill pond", about: "owner", saidBy: "owner" }, bearer(me.access));
+    const id = String(kept["id"]);
+    assert.match(id, /\S/);
+    await tool(mcp, "self_page", { session: me.session, body: "## Core\nI keep the mill pond's notes.\n\n## Lately\nWatching for the heron." }, bearer(me.access));
+
+    const page = await (await me.browser.go("/account")).text();
+    assert.match(page, /action="\/account\/export"/);
+    assert.match(page, /action="\/account\/export-readable"/);
+    assert.match(page, /Download as readable files/);
+    assert.ok(page.includes(READABLE_EXPORT_WORDS));
+    assert.match(READABLE_EXPORT_WORDS, /readable files, one per memory/);
+    assert.match(READABLE_EXPORT_WORDS, /any text editor/);
+
+    // The live store, before: its database (and WAL) by hash, its folder by listing.
+    const storeDir = join(tenantDir(me.r.app.tenants.root, me.storeId), "store");
+    const db = join(storeDir, "counterparts.sqlite");
+    const before = { db: sha(db), wal: sha(`${db}-wal`), files: listing(storeDir) };
+
+    const res = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "application/zip");
+    const disposition = String(res.headers.get("content-disposition"));
+    const name = /attachment; filename="(counterparts-\d{4}-\d{2}-\d{2})\.zip"/.exec(disposition)?.[1];
+    assert.ok(name !== undefined, disposition);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    const bytes = Buffer.from(await res.arrayBuffer());
+    assert.equal(bytes.readUInt32LE(0), 0x04034b50, "a zip");
+
+    const files = unzip(bytes);
+    for (const path of files.keys()) assert.ok(path.startsWith(`${name}/`), `${path} under one folder`);
+    const readme = files.get(`${name}/README.md`);
+    assert.ok(readme !== undefined, `README.md in ${[...files.keys()].join(", ")}`);
+    assert.match(readme, /# Counterparts export \(markdown\)/);
+    const memory = [...files].find(([p]) => p.startsWith(`${name}/memories/`) && p.endsWith(`/${id}.md`));
+    assert.ok(memory !== undefined, `the memory's own file, memories/<kind>/${id}.md`);
+    assert.match(memory[1], /heron nests by the mill pond/);
+    const self = files.get(`${name}/self-page.md`);
+    assert.ok(self !== undefined, "self-page.md");
+    assert.match(self, /mill pond's notes/);
+    // Filenames are ids, never titles.
+    assert.ok(![...files.keys()].some((p) => /Heron/.test(p)));
+
+    // A reader we did not write agrees, when the system has one.
+    if (spawnSync("unzip", ["-v"]).status === 0) {
+      const zipPath = join(tmp.root, "download.zip");
+      writeFileSync(zipPath, bytes);
+      const t = spawnSync("unzip", ["-tq", zipPath], { encoding: "utf8" });
+      assert.equal(t.status, 0, `${t.stdout}${t.stderr}`);
+    }
+
+    // The live store: unchanged.
+    assert.deepEqual({ db: sha(db), wal: sha(`${db}-wal`), files: listing(storeDir) }, before);
+    // No scratch left (the cleanup runs as the response finishes).
+    const scratch = join(tmp.root, "data", "scratch");
+    for (let i = 0; i < 50 && existsSync(scratch) && readdirSync(scratch).length > 0; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(existsSync(scratch) ? readdirSync(scratch) : [], []);
+
+    // The audit row, the SQLite download's style; the log line by tag, never an address.
+    const audit = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
+    try {
+      const rows = audit.all<{ action: string; detail: string | null }>("SELECT action, detail FROM audit WHERE person_id = ? AND action = 'account.exported'", me.personId);
+      assert.deepEqual(rows.map((row) => `${row.action} ${String(row.detail)}`), ["account.exported readable"]);
+    } finally {
+      audit.close();
+    }
+    assert.ok(events.includes(`export.readable ${storeTag(me.storeId)}`), events.join("\n"));
+    assert.ok(!events.some((e) => e.includes("owner@example.com")));
+
+    // The SQLite download still answers as it did.
+    const sqlite = await me.browser.form("/account/export", { csrf: csrfOf(page) });
+    assert.equal(sqlite.status, 200);
+    assert.equal(sqlite.headers.get("content-type"), "application/vnd.sqlite3");
+    assert.equal(Buffer.from(await sqlite.arrayBuffer()).subarray(0, 15).toString("latin1"), "SQLite format 3");
+  });
+
+  test("no CSRF token, a wrong one, or no session: refused, and nothing is made", async () => {
+    const me = await connected();
+    const page = await (await me.browser.go("/account")).text();
+    assert.equal((await me.browser.form("/account/export-readable", {})).status, 403);
+    assert.equal((await me.browser.form("/account/export-readable", { csrf: "x".repeat(40) })).status, 403);
+    const stranger = await fetch(`${me.r.origin}/account/export-readable`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf: csrfOf(page) }).toString(), redirect: "manual" });
+    assert.equal(stranger.status, 403);
+    const scratch = join(tmp.root, "data", "scratch");
+    assert.deepEqual(existsSync(scratch) ? readdirSync(scratch) : [], []);
+  });
+
+  test("a failure on the way removes the scratch copy and logs by tag", async () => {
+    const events: string[] = [];
+    const me = await connected(events);
+    const page = await (await me.browser.go("/account")).text();
+    // Something already in the scratch root, so "nothing left" means "only that".
+    const scratch = join(tmp.root, "data", "scratch");
+    mkdirSync(scratch, { recursive: true });
+    writeFileSync(join(scratch, "marker"), "");
+    // The tenant's door throws after the scratch dir was made.
+    const realOpen = me.r.app.tenants.withTenant.bind(me.r.app.tenants);
+    (me.r.app.tenants as { withTenant: unknown }).withTenant = () => Promise.reject(new Error("boom"));
+    try {
+      const res = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
+      assert.ok(res.status >= 500, String(res.status));
+    } finally {
+      (me.r.app.tenants as { withTenant: unknown }).withTenant = realOpen;
+    }
+    assert.deepEqual(readdirSync(scratch), ["marker"]);
+    assert.ok(events.includes(`export.readable.failed ${storeTag(me.storeId)}`), events.join("\n"));
+  });
+});

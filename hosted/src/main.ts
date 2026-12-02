@@ -408,6 +408,8 @@ export function eventLine(name: string, store: string): string {
   if (name === "backup.server.set-aside") return `[hosted] ${name}: a forced control restore moved a server database aside (*.pre-restore-*, swept after a day) and put the bucket's in its place. The restore's output names its path\n`;
   if (name === "backup.server.outside") return `[hosted] ${name}: a server database's folder resolves outside the data root, or into hosted's own part of it (a symlink): it is NOT backed up or restored. The audit has its path. Said once per start\n`;
   if (name === "store.waiting-empty") return `[hosted] ${name} storeTag=${store}: this store lived, its files are missing here, and the bucket has nothing of it to restore: it waits forever. Its person's account delete works; start-over gives it a new store (docs/hosted/RUNBOOK.md)\n`;
+  if (name === "export.readable") return `[hosted] ${name} storeTag=${store}: a person downloaded their memory as readable files (OWN1)\n`;
+  if (name === "export.readable.failed") return `[hosted] ${name} storeTag=${store}: a readable download (OWN1) failed; nothing was sent and its scratch copy is removed. The person can try again\n`;
   if (name === "backup.refresh.failed") return `[hosted] ${name}: regenerating litestream.yml for the products' databases failed this tick; the next tick tries again\n`;
   if (name.startsWith("backup.keyless.")) {
     const reason = name.slice("backup.keyless.".length) as KeylessReason;

@@ -475,6 +475,7 @@ describe("delete, the default: locked at once, kept within 24 hours", () => {
     const csrf = csrfOf(pending);
     for (const [path, fields] of [
       ["/account/export", {}],
+      ["/account/export-readable", {}],
       ["/account/timezone", { tz: "Europe/Berlin" }],
       ["/account/disconnect", { id: "x" }],
     ] as const) {

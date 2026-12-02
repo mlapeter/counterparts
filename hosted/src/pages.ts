@@ -76,6 +76,8 @@ export interface PagesOptions {
   readonly onCreated?: (personId: string) => void;
   /** Export (step 5): a file to send, and how to clean it up. */
   readonly exportStore?: (personId: string) => Promise<{ readonly path: string; readonly filename: string; readonly cleanup: () => void }>;
+  /** The readable download (OWN1): the markdown tree, zipped; a file to send, and how to clean it up. */
+  readonly exportReadable?: (personId: string) => Promise<{ readonly path: string; readonly filename: string; readonly cleanup: () => void }>;
   /** Delete everything now: the account and memory erased at once (step 5). */
   readonly deleteAccount?: (personId: string) => Promise<void>;
   /** Delete, the default (R6): locked at once, erased after 24 hours unless kept. Resolves to the deadline (null: not active). */
@@ -213,6 +215,9 @@ ${copyBlock("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEach(function(b){var w=b.firstChild;b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy"));if(!t)return;var done=function(s){w.nodeValue=s;setTimeout(function(){w.nodeValue="Copy"},2000)};try{navigator.clipboard.writeText(t.textContent).then(function(){done("Copied")},function(){done("Select it and copy")})}catch(e){done("Select it and copy")}})})`;
 
 /** Where a new person goes when hosted is full: the site's hosted waiting list. */
+/** The readable download's line on /account (OWN1). */
+export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
+
 export const WAITLIST_URL = "https://counterparts.ai/#waitlist";
 const FULL_TITLE = "Hosted is full for now";
 const FULL_HTML = `${escapeHtml("Hosted is full for now — ")}<a href="${WAITLIST_URL}">join the waiting list</a>.`;
@@ -763,7 +768,14 @@ ${
     : `<h2>Take your memory with you</h2>
 <form method="post" action="/account/export"><input type="hidden" name="csrf" value="${token}">
 <p class="muted">The whole memory as one SQLite file (not encrypted: keep it somewhere safe): complete, readable by any SQLite tool, and the shape a local install can take in.</p>
-<button type="submit">Download my memory</button></form>`
+<button type="submit">Download my memory</button></form>${
+        opts.exportReadable === undefined
+          ? ""
+          : `
+<form method="post" action="/account/export-readable"><input type="hidden" name="csrf" value="${token}">
+<p class="muted">${escapeHtml(READABLE_EXPORT_WORDS)}</p>
+<button type="submit">Download as readable files</button></form>`
+      }`
 }
 ${
   opts.deleteAccount === undefined
@@ -916,7 +928,7 @@ ${BETA_NOTE_HTML}${setUp ? `\n<script nonce="${nonce}">${COPY_SCRIPT}</script>` 
       });
       return true;
     }
-    if (p === "/account/export" && req.method === "POST") {
+    if ((p === "/account/export" || p === "/account/export-readable") && req.method === "POST") {
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       const personId = personOf(req);
@@ -925,11 +937,13 @@ ${BETA_NOTE_HTML}${setUp ? `\n<script nonce="${nonce}">${COPY_SCRIPT}</script>` 
         return true;
       }
       {
-        if (opts.exportStore === undefined) return false;
-        const out = await opts.exportStore(personId);
+        const readable = p === "/account/export-readable";
+        const make = readable ? opts.exportReadable : opts.exportStore;
+        if (make === undefined) return false;
+        const out = await make(personId);
         try {
           res.writeHead(200, {
-            "Content-Type": "application/vnd.sqlite3",
+            "Content-Type": readable ? "application/zip" : "application/vnd.sqlite3",
             "Content-Disposition": `attachment; filename="${out.filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`,
             "Content-Length": String(statSync(out.path).size),
             "Cache-Control": "no-store",
@@ -945,7 +959,7 @@ ${BETA_NOTE_HTML}${setUp ? `\n<script nonce="${nonce}">${COPY_SCRIPT}</script>` 
         } finally {
           out.cleanup();
         }
-        opts.accounts.audit(personId, null, "account.exported", null);
+        opts.accounts.audit(personId, null, "account.exported", readable ? "readable" : null);
         return true;
       }
     }
