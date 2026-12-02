@@ -839,7 +839,16 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   never naming a removed memory.
   Unknown fields say so. Short bodies whole, long ones a 300-character excerpt; a short
   body the head line already says (no title, or a title that is the words) is not said
-  again under it (2026-11-27).
+  again under it (2026-11-27). The excerpt is the body's head unless the question's words
+  reach a later part better (QX1, 2026-12-01; `deliberate.ts#focusExcerpt`): the window
+  holding the most of the question's stemmed terms, each weighed by its rarity as the
+  ranking weighs it, wins only when it scores strictly more than the head — a tie, no
+  term, or no match keeps the head byte for byte. A moved excerpt opens at the sentence
+  its match sits in when that fits, marks each cut side "…" inside the same 300, and has
+  no lead-in (the head line already says the title, or the first 80 characters). Cut
+  shorter for room (150, 60), it stays on its match. From OM-3: 26 of 190 misses had the
+  answer in a shown memory past its head. Lightly held: kept if the OM-3 re-run helps or
+  is neutral and it reads well to a strong reader.
 - **[M]** The header counts distinct facts; "may not be everything" only when the meaning
   cap cut or weak matches (below a fifth of the best score) were left out. Faded matches
   (below reach — `deliberate.ts#hasFaded`, the rule meaning mode shares) are ranked with

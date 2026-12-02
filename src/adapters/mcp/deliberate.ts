@@ -300,6 +300,14 @@ export function excerptAround(text: string, start: number, end: number, limit: n
       const space = text.indexOf(" ", from);
       if (space >= 0 && space < start) from = space + 1;
     }
+    // A sentence that starts a little later, before the span, reads better
+    // than the room it gives up.
+    for (let k = from + 1; from > 0 && k < Math.min(start, from + 80); k++) {
+      if (/[.!?;:]/.test(text[k - 1] ?? "") && text[k] === " ") {
+        from = k + 1;
+        break;
+      }
+    }
   }
   if (from === 0) {
     // The head after all (a short body whose span sits near its end): the
