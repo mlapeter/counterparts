@@ -1874,6 +1874,60 @@ describe("several sessions leave handoffs in one directory", () => {
     expect(props["retireHandoff"]?.["type"]).toBe("array");
   });
 
+  test("over the wire: a new handoff plus retireHandoff of its own id keeps the new one; another's id in the same call still retires (2026-12-01)", async () => {
+    // The bug: a write revises the session's own row in place, so its id is
+    // the same, and the retire that followed cleared the note just written.
+    const other = openServer({ dir, session: "sess_other", scope: HERE });
+    open.push(other.counterpart);
+    await other.call("session_end", { session: "sess_other", memories: [], handoff: BODY });
+    other.counterpart.close();
+    open.length = 0;
+
+    const own = openServer({ dir, session: "sess_own", scope: HERE });
+    open.push(own.counterpart);
+    await own.call("session_end", { session: "sess_own", memories: [], handoff: "Placeholder: the old note from this session." });
+    const before = own.counterpart.readHandoffs(HERE);
+    const ownId = before.find((x) => x.session === "sess_own")?.id as string;
+    const otherId = before.find((x) => x.session === "sess_other")?.id as string;
+    expect(ownId).toBeString();
+    expect(otherId).toBeString();
+
+    // "The old note is done, here is the new one", plus another session's
+    // finished handoff, in one call.
+    const result = await own.call("session_end", {
+      session: "sess_own",
+      memories: [],
+      handoff: BODY_TWO,
+      retireHandoff: [ownId, otherId],
+    });
+    expect(result.isError ?? false).toBe(false);
+    const body = result.structuredContent as Record<string, unknown>;
+    const written = body["handoff"] as Record<string, unknown>;
+    expect(written["written"]).toBe(true);
+    expect(written["reason"]).toBe("revised");
+    expect(written["id"]).toBe(ownId);
+    const outcomes = body["retired"] as Record<string, unknown>[];
+    expect(outcomes.map((o) => [o["id"], o["reason"], o["written"]])).toEqual([
+      [ownId, "kept", false],
+      [otherId, "cleared", true],
+    ]);
+    expect(String(outcomes[0]?.["detail"])).toContain("nothing retired");
+
+    // The folder still has the new note: on the row, at the recall door, and in the wake.
+    expect(own.counterpart.readHandoffs(HERE).map((x) => [x.id, x.body])).toEqual([[ownId, BODY_TWO]]);
+    const door = (await own.call("recall", { handle: "handoffs" })).structuredContent as Record<string, unknown>;
+    expect(JSON.stringify(door)).toContain(ownId);
+    expect(JSON.stringify(door)).not.toContain(otherId);
+    own.counterpart.rebrief({ budgetBytes: 9_000, at: WRITTEN_ON });
+    expect(own.counterpart.wake(9_000, { date: WRITTEN_ON }, { scope: HERE }).text).toContain(BODY_TWO);
+
+    // A retire of its own id with no handoff in the call is unchanged: it clears.
+    const alone = (await own.call("session_end", { session: "sess_own", memories: [], retireHandoff: [ownId] }))
+      .structuredContent as Record<string, unknown>;
+    expect((alone["retired"] as Record<string, unknown>[]).map((o) => o["reason"])).toEqual(["cleared"]);
+    expect(own.counterpart.readHandoffs(HERE)).toHaveLength(0);
+  });
+
   test("the writing session's model rides from host state onto the row", async () => {
     // No record for the session in the registry: the row records no model
     // rather than a guess.

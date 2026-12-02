@@ -3,5 +3,5 @@
   `openid` that the page never gave. Allow now grants `memory` and declines anything else asked for,
   so ChatGPT gets its code and connects, with `memory` access and nothing more. A later token refresh
   that asks for `openid` again gets `memory` rather than an error, so the connection doesn't drop an
-  hour in. If an app ever asks for something Allow still can't settle, you see a page saying it can't
-  connect instead of a loop.
+  hour in. If an app ever asks for something Allow still can't settle, the sign-in ends and the app is told
+  so, instead of a loop.
