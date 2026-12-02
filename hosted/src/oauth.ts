@@ -29,6 +29,7 @@ import type { Configuration, KoaContextWithOIDC } from "oidc-provider";
 import type { Accounts } from "./accounts.js";
 import { cimdFetch } from "./egress.js";
 import type { CimdFetch } from "./egress.js";
+import { QUOTA_CONTACT } from "./limits.js";
 import { OidcStore } from "./oauth-adapter.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { resourceMetadataUrl, resourceUrl } from "./server.js";
@@ -208,8 +209,9 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   const RESOURCE = resourceUrl(origin);
   const { accounts, pages } = opts;
 
-  // Signing keys: no ID tokens are issued (no `openid` scope) and access tokens
-  // are opaque, but the library wants a key set. A fresh EC key per process,
+  // Signing keys: no ID tokens are issued (`openid` is never granted: a client
+  // that asks for it, as ChatGPT does, has it recorded as declined at Allow, CG2)
+  // and access tokens are opaque, but the library wants a key set. A fresh EC key per process,
   // generated at start; nothing persisted is signed with it.
   const jwk = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" });
 
@@ -407,6 +409,14 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       page(res, 400, { title: "Start again", body: `<h1>Start again</h1><p>This sign-in doesn't match. Start connecting again from the app.</p>` });
       return;
     }
+    // Allow was already pressed in this sign-in (the library carries it as `lastSubmission`) and the
+    // library still wants consent: another Allow page would only loop (the 0.4.3 ChatGPT loop, CG2).
+    // Say so plainly instead, and end it.
+    if (details.prompt.name === "consent" && details.lastSubmission?.consent !== undefined) {
+      const why = details.prompt.reasons.join(", ");
+      page(res, 400, { title: "Can't connect", body: `<h1>That app can't connect yet</h1><p>It asked for access this server doesn't offer, so pressing Allow can't finish the sign-in${why.length > 0 ? ` (${escapeHtml(why)})` : ""}.</p><p>If you'd like it to work, tell us which app it was at ${escapeHtml(QUOTA_CONTACT)}.</p>` });
+      return;
+    }
     const browser = pages.browserOf(req, res);
     const personId = pages.personOf(req);
     if (personId === null) {
@@ -462,7 +472,17 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     for (const r of resources.length === 0 ? [RESOURCE] : resources) grant.addResourceScope(r, SCOPE);
     // `memory` asked for as a plain scope too (it is in `scopes`): granted as
     // such, and nothing else — no other scope exists to grant.
-    if (String(params["scope"] ?? "").split(" ").includes(SCOPE)) grant.addOIDCScope(SCOPE);
+    const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
+    if (requested.includes(SCOPE)) grant.addOIDCScope(SCOPE);
+    // Every other scope asked for is recorded as DECLINED (CG2, 2026-12-01). ChatGPT asks for
+    // `openid memory`; the library counts `openid` as an OIDC scope (its default `claims.openid`
+    // survives our `claims: {}`), and a requested OIDC scope the grant never "encountered", granted
+    // or declined, is `op_scopes_missing`: the resume asked for consent again, a fresh Allow page,
+    // forever. Declined, it is encountered, so consent is met; the code carries only what was
+    // granted (`memory`), and with no `openid` in it no ID token is issued at the token endpoint.
+    // Declining never widens: nothing here is granted that wasn't `memory`.
+    const declined = requested.filter((s) => s !== SCOPE);
+    if (declined.length > 0) grant.rejectOIDCScope(declined.join(" "));
     const grantId = await grant.save();
     accounts.audit(personId, null, "oauth.allowed", client.clientId.slice(0, 120));
     await provider.interactionFinished(req, res, { login: { accountId: personId }, consent: { grantId } }, { mergeWithLastSubmission: false });

@@ -772,3 +772,25 @@ graph is the check.
   (`tenants.ts`), the `Caller` carries no client identity, and ChatGPT's `clientInfo.name` isn't one `hostOfClient`
   knows. So it gets claude.ai's tool list (with `delete_memory`), scope `claude-ai:`, claude.ai's instructions, and
   the wake that asks the first chat of the day to run the night.
+
+## 2026-12-01 — ChatGPT asks for `openid memory` (CG2)
+
+- **Allow looped on 0.4.3**: POST allow 303 -> resume 303 -> a fresh Allow page. The second interaction's prompt was
+  `consent`, reason `op_scopes_missing`, `missingOIDCScope: ["openid"]` (`interaction_policy/prompts/consent.js`,
+  the `op_scopes_missing` check). `openid` counts as an OIDC scope here although `scopes` is `["memory"]`: config is
+  deep-merged over the defaults (`configuration.js` `merge({}, defaults, input)`), so `claims: {}` keeps the default
+  `claims.openid: ['sub']`, and `collectScopes` adds every claims key to `scopes`. `requestParamOIDCScopes`
+  (`oidc_context.js`) is the request filtered by that set, and our grant held `memory` only.
+- **Fixed by declining, not granting** (option (a)): Allow calls `grant.rejectOIDCScope(...)` with every requested
+  scope but `memory`. `getOIDCScopeEncountered` counts rejected scopes, so consent is met. The code's scope is
+  `combinedScope` (granted, filtered by the request: `memory`), and `issueIdToken` (`grant_common.js`) returns nothing
+  unless the code's scopes have `openid`, so no ID token, at the code exchange or a refresh. Granting `openid`
+  (option (b)) would have issued ES256 ID tokens signed by a per-process key: no gain for an MCP client.
+- **Still advertised**: the authorization-server document lists `scopes_supported: ["memory", "openid"]` and
+  `claims_supported` from the same default (pinned in `cg1-chatgpt.test.ts`). Left as is: declining keeps the
+  promise, and changing the advertisement could change what ChatGPT does in ways not testable here.
+- **A refresh naming `scope=openid memory` is `invalid_scope`** (`refresh_token.js`: no scope beyond the refresh
+  token's), as RFC 6749 §6 allows. Pinned. Watch for it on the first live refresh, an hour after connecting.
+- **The loop guard**: an Allow page whose interaction carries `lastSubmission.consent` (Allow already pressed in this
+  sign-in; the library saves `oidc.result` into the next interaction) and asks for consent again renders a "can't
+  connect" page with the library's reasons, no form. Tested by revoking the fresh grant between Allow and the resume.
