@@ -71,6 +71,13 @@ Status on 2026-10-26, late:
   client wrote.
 - **oidc-provider keeps its own 24 h login session**, and our `/logout` doesn't end it. Silent re-authorization must
   also check our own web session (`loadExistingGrant`, the #646 review).
+- **Tokens were bound to that 24 h session until 2026-12-01** (found in the review of #898). The library's
+  `expiresWithSession` defaults to "no `offline_access` granted" (`defaults.js`), which is every grant here, and
+  `checkSessionBinding` (`token_helpers.js`) then refuses a code or token whose Session is gone or whose
+  `grantIdFor(client)` now names another grant. So `/mcp` went 401 and refresh `invalid_grant` a day after
+  connecting, unless that browser signed in again, and a second Claude Code sign-in in the same browser killed
+  the first connection. Now `expiresWithSession: async () => false`; `oauth-session.test.ts` expires and deletes
+  the Session row and signs in twice.
 - **More oidc-provider details:**
   - It defaults ID tokens to RS256 and refuses DCR unless its keys match, so we configure ES256.
   - DCR issues a `registration_access_token`. That is a bearer, so it is hashed.

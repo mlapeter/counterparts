@@ -208,6 +208,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       token response says `scope: memory`. A refresh naming `memory` among other scopes is narrowed to `memory`; one
       naming no `memory` is `invalid_scope`. A client that asks for `openid` alone gets `access_denied`. If the
       library still wants consent after Allow, the person sees a "can't connect" page, never a second Allow page.
+    - **A connection is not tied to the library's 24 h login session** (`expiresWithSession: false`, 2026-12-01).
+      Its codes and tokens live by their own TTLs and end by disconnect, revoke, a replayed refresh token, or
+      account delete or suspension (`revokeAll`). Signing out of the web pages ends no connection, as before; a
+      second sign-in of the same app in the same browser leaves the first connection working.
 20. **Discovery.** Protected Resource Metadata is at `/.well-known/oauth-protected-resource/mcp` and the root form.
     The authorization-server document is at both `/.well-known/oauth-authorization-server` and
     `/.well-known/openid-configuration`. Every URL is built from `PUBLIC_ORIGIN`: requests reach the library with
