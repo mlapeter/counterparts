@@ -9,12 +9,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 
-import { PNG_FRAMES, PNG_SCALE, PNG_SIZE, laidFx, momentSteps, pngName, pngPixels, stepKey } from "../hooks/sidebar/hooks/fox.js";
 import { FOX_FINAL } from "../hooks/sidebar/hooks/fox-art.js";
 import { FOX_NATIVE } from "../hooks/sidebar/hooks/fox-art-native.js";
 
 const REPO = join(import.meta.dir, "..");
 const ART = join(REPO, "hooks/sidebar/art/fox");
+
+/**
+ * fox.ts, loaded by path: it imports its siblings without extensions, as the engine loads a hooks module, which the
+ * repository's own typecheck (node16 resolution) refuses to follow. Bun runs it as it is; its shape is typed here.
+ */
+type Step = { frame: string; ms: number; fx: readonly (readonly [string, string])[]; moment: string };
+const FOX = (await import(join(REPO, "hooks/sidebar/hooks/fox.ts"))) as {
+  PNG_FRAMES: ReadonlySet<string>;
+  PNG_SCALE: number;
+  PNG_SIZE: readonly [number, number];
+  laidFx: (s: Pick<Step, "frame" | "fx">) => boolean;
+  momentSteps: (name: string) => Step[];
+  pngName: (s: Pick<Step, "frame" | "fx">) => string;
+  pngPixels: (s: Pick<Step, "frame" | "fx">) => { width: number; height: number; rgba: Uint8Array } | null;
+  stepKey: (s: Pick<Step, "frame" | "fx">) => string;
+};
+const { PNG_FRAMES, PNG_SCALE, PNG_SIZE, laidFx, momentSteps, pngName, pngPixels, stepKey } = FOX;
 /** A folder with a file of every source name the build needs, each a stand-in (not a PNG). */
 function EXPORT_LIKE(): string {
   const dir = mkdtempSync(join(tmpdir(), "fox-art-names-"));
