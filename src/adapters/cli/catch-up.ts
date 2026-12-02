@@ -18,6 +18,7 @@ import { CATCH_UP_RUN_PREFIX, catchUpWords, newCatchUpRunId, plannedParts, runCa
 import { applyReowe, reoweLine, reowePlan } from "../claude-code/reowe.js";
 import { describeScopeTrouble, readScopes, scopesPath } from "../scopes.js";
 import type { Io } from "./commands.js";
+import { describeDirRefusal } from "./commands-shared.js";
 import { typed } from "./ui.js";
 import type { CatchUpPlan, CatchUpReport } from "../claude-code/night-catch-up.js";
 import { claudeCodeSeat, openNightCounterpart } from "../claude-code/night-run.js";
@@ -82,7 +83,7 @@ export async function catchUpCommand(input: CatchUpCommandInput): Promise<number
     });
   } catch (err) {
     log.threw(err);
-    input.err(`catch-up failed: ${err instanceof Error ? err.message : String(err)}`);
+    input.err(`catch-up failed: ${describeDirRefusal(err)}`);
     return 3;
   }
   if (report === null) {

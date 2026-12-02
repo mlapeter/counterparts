@@ -120,6 +120,7 @@ export const SHORT: Record<string, string | readonly string[]> = {
   uninstall: "Remove Counterparts; keeps your memory unless you say otherwise",
   // ── your data ──
   export: "A copy of your memory you can take anywhere, encrypted with --passphrase",
+  import: "Use a memory file (Counterparts Online's download); sets this one aside",
   backup: "Save a snapshot of your memory to a folder",
   remove: "Delete one memory for good",
   delete: "Delete one kind of data: conversation text, backups or the activity log",
@@ -200,6 +201,9 @@ export const ADVANCED: readonly string[] = [
   "catch-up",
   "init",
   "delete",
+  // On this shelf, not the first page: that page is the owner's approved
+  // screen (`docs/new-user-findings.md`), and changes only on his word.
+  "import",
   "start-fresh",
   "rollback",
   "verify",

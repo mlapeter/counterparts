@@ -133,6 +133,7 @@ import {
 } from "./commands-install.js";
 import { dashboardCommand } from "./commands-dashboard.js";
 import { startFreshCommand, rollbackCommand } from "./commands-start-fresh.js";
+import { importCommand } from "./commands-import.js";
 import { noteCommand, recallCommand, backupCommand, exportCommand } from "./commands-note.js";
 import { removeCommand } from "./commands-remove.js";
 import { deleteCommand } from "./commands-delete.js";
@@ -199,6 +200,10 @@ export const COMMANDS = [
   "ask",
   "recall",
   "export",
+  // The way in, for a memory file — Counterparts Online's "Download my memory"
+  // (OWN2, 2026-12-02): the store in use is set aside, never deleted.
+  // `commands-import.ts`.
+  "import",
   "backup",
   "remove",
   // Delete ONE kind of data — conversation text, backups or the activity log —
@@ -315,6 +320,8 @@ export const OWNER_OPS: readonly Command[] = [
   // `backup` stays, deliberately: it is the same shape and could follow, but it
   // has no owner ruling behind it and this change is not the place to make one.
   "backup",
+  // It sets a store aside and puts another in its place.
+  "import",
   "remove",
   "delete",
   "verify",
@@ -556,6 +563,8 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
     "overwrite",
   ],
   backup: ["out"],
+  // `--dir` names the store; without it the configuration's `dataDir`, as for `rollback`.
+  import: ["config"],
   // `strike-by-content-across-scopes` is the one chase this console refuses by
   // default: a row whose provenance recorded no scope (every migrated row) can
   // only be chased in the buffer by matching its body, and matching a body
@@ -656,6 +665,8 @@ export const COMMAND_BLURB: Record<Command, string> = {
   recall: "Ask memory a question — the same command as `ask`, under its older name. Read-only.",
   export:
     "A portable copy of the store. --passphrase encrypts it; --plaintext says on purpose that it is not encrypted. With neither, it refuses.",
+  import:
+    "Take in a memory file — Counterparts Online's \"Download my memory\", or any store's counterparts.sqlite — as the memory this install uses. It replaces, it doesn't merge: the store in use (and its backups folder) is set aside beside itself under a dated name, never deleted, and the way back is printed. A file from an older Counterparts is upgraded; one from a newer Counterparts is refused with the update to run. It builds the word index, and refuses while a session, a memory server or the dashboard has the store open. With no install yet it puts the memory where `counterparts install` will find and keep it.",
   backup: "Snapshot: the canonical DB via VACUUM INTO. The cache is excluded, and so is conversation text: backups never hold it.",
   remove:
     "The loud removal. With nothing after it, at a terminal, it asks for a memory id or for words to search for, numbers what it finds, lets you pick one or several (or name several ids outright), shows the plan for each, and asks once before it deletes them. --confirm is the scripted door: that exact id, confirmed by typing it back. Anywhere a person cannot be asked — a pipe, a redirect, a CI job — and without --confirm, it prints the plan and changes nothing.",
@@ -722,6 +733,7 @@ const COMMAND_ARGS: Partial<Record<Command, string>> = {
   // to find one by, or nothing at all and it asks.
   remove: " [<id>… | <words>]",
   delete: " conversation-text|backups|activity-log",
+  import: " <file.sqlite>",
   scope: " <path|.>",
   // The host is OPTIONAL and there is one of them: `counterparts connect` and
   // `counterparts connect claude-code` are the same command, and any other name
@@ -1397,6 +1409,8 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
     // `rollback` reads one for the store when no `--dir` names it, and for
     // `snapshots.dir`, where the upgrade put its copy.
     command === "rollback" ||
+    // `import`, for the same two reasons as `rollback`.
+    command === "import" ||
     command === "rebrief" ||
     // `doctor` REPORTS on a host configuration, so it resolves it by the same
     // rule as the other two.
@@ -1516,7 +1530,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
         io.err("stopped; nothing else was changed.");
         return EXIT.refused;
       }
-      io.err(`${command} failed: ${String((err as Error).message ?? err)}`);
+      io.err(`${command} failed: ${describeDirRefusal(err)}`);
       // NOT "nothing was changed": a throw can land after the settings file has
       // been written, and a sentence that is false in the one case somebody is
       // reading it is worse than no sentence. What IS true is where to look.
@@ -1545,7 +1559,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
     try {
       return await startFreshCommand(parsed, io, env, opts.home, named, now);
     } catch (err) {
-      io.err(`start-fresh failed: ${String((err as Error).message ?? err)}`);
+      io.err(`start-fresh failed: ${describeDirRefusal(err)}`);
       return EXIT.failed;
     }
   }
@@ -1613,6 +1627,23 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
   // `rollback` resolves its store as `doctor` does: `--dir` names it, and
   // without one the configuration's `dataDir` is the store the hooks open. The
   // explicit-dir guard applies to an unnamed configuration, as it does there.
+  // `import` resolves its store as `rollback` does; with no configuration at
+  // all, where `install` would put it (`commands-import.ts`).
+  if (command === "import") {
+    const named_ = typeof parsed.flags["dir"] === "string" ? undefined : named;
+    const implicit = named_ === undefined ? null : implicitConfigRefusal(named_, env);
+    if (implicit !== null) {
+      io.err(implicit);
+      return EXIT.refused;
+    }
+    try {
+      return await importCommand(parsed, io, env, opts, named, now);
+    } catch (err) {
+      io.err(`import failed: ${describeDirRefusal(err)}`);
+      return EXIT.failed;
+    }
+  }
+
   if (command === "rollback") {
     const named_ = typeof parsed.flags["dir"] === "string" ? undefined : named;
     const implicit = named_ === undefined ? null : implicitConfigRefusal(named_, env);
