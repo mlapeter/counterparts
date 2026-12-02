@@ -156,6 +156,24 @@ export function clientLabel(clientId: string, redirectUris: readonly string[], c
 }
 
 /**
+ * The clients we know by their exact CIMD document URL (OB1, 2026-12-01): the
+ * account page names them as people know them. Only an exact https client id
+ * matches, so the name is as sure as the host `clientLabel` shows; a name a
+ * client gives itself never reaches this list. claude.ai and Claude Code share
+ * the host claude.ai, so by host alone their connections looked the same.
+ */
+export const KNOWN_CLIENTS: Readonly<Record<string, string>> = {
+  "https://claude.ai/oauth/mcp-oauth-client-metadata": "claude.ai",
+  "https://claude.ai/oauth/claude-code-client-metadata": "Claude Code",
+  "https://chatgpt.com/oauth/client.json": "ChatGPT",
+};
+
+/** A connection's name on the account page: a known client by its product name, else `clientLabel`. The Allow page keeps `clientLabel` (the host). */
+export function connectionName(clientId: string, redirectUris: readonly string[], clientName?: string): string {
+  return Object.hasOwn(KNOWN_CLIENTS, clientId) ? KNOWN_CLIENTS[clientId]! : clientLabel(clientId, redirectUris, clientName);
+}
+
+/**
  * Client metadata that would make this server fetch a URL the client chose, or
  * that a public client has no use for: refused at registration and in CIMD
  * documents alike, except `jwks_uri` and `jwks`, which a CIMD document may
@@ -682,9 +700,10 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         const client = /^https:\/\//i.test(g.clientId) ? undefined : await provider.Client.find(g.clientId).catch(() => undefined);
         out.push({
           id: g.id,
-          client: client === undefined ? clientLabel(g.clientId, []) : clientLabel(client.clientId, client.redirectUris ?? [], client.clientName),
+          client: client === undefined ? connectionName(g.clientId, []) : connectionName(client.clientId, client.redirectUris ?? [], client.clientName),
           createdAt: g.createdAt,
           lastUsedAt: store.lastUsed(g.id),
+          active: store.grantActive(g.id),
         });
       }
       return out.sort((a, b) => b.createdAt - a.createdAt);

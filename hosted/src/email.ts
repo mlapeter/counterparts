@@ -1,0 +1,142 @@
+/**
+ * THE HOSTED SERVER'S EMAILS AS HTML (OB1, 2026-12-01), in the look of the
+ * list's and the AI Phone's own emails (counterparts-site `waitlist/lib/email-layout.ts`,
+ * itself a copy of the phone's `lib/emails.ts`; copied again here because the
+ * repos share nothing): the warm desk, the device card, the dark display with
+ * amber type, one orange key, a small grey footer. Table layout, inline CSS, no
+ * images, no web fonts fetched, light scheme. Every email keeps its plain text
+ * beside this. Pure: it builds a string and sends nothing (egress stays in
+ * `egress.ts`). Everything put into HTML goes through `escapeHtml`.
+ */
+import { escapeHtml as esc } from "./web.js";
+
+const C = {
+  desk: "#e9e6df",
+  card: "#f7f5f0",
+  edge: "#d6d2c8",
+  display: "#161616",
+  dim: "#8a8a8a",
+  amber: "#ffb224",
+  ink: "#1a1a1a",
+  grey: "#57534e",
+  key: "#ff6b1a",
+  keyEdge: "#b8410e",
+  link: "#b8410e",
+};
+const SANS = "'Inter Tight', 'Helvetica Neue', Helvetica, Arial, sans-serif";
+const MONO = "'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'Courier New', monospace";
+const LCD = "VT323, 'Courier New', Courier, monospace";
+
+/** A link, both parts escaped. */
+export function a(href: string, text: string, style = `color:${C.link}; text-decoration:underline;`): string {
+  return `<a href="${esc(href)}" target="_blank" style="${style}">${esc(text)}</a>`;
+}
+
+/** Something to read and type exactly, such as a code: as written, on its own line. */
+export function exact(text: string): string {
+  return `<div style="font-family:${MONO}; font-size:17px; line-height:24px; font-weight:bold; word-break:break-all; color:${C.ink}; background-color:${C.desk}; border:1px solid ${C.edge}; border-radius:8px; padding:10px 14px;">${esc(text)}</div>`;
+}
+
+/** A long link to copy when the button doesn't work: small, and broken anywhere so it never widens the card. */
+export function rawLink(href: string): string {
+  return a(href, href, `color:${C.link}; text-decoration:underline; word-break:break-all;`);
+}
+
+/** The display's big line, sized to fit the narrowest phone (about 260px inside the display) on one line when it can. */
+function titleSize(text: string): number {
+  const fit = (260 / (text.length + 1) - 2) / 0.6;
+  return Math.max(22, Math.min(44, Math.floor(fit)));
+}
+
+export interface Layout {
+  /** Plain text, shown by mail apps beside the subject. */
+  readonly preheader: string;
+  /** Plain text, the display's small top line. */
+  readonly label: string;
+  /** Plain text, the display's big line (shown upper case, with a cursor). */
+  readonly title: string;
+  /** HTML paragraphs, already escaped. */
+  readonly body: readonly string[];
+  readonly button?: { readonly text: string; readonly href: string };
+  /** HTML, a smaller line under the button. */
+  readonly aside?: string;
+  /** HTML paragraphs after the button, already escaped. */
+  readonly after?: readonly string[];
+  /** HTML lines in small grey under the card. */
+  readonly footer: readonly string[];
+}
+
+export function layout(l: Layout): string {
+  const size = titleSize(l.title);
+  const para = (html: string, first: boolean): string =>
+    `<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:${first ? 24 : 12}px 0 0 0; font-family:${SANS}; font-size:${first ? 17 : 16}px; line-height:${first ? 25 : 24}px; color:${C.ink};">${html}</td></tr>`;
+  const button = l.button
+    ? `<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:24px 0 0 0;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td align="center" bgcolor="${C.key}" style="background-color:${C.key}; border-radius:14px; border-bottom:4px solid ${C.keyEdge};">
+${a(l.button.href, l.button.text, `display:block; padding:16px 24px; font-family:${SANS}; font-size:17px; line-height:22px; font-weight:bold; color:${C.ink}; text-decoration:none; border-radius:14px;`)}
+</td></tr></table></td></tr>`
+    : "";
+  const aside = l.aside
+    ? `<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:16px 0 0 0; font-family:${SANS}; font-size:14px; line-height:20px; color:${C.grey};">${l.aside}</td></tr>`
+    : "";
+  const after = (l.after ?? []).map((p) => para(p, false)).join("\n");
+  const footer = l.footer
+    .map((html, i) => `<tr><td bgcolor="${C.desk}" style="background-color:${C.desk}; padding:${i ? 8 : 20}px 28px 0 28px; font-family:${SANS}; font-size:13px; line-height:19px; color:${C.grey};">${html}</td></tr>`)
+    .join("\n");
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>${esc(l.label)}</title>
+</head>
+<body bgcolor="${C.desk}" style="margin:0; padding:0; background-color:${C.desk}; -webkit-text-size-adjust:100%;">
+<div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:${C.desk};">${esc(l.preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.desk}" style="background-color:${C.desk};">
+<tr><td align="center" bgcolor="${C.desk}" style="background-color:${C.desk}; padding:32px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:560px;">
+<tr><td bgcolor="${C.card}" style="background-color:${C.card}; border:1px solid ${C.edge}; border-radius:28px; padding:28px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:0 0 16px 0; font-family:${MONO}; font-size:12px; line-height:16px; letter-spacing:1px; text-transform:uppercase; color:${C.grey};">Counterparts</td></tr>
+<tr><td bgcolor="${C.display}" style="background-color:${C.display}; border-radius:14px; padding:16px 22px;">
+<div style="font-family:${LCD}; font-size:16px; line-height:20px; letter-spacing:1px; color:${C.dim};">${esc(l.label.toUpperCase())}</div>
+<div style="font-family:${LCD}; font-size:${String(size)}px; line-height:${String(size + 4)}px; font-weight:bold; letter-spacing:2px; word-break:break-word; color:${C.amber};">${esc(l.title.toUpperCase())}_</div>
+</td></tr>
+${l.body.map((p, i) => para(p, i === 0)).join("\n")}
+${button}
+${aside}
+${after}
+</table>
+</td></tr>
+${footer}
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+`;
+}
+
+/**
+ * The sign-in (or sign-up) email: the same link, code and expiry as its plain
+ * text, with the link as a button and again as a raw link to copy.
+ */
+export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string }): { subject: string; text: string; html: string } {
+  const { signUp, link, code, minutes } = opts;
+  const subject = signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link";
+  const text = `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it:\n\n${link}\n\nOr type this code on the page where you asked, in that same browser: ${code}\n\nIf you didn't ask, ignore this email: nobody can sign in without it. Don't give this code or link to anyone, a person or an AI.\n`;
+  const html = layout({
+    preheader: `Your link works once, for ${minutes} minutes. Or type the code ${code}.`,
+    label: signUp ? "Sign up" : "Sign in",
+    title: signUp ? "Finish signing up" : "Your sign-in link",
+    body: [esc(`Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it.`)],
+    button: { text: signUp ? "Finish signing up" : "Sign in to Counterparts", href: link },
+    aside: `${esc("If the button doesn't work, copy this link into your browser:")}<br>${rawLink(link)}`,
+    after: [esc("Or type this code on the page where you asked, in that same browser:"), exact(code)],
+    footer: [esc("If you didn't ask, ignore this email: nobody can sign in without it. Don't give this code or link to anyone, a person or an AI.")],
+  });
+  return { subject, text, html };
+}

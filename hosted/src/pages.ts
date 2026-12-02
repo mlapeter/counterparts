@@ -38,6 +38,7 @@ import type { Accounts } from "./accounts.js";
 import { LINK_MS, NO_ATTRIBUTION, cleanAttribution, cleanReferrer, publicSpots } from "./accounts.js";
 import type { Attribution } from "./accounts.js";
 import type { Mailer } from "./egress.js";
+import { signInMail } from "./email.js";
 import type { Route } from "./server.js";
 import { foxHtml } from "./fox.js";
 import type { CookieNames } from "./web.js";
@@ -52,6 +53,8 @@ export interface ConnectionView {
   readonly client: string;
   readonly createdAt: number;
   readonly lastUsedAt: number | null;
+  /** It still holds a live token (OB1): false means nothing can use it until it is connected again. */
+  readonly active: boolean;
 }
 
 export interface PagesOptions {
@@ -242,6 +245,25 @@ const BETA_NOTE_HTML =
  * delete everything now. Plain text, the pages' own words. No link that carries
  * a token (the person signs in at the plain /login), no ids, nothing of the memory.
  */
+/** How the account page writes a connection's times: `2026-11-04 14:32` in the person's zone, or UTC when it has none (or an unknown one). */
+export function connectionTimes(timeZone: string | null): { when: (t: number) => string; zoneName: string } {
+  let zone = "UTC";
+  if (timeZone !== null && timeZone.length > 0) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone });
+      zone = timeZone;
+    } catch {
+      /* an unknown zone: UTC */
+    }
+  }
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const when = (t: number): string => {
+    const p = Object.fromEntries(f.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+    return `${p["year"]}-${p["month"]}-${p["day"]} ${p["hour"]}:${p["minute"]}`;
+  };
+  return { when, zoneName: zone === "UTC" ? "in UTC" : `in your time zone (${zone})` };
+}
+
 export function deleteLaterMail(to: string, deadline: string, origin: string): { to: string; subject: string; text: string } {
   return {
     to,
@@ -532,12 +554,9 @@ ${
         const minutes = String(Math.round(LINK_MS / 60_000));
         // NOT awaited: a sent link and no link must take the same time to answer,
         // or the page would say who has an account by how long it took.
+        // Styled HTML with its plain text beside it (OB1); the link, code and expiry are the same in both.
         void opts.mailer
-          .send({
-            to: asked.to,
-            subject: asked.signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link",
-            text: `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it:\n\n${link}\n\nOr type this code on the page where you asked, in that same browser: ${asked.code}\n\nIf you didn't ask, ignore this email: nobody can sign in without it. Don't give this code or link to anyone, a person or an AI.\n`,
-          })
+          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes }) })
           .catch(() => {
             // The page says the same thing either way; the failure is the operator's to see.
             try {
@@ -660,7 +679,8 @@ ${switching}${form}`,
       const person = opts.accounts.person(personId)!;
       const connections = (await opts.connections?.list(personId)) ?? [];
       const token = escapeHtml(csrf.token(browser));
-      const fmt = (t: number): string => new Date(t).toISOString().slice(0, 10);
+      // Date AND time, in the person's own zone (OB1): two connections made the same day must differ.
+      const { when, zoneName } = connectionTimes(person.timeZone);
       // The order is what a returning person came for (11-25): who's signed in and Sign out, the
       // dashboard, then the setup steps while no AI is connected (leak 4) or the connected AIs,
       // the time zone, download, delete, and last the beta note under its own heading.
@@ -678,10 +698,11 @@ ${setUp ? `${setupStepsHtml(`${opts.publicOrigin}/mcp`)}\n` : ""}<h2>Connected A
 ${
   setUp
     ? `<p class="muted">None yet. <a href="#setup">The steps above</a> connect claude.ai.</p>`
-    : `<ul>${connections
+    : `<p class="muted">Times are ${escapeHtml(zoneName)}. “Last used” is when the app last reached your memory, to within ten minutes.</p>
+<ul>${connections
         .map(
           (c) =>
-            `<li>${escapeHtml(c.client)} <span class="muted">— connected ${fmt(c.createdAt)}${c.lastUsedAt === null ? "" : `, last used ${fmt(c.lastUsedAt)}`}</span>
+            `<li><strong>${escapeHtml(c.client)}</strong> <span class="muted">— connected ${when(c.createdAt)}; ${c.lastUsedAt === null ? "no use recorded" : `last used ${when(c.lastUsedAt)}`}${c.active ? "" : "; signed out: it can't reach your memory until it's connected again"}</span>
 <form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
         )
         .join("\n")}</ul>`
