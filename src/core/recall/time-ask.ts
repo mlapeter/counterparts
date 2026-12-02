@@ -68,7 +68,7 @@
  *     an amount is no end; "between 3 and 5 may" asks a capital May; two
  *     bare days alone are no range. A word that bounds a date in front of a
  *     range bounds the range (review of #815): "until" / "till" / "by" / "up
- *     to" through its last day, "before" every day before its first, "after"
+ *     to" / "as of" through its last day, "before" every day before its first, "after"
  *     every day after its last, "since" from its first day to today ("by
  *     10/12-10/18" is through 10-18), exact;
  *   - **dates**: `2026-09-21`, `2026-09`, `09-21`, `9/21` (month first),
@@ -77,7 +77,9 @@
  *     `yearFor` picks it. A word in front of a date bounds it (2026-10-09):
  *     "since" runs from the date to today (a month too); "before" / "prior to"
  *     is every day before it, "after" every day after it, open-ended; "until",
- *     "till", "up to", "up until" and "by" every day through it — but a date
+ *     "till", "up to", "up until", "by", "as of" and "as at" every day through
+ *     it ("as of" is the state then, so what was said before the day counts:
+ *     TW1, 2026-12-02, the OM-5 read; it had been that day alone) — but a date
  *     that names a thing on it ("before the 7/22 flight", "after July 22's
  *     standup") keeps its own day under "before" and "after" (review of #338).
  *     An open end is `OPEN_START` / `OPEN_END`, and a bounded window never
@@ -185,7 +187,7 @@ const MONTH_ALT = MONTH_NAMES.flat().sort((a, b) => b.length - a.length).join("|
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 
 /** The words that bound a date in front of it, longest first ("up until" before "until"). */
-const BOUND_ALT = "prior to|up until|up to|before|after|since|until|till|by";
+const BOUND_ALT = "prior to|up until|up to|as of|as at|before|after|since|until|till|by";
 type Bound = "before" | "after" | "since" | "through";
 
 /**
