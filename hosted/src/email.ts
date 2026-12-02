@@ -146,3 +146,91 @@ export function signInMail(opts: { readonly signUp: boolean; readonly link: stri
   });
   return { subject, text, html };
 }
+
+// ── A NEW ACCOUNT'S TWO EMAILS (EM1, Mike 2026-12-02) ────────────────────────
+// The words are the distribution seat's (`~/distribution/walks/2026-12-02/emails.md`, reviewed 12-02), with
+// the roadmap's notes: no plan claim for claude.ai; ChatGPT named as working on its free plan, on the web (the
+// 12-01 run); a ChatGPT line pointing at the account page's steps; "just reply", since replies go to
+// support@counterparts.ai (`SUPPORT_REPLY_TO`), which reaches a person; the nudge says "two days ago" (it goes
+// at 48 hours, `accounts.ts#NUDGE_AFTER_MS`). Step 1's words follow the account page's ("paste this address").
+// Both parts are built from ONE list of paragraphs, so the text and the HTML can't say different things.
+
+/** Where a reply to the welcome or the nudge goes (it forwards to a person): so they can say "just reply". */
+export const SUPPORT_REPLY_TO = "support@counterparts.ai";
+/** The site's pages the two emails link. */
+export const SUPPORT_URL = "https://counterparts.ai/support/";
+export const SITE_SETUP_URL = "https://counterparts.ai/claude-ai/#setup";
+
+/** A paragraph: words and links, in order. A link is shown as its own address, in the text and the HTML alike. */
+type Para = readonly (string | { readonly link: string })[];
+
+function paraText(p: Para): string {
+  return p.map((s) => (typeof s === "string" ? s : s.link)).join("");
+}
+
+function paraHtml(p: Para): string {
+  return p.map((s) => (typeof s === "string" ? esc(s) : rawLink(s.link))).join("");
+}
+
+function build(opts: { subject: string; preheader: string; label: string; title: string; body: readonly Para[]; sign: string }): { subject: string; text: string; html: string } {
+  const text = `${[...opts.body.map(paraText), opts.sign].join("\n\n")}\n`;
+  const html = layout({ preheader: opts.preheader, label: opts.label, title: opts.title, body: opts.body.map(paraHtml), footer: [esc(opts.sign)] });
+  return { subject: opts.subject, text, html };
+}
+
+const SIGN = "The makers of Counterparts";
+
+/** The account page's addresses, from the server's own origin (`https://app.counterparts.ai` in production). */
+function pagesOf(origin: string): { account: string; setup: string; chatgpt: string; mcp: string } {
+  const o = origin.replace(/\/+$/, "");
+  return { account: `${o}/account`, setup: `${o}/account#setup`, chatgpt: `${o}/account#chatgpt`, mcp: `${o}/mcp` };
+}
+
+/** The welcome: once, right after the sign-up's first sign-in (never with the sign-in link). */
+export function welcomeMail(origin: string): { subject: string; text: string; html: string } {
+  const u = pagesOf(origin);
+  return build({
+    subject: "Counterparts: four steps left, about five minutes",
+    preheader: "Connect it on claude.ai in about five minutes, once.",
+    label: "Welcome",
+    title: "Four steps left",
+    body: [
+      ["You have a Counterparts account. Claude can't use your memory until you connect it on claude.ai. It takes about five minutes, once."],
+      ["1. Open ", { link: "https://claude.ai/plugins" }, ', click Add at the top right and choose "Add custom connector". Name it exactly Counterparts, paste this address and finish adding it: ', { link: u.mcp }],
+      ["If it asks you to sign in, use this email address, then click Allow."],
+      ['2. Open the Counterparts connector you just added and go to its Permissions tab. Set every item in the list to "Always allow", except "Delete a memory", which stays on "Needs approval".'],
+      ["3. In Settings > Your Claude, paste our short note into Instructions. The note tells Claude to read its memory at the start of each chat. Copy it from your account page: ", { link: u.setup }],
+      ["4. Start a new chat and say hi. The first time, Claude suggests a short first meeting. That's how you know it worked."],
+      ["Steps 2 and 3 matter most. Skip either and Claude often won't read its memory."],
+      ["The same steps, with pictures: ", { link: SITE_SETUP_URL }],
+      ["Using ChatGPT? Steps on your account page (it works on ChatGPT's free plan, on the web): ", { link: u.chatgpt }],
+      ["If something doesn't work, just reply to this email. The support page has the common problems: ", { link: SUPPORT_URL }],
+      ["Keep this email so you can find your account page again: ", { link: u.account }],
+    ],
+    sign: SIGN,
+  });
+}
+
+/** The day-two nudge: once, 48 hours after sign-up, only while nothing has connected. */
+export function nudgeMail(origin: string): { subject: string; text: string; html: string } {
+  const u = pagesOf(origin);
+  return build({
+    subject: "Your Counterparts memory is still empty",
+    preheader: "Connecting takes about five minutes on claude.ai.",
+    label: "Still empty",
+    title: "Nothing connected yet",
+    body: [
+      ["You signed up for Counterparts two days ago, and nothing has connected to it yet, so Claude has no memory to read."],
+      ["Connecting takes about five minutes on claude.ai:"],
+      ["1. Open ", { link: "https://claude.ai/plugins" }, ', click Add, choose "Add custom connector", name it exactly Counterparts and paste this address: ', { link: u.mcp }],
+      ["Sign in with this email address if it asks, then click Allow."],
+      ['2. On the connector\'s Permissions tab, set every item to "Always allow", except "Delete a memory", which stays on "Needs approval".'],
+      ["3. Copy the note from your account page and paste it into Settings > Your Claude > Instructions: ", { link: u.setup }],
+      ["4. Start a new chat and say hi. Claude suggests a short first meeting."],
+      ["Using ChatGPT? Steps on your account page (it works on ChatGPT's free plan, on the web): ", { link: u.chatgpt }],
+      ["If you got stuck, just reply to this email and tell us where. The support page has the common problems: ", { link: SUPPORT_URL }],
+      ["This is the only reminder we'll send. If you'd rather delete your account, you can do that on the same account page."],
+    ],
+    sign: SIGN,
+  });
+}

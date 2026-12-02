@@ -74,6 +74,8 @@ export interface PagesOptions {
   readonly onSignup?: (personId: string, storeId: string) => Promise<void>;
   /** A sign-up made a person (AL1: the spots alert's check). Not awaited; a throw is swallowed. */
   readonly onCreated?: (personId: string) => void;
+  /** EM1: a sign-up made a person: its welcome email, once (`onboarding.ts`). Not awaited; a throw is swallowed. */
+  readonly onWelcome?: (personId: string) => void;
   /** Export (step 5): a file to send, and how to clean it up. */
   readonly exportStore?: (personId: string) => Promise<{ readonly path: string; readonly filename: string; readonly cleanup: () => void }>;
   /** Delete everything now: the account and memory erased at once (step 5). */
@@ -439,6 +441,11 @@ ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : midConnect(next) ? "" : 
         opts.onCreated?.(used.personId);
       } catch {
         /* a note, not a gate */
+      }
+      try {
+        opts.onWelcome?.(used.personId);
+      } catch {
+        /* an email, not a gate */
       }
     }
     if (used.created && opts.onSignup !== undefined) {
