@@ -367,10 +367,14 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
 
   test("`openid` alone, without `memory`: Allow sends ChatGPT an error, not a code and not another Allow page", async () => {
     const r = await open();
+    const errs: { error?: string; error_detail?: string }[] = [];
+    r.app.oauth.provider.on("authorization.error", (_ctx: unknown, err: { error?: string; error_detail?: string }) => errs.push(err));
     const at = await toAllow(r, "openid-only@example.com", ID, REDIRECT, "openid");
     const loc = await pressAllow(r, at.browser, at.allowPath, at.allowHtml);
     assert.equal(loc.searchParams.get("code"), null);
     assert.equal(loc.searchParams.get("error"), "access_denied", loc.toString());
+    // The library's own check after consent is met: nothing it may put in a code was granted.
+    assert.deepEqual(errs.map((e) => [e.error, e.error_detail]), [["access_denied", "authorization request resolved without requesting interactions but no scope was granted"]]);
   });
 
   test("`memory` alone (claude.ai's shape) is unchanged: nothing declined, `memory` granted, no ID token", async () => {
