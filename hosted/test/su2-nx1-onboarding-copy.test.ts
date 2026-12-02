@@ -94,6 +94,8 @@ describe("SU2: the account page with nothing connected", () => {
     // ChatGPT: the same address, Add custom MCP server, and plainly that it needs @Counterparts.
     const gpt = html.slice(at(html, '<details id="chatgpt">'), at(html, "</details>"));
     assert.ok(gpt.includes(`<pre class="cp-paste" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
+    assert.ok(gpt.includes("<p class=\"muted\">Works on ChatGPT&rsquo;s free plan, on the web.</p>"));
+    assert.doesNotMatch(gpt, /\bPro\b|Plus|developer mode/i);
     assert.ok(gpt.includes("On the web (chatgpt.com), not the mobile app: open <a href=\"https://chatgpt.com/plugins\">chatgpt.com/plugins</a>, click <strong>+</strong> and choose <strong>Add custom MCP server</strong>. Name it exactly <strong>Counterparts</strong> and paste the same address:")); assert.ok(gpt.includes("If it asks how to sign in, choose <strong>OAuth</strong>. Accept the warning about custom servers, then click <strong>Create as a plugin</strong>."));
     assert.ok(gpt.includes("<strong>ChatGPT uses your memory only when you name it.</strong> Start a message with <strong>@Counterparts</strong>"));
     assert.doesNotMatch(html, /Gemini/);

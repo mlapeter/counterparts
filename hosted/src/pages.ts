@@ -197,10 +197,11 @@ ${copyBlock("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude")}
  * when a chat names it with @Counterparts, so the steps say so plainly. No instructions block: untested there.
  * The clicks follow OpenAI's help article "Connecting custom MCP servers in ChatGPT" (12584461, updated 12-01,
  * read by the roadmap seat): +, Add custom MCP server, the risk warning, Create as a plugin; on the web; no
- * developer mode; no claim about plans.
+ * developer mode. Plans: the 12-01 run was on the Free plan (Mike), so that one is named; no claim about others.
  */
 function chatgptStepsHtml(mcp: string): string {
   return `<details id="chatgpt"><summary>Using ChatGPT instead?</summary>
+<p class="muted">Works on ChatGPT&rsquo;s free plan, on the web.</p>
 <p>On the web (chatgpt.com), not the mobile app: open <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>+</strong> and choose <strong>Add custom MCP server</strong>. Name it exactly <strong>${CONNECTOR_NAME}</strong> and paste the same address:</p>
 ${copyBlock("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 <p>If it asks how to sign in, choose <strong>OAuth</strong>. Accept the warning about custom servers, then click <strong>Create as a plugin</strong>. Sign in with your email if it asks, and click <strong>Allow</strong>.</p>
