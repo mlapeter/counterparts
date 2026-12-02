@@ -14,7 +14,7 @@
  * already came through a counted ask (or an invite), so it needs no count of its own.
  *
  * "Stop these emails" (EM2, `unsubscribe.ts`): both carry the person's own stop link, in the text and the HTML,
- * and the RFC 8058 one-click headers pointing at it. A person who used it (`people.mail_opt_out`) gets neither.
+ * and the RFC 8058 one-click headers pointing at it. An address that used it (`mail_opt_outs`) gets neither.
  */
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
@@ -25,8 +25,8 @@ export interface OnboardingOptions {
   readonly accounts: Accounts;
   readonly mailer: Mailer;
   readonly publicOrigin: string;
-  /** EM2: this person's "stop these emails" link (`UnsubscribeTokens#url`). */
-  readonly unsubscribeUrl: (personId: string) => string;
+  /** EM2: this person's "stop these emails" link for this address (`UnsubscribeTokens#url`). */
+  readonly unsubscribeUrl: (personId: string, email: string) => string;
   /** Does this person hold an OAuth grant (an AI connected, even if it never called a tool)? */
   readonly connected: (personId: string) => boolean;
   /** A send that failed, by the person's store (the caller tags it); never the address. */
@@ -60,7 +60,7 @@ export function onboarding(opts: OnboardingOptions): Onboarding {
   const send = async (personId: string, build: (origin: string, unsubscribe: string) => { subject: string; text: string; html: string }): Promise<boolean> => {
     const to = accounts.person(personId)?.email ?? null;
     if (to === null) return false;
-    const stop = opts.unsubscribeUrl(personId);
+    const stop = opts.unsubscribeUrl(personId, to);
     await opts.mailer.send({ to, ...build(opts.publicOrigin, stop), replyTo: SUPPORT_REPLY_TO, headers: unsubscribeHeaders(stop) });
     return true;
   };

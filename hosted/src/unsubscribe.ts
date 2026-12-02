@@ -6,19 +6,21 @@
  *   POST /unsubscribe?t=<token>   stops them: the button, and a mail provider's one-click POST
  *                                 (`List-Unsubscribe=One-Click`, urlencoded or multipart: the body is not read)
  *
- * THE TOKEN is the whole authority: `u1.<person id, base64url>.<HMAC-SHA256, base64url>`, the MAC over
- * `unsub\0u1\0<person id>` under `keys.ts#unsubKey` of a cookie key (COOKIE_KEYS). Signed with the current key,
- * checked against every key in COOKIE_KEYS (a rotation keeps old links until the old key is dropped). No email
- * address in it, and no expiry: an email kept for a year still stops the emails. It can never sign anyone in: a
- * sign-in link is a random `cpl_` secret looked up by its hash (`Accounts#useLink`), never a MAC, and this route
- * reads no cookie and sets none. So the POST needs no CSRF token or Origin check: a forged POST needs the token,
- * and the token only ever does this one thing, to the one person it names. With no COOKIE_KEYS the key is
- * random per process and links die at a restart (`main.ts` sends no onboarding email then).
+ * THE TOKEN is the whole authority: `u2.<base64url(nonce ‖ ciphertext ‖ tag)>`, AES-256-GCM over
+ * `<person id>\0<address>` with the AAD `counterparts unsub v2`, under `keys.ts#unsubKey` of a cookie key
+ * (COOKIE_KEYS). Sealed, not just signed: it carries the address it was sent to, so an old link still stops that
+ * ADDRESS after the account is deleted (the review of #912), yet the URL shows no address, nor a hash anyone could
+ * check a guess against. Sealed with the current key, opened with any key in COOKIE_KEYS (a rotation keeps old
+ * links until the old key is dropped). No expiry. It can never sign anyone in: a sign-in link is a random `cpl_`
+ * secret looked up by its hash (`Accounts#useLink`), and this route reads no cookie and sets none. So the POST
+ * needs no CSRF token or Origin check: a forged POST needs the token, and the token only ever does this one thing,
+ * for the one address it holds. `createApp` refuses onboarding mail without COOKIE_KEYS (a per-process key would
+ * end every link at a restart).
  *
- * What a stop does: `Accounts#unsubscribe` (the durable `people.mail_opt_out`, the nudge settled unsent, audited
- * `mail.unsubscribed` once). Sign-in and delete emails are transactional and carry no link.
+ * What a stop does: `Accounts#unsubscribe` (the address's hash in `mail_opt_outs`, which outlives a delete; the
+ * nudge settled unsent; audited `mail.unsubscribed` once). Sign-in and delete emails are transactional: no link.
  */
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 import type { Accounts } from "./accounts.js";
 import { unsubKey } from "./keys.js";
@@ -26,46 +28,62 @@ import type { Route } from "./server.js";
 import { escapeHtml, page } from "./web.js";
 
 export const UNSUBSCRIBE_PATH = "/unsubscribe";
-const VERSION = "u1";
+/** The AAD: binds a sealed token to this purpose and version. */
+export const UNSUB_AAD = "counterparts unsub v2";
+
+/** What a token holds. */
+export interface Unsubscriber {
+  readonly personId: string;
+  readonly email: string;
+}
 
 export class UnsubscribeTokens {
   private readonly keys: readonly Buffer[];
 
-  /** `cookieKeys` newest first, as COOKIE_KEYS; none: one random key for this process. */
+  /** `cookieKeys` newest first, as COOKIE_KEYS; none: one random key for this process (`createApp` sends no link then). */
   constructor(cookieKeys?: readonly string[]) {
     this.keys = cookieKeys !== undefined && cookieKeys.length > 0 ? cookieKeys.map(unsubKey) : [randomBytes(32)];
   }
 
-  private mac(key: Buffer, personId: string): Buffer {
-    return createHmac("sha256", key).update(`unsub\0${VERSION}\0${personId}`, "utf8").digest();
+  make(personId: string, email: string): string {
+    const nonce = randomBytes(12);
+    const c = createCipheriv("aes-256-gcm", this.keys[0]!, nonce);
+    c.setAAD(Buffer.from(UNSUB_AAD, "utf8"));
+    const ct = Buffer.concat([c.update(`${personId}\0${email}`, "utf8"), c.final()]);
+    return `u2.${Buffer.concat([nonce, ct, c.getAuthTag()]).toString("base64url")}`;
   }
 
-  make(personId: string): string {
-    return `${VERSION}.${Buffer.from(personId, "utf8").toString("base64url")}.${this.mac(this.keys[0]!, personId).toString("base64url")}`;
-  }
-
-  /** The person a token names, or null for anything that isn't one of ours, untouched. */
-  open(token: string | null): string | null {
-    if (token === null || token.length > 512) return null;
-    const m = /^u1\.([A-Za-z0-9_-]{1,200})\.([A-Za-z0-9_-]{43})$/.exec(token);
+  /** The person and address a token holds, or null for anything that isn't one of ours, untouched. */
+  open(token: string | null): Unsubscriber | null {
+    if (token === null || token.length > 1024) return null;
+    const m = /^u2\.([A-Za-z0-9_-]{40,1000})$/.exec(token);
     if (m === null) return null;
-    const personId = Buffer.from(m[1]!, "base64url").toString("utf8");
-    // base64url decoding is lenient: only the canonical spelling of the id counts.
-    if (personId.length === 0 || Buffer.from(personId, "utf8").toString("base64url") !== m[1]) return null;
-    const got = Buffer.from(m[2]!, "base64url");
-    // The same for the MAC: its last character carries 4 bits, and the decoder ignores the other 2.
-    if (got.toString("base64url") !== m[2]) return null;
-    let ok = false;
+    const raw = Buffer.from(m[1]!, "base64url");
+    // base64url decoding is lenient (a last character's spare bits are ignored): only the canonical spelling counts.
+    if (raw.toString("base64url") !== m[1] || raw.length < 12 + 16 + 3) return null;
+    const nonce = raw.subarray(0, 12);
+    const tag = raw.subarray(raw.length - 16);
+    const ct = raw.subarray(12, raw.length - 16);
     for (const key of this.keys) {
-      const want = this.mac(key, personId);
-      if (got.length === want.length && timingSafeEqual(got, want)) ok = true;
+      let plain: string;
+      try {
+        const d = createDecipheriv("aes-256-gcm", key, nonce);
+        d.setAAD(Buffer.from(UNSUB_AAD, "utf8"));
+        d.setAuthTag(tag);
+        plain = Buffer.concat([d.update(ct), d.final()]).toString("utf8");
+      } catch {
+        continue; // not this key
+      }
+      const at = plain.indexOf("\0");
+      if (at <= 0 || at === plain.length - 1) return null;
+      return { personId: plain.slice(0, at), email: plain.slice(at + 1) };
     }
-    return ok ? personId : null;
+    return null;
   }
 
-  /** The link for this person, on the server's own origin. */
-  url(publicOrigin: string, personId: string): string {
-    return `${publicOrigin.replace(/\/+$/, "")}${UNSUBSCRIBE_PATH}?t=${this.make(personId)}`;
+  /** The link for this person at this address, on the server's own origin. */
+  url(publicOrigin: string, personId: string, email: string): string {
+    return `${publicOrigin.replace(/\/+$/, "")}${UNSUBSCRIBE_PATH}?t=${this.make(personId, email)}`;
   }
 }
 
@@ -83,14 +101,14 @@ export function unsubscribeRoute(opts: { accounts: Accounts; tokens: Unsubscribe
     // Never a body read: a one-click POST may be multipart, and nothing in it matters.
     req.resume();
     const token = url.searchParams.get("t");
-    const personId = opts.tokens.open(token);
+    const who = opts.tokens.open(token);
     const headers = { "Referrer-Policy": "no-referrer" };
     if (req.method === "GET" || req.method === "HEAD") {
-      if (personId === null) {
+      if (who === null) {
         page(res, 400, { title: "Stop these emails", body: NOT_A_LINK, headers });
         return true;
       }
-      const already = opts.accounts.mailOptedOut(personId);
+      const already = opts.accounts.emailOptedOut(who.email);
       page(res, 200, {
         title: "Stop these emails",
         headers,
@@ -103,11 +121,11 @@ export function unsubscribeRoute(opts: { accounts: Accounts; tokens: Unsubscribe
       return true;
     }
     if (req.method === "POST") {
-      if (personId === null) {
+      if (who === null) {
         page(res, 400, { title: "Stop these emails", body: NOT_A_LINK, headers });
         return true;
       }
-      opts.accounts.unsubscribe(personId);
+      opts.accounts.unsubscribe(who.email, who.personId);
       page(res, 200, { title: "Stop these emails", headers, body: `<h1>Done</h1>\n<p>We won't send you these emails again. Emails you ask for, like a sign-in link, still come.</p>` });
       return true;
     }

@@ -47,7 +47,8 @@ afterEach(async () => {
 const clock = { t: Math.floor(Date.now() / HOUR) * HOUR + 60_000 };
 
 async function open(extra: Partial<AppOptions> = {}): Promise<Rig> {
-  const r = await rig(tmp.root, { onboardingMail: true, now: () => clock.t, ...extra });
+  // EM2: onboarding mail needs a cookie key (its stop links are sealed under it).
+  const r = await rig(tmp.root, { onboardingMail: true, now: () => clock.t, cookieKeys: ["k".repeat(40)], ...extra });
   closers.push(() => r.close());
   r.cimd.set(CLAUDE_AI_ID, CLAUDE_AI_DOC);
   return r;

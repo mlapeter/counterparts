@@ -7,14 +7,20 @@
  * Hermetic: a temp data root per test, removed after it. No network, no live store.
  */
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { createCipheriv, randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { NUDGE_AFTER_MS } from "../src/accounts.js";
+import { scriptArgs } from "../../src/adapters/runtime.js";
+import { createApp } from "../src/app.js";
 import type { AppOptions } from "../src/app.js";
 import type { Mail } from "../src/egress.js";
-import { RESEND_ENDPOINT, resendMailer } from "../src/egress.js";
+import { RESEND_ENDPOINT, memoryMailer, resendMailer } from "../src/egress.js";
 import { csrfKey, unsubKey } from "../src/keys.js";
+import { UNSUB_AAD } from "../src/unsubscribe.js";
 import { pressLink, tempRoot } from "./helpers.js";
 import { Browser, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -25,6 +31,7 @@ const NUDGE = "Your Counterparts memory is still empty";
 const HOUR = 60 * 60 * 1000;
 const KEY_A = "a".repeat(40);
 const KEY_B = "b".repeat(40);
+const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 
 let tmp: { root: string; remove: () => void };
 const closers: (() => unknown)[] = [];
@@ -94,7 +101,7 @@ describe("EM2: the link in both emails", () => {
     assert.equal(await r.app.sendDueNudges(), 1);
     for (const m of [...ofSubject(r, WELCOME), ...ofSubject(r, NUDGE)]) {
       const link = stopLink(m);
-      assert.ok(link.startsWith(`${r.origin}/unsubscribe?t=u1.`));
+      assert.ok(link.startsWith(`${r.origin}/unsubscribe?t=u2.`));
       assert.ok(m.html!.includes(`href="${link}"`), "the HTML part links the same address");
       assert.ok(m.html!.includes("Don&#39;t want these emails? Stop them:"));
       assert.deepEqual(m.headers, { "List-Unsubscribe": `<${link}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
@@ -166,8 +173,8 @@ describe("EM2: following the link", () => {
     clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
     const r = await open();
     const id = await signUp(r, "marked@example.com");
-    assert.equal(r.app.accounts.unsubscribe(id), true);
-    assert.equal(r.app.accounts.unsubscribe(id), false, "once");
+    assert.equal(r.app.accounts.unsubscribe("Marked@Example.com"), true);
+    assert.equal(r.app.accounts.unsubscribe("marked@example.com"), false, "once, whatever the case");
     // Whatever set the mark back (a restore from before, a hand edit), the flag alone keeps the nudge away.
     (r.app.accounts as unknown as { db: { run(sql: string, ...a: unknown[]): void } }).db.run("UPDATE people SET onboard_mail = 'welcomed' WHERE id = ?", id);
     clock.t += NUDGE_AFTER_MS + HOUR;
@@ -225,27 +232,75 @@ describe("EM2: following the link", () => {
     assert.equal(back.app.accounts.mailOptedOut(id), true);
   });
 
-  test("a deleted account: the link does nothing and says nothing different; the tombstone keeps no flag", async () => {
+  test("unsubscribe, delete, sign up again: no welcome and no nudge for that address", async () => {
     clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
     const r = await open();
     const browser = new Browser(r.origin);
     await signInByLink(r, browser, "gone@example.com", r.app.accounts.createInvite().code, "/account");
     await settle();
     const id = r.app.accounts.personByIdentity("email", "gone@example.com")!;
-    const link = stopLink(ofSubject(r, WELCOME)[0]!);
-    assert.equal(r.app.accounts.unsubscribe(id), true);
+    assert.equal((await oneClick(stopLink(ofSubject(r, WELCOME)[0]!))).status, 200);
     // Delete from the account page (its email goes), then finish it.
     const page = await (await browser.go("/account")).text();
     assert.ok((await browser.form("/account/delete", { csrf: /name="csrf" value="([^"]+)"/.exec(page)![1]!, when: "later", confirm: "gone@example.com" })).status < 400);
     await settle();
     await r.app.deleteAccount(id);
-    assert.equal(r.app.accounts.mailOptedOut(id), false, "cleared with the rest of the row");
-    assert.equal((await oneClick(link)).status, 200);
-    assert.equal(r.app.accounts.mailOptedOut(id), false);
+    assert.equal(r.app.accounts.personByIdentity("email", "gone@example.com"), null, "the account is gone");
+    assert.equal(r.app.accounts.emailOptedOut("gone@example.com"), true, "the address stays stopped");
     // The delete's own emails carry no stop link (and there is one to check).
-    const others = r.mail.sent.filter((x) => x.subject !== WELCOME && x.to === "gone@example.com" && !/sign/i.test(x.subject));
-    assert.ok(others.length >= 1, "a delete email was sent");
+    assert.ok(r.mail.sent.some((x) => x.to === "gone@example.com" && x.subject !== WELCOME && !/sign/i.test(x.subject)), "a delete email was sent");
     for (const m of r.mail.sent.filter((x) => x.subject !== WELCOME)) assert.ok(!m.text.includes("/unsubscribe") && m.headers === undefined, m.subject);
+
+    // Signing up again with the same address: a new account, and neither email.
+    const again = await signUp(r, "gone@example.com");
+    assert.notEqual(again, id);
+    assert.equal(ofSubject(r, WELCOME).length, 1, "no second welcome");
+    assert.equal(r.app.accounts.mailOptedOut(again), true);
+    clock.t += NUDGE_AFTER_MS + HOUR;
+    assert.equal(await r.app.sendDueNudges(), 0);
+    assert.equal(ofSubject(r, NUDGE).length, 0);
+    assert.ok(!mailActions(r, again).includes("mail.welcome"));
+  });
+
+  test("an old link on a deleted account still records its address", async () => {
+    clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
+    const r = await open();
+    const id = await signUp(r, "later-stop@example.com");
+    const link = stopLink(ofSubject(r, WELCOME)[0]!);
+    await r.app.deleteAccount(id);
+    assert.equal(r.app.accounts.emailOptedOut("later-stop@example.com"), false);
+    const page = await (await fetch(link)).text();
+    assert.ok(page.includes("Stop these emails?"), "the page still offers it");
+    assert.equal((await oneClick(link)).status, 200);
+    assert.equal(r.app.accounts.emailOptedOut("later-stop@example.com"), true);
+    const again = await signUp(r, "later-stop@example.com");
+    assert.equal(ofSubject(r, WELCOME).length, 1, "no welcome for the new account");
+    assert.equal(r.app.accounts.mailOptedOut(again), true);
+  });
+
+  test("the operator's `unsubscribe <email>`: the address stops, with or without an account; bad input refused", async () => {
+    clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
+    const r = await open();
+    const id = await signUp(r, "replied@example.com");
+    const env = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: tmp.root, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", HOSTED_DATA_ROOT: join(tmp.root, "data"), MAIL: "log", BACKUPS: "off", PUBLIC_ORIGIN: r.origin };
+    const run = (...args: string[]) => spawnSync(process.execPath, [...scriptArgs(MAIN), "unsubscribe", ...args], { env, encoding: "utf8", timeout: 30_000 });
+    const one = run("Replied@Example.com");
+    assert.equal(one.status, 0, one.stderr);
+    assert.equal(one.stdout, "unsubscribed: done; an account has this address\n");
+    assert.equal(run("replied@example.com").stdout, "unsubscribed: already; an account has this address\n");
+    assert.equal(run("nobody-yet@example.com").stdout, "unsubscribed: done; no account has this address now (kept for a sign-up later)\n");
+    assert.equal(run("not an address").status, 1);
+    assert.equal(run().status, 1);
+    // The running server sees it at once: no nudge for the account.
+    assert.equal(r.app.accounts.mailOptedOut(id), true);
+    assert.deepEqual(mailActions(r, id), ["mail.welcome", "mail.unsubscribed"]);
+    clock.t += NUDGE_AFTER_MS + HOUR;
+    assert.equal(await r.app.sendDueNudges(), 0);
+  });
+
+  test("createApp refuses onboarding mail without a cookie key", () => {
+    assert.throws(() => createApp({ dataRoot: join(tmp.root, "nokeys"), publicOrigin: "http://127.0.0.1:1", mailer: memoryMailer(), embedder: null, onboardingMail: true }), /COOKIE_KEYS/);
+    assert.throws(() => createApp({ dataRoot: join(tmp.root, "nokeys"), publicOrigin: "http://127.0.0.1:1", mailer: memoryMailer(), embedder: null, onboardingMail: true, cookieKeys: [] }), /COOKIE_KEYS/);
   });
 });
 
@@ -257,8 +312,14 @@ describe("EM2: tokens that aren't one", () => {
     const id = await signUp(r, "tamper@example.com");
     const link = stopLink(ofSubject(r, WELCOME)[0]!);
     const token = tokenOf(link);
-    const [, idPart] = token.split(".");
-    const forged = (key: Buffer, msg: string): string => `u1.${idPart!}.${createHmac("sha256", key).update(msg, "utf8").digest("base64url")}`;
+    // Sealed as ours is, but with another key or purpose.
+    const seal = (key: Buffer, aad: string, plain: string): string => {
+      const nonce = randomBytes(12);
+      const c = createCipheriv("aes-256-gcm", key, nonce);
+      c.setAAD(Buffer.from(aad, "utf8"));
+      const ct = Buffer.concat([c.update(plain, "utf8"), c.final()]);
+      return `u2.${Buffer.concat([nonce, ct, c.getAuthTag()]).toString("base64url")}`;
+    };
     const other = await signUp(r, "other@example.com");
     const otherToken = tokenOf(stopLink(ofSubject(r, WELCOME).find((m) => m.to === "other@example.com")!));
 
@@ -271,22 +332,25 @@ describe("EM2: tokens that aren't one", () => {
     const signInToken = new URL(/https?:\/\/\S+/.exec(signInMail.text)![0]).searchParams.get("token")!;
     assert.ok(signInToken.startsWith("cpl_"));
 
-    // The MAC's last character carries 4 bits: flip a data bit, and (the same MAC once decoded) a spare one.
     const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    const lastAt = B64.indexOf(token.at(-1)!);
+    const flip = (t: string, at: number, bit: number): string => t.slice(0, at) + B64[B64.indexOf(t[at]!) ^ bit]! + t.slice(at + 1);
+    const plain = `${id}\0tamper@example.com`;
     const bad = [
-      token.slice(0, -1) + B64[lastAt ^ 4]!,
-      token.slice(0, -1) + B64[lastAt ^ 1]!, // decodes to the very same MAC: refused as not canonical
-      `u1.${Buffer.from(other, "utf8").toString("base64url")}.${token.split(".")[2]!}`, // another person's id under this MAC
-      `u1.${otherToken.split(".")[1]!}.${token.split(".")[2]!}`,
-      forged(unsubKey(KEY_A), `signin\0u1\0${id}`), // the right key, another purpose
-      forged(csrfKey(KEY_A), `unsub\0u1\0${id}`), // the forms' key family
-      forged(unsubKey(KEY_B), `unsub\0u1\0${id}`), // a key the server doesn't hold
-      `u2.${token.slice(3)}`,
+      flip(token, token.length - 1, 4), // the tag
+      flip(token, 10, 1), // the nonce
+      flip(token, 40, 2), // the sealed text
+      `${token.slice(0, 3)}${otherToken.slice(3, 20)}${token.slice(20)}`, // spliced with another person's
+      seal(unsubKey(KEY_A), "counterparts signin v2", plain), // the right key, another purpose
+      seal(csrfKey(KEY_A), UNSUB_AAD, plain), // the forms' key family
+      seal(unsubKey(KEY_B), UNSUB_AAD, plain), // a key the server doesn't hold
+      `u1.${token.slice(3)}`,
       `${token}=`,
       signInToken,
       "",
     ];
+    // A spare bit of the last character, when it has one: it decodes to the same bytes, and is refused as not canonical.
+    const rawLen = Buffer.from(token.slice(3), "base64url").length;
+    if (rawLen % 3 !== 0) bad.push(flip(token, token.length - 1, 1));
     for (const t of bad) {
       const target = `/unsubscribe?t=${encodeURIComponent(t)}`;
       const got = await browser.go(target);
@@ -297,6 +361,7 @@ describe("EM2: tokens that aren't one", () => {
     assert.equal((await browser.go("/unsubscribe", { method: "POST" })).status, 400, "no token at all");
     assert.equal(r.app.accounts.mailOptedOut(id), false);
     assert.equal(r.app.accounts.mailOptedOut(other), false);
+    assert.equal(r.app.accounts.emailOptedOut("tamper@example.com"), false);
     assert.ok(!mailActions(r, id).includes("mail.unsubscribed"));
     // And the sign-in link still works: the route spent nothing.
     const pressed = await pressLink(new Browser(r.origin), signInMail.text.match(/https?:\/\/\S+/)![0]);

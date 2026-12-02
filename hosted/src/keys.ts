@@ -459,8 +459,9 @@ export const UNSUB_KEY_INFO = "counterparts unsubscribe v1";
 
 /**
  * THE UNSUBSCRIBE LINKS' KEY from a cookie key (EM2, 2026-12-02): HKDF-SHA256 like `csrfKey`, under its own label,
- * so a link's MAC and a form's token can never stand in for each other. `unsubscribe.ts` signs with the current
- * cookie key's and checks every key in COOKIE_KEYS, so a rotation keeps old links working until the old key is dropped.
+ * so a sealed link and a form's token can never stand in for each other (AES-256-GCM key). `unsubscribe.ts` seals
+ * with the current cookie key's and opens with every key in COOKIE_KEYS, so a rotation keeps old links working until
+ * the old key is dropped.
  */
 export function unsubKey(cookieKey: string): Buffer {
   return Buffer.from(hkdfSync("sha256", Buffer.from(cookieKey, "utf8"), Buffer.alloc(0), Buffer.from(UNSUB_KEY_INFO, "utf8"), 32));
