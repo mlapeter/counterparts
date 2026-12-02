@@ -201,6 +201,21 @@ export class OidcStore {
     this.db.run("INSERT INTO grant_use (grant_id, last_used_at) VALUES (?, ?) ON CONFLICT(grant_id) DO UPDATE SET last_used_at = excluded.last_used_at", grantId, at);
   }
 
+  /**
+   * Can anything still use this grant without connecting again (OB1, the account
+   * page)? True while it holds an unexpired access token, or an unexpired refresh
+   * token not yet spent by rotation. Read from the rows this file already keeps.
+   */
+  grantActive(grantId: string): boolean {
+    return (
+      this.db.get(
+        "SELECT 1 AS one FROM oidc WHERE grant_id = ? AND (expires_at IS NULL OR expires_at > ?) AND (model = 'AccessToken' OR (model = 'RefreshToken' AND consumed_at IS NULL)) LIMIT 1",
+        grantId,
+        this.now(),
+      ) !== undefined
+    );
+  }
+
   lastUsed(grantId: string): number | null {
     return this.db.get<{ last_used_at: number }>("SELECT last_used_at FROM grant_use WHERE grant_id = ?", grantId)?.last_used_at ?? null;
   }

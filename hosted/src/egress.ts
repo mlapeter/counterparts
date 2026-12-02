@@ -24,6 +24,8 @@ export interface Mail {
   readonly to: string;
   readonly subject: string;
   readonly text: string;
+  /** Optional HTML (OB1): sent as the styled part, with `text` always beside it as the plain alternative. */
+  readonly html?: string;
 }
 
 export interface Mailer {
@@ -40,7 +42,7 @@ export function resendMailer(opts: { apiKey: string; from: string; fetchFn?: typ
       const res = await doFetch(RESEND_ENDPOINT, {
         method: "POST",
         headers: { authorization: `Bearer ${opts.apiKey}`, "content-type": "application/json" },
-        body: JSON.stringify({ from: opts.from, to: [mail.to], subject: mail.subject, text: mail.text }),
+        body: JSON.stringify({ from: opts.from, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.html === undefined ? {} : { html: mail.html }) }),
         signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
       });
       if (!res.ok) throw new Error(`mail provider answered ${String(res.status)}`);
