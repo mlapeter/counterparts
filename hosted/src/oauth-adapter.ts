@@ -94,8 +94,21 @@ export class OidcStore {
     this.db.exec(SCHEMA);
     // A database from before `client_use`: every client a grant names was allowed once.
     this.db.run("INSERT OR IGNORE INTO client_use (client_id, first_grant_at) SELECT json_extract(payload, '$.clientId'), ? FROM oidc WHERE model = 'Grant' AND json_extract(payload, '$.clientId') IS NOT NULL", now());
+    // Codes and tokens minted before `expiresWithSession: false` (2026-12-01) carry
+    // `expiresWithSession: true` in their payload; the library reads the token's own flag and
+    // copies it forward on every refresh, so without this they'd stay bound to the 24 h login
+    // session for good. Unbound here, at open: only rows still `true` match, so a second open
+    // changes nothing. The count is logged; nothing else.
+    this.db.run(
+      "UPDATE oidc SET payload = json_set(payload, '$.expiresWithSession', json('false')) WHERE model IN ('AccessToken', 'RefreshToken', 'AuthorizationCode') AND json_extract(payload, '$.expiresWithSession') = 1",
+    );
+    this.unboundAtOpen = this.db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
+    if (this.unboundAtOpen > 0) process.stderr.write(`[hosted] oauth: ${String(this.unboundAtOpen)} tokens unbound from the library's login session\n`);
     this.now = now;
   }
+
+  /** How many codes and tokens the open just unbound from the library's login session (above). */
+  readonly unboundAtOpen: number;
 
   close(): void {
     this.db.close();

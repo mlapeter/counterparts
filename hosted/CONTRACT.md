@@ -217,6 +217,17 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       through that pre-read (UTF-8 or no charset; other charsets are left to the library), so if a library upgrade
       drops or changes that fallback, every token request breaks: **every oidc-provider upgrade runs
       `hosted/test/cg1-chatgpt.test.ts` and `hosted/test/oauth.test.ts`**.
+    - **A connection is not tied to the library's 24 h login session** (`expiresWithSession: false`, 2026-12-01).
+      Its codes and tokens live by their own TTLs and end by disconnect, revoke, a replayed refresh token, or
+      account delete (`revokeAll`). Suspension pauses them (`isLive` gates `authenticate` and `findAccount`) and
+      restoring the account revives them. Signing out of the web pages ends no connection, as before; a second
+      sign-in of the same app in the same browser leaves the first connection working. Tokens minted before this
+      carried the binding in their own payload (copied forward on refresh); the OAuth store clears it when it
+      opens, once, and logs how many.
+      - **Known trade-off:** each refresh rotation gives a fresh 30-day refresh token, so a refresh chain now
+        lives until the grant's own TTL (5 years), a disconnect, or a replay (a stolen token used after the
+        real client's next refresh, or the other way round, kills the grant). The 24 h session was never a
+        meant limit; no cap is set here.
 20. **Discovery.** Protected Resource Metadata is at `/.well-known/oauth-protected-resource/mcp` and the root form.
     The authorization-server document is at both `/.well-known/oauth-authorization-server` and
     `/.well-known/openid-configuration`. Every URL is built from `PUBLIC_ORIGIN`: requests reach the library with

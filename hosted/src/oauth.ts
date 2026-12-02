@@ -286,6 +286,13 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       if (pages.personOf(ctx.req) !== ctx.oidc.session?.accountId) return undefined;
       return ctx.oidc.provider.Grant.find(grantId);
     },
+    // A connection is not bound to the library's own 24 h login session (2026-12-01, review of
+    // #898). Its default binds every code and token to that Session unless `offline_access` was
+    // granted, which never is here; then `/mcp` was 401 and a refresh `invalid_grant` once the
+    // Session expired or was deleted, and a second sign-in of the same app in that browser
+    // (`grantIdFor` re-pointed) killed the first connection. A connection ends by disconnect,
+    // revoke, a replayed refresh token, account delete or suspension (`revokeAll`), or its own TTLs.
+    expiresWithSession: async () => false,
     rotateRefreshToken: true,
     issueRefreshToken: async (_ctx: unknown, client: { grantTypeAllowed(t: string): boolean }) => client.grantTypeAllowed("refresh_token"),
     routes: {
