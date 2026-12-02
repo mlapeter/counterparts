@@ -82,11 +82,26 @@ function cli(args: string[]): { status: number | null; out: string; err: string 
   return { status: r.status, out: r.stdout, err: r.stderr };
 }
 
-function spawnCli(args: string[], home: string): { status: number | null; stdout: string; stderr: string } {
+/**
+ * A `ps` of our own, first on the child's PATH: it lists nothing (or, with
+ * `fails`, exits 1). The child never sees the machine's real processes, so it
+ * never asks a real dashboard anything on a real port (second review L4).
+ */
+function stubPs(fails = false): string {
+  const bin = join(root, fails ? "stub-bin-failing" : "stub-bin");
+  if (!existsSync(bin)) {
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "ps"), fails ? "#!/bin/sh\nexit 1\n" : "#!/bin/sh\nexit 0\n");
+    chmodSync(join(bin, "ps"), 0o755);
+  }
+  return bin;
+}
+
+function spawnCli(args: string[], home: string, psFails = false): { status: number | null; stdout: string; stderr: string } {
   const r = Bun.spawnSync([process.execPath, "run", CLI, ...args], {
     cwd: root,
     env: {
-      PATH: process.env["PATH"] ?? "/usr/bin:/bin",
+      PATH: `${stubPs(psFails)}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
       HOME: home,
       COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1",
       COUNTERPARTS_UPDATE_CHECK: "off",
@@ -563,6 +578,73 @@ describe("counterparts import, after review", () => {
     expect(await runImport([ex.file, "--dir", store, "--yes"], elsewhere, { processes, dashboard: other })).toBe(0);
   }, 60_000);
 
+  test("the file changed while the question waited: the staged copy is checked again, and nothing moves", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const before = readdirSync(base).sort();
+    const out: string[] = [];
+    const err: string[] = [];
+    const io: Io = {
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      tty: { stdin: true, stdout: true },
+      prompt: async () => {
+        // Swapped for a damaged one while the person reads the question.
+        const bytes = readFileSync(ex.file);
+        writeFileSync(ex.file, bytes.subarray(0, Math.floor(bytes.length / 2)));
+        return "yes";
+      },
+    };
+    expect(await runImport([ex.file, "--dir", store], { io })).toBe(2);
+    expect(err.join("\n")).toContain("is damaged");
+    expect(readdirSync(base).sort()).toEqual(before);
+    expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
+  }, 60_000);
+
+  test("a hostile trigger wearing a schema trigger's name doesn't survive: the open makes the schema's own", async () => {
+    const ex = await hostedDownload();
+    const store = join(root, "t", "store");
+    const odd = join(root, "odd.sqlite");
+    copyFileSync(ex.file, odd);
+    const db = new Database(odd);
+    db.run("DROP TRIGGER memories_next_change_era");
+    db.run("CREATE TRIGGER memories_next_change_era AFTER INSERT ON memories BEGIN DELETE FROM meta WHERE key = 'hostile-marker'; END");
+    db.close();
+    expect(imp([odd, "--dir", store]).status).toBe(0);
+    const after = new Database(join(store, "counterparts.sqlite"), { readonly: true });
+    try {
+      const sql = after.query<{ sql: string }, []>("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'memories_next_change_era'").get()?.sql ?? "";
+      expect(sql.length).toBeGreaterThan(0);
+      expect(sql).not.toContain("hostile-marker");
+    } finally {
+      after.close();
+    }
+  }, 60_000);
+
+  test("a dashboard with no --port that answers for another store on the default port is still a maybe", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const before = readdirSync(base).sort();
+    const processes = () => ({ looked: true, processes: [{ pid: 4322, what: "a dashboard", command: "counterparts dashboard --no-open" }] });
+    const other = { storeAt: async () => "st_0000000000000000" } as unknown as RunOptions["dashboard"];
+    const c = inProcess();
+    expect(await runImport([ex.file, "--dir", store, "--yes"], c, { processes, dashboard: other })).toBe(2);
+    expect(c.err.join("\n")).toContain("--nothing-is-open");
+    expect(readdirSync(base).sort()).toEqual(before);
+  }, 60_000);
+
+  test("a process list that couldn't be read is a maybe: refused unless --nothing-is-open", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const before = readdirSync(base).sort();
+    const r = spawnCli(["import", ex.file, "--dir", store, "--yes"], join(root, "home"), true);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("couldn't be read");
+    expect(readdirSync(base).sort()).toEqual(before);
+    const c = inProcess();
+    expect(await runImport([ex.file, "--dir", store, "--yes", "--nothing-is-open"], c, { processes: () => ({ looked: false, processes: [] }) })).toBe(0);
+  }, 60_000);
+
   test("an older file into a folder not named store with no snapshots.dir is refused up front", async () => {
     const ex = await hostedDownload();
     const older = join(root, "older.sqlite");
@@ -590,7 +672,7 @@ describe("counterparts import, after review", () => {
     rmSync(join(store, "cache"), { recursive: true, force: true });
     const r = imp([ex.file, "--config", join(base, "claude-code.json")]);
     expect(r.status).toBe(0);
-    expect(r.out).toContain("isn't recorded as the one to go back to");
+    expect(r.out).toContain("doesn't record it by name");
     expect(r.out).not.toContain("run: counterparts start-fresh --undo");
     const db = new Database(join(store, "counterparts.sqlite"), { readonly: true });
     try {

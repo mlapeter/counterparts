@@ -94,6 +94,25 @@ export function readImmutable<T>(path: string, look: (ask: (sql: string) => Reco
   }
 }
 
+/**
+ * Every trigger and view in a database that is about to be opened as a store
+ * for the first time (`counterparts import`'s staged copy): the store's own
+ * open makes the schema's again. Nothing else is touched.
+ */
+export function dropTriggersAndViews(path: string): void {
+  const { raw } = openRaw(path);
+  const made: RawStatement[] = [];
+  try {
+    const st = raw.prepare("SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view')");
+    made.push(st);
+    const rows = st.all() as { type: string; name: string }[];
+    for (const r of rows) raw.exec(`DROP ${r.type === "view" ? "VIEW" : "TRIGGER"} IF EXISTS "${r.name.replace(/"/g, '""')}"`);
+  } finally {
+    for (const st of made) st.finalize?.();
+    raw.close();
+  }
+}
+
 function openRaw(path: string): { raw: RawDb; driver: Db["driver"] } {
   if (runtimeIsBun()) {
     try {

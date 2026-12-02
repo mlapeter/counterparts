@@ -43,6 +43,8 @@ import { meaningRecall, renderMeaning } from "../src/adapters/mcp/meaning.js";
 import { fetchLatest } from "../src/adapters/update-check.js";
 import { NODE_HOOKS, currentRuntime, scriptArgs } from "../src/adapters/runtime.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { checkDatabase } from "../src/adapters/cli/commands-import.js";
+import { dropTriggersAndViews } from "../src/core/store/index.js";
 import { nightRunWords } from "../src/core/dream/index.js";
 import { openDb } from "../src/core/store/db.js";
 import { Store } from "../src/core/store/index.js";
@@ -450,6 +452,20 @@ describe("under Node", () => {
     const hang = (_u: string, init: RequestInit) =>
       new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
     assert.deepEqual(await fetchLatest({ fetch: hang, timeoutMs: 30 }), { ok: false, code: "timeout" });
+  });
+
+  test("import's look at a file reads it immutable under Node, writing nothing beside it, and its trigger sweep runs (OWN2)", () => {
+    const dir = join(work, "import-look");
+    const c = Counterpart.open({ dir, snapshotsDir: join(work, "import-look-snaps") });
+    c.close();
+    const file = join(work, "import-look.sqlite");
+    writeFileSync(file, readFileSync(join(dir, "counterparts.sqlite")));
+    const r = checkDatabase(file, file, {});
+    assert.ok(r.ok, r.ok ? "" : r.why);
+    assert.deepEqual(readdirSync(work).filter((n) => n.startsWith("import-look.sqlite-")), []);
+    dropTriggersAndViews(file);
+    const again = checkDatabase(file, file, {});
+    assert.ok(again.ok, again.ok ? "" : again.why);
   });
 
   test("meaning mode arranges a card's arc in this process", () => {

@@ -62,7 +62,7 @@ import { PARTIAL_RETURN_SOURCES, USE_TIER_WEIGHT, creditReturn, creditUse, parti
 import type { CreditOutcome, ReturnOutcome, UseTier } from "../physics/index.js";
 import type { Db, Statement, WalFold } from "./db.js";
 import { BUSY_TIMEOUT_MS, foldWal, isLocked, wroteOn } from "./db.js";
-export { readImmutable } from "./db.js";
+export { dropTriggersAndViews, readImmutable } from "./db.js";
 import { StoreError } from "./errors.js";
 import { isObserver } from "../observer.js";
 import { isReaderHostRow } from "../reader-note.js";

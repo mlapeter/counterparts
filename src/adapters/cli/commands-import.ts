@@ -50,7 +50,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
-import { CREATED_TRIGGERS, DATABASE_FILE, SCHEMA_VERSION, Store, peekMeta, readImmutable } from "../../core/store/index.js";
+import { CREATED_TRIGGERS, DATABASE_FILE, SCHEMA_VERSION, Store, dropTriggersAndViews, readImmutable } from "../../core/store/index.js";
 import { defaultSnapshotsDir } from "../../core/store/paths.js";
 import { CONFIG_FLAG, defaultConfigPath } from "../config-path.js";
 import type { ConfigChoice } from "../config-path.js";
@@ -149,6 +149,16 @@ export function inspectSource(file: string, storeDir: string, env: Record<string
   if (existsSync(wal) && statSync(wal).size > 0) {
     return { ok: false, why: `refused: ${path} has a write-ahead file beside it (${basename(wal)}) holding changes not yet in the database. Copy that store with counterparts backup and import the copy.` };
   }
+  return checkDatabase(path, path, env);
+}
+
+/**
+ * The checks that read the database itself, on `path`, naming it `shown`:
+ * integrity, the stamp, the version, and code the schema doesn't make. Run on
+ * the file before the question and on the staged copy before it is opened
+ * (second review H1: the file can change while the question waits).
+ */
+export function checkDatabase(path: string, shown: string, env: Record<string, string | undefined> = process.env): Source {
   let look: Look;
   try {
     look = readImmutable(path, (ask) => {
@@ -164,19 +174,19 @@ export function inspectSource(file: string, storeDir: string, env: Record<string
       return { check, stamp: stamp === null ? null : String(stamp), hasMemories, hasBody, triggers, views };
     });
   } catch {
-    return { ok: false, why: `refused: ${path} ${DAMAGED}` };
+    return { ok: false, why: `refused: ${shown} ${DAMAGED}` };
   }
-  if (look.check !== "ok") return { ok: false, why: `refused: ${path} ${DAMAGED}` };
+  if (look.check !== "ok") return { ok: false, why: `refused: ${shown} ${DAMAGED}` };
   const found = look.stamp === null ? Number.NaN : Number.parseInt(look.stamp, 10);
   if (!Number.isFinite(found) || !look.hasMemories) {
-    return { ok: false, why: `refused: ${path} is a SQLite database but not a Counterparts memory (it has no memory format stamp).` };
+    return { ok: false, why: `refused: ${shown} is a SQLite database but not a Counterparts memory (it has no memory format stamp).` };
   }
   if (found > SCHEMA_VERSION) return { ok: false, why: `refused: ${newerMemoryLine(String(found), String(SCHEMA_VERSION), env)} Nothing has changed.` };
   if (!look.hasBody) {
-    return { ok: false, why: `refused: ${path} is a memory from a Counterparts before 0.1.0, which this version can't read.` };
+    return { ok: false, why: `refused: ${shown} is a memory from a Counterparts before 0.1.0, which this version can't read.` };
   }
   if (found < OLDEST_READABLE) {
-    return { ok: false, why: `refused: ${path} is on memory format v${String(found)}, older than this version can upgrade (v${String(OLDEST_READABLE)} and up).` };
+    return { ok: false, why: `refused: ${shown} is on memory format v${String(found)}, older than this version can upgrade (v${String(OLDEST_READABLE)} and up).` };
   }
   // Code that would run inside this memory: only what the schema itself makes.
   const strange = [
@@ -184,9 +194,9 @@ export function inspectSource(file: string, storeDir: string, env: Record<string
     ...look.views.map((v) => `view "${v}"`),
   ];
   if (strange.length > 0) {
-    return { ok: false, why: `refused: ${path} carries ${strange.join(", ")}, which no Counterparts makes. It wasn't made by Counterparts as it stands; nothing has changed.` };
+    return { ok: false, why: `refused: ${shown} carries ${strange.join(", ")}, which no Counterparts makes. It wasn't made by Counterparts as it stands; nothing has changed.` };
   }
-  return { ok: true, path, found };
+  return { ok: true, path: shown, found };
 }
 
 /** `"…"`, for a path printed to be pasted. */
@@ -194,10 +204,10 @@ function q(path: string): string {
   return `"${path.replace(/(["\\$`])/g, "\\$1")}"`;
 }
 
-/** The port a dashboard's command line names, else the default. */
-function dashboardPort(command: string): number {
+/** The port a dashboard's command line names, else the default (and that it was a guess). */
+function dashboardPort(command: string): { port: number; named: boolean } {
   const m = /--port[= ](\d+)/.exec(command);
-  return m === null ? DASHBOARD_DEFAULT_PORT : Number.parseInt(m[1]!, 10);
+  return m === null ? { port: DASHBOARD_DEFAULT_PORT, named: false } : { port: Number.parseInt(m[1]!, 10), named: true };
 }
 
 /** Is `dir` a memory that was in use: a database and a word index beside it? */
@@ -282,9 +292,12 @@ export async function importCommand(
   if (marker !== null && marker !== "unreadable") {
     // Stopped after the marker and before the first rename: nothing moved.
     // The store there (if any) is not an import, and the original is not aside.
-    const originalAside = marker.original !== null && existsSync(marker.original);
-    const storeImported = (peekMeta(join(storeDir, DATABASE_FILE), STORE_IMPORTED_KEY) ?? "").length > 0;
-    if (!originalAside && !storeImported) {
+    // The staged copy still there, and neither the store nor its snapshots
+    // aside: the renames never started (second review L1).
+    const originalAside =
+      (marker.original !== null && existsSync(marker.original)) ||
+      (marker.originalSnapshots !== null && existsSync(marker.originalSnapshots));
+    if (existsSync(marker.staged) && !originalAside) {
       io.out(`  An earlier import stopped before it moved anything; its note (${importMarkerPath(storeDir)}) is cleared.`);
       if (existsSync(marker.staged)) io.out(`  ${marker.staged} (and any .snapshots beside it) is that run's copy of its file; it can be deleted.`);
       rmSync(importMarkerPath(storeDir), { force: true });
@@ -317,13 +330,20 @@ export async function importCommand(
   const nothingIsOpen = parsed.flags["nothing-is-open"] === true;
   const thisStoreId = storeId(storeDir);
   const holdersRefusal = async (at: number, say: boolean): Promise<number | null> => {
-    const holders = readHolders({ storeDir, configPath, now: at, lister });
+    // One look at the process table, for this whole check.
+    const sighting = lister();
+    const holders = readHolders({ storeDir, configPath, now: at, lister: () => sighting });
     const refusing: Holder[] = holders.filter((h) => h.refuse);
     const maybe: Holder[] = [];
+    // A look that didn't happen (no `ps`, as on Windows; a `ps` that failed)
+    // found nothing because it saw nothing (second review M3).
+    if (!sighting.looked) {
+      maybe.push({ what: "anything", detail: "the list of running programs couldn't be read, so a dashboard or background run can't be ruled out", refuse: false });
+    }
     // A dashboard whose command line doesn't say which store: ask it (review M1).
     for (const h of holders.filter((x) => !x.refuse)) {
       if (h.what === "a dashboard") {
-        const port = dashboardPort(h.detail);
+        const { port, named } = dashboardPort(h.detail);
         let serves: string | null = null;
         try {
           serves = opts.dashboard?.storeAt !== undefined ? await opts.dashboard.storeAt(port) : await (await import("../dashboard/web/probe.js")).dashboardStoreAt(port);
@@ -334,9 +354,16 @@ export async function importCommand(
           refusing.push({ ...h, detail: `${h.detail} (it serves this store on port ${String(port)})`, refuse: true });
           continue;
         }
-        if (serves !== null && thisStoreId !== null) continue; // it serves another store
+        // "Another store" clears it only when the port was its own --port: a
+        // dashboard on another port (an environment setting) may be this one's,
+        // with something else answering on the default (second review M2).
+        if (named && serves !== null && thisStoreId !== null) continue;
       }
       maybe.push(h);
+    }
+    // Sessions read again after the probes, which wait (second review L5).
+    for (const h of readHolders({ storeDir, configPath, now: now() })) {
+      if (h.refuse && !refusing.some((r) => r.detail === h.detail)) refusing.push(h);
     }
     if (refusing.length > 0) {
       io.err("refused: this store is open in:");
@@ -346,7 +373,7 @@ export async function importCommand(
       return EXIT.refused;
     }
     if (maybe.length > 0 && !nothingIsOpen) {
-      io.err("refused: running, and maybe on this store (its command line doesn't say which):");
+      io.err("refused: running, and maybe on this store (nothing says which store it is on):");
       for (const h of maybe) io.err(`  ${h.what} — ${h.detail}`);
       io.err("Stop them and run this again, or, if none of them is on this store, say so: --nothing-is-open. Nothing has changed.");
       return EXIT.refused;
@@ -441,6 +468,16 @@ export async function importCommand(
     // A copy keeps the download's own mode (often 644); a memory is private.
     chmodSync(join(staged, DATABASE_FILE), 0o600);
     chmodSync(staged, 0o700);
+    const copy = checkDatabase(join(staged, DATABASE_FILE), source.path, env);
+    if (!copy.ok || copy.found !== source.found) {
+      dropStaged();
+      io.err(copy.ok ? `refused: ${source.path} changed while this waited (memory format v${String(source.found)}, now v${String(copy.found)}). Run it again. Nothing has changed.` : `${copy.why}${copy.why.endsWith("Nothing has changed.") ? "" : " Nothing has changed."}`);
+      return EXIT.refused;
+    }
+    // Triggers and views are checked by name, and a same-named one would be
+    // kept by CREATE TRIGGER IF NOT EXISTS: every one goes, and the open
+    // makes the schema's own (second review M1).
+    dropTriggersAndViews(join(staged, DATABASE_FILE));
     const timeZone = zoneBeside(staged);
     const store = Store.open({ dir: staged, snapshotsDir: stagedSnaps, ...(timeZone === undefined ? {} : { timeZone }) });
     try {
@@ -566,7 +603,7 @@ export async function importCommand(
   io.out("");
   io.out(`Done: ${String(memories)} ${memories === 1 ? "memory" : "memories"} in place, word index built${source.found < SCHEMA_VERSION ? `, upgraded from memory format v${String(source.found)}` : ""}.`);
   if (asideStore !== null) io.out(`The memory that was here is set aside, whole: ${asideStore}`);
-  if (asideStore !== null && recorded === null) io.out("  (It held no memory in use — no word index beside its database — so it isn't recorded as the one to go back to.)");
+  if (asideStore !== null && recorded === null) io.out("  (It had no word index beside its database, so this memory doesn't record it by name: start-fresh --undo puts it back only while it is the one parked store beside this one. The lines below always do.)");
   if (asideSnaps !== null) io.out(`Its backups went with it: ${asideSnaps}`);
   if (final.snapshotsLeft !== null || final.snapshotsElsewhere !== null) {
     io.out(`Backups in ${final.snapshotsElsewhere ?? final.snapshotsDir ?? "the snapshots folder"} were left where they are; the ones from before today belong to the memory set aside.`);

@@ -873,8 +873,15 @@ async function startFreshUndo(
     io.out("The store this displaced is PARKED, not removed. To put THAT one back:");
     io.out(guardedMove(storeDir, `${storeDir}.${PARKED_INFIX}-${dateOf(at)}`));
     io.out(guardedMove(displacedTo.to, storeDir));
-    io.out("  (there is no --undo of an --undo: the displaced store wears a `blank-` name,");
-    io.out("   which nothing reads as a parked store. These two lines are the way.)");
+    // Its snapshots, when they went aside with it (an import's).
+    const snapsAside = outcome.done.find((st) => st.label === "the snapshots that are there now");
+    const snapsBack = outcome.done.find((st) => st.label === "its snapshots");
+    if (snapsAside !== undefined) {
+      if (snapsBack !== undefined) io.out(guardedMove(snapsBack.to, snapsBack.from));
+      io.out(guardedMove(snapsAside.to, snapsAside.from));
+    }
+    io.out(`  (there is no --undo of an --undo: the displaced store wears a \`${displacedInfix}-\` name,`);
+    io.out(`   which nothing reads as a parked store. These ${snapsAside === undefined ? "two" : "lines"} are the way.)`);
   }
   io.out("");
   io.out("Restart Claude Code: the sessions that are open still hold the other store.");
