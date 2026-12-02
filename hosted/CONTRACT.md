@@ -823,6 +823,36 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     Chosen by the request, never by an address (§12). The email says to open the link on the device to be signed
     in, that it works once, for 15 minutes, and signs in whichever device opens it, and not to give it to anyone, a
     person or an AI; the sent page says the same of the link.
+45. **A new account's welcome, and one day-two nudge** (EM1, Mike 2026-12-02; `src/onboarding.ts`,
+    `email.ts#welcomeMail`, `#nudgeMail`). On only where the entry point turns it on (`AppOptions.onboardingMail`;
+    `main.ts serve` does). **New sign-ups only:** an account an email sign-up makes while it is on gets
+    `people.onboard_mail = 'new'` in the sign-up's own transaction (`Accounts#finishLink`); every account made before
+    (or while it was off), a reviewer's, and one made by another way in stays NULL and never gets either email.
+    - **The welcome** goes right after the sign-up's first sign-in (the link's press or the code), never with the
+      sign-in email, and not awaited by the page.
+    - **The nudge** goes once, when 48 hours (`NUDGE_AFTER_MS`) have passed since sign-up and nothing has connected:
+      no OAuth grant (`OidcStore#grantsOf`) and no tool call (`last_seen_on`). Never to a suspended account, a
+      delete pending, a deleted one or a reviewer's. The FIRST GRANT settles it (`'done'`, at Allow in `oauth.ts`),
+      so connect-then-disconnect inside 48 hours is never told "nothing has connected"; the sweep settles one it
+      finds with a grant too. Never late: only within a week of sign-up (`NUDGE_UNTIL_MS`); older ones still due
+      are settled unsent (`Accounts#expireNudges`; a suspension lifted on day 10). The ten-minute timer sweeps
+      (`App#sendDueNudges`).
+    - **At most once each, across restarts:** each is claimed by a guarded UPDATE of `onboard_mail` (`'new'` →
+      `'welcomed'` → `'done'`) and audited (`mail.welcome`, `mail.nudge`) BEFORE the send, and the claim is never
+      released: a failed send is audited (`mail.welcome.failed`, `mail.nudge.failed`), logged by `storeTag`, never
+      the address, and not tried again (unlike §42's alerts: a timed-out send may still have been delivered).
+    - **The cap:** nudges claimed in a clock hour (their `mail.nudge` rows) stay within EC1's hourly cap (`spots
+      emails M`; 0 sends none); the rest wait for a later tick. Not counted in `email_hours`, so a sweep never makes
+      a sign-up busy. The welcome is one per sign-up, each of which came through a counted ask or an invite.
+    - **Reply-To is `support@counterparts.ai`** (`Mail.replyTo`, Resend's `reply_to`), which reaches a person, so
+      both say "just reply". The sender is `MAIL_FROM`. Links are the server's own origin (`/mcp`,
+      `/account#setup`, `/account#chatgpt`) and the site's setup and support pages. Text and HTML are built from one
+      list of paragraphs. No plan claim for claude.ai; ChatGPT "works on the free plan, on the web" (SU2's run).
+    - A tombstone never keeps `onboard_mail` (`markDeleted`, and the open's clean-up, as `last_seen_on`).
+    - Steps are numbered 2 to 5, as on /account (step 1, the account, is done); "the same steps on counterparts.ai"
+      links the site's `#connect` (EM1 deploys after SITE1). The ChatGPT line says to start with @Counterparts.
+    - `/account#setup` and `/account#chatgpt` survive a sign-in: the login page's script puts a short lowercase
+      fragment on `next`, `safeNext` keeps it for `/account` only; `/account#chatgpt` opens the folded ChatGPT steps.
 
 ## What it drops, for now
 

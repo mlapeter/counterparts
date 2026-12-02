@@ -4,7 +4,8 @@
  * says so of `src/`; the hosted server is not, so its egress is named here and
  * pinned by `hosted/test/accounts.test.ts` ("egress") — a new destination is a review event.
  *
- *   1. Resend's HTTP API, to send a login email, or a delete's email (R9) (`resendMailer`).
+ *   1. Resend's HTTP API, to send a login email, a delete's email (R9), or a new account's welcome and its one
+ *      day-two nudge (EM1) (`resendMailer`).
  *   2. a client's CIMD document (`cimdFetch`): oidc-provider calls it with its own
  *      guard already applied — https only, no redirects, a 2.5 s timeout, a body
  *      limit, and (on Node) a dispatcher that refuses special-use addresses —
@@ -26,6 +27,8 @@ export interface Mail {
   readonly text: string;
   /** Optional HTML (OB1): sent as the styled part, with `text` always beside it as the plain alternative. */
   readonly html?: string;
+  /** Optional Reply-To (EM1): where a reply goes, when it isn't the sender (`MAIL_FROM` is not read by a person). */
+  readonly replyTo?: string;
 }
 
 export interface Mailer {
@@ -42,7 +45,7 @@ export function resendMailer(opts: { apiKey: string; from: string; fetchFn?: typ
       const res = await doFetch(RESEND_ENDPOINT, {
         method: "POST",
         headers: { authorization: `Bearer ${opts.apiKey}`, "content-type": "application/json" },
-        body: JSON.stringify({ from: opts.from, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.html === undefined ? {} : { html: mail.html }) }),
+        body: JSON.stringify({ from: opts.from, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.html === undefined ? {} : { html: mail.html }), ...(mail.replyTo === undefined ? {} : { reply_to: mail.replyTo }) }),
         signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
       });
       if (!res.ok) throw new Error(`mail provider answered ${String(res.status)}`);

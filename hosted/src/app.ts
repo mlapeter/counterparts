@@ -50,6 +50,7 @@ import type { LimitReason } from "./limits.js";
 import type { Readiness } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
+import { onboarding } from "./onboarding.js";
 import type { KeyWrapper, RecoverySealer } from "./keys.js";
 import type { SharedEmbedder, TenantsOptions } from "./tenants.js";
 import type { Spawner } from "../../src/adapters/spawn.js";
@@ -125,7 +126,7 @@ export interface AppOptions {
    * `leftover`, `forget`), and `retention.waiting` with how many tombstones
    * wait (when that count changes).
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | AlertEvent, store: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | AlertEvent, store: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -159,6 +160,12 @@ export interface AppOptions {
   readonly countsToken?: string;
   /** AL1 (2026-11-17): the operator's alerts (`alerts.ts`; `HOSTED_ALERT_EMAIL`, `HOSTED_STORAGE_ALERT_BYTES`). Absent: none are checked or sent. */
   readonly alerts?: AlertsConfig;
+  /**
+   * EM1 (Mike, 2026-12-02): a new account's welcome (right after its sign-up's first sign-in) and one day-two
+   * nudge (48 hours on, only if nothing has connected), Counterparts' words (`onboarding.ts`). Only accounts
+   * email sign-ups make while this is on are ever sent either. The hosted entry point turns it on; absent: off.
+   */
+  readonly onboardingMail?: boolean;
 }
 
 export interface StartOptions {
@@ -270,6 +277,8 @@ export interface App {
   endExpiredReviewers(): string[];
   /** AL1: run the operator's alert checks now (a sign-up and the timer do this; tests too). A no-op without `AppOptions.alerts`. Never rejects. */
   checkAlerts(): Promise<void>;
+  /** EM1: send every day-two nudge now due, within the hour's cap (the timer does this every tick; tests too). Resolves to how many were sent. Never rejects. */
+  sendDueNudges(): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -295,7 +304,7 @@ export function createApp(opts: AppOptions): App {
   // And a server database path that escapes the data root, or is in hosted's own part of it.
   const serverDatabases = serverDatabasePaths(opts.backup?.serverDatabases);
   const publicOrigin = opts.publicOrigin.replace(/\/+$/, "");
-  const accounts = new Accounts({ path: join(opts.dataRoot, "control", "accounts.sqlite"), ...(opts.now === undefined ? {} : { now: opts.now }) });
+  const accounts = new Accounts({ path: join(opts.dataRoot, "control", "accounts.sqlite"), ...(opts.now === undefined ? {} : { now: opts.now }), onboardingMail: opts.onboardingMail === true });
   // AL1: the operator's alerts, only when an address is named.
   const alerts =
     opts.alerts === undefined || opts.alerts.to.trim() === ""
@@ -359,6 +368,17 @@ export function createApp(opts: AppOptions): App {
   // Allow page needs the signed-in person), and pages need the delete that
   // needs OAuth and the tenants. Bound late, through these holders.
   let oauth: OAuth | null = null;
+  // EM1: a new account's welcome and its day-two nudge, only when the entry point turns it on.
+  const onboard =
+    opts.onboardingMail === true
+      ? onboarding({
+          accounts,
+          mailer: opts.mailer,
+          publicOrigin,
+          connected: (personId) => (oauth?.store.grantsOf(personId).length ?? 0) > 0,
+          onFailed: (which, storeId) => opts.onEvent?.(`mail.${which}.failed`, storeId === null ? "none" : storeTag(storeId)),
+        })
+      : null;
   let tenantsRef: Tenants | null = null;
   let deleteRef: ((personId: string) => Promise<void>) | null = null;
   let scheduleRef: ((personId: string) => Promise<number | null>) | null = null;
@@ -445,6 +465,8 @@ export function createApp(opts: AppOptions): App {
     ...(backups === null ? {} : { onSignup: (_personId: string, storeId: string) => backups.ensureStore(storeId) }),
     // AL1: a new account may cross a spots threshold. Not awaited: an alert never delays a sign-up.
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),
+    // EM1: the welcome, once, after the sign-up's first sign-in. Not awaited: it never delays the page.
+    ...(onboard === null ? {} : { onWelcome: (personId: string) => void onboard.welcome(personId) }),
     exportStore,
     exportReadable,
     ...(opts.exportSendMs === undefined ? {} : { exportSendMs: opts.exportSendMs }),
@@ -1034,6 +1056,8 @@ export function createApp(opts: AppOptions): App {
           endExpiredReviewers();
           // AL1: a `spots set` from another process, and the volume filling, are seen here.
           void alerts?.check();
+          // EM1: day-two nudges now due.
+          void onboard?.sweep();
           try {
             o.store.sweepClients();
           } catch {
@@ -1060,6 +1084,7 @@ export function createApp(opts: AppOptions): App {
     pruneRetention,
     endExpiredReviewers,
     checkAlerts: () => alerts?.check() ?? Promise.resolve(),
+    sendDueNudges: () => onboard?.sweep() ?? Promise.resolve(0),
     async close(): Promise<void> {
       started = false;
       uploads?.stop();
