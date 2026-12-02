@@ -323,7 +323,13 @@ describe("OWN1: the readable download", () => {
     assert.equal(Buffer.from(await done.arrayBuffer()).readUInt32LE(0), 0x04034b50);
     gate.restore();
     // And after it, the next one goes through.
-    const third = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
+    // (The slot is given back as the server's send settles, a moment after the client has the bytes.)
+    let third = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
+    for (let i = 0; i < 50 && third.status === 429; i++) {
+      await third.text();
+      await new Promise((r) => setTimeout(r, 20));
+      third = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
+    }
     assert.equal(third.status, 200);
     await third.arrayBuffer();
   });
