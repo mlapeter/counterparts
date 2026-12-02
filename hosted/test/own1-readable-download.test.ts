@@ -15,14 +15,16 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { connect as netConnect } from "node:net";
+import type { Socket } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { inflateRawSync } from "node:zlib";
 
 import { openDb } from "../../src/core/store/db.js";
 import { storeTag, tenantDir } from "../src/tenants.js";
-import { READABLE_EXPORT_WORDS } from "../src/pages.js";
-import { crc32 } from "../src/zip.js";
+import { EXPORT_BUSY_WORDS, READABLE_EXPORT_WORDS } from "../src/pages.js";
+import { ZipTooLarge, crc32, zipDirectory } from "../src/zip.js";
 import { tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
 import type { Browser, Rig } from "./oauth-rig.js";
@@ -86,14 +88,68 @@ function listing(dir: string, prefix = ""): string[] {
   return out;
 }
 
-async function connected(events: string[] = []): Promise<{ r: Rig; access: string; browser: Browser; storeId: string; personId: string; session: string }> {
-  const r = await rig(tmp.root, { onEvent: (name, store) => events.push(`${name} ${store}`) });
+async function connected(events: string[] = [], exportSendMs?: number): Promise<{ r: Rig; access: string; browser: Browser; storeId: string; personId: string; session: string }> {
+  const r = await rig(tmp.root, { onEvent: (name, store) => events.push(`${name} ${store}`), ...(exportSendMs === undefined ? {} : { exportSendMs }) });
   closers.push(() => r.close());
   const c = await connect(r, { email: "owner@example.com", invite: r.app.accounts.createInvite().code });
   const personId = r.app.accounts.sessionPerson([...c.browser.jar].find(([k]) => k.startsWith("cp_session|"))?.[1].v ?? null)!;
   const storeId = r.app.accounts.person(personId)!.storeId!;
   const woke = await tool(`${r.origin}/mcp`, "wake", {}, bearer(c.access));
   return { r, access: c.access, browser: c.browser, storeId, personId, session: String(woke["session"]) };
+}
+
+/** Hold the tenant door's FIRST call until `release()`; later calls pass straight through. */
+function gateFirstDoor(r: Rig): { entered: Promise<void>; release: () => void; done: Promise<void>; restore: () => void } {
+  const tenants = r.app.tenants as unknown as { withTenant: (...a: unknown[]) => Promise<unknown> };
+  const real = tenants.withTenant.bind(tenants);
+  let release!: () => void;
+  let enteredNow!: () => void;
+  let doneNow!: () => void;
+  const gate = new Promise<void>((g) => (release = g));
+  const entered = new Promise<void>((e) => (enteredNow = e));
+  const done = new Promise<void>((d) => (doneNow = d));
+  let first = true;
+  tenants.withTenant = async (...a: unknown[]) => {
+    if (!first) return real(...a);
+    first = false;
+    enteredNow();
+    await gate;
+    try {
+      return await real(...a);
+    } finally {
+      doneNow();
+    }
+  };
+  return { entered, release, done, restore: () => (tenants.withTenant = real) };
+}
+
+const exportedRows = (personId: string): string[] => {
+  const audit = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
+  try {
+    return audit.all<{ detail: string | null }>("SELECT detail FROM audit WHERE person_id = ? AND action = 'account.exported'", personId).map((row) => String(row.detail));
+  } finally {
+    audit.close();
+  }
+};
+
+/** POST a form on a raw TCP socket with the browser's cookies; the caller destroys it to hang up. */
+function rawPost(origin: string, path: string, browser: Browser, fields: Record<string, string>): Socket {
+  const url = new URL(origin);
+  const body = new URLSearchParams(fields).toString();
+  const cookies = [...browser.jar].filter(([, c]) => path.startsWith(c.path)).map(([k, c]) => `${k.split("|")[0]}=${c.v}`).join("; ");
+  const socket = netConnect(Number(url.port), url.hostname);
+  socket.on("error", () => undefined);
+  socket.write(
+    `POST ${path} HTTP/1.1\r\nHost: ${url.host}\r\nOrigin: ${origin}\r\nCookie: ${cookies}\r\n` +
+      `Content-Type: application/x-www-form-urlencoded\r\nContent-Length: ${String(Buffer.byteLength(body))}\r\n\r\n${body}`,
+  );
+  return socket;
+}
+
+async function scratchEmpty(): Promise<string[]> {
+  const scratch = join(tmp.root, "data", "scratch");
+  for (let i = 0; i < 100 && existsSync(scratch) && readdirSync(scratch).length > 0; i++) await new Promise((r) => setTimeout(r, 20));
+  return existsSync(scratch) ? readdirSync(scratch) : [];
 }
 
 describe("OWN1: the readable download", () => {
@@ -219,5 +275,70 @@ describe("OWN1: the readable download", () => {
     assert.ok(copied, "the copy was made before the failure");
     assert.deepEqual(readdirSync(scratch), ["marker"]);
     assert.ok(events.includes(`export.readable.failed ${storeTag(me.storeId)}`), events.join("\n"));
+  });
+
+  test("a hang-up while the export is being made: nothing left on disk, no audit row, and the next download works", async () => {
+    // A short send deadline: bun never reports a hang-up that comes after the form was read, so there the
+    // deadline is what ends the send (Node sees the close at once).
+    const me = await connected([], 500);
+    await tool(`${me.r.origin}/mcp`, "remember", { session: me.session, text: "The hang-up test's memory." }, bearer(me.access));
+    const page = await (await me.browser.go("/account")).text();
+    for (const route of ["/account/export-readable", "/account/export"]) {
+      const gate = gateFirstDoor(me.r);
+      // A raw socket, so the hang-up is a real TCP close in every runtime (a fetch abort may keep the socket).
+      const socket = rawPost(me.r.origin, route, me.browser, { csrf: csrfOf(page) });
+      await gate.entered;
+      socket.destroy();
+      await new Promise((r) => setTimeout(r, 100)); // the server sees the socket close
+      gate.release();
+      await gate.done;
+      gate.restore();
+      assert.deepEqual(await scratchEmpty(), [], `${route}: no scratch left`);
+      assert.deepEqual(exportedRows(me.personId), [], `${route}: not audited`);
+    }
+    // The single-flight slot was given back.
+    const res = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
+    assert.equal(res.status, 200);
+    await res.arrayBuffer();
+    // The audit row is written as the response finishes, a moment after the client has the bytes.
+    for (let i = 0; i < 100 && exportedRows(me.personId).length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(exportedRows(me.personId), ["readable"]);
+  });
+
+  test("one readable download at a time: a second while the first is being made is told to try again; the SQLite one isn't held", async () => {
+    const me = await connected();
+    const page = await (await me.browser.go("/account")).text();
+    const gate = gateFirstDoor(me.r);
+    const first = me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
+    await gate.entered;
+    const second = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
+    assert.equal(second.status, 429);
+    assert.ok((await second.text()).includes(EXPORT_BUSY_WORDS));
+    const sqlite = await me.browser.form("/account/export", { csrf: csrfOf(page) });
+    assert.equal(sqlite.status, 200);
+    await sqlite.arrayBuffer();
+    gate.release();
+    const done = await first;
+    assert.equal(done.status, 200);
+    assert.equal(Buffer.from(await done.arrayBuffer()).readUInt32LE(0), 0x04034b50);
+    gate.restore();
+    // And after it, the next one goes through.
+    const third = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
+    assert.equal(third.status, 200);
+    await third.arrayBuffer();
+  });
+
+  test("zip limits: at a ZIP64 sentinel (entries or bytes) it refuses by name and leaves no half-written file", () => {
+    const dir = join(tmp.root, "tree");
+    mkdirSync(join(dir, "memories"), { recursive: true });
+    for (const n of ["a", "b", "c"]) writeFileSync(join(dir, "memories", `${n}.md`), `memory ${n}\n`);
+    const out = (name: string): string => join(tmp.root, name);
+    assert.throws(() => zipDirectory(dir, out("entries.zip"), "t", new Date(), { entries: 3, bytes: 0xffffffff }), ZipTooLarge);
+    assert.equal(existsSync(out("entries.zip")), false);
+    assert.equal(zipDirectory(dir, out("ok.zip"), "t", new Date(), { entries: 4, bytes: 0xffffffff }), 3);
+    const size = statSync(out("ok.zip")).size;
+    assert.throws(() => zipDirectory(dir, out("bytes.zip"), "t", new Date(), { entries: 4, bytes: size }), ZipTooLarge);
+    assert.equal(existsSync(out("bytes.zip")), false);
+    assert.equal(zipDirectory(dir, out("just.zip"), "t", new Date(), { entries: 4, bytes: size + 1 }), 3);
   });
 });

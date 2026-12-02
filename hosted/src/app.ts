@@ -110,6 +110,8 @@ export interface AppOptions {
   readonly maxOpenStores?: number;
   readonly backup?: AppBackupOptions;
   /** `/mcp`'s per-account limits (`limits.ts`); each absent number is that file's default. */
+  /** `PagesOptions.exportSendMs`: a download's sending deadline (OWN1). Absent: `EXPORT_SEND_MS`. */
+  readonly exportSendMs?: number;
   readonly mcpLimits?: { readonly perMinute?: number; readonly perHour?: number; readonly inFlight?: number; readonly quotaBytes?: number };
   /**
    * Limit refusals and stores waiting for a restore, by hashed store tag (the
@@ -445,6 +447,7 @@ export function createApp(opts: AppOptions): App {
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),
     exportStore,
     exportReadable,
+    ...(opts.exportSendMs === undefined ? {} : { exportSendMs: opts.exportSendMs }),
     deleteAccount: (personId: string) => (deleteRef === null ? Promise.reject(new Error("not ready")) : deleteRef(personId)),
     scheduleDelete: (personId: string) => (scheduleRef === null ? Promise.reject(new Error("not ready")) : scheduleRef(personId)),
     keepAccount: (personId: string) => (keepRef === null ? false : keepRef(personId)),

@@ -33,6 +33,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { createReadStream, statSync } from "node:fs";
+import { pipeline } from "node:stream/promises";
 
 import type { Accounts } from "./accounts.js";
 import { LINK_MS, NO_ATTRIBUTION, cleanAttribution, cleanReferrer, publicSpots } from "./accounts.js";
@@ -88,6 +89,8 @@ export interface PagesOptions {
   readonly onDeleteMailFailed?: (storeId: string | null) => void;
   /** Origins a browser may read `/spots` from (SU1). Default `SPOTS_ORIGINS`: the site only. */
   readonly spotsOrigins?: readonly string[];
+  /** How long a download's sending may take before it is cut off (OWN1). Default `EXPORT_SEND_MS`. */
+  readonly exportSendMs?: number;
 }
 
 /** A deadline in the person's own zone, e.g. "Tuesday, October 28 at 2:05 PM MDT". */
@@ -214,10 +217,14 @@ ${copyBlock("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 /** The Copy buttons' few lines: the clipboard is written in the click, from the box's own text. */
 const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEach(function(b){var w=b.firstChild;b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy"));if(!t)return;var done=function(s){w.nodeValue=s;setTimeout(function(){w.nodeValue="Copy"},2000)};try{navigator.clipboard.writeText(t.textContent).then(function(){done("Copied")},function(){done("Select it and copy")})}catch(e){done("Select it and copy")}})})`;
 
-/** Where a new person goes when hosted is full: the site's hosted waiting list. */
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
+/** The longest a download's sending may take (OWN1): 100 MB at ~1 Mbit/s, with room. */
+export const EXPORT_SEND_MS = 30 * 60 * 1000;
+/** Answer to a second readable download while one is being made (OWN1: one at a time per process). */
+export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again in a minute.";
 
+/** Where a new person goes when hosted is full: the site's hosted waiting list. */
 export const WAITLIST_URL = "https://counterparts.ai/#waitlist";
 const FULL_TITLE = "Hosted is full for now";
 const FULL_HTML = `${escapeHtml("Hosted is full for now — ")}<a href="${WAITLIST_URL}">join the waiting list</a>.`;
@@ -412,6 +419,8 @@ ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : midConnect(next) ? "" : 
     });
   };
 
+  // OWN1: one readable download at a time in this process (its render and zip are synchronous).
+  let readableBusy = false;
   const message = (res: ServerResponse, status: number, title: string, words: string, link?: { href: string; text: string }, warm = false): void => {
     page(res, status, {
       title,
@@ -940,27 +949,52 @@ ${BETA_NOTE_HTML}${setUp ? `\n<script nonce="${nonce}">${COPY_SCRIPT}</script>` 
         const readable = p === "/account/export-readable";
         const make = readable ? opts.exportReadable : opts.exportStore;
         if (make === undefined) return false;
-        const out = await make(personId);
-        try {
-          res.writeHead(200, {
-            "Content-Type": readable ? "application/zip" : "application/vnd.sqlite3",
-            "Content-Disposition": `attachment; filename="${out.filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`,
-            "Content-Length": String(statSync(out.path).size),
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-          });
-          await new Promise<void>((done, fail) => {
-            const stream = createReadStream(out.path);
-            stream.once("error", fail);
-            res.once("finish", () => done());
-            res.once("close", () => done());
-            stream.pipe(res);
-          });
-        } finally {
-          out.cleanup();
+        if (readable && readableBusy) {
+          message(res, 429, "Try again in a minute", EXPORT_BUSY_WORDS, { href: "/account", text: "Your account" });
+          return true;
         }
-        opts.accounts.audit(personId, null, "account.exported", readable ? "readable" : null);
-        return true;
+        if (readable) readableBusy = true;
+        // Watched from BEFORE the copy is made: a hang-up during it is seen however the runtime reports it.
+        let hungUp = false;
+        const onHangUp = (): void => {
+          hungUp = true;
+        };
+        res.once("close", onHangUp);
+        req.socket.once("close", onHangUp);
+        req.once("aborted", onHangUp);
+        try {
+          const out = await make(personId);
+          // Cleanup runs on every path below: the scratch copy is plaintext.
+          let sent = false;
+          try {
+            // Hung up while the copy was being made: nobody to send it to.
+            if (hungUp || res.destroyed || req.socket.destroyed) return true;
+            res.writeHead(200, {
+              "Content-Type": readable ? "application/zip" : "application/vnd.sqlite3",
+              "Content-Disposition": `attachment; filename="${out.filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`,
+              "Content-Length": String(statSync(out.path).size),
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+            });
+            // `pipeline` closes the file and the response whatever happens, and rejects on an early hang-up.
+            // …and a deadline, because a runtime may never report a hang-up that comes after the form was read
+            // (bun 1.3: no close event, and the pipe waits forever), which would hold the scratch and the slot.
+            await pipeline(createReadStream(out.path), res, { signal: AbortSignal.timeout(opts.exportSendMs ?? EXPORT_SEND_MS) });
+            sent = true;
+          } catch {
+            /* a hang-up mid-send, or the file failed after the headers went: nothing more to say to this response */
+          } finally {
+            out.cleanup();
+          }
+          // Audited only when the whole file went.
+          if (sent) opts.accounts.audit(personId, null, "account.exported", readable ? "readable" : null);
+          return true;
+        } finally {
+          res.off("close", onHangUp);
+          req.socket.off("close", onHangUp);
+          req.off("aborted", onHangUp);
+          if (readable) readableBusy = false;
+        }
       }
     }
     if ((p === "/account/timezone" || p === "/account/disconnect" || p === "/logout") && req.method === "POST") {

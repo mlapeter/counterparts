@@ -10,11 +10,11 @@
  * rather than `zlib.crc32`, which is newer than some runtimes this runs on.
  *
  * NO ZIP64. The classic records count entries in 16 bits and sizes and offsets
- * in 32. Past either (65,535 files, or 4 GiB) this REFUSES by name rather than
+ * in 32, and their top values are ZIP64's sentinels. At either (65,535 files, or 4 GiB) this REFUSES by name rather than
  * write a wrapped count an unzip tool would misread; a hosted store's quota
  * (100 MB by default) keeps both far off for any store we know of.
  */
-import { closeSync, openSync, readdirSync, readFileSync, statSync, writeSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 
@@ -34,9 +34,19 @@ export function crc32(buf: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** The classic format's limits; past them this refuses (no ZIP64). */
+/**
+ * The classic format's ZIP64 sentinels: a count of 0xFFFF or a size or offset of
+ * 0xFFFFFFFF MEANS "look in the ZIP64 record", so a value must stay strictly
+ * below them. At or past either this refuses (no ZIP64).
+ */
 export const ZIP_MAX_ENTRIES = 0xffff;
-const ZIP_MAX_BYTES = 0xffffffff;
+export const ZIP_MAX_BYTES = 0xffffffff;
+
+/** The limits, lowerable by a test. */
+export interface ZipLimits {
+  readonly entries: number;
+  readonly bytes: number;
+}
 
 export class ZipTooLarge extends Error {
   constructor(what: string) {
@@ -71,9 +81,9 @@ function dosTime(at: Date): { time: number; date: number } {
  * `counterparts-2026-12-02/README.md`), so unzipping makes one folder.
  * Returns how many files went in.
  */
-export function zipDirectory(dir: string, out: string, root: string, at: Date = new Date()): number {
+export function zipDirectory(dir: string, out: string, root: string, at: Date = new Date(), limits: ZipLimits = { entries: ZIP_MAX_ENTRIES, bytes: ZIP_MAX_BYTES }): number {
   const files = walk(dir);
-  if (files.length > ZIP_MAX_ENTRIES) throw new ZipTooLarge(`${String(files.length)} files`);
+  if (files.length >= limits.entries) throw new ZipTooLarge(`${String(files.length)} files`);
   const { time, date } = dosTime(at);
   const central: Buffer[] = [];
   let offset = 0;
@@ -90,7 +100,7 @@ export function zipDirectory(dir: string, out: string, root: string, at: Date = 
       const deflated = deflateRawSync(data);
       const stored = deflated.length >= data.length;
       const body = stored ? data : deflated;
-      if (data.length > ZIP_MAX_BYTES || offset + 30 + name.length + body.length > ZIP_MAX_BYTES) throw new ZipTooLarge("over 4 GiB");
+      if (data.length >= limits.bytes || offset + 30 + name.length + body.length >= limits.bytes) throw new ZipTooLarge(`${String(limits.bytes)} bytes or more`);
       const local = Buffer.alloc(30);
       local.writeUInt32LE(0x04034b50, 0);
       local.writeUInt16LE(20, 4); // version needed: 2.0
@@ -127,7 +137,7 @@ export function zipDirectory(dir: string, out: string, root: string, at: Date = 
     const cdStart = offset;
     for (const b of central) write(b);
     const cdSize = offset - cdStart;
-    if (offset > ZIP_MAX_BYTES) throw new ZipTooLarge("over 4 GiB");
+    if (offset + 22 >= limits.bytes) throw new ZipTooLarge(`${String(limits.bytes)} bytes or more`);
     const end = Buffer.alloc(22);
     end.writeUInt32LE(0x06054b50, 0);
     end.writeUInt16LE(files.length, 8);
@@ -135,8 +145,12 @@ export function zipDirectory(dir: string, out: string, root: string, at: Date = 
     end.writeUInt32LE(cdSize, 12);
     end.writeUInt32LE(cdStart, 16);
     write(end);
-  } finally {
+  } catch (err) {
+    // No half-written zip left beside the caller's folder.
     closeSync(fd);
+    rmSync(out, { force: true });
+    throw err;
   }
+  closeSync(fd);
   return files.length;
 }

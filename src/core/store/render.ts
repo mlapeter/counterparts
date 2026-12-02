@@ -49,18 +49,23 @@ function toPayload(doc: ProseDoc): Payload {
   return p;
 }
 
-/** One human line per present field. Newlines are impossible here: values are scalars. */
+/**
+ * One human line per present field. The title is free text, so it is written as
+ * a JSON string (`title: "…"`), which is valid YAML whatever it holds — a colon,
+ * a `#`, a leading quote — after every line-break character is taken out.
+ */
 function humanLines(p: Payload): string[] {
   const lines = [`id: ${p.id}`, `type: ${p.type}`];
-  if (p.title !== undefined) lines.push(`title: ${oneLine(p.title)}`);
+  if (p.title !== undefined) lines.push(`title: ${JSON.stringify(oneLine(p.title))}`);
   if (p.happenedOn !== undefined) lines.push(`happened: ${p.happenedOn}`);
   if (p.eventDate !== undefined) lines.push(`date: ${p.eventDate}`);
   lines.push(`learned: ${p.learnedOn}`, `bornDay: ${p.bornDay}`);
   return lines;
 }
 
+/** Every line break YAML or a reader might honour (CR, LF, VT, FF, NEL, LS, PS) becomes a space. */
 function oneLine(s: string): string {
-  return s.replace(/\r?\n/g, " ");
+  return s.replace(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/g, " ");
 }
 
 /** One memory as markdown: human-legible frontmatter, one machine payload line, the body below the fence. */

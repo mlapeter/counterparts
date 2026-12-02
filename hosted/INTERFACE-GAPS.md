@@ -298,6 +298,8 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
       `export.readable.failed`). The 100 MB quota keeps every store we know of far below; a store with more than
       65,535 memory files would need the ZIP64 end records.
     - **Synchronous render and zip.** Outside the store's queue, but on the one process: a very large store's
-      download holds every tenant's requests for its duration (as the SQLite download's copy does). Fine at today's
-      sizes; a worker or an async walk if it ever shows.
-    - **No rate limit** on either download (loose-first); add one if a real misuse shows.
+      download holds every tenant's requests for its duration (as the SQLite download's copy does). Bounded to one at
+      a time per process (single-flight, `429`); the fix is a worker thread, left for later.
+    - **No rate limit** on either download beyond that (loose-first); add one if a real misuse shows.
+    - **Under bun a hang-up after the form was read is invisible**; the send deadline (30 minutes) is what ends it
+      there. Production runs Node, which sees it at once.

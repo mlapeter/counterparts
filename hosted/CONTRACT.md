@@ -475,7 +475,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       guard as the SQLite download (signed in, not pending delete, same origin, CSRF); audited as `account.exported`
       with detail `readable`; logged as `export.readable` / `export.readable.failed` by `storeTag`. Scratch sits outside
       the tenant's folder, so it never counts against the store's quota, and a store over its quota can still take it.
-      No rate limit (neither download has one). Over 65,535 files or 4 GiB the zip refuses (no ZIP64).
+      One readable download at a time per process: a second while one is being made gets `429` and "Another
+      download is being prepared; try again in a minute." (the SQLite download is not held). Over 65,535 files or
+      4 GiB the zip refuses (no ZIP64; the format's top values are its sentinels).
+    - **Both downloads, on a hang-up**: the close is watched from before the copy is made; a person gone by then gets
+      nothing sent, and the send itself is a `pipeline` with a deadline (`EXPORT_SEND_MS`, 30 minutes), so the file
+      is closed and the scratch removed whatever happens. The audit row is written only when the whole file went.
 
 ### Operations (OL2b: `src/limits.ts`, `src/backup.ts#restore`, `src/main.ts`, `src/counts.ts`, `src/alerts.ts`, `Dockerfile`, `docs/hosted/RUNBOOK.md`)
 

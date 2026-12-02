@@ -1103,7 +1103,7 @@ describe("export", () => {
     // as sensitive as a body and which a directory listing shows to anyone.
     const written = readFileSync(join(target, "memories", "fact", `${plain}.md`), "utf8");
     expect(written).toContain("ZQPLAINROW");
-    expect(written).toContain("title: Plain");
+    expect(written).toContain('title: "Plain"');
     // Every kind present, the `person` row carrying the retired confidential
     // key included (nothing is left out as confidential since 2026-10-21).
     expect(readdirSync(join(target, "memories")).sort()).toEqual(["fact", "person"]);
