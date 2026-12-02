@@ -8,7 +8,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { decodeCells } from '../hooks/cells'
-import { halfCells, momentSteps, textHex } from '../hooks/fox'
+import { PNG_SIZE, halfCells, momentSteps, textHex } from '../hooks/fox'
 import { hex, stageOf } from '../hooks/mechanisms'
 import { cells } from '../hooks/width'
 import {
@@ -2598,5 +2598,36 @@ test('batch 3 session moments through the hooks: at work a failed call shakes it
   await w.clock.advance(6000)
   await settle(w)
   expect(drew(w, ['tailWrap0', 'tailWrapDrowsy'], from)).toBe(true)
+  await ui.unmount()
+})
+
+test('batch 4, the picture tier: a dream\'s twitch pass (an effect with no PNG of its own) is blitted as the frame with the ticks laid over, raw pixels at the PNGs\' size; the dream\'s other steps stay the shipped files', { timeoutMs: 60000 }, async ($, on) => {
+  const w = world(on, FOX)
+  await start($, w)
+  const ui = await mount($, w, 'terminal')
+  expect(await ui.find({ type: 'Image', key: 'stage' })).toBeDefined()
+  // a dream begins (the status file's row): he dreams until it ends, a pass each 5.2 s, now and then a twitch pass
+  const from = stageBlits(w).length
+  w.events.push({ ...ev(800, 'dream.begun', 'A dream began.', 0), at: w.clock.now() })
+  const laid = () => stageBlits(w).slice(from).find(b => 'source' in b && 'rgba' in b.source)
+  // about one pass in 13 twitches: 15 minutes of dreaming misses one about once in a million runs
+  expect(await until(w, () => laid() !== undefined, 15 * 60000)).toBe(true)
+  const blit = laid()
+  const src = (blit !== undefined && 'source' in blit ? blit.source : {}) as { rgba?: string; width?: number; height?: number }
+  expect([src.width, src.height]).toEqual([...PNG_SIZE])
+  const px = new Uint8Array(decodeCells(src.rgba ?? '').buffer)
+  expect(px.length).toBeGreaterThanOrEqual(PNG_SIZE[0] * PNG_SIZE[1] * 4)
+  const has = (r: number, g: number, b: number): boolean => {
+    for (let i = 0; i + 3 < PNG_SIZE[0] * PNG_SIZE[1] * 4; i += 4) if (px[i] === r && px[i + 1] === g && px[i + 2] === b && px[i + 3] === 255) return true
+    return false
+  }
+  // the twitch's ticks (#dde) and the dream's sparkle (#c9f) over the fox's fur (#a42)
+  expect(has(0xdd, 0xdd, 0xee)).toBe(true)
+  expect(has(0xcc, 0x99, 0xff)).toBe(true)
+  expect(has(0xaa, 0x44, 0x22)).toBe(true)
+  // every other dream step is a shipped file (nap0+dream0, nap1+dream1), read by the terminal itself
+  const files = stageBlits(w).slice(from).flatMap(b => ('source' in b && 'file' in b.source ? [String(b.source.file)] : []))
+  expect(files.some(f => f.endsWith('/art/fox/nap0+dream0.png'))).toBe(true)
+  expect(files.every(f => !/twk|bfly|spr|bug|dust/.test(f))).toBe(true)
   await ui.unmount()
 })

@@ -86,6 +86,8 @@ const FILE_MARGIN = 510;
 // 2026-12-01, batch 3: 43 PNGs (18 frames, 25 frame + effect pairs) took the sidebar to 207 and the directory to 423,
 // so both moved up (sidebar 250, directory 440: 72 under the limit). The fox's PNGs are now 179 of the directory's
 // files; another batch this size would take it to about 466, so the next one should weigh composing fx at runtime.
+// 2026-12-01, batch 4: its 15 effects are laid at run time (no frame + effect PNGs), so it added 8 frame PNGs and
+// one module (fox-art-native.ts): directory 432, sidebar 216. The margins stand (8 and 34 above).
 const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 440, core: 510, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
