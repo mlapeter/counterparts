@@ -101,6 +101,11 @@ describe("SU2: the account page with nothing connected", () => {
 describe("NX1: what comes next, before the account page", () => {
   test("the sign-up page says the next step and links privacy; 'Check your email' says the next step, the same for every address", async () => {
     const r = await open();
+    // While full, the page says so instead (the line would be for nobody new); spots are public, so this leaks nothing.
+    const full = await (await new Browser(r.origin).go("/login")).text();
+    assert.match(full, /Hosted is full for now/);
+    assert.ok(!full.includes(NEXT));
+    r.app.accounts.setSpots(10);
     const browser = new Browser(r.origin);
     const login = await (await browser.go("/login")).text();
     assert.ok(login.includes(`<p class="muted">${NEXT}</p>`));
