@@ -24,7 +24,9 @@
  *   - **time** — a window the question names (`recall/time-ask.ts`) FILTERS:
  *     only memories inside it, by when the thing happened (`occurred_on`) or,
  *     with no event date, when it was learned (and the line says which), plus a
- *     count of the matches outside it. A window that reaches past today ("next
+ *     count of the matches outside it, and after the results its best few
+ *     matches from BEFORE it, labeled (TW1, 2026-12-02; `FACTS_BEYOND_SIZE`,
+ *     `beforeWindow`, `beforeLines`). A window that reaches past today ("next
  *     week", "between 12 and 18 October" asked on the 11th), or is today alone,
  *     also takes a memory whose REMINDER date (`event_date`) falls in its days
  *     as asked (unstretched), from today on (2026-11-13, the wren findings' P5,

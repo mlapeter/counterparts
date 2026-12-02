@@ -2438,3 +2438,36 @@ Recall's description is back to 3,954.
   first version had none, because the head line shows the title; the bench showed the head's facts matter more
   than the room they take, so the first sentence comes back unless it only repeats the title.
 
+
+## A hard window shows its best matches from before it (TW1, 2026-12-02)
+
+- **Why:** OM-5 (HaluMem Medium on 0.4.3) scored 57.7 on questions asking "after <date>", against 87.2 for "on
+  <date>". Most are forward-looking ("what might she prefer after <date>?"), and the evidence is a preference
+  stated on or before the date. Of 101 "after" misses where a memory held the evidence and the context did not, in
+  95 every such memory was dated on or before the cutoff: the window removed exactly what answered, and the header
+  said "N more match outside it" without showing any.
+- **Now:** after the window's results, at most `FACTS_BEYOND_SIZE` (3) matches wholly before the window, labelled
+  `outside the window, from before it`. "After" still filters the results: "what did we decide after the
+  cut-over" gets the window's own answer first and whole.
+- **Only when they would have ranked, not always:** a pick must outscore the window's third result (any match
+  passes when the window holds fewer than three). A count gate ("fewer than N results") would miss the bench's
+  second failure shape, where the window holds an unrelated later match ("exotic birds", 2037) and the answerer
+  guesses from it; a strength gate covers both that and the empty window that makes it abstain. And a window
+  holding three matches at least as strong as anything before it answers exactly as before, so the "on <date>"
+  questions that already score well are left alone.
+- **From before only:** "as of", "until" and "before" ask for the state then; a value from after it is the wrong
+  answer to them (6 of the as-of misses had the value only after the day, and showing it would invite that guess).
+  So a window with an open start shows nothing, and "on <date>" shows only what came before the day.
+- **K = 3:** the forward-looking questions turn on one or two stated preferences; three bodies cost about what
+  three results do (some 1.5 KB of the 12,000), and five would start to read as a second page. One would miss
+  the second of a pair.
+- **Room:** dropped right after "also due", before the title tail and before any excerpt is cut, so it never costs
+  a result its words. Shown with their words, so they are in `ids` (seen, quotable), as results are.
+- **Human memory:** asked about a date, a person answers from that time and still knows what came before it; "as
+  of" is the state then. Where this fits: the window's results lead, and what came before is at hand and said to
+  be outside the time asked, as a person would say "before that, she'd said she liked rabbits". Where it doesn't:
+  a person weighs what came before by how it bears on the question (a stated plan, a lasting preference), where
+  this weighs it by word and meaning match alone; and a person would also know what came after, which this
+  deliberately leaves out so "as of" stays the state then.
+- **To measure:** the OM-5 re-run (steps 2-6 on the same stores) reports paired flips both ways by phrasing; the
+  "on <date>" and "as of" rows are where a regression would show.

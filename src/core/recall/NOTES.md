@@ -2197,3 +2197,14 @@ the header actually rendered.
   `reference.ts` from the assistant's own turns, not by the rater. It is a floor on use, not "followed the
   preference": a reply that simply obeys "no quote blocks" quotes nothing. No cheap detector does that honestly; the
   CHECK-AFTER read asks for a hand read of a few sessions.
+
+## 2026-12-02 — TW1: "as of <date>" is every day through it
+
+- **Why:** OM-5 (HaluMem Medium on 0.4.3) read "as of Sep 05, 2025" as that day alone. Of 59 dynamic-update misses
+  asking "as of" a date that parses, 26 had the updated value stored only before the day, so the window cut it.
+- **Now:** "as of" and "as at" bound a date as "until" and "by" do (`BOUND_ALT` → "through"): every day up to and
+  including it, the nearest year when none is written, a range through its last day. "On <date>" stays the day.
+- **Not changed:** a `changed` pair whose newer side is dated after the as-of day still folds the older one under
+  it (`facts.ts#foldEarlier`), so the result can be the later value with the as-of value on its `earlier:` line.
+  That is every window's rule, older than this; noted, not widened here.
+- The facts side (a hard window shows its best matches from before it) is in `src/adapters/mcp/NOTES.md`.
