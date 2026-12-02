@@ -194,22 +194,29 @@ describe("counterparts import", () => {
     expect(existsSync(join(root, "~"))).toBe(false);
   }, 60_000);
 
-  test("a file that won't open as a memory after the swap: the copy goes and the old memory comes back", async () => {
+  test("snapshots.dir set elsewhere: an older file's upgrade copy is kept apart from the old memory's backups, and stays out of rollback after --undo", async () => {
     const ex = await hostedDownload();
     const { base, store } = localInstall();
-    // An older file, whose upgrade needs a copy first, into a snapshots folder that can't be made.
+    const config = join(base, "claude-code.json");
     const older = join(root, "older.sqlite");
     copyFileSync(ex.file, older);
     stamp(older, String(SCHEMA_VERSION - 1));
-    writeFileSync(join(root, "not-a-folder"), "x");
-    writeFileSync(join(base, "claude-code.json"), JSON.stringify({ dataDir: store, snapshots: { dir: join(root, "not-a-folder") } }), "utf8");
-    const before = readdirSync(base).sort();
-    const r = imp([older, "--dir", store]);
-    expect(r.status).toBe(3);
-    expect(r.err).toContain("stopped: could not put the upgrade's copy");
-    expect(r.err).toContain("Everything is back where it was.");
-    expect(readdirSync(base).sort()).toEqual(before);
+    const elsewhere = join(root, "backups");
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, "old.txt"), "the old memory's\n");
+    writeFileSync(config, JSON.stringify({ dataDir: store, snapshots: { dir: elsewhere } }), "utf8");
+    const r = imp([older, "--config", config]);
+    expect(r.status).toBe(0);
+    expect(readdirSync(elsewhere)).toEqual(["old.txt"]);
+    const beside = readdirSync(root).find((n) => n.startsWith("backups.imported-"))!;
+    expect(readdirSync(join(root, beside)).some((n) => n.includes("pre-migration"))).toBe(true);
+    expect(r.out).toContain(`The copy taken before the upgrade is at ${join(root, beside)}`);
+
+    const undo = cli(["start-fresh", "--undo", "--config", config, "--yes", "--nothing-is-open"]);
+    expect(undo.status).toBe(0);
     expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
+    const rb = cli(["rollback", "--config", config, "--dry-run"]);
+    expect(`${rb.out}\n${rb.err}`).not.toContain("pre-migration");
   }, 60_000);
 
   test("no store yet: the file lands where named, nothing is set aside, and the next step is install", async () => {
@@ -427,6 +434,10 @@ describe("counterparts import, after review", () => {
     expect(readdirSync(join(base, "snapshots"))).not.toContain("marker.txt");
     expect(readdirSync(base).some((n) => n.includes(".new-"))).toBe(false);
 
+    // Positive control: on the import, rollback offers the import's own copy.
+    const rbBefore = cli(["rollback", "--config", config, "--dry-run"]);
+    expect(rbBefore.out).toContain("pre-migration");
+
     const undo = cli(["start-fresh", "--undo", "--config", config, "--yes", "--nothing-is-open"]);
     expect(undo.status).toBe(0);
     expect(readdirSync(join(base, "snapshots"))).toEqual(["marker.txt"]);
@@ -475,7 +486,7 @@ describe("counterparts import, after review", () => {
     expect(again.status).toBe(2);
     expect(again.err).toContain("stopped part way");
     expect(again.err).toContain(`The memory that was here is at ${original}`);
-    expect(again.err).toContain(`${staged} is a plain copy`);
+    expect(again.err).toContain(`${staged} (and any .snapshots beside it) is that run's copy`);
     expect(existsSync(store)).toBe(false);
 
     const undo = cli(["start-fresh", "--undo", "--config", config, "--yes", "--nothing-is-open"]);
@@ -483,6 +494,30 @@ describe("counterparts import, after review", () => {
     expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
     expect(readdirSync(join(base, "snapshots"))).toEqual(["marker.txt"]);
     expect(existsSync(`${store}.imported-in-progress.json`)).toBe(false);
+  }, 60_000);
+
+  test("killed after the marker, before the first rename: nothing moved, so a rerun clears the note and goes on; --undo doesn't call the original an import", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const config = join(base, "claude-code.json");
+    const staged = join(base, "store.new-99999");
+    mkdirSync(staged);
+    copyFileSync(ex.file, join(staged, "counterparts.sqlite"));
+    const notYet = join(base, "store.parked-2026-12-02");
+    writeFileSync(`${store}.imported-in-progress.json`, JSON.stringify({ original: notYet, originalSnapshots: null, staged, at: Date.now(), date: "2026-12-02" }));
+
+    // --undo first: nothing parked, so nothing to put back, and never an "imported" name on the original.
+    const undo = cli(["start-fresh", "--undo", "--config", config, "--yes", "--nothing-is-open"]);
+    expect(`${undo.out}${undo.err}`).not.toContain("imported memory");
+    expect(readdirSync(base).some((n) => n.startsWith("store.imported-") && !n.endsWith(".json"))).toBe(false);
+    expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
+
+    const again = imp([ex.file, "--config", config]);
+    expect(again.status).toBe(0);
+    expect(again.out).toContain("stopped before it moved anything");
+    expect(again.out).toContain(`${staged} (and any .snapshots beside it)`);
+    expect(existsSync(`${store}.imported-in-progress.json`)).toBe(false);
+    expect(cli(["ask", "blue kayak boathouse", "--dir", store]).out).toContain(ex.kayak);
   }, 60_000);
 
   test("killed after the rename: a rerun refuses; start-fresh --undo sets the import aside as imported and clears the marker", async () => {

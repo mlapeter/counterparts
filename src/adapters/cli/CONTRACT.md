@@ -130,7 +130,9 @@ doesn't make. A staged copy (700/600) is opened THERE — upgraded, its pre-migr
 in the staging snapshots folder, word index built, `store.previous.parked` set or cleared —
 before anything moves. Then a marker (`<store>.imported-in-progress.json`) and
 `start-fresh`'s renames: the store in use and its snapshots aside, the staged folder and
-its snapshots in; any failure puts everything back. A rerun and `start-fresh --undo` read
+its snapshots in (beside, as `<snapshots>.imported-<date>`, when the snapshots folder stayed:
+never mixed into the old memory's); the holders are asked again right before; any failure
+puts everything back. A rerun and `start-fresh --undo` read
 the marker; `--undo` sets an imported store (and its snapshots) aside as `imported-<date>`.
 It resolves its store as `rollback` does, refuses while `rollback`'s holders hold it, asks
 a dashboard which store it serves, and refuses on a holder that may be on the store unless

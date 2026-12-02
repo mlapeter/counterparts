@@ -50,7 +50,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
-import { CREATED_TRIGGERS, DATABASE_FILE, SCHEMA_VERSION, Store, readImmutable } from "../../core/store/index.js";
+import { CREATED_TRIGGERS, DATABASE_FILE, SCHEMA_VERSION, Store, peekMeta, readImmutable } from "../../core/store/index.js";
 import { defaultSnapshotsDir } from "../../core/store/paths.js";
 import { CONFIG_FLAG, defaultConfigPath } from "../config-path.js";
 import type { ConfigChoice } from "../config-path.js";
@@ -278,14 +278,26 @@ export async function importCommand(
   }
 
   // ── an import that stopped part way ──────────────────────────────────────
-  const marker = readImportMarker(storeDir);
+  let marker = readImportMarker(storeDir);
+  if (marker !== null && marker !== "unreadable") {
+    // Stopped after the marker and before the first rename: nothing moved.
+    // The store there (if any) is not an import, and the original is not aside.
+    const originalAside = marker.original !== null && existsSync(marker.original);
+    const storeImported = (peekMeta(join(storeDir, DATABASE_FILE), STORE_IMPORTED_KEY) ?? "").length > 0;
+    if (!originalAside && !storeImported) {
+      io.out(`  An earlier import stopped before it moved anything; its note (${importMarkerPath(storeDir)}) is cleared.`);
+      if (existsSync(marker.staged)) io.out(`  ${marker.staged} (and any .snapshots beside it) is that run's copy of its file; it can be deleted.`);
+      rmSync(importMarkerPath(storeDir), { force: true });
+      marker = null;
+    }
+  }
   if (marker !== null) {
     io.err(`refused: an earlier import into ${storeDir} stopped part way (${importMarkerPath(storeDir)}).`);
     if (marker === "unreadable") {
       io.err("Its marker can't be read. Look beside the store for store.parked-<date>: that is the memory that was here.");
     } else {
       if (marker.original !== null) io.err(`  The memory that was here is at ${marker.original}${existsSync(marker.original) ? "" : " (not there now)"}.`);
-      if (existsSync(marker.staged)) io.err(`  ${marker.staged} is a plain copy of the file it was importing; it can be deleted.`);
+      if (existsSync(marker.staged)) io.err(`  ${marker.staged} (and any .snapshots beside it) is that run's copy of the file it was importing; it can be deleted.`);
       if (marker.original !== null && existsSync(marker.original)) {
         io.err(configPresent && dirFlag === undefined ? `  Put it back: ${BIN.cli} start-fresh --undo — or by hand:` : "  Put it back by hand:");
         if (existsSync(storeDir)) io.err(guardedMove(storeDir, `${storeDir}.${IMPORTED_INFIX}-${marker.date}`));
@@ -376,7 +388,7 @@ export async function importCommand(
     return EXIT.refused;
   }
   for (const stray of plan.strayTempStores) {
-    io.out(`  Beside the store: ${stray}, left by a run that stopped part way. If it holds only counterparts.sqlite, it is a plain copy and can be deleted.`);
+    io.out(`  Beside the store: ${stray}, left by a run that stopped part way. It is a copy of a file a run was importing (its .snapshots beside it too, if any) and can be deleted once nothing names it.`);
   }
 
   // Where the upgrade's copy will live. A store folder outside the usual
@@ -408,18 +420,8 @@ export async function importCommand(
     }
   }
 
-  // Made again after the person answered: the ground may have moved.
-  const final = makePlan();
-  if (final.refusal !== null || JSON.stringify(final.parks) !== JSON.stringify(plan.parks)) {
-    io.err(`refused: the folders beside the store changed while this waited${final.refusal === null ? "" : ` (${final.refusal})`}. Run it again. Nothing has changed.`);
-    return EXIT.refused;
-  }
-  {
-    const stop = await holdersRefusal(now(), false);
-    if (stop !== null) return stop;
-  }
-  const asideStore = final.parks.find((s) => s.label === "store")?.to ?? null;
-  const asideSnaps = final.parks.find((s) => s.label === "snapshots")?.to ?? null;
+  const asideStore = plan.parks.find((s) => s.label === "store")?.to ?? null;
+  const asideSnaps = plan.parks.find((s) => s.label === "snapshots")?.to ?? null;
 
   // ── stage the copy and open it THERE ─────────────────────────────────────
   const parent = dirname(storeDir);
@@ -446,7 +448,7 @@ export async function importCommand(
       // this builds the word index whole; vectors come at the first session.
       store.rebuildCache({ keepVectors: true });
       memories = store.countMemories({ type: "memory", archived: false });
-      store.setMeta(STORE_IMPORTED_KEY, final.date);
+      store.setMeta(STORE_IMPORTED_KEY, plan.date);
       // Which store this one replaced, as `start-fresh` records it, so
       // `start-fresh --undo` is the way back — only a memory that was in use;
       // and always set or cleared, never a record the file carried in.
@@ -459,6 +461,23 @@ export async function importCommand(
     dropStaged();
     io.err(`refused: ${source.path} would not open as a memory (${String((err as Error).message ?? err)}). Download it again and retry. Nothing has changed.`);
     return EXIT.failed;
+  }
+
+  // ── the ground and the holders again, right before the first rename ─────
+  // The open above can take minutes on a large memory: a session started in
+  // that time must not have its store moved from under it.
+  const final = makePlan();
+  if (final.refusal !== null || JSON.stringify(final.parks) !== JSON.stringify(plan.parks)) {
+    dropStaged();
+    io.err(`refused: the folders beside the store changed while this worked${final.refusal === null ? "" : ` (${final.refusal})`}. Run it again. Nothing has changed.`);
+    return EXIT.refused;
+  }
+  {
+    const stop = await holdersRefusal(now(), false);
+    if (stop !== null) {
+      dropStaged();
+      return stop;
+    }
   }
 
   // ── the marker, then the swap ────────────────────────────────────────────
@@ -512,33 +531,31 @@ export async function importCommand(
     return EXIT.failed;
   }
   let snapsPlaced = false;
-  const movedIn: string[] = [];
+  // Where the upgrade's copy ended up when it couldn't be the snapshots folder.
+  let copyBeside: string | null = null;
   try {
     if (existsSync(stagedSnaps) && finalSnapshots !== null) {
       if (!existsSync(finalSnapshots)) {
         renameSync(stagedSnaps, finalSnapshots);
         snapsPlaced = true;
       } else {
-        // A snapshots folder that stayed (configured elsewhere, or left): the
-        // copy goes in beside what is there, by name, never over one.
-        for (const entry of readdirSync(stagedSnaps)) {
-          if (existsSync(join(finalSnapshots, entry))) throw new Error(`${entry} is already there`);
-          renameSync(join(stagedSnaps, entry), join(finalSnapshots, entry));
-          movedIn.push(entry);
-        }
-        rmdirSync(stagedSnaps);
+        // A snapshots folder that stayed (configured elsewhere, or left) is
+        // the OLD memory's: never mixed into (review H2). The import's copy
+        // goes beside it under its own name, and is said.
+        let beside = `${finalSnapshots}.${IMPORTED_INFIX}-${final.date}`;
+        for (let n = 2; existsSync(beside); n += 1) beside = `${finalSnapshots}.${IMPORTED_INFIX}-${final.date}-${String(n)}`;
+        renameSync(stagedSnaps, beside);
+        copyBeside = beside;
       }
     }
     opts.importFault?.("placed");
   } catch (err) {
-    io.err(`stopped: could not put the upgrade's copy in ${String(finalSnapshots)} (${String((err as Error).message ?? err)}).`);
-    // What went into a folder that was already there comes back out of it.
-    for (const entry of movedIn) {
+    io.err(`stopped: could not put the upgrade's copy in place (${String((err as Error).message ?? err)}).`);
+    if (copyBeside !== null) {
       try {
-        mkdirSync(stagedSnaps, { recursive: true, mode: 0o700 });
-        renameSync(join(finalSnapshots!, entry), join(stagedSnaps, entry));
+        renameSync(copyBeside, stagedSnaps);
       } catch {
-        io.err(`  ${join(finalSnapshots!, entry)} is the imported file's pre-upgrade copy, not the old memory's; it can be deleted.`);
+        io.err(`  ${copyBeside} is the imported file's pre-upgrade copy, not the old memory's; it can be deleted.`);
       }
     }
     if (putBack(outcome.done, true, snapsPlaced)) io.err("Everything is back where it was.");
@@ -553,6 +570,9 @@ export async function importCommand(
   if (asideSnaps !== null) io.out(`Its backups went with it: ${asideSnaps}`);
   if (final.snapshotsLeft !== null || final.snapshotsElsewhere !== null) {
     io.out(`Backups in ${final.snapshotsElsewhere ?? final.snapshotsDir ?? "the snapshots folder"} were left where they are; the ones from before today belong to the memory set aside.`);
+  }
+  if (copyBeside !== null) {
+    io.out(`The copy taken before the upgrade is at ${copyBeside}, kept apart from the backups in ${String(finalSnapshots)} (they belong to the memory set aside), so rollback won't offer it.`);
   }
   io.out(`The file you imported is still at ${source.path}. It isn't encrypted: delete it once you're happy.`);
   io.out("");

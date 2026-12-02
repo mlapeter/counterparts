@@ -70,13 +70,11 @@ export function readImmutable<T>(path: string, look: (ask: (sql: string) => Reco
     const { Database } = require_("bun:sqlite") as { Database: new (p: string, o?: unknown) => RawDb };
     raw = new Database(uri, { readonly: true });
   } else {
+    // No fallback to the plain path: a read-only open of a WAL file there
+    // can still write a `-shm` beside it. A Node that refuses the URI
+    // refuses the look, and the caller says the file couldn't be read.
     const { DatabaseSync } = nodeSqlite();
-    try {
-      raw = new DatabaseSync(uri, { readOnly: true });
-    } catch {
-      // A Node whose binding takes no URI: read-only on the plain path.
-      raw = new DatabaseSync(path, { readOnly: true });
-    }
+    raw = new DatabaseSync(uri, { readOnly: true });
   }
   const made: RawStatement[] = [];
   try {

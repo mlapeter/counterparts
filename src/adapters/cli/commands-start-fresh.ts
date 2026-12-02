@@ -673,7 +673,10 @@ async function startFreshUndo(
   // An import that stopped part way (OWN2) left a marker naming where the
   // original went; it is the record when the store can't give one.
   const marker = isAbsolute(storeDir) ? readImportMarker(storeDir) : null;
-  let imported = marker !== null;
+  // Whether the store there NOW is an import: its own record, set before it
+  // moved into place, never the marker (a run killed before its first rename
+  // leaves a marker beside the ORIGINAL).
+  let imported = false;
   const readRecord = (): string | null => {
     let found: string | null = null;
     try {
@@ -687,7 +690,7 @@ async function startFreshUndo(
     } catch {
       found = null;
     }
-    return found ?? (marker !== null && marker !== "unreadable" ? marker.original : null);
+    return found ?? (marker !== null && marker !== "unreadable" && marker.original !== null && existsSync(marker.original) ? marker.original : null);
   };
   const recorded = isAbsolute(storeDir) ? readRecord() : null;
   const displacedInfix = imported ? IMPORTED_INFIX : BLANK_INFIX;
