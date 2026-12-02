@@ -1,5 +1,5 @@
 /** `start-fresh`, its `--undo`, and `rollback` (moved out of `commands.ts`, 2026-10-11). */
-import { existsSync, renameSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import { sidebarStatusPath, writeSidebarStatus } from "../sidebar-status.js";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -48,6 +48,10 @@ import {
   undoLines,
   readLiveness,
   PARKED_INFIX,
+  IMPORTED_INFIX,
+  STORE_IMPORTED_KEY,
+  importMarkerPath,
+  readImportMarker,
   OPEN_WINDOW_MS,
 } from "./start-fresh.js";
 import type { StartFreshPlan, ParkStep } from "./start-fresh.js";
@@ -666,21 +670,29 @@ async function startFreshUndo(
   // instruction: `planUndo` puts it through the same ring the forward direction
   // runs and then through the shape rule. Reading it is the one open in this
   // path, of the NEW store, as an observer.
+  // An import that stopped part way (OWN2) left a marker naming where the
+  // original went; it is the record when the store can't give one.
+  const marker = isAbsolute(storeDir) ? readImportMarker(storeDir) : null;
+  let imported = marker !== null;
   const readRecord = (): string | null => {
+    let found: string | null = null;
     try {
       const store = openStoreAt({ dir: storeDir, observer: true });
       try {
-        return store.getMeta(STORE_PREVIOUS_PARKED_KEY) ?? null;
+        found = store.getMeta(STORE_PREVIOUS_PARKED_KEY) ?? null;
+        if ((store.getMeta(STORE_IMPORTED_KEY) ?? "").length > 0) imported = true;
       } finally {
         store.close();
       }
     } catch {
-      return null;
+      found = null;
     }
+    return found ?? (marker !== null && marker !== "unreadable" ? marker.original : null);
   };
   const recorded = isAbsolute(storeDir) ? readRecord() : null;
+  const displacedInfix = imported ? IMPORTED_INFIX : BLANK_INFIX;
 
-  const plan = planUndo({ storeDir: written, parked: recorded, configPath, now: at, home: home_ });
+  const plan = planUndo({ storeDir: written, parked: recorded, configPath, now: at, home: home_, displacedInfix });
   io.out(`${BIN.cli} start-fresh --undo — put the parked store back.`);
   io.out("Nothing is deleted, and the parked store is never opened.");
   io.out("");
@@ -802,6 +814,7 @@ async function startFreshUndo(
     configPath,
     now: at,
     home: home_,
+    displacedInfix,
   });
   if (finalPlan.refusal !== null) {
     io.err(`refused after re-reading the directory: ${finalPlan.refusal}`);
@@ -848,9 +861,12 @@ async function startFreshUndo(
   // parked as `store.blank-<date>`, which `siblingsParked` never matches and no
   // record names — so a second `--undo` correctly refuses, and until now
   // nothing said how to get it back. It is two guarded lines, printed.
+  // The original is back, so an import's in-progress marker has said all it had to.
+  if (marker !== null) rmSync(importMarkerPath(storeDir), { force: true });
   const displacedTo = outcome.done.find((st) => st.label.startsWith("the store that is there"));
   if (displacedTo !== undefined) {
     io.out("");
+    if (imported) io.out(`The imported memory is set aside as ${displacedTo.to}.`);
     io.out("The store this displaced is PARKED, not removed. To put THAT one back:");
     io.out(guardedMove(storeDir, `${storeDir}.${PARKED_INFIX}-${dateOf(at)}`));
     io.out(guardedMove(displacedTo.to, storeDir));

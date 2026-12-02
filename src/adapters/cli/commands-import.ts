@@ -1,57 +1,81 @@
 /**
  * `counterparts import <file.sqlite>` — take a memory file in as this install's
  * memory (OWN2, 2026-12-02). The file it is for is Counterparts Online's
- * "Download my memory"; any Counterparts store's database works the same way.
+ * "Download my memory"; a store's database copied with `counterparts backup`
+ * works the same way.
  *
- * It REPLACES, it does not merge, and it deletes nothing: the store in use is
- * set aside beside itself under `start-fresh`'s dated name
+ * It REPLACES, it does not merge, and it deletes nothing of the person's: the
+ * store in use is set aside beside itself under `start-fresh`'s dated name
  * (`store.parked-<date>`, its `snapshots` folder with it), and the file goes in
- * its place. So the moves are `start-fresh`'s — the same plan, the same guard
- * ring, the same renames — and what is new here is only the file.
+ * its place. The moves are `start-fresh`'s — the same plan, the same guard
+ * ring, the same renames — and `start-fresh --undo` is the way back.
  *
- * THE ORDER IS THE SAFETY:
- *   1. every refusal first — the store held by a session, a memory server or
- *      the dashboard (`rollback.ts#readHolders`); a file that is not a
- *      Counterparts memory, is the store's own database, is a `--passphrase`
- *      export, is too old, or was written by a newer Counterparts. The file is
- *      only peeked at on a read connection (`peekMeta`); nothing is written
+ * THE ORDER IS THE SAFETY (review of #909):
+ *   1. every refusal first, nothing moved: an import that stopped part way
+ *      (its marker), a store folder that is missing with parked ones beside it,
+ *      the store held (a session, a memory server, a dashboard serving it —
+ *      and anything that MAY be on it, unless `--nothing-is-open`); a file that
+ *      is damaged (`quick_check`), not a Counterparts memory, carries a trigger
+ *      or view the schema doesn't define, is too old, or was written by a newer
+ *      Counterparts. The file is read only `immutable=1`: nothing is written
  *      beside it.
- *   2. the file is COPIED to a staging folder beside the store
- *      (`store.new-<pid>`, the name `start-fresh` uses), 700/600 whatever the
- *      download's own mode was. Not opened: a database opened and then moved in
- *      one process is refused by SQLite afterwards (`test/rollback.test.ts`).
- *   3. the holders are asked again, then the renames: the old store (and its
- *      snapshots) aside, the staged folder into place. A failed second rename
- *      puts the first back.
- *   4. only then a writer open at the final path: an older file is upgraded
- *      as any open upgrades it (a copy first, to the snapshots folder), and the
- *      word index is built, as `verify --rebuild` builds it.
- *
- * No question is asked: typing the command is the yes, as for `connect`, and
- * nothing is lost by it — the way back is printed.
+ *   2. a typed yes at a terminal, `--yes` from a script; then the plan is made
+ *      again and the holders asked again.
+ *   3. the file is COPIED to `store.new-<pid>` (700/600 whatever the
+ *      download's mode) and opened THERE: an older file is upgraded with its
+ *      pre-migration copy kept in `store.new-<pid>.snapshots`, the word index is
+ *      built, the record of what it replaced is written. A failure here moves
+ *      nothing: the copies go.
+ *   4. a marker beside the store names where the original will be, then the
+ *      renames: the old store and snapshots aside, the staged folder in, the
+ *      staged snapshots into the snapshots folder. A failure puts everything
+ *      back; success removes the marker.
  */
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
-import {
-  DATABASE_FILE,
-  SCHEMA_VERSION,
-  Store,
-  isPreRowsDatabase,
-  peekMeta,
-} from "../../core/store/index.js";
+import { CREATED_TRIGGERS, DATABASE_FILE, SCHEMA_VERSION, Store, readImmutable } from "../../core/store/index.js";
 import { defaultSnapshotsDir } from "../../core/store/paths.js";
 import { CONFIG_FLAG, defaultConfigPath } from "../config-path.js";
 import type { ConfigChoice } from "../config-path.js";
 import { zoneBeside } from "../config.js";
+import { storeId } from "../store-id.js";
 import { BIN, CONFIG_FILE, installLayout } from "./install.js";
 import { BLOB_NAME } from "./export.js";
 import { readHolders } from "./rollback.js";
-import { OPEN_WINDOW_MS, PARKED_INFIX, guardedMove, park, parkedPath, planStartFresh } from "./start-fresh.js";
+import type { Holder } from "./rollback.js";
+import {
+  IMPORTED_INFIX,
+  OPEN_WINDOW_MS,
+  STORE_IMPORTED_KEY,
+  guardedMove,
+  importMarkerPath,
+  park,
+  planStartFresh,
+  readImportMarker,
+} from "./start-fresh.js";
+import type { ParkStep, StartFreshPlan } from "./start-fresh.js";
+import { isInteractive, typed } from "./ui.js";
 import { realProcessLister } from "./wire.js";
-import { EXIT, customConfigPath, describeDirRefusal, hostConfigFor, newerMemoryLine, snapshotsDirBeside } from "./commands-shared.js";
+import { EXIT, customConfigPath, hostConfigFor, newerMemoryLine, snapshotsDirBeside } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
+import { DASHBOARD_DEFAULT_PORT } from "./commands-dashboard.js";
 import { STORE_PREVIOUS_PARKED_KEY } from "./commands-start-fresh.js";
 
 /** The oldest memory format a writer open still upgrades (`upgradePending`'s floor). */
@@ -85,7 +109,19 @@ function realOrSelf(path: string): string {
 
 const PASSPHRASE_WORDS =
   "is a `counterparts export --passphrase` copy. Reading one back isn't built yet; " +
-  "the file this command takes is a plain .sqlite (Counterparts Online's \"Download my memory\", or a store's counterparts.sqlite).";
+  "the file this command takes is a plain .sqlite (Counterparts Online's \"Download my memory\", or a copy made with counterparts backup).";
+
+const DAMAGED = "is damaged (a download cut short, most likely): download it again, then run this again.";
+
+/** What the read-only look found. */
+interface Look {
+  readonly check: string;
+  readonly stamp: string | null;
+  readonly hasMemories: boolean;
+  readonly hasBody: boolean;
+  readonly triggers: readonly string[];
+  readonly views: readonly string[];
+}
 
 export function inspectSource(file: string, storeDir: string, env: Record<string, string | undefined> = process.env): Source {
   const path = resolve(file);
@@ -108,23 +144,47 @@ export function inspectSource(file: string, storeDir: string, env: Record<string
     return { ok: false, why: `refused: ${path} is not a Counterparts memory (it isn't a SQLite database).` };
   }
   // A database copied without its write-ahead file is missing what that file
-  // still holds. A download never has one; a store copied by hand may. Asked
-  // before anything opens the file, since an open may fold or drop that file.
+  // still holds. A download never has one; a store copied by hand may.
   const wal = `${path}-wal`;
   if (existsSync(wal) && statSync(wal).size > 0) {
     return { ok: false, why: `refused: ${path} has a write-ahead file beside it (${basename(wal)}) holding changes not yet in the database. Copy that store with counterparts backup and import the copy.` };
   }
-  if (isPreRowsDatabase(path)) {
-    return { ok: false, why: `refused: ${path} is a memory from a Counterparts before 0.1.0, which this version can't read.` };
+  let look: Look;
+  try {
+    look = readImmutable(path, (ask) => {
+      const check = ask("PRAGMA quick_check").map((r) => String(Object.values(r)[0] ?? "")).join("; ");
+      const tables = new Set(ask("SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => String(r["name"])));
+      const stamp = tables.has("meta")
+        ? (ask("SELECT value FROM meta WHERE key = 'schemaVersion'")[0]?.["value"] as string | undefined) ?? null
+        : null;
+      const hasMemories = tables.has("memories");
+      const hasBody = hasMemories && ask("PRAGMA table_info(memories)").some((c) => c["name"] === "body");
+      const triggers = ask("SELECT name FROM sqlite_master WHERE type = 'trigger'").map((r) => String(r["name"]));
+      const views = ask("SELECT name FROM sqlite_master WHERE type = 'view'").map((r) => String(r["name"]));
+      return { check, stamp: stamp === null ? null : String(stamp), hasMemories, hasBody, triggers, views };
+    });
+  } catch {
+    return { ok: false, why: `refused: ${path} ${DAMAGED}` };
   }
-  const stamp = peekMeta(path, "schemaVersion");
-  const found = stamp === null ? Number.NaN : Number.parseInt(stamp, 10);
-  if (!Number.isFinite(found)) {
+  if (look.check !== "ok") return { ok: false, why: `refused: ${path} ${DAMAGED}` };
+  const found = look.stamp === null ? Number.NaN : Number.parseInt(look.stamp, 10);
+  if (!Number.isFinite(found) || !look.hasMemories) {
     return { ok: false, why: `refused: ${path} is a SQLite database but not a Counterparts memory (it has no memory format stamp).` };
   }
   if (found > SCHEMA_VERSION) return { ok: false, why: `refused: ${newerMemoryLine(String(found), String(SCHEMA_VERSION), env)} Nothing has changed.` };
+  if (!look.hasBody) {
+    return { ok: false, why: `refused: ${path} is a memory from a Counterparts before 0.1.0, which this version can't read.` };
+  }
   if (found < OLDEST_READABLE) {
     return { ok: false, why: `refused: ${path} is on memory format v${String(found)}, older than this version can upgrade (v${String(OLDEST_READABLE)} and up).` };
+  }
+  // Code that would run inside this memory: only what the schema itself makes.
+  const strange = [
+    ...look.triggers.filter((t) => !CREATED_TRIGGERS.includes(t)).map((t) => `trigger "${t}"`),
+    ...look.views.map((v) => `view "${v}"`),
+  ];
+  if (strange.length > 0) {
+    return { ok: false, why: `refused: ${path} carries ${strange.join(", ")}, which no Counterparts makes. It wasn't made by Counterparts as it stands; nothing has changed.` };
   }
   return { ok: true, path, found };
 }
@@ -132,6 +192,17 @@ export function inspectSource(file: string, storeDir: string, env: Record<string
 /** `"…"`, for a path printed to be pasted. */
 function q(path: string): string {
   return `"${path.replace(/(["\\$`])/g, "\\$1")}"`;
+}
+
+/** The port a dashboard's command line names, else the default. */
+function dashboardPort(command: string): number {
+  const m = /--port[= ](\d+)/.exec(command);
+  return m === null ? DASHBOARD_DEFAULT_PORT : Number.parseInt(m[1]!, 10);
+}
+
+/** Is `dir` a memory that was in use: a database and a word index beside it? */
+function wasInUse(dir: string): boolean {
+  return existsSync(join(dir, DATABASE_FILE)) && existsSync(join(dir, "cache"));
 }
 
 export async function importCommand(
@@ -145,8 +216,8 @@ export async function importCommand(
   const home = opts.home ?? homedir();
   const file = parsed.positional[0];
   if (file === undefined || parsed.positional.length > 1) {
-    io.err(`usage: ${BIN.cli} import <file.sqlite> [--dir <store>]`);
-    io.err("The file is Counterparts Online's \"Download my memory\" (or any store's counterparts.sqlite).");
+    io.err(`usage: ${BIN.cli} import <file.sqlite> [--yes] [--dir <store>]`);
+    io.err("The file is Counterparts Online's \"Download my memory\" (or a copy made with counterparts backup).");
     return EXIT.usage;
   }
 
@@ -192,31 +263,90 @@ export async function importCommand(
   io.out(`${BIN.cli} import — this file becomes the memory in use; the current one is set aside, not deleted.`);
   io.out(`Store: ${storeDir}`);
 
-  const held = (at: number, sayMaybe: boolean): number | null => {
-    const holders = readHolders({ storeDir, configPath, now: at, lister });
-    const refusing = holders.filter((h) => h.refuse);
-    const maybe = holders.filter((h) => !h.refuse);
-    // `rollback`'s words for what runs and may be on this store: its command
-    // line doesn't say which, so it is said, not refused.
-    if (sayMaybe && maybe.length > 0) {
-      io.out("  Running, and maybe on this store (its command line does not say which):");
-      for (const h of maybe) io.out(`    ${h.what} — ${h.detail}`);
-      io.out("  If one of them is on this store, stop it and run this again: it would keep the memory being set aside open.");
+  // `--dir` and the configuration the hooks read can name different stores:
+  // say which one sessions will open (review M3).
+  if (dirFlag !== undefined) {
+    const hooksConfig = named === undefined ? defaultConfigPath(home) : resolve(named.path);
+    for (const path of new Set([configPath, hooksConfig])) {
+      if (!existsSync(path)) continue;
+      const host = hostConfigFor(path);
+      const theirs = host.reason === "loaded" ? host.config.dataDir?.trim() : undefined;
+      if (theirs !== undefined && theirs.length > 0 && isAbsolute(theirs) && resolve(theirs) !== storeDir) {
+        io.out(`  Note: ${path} has the hooks open ${resolve(theirs)}, not this store. Sessions will keep using that one.`);
+      }
     }
-    if (refusing.length === 0) return null;
-    io.err("refused: this store is open in:");
-    for (const h of refusing) io.err(`  ${h.what} — ${h.detail}`);
-    io.err(
-      "Quit Claude Code and Claude Desktop, stop the dashboard (and wait for a background run to finish), then run this again. Nothing has changed.",
-    );
-    io.err(
-      `A session that crashed or whose terminal was closed counts for ${String(Math.round(OPEN_WINDOW_MS / 60_000))} minutes after its last hook.`,
-    );
+  }
+
+  // ── an import that stopped part way ──────────────────────────────────────
+  const marker = readImportMarker(storeDir);
+  if (marker !== null) {
+    io.err(`refused: an earlier import into ${storeDir} stopped part way (${importMarkerPath(storeDir)}).`);
+    if (marker === "unreadable") {
+      io.err("Its marker can't be read. Look beside the store for store.parked-<date>: that is the memory that was here.");
+    } else {
+      if (marker.original !== null) io.err(`  The memory that was here is at ${marker.original}${existsSync(marker.original) ? "" : " (not there now)"}.`);
+      if (existsSync(marker.staged)) io.err(`  ${marker.staged} is a plain copy of the file it was importing; it can be deleted.`);
+      if (marker.original !== null && existsSync(marker.original)) {
+        io.err(configPresent && dirFlag === undefined ? `  Put it back: ${BIN.cli} start-fresh --undo — or by hand:` : "  Put it back by hand:");
+        if (existsSync(storeDir)) io.err(guardedMove(storeDir, `${storeDir}.${IMPORTED_INFIX}-${marker.date}`));
+        io.err(guardedMove(marker.original, storeDir));
+        if (marker.originalSnapshots !== null && existsSync(marker.originalSnapshots)) {
+          const snaps = join(dirname(storeDir), "snapshots");
+          if (existsSync(snaps)) io.err(guardedMove(snaps, `${snaps}.${IMPORTED_INFIX}-${marker.date}`));
+          io.err(guardedMove(marker.originalSnapshots, snaps));
+        }
+      }
+    }
+    io.err(`Then remove ${importMarkerPath(storeDir)} and run this again. Nothing has changed.`);
     return EXIT.refused;
+  }
+
+  // ── what holds the store ─────────────────────────────────────────────────
+  const nothingIsOpen = parsed.flags["nothing-is-open"] === true;
+  const thisStoreId = storeId(storeDir);
+  const holdersRefusal = async (at: number, say: boolean): Promise<number | null> => {
+    const holders = readHolders({ storeDir, configPath, now: at, lister });
+    const refusing: Holder[] = holders.filter((h) => h.refuse);
+    const maybe: Holder[] = [];
+    // A dashboard whose command line doesn't say which store: ask it (review M1).
+    for (const h of holders.filter((x) => !x.refuse)) {
+      if (h.what === "a dashboard") {
+        const port = dashboardPort(h.detail);
+        let serves: string | null = null;
+        try {
+          serves = opts.dashboard?.storeAt !== undefined ? await opts.dashboard.storeAt(port) : await (await import("../dashboard/web/probe.js")).dashboardStoreAt(port);
+        } catch {
+          serves = null;
+        }
+        if (serves !== null && thisStoreId !== null && serves === thisStoreId) {
+          refusing.push({ ...h, detail: `${h.detail} (it serves this store on port ${String(port)})`, refuse: true });
+          continue;
+        }
+        if (serves !== null && thisStoreId !== null) continue; // it serves another store
+      }
+      maybe.push(h);
+    }
+    if (refusing.length > 0) {
+      io.err("refused: this store is open in:");
+      for (const h of refusing) io.err(`  ${h.what} — ${h.detail}`);
+      io.err("Quit Claude Code and Claude Desktop, stop the dashboard (and wait for a background run to finish), then run this again. Nothing has changed.");
+      io.err(`A session that crashed or whose terminal was closed counts for ${String(Math.round(OPEN_WINDOW_MS / 60_000))} minutes after its last hook.`);
+      return EXIT.refused;
+    }
+    if (maybe.length > 0 && !nothingIsOpen) {
+      io.err("refused: running, and maybe on this store (its command line doesn't say which):");
+      for (const h of maybe) io.err(`  ${h.what} — ${h.detail}`);
+      io.err("Stop them and run this again, or, if none of them is on this store, say so: --nothing-is-open. Nothing has changed.");
+      return EXIT.refused;
+    }
+    if (say && maybe.length > 0) io.out(`  Running, and said not to be on this store (--nothing-is-open): ${maybe.map((h) => h.what).join(", ")}.`);
+    return null;
   };
 
-  const first = held(now(), true);
-  if (first !== null) return first;
+  {
+    const stop = await holdersRefusal(now(), true);
+    if (stop !== null) return stop;
+  }
 
   const source = inspectSource(file, storeDir, env);
   if (!source.ok) {
@@ -224,137 +354,205 @@ export async function importCommand(
     return EXIT.refused;
   }
 
-  // The plan: `start-fresh`'s, so the guard ring, the dated names and the
-  // snapshots folder are decided by the one function that already decides them.
-  const at = now();
-  const plan = planStartFresh({
-    configPath,
-    configPresent: true,
-    dataDir: storeDir,
-    snapshotsConfigured,
-    now: at,
-    home,
-  });
+  // ── the plan: `start-fresh`'s ────────────────────────────────────────────
+  const makePlan = (): StartFreshPlan =>
+    planStartFresh({ configPath, configPresent: true, dataDir: storeDir, snapshotsConfigured, now: now(), home });
+  const plan = makePlan();
   if (plan.refusal !== null) {
     io.err(plan.refusal);
     io.err("Nothing has changed.");
     return EXIT.refused;
   }
+  if (plan.shape === "resume") {
+    // The store folder is gone and parked ones sit beside it: something stopped
+    // between its renames. Not this command's to guess at.
+    io.err(`refused: ${storeDir} is missing, and parked stores sit beside it — an earlier start-fresh or import stopped part way:`);
+    for (const p of plan.alreadyParked) io.err(`  ${p}`);
+    if (plan.alreadyParked.length === 1) {
+      io.err("Put it back first:");
+      io.err(guardedMove(plan.alreadyParked[0]!, storeDir));
+    }
+    io.err("Nothing has changed.");
+    return EXIT.refused;
+  }
+  for (const stray of plan.strayTempStores) {
+    io.out(`  Beside the store: ${stray}, left by a run that stopped part way. If it holds only counterparts.sqlite, it is a plain copy and can be deleted.`);
+  }
 
-  // ── stage the copy ─────────────────────────────────────────────────────────
+  // Where the upgrade's copy will live. A store folder outside the usual
+  // layout, with no snapshots.dir, has nowhere of its own (review M2).
+  const finalSnapshots =
+    snapshotsConfigured !== undefined && snapshotsConfigured.trim().length > 0 ? resolve(snapshotsConfigured) : defaultSnapshotsDir(storeDir);
+  if (source.found < SCHEMA_VERSION && finalSnapshots === null) {
+    io.err(
+      `refused: this file is on memory format v${String(source.found)} and is upgraded as it comes in, after a copy — but ${storeDir} isn't named "store" ` +
+        `and no snapshots.dir is set, so the copy has nowhere of its own. Name snapshots.dir in ${configPath}, then run this again. Nothing has changed.`,
+    );
+    return EXIT.refused;
+  }
+
+  // ── the yes ──────────────────────────────────────────────────────────────
+  const settingAside = plan.parks.some((s) => s.label === "store");
+  if (parsed.flags["yes"] !== true) {
+    if (!isInteractive(io, env)) {
+      io.err("refused: this isn't an interactive console and nothing was confirmed. Pass --yes. Nothing has changed.");
+      return EXIT.refused;
+    }
+    const line = settingAside
+      ? `This sets your current memory aside (start-fresh --undo brings it back) and uses ${source.path}. Type yes: `
+      : `This puts ${source.path} in place as your memory. Type yes: `;
+    const said = await typed(io, "yes", line);
+    if (said !== "typed") {
+      io.out("Stopped. Nothing has changed.");
+      return said === "cancelled" ? EXIT.ok : EXIT.refused;
+    }
+  }
+
+  // Made again after the person answered: the ground may have moved.
+  const final = makePlan();
+  if (final.refusal !== null || JSON.stringify(final.parks) !== JSON.stringify(plan.parks)) {
+    io.err(`refused: the folders beside the store changed while this waited${final.refusal === null ? "" : ` (${final.refusal})`}. Run it again. Nothing has changed.`);
+    return EXIT.refused;
+  }
+  {
+    const stop = await holdersRefusal(now(), false);
+    if (stop !== null) return stop;
+  }
+  const asideStore = final.parks.find((s) => s.label === "store")?.to ?? null;
+  const asideSnaps = final.parks.find((s) => s.label === "snapshots")?.to ?? null;
+
+  // ── stage the copy and open it THERE ─────────────────────────────────────
   const parent = dirname(storeDir);
   mkdirSync(parent, { recursive: true, mode: 0o700 });
-  // `store.new-<pid>`, `start-fresh`'s staging name; never one that is there.
   let staged = join(parent, `${basename(storeDir)}.new-${String(process.pid)}`);
-  for (let n = 2; existsSync(staged); n += 1) staged = join(parent, `${basename(storeDir)}.new-${String(process.pid)}-${String(n)}`);
-  mkdirSync(staged, { mode: 0o700 });
+  for (let n = 2; existsSync(staged) || existsSync(`${staged}.snapshots`); n += 1) staged = join(parent, `${basename(storeDir)}.new-${String(process.pid)}-${String(n)}`);
+  const stagedSnaps = `${staged}.snapshots`;
+  const dropStaged = (): void => {
+    rmSync(staged, { recursive: true, force: true });
+    rmSync(stagedSnaps, { recursive: true, force: true });
+  };
+  let memories: number;
+  let recorded: string | null = null;
   try {
+    mkdirSync(staged, { mode: 0o700 });
     copyFileSync(source.path, join(staged, DATABASE_FILE));
     // A copy keeps the download's own mode (often 644); a memory is private.
     chmodSync(join(staged, DATABASE_FILE), 0o600);
     chmodSync(staged, 0o700);
-  } catch (err) {
-    rmSync(staged, { recursive: true, force: true });
-    io.err(`refused: could not copy ${source.path} beside the store (${String((err as Error).message ?? err)}). Nothing has changed.`);
-    return EXIT.failed;
-  }
-
-  // ── the swap ───────────────────────────────────────────────────────────────
-  const again = held(now(), false);
-  if (again !== null) {
-    rmSync(staged, { recursive: true, force: true });
-    return again;
-  }
-  const outcome = park(plan.parks);
-  if (outcome.failed !== null) {
-    rmSync(staged, { recursive: true, force: true });
-    io.err(`stopped: could not move ${outcome.failed.from} aside (${outcome.error ?? "?"}).`);
-    for (const step of [...outcome.done].reverse()) {
-      try {
-        renameSync(step.to, step.from);
-      } catch {
-        io.err(`  ${step.label} is at ${step.to}; put it back with:`);
-        io.err(guardedMove(step.to, step.from));
-      }
-    }
-    return EXIT.failed;
-  }
-  // An empty store folder (or none) was not parked: an empty one goes, so the rename can land.
-  try {
-    if (existsSync(storeDir) && readdirSync(storeDir).length === 0) rmdirSync(storeDir);
-  } catch {
-    /* the rename below says what went wrong */
-  }
-  try {
-    renameSync(staged, storeDir);
-  } catch (err) {
-    rmSync(staged, { recursive: true, force: true });
-    for (const step of [...outcome.done].reverse()) {
-      try {
-        renameSync(step.to, step.from);
-      } catch {
-        io.err(`  ${step.label} is at ${step.to}; put it back with:`);
-        io.err(guardedMove(step.to, step.from));
-      }
-    }
-    io.err(`stopped: could not put the file in place (${String((err as Error).message ?? err)}). The old store is back where it was.`);
-    return EXIT.failed;
-  }
-  const asideStore = outcome.done.find((s) => s.label === "store")?.to ?? null;
-  const asideSnaps = outcome.done.find((s) => s.label === "snapshots")?.to ?? null;
-
-  // ── open it as a session would, and build the word index ─────────────────
-  const snapshotsDir =
-    snapshotsConfigured !== undefined && snapshotsConfigured.trim().length > 0
-      ? resolve(snapshotsConfigured)
-      : (defaultSnapshotsDir(storeDir) ?? join(parent, "snapshots"));
-  let memories: number;
-  try {
-    const timeZone = zoneBeside(storeDir);
-    const store = Store.open({ dir: storeDir, snapshotsDir, ...(timeZone === undefined ? {} : { timeZone }) });
+    const timeZone = zoneBeside(staged);
+    const store = Store.open({ dir: staged, snapshotsDir: stagedSnaps, ...(timeZone === undefined ? {} : { timeZone }) });
     try {
       // `verify --rebuild --keep-vectors`: the download carries no cache, so
       // this builds the word index whole; vectors come at the first session.
       store.rebuildCache({ keepVectors: true });
       memories = store.countMemories({ type: "memory", archived: false });
+      store.setMeta(STORE_IMPORTED_KEY, final.date);
       // Which store this one replaced, as `start-fresh` records it, so
-      // `start-fresh --undo` is a one-command way back. Overwrites any record
-      // the file carried in from wherever it was before.
-      if (asideStore !== null) store.setMeta(STORE_PREVIOUS_PARKED_KEY, asideStore);
+      // `start-fresh --undo` is the way back — only a memory that was in use;
+      // and always set or cleared, never a record the file carried in.
+      recorded = asideStore !== null && storeDir !== null && wasInUse(storeDir) ? asideStore : null;
+      store.updateMeta(STORE_PREVIOUS_PARKED_KEY, () => recorded);
     } finally {
       store.close();
     }
   } catch (err) {
-    // A FILE THAT WOULD NOT OPEN (a download cut short, most likely) must not
-    // leave the person on it: the copy goes, and the memory that was here
-    // comes back. The copy is ours; the downloaded file is untouched.
-    io.err(`stopped: the file would not open as a memory (${describeDirRefusal(err, storeDir)}).`);
+    dropStaged();
+    io.err(`refused: ${source.path} would not open as a memory (${String((err as Error).message ?? err)}). Download it again and retry. Nothing has changed.`);
+    return EXIT.failed;
+  }
+
+  // ── the marker, then the swap ────────────────────────────────────────────
+  const markerPath = importMarkerPath(storeDir);
+  writeFileSync(
+    markerPath,
+    `${JSON.stringify({ original: asideStore, originalSnapshots: asideSnaps, staged, at: now(), date: final.date })}\n`,
+    { mode: 0o600 },
+  );
+  const failedSnaps = `${finalSnapshots ?? join(parent, "snapshots")}.new-failed-import-${String(process.pid)}`;
+  const putBack = (done: readonly ParkStep[], placed: boolean, snapsPlaced: boolean): boolean => {
+    let ok = true;
     try {
-      renameSync(storeDir, staged);
-      rmSync(staged, { recursive: true, force: true });
+      if (placed) renameSync(storeDir, staged);
+      if (snapsPlaced && finalSnapshots !== null && existsSync(finalSnapshots)) renameSync(finalSnapshots, failedSnaps);
     } catch {
-      io.err(`  The copy is still at ${storeDir}; move it away before putting the old memory back.`);
+      ok = false;
+      io.err(`  The imported copy is at ${storeDir}; move it away before putting the old memory back.`);
     }
-    let back = true;
-    for (const step of [...outcome.done].reverse()) {
+    for (const step of [...done].reverse()) {
       try {
         renameSync(step.to, step.from);
       } catch {
-        back = false;
+        ok = false;
         io.err(`  ${step.label} is at ${step.to}; put it back with:`);
         io.err(guardedMove(step.to, step.from));
       }
     }
-    if (back) io.err("The memory that was here is back where it was. Download the file again and retry.");
+    if (ok) {
+      dropStaged();
+      rmSync(failedSnaps, { recursive: true, force: true });
+      rmSync(markerPath, { force: true });
+    }
+    return ok;
+  };
+
+  const outcome = park(final.parks);
+  if (outcome.failed !== null) {
+    io.err(`stopped: could not move ${outcome.failed.from} aside (${outcome.error ?? "?"}).`);
+    if (putBack(outcome.done, false, false)) io.err("Everything is back where it was.");
     return EXIT.failed;
   }
+  try {
+    // An empty store folder was not parked: it goes, so the rename can land.
+    opts.importFault?.("parked");
+    if (existsSync(storeDir) && readdirSync(storeDir).length === 0) rmdirSync(storeDir);
+    renameSync(staged, storeDir);
+  } catch (err) {
+    io.err(`stopped: could not put the file in place (${String((err as Error).message ?? err)}).`);
+    if (putBack(outcome.done, false, false)) io.err("Everything is back where it was.");
+    return EXIT.failed;
+  }
+  let snapsPlaced = false;
+  const movedIn: string[] = [];
+  try {
+    if (existsSync(stagedSnaps) && finalSnapshots !== null) {
+      if (!existsSync(finalSnapshots)) {
+        renameSync(stagedSnaps, finalSnapshots);
+        snapsPlaced = true;
+      } else {
+        // A snapshots folder that stayed (configured elsewhere, or left): the
+        // copy goes in beside what is there, by name, never over one.
+        for (const entry of readdirSync(stagedSnaps)) {
+          if (existsSync(join(finalSnapshots, entry))) throw new Error(`${entry} is already there`);
+          renameSync(join(stagedSnaps, entry), join(finalSnapshots, entry));
+          movedIn.push(entry);
+        }
+        rmdirSync(stagedSnaps);
+      }
+    }
+    opts.importFault?.("placed");
+  } catch (err) {
+    io.err(`stopped: could not put the upgrade's copy in ${String(finalSnapshots)} (${String((err as Error).message ?? err)}).`);
+    // What went into a folder that was already there comes back out of it.
+    for (const entry of movedIn) {
+      try {
+        mkdirSync(stagedSnaps, { recursive: true, mode: 0o700 });
+        renameSync(join(finalSnapshots!, entry), join(stagedSnaps, entry));
+      } catch {
+        io.err(`  ${join(finalSnapshots!, entry)} is the imported file's pre-upgrade copy, not the old memory's; it can be deleted.`);
+      }
+    }
+    if (putBack(outcome.done, true, snapsPlaced)) io.err("Everything is back where it was.");
+    return EXIT.failed;
+  }
+  rmSync(markerPath, { force: true });
 
   io.out("");
   io.out(`Done: ${String(memories)} ${memories === 1 ? "memory" : "memories"} in place, word index built${source.found < SCHEMA_VERSION ? `, upgraded from memory format v${String(source.found)}` : ""}.`);
   if (asideStore !== null) io.out(`The memory that was here is set aside, whole: ${asideStore}`);
+  if (asideStore !== null && recorded === null) io.out("  (It held no memory in use — no word index beside its database — so it isn't recorded as the one to go back to.)");
   if (asideSnaps !== null) io.out(`Its backups went with it: ${asideSnaps}`);
-  if (plan.snapshotsLeft !== null || plan.snapshotsElsewhere !== null) {
-    io.out(`Backups in ${plan.snapshotsElsewhere ?? plan.snapshotsDir ?? "the snapshots folder"} were left where they are; the ones from before today belong to the memory set aside.`);
+  if (final.snapshotsLeft !== null || final.snapshotsElsewhere !== null) {
+    io.out(`Backups in ${final.snapshotsElsewhere ?? final.snapshotsDir ?? "the snapshots folder"} were left where they are; the ones from before today belong to the memory set aside.`);
   }
   io.out(`The file you imported is still at ${source.path}. It isn't encrypted: delete it once you're happy.`);
   io.out("");
@@ -369,25 +567,19 @@ export async function importCommand(
     io.out("");
     // `start-fresh --undo` reads the configuration, never `--dir`: offered
     // only when the store is the one the configuration names.
-    if (dirFlag === undefined && configPresent) {
+    const undoWorks = dirFlag === undefined && configPresent && recorded !== null;
+    if (undoWorks) {
       io.out(`To go back to the memory that was here: quit Claude Code and Claude Desktop, then run: ${BIN.cli} start-fresh --undo`);
-      io.out("(It sets this one aside and puts the old one back, nothing deleted.) Or by hand:");
+      io.out(`(It sets this one aside as ${basename(storeDir)}.${IMPORTED_INFIX}-<date> and puts the old one back, backups too, nothing deleted.) Or by hand:`);
+    } else {
+      io.out("To go back to the memory that was here: quit Claude Code and Claude Desktop, then:");
     }
-    io.out(wayBack(storeDir, asideStore, asideSnaps, plan.snapshotsDir, plan.date, dirFlag === undefined && configPresent));
+    io.out(guardedMove(storeDir, `${storeDir}.${IMPORTED_INFIX}-${final.date}`));
+    io.out(guardedMove(asideStore, storeDir));
+    if (finalSnapshots !== null && (asideSnaps !== null || snapsPlaced)) {
+      if (snapsPlaced || existsSync(finalSnapshots)) io.out(guardedMove(finalSnapshots, `${finalSnapshots}.${IMPORTED_INFIX}-${final.date}`));
+      if (asideSnaps !== null) io.out(guardedMove(asideSnaps, finalSnapshots));
+    }
   }
   return EXIT.ok;
 }
-
-/** The way back, as lines to paste: the imported store aside, the old one back. */
-function wayBack(storeDir: string, asideStore: string, asideSnaps: string | null, snapshotsDir: string | null, date: string, saidAbove: boolean): string {
-  const out = saidAbove ? [] : ["To go back to the memory that was here: quit Claude Code and Claude Desktop, then:"];
-
-  out.push(guardedMove(storeDir, parkedPath(storeDir, PARKED_INFIX, date)));
-  out.push(guardedMove(asideStore, storeDir));
-  if (asideSnaps !== null && snapshotsDir !== null) {
-    out.push(guardedMove(snapshotsDir, parkedPath(snapshotsDir, PARKED_INFIX, date)));
-    out.push(guardedMove(asideSnaps, snapshotsDir));
-  }
-  return out.join("\n");
-}
-

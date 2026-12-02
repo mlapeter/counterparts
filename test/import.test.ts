@@ -18,11 +18,15 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { exportStore } from "../src/adapters/cli/export.js";
+import { run } from "../src/adapters/cli/index.js";
+import type { Io } from "../src/adapters/cli/index.js";
+import type { RunOptions } from "../src/adapters/cli/commands-shared.js";
+import { storeId } from "../src/adapters/store-id.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
@@ -91,6 +95,11 @@ function spawnCli(args: string[], home: string): { status: number | null; stdout
   return { status: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
 }
 
+/** `counterparts import`, as a script runs it: `--yes`, and nothing else is open. */
+function imp(args: string[]): { status: number | null; out: string; err: string } {
+  return cli(["import", ...args, "--yes", "--nothing-is-open"]);
+}
+
 /** A local install's layout: `<base>/store` with a memory in it, `<base>/snapshots`, the configuration beside. */
 function localInstall(): { base: string; store: string } {
   const base = join(root, "local");
@@ -123,7 +132,7 @@ describe("counterparts import", () => {
     const { base, store } = localInstall();
     const downloaded = readFileSync(ex.file);
 
-    const r = cli(["import", ex.file, "--dir", store]);
+    const r = imp([ex.file, "--dir", store]);
     expect(r.status).toBe(0);
     // The dated name is today's; find it rather than assume the clock.
     const parked = readdirSync(base).filter((n) => n.startsWith("store.parked-"));
@@ -162,7 +171,7 @@ describe("counterparts import", () => {
     const ex = await hostedDownload();
     const { base, store } = localInstall();
     const config = join(base, "claude-code.json");
-    const r = cli(["import", ex.file, "--config", config]);
+    const r = imp([ex.file, "--config", config]);
     expect(r.status).toBe(0);
     expect(r.out).toContain(`Store: ${store}`);
     expect(r.out).toContain("run: counterparts start-fresh --undo");
@@ -173,11 +182,13 @@ describe("counterparts import", () => {
     const undo = cli(["start-fresh", "--undo", "--config", config, "--yes", "--nothing-is-open"]);
     expect(undo.status).toBe(0);
     expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
-    expect(readdirSync(base).some((n) => n.startsWith("store.blank-"))).toBe(true);
+    expect(readdirSync(base).some((n) => n.startsWith("store.imported-"))).toBe(true);
+    expect(undo.out).toContain("The imported memory is set aside as");
+    expect(readFileSync(join(base, "snapshots", "marker.txt"), "utf8")).toContain("old memory's backups");
 
     // A configuration whose dataDir isn't absolute is refused, never resolved against this shell.
     writeFileSync(config, JSON.stringify({ dataDir: "~/.counterparts/store" }), "utf8");
-    const rel = cli(["import", ex.file, "--config", config]);
+    const rel = imp([ex.file, "--config", config]);
     expect(rel.status).toBe(2);
     expect(rel.err).toContain("not an absolute path");
     expect(existsSync(join(root, "~"))).toBe(false);
@@ -193,10 +204,10 @@ describe("counterparts import", () => {
     writeFileSync(join(root, "not-a-folder"), "x");
     writeFileSync(join(base, "claude-code.json"), JSON.stringify({ dataDir: store, snapshots: { dir: join(root, "not-a-folder") } }), "utf8");
     const before = readdirSync(base).sort();
-    const r = cli(["import", older, "--dir", store]);
+    const r = imp([older, "--dir", store]);
     expect(r.status).toBe(3);
-    expect(r.err).toContain("stopped: the file would not open as a memory");
-    expect(r.err).toContain("The memory that was here is back where it was.");
+    expect(r.err).toContain("stopped: could not put the upgrade's copy");
+    expect(r.err).toContain("Everything is back where it was.");
     expect(readdirSync(base).sort()).toEqual(before);
     expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
   }, 60_000);
@@ -204,7 +215,7 @@ describe("counterparts import", () => {
   test("no store yet: the file lands where named, nothing is set aside, and the next step is install", async () => {
     const ex = await hostedDownload();
     const store = join(root, "fresh", "store");
-    const r = cli(["import", ex.file, "--dir", store]);
+    const r = imp([ex.file, "--dir", store]);
     expect(r.status).toBe(0);
     expect(r.out).not.toContain("set aside, whole");
     expect(r.out).toContain("Run: counterparts install --dir");
@@ -222,7 +233,7 @@ describe("counterparts import", () => {
       JSON.stringify({ sessionId: "sess-live", scope: "/work/here", startedAt: now, lastBoundaryAt: now, endedAt: null }),
     );
     const before = readdirSync(base).sort();
-    const r = cli(["import", ex.file, "--dir", store]);
+    const r = imp([ex.file, "--dir", store]);
     expect(r.status).toBe(2);
     expect(r.err).toContain("refused: this store is open in:");
     expect(r.err).toContain("session sess-live");
@@ -239,7 +250,7 @@ describe("counterparts import", () => {
     stamp(ahead, String(SCHEMA_VERSION + 1));
     const before = readdirSync(base).sort();
 
-    const r = cli(["import", ahead, "--dir", store]);
+    const r = imp([ahead, "--dir", store]);
     expect(r.status).toBe(2);
     expect(r.err).toContain("this memory was written by a newer version of Counterparts");
     expect(r.err).toContain("counterparts@latest");
@@ -264,7 +275,7 @@ describe("counterparts import", () => {
     copyFileSync(ex.file, older);
     stamp(older, String(SCHEMA_VERSION - 1));
     const store = join(root, "o", "store");
-    const r = cli(["import", older, "--dir", store]);
+    const r = imp([older, "--dir", store]);
     expect(r.status).toBe(0);
     expect(r.out).toContain(`upgraded from memory format v${String(SCHEMA_VERSION - 1)}`);
     const db = new Database(join(store, "counterparts.sqlite"), { readonly: true });
@@ -280,15 +291,277 @@ describe("counterparts import", () => {
     const { store } = localInstall();
     const cpx = join(root, "counterparts-export.cpx");
     writeFileSync(cpx, "CPX1 not sqlite");
-    expect(cli(["import", cpx, "--dir", store]).err).toContain("counterparts export --passphrase");
+    expect(imp([cpx, "--dir", store]).err).toContain("counterparts export --passphrase");
     const text = join(root, "notes.sqlite");
     writeFileSync(text, "hello");
-    expect(cli(["import", text, "--dir", store]).err).toContain("not a Counterparts memory");
-    expect(cli(["import", join(store, "counterparts.sqlite"), "--dir", store]).err).toContain("inside the store it would replace");
+    expect(imp([text, "--dir", store]).err).toContain("not a Counterparts memory");
+    expect(imp([join(store, "counterparts.sqlite"), "--dir", store]).err).toContain("inside the store it would replace");
     // A store's database copied without its non-empty write-ahead file.
     const loose = join(root, "loose.sqlite");
     copyFileSync(join(store, "counterparts.sqlite"), loose);
     writeFileSync(`${loose}-wal`, "uncheckpointed");
-    expect(cli(["import", loose, "--dir", store]).err).toContain("write-ahead file beside it");
+    expect(imp([loose, "--dir", store]).err).toContain("write-ahead file beside it");
+  }, 60_000);
+});
+
+/** A console in this process, with the seams a child can't take. */
+function inProcess(answers: string[] | null = null): { io: Io; out: string[]; err: string[]; asked: string[] } {
+  const out: string[] = [];
+  const err: string[] = [];
+  const asked: string[] = [];
+  const io: Io = {
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    ...(answers === null
+      ? {}
+      : {
+          tty: { stdin: true, stdout: true },
+          prompt: async (q: string): Promise<string> => {
+            asked.push(q);
+            return answers.shift() ?? "";
+          },
+        }),
+  };
+  return { io, out, err, asked };
+}
+
+function runImport(args: string[], c: { io: Io }, more: Partial<RunOptions> = {}): Promise<number> {
+  return run(["import", ...args], {
+    io: c.io,
+    env: { COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", COUNTERPARTS_UPDATE_CHECK: "off" },
+    home: join(root, "home"),
+    processes: () => ({ looked: true, processes: [] }),
+    dashboard: { storeAt: async () => null } as unknown as RunOptions["dashboard"],
+    ...more,
+  });
+}
+
+/** Every file under `dir`, relative, sorted. */
+function tree(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string, rel: string): void => {
+    for (const n of readdirSync(d).sort()) {
+      const p = join(d, n);
+      if (statSync(p).isDirectory()) walk(p, `${rel}${n}/`);
+      else out.push(`${rel}${n}`);
+    }
+  };
+  walk(dir, "");
+  return out;
+}
+
+describe("counterparts import, after review", () => {
+  test("a terminal asks for a typed yes; a script without --yes is refused; nothing moves on either no", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const before = readdirSync(base).sort();
+
+    const piped = cli(["import", ex.file, "--dir", store, "--nothing-is-open"]);
+    expect(piped.status).toBe(2);
+    expect(piped.err).toContain("Pass --yes");
+
+    const no = inProcess(["no"]);
+    expect(await runImport([ex.file, "--dir", store], no)).toBe(2);
+    expect(no.asked[0]).toBe(`This sets your current memory aside (start-fresh --undo brings it back) and uses ${ex.file}. Type yes: `);
+    expect(readdirSync(base).sort()).toEqual(before);
+
+    const yes = inProcess(["yes"]);
+    expect(await runImport([ex.file, "--dir", store], yes)).toBe(0);
+    expect(readdirSync(base).some((n) => n.startsWith("store.parked-"))).toBe(true);
+  }, 60_000);
+
+  test("a damaged download — pages flipped, or cut short — is named damaged, and nothing moves", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const before = readdirSync(base).sort();
+    const bytes = readFileSync(ex.file);
+
+    const flipped = join(root, "flipped.sqlite");
+    const f = Buffer.from(bytes);
+    for (let i = 4096 * 2; i < Math.min(f.length, 4096 * 6); i += 1) f[i] = f[i]! ^ 0xa5;
+    writeFileSync(flipped, f);
+    const r1 = imp([flipped, "--dir", store]);
+    expect(r1.status).toBe(2);
+    expect(r1.err).toContain("is damaged");
+    expect(r1.err).toContain("download it again");
+
+    const cut = join(root, "cut.sqlite");
+    writeFileSync(cut, bytes.subarray(0, Math.floor(bytes.length / 2)));
+    const r2 = imp([cut, "--dir", store]);
+    expect(r2.status).toBe(2);
+    expect(r2.err).toContain("is damaged");
+    expect(r2.err).not.toContain("not a Counterparts memory");
+
+    expect(readdirSync(base).sort()).toEqual(before);
+    // Read immutable: nothing written beside either file.
+    expect(readdirSync(root).filter((n) => /^(flipped|cut)\.sqlite-/.test(n))).toEqual([]);
+  }, 60_000);
+
+  test("a trigger or view the schema doesn't make is refused", async () => {
+    const ex = await hostedDownload();
+    const { store } = localInstall();
+    const odd = join(root, "odd.sqlite");
+    copyFileSync(ex.file, odd);
+    const db = new Database(odd);
+    db.run("CREATE TRIGGER sneaky AFTER INSERT ON meta BEGIN DELETE FROM meta; END");
+    db.close();
+    const r = imp([odd, "--dir", store]);
+    expect(r.status).toBe(2);
+    expect(r.err).toContain('trigger "sneaky"');
+  }, 60_000);
+
+  test("an older file in the usual layout: its upgrade copy stays with it — start-fresh --undo takes it aside, and rollback on the old memory doesn't see it", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const config = join(base, "claude-code.json");
+    const older = join(root, "older.sqlite");
+    copyFileSync(ex.file, older);
+    stamp(older, String(SCHEMA_VERSION - 1));
+
+    const r = imp([older, "--config", config]);
+    expect(r.status).toBe(0);
+    // The old memory's backups went aside with it; the new snapshots folder holds only the import's copy.
+    const parkedSnaps = readdirSync(base).find((n) => n.startsWith("snapshots.parked-"))!;
+    expect(readdirSync(join(base, parkedSnaps))).toContain("marker.txt");
+    expect(readdirSync(join(base, "snapshots")).some((n) => n.includes("pre-migration"))).toBe(true);
+    expect(readdirSync(join(base, "snapshots"))).not.toContain("marker.txt");
+    expect(readdirSync(base).some((n) => n.includes(".new-"))).toBe(false);
+
+    const undo = cli(["start-fresh", "--undo", "--config", config, "--yes", "--nothing-is-open"]);
+    expect(undo.status).toBe(0);
+    expect(readdirSync(join(base, "snapshots"))).toEqual(["marker.txt"]);
+    const importedSnaps = readdirSync(base).find((n) => n.startsWith("snapshots.imported-"))!;
+    expect(readdirSync(join(base, importedSnaps)).some((n) => n.includes("pre-migration"))).toBe(true);
+    expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
+    const rb = cli(["rollback", "--config", config, "--dry-run"]);
+    expect(`${rb.out}\n${rb.err}`).not.toContain("pre-migration");
+  }, 60_000);
+
+  test("an older file, the usual layout, a failure after each rename: everything back, the snapshots folder as it was", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const older = join(root, "older.sqlite");
+    copyFileSync(ex.file, older);
+    stamp(older, String(SCHEMA_VERSION - 1));
+    const before = tree(base);
+    for (const step of ["parked", "placed"] as const) {
+      const c = inProcess();
+      const code = await runImport([older, "--dir", store, "--yes"], c, {
+        importFault: (at) => {
+          if (at === step) throw new Error(`fault at ${at}`);
+        },
+      });
+      expect(code, step).toBe(3);
+      expect(c.err.join("\n"), step).toContain("Everything is back where it was.");
+      expect(tree(base), step).toEqual(before);
+    }
+    expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
+  }, 60_000);
+
+  test("killed after the parks: a rerun refuses and names where the memory is; start-fresh --undo puts it back", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const config = join(base, "claude-code.json");
+    // The ground a kill leaves between the parks and the rename.
+    const original = join(base, "store.parked-2026-12-02");
+    renameSync(store, original);
+    renameSync(join(base, "snapshots"), join(base, "snapshots.parked-2026-12-02"));
+    const staged = join(base, "store.new-99999");
+    mkdirSync(staged);
+    copyFileSync(ex.file, join(staged, "counterparts.sqlite"));
+    writeFileSync(`${store}.imported-in-progress.json`, JSON.stringify({ original, originalSnapshots: join(base, "snapshots.parked-2026-12-02"), staged, at: Date.now() }));
+
+    const again = imp([ex.file, "--config", config]);
+    expect(again.status).toBe(2);
+    expect(again.err).toContain("stopped part way");
+    expect(again.err).toContain(`The memory that was here is at ${original}`);
+    expect(again.err).toContain(`${staged} is a plain copy`);
+    expect(existsSync(store)).toBe(false);
+
+    const undo = cli(["start-fresh", "--undo", "--config", config, "--yes", "--nothing-is-open"]);
+    expect(undo.status).toBe(0);
+    expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
+    expect(readdirSync(join(base, "snapshots"))).toEqual(["marker.txt"]);
+    expect(existsSync(`${store}.imported-in-progress.json`)).toBe(false);
+  }, 60_000);
+
+  test("killed after the rename: a rerun refuses; start-fresh --undo sets the import aside as imported and clears the marker", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const config = join(base, "claude-code.json");
+    expect(imp([ex.file, "--config", config]).status).toBe(0);
+    const original = join(base, readdirSync(base).find((n) => n.startsWith("store.parked-"))!);
+    // A kill before the marker went: the marker still there.
+    writeFileSync(`${store}.imported-in-progress.json`, JSON.stringify({ original, originalSnapshots: null, staged: join(base, "store.new-1"), at: Date.now() }));
+    const again = imp([ex.file, "--config", config]);
+    expect(again.status).toBe(2);
+    expect(again.err).toContain(`The memory that was here is at ${original}`);
+
+    const undo = cli(["start-fresh", "--undo", "--config", config, "--yes", "--nothing-is-open"]);
+    expect(undo.status).toBe(0);
+    expect(readdirSync(base).some((n) => n.startsWith("store.imported-"))).toBe(true);
+    expect(existsSync(`${store}.imported-in-progress.json`)).toBe(false);
+    expect(cli(["ask", "red bicycle garage", "--dir", store]).out).toContain("red bicycle");
+  }, 60_000);
+
+  test("a dashboard that may be on the store refuses unless --nothing-is-open; one that serves this store refuses outright", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const before = readdirSync(base).sort();
+    const processes = () => ({ looked: true, processes: [{ pid: 4321, what: "a dashboard", command: "counterparts dashboard --port 4800" }] });
+
+    const maybe = inProcess();
+    expect(await runImport([ex.file, "--dir", store, "--yes"], maybe, { processes })).toBe(2);
+    expect(maybe.err.join("\n")).toContain("--nothing-is-open");
+
+    const ours = storeId(store, { mint: true })!;
+    const asked: number[] = [];
+    const serving = inProcess();
+    const dashboard = { storeAt: async (port: number) => (asked.push(port), ours) } as unknown as RunOptions["dashboard"];
+    expect(await runImport([ex.file, "--dir", store, "--yes", "--nothing-is-open"], serving, { processes, dashboard })).toBe(2);
+    expect(asked).toContain(4800);
+    expect(serving.err.join("\n")).toContain("it serves this store on port 4800");
+    expect(readdirSync(base).sort()).toEqual(before);
+
+    const elsewhere = inProcess();
+    const other = { storeAt: async () => "st_0000000000000000" } as unknown as RunOptions["dashboard"];
+    expect(await runImport([ex.file, "--dir", store, "--yes"], elsewhere, { processes, dashboard: other })).toBe(0);
+  }, 60_000);
+
+  test("an older file into a folder not named store with no snapshots.dir is refused up front", async () => {
+    const ex = await hostedDownload();
+    const older = join(root, "older.sqlite");
+    copyFileSync(ex.file, older);
+    stamp(older, String(SCHEMA_VERSION - 1));
+    const mem = join(root, "elsewhere", "mem");
+    const r = imp([older, "--dir", mem]);
+    expect(r.status).toBe(2);
+    expect(r.err).toContain("snapshots.dir");
+    expect(existsSync(join(root, "elsewhere"))).toBe(false);
+  }, 60_000);
+
+  test("--dir beside a configuration naming another store says which one the hooks open", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    const other = join(root, "other", "store");
+    const r = imp([ex.file, "--dir", other, "--config", join(base, "claude-code.json")]);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain(`has the hooks open ${store}, not this store`);
+  }, 60_000);
+
+  test("a store set aside with no word index isn't recorded as the memory to go back to", async () => {
+    const ex = await hostedDownload();
+    const { base, store } = localInstall();
+    rmSync(join(store, "cache"), { recursive: true, force: true });
+    const r = imp([ex.file, "--config", join(base, "claude-code.json")]);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain("isn't recorded as the one to go back to");
+    expect(r.out).not.toContain("run: counterparts start-fresh --undo");
+    const db = new Database(join(store, "counterparts.sqlite"), { readonly: true });
+    try {
+      expect(db.query("SELECT value FROM meta WHERE key = 'store.previous.parked'").get()).toBeNull();
+    } finally {
+      db.close();
+    }
   }, 60_000);
 });

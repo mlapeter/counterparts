@@ -564,7 +564,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   ],
   backup: ["out"],
   // `--dir` names the store; without it the configuration's `dataDir`, as for `rollback`.
-  import: ["config"],
+  import: ["config", "yes", "nothing-is-open"],
   // `strike-by-content-across-scopes` is the one chase this console refuses by
   // default: a row whose provenance recorded no scope (every migrated row) can
   // only be chased in the buffer by matching its body, and matching a body
@@ -666,7 +666,7 @@ export const COMMAND_BLURB: Record<Command, string> = {
   export:
     "A portable copy of the store. --passphrase encrypts it; --plaintext says on purpose that it is not encrypted. With neither, it refuses.",
   import:
-    "Take in a memory file — Counterparts Online's \"Download my memory\", or any store's counterparts.sqlite — as the memory this install uses. It replaces, it doesn't merge: the store in use (and its backups folder) is set aside beside itself under a dated name, never deleted, and the way back is printed. A file from an older Counterparts is upgraded; one from a newer Counterparts is refused with the update to run. It builds the word index, and refuses while a session, a memory server or the dashboard has the store open. With no install yet it puts the memory where `counterparts install` will find and keep it.",
+    "Take in a memory file — Counterparts Online's \"Download my memory\", or any store's counterparts.sqlite — as the memory this install uses. It replaces, it doesn't merge: the store in use (and its backups folder) is set aside beside itself under a dated name, never deleted, and the way back is printed. A file from an older Counterparts is upgraded; one from a newer Counterparts is refused with the update to run. It builds the word index. It asks for a typed yes at a terminal (--yes from a script); refuses a damaged file; and refuses while a session, a memory server or a dashboard serving this store has it open, or while a dashboard or worker that may be on it runs, unless --nothing-is-open. A run that stopped part way leaves a marker beside the store, and the next run (or start-fresh --undo) reads it. With no install yet it puts the memory where `counterparts install` will find and keep it.",
   backup: "Snapshot: the canonical DB via VACUUM INTO. The cache is excluded, and so is conversation text: backups never hold it.",
   remove:
     "The loud removal. With nothing after it, at a terminal, it asks for a memory id or for words to search for, numbers what it finds, lets you pick one or several (or name several ids outright), shows the plan for each, and asks once before it deletes them. --confirm is the scripted door: that exact id, confirmed by typing it back. Anywhere a person cannot be asked — a pipe, a redirect, a CI job — and without --confirm, it prints the plan and changes nothing.",
@@ -1466,7 +1466,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
         }
         return code;
       } catch (err) {
-        io.err(`install failed: ${describeDirRefusal(err)}`);
+        io.err(`install failed: ${describeDirRefusal(err, undefined, env)}`);
         return EXIT.failed;
       }
     }
@@ -1483,7 +1483,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
       try {
         return installDesktop(parsed, io, env, opts.home, named, now);
       } catch (err) {
-        io.err(`install failed: ${describeDirRefusal(err)}`);
+        io.err(`install failed: ${describeDirRefusal(err, undefined, env)}`);
         return EXIT.failed;
       }
     }
@@ -1500,7 +1500,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
         ? await installInteractive(parsed, io, env, opts, named, now)
         : installCommand(parsed, io, env, opts.home, named);
     } catch (err) {
-      io.err(`install failed: ${describeDirRefusal(err)}`);
+      io.err(`install failed: ${describeDirRefusal(err, undefined, env)}`);
       return EXIT.failed;
     }
   }
@@ -1530,7 +1530,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
         io.err("stopped; nothing else was changed.");
         return EXIT.refused;
       }
-      io.err(`${command} failed: ${describeDirRefusal(err)}`);
+      io.err(`${command} failed: ${describeDirRefusal(err, undefined, env)}`);
       // NOT "nothing was changed": a throw can land after the settings file has
       // been written, and a sentence that is false in the one case somebody is
       // reading it is worse than no sentence. What IS true is where to look.
@@ -1559,7 +1559,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
     try {
       return await startFreshCommand(parsed, io, env, opts.home, named, now);
     } catch (err) {
-      io.err(`start-fresh failed: ${describeDirRefusal(err)}`);
+      io.err(`start-fresh failed: ${describeDirRefusal(err, undefined, env)}`);
       return EXIT.failed;
     }
   }
@@ -1581,7 +1581,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
     try {
       return scopeCommand(parsed, io, observer, named, now);
     } catch (err) {
-      io.err(`scope failed: ${describeDirRefusal(err)}`);
+      io.err(`scope failed: ${describeDirRefusal(err, undefined, env)}`);
       return EXIT.failed;
     }
   }
@@ -1619,7 +1619,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
     try {
       return doctorCommand(parsed, io, env, named, opts.checkout, opts.home);
     } catch (err) {
-      io.err(`doctor failed: ${describeDirRefusal(err)}`);
+      io.err(`doctor failed: ${describeDirRefusal(err, undefined, env)}`);
       return EXIT.failed;
     }
   }
@@ -1639,7 +1639,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
     try {
       return await importCommand(parsed, io, env, opts, named, now);
     } catch (err) {
-      io.err(`import failed: ${describeDirRefusal(err)}`);
+      io.err(`import failed: ${describeDirRefusal(err, undefined, env)}`);
       return EXIT.failed;
     }
   }
@@ -1654,7 +1654,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
     try {
       return await rollbackCommand(parsed, io, env, opts, named, now);
     } catch (err) {
-      io.err(`rollback failed: ${describeDirRefusal(err)}`);
+      io.err(`rollback failed: ${describeDirRefusal(err, undefined, env)}`);
       return EXIT.failed;
     }
   }
@@ -1672,7 +1672,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
     try {
       return await catchUpEntry(parsed, io, env, opts, named, now);
     } catch (err) {
-      io.err(`catch-up failed: ${describeDirRefusal(err)}`);
+      io.err(`catch-up failed: ${describeDirRefusal(err, undefined, env)}`);
       return EXIT.failed;
     }
   }
@@ -1695,7 +1695,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
     try {
       return await dashboardCommand(parsed, io, env, opts, named);
     } catch (err) {
-      io.err(`dashboard failed: ${describeDirRefusal(err)}`);
+      io.err(`dashboard failed: ${describeDirRefusal(err, undefined, env)}`);
       return EXIT.failed;
     }
   }
@@ -1704,7 +1704,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
   try {
     dir = typeof parsed.flags["dir"] === "string" ? parsed.flags["dir"] : resolveDir(env);
   } catch (err) {
-    io.err(describeDirRefusal(err));
+    io.err(describeDirRefusal(err, undefined, env));
     return EXIT.refused;
   }
 
@@ -1809,7 +1809,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
         return coverageCommand(dir, io, parsed, now, typeof parsed.flags["dir"] === "string", coverageFolders(parsed, io, env, opts));
     }
   } catch (err) {
-    io.err(upgradePending(err) ?? `${command} failed: ${describeDirRefusal(err)}`);
+    io.err(upgradePending(err) ?? `${command} failed: ${describeDirRefusal(err, undefined, env)}`);
     return EXIT.failed;
   }
 }

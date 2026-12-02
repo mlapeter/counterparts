@@ -56,6 +56,41 @@ export function runtimeIsBun(): boolean {
   return typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
 }
 
+/**
+ * A LOOK AT A FILE THAT IS NOT OURS (OWN2, `counterparts import`): read-only
+ * and `immutable=1`, so SQLite takes no lock and writes nothing beside it — no
+ * `-wal`, no `-shm`, no `-journal` next to a download. `ask` gets every row a
+ * query returns. The connection is closed (and its statements finalized)
+ * before this returns. Throws what the driver throws.
+ */
+export function readImmutable<T>(path: string, look: (ask: (sql: string) => Record<string, unknown>[]) => T): T {
+  const uri = `file:${encodeURI(path).replace(/\?/g, "%3F").replace(/#/g, "%23")}?mode=ro&immutable=1`;
+  let raw: RawDb;
+  if (runtimeIsBun()) {
+    const { Database } = require_("bun:sqlite") as { Database: new (p: string, o?: unknown) => RawDb };
+    raw = new Database(uri, { readonly: true });
+  } else {
+    const { DatabaseSync } = nodeSqlite();
+    try {
+      raw = new DatabaseSync(uri, { readOnly: true });
+    } catch {
+      // A Node whose binding takes no URI: read-only on the plain path.
+      raw = new DatabaseSync(path, { readOnly: true });
+    }
+  }
+  const made: RawStatement[] = [];
+  try {
+    return look((sql) => {
+      const st = raw.prepare(sql);
+      made.push(st);
+      return st.all() as Record<string, unknown>[];
+    });
+  } finally {
+    for (const st of made) st.finalize?.();
+    raw.close();
+  }
+}
+
 function openRaw(path: string): { raw: RawDb; driver: Db["driver"] } {
   if (runtimeIsBun()) {
     try {

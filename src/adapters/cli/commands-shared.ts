@@ -118,6 +118,12 @@ export interface RunOptions {
    */
   dashboard?: DashboardSeam;
   /**
+   * TESTS ONLY: `counterparts import` calls this between its renames
+   * ("parked": the old store aside; "placed": the file in place), so a test can
+   * make that step fail and see everything put back. Real runs never pass it.
+   */
+  importFault?: (step: "parked" | "placed") => void;
+  /**
    * WHERE A NOTE IS FILED — the scope `note` stamps on what it writes. Real
    * terminal runs pass nothing and get the working directory, which is where
    * the person typing is. The dashboard passes its store's own directory: a
@@ -382,13 +388,13 @@ export function prefixedRefusal(said: string): string {
   return said.startsWith("refused:") ? said : `refused: ${said}`;
 }
 
-export function describeDirRefusal(err: unknown, dir?: string): string {
+export function describeDirRefusal(err: unknown, dir?: string, env: Record<string, string | undefined> = process.env): string {
   return (
     describeGuardRefusal(err, `Name the store: --dir <path>, or ${DATA_DIR_ENV}.`) ??
     describePreRowsRefusal(err, `Name a store with --dir <path>.`) ??
     preRowsInDisguise(err, dir) ??
     upgradePending(err) ??
-    newerMemory(err) ??
+    newerMemory(err, env) ??
     // A rollback's hold: its remedy is the sentence, not the JSON around it.
     ((isStoreError(err, "STORE_ROLLED_BACK") || isStoreError(err, "UNRELEASED_FORMAT_REFUSED")) &&
     typeof err.detail["remedy"] === "string"
@@ -433,13 +439,14 @@ export function upgradePending(err: unknown): string | null {
  */
 export function newerMemory(err: unknown, env: Record<string, string | undefined> = process.env): string | null {
   if (!isStoreError(err, "SCHEMA_AHEAD")) return null;
-  return newerMemoryLine(String(err.detail["found"] ?? "?"), String(err.detail["expected"] ?? SCHEMA_VERSION), env);
+  const found = err.detail["found"];
+  return newerMemoryLine(found === undefined || found === null ? null : String(found), String(err.detail["expected"] ?? SCHEMA_VERSION), env);
 }
 
 /** The sentence itself, for a door that read the version without opening the store (`import`). */
-export function newerMemoryLine(found: string, expected: string, env: Record<string, string | undefined> = process.env): string {
+export function newerMemoryLine(found: string | null, expected: string, env: Record<string, string | undefined> = process.env): string {
   return (
-    `this memory was written by a newer version of Counterparts (memory format v${found}; this one reads up to v${expected}). ` +
+    `this memory was written by a newer version of Counterparts (${found === null ? "a newer memory format" : `memory format v${found}`}; this one reads up to v${expected}). ` +
     `Update Counterparts (${byRoute(installRoute(env), npmUpdateCommand())}), then run this again. (SCHEMA_AHEAD)`
   );
 }
