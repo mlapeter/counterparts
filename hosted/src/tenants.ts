@@ -551,19 +551,26 @@ export class Tenants {
 /**
  * A NEW PERSON'S STORE STARTS LIKE A NEW INSTALL (OL1b's finding, 2026-10-26):
  * only `counterparts install` writes onboarding `not_started`, so a store this
- * server creates would otherwise never offer the first meeting. Dreaming starts
- * `auto`, as every new install does (Mike, 2026-10-11; the roadmap's ruling of
- * 2026-10-26): the setting is the PERSON'S wish, and the HOST decides who starts
- * the night. On this host no night run is spawned — no path from the server or
- * its worker starts one (that is Claude Code's hooks alone): the day's first
- * claude.ai chat is told to run the night itself, then answer (HN1,
- * `mcp/server.ts#claudeAiNight`), and the person's own routine can run it
- * through the `dream` tool. The tests pin both halves
- * (`hosted/test/tenants.test.ts`, `hosted/test/first-chat-night.test.ts`).
+ * server creates would otherwise never offer the first meeting.
+ *
+ * DREAMING STARTS ON `ask` HERE (DIR2, Mike 2026-12-01, from the directory
+ * policy pass's O7; it was `auto`, as every local install still starts — Mike
+ * 2026-10-11, the roadmap's ruling of 2026-10-26). No setting is written, so
+ * the store reads `DREAMING_DEFAULT` (`ask`), the same unset path a local
+ * `start-fresh` takes. On this host no night run is spawned — no path from the
+ * server or its worker starts one: the day's first claude.ai chat that owes a
+ * night ASKS the person once, and only a yes runs it there (HN1,
+ * `mcp/server.ts#claudeAiNight`), so the night is the person's request, not a
+ * tool result's. "Just do it each day" sets `auto`, and from then on the
+ * first chat runs it before answering, as before. The person's own routine
+ * runs it through the `dream` tool on either setting. Only a store this
+ * server CREATES comes here: an account that exists keeps its setting, `auto`
+ * included, untouched. The tests pin it (`hosted/test/tenants.test.ts`,
+ * `hosted/test/night-ask-default.test.ts`, `hosted/test/first-chat-night.test.ts`).
  */
 export function startNewStore(server: McpServer): void {
   const store = server.counterpart.store;
-  beginNewInstall(store);
+  beginNewInstall(store, { dreaming: false });
   // THE STARTER MEMORIES (S1, `src/core/told.ts`), in hosted's words: this
   // host's store knows it is hosted, and Claude Code connected here reads the
   // same store, so it gets the same set.
