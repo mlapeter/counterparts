@@ -59,20 +59,19 @@ describe("SU2: the account page with nothing connected", () => {
 
     const order = [
       at(html, "<h1>One thing left: connect Counterparts to your AI</h1>"),
-      at(html, "<p>Connect an AI to use your memory.</p>"),
-      at(html, "Signed in as <strong>new@example.com</strong>"),
       at(html, '<h2 id="setup">Setting it up in claude.ai</h2>'),
       at(html, "<h3>2. Add the connector</h3>"),
       at(html, 'open <a href="https://claude.ai/plugins">claude.ai/plugins</a>'),
       at(html, "<strong>Always allow</strong> except <strong>Delete a memory</strong>, which stays on <strong>Needs approval</strong>"),
       at(html, "<h3>5. Say hi</h3>"),
-      at(html, '<details id="chatgpt"><summary>Using ChatGPT instead?</summary>'),
+      at(html, '<h2 id="chatgpt">Setting it up in ChatGPT</h2>'),
       at(html, '<a href="/dashboard/">your dashboard</a>'),
       at(html, "<h2>Connected AIs</h2>"),
       at(html, "<h2>Your day</h2>"),
       at(html, "<h2>Take your memory with you</h2>"),
       at(html, "<h2>Delete your account</h2>"),
       at(html, '<h2 id="privacy">What we keep, and your choices</h2>'),
+      at(html, "Signed in as <strong>new@example.com</strong>"),
     ];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
     // The old path is only the fallback now, after the Plugins one; "every tool" no longer stands alone.
@@ -92,7 +91,7 @@ describe("SU2: the account page with nothing connected", () => {
     assert.ok(html.includes(`<pre class="cp-paste" id="cp-instructions">${SETUP_INSTRUCTIONS.replace(/'/g, "&#39;")}</pre>`));
     assert.match(SETUP_INSTRUCTIONS, /^Always, in every conversation: I use Counterparts/);
     // ChatGPT: the same address, Add custom MCP server, and plainly that it needs @Counterparts.
-    const gpt = html.slice(at(html, '<details id="chatgpt">'), at(html, "</details>"));
+    const gpt = html.slice(at(html, '<h2 id="chatgpt">'), at(html, "Once an AI is connected"));
     assert.ok(gpt.includes(`<pre class="cp-paste" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
     assert.ok(gpt.includes("<p class=\"muted\">Works on ChatGPT&rsquo;s free plan, on the web.</p>"));
     assert.doesNotMatch(gpt, /\bPro\b|Plus|developer mode/i);

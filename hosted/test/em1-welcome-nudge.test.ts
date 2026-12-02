@@ -380,7 +380,7 @@ describe("EM1: review round (12-02)", () => {
     assert.equal(r.app.accounts.onboardMail(fresh), "welcomed");
   });
 
-  test("an emailed /account#chatgpt survives sign-in, and the page opens the ChatGPT steps for it", async () => {
+  test("an emailed /account#chatgpt survives sign-in, and the page has the ChatGPT steps under that id, not folded (SU3)", async () => {
     clock.t = Math.floor(Date.now() / HOUR) * HOUR + 60_000;
     const { safeNext } = await import("../src/web.js");
     assert.equal(safeNext("/account#chatgpt"), "/account#chatgpt");
@@ -394,7 +394,8 @@ describe("EM1: review round (12-02)", () => {
     const res = await signInByLink(r, browser, "hash@example.com", r.app.accounts.createInvite().code, "/account#chatgpt");
     assert.equal(res.headers.get("location"), "/account#chatgpt");
     const account = await (await browser.go("/account")).text();
-    assert.ok(account.includes('if(location.hash==="#chatgpt"){var d=document.getElementById("chatgpt");if(d)d.open=true}'));
+    assert.ok(account.includes('<h2 id="chatgpt">Setting it up in ChatGPT</h2>'));
+    assert.doesNotMatch(account, /<details id="chatgpt"/);
   });
 });
 

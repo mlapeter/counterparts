@@ -193,7 +193,8 @@ ${copyBlock("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude")}
 }
 
 /*
- * ChatGPT (SU2, 2026-12-02), collapsed under the claude.ai steps: hosted connects from ChatGPT since CG1/CG2
+ * ChatGPT (SU2, 2026-12-02), its own section after the claude.ai steps (SU3, the second 12-02 walk, B: it was a
+ * closed fold under them, so a ChatGPT person read four claude.ai steps first; the page's choice links here): hosted connects from ChatGPT since CG1/CG2
  * (0.4.3, 12-01). From the roadmap seat's first test (~/counterparts-notes/2026-12-01-other-vendors/CHATGPT-STEPS.md,
  * run 3: connected, and a save from ChatGPT read back in claude.ai). That test saw ChatGPT use Counterparts only
  * when a chat names it with @Counterparts, so the steps say so plainly. No instructions block: untested there.
@@ -202,13 +203,12 @@ ${copyBlock("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude")}
  * developer mode. Plans: the 12-01 run was on the Free plan (Mike), so that one is named; no claim about others.
  */
 function chatgptStepsHtml(mcp: string): string {
-  return `<details id="chatgpt"><summary>Using ChatGPT instead?</summary>
+  return `<h2 id="chatgpt">Setting it up in ChatGPT</h2>
 <p class="muted">Works on ChatGPT&rsquo;s free plan, on the web.</p>
 <p>On the web (chatgpt.com), not the mobile app: open <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>+</strong> and choose <strong>Add custom MCP server</strong>. Name it exactly <strong>${CONNECTOR_NAME}</strong> and paste the same address:</p>
 ${copyBlock("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 <p>If it asks how to sign in, choose <strong>OAuth</strong>. Accept the warning about custom servers, then click <strong>Create as a plugin</strong>. Sign in with your email if it asks, and click <strong>Allow</strong>.</p>
-<p><strong>ChatGPT uses your memory only when you name it.</strong> Start a message with <strong>@Counterparts</strong>, such as &ldquo;@Counterparts what do you remember about me?&rdquo; Without it, ChatGPT answers from its own memory.</p>
-</details>`;
+<p><strong>ChatGPT uses your memory only when you name it.</strong> Start a message with <strong>@Counterparts</strong>, such as &ldquo;@Counterparts what do you remember about me?&rdquo; Without it, ChatGPT answers from its own memory.</p>`;
 }
 
 /** The Copy buttons' few lines: the clipboard is written in the click, from the box's own text. */
@@ -218,8 +218,16 @@ ${copyBlock("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
  * lowercase one, for /account only). Text only: nothing of it reaches the page but the hidden field.
  */
 const HASH_INTO_NEXT = `try{var h=location.hash,n=document.querySelector('input[name="next"]');if(n&&/^#[a-z]{1,20}$/.test(h)&&n.value==="/account")n.value+=h}catch(e){}`;
-/** EM1: /account#chatgpt (the emails' ChatGPT line) opens the folded ChatGPT steps. */
-const OPEN_CHATGPT = `try{if(location.hash==="#chatgpt"){var d=document.getElementById("chatgpt");if(d)d.open=true}}catch(e){}`;
+/**
+ * THE CHOICE (SU3, the second 12-02 walk, B): which AI, at the top of the unconnected page. Plain links to the two
+ * sections, so it works with no JavaScript; /account#setup and /account#chatgpt (the emails' links) land on them.
+ */
+const CHOICE_HTML = `<p id="connect">Which AI do you use? <a href="#setup">claude.ai</a> or <a href="#chatgpt">ChatGPT</a>. About five minutes, once.</p>`;
+/**
+ * SU3 (H): a link into the closed "Your account" fold (/account#privacy, or any id in it) opens the fold. Browsers
+ * that open a <details> for a fragment by themselves do it without this.
+ */
+const OPEN_FOLD = `try{var t=location.hash.length>1&&document.getElementById(location.hash.slice(1)),f=t&&t.closest("details");if(f){f.open=true;t.scrollIntoView()}}catch(e){}`;
 const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEach(function(b){var w=b.firstChild;b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy"));if(!t)return;var done=function(s){w.nodeValue=s;setTimeout(function(){w.nodeValue="Copy"},2000)};try{navigator.clipboard.writeText(t.textContent).then(function(){done("Copied")},function(){done("Select it and copy")})}catch(e){done("Select it and copy")}})})`;
 
 /** Where a new person goes when hosted is full: the site's hosted waiting list. */
@@ -398,9 +406,9 @@ export function accountPages(opts: PagesOptions): Pages {
       nonce,
       warm: true,
       body: `<div class="cp-hero">${foxHtml(nonce)}
-<p class="cp-eyebrow">Counterparts for claude.ai</p>
+<p class="cp-eyebrow">Counterparts, memory for your AI</p>
 <h1>${signUp ? "Sign up or sign in" : "Sign in to Counterparts"}</h1>
-${full ? "" : `<p class="muted">This is the free hosted beta for claude.ai. New here? Your email is all it takes to sign up.</p>`}
+${full ? "" : `<p class="muted">This is the free hosted beta, for the AI you already use (claude.ai, ChatGPT…). New here? Your email is all it takes to sign up.</p>`}
 </div>
 ${notice.length > 0 ? `<p>${escapeHtml(notice)}</p>` : ""}
 <form method="post" action="/login">
@@ -737,21 +745,27 @@ ${switching}${form}`,
       // SU2 (12-02 stranger walk, #9): with nothing connected the page leads with the one thing left, the
       // steps, then a quiet dashboard link, and the settings below. Nothing connected is also a returning
       // person who disconnected their last AI, or kept the account after a delete: the words fit both.
+      // SU3 (the second 12-02 walk): there, a choice of AI first (B), each AI's steps as its own section, the
+      // account's settings (time zone, download, delete, the beta note) in a closed "Your account" fold (H, so
+      // delete never sits under the steps), and who's signed in with Sign out last (C). Connected: unchanged.
       const setUp = connections.length === 0;
       const elsewhere = url.searchParams.get("from") === "elsewhere";
       const nonce = randomBytes(16).toString("base64");
       const mcp = `${opts.publicOrigin}/mcp`;
+      // SU3 (C): with nothing connected, who's signed in and Sign out go to the foot of the page, after the steps.
       const who = `<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="${token}"><button type="submit">Sign out</button></form></div>
-${elsewhere ? `<p><strong>Signed in here. To finish connecting Claude, go back to the browser where you started.</strong></p>\n` : ""}`;
+`;
+      const elsewhereLine = elsewhere ? `<p><strong>Signed in here. To finish connecting Claude, go back to the browser where you started.</strong></p>\n` : "";
       const head = setUp
-        ? `${elsewhere ? "<h1>Your Counterparts account</h1>" : "<h1>One thing left: connect Counterparts to your AI</h1>\n<p>Connect an AI to use your memory.</p>"}
-${who}${setupStepsHtml(mcp)}
+        ? `${elsewhere ? "<h1>Your Counterparts account</h1>" : "<h1>One thing left: connect Counterparts to your AI</h1>"}
+${elsewhereLine}${CHOICE_HTML}
+${setupStepsHtml(mcp)}
 ${chatgptStepsHtml(mcp)}
 <p class="muted">Once an AI is connected, <a href="/dashboard/">your dashboard</a> shows your memory as it keeps it.</p>
 `
         : `<h1>Your Counterparts account</h1>
-${who}<p><a class="cp-button" href="/dashboard/">Open your dashboard</a></p>
+${who}${elsewhereLine}<p><a class="cp-button" href="/dashboard/">Open your dashboard</a></p>
 <p class="muted">Your memory as Claude keeps it: the days, the memories, the self page, the dreams. Only you see it.</p>
 `;
       page(res, 200, {
@@ -770,7 +784,7 @@ ${
         )
         .join("\n")}</ul>`
 }
-<h2>Your day</h2>
+${setUp ? `<details id="your-account"><summary>Your account: time zone, download, delete, privacy</summary>\n` : ""}<h2>Your day</h2>
 <form method="post" action="/account/timezone"><input type="hidden" name="csrf" value="${token}">
 <label>Time zone (your memory's day turns over at your midnight)<br><input type="text" name="tz" value="${escapeHtml(person.timeZone ?? "")}"></label>
 <button type="submit">Save</button></form>
@@ -794,7 +808,7 @@ ${opts.scheduleDelete === undefined ? "" : `<button type="submit" name="when" va
 <p class="muted">${escapeHtml(AFTER_ERASE_WORDS)} ${escapeHtml(FORGET_WORDS)}</p></form>`
 }
 <h2 id="privacy">What we keep, and your choices</h2>
-${BETA_NOTE_HTML}${setUp ? `\n<script nonce="${nonce}">${COPY_SCRIPT};${OPEN_CHATGPT}</script>` : ""}`,
+${BETA_NOTE_HTML}${setUp ? `\n</details>\n${who}<script nonce="${nonce}">${COPY_SCRIPT};${OPEN_FOLD}</script>` : ""}`,
       });
       return true;
     }
