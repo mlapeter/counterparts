@@ -698,10 +698,17 @@ function inWindow(
  * Is the row wholly BEFORE the window (TW1)? By its event date when it has
  * one (its last day before the window's first), else by when it was learned
  * (a chapter: its latest write, and every dated heading, before it). A row
- * after the window, or straddling it, is not.
+ * after the window, or straddling it, is not; nor one with a reminder date
+ * on or after the window's first day, or a repeat (it comes round again;
+ * review of #904).
  */
-function beforeWindow(row: RecallRow, window: DayWindow, zone: string, chapterDates: (id: string) => readonly string[]): boolean {
+function beforeWindow(row: RecallRow, window: DayWindow, zone: string, chapterDates: (id: string) => readonly string[], repeats: () => ReadonlyMap<string, unknown>): boolean {
   if (window.from === OPEN_START) return false;
+  if (row.event_date !== null && row.event_date.length > 0) {
+    if (repeats().has(row.id)) return false;
+    const due = parseCalendarDate(row.event_date);
+    if (due === null || due.last >= window.from) return false;
+  }
   if (row.type === "episode" && chapterDates(row.id).some((d) => d >= window.from)) return false;
   if (row.occurred_on !== null) {
     const c = parseCalendarDate(row.occurred_on);
@@ -711,6 +718,22 @@ function beforeWindow(row: RecallRow, window: DayWindow, zone: string, chapterDa
   if (first === null || first <= 0) return row.learned_on.length > 0 && row.learned_on < window.from;
   const last = row.type === "episode" && row.updated_at !== null ? Math.max(first, row.updated_at) : first;
   return localDate(last, zone) < window.from;
+}
+
+/**
+ * Is the row dated wholly AFTER the window's last day (review of #904)? By
+ * its event date when it has one, else by when it was learned. A window with
+ * an open end has no after.
+ */
+function afterWindow(row: RecallRow, window: DayWindow, zone: string): boolean {
+  if (window.to === OPEN_END) return false;
+  if (row.occurred_on !== null) {
+    const c = parseCalendarDate(row.occurred_on);
+    if (c !== null) return c.first > window.to;
+  }
+  const first = row.created_at;
+  if (first === null || first <= 0) return row.learned_on.length > 0 && row.learned_on > window.to;
+  return localDate(first, zone) > window.to;
 }
 
 /** A date for a header or a line: `MM-DD` this year, else the whole date. */
@@ -1097,12 +1120,19 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
 
   // ── current first: an earlier version that matched brings its current one ──
   // (`pairs` and `nowOf` are read above, where the reminder dates are.)
-  const foldEarlier = (into: Map<string, Candidate>): void => {
+  // A WINDOW WITH A CLOSED END never folds a version up to one dated after it
+  // (review of #904): asked "as of Sep 5", a job changed in November is not the
+  // answer, so the version the window holds stays the result (its line says
+  // `earlier — now <id>`), and the later one is counted outside.
+  const capFold = window !== null && window.to !== OPEN_END && !lookAhead ? window : null;
+  const foldEarlier = (into: Map<string, Candidate>, capped: DayWindow | null): void => {
     for (const [id, c] of [...into]) {
       let head = id;
       for (let i = 0; i < 8; i += 1) {
         const next = nowOf.get(head);
         if (next === undefined || visible(next) === undefined) break;
+        const nextRow = rows.get(next);
+        if (capped !== null && nextRow !== undefined && afterWindow(nextRow, capped, zone)) break;
         head = next;
       }
       if (head === id) continue;
@@ -1115,9 +1145,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     }
   };
   foldCopies(pool);
-  foldEarlier(pool);
+  foldEarlier(pool, capFold);
   foldCopies(beyond);
-  foldEarlier(beyond);
+  foldEarlier(beyond, null);
   // A fact the window brought in (its chapter, its current version) is not also outside it.
   for (const id of pool.keys()) beyond.delete(id);
 
@@ -1211,11 +1241,22 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     const y = whenOf(b);
     return x < y ? -1 : x > y ? 1 : 0;
   };
+  // A window with an open start ("as of", "until", "by"): of two matches that
+  // tie, the one that happened later is nearer the state asked about (review
+  // of #904), before when either was learned.
+  const happenedOf = (c: Candidate): string =>
+    window !== null && window.from === OPEN_START ? (parseCalendarDate(rows.get(c.id)?.occurred_on ?? "")?.first ?? "") : "";
+  const lastHappened = (a: Candidate, b: Candidate): number => {
+    const x = happenedOf(a);
+    const y = happenedOf(b);
+    return x > y ? -1 : x < y ? 1 : 0;
+  };
   const order = (a: Candidate, b: Candidate): number =>
     (told(a.id) ? 1 : 0) - (told(b.id) ? 1 : 0) ||
     outsideAhead(a) - outsideAhead(b) ||
     byDate(a, b) ||
     b.score - a.score ||
+    lastHappened(a, b) ||
     moment(b.id) - moment(a.id) ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   main.sort(order);
@@ -1294,14 +1335,16 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // of the page's results. Page 1 only.
   const before: FactItem[] = [];
   let beforeOf = 0;
-  if (window !== null && !onlyTime && page === 1 && outside > 0) {
+  // Not for a window that reaches past today ("next week", "tomorrow", "what's on today"): what is
+  // learned by now is all "before" it, and a reminder due after it is no answer (review of #904).
+  if (window !== null && ahead === null && !onlyTime && page === 1 && outside > 0) {
     const firstK = kept.slice(0, FACTS_FROM_BEFORE_SIZE);
     const rankBar = firstK.length < FACTS_FROM_BEFORE_SIZE ? 0 : Math.min(...firstK.map((c) => c.score));
     const picks: Candidate[] = [];
     for (const c of [...beyond.values()].sort(order)) {
       const weakBar = told(c.id) ? topAll : topAllLived;
       if (weakBar > 0 && c.score < FACTS_WEAK_FRACTION * weakBar) continue;
-      if (!beforeWindow(rows.get(c.id) as RecallRow, window, zone, chapterDates)) continue;
+      if (!beforeWindow(rows.get(c.id) as RecallRow, window, zone, chapterDates, repeats)) continue;
       // Counted whether shown or not: the label's "of" is what lies before the window.
       beforeOf += 1;
       if (picks.length >= FACTS_FROM_BEFORE_SIZE || c.score <= rankBar) continue;
@@ -1877,6 +1920,15 @@ function sameDayTimes(memories: readonly FactItem[]): ReadonlyMap<string, string
  * are cut shorter until it fits.
  */
 export function renderFacts(r: FactsResult): string {
+  return renderFactsShown(r).text;
+}
+
+/**
+ * `renderFacts`, and whether the matches from before the window
+ * (`fromBefore`) made it into the text: dropped for room, they were not shown,
+ * so they are not in the answer's `ids` either (review of #904).
+ */
+export function renderFactsShown(r: FactsResult): { readonly text: string; readonly fromBeforeShown: boolean } {
   // The title tail goes before any excerpt is cut (2026-10-20, from the
   // benchmark loss read; helps real recall too; lightly held, revisit; first
   // after the excerpts reached 60, changed on the review of #544): the page's
@@ -1894,11 +1946,14 @@ export function renderFacts(r: FactsResult): string {
     [60, false, false, false],
     [0, false, false, false],
   ];
+  const any = (r.fromBefore?.items.length ?? 0) > 0;
   for (const [excerpt, withTail, withAlso, withBefore] of steps) {
     const text = renderAt(r, r.today, excerpt, withTail, withAlso, withBefore);
-    if (text.length <= RECALL_RESULT_CHARS || excerpt === 0) return text.length <= RECALL_RESULT_CHARS ? text : cutExcerpt(text, RECALL_RESULT_CHARS);
+    if (text.length <= RECALL_RESULT_CHARS || excerpt === 0) {
+      return { text: text.length <= RECALL_RESULT_CHARS ? text : cutExcerpt(text, RECALL_RESULT_CHARS), fromBeforeShown: any && withBefore };
+    }
   }
-  return "";
+  return { text: "", fromBeforeShown: false };
 }
 
 /**

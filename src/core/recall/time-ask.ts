@@ -384,7 +384,18 @@ function dated(
   // back (the year-end mirror, 2026-10-10); "until Dec 30" asked on Jan 3 is
   // still the one four days back. A cutoff moved ahead hides nothing that has
   // happened. A Feb 29 a year lacks is not a choice.
-  const moved = opts.yearless === true && (b.bound === "before" || b.bound === "through") ? nearestYear(firstDay, today) : firstDay;
+  // "As of" asks the state on a day that has come (review of #904): "as of
+  // 12/20" asked on 10-03 is last year's 12/20, as "since" reads it, never the
+  // coming one (which would reach every day through it).
+  const asOf = b.word === "as of" || b.word === "as at";
+  const moved =
+    opts.yearless === true && asOf
+      ? firstDay > today
+        ? lastCome(firstDay, today)
+        : firstDay
+      : opts.yearless === true && (b.bound === "before" || b.bound === "through")
+        ? nearestYear(firstDay, today)
+        : firstDay;
   const first = roll ? lastCome(firstDay, today) : moved;
   const last = roll || moved !== firstDay ? first : lastDay;
   if (b.event !== null) {
@@ -607,6 +618,11 @@ function rangeAsk(text: string, today: string): TimeAsk | null {
       if ((word === "since" || word === "after") && a.year === null && b.year === null && from > today) {
         const back = (d: string): string => `${String(Number(d.slice(0, 4)) - 1).padStart(4, "0")}${d.slice(4)}`;
         if (isDay(back(from)) && isDay(back(to))) return ask(text.slice(bound.index, b.end), word === "since" ? { from: back(from), to: today } : { from: addDays(back(to), 1), to: OPEN_END }, 0, without(text, text.slice(bound.index, b.end)));
+      }
+      // "As of" a range not yet come this year is last year's, as for one date (review of #904).
+      if ((word === "as of" || word === "as at") && a.year === null && b.year === null && from > today) {
+        const back = (d: string): string => `${String(Number(d.slice(0, 4)) - 1).padStart(4, "0")}${d.slice(4)}`;
+        if (isDay(back(to))) return ask(text.slice(bound.index, b.end), { from: OPEN_START, to: back(to) }, 0, without(text, text.slice(bound.index, b.end)));
       }
       const said: DayWindow =
         word === "before" || word === "prior to"

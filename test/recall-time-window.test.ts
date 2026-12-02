@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { RECALL_RESULT_CHARS } from "../src/adapters/mcp/deliberate.js";
-import { factsRecall, renderFacts } from "../src/adapters/mcp/facts.js";
+import { factsRecall, renderFacts, renderFactsShown } from "../src/adapters/mcp/facts.js";
 import type { FactsResult } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
@@ -84,12 +84,54 @@ describe("\"as of\" reads up to and including the day", () => {
     expect(asOf?.rest).not.toContain("Sep");
     expect(readTimeAsk("As of 2025-09-05, where does she live?", clock)?.window).toEqual({ from: OPEN_START, to: "2025-09-05" });
     expect(readTimeAsk("where does she live as at 9/5/2025", clock)?.window).toEqual({ from: OPEN_START, to: "2025-09-05" });
-    // A range under "as of" runs through its last day, as under "until".
-    expect(readTimeAsk("the plan as of Oct 12-18", clock)?.window).toEqual({ from: OPEN_START, to: "2026-10-18" });
+    // A range under "as of" runs through its last day, as under "until" — last year's when not yet come (asked 10-03).
+    expect(readTimeAsk("the plan as of Sep 12-18", clock)?.window).toEqual({ from: OPEN_START, to: "2026-09-18" });
+    expect(readTimeAsk("the plan as of Oct 12-18", clock)?.window).toEqual({ from: OPEN_START, to: "2025-10-18" });
     // "on <date>" stays that one day.
     expect(readTimeAsk("what did I say on Sep 05, 2025", clock)?.window).toEqual({ from: "2025-09-05", to: "2025-09-05" });
-    // "as of" a date with no year is the nearest one, as "by" reads it.
+    // "as of" a date with no year is this year's when it has come.
     expect(readTimeAsk("the plan as of 7/22", clock)?.window).toEqual({ from: OPEN_START, to: "2026-07-22" });
+  });
+
+  // Review of #904: nearestYear put "as of 12/20" asked in October at the coming December, every day through it.
+  test("a yearless \"as of\" a day not yet come this year is last year's, the most recent one that has come", () => {
+    // Asked 10-03.
+    expect(readTimeAsk("the plan as of 12/20", clock)?.window).toEqual({ from: OPEN_START, to: "2025-12-20" });
+    expect(readTimeAsk("the plan as at Dec 20", clock)?.window).toEqual({ from: OPEN_START, to: "2025-12-20" });
+    expect(readTimeAsk("the plan as of 10/03", clock)?.window).toEqual({ from: OPEN_START, to: "2026-10-03" });
+    // "by" keeps its nearest-year reading: a deadline ahead is a real ask.
+    expect(readTimeAsk("the plan by 12/20", clock)?.window).toEqual({ from: OPEN_START, to: "2026-12-20" });
+  });
+
+  // Review of #904: the in-window version was folded up to a head dated after the day, shown CURRENT.
+  test("through the tool: a version changed AFTER the as-of day never replaces the one that held then", async () => {
+    const c = brain();
+    seed(c);
+    const v1 = c.store.put({ type: "memory", kind: "fact", body: "Zqraj works as a zqrole teacher at the high school.", occurredOn: "2025-03-01" });
+    const v2 = c.store.put({ type: "memory", kind: "fact", body: "Zqraj works as a zqrole pilot for the regional airline.", occurredOn: "2025-11-01" });
+    expect(settle(c.store, { holds: v2, over: v1, how: "changed", why: "new job", actor: "session" }).ok).toBe(true);
+    const s = server(c);
+    const { answer, ids } = await facts(s, "What is zqraj's zqrole as of Sep 05, 2025?");
+    // The version the day held is the result, said to be changed since; the later one only counted.
+    expect(ids).toEqual([v1]);
+    expect(answer).toMatch(new RegExp(`^1\\. Zqraj works as a zqrole teacher at the high school\\. · ${v1}`, "m"));
+    expect(answer).toContain(`earlier — now ${v2}`);
+    expect(answer).not.toContain("pilot");
+    expect(answer).toContain("1 more match outside it");
+    // With no window, the current version leads, as ever.
+    const now = await facts(s, "What is zqraj's zqrole?");
+    expect(now.ids[0]).toBe(v2);
+  });
+
+  test("through the tool: of two unpaired values inside an \"as of\" window that tie, the one that happened later leads", async () => {
+    const c = brain();
+    seed(c);
+    // Learned in the other order, so learned time alone would put the earlier value first.
+    const late = c.store.put({ type: "memory", kind: "fact", body: "Zqnora lives in zqtown York.", occurredOn: "2025-08-01" });
+    const early = c.store.put({ type: "memory", kind: "fact", body: "Zqnora lives in zqtown Leeds.", occurredOn: "2025-02-01" });
+    const s = server(c);
+    const { ids } = await facts(s, "where does zqnora live, zqtown as of Sep 05, 2025?");
+    expect(ids.slice(0, 2)).toEqual([late, early]);
   });
 
   test("through the tool: a value stored before the day comes back, the latest version CURRENT over the older; one after the day does not", async () => {
@@ -180,6 +222,55 @@ describe("a hard window shows its best matches from before it", () => {
     // The header counts both sides; the label only the side it shows from.
     expect(answer).toContain("2 more match outside it");
     expect(answer).toContain(`${LABEL} (the best 1 of 1; not in the time asked):`);
+  });
+
+  // Review of #904: a reminder due after "next week", learned today, read as "from before it".
+  test("a window still to come (\"next week\", \"tomorrow\") shows nothing from before it: a reminder due after it is no answer", async () => {
+    const c = brain();
+    seed(c);
+    // Asked Saturday 10-03: next week is 10-05..10-11.
+    const inside = c.store.put({ type: "memory", kind: "fact", body: "Zqbiscuit zqvet zqcheckup on Wednesday.", eventDate: "2026-10-07" });
+    const afterIt = c.store.put({ type: "memory", kind: "fact", body: "Zqbiscuit zqvet zqcheckup zqbooster jab later in the month.", eventDate: "2026-10-20" });
+    const s = server(c);
+    for (const q of ["zqbiscuit zqvet zqcheckup zqbooster next week", "zqbiscuit zqvet zqcheckup zqbooster tomorrow"]) {
+      const { answer, ids } = await facts(s, q);
+      expect(answer).not.toContain(LABEL);
+      expect(ids).not.toContain(afterIt);
+    }
+    expect((await facts(s, "zqbiscuit zqvet zqcheckup zqbooster next week")).ids).toEqual([inside]);
+  });
+
+  test("a window in the past: a reminder dated on or after its start is not \"before\" it, though learned earlier", async () => {
+    const c = brain();
+    seed(c);
+    // Happened 09-01 and learned 10-03, but due 09-25: a reminder on or after the day asked is not "before" it.
+    c.store.put({ type: "memory", kind: "fact", body: "Zqpia zqdentist zqappointment zqfilling booked.", eventDate: "2026-09-25", occurredOn: "2026-09-01" });
+    const s = server(c);
+    const { answer } = await facts(s, "zqpia zqdentist zqappointment zqfilling on 9/20/2026");
+    expect(answer).not.toContain(LABEL);
+  });
+
+  // Review of #904: the ids named the block even when the answer had dropped it for room.
+  test("dropped for room, the matches from before the window are not reported as shown", () => {
+    const c = brain();
+    seed(c);
+    for (let i = 0; i < 12; i++) {
+      const words = Array.from({ length: 80 }, (_, k) => `o${String(i)}w${String(k)}`).join(" ");
+      c.store.put({ type: "memory", kind: "fact", body: `zqoak ${words}`, occurredOn: "2026-07-01" });
+    }
+    c.store.put({ type: "memory", kind: "fact", body: "Zqoak zqacorn zqbark: the old tree by the gate.", occurredOn: "2026-05-01" });
+    const r = factsRecall({ counterpart: c, sessionId: SESSION, vector: null, semantic: "embedder-off" }, "zqoak zqacorn zqbark after 6/1/2026");
+    expect(r.fromBefore?.items.length).toBe(1);
+    expect(renderFactsShown(r).fromBeforeShown).toBe(true);
+    // Lengthen the results step by step: the flag says exactly whether the block is in the text.
+    let dropped = false;
+    for (let n = 0; n <= 2_000; n += 50) {
+      const shown = renderFactsShown({ ...r, memories: r.memories.map((m) => ({ ...m, line: `${m.line}${"p".repeat(n)}` })) });
+      expect(shown.text.length).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
+      expect(shown.fromBeforeShown).toBe(shown.text.includes(LABEL));
+      if (!shown.fromBeforeShown) dropped = true;
+    }
+    expect(dropped).toBe(true);
   });
 
   test("a window with an open start (\"before\", \"until\", \"as of\") has nothing before it to show; what came after is never shown", async () => {
