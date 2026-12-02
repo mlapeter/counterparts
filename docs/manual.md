@@ -144,7 +144,7 @@ If something seems off (no wake, no night), check before guessing: `status`, and
 - There are no hooks: the `wake` tool starts each chat, and nothing asks for a write-up at the end. There are no terminal commands. The account page links a read-only dashboard (Home, Memories, Self); its other pages are local only.
 - One account is one memory, with no folders: the `scope` tool pauses it or turns it off.
 - Nights run in the day's first chat, after the `wake` and before the answer (see Nights and dreams), or from the person's own routine.
-- Limits in the beta: about 120 calls a minute and 1,500 an hour; a store of up to 1 GiB. Over a limit, the tool says so; nothing is lost.
+- Limits in the beta: about 120 calls a minute and 1,500 an hour; a store of up to 100 MB. Over a limit, the tool says so; nothing is lost.
 - A hosted memory and a local one are separate. [local] `counterparts connect` keeps the hosted connector out of Claude Code, so one session never sees two memories.
 
 ## Taking your hosted memory home

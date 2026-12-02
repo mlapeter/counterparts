@@ -698,7 +698,7 @@ rate_buckets  (in memory in the beta; a table only if we ever run two instances)
   - Per IP on login, register and token.
   - Per client and IP on token, so nobody can drain another person's refreshes (the phone pattern).
 - **Size quotas.**
-  - 1 GB per store in the beta; measured stores run about 50 MB.
+  - 100 MB per store in the beta (1 GB until 2026-11-17); measured stores run about 50 MB.
   - `size_bytes` is re-measured at most every 10 minutes, on a write.
   - Over quota, `remember`, `chapter` and `dream` writes get a plain refusal with a reason code. Reads always work.
 - **Export.** `GET /account/export` (signed in, with a fresh re-authentication inside 10 minutes) streams a zip:
