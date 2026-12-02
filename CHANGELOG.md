@@ -1,5 +1,91 @@
 # Changelog
 
+## 0.4.4 — 2026-12-02
+
+Facts questions read dates and long memories better, a handoff written and retired in one call is kept, the fox has more to show, and the hosted service's sign-in is fixed for ChatGPT and no longer drops after a day. "As of <date>" in a facts question now means everything through that date, and a value changed since is not taken for the one that held then; a time window also lists its best matches from just before it. A long memory's excerpt in a facts answer now shows the part your question reached, not only its opening. A `session_end` that sent a new handoff and retired its own old one no longer loses the new one. The sidebar's fox shows contradictions, merges and new core memories, reacts to web searches, failed tool calls and long turns, and has quieter moments of his own. On the hosted service (once it moves to this release): ChatGPT's sign-in finishes, connections last until you disconnect them, a new account asks before running its nights, the sign-in email is styled and the account page tells your connections apart. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.3 is a reinstall with no store restore: `counterparts disconnect`, 0.4.3's install, then `counterparts connect`.
+
+- **"As of <date>" in a facts question now means up to and including that day.** `recall` with `mode: "facts"`
+  read "as of" (and "as at") a date as that one day, so a value written down before it was cut out. It now reads
+  like "until" and "by": everything through the date ("as of 12/20" asked in October is last December's). "On
+  <date>" is still that day, and "as of today" or "as of last week" still mean that period. A value changed
+  after an "as of", "until", "by" or "before" date no longer replaces the one that held then: the earlier value is
+  the answer, marked as changed since. Other times ("last week", "on <date>") still lead with the current value,
+  the older one shown beneath it.
+- **A time window in a facts question now shows its best matches from before it.** After the window's own
+  results, up to three memories from before the window follow under "outside the window, from before it", when
+  they match the question better than what the window holds (any of them when the window holds fewer than three).
+  So "what might she enjoy after the move?" shows what she said she liked before it, instead of nothing. The
+  window's results come first; this list never takes anything from after the window, and a window still to come
+  ("next week", "tomorrow") has none. When room runs short, these go before the "next 20" titles.
+  `counterparts ask --full` and `--json` show them; the short `counterparts ask` list and the dashboard don't yet.
+- **A long memory's excerpt in a facts answer now also shows the part your question reached.** `recall`
+  with `mode: "facts"` showed the first 300 characters of each long memory, so an answer that sat
+  further down was on the page in name only (the OmniMemEval LoCoMo run found 26 of its 190 misses
+  this way). When the question's less common words match a later part of the memory better than its
+  opening, the excerpt keeps the opening sentence (up to 100 characters), then " … ", then the part
+  that matched, usually from the start of its sentence. It is the same 300 characters. When the words
+  match in the opening, or the later part adds only common words, or nothing matches, the excerpt is
+  exactly what it was. A journal chapter's excerpt in a facts answer works the same way.
+  `counterparts ask --json` shows where the match sits as a new `focus` field on such a result.
+  Ambient recall and meaning mode are unchanged.
+- **A new handoff is no longer cleared by the same call.** A session that sent `session_end` a new
+  `handoff` plus `retireHandoff` naming its own current handoff ("the old note is done, here's the
+  new one") lost the new note: the write revises the session's handoff in place, keeping its id, and
+  the retire then cleared that id. The folder was left with no handoff. That id now comes back
+  `kept` ("This call's handoff replaced it already; nothing retired."); any other ids in the list
+  still retire, and a retire with no `handoff` in the call works as before. The Stop ask and the
+  `retireHandoff` field now say a new `handoff` replaces your own, and that `retireHandoff` is for
+  others' finished handoffs, or yours when you send no new one.
+- **More of memory at work, on the fox.** A contradiction noticed or a revision weighed shows
+  as thought dots while he glances between two points; one settled, a small green check
+  (both in one look: the dots, then the check). Memories merged: he pats two paper notes into
+  one. A memory becoming core: a gold star on his chest. Each is paced so a busy night of
+  rows shows one at a time, and only a reminder or a new core memory wakes him from a nap.
+- **What happens in a session.** On a long turn (two minutes and more) he settles into a
+  focused face, calmer than the busy one. A web search or fetch: he sniffs the air. A tool
+  call that fails (not one you refused): a quick shake. Back after twenty quiet minutes: a
+  stretch and a hello. The session's write-up (`session_end`), or a /clear: he wraps his
+  tail round his feet and stays settled until you are back.
+- **The fox's quiet moments.** Sitting, he now noses the ground, follows a butterfly over
+  his ears, sneezes now and then, flicks either ear, and once in a while crouches and
+  pounces on a beetle. A prompt lets a pounce land before he looks up. Before lying down
+  he sometimes gets comfortable first (up tall, a look back, the tail sweeping). Lying
+  down, a small sleepy yawn. Asleep or dreaming, a paw or an ear twitches now and then.
+  The weights were rebalanced so these replace some of the blinks and ear twitches
+  rather than adding to them. Sitting he moves about as much as before, and lying down
+  a little more.
+- **Hosted: ChatGPT's sign-in finishes.** Pressing Allow for ChatGPT sent you to a fresh Allow page,
+  over and over: it asks for `openid` as well as `memory`, and the server waited for an answer about
+  `openid` that the page never gave. Allow now grants `memory` and declines anything else asked for,
+  so ChatGPT gets its code and connects, with `memory` access and nothing more. A later token refresh
+  that asks for `openid` again gets `memory` rather than an error, so the connection doesn't drop an
+  hour in. If an app ever asks for something Allow still can't settle, the sign-in ends and the app is told
+  so, instead of a loop.
+- **Hosted: sign-in leftovers and dead ends.** An app that asks for anything but `memory` (or for
+  nothing) is told no at Allow, and no longer leaves a "connected" entry on your account page each
+  time it tries. If Allow ever can't finish a sign-in, the app is sent back an error, so it can say
+  so, rather than leaving you on a "can't connect" page, and the half-made connection is removed.
+- **Hosted: connections no longer drop after a day.** An app connected to your hosted memory
+  could stop working, and fail to refresh, about 24 hours after you signed in, because its tokens
+  were tied to a short sign-in session in the browser. Connecting the same app twice from one
+  browser also cut off the first connection. Connections now last until you disconnect them,
+  they expire on their own schedule, or the account is deleted or suspended.
+- **Hosted: a new account asks before its nights.** A new claude.ai account now starts with
+  dreaming set to ask first. On a day that owes a night, the first chat answers you, then asks once
+  whether to sort yesterday's memories now. Say yes and the night runs just as before; say "just do
+  it each day" and it runs without asking from then on. Accounts that already exist keep their own
+  setting. The `dream` and `reflect` tools now describe their launch as returning the night's
+  procedure as text, and a new account's starter notes describe the nights either way.
+- **Hosted: the sign-in email is styled.** It now looks like Counterparts' other emails: a
+  button to sign in, the link again below it to copy, and the code set apart. The link, the code
+  and the 15 minutes are unchanged, and a plain-text version still comes with it.
+- **Hosted: you can tell your connections apart.** The account page names each connected AI as
+  you know it (claude.ai, Claude Code, ChatGPT), shows the date and time it was connected and last
+  used in your time zone, and says when one is signed out and can't reach your memory until it's
+  connected again.
+- **Hosted: the manual's store size is right.** The manual said a hosted memory holds up to
+  1 GiB; it has been 100 MB since 2026-11-17.
+
 ## 0.4.3 — 2026-12-01
 
 Quicker prompts, a fox with more to say, and two recall trials. Each prompt's memory step does less work: measured one at a time on a 14,000-memory store, the three changes took from 15 to 240 ms off the prompt hook, most of it on the first prompt after a pause. To get there the background worker adds two small indexes to the store and, about once a day after enough new memories, compacts the search cache; the store's format is the same (store v15, cache v7), nothing is migrated, and 0.4.2 opens a store 0.4.3 has used. Memories of something read keep what surprised the assistant, labelled paraphrases and unverified claims. With `"sessionArms": true` (0.4.2's setting), two trials split your sessions: one holds back for up to a week a quiet memory that keeps being rated unhelpful (from 2026-12-01), and one shows your standing preferences in full (from 2026-12-15); both are off without the setting. The sidebar's fox stays at work while agents run, with kits beside him, and shows memory moments and feelings. On the hosted service, ChatGPT can now sign in. No `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.2 is a reinstall with no store restore: `counterparts disconnect`, 0.4.2's install, then `counterparts connect`.
