@@ -67,8 +67,13 @@ export function readImmutable<T>(path: string, look: (ask: (sql: string) => Reco
   const uri = `file:${encodeURI(path).replace(/\?/g, "%3F").replace(/#/g, "%23")}?mode=ro&immutable=1`;
   let raw: RawDb;
   if (runtimeIsBun()) {
-    const { Database } = require_("bun:sqlite") as { Database: new (p: string, o?: unknown) => RawDb };
-    raw = new Database(uri, { readonly: true });
+    // The URI is honoured only with SQLITE_OPEN_URI: bun's bundled SQLite (on
+    // Linux) isn't built to read `file:` names by default.
+    const { Database, constants } = require_("bun:sqlite") as {
+      Database: new (p: string, o?: unknown) => RawDb;
+      constants: Record<string, number>;
+    };
+    raw = new Database(uri, (constants["SQLITE_OPEN_READONLY"] ?? 0x01) | (constants["SQLITE_OPEN_URI"] ?? 0x40));
   } else {
     // No fallback to the plain path: a read-only open of a WAL file there
     // can still write a `-shm` beside it. A Node that refuses the URI

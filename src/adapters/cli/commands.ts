@@ -666,7 +666,7 @@ export const COMMAND_BLURB: Record<Command, string> = {
   export:
     "A portable copy of the store. --passphrase encrypts it; --plaintext says on purpose that it is not encrypted. With neither, it refuses.",
   import:
-    "Take in a memory file — Counterparts Online's \"Download my memory\", or any store's counterparts.sqlite — as the memory this install uses. It replaces, it doesn't merge: the store in use (and its backups folder) is set aside beside itself under a dated name, never deleted, and the way back is printed. A file from an older Counterparts is upgraded; one from a newer Counterparts is refused with the update to run. It builds the word index. It asks for a typed yes at a terminal (--yes from a script); refuses a damaged file; and refuses while a session, a memory server or a dashboard serving this store has it open, or while a dashboard or worker that may be on it runs, unless --nothing-is-open. A run that stopped part way leaves a marker beside the store, and the next run (or start-fresh --undo) reads it. With no install yet it puts the memory where `counterparts install` will find and keep it.",
+    "Take in a memory file — Counterparts Online's \"Download my memory\", or any store's counterparts.sqlite — as the memory this install uses. It replaces, it doesn't merge: the store in use (and its backups folder) is set aside beside itself under a dated name, never deleted, and the way back is printed. A file from an older Counterparts is upgraded; one from a newer Counterparts is refused with the update to run. It builds the word index. It asks for a typed yes at a terminal (--yes from a script); refuses a damaged file; and refuses while a session, a memory server or a dashboard serving this store has it open, or while a dashboard or worker that may be on it runs, unless --nothing-is-open. A run that stopped part way leaves a marker beside the store, and the next run (or the start-fresh way back) reads it. With no install yet it puts the memory where `counterparts install` will find and keep it.",
   backup: "Snapshot: the canonical DB via VACUUM INTO. The cache is excluded, and so is conversation text: backups never hold it.",
   remove:
     "The loud removal. With nothing after it, at a terminal, it asks for a memory id or for words to search for, numbers what it finds, lets you pick one or several (or name several ids outright), shows the plan for each, and asks once before it deletes them. --confirm is the scripted door: that exact id, confirmed by typing it back. Anywhere a person cannot be asked — a pipe, a redirect, a CI job — and without --confirm, it prints the plan and changes nothing.",
@@ -1023,6 +1023,13 @@ const CLAIMS_ERA_FLAG_HELP: Record<string, string> = {
   off: "read every claim as stored again (no claim was rewritten); a memory let go at the floor while it was on stays archived, readable by id",
 };
 
+/** `import`'s own (OWN2): what its two flags answer. */
+const IMPORT_FLAG_HELP: Record<string, string> = {
+  yes: "for a script or a pipe, where nothing can be typed; at a terminal you type yes instead",
+  "nothing-is-open":
+    "you are saying a dashboard or worker it found running, whose command line doesn't say which store, isn't on this one. Never past a session, a memory server, or a dashboard that says it serves this store",
+};
+
 /** `rollback`'s own (2026-10-11): it is not dry by default, and `--undo` and
  *  `--yes` mean something narrower here. */
 const ROLLBACK_FLAG_HELP: Record<string, string> = {
@@ -1075,6 +1082,8 @@ export function commandHelp(command: Command): string {
         ? START_FRESH_FLAG_HELP
         : command === "rollback"
           ? ROLLBACK_FLAG_HELP
+        : command === "import"
+          ? IMPORT_FLAG_HELP
         : command === "install"
           ? INSTALL_FLAG_HELP
           : command === "dashboard"
