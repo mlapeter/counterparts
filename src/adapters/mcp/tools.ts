@@ -810,7 +810,7 @@ const RECALL: ToolSpec = {
     },
     {
       claim:
-        "An answer is bounded and never ships every body at full length: a short fact comes whole, a long one as an excerpt, and the whole answer stays under the result's room. An answer the host truncates is not a smaller answer, it is no answer. A long one's excerpt is the part the question's words reach best when that is past its head, in the same room, each cut side marked \"…\"; otherwise its head, as before (QX1, 2026-12-01).",
+        "An answer is bounded and never ships every body at full length: a short fact comes whole, a long one as an excerpt, and the whole answer stays under the result's room. An answer the host truncates is not a smaller answer, it is no answer. When the question's words reach a long one past its head clearly better than its head, its excerpt keeps the head's first sentence and adds the part they reach, \" … \" between, in the same room; otherwise its head, as before (QX1, 2026-12-01).",
       mechanizedBy: "src/adapters/mcp/facts.ts#renderFacts (RECALL_EXCERPT_CHARS, RECALL_RESULT_CHARS); src/adapters/mcp/deliberate.ts#focusExcerpt",
     },
     {

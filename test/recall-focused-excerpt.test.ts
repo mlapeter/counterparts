@@ -13,7 +13,8 @@ import { join } from "node:path";
 
 import { McpServer } from "../src/adapters/mcp/index.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
-import { RECALL_EXCERPT_CHARS, cutExcerpt, excerptAround, focusExcerpt } from "../src/adapters/mcp/deliberate.js";
+import { RECALL_EXCERPT_CHARS, cutExcerpt, focusExcerpt, refocus } from "../src/adapters/mcp/deliberate.js";
+import type { ExcerptFocus } from "../src/adapters/mcp/deliberate.js";
 import { factsRecall, renderFacts } from "../src/adapters/mcp/facts.js";
 import type { FactsResult } from "../src/adapters/mcp/facts.js";
 import { Counterpart } from "../src/core/counterpart.js";
@@ -72,6 +73,9 @@ const AFTER =
   " and the canal, and her sister said she should write it down somewhere before the details went, so she did, in the green notebook by the bed.";
 const LATE = " Afterwards she painted a big sign for the march. It read Trans Lives Matter in rainbow letters, and she carried it the whole way.";
 
+/** The head part a moved excerpt over OPENING keeps in front (variant B): its first sentence runs past 100, so 100 at a word. */
+const OPENING_LEAD = "Zqcaroline went to the support group on Tuesday evening and talked for a long while with the others";
+
 /** The excerpt line under a result: the line after its labeled lines, the one indented that is not a labeled line. */
 function excerptOf(answer: string, id: string): string {
   const lines = answer.split("\n");
@@ -96,11 +100,12 @@ describe("QX1: the facts excerpt opens on the part the question reaches", () => 
     const answer = String(body(await s.call("recall", { question: "What did Zqcaroline's sign at the march say?", mode: "facts" }))["answer"]);
     const excerpt = excerptOf(answer, id);
     expect(excerpt).toContain("Trans Lives Matter");
-    expect(excerpt.startsWith("…")).toBe(true);
+    // Variant B: the head part first, then the window, " … " between.
+    expect(excerpt.startsWith(`${OPENING_LEAD} … `)).toBe(true);
     expect(excerpt.endsWith("…")).toBe(true);
     expect(excerpt.length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
-    // Opens on a sentence when one starts within reach.
-    expect(excerpt).toMatch(/^…[A-Z]/);
+    // The window opens on a sentence when one starts within reach.
+    expect(excerpt.slice(OPENING_LEAD.length)).toMatch(/^ … [A-Z]/);
   });
 
   test("a stemmed match counts: \"painting\" asked reaches \"painted\" written", async () => {
@@ -116,7 +121,7 @@ describe("QX1: the facts excerpt opens on the part the question reaches", () => 
     const answer = String(body(await s.call("recall", { question: "What did Zqcaroline's sign at the march say?", mode: "facts" }))["answer"]);
     const excerpt = excerptOf(answer, id);
     expect(excerpt).toContain("Trans Lives Matter");
-    expect(excerpt.startsWith("…")).toBe(true);
+    expect(excerpt.startsWith(`${OPENING_LEAD} … `)).toBe(true);
     expect(excerpt.endsWith("the whole way.")).toBe(true);
     expect(excerpt.length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
   });
@@ -171,14 +176,20 @@ describe("focusExcerpt / excerptAround (the pure parts)", () => {
   test("cut shorter for room, a focused excerpt keeps its span", () => {
     const got = focusExcerpt(text, terms([["trans", 2], ["lives", 2], ["matter", 2]]), 300);
     expect(got.text).toContain("Trans Lives Matter");
-    const f = got.focus as { start: number; end: number };
+    const f = got.focus as ExcerptFocus;
     // Equal weights: the focus is the first of them, the heaviest's earliest.
     expect(got.text.slice(f.start, f.end)).toBe("Trans");
-    for (const limit of [150, 60]) {
-      const smaller = excerptAround(got.text, f.start, f.end, limit);
-      expect(smaller.text).toContain("Trans Lives Matter");
-      expect(smaller.text.length).toBeLessThanOrEqual(limit);
-    }
+    expect(got.text.slice(0, f.lead)).toBe(OPENING_LEAD);
+    const at150 = refocus(got.text, f, 150);
+    expect(at150).toContain("Trans Lives Matter");
+    expect(at150.length).toBeLessThanOrEqual(150);
+    // At 150 the head part is cut to 50 at a word; at 60 it is dropped.
+    expect(at150.startsWith("Zqcaroline went to the support group on Tuesday … ")).toBe(true);
+    const at60 = refocus(got.text, f, 60);
+    expect(at60).toContain("Trans Lives Matter");
+    expect(at60.length).toBeLessThanOrEqual(60);
+    expect(at60.startsWith("…")).toBe(true);
+    expect(at60).not.toContain("Zqcaroline");
   });
 });
 
@@ -209,12 +220,15 @@ describe("review of #900", () => {
     // "zqmira" is in four memories (cheaper, still weighed); "zqlantern" in one (rare).
     FILLER.forEach((f, i) => c.store.put({ type: "memory", kind: "fact", body: i < 3 ? `Zqmira: ${f}` : f }));
     // The cheap term opens the cluster and the rare one closes it, past the
-    // head's cut: the cluster's first hit is the cheap one (the review's repro).
-    let before = "Out early. Zqmira walked";
-    while (before.length < 290) before += " and on";
+    // head's cut and further apart than a 150 cut's window: the cluster's
+    // first hit is the cheap one (the review's repro).
+    let before = "Out early.";
+    while (before.length < 150) before += " and on";
+    before += " Zqmira walked";
+    while (before.length < 300) before += " and on";
     const long = `${before} with a zqlantern lit. ` + "Then she went home, made tea, and read until it got dark, and nothing else happened that day that she thought worth writing down at all.";
     expect(long.indexOf("zqlantern")).toBeGreaterThanOrEqual(cutExcerpt(long, 300).length - 1);
-    expect(long.indexOf("zqlantern") + "zqlantern".length - long.indexOf("Zqmira")).toBeLessThan(298);
+    expect(long.indexOf("zqlantern") - long.indexOf("Zqmira")).toBeGreaterThan(100);
     const id = c.store.put({ type: "memory", kind: "fact", title: "Zqmira's walk", body: long });
     const r = ask(c, "zqmira zqlantern");
     const item = r.memories.find((m) => m.id === id);
@@ -247,7 +261,9 @@ describe("review of #900", () => {
     const item = r.memories.find((m) => m.id === written.episodeId);
     expect(item?.journal).toBe(true);
     expect(item?.body).toContain("sign for the march");
-    expect(item?.body.startsWith("…")).toBe(true);
+    // The chapter's head (its heading line, flattened, and the day's first words) is kept in front.
+    expect(item?.body.startsWith("chapter 1 — ")).toBe(true);
+    expect(item?.body).toContain("Zqcaroline went to the support group on Tuesday evening and … Afterwards she painted");
     expect((item?.body ?? "").length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
   });
 
@@ -258,8 +274,68 @@ describe("review of #900", () => {
       const got = focusExcerpt(text, terms, 300);
       expect(got.text).toContain("march");
       expect(lone(got.text)).toBe(false);
-      const f = got.focus as { start: number; end: number };
-      for (const limit of [150, 60]) expect(lone(excerptAround(got.text, f.start, f.end, limit).text)).toBe(false);
+      const f = got.focus as ExcerptFocus;
+      for (const limit of [150, 60]) {
+        const smaller = refocus(got.text, f, limit);
+        expect(smaller).toContain("march");
+        expect(lone(smaller)).toBe(false);
+      }
     }
+  });
+});
+
+describe("variant B: the head kept, a margin to move", () => {
+  function brain(): Counterpart {
+    const c = Counterpart.open({ dir: join(dir, "store"), now: () => NOW, timeZone: ZONE });
+    findable(c.store);
+    open.push(c);
+    return c;
+  }
+  const ask = (c: Counterpart, q: string): FactsResult =>
+    factsRecall({ counterpart: c, sessionId: SESSION, vector: null, semantic: "embedder-off" }, q, {});
+
+  test("a when question: the date in the head and the match past 300 both show", () => {
+    const c = brain();
+    for (const f of FILLER) c.store.put({ type: "memory", kind: "fact", body: f });
+    const text =
+      "On 25 August 2023, Zqmel moved into the flat above the bakery on the corner. " +
+      "The first weeks went on boxes and paint, on the long argument with the landlord about the broken window, and on finding where everything in a new town was kept; " +
+      "the library, the market, the good bus stop and the bad one. " +
+      "Late that month she adopted a zqpuppy from the shelter by the river, a small brown one with a white ear, and named it after her grandfather.";
+    expect(text.indexOf("zqpuppy")).toBeGreaterThan(300);
+    const id = c.store.put({ type: "memory", kind: "fact", title: "Zqmel's move", body: text });
+    const r = ask(c, "When did Zqmel adopt the zqpuppy?");
+    const item = r.memories.find((m) => m.id === id);
+    expect(item?.body).toContain("On 25 August 2023");
+    expect(item?.body).toContain("zqpuppy");
+    expect(item?.body.startsWith("On 25 August 2023, Zqmel moved into the flat above the bakery on the corner. … ")).toBe(true);
+    expect((item?.body ?? "").length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
+  });
+
+  test("a later window that adds only a common word does not move: the head, byte for byte", () => {
+    const c = brain();
+    // "walk" is in most memories: weighed little. "zqmel" in one: weighed most.
+    FILLER.forEach((f, i) => c.store.put({ type: "memory", kind: "fact", body: i < 6 ? `${f} A walk after.` : f }));
+    const text =
+      "Zqmel moved into the flat above the bakery on the corner at the end of the summer, and the first weeks went on boxes and paint, " +
+      "on the long argument with the landlord about the broken window, and on finding where everything in a new town was kept: the library, the market, the stops. " +
+      "Later Zqmel took a walk along the river every evening, whatever the weather was doing.";
+    const id = c.store.put({ type: "memory", kind: "fact", title: "Zqmel's move", body: text });
+    const r = ask(c, "zqmel walk");
+    const item = r.memories.find((m) => m.id === id);
+    // Strictly more than the head (zqmel + walk against zqmel), but the gain is a common word.
+    expect(item?.focus).toBeUndefined();
+    expect(item?.body).toBe(
+      "Zqmel moved into the flat above the bakery on the corner at the end of the summer, and the first weeks went on boxes and paint, on the long argument with the landlord about the broken window, and on finding where everything in a new town was kept: the library, the market, the stops. Later Zqmel…",
+    );
+  });
+
+  test("a first sentence that only repeats the title is not kept: the window has the room, marked in front", () => {
+    const text = "Zqcaroline's week. " + OPENING.slice("Zqcaroline ".length) + LATE + AFTER;
+    const got = focusExcerpt(text, new Map([[stemTerm("sign"), 2], [stemTerm("march"), 2]]), 300, "Zqcaroline's week");
+    expect(got.text.startsWith("…")).toBe(true);
+    expect(got.text).toContain("sign for the march");
+    expect(got.focus?.lead).toBeUndefined();
+    expect(got.text.length).toBeLessThanOrEqual(300);
   });
 });

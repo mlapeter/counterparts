@@ -2428,3 +2428,13 @@ Recall's description is back to 3,954.
   it reaches. Where it doesn't: a person's cue also reshapes what comes back (reconstruction, the gist around it),
   and here the words are verbatim and the rest of the memory is one `ids` read away, unchanged; and a human cue
   matches meaning, this one matches stemmed words only.
+- **Variant B (same day, from the OM-3 re-run on the first version):** 88.38 against 87.66, 33 fixed and 22
+  broken (p about 0.18); excerpts moved on 1,423 of 1,540 questions, and about 5 breaks were real: the window slid
+  off a head holding the date or the main fact onto generic question words; journal chapters were hit hardest. So
+  a moved excerpt now keeps the head's first sentence (100 characters at most) in front of the window, and moving
+  needs a margin: a term the head lacks weighing at least half the question's heaviest term. The share-of-heaviest
+  rule was chosen over a median: it needs no count of terms (a one-term question still moves), and with one rare
+  name and several common words the median is a common word, which is what broke. Lead-in decision revised: the
+  first version had none, because the head line shows the title; the bench showed the head's facts matter more
+  than the room they take, so the first sentence comes back unless it only repeats the title.
+

@@ -178,12 +178,13 @@ import {
   RECALL_MAX_IDS,
   RECALL_RESULT_CHARS,
   cutExcerpt,
-  excerptAround,
+  refocus,
   focusExcerpt,
   hasFaded,
   nightlyMade,
   provenanceParts,
 } from "./deliberate.js";
+import type { ExcerptFocus } from "./deliberate.js";
 import { isTold } from "../../core/told.js";
 import { readerNoteLine } from "../../core/reader-note.js";
 import { CODEX_HOST, CODEX_HOST_NAME } from "../hosts.js";
@@ -375,7 +376,7 @@ export interface FactItem {
    * off the head to them (QX1, `deliberate.ts#focusExcerpt`): a smaller
    * excerpt, short of room, stays on it.
    */
-  readonly focus?: { readonly start: number; readonly end: number };
+  readonly focus?: ExcerptFocus;
   readonly bodyChars: number;
   readonly whole: boolean;
   /** The words hold a list or a table (`blockOf`): said on a cut excerpt, so a reader knows to read it whole. */
@@ -1374,7 +1375,7 @@ function factItem(
   }
   const flat = text.replace(/^[ \t]*#{1,6}[ \t]+/gm, "").replace(/\s+/g, " ").trim();
   // The part the question's words reach, when that is past the head (QX1).
-  const excerpt = focusExcerpt(flat, weights, RECALL_EXCERPT_CHARS);
+  const excerpt = focusExcerpt(flat, weights, RECALL_EXCERPT_CHARS, row.title ?? doc.title);
   const body = excerpt.text;
   const parts = provenanceParts(store, c.id, ctx.sessionId, ctx.counterpart.spans);
   const learned = learnedOf(row, zone);
@@ -1718,7 +1719,7 @@ function itemLines(m: FactItem, i: number, today: string, excerptChars: number, 
   // the start of the words keeps them.
   if (!m.journal && m.whole && m.block === undefined && sameWords(m.line, m.body)) return out;
   // A focused excerpt cut shorter stays on its span (QX1).
-  const words = m.body.length <= excerptChars ? m.body : m.focus === undefined ? cutExcerpt(m.body, excerptChars) : excerptAround(m.body, m.focus.start, m.focus.end, excerptChars).text;
+  const words = m.body.length <= excerptChars ? m.body : m.focus === undefined ? cutExcerpt(m.body, excerptChars) : refocus(m.body, m.focus, excerptChars);
   // The verbatim trial (2026-10-11): a list or a table kept word for word is
   // flattened into the excerpt; saying it is there tells a reader the rest is
   // worth the read by id.
