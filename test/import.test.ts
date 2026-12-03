@@ -858,6 +858,39 @@ describe("counterparts import, an encrypted export", () => {
     expect(scryptMemory(read.envelope.kdf.N, read.envelope.kdf.r, read.envelope.kdf.p)).toBeLessThan(SCRYPT_MAXMEM);
   }, 60_000);
 
+  test("settings that fit in memory but cost TIME (p multiplies work) are costly too, refused before the question", async () => {
+    const { blob } = encryptedExport();
+    const base = JSON.parse(readFileSync(blob, "utf8")) as Record<string, unknown>;
+    const withKdf = (kdf: Record<string, number>): Buffer =>
+      Buffer.from(JSON.stringify({ ...base, kdf: { ...(base["kdf"] as Record<string, unknown>), ...kdf } }));
+    // The review's case: 128 · 2 · (2^16 + 2 + 1024) ≈ 17 MiB, under maxmem, and ~20 s of CPU.
+    expect(scryptMemory(2 ** 16, 2, 1024)).toBeLessThan(SCRYPT_MAXMEM);
+    for (const kdf of [{ N: 2 ** 16, r: 2, p: 1024 }, { N: 2 ** 10, r: 64, p: 1 }, { N: 2 ** 10, r: 8, p: 17 }, { N: 2 ** 15, r: 16, p: 16 }]) {
+      const read = readEnvelope(withKdf(kdf));
+      expect(read.ok ? "ok" : read.why).toBe("costly");
+    }
+    // Ours, and a dearer one inside every bound (work 2^21, ~16 MiB), still read.
+    expect(readEnvelope(withKdf({ N: 2 ** 14, r: 8, p: 1 })).ok).toBe(true);
+    expect(readEnvelope(withKdf({ N: 2 ** 14, r: 8, p: 16 })).ok).toBe(true);
+
+    // Through the console at a terminal: refused, and the question never asked.
+    const crafted = join(root, "slow.cpx");
+    writeFileSync(crafted, withKdf({ N: 2 ** 16, r: 2, p: 1024 }));
+    const c = inProcess(["yes"]);
+    let asked = 0;
+    c.io.promptHidden = async () => {
+      asked += 1;
+      return PASS;
+    };
+    const fresh = join(root, "fresh", "store");
+    const started = Date.now();
+    expect(await runImport([crafted, "--dir", fresh, "--nothing-is-open"], c)).toBe(2);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(asked).toBe(0);
+    expect(c.err.join("\n")).toContain("this export can't be opened here (its key settings are too costly)");
+    expect(existsSync(fresh)).toBe(false);
+  }, 60_000);
+
   test("export takes --passphrase-file too, and import reads it back; a group-readable file is noted, not refused", async () => {
     const { store } = localInstall();
     const out = join(root, "export-file-out");

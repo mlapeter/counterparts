@@ -842,6 +842,10 @@ export type EnvelopeRead =
  */
 export const SCRYPT_MAXMEM = 32 * 1024 * 1024;
 
+/** The most scrypt WORK (N·r·p) an envelope may ask: 2^22, 32× this module's own
+ *  2^17 (N 16384, r 8, p 1): a few seconds of CPU at most, never tens. */
+export const SCRYPT_MAX_WORK = 2 ** 22;
+
 /** The memory scrypt needs for N, r, p, as OpenSSL reckons it against `maxmem`. */
 export function scryptMemory(N: number, r: number, p: number): number {
   return 128 * r * (N + 2 + p);
@@ -885,20 +889,23 @@ export function readEnvelope(blob: Buffer): EnvelopeRead {
   if (raw["cipher"] !== CIPHER || typeof kdf !== "object" || kdf === null) return { ok: false, why: "malformed" };
   const k = kdf as Record<string, unknown>;
   if (k["name"] !== "scrypt") return { ok: false, why: "malformed" };
-  // Shape first (a power of two, small whole numbers), then COST: settings
-  // that are well formed but ask more than `SCRYPT_MAXMEM` are "costly", said
-  // as such before anybody types a passphrase, never "malformed" and never
-  // "wrong passphrase".
+  // Shape first (a power of two, positive whole numbers), then COST: settings
+  // that are well formed but too dear are "costly", said as such before
+  // anybody types a passphrase, never "malformed" and never "wrong
+  // passphrase". Memory alone isn't the bound — p multiplies TIME, not
+  // memory, so N 2^16, r 2, p 1024 fits in 32 MiB and still burns ~20 s of
+  // CPU (delta review of #931). So also r ≤ 32, p ≤ 16 and N·r·p ≤ 2^22
+  // (`SCRYPT_MAX_WORK`; ours is 2^17).
   const N = intIn(k["N"], 2, 2 ** 30);
-  const r = intIn(k["r"], 1, 1024);
-  const p = intIn(k["p"], 1, 1024);
+  const r = intIn(k["r"], 1, 2 ** 30);
+  const p = intIn(k["p"], 1, 2 ** 30);
   const keyBytes = intIn(k["keyBytes"], KDF.keyBytes, KDF.keyBytes);
   const salt = fromBase64(raw["salt"]);
   const iv = fromBase64(raw["iv"]);
   const tag = fromBase64(raw["tag"]);
   const payload = fromBase64(raw["payload"]);
   if (N === null || (N & (N - 1)) !== 0 || r === null || p === null || keyBytes === null) return { ok: false, why: "malformed" };
-  if (scryptMemory(N, r, p) > SCRYPT_MAXMEM) return { ok: false, why: "costly" };
+  if (r > 32 || p > 16 || N * r * p > SCRYPT_MAX_WORK || scryptMemory(N, r, p) > SCRYPT_MAXMEM) return { ok: false, why: "costly" };
   if (salt === null || salt.length < 8 || iv === null || iv.length !== 12 || tag === null || tag.length !== 16 || payload === null) {
     return { ok: false, why: "malformed" };
   }
