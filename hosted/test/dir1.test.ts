@@ -27,6 +27,7 @@ import { join } from "node:path";
 
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { openDb } from "../../src/core/store/db.js";
+import { Accounts } from "../src/accounts.js";
 import { mcpAllowedOrigins } from "../src/main.js";
 import { isLoopbackOnly } from "../src/oauth.js";
 import { MAIN, freePort, rpc, spawnServe, tempRoot } from "./helpers.js";
@@ -331,10 +332,24 @@ describe("the operator's `reviewer` command (item 7)", () => {
       assert.equal(refused.status, 1, bad.join(" "));
       assert.doesNotMatch(refused.stdout, /cpr_/);
     }
+    // PLG1: a hooks key made on the account ends with it.
+    const control = join(tmp.root, "data", "control", "accounts.sqlite");
+    const before = new Accounts({ path: control });
+    const look = openDb(control);
+    const reviewerId = look.get<{ id: string }>("SELECT person_id AS id FROM identities WHERE kind = 'email' AND value = ?", "reviewer@example.com")?.id ?? "";
+    look.close();
+    const issued = before.hooksKeys.issue(reviewerId, "laptop");
+    assert.ok(issued.ok);
+    assert.notEqual(before.hooksKeys.caller(issued.key), null);
+    before.close();
     const revoked = run("revoke", "reviewer@example.com");
     assert.equal(revoked.status, 0, revoked.stderr);
     assert.equal(revoked.stdout.trim(), "1 reviewer code revoked; its web sessions and connected apps ended");
-    const db = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
+    const after = new Accounts({ path: control });
+    assert.equal(after.hooksKeys.caller(issued.key), null);
+    assert.equal(after.hooksKeys.list(reviewerId).length, 0);
+    after.close();
+    const db = openDb(control);
     try {
       assert.equal(db.all("SELECT 1 FROM reviewer_codes").length, 0);
       assert.equal(db.all<{ seed: string | null }>("SELECT seed FROM stores")[0]?.seed, "sample");

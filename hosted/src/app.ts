@@ -170,6 +170,12 @@ export interface AppOptions {
    * email sign-ups make while this is on are ever sent either. The hosted entry point turns it on; absent: off.
    */
   readonly onboardingMail?: boolean;
+  /**
+   * PLG1 (2026-12-03): the hooks keys on the account page (`hooks-keys.ts`) and the hooks door
+   * (`hooks-door.ts`), for the Claude plugin. A test, not for people yet: the entry point turns it on only with
+   * `HOSTED_HOOKS_DOOR=1`. Absent: off, and a hooks key (there are none) opens nothing.
+   */
+  readonly hooksDoor?: boolean;
 }
 
 export interface StartOptions {
@@ -495,6 +501,8 @@ export function createApp(opts: AppOptions): App {
     ...(onboard === null ? {} : { onWelcome: (personId: string) => void onboard.welcome(personId) }),
     exportStore,
     exportReadable,
+    // PLG1: the hooks keys' section and forms, only with the hooks door on.
+    ...(opts.hooksDoor === true ? { hooksKeys: accounts.hooksKeys } : {}),
     ...(opts.exportSendMs === undefined ? {} : { exportSendMs: opts.exportSendMs }),
     deleteAccount: (personId: string) => (deleteRef === null ? Promise.reject(new Error("not ready")) : deleteRef(personId)),
     scheduleDelete: (personId: string) => (scheduleRef === null ? Promise.reject(new Error("not ready")) : scheduleRef(personId)),
@@ -589,6 +597,13 @@ export function createApp(opts: AppOptions): App {
   tenantsRef = tenants;
   tenants.startSweeping();
   const o = oauth;
+  // EVERY WAY AN ACCOUNT'S CONNECTIONS END ENDS ITS HOOKS KEYS TOO (PLG1): a delete's lock, a delete, a
+  // reviewer's end. The keys first (a local write), so a revoke on the OAuth side that throws can't leave them
+  // alive; a Keep brings neither back.
+  const revokeAll = (personId: string): void => {
+    accounts.hooksKeys.revokeAll(personId);
+    o.revokeAll(personId);
+  };
 
   /**
    * DELETE, THE DEFAULT: LOCKED AT ONCE, ERASED IN 24 HOURS (R6, Mike
@@ -626,7 +641,7 @@ export function createApp(opts: AppOptions): App {
    */
   const lockPending = (personId: string, closeAll = false): void => {
     try {
-      o.revokeAll(personId);
+      revokeAll(personId);
     } catch {
       accounts.audit(personId, null, "delete.lock.revoke.failed", null);
     }
@@ -643,7 +658,7 @@ export function createApp(opts: AppOptions): App {
    */
   const keepAccount = (personId: string): boolean => {
     if (accounts.person(personId)?.state !== "pending-delete") return false;
-    o.revokeAll(personId);
+    revokeAll(personId);
     return accounts.keep(personId);
   };
   keepRef = keepAccount;
@@ -666,7 +681,7 @@ export function createApp(opts: AppOptions): App {
   const inFlight = new Map<string, Promise<void>>();
   const runDelete = async (personId: string): Promise<void> => {
     accounts.markDeleting(personId);
-    o.revokeAll(personId);
+    revokeAll(personId);
     for (const storeId of accounts.storesToDelete(personId)) {
       tenants.retire(storeId);
       await tenants.close(storeId);
@@ -703,7 +718,7 @@ export function createApp(opts: AppOptions): App {
   const endExpiredReviewers = (): string[] => {
     try {
       const ended = accounts.endExpiredReviewers();
-      for (const personId of ended) o.revokeAll(personId);
+      for (const personId of ended) revokeAll(personId);
       return ended;
     } catch {
       return []; // the next tick
