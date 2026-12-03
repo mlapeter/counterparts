@@ -146,7 +146,8 @@ describe("signing up and signing in", () => {
     assert.ok(badInvite.link !== null);
     assert.equal(unknown.res.status, known.res.status);
     // The nonce, and the code box's own browser token and the address it was typed as (PR B), differ by request alone.
-    const unNonced = (h: string): string => h.replace(/nonce="[^"]+"/g, "nonce").replace(/name="(csrf|email)" value="[^"]*"/g, 'name="$1"');
+    // WALK3: the address typed is said back in the lead, so it is replaced too.
+    const unNonced = (h: string): string => h.replace(/nonce="[^"]+"/g, "nonce").replace(/name="(csrf|email)" value="[^"]*"/g, 'name="$1"').replace(/<strong>[^<@]+@[^<]+<\/strong>/g, "<strong>ADDRESS</strong>");
     assert.equal(unNonced(unknown.body), unNonced(known.body));
     assert.equal(unNonced(badInvite.body), unNonced(known.body));
   });
@@ -781,10 +782,10 @@ describe("PR B: the 6-digit code, only in the browser that asked", () => {
     assert.match(asked.body, /<form method="post" action="\/login\/code">/);
     assert.match(asked.body, /autocomplete="one-time-code"/);
     // One recommendation leads (11-25): the link, then the code as the fallback; the code's limits stay said.
-    const lead = asked.body.indexOf("Click the link in the email we sent you, or type its 6-digit code here.");
+    const lead = asked.body.indexOf("Click the link in the email we sent to <strong>coder@example.com</strong>, or type its 6-digit code here.");
     // Just under the heading: the first paragraph after the h1, ahead of the code form and the sent words (in Details).
     const afterH1 = asked.body.slice(asked.body.indexOf("<h1>Check your email</h1>"));
-    assert.equal(afterH1.indexOf("<p>"), afterH1.indexOf("<p>Click the link in the email we sent you"));
+    assert.equal(afterH1.indexOf("<p>"), afterH1.indexOf("<p>Click the link in the email we sent to"));
     assert.ok(lead >= 0 && lead < asked.body.indexOf('<form method="post" action="/login/code">') && asked.body.indexOf('<form method="post" action="/login/code">') < asked.body.indexOf("a link is on its way"));
     assert.match(asked.body, /The code works only here, in this browser\. The link works on any device\./);
     assert.match(asked.body, /It works once, for 15 minutes/);

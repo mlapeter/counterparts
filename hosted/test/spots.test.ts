@@ -133,9 +133,10 @@ const personOf = (r: Rig, browser: Browser): string | null => {
   return name === undefined ? null : r.accounts.sessionPerson(browser.jar.get(name) ?? null);
 };
 
-/** The page's visible words, tags dropped (the CSRF token and nonce differ per page, not per address). */
+/** The page's visible words, tags dropped (the CSRF token and nonce differ per page, not per address; WALK3: the address typed is said back, so it is one word here). */
 const words = (html: string): string =>
   html
+    .replace(/<strong>[^<@]+@[^<]+<\/strong>/g, "ADDRESS")
     .replace(/<style[\s\S]*?<\/style>/g, "")
     .replace(/<script[\s\S]*?<\/script>/g, "")
     .replace(/<[^>]+>/g, " ")
@@ -164,7 +165,7 @@ describe("the production default: spots never set", () => {
     assert.doesNotMatch(stranger.asked.body, /full|waiting list/i);
     // The page leads with its one recommendation (11-25), the sent words in the fold under the box (WARM2).
     const sent = stranger.asked.body;
-    const lead = sent.indexOf("<p>Click the link in the email we sent you, or type its 6-digit code here.</p>");
+    const lead = sent.indexOf("<p>Click the link in the email we sent to <strong>stranger@example.com</strong>, or type its 6-digit code here.</p>");
     assert.ok(lead > sent.indexOf("<h1>Check your email</h1>") && lead < sent.indexOf('<form method="post" action="/login/code">') && sent.indexOf('<form method="post" action="/login/code">') < sent.indexOf("If that address can sign in or sign up"));
     assert.ok(stranger.asked.link !== null, "emailed");
     assert.equal(r.mail.sent.at(-1)!.subject, "Finish signing up for Counterparts");

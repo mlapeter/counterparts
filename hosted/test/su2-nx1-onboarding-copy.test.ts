@@ -4,8 +4,9 @@
  *   - GET /account with nothing connected is the setup wizard: the claude.ai steps on the Plugins path (all tools
  *     Always allow except Delete a memory; the older menu in Details), the ChatGPT steps (which say it needs
  *     @Counterparts); connected, sign-in lands on the dashboard and /account is its settings page;
- *   - NX1's "Next: connect…" line is gone from the sign-up page, "Check your email" and the sign-up email (the setup
- *     steps are the page after the sign-in); the sign-up page still links the privacy page.
+ *   - NX1's "Next: connect…" line is gone from the sign-up page and the sign-up email (the setup steps are the page
+ *     after the sign-in), and back on "Check your email" outside a connect (WALK3, 12-03); the sign-up page still
+ *     links the privacy page.
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -107,8 +108,8 @@ describe("SU2: the account page with nothing connected", () => {
   });
 });
 
-describe("NX1 after WARM2: no 'Next: connect' line before the account page", () => {
-  test("the sign-up page (privacy link kept), 'Check your email', and both emails carry no next-step line or #connect link, mid-connect or not", async () => {
+describe("NX1 after WARM2 and WALK3: the 'Next: connect' line only on 'Check your email', and not mid-connect", () => {
+  test("the sign-up page (privacy link kept) and both emails carry no next-step line or #connect link; Check your email carries it (WALK3) unless mid-connect", async () => {
     const r = await open();
     for (const next of ["/account", "/oauth/allow/abc"]) {
       const browser = new Browser(r.origin);
@@ -117,7 +118,7 @@ describe("NX1 after WARM2: no 'Next: connect' line before the account page", () 
       assert.ok(login.includes('<a href="https://counterparts.ai/privacy/#hosted">Privacy: what we keep</a>'));
       const sent = await (await browser.form("/login", { csrf: csrfOf(login), email: `fresh${String(next.length)}@example.com`, invite: "", tz: "UTC", next })).text();
       assert.match(sent, /<h1>Check your email<\/h1>/);
-      assert.ok(!sent.includes("Next: connect"));
+      assert.equal(sent.includes("Next: connect"), next === "/account", next);
       const mail = r.mail.sent.at(-1)!;
       assert.equal(mail.subject, "Finish signing up for Counterparts");
       assert.ok(!mail.text.includes("Next: connect") && !mail.html!.includes("Next: connect") && !mail.text.includes(CONNECT) && !mail.html!.includes(CONNECT));

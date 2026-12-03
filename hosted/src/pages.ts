@@ -145,14 +145,27 @@ const SENT_WORDS_OPEN = "If that address can sign in or sign up, a link is on it
 // same for every address, never by what happened to this one; true for a
 // member, who still gets a link, and for a newcomer, who gets none this hour.
 const SENT_WORDS_BUSY = "If that address has an account, a link is on its way. It works once, for 15 minutes, and signs in whichever device opens it.";
-/** The busy page's first line in view (WARM2): a member's link still comes. */
-const BUSY_LEAD_WORDS = "If that address has an account, a link is on its way.";
 const BUSY_WORDS = "Lots of people are signing up right now. New to Counterparts? Try again in an hour.";
 // THE CODE'S WORDS (PR B): one sentence for a wrong code, a dead one (5 wrong tries), a capped try, and a
 // browser that never asked, so the box says nothing of who has an account or of what went wrong.
 const CODE_WRONG_WORDS = "That code didn't work. Check it against the newest email, or open the email's link instead.";
 // One recommendation on the check-your-email page (11-25 walk, round 2): the link first, the code as the fallback.
 const CODE_OR_LINK_WORDS = "Click the link in the email we sent you, or type its 6-digit code here.";
+/**
+ * THE CHECK-YOUR-EMAIL LEADS (WALK3, 1: the 12-03 walk's "which address?"): the address as typed, escaped, said back
+ * to the browser that typed it, the same for every address whether a link went or not (§12). Already HTML.
+ */
+const addressHtml = (email: string): string => `<strong>${escapeHtml(email)}</strong>`;
+const sentLead = (email: string): string =>
+  email.length === 0 ? `<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>` : `<p>Click the link in the email we sent to ${addressHtml(email)}, or type its 6-digit code here.</p>`;
+/** After Send again: only the newest email's code works (`Accounts#useCode`), so say which. */
+const againLead = (email: string): string => `<p>We sent a new email to ${addressHtml(email)}. Use the newest one: click its link, or type its code here.</p>`;
+const busyLead = (email: string): string => `<p>If ${addressHtml(email)} has an account, a link is on its way.</p>\n<p>${escapeHtml(BUSY_WORDS)}</p>`;
+/** Too many asks this hour (per address or per IP): said plainly, with the code box still there for the last email. */
+const tooManyLead = (email: string): string =>
+  `<p>Too many emails were asked for in the last hour, so we didn&rsquo;t send one to ${addressHtml(email)} just now. Use the newest one you have, or try again in an hour.</p>`;
+/** NX1's next step (the 12-02 walk), dropped by WARM2 and back on this page by WALK3 (ROADMAP, 12-03): one line. */
+export const NEXT_STEP_WORDS = "Next: connect Counterparts to your AI (claude.ai, ChatGPT…). Your setup steps are on your account page.";
 /** The check-your-email page's fold (WARM2): where the code works, and where the link does. */
 const CODE_HERE_WORDS = "The code works only here, in this browser. The link works on any device.";
 /** The code box's caps (PR B), on top of a code's own 5 tries: per IP and per address an hour, and per address a day. */
@@ -167,7 +180,8 @@ export const TAKE_HOME_URL = "https://counterparts.ai/manual/#taking-your-hosted
 /**
  * MID-CONNECT: `next` is an Allow page, so the person is connecting already. NX1's "Next: connect…" line on the
  * sign-up pages went with WARM2 (Mike 12-03: one or two lines a page; after the sign-in the setup steps are the
- * page itself), and with it the sign-up email's (`email.ts`).
+ * page itself), and with it the sign-up email's (`email.ts`). WALK3 (ROADMAP, 12-03) put it back on the
+ * check-your-email page only, where it is off mid-connect again.
  */
 export const midConnect = (next: string): boolean => next.startsWith("/oauth/");
 /** The sign-up page's one line under its heading (WARM2, 01b: heading, email box, button, at most one line). */
@@ -219,7 +233,7 @@ interface Step {
 }
 
 /** One AI's steps as the wizard (WARM2, 3a). With no script every step shows, as a numbered list. */
-function wizardHtml(id: string, title: string, steps: readonly Step[], keep = false): string {
+function wizardHtml(id: string, title: string, steps: readonly Step[]): string {
   const items = steps
     .map(
       (st, i) => `<li class="cp-step"><h3 class="cp-step-h"><span class="cp-num">${String(i + 1)}</span> ${escapeHtml(st.title)}</h3>
@@ -228,7 +242,7 @@ ${st.fold ?? ""}
 ${st.finish ?? `<button type="button" class="cp-next">Done, next</button>`}</div></li>`,
     )
     .join("\n");
-  return `<section class="cp-wiz" id="${id}"${keep ? " data-keep" : ""}>
+  return `<section class="cp-wiz" id="${id}">
 <h2>${escapeHtml(title)}</h2>
 <ol class="cp-steps">
 ${items}
@@ -241,7 +255,7 @@ const CLAUDE_NEW_CHAT = "https://claude.ai/new";
 const CHATGPT_NEW_CHAT = "https://chatgpt.com/";
 
 /** The claude.ai steps. `mcp` is this server's connector address. */
-function setupStepsHtml(mcp: string, keep = false): string {
+function setupStepsHtml(mcp: string): string {
   return wizardHtml("setup", "In claude.ai", [
     {
       title: "Add the connector",
@@ -273,7 +287,7 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
       fold: why(`<p class="muted">The first time, Counterparts suggests a short first meeting. After that you don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`, "Details"),
       finish: `<a class="cp-button" href="${CLAUDE_NEW_CHAT}">Open Claude and say hi</a>`,
     },
-  ], keep);
+  ]);
 }
 
 /*
@@ -286,7 +300,7 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
  * server, the risk warning, Create as a plugin; on the web; no developer mode. Plans: the 12-01 run was on the Free
  * plan (Mike), so that one is named; no claim about others.
  */
-function chatgptStepsHtml(mcp: string, keep = false): string {
+function chatgptStepsHtml(mcp: string): string {
   return wizardHtml("chatgpt", "In ChatGPT", [
     {
       title: "Add the connector",
@@ -301,7 +315,7 @@ ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
       fold: why(`<p class="muted">ChatGPT uses your memory only when you name it. Without it, ChatGPT answers from its own memory.</p>`),
       finish: `<a class="cp-button" href="${CHATGPT_NEW_CHAT}">Open ChatGPT and say hi</a>`,
     },
-  ], keep);
+  ]);
 }
 
 /**
@@ -325,11 +339,11 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * THE WIZARD (WARM2, 3a): each AI's steps one at a time. "Done, next" opens the next and folds the last to its one
  * line with a tick; that line (a button to the keyboard too) opens it again. The tabs show one AI's steps: the
  * hash's (#chatgpt) or claude.ai's. No script: every step of both shows, as before.
- * WALK3 (4): on the setup page (`data-keep`) the open step is kept in localStorage (`cp-wiz-setup`, `cp-wiz-chatgpt`),
+ * WALK3 (4): on the setup page (any wizard outside `#connect-another`) the open step is kept in localStorage (`cp-wiz-setup`, `cp-wiz-chatgpt`),
  * so a reload opens where the person was; the tab already rides in the hash. The connected page's "Connect another
  * AI" wizards start at step 1 and clear the kept step: once an AI is connected it has done its job.
  */
-const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var k="cp-wiz-"+w.id,keep=w.hasAttribute("data-keep"),at=0;try{if(keep)at=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(at>=0&&at<s.length))at=0;function show(i){if(keep)try{localStorage.setItem(k,String(i))}catch(x){}s.forEach(function(e,j){e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",j<i);var h=e.querySelector(".cp-step-h");if(j<i){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){show(j+1);var t=s[j+1]&&s[j+1].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(at)});var t=document.querySelector(".cp-tabs");if(!t||ws.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){ws.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}pick(location.hash==="#chatgpt"?"chatgpt":"setup");t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){if(location.hash==="#chatgpt"||location.hash==="#setup")pick(location.hash.slice(1))})})()`;
+const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var k="cp-wiz-"+w.id,keep=!w.closest("#connect-another"),at=0;try{if(keep)at=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(at>=0&&at<s.length))at=0;function show(i){if(keep)try{localStorage.setItem(k,String(i))}catch(x){}s.forEach(function(e,j){e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",j<i);var h=e.querySelector(".cp-step-h");if(j<i){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){show(j+1);var t=s[j+1]&&s[j+1].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(at)});var t=document.querySelector(".cp-tabs");if(!t||ws.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){ws.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}pick(location.hash==="#chatgpt"?"chatgpt":"setup");t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){if(location.hash==="#chatgpt"||location.hash==="#setup")pick(location.hash.slice(1))})})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
@@ -570,15 +584,36 @@ ${
    * THE CODE BOX (PR B) under them, the same for every ask, sent or not: the address as typed (normalized), and
    * `next`, ride in hidden fields to `POST /login/code`.
    */
-  const sentPage = (res: ServerResponse, lead: string, box: { browser: string; email: string; next: string }, status = 200, details: string = SENT_WORDS_OPEN): void => {
+  /*
+   * WALK3 (1): under the box, the NX1 "Next: connect…" line (off mid-connect), then "Send again" (a quiet button
+   * posting the same `POST /login`, so its per-IP and per-address limits and the hourly email cap apply as to any
+   * ask; the where-from fields and the time zone ride along, so a sign-up finished by the second email keeps them)
+   * and "Wrong address?" (the form again). `again: false` leaves Send again out (just refused for too many).
+   */
+  const sentPage = (res: ServerResponse, lead: string, box: { browser: string; email: string; next: string; from?: Attribution }, status = 200, details: string = SENT_WORDS_OPEN, again = true): void => {
     const nonce = randomBytes(16).toString("base64");
+    const token = escapeHtml(csrf.token(box.browser));
+    const from = box.from ?? NO_ATTRIBUTION;
+    const hidden = (name: string, value: string | null): string => (value === null ? "" : `<input type="hidden" name="${name}" value="${escapeHtml(value)}">\n`);
+    const wrong = `<a href="/login?next=${escapeHtml(encodeURIComponent(box.next))}">Wrong address?</a>`;
+    const resend =
+      box.email.length === 0
+        ? `<p class="muted">${wrong}</p>`
+        : again
+          ? `<form method="post" action="/login" class="cp-again">
+${hidden("csrf", csrf.token(box.browser))}${hidden("next", box.next)}${hidden("email", box.email)}${hidden("again", "1")}<input type="hidden" name="tz" id="tz-again" value="">
+${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.landing)}<button type="submit">Send again</button> ${wrong}
+</form>
+<script nonce="${nonce}">try{document.getElementById("tz-again").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}</script>`
+          : `<p class="muted">${wrong}</p>`;
     const codeForm = `<form method="post" action="/login/code">
-<input type="hidden" name="csrf" value="${escapeHtml(csrf.token(box.browser))}">
+<input type="hidden" name="csrf" value="${token}">
 <input type="hidden" name="email" value="${escapeHtml(box.email)}">
 <input type="hidden" name="next" value="${escapeHtml(box.next)}">
 <label>The 6-digit code from the email<br><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required></label>
 <button type="submit">Sign in with the code</button>
 </form>
+${midConnect(box.next) ? "" : `<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>\n`}${resend}
 ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtml(CODE_HERE_WORDS)}</p>`, "Details")}`;
     page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}\n${codeForm}` });
   };
@@ -734,6 +769,13 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const next = safeNext(form.get("next"));
       const email = (form.get("email") ?? "").trim().toLowerCase();
       if (!perIp.take(clientIp(req, opts.trustProxy ?? 0)) || (email.length > 0 && !perEmail.take(email))) {
+        // WALK3 (1): an ask for an email (Send again, or the form) past a limit stays on the check-your-email page
+        // and says so plainly, with the code box for the email that did come; no Send again there.
+        if (email.length > 0 && (form.get("invite") ?? "").trim().length === 0) {
+          const from = cleanAttribution({ r: form.get("r"), ref: form.get("ref"), land: form.get("land") });
+          sentPage(res, tooManyLead(email.slice(0, 320)), { browser: browser!, email: email.slice(0, 320), next, from }, 429, SENT_WORDS_OPEN, false);
+          return true;
+        }
         // A form that carried a code may have been a reviewer's sign-in, which sends no email (DIR1 review).
         message(res, 429, "Too many tries", (form.get("invite") ?? "").trim().length > 0 ? "Too many sign-in attempts in the last hour. Try again later." : "Too many sign-in emails asked for in the last hour. Try again later.", undefined);
         return true;
@@ -777,10 +819,11 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
           });
       }
       // The box carries the address as typed and normalized, sent or not (a refused ask's box can never sign in).
-      const box = { browser: browser!, email: email.slice(0, 320), next };
-      // Busy (EC1): said in view, since a newcomer gets no link this hour; otherwise the one line and the fold.
-      if (busy) sentPage(res, `<p>${escapeHtml(BUSY_LEAD_WORDS)}</p>\n<p>${escapeHtml(BUSY_WORDS)}</p>`, box, 200, SENT_WORDS_BUSY);
-      else sentPage(res, `<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>`, box);
+      const box = { browser: browser!, email: email.slice(0, 320), next, from };
+      // Busy (EC1): said in view, since a newcomer gets no link this hour; otherwise the one line and the fold. The
+      // address is named in each (WALK3, 1); after Send again, the newest email is the one to use.
+      if (busy) sentPage(res, busyLead(box.email), box, 200, SENT_WORDS_BUSY);
+      else sentPage(res, form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : sentLead(box.email), box);
       return true;
     }
     if (p === "/login/code" && req.method === "POST") {
@@ -972,8 +1015,8 @@ ${why(
 <h1>Connect your AI</h1>
 ${elsewhereLine}<p>Your memory is ready. Which AI do you use?</p>
 ${CHOICE_HTML}
-${setupStepsHtml(mcp, true)}
-${chatgptStepsHtml(mcp, true)}
+${setupStepsHtml(mcp)}
+${chatgptStepsHtml(mcp)}
 <details id="your-account"><summary>Your account</summary>
 ${who}${settings}
 ${privacy}

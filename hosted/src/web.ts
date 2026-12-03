@@ -175,6 +175,8 @@ export const PAGE_STYLE = [
   "button[value=allow]:hover,form[action=\"/login\"] button:hover,form[action=\"/login/link\"] button:hover,form[action=\"/login/code\"] button:hover,form[action=\"/account/keep\"] button:hover{color:var(--accent-ink);filter:brightness(1.08)}",
   // The sign-in pages' one button fills the card's width (LP1).
   "form[action=\"/login\"] button,form[action=\"/login/link\"] button,form[action=\"/login/code\"] button{width:100%;margin:.5rem 0 0}",
+  // WALK3 (1): check-your-email's "Send again" is quiet (the code's button is the page's one primary), "Wrong address?" beside it.
+  "form.cp-again{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem}form.cp-again[action=\"/login\"] button{width:auto;margin:0;background:transparent;border-color:var(--field);color:var(--ink)}form.cp-again[action=\"/login\"] button:hover{border-color:var(--accent);color:var(--link);filter:none}",
   "form[action=\"/account/delete\"] button{color:var(--danger);border-color:var(--danger)}",
   "form[action=\"/account/delete\"] button:hover{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}",
   // SU3: the account page's "Your account" fold reads as a section, its label in the headings' face and size.
