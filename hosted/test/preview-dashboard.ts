@@ -59,8 +59,10 @@ async function person(email: string, how: "none" | "connected" | "memories"): Pr
       t.serial(async () => {
         const store = server.counterpart.store;
         const day = store.livedDay();
-        for (const body of MEMORIES) {
-          store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.6, emotional: 0.4, predictive: 0.6 }, physics: { birthDay: day, lastUsedDay: day } });
+        for (const [i, body] of MEMORIES.entries()) {
+          const id = store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.6, emotional: 0.4, predictive: 0.6 }, physics: { birthDay: day, lastUsedDay: day } });
+          // A few carry feelings, so the home's "How it feels" appears (WARM3: a panel shows once it has something).
+          if (i < 3) store.addFeelings(id, [{ whose: "owner", emotion: ["happy", "warm", "uneasy"][i]! }, { whose: "self", emotion: "curious" }]);
           await new Promise((res) => setTimeout(res, 5));
         }
       }),
