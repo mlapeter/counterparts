@@ -150,7 +150,7 @@ describe("1. open means someone owes an answer", () => {
       return (entry ? props["memories"]?.items?.properties["status"] : props["status"])?.description;
     };
     for (const d of [statusOf("remember", false), statusOf("session_end", true)]) {
-      expect(d).toBe("asked: a question or request of yours, waiting on them, not one they asked you.");
+      expect(d).toBe("asked: a question or request of yours, waiting on them, not one they asked you. One ask per memory.");
     }
     // How to close one is said on `updates`.
     const updates = (toolSpec("remember")?.inputSchema as { properties: Record<string, { description: string }> }).properties["updates"];
