@@ -157,6 +157,7 @@ import { chaptersOf } from "../../core/handoff/last-here.js";
 import {
   OPEN_END,
   OPEN_START,
+  PAST_ASK,
   earlierMark,
   everydayFactor,
   headOf,
@@ -293,22 +294,6 @@ const ASKS_NOTHING = new Set([
   "discuss", "discussed", "mention", "mentioned", "about", "whats", "who", "whom", "whose",
   "many", "much", "often", "typical", "typically", "usually",
 ]);
-
-/**
- * A question about what has happened (second review of #815): under "today"
- * it reads no reminder dates, so "what did I do today" answers as it always
- * did. A closed list of past markers.
- */
-const PAST_ASK = new RegExp(
-  "\\b(?:" +
-    [
-      "did", "didn['’]t", "happened", "was", "wasn['’]t", "were", "went", "done", "said", "decided", "finished", "worked",
-      "talked", "learned", "learnt", "wrote", "made", "had", "got", "spent", "ate", "met", "saw", "fixed", "changed",
-      "discussed", "mentioned", "told", "asked", "sent", "bought",
-    ].join("|") +
-    ")\\b",
-  "i",
-);
 
 /** The words only a facts question's own wording carries, never its content. */
 function contentTokens(text: string): string[] {

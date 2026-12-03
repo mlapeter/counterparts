@@ -79,7 +79,12 @@
  *     inside "between … and" or "from … to": years as above, the first end's
  *     `yearFor`'s when neither is written ("between March and May" asked in
  *     February is last year's), no `RANGE_ROLL_DAYS` cap ("between November
- *     and February" crosses the new year);
+ *     and February" crosses the new year), and such a crossing asked about
+ *     the past (`PAST_ASK`) once its start month has come is the one just
+ *     gone (asked 12-03, 2025-11 to 2026-02). Two bare month names stay in
+ *     `rest` (they may be people); a possessive after the second end, a year
+ *     past this one + 5, or a counting noun in front ("rent between 1900 and
+ *     2000") is no range (review of #934);
  *   - **dates**: `2026-09-21`, `2026-09`, `09-21`, `9/21` (month first),
  *     `9/21/2026`, "Sep 21", "September 21st", "21 September", "September 21,
  *     2026" — a year written with the date is the year meant; without one,
@@ -177,6 +182,23 @@ export interface TimeAsk {
  */
 export const SOFT_WORDS = /\b(?:recently|lately|these days|nowadays)\b/i;
 const SOFT_WORDS_ALL = new RegExp(SOFT_WORDS.source, "gi");
+
+/**
+ * A question about what has happened (second review of #815): under "today"
+ * it reads no reminder dates, so "what did I do today" answers as it always
+ * did (`mcp/facts.ts`); and a month range with no year that wraps the year
+ * end reads a year back (`coarseRange`, S2). A closed list of past markers.
+ */
+export const PAST_ASK = new RegExp(
+  "\\b(?:" +
+    [
+      "did", "didn['’]t", "happened", "was", "wasn['’]t", "were", "went", "done", "said", "decided", "finished", "worked",
+      "talked", "learned", "learnt", "wrote", "made", "had", "got", "spent", "ate", "met", "saw", "fixed", "changed",
+      "discussed", "mentioned", "told", "asked", "sent", "bought",
+    ].join("|") +
+    ")\\b",
+  "i",
+);
 
 const MONTH_NAMES = [
   ["january", "jan"],
@@ -712,10 +734,18 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
   } else {
     return null;
   }
+  // A possessive after the second end names a thing, not a range end:
+  // "from May to June's wedding" (review of #934).
+  if (/^['’]s\b/i.test(text.slice(b.end))) return null;
   let from: string;
   let to: string;
   if (a.kind === "year" || b.kind === "year") {
     if (a.kind !== "year" || b.kind !== "year" || a.year === null || b.year === null) return null;
+    // Unitless amounts are not years (review of #934): a second year past the
+    // next few, or a counting noun right before the range ("rent between 1900
+    // and 2000").
+    if (b.year > Number(today.slice(0, 4)) + YEAR_RANGE_AHEAD) return null;
+    if (COUNTING_BEFORE.test(text.slice(0, start))) return null;
     // A year ends the range only where the text ends, before punctuation, or
     // before a word that goes on with the question, as a bare second day does:
     // "between 2000 and 2020 employees" is an amount.
@@ -744,6 +774,16 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
     } else {
       y1 = yearFor(m1, today);
       y2 = k2 < k1 ? y1 + 1 : y1;
+      // A range across the year end whose start month has come this year,
+      // asked about the past, is the one just gone (review of #934): "what
+      // happened between November and February" asked 12-03 is 2025-11 to
+      // 2026-02, not the season only begun. Asked 01-15, `yearFor` already
+      // puts November last year; a plan ("what's on between November and
+      // February") keeps the coming one.
+      if (y2 > y1 && m1 <= Number(today.slice(5, 7)) && PAST_ASK.test(text)) {
+        y1 -= 1;
+        y2 -= 1;
+      }
     }
     from = `${String(y1).padStart(4, "0")}-${pad(m1)}-${pad(a.kind === "day" ? a.day : 1)}`;
     to = b.kind === "day" ? `${String(y2).padStart(4, "0")}-${pad(m2)}-${pad(b.day)}` : lastDayOf(y2, m2);
@@ -751,8 +791,21 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
   }
   if (to < from) return null;
   const phrase = text.slice(start, b.end);
+  // Two bare month names may be people too ("the fight between June and
+  // August"): the window applies and the names stay in the words searched
+  // (review of #934).
+  if (a.kind === "month" && b.kind === "month" && a.year === null && b.year === null) {
+    const names = `${text.slice(a.at, a.end)} ${text.slice(b.at, b.end)}`.replace(/\./g, "");
+    return ask(phrase, { from, to }, 0, `${text.slice(0, start)} ${names} ${text.slice(b.end)}`.replace(/\s+/g, " ").trim());
+  }
   return ask(phrase, { from, to }, 0, without(text, phrase));
 }
+
+/** How far past this year a year-only range may end (review of #934): further is an amount. */
+const YEAR_RANGE_AHEAD = 5;
+
+/** A counting noun right before a range of bare numbers: "rent between 1900 and 2000" is money, not years. */
+const COUNTING_BEFORE = /\b(?:rent|price|prices|cost|costs|budget|salary|pay|income)\s+$/i;
 
 /**
  * After a bare second day, the words that go on with the question rather than

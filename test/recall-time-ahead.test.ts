@@ -230,6 +230,40 @@ describe("a range of days is one window (time-ask.ts)", () => {
     expect(one("between November and February", "2026-12-03T22:00:00Z")).toEqual({ from: "2026-11-01", to: "2027-02-28" });
   });
 
+  test("a range across the year end, its start month come, asked about the past, is the one just gone (review of #934)", () => {
+    const one = (q: string, iso: string): { from: string; to: string } | null | undefined => readTimeAsk(q, clockAt(iso))?.said;
+    const past = "what happened between November and February";
+    const gone = { from: "2025-11-01", to: "2026-02-28" };
+    expect(one(past, "2026-12-03T22:00:00Z")).toEqual(gone);
+    expect(one(past, "2026-01-15T22:00:00Z")).toEqual(gone);
+    expect(one(past, "2026-03-03T22:00:00Z")).toEqual(gone);
+    // A plan keeps the coming one.
+    expect(one("what's on between November and February", "2026-12-03T22:00:00Z")).toEqual({ from: "2026-11-01", to: "2027-02-28" });
+    // A range inside one year is untouched.
+    expect(one("what happened between March and May", "2026-10-03T22:00:00Z")).toEqual({ from: "2026-03-01", to: "2026-05-31" });
+  });
+
+  test("two bare month names keep their words in the rest, so they still search as names (review of #934)", () => {
+    const r = readTimeAsk("the fight between June and August", clock);
+    expect(r?.said).toEqual({ from: "2026-06-01", to: "2026-08-31" });
+    expect(r?.rest).toBe("the fight June August");
+    // A month with a year is a time only.
+    expect(readTimeAsk("the fight between June 2025 and August 2025", clock)?.rest).toBe("the fight");
+  });
+
+  test("a possessive after the second month is no range end (review of #934)", () => {
+    expect(readTimeAsk("from May to June's wedding", clock)?.said).not.toEqual({ from: "2026-05-01", to: "2026-06-30" });
+  });
+
+  test("unitless amounts are not years: past this year + 5, or a counting noun before (review of #934)", () => {
+    const one = (q: string): { from: string; to: string } | null | undefined => readTimeAsk(q, clock)?.said;
+    expect(one("rent between 1900 and 2000")).toBeUndefined();
+    expect(one("a salary between 2000 and 2025")).toBeUndefined();
+    expect(one("between 1500 and 2050")).toBeUndefined();
+    expect(one("between 2020 and 2031")).toEqual({ from: "2020-01-01", to: "2031-12-31" });
+    expect(one("between 2020 and 2032")).toBeUndefined();
+  });
+
   test("not a month or year range: no frame, a backward range, a bare day with a month, an amount, a lowercase may", () => {
     const one = (q: string): { from: string; to: string } | null | undefined => readTimeAsk(q, clock)?.said;
     expect(one("March to May")).toBeUndefined();
@@ -557,5 +591,23 @@ describe("through the recall tool, end to end", () => {
     expect(before).toContain(plan);
     expect(text).not.toContain(sowing);
     expect([...(out["ids"] as string[])].sort()).toEqual([first, middle, last, plan].sort());
+  });
+
+  test("S2: two bare month names filter by the window, and a memory inside it that names neither month still comes back", async () => {
+    const c = brain();
+    seed(c);
+    const s = server(c);
+    const put = async (title: string, text: string, occurredOn: string): Promise<string> =>
+      body(await s.call("remember", { title, text, occurredOn }))["id"] as string;
+    const inside = await put("zqkayak trip", "Paddled the zqkayak loop on the lake.", "2026-04-12");
+    const late = await put("zqkayak repair", "Patched the zqkayak hull.", "2026-05-31");
+    const outside = await put("zqkayak bought secondhand", "Bought the zqkayak secondhand from a neighbour in Tahoe.", "2026-02-20");
+    const out = body(await s.call("recall", { question: "what happened with the zqkayak between March and May", mode: "facts" }));
+    const text = String(out["answer"]);
+    expect(text).toContain("time: between March and May");
+    const [shown] = text.split("outside the window, from before it");
+    expect(shown).toContain(inside);
+    expect(shown).toContain(late);
+    expect(shown).not.toContain(outside);
   });
 });
