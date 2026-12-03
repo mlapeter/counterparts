@@ -1036,6 +1036,9 @@ before EM1 deploys.
 - **Why not a write per error.** An error storm is exactly when the control database may be the thing failing.
   Counts flush on the tick; a crash loses at most ten minutes. The hourly window is in memory: a restart within
   the hour can send a kind's hourly email once more (at least once, as §42).
+- **The hour is counted by the minute** (per kind, the last 60 one-minute buckets), so the hourly email says the
+  hour's real count (a storm of 5,000 says 5,000, not the line) in bounded memory.
+- **Without `HOSTED_ALERT_EMAIL`** nothing takes a day's counts, so `flush` drops days over a week old.
 - **`Alerts.check()` now runs one more round** when called while one runs, so a kind passing its line mid-check is
   emailed at once rather than at the next tick.
 
