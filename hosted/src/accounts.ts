@@ -357,7 +357,17 @@ function codeHash(rowId: string, code: string): string {
  * link forwarded to sign someone into another person's account.
  */
 export type LinkPeek =
-  | { readonly ok: true; readonly email: string; readonly sameBrowser: boolean }
+  | {
+      readonly ok: true;
+      readonly email: string;
+      readonly sameBrowser: boolean;
+      /**
+       * WARM1 (the 12-02 warm walk, finding 2): the press will make an account (no identity has this address
+       * yet), so the page says "Finish signing up". The same fact the press acts on (`finishLink`), read now;
+       * the holder of the link was told as much by the email's subject already.
+       */
+      readonly signUp: boolean;
+    }
   | { readonly ok: false; readonly reason: "unknown" | "used" | "expired" };
 
 /** What `signUpWithIdentity` answers (JS1). `storeId` is the active store, null unless `state` is `active`. */
@@ -1081,14 +1091,15 @@ export class Accounts {
    * `sameBrowser` is whether this browser's binding is the one that asked.
    */
   peekLink(input: { token: string; browser: string | null }): LinkPeek {
-    const row = this.db.get<{ email: string; browser_hash: string; expires_at: number; used_at: number | null }>(
-      "SELECT email, browser_hash, expires_at, used_at FROM login_links WHERE token_hash = ?",
+    const row = this.db.get<{ email: string; browser_hash: string; expires_at: number; used_at: number | null; identity_id: string | null }>(
+      "SELECT email, browser_hash, expires_at, used_at, identity_id FROM login_links WHERE token_hash = ?",
       sha256(input.token),
     );
     if (row === undefined) return { ok: false, reason: "unknown" };
     if (row.used_at !== null) return { ok: false, reason: "used" };
     if (row.expires_at <= this.now()) return { ok: false, reason: "expired" };
-    return { ok: true, email: row.email, sameBrowser: input.browser !== null && sha256(input.browser) === row.browser_hash };
+    const signUp = row.identity_id === null && this.db.get<{ n: number }>("SELECT 1 AS n FROM identities WHERE kind = 'email' AND value = ?", row.email) === undefined;
+    return { ok: true, email: row.email, sameBrowser: input.browser !== null && sha256(input.browser) === row.browser_hash, signUp };
   }
 
   /**

@@ -41,7 +41,7 @@ import type { Attribution } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import { signInMail } from "./email.js";
 import type { Route } from "./server.js";
-import { foxHtml } from "./fox.js";
+import { foxHtml, sceneHtml } from "./fox.js";
 import type { CookieNames } from "./web.js";
 import { Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin } from "./web.js";
 
@@ -244,6 +244,12 @@ export const EXPORT_SEND_MS = 30 * 60 * 1000;
 /** Answer to a second readable download while one is being made (OWN1: one at a time per process). */
 export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again in a minute.";
 
+/**
+ * WHY THE CLICK (WARM1, finding 2): the emailed link's page for a new person. A link only opened (a mail
+ * scanner, a preview) makes nothing; the press does, so the account is made by a person, once.
+ */
+export const ONE_MORE_CLICK_WORDS = "Opening the link doesn't make your account; pressing this button does, so an email scanner that opens links can't sign you up.";
+
 /** Where a new person goes when hosted is full: the site's hosted waiting list. */
 export const WAITLIST_URL = "https://counterparts.ai/#waitlist";
 const FULL_TITLE = "Hosted is full for now";
@@ -418,8 +424,8 @@ export function accountPages(opts: PagesOptions): Pages {
     page(res, status, {
       title: signUp ? "Sign up or sign in" : "Sign in",
       nonce,
-      warm: true,
-      body: `<div class="cp-hero">${foxHtml(nonce)}
+      body: `${sceneHtml(nonce, "hello")}
+<div class="cp-hero">
 <p class="cp-eyebrow">Counterparts, memory for your AI</p>
 <h1>${signUp ? "Sign up or sign in" : "Sign in to Counterparts"}</h1>
 ${full ? "" : `<p class="muted">This is the free hosted beta, for the AI you already use (claude.ai, ChatGPT…). New here? Your email is all it takes to sign up.</p>`}
@@ -443,10 +449,9 @@ ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : midConnect(next) ? "" : 
 
   // OWN1: one readable download at a time in this process (its render and zip are synchronous).
   let readableBusy = false;
-  const message = (res: ServerResponse, status: number, title: string, words: string, link?: { href: string; text: string }, warm = false): void => {
+  const message = (res: ServerResponse, status: number, title: string, words: string, link?: { href: string; text: string }): void => {
     page(res, status, {
       title,
-      warm,
       body: `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(words)}</p>${link === undefined ? "" : `<p><a href="${escapeHtml(link.href)}">${escapeHtml(link.text)}</a></p>`}`,
     });
   };
@@ -465,7 +470,7 @@ ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : midConnect(next) ? "" : 
 <button type="submit">Sign in with the code</button>
 </form>
 <p class="muted">The code works only here, in this browser. The link works on any device.</p>${nextStep && !midConnect(box.next) ? `\n<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>` : ""}`;
-    page(res, status, { title: "Check your email", nonce, warm: true, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>${html}\n${codeForm}` });
+    page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>${html}\n${codeForm}` });
   };
 
   /** Signed in by a link's press or a code: the sign-up's hooks, one session for this browser, and on to `next`. */
@@ -497,7 +502,7 @@ ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : midConnect(next) ? "" : 
 
   /** The last spot went between the ask and this sign-up. Said only to the person who held the link or its code. */
   const fullAtTheClick = (res: ServerResponse): void => {
-    page(res, 200, { title: FULL_TITLE, warm: true, body: `<h1>${escapeHtml(FULL_TITLE)}</h1><p>The last spot went before this link was opened. <a href="${WAITLIST_URL}">Join the waiting list</a>, or, with an invite code, <a href="/login">sign up with it here</a>.</p>` });
+    page(res, 200, { title: FULL_TITLE, body: `<h1>${escapeHtml(FULL_TITLE)}</h1><p>The last spot went before this link was opened. <a href="${WAITLIST_URL}">Join the waiting list</a>, or, with an invite code, <a href="/login">sign up with it here</a>.</p>` });
   };
 
   /**
@@ -588,14 +593,14 @@ ${
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else. Open the sign-in page again.", { href: "/login", text: "Sign in" }, true);
+        message(res, 403, "Start again", "This form expired or came from somewhere else. Open the sign-in page again.", { href: "/login", text: "Sign in" });
         return true;
       }
       const next = safeNext(form.get("next"));
       const email = (form.get("email") ?? "").trim().toLowerCase();
       if (!perIp.take(clientIp(req, opts.trustProxy ?? 0)) || (email.length > 0 && !perEmail.take(email))) {
         // A form that carried a code may have been a reviewer's sign-in, which sends no email (DIR1 review).
-        message(res, 429, "Too many tries", (form.get("invite") ?? "").trim().length > 0 ? "Too many sign-in attempts in the last hour. Try again later." : "Too many sign-in emails asked for in the last hour. Try again later.", undefined, true);
+        message(res, 429, "Too many tries", (form.get("invite") ?? "").trim().length > 0 ? "Too many sign-in attempts in the last hour. Try again later." : "Too many sign-in emails asked for in the last hour. Try again later.", undefined);
         return true;
       }
       // A REVIEWER'S CODE (DIR1, 2026-11-10): typed in the code field beside the email of an account the
@@ -652,7 +657,7 @@ ${
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else. Open the sign-in page again.", { href: "/login", text: "Sign in" }, true);
+        message(res, 403, "Start again", "This form expired or came from somewhere else. Open the sign-in page again.", { href: "/login", text: "Sign in" });
         return true;
       }
       const next = safeNext(form.get("next"));
@@ -678,7 +683,7 @@ ${
       const token = url.searchParams.get("token") ?? "";
       const seen = token.length < 16 || token.length > 128 ? ({ ok: false, reason: "unknown" } as const) : opts.accounts.peekLink({ token, browser });
       if (!seen.ok) {
-        message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" }, true);
+        message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
       const next = safeNext(url.searchParams.get("next"));
@@ -695,14 +700,18 @@ ${
 <input type="hidden" name="csrf" value="${escapeHtml(csrf.token(browser))}">
 <input type="hidden" name="token" value="${escapeHtml(token)}">
 <input type="hidden" name="next" value="${escapeHtml(next)}">
-<button type="submit">${seen.sameBrowser ? "Sign in" : "Sign in on this browser"}</button>
+<button type="submit">${seen.signUp ? "Finish signing up" : "Sign in"}${seen.sameBrowser ? "" : " on this browser"}</button>
 </form>`;
+      // A NEW PERSON (WARM1, the 12-02 warm walk, finding 2): "Sign in" twice read wrong to someone signing up.
+      // The heading says one more click, a line says why (the press is the sign-up), the button finishes it.
+      // Returning people keep "Sign in"; another browser keeps its question, whoever it is.
       page(res, 200, {
-        title: "Sign in",
+        title: seen.signUp ? "Finish signing up" : "Sign in",
         nonce,
-        warm: true,
         body: seen.sameBrowser
-          ? `${foxHtml(nonce)}\n<h1>Sign in</h1>\n${switching}${form}`
+          ? seen.signUp
+            ? `${foxHtml(nonce)}\n<h1>One more click</h1>\n<p>${escapeHtml(ONE_MORE_CLICK_WORDS)}</p>\n${switching}${form}`
+            : `${foxHtml(nonce)}\n<h1>Sign in</h1>\n${switching}${form}`
           : `${foxHtml(nonce)}\n<h1>Sign in on this browser as ${escapeHtml(seen.email)}?</h1>
 <p class="muted">This link was asked for in another browser. Sign in here only if you asked for it.</p>
 ${switching}${form}`,
@@ -714,7 +723,7 @@ ${switching}${form}`,
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
-        message(res, 403, "Start again", "This page expired or came from somewhere else. Open the link in your email again.", { href: "/login", text: "Ask for a new link" }, true);
+        message(res, 403, "Start again", "This page expired or came from somewhere else. Open the link in your email again.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
       const token = form.get("token") ?? "";
@@ -726,7 +735,7 @@ ${switching}${form}`,
           // The last spot went between the ask and this click. Said only here, to the person who clicked their own link.
           fullAtTheClick(res);
         } else {
-          message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" }, true);
+          message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         }
         return true;
       }
@@ -776,8 +785,10 @@ ${switching}${form}`,
       // "Your account" fold (SU3, H), otherwise at the foot as before.
       const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
       const elsewhereLine = elsewhere ? `<p><strong>Signed in here. To finish connecting Claude, go back to the browser where you started.</strong></p>\n` : "";
+      // WARM1: with nothing connected, the fox naps under the night sky above the page's words (unchanged).
       const head = setUp
-        ? `${elsewhere ? "<h1>Your Counterparts account</h1>" : "<h1>One thing left: connect Counterparts to your AI</h1>"}
+        ? `${sceneHtml(nonce, "nap")}
+${elsewhere ? "<h1>Your Counterparts account</h1>" : "<h1>One thing left: connect Counterparts to your AI</h1>"}
 ${elsewhereLine}${CHOICE_HTML}
 ${setupStepsHtml(mcp)}
 ${chatgptStepsHtml(mcp)}

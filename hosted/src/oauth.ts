@@ -35,7 +35,7 @@ import { OidcStore } from "./oauth-adapter.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
-import { RateLimit, clientIp, escapeHtml, page, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
+import { RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
 
 export const SCOPE = "memory";
 export const ACCESS_TTL_S = 60 * 60;
@@ -381,11 +381,17 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     },
     fetch: opts.fetch ?? cimdFetch,
     renderError: async (ctx: KoaContextWithOIDC, out: { error: string; error_description?: string }) => {
-      ctx.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      // WARM1: the pages' own frame, look and CSP (web.ts), with a nonce of its own.
+      const nonce = randomBytes(16).toString("base64");
+      ctx.set("Content-Security-Policy", pageCsp(nonce));
       ctx.set("X-Frame-Options", "DENY");
       ctx.set("X-Content-Type-Options", "nosniff");
       ctx.type = "html";
-      ctx.body = `<!doctype html><meta charset="utf-8"><title>Sign-in problem · Counterparts</title><body style="font:16px system-ui;max-width:34rem;margin:3rem auto"><h1>That sign-in didn't work</h1><p>${escapeHtml(out.error)}${out.error_description === undefined ? "" : `: ${escapeHtml(out.error_description)}`}</p><p>Start connecting again from the app.</p></body>`;
+      ctx.body = pageHtml({
+        title: "Sign-in problem",
+        nonce,
+        body: `<h1>That sign-in didn't work</h1><p>${escapeHtml(out.error)}${out.error_description === undefined ? "" : `: ${escapeHtml(out.error_description)}`}</p><p>Start connecting again from the app.</p>`,
+      });
     },
   } as unknown as Configuration;
 
