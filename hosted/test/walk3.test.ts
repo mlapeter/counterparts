@@ -12,6 +12,7 @@
  *   6. the connector address is one unbroken line.
  */
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { DOOR_WORDS } from "../src/server.js";
@@ -142,22 +143,59 @@ describe("WALK3 1: Check your email", () => {
     assert.ok(!html.includes("Use the newest one"));
   });
 
-  test("a Send again refused by the hourly cap leaves the first email's code working (review of #923)", async () => {
+  test("a Send again while the hourly cap is full: no code box, the first email's link instead, the same for a member and a newcomer (re-review of #923)", async () => {
     const r = await open();
-    r.app.accounts.setEmailsPerHour(1);
-    const me = new Browser(r.origin);
-    const form = await (await me.go("/login")).text();
-    const sent = await (await me.form("/login", { csrf: csrfOf(form), email: "capped@example.com", tz: "UTC", next: "/account" })).text();
-    assert.equal(r.mail.sent.length, 1);
-    const code = /\b(\d{6})\b/.exec(r.mail.sent[0]!.text)![1]!;
-    // The cap is full: the resend is a newcomer's refused ask (no email, a dead row).
-    const again = await (await me.form("/login", { ...againFields(sent)!, tz: "UTC" })).text();
-    assert.equal(r.mail.sent.length, 1, "nothing more sent");
-    const codeForm = /<form method="post" action="\/login\/code">([\s\S]*?)<\/form>/.exec(again)![1]!;
-    const fields = Object.fromEntries([...codeForm.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1]!, m[2]!]));
-    const used = await me.form("/login/code", { ...fields, code });
-    assert.equal(used.status, 303, "the first email's code still signs in");
-    assert.ok(personOf(r, me) !== null);
+    // A member, signed up earlier; the cap then fills (each ask so far counted).
+    await signInByLink(r, new Browser(r.origin), "member@example.com", "", "/account");
+    r.app.accounts.setEmailsPerHour(2);
+    const resend = async (email: string): Promise<{ me: Browser; html: string }> => {
+      const me = new Browser(r.origin);
+      const form = await (await me.go("/login")).text();
+      const sent = await (await me.form("/login", { csrf: csrfOf(form), email, tz: "UTC", next: "/account" })).text();
+      const again = await me.form("/login", { ...againFields(sent)!, tz: "UTC" });
+      assert.equal(again.status, 200);
+      return { me, html: await again.text() };
+    };
+    const newcomer = await resend("capped@example.com");
+    assert.equal(r.mail.sent.filter((m) => m.to === "capped@example.com").length, 1, "the first ask took the cap's last count; the resend was refused");
+    const member = await resend("member@example.com");
+    for (const { html } of [newcomer, member]) {
+      assert.match(html, /<p>If a new link to <strong>[^<]+<\/strong> is on its way, use it\. Your first email&rsquo;s link still works too\.<\/p>/);
+      assert.ok(!html.includes('<form method="post" action="/login/code">'), "no code box");
+    }
+    const words = (h: string): string => h.replace(/<strong>[^<]+<\/strong>/g, "A").replace(/nonce="[^"]+"/g, "").replace(/name="(csrf|email)" value="[^"]*"/g, "");
+    assert.equal(words(newcomer.html), words(member.html), "word for word the same");
+    // The newcomer's first email's link still signs them up.
+    const link = /https?:\/\/\S+/.exec(r.mail.sent.find((m) => m.to === "capped@example.com")!.text)![0];
+    const opened = await (await newcomer.me.go(link)).text();
+    const press = /<form method="post" action="\/login\/link">([\s\S]*?)<\/form>/.exec(opened)![1]!;
+    const pressFields = Object.fromEntries([...press.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1]!, m[2]!.replace(/&amp;/g, "&")]));
+    assert.equal((await newcomer.me.form("/login/link", pressFields)).status, 303);
+    assert.ok(personOf(r, newcomer.me) !== null);
+  });
+
+  test("no oracle: your own code after asking for someone else's address fails alike, member or newcomer (re-review of #923)", async () => {
+    const probe = async (target: "member" | "newcomer"): Promise<{ status: number; body: string }> => {
+      const r = await rig(join(tmp.root, target));
+      closers.push(() => r.close());
+      await signInByLink(r, new Browser(r.origin), "attacker@example.com", "", "/account");
+      await signInByLink(r, new Browser(r.origin), "victim@example.com", "", "/account");
+      r.app.accounts.setEmailsPerHour(1); // the hour's cap already full
+      const me = new Browser(r.origin);
+      const form = await (await me.go("/login")).text();
+      await me.form("/login", { csrf: csrfOf(form), email: "attacker@example.com", tz: "UTC", next: "/account" });
+      const code = /\b(\d{6})\b/.exec(r.mail.sent.at(-1)!.text)![1]!;
+      const page = await (await me.form("/login", { csrf: csrfOf(form), email: target === "member" ? "victim@example.com" : "stranger@example.com", tz: "UTC", next: "/account" })).text();
+      const box = /<form method="post" action="\/login\/code">([\s\S]*?)<\/form>/.exec(page)![1]!;
+      const csrf = /name="csrf" value="([^"]*)"/.exec(box)![1]!;
+      const res = await me.form("/login/code", { csrf, email: "attacker@example.com", next: "/account", code });
+      return { status: res.status, body: (await res.text()).replace(/nonce="[^"]+"/g, "").replace(/name="csrf" value="[^"]*"/g, "") };
+    };
+    const member = await probe("member");
+    const newcomer = await probe("newcomer");
+    assert.equal(member.status, 400);
+    assert.equal(newcomer.status, member.status);
+    assert.equal(newcomer.body, member.body);
   });
 
   test("Send again carries the invite code; Wrong address? opens the invite field (review of #923)", async () => {

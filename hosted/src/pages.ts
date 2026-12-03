@@ -161,6 +161,9 @@ const sentLead = (email: string): string =>
 /** After Send again: only the newest email's code works (`Accounts#useCode`), so say which. */
 const againLead = (email: string): string => `<p>We sent a new email to ${addressHtml(email)}. Use the newest one: click its link, or type its code here.</p>`;
 const busyLead = (email: string): string => `<p>If ${addressHtml(email)} has an account, a link is on its way.</p>\n<p>${escapeHtml(BUSY_WORDS)}</p>`;
+/** Send again while busy: no code box (see the POST), the links instead. The same for every address. */
+const busyAgainLead = (email: string): string =>
+  `<p>If a new link to ${addressHtml(email)} is on its way, use it. Your first email&rsquo;s link still works too.</p>\n<p>${escapeHtml(BUSY_WORDS)}</p>`;
 /** Too many asks this hour (per address or per IP): said plainly, with the code box still there for the last email. */
 const tooManyLead = (email: string, resend: boolean): string =>
   `<p>Too many emails were asked for in the last hour, so we didn&rsquo;t send one to ${addressHtml(email)} just now. ${resend ? "Use the newest one you have, or try again in an hour." : "Try again in an hour."}</p>`;
@@ -587,7 +590,7 @@ ${
    * ask; the where-from fields and the time zone ride along, so a sign-up finished by the second email keeps them)
    * and "Wrong address?" (the form again). `again: false` leaves Send again out (just refused for too many).
    */
-  const sentPage = (res: ServerResponse, lead: string, box: { browser: string; email: string; next: string; from?: Attribution; invite?: string }, status = 200, details: string = SENT_WORDS_OPEN, again = true): void => {
+  const sentPage = (res: ServerResponse, lead: string, box: { browser: string; email: string; next: string; from?: Attribution; invite?: string }, status = 200, details: string = SENT_WORDS_OPEN, again = true, codeBox = true): void => {
     const nonce = randomBytes(16).toString("base64");
     const token = escapeHtml(csrf.token(box.browser));
     const from = box.from ?? NO_ATTRIBUTION;
@@ -612,14 +615,18 @@ ${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.
 </form>
 <script nonce="${nonce}">try{document.getElementById("tz-again").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}</script>`
           : `<p class="muted">${wrong}</p>`;
-    const codeForm = `<form method="post" action="/login/code">
+    const codeForm = `${
+      codeBox
+        ? `<form method="post" action="/login/code">
 <input type="hidden" name="csrf" value="${token}">
 <input type="hidden" name="email" value="${escapeHtml(box.email)}">
 <input type="hidden" name="next" value="${escapeHtml(box.next)}">
 <label>The 6-digit code from the email<br><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required></label>
 <button type="submit">Sign in with the code</button>
 </form>
-${resend}
+`
+        : ""
+    }${resend}
 ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtml(CODE_HERE_WORDS)}</p>`, "Details")}`;
     page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}\n${codeForm}` });
   };
@@ -830,7 +837,11 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const box = { browser: browser!, email: email.slice(0, 320), next, from, invite: form.get("invite") ?? "" };
       // Busy (EC1): said in view, since a newcomer gets no link this hour; otherwise the one line and the fold. The
       // address is named in each (WALK3, 1); after Send again, the newest email is the one to use.
-      if (busy) sentPage(res, busyLead(box.email), box, 200, SENT_WORDS_BUSY);
+      // A Send again answered while busy (re-review of #923): its ask may have been refused, and a refused ask's dead
+      // row is the browser's newest, so no code would work here. Said the same to everyone (busy is per request), no
+      // code box: the first email's link is a token of its own and still works.
+      if (busy && form.get("again") === "1" && box.email.length > 0) sentPage(res, busyAgainLead(box.email), box, 200, SENT_WORDS_BUSY, true, false);
+      else if (busy) sentPage(res, busyLead(box.email), box, 200, SENT_WORDS_BUSY);
       else sentPage(res, form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : sentLead(box.email), box);
       return true;
     }

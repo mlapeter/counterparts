@@ -1135,9 +1135,12 @@ before EM1 deploys.
   too many is no longer the bare "Too many tries" page: the check-your-email page, said plainly, the code box kept,
   no Send again (a reviewer's code form keeps the old message). The brief's "bring back the Next: connect… line"
   was dropped by the product lead (12-03): Mike's WARM2 one-line-a-page standard wins.
-- **Review of #923.** `useCode` now reads the browser's newest *live* row first (`ORDER BY (email <> '') DESC, …`):
-  a refused ask (a busy Send again) writes a dead row and sent nothing, so it no longer kills the first email's code;
-  with no live row the dead one still takes the try (the same write as a member's, PR B's no-enumeration). Send
+- **Review of #923.** A busy Send again (its ask may be refused, writing a dead row that is then the browser's
+  newest, so no code works) is answered without the code box: "If a new link to x is on its way, use it. Your first
+  email's link still works too." (links are tokens of their own). The same page for every address, since busy is
+  per request. Tried first and reverted: `useCode` preferring a live row. That is an enumeration oracle (ask for
+  your own address, then a victim's: your code works only if the victim's ask was refused); `walk3.test` keeps
+  the probe as a regression test, and `useCode` stays plain newest-first. Send
   again carries a typed invite code (hidden field); Wrong address? opens the invite field (`invite=1`), never the
   code in a URL. A first ask refused for too many says "Try again in an hour", not "use the newest one".
 - **Home.** `landing()` (WARM2) already sent sign-ins, `/` and `/login` to the dashboard once connected, to `/account`
