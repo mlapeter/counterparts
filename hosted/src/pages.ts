@@ -96,14 +96,20 @@ export interface PagesOptions {
 }
 
 /** A deadline in the person's own zone, e.g. "Tuesday, October 28 at 2:05 PM MDT". */
-/** A deadline short, as a page's one line says it (WARM2, 09): "Thu, Dec 3, 9:30 PM MST", in the person's own zone. */
+/**
+ * A deadline short, as a page's one line says it (WARM2, 09): "Thu, Dec 3, 9:30 PM MST", in the person's own zone.
+ * Built from the parts, so every runtime's ICU writes it alike (bun's joins date and time with " at ").
+ */
 export function shortDeadline(at: number, timeZone: string | null): string {
-  const opts: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" };
+  const opts: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short" };
+  let f: Intl.DateTimeFormat;
   try {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone: timeZone ?? "UTC" }).format(at);
+    f = new Intl.DateTimeFormat("en-US", { ...opts, timeZone: timeZone ?? "UTC" });
   } catch {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone: "UTC" }).format(at);
+    f = new Intl.DateTimeFormat("en-US", { ...opts, timeZone: "UTC" });
   }
+  const p = Object.fromEntries(f.formatToParts(at).map((x) => [x.type, x.value]));
+  return `${p["weekday"]}, ${p["month"]} ${p["day"]}, ${p["hour"]}:${p["minute"]} ${p["dayPeriod"]} ${p["timeZoneName"]}`;
 }
 
 export function deadlineWords(at: number, timeZone: string | null): string {
