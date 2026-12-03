@@ -47,7 +47,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 
 /** How long the read waits on a moment's contention (a recovery, a checkpoint's reset) before saying so. */
-const BUSY_WAIT_MS = 2000;
+export const BUSY_WAIT_MS = 2000;
 
 /** 00:00 UTC on the Monday of the week holding `ms`. From the epoch time alone, so the process's TZ can't move it. */
 export function weekStart(ms: number): number {
@@ -77,14 +77,14 @@ export function renderSignups(rows: readonly { readonly created_at: number; read
   return lines.join("\n");
 }
 
-interface ReadOnlyDb {
+export interface ReadOnlyDb {
   exec(sql: string): unknown;
-  prepare(sql: string): { all(): unknown };
+  prepare(sql: string): { all(...params: (string | number)[]): unknown };
   close(): unknown;
 }
 
 /** The driver, read-only; the same split as `db.ts#openRaw`, whose open always takes a write-capable handle. */
-function openReadOnly(path: string, nobodyHasIt: boolean): ReadOnlyDb {
+export function openReadOnly(path: string, nobodyHasIt: boolean): ReadOnlyDb {
   const uri = pathToFileURL(path);
   uri.search = "immutable=1";
   if (runtimeIsBun()) {

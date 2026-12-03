@@ -384,7 +384,7 @@ export async function depositEntries(
     const tags = tagsOf[n] ?? { dropped: [] };
     // A READER HOST'S ENTRY (CX2): its host, and `me` kept as its own note.
     const reader = server["readerDeposit"](about.mark, draft["kind"], model, feelings.inputs, facts.sent);
-    const ended = noneEndsOf({ updates: draft["updates"], recurring: draft["recurring"], occurredOn: facts.sent.occurredOn }, (id) => server.counterpart.store.row(id));
+    const ended = noneEndsOf({ updates: draft["updates"], recurring: draft["recurring"], occurredOn: facts.sent.occurredOn }, (id) => server.counterpart.store.row(id), (id) => server.counterpart["reminderHolder"](id));
     let result: DepositResult;
     try {
       result = await server.counterpart.submitSessionEnd(draft, {

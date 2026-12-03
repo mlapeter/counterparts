@@ -497,9 +497,15 @@ describe("HD2: the dashboard on hosted, through the real door", () => {
     const me = await signUp(r, "new@example.com");
     const dir = join(tenantDir(r.app.tenants.root, me.storeId), "store");
     assert.equal((await me.browser.go("/dashboard/")).status, 200);
+    // WALK3 (2): the page's first call answers "no store yet" (200, `empty`), so the console shows no failure; the
+    // other views keep the 409.
     const meta = await me.browser.json("/dashboard/api/meta");
-    assert.equal(meta.status, 409);
-    assert.match(String(meta.body["error"]), /empty so far/);
+    assert.equal(meta.status, 200);
+    assert.equal(meta.body["empty"], true);
+    assert.match(String(meta.body["words"]), /empty so far/);
+    const overview = await me.browser.json("/dashboard/api/overview");
+    assert.equal(overview.status, 409);
+    assert.match(String(overview.body["error"]), /empty so far/);
     assert.equal(existsSync(join(dir, DATABASE_FILE)), false, "a look created the store");
     assert.equal(r.app.tenants.isOpen(me.storeId), false);
   });

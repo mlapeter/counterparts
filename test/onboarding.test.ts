@@ -714,6 +714,42 @@ describe("the wake's line: no double offer", () => {
     expect(start("m3", "2026-10-13")).not.toContain(MEET_LINE_OPEN);
   });
 
+  test("SCOPE1: a person who says Later on both offers is asked the scope question once the offer has stopped, never before", async () => {
+    newInstallStore();
+    const first = start("l1", "2026-10-11");
+    expect(first).toContain(MEET_LINE_OPEN);
+    expect(first).not.toContain(SCOPE_ASK_OPEN);
+    await server({ session: "l1", now: () => localNoon("2026-10-11") }).call("meet", { session: "l1", step: "later" });
+    for (const x of open.splice(0)) x.counterpart.close();
+    expect(start("l1b", "2026-10-11")).not.toContain(SCOPE_ASK_OPEN);
+    // Day 2: the repeat, still no scope question; nor later that day.
+    const second = start("l2", "2026-10-12");
+    expect(second).toContain(REPEAT_QUESTION);
+    expect(second).not.toContain(SCOPE_ASK_OPEN);
+    await server({ session: "l2", now: () => localNoon("2026-10-12") }).call("meet", { session: "l2", step: "later" });
+    for (const x of open.splice(0)) x.counterpart.close();
+    expect(start("l2b", "2026-10-12")).not.toContain(SCOPE_ASK_OPEN);
+    // Day 3: the offer has stopped, so the scope question gets its turn.
+    const third = start("l3", "2026-10-13");
+    expect(third).not.toContain(MEET_LINE_OPEN);
+    expect(third).toContain(SCOPE_ASK_OPEN);
+    withStore((s) => expect(meetState(s)).toBe("later"));
+  });
+
+  test("SCOPE1: a person who never answers the offer is asked the scope question after the cap, not before", () => {
+    newInstallStore();
+    const d1 = start("q1", "2026-10-11");
+    expect(d1).toContain(MEET_LINE_OPEN);
+    expect(d1).not.toContain(SCOPE_ASK_OPEN);
+    const d2 = start("q2", "2026-10-12");
+    expect(d2).toContain(REPEAT_QUESTION);
+    expect(d2).not.toContain(SCOPE_ASK_OPEN);
+    const d3 = start("q3", "2026-10-15");
+    expect(d3).not.toContain(MEET_LINE_OPEN);
+    expect(d3).toContain(SCOPE_ASK_OPEN);
+    withStore((s) => expect(meetState(s)).toBe("not_started"));
+  });
+
   test("not for an upgraded store, a skipped or finished meeting, the nightly run, or a session nobody watches", () => {
     expect(start("s0", DAY1)).not.toContain(MEET_LINE_OPEN);
     newInstallStore();

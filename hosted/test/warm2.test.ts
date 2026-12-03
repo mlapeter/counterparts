@@ -169,7 +169,7 @@ describe("06: landing on the dashboard, and its welcome line", () => {
     assert.equal((await back.go("/login")).headers.get("location"), "/dashboard/");
     assert.equal((await back.go("/login?next=%2Faccount%23your-account")).headers.get("location"), "/account#your-account");
     // The account page is still there, as the dashboard's settings.
-    assert.match(await (await back.go("/account")).text(), /<a href="\/dashboard\/">&larr; Your dashboard<\/a>/);
+    assert.match(await (await back.go("/account")).text(), /<nav class="cp-nav" aria-label="Your pages"><a href="\/dashboard\/">Home<\/a><a href="\/account" aria-current="page">Settings<\/a><\/nav>/);
     // The first look says hello (claude.ai: it was Claude that connected), and sets the cookie; the next says nothing.
     const first = await back.go("/dashboard/");
     assert.match(await first.text(), /<meta name="counterparts-ai" content="claude">\n<meta name="counterparts-welcome" content="hello">\n<\/head>/);
