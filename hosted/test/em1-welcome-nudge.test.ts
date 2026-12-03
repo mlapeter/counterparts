@@ -23,7 +23,7 @@ import type { Rig } from "./oauth-rig.js";
 
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
 const CLAUDE_AI_DOC = { client_id: CLAUDE_AI_ID, client_name: "Claude", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] };
-const WELCOME = "Counterparts: four steps left, about five minutes";
+const WELCOME = "Welcome to Counterparts"; // WARM1: the welcome is a short note now
 const NUDGE = "Your Counterparts memory is still empty";
 const HOUR = 60 * 60 * 1000;
 
@@ -81,6 +81,14 @@ function words(html: string): string {
     .replace(/\s+/g, " ");
 }
 
+/** WARM1: the links a note's text holds before its stop line (the stop line itself is checked by EM2's tests). */
+function oneLinkAndStop(text: string): string[] {
+  const at = text.indexOf("Don't want these emails? Stop them: ");
+  assert.ok(at > 0, "the stop line");
+  assert.equal((text.slice(at).match(/https?:\/\/\S+/g) ?? []).length, 1, "the stop line has its one link");
+  return text.slice(0, at).match(/https?:\/\/\S+/g) ?? [];
+}
+
 function partsAgree(m: { text: string; html?: string }): void {
   assert.ok(m.html !== undefined, "an HTML part");
   const html = words(m.html);
@@ -112,17 +120,16 @@ describe("EM1: the welcome", () => {
     assert.equal(welcome.length, 1);
     assert.equal(welcome[0]!.to, "new@example.com");
     assert.equal(welcome[0]!.replyTo, SUPPORT_REPLY_TO);
-    // The server's own origin in its links; the words as approved.
-    assert.ok(welcome[0]!.text.includes(`paste this address and finish adding it: ${r.origin}/mcp`));
-    assert.ok(welcome[0]!.text.includes(`Copy it from your account page: ${r.origin}/account#setup`));
-    assert.ok(welcome[0]!.text.includes(`Using ChatGPT? Start a message with @Counterparts to use it. Steps on your account page (it works on ChatGPT's free plan, on the web): ${r.origin}/account#chatgpt`));
-    // Numbered as /account numbers them (step 1, the account, is done); the site's #connect, no "pictures".
-    assert.ok(welcome[0]!.text.includes("\n\n2. Open https://claude.ai/plugins") && welcome[0]!.text.includes("\n\n5. Start a new chat"));
-    assert.ok(welcome[0]!.text.includes("Steps 3 and 4 matter most."));
-    assert.ok(welcome[0]!.text.includes("The same steps on counterparts.ai: https://counterparts.ai/claude-ai/#connect"));
-    assert.doesNotMatch(welcome[0]!.text, /pictures|\n\n1\. /);
-    assert.ok(welcome[0]!.text.includes("just reply to this email"));
-    assert.doesNotMatch(welcome[0]!.text, /Free plan|Pro plan|Max plan|Team plan/, "no plan claim for claude.ai");
+    // WARM1: a short note. ONE link in the body, the server's own account page (which asks which AI); the stop
+    // line after the sign-off; no AI named first and alone, no steps, no plan claim.
+    const w = welcome[0]!.text;
+    assert.ok(w.startsWith("Hi,\n\nThanks for signing up for Counterparts."));
+    assert.ok(w.includes(`\n\n${r.origin}/account\n\n`));
+    assert.ok(w.includes("(claude.ai or ChatGPT)"));
+    assert.ok(w.includes("just reply to this email"));
+    assert.ok(w.includes("\n\nThe makers of Counterparts\n\nDon't want these emails? Stop them: "));
+    assert.deepEqual(oneLinkAndStop(w), [`${r.origin}/account`]);
+    assert.doesNotMatch(w, /\n\n[0-9]\. |Free plan|Pro plan|Max plan|Team plan|@Counterparts/, "no steps, no plan claim");
     partsAgree(welcome[0]!);
     const id = r.app.accounts.personByIdentity("email", "new@example.com")!;
     assert.deepEqual(r.app.accounts.auditOf(id).filter((a) => a.action.startsWith("mail.")).map((a) => a.action), ["mail.welcome"]);
@@ -157,9 +164,11 @@ describe("EM1: the day-two nudge", () => {
     assert.equal(nudge.length, 1);
     assert.equal(nudge[0]!.to, "later@example.com");
     assert.equal(nudge[0]!.replyTo, SUPPORT_REPLY_TO);
-    assert.ok(nudge[0]!.text.startsWith("You signed up for Counterparts two days ago"));
+    // WARM1: the same treatment as the welcome: a note, the account page its one link.
+    assert.ok(nudge[0]!.text.startsWith("Hi,\n\nYou signed up for Counterparts two days ago"));
     assert.ok(nudge[0]!.text.includes("This is the only reminder we'll send."));
-    assert.ok(nudge[0]!.text.includes(`${r.origin}/account#chatgpt`));
+    assert.ok(nudge[0]!.text.includes("on claude.ai or ChatGPT"));
+    assert.deepEqual(oneLinkAndStop(nudge[0]!.text), [`${r.origin}/account`]);
     partsAgree(nudge[0]!);
     assert.equal(r.app.accounts.onboardMail(id), "done");
     assert.equal(await r.app.sendDueNudges(), 0, "not twice");
@@ -414,7 +423,10 @@ describe("EM1: the mail itself", () => {
   test("both emails: the text and HTML say the same, with production's addresses", () => {
     for (const m of [welcomeMail("https://app.counterparts.ai", "https://app.counterparts.ai/unsubscribe?t=x"), nudgeMail("https://app.counterparts.ai/", "https://app.counterparts.ai/unsubscribe?t=x")]) {
       partsAgree(m);
-      assert.ok(m.text.includes("https://app.counterparts.ai/mcp") && m.text.includes("https://app.counterparts.ai/account#setup"));
+      // WARM1: one link in the body, production's account page; the stop link after it; no button in the HTML.
+      assert.deepEqual(oneLinkAndStop(m.text), ["https://app.counterparts.ai/account"]);
+      assert.doesNotMatch(m.html, /border-radius:999px/, "no button");
+      assert.doesNotMatch(m.html, /<img\b/i, "no image, nothing to track");
       assert.ok(!m.text.includes("counterparts.ai//"));
     }
   });

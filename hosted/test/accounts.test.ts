@@ -12,10 +12,10 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { Accounts, INVITE_TTL_MS, normalizeEmail, validTimeZone } from "../src/accounts.js";
 import { createApp } from "../src/app.js";
 import { memoryMailer, resendMailer, RESEND_ENDPOINT } from "../src/egress.js";
-import { SETUP_INSTRUCTIONS, accountPages } from "../src/pages.js";
+import { ONE_MORE_CLICK_WORDS, SETUP_INSTRUCTIONS, accountPages } from "../src/pages.js";
 import { createHostedServer } from "../src/server.js";
 import { Tenants } from "../src/tenants.js";
-import { safeNext } from "../src/web.js";
+import { escapeHtml, safeNext } from "../src/web.js";
 import { openDb } from "../../src/core/store/db.js";
 import { formFields, freePort, listen, pressLink, tempRoot } from "./helpers.js";
 
@@ -165,8 +165,11 @@ describe("signing up and signing in", () => {
       const mine = await me.go(a.link!);
       assert.equal(mine.status, 200);
       const html = await mine.text();
-      assert.match(html, /<h1>Sign in<\/h1>/);
-      assert.match(html, /<button type="submit">Sign in<\/button>/);
+      // WARM1 (the warm walk, finding 2): a new person is finishing a sign-up, so the page says so.
+      assert.match(html, /<h1>One more click<\/h1>/);
+      assert.ok(html.includes(`<p>${escapeHtml(ONE_MORE_CLICK_WORDS)}</p>`), "one line on why the click");
+      assert.match(html, /<button type="submit">Finish signing up<\/button>/);
+      assert.doesNotMatch(html, />Sign in</);
       assert.doesNotMatch(html, /\*\*\*@/, "the asking browser isn't shown an address");
     }
     assert.equal((await me.go("/account")).status, 303, "still signed out after the opens");
@@ -182,6 +185,13 @@ describe("signing up and signing in", () => {
     assert.equal(r.accounts.auditOf(r.accounts.sessionPerson(me.jar.get("cp_session")!)!).some((x) => x.action === "login.link.other-browser"), false);
     // A token nobody issued.
     assert.equal((await me.go("/login/link?token=cpl_nonsense_nonsense_nonsense")).status, 400);
+    // WARM1: a returning person's link keeps "Sign in", heading and button.
+    const returning = new Browser(r.base);
+    const back = await askLink(r, returning, "a@example.com");
+    const again = await (await returning.go(back.link!)).text();
+    assert.match(again, /<h1>Sign in<\/h1>/);
+    assert.match(again, /<button type="submit">Sign in<\/button>/);
+    assert.doesNotMatch(again, /One more click|Finish signing up/);
   });
 
   test("another browser: a confirm with the whole address; the browser that presses is signed in, the asker isn't; counted", async () => {
@@ -194,7 +204,8 @@ describe("signing up and signing in", () => {
     assert.equal(opened.status, 200);
     const html = await opened.text();
     assert.match(html, /<h1>Sign in on this browser as mike\.l@example\.com\?<\/h1>/);
-    assert.match(html, /<button type="submit">Sign in on this browser<\/button>/);
+    // WARM1: a new person's button finishes the sign-up; the question stays the other browser's.
+    assert.match(html, /<button type="submit">Finish signing up on this browser<\/button>/);
     assert.doesNotMatch(html, /signed in here as/, "nobody is signed in in this browser");
     const pressed = await pressLink(phone, a.link!);
     assert.equal(pressed.status, 303);
@@ -209,7 +220,9 @@ describe("signing up and signing in", () => {
     assert.equal(r.accounts.counts().otherBrowser7d, 1);
     // A member's sign-in finished elsewhere counts too; eight days on, neither is in the week.
     const later = await askLink(r, new Browser(r.base), "mike.l@example.com");
-    assert.equal((await pressLink(new Browser(r.base), later.link!)).status, 303);
+    const elsewhere = new Browser(r.base);
+    assert.match(await (await elsewhere.go(later.link!)).text(), /<button type="submit">Sign in on this browser<\/button>/, "a member keeps Sign in");
+    assert.equal((await pressLink(elsewhere, later.link!)).status, 303);
     assert.equal(r.accounts.counts().otherBrowser7d, 2);
     // A reviewer's account (DIR1) finishing a link elsewhere isn't counted: §40 counts the spots' people.
     const made = r.accounts.createReviewer({ email: "reviewer@example.com", days: 30 });

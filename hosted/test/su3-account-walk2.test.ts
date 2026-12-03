@@ -109,7 +109,7 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     const nonce = /<script nonce="([^"]+)">[^<]*hashchange/.exec(html)?.[1];
     assert.ok(nonce !== undefined && /<style nonce="([^"]+)">/.exec(html)?.[1] === nonce, "the fold's script runs under the page's nonce");
     // The fold's label reads as a section: the headings' face and size, for this fold only.
-    assert.ok(html.includes("#your-account>summary{font:600 1.15rem/1.2 var(--serif)"));
+    assert.ok(html.includes("#your-account>summary{font:800 1.2rem/1.25 var(--sans)")); // WARM1: the headings are the sans now
   });
 
   test("/account#your-account survives sign-in (safeNext keeps a hyphenated section), and the login page carries it", async () => {

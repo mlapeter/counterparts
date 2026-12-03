@@ -26,7 +26,7 @@ import { Browser, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 import { rig } from "./oauth-rig.js";
 
-const WELCOME = "Counterparts: four steps left, about five minutes";
+const WELCOME = "Welcome to Counterparts"; // WARM1: the welcome is a short note now
 const NUDGE = "Your Counterparts memory is still empty";
 const HOUR = 60 * 60 * 1000;
 const KEY_A = "a".repeat(40);
