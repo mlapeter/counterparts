@@ -1214,3 +1214,48 @@ before EM1 deploys.
 - **The page is minimal on purpose** (a list, a label box, a button, the key once with a Copy button), and the
   words say "(test)": it's behind `HOSTED_HOOKS_DOOR`, for Mike and the spike, not for people yet. The per-user
   plugin download with the key inside (brief, phase 1) waits on Mike's word.
+
+## PLG1 (2026-12-03): the hooks door, wake only
+
+- **Why the wake isn't `server.call("wake")`.** `wake` claims as it composes (reminders, the meeting offer, the
+  night's day, still-open raises), on the stated ground that a tool result is certain delivery. A hook's answer
+  isn't: it can miss its deadline or be dropped. So `McpServer#hookWake` composes the same wake with every
+  "shown" mark held as a closure, and the door keeps those under a random id until the ack. A transaction around
+  the compose can't span two requests (and the session registry is files), so that wasn't an option.
+- **The minimal ack.** In memory only: no schema, no table. A restart, the TTL (30 min), or the store's handle
+  closing and reopening (its closures belong to the old server, checked by identity) all fail the same safe way:
+  nothing marked, shown again. Who acks: the plugin, once the wake reached the model (its Stop hook after the
+  first reply fires on web, 12-01 RESULT 1; or the next prompt). The ack carries the id only, never a reply.
+- **The night line under deferral** is the one place the claim was also the race guard (`dream_asks`: of two
+  chats, one is told). Held to the ack, two chats opened inside that window can both be told; the dream's own
+  latch (a dream begun today) lets one run. Claiming at compose instead would lose the night for the day on
+  every dropped wake under `ask` (an `offered` claim isn't re-offered unless a run was left behind:
+  `Dreams#mayStartAgain`). The first is the smaller harm.
+- **The share and the write-up pointer are left out** of the hook's wake: each is a claim that builds its words
+  (`carryLine`, `deliverWriteUpAsk`), so there's no read to show first. They stay due for the connector's `wake`.
+  Splitting them is a follow-up if the hook wake becomes the only wake (INTERFACE-GAPS). The security review of
+  12-03 caught the first lead line telling the model never to call `wake`, which stranded both: now two peeks
+  (reads only, no carry, prune, claim or event) say whether either may be waiting, and the line drops that
+  sentence then. The pointer's peek stops at "something is owed" and errs toward yes.
+- **The deadline** is checked where the wait is: the call's turn in the store's queue. The compose itself is
+  synchronous; its last measured time (halved toward each new one) is the estimate. The clock is monotonic
+  (`performance.now`), never the hook's. The review of 12-03 found the estimate could stick: it moved only
+  after a compose, so one compose at or over the budget made every later wake a drop before composing, until a
+  restart. Now each such drop halves it, it is capped at a quarter of the longest budget, and the store's
+  close forgets it (`test/plg1-hooks-door.test.ts` makes a compose look 20 s long and sees a wake served
+  within three calls).
+- **Held wakes go with their store's handle** (`hooksDoor().forget`, told by `Tenants`' `tenant.close` through a
+  late-bound hook in `app.ts`, since the door is made after the tenants). A held wake pins its `McpServer` in
+  its closures, so dropping at the close is what frees it; the identity check at the ack stays as a backstop.
+  The hold happens inside the queued call, so a close (which drains the queue first) always finds it.
+- **In flight until the work is done.** The first build also gave a place back when the socket closed; a caller
+  that hangs up has still queued its wake, so that let a loop of hang-ups stack the store's queue past the
+  limit. Only the call's `finally` gives it back now.
+- **An ack's failure isn't retryable** (its id is taken first, so two acks can't both commit), so its words say
+  the wake shows again next time instead of "try again", and carry no `Retry-After`. Refusals before the id is
+  taken (the gate's 401/429) keep theirs.
+- **The answer is the hook's output as is** (`hookSpecificOutput`), with the id and version in headers: the
+  spike hasn't said yet whether node runs in the sandbox, and `sh` can't JSON-escape 9 KB safely, so the door
+  does it. The headers keep the body exactly what Claude Code reads.
+- **A body over the cap is read to its end** before the 413: leaving `for await` early destroys the request,
+  and under bun the answer then never arrives (an empty 200, seen in the first test run).

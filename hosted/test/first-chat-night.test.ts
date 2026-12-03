@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { CLAUDE_AI_NIGHT_SAID, claudeAiNightLine } from "../../src/adapters/mcp/server-words.js";
+import type { McpServer } from "../../src/adapters/mcp/server.js";
 import type { SpawnPlan } from "../../src/adapters/spawn.js";
 import { DREAM_TUNABLES } from "../../src/core/dream/tunables.js";
 import { addDays } from "../../src/core/time.js";
@@ -245,5 +246,45 @@ describe("the first chat of the day runs the night (HN1)", () => {
     const record = r.calls.filter((c) => c.tool === "dream").at(-1);
     assert.equal(record?.session, s);
     assert.equal(record?.ok, true);
+  });
+
+  test("the hooks door's wake (PLG1): the night line shown, the day claimed only at the commit", async () => {
+    const r = await rig();
+    const today = await owed(r);
+    const hook = (): Promise<ReturnType<McpServer["hookWake"]>> =>
+      r.tenants.withTenant(r.caller.storeId, {}, (t, server) => t.serial(async () => server.hookWake()));
+    const first = await hook();
+    const text = first.result.content[0]?.text ?? "";
+    assert.ok(told(text), text.slice(-400));
+    assert.equal(await dayRow(r, today), undefined, "not claimed before the commit");
+    // Not committed: a second hook wake is told too (two chats before either commits; the dream's latch lets one run).
+    const second = await hook();
+    assert.ok(told(second.result.content[0]?.text ?? ""));
+    first.commit();
+    first.commit(); // once, however often
+    assert.equal((await dayRow(r, today))?.state, "launched");
+    // Claimed: the connector's wake that day says nothing of it.
+    assert.equal(told((await call(r, "wake", {})).text), false);
+  });
+
+  test("the hooks door's wake (PLG1): the chat runs the night BEFORE the ack (turn 1), and the late claim changes nothing", async () => {
+    const r = await rig();
+    const today = await owed(r);
+    const woke = await r.tenants.withTenant(r.caller.storeId, {}, (t, server) => t.serial(async () => server.hookWake()));
+    const s = String(woke.result.structuredContent["session"]);
+    assert.ok(told(woke.result.content[0]?.text ?? ""));
+    // The model follows the line in its first turn: launch, writer, begin, with no claimed row yet.
+    const launched = await call(r, "dream", { phase: "launch", session: s });
+    assert.equal(launched.isError, false, launched.text);
+    const rowAfterLaunch = await dayRow(r, today);
+    assert.equal(rowAfterLaunch?.state, "launched", "the launch itself claims the day");
+    await call(r, "dream", { phase: "writer", session: s });
+    const begun = await call(r, "dream", { phase: "begin", session: s });
+    assert.equal(begun.isError, false, begun.text);
+    // Then the Stop hook's ack: the deferred claim finds the day already launched, and leaves it as it was.
+    await r.tenants.withTenant(r.caller.storeId, {}, (t) => t.serial(async () => woke.commit()));
+    assert.deepEqual(await dayRow(r, today).then((x) => ({ state: x?.state, session: x?.session })), { state: rowAfterLaunch?.state, session: rowAfterLaunch?.session });
+    // And no other chat is told while it runs.
+    assert.equal(told((await call(r, "wake", {})).text), false);
   });
 });

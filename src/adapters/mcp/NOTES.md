@@ -2502,6 +2502,20 @@ Recall's description is back to 3,954.
 - **Left out:** a deposit-time note on "your line" / "as you said". Those words appear as often in true attributions
   as in false ones, and the writer can't tell which from the words alone.
 
+## `hookWake` (PLG1, 2026-12-03)
+
+- The chat host's `wake` for hosted's hooks door, with every "shown" mark held for the door's ack: "Still open"'s
+  raises (`Lifecycle#composeWake`'s `deferStillOpen`, then `noteStillOpenShownFor`), today's plain reminders
+  (shown unclaimed, claimed at the commit), the first meeting's offer (`onboardingLine().commit`) and the first
+  chat's night (`claudeAiNight`'s claim). `wake` and `hookWake` share one composer (`composeChatWake`); with
+  `defer` false it is `wake` exactly as before. Left out under `defer`: the share and the write-up pointer (their
+  claims build their words). Why, and the night line's race: `hosted/NOTES.md`, PLG1.
+- `later` (the security review, 12-03): whether a later `wake` would carry either, from two peeks that write and
+  emit nothing (`wakeSharePending`, the same reads as `wakeShareLine` without the carry; and
+  `Lifecycle#writeUpPointerMayBeDue`, `deliverWriteUpAsk`'s checks up to "something is owed", no prune, no
+  claim). The door words its lead line by it. Proved in `test/plg1-hook-wake-later.test.ts`: after the hook's
+  wake and its commit, the share is still offered and the pointer still owed, and a `wake` call carries each.
+
 ## GM3: no `additionalProperties` in any served schema (2026-12-03)
 
 - **The case:** with the owner's Gemini API key, hosted's tools/list sent as `parameters` (the OpenAPI subset the Gemini
