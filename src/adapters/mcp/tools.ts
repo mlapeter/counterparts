@@ -433,10 +433,19 @@ const SAID_BY_PROPERTY = { type: "string", enum: ["owner", "self", "inferred"] }
  * close sweep leaves it open. Unsaid, a model marked "she asked me, don't
  * answer yet" with it: the inversion.
  */
+/**
+ * WHO SAID IT (WK1, 2026-12-03): a memory kept someone's rephrasing, called
+ * "your line", as the counterpart's own words, and a journal draft credited it.
+ * Source monitoring, the human slip: the words kept, their speaker borrowed.
+ */
+const QUOTE_SOURCE_TEXT =
+  ' Say whose words a quote is; "your line" from someone else is their attribution, not fact: check the original if at hand.';
+const TITLE_QUOTE_TEXT = "Name whose words a quoted title is.";
+
 const STATUS_PROPERTY = {
   type: "string",
   enum: ["done", "planned", "proposed", "asked"],
-  description: "asked: a question or request of yours, waiting on them, not one they asked you.",
+  description: "asked: a question or request of yours, waiting on them, not one they asked you. One ask per memory.",
 } as const;
 
 const KIND_PROPERTY = { type: "string", enum: ["self", "person", "entity", "skill", "place", "fact"] } as const;
@@ -675,8 +684,8 @@ const REMEMBER: ToolSpec = {
   inputSchema: {
     type: "object",
     properties: {
-      text: { type: "string", description: "Required: what to remember, in your own words; lists, numbers and quotes word for word. To close one, a line saying it is done." },
-      title: { type: "string", description: "One line naming it; recall opens it by exact title." },
+      text: { type: "string", description: `Required: what to remember, in your own words; lists, numbers and quotes word for word.${QUOTE_SOURCE_TEXT} To close one, a line saying it is done.` },
+      title: { type: "string", description: `One line naming it; recall opens it by exact title. ${TITLE_QUOTE_TEXT}` },
       about: ABOUT_PROPERTY,
       kind: KIND_PROPERTY,
       salience: { type: "number", minimum: 0, maximum: 1, description: SALIENCE_TEXT },
@@ -1065,8 +1074,8 @@ const SESSION_END: ToolSpec = {
         items: {
           type: "object",
           properties: {
-            content: { type: "string", description: "Required (text works too): the memory, in your own words; lists, numbers and quotes word for word. To close one, a line saying it is done." },
-            title: { type: "string" },
+            content: { type: "string", description: `Required (text works too): the memory, in your own words; lists, numbers and quotes word for word.${QUOTE_SOURCE_TEXT} To close one, a line saying it is done.` },
+            title: { type: "string", description: TITLE_QUOTE_TEXT },
             about: { ...ABOUT_PROPERTY, description: "Mark anything personal owner or us so it reaches every folder." },
             kind: KIND_PROPERTY,
             salience: { type: "number", minimum: 0, maximum: 1, description: "0-1: how much it caught you; unset for routine." },

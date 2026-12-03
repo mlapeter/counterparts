@@ -821,3 +821,23 @@ repeat. Any weekly reminder hits this.
   again. Fixed in the one rule, not in the writes, so a reopen restores nothing extra. A repeat still owes, and so
   does a plain reminder: known, left, a night- or reflection-closed `remind: "plain"` row stays overdue (the author's
   close spends a plain reminder, `carryReminder`; those closes do not). Test: `test/night-close-owed.test.ts`.
+
+## WK1: what's ahead, said as ahead (2026-12-03)
+
+- **An open window (the shaped wake only).** A range was "Due today (11-15–12-31)" on each of its days, read as urgent
+  six weeks early. A range not yet at its last day (plain or quiet: the live one was a plain reminder, and a range is
+  never `plainDue`) now reads `- Due by MM-DD (window open)` when someone owes it, and `- Through MM-DD` when nobody
+  does (a trip, an event). It sits among the later dates by its last day, under their cap and after the overdue, and
+  when hidden it counts as more here, not as more due today. On its last day it reads `Due today (first–last)` as
+  before. The shape-off composition and the doors are unchanged (the `coming up` door still files a mid-window range
+  under today). Human-memory check: a deadline weeks out is held as "by then", not felt as today's, and urgency rises
+  as it nears.
+- **"Was" lines rank last, one at most.** The live case: "Was 11-26 · Dated claim 1 hit, 10-27 …" led Coming up. Its
+  row was a `fact` with no status, no thread flag and `remind: quiet`, dated by the day the claim was to be checked
+  (`occurredOn` a month earlier). The 2026-11-18 rule reads it as owed by nobody, and with nothing overdue the passed
+  lines took the overdue slots first. No status rule (done, `unresolved: false`, a closing memory) would reach it, and
+  11-18's "nothing is hidden" stands (Mike's go; about half such rows are real follow-ups written with no status).
+  So only the rank changes: a "Was" line comes after the later dates, one at most (`SHAPE.PASSED_SHOWN`), and the rest
+  are counted "N passed". A first review round hid them altogether; the fix round put them back.
+- Tests: `test/wake-wk1-feedback.test.ts` (the hook and claude.ai's wake tool), `test/range-coming-up.test.ts`,
+  `test/wake-shape.test.ts`.

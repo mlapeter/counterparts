@@ -118,22 +118,25 @@ describe("the composition (shape off)", () => {
 });
 
 describe("the shaped wake (shape on)", () => {
-  test("a range: later by both ends, due today with its span, then overdue from its last day", () => {
+  test("a range: later by both ends, due by its last day while the window is open, due today on its last, then overdue", () => {
     const { c, id } = brain(RANGE, true, { status: "planned" });
     expect(comingUp(wakeOn(c, "2026-10-14"))).toEqual(["Coming up:", `- 10-16–10-18 · Coast trip [${id}]`]);
-    for (const at of ["2026-10-16", "2026-10-17", "2026-10-18"]) {
+    // WK1 (2026-12-03): an open window isn't "Due today" until its last day.
+    for (const at of ["2026-10-16", "2026-10-17"]) {
       const w = wakeOn(c, at);
-      expect(comingUp(w)).toEqual(["Coming up:", `- Due today (10-16–10-18) · Coast trip [${id}]`]);
+      expect(comingUp(w)).toEqual(["Coming up:", `- Due by 10-18 (window open) · Coast trip [${id}]`]);
       expect(times(w, id)).toBe(1);
     }
+    expect(comingUp(wakeOn(c, "2026-10-18"))).toEqual(["Coming up:", `- Due today (10-16–10-18) · Coast trip [${id}]`]);
     const after = wakeOn(c, "2026-10-19");
     expect(comingUp(after)).toEqual(["Coming up:", `- 1 day overdue · Coast trip [${id}]`]);
     expect(times(after, id)).toBe(1);
     expect(comingUp(wakeOn(c, "2026-10-21"))).toEqual(["Coming up:", `- 3 days overdue · Coast trip [${id}]`]);
   });
 
-  test("a range nobody owes: Was by both ends after its last day, never overdue (2026-11-18)", () => {
+  test("a range nobody owes: runs through its last day, then Was by both ends, never overdue (2026-11-18; WK1)", () => {
     const { c, id } = brain(RANGE, true);
+    expect(comingUp(wakeOn(c, "2026-10-17"))).toEqual(["Coming up:", `- Through 10-18 · Coast trip [${id}]`]);
     expect(comingUp(wakeOn(c, "2026-10-19"))).toEqual(["Coming up:", `- Was 10-16–10-18 · Coast trip [${id}]`]);
   });
 

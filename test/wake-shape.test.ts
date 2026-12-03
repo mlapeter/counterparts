@@ -1039,9 +1039,9 @@ describe("Coming up", () => {
     const block = section(hook().wake, "Coming up:");
     expect(block).not.toContain("overdue");
     expect(block).toContain(`- Was ${addDays(today, -2).slice(5)} · Maybe move the kiln [${proposed}]`);
-    expect(block).toContain(`- Was ${was.slice(5)} · Hear back from the supplier [${shownId}]`);
-    // Past the two slots, the closed one is one more here, not overdue.
-    expect(block).toContain(`(1 more here; recall "coming up")`);
+    // WK1 (2026-12-03): one passed line, the newest; the rest counted as passed, never overdue.
+    expect(block).not.toContain(`[${shownId}]`);
+    expect(block).toContain(`(2 passed; recall "coming up")`);
     const d = await door();
     expect(idsOf(d["overdue"])).toEqual([]);
     expect(idsOf(d["passed"])).toEqual([proposed, shownId, shelf]);
@@ -1053,7 +1053,7 @@ describe("Coming up", () => {
     expect(still.filter((x) => x.passed === true).map((x) => x.id).sort()).toEqual([proposed, shownId, shelf].sort());
   });
 
-  test("a plain one and an unresolved quiet one stay overdue; owed rank first and a hidden passed fact is more here, not overdue", async () => {
+  test("a plain one and an unresolved quiet one stay overdue; owed rank first and the passed fact reads Was after them, not overdue", async () => {
     const { c, today } = brain();
     const learnedOn = addDays(today, -9);
     // The fact is the newest: by date alone it would be listed first.
@@ -1072,9 +1072,10 @@ describe("Coming up", () => {
     const lines = block.split("\n");
     expect(lines[1]).toBe(`- 3 days overdue · Ring the glazier [${plain}]`);
     expect(lines[2]).toBe(`- 4 days overdue · Hear back about the kiln part [${loose}]`);
-    expect(block).not.toContain(fact);
+    // WK1 (2026-12-03): what passed has its own slot after the later dates, so it is listed, last.
+    expect(lines[3]).toBe(`- Was ${addDays(today, -1).slice(5)} · The ferry timetable changed [${fact}]`);
     expect(block).not.toContain(planned);
-    expect(block).toContain(`(1 more overdue (oldest ${addDays(today, -5).slice(5)}), 1 more here; recall "coming up")`);
+    expect(block).toContain(`(1 more overdue (oldest ${addDays(today, -5).slice(5)}); recall "coming up")`);
     const d = await door();
     // The door after the wake: the plain one, told, left the wake's lane but not the door (2026-11-18): still owed, so overdue.
     expect(idsOf(d["overdue"])).toEqual([plain, loose, planned]);
