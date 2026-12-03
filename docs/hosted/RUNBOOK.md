@@ -267,6 +267,23 @@ codes, which get through either way.
 
 To count people, any time, beside the running server (counts only, safe to paste anywhere, your own account included): `railway ssh`, then `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts signups`.
 
+To see how far each sign-up got (FUN1, 2026-12-03), also counts only and safe beside the running server:
+`railway ssh "node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts funnel"` (`railway ssh` takes the command
+as one quoted string). It reads `control/accounts.sqlite` and `control/oauth.sqlite` read-only and opens no one's
+store. Per sign-up week it gives each person's deepest stage: **signed up** (nothing after), **opened** (the store was
+opened once, no AI connected), **connected** (an AI allowed, by a connection now or its `oauth.allowed` event, and no
+tool call), **used** (a tool call on record, the last over 7 days ago) and **used 7d**. Then how many of the used made
+their last tool call on a later day than they signed up, and which AI the connected and used picked (claude.ai, Claude
+Code, ChatGPT, Gemini, other; unknown when the connection and its event are both gone). A link asked for and never
+clicked isn't counted: those rows are erased a day after they expire.
+
+It leaves out our own and test accounts and reviewers, printing only how many. The built-in list
+(`hosted/src/funnel.ts#OUR_ADDRESSES`) has only the addresses safe in a public repo (`etienne@counterparts.ai`,
+`etienne+*@counterparts.ai`, anything with `cptest`). Personal ones go in `HOSTED_FUNNEL_OURS` on Railway,
+comma-separated, `*` for any run of characters (for example `name@example.com,name+*@example.com`); the `excluded:`
+line says whether it was set. `funnel --include-ours` counts everyone. Small numbers print as they are, as with
+`signups`.
+
 ### The counts endpoint (CN1, 2026-11-17)
 
 For a script (the marketing seat's daily check-in), with `HOSTED_COUNTS_TOKEN` set on Railway:
