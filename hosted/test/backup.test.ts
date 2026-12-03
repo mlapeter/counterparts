@@ -416,12 +416,13 @@ describe("sign-up, export and delete, through the app", () => {
     assert.equal(r.app.keys!.wrapped(me.storeId), null);
     assert.equal(existsSync(tenantDir(r.app.tenants.root, me.storeId)), false);
     assert.doesNotMatch(readFileSync(r.app.backups!.configPath, "utf8"), new RegExp(me.storeId));
-    // The account: signed out, and the address is a stranger again (an invite is needed to come back).
+    // The account: signed out, and the address is a stranger again (WARM2: sign-up never closes, so it would sign
+    // up afresh, never back into the old account).
     assert.equal((await me.browser.go("/account")).status, 303);
     assert.equal(r.app.accounts.person(me.personId)!.state, "deleted");
     assert.equal(r.app.accounts.person(me.personId)!.email, null);
     const again = r.app.accounts.requestLink({ email: "gone@example.com", browser: "b".repeat(43) });
-    assert.equal(again.send, false);
+    assert.ok(again.send && again.signUp);
     // The other person's backups are untouched.
     assert.ok(r.objects.objects.has(keyObject(other.storeId)));
     assert.equal((await r.objects.list(replicaPrefix(other.storeId))).length, 3);
