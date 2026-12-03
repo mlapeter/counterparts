@@ -2,7 +2,7 @@
  * THE ACCOUNT PAGES (OL2 step 3; design §4.2): log in by email link, the
  * account page, log out. Server-rendered HTML, no framework.
  *
- *   GET  /login            the form (email, an optional invite code, `next`); says so when hosted is full.
+ *   GET  /login            the form (email, `next`; the invite field only at ?invite=1). Sign-up never closes (WARM2).
  *                          Takes where a sign-up came from (SA1): `r` (or `utm_source`), `ref`, `land`,
  *                          cleaned (`accounts.ts#cleanAttribution`) into hidden fields the POST carries
  *   POST /login            sends the link — the same words on the page whatever the outcome; a reviewer's

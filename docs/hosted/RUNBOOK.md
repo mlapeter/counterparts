@@ -229,9 +229,9 @@ the domain on Cloudflare.
 
 ### Opening spots (SU1, 2026-11-10)
 
-Sign-up without a code is **closed until you open it**: a volume where `spots set` was never run has 0 spots, and a
-new address with no code gets no email (the login page says hosted is full and links the waiting list). Invite codes
-keep working either way and sign up past the cap.
+**Since WARM2 (2026-12-03) sign-up never closes**: the spots only count, and the 80/95/100% alerts track them. A
+new address signs up whatever the count; the hourly email cap (`spots emails M`, EC1) is the one brake. Setting the
+total still matters for the alerts.
 
 1. See where it stands, in the running container:
 

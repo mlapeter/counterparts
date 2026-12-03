@@ -187,8 +187,8 @@ export class Alerts {
     const text = [
       `${String(people)} ${people === 1 ? "account" : "accounts"} of ${String(total)} ${total === 1 ? "spot" : "spots"}; ${String(left)} left.`,
       "",
-      crossed >= 100 ? "Sign-up is closed to new addresses: the page sends newcomers to the waiting list." : "When they're gone, sign-up closes to new addresses and the page sends newcomers to the waiting list.",
-      "To open more: main.ts spots set <N> on the server (docs/hosted/RUNBOOK.md, Spots).",
+      "Sign-up stays open past the total (WARM2): the spots only count. The hourly email cap is the brake (main.ts spots emails <M>).",
+      "To raise the total: main.ts spots set <N> on the server (docs/hosted/RUNBOOK.md, Spots).",
       "",
       `This alert is sent once per threshold (80%, 95%, 100%) for a spots total; a new total re-arms it. ${this.opts.publicOrigin}`,
       "",

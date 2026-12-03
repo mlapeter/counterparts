@@ -811,8 +811,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     its last AI) the page leads with "One thing left: connect Counterparts to your AI" ("Your Counterparts account"
     on `?from=elsewhere`), then the steps, a folded ChatGPT section (it uses the memory only when named with
     @Counterparts), and the dashboard as a plain link, not the button; the order below is a connected account's.
-    The sign-up page, "Check your email" and a sign-up's email say what comes next (NX1), except while hosted is
-    full or busy and mid-connect (`next` an Allow page).
+    (WARM2: the sign-up page, "Check your email" and the emails no longer carry NX1's next-step line; the account
+    page itself is the next step.)
     **SU3 (12-02, the second stranger walk):** with no connected AI the page offers a choice first ("Which AI do
     you use: claude.ai or ChatGPT?", plain links, no script needed), then the claude.ai steps (`#setup`) and the
     ChatGPT steps as their own section (`#chatgpt`, no longer folded), the dashboard link, "Connected AIs", the beta note

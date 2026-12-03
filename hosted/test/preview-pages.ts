@@ -23,7 +23,7 @@
  * a connected person ("sam"), so the dashboard (which can't be saved as a file: it fetches its views) can be
  * opened and looked at live.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 
@@ -172,7 +172,17 @@ try {
     const askHtml = await (await asker.go("/login")).text();
     await asker.form("/login", { csrf: csrfOf(askHtml), email: "katie@example.com", tz: "America/Denver", next: "/account" });
     console.log(`serving ${origin} for ${String(serveMs / 1000)} s; katie's sign-in link: ${/https?:\/\/\S+/.exec(mail.sent.at(-1)!.text)![0]}`);
+    // Every link mailed while serving, printed as it goes (sign up in a real browser, open the link there).
+    let seen = mail.sent.length;
+    const tick = setInterval(() => {
+      for (; seen < mail.sent.length; seen++) {
+        const m = mail.sent[seen]!;
+        const l = /https?:\/\/\S+\/login\/link\S*/.exec(m.text)?.[0];
+        if (l !== undefined) console.log(`mailed (${m.subject}): ${l}`);
+      }
+    }, 300);
     await new Promise((r) => setTimeout(r, serveMs));
+    clearInterval(tick);
   }
   await save("07-error-form-expired", await me.form("/account/delete", { csrf: "stale", when: "later", confirm: "katie@example.com" }));
   await save("08-error-not-deleted", await me.form("/account/delete", { csrf: csrfOf(accountHtml), when: "later", confirm: "someone@example.com" }));
@@ -203,9 +213,10 @@ try {
   keep("3-welcome", welcome);
   keep("4-nudge", nudgeMail(origin, stop));
 
+  const compare = existsSync(join(dir, "compare.html")) ? `<p><a href="compare.html">WARM1 vs WARM2 side by side (3a, 06, 09, 16)</a></p>` : "";
   writeFileSync(
     join(dir, "index.html"),
-    `<!doctype html><meta charset="utf-8"><title>Hosted pages preview</title><style>body{font:16px/1.6 system-ui,sans-serif;margin:2rem auto;max-width:40rem;padding:0 16px}</style><h1>Hosted pages preview</h1><ul>${saved
+    `<!doctype html><meta charset="utf-8"><title>Hosted pages preview</title><style>body{font:16px/1.6 system-ui,sans-serif;margin:2rem auto;max-width:40rem;padding:0 16px}</style><h1>Hosted pages preview</h1>${compare}<ul>${saved
       .map((s) => `<li><a href="${s.split(" ")[0]!}">${s}</a> · <a href="${s.split(" ")[0]!.replace(".html", "-dark.html")}">dark</a></li>`)
       .join("")}</ul><h2>Emails</h2><p>Light only, as sent (they ask mail apps for the light scheme). Each has a .txt beside it: the plain text part.</p><ul>${emails.map((e) => `<li><a href="${e}">${e}</a></li>`).join("")}</ul>`,
   );

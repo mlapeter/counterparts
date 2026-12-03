@@ -1012,12 +1012,11 @@ export class Accounts {
    * shows the same words either way. `browser` is the raw value of the
    * browser-binding cookie; only its hash is kept.
    */
-  requestLink(input: { email: unknown; inviteCode?: unknown; timeZone?: unknown; browser: string; spotsLeft?: number; attribution?: Attribution }): LinkRequest {
+  requestLink(input: { email: unknown; inviteCode?: unknown; timeZone?: unknown; browser: string; attribution?: Attribution }): LinkRequest {
     const email = normalizeEmail(input.email);
     if (email === null) return { send: false, reason: "bad-email" };
     // The email cap (EC1), read for every ask alike. Since WARM2 (Mike, 12-03: sign-up never closes) it applies
-    // whatever the spots say: it is the one brake on code-less sign-ups. The spots no longer gate an ask
-    // (`spotsLeft`, still accepted, is not read).
+    // whatever the spots say: it is the one brake on code-less sign-ups. The spots no longer gate an ask.
     const perHour: number | null = this.emailCap().perHour;
     const identity = this.db.get<{ id: string; person_id: string }>("SELECT id, person_id FROM identities WHERE kind = 'email' AND value = ?", email);
     let inviteId: string | null = null;
