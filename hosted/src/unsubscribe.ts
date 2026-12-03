@@ -20,10 +20,10 @@
  * What a stop does: `Accounts#unsubscribe` (the address's hash in `mail_opt_outs`, which outlives a delete; the
  * nudge settled unsent; audited `mail.unsubscribed` once). Sign-in and delete emails are transactional: no link.
  */
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import type { Accounts } from "./accounts.js";
-import { unsubKey } from "./keys.js";
+import { unsubKey, unsubOpen, unsubSeal } from "./keys.js";
 import type { Route } from "./server.js";
 import { escapeHtml, page } from "./web.js";
 
@@ -46,11 +46,8 @@ export class UnsubscribeTokens {
   }
 
   make(personId: string, email: string): string {
-    const nonce = randomBytes(12);
-    const c = createCipheriv("aes-256-gcm", this.keys[0]!, nonce);
-    c.setAAD(Buffer.from(UNSUB_AAD, "utf8"));
-    const ct = Buffer.concat([c.update(`${personId}\0${email}`, "utf8"), c.final()]);
-    return `u2.${Buffer.concat([nonce, ct, c.getAuthTag()]).toString("base64url")}`;
+    // The cipher lives in keys.ts (the KEK seam's guard: no other file touches one).
+    return `u2.${unsubSeal(this.keys[0]!, UNSUB_AAD, `${personId}\0${email}`).toString("base64url")}`;
   }
 
   /** The person and address a token holds, or null for anything that isn't one of ours, untouched. */
@@ -61,19 +58,9 @@ export class UnsubscribeTokens {
     const raw = Buffer.from(m[1]!, "base64url");
     // base64url decoding is lenient (a last character's spare bits are ignored): only the canonical spelling counts.
     if (raw.toString("base64url") !== m[1] || raw.length < 12 + 16 + 3) return null;
-    const nonce = raw.subarray(0, 12);
-    const tag = raw.subarray(raw.length - 16);
-    const ct = raw.subarray(12, raw.length - 16);
     for (const key of this.keys) {
-      let plain: string;
-      try {
-        const d = createDecipheriv("aes-256-gcm", key, nonce);
-        d.setAAD(Buffer.from(UNSUB_AAD, "utf8"));
-        d.setAuthTag(tag);
-        plain = Buffer.concat([d.update(ct), d.final()]).toString("utf8");
-      } catch {
-        continue; // not this key
-      }
+      const plain = unsubOpen(key, UNSUB_AAD, raw);
+      if (plain === null) continue; // not this key
       const at = plain.indexOf("\0");
       if (at <= 0 || at === plain.length - 1) return null;
       return { personId: plain.slice(0, at), email: plain.slice(at + 1) };
