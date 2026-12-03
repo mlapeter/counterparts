@@ -84,7 +84,7 @@ More at [counterparts.ai](https://counterparts.ai). Hosted Counterparts, for cla
 open as a free beta: [sign up at app.counterparts.ai](https://app.counterparts.ai/login).
 
 Found a bug? [Open an issue](https://github.com/mlapeter/counterparts/issues). For anything
-else, write to mike@resonantventures.com.
+else, write to support@counterparts.ai.
 
 ## What it does
 
