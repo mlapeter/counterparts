@@ -454,6 +454,41 @@ export function csrfKey(cookieKey: string): Buffer {
   return Buffer.from(hkdfSync("sha256", Buffer.from(cookieKey, "utf8"), Buffer.alloc(0), Buffer.from(CSRF_KEY_INFO, "utf8"), 32));
 }
 
+/** The HKDF info label of the email unsubscribe links' key (EM2): a key family of its own, apart from the CSRF key's. */
+export const UNSUB_KEY_INFO = "counterparts unsubscribe v1";
+
+/**
+ * THE UNSUBSCRIBE LINKS' KEY from a cookie key (EM2, 2026-12-02): HKDF-SHA256 like `csrfKey`, under its own label,
+ * so a sealed link and a form's token can never stand in for each other (AES-256-GCM key). `unsubscribe.ts` seals
+ * with the current cookie key's and opens with every key in COOKIE_KEYS, so a rotation keeps old links working until
+ * the old key is dropped.
+ */
+export function unsubKey(cookieKey: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", Buffer.from(cookieKey, "utf8"), Buffer.alloc(0), Buffer.from(UNSUB_KEY_INFO, "utf8"), 32));
+}
+
+/** EM2: seal an unsubscribe link's text under `unsubKey`'s output: nonce(12) ‖ ciphertext ‖ tag(16), AES-256-GCM, `aad` bound. */
+export function unsubSeal(key: Buffer, aad: string, plain: string): Buffer {
+  const nonce = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", key, nonce);
+  c.setAAD(Buffer.from(aad, "utf8"));
+  const ct = Buffer.concat([c.update(plain, "utf8"), c.final()]);
+  return Buffer.concat([nonce, ct, c.getAuthTag()]);
+}
+
+/** EM2: `unsubSeal`'s reverse, or null when this key (or this `aad`) didn't seal it, or it was changed. */
+export function unsubOpen(key: Buffer, aad: string, sealed: Buffer): string | null {
+  if (sealed.length < 12 + 16 + 1) return null;
+  try {
+    const d = createDecipheriv("aes-256-gcm", key, sealed.subarray(0, 12));
+    d.setAAD(Buffer.from(aad, "utf8"));
+    d.setAuthTag(sealed.subarray(sealed.length - 16));
+    return Buffer.concat([d.update(sealed.subarray(12, sealed.length - 16)), d.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
 /** A purpose-bound key from a DEK. Never the DEK itself. */
 export function deriveKey(dek: Buffer, purpose: string): Buffer {
   return Buffer.from(hkdfSync("sha256", dek, Buffer.alloc(0), Buffer.from(`counterparts/${purpose}`, "utf8"), 32));

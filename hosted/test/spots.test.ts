@@ -189,7 +189,7 @@ describe("spots left", () => {
     const login = await (await new Browser(r.base).go("/login")).text();
     assert.doesNotMatch(login, /Hosted is full/);
     assert.match(login, /Your email is all it takes to sign up/);
-    assert.match(login, /This is the free hosted beta for claude\.ai\./);
+    assert.match(login, /This is the free hosted beta, for the AI you already use \(claude\.ai, ChatGPT…\)\./);
 
     const me = new Browser(r.base);
     const asked = await askLink(r, me, "New@Example.com");

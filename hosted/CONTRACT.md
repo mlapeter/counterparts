@@ -467,6 +467,20 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 28. **Export** is the core's own database export (`cli/export.ts`): one SQLite file. It is made inside the store's
     queue, sent only to the signed-in person behind CSRF, and the scratch copy (on the data volume, under `scratch/`, swept at
     start-up) is removed after sending.
+    - **The readable download** (OWN1, `POST /account/export-readable`) is the core's own markdown export
+      (`cli/export.ts`, `--markdown --plaintext`'s tree), zipped (`src/zip.ts`, no dependency) as
+      `counterparts-YYYY-MM-DD.zip` with one top folder. It is rendered from a COPY: inside the store's queue only
+      `VACUUM INTO` a fresh folder under `scratch/`; the copy is opened as an observer outside the queue, so the live
+      database is never the exporter's store. The scratch folder is removed on every path, a failure included. Same
+      guard as the SQLite download (signed in, not pending delete, same origin, CSRF); audited as `account.exported`
+      with detail `readable`; logged as `export.readable` / `export.readable.failed` by `storeTag`. Scratch sits outside
+      the tenant's folder, so it never counts against the store's quota, and a store over its quota can still take it.
+      One readable download at a time per process: a second while one is being made gets `429` and "Another
+      download is being prepared; try again in a minute." (the SQLite download is not held). Over 65,535 files or
+      4 GiB the zip refuses (no ZIP64; the format's top values are its sentinels).
+    - **Both downloads, on a hang-up**: the close is watched from before the copy is made; a person gone by then gets
+      nothing sent, and the send itself is a `pipeline` with a deadline (`EXPORT_SEND_MS`, 30 minutes), so the file
+      is closed and the scratch removed whatever happens. The audit row is written only when the whole file went.
 
 ### Operations (OL2b: `src/limits.ts`, `src/backup.ts#restore`, `src/main.ts`, `src/counts.ts`, `src/alerts.ts`, `Dockerfile`, `docs/hosted/RUNBOOK.md`)
 
@@ -798,17 +812,79 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     @Counterparts), and the dashboard as a plain link, not the button; the order below is a connected account's.
     The sign-up page, "Check your email" and a sign-up's email say what comes next (NX1), except while hosted is
     full or busy and mid-connect (`next` an Allow page).
+    **SU3 (12-02, the second stranger walk):** with no connected AI the page offers a choice first ("Which AI do
+    you use: claude.ai or ChatGPT?", plain links, no script needed), then the claude.ai steps (`#setup`) and the
+    ChatGPT steps as their own section (`#chatgpt`, no longer folded), the dashboard link, "Connected AIs", the beta note
+    in view (below), then the time zone, download and delete in a closed `<details id="your-account">` fold (the
+    roadmap's call: delete never sits right under the steps; a link to an id inside the fold opens it), and last
+    who's signed in with Sign out. The contact line is support@counterparts.ai. The sign-up page names no
+    single AI. A connected account's page is unchanged.
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
     as" with Sign out beside it; the dashboard as a primary button-styled link (`a.cp-button`); the steps or the
     connected AIs; the time zone; download; delete; and last, under its own heading "What we keep, and your
     choices", the beta note (G4). The note is Mike's sentences word for word and in order (`pages.ts#BETA_NOTE_PARAGRAPHS`),
     split only at sentence ends into short paragraphs, always shown (not folded: the promises stay in view for
-    anyone who scrolls); its last paragraph is the bug and contact line.
+    anyone who scrolls; on a page with nothing connected it sits above the "Your account" fold, SU3); its last
+    paragraph is the bug and contact line.
 44. **The sign-in page's heading** (11-25, leak 5): "Sign up or sign in" when the request carries no session cookie
     or carries the site's where-from fields (§41); "Sign in to Counterparts" for a (stale) session cookie alone.
     Chosen by the request, never by an address (§12). The email says to open the link on the device to be signed
     in, that it works once, for 15 minutes, and signs in whichever device opens it, and not to give it to anyone, a
     person or an AI; the sent page says the same of the link.
+45. **A new account's welcome, and one day-two nudge** (EM1, Mike 2026-12-02; `src/onboarding.ts`,
+    `email.ts#welcomeMail`, `#nudgeMail`). On only where the entry point turns it on (`AppOptions.onboardingMail`;
+    `main.ts serve` does). **New sign-ups only:** an account an email sign-up makes while it is on gets
+    `people.onboard_mail = 'new'` in the sign-up's own transaction (`Accounts#finishLink`); every account made before
+    (or while it was off), a reviewer's, and one made by another way in stays NULL and never gets either email.
+    - **The welcome** goes right after the sign-up's first sign-in (the link's press or the code), never with the
+      sign-in email, and not awaited by the page.
+    - **The nudge** goes once, when 48 hours (`NUDGE_AFTER_MS`) have passed since sign-up and nothing has connected:
+      no OAuth grant (`OidcStore#grantsOf`) and no tool call (`last_seen_on`). Never to a suspended account, a
+      delete pending, a deleted one or a reviewer's. The FIRST GRANT settles it (`'done'`, at Allow in `oauth.ts`),
+      so connect-then-disconnect inside 48 hours is never told "nothing has connected"; the sweep settles one it
+      finds with a grant too. Never late: only within a week of sign-up (`NUDGE_UNTIL_MS`); older ones still due
+      are settled unsent (`Accounts#expireNudges`; a suspension lifted on day 10). The ten-minute timer sweeps
+      (`App#sendDueNudges`).
+    - **At most once each, across restarts:** each is claimed by a guarded UPDATE of `onboard_mail` (`'new'` →
+      `'welcomed'` → `'done'`) and audited (`mail.welcome`, `mail.nudge`) BEFORE the send, and the claim is never
+      released: a failed send is audited (`mail.welcome.failed`, `mail.nudge.failed`), logged by `storeTag`, never
+      the address, and not tried again (unlike §42's alerts: a timed-out send may still have been delivered).
+    - **The cap:** nudges claimed in a clock hour (their `mail.nudge` rows) stay within EC1's hourly cap (`spots
+      emails M`; 0 sends none); the rest wait for a later tick. Not counted in `email_hours`, so a sweep never makes
+      a sign-up busy. The welcome is one per sign-up, each of which came through a counted ask or an invite.
+    - **Reply-To is `support@counterparts.ai`** (`Mail.replyTo`, Resend's `reply_to`), which reaches a person, so
+      both say "just reply". The sender is `MAIL_FROM`. Links are the server's own origin (`/mcp`,
+      `/account#setup`, `/account#chatgpt`) and the site's setup and support pages. Text and HTML are built from one
+      list of paragraphs. No plan claim for claude.ai; ChatGPT "works on the free plan, on the web" (SU2's run).
+    - A tombstone never keeps `onboard_mail` (`markDeleted`, and the open's clean-up, as `last_seen_on`).
+    - Steps are numbered 2 to 5, as on /account (step 1, the account, is done); "the same steps on counterparts.ai"
+      links the site's `#connect` (EM1 deploys after SITE1). The ChatGPT line says to start with @Counterparts.
+    - `/account#setup` and `/account#chatgpt` survive a sign-in: the login page's script puts a short lowercase
+      fragment on `next`, `safeNext` keeps it for `/account` only; `/account#chatgpt` opens the folded ChatGPT steps.
+46. **"Stop these emails"** (EM2, 2026-12-02; `src/unsubscribe.ts`). The welcome and the nudge each end with "Don't
+    want these emails? Stop them: <link>", in the text and the HTML, and carry RFC 8058's `List-Unsubscribe:
+    <link>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (`Mail.headers`, Resend's `headers`). Sign-in
+    and delete emails are transactional: neither.
+    - **The link** is `/unsubscribe?t=u2.<base64url(nonce ‖ sealed ‖ tag)>`: AES-256-GCM over `<person id>\0<address>`,
+      AAD `counterparts unsub v2`, under `keys.ts#unsubKey` (HKDF of a COOKIE_KEYS key, its own label, apart from the
+      CSRF key's). Sealed with the first key, opened with any. It carries the address, sealed (none readable in the
+      URL, no hash to test a guess against), so it still works after the account is deleted. No expiry. Only the
+      canonical base64url spelling counts. It is not a sign-in link and can't become one: those are random `cpl_`
+      secrets found by their hash.
+    - **GET (and HEAD) changes nothing**, since mail scanners fetch links: a page with one button. **POST** stops
+      them, the button's and a provider's one-click alike; the body is not read (it may be multipart). The route
+      reads no cookie and sets none, so it takes no CSRF token or Origin check: the token is the only authority,
+      and it can do this one thing for the one address it holds. A bad token: 400, nothing changed.
+    - **What a stop does** (`Accounts#unsubscribe(email, personId?)`): the address's sha256 (lowercased; no pepper:
+      control holds no server secret, and the operator's command must work without one) goes in `mail_opt_outs`,
+      and the nudge of every live account with that address is settled unsent; audited `mail.unsubscribed` the
+      first time only. **A delete does not clear it** (a suppression list, kept on purpose, AR1 included): the
+      address stays stopped through a delete and a sign-up again, and an old link on a deleted account still
+      records its address. `claimWelcome`, `nudgesDue` and `claimNudge` skip any account whose address is listed
+      (`Accounts#mailOptedOut`; `#emailOptedOut` by address); any later email that isn't asked for checks it first.
+    - **The operator's `unsubscribe <email>`** (`main.ts`) does the same, for a "please stop" reply.
+    - **Onboarding mail needs COOKIE_KEYS:** `createApp` throws when `onboardingMail` is on without `cookieKeys`
+      (a per-process key would end every link at a restart), and `main.ts serve` turns it on only when they are set.
 
 ## What it drops, for now
 

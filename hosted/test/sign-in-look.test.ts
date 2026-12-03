@@ -68,7 +68,7 @@ describe("the sign-in pages' look (LP1)", () => {
     for (const s of scripts) assert.equal(s, `<script nonce="${nonce}">`);
     for (const banned of [/<link\b/i, /<img\b/i, /\ssrc=/i, /\sstyle=/i, /url\(/i, /@import/i, /\son[a-z]+=/i]) assert.doesNotMatch(html, banned);
     // The one line of context, and SU1's words where they were.
-    assert.match(html, /Counterparts for claude\.ai/);
+    assert.match(html, /Counterparts, memory for your AI/); // SU3: names no single AI
     assert.match(html, /<h1>Sign up or sign in<\/h1>/);
     assert.match(html, /<button type="submit">Email me a link<\/button>/);
     assert.match(html, /<details><summary>Have an invite code\? \(only if someone gave you one\)<\/summary>/);

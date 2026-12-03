@@ -48,6 +48,11 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    The first key also derives the sign-in forms' CSRF key, so forms survive a redeploy. To rotate, put the new key
    first (comma-separated, newest first) and keep the old one after it for a while; each form open at that moment
    expires once ("This form expired"), which a reload fixes.
+   The keys also seal the onboarding emails' "stop these emails" links (EM2): sealed with the first, opened with
+   any key listed. A link keeps working while the key that sealed it stays in the list; drop a key and the links
+   sealed under it stop working (the page asks them to reply instead). **Keep a rotated-out key in the list at
+   least 8 days**, past the day-two reminder's whole window (sent within 7 days of sign-up), so every link in a
+   recent email still works. Without COOKIE_KEYS `serve` sends no welcome or day-two email at all.
 3. **Resend.** The sending domain (`counterparts.ai`) must be verified. You'll need an API key that can send only.
 
 ## 2. Railway (about 15 minutes)
@@ -691,6 +696,16 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
     do: it is erased at its deadline, and if its person keeps it, the next start checks it like any other.
 - **`did not start: the object store says the bucket (R2_BUCKET) doesn't exist`**: `R2_BUCKET` names a bucket R2
   doesn't have. Fix the variable.
+- **`mail.welcome.failed storeTag=<tag>`, `mail.nudge.failed storeTag=<tag>`** (EM1): a new account's welcome, or its one
+  day-two nudge, didn't send. Not tried again (each goes at most once); the audit has it. Many in a row: check Resend.
+  "At most once" lives in control's `accounts.sqlite` (`people.onboard_mail`): a deliberate point-in-time restore of
+  the control database to before a nudge was claimed can send that nudge again (only within a week of sign-up).
+  Who stopped these emails (EM2) is `mail_opt_outs` in the same database, audited `mail.unsubscribed`; a
+  restore to before it forgets that too, so anyone who unsubscribed in the restored gap would get the nudge again.
+- **Someone replies "please stop" to a welcome or reminder** (EM2): run `unsubscribe <their email>` (`main.ts`,
+  like `spots`; safe beside the running server, at once). It prints `done` or `already`, and whether an account
+  has the address; an address with no account is kept, so a later sign-up gets no welcome either. It outlives a
+  delete. Sign-in and delete emails still go: they are asked for.
 - **`delete.mail.failed storeTag=<tag>`** (not a refusal): a person deleted their account and its confirmation email
   (R9) didn't send. The delete stands and their page said so; nothing retries the email. If it repeats, check Resend
   (`RESEND_API_KEY`, `MAIL_FROM`'s domain); sign-in links would be failing too. `storeTag=none` is possible: the

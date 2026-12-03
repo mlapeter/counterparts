@@ -33,6 +33,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { createReadStream, statSync } from "node:fs";
+import { pipeline } from "node:stream/promises";
 
 import type { Accounts } from "./accounts.js";
 import { LINK_MS, NO_ATTRIBUTION, cleanAttribution, cleanReferrer, publicSpots } from "./accounts.js";
@@ -74,8 +75,12 @@ export interface PagesOptions {
   readonly onSignup?: (personId: string, storeId: string) => Promise<void>;
   /** A sign-up made a person (AL1: the spots alert's check). Not awaited; a throw is swallowed. */
   readonly onCreated?: (personId: string) => void;
+  /** EM1: a sign-up made a person: its welcome email, once (`onboarding.ts`). Not awaited; a throw is swallowed. */
+  readonly onWelcome?: (personId: string) => void;
   /** Export (step 5): a file to send, and how to clean it up. */
   readonly exportStore?: (personId: string) => Promise<{ readonly path: string; readonly filename: string; readonly cleanup: () => void }>;
+  /** The readable download (OWN1): the markdown tree, zipped; a file to send, and how to clean it up. */
+  readonly exportReadable?: (personId: string) => Promise<{ readonly path: string; readonly filename: string; readonly cleanup: () => void }>;
   /** Delete everything now: the account and memory erased at once (step 5). */
   readonly deleteAccount?: (personId: string) => Promise<void>;
   /** Delete, the default (R6): locked at once, erased after 24 hours unless kept. Resolves to the deadline (null: not active). */
@@ -86,6 +91,8 @@ export interface PagesOptions {
   readonly onDeleteMailFailed?: (storeId: string | null) => void;
   /** Origins a browser may read `/spots` from (SU1). Default `SPOTS_ORIGINS`: the site only. */
   readonly spotsOrigins?: readonly string[];
+  /** How long a download's sending may take before it is cut off (OWN1). Default `EXPORT_SEND_MS`. */
+  readonly exportSendMs?: number;
 }
 
 /** A deadline in the person's own zone, e.g. "Tuesday, October 28 at 2:05 PM MDT". */
@@ -193,7 +200,8 @@ ${copyBlock("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude")}
 }
 
 /*
- * ChatGPT (SU2, 2026-12-02), collapsed under the claude.ai steps: hosted connects from ChatGPT since CG1/CG2
+ * ChatGPT (SU2, 2026-12-02), its own section after the claude.ai steps (SU3, the second 12-02 walk, B: it was a
+ * closed fold under them, so a ChatGPT person read four claude.ai steps first; the page's choice links here): hosted connects from ChatGPT since CG1/CG2
  * (0.4.3, 12-01). From the roadmap seat's first test (~/counterparts-notes/2026-12-01-other-vendors/CHATGPT-STEPS.md,
  * run 3: connected, and a save from ChatGPT read back in claude.ai). That test saw ChatGPT use Counterparts only
  * when a chat names it with @Counterparts, so the steps say so plainly. No instructions block: untested there.
@@ -202,17 +210,39 @@ ${copyBlock("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude")}
  * developer mode. Plans: the 12-01 run was on the Free plan (Mike), so that one is named; no claim about others.
  */
 function chatgptStepsHtml(mcp: string): string {
-  return `<details id="chatgpt"><summary>Using ChatGPT instead?</summary>
+  return `<h2 id="chatgpt">Setting it up in ChatGPT</h2>
 <p class="muted">Works on ChatGPT&rsquo;s free plan, on the web.</p>
 <p>On the web (chatgpt.com), not the mobile app: open <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>+</strong> and choose <strong>Add custom MCP server</strong>. Name it exactly <strong>${CONNECTOR_NAME}</strong> and paste the same address:</p>
 ${copyBlock("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 <p>If it asks how to sign in, choose <strong>OAuth</strong>. Accept the warning about custom servers, then click <strong>Create as a plugin</strong>. Sign in with your email if it asks, and click <strong>Allow</strong>.</p>
-<p><strong>ChatGPT uses your memory only when you name it.</strong> Start a message with <strong>@Counterparts</strong>, such as &ldquo;@Counterparts what do you remember about me?&rdquo; Without it, ChatGPT answers from its own memory.</p>
-</details>`;
+<p><strong>ChatGPT uses your memory only when you name it.</strong> Start a message with <strong>@Counterparts</strong>, such as &ldquo;@Counterparts what do you remember about me?&rdquo; Without it, ChatGPT answers from its own memory.</p>`;
 }
 
 /** The Copy buttons' few lines: the clipboard is written in the click, from the box's own text. */
+/**
+ * EM1: an emailed link to a section of /account (`#setup`, `#chatgpt`) keeps its section through a sign-in: the
+ * browser keeps the fragment across the redirect to /login, and this puts it on `next` (`safeNext` keeps a short
+ * lowercase one, for /account only). Text only: nothing of it reaches the page but the hidden field.
+ */
+const HASH_INTO_NEXT = `try{var h=location.hash,n=document.querySelector('input[name="next"]');if(n&&/^#[a-z][a-z-]{0,19}$/.test(h)&&n.value==="/account")n.value+=h}catch(e){}`;
+/**
+ * THE CHOICE (SU3, the second 12-02 walk, B): which AI, at the top of the unconnected page. Plain links to the two
+ * sections, so it works with no JavaScript; /account#setup and /account#chatgpt (the emails' links) land on them.
+ */
+const CHOICE_HTML = `<p id="connect">Which AI do you use: <a href="#setup">claude.ai</a> or <a href="#chatgpt">ChatGPT</a>?</p>`;
+/**
+ * SU3 (H): a link to the closed "Your account" fold (/account#your-account, or any id in it) opens the fold, at load
+ * and when the hash changes on the page. Browsers that open a <details> for a fragment by themselves do it without this.
+ */
+const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1&&document.getElementById(location.hash.slice(1)),f=t&&t.closest("details");if(f){f.open=true;t.scrollIntoView()}}catch(e){}};o();window.addEventListener("hashchange",o)})()`;
 const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEach(function(b){var w=b.firstChild;b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy"));if(!t)return;var done=function(s){w.nodeValue=s;setTimeout(function(){w.nodeValue="Copy"},2000)};try{navigator.clipboard.writeText(t.textContent).then(function(){done("Copied")},function(){done("Select it and copy")})}catch(e){done("Select it and copy")}})})`;
+
+/** The readable download's line on /account (OWN1). */
+export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
+/** The longest a download's sending may take (OWN1): 100 MB at ~1 Mbit/s, with room. */
+export const EXPORT_SEND_MS = 30 * 60 * 1000;
+/** Answer to a second readable download while one is being made (OWN1: one at a time per process). */
+export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again in a minute.";
 
 /** Where a new person goes when hosted is full: the site's hosted waiting list. */
 export const WAITLIST_URL = "https://counterparts.ai/#waitlist";
@@ -253,7 +283,9 @@ const MAIL_ON_ITS_WAY = "An email with this is on its way to you.";
 // "which invite you used, if any (a reference, not the code)" to match /privacy/:
 // the account keeps `people.invite_id`, and codes are stored only hashed.
 const ISSUES_URL = "https://github.com/mlapeter/counterparts/issues";
-const FEEDBACK_EMAIL = "mike@resonantventures.com";
+// SU3 (12-02 second stranger walk, E): the contact line names the product's own address, which forwards to
+// Mike, never a personal one (the same address the quota words give, `limits.ts#QUOTA_CONTACT`).
+const FEEDBACK_EMAIL = "support@counterparts.ai";
 /**
  * The note as the account page shows it (11-25, Mike: "a weird wall of text"): the
  * same sentences, word for word and in the same order, split only at sentence ends
@@ -388,9 +420,9 @@ export function accountPages(opts: PagesOptions): Pages {
       nonce,
       warm: true,
       body: `<div class="cp-hero">${foxHtml(nonce)}
-<p class="cp-eyebrow">Counterparts for claude.ai</p>
+<p class="cp-eyebrow">Counterparts, memory for your AI</p>
 <h1>${signUp ? "Sign up or sign in" : "Sign in to Counterparts"}</h1>
-${full ? "" : `<p class="muted">This is the free hosted beta for claude.ai. New here? Your email is all it takes to sign up.</p>`}
+${full ? "" : `<p class="muted">This is the free hosted beta, for the AI you already use (claude.ai, ChatGPT…). New here? Your email is all it takes to sign up.</p>`}
 </div>
 ${notice.length > 0 ? `<p>${escapeHtml(notice)}</p>` : ""}
 <form method="post" action="/login">
@@ -405,10 +437,12 @@ ${from.source === null ? "" : `<input type="hidden" name="r" value="${escapeHtml
 </form>
 ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : midConnect(next) ? "" : `<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>`}
 <p class="muted"><a href="${PRIVACY_URL}">Privacy: what we keep</a></p>
-<script nonce="${nonce}">try{document.getElementById("tz").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}</script>`,
+<script nonce="${nonce}">try{document.getElementById("tz").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}${HASH_INTO_NEXT}</script>`,
     });
   };
 
+  // OWN1: one readable download at a time in this process (its render and zip are synchronous).
+  let readableBusy = false;
   const message = (res: ServerResponse, status: number, title: string, words: string, link?: { href: string; text: string }, warm = false): void => {
     page(res, status, {
       title,
@@ -441,6 +475,11 @@ ${full ? `<p class="muted">${NEWCOMER_FULL_HTML}</p>` : midConnect(next) ? "" : 
         opts.onCreated?.(used.personId);
       } catch {
         /* a note, not a gate */
+      }
+      try {
+        opts.onWelcome?.(used.personId);
+      } catch {
+        /* an email, not a gate */
       }
     }
     if (used.created && opts.onSignup !== undefined) {
@@ -722,21 +761,30 @@ ${switching}${form}`,
       // SU2 (12-02 stranger walk, #9): with nothing connected the page leads with the one thing left, the
       // steps, then a quiet dashboard link, and the settings below. Nothing connected is also a returning
       // person who disconnected their last AI, or kept the account after a delete: the words fit both.
+      // SU3 (the second 12-02 walk): there, a choice of AI first (B), each AI's steps as its own section, the
+      // account's settings (time zone, download, delete, the beta note) in a closed "Your account" fold (H, so
+      // delete never sits under the steps), and who's signed in with Sign out last (C). Connected: unchanged.
       const setUp = connections.length === 0;
       const elsewhere = url.searchParams.get("from") === "elsewhere";
       const nonce = randomBytes(16).toString("base64");
       const mcp = `${opts.publicOrigin}/mcp`;
+      // SU3 (C): with nothing connected, who's signed in and Sign out go to the foot of the page, after the steps.
       const who = `<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="${token}"><button type="submit">Sign out</button></form></div>
-${elsewhere ? `<p><strong>Signed in here. To finish connecting Claude, go back to the browser where you started.</strong></p>\n` : ""}`;
+`;
+      // The beta note (G4) stays in view, never folded (Mike, 11-25): with nothing connected it sits above the
+      // "Your account" fold (SU3, H), otherwise at the foot as before.
+      const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
+      const elsewhereLine = elsewhere ? `<p><strong>Signed in here. To finish connecting Claude, go back to the browser where you started.</strong></p>\n` : "";
       const head = setUp
-        ? `${elsewhere ? "<h1>Your Counterparts account</h1>" : "<h1>One thing left: connect Counterparts to your AI</h1>\n<p>Connect an AI to use your memory.</p>"}
-${who}${setupStepsHtml(mcp)}
+        ? `${elsewhere ? "<h1>Your Counterparts account</h1>" : "<h1>One thing left: connect Counterparts to your AI</h1>"}
+${elsewhereLine}${CHOICE_HTML}
+${setupStepsHtml(mcp)}
 ${chatgptStepsHtml(mcp)}
 <p class="muted">Once an AI is connected, <a href="/dashboard/">your dashboard</a> shows your memory as it keeps it.</p>
 `
         : `<h1>Your Counterparts account</h1>
-${who}<p><a class="cp-button" href="/dashboard/">Open your dashboard</a></p>
+${who}${elsewhereLine}<p><a class="cp-button" href="/dashboard/">Open your dashboard</a></p>
 <p class="muted">Your memory as Claude keeps it: the days, the memories, the self page, the dreams. Only you see it.</p>
 `;
       page(res, 200, {
@@ -755,7 +803,7 @@ ${
         )
         .join("\n")}</ul>`
 }
-<h2>Your day</h2>
+${setUp ? `${privacy}\n<details id="your-account"><summary>Your account: time zone, download, delete</summary>\n` : ""}<h2>Your day</h2>
 <form method="post" action="/account/timezone"><input type="hidden" name="csrf" value="${token}">
 <label>Time zone (your memory's day turns over at your midnight)<br><input type="text" name="tz" value="${escapeHtml(person.timeZone ?? "")}"></label>
 <button type="submit">Save</button></form>
@@ -766,7 +814,14 @@ ${
 <form method="post" action="/account/export"><input type="hidden" name="csrf" value="${token}">
 <p class="muted">The whole memory as one SQLite file (not encrypted: keep it somewhere safe): complete, readable by any SQLite tool, and the shape a local install can take in.</p>
 <p class="muted">To make it your memory on your own computer: <code>counterparts import</code> with the file (<a href="${TAKE_HOME_URL}">the steps</a>).</p>
-<button type="submit">Download my memory</button></form>`
+<button type="submit">Download my memory</button></form>${
+        opts.exportReadable === undefined
+          ? ""
+          : `
+<form method="post" action="/account/export-readable"><input type="hidden" name="csrf" value="${token}">
+<p class="muted">${escapeHtml(READABLE_EXPORT_WORDS)}</p>
+<button type="submit">Download as readable files</button></form>`
+      }`
 }
 ${
   opts.deleteAccount === undefined
@@ -779,8 +834,7 @@ ${opts.scheduleDelete === undefined ? "" : `<button type="submit" name="when" va
 <button type="submit" name="when" value="now">Delete everything now</button>
 <p class="muted">${escapeHtml(AFTER_ERASE_WORDS)} ${escapeHtml(FORGET_WORDS)}</p></form>`
 }
-<h2 id="privacy">What we keep, and your choices</h2>
-${BETA_NOTE_HTML}${setUp ? `\n<script nonce="${nonce}">${COPY_SCRIPT}</script>` : ""}`,
+${setUp ? `</details>\n${who}<script nonce="${nonce}">${COPY_SCRIPT};${OPEN_FOLD}</script>` : privacy}`,
       });
       return true;
     }
@@ -919,7 +973,7 @@ ${BETA_NOTE_HTML}${setUp ? `\n<script nonce="${nonce}">${COPY_SCRIPT}</script>` 
       });
       return true;
     }
-    if (p === "/account/export" && req.method === "POST") {
+    if ((p === "/account/export" || p === "/account/export-readable") && req.method === "POST") {
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       const personId = personOf(req);
@@ -928,28 +982,55 @@ ${BETA_NOTE_HTML}${setUp ? `\n<script nonce="${nonce}">${COPY_SCRIPT}</script>` 
         return true;
       }
       {
-        if (opts.exportStore === undefined) return false;
-        const out = await opts.exportStore(personId);
-        try {
-          res.writeHead(200, {
-            "Content-Type": "application/vnd.sqlite3",
-            "Content-Disposition": `attachment; filename="${out.filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`,
-            "Content-Length": String(statSync(out.path).size),
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-          });
-          await new Promise<void>((done, fail) => {
-            const stream = createReadStream(out.path);
-            stream.once("error", fail);
-            res.once("finish", () => done());
-            res.once("close", () => done());
-            stream.pipe(res);
-          });
-        } finally {
-          out.cleanup();
+        const readable = p === "/account/export-readable";
+        const make = readable ? opts.exportReadable : opts.exportStore;
+        if (make === undefined) return false;
+        if (readable && readableBusy) {
+          message(res, 429, "Try again in a minute", EXPORT_BUSY_WORDS, { href: "/account", text: "Your account" });
+          return true;
         }
-        opts.accounts.audit(personId, null, "account.exported", null);
-        return true;
+        if (readable) readableBusy = true;
+        // Watched from BEFORE the copy is made: a hang-up during it is seen however the runtime reports it.
+        let hungUp = false;
+        const onHangUp = (): void => {
+          hungUp = true;
+        };
+        res.once("close", onHangUp);
+        req.socket.once("close", onHangUp);
+        req.once("aborted", onHangUp);
+        try {
+          const out = await make(personId);
+          // Cleanup runs on every path below: the scratch copy is plaintext.
+          let sent = false;
+          try {
+            // Hung up while the copy was being made: nobody to send it to.
+            if (hungUp || res.destroyed || req.socket.destroyed) return true;
+            res.writeHead(200, {
+              "Content-Type": readable ? "application/zip" : "application/vnd.sqlite3",
+              "Content-Disposition": `attachment; filename="${out.filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`,
+              "Content-Length": String(statSync(out.path).size),
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+            });
+            // `pipeline` closes the file and the response whatever happens, and rejects on an early hang-up.
+            // …and a deadline, because a runtime may never report a hang-up that comes after the form was read
+            // (bun 1.3: no close event, and the pipe waits forever), which would hold the scratch and the slot.
+            await pipeline(createReadStream(out.path), res, { signal: AbortSignal.timeout(opts.exportSendMs ?? EXPORT_SEND_MS) });
+            sent = true;
+          } catch {
+            /* a hang-up mid-send, or the file failed after the headers went: nothing more to say to this response */
+          } finally {
+            out.cleanup();
+          }
+          // Audited only when the whole file went.
+          if (sent) opts.accounts.audit(personId, null, "account.exported", readable ? "readable" : null);
+          return true;
+        } finally {
+          res.off("close", onHangUp);
+          req.socket.off("close", onHangUp);
+          req.off("aborted", onHangUp);
+          if (readable) readableBusy = false;
+        }
       }
     }
     if ((p === "/account/timezone" || p === "/account/disconnect" || p === "/logout") && req.method === "POST") {

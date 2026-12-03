@@ -8,6 +8,8 @@
  *                                         people and spots left; `set` takes effect at once, no restart. Never set: 0, closed.
  *                                         EC1: `emails M`, the sign-in emails an hour while open; never set: 100)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts quota <email> <MB|default>   (one store's size limit; default 100 MB)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts unsubscribe <email>   (EM2: a "please stop" reply honoured: that address gets no
+ *                                         welcome or day-two email, now or after a delete and sign-up again)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts signups   (people and sign-ups per week, counts only; reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts restore <storeId|control|--all> [--force]   (server stopped)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts start-over <storeId>   (a store that never reached the bucket)
@@ -401,6 +403,7 @@ export function eventLine(name: string, store: string): string {
   if (name === "retention.waiting") return `[hosted] ${name} n=${store}: deleted accounts past their 365 days are waiting to be forgotten (uploads not proven landing yet, or the bucket not clean). A stale-uploads line is the thing to fix\n`;
   if (name === "backup.ensure.failed") return `[hosted] ${name} storeTag=${store}: this store is NOT backed up yet (its key or its place in litestream.yml failed; the audit has it). The next restart retries it, and gives it a key if the bucket holds nothing of it\n`;
   if (name === "removal.overdue") return `[hosted] ${name} storeTag=${store}: a memory deleted in chat is overdue: more than 48 h past its erase, or claimed by an erase that didn't finish (it keeps failing, or the timer never reached it). It stays hidden; the audit has removal.failed. Said once per hold\n`;
+  if (name === "mail.welcome.failed" || name === "mail.nudge.failed") return `[hosted] ${name} storeTag=${store}: a new account's ${name === "mail.welcome.failed" ? "welcome" : "day-two nudge"} (EM1) didn't send. It is not tried again (each goes at most once). The audit has it\n`;
   if (name === "delete.mail.failed") return `[hosted] ${name} storeTag=${store}: a delete's email (R9) didn't send. The delete stands; the person saw its page. The audit has it\n`;
   if (name === "backup.key.minted") return `[hosted] ${name} storeTag=${store}: this store served with no backup key, here or in the bucket, and the bucket holds nothing of it. It has a key now; backed up once this start is serving\n`;
   if (name === "backup.host.set-aside") return `[hosted] ${name} storeTag=${store}: a forced restore moved a product database aside (*.pre-restore-*, swept after a day) and put the bucket's in its place. The audit has it\n`;
@@ -408,6 +411,8 @@ export function eventLine(name: string, store: string): string {
   if (name === "backup.server.set-aside") return `[hosted] ${name}: a forced control restore moved a server database aside (*.pre-restore-*, swept after a day) and put the bucket's in its place. The restore's output names its path\n`;
   if (name === "backup.server.outside") return `[hosted] ${name}: a server database's folder resolves outside the data root, or into hosted's own part of it (a symlink): it is NOT backed up or restored. The audit has its path. Said once per start\n`;
   if (name === "store.waiting-empty") return `[hosted] ${name} storeTag=${store}: this store lived, its files are missing here, and the bucket has nothing of it to restore: it waits forever. Its person's account delete works; start-over gives it a new store (docs/hosted/RUNBOOK.md)\n`;
+  if (name === "export.readable") return `[hosted] ${name} storeTag=${store}: a person downloaded their memory as readable files (OWN1)\n`;
+  if (name === "export.readable.failed") return `[hosted] ${name} storeTag=${store}: a readable download (OWN1) failed; nothing was sent and its scratch copy is removed. The person can try again\n`;
   if (name === "backup.refresh.failed") return `[hosted] ${name}: regenerating litestream.yml for the products' databases failed this tick; the next tick tries again\n`;
   if (name.startsWith("backup.keyless.")) {
     const reason = name.slice("backup.keyless.".length) as KeylessReason;
@@ -897,7 +902,7 @@ async function main(): Promise<void> {
     process.stdout.write(`${out.text}\n`);
     return;
   }
-  if (command === "invite" || command === "spots" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota") {
+  if (command === "invite" || command === "spots" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota" || command === "unsubscribe") {
     // None may make a control database on a volume that isn't the bucket's
     // (prepareVolume); `invite` needs the backups named or BACKUPS=off said
     // (the #653 review, L6), so it can never skip that check by accident.
@@ -964,6 +969,22 @@ async function main(): Promise<void> {
       `spots: ${String(s.total)} (accounts in all)\npeople: ${String(s.people)} (accounts that exist now)\nleft: ${String(s.left)} (${s.left > 0 ? "open: a new address signs up with just its email" : "closed: only an invite code signs up"}); /spots shows ${String(shown.left)} left of a public window of ${String(shown.total)} (windows of ${String(PUBLIC_SPOTS_WINDOW)})\n` +
         `emails: ${String(cap.perHour)} an hour while open (${String(cap.thisHour)} this hour${cap.reached && s.left > 0 ? ": reached, new addresses wait for the next hour" : ""})\n`,
     );
+    return;
+  }
+  if (command === "unsubscribe") {
+    // EM2 (the review of #912): what the emails' stop link does, for an address that asked by reply. At once, no
+    // restart; safe beside the running server (one small write). Kept through a delete (`Accounts#unsubscribe`).
+    const email = normalizeEmail(rest[0]);
+    if (email === null || rest.length !== 1) {
+      process.stderr.write("[hosted] refused: unsubscribe takes one email address.\n");
+      process.exitCode = 1;
+      return;
+    }
+    const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
+    const added = accounts.unsubscribe(email);
+    const held = accounts.personByIdentity("email", email) !== null;
+    accounts.close();
+    process.stdout.write(`unsubscribed: ${added ? "done" : "already"}; ${held ? "an account has this address" : "no account has this address now (kept for a sign-up later)"}\n`);
     return;
   }
   if (command === "quota") {
@@ -1211,7 +1232,7 @@ async function main(): Promise<void> {
   // One embedder for every store (the static table, ~30 MB).
   const embedder = openEmbedder(withEmbedderDefault({}));
   const cookieKeys = env["COOKIE_KEYS"]?.split(",").map((k) => k.trim()).filter((k) => k.length >= 32);
-  if (cookieKeys === undefined || cookieKeys.length === 0) process.stderr.write("[hosted] COOKIE_KEYS is not set (or no key in it is 32+ characters): the form keys are random per process, so open sign-in and account forms expire on every restart\n");
+  if (cookieKeys === undefined || cookieKeys.length === 0) process.stderr.write("[hosted] COOKIE_KEYS is not set (or no key in it is 32+ characters): the form keys are random per process, so open sign-in and account forms expire on every restart, and no welcome or day-two email is sent (their stop links would too)\n");
   const allowedOrigins = mcpAllowedOrigins(env["MCP_ALLOWED_ORIGINS"]);
   // CN1, AL1: a bad value turns that one feature off with a warning, never stops the start (Mike's guards
   // loose-first: one replica and a refused boot is an outage).
@@ -1233,6 +1254,10 @@ async function main(): Promise<void> {
     // DIR1: exact browser origins `/mcp` answers (MCP Inspector's web page while testing); unset: none.
     ...(allowedOrigins.length === 0 ? {} : { allowedOrigins }),
     onEvent: (name, store) => process.stderr.write(eventLine(name, store)),
+    // EM1 (Mike, 2026-12-02): a new account's welcome and one day-two nudge if nothing connected; accounts made from now on only.
+    // EM2: only with COOKIE_KEYS, whose keys seal the emails' "stop these emails" links (createApp refuses otherwise): without them the key is
+    // random per process, and a link would stop working at the next restart (the line below says so).
+    onboardingMail: cookieKeys !== undefined && cookieKeys.length > 0,
     // CN1, AL1 (2026-11-17): the counts endpoint's token and the operator's alerts, each off when unset.
     ...(ops.countsToken === undefined ? {} : { countsToken: ops.countsToken }),
     ...(ops.alerts === undefined ? {} : { alerts: ops.alerts }),

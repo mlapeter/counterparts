@@ -110,7 +110,7 @@ The memory is theirs to take: export, uninstall, start-fresh, or "Download my me
 - [local] `counterparts start-fresh` sets this memory aside and starts a blank one; `counterparts start-fresh --undo` brings it back. Nothing is deleted.
 - [local] `counterparts rollback` puts the memory back as it was before an upgrade (since 0.3.17).
 - A memory held for deletion is left out of the markdown export; a full copy still has it until it's erased.
-- [hosted] The account page's "Download my memory" gives the whole memory as one SQLite file, readable by any SQLite tool. "Delete my account" locks it at once and erases the memory, its backups and its key after 24 hours, unless they sign in and keep it; "Delete everything now" erases at once.
+- [hosted] The account page's "Download my memory" gives the whole memory as one SQLite file, readable by any SQLite tool. "Download as readable files" gives the same folder a local install's markdown export writes, as one zip: one plain markdown file per memory, the self page, the journal, dreams and reflections, and a README; open them in any text editor. Neither download is encrypted. "Delete my account" locks it at once and erases the memory, its backups and its key after 24 hours, unless they sign in and keep it; "Delete everything now" erases at once.
 
 ## Checking that it works
 
@@ -140,7 +140,7 @@ If something seems off (no wake, no night), check before guessing: `status`, and
 [hosted] Counterparts Online is this memory on a server, used from claude.ai with the `wake` tool.
 
 - It's connected in claude.ai as a custom connector, from the setup page the person was given. In a new chat, the `wake` tool starts the conversation.
-- Sign-up is by email while the beta has spots left; when it's full, the sign-in page links counterparts.ai's waiting list, and an invite code still signs up. Sign-in is by an emailed link. The account page has the connected AIs, the time zone (the memory's day turns over at their midnight), "Download my memory", and delete.
+- Sign-up is by email while the beta has spots left; when it's full, the sign-in page links counterparts.ai's waiting list, and an invite code still signs up. Sign-in is by an emailed link. The account page has the connected AIs, the time zone (the memory's day turns over at their midnight), "Download my memory" (as one SQLite file, or as readable files), and delete.
 - There are no hooks: the `wake` tool starts each chat, and nothing asks for a write-up at the end. There are no terminal commands. The account page links a read-only dashboard (Home, Memories, Self); its other pages are local only.
 - One account is one memory, with no folders: the `scope` tool pauses it or turns it off.
 - Nights run in the day's first chat when the person says yes to its one question (on `auto`, after the `wake` and before the answer; see Nights and dreams), or from the person's own routine.

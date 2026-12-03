@@ -111,7 +111,10 @@ export function safeNext(raw: unknown): string {
   if (path.startsWith("//") || path.includes("\\")) return "/account";
   // `/dashboard/` (HD2): the page a signed-out visitor to the dashboard was sent from.
   if (!(path === "/account" || path === "/dashboard/" || path.startsWith("/oauth/"))) return "/account";
-  return path + u.search;
+  // EM1: the account page's own sections (`#setup`, `#chatgpt`, the emails' links; SU3's `#your-account`) survive a
+  // sign-in; nothing else. Lowercase letters and hyphens, starting with a letter.
+  const hash = path === "/account" && /^#[a-z][a-z-]{0,19}$/.test(u.hash) ? u.hash : "";
+  return path + u.search + hash;
 }
 
 /**
@@ -167,6 +170,8 @@ export const PAGE_STYLE = [
   "form[action=\"/account/delete\"] button{color:var(--danger);border-color:var(--danger)}",
   "form[action=\"/account/delete\"] button:hover{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}",
   "h3{font-family:var(--serif);font-size:1rem;font-weight:600;margin:1.25rem 0 .4rem;color:var(--head)}",
+  // SU3: the account page's "Your account" fold reads as a section, its label in the headings' face and size.
+  "#your-account{margin:1.75rem 0 1rem;padding-top:1.5rem;border-top:1px solid var(--line)}#your-account>summary{font:600 1.15rem/1.2 var(--serif);letter-spacing:-.015em;color:var(--head)}",
   // The account page's setup steps (11-25): a box of text to paste, its Copy button under it, a label for screen readers.
   ".cp-paste{margin:0 0 .25rem;padding:10px 12px;font:13px/1.5 var(--mono);color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}",
   // The account page's head (11-25): who's signed in beside Sign out, and the dashboard as a primary button-styled link.

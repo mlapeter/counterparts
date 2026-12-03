@@ -35,7 +35,10 @@ import { createHostedServer } from "./server.js";
 import { Csrf } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
 import { STORE_ID, Tenants, storeTag, tenantDir } from "./tenants.js";
-import { DATABASE_FILE } from "../../src/core/store/paths.js";
+import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
+import { Store } from "../../src/core/store/index.js";
+import { vacuumInto } from "../../src/core/store/pre-migration.js";
+import { zipDirectory } from "./zip.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./backup.js";
 import { McpLimits, dirBytes, storeBytes } from "./limits.js";
@@ -47,6 +50,8 @@ import type { LimitReason } from "./limits.js";
 import type { Readiness } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
+import { onboarding } from "./onboarding.js";
+import { UnsubscribeTokens, unsubscribeRoute } from "./unsubscribe.js";
 import type { KeyWrapper, RecoverySealer } from "./keys.js";
 import type { SharedEmbedder, TenantsOptions } from "./tenants.js";
 import type { Spawner } from "../../src/adapters/spawn.js";
@@ -107,6 +112,8 @@ export interface AppOptions {
   readonly maxOpenStores?: number;
   readonly backup?: AppBackupOptions;
   /** `/mcp`'s per-account limits (`limits.ts`); each absent number is that file's default. */
+  /** `PagesOptions.exportSendMs`: a download's sending deadline (OWN1). Absent: `EXPORT_SEND_MS`. */
+  readonly exportSendMs?: number;
   readonly mcpLimits?: { readonly perMinute?: number; readonly perHour?: number; readonly inFlight?: number; readonly quotaBytes?: number };
   /**
    * Limit refusals and stores waiting for a restore, by hashed store tag (the
@@ -120,7 +127,7 @@ export interface AppOptions {
    * `leftover`, `forget`), and `retention.waiting` with how many tombstones
    * wait (when that count changes).
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | AlertEvent, store: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | AlertEvent, store: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -154,6 +161,12 @@ export interface AppOptions {
   readonly countsToken?: string;
   /** AL1 (2026-11-17): the operator's alerts (`alerts.ts`; `HOSTED_ALERT_EMAIL`, `HOSTED_STORAGE_ALERT_BYTES`). Absent: none are checked or sent. */
   readonly alerts?: AlertsConfig;
+  /**
+   * EM1 (Mike, 2026-12-02): a new account's welcome (right after its sign-up's first sign-in) and one day-two
+   * nudge (48 hours on, only if nothing has connected), Counterparts' words (`onboarding.ts`). Only accounts
+   * email sign-ups make while this is on are ever sent either. The hosted entry point turns it on; absent: off.
+   */
+  readonly onboardingMail?: boolean;
 }
 
 export interface StartOptions {
@@ -265,6 +278,8 @@ export interface App {
   endExpiredReviewers(): string[];
   /** AL1: run the operator's alert checks now (a sign-up and the timer do this; tests too). A no-op without `AppOptions.alerts`. Never rejects. */
   checkAlerts(): Promise<void>;
+  /** EM1: send every day-two nudge now due, within the hour's cap (the timer does this every tick; tests too). Resolves to how many were sent. Never rejects. */
+  sendDueNudges(): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -285,12 +300,17 @@ export function createApp(opts: AppOptions): App {
   if (!isAbsolute(opts.dataRoot)) throw new Error("the hosted data root must be an absolute path");
   const refused = livePathRefusal(opts.dataRoot, "the hosted data root");
   if (refused !== null) throw new Error(refused);
+  // EM2: onboarding mail needs a cookie key, before anything opens: its stop-these-emails links are sealed under the
+  // COOKIE_KEYS, and a per-process key would end every link it sent at the next restart (`main.ts` turns it off then).
+  if (opts.onboardingMail === true && (opts.cookieKeys === undefined || opts.cookieKeys.length === 0)) {
+    throw new Error("onboarding mail needs COOKIE_KEYS (cookieKeys): its stop-these-emails links are sealed under them");
+  }
   // Before anything opens: a host database path that escapes its tenant's dir, or is hosted's own, is refused here.
   const tenantDatabases = tenantDatabasePaths(opts.backup?.tenantDatabases);
   // And a server database path that escapes the data root, or is in hosted's own part of it.
   const serverDatabases = serverDatabasePaths(opts.backup?.serverDatabases);
   const publicOrigin = opts.publicOrigin.replace(/\/+$/, "");
-  const accounts = new Accounts({ path: join(opts.dataRoot, "control", "accounts.sqlite"), ...(opts.now === undefined ? {} : { now: opts.now }) });
+  const accounts = new Accounts({ path: join(opts.dataRoot, "control", "accounts.sqlite"), ...(opts.now === undefined ? {} : { now: opts.now }), onboardingMail: opts.onboardingMail === true });
   // AL1: the operator's alerts, only when an address is named.
   const alerts =
     opts.alerts === undefined || opts.alerts.to.trim() === ""
@@ -354,6 +374,21 @@ export function createApp(opts: AppOptions): App {
   // Allow page needs the signed-in person), and pages need the delete that
   // needs OAuth and the tenants. Bound late, through these holders.
   let oauth: OAuth | null = null;
+  // EM2: the emails' "stop these emails" links, sealed under the cookie keys (every one opens them; onboarding mail
+  // without one is refused at the top).
+  const unsubscribeTokens = new UnsubscribeTokens(opts.cookieKeys);
+  // EM1: a new account's welcome and its day-two nudge, only when the entry point turns it on.
+  const onboard =
+    opts.onboardingMail === true
+      ? onboarding({
+          accounts,
+          mailer: opts.mailer,
+          publicOrigin,
+          unsubscribeUrl: (personId, email) => unsubscribeTokens.url(publicOrigin, personId, email),
+          connected: (personId) => (oauth?.store.grantsOf(personId).length ?? 0) > 0,
+          onFailed: (which, storeId) => opts.onEvent?.(`mail.${which}.failed`, storeId === null ? "none" : storeTag(storeId)),
+        })
+      : null;
   let tenantsRef: Tenants | null = null;
   let deleteRef: ((personId: string) => Promise<void>) | null = null;
   let scheduleRef: ((personId: string) => Promise<number | null>) | null = null;
@@ -378,6 +413,54 @@ export function createApp(opts: AppOptions): App {
     return { path: join(target, file), filename: `counterparts-${day}.sqlite`, cleanup: () => rmSync(scratch, { recursive: true, force: true }) };
   };
 
+  // THE READABLE DOWNLOAD (OWN1): the tree `counterparts export --markdown
+  // --plaintext` writes, zipped. Built from a COPY, never the live file: the
+  // tenant's serial queue (export's door) holds only for `VACUUM INTO`; the
+  // copy is then opened as an observer, rendered by the local exporter's own
+  // code, and zipped. Everything sits in one scratch dir on the data volume
+  // (outside the tenant's folder, so off its quota), removed on every path.
+  const exportReadable = async (personId: string): Promise<{ path: string; filename: string; cleanup: () => void }> => {
+    const storeId = accounts.person(personId)?.storeId;
+    if (storeId === null || storeId === undefined || tenantsRef === null) throw new Error("no store");
+    const tenants = tenantsRef;
+    mkdirSync(scratchRoot, { recursive: true, mode: 0o700 });
+    const scratch = mkdtempSync(join(scratchRoot, "export-"));
+    const cleanup = (): void => rmSync(scratch, { recursive: true, force: true });
+    try {
+      const copyDir = join(scratch, "copy");
+      mkdirSync(copyDir, { mode: 0o700 });
+      const copied = await tenants.withTenant(storeId, {}, (t, server) =>
+        t.serial(async () => vacuumInto(paths.operational(server.counterpart.store.dir), join(copyDir, DATABASE_FILE))),
+      );
+      if (!copied.ok) throw new Error("export copy failed");
+      const copy = Store.open({ dir: copyDir, observer: true });
+      let report;
+      try {
+        report = exportCoreStore(copy, { target: join(scratch, "out"), markdown: true, plaintext: true });
+      } finally {
+        copy.close();
+      }
+      if (!report.ok) throw new Error("export failed");
+      const name = `counterparts-${new Date().toISOString().slice(0, 10)}`;
+      const zip = join(scratch, `${name}.zip`);
+      zipDirectory(join(scratch, "out"), zip, name);
+      try {
+        opts.onEvent?.("export.readable", storeTag(storeId));
+      } catch {
+        /* a log, not a gate */
+      }
+      return { path: zip, filename: `${name}.zip`, cleanup };
+    } catch (err) {
+      cleanup();
+      try {
+        opts.onEvent?.("export.readable.failed", storeTag(storeId));
+      } catch {
+        /* a log, not a gate */
+      }
+      throw err;
+    }
+  };
+
   const pages = accountPages({
     accounts,
     mailer: opts.mailer,
@@ -392,7 +475,11 @@ export function createApp(opts: AppOptions): App {
     ...(backups === null ? {} : { onSignup: (_personId: string, storeId: string) => backups.ensureStore(storeId) }),
     // AL1: a new account may cross a spots threshold. Not awaited: an alert never delays a sign-up.
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),
+    // EM1: the welcome, once, after the sign-up's first sign-in. Not awaited: it never delays the page.
+    ...(onboard === null ? {} : { onWelcome: (personId: string) => void onboard.welcome(personId) }),
     exportStore,
+    exportReadable,
+    ...(opts.exportSendMs === undefined ? {} : { exportSendMs: opts.exportSendMs }),
     deleteAccount: (personId: string) => (deleteRef === null ? Promise.reject(new Error("not ready")) : deleteRef(personId)),
     scheduleDelete: (personId: string) => (scheduleRef === null ? Promise.reject(new Error("not ready")) : scheduleRef(personId)),
     keepAccount: (personId: string) => (keepRef === null ? false : keepRef(personId)),
@@ -822,7 +909,7 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }) }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, onError: (storeId, err) => opts.onError?.("route", storeId === null ? null : storeTag(storeId), err) })],
+    routes: [countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, onError: (storeId, err) => opts.onError?.("route", storeId === null ? null : storeTag(storeId), err) })],
     limits,
     readiness,
     ...(opts.allowedOrigins === undefined ? {} : { allowedOrigins: opts.allowedOrigins }),
@@ -979,6 +1066,8 @@ export function createApp(opts: AppOptions): App {
           endExpiredReviewers();
           // AL1: a `spots set` from another process, and the volume filling, are seen here.
           void alerts?.check();
+          // EM1: day-two nudges now due.
+          void onboard?.sweep();
           try {
             o.store.sweepClients();
           } catch {
@@ -1005,6 +1094,7 @@ export function createApp(opts: AppOptions): App {
     pruneRetention,
     endExpiredReviewers,
     checkAlerts: () => alerts?.check() ?? Promise.resolve(),
+    sendDueNudges: () => onboard?.sweep() ?? Promise.resolve(0),
     async close(): Promise<void> {
       started = false;
       uploads?.stop();

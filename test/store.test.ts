@@ -669,8 +669,13 @@ describe("the read shape, and markdown as an export", () => {
     expect(bare).not.toContain("title:");
     expect(bare).not.toContain("happened:");
     const withTitle = renderMarkdown(doc({ title: "T", happenedOn: "2026-08" }));
-    expect(withTitle).toContain("title: T");
+    expect(withTitle).toContain('title: "T"');
     expect(withTitle).toContain("happened: 2026-08");
+    // A title YAML would misread (a colon, a quote, a `#`) or that holds any line break stays one valid line.
+    const hostile = renderMarkdown(doc({ title: 'He said: "no" # really\r\nnext\vline sep\u0085end' }));
+    const titleLine = hostile.split("\n").find((l) => l.startsWith("title: "))!;
+    expect(titleLine).toBe('title: "He said: \\"no\\" # really next line sep end"');
+    expect(JSON.parse(titleLine.slice("title: ".length))).toBe('He said: "no" # really next line sep end');
     const rendered = renderMarkdown(doc({ title: "Preference", meta: { tier: 2, aliases: ["x"] } }));
     expect(rendered).toContain('payload: {"id":"mem_0123456789ab"');
     expect(rendered).toContain('"meta":{"tier":2,"aliases":["x"]}');
