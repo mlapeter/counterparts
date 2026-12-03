@@ -1004,3 +1004,17 @@ before EM1 deploys.
 - **One line, last**, after the signature in the text and the second footer line in HTML, both from one `Para` so
   EM1's "text and HTML say the same" still holds.
 
+
+## WARM1 (2026-12-02): one look, the fox in its sky, the notes
+
+- **One look for every page.** LP1's opt-in `WARM_STYLE` and `page({ warm })` are gone: `PAGE_STYLE` is the site's
+  Paper (app/_components/paper.css), light and dark by the browser, so the Allow page, the account page, the errors,
+  delete and unsubscribe match the sign-in pages. `pageHtml`/`pageCsp` let the OAuth library's `renderError` use the
+  same frame and CSP instead of its own bare page.
+- **The art stays drawn, not loaded.** The CSP is still `default-src 'none'`, so the site's skies (bg_morning,
+  bg_night) and the nap frames ride in fox.ts as run-length text like LP1's frames, composed per frame on one
+  232x120 canvas. The emails' dusk strip is solid bgcolor bands sampled from bg_dusk.png: no image, nothing fetched.
+- **The link landing knows a sign-up** (`peekLink().signUp`, the same fact `finishLink` acts on): "One more click",
+  "Finish signing up". Returning people keep "Sign in".
+- **Welcome and nudge are notes**: one link in the body (the account page, which asks which AI), the EM2 stop line
+  and headers unchanged.
