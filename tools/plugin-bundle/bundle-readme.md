@@ -58,7 +58,7 @@ paused folder, or after you've typed).
 Nothing sends a message for you: type `/counterparts:meet` to start it (the sidebar's
 footer says so).
 <!-- /flavor:directory -->
-Say "later" and it is offered again another day, on three days at most;
+Say "later" and it is offered once more, briefly, on another day;
 `/counterparts:meet` starts it any time.
 A memory that already existed is never offered it. Check its health any time with
 `/counterparts:doctor`.

@@ -363,7 +363,7 @@ describe("the wake says it once per version", () => {
     expect(updateLines(wake({ at: "2026-11-05" }))).toEqual([]);
   });
 
-  test("a fresh install: the wake that makes the meeting offer carries no update line, nor do the re-offer days; the day after them does", async () => {
+  test("a fresh install: the wake that makes the meeting offer carries no update line, nor does the re-offer day (ONB1: one); the day after it does", async () => {
     const s = Store.open({ dir });
     try {
       beginNewInstall(s);
@@ -374,12 +374,12 @@ describe("the wake says it once per version", () => {
     const first = wake({ at: "2026-11-01" });
     expect(first).toContain("<counterparts-meet>");
     expect(updateLines(first)).toEqual([]);
-    for (const day of ["2026-11-02", "2026-11-03"]) {
+    for (const day of ["2026-11-02"]) {
       const again = wake({ at: day });
       expect(again).toContain("<counterparts-meet>");
       expect(updateLines(again)).toEqual([]);
     }
-    const after = wake({ at: "2026-11-04" });
+    const after = wake({ at: "2026-11-03" });
     expect(after).not.toContain("<counterparts-meet>");
     expect(updateLines(after)).toHaveLength(1);
   });

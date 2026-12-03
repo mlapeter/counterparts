@@ -288,9 +288,8 @@ export function offerDue(store: MetaStore, input: { on: string; session: string 
  * IS THIS OFFER A REPEAT? (ONB1, 2026-12-03) The meeting was offered on an
  * earlier day and put off: `later`, or an `offered` an earlier day left (a
  * `meet` read on a day whose wake did not settle it, or a second read on the
- * repeat's own day). The person has had the
- * introduction already, so the wake's line and the script ask only a short
- * question, with no intro. A `not_started` whose earlier offer nobody acted on
+ * repeat's own day). The person has had the introduction already, so the
+ * wake's line and the script ask only a short question, with no intro. A `not_started` whose earlier offer nobody acted on
  * (Claude never called `meet`) is not a repeat: they may never have seen it.
  * Reads only; call it before `noteOffered` marks today's offer.
  */
