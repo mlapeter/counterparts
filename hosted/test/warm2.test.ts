@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { OAUTH_ERROR_UNKNOWN_WORDS, OAUTH_ERROR_WORDS, oauthErrorBody } from "../src/oauth.js";
+import { welcomeFor } from "../src/dashboard.js";
 import { AUTO_CONTINUE_SCRIPT } from "../src/pages.js";
 import { formFields, tempRoot } from "./helpers.js";
 import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
@@ -83,9 +84,12 @@ describe("3c/03b: the emailed link goes on by itself in the browser that asked, 
     assert.equal(pressed.status, 303);
     assert.equal(pressed.headers.get("location"), "/account");
     assert.equal(r.app.accounts.spots().people, 1);
-    // Once: the same POST again, and a fresh open of the link, are refused.
-    assert.equal((await me.form("/login/link", fields)).status, 400);
-    assert.equal((await me.go(link)).status, 400);
+    // Once: the same POST again, and a fresh open of the link, sign no one in. Here, signed in as its person, they
+    // go on to the page (a preview or a racing press); anywhere else they are refused.
+    assert.equal((await me.form("/login/link", fields)).headers.get("location"), "/account");
+    assert.equal((await me.go(link)).headers.get("location"), "/account");
+    const stranger = new Browser(r.origin);
+    assert.equal((await stranger.go(link)).status, 400);
     // A returning person, same browser: the same, with "Signing you in".
     const back = new Browser(r.origin);
     const again = await (await back.go(await ask(r, back, "auto@example.com"))).text();
@@ -239,5 +243,73 @@ describe("16: the OAuth error page in words", () => {
     assert.match(odd, /<a class="cp-button" href="\/account#setup">See the setup steps<\/a>/);
     // An inherited name is not a code.
     assert.ok(oauthErrorBody("n", { error: "constructor" }).includes(OAUTH_ERROR_UNKNOWN_WORDS.replace(/'/g, "&#39;")));
+  });
+});
+
+describe("WARM2 review of #916", () => {
+  test("F2: a link a preview spent: the tap, signed in here as its person, goes on to their page; signed out or as someone else, still refused", async () => {
+    const r = await open();
+    const me = new Browser(r.origin);
+    const link = await ask(r, me, "peek@example.com");
+    // The preview (iOS long-press, a browser's peek) runs the page in this browser's own cookie jar: it presses.
+    const peek = await (await me.go(link)).text();
+    assert.equal((await me.form("/login/link", formFields(peek, "/login/link")!)).status, 303);
+    // The real tap, a moment later: the link is spent; this browser is signed in as its person: on to the page.
+    const tap = await me.go(link);
+    assert.equal(tap.status, 303);
+    assert.equal(tap.headers.get("location"), "/account");
+    assert.equal(tap.headers.getSetCookie().length, 0, "nothing new is set: no session, nothing spent");
+    // Signed in as someone else: refused, and not switched.
+    const other = new Browser(r.origin);
+    await signInByLink(r, other, "someone@example.com", "", "/account");
+    assert.equal((await other.go(link)).status, 400);
+    // Signed out: refused.
+    assert.equal((await new Browser(r.origin).go(link)).status, 400);
+  });
+
+  test("F2: the press script keeps the button hidden; Back from the cache brings it back (no timer)", () => {
+    assert.doesNotMatch(AUTO_CONTINUE_SCRIPT, /setTimeout/);
+    assert.match(AUTO_CONTINUE_SCRIPT, /addEventListener\("pageshow",function\(e\)\{if\(e\.persisted&&b\)b\.hidden=false\}\)/);
+  });
+
+  test("F3: mid-connect (`next` an /oauth/ page) the sign-in page shows the invite fold, closed; plain /login doesn't; ?invite=1 opens it", async () => {
+    const r = await open();
+    const b = new Browser(r.origin);
+    const mid = await (await b.go("/login?next=%2Foauth%2Fallow%2Fabc")).text();
+    assert.match(mid, /<details><summary>Have an invite code\? \(only if someone gave you one\)<\/summary>\n<label>Invite code/);
+    assert.doesNotMatch(await (await b.go("/login")).text(), /Have an invite code/);
+    assert.match(await (await b.go("/login?invite=1")).text(), /<details open><summary>Have an invite code\?/);
+  });
+
+  test("(6): the OAuth error's 'See the setup steps' lands, for a connected person, in a closed 'Connect another AI' fold holding them", async () => {
+    const r = await open();
+    const me = new Browser(r.origin);
+    await signInByLink(r, me, "another@example.com", "", "/account");
+    await connect(r, { browser: me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
+    const html = await (await me.go("/account#setup")).text();
+    const fold = html.slice(html.indexOf('<details id="connect-another">'), html.indexOf("</details>\n<h2>Your day</h2>"));
+    assert.ok(fold.startsWith('<details id="connect-another"><summary>Connect another AI</summary>'), "closed");
+    assert.ok(fold.includes('<section class="cp-wiz" id="setup">') && fold.includes('<section class="cp-wiz" id="chatgpt">'));
+    // The page's script opens the fold a fragment points into, under its nonce.
+    assert.ok(html.includes('closest("details")') && html.includes("f.open=true"));
+    assert.ok(oauthErrorBody("n", { error: "invalid_client" }).includes('href="/account#setup"'));
+  });
+
+  test("F1/(5): the welcome keys on the known client, never the label", () => {
+    const at = { id: "g", createdAt: 0, lastUsedAt: null, active: true };
+    assert.equal(welcomeFor([{ ...at, client: "ChatGPT" }], false), "hello-claude", "a label alone says nothing");
+    assert.equal(welcomeFor([{ ...at, client: "openai.example (calls itself “ChatGPT”)" }], false), "hello-claude");
+    assert.equal(welcomeFor([{ ...at, client: "ChatGPT", kind: "chatgpt" }], false), "hello-chatgpt");
+    assert.equal(welcomeFor([{ ...at, client: "Gemini", kind: "gemini" }], false), "hello-gemini");
+    assert.equal(welcomeFor([{ ...at, client: "Gemini", kind: "gemini" }, { ...at, client: "claude.ai", kind: "claude" }], false), "hello-claude");
+    assert.equal(welcomeFor([{ ...at, client: "ChatGPT", kind: "chatgpt" }], true), null);
+  });
+
+  test("(5): while a hello shows, the dashboard leaves out the empty memory's sentence (it says the same)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const js = readFileSync(new URL("../../src/adapters/dashboard/web/app.js", import.meta.url), "utf8");
+    assert.ok(js.includes('helloShown = kind.startsWith("hello-")') && js.includes("const quiet = helloShown && e && e.status === 409;"));
+    const api = readFileSync(new URL("../../src/adapters/dashboard/web/shared/api.js", import.meta.url), "utf8");
+    assert.ok(api.includes("err.status = res.status;"));
   });
 });

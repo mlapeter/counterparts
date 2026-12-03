@@ -428,8 +428,10 @@ describe("the account page with a connected AI (11-25): what a returning person 
       at("Found a bug?"),
     ];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
-    assert.doesNotMatch(html.replace(/<style[\s\S]*?<\/style>/, ""), /Setting it up in claude\.ai|One thing left|1\. Make your account: done|class="cp-paste"|None yet\./,"a connected account sees no setup steps");
-    assert.doesNotMatch(html, /<script/, "and no copy script");
+    assert.doesNotMatch(html.replace(/<style[\s\S]*?<\/style>/, ""), /Setting it up in claude\.ai|One thing left|1\. Make your account: done|None yet\./,"a connected account sees no setup steps");
+    // ... but for a closed "Connect another AI" fold (WARM2 review of #916), the steps' only place on the page.
+    const fold = html.slice(html.indexOf('<details id="connect-another">'), html.indexOf("</details>\n<h2>Your day</h2>"));
+    assert.ok(fold.length > 0 && html.split('class="cp-paste').length === fold.split('class="cp-paste').length, "the steps only in the fold");
   });
 });
 

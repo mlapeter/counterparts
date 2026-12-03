@@ -175,6 +175,8 @@ export const PAGE_STYLE = [
   "form[action=\"/account/delete\"] button:hover{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}",
   // SU3: the account page's "Your account" fold reads as a section, its label in the headings' face and size.
   "#your-account{margin:1.75rem 0 1rem;padding-top:1.5rem;border-top:1px solid var(--line)}#your-account>summary{font:800 1.2rem/1.25 var(--sans);letter-spacing:-.02em;color:var(--ink)}",
+  // WARM2 review of #916: the connected settings page's "Connect another AI" fold (the OAuth error's /account#setup lands in it).
+  "#connect-another{margin:1.25rem 0}#connect-another>summary{font:700 1rem/1.4 var(--sans);color:var(--ink)}",
   // The account page's setup steps (11-25): a box of text to paste, its Copy button under it, a label for screen readers.
   ".cp-paste{margin:0 0 .25rem;padding:12px 14px;font:13px/1.5 var(--mono);color:var(--ink);background:var(--code);border:1px solid var(--line);border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}",
   // The account page's head (11-25): who's signed in beside Sign out, and the dashboard as a primary button-styled link.

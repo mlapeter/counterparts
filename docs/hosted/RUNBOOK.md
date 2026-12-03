@@ -380,7 +380,8 @@ account; if the listing goes to Verified review, a reviewer emails to ask for te
 when asked:
 
     Sign in at https://app.counterparts.ai/login (Claude's connector flow sends you there): email
-    REVIEWER_EMAIL; open "Have an invite code?" and paste the code; "Email me a link" then signs you in
+    REVIEWER_EMAIL; open "Have an invite code?" (it shows on that page when you
+    come through the connector; otherwise use https://app.counterparts.ai/login?invite=1) and paste the code; "Email me a link" then signs you in
     at once, with no email. The account holds sample data only.
 
 When the review ends: `... main.ts reviewer revoke REVIEWER_EMAIL`. That ends everything at once: the codes, the

@@ -124,8 +124,9 @@ const WELCOME_MAX_AGE_S = 400 * 24 * 60 * 60;
 export function welcomeFor(connections: readonly ConnectionView[], seen: boolean): Welcome | null {
   if (connections.length === 0) return "connect";
   if (seen) return null;
-  if (connections.every((c) => /chatgpt|openai/i.test(c.client))) return "hello-chatgpt";
-  if (connections.every((c) => c.client === "Gemini")) return "hello-gemini";
+  // Keyed on the known client, never the label: a stranger's app can't name itself into another AI (review of #916).
+  if (connections.every((c) => c.kind === "chatgpt")) return "hello-chatgpt";
+  if (connections.every((c) => c.kind === "gemini")) return "hello-gemini";
   return "hello-claude";
 }
 

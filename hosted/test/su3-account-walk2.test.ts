@@ -152,7 +152,10 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
       at(html, '<h2 id="privacy">What we keep, and your choices</h2>'),
     ];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
-    assert.doesNotMatch(html, /<details id="your-account"|Connect your AI|id="chatgpt"|class="cp-paste"/);
+    assert.doesNotMatch(html, /<details id="your-account"|<h1>Connect your AI/);
+    // The steps sit in one closed fold, "Connect another AI", where the OAuth error's /account#setup lands (review of #916).
+    assert.match(html, /<details id="connect-another"><summary>Connect another AI<\/summary>\n<nav class="cp-tabs"[^>]*>[\s\S]*<section class="cp-wiz" id="setup">[\s\S]*<section class="cp-wiz" id="chatgpt">[\s\S]*<\/details>\n<h2>Your day<\/h2>/);
+    for (const id of ["setup", "chatgpt"]) assert.equal(html.split(`id="${id}"`).length - 1, 1, id);
   });
 });
 

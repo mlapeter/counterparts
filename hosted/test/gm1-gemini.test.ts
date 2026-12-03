@@ -229,6 +229,10 @@ describe("WARM2: Gemini by its name", () => {
       [RELAYS, undefined],
       [[...RELAYS, "https://evil.example/cb"], "Google"], // one return elsewhere
       [["https://googleusercontent.com.evil.example/r/x"], "Google"],
+      [["https://34.120.1.2.bc.googleusercontent.com/r/x"], "Google"], // anyone's Compute Engine VM (review of #916)
+      [["https://evil.bc.googleusercontent.com/cb"], "Google"],
+      [["https://oauth-redirect.googleusercontent.com/other"], "Google"], // the relay host, not its /r/ path
+      [["https://oauth-redirect.googleusercontent.com:8443/r/x"], "Google"],
       [["http://oauth-redirect.googleusercontent.com/r/x"], "Google"],
       [[], "Google"],
     ] as const) {

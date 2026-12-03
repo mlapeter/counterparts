@@ -180,9 +180,12 @@ describe("signing up and signing in", () => {
     assert.equal(pressed.status, 303);
     assert.equal(pressed.headers.get("location"), "/account");
     assert.equal((await me.go("/account")).status, 200);
-    // Used: the page says so, and a second press is refused.
-    assert.equal((await me.go(a.link!)).status, 400);
-    assert.equal((await pressLink(me, a.link!)).status, 400);
+    // Used: signed in here as its own person, opening it or pressing it again goes on to the page (WARM2 review of
+    // #916: a preview or a racing press spent it); it spends nothing and signs no one in.
+    const reopened = await me.go(a.link!);
+    assert.equal(reopened.status, 303);
+    assert.equal(reopened.headers.get("location"), "/account");
+    assert.equal((await pressLink(me, a.link!)).status, 303);
     assert.equal(r.accounts.auditOf(r.accounts.sessionPerson(me.jar.get("cp_session")!)!).some((x) => x.action === "login.link.other-browser"), false);
     // A token nobody issued.
     assert.equal((await me.go("/login/link?token=cpl_nonsense_nonsense_nonsense")).status, 400);
@@ -212,8 +215,8 @@ describe("signing up and signing in", () => {
     assert.equal(pressed.status, 303);
     assert.match((await (await phone.go("/account")).text()), /Signed in as <strong>mike\.l@example\.com<\/strong>/);
     assert.equal((await asker.go("/account")).status, 303, "the asking browser gets nothing");
-    // A second press, from either browser, is refused.
-    assert.equal((await pressLink(phone, a.link!)).status, 400);
+    // A second press: the browser it signed in goes on (WARM2 review of #916); the asker, signed in as nobody, is refused.
+    assert.equal((await pressLink(phone, a.link!)).status, 303);
     assert.equal((await pressLink(asker, a.link!)).status, 400);
     // Counted: one audit row beside the sign-up's, and the operator's count.
     const person = r.accounts.sessionPerson(phone.jar.get("cp_session")!)!;
@@ -792,8 +795,9 @@ describe("PR B: the 6-digit code, only in the browser that asked", () => {
     assert.equal(res.headers.get("location"), "/account");
     assert.match(await (await me.go("/account")).text(), /Signed in as <strong>coder@example\.com<\/strong>/);
     assert.equal(r.accounts.spots().people, 1);
-    // One use covers both: the link is spent, and the code again is refused.
-    assert.equal((await me.go(asked.link!)).status, 400);
+    // One use covers both: the link is spent (here, signed in as its person, it only goes on to the page), and the
+    // code again is refused.
+    assert.equal((await me.go(asked.link!)).headers.get("location"), "/account");
     assert.equal((await typeCode(me, asked.body, code)).status, 400);
   });
 

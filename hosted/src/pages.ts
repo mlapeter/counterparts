@@ -52,6 +52,11 @@ const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
 export interface ConnectionView {
   readonly id: string;
   readonly client: string;
+  /**
+   * Which AI it is, when it is one we know for sure (KNOWN_CLIENTS by exact CIMD URL, or Gemini's relay): the
+   * dashboard's welcome keys on this, never on the label (review of #916). Absent for anyone else.
+   */
+  readonly kind?: "claude" | "chatgpt" | "gemini";
   readonly createdAt: number;
   readonly lastUsedAt: number | null;
   /** It still holds a live token (OB1): false means nothing can use it until it is connected again. */
@@ -334,11 +339,14 @@ export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again 
  * scanner, a preview) makes nothing; the press does, so the account is made by a person, once.
  */
 /**
- * THE SAME-BROWSER PRESS (WARM2): the link page's own form (its one form) submitted on load, its button hidden meanwhile and
- * shown again after 4 seconds if the page is still here. Served only when the link's browser is this one
+ * THE SAME-BROWSER PRESS (WARM2): the link page's own form (its one form) submitted on load, its button hidden so
+ * it can't be pressed a second time while the first is on its way (review of #916: a timer brought it back on a
+ * slow network, and a second press found the link spent). It comes back only if the page is shown again from the
+ * browser's back/forward cache (Back): pressing it then finds the link spent, and, signed in by the first press,
+ * goes on to the person's page (`usedLinkPerson`). Served only when the link's browser is this one
  * (`peekLink().sameBrowser`) and nobody else is signed in here.
  */
-export const AUTO_CONTINUE_SCRIPT = `(function(){var f=document.querySelector('form[action="/login/link"]');if(!f)return;var b=f.querySelector("button");if(b){b.hidden=true;setTimeout(function(){b.hidden=false},4000)}f.submit()})()`;
+export const AUTO_CONTINUE_SCRIPT = `(function(){var f=document.querySelector('form[action="/login/link"]');if(!f)return;var b=f.querySelector("button");if(b)b.hidden=true;window.addEventListener("pageshow",function(e){if(e.persisted&&b)b.hidden=false});f.submit()})()`;
 export const ONE_MORE_CLICK_WORDS = "Opening the link doesn't make your account; pressing this button does, so an email scanner that opens links can't sign you up.";
 
 /*
@@ -508,10 +516,13 @@ export function accountPages(opts: PagesOptions): Pages {
   const signUpHeading = (req: IncomingMessage, from: Attribution): boolean =>
     !parseCookies(req).has(names.session) || from.source !== null || from.referrer !== null || from.landing !== null;
 
-  const loginForm = (res: ServerResponse, browser: string, next: string, status = 200, notice = "", from: Attribution = NO_ATTRIBUTION, typed = "", signUp = true, invite = false): void => {
+  const inviteField = (asked: boolean, next: string): "open" | "closed" | "none" => (asked ? "open" : next.startsWith("/oauth/") ? "closed" : "none");
+  const loginForm = (res: ServerResponse, browser: string, next: string, status = 200, notice = "", from: Attribution = NO_ATTRIBUTION, typed = "", signUp = true, invite: "open" | "closed" | "none" = "none"): void => {
     const nonce = randomBytes(16).toString("base64");
     // WARM2 (01/01b, Mike 12-03): a heading, one line, the email box and the button. The invite code's field shows
-    // only at /login?invite=1 (a reviewer's code, DIR1, goes there); the code path is unchanged.
+    // at /login?invite=1, open, and, closed, on a sign-in in the middle of connecting an AI (`next` an /oauth/ page:
+    // a directory reviewer comes through the connector flow with a code, DIR1, RUNBOOK §9). Elsewhere it isn't
+    // shown; the code path is unchanged.
     page(res, status, {
       title: signUp ? "Sign up or sign in" : "Sign in",
       nonce,
@@ -527,8 +538,8 @@ ${notice.length > 0 ? `<p>${escapeHtml(notice)}</p>` : ""}
 <input type="hidden" name="tz" id="tz" value="">
 ${from.source === null ? "" : `<input type="hidden" name="r" value="${escapeHtml(from.source)}">\n`}${from.referrer === null ? "" : `<input type="hidden" name="ref" value="${escapeHtml(from.referrer)}">\n`}${from.landing === null ? "" : `<input type="hidden" name="land" value="${escapeHtml(from.landing)}">\n`}<label>Email<br><input type="email" name="email" required autocomplete="email"${typed.length > 0 ? ` value="${escapeHtml(typed)}"` : ""}></label><br>
 ${
-  invite
-    ? `<details open><summary>Have an invite code? (only if someone gave you one)</summary>
+  invite !== "none"
+    ? `<details${invite === "open" ? " open" : ""}><summary>Have an invite code? (only if someone gave you one)</summary>
 <label>Invite code <span class="muted">(optional)</span><br><input type="text" name="invite" autocomplete="off"></label>
 </details>
 `
@@ -573,6 +584,19 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
    * (`#setup`, from an email), `?from=elsewhere`, an Allow page and the dashboard itself go where they asked.
    * Nothing connected yet: the account page, whose setup steps are their next step.
    */
+  /**
+   * A SPENT LINK, OPENED OR PRESSED BY ITS OWN PERSON (WARM2 review of #916): a link preview (iOS long-press, a
+   * browser's peek) or a racing second press spent it, and this browser is already signed in as the person it
+   * signed in. They go on to their page, as the press would have sent them, instead of "That link can't be used".
+   * Anyone else (signed out, or signed in as someone else) still gets the 400: this signs no one in.
+   */
+  const spentByThem = async (req: IncomingMessage, res: ServerResponse, reason: string, token: string, rawNext: string | null): Promise<boolean> => {
+    if (reason !== "used" || token.length < 16 || token.length > 128) return false;
+    const current = personOf(req);
+    if (current === null || current !== opts.accounts.usedLinkPerson(token)) return false;
+    redirect(res, await landing(current, safeNext(rawNext)));
+    return true;
+  };
   const landing = async (personId: string, next: string): Promise<string> => {
     if (next !== "/account" || opts.connections === undefined) return next;
     try {
@@ -692,7 +716,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const referer = cleanReferrer(req.headers["referer"]);
       const ownReferer = referer !== null && (referer === new URL(opts.publicOrigin).origin || /^https?:\/\/([a-z0-9-]+\.)*counterparts\.ai(:\d+)?$/.test(referer));
       const from = cleanAttribution({ r: q.get("r"), utm_source: q.get("utm_source"), ref: q.get("ref") ?? (ownReferer ? null : referer), land: q.get("land") });
-      loginForm(res, browser, safeNext(q.get("next")), 200, "", from, "", signUpHeading(req, from), q.get("invite") === "1");
+      loginForm(res, browser, safeNext(q.get("next")), 200, "", from, "", signUpHeading(req, from), inviteField(q.get("invite") === "1", safeNext(q.get("next"))));
       return true;
     }
     if (p === "/login" && req.method === "POST") {
@@ -727,7 +751,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const asked = opts.accounts.requestLink({ email: form.get("email"), inviteCode: form.get("invite"), timeZone: form.get("tz"), browser: browser!, attribution: from });
       if (!asked.send && asked.reason === "bad-email") {
         // Said back with what was typed (escaped, and only to the browser that typed it), so a typo is fixed, not retyped.
-        loginForm(res, browser!, next, 400, "That doesn't look like an email address — check it and try again.", from, (form.get("email") ?? "").slice(0, 320), signUpHeading(req, from), form.get("invite") !== null);
+        loginForm(res, browser!, next, 400, "That doesn't look like an email address — check it and try again.", from, (form.get("email") ?? "").slice(0, 320), signUpHeading(req, from), inviteField(form.get("invite") !== null, next));
         return true;
       }
       if (asked.send) {
@@ -784,6 +808,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const token = url.searchParams.get("token") ?? "";
       const seen = token.length < 16 || token.length > 128 ? ({ ok: false, reason: "unknown" } as const) : opts.accounts.peekLink({ token, browser });
       if (!seen.ok) {
+        if (await spentByThem(req, res, seen.reason, token, url.searchParams.get("next"))) return true;
         message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
@@ -803,8 +828,8 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       // A mail scanner or a preview has no such cookie (it is given a fresh one above, whose hash isn't the link's),
       // and a forwarded link opens in another browser: both get the button and its question, as before, and a GET
       // still spends nothing. The script carries the page's nonce (CSP unchanged); it hides the button first so it
-      // can't be pressed twice, and shows it again if the page is still here a few seconds later (a slow network,
-      // or Back). With no script the button stays, and is the way.
+      // can't be pressed twice, and shows it again only when Back brings the page back from the browser's cache.
+      // With no script the button stays, and is the way.
       const auto = seen.sameBrowser && switching === "";
       const form = `<form method="post" action="/login/link">
 <input type="hidden" name="csrf" value="${escapeHtml(csrf.token(browser))}">
@@ -846,6 +871,7 @@ ${switching}${form}`,
       const seen = known ? opts.accounts.peekLink({ token, browser: browser! }) : null;
       const used = known ? opts.accounts.useLink({ token, browser: browser! }) : ({ ok: false, reason: "unknown" } as const);
       if (!used.ok) {
+        if (await spentByThem(req, res, used.reason, token, form.get("next") ?? null)) return true;
         message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
@@ -959,8 +985,14 @@ ${elsewhereLine}${who}<h2>Connected AIs</h2>
             )
             .join("\n")}</ul>
 ${why(`<p class="muted">Times are ${escapeHtml(zoneName)}. &ldquo;Last used&rdquo; is when the app last reached your memory, to within ten minutes.</p>`, "Details")}
+<details id="connect-another"><summary>Connect another AI</summary>
+${CHOICE_HTML}
+${setupStepsHtml(mcp)}
+${chatgptStepsHtml(mcp)}
+</details>
 ${settings}
-${privacy}`;
+${privacy}
+<script nonce="${nonce}">${COPY_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`;
       page(res, 200, { title: "Your account", nonce, body });
       return true;
     }

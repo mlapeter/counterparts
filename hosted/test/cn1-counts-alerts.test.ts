@@ -187,9 +187,10 @@ describe("CN1: /ops/counts, and AL1's spots alert, through the real door", () =>
     // Connected over OAuth and one real tool call.
     const c = await connect(r, { browser: first, signIn: async () => assert.fail("already signed in") });
     await tool(`${r.origin}/mcp`, "status", {}, bearer(c.access));
-    // Connected: the steps are gone, the connection listed.
+    // Connected: the steps are folded away under "Connect another AI" (WARM2 review of #916), the connection listed.
     const connected = await (await first.go("/account")).text();
-    assert.doesNotMatch(connected, /Setting it up in claude\.ai|id="cp-mcp"|data-copy=/);
+    assert.doesNotMatch(connected, /Setting it up in claude\.ai|<h1>Connect your AI/);
+    assert.ok(connected.indexOf('<details id="connect-another">') < connected.indexOf('id="cp-mcp"'));
 
     // The counts: 401 without the token, or a wrong one; 200 with it, counts only.
     assert.equal((await counts(r.origin)).status, 401);

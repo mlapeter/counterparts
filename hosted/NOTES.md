@@ -1052,3 +1052,11 @@ before EM1 deploys.
   `connectionName` now says "Gemini" when a DCR client calls itself "Google" and every redirect is https under
   `googleusercontent.com` (Google's relay, so the codes only reach Google). A CIMD client keeps its host. The
   dashboard's first visit for a Gemini-only person says "Open Gemini and say hi".
+- **Review of #916 (fix round).** Gemini is named only for the three relay hosts exactly, https, `/r/` paths (not any
+  `*.googleusercontent.com`: a Compute Engine VM is `<ip>.bc.googleusercontent.com`); the dashboard's welcome keys on
+  `ConnectionView.kind` (a known client), never the label. A used link opened or pressed by a browser already signed
+  in as that link's person goes on to `landing()` instead of the 400 (`Accounts#usedLinkPerson`; a preview or a
+  racing press spent it); the auto-press keeps its button hidden and brings it back only on `pageshow` from the
+  back/forward cache. The invite fold shows, closed, on a sign-in whose `next` is an /oauth/ page (RUNBOOK §9's
+  reviewer). The empty-memory sentence is left out while a hello shows. The connected settings page has a closed
+  "Connect another AI" fold holding the steps, so the OAuth error's `/account#setup` lands somewhere.

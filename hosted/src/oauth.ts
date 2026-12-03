@@ -171,20 +171,30 @@ export const KNOWN_CLIENTS: Readonly<Record<string, string>> = {
 
 /**
  * Gemini's web app (WARM2, 2026-12-03): it registers by DCR, so there is no CIMD URL to key it on. It is named
- * "Gemini" only when it calls itself "Google" AND every place it returns to is an https host under
- * googleusercontent.com (Google's OAuth relay, GM1): the name alone could be anyone's, but codes for such a
- * client only ever go to Google. Otherwise it reads as `clientLabel` does, hosts first.
+ * "Gemini" only when it calls itself "Google" AND every place it returns to is Google's OAuth relay (GM1): one of
+ * the three relay hosts exactly, over https, under `/r/` (as every real registration seen has it). Not any
+ * *.googleusercontent.com: a Compute Engine VM's address is `<ip>.bc.googleusercontent.com` (review of #916).
+ * The name alone could be anyone's; codes for such a client only ever go to Google's relay. Otherwise it reads
+ * as `clientLabel` does, hosts first.
  */
+export const GEMINI_RELAY_HOSTS: readonly string[] = ["oauth-redirect.googleusercontent.com", "oauth-redirect-sandbox.googleusercontent.com", "oauth-redirect-test.googleusercontent.com"];
 export function isGeminiRelay(clientId: string, redirectUris: readonly string[], clientName?: string): boolean {
   if (/^https:\/\//i.test(clientId) || clientName?.trim() !== "Google" || redirectUris.length === 0) return false;
   return redirectUris.every((u) => {
     try {
       const url = new URL(u);
-      return url.protocol === "https:" && url.hostname.endsWith(".googleusercontent.com");
+      return url.protocol === "https:" && url.port === "" && url.username === "" && GEMINI_RELAY_HOSTS.includes(url.hostname) && url.pathname.startsWith("/r/");
     } catch {
       return false;
     }
   });
+}
+
+/** Which AI a client is, when we know it for sure: by exact CIMD URL, or Gemini's relay (`isGeminiRelay`). */
+export function connectionKind(clientId: string, redirectUris: readonly string[], clientName?: string): "claude" | "chatgpt" | "gemini" | undefined {
+  if (clientId === "https://chatgpt.com/oauth/client.json") return "chatgpt";
+  if (Object.hasOwn(KNOWN_CLIENTS, clientId)) return "claude";
+  return isGeminiRelay(clientId, redirectUris, clientName) ? "gemini" : undefined;
 }
 
 /** A connection's name on the account page: a known client by its product name, else `clientLabel`. The Allow page keeps `clientLabel` (the host). */
@@ -861,6 +871,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         out.push({
           id: g.id,
           client: client === undefined ? connectionName(g.clientId, []) : connectionName(client.clientId, client.redirectUris ?? [], client.clientName),
+          ...((k) => (k === undefined ? {} : { kind: k }))(client === undefined ? connectionKind(g.clientId, []) : connectionKind(client.clientId, client.redirectUris ?? [], client.clientName)),
           createdAt: g.createdAt,
           lastUsedAt: store.lastUsed(g.id),
           active: store.grantActive(g.id),

@@ -1042,7 +1042,7 @@ export class Accounts {
     // volume; review of #644). The same commit drops links a day past their
     // expiry, so addresses don't pile up here.
     this.db.transaction((): void => {
-      // THE EMAIL CAP (EC1), while spots are open: every well-formed ask takes
+      // THE EMAIL CAP (EC1), on every ask (WARM2: sign-up never closes): every well-formed ask takes
       // a count, member or not, in this same commit, so neither the time nor
       // the next stranger's outcome says whether this address has an account.
       // Over the cap only a code-less sign-up is refused: a member still gets
@@ -1098,6 +1098,18 @@ export class Accounts {
     if (row.expires_at <= this.now()) return { ok: false, reason: "expired" };
     const signUp = row.identity_id === null && this.db.get<{ n: number }>("SELECT 1 AS n FROM identities WHERE kind = 'email' AND value = ?", row.email) === undefined;
     return { ok: true, email: row.email, sameBrowser: input.browser !== null && sha256(input.browser) === row.browser_hash, signUp };
+  }
+
+  /**
+   * WHOSE SPENT LINK THIS IS (WARM2 review of #916): the person whose address a USED link signed in, or null (an
+   * unknown or unused link, or a refused ask's dead row, which keeps no address). Read only to send someone already
+   * signed in as that very person on to their page when a preview (iOS long-press, a browser's peek) or a racing
+   * second press spent the link before their tap: it signs no one in and spends nothing.
+   */
+  usedLinkPerson(token: string): string | null {
+    const row = this.db.get<{ email: string; used_at: number | null }>("SELECT email, used_at FROM login_links WHERE token_hash = ?", sha256(token));
+    if (row === undefined || row.used_at === null || row.email === "") return null;
+    return this.db.get<{ person_id: string }>("SELECT person_id FROM identities WHERE kind = 'email' AND value = ?", row.email)?.person_id ?? null;
   }
 
   /**

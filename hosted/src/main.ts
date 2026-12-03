@@ -1018,7 +1018,7 @@ async function main(): Promise<void> {
     // DIR1 (2026-11-10): the directory reviewer's test account. `reviewer <email> [--days N] [--tz Zone]`
     // makes a NEW account at an address the operator controls (refused for one that has an account),
     // whose store fills with the sample at its first open (`sample.ts`), and prints its sign-in code
-    // once: typed beside that email under "Have an invite code?" on /login?invite=1 (WARM2: the field shows only there), it signs in with no email.
+    // once: typed beside that email under "Have an invite code?" on /login?invite=1 (WARM2: the field shows there, and closed on a connector's sign-in), it signs in with no email.
     // `reviewer revoke <email>` ends every code and web session of that account.
     if (rest[0] === "revoke") {
       const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });

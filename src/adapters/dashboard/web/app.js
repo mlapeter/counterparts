@@ -17,6 +17,7 @@ import { mountNav, showTab } from "./shell/tabs.js";
 
 // On hosted, one line under the header: who sees this page, and the way to the
 // account's settings (WARM2: sign-in lands here once an AI is connected).
+let helloShown = false;
 if (HOST.name === "hosted") {
   const note = document.createElement("p");
   note.className = "host-note";
@@ -41,6 +42,7 @@ if (HOST.name === "hosted") {
     a.textContent = w[2];
     line.append(a);
     note.before(line);
+    helloShown = kind.startsWith("hello-");
   }
 }
 
@@ -71,12 +73,17 @@ addEventListener("resize", () => {
     // deleted, being restored) says why in its one sentence, and nothing else
     // is drawn or polled: every panel would only say the same thing again.
     if (HOST.name === "hosted") {
-      const p = document.createElement("p");
-      p.className = "not-here";
-      p.textContent = e && e.message ? e.message : String(e);
+      // A memory still empty (409) says "start a chat with your AI": while the welcome's hello says the same
+      // thing with its link, the sentence is left out (WARM2 review of #916).
+      const quiet = helloShown && e && e.status === 409;
       for (const s of document.querySelectorAll("section.tab")) s.hidden = true;
       $("nav").hidden = true;
-      $("err").before(p);
+      if (!quiet) {
+        const p = document.createElement("p");
+        p.className = "not-here";
+        p.textContent = e && e.message ? e.message : String(e);
+        $("err").before(p);
+      }
       document.documentElement.dataset.loaded = "1";
       return;
     }
