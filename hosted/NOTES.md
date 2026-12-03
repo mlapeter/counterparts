@@ -1295,8 +1295,9 @@ before EM1 deploys.
   returns, and `find` is ours. Hiding a recent spend there lets the library do the rest: every check before line 107
   (client, expiry, grant, live account, scope) runs unchanged, and the refresh is a normal rotation, fresh tokens and
   all. A wrapper would have had to re-implement those checks or replay an answer. Only `RefreshToken` rows are graced;
-  `AuthorizationCode` keeps its immediate replay revoke. `find` is also what revocation reads; a spent token revoked
-  inside the window is revoked as an unspent one would be (destroyed, nothing more), which is fine.
+  `AuthorizationCode` keeps its immediate replay revoke. `find` is also what revocation reads: revoking a refresh token (RFC 7009) destroys it and
+  revokes its whole grant, the Grant row included (`revocation.js`, `revokeGrantPolicy`'s default), spent or not,
+  so the grace changes nothing there.
 - **Why `consume` stamps once** (`AND consumed_at IS NULL`). Inside the grace the library spends the token again;
   restamping then would slide the window on every re-present, and a token presented every 59 s would never expire.
   The window is from the first spend. The test re-presents at 30 s and 59 s, then at 61 s, which only a fixed window

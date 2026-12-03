@@ -51,14 +51,15 @@ interface Rt1Rig extends Rig {
   later: (s: number) => void;
 }
 
+/** The spend clock is frozen (moved only by `later`): a real second passing mid-test can't move a spend across the window. */
 async function open(): Promise<Rt1Rig> {
-  let offsetMs = 0;
-  const r = await rig(tmp.root, { oauthSpendClock: () => Date.now() + offsetMs });
+  let t = Date.now();
+  const r = await rig(tmp.root, { oauthSpendClock: () => t });
   r.cimd.set(CHATGPT.client_id, CHATGPT);
   r.cimd.set(CLAUDE_AI_ID, CLAUDE_AI);
   r.cimd.set(CLAUDE_CODE_CIMD_URL, CLAUDE_CODE_CIMD);
   closers.push(() => r.close());
-  return { ...r, later: (s) => (offsetMs += s * 1000) };
+  return { ...r, later: (s) => (t += s * 1000) };
 }
 
 async function connectAs(r: Rig, email: string, clientId?: string): Promise<Connected> {
@@ -137,7 +138,7 @@ describe("RT1 A: ChatGPT's refresh token doesn't rotate", () => {
 });
 
 describe("RT1 B: a spent refresh token, presented again", () => {
-  test("claude.ai: within the window it refreshes again with fresh tokens; the window is from the first spend; past it, the grant is revoked and invalid_grant counted once", async () => {
+  test("claude.ai: within the window (up to 59 s) it refreshes again with fresh tokens; the window is from the first spend; past it, the grant is revoked and invalid_grant counted once", async () => {
     const r = await open();
     const c = await connectAs(r, "claude@example.com", CLAUDE_AI_ID);
     const grantId = grantOf(r, "claude@example.com");
@@ -167,9 +168,9 @@ describe("RT1 B: a spent refresh token, presented again", () => {
     assert.equal(await mcp(r, String(newest["access_token"])), 200);
     assert.equal(invalidGrants(r), 0, "nothing in the window counts as an error");
 
-    // 61 s after the first spend (2 s after the last re-present, so a sliding window would still take it):
+    // 60 s after the first spend (1 s after the last re-present, so a sliding window would still take it):
     // the replay rule, as before. Every token of the grant goes; the Grant row stays, as the library leaves it.
-    r.later(2);
+    r.later(1);
     const replay = await refresh(r, CLAUDE_AI_ID, c.refresh);
     assert.equal(replay.status, 400);
     assert.equal(replay.body["error"], "invalid_grant");
