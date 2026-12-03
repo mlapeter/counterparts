@@ -305,8 +305,8 @@ export function repeatOffer(store: MetaReader, on: string): boolean {
 /**
  * AN `offered` LEFT BY AN EARLIER DAY BECOMES `later` — the one write a wake
  * makes before it says the state (review of #419: the marker is computed from
- * the settled state, so it never says `offered` while the line says "last
- * time they said later"). Idempotent; returns the state after it.
+ * the settled state, so it never says `offered` while the line beside it is
+ * the repeat for a meeting put off). Idempotent; returns the state after it.
  */
 export function settleOffer(store: MetaStore, on: string): MeetState {
   const state = meetState(store);
@@ -575,7 +575,7 @@ export interface MeetContext {
   readonly state: MeetState;
   /**
    * A REPEAT OFFER (ONB1, `repeatOffer`, read before the read marked it
-   * offered): they were offered it on an earlier day and put it off, so step 1
+   * offered): they were offered it earlier and put it off, so step 1
    * drops the introduction and asks only the short question. Absent or false:
    * the first offer's words.
    */
@@ -652,8 +652,8 @@ function firstStep(web: boolean): string[] {
  */
 function repeatStep(): string[] {
   return [
-    "1. You offered this on an earlier day and they put it off. Don't introduce yourself again (they've had that), and don't make it a form.",
-    "   If they asked to meet themselves, or already said yes to your question, go straight on to the next step. Otherwise ask once, short and in your own words, something like: \"Still up for getting to know each other?\" Now · Later · No thanks, and nothing more. Now → no meet call: go on to the next step. Later → meet {step: \"later\"}, then carry on with whatever they want. No thanks → meet {step: \"skipped\"}. This is the last time it's offered unasked.",
+    "1. You offered this earlier and they put it off. Don't introduce yourself again (they've had that), and don't make it a form.",
+    "   If they asked to meet themselves, or already said yes to your question, go straight on to the next step. Otherwise ask once, short and in your own words, something like: \"Still up for getting to know each other?\" Now · Later · No thanks, and nothing more. Now → no meet call: go on to the next step. Later → meet {step: \"later\"}, then carry on with whatever they want. No thanks → meet {step: \"skipped\"}.",
   ];
 }
 
@@ -752,11 +752,11 @@ export function finishText(ctx: Pick<MeetContext, "name" | "dreaming" | "web"> &
 export function offerLine(_state: MeetState, opts: { readonly web?: boolean; readonly repeat?: boolean } = {}): string {
   // A REPEAT (ONB1, 2026-12-03, `repeatOffer`): they had the introduction on
   // an earlier day and put it off, so no introduction again: one short
-  // question, the last unasked offer. Every host's words.
+  // question (the cap makes it the last unasked offer). Every host's words.
   if (opts.repeat === true) {
     return [
       "<counterparts-meet>",
-      "On an earlier day you offered the person a first meeting and they put it off. Ask once more, the last time unasked: at the end of your first reply, never instead of answering them, with NO introduction (they've had it), just a short question in your own words, something like \"Still up for getting to know each other?\" Now · Later · No thanks, and nothing more. Asked once, through the question dialog if the host has one, not also in prose. The counterparts `meet` tool holds the meeting's script and records the answers: Now → meet (no step) and follow it; Later → meet {step: \"later\"}; No thanks → meet {step: \"skipped\"}. If their message asks to meet you (the counterparts sidebar sends \"Meet your new counterpart.\"), that is this meeting: begin it, without asking.",
+      "On an earlier day you offered the person a first meeting and they put it off. Ask once more: at the end of your first reply, never instead of answering them, with NO introduction (they've had it), just a short question in your own words, something like \"Still up for getting to know each other?\" Now · Later · No thanks, and nothing more. Asked once, through the question dialog if the host has one, not also in prose. The counterparts `meet` tool holds the meeting's script and records the answers: Now → meet (no step) and follow it; Later → meet {step: \"later\"}; No thanks → meet {step: \"skipped\"}. If their message asks to meet you (the counterparts sidebar sends \"Meet your new counterpart.\"), that is this meeting: begin it, without asking.",
       "</counterparts-meet>",
     ].join("\n");
   }
