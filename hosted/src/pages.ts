@@ -38,6 +38,8 @@ import { pipeline } from "node:stream/promises";
 import type { Accounts } from "./accounts.js";
 import { LINK_MS, NO_ATTRIBUTION, cleanAttribution, cleanReferrer, publicSpots } from "./accounts.js";
 import type { Attribution } from "./accounts.js";
+import { HOOKS_KEYS_MAX, HOOKS_KEY_LABEL_MAX } from "./hooks-keys.js";
+import type { HooksKeyView, IssueResult } from "./hooks-keys.js";
 import type { Mailer } from "./egress.js";
 import { signInMail } from "./email.js";
 import type { Route } from "./server.js";
@@ -98,7 +100,27 @@ export interface PagesOptions {
   readonly spotsOrigins?: readonly string[];
   /** How long a download's sending may take before it is cut off (OWN1). Default `EXPORT_SEND_MS`. */
   readonly exportSendMs?: number;
+  /**
+   * PLG1: the hooks keys (`hooks-keys.ts`), only while `AppOptions.hooksDoor` is on. Absent: the account page
+   * has no keys section and the two forms are a 404.
+   */
+  readonly hooksKeys?: {
+    list(personId: string): HooksKeyView[];
+    issue(personId: string, label: unknown): IssueResult;
+    revoke(personId: string, id: unknown): boolean;
+  };
 }
+
+/** The hooks keys section's words (PLG1). A test, not for people yet: the section is behind a flag. */
+export const HOOKS_KEYS_WORDS = {
+  heading: "Keys for the Claude plugin (test)",
+  lead: "A key lets the Counterparts plugin in a Claude cloud session bring your memory into a new conversation. It can only do that: it can't read or change anything else.",
+  none: "No keys yet.",
+  make: "Make a key",
+  label: 'Name it (optional), like "claude.ai plugin"',
+  limit: `You have ${String(HOOKS_KEYS_MAX)} keys, the most there can be. Revoke one first.`,
+  shownOnce: "Copy this key now. It won't be shown again: we keep only a fingerprint of it.",
+} as const;
 
 /** A deadline in the person's own zone, e.g. "Tuesday, October 28 at 2:05 PM MDT". */
 /**
@@ -916,7 +938,28 @@ ${switching}${form}`,
 `;
       const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
       const elsewhereLine = elsewhere ? `<p><strong>Signed in here. To finish connecting, go back to the browser where you started.</strong></p>\n` : "";
-      const settings = `<h2>Your day</h2>
+      const hooksKeys = opts.hooksKeys === undefined ? [] : opts.hooksKeys.list(personId);
+      const keysSection =
+        opts.hooksKeys === undefined
+          ? ""
+          : `<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.heading)}</h2>
+<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.lead)}</p>
+${
+  hooksKeys.length === 0
+    ? `<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.none)}</p>`
+    : `<ul>${hooksKeys
+        .map(
+          (k) =>
+            `<li><strong>${escapeHtml(k.label ?? "Key")}</strong> <span class="muted">— made ${when(k.createdAt)}; ${k.lastUsedAt === null ? "not used yet" : `last used ${when(k.lastUsedAt)}`}</span>
+<form method="post" action="/account/hooks-key/revoke"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(k.id)}"><button type="submit">Revoke</button></form></li>`,
+        )
+        .join("\n")}</ul>`
+}
+<form method="post" action="/account/hooks-key"><input type="hidden" name="csrf" value="${token}">
+<label>${escapeHtml(HOOKS_KEYS_WORDS.label)}<br><input type="text" name="label" maxlength="${String(HOOKS_KEY_LABEL_MAX)}" autocomplete="off"></label>
+<button type="submit">${escapeHtml(HOOKS_KEYS_WORDS.make)}</button></form>
+`;
+      const settings = `${keysSection}<h2>Your day</h2>
 <form method="post" action="/account/timezone"><input type="hidden" name="csrf" value="${token}">
 <label>Time zone (your memory's day turns over at your midnight)<br><input type="text" name="tz" value="${escapeHtml(person.timeZone ?? "")}"></label>
 <button type="submit">Save</button></form>
@@ -1202,6 +1245,42 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
           if (readable) readableBusy = false;
         }
       }
+    }
+    // PLG1: make a hooks key (shown once, on this answer: no-store, never in a URL) or revoke one. Active
+    // accounts only (a pending delete has none to make), CSRF-bound and same-origin like every form here.
+    if ((p === "/account/hooks-key" || p === "/account/hooks-key/revoke") && req.method === "POST") {
+      const keys = opts.hooksKeys;
+      if (keys === undefined) return false;
+      const browser = parseCookies(req).get(names.browser);
+      const form = await readForm(req);
+      const personId = personOf(req);
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
+        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+        return true;
+      }
+      if (p === "/account/hooks-key/revoke") {
+        keys.revoke(personId, form.get("id"));
+        redirect(res, "/account#hooks-keys");
+        return true;
+      }
+      const made = keys.issue(personId, form.get("label"));
+      if (!made.ok) {
+        const limit = made.reason === "limit";
+        message(res, limit ? 409 : 403, limit ? "Too many keys" : "Start again", limit ? HOOKS_KEYS_WORDS.limit : "This account can't make keys now.", { href: "/account#hooks-keys", text: "Your account" });
+        return true;
+      }
+      const nonce = randomBytes(16).toString("base64");
+      page(res, 200, {
+        title: "Your new key",
+        nonce,
+        body: `<h1>Your new key</h1>
+<p><strong>${escapeHtml(HOOKS_KEYS_WORDS.shownOnce)}</strong></p>
+<p><code id="cp-key">${escapeHtml(made.key)}</code></p>
+<button type="button" class="cp-copy" data-copy="cp-key">Copy the key</button>
+<p><a href="/account#hooks-keys">Back to your account</a></p>
+<script nonce="${nonce}">${COPY_SCRIPT}</script>`,
+      });
+      return true;
     }
     if ((p === "/account/timezone" || p === "/account/disconnect" || p === "/logout") && req.method === "POST") {
       const browser = parseCookies(req).get(names.browser);

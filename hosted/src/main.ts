@@ -1286,6 +1286,8 @@ async function main(): Promise<void> {
     ...(ops.alerts === undefined ? {} : { alerts: ops.alerts }),
     // ERR1: named in the error emails.
     version: serverVersion(env),
+    // PLG1 (2026-12-03): the hooks keys and the hooks door, a test for the Claude plugin. Off unless set to 1.
+    ...(env["HOSTED_HOOKS_DOOR"] === "1" ? { hooksDoor: true } : {}),
     // Uploads not landing in R2 while the sidecar runs (G3): every look while stale, and once when they land again.
     onUploads: (e) => process.stderr.write(uploadsLine(e)),
     // Every /mcp message, ids and codes only (CONTRACT §6), and every error that became a 500 or an

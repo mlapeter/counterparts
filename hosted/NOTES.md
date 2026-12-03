@@ -1123,3 +1123,21 @@ before EM1 deploys.
   wrap instead of scrolling sideways (which would clip More's list).
 - **Preview:** `bun hosted/test/preview-dashboard.ts <dir>`: three people through the real doors, playwright
   screenshots light/dark, desktop/phone, plus a memory's card and More opened.
+
+## PLG1 (2026-12-03): the hooks key, piece 1 of the Claude plugin
+
+- **A table of its own in the accounts database, not an OAuth grant.** The design (thin-client §2.1b) wanted a
+  device key "scoped to the hooks door and `/mcp`"; the 12-01 direction keeps `/mcp` OAuth-only (§17), so this key
+  is the door's alone. Making it an OAuth grant would have put it in `authenticate`'s path; a separate table and a
+  separate check (`HooksKeys.caller`) that only the door calls keeps "a key opens nothing else" true by
+  construction, and the shapes (`cph_` + base64url with `_`, which `server.ts#bearer` never accepts) make it true
+  before any lookup too.
+- **Five live keys** is a guess: one per plugin download or device, plus room to rotate. Loose first.
+- **Revoked with the account's connections**, in the one helper (`app.ts#revokeAll`) every lock path already ran.
+  Keys first: the OAuth revoke can throw (its own database); the keys' is a local write in the same file as the
+  person's state.
+- **"Last used" to within ten minutes**: a hook may call on every prompt later (footnotes); one write per key per
+  ten minutes keeps Litestream quiet, as `touchGrant` does for connections.
+- **The page is minimal on purpose** (a list, a label box, a button, the key once with a Copy button), and the
+  words say "(test)": it's behind `HOSTED_HOOKS_DOOR`, for Mike and the spike, not for people yet. The per-user
+  plugin download with the key inside (brief, phase 1) waits on Mike's word.

@@ -919,6 +919,26 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `server.oauth.<Name>`), so every counted server error has its `[hosted] error` line. A kind is computed inside
       its own guard (an error whose `name` getter throws is `Other`), so it never costs the log line.
 
+48. **The hooks key** (PLG1 piece 1, 2026-12-03; `src/hooks-keys.ts`, `src/pages.ts`, `src/accounts.ts`). A
+    per-person key a Claude plugin's hook sends to the hooks door (§49), so a hook in a cloud session can say
+    whose memory it wants. Behind `AppOptions.hooksDoor` (the entry point's `HOSTED_HOOKS_DOOR=1`), off by
+    default: off, the account page has no keys section and its two forms are a 404.
+    - **It opens the hooks door and nothing else.** Only the door calls `HooksKeys.caller`. `/mcp`'s
+      `authenticate` is OAuth's (§17) and never reads `hooks_keys`; the dashboard and the account pages read
+      only the session cookie. The shapes keep them apart before any lookup as well: a key is `cph_` plus 43
+      base64url characters, which `/mcp`'s bearer parser never accepts (no `_`), and `caller` needs the
+      `cph_` prefix, which no OAuth token has. Tested both ways, the key as a bearer and as the session
+      cookie on `/mcp`, `/account`, `/dashboard/` and `/ops/counts` (`test/plg1-hooks-key.test.ts`).
+    - **Only its SHA-256 is kept** (§9), in `control/accounts.sqlite` (`hooks_keys`: id, person, hash, label,
+      made, last used to within ten minutes, revoked). The key is shown once, in the `no-store` answer to
+      the CSRF-bound form that made it, and never again: not in a URL, an audit row, a log or the list.
+    - **At most `HOOKS_KEYS_MAX` (5) live keys a person.** One more is refused (409) until one is revoked.
+    - **It works only while its person is active and has an active store.** Every way an account's
+      connections end ends its keys too (`app.ts#revokeAll`: a delete's lock, a delete, a reviewer's end),
+      keys first, so a Keep brings neither back. The erase deletes the rows (`markDeleted`, `forget`).
+    - **Audited**: `hooks.key.issued` and `hooks.key.revoked` (the row's id), `hooks.key.refused` (`limit`),
+      `hooks.keys.revoked-all` (how many). Never the key.
+
 ## What it drops, for now
 
 - Per-store replication lag in `/readyz` (it sees control's uploads only), alerts beyond Railway's own, and the Fly

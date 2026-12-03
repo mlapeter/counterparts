@@ -43,6 +43,7 @@ import { dirname } from "node:path";
 
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
+import { HOOKS_KEYS_SCHEMA, HooksKeys } from "./hooks-keys.js";
 
 export const LINK_MS = 15 * 60 * 1000;
 /** Wrong tries a login code takes before it is dead (the link still works): 5 of 10^6 values per email asked for. */
@@ -453,6 +454,8 @@ export class Accounts {
   private readonly db: Db;
   private readonly now: () => number;
   private readonly onboardingMail: boolean;
+  /** PLG1: the per-person keys the hooks door takes (`hooks-keys.ts`), in this database. */
+  readonly hooksKeys: HooksKeys;
 
   constructor(opts: AccountsOptions) {
     mkdirSync(dirname(opts.path), { recursive: true, mode: 0o700 });
@@ -462,6 +465,8 @@ export class Accounts {
     // default is OFF (bun's is FAST).
     this.db.get("PRAGMA secure_delete = ON");
     this.db.exec(SCHEMA);
+    // PLG1 (2026-12-03): the hooks keys' table, made at open when missing (CREATE IF NOT EXISTS: additive, safe twice).
+    this.db.exec(HOOKS_KEYS_SCHEMA);
     // OL2b: when a store's dir was first made (the restore guard's "had a
     // life"). Added by ALTER so a database made before it gains the column.
     if (!this.db.all<{ name: string }>("PRAGMA table_info(stores)").some((c) => c.name === "opened_at")) {
@@ -543,6 +548,9 @@ export class Accounts {
     this.db.run("UPDATE people SET onboard_mail = NULL WHERE state = 'deleted' AND onboard_mail IS NOT NULL");
     this.now = opts.now ?? ((): number => Date.now());
     this.onboardingMail = opts.onboardingMail ?? false;
+    // A deleted person's keys are erased with the rest (`markDeleted`); this sweeps rows an older build left.
+    this.db.run("DELETE FROM hooks_keys WHERE person_id IN (SELECT id FROM people WHERE state = 'deleted')");
+    this.hooksKeys = new HooksKeys(this.db, () => this.now(), (personId, action, detail) => this.audit(personId, null, action, detail));
   }
 
   // ── a new account's welcome and its one day-two nudge (EM1) ─────────────
@@ -1485,6 +1493,7 @@ export class Accounts {
       this.db.run("DELETE FROM identities WHERE person_id = ?", personId);
       this.db.run("DELETE FROM reviewer_codes WHERE person_id = ?", personId);
       this.db.run("DELETE FROM web_sessions WHERE person_id = ?", personId);
+      this.hooksKeys.eraseOf(personId);
       this.db.run("UPDATE stores SET state = 'deleted' WHERE person_id = ?", personId);
       this.db.run("UPDATE people SET state = 'deleted', deleted_at = ?, delete_after = NULL, display_name = NULL, time_zone = NULL, last_wake_on = NULL, last_seen_on = NULL, signup_source = NULL, signup_referrer = NULL, signup_landing = NULL, onboard_mail = NULL WHERE id = ?", at, personId);
     });
@@ -1597,6 +1606,7 @@ export class Accounts {
       this.db.run("DELETE FROM identities WHERE person_id = ?", personId);
       this.db.run("DELETE FROM web_sessions WHERE person_id = ?", personId);
       this.db.run("DELETE FROM reviewer_codes WHERE person_id = ?", personId);
+      this.hooksKeys.eraseOf(personId);
       this.db.run("DELETE FROM stores WHERE person_id = ?", personId);
       this.db.run("DELETE FROM people WHERE id = ?", personId);
       return true;
