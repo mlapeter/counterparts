@@ -15,7 +15,7 @@
  *     or the route's path (a path can carry an id or a link's token). The container log's `[hosted] error` line
  *     has the code and the code locations.
  *
- * `count` takes only a kind that matches `KIND`, and holds at most `MAX_KINDS` a day: anything else is counted
+ * `count` takes only a kind `isKind` accepts, and holds at most `MAX_KINDS` a day: anything else is counted
  * as `other`. So no email address, token, query string, body or memory text can be stored or sent, whatever
  * calls it: the test plants them in a failing request and looks for them in the stored state and the email.
  *
@@ -64,8 +64,25 @@ export const OAUTH_EVENTS: Readonly<Record<string, string>> = {
  */
 export const ROUTINE_KINDS: ReadonlySet<string> = new Set(["oauth.authorize.access_denied", "oauth.token.invalid_grant"]);
 
-/** What a kind may be. Built from constants only; this is the last gate. */
-export const KIND = /^(?:oauth\.[a-z]{1,12}\.[a-z_]{1,40}|server\.[a-z]{1,12}\.[A-Za-z0-9]{1,60}|other)$/;
+/** Where a server error happened (`server.ts#ErrorWhere`, and the OAuth library's own). */
+const SERVER_WHERE: ReadonlySet<string> = new Set(["call", "door", "tenant", "route", "auth", "oauth"]);
+/** An error's class name as counted: an identifier ending in Error or Exception. */
+const CLASS_NAME = /^[A-Z][A-Za-z0-9]{0,50}(?:Error|Exception)$/;
+const OAUTH_ENDPOINTS: ReadonlySet<string> = new Set(Object.values(OAUTH_EVENTS));
+
+/**
+ * Whether `kind` is one this module builds: `other`, `oauth.<one of four endpoints>.<one of OAUTH_KINDS or other>`,
+ * or `server.<one of six places>.<a class name or Other>`. The last gate: everything else is counted as `other`.
+ */
+export function isKind(kind: string): boolean {
+  if (kind === "other") return true;
+  const parts = kind.split(".");
+  if (parts.length !== 3) return false;
+  const [head, place, last] = parts as [string, string, string];
+  if (head === "oauth") return OAUTH_ENDPOINTS.has(place) && (last === "other" || OAUTH_KINDS.has(last));
+  if (head === "server") return SERVER_WHERE.has(place) && (last === "Other" || CLASS_NAME.test(last));
+  return false;
+}
 /** Distinct kinds kept a day; past it, `other`. */
 export const MAX_KINDS = 50;
 /** The hourly alert's default: one kind this many times within an hour (`HOSTED_ERROR_ALERT_PER_HOUR`). */
@@ -83,7 +100,7 @@ export function oauthKind(event: string, code: unknown): string | null {
 /** The kind for a server error: where, and the error's class name when it looks like one. */
 export function serverKind(where: ErrorWhere | "oauth", err: unknown): string {
   const name = err !== null && typeof err === "object" ? (err as { name?: unknown }).name : undefined;
-  const cls = typeof name === "string" && /^[A-Z][A-Za-z0-9]{0,50}(?:Error|Exception)$/.test(name) ? name : "Other";
+  const cls = typeof name === "string" && CLASS_NAME.test(name) ? name : "Other";
   return `server.${where}.${cls}`;
 }
 
@@ -132,7 +149,7 @@ export class ErrorCounts {
       const day = utcDay(now);
       let kinds = this.days.get(day);
       if (kinds === undefined) this.days.set(day, (kinds = new Map()));
-      let k = KIND.test(kind) ? kind : "other";
+      let k = isKind(kind) ? kind : "other";
       if (!kinds.has(k) && kinds.size >= MAX_KINDS) k = "other";
       kinds.set(k, (kinds.get(k) ?? 0) + 1);
       this.dirty = true;
@@ -205,7 +222,7 @@ export class ErrorCounts {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < oldest || kinds === null || typeof kinds !== "object") continue;
         const m = new Map<string, number>();
         for (const [k, n] of Object.entries(kinds as Record<string, unknown>)) {
-          if (KIND.test(k) && typeof n === "number" && Number.isSafeInteger(n) && n > 0 && m.size < MAX_KINDS) m.set(k, n);
+          if (isKind(k) && typeof n === "number" && Number.isSafeInteger(n) && n > 0 && m.size < MAX_KINDS) m.set(k, n);
         }
         if (m.size > 0) this.days.set(d, m);
       }
