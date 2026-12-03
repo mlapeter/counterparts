@@ -89,6 +89,7 @@ export const MAX_KINDS = 50;
 export const ERRORS_PER_HOUR_DEFAULT = 20;
 export const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
+const MINUTE_MS = 60 * 1000;
 
 /** The kind for an OAuth library event, or null for an event not counted. */
 export function oauthKind(event: string, code: unknown): string | null {
@@ -128,8 +129,8 @@ export class ErrorCounts {
   private readonly now: () => number;
   /** day → kind → count. */
   private readonly days = new Map<string, Map<string, number>>();
-  /** kind → the times of its last `perHour` errors (the hour's window). */
-  private readonly recent = new Map<string, number[]>();
+  /** kind → minute → count: the last hour's window, by the minute (bounded, and not capped at the line). */
+  private readonly recent = new Map<string, Map<number, number>>();
   /** kind → when it last poked `onThreshold`. */
   private readonly poked = new Map<string, number>();
   private dirty = false;
@@ -154,12 +155,12 @@ export class ErrorCounts {
       kinds.set(k, (kinds.get(k) ?? 0) + 1);
       this.dirty = true;
       if (this.perHour <= 0 || ROUTINE_KINDS.has(k)) return;
-      const times = (this.recent.get(k) ?? []).filter((t) => now - t < HOUR_MS);
-      times.push(now);
-      if (times.length > this.perHour) times.splice(0, times.length - this.perHour);
-      this.recent.set(k, times);
+      let minutes = this.recent.get(k);
+      if (minutes === undefined) this.recent.set(k, (minutes = new Map()));
+      const minute = Math.floor(now / MINUTE_MS);
+      minutes.set(minute, (minutes.get(minute) ?? 0) + 1);
       const last = this.poked.get(k);
-      if (times.length >= this.perHour && (last === undefined || now - last >= HOUR_MS)) {
+      if (this.inLastHour(minutes, now) >= this.perHour && (last === undefined || now - last >= HOUR_MS)) {
         this.poked.set(k, now);
         this.onThreshold?.();
       }
@@ -184,11 +185,23 @@ export class ErrorCounts {
     if (this.perHour <= 0) return [];
     const now = this.now();
     const out: [string, number][] = [];
-    for (const [k, times] of this.recent) {
-      const n = times.filter((t) => now - t < HOUR_MS).length;
-      if (n >= this.perHour) out.push([k, n]);
+    for (const [k, minutes] of this.recent) {
+      const n = this.inLastHour(minutes, now);
+      if (n === 0) this.recent.delete(k);
+      else if (n >= this.perHour) out.push([k, n]);
     }
     return out;
+  }
+
+  /** A kind's count in the last 60 minutes (this minute and the 59 before); older minutes are dropped. */
+  private inLastHour(minutes: Map<number, number>, now: number): number {
+    const first = Math.floor(now / MINUTE_MS) - 59;
+    let n = 0;
+    for (const [m, c] of minutes) {
+      if (m < first) minutes.delete(m);
+      else n += c;
+    }
+    return n;
   }
 
   /** Forget one day (its digest went). */
@@ -196,8 +209,10 @@ export class ErrorCounts {
     if (this.days.delete(day)) this.dirty = true;
   }
 
-  /** Write the counts to the control database when they changed. Never throws. */
+  /** Write the counts to the control database when they changed (days over a week old dropped: no digest takes them without an address). Never throws. */
   flush(): void {
+    const oldest = utcDay(this.now() - 7 * DAY_MS);
+    for (const d of [...this.days.keys()]) if (d < oldest) this.drop(d);
     if (!this.dirty) return;
     try {
       const raw = this.accounts.alertState(COUNTS_STATE);

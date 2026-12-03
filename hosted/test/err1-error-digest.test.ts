@@ -120,24 +120,29 @@ describe("ERR1: errors counted by kind, through the door", () => {
     const hostile = await serverError(r, true);
     assert.equal(hostile.status, 500);
     assert.deepEqual(r.app.errors.day(DAY), { "oauth.authorize.invalid_client": 1, "server.route.LeakError": 1, "server.route.Other": 1 });
-    // Two of a kind within the hour (the line is 2 here): the hourly email, at once.
+    // Two of a kind within the hour (the line is 2 here): the hourly email.
     await oauthError(r);
     await r.app.checkAlerts();
     const hourly = mails(r, /oauth\.authorize\.invalid_client 2 times in the last hour/);
     assert.equal(hourly.length, 1, r.mail.sent.map((m) => m.subject).join("\n"));
+    // The counts as stored (the check flushed them): kinds only. The positive control proves the scan reads
+    // where the kinds live: the database's files hold the kind, and not the plants.
+    for (const k of Object.keys(r.app.errors.day(DAY))) assert.ok(isKind(k), k);
+    const stored = r.app.accounts.alertState("errors.counts");
+    assert.ok(stored !== null);
+    assert.deepEqual(JSON.parse(stored), { days: { [DAY]: { "oauth.authorize.invalid_client": 2, "server.route.LeakError": 1, "server.route.Other": 1 } } });
+    assertNoPlants("alert.errors.counts", stored);
+    const bytes = controlBytes();
+    assert.ok(bytes.includes("oauth.authorize.invalid_client") && bytes.includes("server.route.LeakError"), "the scan sees the stored kinds");
+    assertNoPlants("the control database", bytes);
     // Tomorrow: the digest, with every kind.
     clock.t = Date.parse("2026-12-03T00:05:00Z");
     await r.app.checkAlerts();
     const digest = mails(r, /errors on 2026-12-02/);
     assert.equal(digest.length, 1);
-    for (const m of r.mail.sent) {
-      assertNoPlants(`email "${m.subject}"`, `${m.subject}\n${m.text}`);
-    }
-    assertNoPlants("the control database", controlBytes());
-    // The stored kinds are all of the fixed shape.
-    const stored = r.app.accounts.alertState("errors.counts");
-    for (const k of Object.keys(r.app.errors.day(DAY))) assert.ok(isKind(k), k);
-    if (stored !== null) assertNoPlants("alert.errors.counts", stored);
+    assert.match(digest[0]!.text, /server\.route\.Other/);
+    for (const m of r.mail.sent) assertNoPlants(`email "${m.subject}"`, `${m.subject}\n${m.text}`);
+    assertNoPlants("the control database after the digest", controlBytes());
   });
 
   test("the hourly alert: once when a kind reaches N within an hour, not again that hour, again the next", async () => {
@@ -145,10 +150,11 @@ describe("ERR1: errors counted by kind, through the door", () => {
     for (let i = 0; i < 2; i++) await serverError(r);
     await r.app.checkAlerts();
     assert.equal(mails(r, /in the last hour/).length, 0, "under the line: nothing");
+    // The third: the email goes at once, with no check called (the count pokes the alerts).
     await serverError(r);
-    await r.app.checkAlerts();
+    for (let i = 0; i < 100 && mails(r, /in the last hour/).length === 0; i++) await new Promise((res) => setTimeout(res, 10));
     const first = mails(r, /server\.route\.LeakError 3 times in the last hour/);
-    assert.equal(first.length, 1);
+    assert.equal(first.length, 1, r.mail.sent.map((m) => m.subject).join("\n"));
     assert.match(first[0]!.text, /Server 9\.9\.9-test \(abc12345\)/);
     assert.match(first[0]!.text, /HOSTED_ERROR_ALERT_PER_HOUR/);
     // More in the same hour, and the ten-minute tick: no second email.
@@ -156,11 +162,16 @@ describe("ERR1: errors counted by kind, through the door", () => {
     for (let i = 0; i < 4; i++) await serverError(r);
     await r.app.checkAlerts();
     assert.equal(mails(r, /in the last hour/).length, 1);
-    // The next hour, the line passed again: one more.
-    clock.t += HOUR;
+    // The next hour, the line passed again: one more, with the hour's whole count (not capped at the line):
+    // 65 minutes after the first email, the 4 from the 20-minute mark are 45 minutes old: the first new one is the
+    // fifth in the hour, past the line, and the email says the hour's count, never fewer than 5.
+    clock.t += 45 * 60 * 1000;
     for (let i = 0; i < 3; i++) await serverError(r);
     await r.app.checkAlerts();
-    assert.equal(mails(r, /in the last hour/).length, 2);
+    const hourly = mails(r, /in the last hour/);
+    assert.equal(hourly.length, 2);
+    const n = Number(/LeakError (\d+) times/.exec(hourly[1]!.subject)?.[1]);
+    assert.ok(n >= 5 && n <= 7, hourly[1]!.subject);
     // A routine kind (someone pressed Cancel) never sends the hourly email.
     for (let i = 0; i < 5; i++) r.app.errors.count("oauth.authorize.access_denied");
     await r.app.checkAlerts();
@@ -239,6 +250,13 @@ describe("ERR1: the kinds", () => {
     assert.equal(serverKind("call", new TypeError(EMAIL)), "server.call.TypeError");
     assert.equal(serverKind("door", EMAIL), "server.door.Other");
     for (const k of Object.keys(c.day(DAY))) assert.ok(isKind(k));
+    // The hour's count isn't capped at the line, and a kind out of the window is forgotten.
+    const clockH = { t: START };
+    const h = new ErrorCounts({ accounts: { alertState: () => null, swapAlertState: () => true } as never, now: () => clockH.t, perHour: 3 });
+    for (let i = 0; i < 10; i++) h.count("server.call.TypeError");
+    assert.deepEqual(h.overThreshold(), [["server.call.TypeError", 10]]);
+    clockH.t += HOUR;
+    assert.deepEqual(h.overThreshold(), []);
     // A day holds at most MAX_KINDS kinds; past it, `other`.
     const d = new ErrorCounts({ accounts: { alertState: () => null, swapAlertState: () => true } as never, now: () => START });
     for (let i = 0; i < MAX_KINDS + 10; i++) d.count(`server.route.E${String(i)}Error`);
