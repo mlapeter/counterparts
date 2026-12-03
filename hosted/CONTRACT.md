@@ -812,12 +812,20 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     @Counterparts), and the dashboard as a plain link, not the button; the order below is a connected account's.
     The sign-up page, "Check your email" and a sign-up's email say what comes next (NX1), except while hosted is
     full or busy and mid-connect (`next` an Allow page).
+    **SU3 (12-02, the second stranger walk):** with no connected AI the page offers a choice first ("Which AI do
+    you use: claude.ai or ChatGPT?", plain links, no script needed), then the claude.ai steps (`#setup`) and the
+    ChatGPT steps as their own section (`#chatgpt`, no longer folded), the dashboard link, "Connected AIs", the beta note
+    in view (below), then the time zone, download and delete in a closed `<details id="your-account">` fold (the
+    roadmap's call: delete never sits right under the steps; a link to an id inside the fold opens it), and last
+    who's signed in with Sign out. The contact line is support@counterparts.ai. The sign-up page names no
+    single AI. A connected account's page is unchanged.
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
     as" with Sign out beside it; the dashboard as a primary button-styled link (`a.cp-button`); the steps or the
     connected AIs; the time zone; download; delete; and last, under its own heading "What we keep, and your
     choices", the beta note (G4). The note is Mike's sentences word for word and in order (`pages.ts#BETA_NOTE_PARAGRAPHS`),
     split only at sentence ends into short paragraphs, always shown (not folded: the promises stay in view for
-    anyone who scrolls); its last paragraph is the bug and contact line.
+    anyone who scrolls; on a page with nothing connected it sits above the "Your account" fold, SU3); its last
+    paragraph is the bug and contact line.
 44. **The sign-in page's heading** (11-25, leak 5): "Sign up or sign in" when the request carries no session cookie
     or carries the site's where-from fields (§41); "Sign in to Counterparts" for a (stale) session cookie alone.
     Chosen by the request, never by an address (§12). The email says to open the link on the device to be signed

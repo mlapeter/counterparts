@@ -308,7 +308,7 @@ describe("signing up and signing in", () => {
       return i;
     };
     // The lead, the steps in order, the quiet dashboard link, then the settings, and the beta note at the foot (SU2, 12-02).
-    const order = [at("<h1>One thing left: connect Counterparts to your AI</h1>"), at('<h2 id="setup">Setting it up in claude.ai</h2>'), at("<h3>1. Make your account: done</h3>"), at("<h3>2. Add the connector</h3>"), at("<strong>Always allow</strong>"), at("<h3>4. Tell Claude to use it</h3>"), at("<h3>5. Say hi</h3>"), at('<details id="chatgpt">'), at('<a href="/dashboard/">your dashboard</a>'), at("<h2>Connected AIs</h2>"), at("<h2>Your day</h2>"), at('<h2 id="privacy">What we keep, and your choices</h2>'), at("Hosted Counterparts is a free beta.")];
+    const order = [at("<h1>One thing left: connect Counterparts to your AI</h1>"), at('<h2 id="setup">Setting it up in claude.ai</h2>'), at("<h3>1. Make your account: done</h3>"), at("<h3>2. Add the connector</h3>"), at("<strong>Always allow</strong>"), at("<h3>4. Tell Claude to use it</h3>"), at("<h3>5. Say hi</h3>"), at('<h2 id="chatgpt">Setting it up in ChatGPT</h2>'), at('<a href="/dashboard/">your dashboard</a>'), at("<h2>Connected AIs</h2>"), at('<h2 id="privacy">What we keep, and your choices</h2>'), at("Hosted Counterparts is a free beta."), at("<h2>Your day</h2>")];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
     assert.ok(html.includes('<pre class="cp-paste" id="cp-mcp">http://127.0.0.1/mcp</pre>'));
     // The site's SITE1 wording (12-02), in the second copy too.
@@ -663,7 +663,7 @@ describe("G4: the beta note, and the bare address", () => {
   // Mike's paragraph (2026-11-06), copied here by hand: importing the page's
   // constant would let a changed word through.
   const NOTE =
-    "Hosted Counterparts is a free beta. We store what Claude writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased). We also keep the day you last started a chat with Counterparts and the day you last used Counterparts' tools (just the dates), to tell quiet accounts from active ones and count them. If the link you signed up through carried it, we keep where you came from: a campaign tag, the referring site's address (no page or search terms) and the page you landed on. We keep no transcript of your chats. Our hosting provider encrypts its disks (AES-256 at rest), and backups of your memories that leave our server are encrypted with a key that belongs to your account. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule. You can delete a single memory by asking Claude, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe). Found a bug? Open an issue at https://github.com/mlapeter/counterparts/issues (please don't paste memories into it). For anything else, write to mike@resonantventures.com.";
+    "Hosted Counterparts is a free beta. We store what Claude writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased). We also keep the day you last started a chat with Counterparts and the day you last used Counterparts' tools (just the dates), to tell quiet accounts from active ones and count them. If the link you signed up through carried it, we keep where you came from: a campaign tag, the referring site's address (no page or search terms) and the page you landed on. We keep no transcript of your chats. Our hosting provider encrypts its disks (AES-256 at rest), and backups of your memories that leave our server are encrypted with a key that belongs to your account. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule. You can delete a single memory by asking Claude, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe). Found a bug? Open an issue at https://github.com/mlapeter/counterparts/issues (please don't paste memories into it). For anything else, write to support@counterparts.ai.";
   // The page splits the note into short paragraphs at sentence ends (11-25): the words
   // between tags are compared with runs of whitespace made one space.
   const visible = (html: string): string =>
@@ -689,10 +689,11 @@ describe("G4: the beta note, and the bare address", () => {
     assert.ok(visible(html).includes(NOTE), "the note, verbatim");
     assert.equal(visible(html).split(NOTE).length, 2, "once");
     assert.match(html, /<a href="https:\/\/github\.com\/mlapeter\/counterparts\/issues">https:\/\/github\.com\/mlapeter\/counterparts\/issues<\/a>/);
-    assert.match(html, /<a href="mailto:mike@resonantventures\.com">mike@resonantventures\.com<\/a>/);
-    // Under its own heading at the foot (11-25), after the dashboard and the rest of the page.
+    assert.match(html, /<a href="mailto:support@counterparts\.ai">support@counterparts\.ai<\/a>/);
+    // Under its own heading (11-25), after the dashboard link; on a new account's page (nothing connected), above the
+    // closed "Your account" fold that holds the time zone, download and delete (SU3), so it is never folded.
     const head = html.indexOf('<h2 id="privacy">What we keep, and your choices</h2>');
-    assert.ok(html.indexOf('href="/dashboard/"') < head && html.indexOf("<h2>Your day</h2>") > 0 && html.indexOf("<h2>Your day</h2>") < head);
+    assert.ok(html.indexOf('href="/dashboard/"') < head && head < html.indexOf('<details id="your-account">') && html.indexOf('<details id="your-account">') < html.indexOf("<h2>Your day</h2>"));
     assert.ok(head < html.indexOf("Hosted Counterparts is a free beta."));
   });
 
