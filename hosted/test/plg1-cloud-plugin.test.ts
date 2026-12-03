@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync 
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import type { Writable } from "node:stream";
 import { inflateRawSync } from "node:zlib";
 
 import { CLOUD_PLUGIN_DIR } from "../src/cloud-plugin.js";
@@ -53,6 +54,18 @@ async function setUp(extra: Partial<AppOptions> = {}): Promise<{ r: Rig; p: Pers
   return { r, p: { personId, storeId: r.app.accounts.person(personId)!.storeId!, key: made.key, browser: c.browser } };
 }
 
+/**
+ * The hook's JSON on its stdin. Outside a cloud session the script exits before reading it, so the write can
+ * fail with EPIPE after the child has gone (Node reports it asynchronously, after the test). That is the script
+ * working as meant, not a failure: EPIPE alone is ignored; any other error fails the call.
+ */
+function feed(stdin: Writable, text: string, fail: (err: Error) => void): void {
+  stdin.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code !== "EPIPE") fail(err);
+  });
+  stdin.end(text);
+}
+
 /** The hook, run as Claude Code runs it: async, so the door in this process can answer. */
 function hook(mode: "prompt" | "stop", input: Record<string, unknown>, env: Record<string, string>): Promise<{ out: string; code: number | null }> {
   const home = join(tmp.root, "home");
@@ -66,7 +79,7 @@ function hook(mode: "prompt" | "stop", input: Record<string, unknown>, env: Reco
     child.stdout.on("data", (b: Buffer) => (out += b.toString("utf8")));
     child.on("error", fail);
     child.on("close", (code) => done({ out, code }));
-    child.stdin.end(JSON.stringify(input));
+    feed(child.stdin, JSON.stringify(input), fail);
   });
 }
 
@@ -255,7 +268,7 @@ describe("PLG1: the plugin download (its own switch, off)", () => {
       child.stdout.on("data", (b: Buffer) => (s += b.toString("utf8")));
       child.on("error", fail);
       child.on("close", () => done(s));
-      child.stdin.end(JSON.stringify(prompt("s6", "Good morning, what's new?")));
+      feed(child.stdin, JSON.stringify(prompt("s6", "Good morning, what's new?")), fail);
     });
     assert.match(contextOf(out), /^Counterparts session /m);
   });
