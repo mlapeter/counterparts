@@ -387,12 +387,12 @@ describe("HD2: the dashboard on hosted, through the real door", () => {
     };
 
     // /healthz is asked from ANOTHER process too, as production's health check
-    // is (the image's HEALTHCHECK, Railway's probe). Asked from this one, each
-    // probe's own fetch needs several turns of the loop the views run on, each
-    // turn can carry a whole view, and on Node 24 a flood that trickles in
-    // (below) kept one probe waiting behind 6-12 views: 4.1-6.8 s on CI
-    // (11-28, 11-30 twice, 12-03), and reproduced on a laptop (2.5-7 s) while
-    // a probe from another process in the same run waited 1-2 views. Its
+    // is (the image's HEALTHCHECK). Asked from this one, each probe's own fetch
+    // needs several turns of the loop the views run on, each turn can carry a
+    // whole view, and on Node 24 a flood that trickles in (below) kept one
+    // probe waiting behind several views: 1.7-7.6 s, eight CI failures from
+    // 11-25 to 12-03, every one a trickle; reproduced on a laptop (2.5-7 s)
+    // while a probe from another process in the same run waited 1 view. Its
     // windows are wall-clock times, comparable across the two processes.
     const prober = `const o = process.argv[process.argv.length - 1];
 (async () => {
