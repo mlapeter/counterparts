@@ -10,6 +10,12 @@
  * the copy is the code's own. The CSP is a header, so it doesn't apply to the
  * saved files; the inline style still renders. Hermetic: an in-memory mailer, a
  * fake spawner, no network.
+ *
+ * WARM1 (2026-12-02): every page also as `<name>-dark.html`, the same page with
+ * its dark scheme forced on (the browser's setting picks it otherwise), and the
+ * emails the run sent, from the real builders, under `emails/` (HTML and text):
+ * the sign-up and sign-in emails, the welcome, and the nudge (built with the same
+ * builder and the person's real stop link, since its 48 hours don't pass here).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -19,6 +25,7 @@ import * as oauth from "oauth4webapi";
 
 import { createApp } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
+import { nudgeMail } from "../src/email.js";
 import { followRefresh, pressLink, tempRoot } from "./helpers.js";
 
 const out = process.argv[2];
@@ -62,6 +69,8 @@ const save = async (name: string, res: Response): Promise<string> => {
   const html = await res.text();
   if (!html.startsWith("<!doctype html>")) throw new Error(`${name}: not a page (${String(res.status)})`);
   writeFileSync(join(dir, `${name}.html`), html);
+  // The dark scheme forced on: the style's one dark block made unconditional.
+  writeFileSync(join(dir, `${name}-dark.html`), html.replace("@media (prefers-color-scheme:dark){", "@media all{"));
   saved.push(`${name}.html (${String(res.status)})`);
   return html;
 };
@@ -73,7 +82,8 @@ const port = (free.address() as { port: number }).port;
 await new Promise<void>((r) => free.close(() => r()));
 const origin = `http://127.0.0.1:${String(port)}`;
 const mail = memoryMailer();
-const app = createApp({ dataRoot: join(tmp.root, "data"), publicOrigin: origin, mailer: mail, embedder: null, spawner: () => ({ pid: 1 }) });
+// Onboarding mail on (it needs a cookie key: a throwaway one), so the run sends the welcome too.
+const app = createApp({ dataRoot: join(tmp.root, "data"), publicOrigin: origin, mailer: mail, embedder: null, spawner: () => ({ pid: 1 }), onboardingMail: true, cookieKeys: ["p".repeat(40)] });
 await new Promise<void>((r) => app.server.listen(port, "127.0.0.1", () => r()));
 
 try {
@@ -88,6 +98,20 @@ try {
   await save("03b-link-opened-in-the-asking-browser", await me.go(link));
   await pressLink(me, link);
   await save("03a-account-no-connections", await me.go("/account"));
+  // WARM1: a returning person's link, opened where it was asked for: "Sign in" (03b is a new person's, "One more click").
+  const returning = new Browser(origin);
+  const retHtml = await (await returning.go("/login")).text();
+  await returning.form("/login", { csrf: csrfOf(retHtml), email: "katie@example.com", invite: "", tz: "America/Denver", next: "/account" });
+  await save("03c-link-returning-person", await returning.go(/https?:\/\/\S+/.exec(mail.sent.at(-1)!.text)![0]));
+  // "Stop these emails" (EM2), from the welcome's own link: the page, done, and a link that isn't one.
+  await new Promise((r) => setTimeout(r, 50));
+  const welcome = mail.sent.find((m) => m.subject === "Welcome to Counterparts")!;
+  const stop = /Stop them: (\S+)/.exec(welcome.text)![1]!;
+  await save("13-unsubscribe", await me.go(stop));
+  await save("14-unsubscribed", await me.go(stop, { method: "POST" }));
+  await save("15-unsubscribe-bad-link", await me.go("/unsubscribe?t=u2.nope"));
+  // The OAuth library's own error page (an unknown app).
+  await save("16-oauth-error", await me.go("/oauth/authorize?client_id=nope&response_type=code&redirect_uri=https://x.example/cb&scope=memory"));
 
   // SU1: with a spot open, the sign-in page and its sent page for a new address
   // (the two above are the default, closed); then the last spot gone before the click.
@@ -153,11 +177,24 @@ try {
   const fresh = await (await again.go("/account")).text();
   await save("12-deleted", await again.form("/account/delete", { csrf: csrfOf(fresh), when: "now", confirm: "katie@example.com" }));
 
+  // The emails, as the run sent them (and the nudge from its builder, with the same stop link).
+  mkdirSync(join(dir, "emails"), { recursive: true });
+  const emails: string[] = [];
+  const keep = (name: string, m: { subject: string; text: string; html?: string }): void => {
+    writeFileSync(join(dir, "emails", `${name}.html`), m.html ?? "");
+    writeFileSync(join(dir, "emails", `${name}.txt`), `Subject: ${m.subject}\n\n${m.text}`);
+    emails.push(`emails/${name}.html`);
+  };
+  keep("1-sign-up", mail.sent.find((m) => m.subject === "Finish signing up for Counterparts")!);
+  keep("2-sign-in", mail.sent.find((m) => m.subject === "Your Counterparts sign-in link")!);
+  keep("3-welcome", welcome);
+  keep("4-nudge", nudgeMail(origin, stop));
+
   writeFileSync(
     join(dir, "index.html"),
     `<!doctype html><meta charset="utf-8"><title>Hosted pages preview</title><style>body{font:16px/1.6 system-ui,sans-serif;margin:2rem auto;max-width:40rem;padding:0 16px}</style><h1>Hosted pages preview</h1><ul>${saved
-      .map((s) => `<li><a href="${s.split(" ")[0]!}">${s}</a></li>`)
-      .join("")}</ul>`,
+      .map((s) => `<li><a href="${s.split(" ")[0]!}">${s}</a> · <a href="${s.split(" ")[0]!.replace(".html", "-dark.html")}">dark</a></li>`)
+      .join("")}</ul><h2>Emails</h2><p>Light only, as sent (they ask mail apps for the light scheme). Each has a .txt beside it: the plain text part.</p><ul>${emails.map((e) => `<li><a href="${e}">${e}</a></li>`).join("")}</ul>`,
   );
   console.log(`wrote ${String(saved.length)} pages to ${dir}:\n  ${saved.join("\n  ")}`);
 } finally {
