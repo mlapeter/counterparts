@@ -22,7 +22,11 @@ export async function api(path) {
     res = await fetch(apiUrl(path), { headers: { accept: "application/json" } });
   }
   const body = await res.json();
-  if (!res.ok) throw new Error(body && body.error ? body.error : ("HTTP " + res.status));
+  if (!res.ok) {
+    const err = new Error(body && body.error ? body.error : ("HTTP " + res.status));
+    err.status = res.status;
+    throw err;
+  }
   return body;
 }
 export function fail(where, err) {

@@ -95,31 +95,33 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - Wrong, dead, capped (§14) and a browser that never asked all get the same 400 and the same words.
     - `code_hash TEXT` and `code_tries INTEGER NOT NULL DEFAULT 0` are added to `login_links` by `ALTER` at open:
       purely additive, safe twice. No other table changes.
-11. **Sign-up takes a spot or a live invite** (SU1, 2026-11-10; invite only before it).
+11. **Sign-up never closes; the spots count** (WARM2, Mike 2026-12-03; SU1 2026-11-10 closed it at N, invite only
+    before that). Any unknown address gets a sign-up link, spots left or not; the spots only count and alert (§42),
+    and the hourly email cap below is the one brake on code-less sign-ups.
     - **Spots.** `spots set N` (stored in control's `settings`; never set ⇒ 0) is the accounts hosted takes in all.
       Spots left = max(0, N − people), counting every person but a `deleted` tombstone and a reviewer's account
       (§11a, `people.kind`): invited ones and a pending
-      delete count, an erased account frees its spot. While one is left, an unknown address with no good code gets a
-      link. The spot is taken at the click: the count and the insert run in the one `BEGIN IMMEDIATE` transaction that
-      creates the person, the verified email identity and the store, so two clicks for the last spot can't both get
-      in, and a link never clicked takes nothing. A click with none left makes nothing and says hosted is full.
-    - **Invites** sign up past N. A code is spent at the click, in that same transaction. A code expires 7 days after it
+      delete count, an erased account frees its spot. The person, the verified email identity and the store are made
+      at the click, in one `BEGIN IMMEDIATE` transaction; a link never clicked takes nothing. With none left (N
+      reached, or never set) the click still makes the account (WARM2): there is no "full" page any more.
+    - **Invites** (now only the `/login?invite=1` field shows them) still mark who came by a code. A code is spent at the click, in that same transaction. A code expires 7 days after it
       is made unless `invite --expires <days>` (1 to 365) says otherwise (G1 L4, 2026-11-04). Codes made before that
-      default have no expiry and stay valid until used. A code that isn't good (mistyped, expired, used up) while a
-      spot is left takes the spot instead.
+      default have no expiry and stay valid until used. A code that isn't good (mistyped, expired, used up) is no
+      code: the address signs up as anyone does.
     - **`GET /spots`** answers `{"left": n, "open": bool}` and nothing else, with no auth, kept 5 seconds, and
       `Access-Control-Allow-Origin` only for `https://counterparts.ai` (`Vary: Origin`). `left` is within a public
       window (Mike, 2026-11-17; `accounts.ts#publicSpots`): the window is min(N, (floor(people / 100) + 1) × 100) and
-      `left` is max(0, window − people), computed per read with no state; `open` is the hard N's (people < N). Display
-      only: sign-up is gated by N alone, and the alerts (§42) track N. The `spots` command prints both.
-    - **The hourly email cap while open** (EC1, 2026-11-10). `spots emails M` (stored in control's `settings`; never
-      set ⇒ 100) is how many sign-in asks a clock hour counts while spots are left. The count is a row per hour in
-      control's `email_hours`, so a deploy or restart doesn't reset it. Every well-formed ask while open counts alike,
+      `left` is max(0, window − people), computed per read with no state. Since WARM2 the window is (floor(people /
+      100) + 1) × 100 with no cap at N, so `left` is never 0, and `open` is always true. Display only; the alerts
+      (§42) track the hard N. The `spots` command prints both.
+    - **The hourly email cap** (EC1, 2026-11-10; WARM2: always on, since sign-up never closes). `spots emails M`
+      (stored in control's `settings`; never set ⇒ 100) is how many sign-in asks a clock hour counts. The count is a row per hour in
+      control's `email_hours`, so a deploy or restart doesn't reset it. Every well-formed ask counts alike,
       member or not, in the same commit as its `login_links` row; past M an address with no account and no live
       invite code gets no email (a mistyped, expired or used-up code is no code here). A member still gets their
       sign-in link, and a live code still gets its sign-up link: it passes this cap as it passes the spots, so a
       stranger's flood can't block the people invited (#804 review). The page is chosen from the cap's state before
-      the ask, so it's the same for all of them (§12). While closed nothing is counted or changed. The per-IP and per-address limits (§14) stand in front of it as before.
+      the ask, so it's the same for all of them (§12). The per-IP and per-address limits (§14) stand in front of it as before.
 11a. **A reviewer's account** (DIR1, 2026-11-10; the directory's test-account credentials). `main.ts
     reviewer <email> [--days N]` makes a NEW person at an address the operator controls (refused for
     one that has an account, so never a real person's), past the spots, and prints a sign-in code once
@@ -133,9 +135,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     and such an account takes no public spot. The lookup by the code's hash runs for every ask, so a
     wrong code costs and reads like any ask and goes on as an invite code.
 12. **The login page never says who has an account.** It shows the same words whether a link went out or not (they
-    change with the spots, which are public, never with the address: "full" is said to everyone alike, and so is
-    "lots of people are signing up right now" once this hour's email cap is reached, chosen by the count read before
-    the ask), and
+    change with this hour's email cap, never with the address: "lots of people are signing up right now" is said to
+    everyone alike once the cap is reached, chosen by the count read before the ask), and
     the email is sent without being awaited, so the response time doesn't say it either. Every ask, refused or not,
     writes one `login_links` row in one commit (a refused one is dead on arrival and keeps no address), so the disk
     write doesn't say it. Rows a day past expiry are swept by the next ask.
@@ -810,8 +811,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     its last AI) the page leads with "One thing left: connect Counterparts to your AI" ("Your Counterparts account"
     on `?from=elsewhere`), then the steps, a folded ChatGPT section (it uses the memory only when named with
     @Counterparts), and the dashboard as a plain link, not the button; the order below is a connected account's.
-    The sign-up page, "Check your email" and a sign-up's email say what comes next (NX1), except while hosted is
-    full or busy and mid-connect (`next` an Allow page).
+    (WARM2: the sign-up page, "Check your email" and the emails no longer carry NX1's next-step line; the account
+    page itself is the next step.)
     **SU3 (12-02, the second stranger walk):** with no connected AI the page offers a choice first ("Which AI do
     you use: claude.ai or ChatGPT?", plain links, no script needed), then the claude.ai steps (`#setup`) and the
     ChatGPT steps as their own section (`#chatgpt`, no longer folded), the dashboard link, "Connected AIs", the beta note

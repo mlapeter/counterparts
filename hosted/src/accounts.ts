@@ -315,11 +315,11 @@ export interface Person {
 
 export type LinkRequest =
   | { readonly send: true; readonly to: string; readonly token: string; readonly code: string; readonly signUp: boolean }
-  | { readonly send: false; readonly reason: "bad-email" | "full" | "suspended" | "busy" };
+  | { readonly send: false; readonly reason: "bad-email" | "suspended" | "busy" };
 
 export type LinkUse =
   | { readonly ok: true; readonly personId: string; readonly created: boolean }
-  | { readonly ok: false; readonly reason: "unknown" | "used" | "expired" | "suspended" | "invite-spent" | "full" };
+  | { readonly ok: false; readonly reason: "unknown" | "used" | "expired" | "suspended" };
 
 /** The columns `finishLink` reads from a login link's row. */
 interface LinkRow {
@@ -357,7 +357,17 @@ function codeHash(rowId: string, code: string): string {
  * link forwarded to sign someone into another person's account.
  */
 export type LinkPeek =
-  | { readonly ok: true; readonly email: string; readonly sameBrowser: boolean }
+  | {
+      readonly ok: true;
+      readonly email: string;
+      readonly sameBrowser: boolean;
+      /**
+       * WARM1 (the 12-02 warm walk, finding 2): the press will make an account (no identity has this address
+       * yet), so the page says "Finish signing up". The same fact the press acts on (`finishLink`), read now;
+       * the holder of the link was told as much by the email's subject already.
+       */
+      readonly signUp: boolean;
+    }
   | { readonly ok: false; readonly reason: "unknown" | "used" | "expired" };
 
 /** What `signUpWithIdentity` answers (JS1). `storeId` is the active store, null unless `state` is `active`. */
@@ -382,19 +392,21 @@ export interface Spots {
 /**
  * THE PUBLIC WINDOW (Mike, 2026-11-17): what `GET /spots` shows is not the hard
  * total but a window of this many, the next whole hundred above the people
- * there are, never past the hard total. Display only: sign-up is gated by the
- * hard total alone, and the alerts track it too.
+ * there are. Display only (WARM2: nothing gates sign-up by spots any more; the
+ * hard total drives the alerts).
  */
 export const PUBLIC_SPOTS_WINDOW = 100;
 
 /**
- * The public face of the spots: `total` is min(hard total, (floor(people / 100) + 1) * 100),
- * `left` is max(0, that − people), and `open` is the HARD left > 0, so the site never says
- * closed while sign-up is open, or open while it's closed. From the spots alone, per read.
+ * The public face of the spots: `total` is the next whole hundred above the people there are,
+ * (floor(people / 100) + 1) * 100, and `left` is that − people, so the count runs down and refills
+ * at each hundred. `open` is always true: sign-up never closes (WARM2, Mike 2026-12-03: the count is
+ * there to look busy, not a limit), so the site never says full. The hard total (`spots set N`) only
+ * drives the 80/95/100% alerts now (AL1). From the spots alone, per read.
  */
 export function publicSpots(s: Spots): { total: number; left: number; open: boolean } {
-  const total = Math.min(s.total, (Math.floor(s.people / PUBLIC_SPOTS_WINDOW) + 1) * PUBLIC_SPOTS_WINDOW);
-  return { total, left: Math.max(0, total - s.people), open: s.left > 0 };
+  const total = (Math.floor(s.people / PUBLIC_SPOTS_WINDOW) + 1) * PUBLIC_SPOTS_WINDOW;
+  return { total, left: total - s.people, open: true };
 }
 
 /** The most `spots set` takes: a typo of a few extra digits is refused, not obeyed. */
@@ -1000,25 +1012,21 @@ export class Accounts {
    * shows the same words either way. `browser` is the raw value of the
    * browser-binding cookie; only its hash is kept.
    */
-  requestLink(input: { email: unknown; inviteCode?: unknown; timeZone?: unknown; browser: string; spotsLeft?: number; attribution?: Attribution }): LinkRequest {
+  requestLink(input: { email: unknown; inviteCode?: unknown; timeZone?: unknown; browser: string; attribution?: Attribution }): LinkRequest {
     const email = normalizeEmail(input.email);
     if (email === null) return { send: false, reason: "bad-email" };
-    // The spots, read once for every ask (or handed in by the page, which read
-    // them for its words), so a known and an unknown address cost the same reads.
-    const spotsLeft = input.spotsLeft ?? this.spots().left;
-    // The email cap (EC1), only while spots are open; read for every ask alike.
-    const perHour = spotsLeft > 0 ? this.emailCap().perHour : null;
+    // The email cap (EC1), read for every ask alike. Since WARM2 (Mike, 12-03: sign-up never closes) it applies
+    // whatever the spots say: it is the one brake on code-less sign-ups. The spots no longer gate an ask.
+    const perHour: number | null = this.emailCap().perHour;
     const identity = this.db.get<{ id: string; person_id: string }>("SELECT id, person_id FROM identities WHERE kind = 'email' AND value = ?", email);
     let inviteId: string | null = null;
-    let refused: "full" | "suspended" | "busy" | null = null;
+    let refused: "suspended" | "busy" | null = null;
     if (identity !== undefined) {
       if (!this.canSignIn(identity.person_id)) refused = "suspended";
     } else {
-      // A live code signs up past the cap. No code, or one that isn't good
-      // (mistyped, expired, used up), takes a spot while one is left (SU1).
-      // The spot isn't held here: the click takes it (`useLink`).
+      // A live code is kept on the link (it passes the email cap below). Sign-up never closes (WARM2, Mike
+      // 12-03): with no spots left a code-less address still signs up; the spots only count (and alert, AL1).
       inviteId = this.liveInvite(typeof input.inviteCode === "string" ? input.inviteCode.trim() : "");
-      if (inviteId === null && spotsLeft === 0) refused = "full";
     }
     const token = secret("cpl_");
     const code = loginCode();
@@ -1034,7 +1042,7 @@ export class Accounts {
     // volume; review of #644). The same commit drops links a day past their
     // expiry, so addresses don't pile up here.
     this.db.transaction((): void => {
-      // THE EMAIL CAP (EC1), while spots are open: every well-formed ask takes
+      // THE EMAIL CAP (EC1), on every ask (WARM2: sign-up never closes): every well-formed ask takes
       // a count, member or not, in this same commit, so neither the time nor
       // the next stranger's outcome says whether this address has an account.
       // Over the cap only a code-less sign-up is refused: a member still gets
@@ -1081,14 +1089,27 @@ export class Accounts {
    * `sameBrowser` is whether this browser's binding is the one that asked.
    */
   peekLink(input: { token: string; browser: string | null }): LinkPeek {
-    const row = this.db.get<{ email: string; browser_hash: string; expires_at: number; used_at: number | null }>(
-      "SELECT email, browser_hash, expires_at, used_at FROM login_links WHERE token_hash = ?",
+    const row = this.db.get<{ email: string; browser_hash: string; expires_at: number; used_at: number | null; identity_id: string | null }>(
+      "SELECT email, browser_hash, expires_at, used_at, identity_id FROM login_links WHERE token_hash = ?",
       sha256(input.token),
     );
     if (row === undefined) return { ok: false, reason: "unknown" };
     if (row.used_at !== null) return { ok: false, reason: "used" };
     if (row.expires_at <= this.now()) return { ok: false, reason: "expired" };
-    return { ok: true, email: row.email, sameBrowser: input.browser !== null && sha256(input.browser) === row.browser_hash };
+    const signUp = row.identity_id === null && this.db.get<{ n: number }>("SELECT 1 AS n FROM identities WHERE kind = 'email' AND value = ?", row.email) === undefined;
+    return { ok: true, email: row.email, sameBrowser: input.browser !== null && sha256(input.browser) === row.browser_hash, signUp };
+  }
+
+  /**
+   * WHOSE SPENT LINK THIS IS (WARM2 review of #916): the person whose address a USED link signed in, or null (an
+   * unknown or unused link, or a refused ask's dead row, which keeps no address). Read only to send someone already
+   * signed in as that very person on to their page when a preview (iOS long-press, a browser's peek) or a racing
+   * second press spent the link before their tap: it signs no one in and spends nothing.
+   */
+  usedLinkPerson(token: string): string | null {
+    const row = this.db.get<{ email: string; used_at: number | null }>("SELECT email, used_at FROM login_links WHERE token_hash = ?", sha256(token));
+    if (row === undefined || row.used_at === null || row.email === "") return null;
+    return this.db.get<{ person_id: string }>("SELECT person_id FROM identities WHERE kind = 'email' AND value = ?", row.email)?.person_id ?? null;
   }
 
   /**
@@ -1184,8 +1205,7 @@ export class Accounts {
         this.db.run("UPDATE invites SET uses = uses + 1 WHERE id = ? AND uses < max_uses AND (expires_at IS NULL OR expires_at > ?)", row.invite_id, at);
         if ((this.db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0) === 1) inviteId = row.invite_id;
       }
-      // No invite spent: a spot, counted inside this transaction.
-      if (inviteId === null && this.spots().left === 0) return { ok: false, reason: row.invite_id === null ? "full" : "invite-spent" };
+      // No invite spent: a spot, counted (the alerts read it). Never a refusal since WARM2 (sign-up never closes).
       const personId = id128();
       const storeId = id128();
       this.db.run(

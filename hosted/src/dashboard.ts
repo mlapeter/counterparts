@@ -43,11 +43,11 @@ import { BRAIN_LIBRARY, HOSTED_HOST, json, servesView, staticReply, viewReply } 
 import type { Files, Reply } from "../../src/adapters/dashboard/web/respond.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import type { Accounts } from "./accounts.js";
-import type { Pages } from "./pages.js";
+import type { ConnectionView, Pages } from "./pages.js";
 import type { Route } from "./server.js";
 import { StoreLocked, StoreNeedsRestore, tenantDir } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
-import { parseCookies, redirect } from "./web.js";
+import { cookie, parseCookies, redirect } from "./web.js";
 
 export const DASHBOARD_PREFIX = "/dashboard";
 
@@ -89,6 +89,8 @@ export interface DashboardRouteOptions {
   readonly pages: Pages;
   readonly accounts: Accounts;
   readonly tenants: Tenants;
+  /** The person's connected AIs (WARM2: the welcome line). Absent: nothing is said. */
+  readonly connections?: (personId: string) => Promise<readonly ConnectionView[]>;
   /** A 500's error, by where and the store (never its message on the page). */
   readonly onError?: (storeId: string | null, err: unknown) => void;
 }
@@ -99,13 +101,34 @@ function send(res: ServerResponse, reply: Reply, head: boolean): void {
 }
 
 /** The words for a store a look can't open, by why. */
-const EMPTY_WORDS = "Your memory is empty so far. Connect Counterparts in Claude and start a chat, then come back.";
+const EMPTY_WORDS = "Your memory is empty so far. Start a chat with your AI, then come back.";
 const RESTORE_WORDS = "Your memory is being restored. Try again in a little while.";
 const LOCKED_WORDS = "Your account is set to be deleted, so your memory isn't shown.";
 const BUSY_WORDS = "Your dashboard is still reading your memory. Try again in a moment.";
 
 /** How many of one person's `/api` views may run or wait at once (#801 review: one session must not stall the process). */
 export const MAX_VIEWS_IN_FLIGHT = 2;
+
+/**
+ * THE WELCOME LINE (WARM2, 06; Mike 12-03): sign-in lands here once an AI is connected, so the page says what to
+ * do next, in one line with one link, drawn by the page's own script (`app.js`, hosted only) from a meta tag the
+ * server adds: `connect` while nothing is connected (every visit: it is their next step), `hello-claude` or
+ * `hello-chatgpt` or `hello-gemini` on a browser's first visit once something is (then a cookie, `cp_welcomed`, says it was seen).
+ * Nothing of the person is in it.
+ */
+export type Welcome = "connect" | "hello-claude" | "hello-chatgpt" | "hello-gemini";
+export const WELCOME_COOKIE = "cp_welcomed";
+const WELCOME_MAX_AGE_S = 400 * 24 * 60 * 60;
+
+/** Which line, if any, for this person and this browser. */
+export function welcomeFor(connections: readonly ConnectionView[], seen: boolean): Welcome | null {
+  if (connections.length === 0) return "connect";
+  if (seen) return null;
+  // Keyed on the known client, never the label: a stranger's app can't name itself into another AI (review of #916).
+  if (connections.every((c) => c.kind === "chatgpt")) return "hello-chatgpt";
+  if (connections.every((c) => c.kind === "gemini")) return "hello-gemini";
+  return "hello-claude";
+}
 
 export function dashboardRoute(opts: DashboardRouteOptions): Route {
   const { pages, accounts, tenants } = opts;
@@ -146,6 +169,24 @@ export function dashboardRoute(opts: DashboardRouteOptions): Route {
 
     if (!isApi) {
       const asset = staticReply(sub, HOSTED_HOST, FILES, existsSync(BRAIN_LIBRARY));
+      if (isPage && asset !== null && asset.status === 200 && opts.connections !== undefined) {
+        // WARM2: the welcome line's meta tag (above), and the cookie that says a hello was shown.
+        const secure = pages.cookieNames.secure;
+        const name = secure ? `__Host-${WELCOME_COOKIE}` : WELCOME_COOKIE;
+        let welcome: Welcome | null = null;
+        try {
+          welcome = welcomeFor(await opts.connections(personId), parseCookies(req).has(name));
+        } catch {
+          welcome = null;
+        }
+        if (welcome !== null) {
+          const body = asset.body.replace("</head>", `<meta name="counterparts-welcome" content="${welcome}">\n</head>`);
+          const headers: Record<string, string | string[]> = { ...asset.headers };
+          if (welcome !== "connect") headers["Set-Cookie"] = cookie(name, "1", { secure, maxAgeS: WELCOME_MAX_AGE_S });
+          send(res, { ...asset, body, headers: headers as Record<string, string> }, head);
+          return true;
+        }
+      }
       send(res, asset ?? json({ error: "not found" }, 404), head);
       return true;
     }

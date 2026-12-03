@@ -5,8 +5,9 @@
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts serve
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts invite [--uses N] [--note TEXT] [--expires DAYS]
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts spots [set N | emails M]   (SU1: how many accounts hosted takes in all; shows N,
- *                                         people and spots left; `set` takes effect at once, no restart. Never set: 0, closed.
- *                                         EC1: `emails M`, the sign-in emails an hour while open; never set: 100)
+ *                                         people and spots left; `set` takes effect at once, no restart. Sign-up never closes
+ *                                         (WARM2): N only drives the 80/95/100% alerts and the public count.
+ *                                         EC1: `emails M`, the sign-in emails an hour; never set: 100)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts quota <email> <MB|default>   (one store's size limit; default 100 MB)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts unsubscribe <email>   (EM2: a "please stop" reply honoured: that address gets no
  *                                         welcome or day-two email, now or after a delete and sign-up again)
@@ -966,8 +967,8 @@ async function main(): Promise<void> {
     const cap = accounts.emailCap();
     accounts.close();
     process.stdout.write(
-      `spots: ${String(s.total)} (accounts in all)\npeople: ${String(s.people)} (accounts that exist now)\nleft: ${String(s.left)} (${s.left > 0 ? "open: a new address signs up with just its email" : "closed: only an invite code signs up"}); /spots shows ${String(shown.left)} left of a public window of ${String(shown.total)} (windows of ${String(PUBLIC_SPOTS_WINDOW)})\n` +
-        `emails: ${String(cap.perHour)} an hour while open (${String(cap.thisHour)} this hour${cap.reached && s.left > 0 ? ": reached, new addresses wait for the next hour" : ""})\n`,
+      `spots: ${String(s.total)} (accounts in all)\npeople: ${String(s.people)} (accounts that exist now)\nleft: ${String(s.left)} (sign-up stays open at 0: the spots only count and alert); /spots shows ${String(shown.left)} left of a public window of ${String(shown.total)} (windows of ${String(PUBLIC_SPOTS_WINDOW)})\n` +
+        `emails: ${String(cap.perHour)} an hour (${String(cap.thisHour)} this hour${cap.reached ? ": reached, new addresses wait for the next hour" : ""})\n`,
     );
     return;
   }
@@ -1017,7 +1018,7 @@ async function main(): Promise<void> {
     // DIR1 (2026-11-10): the directory reviewer's test account. `reviewer <email> [--days N] [--tz Zone]`
     // makes a NEW account at an address the operator controls (refused for one that has an account),
     // whose store fills with the sample at its first open (`sample.ts`), and prints its sign-in code
-    // once: typed beside that email under "Have an invite code?" on /login, it signs in with no email.
+    // once: typed beside that email under "Have an invite code?" on /login?invite=1 (WARM2: the field shows there, and closed on a connector's sign-in), it signs in with no email.
     // `reviewer revoke <email>` ends every code and web session of that account.
     if (rest[0] === "revoke") {
       const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
@@ -1052,7 +1053,7 @@ async function main(): Promise<void> {
       return;
     }
     process.stdout.write(`${made.code}\n`);
-    process.stderr.write(`[hosted] reviewer account made for ${email}: sign in at /login with that email and this code (under "Have an invite code?"). The code expires ${new Date(made.expiresAt).toISOString()}; its memory fills with the sample at the first connection.\n`);
+    process.stderr.write(`[hosted] reviewer account made for ${email}: sign in at /login?invite=1 with that email and this code (under "Have an invite code?"). The code expires ${new Date(made.expiresAt).toISOString()}; its memory fills with the sample at the first connection.\n`);
     return;
   }
   if (command === "invite") {

@@ -31,11 +31,12 @@ import type { Accounts } from "./accounts.js";
 import { cimdFetch } from "./egress.js";
 import type { CimdFetch } from "./egress.js";
 import { QUOTA_CONTACT } from "./limits.js";
+import { foxHtml } from "./fox.js";
 import { OidcStore } from "./oauth-adapter.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
-import { RateLimit, clientIp, escapeHtml, page, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
+import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
 
 export const SCOPE = "memory";
 export const ACCESS_TTL_S = 60 * 60;
@@ -168,9 +169,39 @@ export const KNOWN_CLIENTS: Readonly<Record<string, string>> = {
   "https://chatgpt.com/oauth/client.json": "ChatGPT",
 };
 
+/**
+ * Gemini's web app (WARM2, 2026-12-03): it registers by DCR, so there is no CIMD URL to key it on. It is named
+ * "Gemini" only when it calls itself "Google" AND every place it returns to is Google's OAuth relay (GM1): one of
+ * the three relay hosts exactly, over https, under `/r/` (as every real registration seen has it). Not any
+ * *.googleusercontent.com: a Compute Engine VM's address is `<ip>.bc.googleusercontent.com` (review of #916).
+ * The name alone could be anyone's; codes for such a client only ever go to Google's relay. Otherwise it reads
+ * as `clientLabel` does, hosts first.
+ */
+export const GEMINI_RELAY_HOSTS: readonly string[] = ["oauth-redirect.googleusercontent.com", "oauth-redirect-sandbox.googleusercontent.com", "oauth-redirect-test.googleusercontent.com"];
+export function isGeminiRelay(clientId: string, redirectUris: readonly string[], clientName?: string): boolean {
+  if (/^https:\/\//i.test(clientId) || clientName?.trim() !== "Google" || redirectUris.length === 0) return false;
+  return redirectUris.every((u) => {
+    try {
+      const url = new URL(u);
+      return url.protocol === "https:" && url.port === "" && url.username === "" && GEMINI_RELAY_HOSTS.includes(url.hostname) && url.pathname.startsWith("/r/");
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Which AI a client is, when we know it for sure: by exact CIMD URL, or Gemini's relay (`isGeminiRelay`). */
+export function connectionKind(clientId: string, redirectUris: readonly string[], clientName?: string): "claude" | "chatgpt" | "gemini" | undefined {
+  if (clientId === "https://chatgpt.com/oauth/client.json") return "chatgpt";
+  if (Object.hasOwn(KNOWN_CLIENTS, clientId)) return "claude";
+  return isGeminiRelay(clientId, redirectUris, clientName) ? "gemini" : undefined;
+}
+
 /** A connection's name on the account page: a known client by its product name, else `clientLabel`. The Allow page keeps `clientLabel` (the host). */
 export function connectionName(clientId: string, redirectUris: readonly string[], clientName?: string): string {
-  return Object.hasOwn(KNOWN_CLIENTS, clientId) ? KNOWN_CLIENTS[clientId]! : clientLabel(clientId, redirectUris, clientName);
+  if (Object.hasOwn(KNOWN_CLIENTS, clientId)) return KNOWN_CLIENTS[clientId]!;
+  if (isGeminiRelay(clientId, redirectUris, clientName)) return "Gemini";
+  return clientLabel(clientId, redirectUris, clientName);
 }
 
 /**
@@ -381,11 +412,14 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     },
     fetch: opts.fetch ?? cimdFetch,
     renderError: async (ctx: KoaContextWithOIDC, out: { error: string; error_description?: string }) => {
-      ctx.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      // WARM1: the pages' own frame, look and CSP (web.ts), with a nonce of its own.
+      const nonce = randomBytes(16).toString("base64");
+      // No form on this page: it posts nowhere (review nit, 12-02).
+      ctx.set("Content-Security-Policy", pageCsp(nonce).replace("form-action 'self'", "form-action 'none'"));
       ctx.set("X-Frame-Options", "DENY");
       ctx.set("X-Content-Type-Options", "nosniff");
       ctx.type = "html";
-      ctx.body = `<!doctype html><meta charset="utf-8"><title>Sign-in problem · Counterparts</title><body style="font:16px system-ui;max-width:34rem;margin:3rem auto"><h1>That sign-in didn't work</h1><p>${escapeHtml(out.error)}${out.error_description === undefined ? "" : `: ${escapeHtml(out.error_description)}`}</p><p>Start connecting again from the app.</p></body>`;
+      ctx.body = pageHtml({ title: "Sign-in problem", nonce, body: oauthErrorBody(nonce, out) });
     },
   } as unknown as Configuration;
 
@@ -837,6 +871,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         out.push({
           id: g.id,
           client: client === undefined ? connectionName(g.clientId, []) : connectionName(client.clientId, client.redirectUris ?? [], client.clientName),
+          ...((k) => (k === undefined ? {} : { kind: k }))(client === undefined ? connectionKind(g.clientId, []) : connectionKind(client.clientId, client.redirectUris ?? [], client.clientName)),
           createdAt: g.createdAt,
           lastUsedAt: store.lastUsed(g.id),
           active: store.grantActive(g.id),
@@ -864,3 +899,40 @@ export function createOAuth(opts: OAuthOptions): OAuth {
 }
 
 export { resourceMetadataUrl };
+
+/**
+ * THE OAUTH ERROR PAGE IN WORDS (WARM2, 16; Mike 12-03): what the library's error means for the person, first,
+ * and what to do; the code itself second, small, with a Copy button (for support). The codes are the ones this
+ * server's authorization endpoint can answer with a page (oidc-provider's `renderError`, when it can't send the
+ * error back to the app); anything else gets the general line. One button: the setup steps.
+ */
+export const OAUTH_ERROR_WORDS: Readonly<Record<string, string>> = {
+  invalid_client: "Your AI's connection to Counterparts is out of date. Remove Counterparts from your AI and add it again.",
+  unauthorized_client: "Your AI's connection to Counterparts is out of date. Remove Counterparts from your AI and add it again.",
+  invalid_client_metadata: "Your AI couldn't register with Counterparts. Remove Counterparts from your AI and add it again.",
+  invalid_redirect_uri: "Your AI's connection to Counterparts is set up for a different address. Remove Counterparts from your AI and add it again.",
+  invalid_request: "That sign-in was incomplete or has expired. Start connecting again from your AI.",
+  invalid_scope: "Your AI asked for something Counterparts doesn't offer. Remove Counterparts from your AI and add it again.",
+  invalid_target: "Your AI asked for something Counterparts doesn't offer. Remove Counterparts from your AI and add it again.",
+  unsupported_response_type: "Your AI asked for something Counterparts doesn't offer. Remove Counterparts from your AI and add it again.",
+  unsupported_response_mode: "Your AI asked for something Counterparts doesn't offer. Remove Counterparts from your AI and add it again.",
+  access_denied: "The connection was cancelled. Start connecting again from your AI whenever you like.",
+  login_required: "Your sign-in expired. Start connecting again from your AI.",
+  interaction_required: "Your sign-in expired. Start connecting again from your AI.",
+  consent_required: "Your sign-in expired. Start connecting again from your AI.",
+  server_error: "Something went wrong on our side. Try again in a minute, from your AI.",
+  temporarily_unavailable: "Something went wrong on our side. Try again in a minute, from your AI.",
+};
+export const OAUTH_ERROR_UNKNOWN_WORDS = `Connecting your AI didn't work. Start connecting again from your AI. If it keeps happening, copy the error below and send it to ${QUOTA_CONTACT}.`;
+
+export function oauthErrorBody(nonce: string, out: { error: string; error_description?: string }): string {
+  const words = Object.prototype.hasOwnProperty.call(OAUTH_ERROR_WORDS, out.error) ? OAUTH_ERROR_WORDS[out.error]! : OAUTH_ERROR_UNKNOWN_WORDS;
+  const code = `${out.error}${out.error_description === undefined ? "" : `: ${out.error_description}`}`;
+  return `${foxHtml(nonce)}
+<h1>That connection didn't work</h1>
+<p>${escapeHtml(words)}</p>
+<p><a class="cp-button" href="/account#setup">See the setup steps</a></p>
+<p class="cp-err">Error: <span id="cp-err">${escapeHtml(code)}</span></p>
+<button type="button" class="cp-copy" data-copy="cp-err">Copy the error</button>
+<script nonce="${nonce}">${COPY_SCRIPT}</script>`;
+}

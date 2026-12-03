@@ -1004,3 +1004,59 @@ before EM1 deploys.
 - **One line, last**, after the signature in the text and the second footer line in HTML, both from one `Para` so
   EM1's "text and HTML say the same" still holds.
 
+
+## WARM1 (2026-12-02): one look, the fox in its sky, the notes
+
+- **One look for every page.** LP1's opt-in `WARM_STYLE` and `page({ warm })` are gone: `PAGE_STYLE` is the site's
+  Paper (app/_components/paper.css), light and dark by the browser, so the Allow page, the account page, the errors,
+  delete and unsubscribe match the sign-in pages. `pageHtml`/`pageCsp` let the OAuth library's `renderError` use the
+  same frame and CSP instead of its own bare page.
+- **The art stays drawn, not loaded.** The CSP is still `default-src 'none'`, so the site's skies (bg_morning,
+  bg_night) and the nap frames ride in fox.ts as run-length text like LP1's frames, composed per frame on one
+  232x120 canvas. The emails' dusk strip is solid bgcolor bands sampled from bg_dusk.png: no image, nothing fetched.
+- **The link landing knows a sign-up** (`peekLink().signUp`, the same fact `finishLink` acts on): "One more click",
+  "Finish signing up". Returning people keep "Sign in".
+- **Welcome and nudge are notes**: one link in the body (the account page, which asks which AI), the EM2 stop line
+  and headers unchanged.
+
+## WARM2 (2026-12-03): Mike's feedback on the warm app, "most people can't or won't read much"
+
+- **The standard.** Each page: one heading, one or two short lines, one primary button; reasons behind "Why?" or
+  "Details" folds (`pages.ts#why`); nothing said twice; every page answers "what do I do next?".
+- **Sign-up never closes.** No "full" page, no waiting-list line, no spots refusal in `requestLink`/`finishLink`.
+  The spots count and alert (80/95/100%, unchanged); the EC1 hourly email cap is now always on and is the one
+  brake. `/spots` keeps its window but no longer caps it at N, so `open` is always true: the site's Spots widget
+  will never show "Full". The invite field shows only at `/login?invite=1` (reviewers' instructions say so).
+- **3c/03b: the link goes on by itself, only where it was asked for.** `peekLink` already knew `sameBrowser` (the
+  `cp_browser` cookie's hash matches the link's request). Only then, and only when nobody else is signed in here,
+  the page adds `AUTO_CONTINUE_SCRIPT` under the page's nonce: it posts the page's own form (CSRF field, Origin
+  checked by the server as for a press). The CSP is unchanged. With no script, the button is there; with script,
+  it is hidden and comes back after 4 s if the post hasn't navigated. A scanner (no cookie) and another browser
+  get exactly the WARM1 page, no script. The GET still spends nothing; the POST spends it once.
+- **3a: the setup wizard.** Tabs for claude.ai / ChatGPT (plain anchors, `#setup`/`#chatgpt`, so the emails' links
+  still work); one step at a time with "Done, next" (`WIZARD_SCRIPT`); with no script every step shows. The
+  instructions to paste sit in a ~6-line scroll box with Copy. Settings, the beta note and Sign out are folded
+  under "Your account" (the beta note folded is a change from 11-25's "never folded": flagged to Mike).
+- **06: landing on the dashboard.** `landing()`: a sign-in whose `next` is the plain `/account` goes to
+  `/dashboard/` once an AI is connected; any other `next` (a section, an Allow page) is kept. `/` and `/login`
+  signed in do the same. The dashboard gets a `<meta name="counterparts-welcome">`: `connect` while nothing is
+  connected (every visit), `hello-claude`/`hello-chatgpt` once (the `cp_welcomed` cookie). The shared `app.js`
+  draws one line from fixed words. The account page is "Account settings" with a way back.
+- **Deletion copy (09/10/11/12)**, one line each with the time (`shortDeadline`, built from Intl parts because
+  bun's ICU writes "Fri, Dec 4 at 9:25 AM" where node writes a comma). The delete emails are unchanged.
+- **13: the sad fox** is the sidebar's (`hooks/sidebar/art/fox/sad.png`, `sad0.png`), re-encoded into `fox.ts`
+  with the existing palette; no new drawing.
+- **16: OAuth errors in words** (`OAUTH_ERROR_WORDS`), the raw code second with Copy, and a link to the setup.
+- **Emails shorter**; the welcome and nudge signed "Mike, Counterparts founder" (board #27); sender name unchanged.
+- **Gemini by its name** (coordinator, 12-03): the account page named Gemini's web app by its relay hosts.
+  `connectionName` now says "Gemini" when a DCR client calls itself "Google" and every redirect is https under
+  `googleusercontent.com` (Google's relay, so the codes only reach Google). A CIMD client keeps its host. The
+  dashboard's first visit for a Gemini-only person says "Open Gemini and say hi".
+- **Review of #916 (fix round).** Gemini is named only for the three relay hosts exactly, https, `/r/` paths (not any
+  `*.googleusercontent.com`: a Compute Engine VM is `<ip>.bc.googleusercontent.com`); the dashboard's welcome keys on
+  `ConnectionView.kind` (a known client), never the label. A used link opened or pressed by a browser already signed
+  in as that link's person goes on to `landing()` instead of the 400 (`Accounts#usedLinkPerson`; a preview or a
+  racing press spent it); the auto-press keeps its button hidden and brings it back on `pageshow` from the
+  back/forward cache, or after 15 s if the submit hangs. The invite fold shows, closed, on a sign-in whose `next` is an /oauth/ page (RUNBOOK §9's
+  reviewer). The empty-memory sentence is left out while a hello shows. The connected settings page has a closed
+  "Connect another AI" fold holding the steps, so the OAuth error's `/account#setup` lands somewhere.

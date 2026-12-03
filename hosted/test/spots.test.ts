@@ -4,17 +4,20 @@
  * an in-memory mailer, nothing touches the network. Every test makes its own
  * temp root (helpers.ts#tempRoot) and removes it.
  *
+ * WARM2 (Mike, 2026-12-03): sign-up never closes. The spots count (and drive the 80/95/100% alerts, AL1) but
+ * refuse nobody: with none left a new address still signs up with just its email.
+ *
  * What each test tells apart:
- *   - the production default (never set): a code-less address is refused, and an invite still works;
+ *   - the production default (never set, left 0): a code-less address signs up, no page says full;
  *   - spots left: a code-less address signs up with just its email, and the count drops at the click only;
- *   - the last spot raced: two links asked for while one is left, both clicked: one account;
- *   - full: the POST page is the same for an address with an account and one without (CONTRACT §12);
- *   - an invite at 0 signs up past the cap, and `left` never reads below zero;
+ *   - the last spot raced: two links asked for while one is left, both clicked: two accounts, left reads 0;
+ *   - at 0 left: the POST page is the same for an address with an account and one without (CONTRACT §12);
+ *   - an invite at 0 signs up too, and `left` never reads below zero;
  *   - an erased account frees its spot; a pending delete still holds it;
  *   - /spots: exactly `{left, open}`, CORS for counterparts.ai only, cached a few seconds;
  *   - `main.ts spots` / `spots set N` as a process.
- *   - EC1, the hourly email cap while open: emails stop at M for new addresses; the count
- *     survives a restart; nothing changes while closed; a member and a stranger over the cap
+ *   - EC1, the hourly email cap: emails stop at M for new addresses; the count survives a restart;
+ *     it applies at 0 left too (WARM2: it is the one brake); a member and a stranger over the cap
  *     see the same words, and both count alike; `spots emails M` sets and shows it.
  */
 import assert from "node:assert/strict";
@@ -27,7 +30,7 @@ import { scriptArgs } from "../../src/adapters/runtime.js";
 import { openDb } from "../../src/core/store/db.js";
 import { Accounts } from "../src/accounts.js";
 import { memoryMailer } from "../src/egress.js";
-import { SPOTS_CACHE_MS, WAITLIST_URL, accountPages } from "../src/pages.js";
+import { SPOTS_CACHE_MS, accountPages } from "../src/pages.js";
 import { createHostedServer } from "../src/server.js";
 import { Tenants } from "../src/tenants.js";
 import { listen, pressLink, tempRoot } from "./helpers.js";
@@ -140,44 +143,43 @@ const words = (html: string): string =>
     .trim();
 
 describe("the production default: spots never set", () => {
-  test("a code-less address gets no email and no account; /spots says closed; an invite still signs up", async () => {
+  test("WARM2: with left 0 a new address still signs up with just its email; /spots says open; no page says full", async () => {
     const r = await rig();
     assert.deepEqual(r.accounts.spots(), { total: 0, people: 0, left: 0 });
     const spots = await fetch(`${r.base}/spots`);
     assert.equal(spots.status, 200);
-    assert.deepEqual(await spots.json(), { left: 0, open: false });
+    assert.deepEqual(await spots.json(), { left: 100, open: true });
     const login = await (await new Browser(r.base).go("/login")).text();
-    assert.match(login, /Hosted is full for now/);
-    assert.ok(login.includes(`href="${WAITLIST_URL}"`));
-    assert.match(login, /Have an invite code\?/);
-    assert.doesNotMatch(login, /only the first time/);
-    // Sign-in leads; the full notice is for newcomers, after the form, and the code field stays folded.
-    assert.ok(login.indexOf("<form") < login.indexOf("Hosted is full for now"));
-    assert.match(login, /New to Counterparts\? Hosted is full for now/);
-    // Full: no beta line and no "New here?" sign-up invitation.
-    assert.doesNotMatch(login, /free hosted beta/);
-    assert.doesNotMatch(login, /New here\?/);
-    assert.doesNotMatch(login, /<details open/);
+    assert.doesNotMatch(login, /full|waiting list|waitlist/i);
+    // The invite field is not shown (WARM2); /login?invite=1 shows it, open (a reviewer's code, DIR1).
+    assert.doesNotMatch(login, /Have an invite code\?/);
+    assert.doesNotMatch(login, /name="invite"/);
+    const withField = await (await new Browser(r.base).go("/login?invite=1")).text();
+    assert.match(withField, /<details open><summary>Have an invite code\?/);
+    assert.match(withField, /name="invite"/);
 
     const stranger = await signUp(r, "stranger@example.com");
     assert.equal(stranger.asked.status, 200);
     assert.match(stranger.asked.body, /Check your email/);
-    assert.match(stranger.asked.body, /join the waiting list/);
-    // The page leads with its one recommendation (11-25), ahead of the sent words and the waiting-list line.
+    assert.doesNotMatch(stranger.asked.body, /full|waiting list/i);
+    // The page leads with its one recommendation (11-25), the sent words in the fold under the box (WARM2).
     const sent = stranger.asked.body;
-    const lead = sent.indexOf("<p>Click the link in the email.");
-    assert.ok(lead > sent.indexOf("<h1>Check your email</h1>") && lead < sent.indexOf("If that address has an account") && lead < sent.indexOf("join the waiting list"));
-    assert.equal(stranger.asked.link, null, "no email");
-    assert.equal(r.mail.sent.length, 0);
-    assert.equal(people(r), 0);
+    const lead = sent.indexOf("<p>Click the link in the email we sent you, or type its 6-digit code here.</p>");
+    assert.ok(lead > sent.indexOf("<h1>Check your email</h1>") && lead < sent.indexOf('<form method="post" action="/login/code">') && sent.indexOf('<form method="post" action="/login/code">') < sent.indexOf("If that address can sign in or sign up"));
+    assert.ok(stranger.asked.link !== null, "emailed");
+    assert.equal(r.mail.sent.at(-1)!.subject, "Finish signing up for Counterparts");
+    assert.ok(stranger.click !== null);
+    assert.equal(stranger.click.status, 303);
+    assert.equal(stranger.click.headers.get("location"), "/account");
+    assert.equal(people(r), 1);
+    assert.deepEqual(r.accounts.spots(), { total: 0, people: 1, left: 0 }, "left never reads below zero");
+    assert.equal(r.accounts.auditOf(personOf(r, stranger.browser)!).find((a) => a.action === "signup")?.detail, "spot");
 
     const { code } = r.accounts.createInvite({ note: "katie" });
     const katie = await signUp(r, "katie@example.com", code);
-    assert.ok(katie.click !== null);
-    assert.equal(katie.click.status, 303);
-    assert.equal(katie.click.headers.get("location"), "/account");
-    assert.equal(people(r), 1);
-    assert.deepEqual(r.accounts.spots(), { total: 0, people: 1, left: 0 }, "an invite past a cap of 0 leaves left at 0, never below");
+    assert.equal(katie.click?.status, 303);
+    assert.equal(people(r), 2);
+    assert.deepEqual(r.accounts.spots(), { total: 0, people: 2, left: 0 });
   });
 });
 
@@ -187,9 +189,8 @@ describe("spots left", () => {
     r.accounts.setSpots(2);
     assert.deepEqual(r.accounts.spots(), { total: 2, people: 0, left: 2 });
     const login = await (await new Browser(r.base).go("/login")).text();
-    assert.doesNotMatch(login, /Hosted is full/);
-    assert.match(login, /Your email is all it takes to sign up/);
-    assert.match(login, /This is the free hosted beta, for the AI you already use \(claude\.ai, ChatGPT…\)\./);
+    assert.doesNotMatch(login, /full/i);
+    assert.match(login, /Memory for the AI you already use\. Your email is all it takes\./);
 
     const me = new Browser(r.base);
     const asked = await askLink(r, me, "New@Example.com");
@@ -250,27 +251,21 @@ describe("spots left", () => {
     assert.deepEqual(r.accounts.spots(), { total: 1, people: 1, left: 0 });
   });
 
-  test("the last spot, raced: two links asked for while one is left, both clicked at once: one account, and the other is told it's full", async () => {
+  test("the last spot, raced: two links asked for while one is left, both clicked at once: two accounts (WARM2: nobody is told it's full)", async () => {
     const r = await rig();
     r.accounts.setSpots(1);
     const a = new Browser(r.base);
     const b = new Browser(r.base);
-    // Ask, ask, then click, click: the interleaving where a check at the ask alone would let both in.
     const askedA = await askLink(r, a, "a@example.com");
     const askedB = await askLink(r, b, "b@example.com");
     assert.ok(askedA.link !== null && askedB.link !== null, "both were sent a link while one spot was left");
     const [clickA, clickB] = await Promise.all([pressLink(a, askedA.link), pressLink(b, askedB.link)]);
-    const outcomes = [clickA, clickB].map((c) => c.status).sort();
-    assert.deepEqual(outcomes, [200, 303], "one signed in (303), one shown a page (200)");
-    const loser = clickA.status === 200 ? clickA : clickB;
-    const page = await loser.text();
-    assert.match(page, /Hosted is full for now/);
-    assert.ok(page.includes(`href="${WAITLIST_URL}"`));
-    assert.equal(people(r), 1);
-    assert.deepEqual(r.accounts.spots(), { total: 1, people: 1, left: 0 });
+    assert.deepEqual([clickA.status, clickB.status], [303, 303]);
+    assert.equal(people(r), 2);
+    assert.deepEqual(r.accounts.spots(), { total: 1, people: 2, left: 0 });
   });
 
-  test("the last spot across two connections to one database (the CLI's and the server's): the count and the insert are one transaction", () => {
+  test("the last spot across two connections to one database (the CLI's and the server's): both sign up, and the count reads 0, never below", () => {
     const path = join(tmp.root, "control", "accounts.sqlite");
     const one = new Accounts({ path });
     const two = new Accounts({ path });
@@ -282,12 +277,12 @@ describe("spots left", () => {
     const ux = one.useLink({ token: x.token, browser: "bx" });
     const uy = two.useLink({ token: y.token, browser: "by" });
     assert.equal(ux.ok, true);
-    assert.deepEqual(uy, { ok: false, reason: "full" });
-    assert.deepEqual(two.spots(), { total: 1, people: 1, left: 0 });
+    assert.equal(uy.ok, true, "WARM2: the second still signs up");
+    assert.deepEqual(two.spots(), { total: 1, people: 2, left: 0 });
   });
 });
 
-describe("full", () => {
+describe("no spots left (WARM2: still open)", () => {
   test("the POST page is word for word the same for an address with an account and one without (CONTRACT §12)", async () => {
     const r = await rig();
     r.accounts.setSpots(1);
@@ -296,14 +291,13 @@ describe("full", () => {
     const known = await askLink(r, new Browser(r.base), "member@example.com");
     const unknown = await askLink(r, new Browser(r.base), "newcomer@example.com");
     assert.ok(known.link !== null, "the member still gets a sign-in link");
-    assert.equal(unknown.link, null, "the newcomer gets none");
+    assert.ok(unknown.link !== null, "WARM2: the newcomer gets one too");
     assert.equal(known.status, unknown.status);
     assert.equal(words(known.body), words(unknown.body));
-    assert.match(unknown.body, /join the waiting list/);
-    assert.equal(people(r), 1);
+    assert.doesNotMatch(unknown.body, /full|waiting list/i);
   });
 
-  test("an invite signs up past the cap; lowering N removes nobody", async () => {
+  test("an invite signs up at 0 left too; lowering N removes nobody", async () => {
     const r = await rig();
     r.accounts.setSpots(1);
     assert.equal((await signUp(r, "first@example.com")).click?.status, 303);
@@ -346,7 +340,7 @@ describe("GET /spots", () => {
     assert.match(site.headers.get("cache-control") ?? "", /max-age=5\b/);
     const body = (await site.json()) as Record<string, unknown>;
     assert.deepEqual(Object.keys(body).sort(), ["left", "open"]);
-    assert.deepEqual(body, { left: 3, open: true });
+    assert.deepEqual(body, { left: 100, open: true }, "the window of 100, whatever N is (WARM2)");
     for (const other of ["https://evil.example", "https://www.counterparts.ai", "http://counterparts.ai", "null"]) {
       const res = await fetch(`${r.base}/spots`, { headers: { origin: other } });
       assert.equal(res.headers.get("access-control-allow-origin"), null, other);
@@ -356,14 +350,16 @@ describe("GET /spots", () => {
     assert.equal(none.headers.get("access-control-allow-origin"), null);
     await none.text();
 
-    // Cached: a change shows after SPOTS_CACHE_MS, not before.
-    r.accounts.setSpots(0);
-    assert.deepEqual(await (await fetch(`${r.base}/spots`)).json(), { left: 3, open: true });
+    // Cached: a change shows after SPOTS_CACHE_MS, not before. N no longer shapes the window (WARM2).
+    const db = openDb(r.path, { wal: true });
+    closers.push(() => db.close());
+    db.run("INSERT INTO people (id, created_at, state) VALUES (?, ?, 'active')", "cached-1", r.now());
+    assert.deepEqual(await (await fetch(`${r.base}/spots`)).json(), { left: 100, open: true });
     r.setNow(r.now() + SPOTS_CACHE_MS);
-    assert.deepEqual(await (await fetch(`${r.base}/spots`)).json(), { left: 0, open: false });
+    assert.deepEqual(await (await fetch(`${r.base}/spots`)).json(), { left: 99, open: true });
   });
 
-  test("the public window (Mike, 2026-11-17): `left` counts down within the next hundred, never past N; `open` and sign-up follow N", async () => {
+  test("the public window (Mike, 2026-11-17; WARM2 12-03): `left` counts down within the next hundred and refills; past N too; `open` always", async () => {
     const r = await rig();
     r.accounts.setSpots(500);
     // People made directly (500 sign-ups by link would take minutes); the spots count rows, however they came.
@@ -373,38 +369,28 @@ describe("GET /spots", () => {
     const grow = (to: number): void => {
       for (; made < to; made++) db.run("INSERT INTO people (id, created_at, state) VALUES (?, ?, 'active')", `window-${String(made)}`, r.now());
     };
-    for (const [n, left, open] of [
-      [11, 89, true],
-      [99, 1, true],
-      [100, 100, true],
-      [101, 99, true],
-      [499, 1, true],
-      [500, 0, false],
+    for (const [n, left] of [
+      [11, 89],
+      [99, 1],
+      [100, 100],
+      [101, 99],
+      [499, 1],
+      [500, 100],
+      [512, 88],
     ] as const) {
       grow(n);
       r.setNow(r.now() + SPOTS_CACHE_MS);
-      assert.deepEqual(await (await fetch(`${r.base}/spots`)).json(), { left, open }, `${String(n)} people`);
-      // The hard limit is untouched: N − people.
-      assert.equal(r.accounts.spots().left, 500 - n);
+      assert.deepEqual(await (await fetch(`${r.base}/spots`)).json(), { left, open: true }, `${String(n)} people`);
+      // The hard count is untouched: max(0, N − people).
+      assert.equal(r.accounts.spots().left, Math.max(0, 500 - n));
     }
-    // At 99, the window showed 1 left while 401 were really open: sign-up follows N, not the window.
-    db.run("DELETE FROM people WHERE id IN ('window-499', 'window-498')");
-    made = 498;
-    r.setNow(r.now() + SPOTS_CACHE_MS);
-    assert.deepEqual(await (await fetch(`${r.base}/spots`)).json(), { left: 2, open: true });
-    assert.equal((await signUp(r, "past-the-window@example.com")).click?.status, 303);
-    assert.equal(people(r), 499);
-    // A small N is its own window: never more than N.
-    r.accounts.setSpots(510);
-    r.setNow(r.now() + SPOTS_CACHE_MS);
-    assert.deepEqual(await (await fetch(`${r.base}/spots`)).json(), { left: 1, open: true });
-    r.accounts.setSpots(550);
-    r.setNow(r.now() + SPOTS_CACHE_MS);
-    assert.deepEqual(await (await fetch(`${r.base}/spots`)).json(), { left: 1, open: true }, "499 people: the window is 500");
+    // Past N, sign-up stays open.
+    assert.equal((await signUp(r, "past-n@example.com")).click?.status, 303);
+    assert.equal(people(r), 513);
   });
 });
 
-describe("EC1: the hourly email cap while spots are open", () => {
+describe("EC1: the hourly email cap", () => {
   // At 12:10, so the hour's bucket is plain; rollovers move the clock an hour.
   const T = Date.UTC(2026, 10, 10, 12, 10);
 
@@ -481,27 +467,27 @@ describe("EC1: the hourly email cap while spots are open", () => {
     assert.match(over.body, /Lots of people are signing up/);
   });
 
-  test("closed: nothing changes and nothing counts; members and invites still get their emails past M", async () => {
+  test("at 0 left the cap still applies (WARM2: the one brake); members and invites still get their emails past M", async () => {
     const r = await rig(T);
     r.accounts.setSpots(1);
-    r.accounts.setEmailsPerHour(1);
+    r.accounts.setEmailsPerHour(2);
     assert.equal((await signUp(r, "member@example.com")).click?.status, 303);
-    assert.equal(r.accounts.spots().left, 0, "closed now");
-    const counted = r.accounts.emailCap().thisHour;
-    assert.equal(counted, 1);
+    assert.equal(r.accounts.spots().left, 0);
     const before = r.mail.sent.length;
+    const first = await askLink(r, new Browser(r.base), "first@example.com");
+    assert.ok(first.link !== null, "a new address signs up at 0 left, under the cap");
+    assert.ok(r.accounts.emailCap().reached);
     const member = await askLink(r, new Browser(r.base), "member@example.com");
-    assert.ok(member.link !== null, "a member signs in");
+    assert.ok(member.link !== null, "a member signs in past the cap");
     const { code } = r.accounts.createInvite({ note: "invited" });
     const invited = await askLink(r, new Browser(r.base), "invited@example.com", code);
-    assert.ok(invited.link !== null, "an invite signs up");
+    assert.ok(invited.link !== null, "an invite signs up past the cap");
     const stranger = await askLink(r, new Browser(r.base), "stranger@example.com");
-    assert.equal(stranger.link, null, "a code-less address gets nothing while closed, as before EC1");
-    assert.equal(r.mail.sent.length, before + 2);
-    assert.equal(r.accounts.emailCap().thisHour, counted, "nothing counted while closed");
+    assert.equal(stranger.link, null, "a code-less address over the cap waits for the next hour");
+    assert.equal(r.mail.sent.length, before + 3);
     for (const body of [member.body, invited.body, stranger.body]) {
-      assert.doesNotMatch(body, /Lots of people/);
-      assert.match(body, /join the waiting list/);
+      assert.match(body, /Lots of people/);
+      assert.doesNotMatch(body, /full|waiting list/i);
     }
   });
 
@@ -558,12 +544,12 @@ describe("main.ts spots", () => {
   test("shows 0 when never set; `set N` stores it in control; a bad N is refused and changes nothing", () => {
     const shown = run();
     assert.equal(shown.status, 0, String(shown.stderr));
-    assert.match(String(shown.stdout), /^spots: 0 \(accounts in all\)\npeople: 0 .*\nleft: 0 \(closed/);
+    assert.match(String(shown.stdout), /^spots: 0 \(accounts in all\)\npeople: 0 .*\nleft: 0 \(sign-up stays open/);
     const set = run("set", "10");
     assert.equal(set.status, 0, String(set.stderr));
-    assert.match(String(set.stdout), /^spots: 10 .*\npeople: 0 .*\nleft: 10 \(open/);
+    assert.match(String(set.stdout), /^spots: 10 .*\npeople: 0 .*\nleft: 10 \(sign-up stays open/);
     // Both: the hard left, and what the public /spots shows (Mike, 2026-11-17).
-    assert.match(String(run("set", "500").stdout), /\nleft: 500 \(open[^\n]*\); \/spots shows 100 left of a public window of 100 \(windows of 100\)\n/);
+    assert.match(String(run("set", "500").stdout), /\nleft: 500 \(sign-up stays open[^\n]*\); \/spots shows 100 left of a public window of 100 \(windows of 100\)\n/);
     assert.equal(run("set", "10").status, 0);
     for (const bad of [["set"], ["set", "-1"], ["set", "1.5"], ["set", "ten"], ["set", "100001"], ["10"], ["set", "3", "4"]]) {
       const out = run(...bad);
@@ -581,11 +567,11 @@ describe("main.ts spots", () => {
   test("EC1: shows the email cap (100 when never set); `emails M` stores it in control and leaves N alone; a bad M is refused", () => {
     const shown = run();
     assert.equal(shown.status, 0, String(shown.stderr));
-    assert.match(String(shown.stdout), /\nemails: 100 an hour while open \(0 this hour\)\n$/);
+    assert.match(String(shown.stdout), /\nemails: 100 an hour \(0 this hour\)\n$/);
     assert.equal(run("set", "10").status, 0);
     const set = run("emails", "25");
     assert.equal(set.status, 0, String(set.stderr));
-    assert.match(String(set.stdout), /^spots: 10 .*\npeople: 0 .*\nleft: 10 \(open.*\nemails: 25 an hour while open \(0 this hour\)\n$/);
+    assert.match(String(set.stdout), /^spots: 10 .*\npeople: 0 .*\nleft: 10 \(sign-up stays open.*\nemails: 25 an hour \(0 this hour\)\n$/);
     for (const bad of [["emails"], ["emails", "-1"], ["emails", "2.5"], ["emails", "lots"], ["emails", "100001"], ["emails", "3", "4"], ["email", "3"]]) {
       const out = run(...bad);
       assert.equal(out.status, 1, bad.join(" "));

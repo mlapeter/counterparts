@@ -118,120 +118,135 @@ export function safeNext(raw: unknown): string {
 }
 
 /**
- * THE ONE STYLESHEET (gate S, 2026-11-06): counterparts.ai's look, inline under
- * the nonce. Light is the site's light face (the guides' and /check-your-email's
- * cream, ink and teal trace, features/guides/styles/guide.css); dark, when the
- * browser asks for it, is the home's (features/home-v2/styles/home-v2.css: the
- * navy-black ground and the cyan). The site sets its faces per route and has no
- * `prefers-color-scheme`; the pages follow the browser instead.
- * System fonts stand in for the site's web fonts (Newsreader / Fraunces /
- * JetBrains Mono), since the CSP loads nothing. No url(), no @import: with
- * `default-src 'none'` neither could load anyway.
- * Buttons take their weight from the markup they already have: Allow and the
- * sign-in button are primary, the delete buttons are red, the rest are quiet
- * (pinned against the real pages in test/delete.test.ts). --field, the input
- * and button border, holds 3:1 against what it sits on (WCAG 1.4.11); --line,
- * the card and divider lines, is decoration and stays faint.
+ * THE ONE STYLESHEET (WARM1, 2026-12-02; before it gate S, 2026-11-06, and LP1's warm sign-in look): every
+ * page in counterparts.ai's Paper look (counterparts-site app/_components/paper.css, site main 2f15f1c), inline
+ * under the nonce. Light is the journal's Paper; dark, when the browser asks for it, is its lamplit espresso.
+ * The tokens are the site's, by the names the pages' rules already used: --bg the page, --panel the card,
+ * --ink, --ink-2 (the site's soft), --line (its rule), --accent (fills: white on it is 4.9:1), --link (its
+ * accent-text, for small orange text: 5.5:1 light), --accent-ink (on-accent), --code, --tint. Paper has no
+ * danger or field colour, so these two are ours: --danger holds 7:1 and more on the card in both schemes, and
+ * --field, the input and secondary-button border, holds 3:1 against the card (WCAG 1.4.11). Type: the system
+ * sans (the site's own stack; the CSP loads no font), headings 800 and tight; mono only for code. Shapes:
+ * cards 22px, buttons pills, the primary solid accent and the rest outlined.
+ * Buttons take their weight from the markup they already have: Allow, the sign-in buttons, keep and the
+ * dashboard link are primary, the delete buttons are red, the rest are quiet (pinned against the real pages
+ * in test/delete.test.ts). No url(), no @import: with `default-src 'none'` neither could load anyway. The fox
+ * and its sky are drawn on a canvas (fox.ts): `.cp-fox` the plain fox at 2 px per art pixel, `.cp-scene` the
+ * fox in its sky, as wide as the card.
  */
 export const PAGE_STYLE = [
-  ":root{color-scheme:light dark;--bg:#faf8f3;--panel:#fffefa;--soft:#f3f0e8;--line:#e3dfd3;--field:#8a8373;--ink:#1a1915;--ink-2:#5f5b51;--accent:#16708c;--accent-ink:#ffffff;--accent-glow:none;--danger:#a3301e;--mark-glow:none;--ground:#faf8f3;--head:#1a1915;",
-  "--serif:\"Iowan Old Style\",\"Palatino Linotype\",Palatino,Georgia,serif;--mono:ui-monospace,\"SF Mono\",Menlo,Consolas,\"Liberation Mono\",monospace;--sans:ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif}",
-  "@media (prefers-color-scheme:dark){:root{--bg:#04070c;--panel:#0a0f17;--soft:#070b11;--line:rgba(0,229,255,.14);--field:#2f7d8a;--ink:#c5cdd8;--ink-2:#8a95a3;--accent:#00e5ff;--accent-ink:#03121a;--accent-glow:0 0 24px rgba(0,229,255,.3);--danger:#ff7a6e;--mark-glow:0 0 20px rgba(0,229,255,.4),0 0 45px rgba(0,229,255,.12);--ground:radial-gradient(1200px 800px at 70% 0%,#0a1220 0%,#04070c 62%) #04070c;--head:#e8eef5}}",
+  ":root{color-scheme:light dark;--bg:#f7f5f0;--panel:#ffffff;--ink:#1d1b18;--ink-2:#625c53;--line:#e4dfd5;--field:#8c8579;--accent:#c4491b;--link:#b03f15;--accent-ink:#ffffff;--code:#efebe3;--tint:#f1ebe0;--danger:#a8261b;",
+  "--sans:-apple-system,BlinkMacSystemFont,\"SF Pro Text\",\"Segoe UI\",Inter,system-ui,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}",
+  "@media (prefers-color-scheme:dark){:root{--bg:#211813;--panel:#2c211b;--ink:#f2ede4;--ink-2:#b8aa9a;--line:#3b2e26;--field:#8f7f70;--accent:#ff7a3d;--link:#ff9a66;--accent-ink:#211813;--code:#1a120e;--tint:#281d17;--danger:#ff8f80}}",
   "*,*::before,*::after{box-sizing:border-box}",
   "html{background:var(--bg);-webkit-text-size-adjust:100%}",
-  "body{margin:0;min-height:100vh;background:var(--ground);color:var(--ink);font:17px/1.6 var(--serif);-webkit-font-smoothing:antialiased;overflow-wrap:break-word}",
-  ".cp-top{display:flex;align-items:center;padding:14px clamp(16px,4vw,40px);border-bottom:1px solid var(--line)}",
-  ".cp-mark{font:700 14px/1 var(--sans);letter-spacing:.32em;text-transform:uppercase;color:var(--accent);text-shadow:var(--mark-glow)}",
-  ".cp-main{width:min(34rem,100% - 32px);margin:clamp(24px,6vw,56px) auto;padding:clamp(20px,5vw,32px);background:var(--panel);border:1px solid var(--line);border-radius:8px}",
-  "h1,h2{font-family:var(--serif);font-weight:600;line-height:1.2;letter-spacing:-.015em;color:var(--head);text-wrap:balance}",
-  "h1{font-size:clamp(1.55rem,5vw,1.95rem);margin:0 0 1rem}",
-  "h2{font-size:1.15rem;margin:1.75rem 0 .6rem;padding-top:1.5rem;border-top:1px solid var(--line)}",
+  "body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);-webkit-font-smoothing:antialiased;overflow-wrap:break-word}",
+  ".cp-top{display:flex;align-items:center;padding:20px clamp(16px,4vw,40px) 4px}",
+  ".cp-mark{font:800 18px/1 var(--sans);letter-spacing:-.02em;color:var(--ink)}",
+  ".cp-main{width:min(34rem,100% - 32px);margin:clamp(12px,4vw,36px) auto 48px;padding:clamp(20px,5vw,32px);background:var(--panel);border:1px solid var(--line);border-radius:22px}",
+  "h1,h2,h3{font-family:var(--sans);color:var(--ink);text-wrap:balance}",
+  "h1{font-size:clamp(1.6rem,5.5vw,2rem);font-weight:800;line-height:1.15;letter-spacing:-.03em;margin:0 0 .85rem}",
+  "h2{font-size:1.2rem;font-weight:800;line-height:1.25;letter-spacing:-.02em;margin:1.75rem 0 .6rem;padding-top:1.5rem;border-top:1px solid var(--line)}",
+  "h3{font-size:1rem;font-weight:700;letter-spacing:-.01em;margin:1.25rem 0 .4rem}",
   "p{margin:0 0 1rem;text-wrap:pretty}",
-  "strong{font-weight:600}",
-  "a{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}",
+  "strong{font-weight:700}",
+  "a{color:var(--link);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}",
   "a:hover{text-decoration-thickness:2px}",
   ".muted{color:var(--ink-2);font-size:.92em}",
-  "code{font:.82em var(--mono);background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:.08em .35em;overflow-wrap:anywhere}",
+  "code{font:.85em var(--mono);background:var(--code);border-radius:6px;padding:.1em .4em;overflow-wrap:anywhere}",
   "ul{list-style:none;margin:0 0 1rem;padding:0}",
   "li{padding:.5rem 0}li+li{border-top:1px solid var(--line);padding-top:.75rem}li form{margin:.5rem 0 0}",
   "button+p{margin-top:.6rem}",
   "form{margin:0 0 1rem}form>br,label>br{display:none}",
-  "label{display:block;margin:0 0 1rem;font:500 13px/1.4 var(--mono);color:var(--ink-2)}",
-  "label .muted{font-size:1em}",
-  "details{margin:0 0 1rem}summary{cursor:pointer;font:500 13px/1.4 var(--mono);color:var(--ink-2)}details label{margin:.6rem 0 0}",
-  "input[type=email],input[type=text]{display:block;width:100%;min-height:44px;margin-top:.4rem;padding:0 14px;font:15px var(--mono);color:var(--ink);background:var(--soft);border:1px solid var(--field);border-radius:4px}",
+  "label{display:block;margin:0 0 1rem;font:600 14px/1.4 var(--sans);color:var(--ink)}",
+  "label .muted{font-weight:400;font-size:1em;color:var(--ink-2)}",
+  "details{margin:0 0 1rem}summary{cursor:pointer;font:500 14px/1.4 var(--sans);color:var(--ink-2)}details label{margin:.6rem 0 0}",
+  "input[type=email],input[type=text]{display:block;width:100%;min-height:46px;margin-top:.4rem;padding:0 16px;font:16px var(--sans);color:var(--ink);background:var(--bg);border:1px solid var(--field);border-radius:12px}",
   "input[type=email]:hover,input[type=text]:hover{border-color:var(--accent)}",
-  "input[type=email]:focus,input[type=text]:focus{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:1px}",
-  "button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin:.25rem .5rem .25rem 0;padding:0 18px;font:600 13px/1.2 var(--mono);color:var(--ink);background:transparent;border:1px solid var(--field);border-radius:4px;cursor:pointer;text-align:center}",
-  "button:hover{border-color:var(--accent);color:var(--accent)}",
+  "input[type=email]:focus,input[type=text]:focus{border-color:var(--accent);outline:3px solid var(--accent);outline-offset:1px}",
+  "button{display:inline-flex;align-items:center;justify-content:center;min-height:46px;margin:.25rem .5rem .25rem 0;padding:0 22px;font:700 15px/1.2 var(--sans);color:var(--ink);background:transparent;border:1px solid var(--field);border-radius:999px;cursor:pointer;text-align:center}",
+  "button:hover{border-color:var(--accent);color:var(--link)}",
   "button:active{transform:scale(.98)}",
-  "button[value=allow],form[action=\"/login\"] button,form[action=\"/login/link\"] button,form[action=\"/login/code\"] button,form[action=\"/account/keep\"] button{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:var(--accent-glow)}",
+  "button[value=allow],form[action=\"/login\"] button,form[action=\"/login/link\"] button,form[action=\"/login/code\"] button,form[action=\"/account/keep\"] button{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}",
   "button[value=allow]:hover,form[action=\"/login\"] button:hover,form[action=\"/login/link\"] button:hover,form[action=\"/login/code\"] button:hover,form[action=\"/account/keep\"] button:hover{color:var(--accent-ink);filter:brightness(1.08)}",
+  // The sign-in pages' one button fills the card's width (LP1).
+  "form[action=\"/login\"] button,form[action=\"/login/link\"] button,form[action=\"/login/code\"] button{width:100%;margin:.5rem 0 0}",
   "form[action=\"/account/delete\"] button{color:var(--danger);border-color:var(--danger)}",
   "form[action=\"/account/delete\"] button:hover{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}",
-  "h3{font-family:var(--serif);font-size:1rem;font-weight:600;margin:1.25rem 0 .4rem;color:var(--head)}",
   // SU3: the account page's "Your account" fold reads as a section, its label in the headings' face and size.
-  "#your-account{margin:1.75rem 0 1rem;padding-top:1.5rem;border-top:1px solid var(--line)}#your-account>summary{font:600 1.15rem/1.2 var(--serif);letter-spacing:-.015em;color:var(--head)}",
+  "#your-account{margin:1.75rem 0 1rem;padding-top:1.5rem;border-top:1px solid var(--line)}#your-account>summary{font:800 1.2rem/1.25 var(--sans);letter-spacing:-.02em;color:var(--ink)}",
+  // WARM2 review of #916: the connected settings page's "Connect another AI" fold (the OAuth error's /account#setup lands in it).
+  "#connect-another{margin:1.25rem 0}#connect-another>summary{font:700 1rem/1.4 var(--sans);color:var(--ink)}",
   // The account page's setup steps (11-25): a box of text to paste, its Copy button under it, a label for screen readers.
-  ".cp-paste{margin:0 0 .25rem;padding:10px 12px;font:13px/1.5 var(--mono);color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}",
+  ".cp-paste{margin:0 0 .25rem;padding:12px 14px;font:13px/1.5 var(--mono);color:var(--ink);background:var(--code);border:1px solid var(--line);border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}",
   // The account page's head (11-25): who's signed in beside Sign out, and the dashboard as a primary button-styled link.
   ".cp-who{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 1rem;margin:0 0 1rem}.cp-who p,.cp-who form{margin:0}",
-  "a.cp-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;font:600 13px/1.2 var(--mono);text-decoration:none;border:1px solid var(--accent);border-radius:4px;background:var(--accent);color:var(--accent-ink);box-shadow:var(--accent-glow)}",
+  "a.cp-button{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 22px;font:700 15px/1.2 var(--sans);text-decoration:none;border:1px solid var(--accent);border-radius:999px;background:var(--accent);color:var(--accent-ink)}",
   "a.cp-button:hover{text-decoration:none;color:var(--accent-ink);filter:brightness(1.08)}",
   ".cp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}",
-  ":focus-visible{outline:2px solid var(--accent);outline-offset:3px}",
+  // The sign-up page's head (LP1; WARM2 dropped the eyebrow): the heading and one line, centred under the scene.
+  ".cp-hero{text-align:center;margin:0 0 1.25rem}.cp-hero h1{margin:0 0 .4rem}.cp-hero p{margin:0}",
+    ".cp-fox{display:block;width:152px;height:162px;margin:-4px auto 14px;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
+  ".cp-scene{display:block;cursor:pointer;width:100%;height:auto;aspect-ratio:232/120;margin:0 0 1.25rem;border-radius:16px;background:var(--tint);image-rendering:pixelated;image-rendering:crisp-edges;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
+  // WARM2 (2026-12-03, Mike: "most people can't or won't read much"): `hidden` always wins (buttons are inline-flex).
+  "[hidden]{display:none!important}",
+  // A "Why?" / "Details" fold: the reasons and edge cases, closed, small, under what they explain.
+  ".cp-why{margin:.25rem 0 1rem}.cp-why>summary{display:inline-flex;align-items:center;gap:.35rem;font:600 13px/1.4 var(--sans);color:var(--ink-2);list-style:none}.cp-why>summary::-webkit-details-marker{display:none}",
+  ".cp-why>summary::before{content:\"i\";display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;border:1px solid var(--field);border-radius:999px;font:700 11px/1 var(--sans)}",
+  ".cp-why[open]>summary{margin-bottom:.5rem}.cp-why p{font-size:.9em}",
+  // The way back to the dashboard, over the account page's heading.
+  ".cp-back{margin:0 0 .75rem;font-size:.92em}",
+  // A box to copy from with its Copy button on it (WARM2): the connector address, and the instructions as a short scroll.
+  ".cp-box{position:relative;margin:0 0 1rem}.cp-box .cp-paste{padding-right:92px;margin:0}",
+  ".cp-box .cp-copy{position:absolute;top:6px;right:6px;min-height:34px;margin:0;padding:0 14px;font-size:13px;background:var(--panel)}",
+  ".cp-scroll{max-height:calc(6 * 1.5 * 13px + 26px);overflow:auto;user-select:text}",
+  // The setup wizard (WARM2, 3a): with no script every step shows; with it, one at a time, a done step one line with a tick.
+  ".cp-tabs{display:flex;gap:.5rem;margin:0 0 1rem}.cp-tabs a{display:inline-flex;align-items:center;min-height:40px;padding:0 18px;border:1px solid var(--field);border-radius:999px;font:700 14px/1 var(--sans);color:var(--ink);text-decoration:none}",
+  ".cp-tabs a[aria-current=page]{background:var(--ink);border-color:var(--ink);color:var(--panel)}",
+  ".cp-tabbed .cp-wiz>h2{display:none}",
+  ".cp-steps{list-style:none;margin:0 0 1rem;padding:0}.cp-steps>li{padding:.6rem 0}",
+  ".cp-step-h{display:flex;align-items:center;gap:.6rem;margin:0 0 .6rem;font-size:1.05rem}",
+  ".cp-num{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.7rem;height:1.7rem;border-radius:999px;background:var(--tint);border:1px solid var(--line);font:800 13px/1 var(--sans)}",
+  ".cp-next{display:none}.cp-js .cp-next{display:inline-flex}",
+  ".cp-js .cp-step{display:none}.cp-js .cp-step.cp-on,.cp-js .cp-step.cp-done{display:block}",
+  ".cp-js .cp-done .cp-step-b{display:none}.cp-js .cp-done .cp-step-h{margin:0;color:var(--ink-2);cursor:pointer}",
+  ".cp-js .cp-done .cp-num{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-size:0}.cp-js .cp-done .cp-num::before{content:\"\\2713\";font-size:13px}",
+  // The OAuth error's code, small, under the human words.
+  ".cp-err{font:12px/1.5 var(--mono);color:var(--ink-2);overflow-wrap:anywhere}",
+  ":focus-visible{outline:3px solid var(--accent);outline-offset:3px}",
   "button:focus-visible{outline-offset:2px}",
   "@media (prefers-reduced-motion:reduce){button:active{transform:none}}",
 ].join("");
 
 /**
- * THE WARM LOOK (LP1, Mike 2026-11-10): the sign-in pages (/login, check your
- * email, the emailed link's landing and error pages) in counterparts.ai/claude-ai/'s
- * look (counterparts-site features/claude-ai/claude-ai.css): the desk and the
- * device card, light and dark by the browser, the orange link and key, rounded
- * corners, one sans face. Opt-in (`page({ warm: true })`) and appended after
- * PAGE_STYLE, under a class on <body>: it only re-points PAGE_STYLE's tokens
- * and reshapes, so the selectors that give buttons their weight stay PAGE_STYLE's
- * (test/delete.test.ts), and every other page keeps #762's look. System faces
- * stand in for the site's Inter Tight / JetBrains Mono (its own fallback is
- * system-ui), since the CSP loads nothing. --field holds 3:1 against the
- * fields, as in PAGE_STYLE. `.cp-fox` sizes the fox's canvas (fox.ts).
+ * The Copy buttons' few lines (11-25; shared by the account page and the OAuth error page since WARM2): the
+ * clipboard is written in the click, from the box's own text; the button says so for two seconds, then its own word.
  */
-export const WARM_STYLE = [
-  ".cp-warm{--bg:#e9e6df;--ground:#e9e6df;--panel:#f7f5f0;--soft:#ffffff;--line:#d6d2c8;--field:#8c8579;--ink:#1a1a1a;--ink-2:#57534e;--head:#1a1a1a;--accent:#b8410e;--accent-ink:#ffffff;--accent-glow:none;--mark-glow:none;--focus:#ff6b1a;--shadow:0 1px 0 #fff inset,0 18px 40px rgba(60,50,30,.12);--serif:var(--sans);font-size:16px;line-height:1.5}",
-  "@media (prefers-color-scheme:dark){.cp-warm{--bg:#121212;--ground:#121212;--panel:#1f1f1e;--soft:#161615;--line:#33322f;--field:#6e6960;--ink:#eeebe4;--ink-2:#a8a29e;--head:#eeebe4;--accent:#ff6b1a;--accent-ink:#121212;--shadow:0 1px 0 rgba(255,255,255,.04) inset,0 18px 40px rgba(0,0,0,.5)}}",
-  "html:has(.cp-warm){background:#e9e6df}@media (prefers-color-scheme:dark){html:has(.cp-warm){background:#121212}}",
-  ".cp-warm .cp-top{border-bottom:0;padding-top:20px}",
-  ".cp-warm .cp-mark{letter-spacing:.28em}",
-  ".cp-warm .cp-main{width:min(30rem,100% - 32px);margin:clamp(8px,4vw,40px) auto 48px;padding:28px;border-radius:28px;box-shadow:var(--shadow)}",
-  "@media (max-width:480px){.cp-warm .cp-main{padding:20px;border-radius:22px}}",
-  ".cp-warm h1{font-size:clamp(1.6rem,6vw,1.9rem);font-weight:700;letter-spacing:-.01em;line-height:1.15;margin:0 0 .75rem}",
-  ".cp-warm .muted{font-size:.9em}",
-  ".cp-warm label,.cp-warm summary{font:600 14px/1.4 var(--sans);color:var(--ink)}",
-  ".cp-warm label .muted{font-weight:400;color:var(--ink-2)}",
-  ".cp-warm summary{font-weight:500;color:var(--ink-2)}",
-  ".cp-warm input[type=email],.cp-warm input[type=text]{min-height:46px;font:16px var(--sans);border-radius:12px}",
-  ".cp-warm button{min-height:46px;padding:0 20px;font:600 15px/1.2 var(--sans);border-radius:12px}",
-  ".cp-warm form[action=\"/login\"] button,.cp-warm form[action=\"/login/link\"] button,.cp-warm form[action=\"/login/code\"] button{width:100%;margin:.5rem 0 0}",
-  ".cp-warm :focus-visible,.cp-warm input:focus{outline:3px solid var(--focus);outline-offset:2px}",
-  ".cp-warm .cp-hero{text-align:center;margin:0 0 1.25rem}",
-  ".cp-warm .cp-hero h1{margin:0 0 .4rem}",
-  ".cp-warm .cp-hero p{margin:0}",
-  ".cp-warm .cp-hero .cp-eyebrow{font:500 13px/1.4 var(--mono);color:var(--ink-2);margin:0 0 .35rem}",
-  ".cp-fox{display:block;width:152px;height:162px;margin:-4px auto 14px;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
-].join("");
+export const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEach(function(b){var w=b.firstChild,o=w.nodeValue;b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy"));if(!t)return;var done=function(s){w.nodeValue=s;setTimeout(function(){w.nodeValue=o},2000)};try{navigator.clipboard.writeText(t.textContent).then(function(){done("Copied")},function(){done("Select it and copy")})}catch(e){done("Select it and copy")}})})`;
 
-/** The page frame. `nonce` gates the one inline style and any inline script; `warm` is the sign-in pages' look (WARM_STYLE); `head` is markup the caller built and escaped, put in `<head>` (the OAuth hand-back's meta refresh). */
-export function page(res: ServerResponse, status: number, opts: { title: string; body: string; nonce?: string; headers?: Record<string, string | string[]>; warm?: boolean; head?: string }): void {
+/** The pages' Content-Security-Policy: nothing loads; the one style and any script carry the nonce. */
+export function pageCsp(nonce: string): string {
+  return ["default-src 'none'", `style-src 'nonce-${nonce}'`, `script-src 'nonce-${nonce}'`, "form-action 'self'", "frame-ancestors 'none'", "base-uri 'none'"].join("; ");
+}
+
+/** A page's HTML. `head` is markup the caller built and escaped, put in `<head>` (the OAuth hand-back's meta refresh). */
+export function pageHtml(opts: { title: string; body: string; nonce: string; head?: string }): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(opts.title)} · Counterparts</title>${opts.head === undefined ? "" : `\n${opts.head}`}
+<style nonce="${opts.nonce}">${PAGE_STYLE}</style>
+</head><body>
+<header class="cp-top"><span class="cp-mark">Counterparts</span></header>
+<main class="cp-main">
+${opts.body}
+</main>
+</body></html>
+`;
+}
+
+/** The page frame. `nonce` gates the one inline style and any inline script. */
+export function page(res: ServerResponse, status: number, opts: { title: string; body: string; nonce?: string; headers?: Record<string, string | string[]>; head?: string }): void {
   const nonce = opts.nonce ?? randomBytes(16).toString("base64");
-  const csp = [
-    "default-src 'none'",
-    `style-src 'nonce-${nonce}'`,
-    `script-src 'nonce-${nonce}'`,
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-    "base-uri 'none'",
-  ].join("; ");
   res.writeHead(status, {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
@@ -241,20 +256,10 @@ export function page(res: ServerResponse, status: number, opts: { title: string;
     // still get no referrer.
     "Referrer-Policy": "same-origin",
     "X-Frame-Options": "DENY",
-    "Content-Security-Policy": csp,
+    "Content-Security-Policy": pageCsp(nonce),
     ...(opts.headers ?? {}),
   });
-  res.end(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(opts.title)} · Counterparts</title>${opts.head === undefined ? "" : `\n${opts.head}`}
-<style nonce="${nonce}">${PAGE_STYLE}${opts.warm === true ? WARM_STYLE : ""}</style>
-</head><body${opts.warm === true ? ' class="cp-warm"' : ""}>
-<header class="cp-top"><span class="cp-mark">Counterparts</span></header>
-<main class="cp-main">
-${opts.body}
-</main>
-</body></html>
-`);
+  res.end(pageHtml({ title: opts.title, body: opts.body, nonce, ...(opts.head === undefined ? {} : { head: opts.head }) }));
 }
 
 export function redirect(res: ServerResponse, location: string, headers: Record<string, string | string[]> = {}): void {

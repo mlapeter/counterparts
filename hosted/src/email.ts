@@ -1,31 +1,50 @@
 /**
- * THE HOSTED SERVER'S EMAILS AS HTML (OB1, 2026-12-01), in the look of the
- * list's and the AI Phone's own emails (counterparts-site `waitlist/lib/email-layout.ts`,
- * itself a copy of the phone's `lib/emails.ts`; copied again here because the
- * repos share nothing): the warm desk, the device card, the dark display with
- * amber type, one orange key, a small grey footer. Table layout, inline CSS, no
- * images, no web fonts fetched, light scheme. Every email keeps its plain text
- * beside this. Pure: it builds a string and sends nothing (egress stays in
+ * THE HOSTED SERVER'S EMAILS AS HTML (OB1, 2026-12-01; WARM1, 2026-12-02): in counterparts.ai's Paper look
+ * (counterparts-site app/_components/paper.css): the cream page, a white card with a soft rule, the ink and
+ * the fox orange, headings heavy and tight. Table layout, inline CSS, no images, no web fonts fetched, light
+ * scheme. Two shapes:
+ *   - the sign-in email: the dusk strip on top (the site's bg_dusk.png sky as solid colour bands, below), an
+ *     eyebrow and a heading, one orange pill button;
+ *   - a note (the welcome and the nudge, WARM1): words only, like a letter; links as their own addresses.
+ * WARM2 (2026-12-03): every email shorter; the sign-in email has the button and the code (the raw link stays in
+ * the plain text); the welcome and the nudge are signed by Mike (`SIGN`, board #27) while the sender's display
+ * name stays Counterparts.
+ * Every email keeps its plain text beside this. Pure: it builds a string and sends nothing (egress stays in
  * `egress.ts`). Everything put into HTML goes through `escapeHtml`.
  */
 import { escapeHtml as esc } from "./web.js";
 
+/** Paper's light tokens (the site's --p-*), as email clients need them: literal colours. */
 const C = {
-  desk: "#e9e6df",
-  card: "#f7f5f0",
-  edge: "#d6d2c8",
-  display: "#161616",
-  dim: "#8a8a8a",
-  amber: "#ffb224",
-  ink: "#1a1a1a",
-  grey: "#57534e",
-  key: "#ff6b1a",
-  keyEdge: "#b8410e",
-  link: "#b8410e",
+  page: "#f7f5f0",
+  card: "#ffffff",
+  rule: "#e4dfd5",
+  ink: "#1d1b18",
+  soft: "#625c53",
+  accent: "#c4491b",
+  onAccent: "#ffffff",
+  link: "#b03f15",
+  code: "#efebe3",
 };
-const SANS = "'Inter Tight', 'Helvetica Neue', Helvetica, Arial, sans-serif";
-const MONO = "'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'Courier New', monospace";
-const LCD = "VT323, 'Courier New', Courier, monospace";
+const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif";
+const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Courier New', monospace";
+
+/**
+ * THE DUSK STRIP (WARM1; the mockup's "dusk header strip"): the site's sky at dusk (public/sky/bg_dusk.png, site
+ * main 2f15f1c), read row by row and kept as its bands of colour, top to bottom, with each band's height in px.
+ * Solid cells with a bgcolor, so it shows in every client, needs no image fetch and has nothing to track. The
+ * fox isn't in it: a pixel fox would need an image, and the sign-in email stays light (it should keep landing in
+ * Primary). On the sign-in email only (distribution, 12-02).
+ */
+export const DUSK_BANDS: readonly (readonly [string, number])[] = [
+  ["#5f5490", 8],
+  ["#a8668f", 10],
+  ["#e88f7a", 9],
+  ["#f8c68a", 4],
+  ["#8a6f86", 3],
+  ["#2c4337", 3],
+  ["#5c7a52", 7],
+];
 
 /** A link, both parts escaped. */
 export function a(href: string, text: string, style = `color:${C.link}; text-decoration:underline;`): string {
@@ -34,7 +53,7 @@ export function a(href: string, text: string, style = `color:${C.link}; text-dec
 
 /** Something to read and type exactly, such as a code: as written, on its own line. */
 export function exact(text: string): string {
-  return `<div style="font-family:${MONO}; font-size:17px; line-height:24px; font-weight:bold; word-break:break-all; color:${C.ink}; background-color:${C.desk}; border:1px solid ${C.edge}; border-radius:8px; padding:10px 14px;">${esc(text)}</div>`;
+  return `<div style="font-family:${MONO}; font-size:17px; line-height:24px; font-weight:bold; word-break:break-all; color:${C.ink}; background-color:${C.code}; border-radius:10px; padding:10px 14px;">${esc(text)}</div>`;
 }
 
 /** A long link to copy when the button doesn't work: small, and broken anywhere so it never widens the card. */
@@ -42,19 +61,15 @@ export function rawLink(href: string): string {
   return a(href, href, `color:${C.link}; text-decoration:underline; word-break:break-all;`);
 }
 
-/** The display's big line, sized to fit the narrowest phone (about 260px inside the display) on one line when it can. */
-function titleSize(text: string): number {
-  const fit = (260 / (text.length + 1) - 2) / 0.6;
-  return Math.max(22, Math.min(44, Math.floor(fit)));
-}
-
 export interface Layout {
   /** Plain text, shown by mail apps beside the subject. */
   readonly preheader: string;
-  /** Plain text, the display's small top line. */
+  /** Plain text: the small line over the heading, and the HTML's <title>. */
   readonly label: string;
-  /** Plain text, the display's big line (shown upper case, with a cursor). */
-  readonly title: string;
+  /** Plain text, the heading. Left out of a note, which is words only. */
+  readonly title?: string;
+  /** The dusk strip on top of the card (the sign-in email). */
+  readonly strip?: boolean;
   /** HTML paragraphs, already escaped. */
   readonly body: readonly string[];
   readonly button?: { readonly text: string; readonly href: string };
@@ -66,23 +81,39 @@ export interface Layout {
   readonly footer: readonly string[];
 }
 
+function stripHtml(): string {
+  const last = DUSK_BANDS.length - 1;
+  const rows = DUSK_BANDS.map(([colour, h], i) => {
+    const corners = i === 0 ? " border-radius:14px 14px 0 0;" : i === last ? " border-radius:0 0 14px 14px;" : "";
+    return `<tr><td height="${String(h)}" bgcolor="${colour}" style="height:${String(h)}px; line-height:${String(h)}px; font-size:0; mso-line-height-rule:exactly; background-color:${colour};${corners}">&nbsp;</td></tr>`;
+  }).join("\n");
+  return `<tr><td style="padding:0 0 22px 0;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
+${rows}
+</table></td></tr>`;
+}
+
 export function layout(l: Layout): string {
-  const size = titleSize(l.title);
   const para = (html: string, first: boolean): string =>
-    `<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:${first ? 24 : 12}px 0 0 0; font-family:${SANS}; font-size:${first ? 17 : 16}px; line-height:${first ? 25 : 24}px; color:${C.ink};">${html}</td></tr>`;
+    `<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:${first ? 0 : 14}px 0 0 0; font-family:${SANS}; font-size:16px; line-height:25px; color:${C.ink};">${html}</td></tr>`;
+  const head =
+    l.title === undefined
+      ? ""
+      : `<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:0 0 4px 0; font-family:${SANS}; font-size:13px; line-height:18px; font-weight:bold; color:${C.link};">${esc(l.label)}</td></tr>
+<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:0 0 14px 0; font-family:${SANS}; font-size:26px; line-height:31px; font-weight:800; letter-spacing:-0.5px; color:${C.ink};">${esc(l.title)}</td></tr>`;
   const button = l.button
-    ? `<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:24px 0 0 0;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-<td align="center" bgcolor="${C.key}" style="background-color:${C.key}; border-radius:14px; border-bottom:4px solid ${C.keyEdge};">
-${a(l.button.href, l.button.text, `display:block; padding:16px 24px; font-family:${SANS}; font-size:17px; line-height:22px; font-weight:bold; color:${C.ink}; text-decoration:none; border-radius:14px;`)}
+    ? `<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:22px 0 0 0;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td align="center" bgcolor="${C.accent}" style="background-color:${C.accent}; border-radius:999px;">
+${a(l.button.href, l.button.text, `display:inline-block; padding:14px 28px; font-family:${SANS}; font-size:16px; line-height:20px; font-weight:bold; color:${C.onAccent}; text-decoration:none; border-radius:999px;`)}
 </td></tr></table></td></tr>`
     : "";
   const aside = l.aside
-    ? `<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:16px 0 0 0; font-family:${SANS}; font-size:14px; line-height:20px; color:${C.grey};">${l.aside}</td></tr>`
+    ? `<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:16px 0 0 0; font-family:${SANS}; font-size:14px; line-height:20px; color:${C.soft};">${l.aside}</td></tr>`
     : "";
   const after = (l.after ?? []).map((p) => para(p, false)).join("\n");
   const footer = l.footer
-    .map((html, i) => `<tr><td bgcolor="${C.desk}" style="background-color:${C.desk}; padding:${i ? 8 : 20}px 28px 0 28px; font-family:${SANS}; font-size:13px; line-height:19px; color:${C.grey};">${html}</td></tr>`)
+    .map((html, i) => `<tr><td bgcolor="${C.page}" style="background-color:${C.page}; padding:${i ? 8 : 18}px 28px 0 28px; font-family:${SANS}; font-size:13px; line-height:19px; color:${C.soft};">${html}</td></tr>`)
     .join("\n");
   return `<!doctype html>
 <html lang="en">
@@ -93,22 +124,24 @@ ${a(l.button.href, l.button.text, `display:block; padding:16px 24px; font-family
 <meta name="supported-color-schemes" content="light">
 <title>${esc(l.label)}</title>
 </head>
-<body bgcolor="${C.desk}" style="margin:0; padding:0; background-color:${C.desk}; -webkit-text-size-adjust:100%;">
-<div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:${C.desk};">${esc(l.preheader)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.desk}" style="background-color:${C.desk};">
-<tr><td align="center" bgcolor="${C.desk}" style="background-color:${C.desk}; padding:32px 12px;">
+<body bgcolor="${C.page}" style="margin:0; padding:0; background-color:${C.page}; -webkit-text-size-adjust:100%;">
+<div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:${C.page};">${esc(l.preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.page}" style="background-color:${C.page};">
+<tr><td align="center" bgcolor="${C.page}" style="background-color:${C.page}; padding:28px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:560px;">
-<tr><td bgcolor="${C.card}" style="background-color:${C.card}; border:1px solid ${C.edge}; border-radius:28px; padding:28px;">
+<tr><td bgcolor="${C.page}" style="background-color:${C.page}; padding:0 28px 14px 28px; font-family:${SANS}; font-size:17px; line-height:20px; font-weight:800; letter-spacing:-0.3px; color:${C.ink};">Counterparts</td></tr>
+<tr><td bgcolor="${C.card}" style="background-color:${C.card}; border:1px solid ${C.rule}; border-radius:22px; padding:${l.strip === true ? 14 : 28}px ${l.strip === true ? 14 : 28}px 28px ${l.strip === true ? 14 : 28}px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-<tr><td bgcolor="${C.card}" style="background-color:${C.card}; padding:0 0 16px 0; font-family:${MONO}; font-size:12px; line-height:16px; letter-spacing:1px; text-transform:uppercase; color:${C.grey};">Counterparts</td></tr>
-<tr><td bgcolor="${C.display}" style="background-color:${C.display}; border-radius:14px; padding:16px 22px;">
-<div style="font-family:${LCD}; font-size:16px; line-height:20px; letter-spacing:1px; color:${C.dim};">${esc(l.label.toUpperCase())}</div>
-<div style="font-family:${LCD}; font-size:${String(size)}px; line-height:${String(size + 4)}px; font-weight:bold; letter-spacing:2px; word-break:break-word; color:${C.amber};">${esc(l.title.toUpperCase())}_</div>
-</td></tr>
+${l.strip === true ? stripHtml() : ""}
+<tr><td style="padding:0 ${l.strip === true ? 14 : 0}px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+${head}
 ${l.body.map((p, i) => para(p, i === 0)).join("\n")}
 ${button}
 ${aside}
 ${after}
+</table>
+</td></tr>
 </table>
 </td></tr>
 ${footer}
@@ -120,45 +153,44 @@ ${footer}
 `;
 }
 
-/** The site's "Add the connector" step, exactly as the site seat gave it (NX1, 12-02): the sign-up email's next step. */
-export const CONNECT_URL = "https://counterparts.ai/claude-ai/#connect";
-/** What comes next (NX1): in a sign-up's email only, and not mid-connect (the caller's `nextStep`). */
-const NEXT_WORDS = "Next: connect Counterparts to your AI (claude.ai, ChatGPT...). Your setup steps are on your account page once you're in, and here:";
-
 /**
- * The sign-in (or sign-up) email: the same link, code and expiry as its plain
- * text, with the link as a button and again as a raw link to copy.
+ * The sign-in (or sign-up) email (WARM2, Mike 12-03: shorter, one link, no repeats): the link as the one button,
+ * then the code. The plain text says the same, with the link as its address. NX1's "Next: connect…" line and the
+ * raw-link fallback under the button went with WARM2 (the plain text part still carries the link as text).
  */
-export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string; readonly nextStep?: boolean }): { subject: string; text: string; html: string } {
+export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string }): { subject: string; text: string; html: string } {
   const { signUp, link, code, minutes } = opts;
-  const nextStep = opts.nextStep ?? false;
   const subject = signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link";
-  const text = `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it:\n\n${link}\n\nOr type this code on the page where you asked, in that same browser: ${code}\n\n${nextStep ? `${NEXT_WORDS} ${CONNECT_URL}\n\n` : ""}If you didn't ask, ignore this email: nobody can sign in without it. Don't give this code or link to anyone, a person or an AI.\n`;
+  const lead = `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes.`;
+  const codeLine = "Or type this code on the page where you asked, in that same browser:";
+  const foot = "Didn't ask? Ignore this email. Don't give this code or link to anyone, a person or an AI.";
+  const text = `${lead}\n\n${link}\n\n${codeLine} ${code}\n\n${foot}\n`;
   const html = layout({
-    preheader: `Your link works once, for ${minutes} minutes, on the device that opens it.`,
+    preheader: `Your link works once, for ${minutes} minutes.`,
     label: signUp ? "Sign up" : "Sign in",
     title: signUp ? "Finish signing up" : "Your sign-in link",
-    body: [esc(`Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it.`)],
+    strip: true,
+    body: [esc(lead)],
     button: { text: signUp ? "Finish signing up" : "Sign in to Counterparts", href: link },
-    aside: `${esc("If the button doesn't work, copy this link into your browser:")}<br>${rawLink(link)}`,
-    after: [esc("Or type this code on the page where you asked, in that same browser:"), exact(code), ...(nextStep ? [`${esc(NEXT_WORDS)} ${a(CONNECT_URL, CONNECT_URL)}`] : [])],
-    footer: [esc("If you didn't ask, ignore this email: nobody can sign in without it. Don't give this code or link to anyone, a person or an AI.")],
+    after: [esc(codeLine), exact(code)],
+    footer: [esc(foot)],
   });
   return { subject, text, html };
 }
 
-// ── A NEW ACCOUNT'S TWO EMAILS (EM1, Mike 2026-12-02) ────────────────────────
-// The words are the distribution seat's (`~/distribution/walks/2026-12-02/emails.md`, reviewed 12-02), with
-// the roadmap's notes: no plan claim for claude.ai; ChatGPT named as working on its free plan, on the web (the
-// 12-01 run); a ChatGPT line pointing at the account page's steps; "just reply", since replies go to
-// support@counterparts.ai (`SUPPORT_REPLY_TO`), which reaches a person; the nudge says "two days ago" (it goes
-// at 48 hours, `accounts.ts#NUDGE_AFTER_MS`). Step 2's words follow the account page's ("paste this address").
-// The steps are numbered 2 to 5 as on /account (step 1, the account, is done), so "four steps left".
+// ── A NEW ACCOUNT'S TWO EMAILS (EM1, Mike 2026-12-02; WARM1 the same day) ────
+// EM1's words were the distribution seat's (`~/distribution/walks/2026-12-02/emails.md`): the steps, numbered
+// as on /account. WARM1 (distribution, 12-02 19:51, and the warm walk's finding 4) makes each a short personal
+// note: mostly words, ONE link in the body (the account page, which asks which AI and holds each AI's steps),
+// no button, no tracking, sent as Counterparts. Neither leads with claude.ai: the account page asks which AI.
+// "Just reply": replies go to support@counterparts.ai (`SUPPORT_REPLY_TO`). The nudge still says "two days ago"
+// (it goes at 48 hours, `accounts.ts#NUDGE_AFTER_MS`) and "the only reminder". The EM2 stop line comes last in
+// both, in the text and the HTML's footer, with its headers (`onboarding.ts`), unchanged.
 // Both parts are built from ONE list of paragraphs, so the text and the HTML can't say different things.
 
 /** Where a reply to the welcome or the nudge goes (it forwards to a person): so they can say "just reply". */
 export const SUPPORT_REPLY_TO = "support@counterparts.ai";
-/** The site's support page the two emails link (and `CONNECT_URL`, the site's steps). */
+/** The site's support page (EM1's emails linked it; WARM1's notes keep to one link, the account page). */
 export const SUPPORT_URL = "https://counterparts.ai/support/";
 
 /** A paragraph: words and links, in order. A link is shown as its own address, in the text and the HTML alike. */
@@ -177,19 +209,20 @@ function unsubscribePara(url: string): Para {
   return ["Don't want these emails? Stop them: ", { link: url }];
 }
 
-function build(opts: { subject: string; preheader: string; label: string; title: string; body: readonly Para[]; sign: string; unsubscribe: string }): { subject: string; text: string; html: string } {
+/** A note (WARM1): the words, the sign-off as the last paragraph, and the stop line under the card. */
+function note(opts: { subject: string; preheader: string; label: string; body: readonly Para[]; sign: string; unsubscribe: string }): { subject: string; text: string; html: string } {
   const stop = unsubscribePara(opts.unsubscribe);
   const text = `${[...opts.body.map(paraText), opts.sign, paraText(stop)].join("\n\n")}\n`;
-  const html = layout({ preheader: opts.preheader, label: opts.label, title: opts.title, body: opts.body.map(paraHtml), footer: [esc(opts.sign), paraHtml(stop)] });
+  const html = layout({ preheader: opts.preheader, label: opts.label, body: [...opts.body.map(paraHtml), esc(opts.sign)], footer: [paraHtml(stop)] });
   return { subject: opts.subject, text, html };
 }
 
-const SIGN = "The makers of Counterparts";
+/** Board #27 (Mike, 12-03): the welcome and the reminder are signed by him. The sender's name stays Counterparts. */
+export const SIGN = "Mike, Counterparts founder";
 
-/** The account page's addresses, from the server's own origin (`https://app.counterparts.ai` in production). */
-function pagesOf(origin: string): { account: string; setup: string; chatgpt: string; mcp: string } {
-  const o = origin.replace(/\/+$/, "");
-  return { account: `${o}/account`, setup: `${o}/account#setup`, chatgpt: `${o}/account#chatgpt`, mcp: `${o}/mcp` };
+/** The account page, from the server's own origin (`https://app.counterparts.ai` in production). */
+function accountOf(origin: string): string {
+  return `${origin.replace(/\/+$/, "")}/account`;
 }
 
 /**
@@ -198,24 +231,15 @@ function pagesOf(origin: string): { account: string; setup: string; chatgpt: str
  * since the one reminder is the only other email.
  */
 export function welcomeMail(origin: string, unsubscribe: string): { subject: string; text: string; html: string } {
-  const u = pagesOf(origin);
-  return build({
-    subject: "Counterparts: four steps left, about five minutes",
-    preheader: "Connect it on claude.ai in about five minutes, once.",
-    label: "Welcome",
-    title: "Four steps left",
+  return note({
+    subject: "Welcome to Counterparts",
+    preheader: "One thing left: connect it to the AI you use.",
+    label: "Welcome to Counterparts",
     body: [
-      ["You have a Counterparts account. Claude can't use your memory until you connect it on claude.ai. It takes about five minutes, once."],
-      ["2. Open ", { link: "https://claude.ai/plugins" }, ', click Add at the top right and choose "Add custom connector". Name it exactly Counterparts, paste this address and finish adding it: ', { link: u.mcp }],
-      ["If it asks you to sign in, use this email address, then click Allow."],
-      ['3. Open the Counterparts connector you just added and go to its Permissions tab. Set every item in the list to "Always allow", except "Delete a memory", which stays on "Needs approval".'],
-      ["4. In Settings > Your Claude, paste our short note into Instructions. The note tells Claude to read its memory at the start of each chat. Copy it from your account page: ", { link: u.setup }],
-      ["5. Start a new chat and say hi. The first time, Claude suggests a short first meeting. That's how you know it worked."],
-      ["Steps 3 and 4 matter most. Skip either and Claude often won't read its memory."],
-      ["The same steps on counterparts.ai: ", { link: CONNECT_URL }],
-      ["Using ChatGPT? Start a message with @Counterparts to use it. Steps on your account page (it works on ChatGPT's free plan, on the web): ", { link: u.chatgpt }],
-      ["If something doesn't work, just reply to this email. The support page has the common problems: ", { link: SUPPORT_URL }],
-      ["Keep this email so you can find your account page again: ", { link: u.account }],
+      ["Hi,"],
+      ["Thanks for signing up for Counterparts. Your memory is ready; the one thing left is to connect it to the AI you use. Your account page walks you through it:"],
+      [{ link: accountOf(origin) }],
+      ["If anything gets stuck, just reply to this email."],
     ],
     sign: SIGN,
     unsubscribe,
@@ -224,24 +248,15 @@ export function welcomeMail(origin: string, unsubscribe: string): { subject: str
 
 /** The day-two nudge: once, 48 hours after sign-up, only while nothing has connected. With the person's stop link, as the welcome. */
 export function nudgeMail(origin: string, unsubscribe: string): { subject: string; text: string; html: string } {
-  const u = pagesOf(origin);
-  return build({
+  return note({
     subject: "Your Counterparts memory is still empty",
-    preheader: "Connecting takes about five minutes on claude.ai.",
-    label: "Still empty",
-    title: "Nothing connected yet",
+    preheader: "Nothing has connected to it yet.",
+    label: "Your Counterparts memory is still empty",
     body: [
-      ["You signed up for Counterparts two days ago, and nothing has connected to it yet, so Claude has no memory to read."],
-      ["Connecting takes about five minutes on claude.ai (step 1, your account, is done):"],
-      ["2. Open ", { link: "https://claude.ai/plugins" }, ', click Add, choose "Add custom connector", name it exactly Counterparts and paste this address: ', { link: u.mcp }],
-      ["Sign in with this email address if it asks, then click Allow."],
-      ['3. On the connector\'s Permissions tab, set every item to "Always allow", except "Delete a memory", which stays on "Needs approval".'],
-      ["4. Copy the note from your account page and paste it into Settings > Your Claude > Instructions: ", { link: u.setup }],
-      ["5. Start a new chat and say hi. Claude suggests a short first meeting."],
-      ["Steps 3 and 4 matter most. Skip either and Claude often won't read its memory."],
-      ["Using ChatGPT? Start a message with @Counterparts to use it. Steps on your account page (it works on ChatGPT's free plan, on the web): ", { link: u.chatgpt }],
-      ["If you got stuck, just reply to this email and tell us where. The support page has the common problems: ", { link: SUPPORT_URL }],
-      ["This is the only reminder we'll send. If you'd rather delete your account, you can do that on the same account page."],
+      ["Hi,"],
+      ["You signed up for Counterparts two days ago, and nothing has connected to it yet, so your AI has no memory to read. Your account page has the steps for claude.ai and ChatGPT:"],
+      [{ link: accountOf(origin) }],
+      ["Stuck? Just reply and tell me where. This is the only reminder I'll send."],
     ],
     sign: SIGN,
     unsubscribe,

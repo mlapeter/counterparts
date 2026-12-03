@@ -60,22 +60,19 @@ describe("the sign-in email (OB1)", () => {
       const mail = r.mail.sent.at(-1)!;
       assert.equal(mail.subject, signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link");
 
-      // The plain text is as it was: the long link on its own line, the code, the warning.
+      // The plain text (WARM2: shorter): the long link on its own line, the code, the warning.
       const link = /https?:\/\/\S+/.exec(mail.text)![0];
       const code = /in that same browser: (\S+)/.exec(mail.text)![1]!;
-      assert.match(mail.text, /^Open this link on the device you want to sign in on\. It works once, for 15 minutes, and signs in whichever device opens it:\n\n/);
-      assert.match(mail.text, /If you didn't ask, ignore this email: nobody can sign in without it\. Don't give this code or link to anyone, a person or an AI\.\n$/);
+      assert.match(mail.text, /^Open this link on the device you want to sign in on\. It works once, for 15 minutes\.\n\n/);
+      assert.match(mail.text, /\n\nDidn't ask\? Ignore this email\. Don't give this code or link to anyone, a person or an AI\.\n$/);
       assert.ok(link.startsWith(`${r.origin}/login/link?token=`));
 
-      // The HTML: one button and one raw fallback, both the same link; the code; the warning.
+      // The HTML (WARM2: one link): the button; the code; the warning.
       const html = mail.html!;
       assert.ok(html.startsWith("<!doctype html>"));
       const hrefs = [...html.matchAll(/<a href="([^"]+)"/g)].map((m) => unescape(m[1]!));
-      // A sign-up's email adds the site's connect step after the code (NX1, 12-02); a sign-in's doesn't.
-      assert.deepEqual(hrefs, signUp ? [link, link, "https://counterparts.ai/claude-ai/#connect"] : [link, link], "the button and the raw link (and a sign-up's next step), nothing else");
+      assert.deepEqual(hrefs, [link], "the button, nothing else");
       assert.match(html, new RegExp(`>${signUp ? "Finish signing up" : "Sign in to Counterparts"}</a>`));
-      assert.ok(unescape(html).includes(`>${link}</a>`), "the raw link is shown as text");
-      assert.match(html, /If the button doesn&#39;t work, copy this link into your browser:/);
       assert.ok(html.includes(`>${code}</div>`), "the code, exactly");
       assert.match(html, /It works once, for 15 minutes/);
       assert.match(html, /Don&#39;t give this code or link to anyone, a person or an AI\./);
