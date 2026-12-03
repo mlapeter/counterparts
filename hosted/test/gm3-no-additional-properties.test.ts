@@ -8,7 +8,8 @@
  * DCR with client_name "Google", real `/mcp`):
  *   1. `tools/list` gives the twelve tools and the word `additionalProperties` is nowhere in them;
  *   2. a call carrying an argument the tool does not name is served as if it were not there
- *      (ignored, as the handlers always did): wake, status, recall, delete_memory and its undo.
+ *      (ignored, as the handlers always did): wake, status, recall, delete_memory and its undo,
+ *      scope; and scope's `updates`, read by the handler but not published here, is refused by name.
  *
  * Hermetic: a temp data root per test, removed after; an in-memory mailer; no network.
  */
@@ -110,5 +111,16 @@ describe("GM3: no additionalProperties in the hosted tools, and an unnamed argum
     const back = await call(url, "delete_memory", { session, id, undo: true, confirm: "yes" }, h);
     assert.equal(back.isError, false, JSON.stringify(back.body));
     assert.equal(back.body["ok"], true, JSON.stringify(back.body));
+
+    // A key the handler reads but claude.ai does not publish is reported, not acted on: scope's
+    // `updates` (the update-check switch) is refused by name, and an unnamed key beside a mode is ignored.
+    const updates = await call(url, "scope", { session, updates: "off" }, h);
+    assert.equal(updates.isError, true, JSON.stringify(updates.body));
+    assert.equal(updates.body["reason"], "updates-not-here", JSON.stringify(updates.body));
+    const read = await call(url, "scope", { session, path: "/somewhere/else" }, h);
+    assert.equal(read.isError, false, JSON.stringify(read.body));
+    // The memory is still on: the unnamed `path` set nothing.
+    const after = await call(url, "status", { session }, h);
+    assert.equal(after.isError, false, JSON.stringify(after.body));
   });
 });

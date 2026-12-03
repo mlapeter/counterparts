@@ -254,9 +254,12 @@ function annotate(title: string, hints: { readOnly: boolean; destructive?: boole
  * would now refuse the object form or a `null`; the server reads both still.
  * Since GM3 (2026-12-03) NO tool publishes `additionalProperties` at all: Gemini's
  * `parameters` (the OpenAPI subset its app hands MCP schemas to) refuses the
- * keyword, and one tool carrying it failed the whole request. An argument a tool
- * does not name is ignored by its handler, as it always was (no handler reads
- * one; the schema's `false` only asked a validating client to refuse it first).
+ * keyword, and one tool carrying it failed the whole request. The server never
+ * validated against a schema: an argument a tool does not name is ignored by its
+ * handler, as it always was. The few a handler reads without a host publishing
+ * them are on purpose: recall's `query` (read as `question`), claude.ai's scope
+ * `updates` (refused by name, `updates-not-here`), Desktop's wake `night` (a
+ * quiet wake, for the night's own run).
  */
 
 /**
