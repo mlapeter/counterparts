@@ -113,10 +113,10 @@ export const MAX_VIEWS_IN_FLIGHT = 2;
  * THE WELCOME LINE (WARM2, 06; Mike 12-03): sign-in lands here once an AI is connected, so the page says what to
  * do next, in one line with one link, drawn by the page's own script (`app.js`, hosted only) from a meta tag the
  * server adds: `connect` while nothing is connected (every visit: it is their next step), `hello-claude` or
- * `hello-chatgpt` on a browser's first visit once something is (then a cookie, `cp_welcomed`, says it was seen).
+ * `hello-chatgpt` or `hello-gemini` on a browser's first visit once something is (then a cookie, `cp_welcomed`, says it was seen).
  * Nothing of the person is in it.
  */
-export type Welcome = "connect" | "hello-claude" | "hello-chatgpt";
+export type Welcome = "connect" | "hello-claude" | "hello-chatgpt" | "hello-gemini";
 export const WELCOME_COOKIE = "cp_welcomed";
 const WELCOME_MAX_AGE_S = 400 * 24 * 60 * 60;
 
@@ -124,8 +124,9 @@ const WELCOME_MAX_AGE_S = 400 * 24 * 60 * 60;
 export function welcomeFor(connections: readonly ConnectionView[], seen: boolean): Welcome | null {
   if (connections.length === 0) return "connect";
   if (seen) return null;
-  const chatgptOnly = connections.every((c) => /chatgpt|openai/i.test(c.client));
-  return chatgptOnly ? "hello-chatgpt" : "hello-claude";
+  if (connections.every((c) => /chatgpt|openai/i.test(c.client))) return "hello-chatgpt";
+  if (connections.every((c) => c.client === "Gemini")) return "hello-gemini";
+  return "hello-claude";
 }
 
 export function dashboardRoute(opts: DashboardRouteOptions): Route {

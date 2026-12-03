@@ -1048,3 +1048,7 @@ before EM1 deploys.
   with the existing palette; no new drawing.
 - **16: OAuth errors in words** (`OAUTH_ERROR_WORDS`), the raw code second with Copy, and a link to the setup.
 - **Emails shorter**; the welcome and nudge signed "Mike, Counterparts founder" (board #27); sender name unchanged.
+- **Gemini by its name** (coordinator, 12-03): the account page named Gemini's web app by its relay hosts.
+  `connectionName` now says "Gemini" when a DCR client calls itself "Google" and every redirect is https under
+  `googleusercontent.com` (Google's relay, so the codes only reach Google). A CIMD client keeps its host. The
+  dashboard's first visit for a Gemini-only person says "Open Gemini and say hi".

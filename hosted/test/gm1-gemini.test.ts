@@ -28,6 +28,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import * as oauth from "oauth4webapi";
 
 import { followRefresh, refreshTarget, rpc, tempRoot } from "./helpers.js";
+import { connectionName, isGeminiRelay } from "../src/oauth.js";
 import { Browser, bearer, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
@@ -205,6 +206,36 @@ describe("GM1 step 1: the sign-in hands back with a page, so form-action is 'sel
     const forged = await at.browser.form(at.allowPath, { csrf: "stale", decision: "allow" });
     assert.equal(forged.status, 403);
     assert.equal(refreshTarget(await forged.text()), null);
+  });
+});
+
+describe("WARM2: Gemini by its name", () => {
+  test("connected through the relay: the account page says Gemini (not the relay hosts), and the dashboard's first visit says 'Open Gemini'", async () => {
+    const r = await open();
+    const clientId = await registerGemini(r);
+    const at = await toAllow(r, clientId, "named@example.com", "memory");
+    await finish(r, at, clientId, await press(r, at, "allow"));
+    const account = await (await at.browser.go("/account")).text();
+    assert.match(account, /<h2>Connected AIs<\/h2>[\s\S]*<strong>Gemini<\/strong>/);
+    assert.doesNotMatch(account, /googleusercontent|calls itself/);
+    assert.match(await (await at.browser.go("/dashboard/")).text(), /<meta name="counterparts-welcome" content="hello-gemini">/);
+  });
+
+  test("only 'Google' AND every return under googleusercontent.com over https; a CIMD document keeps its host", () => {
+    assert.equal(connectionName("dcr-1", RELAYS, "Google"), "Gemini");
+    assert.equal(connectionName("dcr-1", RELAYS, " Google "), "Gemini");
+    for (const [uris, name] of [
+      [RELAYS, "Gemini"], // the name it doesn't give
+      [RELAYS, undefined],
+      [[...RELAYS, "https://evil.example/cb"], "Google"], // one return elsewhere
+      [["https://googleusercontent.com.evil.example/r/x"], "Google"],
+      [["http://oauth-redirect.googleusercontent.com/r/x"], "Google"],
+      [[], "Google"],
+    ] as const) {
+      assert.equal(isGeminiRelay("dcr-1", uris, name), false, `${String(name)} ${uris.join(" ")}`);
+      assert.notEqual(connectionName("dcr-1", uris, name), "Gemini");
+    }
+    assert.equal(connectionName("https://docs.example/client.json", [RELAY], "Google"), "docs.example");
   });
 });
 

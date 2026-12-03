@@ -169,9 +169,29 @@ export const KNOWN_CLIENTS: Readonly<Record<string, string>> = {
   "https://chatgpt.com/oauth/client.json": "ChatGPT",
 };
 
+/**
+ * Gemini's web app (WARM2, 2026-12-03): it registers by DCR, so there is no CIMD URL to key it on. It is named
+ * "Gemini" only when it calls itself "Google" AND every place it returns to is an https host under
+ * googleusercontent.com (Google's OAuth relay, GM1): the name alone could be anyone's, but codes for such a
+ * client only ever go to Google. Otherwise it reads as `clientLabel` does, hosts first.
+ */
+export function isGeminiRelay(clientId: string, redirectUris: readonly string[], clientName?: string): boolean {
+  if (/^https:\/\//i.test(clientId) || clientName?.trim() !== "Google" || redirectUris.length === 0) return false;
+  return redirectUris.every((u) => {
+    try {
+      const url = new URL(u);
+      return url.protocol === "https:" && url.hostname.endsWith(".googleusercontent.com");
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** A connection's name on the account page: a known client by its product name, else `clientLabel`. The Allow page keeps `clientLabel` (the host). */
 export function connectionName(clientId: string, redirectUris: readonly string[], clientName?: string): string {
-  return Object.hasOwn(KNOWN_CLIENTS, clientId) ? KNOWN_CLIENTS[clientId]! : clientLabel(clientId, redirectUris, clientName);
+  if (Object.hasOwn(KNOWN_CLIENTS, clientId)) return KNOWN_CLIENTS[clientId]!;
+  if (isGeminiRelay(clientId, redirectUris, clientName)) return "Gemini";
+  return clientLabel(clientId, redirectUris, clientName);
 }
 
 /**

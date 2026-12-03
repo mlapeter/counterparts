@@ -181,7 +181,7 @@ describe("06: landing on the dashboard, and its welcome line", () => {
     const { readFileSync } = await import("node:fs");
     const js = readFileSync(new URL("../../src/adapters/dashboard/web/app.js", import.meta.url), "utf8");
     assert.ok(js.includes('meta[name="counterparts-welcome"]'));
-    assert.ok(js.includes('"Connect your AI"') && js.includes('"Open Claude and say hi"') && js.includes('"Open ChatGPT and say hi"'));
+    assert.ok(js.includes('"Connect your AI"') && js.includes('"Open Claude and say hi"') && js.includes('"Open ChatGPT and say hi"') && js.includes('"Open Gemini and say hi"'));
     assert.ok(js.includes('<a href="/account">Account settings</a>'));
     assert.doesNotMatch(js.slice(js.indexOf("WELCOME")), /innerHTML/, "the welcome line is built with text nodes");
   });

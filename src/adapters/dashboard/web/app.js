@@ -29,6 +29,7 @@ if (HOST.name === "hosted") {
     "connect": ["Your memory is ready. Connect it to your AI to start.", "/account", "Connect your AI"],
     "hello-claude": ["Welcome! Your memory is connected.", "https://claude.ai/new", "Open Claude and say hi"],
     "hello-chatgpt": ["Welcome! Your memory is connected.", "https://chatgpt.com/", "Open ChatGPT and say hi"],
+    "hello-gemini": ["Welcome! Your memory is connected.", "https://gemini.google.com/", "Open Gemini and say hi"],
   };
   const w = kind ? WELCOME[kind] : undefined;
   if (w) {
