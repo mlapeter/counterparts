@@ -126,9 +126,10 @@ export function newestWritten(src: DashboardSource, n = NEWEST_LINES, written: W
   const all = [...written.values()].flat().sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
   const out: { id: string; text: string }[] = [];
   const heads = new Set<string>();
+  const denied = all.length === 0 ? new Set<string>() : new Set(src.store.deniedIds());
   for (const m of all) {
     if (out.length >= n) break;
-    if (heldOver(src, m.id)) continue;
+    if (heldOver(src, m.id, denied)) continue;
     const r = reveal(src.store, m.id, 90);
     const head = r.present && r.headId !== null ? r.headId : m.id;
     if (heads.has(head)) continue;
@@ -138,13 +139,14 @@ export function newestWritten(src: DashboardSource, n = NEWEST_LINES, written: W
   return out;
 }
 
-/** A newer memory holds over this one (a settled pair, `changed` or a merge), and that newer one is still live. */
-function heldOver(src: DashboardSource, id: string): boolean {
+/** A newer memory holds over this one (a settled pair, `changed` or a merge), and that newer one is still live:
+ *  not archived and not on a hold (HD1). Else this one is the thread's current version again. */
+function heldOver(src: DashboardSource, id: string, denied: ReadonlySet<string>): boolean {
   const pairs = src.store.contradictionsOf([id]).get(id) ?? [];
   return pairs.some((p) => {
     if (p.state !== "settled" || p.over !== id || p.holds === null || p.holds === id) return false;
     const holder = src.store.row(p.holds);
-    return holder !== undefined && holder.archived !== 1;
+    return holder !== undefined && holder.archived !== 1 && !denied.has(p.holds);
   });
 }
 

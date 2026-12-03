@@ -182,6 +182,33 @@ try {
     shots.push(file);
     await ctx.close();
   }
+
+  // WARM3b: one pulse on a store that hasn't moved re-reads nothing heavy (the home's overview is asked once, at
+  // load); and a page hosted doesn't show yet, reached from More, at phone width.
+  {
+    const b = people["3-connected-memories"]!;
+    const { ctx, page } = await pageFor(b, SIZES.phone, "light", true);
+    let overviews = 0;
+    page.on("request", (q) => {
+      if (q.url().includes("/api/overview")) overviews += 1;
+    });
+    await page.goto(`${r.origin}/dashboard/`);
+    await page.waitForFunction(() => document.documentElement.dataset["loaded"] === "1", null, { timeout: 15000 });
+    await page.waitForTimeout(300);
+    const atLoad = overviews;
+    // The pulse runs when the tab comes back into view, as it does each 60 s.
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await page.waitForTimeout(1500);
+    notes.push(`3-connected-memories: /api/overview asked ${String(atLoad)} time(s) at load, ${String(overviews - atLoad)} more after one pulse on an unmoved store`);
+    await page.goto(`${r.origin}/dashboard/#flow`);
+    await page.reload();
+    await page.waitForFunction(() => document.documentElement.dataset["loaded"] === "1", null, { timeout: 15000 });
+    await page.waitForTimeout(300);
+    const file = "3-connected-memories-flow-stub-light-phone.png";
+    await page.screenshot({ path: join(dir, file), fullPage: true });
+    shots.push(file);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   await r.close();

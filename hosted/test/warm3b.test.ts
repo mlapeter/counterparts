@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { Dashboard } from "../../src/adapters/dashboard/index.js";
+import { holdForRemoval } from "../../src/core/removal-hold.js";
 import { HOSTED_HOST, LOCAL_HOST, viewReply } from "../../src/adapters/dashboard/web/respond.js";
 import { tenantDir } from "../src/tenants.js";
 import { tempRoot, tool } from "./helpers.js";
@@ -117,6 +118,14 @@ describe("WARM3b: the hosted home's follow-ups, through the real door", () => {
     assert.ok(!body.newest.some((m) => /is afraid of the vacuum/.test(m.text)), JSON.stringify(body.newest));
     // Each still opens its card.
     assert.equal((await me.go(`/dashboard/api/memory?id=${encodeURIComponent(body.newest[0]!.id)}`)).status, 200);
+    // The newer one deleted in a chat (on its hold, HD1): the older is the thread's current version again.
+    await r.app.tenants.withTenant(storeOf(r, me), { timeZone: "America/Denver" }, (t, server) =>
+      t.serial(async () => {
+        assert.equal(holdForRemoval(server.counterpart.store, update).ok, true);
+      }),
+    );
+    const held = (await (await me.go("/dashboard/api/overview")).json()) as { newest: { id: string }[] };
+    assert.deepEqual(held.newest.map((m) => m.id), [juniper, ids[2], ids[1]]);
   });
 
   test("hosted's overview is the warm home's four parts, the same as the whole view's over the same store", async () => {
@@ -124,10 +133,19 @@ describe("WARM3b: the hosted home's follow-ups, through the real door", () => {
     const { me, say } = await chatting(r, "parts@example.com");
     await say({ text: "Ben is training for a half marathon in April.", feelings: ["proud"] });
     await say({ text: "Ben's knee hurts after long runs; he is seeing a physio on Friday." });
+    const gone = String((await say({ text: "Ben's spare key is under the blue flowerpot." }))["id"]);
+    const put = String((await say({ text: "Ben's old running shoes went to the charity shop." }))["id"]);
+    // One deleted in a chat (on its hold, HD1), one put away (archived): neither is counted or listed, by either view.
+    const storeId = storeOf(r, me);
+    await r.app.tenants.withTenant(storeId, { timeZone: "America/Denver" }, (t, server) =>
+      t.serial(async () => {
+        assert.equal(holdForRemoval(server.counterpart.store, gone).ok, true);
+        server.counterpart.store.archive(put, "test");
+      }),
+    );
     const served = (await (await me.go("/dashboard/api/overview")).json()) as Record<string, unknown>;
     assert.deepEqual(Object.keys(served).sort(), ["feelings", "hero", "map", "newest"]);
     // The whole view (the local home's), read over the same store as the hosted door reads it.
-    const storeId = storeOf(r, me);
     const whole = await r.app.tenants.withTenant(storeId, { timeZone: "America/Denver" }, (t) =>
       t.serial(async () => {
         const look = Dashboard.open({ dir: join(tenantDir(r.app.tenants.root, storeId), "store"), timeZone: "America/Denver" });
@@ -161,6 +179,12 @@ describe("WARM3b: the hosted home's follow-ups, through the real door", () => {
     await tool(url, "remember", { session, text: "Ben's first chat: he keeps bees on the roof." }, bearer(c.access));
     const after = await me.go("/dashboard/api/meta");
     assert.equal(after.status, 200);
+    // Where the page's pulse starts: the log's newest event, so its first tick doesn't take every event as news.
+    const meta = (await after.json()) as { lastSeq: number };
+    const activity = (await (await me.go("/dashboard/api/activity?limit=40&sinceSeq=0")).json()) as { lastSeq: number };
+    assert.ok(meta.lastSeq > 0);
+    assert.ok(meta.lastSeq >= activity.lastSeq);
+    assert.deepEqual(((await (await me.go(`/dashboard/api/activity?limit=40&sinceSeq=${String(meta.lastSeq)}`)).json()) as { events: unknown[] }).events, []);
     const overview = (await (await me.go("/dashboard/api/overview")).json()) as { hero: { memories: number } };
     assert.equal(overview.hero.memories, 1);
   });

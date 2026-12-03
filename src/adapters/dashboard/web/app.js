@@ -71,6 +71,9 @@ addEventListener("resize", () => {
     // home tab's headline, the store's path on the health tab).
     const meta = await api("/api/meta");
     live.fingerprint = { rows: meta.rows, day: meta.day };
+    // The pulse starts from the log's newest event, not from 0 (WARM3b: else its first tick took every event as
+    // news and re-read the home on a store that hadn't moved). The flow tab sets the same number when it draws.
+    if (typeof meta.lastSeq === "number") live.lastSeq = Math.max(live.lastSeq, meta.lastSeq);
   } catch (e) {
     // On hosted a store a look can't read (never connected yet, set to be
     // deleted, being restored) says why in its one sentence, and nothing else
