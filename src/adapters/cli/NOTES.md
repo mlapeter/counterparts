@@ -2150,3 +2150,24 @@ door the plugin's `/counterparts:uninstall` drives.
   as lines so every other table and comment stays byte for byte. `--host codex` (or `codex` as the host's name)
   routes `connect`/`disconnect` there before anything of Claude Code's is read. Doctor gains the Codex lines
   (`codex/doctor.ts`) only when something of ours is in Codex's files, and never runs `codex`.
+
+## 2026-12-03 — `import` reads a `--passphrase` export back (PX1)
+
+- Known by its first bytes (`{"format":"counterparts-export-`, `ENCRYPTED_EXPORT_HEAD`), or the export folder
+  holding `counterparts-export.cpx`; never by the name. The envelope is checked strictly before the passphrase is
+  asked for (`readEnvelope`): the cipher, scrypt with bounded cost, a 12-byte IV and a FULL 16-byte tag. GCM in
+  `node:crypto` accepts a truncated tag unless `authTagLength` is given, so both the check and the decipher say 16.
+- The passphrase comes from `askHidden` at a terminal (its first live caller) or `--passphrase-file`; never an
+  argument value. `isInteractive` gates the question, because the bin wires a no-echo reader even on a pipe.
+- The database is held in memory. SQLite's look needs a path, so it is written for that look only (mkdtemp 700,
+  file 600, removed in a `finally`, swept after an hour by the next encrypted import if a kill left it), then
+  written straight into the staged folder instead of the copy. Nothing decrypted waits on disk during the typed yes.
+- A wrong passphrase exits 1, every other import refusal 2: the brief asked for 1.
+- After review: `export` takes `--passphrase-file` and, at a terminal, a no-echo question asked twice (the shared
+  `passphrase.ts`); `--passphrase <value>` still works (the dashboard sends it) and its help calls it discouraged.
+  A passphrase file readable by group or others is noted on stderr, not refused.
+- scrypt runs with an explicit `maxmem` of 32 MiB (`SCRYPT_MAXMEM`, Node's default) on both sides; OpenSSL counts
+  128·r·(N + 2 + p), so ours (about 16 MiB) always fits. An envelope asking more is "too costly", said before the
+  passphrase; the key is derived in its own try, so a scrypt refusal is never called a wrong passphrase.
+- The manifest is gunzipped with `maxOutputLength` 2 GiB (`MANIFEST_MAX_BYTES`): past what either runtime can make
+  one string of anyway, so it cuts no real export, only a gzip bomb.

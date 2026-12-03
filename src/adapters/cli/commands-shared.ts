@@ -215,6 +215,7 @@ export function parse(argv: readonly string[]): Parsed {
       out: { type: "string" },
       reason: { type: "string" },
       passphrase: { type: "string" },
+      "passphrase-file": { type: "string" },
       plaintext: { type: "boolean" },
       markdown: { type: "boolean" },
       "include-confidential": { type: "boolean" },

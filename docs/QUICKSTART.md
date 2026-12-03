@@ -156,7 +156,7 @@ counterparts ask "..."       # ask the memory a question
 counterparts status          # how much it holds
 counterparts self-page       # who it thinks it is, and who you are
 counterparts remove          # delete one memory for good
-counterparts export --out <dir> --passphrase <secret>   # an encrypted copy of everything
+counterparts export --out <dir>                         # an encrypted copy of everything (asks for a passphrase)
 counterparts --help          # everything else
 ```
 
