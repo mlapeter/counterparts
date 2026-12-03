@@ -6,6 +6,9 @@
  *   - the sign-in email: the dusk strip on top (the site's bg_dusk.png sky as solid colour bands, below), an
  *     eyebrow and a heading, one orange pill button;
  *   - a note (the welcome and the nudge, WARM1): words only, like a letter; links as their own addresses.
+ * WARM2 (2026-12-03): every email shorter; the sign-in email has the button and the code (the raw link stays in
+ * the plain text); the welcome and the nudge are signed by Mike (`SIGN`, board #27) while the sender's display
+ * name stays Counterparts.
  * Every email keeps its plain text beside this. Pure: it builds a string and sends nothing (egress stays in
  * `egress.ts`). Everything put into HTML goes through `escapeHtml`.
  */
