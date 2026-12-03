@@ -57,6 +57,20 @@ CREATE TABLE IF NOT EXISTS client_use (
 );
 `;
 
+/**
+ * THE REFRESH-TOKEN REUSE GRACE (RT1, 2026-12-03), in seconds. A refresh token spent by rotation
+ * and presented again within this long of its FIRST spend is read as unspent: the library refreshes
+ * from it once more (fresh access and refresh tokens) instead of revoking the whole connection. A
+ * client whose answer was lost on the way back (a retry), or that refreshed twice at once, keeps its
+ * connection; that is what killed ChatGPT's (production 12-03: live grants, no tokens). Past the
+ * window the library's replay rule holds: the token is destroyed, every token of its grant revoked,
+ * `invalid_grant`. The cost: for this long, whoever holds a spent token can mint a chain of their
+ * own from it, which then rotates on its own like the real one, unnoticed until a spent token of
+ * that grant is presented after its window (CONTRACT, connections ending). Okta's and Auth0's
+ * "reuse interval" is the same idea; 60 s covers a retry, not a stored copy.
+ */
+export const REFRESH_REUSE_GRACE_S = 60;
+
 /** OL2b: a registered client that no one ever allowed is dropped this long after it registered (the old INTERFACE-GAPS item "unused DCR clients pile up"). */
 export const UNUSED_CLIENT_DAYS = 30;
 
@@ -83,8 +97,15 @@ export interface StoredPayload {
 export class OidcStore {
   readonly db: Db;
   private readonly now: () => number;
+  /**
+   * The clock a spend is stamped with and the reuse grace is read against (RT1), in ms. Its own
+   * clock, apart from `now`: tests move it past the window without moving every expiry here, which
+   * `upsert` and `build` read from the system clock.
+   */
+  readonly spendClock: () => number;
 
-  constructor(path: string, now: () => number = () => Date.now()) {
+  constructor(path: string, now: () => number = () => Date.now(), spendClock: () => number = () => Date.now()) {
+    this.spendClock = spendClock;
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.db = openDb(path, { wal: true });
     // A revoked grant's rows (account id, client id, token payloads) must not
@@ -265,7 +286,17 @@ export class OidcAdapter {
     if (row.expires_at !== null && row.expires_at <= Date.now()) return undefined;
     const payload = JSON.parse(row.payload) as StoredPayload;
     if (id !== null && BEARER.has(this.model)) payload.jti = id;
-    if (row.consumed_at !== null) payload.consumed = row.consumed_at;
+    if (row.consumed_at !== null) {
+      // RT1: a refresh token spent less than the grace ago reads as unspent (`REFRESH_REUSE_GRACE_S`).
+      // Only refresh tokens: a code presented twice is still refused, and its grant revoked, at once.
+      const spentAgo = Math.floor(this.store.spendClock() / 1000) - row.consumed_at;
+      // Both ways: a clock stepped back a little after the spend still reads it as just spent.
+      if (this.model === "RefreshToken" && spentAgo < REFRESH_REUSE_GRACE_S && spentAgo > -REFRESH_REUSE_GRACE_S) {
+        process.stderr.write(`[hosted] oauth: a refresh token spent ${String(Math.max(0, spentAgo))} s ago was presented again: within the reuse grace, read as unspent\n`);
+      } else {
+        payload.consumed = row.consumed_at;
+      }
+    }
     return payload;
   }
 
@@ -287,8 +318,13 @@ export class OidcAdapter {
     return undefined; // the device flow is not enabled
   }
 
+  /**
+   * Stamped once (RT1): the FIRST spend's time stands. A refresh token re-presented within the grace
+   * is spent again by the library's rotation; restamping it then would slide the window forward on
+   * every re-present, for as long as someone kept presenting it.
+   */
   async consume(id: string): Promise<void> {
-    this.store.db.run("UPDATE oidc SET consumed_at = ? WHERE model = ? AND key = ?", Math.floor(Date.now() / 1000), this.model, this.store.keyOf(this.model, id));
+    this.store.db.run("UPDATE oidc SET consumed_at = ? WHERE model = ? AND key = ? AND consumed_at IS NULL", Math.floor(this.store.spendClock() / 1000), this.model, this.store.keyOf(this.model, id));
   }
 
   async destroy(id: string): Promise<void> {

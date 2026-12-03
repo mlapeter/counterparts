@@ -77,6 +77,8 @@ export interface OAuthOptions {
    * error. The listener reads its class and `error` code only (`errors.ts`), never its description. A throw is swallowed.
    */
   readonly onError?: (event: string, err: unknown) => void;
+  /** The clock a refresh token's spend is stamped with and its reuse grace read against (RT1; `OidcStore#spendClock`), ms. Absent: the system clock. */
+  readonly spendClock?: () => number;
 }
 
 export interface OAuth {
@@ -169,11 +171,27 @@ export function clientLabel(clientId: string, redirectUris: readonly string[], c
  * client gives itself never reaches this list. claude.ai and Claude Code share
  * the host claude.ai, so by host alone their connections looked the same.
  */
+/** ChatGPT's client id: its CIMD document's exact URL (CG1). */
+export const CHATGPT_CLIENT_ID = "https://chatgpt.com/oauth/client.json";
+
 export const KNOWN_CLIENTS: Readonly<Record<string, string>> = {
   "https://claude.ai/oauth/mcp-oauth-client-metadata": "claude.ai",
   "https://claude.ai/oauth/claude-code-client-metadata": "Claude Code",
-  "https://chatgpt.com/oauth/client.json": "ChatGPT",
+  [CHATGPT_CLIENT_ID]: "ChatGPT",
 };
+
+/**
+ * Does a refresh rotate this client's refresh token (RT1, 2026-12-03)? Every client's does but
+ * ChatGPT's, by its exact client id: ChatGPT re-presented a spent refresh token, and the library's
+ * replay rule then revoked the whole connection (production 12-03: its grants live, not one token).
+ * Unrotated, its refresh token is the same on every refresh, so presenting it again is harmless; the
+ * cost is that it lives its `REFRESH_TTL_S` from the sign-in and is not renewed, so ChatGPT signs in
+ * again after 30 days (INTERFACE-GAPS: honour its `private_key_jwt` instead). Every other client keeps
+ * rotation, with the reuse grace behind it (`oauth-adapter.ts#REFRESH_REUSE_GRACE_S`).
+ */
+export function rotatesRefreshToken(clientId: string): boolean {
+  return clientId !== CHATGPT_CLIENT_ID;
+}
 
 /**
  * Gemini's web app (WARM2, 2026-12-03): it registers by DCR, so there is no CIMD URL to key it on. It is named
@@ -198,7 +216,7 @@ export function isGeminiRelay(clientId: string, redirectUris: readonly string[],
 
 /** Which AI a client is, when we know it for sure: by exact CIMD URL, or Gemini's relay (`isGeminiRelay`). */
 export function connectionKind(clientId: string, redirectUris: readonly string[], clientName?: string): "claude" | "chatgpt" | "gemini" | undefined {
-  if (clientId === "https://chatgpt.com/oauth/client.json") return "chatgpt";
+  if (clientId === CHATGPT_CLIENT_ID) return "chatgpt";
   if (Object.hasOwn(KNOWN_CLIENTS, clientId)) return "claude";
   return isGeminiRelay(clientId, redirectUris, clientName) ? "gemini" : undefined;
 }
@@ -274,7 +292,7 @@ function json(res: ServerResponse, status: number, body: unknown, extra: Record<
 export function createOAuth(opts: OAuthOptions): OAuth {
   const origin = opts.publicOrigin.replace(/\/+$/, "");
   const secure = origin.startsWith("https://");
-  const store = new OidcStore(opts.storePath);
+  const store = new OidcStore(opts.storePath, undefined, opts.spendClock);
   const RESOURCE = resourceUrl(origin);
   const { accounts, pages } = opts;
 
@@ -346,9 +364,11 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     // granted, which never is here; then `/mcp` was 401 and a refresh `invalid_grant` once the
     // Session expired or was deleted, and a second sign-in of the same app in that browser
     // (`grantIdFor` re-pointed) killed the first connection. A connection ends by disconnect,
-    // revoke, a replayed refresh token, account delete or suspension (`revokeAll`), or its own TTLs.
+    // revoke, a refresh token replayed past its reuse grace (RT1, `oauth-adapter.ts#REFRESH_REUSE_GRACE_S`),
+    // account delete or suspension (`revokeAll`), or its own TTLs.
     expiresWithSession: async () => false,
-    rotateRefreshToken: true,
+    // RT1: every client's refresh token rotates but ChatGPT's (`rotatesRefreshToken`).
+    rotateRefreshToken: async (ctx: KoaContextWithOIDC) => ctx.oidc.client !== undefined && rotatesRefreshToken(ctx.oidc.client.clientId),
     issueRefreshToken: async (_ctx: unknown, client: { grantTypeAllowed(t: string): boolean }) => client.grantTypeAllowed("refresh_token"),
     routes: {
       authorization: "/oauth/authorize",

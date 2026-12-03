@@ -134,6 +134,8 @@ export interface AppOptions {
   readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | AlertEvent, store: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
+  /** `OAuthOptions.spendClock` (RT1): when a refresh token was spent, and its reuse grace. Not `now`. Absent: the system clock. */
+  readonly oauthSpendClock?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
   readonly finishEveryMs?: number;
   /** `server.ts#HostedServerOptions.logForwardedFor` (the entry point's `LOG_FORWARDED_FOR=1`). */
@@ -551,6 +553,7 @@ export function createApp(opts: AppOptions): App {
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     ...(opts.cookieKeys === undefined ? {} : { cookieKeys: opts.cookieKeys }),
     ...(opts.cimdFetch === undefined ? {} : { fetch: opts.cimdFetch }),
+    ...(opts.oauthSpendClock === undefined ? {} : { spendClock: opts.oauthSpendClock }),
     onError: (event, err) => {
       if (event === "server_error") {
         // The library's own 500: counted once, as `server.oauth.<Name>`, and logged like any other (`auth`).

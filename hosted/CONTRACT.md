@@ -230,8 +230,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       drops or changes that fallback, every token request breaks: **every oidc-provider upgrade runs
       `hosted/test/cg1-chatgpt.test.ts` and `hosted/test/oauth.test.ts`**.
     - **A connection is not tied to the library's 24 h login session** (`expiresWithSession: false`, 2026-12-01).
-      Its codes and tokens live by their own TTLs and end by disconnect, revoke, a replayed refresh token, or
-      account delete (`revokeAll`). Suspension pauses them (`isLive` gates `authenticate` and `findAccount`) and
+      Its codes and tokens live by their own TTLs and end by disconnect, revoke, a refresh token replayed past its
+      reuse grace (below), or account delete (`revokeAll`). Suspension pauses them (`isLive` gates `authenticate` and `findAccount`) and
       restoring the account revives them. Signing out of the web pages ends no connection, as before; a second
       sign-in of the same app in the same browser leaves the first connection working. Tokens minted before this
       carried the binding in their own payload (copied forward on refresh); the OAuth store clears it when it
@@ -240,6 +240,29 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
         lives until the grant's own TTL (5 years), a disconnect, or a replay (a stolen token used after the
         real client's next refresh, or the other way round, kills the grant). The 24 h session was never a
         meant limit; no cap is set here.
+    - **A spent refresh token presented again within 60 s refreshes again; past that, it ends the connection**
+      (RT1, 2026-12-03). Production showed ChatGPT's grants live with not one token left: a refresh token spent by
+      rotation and presented again made the library destroy it, revoke every token of the grant and answer
+      `invalid_grant` ("refresh token already used"), and a retry after a lost answer, or two refreshes at once,
+      is exactly that. Now:
+      - **ChatGPT's refresh token doesn't rotate** (`oauth.ts#rotatesRefreshToken`: false for the exact client id
+        `https://chatgpt.com/oauth/client.json` only; any other spelling, host or path rotates). Every refresh hands
+        back the same refresh token, so presenting it again is harmless. **Cost:** it is not renewed, so it ends
+        30 days (`REFRESH_TTL_S`) after the sign-in and ChatGPT has to connect again (INTERFACE-GAPS).
+      - **Every other client keeps rotation, with a reuse grace** (`oauth-adapter.ts#REFRESH_REUSE_GRACE_S`, 60).
+        A refresh token spent less than 60 s ago reads as unspent to the library, which refreshes from it again
+        with fresh access and refresh tokens; every other check (its client, the grant, the person live, the
+        scope) runs as for any refresh. The window runs from the FIRST spend: the spend is stamped once, and a
+        refresh inside the grace doesn't restamp it. Codes are not graced: a code used twice still revokes at
+        once. At 60 s or more, the library's rule as before: the token destroyed, every token of the grant
+        revoked, `invalid_grant` (counted by ERR1; a refresh inside the grace counts nothing).
+      - **Security cost, accepted (a reviewer judges the window):** for 60 s after a refresh token is spent,
+        whoever holds a copy of it can refresh from it, as many times as the token endpoint's rate limit allows
+        (600 an hour per IP), and each answer is a chain of its own that then rotates on its own like the real
+        one. A thief who refreshes inside the window is not noticed: replay detection only fires when a spent
+        token of the grant is presented after its own window, and then it ends every chain of that grant, the
+        thief's and the real client's alike. A stolen copy of an UNSPENT refresh token was already usable until
+        the real client next refreshed; the grace adds 60 s to that, and only after a spend.
 20. **Discovery.** Protected Resource Metadata is at `/.well-known/oauth-protected-resource/mcp` and the root form.
     The authorization-server document is at both `/.well-known/oauth-authorization-server` and
     `/.well-known/openid-configuration`. Every URL is built from `PUBLIC_ORIGIN`: requests reach the library with
@@ -260,7 +283,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `client_assertion` at the token endpoint is not a parameter this server reads (it offers only `none`).
       **A document that asks for key binding loses it here:** a client naming `private_key_jwt` (or any other
       key-based method) gets no key check at the token endpoint, so its codes and refresh tokens are redeemable on
-      PKCE alone (a code with its verifier; a refresh token by itself, rotated on use), the same public-client
+      PKCE alone (a code with its verifier; a refresh token by itself, rotated on use but ChatGPT's, §19), the same public-client
       model as claude.ai and Claude Code. That is an accepted trade-off (CG1 review, L1): this server keeps no
       client keys and fetches no key set, and the client's keys would bind only its own tokens.
     - **Redirect URIs** are https, http on a loopback address only, or a native app's own scheme.
