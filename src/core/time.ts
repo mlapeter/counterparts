@@ -573,6 +573,14 @@ export const calendarDate = localDate;
 export const RECURRENCES = ["daily", "weekly", "monthly", "yearly"] as const;
 export type Recurrence = (typeof RECURRENCES)[number];
 
+/**
+ * THE WORD FOR "NONE" in a write tool's date and repeat fields (GM2, 2026-12-03): `"none"` is
+ * read as `null` — a revision's "drop the date", "no longer repeats", "no date carried" — so the
+ * published schemas need no `["string", "null"]` type, which Gemini's function declarations
+ * refuse. A real `null` is still read the same (`server-args.ts#readNoneWords`).
+ */
+export const NONE_WORD = "none";
+
 /** Is `v` one of the four recurrence words? */
 export function isRecurrence(v: unknown): v is Recurrence {
   return typeof v === "string" && (RECURRENCES as readonly string[]).includes(v);

@@ -92,7 +92,7 @@ describe("the vocabulary: seven axes, each between two good things", () => {
   // the field names every axis as its two poles, and the reflection's `begin` names the axes (its own test).
   test("remember's traits field names the same seven axes, as their fourteen poles, as the store", () => {
     const note = TOOLS.find((t) => t.name === "remember")?.inputSchema as { properties: { traits: { description: string; items: { type: unknown } } } };
-    expect(note.properties.traits.items.type).toEqual(["string", "object"]);
+    expect(note.properties.traits.items.type).toBe("string");
     for (const a of TRAIT_AXES) expect(note.properties.traits.description).toContain(a.poles.join("/"));
     expect(note.properties.traits.description).toContain("Rare");
     const entry = (TOOLS.find((t) => t.name === "session_end")?.inputSchema as { properties: { memories: { items: { properties: Record<string, unknown> } } } }).properties.memories.items.properties;

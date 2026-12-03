@@ -555,9 +555,9 @@ describe("the write-up ask says to close what got done (item 4)", () => {
     expect(renderDescription(toolSpec("session_end")!).slice(0, 2_048)).toContain(clause);
     const entry = (toolSpec("session_end")?.inputSchema as { properties: { memories: { items: { properties: Record<string, { description: string }> } } } })
       .properties.memories.items.properties;
-    expect(entry["updates"]?.description).toContain("with `eventDate: null` or `unresolved: false`");
+    expect(entry["updates"]?.description).toContain('with `eventDate: "none"` or `unresolved: false`');
     const note = (toolSpec("remember")?.inputSchema as { properties: Record<string, { description: string }> }).properties;
-    expect(note["updates"]?.description).toContain("with `eventDate: null` or `unresolved: false`");
+    expect(note["updates"]?.description).toContain('with `eventDate: "none"` or `unresolved: false`');
   });
 });
 

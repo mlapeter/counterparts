@@ -473,7 +473,7 @@ describe("note and session_end take recurring", () => {
       }
     ).properties.memories.items.properties;
     for (const props of [note, entry]) {
-      expect(props["recurring"]?.enum).toEqual(["daily", "weekly", "monthly", "yearly", null]);
+      expect(props["recurring"]?.enum).toEqual(["daily", "weekly", "monthly", "yearly", "none"]);
       const words = props["recurring"]?.description ?? "";
       expect(words.length).toBeGreaterThan(0);
       expect(words.length).toBeLessThanOrEqual(240);

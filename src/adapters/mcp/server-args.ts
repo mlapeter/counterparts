@@ -1,6 +1,6 @@
 /** The MCP tools' argument readers — and, since 2026-11-13, the cleaning that makes `remember` and `session_end` fail open (`normalizeMemoryFields`) — kinds, dimensions, reminders, feelings, traits, facts, tags, `about` — and the echoes that say back what was read (moved out of `server.ts`, 2026-10-11). */
 import type { DepositResult, SentFacts } from "../../core/counterpart.js";
-import { isRecurrence, occurrenceOnOrAfter, parseCalendarDate, readLooseDate, readableDate, readableRecurrence } from "../../core/time.js";
+import { NONE_WORD, isRecurrence, occurrenceOnOrAfter, parseCalendarDate, readLooseDate, readableDate, readableRecurrence } from "../../core/time.js";
 import { ALIASES, CORE_EMOTIONS, FEELINGS_THESAURUS, FEELINGS_WHEEL, V10_CORES, isCoreEmotion, lookupWord } from "../../core/feelings-wheel.js";
 import type { CoreEmotion } from "../../core/feelings-wheel.js";
 import type { Recurrence } from "../../core/time.js";
@@ -263,7 +263,7 @@ export function titleEcho(deposit: DepositResult, askedNote: string): Record<str
  */
 function occurrenceEcho(o: NonNullable<DepositResult["occurrence"]>): Record<string, unknown> {
   const back = o.next === null ? "" : ` It comes back ${readableDate(o.next)}.`;
-  const how = " To end the repeat instead: updates its id with eventDate: null.";
+  const how = ' To end the repeat instead: updates its id with eventDate: "none".';
   const note =
     o.closed === null
       ? `No occurrence of it is open today, so nothing was closed; the reminder is unchanged.${back}`
@@ -1018,6 +1018,26 @@ function readRanged(rec: Record<string, unknown>, key: string, lo: number, hi: n
  * `settle`) are the tool's own to judge — this only reads `remove` given as
  * an id and `feelingsNow` given as strings.
  */
+/** The fields whose "none" is read as `null` (GM2): the date, its repeat, when it happened. */
+export const NONE_FIELDS = ["eventDate", "recurring", "occurredOn"] as const;
+
+/**
+ * "none" IS NULL (GM2, 2026-12-03). The published schemas give each field one `type` — Gemini's
+ * function declarations refuse `["string", "null"]` — so a revision's "drop the date", "no longer
+ * repeats" and "no date carried" are spelled `"none"` (`time.ts#NONE_WORD`), any case, and read
+ * here, silently (it is the published spelling, not a reinterpretation), as the `null` the
+ * readers always took. A real `null`, from a client that still sends one,
+ * passes as before. Tags need no word: an empty list is already none (`readTags`).
+ */
+export function readNoneWords(rec: Record<string, unknown>): void {
+  for (const field of NONE_FIELDS) {
+    const v = rec[field];
+    if (typeof v === "string" && v.trim().toLowerCase() === NONE_WORD) {
+      rec[field] = null;
+    }
+  }
+}
+
 export async function normalizeMemoryFields(
   raw: Record<string, unknown>,
   contentKey: "text" | "content",
@@ -1025,6 +1045,7 @@ export async function normalizeMemoryFields(
   notes: WriteNotes,
 ): Promise<Record<string, unknown>> {
   const rec: Record<string, unknown> = { ...raw };
+  readNoneWords(rec);
   // THE CONTENT, under either name: `text` and `content` are one field. A list
   // of strings is its lines, joined; any other non-string is left for the
   // content-level refusal (review of #818).

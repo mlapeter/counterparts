@@ -40,7 +40,7 @@ import type { McpServer } from "./server.js";
 
 /** What a wordless entry is told (review of #822): every entry needs its words, a close too. */
 export const ENTRY_CONTENT_REQUIRED =
-  "Every entry needs `content` (or `text`): the memory in words. To close one that is done, send `updates` with its id, `unresolved: false` or `eventDate: null`, and a line saying it is done.";
+  "Every entry needs `content` (or `text`): the memory in words. To close one that is done, send `updates` with its id, `unresolved: false` or `eventDate: \"none\"`, and a line saying it is done.";
 
 /**
  * `session_end` — the MEMORIES half of the Stop ask's return channel.

@@ -310,9 +310,9 @@ const REVIEWED: Record<string, unknown> = {
       "session": "eb045d78d2"
     },
     "drop": {
-      "tagged": "6a7f71a05a",
-      "merges": "6a7f71a05a",
-      "kinds": "6a7f71a05a"
+      "tagged": "14e5754efd",
+      "merges": "b4c479bf91",
+      "kinds": "d15f48eb26"
     }
   },
   "reflect": {
@@ -438,7 +438,7 @@ describe("4. the tool words for chat", () => {
     // How to call: closing, revising, dating, the open flag, the one-word feeling.
     for (const tool of ["remember", "session_end"]) {
       const at = tool === "remember" ? "" : "memories[].";
-      expect(field(tool, `${at}updates`)).toContain("`eventDate: null` or `unresolved: false`");
+      expect(field(tool, `${at}updates`)).toContain('`eventDate: "none"` or `unresolved: false`');
       // Trim PR 2: date words are read since #818, and one that can't be read is dropped and said, never refused.
       expect(field(tool, `${at}eventDate`)).toContain('"2026-10-20..2026-10-31" or words like "next Friday"');
       expect(field(tool, `${at}eventDate`)).not.toContain("refused");
@@ -465,7 +465,7 @@ describe("4. the tool words for chat", () => {
     // the old feeling object's fields (feelings are strings; the object form is still read).
     const entry = (by["session_end"]?.inputSchema as { properties: { memories: { items: { properties: Record<string, unknown> } } } }).properties.memories.items.properties;
     expect(entry["traits"]).toBeUndefined();
-    expect((entry["feelings"] as { items: { type: unknown } }).items.type).toEqual(["string", "object"]);
+    expect((entry["feelings"] as { items: { type: unknown } }).items.type).toBe("string");
     expect(texts.some(([p]) => p === "remember.traits")).toBe(true);
 
     // The size, loosely: 92,335 B before TT1 (on 0.3.47's words), 65,044 B after, 67,293 B on 0.3.54's,
@@ -473,8 +473,10 @@ describe("4. the tool words for chat", () => {
     // host's words as short), 29,358 B after S1 (the item shapes back where no night prompt names the
     // keys: structure, no words), 29,935 B on 2026-12-01 (the reading sentences on `remember` and
     // `session_end`, a wording experiment), 29,984 B on 2026-12-01 (`retireHandoff`: a handoff in the
-    // same call already replaces yours). A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(29_984);
+    // same call already replaces yours), 30,363 B on 2026-12-03 (GM2: reflect's bare feelings and traits
+    // lists name their entries' keys as `items`, and "none" is spelled where null was, for Gemini).
+    // A ceiling at the size, so the words do not quietly grow back.
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_363);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));
@@ -921,7 +923,7 @@ describe("dream and reflect name the routine on claude.ai (OL1c)", () => {
 // The eventDate field says to revise it instead, on every host's list, through each door; and a
 // revision that carries the old date says so in the entry's `reminder.carriedOver`.
 describe("a moved or cancelled date is a revision", () => {
-  const MOVED = "If the dated thing moves or is cancelled: `updates` with the old memory's id and the new date here (null to cancel), not a new memory beside it.";
+  const MOVED = "If the dated thing moves or is cancelled: `updates` with the old memory's id and the new date here (\"none\" to cancel), not a new memory beside it.";
 
   test("the eventDate line is served on remember and session_end, over tools/list, on Claude Code, Desktop and claude.ai", async () => {
     type Prop = { description?: string; items?: { properties: Record<string, Prop> } };
