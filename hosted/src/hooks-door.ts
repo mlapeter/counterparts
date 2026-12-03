@@ -80,6 +80,10 @@ export const PENDING_MAX = 2_000;
 
 export const HOOK_EVENTS: ReadonlySet<string> = new Set(["UserPromptSubmit", "SessionStart"]);
 
+/** The line in front of a wake the door gives: this is the conversation's wake, so the tool isn't called again. */
+export const HOOK_WAKE_LEAD =
+  "Counterparts: this is your memory's wake for this conversation, brought by the Counterparts plugin. Don't call the Counterparts wake tool in this conversation; use the session below on the other Counterparts tools.";
+
 export type HooksErrorCode =
   | "method"
   | "origin"
@@ -306,8 +310,17 @@ export function hooksDoor(opts: HooksDoorOptions): Route & { readonly pendingCou
       if (m <= 0) flying.delete(who);
       else flying.set(who, m);
     };
+    // Given back at the answer, or when the socket goes; the listener goes with it, so a kept-alive socket
+    // doesn't gather one per call.
     req.socket.once("close", leave);
-    return { caller, key, leave };
+    return {
+      caller,
+      key,
+      leave: () => {
+        req.socket.removeListener("close", leave);
+        leave();
+      },
+    };
   };
 
   /** At a call's turn in the queue: the key still names the same person and store (a revoke meanwhile stops it). */
@@ -356,7 +369,9 @@ export function hooksDoor(opts: HooksDoorOptions): Route & { readonly pendingCou
         return;
       }
       const id = hold({ personId: caller.personId, storeId: caller.storeId, server: out.server, commit: out.woke.commit, expires: now() + PENDING_TTL_MS });
-      json(res, `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } })}\n`, { [WAKE_ID_HEADER]: id });
+      // The connector's instructions (and many people's own) say to call `wake` first: a second wake would start
+      // a second session and tell the night twice. One line first says this one is it.
+      json(res, `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: `${HOOK_WAKE_LEAD}\n\n${text}` } })}\n`, { [WAKE_ID_HEADER]: id });
     } catch (err) {
       if (err instanceof Refusal) return refuse(req, res, err.code);
       if (err instanceof StoreLocked) return refuse(req, res, "locked");
