@@ -435,12 +435,12 @@ const SAID_BY_PROPERTY = { type: "string", enum: ["owner", "self", "inferred"] }
  */
 /**
  * WHO SAID IT (WK1, 2026-12-03): a memory kept someone's rephrasing, called
- * "your line", as the owner's own words, and a journal draft credited them.
+ * "your line", as the counterpart's own words, and a journal draft credited it.
  * Source monitoring, the human slip: the words kept, their speaker borrowed.
  */
 const QUOTE_SOURCE_TEXT =
   ' Say whose words a quote is; "your line" from someone else is their attribution, not fact: check the original if at hand.';
-const TITLE_QUOTE_TEXT = "A quote in it names whose words.";
+const TITLE_QUOTE_TEXT = "Name whose words a quoted title is.";
 
 const STATUS_PROPERTY = {
   type: "string",

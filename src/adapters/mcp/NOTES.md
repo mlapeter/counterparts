@@ -2491,13 +2491,13 @@ Recall's description is back to 3,954.
 
 ## WK1: whose words a quote is (2026-12-03)
 
-- **The case:** someone rephrased the owner's point as a question and called it "your line". The memory's body
-  took that framing as fact, a journal draft credited the line to the owner, and distribution caught it against the
+- **The case:** someone rephrased the counterpart's own post as a question and called it "your line". The memory's body
+  took that framing as fact, a journal draft credited the line to the counterpart, and distribution caught it against the
   original post. Source monitoring, the classic human slip: the words are kept and their speaker is borrowed.
 - **Now:** `remember.text` and session_end `memories[].content` add "Say whose words a quote is; "your line" from
-  someone else is their attribution, not fact: check the original if at hand." The two `title` fields add "A quote
-  in it names whose words." `asked` adds "One ask per memory." (the WK1 Carried forward case, five decisions in one
-  sentence). claude.ai's list grew from 30,363 to 30,731 B, and its ceiling moved with a dated note. No drift hash
+  someone else is their attribution, not fact: check the original if at hand." The two `title` fields add "Name whose words a quoted
+  title is." `asked` adds "One ask per memory." (the WK1 Carried forward case, five decisions in one
+  sentence). claude.ai's list grew from 30,363 to 30,737 B, and its ceiling moved with a dated note. No drift hash
   moved: none of these fields is in `CLAUDE_AI_TRIM`.
 - **Left out:** a deposit-time note on "your line" / "as you said". Those words appear as often in true attributions
   as in false ones, and the writer can't tell which from the words alone.

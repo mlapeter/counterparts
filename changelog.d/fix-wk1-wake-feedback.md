@@ -1,8 +1,9 @@
 - **The wake's Coming up reads closer to what's ahead.** A dated window that is still open (a
-  range like 11-15 to 12-31) reads "Due by 12-31 (window open)" and sits after anything overdue;
-  it says "Due today" only on its last day. A past item nobody owes, such as a recorded result
-  with a check date, no longer gets a "Was" line: it is counted ("1 passed") beside the rest, and
-  `recall "coming up"` still lists it. Overdue open items show as before.
+  range like 11-15 to 12-31) reads "Due by 12-31 (window open)", or "Through 12-06" for something
+  nobody owes, like a trip, and sits with the later dates; it says "Due today" only on its last
+  day. A past item nobody owes ("Was 11-26 · …") now comes after the later dates, one line at
+  most, with the rest counted, so a recorded result no longer leads the list. Overdue open items
+  show as before.
 - **Carried forward no longer carries an ask waiting on you.** Those are raised once, on their
   own schedule, as before; the night's closing line carries one of the counterpart's own open
   threads instead.

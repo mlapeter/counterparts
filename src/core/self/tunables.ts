@@ -666,6 +666,8 @@ export const WAKE_SHAPE_LIMITS = {
   RETOLD_SHOWN: 5,
   /** Overdue items, newest first: more is a nag, and the rest are behind the door. Spare does not reach them (round 4: past it, the lane flooded). */
   OVERDUE_SHOWN: 2,
+  /** Past dated items nobody owes ("Was <date>"), after the later dates (WK1, 2026-12-03): one line, the rest counted "N passed". */
+  PASSED_SHOWN: 1,
   /** The next later items; spare room takes it to three, later items only, for the same reason. */
   LATER_SHOWN: 1,
   LATER_SHOWN_SPARE: 3,

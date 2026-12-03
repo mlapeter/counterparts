@@ -246,8 +246,8 @@ describe("a told plain reminder past its day", () => {
     expect(idsOf(d["overdue"])).toEqual([]);
     expect(idsOf(d["passed"])).toEqual([next]);
     const lane = (await wake(a, "s-next")).lane;
-    // WK1 (2026-12-03): passed, so no line in the wake's Coming up; the door lists it.
-    expect(lane).not.toContain(`[${next}]`);
+    expect(lane).toContain(`- Was 11-05 · `);
+    expect(lane).toContain(`[${next}]`);
     expect(lane).not.toMatch(/overdue/);
   });
 });
@@ -282,8 +282,7 @@ describe("closing in words: the follow-ups", () => {
       const open = ((await door(s, "still open"))["comingUp"] ?? []) as { id: string; overdue?: boolean }[];
       expect(open.filter((x) => x.overdue === true).map((x) => x.id)).toEqual([]);
       const lane = (await wake(a, "s-next")).lane;
-      // WK1 (2026-12-03): passed, so no line in the wake's Coming up; the doors above list it.
-      expect(lane).not.toContain(`[${next}]`);
+      expect(lane).toContain(`- Was 11-05 · `);
       expect(lane).not.toMatch(/overdue/);
     });
 

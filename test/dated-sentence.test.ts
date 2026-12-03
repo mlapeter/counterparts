@@ -213,9 +213,9 @@ describe("through the real doors: remember, the session-start wake, recall `comi
     expect(r.door["later"]?.find((x) => x.id === r.id)).toMatchObject({ title: MARISOL, due: DAY });
   });
 
-  test("past its day: the door says the Marisol sentence too (a fact nobody owes is passed, not overdue, and has no wake line since WK1)", async () => {
+  test("past its day: the line says the Marisol sentence too (a fact nobody owes reads Was, not overdue)", async () => {
     const r = await through({ text: REAL, eventDate: DAY }, "2026-10-19T12:00:00Z");
-    expect(r.coming).not.toContain(r.id);
+    expect(r.coming).toContain(`- Was 10-16 · ${MARISOL} [${r.id}]`);
     expect(r.coming).not.toContain("overdue");
     expect(r.door["passed"]?.find((x) => x.id === r.id)?.title).toBe(MARISOL);
     expect(r.door["overdue"]?.find((x) => x.id === r.id)).toBeUndefined();

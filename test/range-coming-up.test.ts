@@ -134,11 +134,10 @@ describe("the shaped wake (shape on)", () => {
     expect(comingUp(wakeOn(c, "2026-10-21"))).toEqual(["Coming up:", `- 3 days overdue · Coast trip [${id}]`]);
   });
 
-  test("a range nobody owes: never overdue (2026-11-18), and no line once past (WK1, 2026-12-03)", () => {
+  test("a range nobody owes: runs through its last day, then Was by both ends, never overdue (2026-11-18; WK1)", () => {
     const { c, id } = brain(RANGE, true);
-    const w = wakeOn(c, "2026-10-19");
-    expect(comingUp(w)).toEqual([]);
-    expect(times(w, id)).toBe(0);
+    expect(comingUp(wakeOn(c, "2026-10-17"))).toEqual(["Coming up:", `- Through 10-18 · Coast trip [${id}]`]);
+    expect(comingUp(wakeOn(c, "2026-10-19"))).toEqual(["Coming up:", `- Was 10-16–10-18 · Coast trip [${id}]`]);
   });
 
   test("a one-day range reads as its day, and its overdue line doesn't throw the shape off", () => {

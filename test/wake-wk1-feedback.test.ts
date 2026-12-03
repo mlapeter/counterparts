@@ -5,12 +5,13 @@
  *      and title) say whose words a quote is, and that someone's "your line"
  *      is their attribution, not fact. On every host's list, claude.ai's too.
  *   2. An open window (a range not at its last day) reads "Due by <last>
- *      (window open)", after the overdue; on its last day "Due today".
- *   3. A past item nobody owes (a recorded result with a check date) gets no
- *      line in Coming up: counted "N passed" beside the rest, listed behind
- *      the door; alone it makes no section. Overdue owed items still show.
+ *      (window open)" when owed, "Through <last>" when nobody owes it, among
+ *      the later dates; on its last day "Due today".
+ *   3. A past item nobody owes (a recorded result with a check date) still
+ *      reads "Was <date>", but after the later dates and one line at most,
+ *      the rest counted "N passed": it never takes the lead or overdue slots.
  *   4. Carried forward never carries an ask waiting on the owner: those are
- *      said once, as the owed line on its raise schedule, or not at all.
+ *      said once, as the owed line ("Waiting on …"), or not at all.
  *
  * The real SessionStart hook (a child process) and claude.ai's wake tool
  * through the HTTP door. Hermetic (CLAUDE.md): a fresh temp dir per test,
@@ -119,7 +120,7 @@ describe("1. who said it, at write time", () => {
         expect(text).toContain("Say whose words a quote is");
         expect(text).toContain('"your line" from someone else is their attribution, not fact');
       }
-      for (const title of [remember?.["title"]?.description, entry?.["title"]?.description]) expect(title).toContain("A quote in it names whose words.");
+      for (const title of [remember?.["title"]?.description, entry?.["title"]?.description]) expect(title).toContain("Name whose words a quoted title is.");
       const status = defs.find((d) => d.name === "remember")?.inputSchema.properties["status"]?.description;
       expect(status).toContain("One ask per memory.");
     }
@@ -127,7 +128,7 @@ describe("1. who said it, at write time", () => {
 });
 
 describe("2 and 3. Coming up, through the session-start hook", () => {
-  test("an open window reads Due by its last day after the overdue; one on its last day is due today; a passed result is a count, not a line", () => {
+  test("an open window reads Due by its last day among the later dates; one on its last day is due today; a passed result comes last, one line", () => {
     const { c, today } = brain();
     const learnedOn = addDays(today, -30);
     // The live shape: planned, `remind: plain`, a six-week range.
@@ -137,7 +138,9 @@ describe("2 and 3. Coming up, through the session-start hook", () => {
     // Dated sooner than the window ends: listed before it, with the later dates.
     const soon = memory(c, "Pick up the frost cloth.", { title: "Pick up the frost cloth", status: "planned", eventDate: addDays(today, 2), learnedOn });
     // The live case: a recorded result (no status, no thread flag) dated by the day it was to be checked.
-    const result = memory(c, "Evidence for claim 1: on the 27th I took the neighbour's story as mine and corrected it a minute later. A hit.", { title: "Claim 1 hit: took the neighbour's story as mine", eventDate: addDays(today, -7), occurredOn: addDays(today, -37), learnedOn: addDays(today, -37), meta: { remind: "quiet" } });
+    const result = memory(c, "Evidence for claim 1: on the 27th I took the neighbour's story as mine and corrected it a minute later. A hit.", { title: "Claim 1 hit: took the neighbour's story as mine", eventDate: addDays(today, -6), occurredOn: addDays(today, -37), learnedOn: addDays(today, -37), meta: { remind: "quiet" } });
+    // An older passed one: counted, not lined.
+    const older = memory(c, "Evidence for claim 2: the reviewer said it can't really fail.", { title: "Claim 2 can't fail, says the reviewer", eventDate: addDays(today, -7), occurredOn: addDays(today, -38), learnedOn: addDays(today, -38) });
     c.close();
     const block = section(hook(), "Coming up:");
     const lines = block.split("\n");
@@ -146,26 +149,27 @@ describe("2 and 3. Coming up, through the session-start hook", () => {
     expect(lines[3]).toBe(`- ${md(addDays(today, 2))} · Pick up the frost cloth [${soon}]`);
     expect(lines[4]).toBe(`- Due by ${md(addDays(today, 28))} (window open) · Decide on the retirement plan [${window}]`);
     expect(block).not.toMatch(/Due today \([^)]*\) · Decide/);
-    expect(block).not.toContain(result);
-    expect(block).not.toContain("Was ");
+    expect(lines[5]).toBe(`- Was ${md(addDays(today, -6))} · Claim 1 hit: took the neighbour's story as mine [${result}]`);
+    expect(block).not.toContain(older);
     expect(block).toContain('1 passed; recall "coming up")');
   });
 
-  test("a passed result alone makes no Coming up section", () => {
+  test("a window nobody owes (a trip) runs Through its last day", () => {
     const { c, today } = brain();
-    memory(c, "Evidence for claim 2: the reviewer said it can't really fail.", { title: "Claim 2 can't fail, says the reviewer", eventDate: addDays(today, -5), occurredOn: addDays(today, -35), learnedOn: addDays(today, -35) });
+    const trip = memory(c, "The coast trip runs over the long weekend.", { title: "Coast trip", eventDate: `${addDays(today, -1)}..${addDays(today, 3)}`, learnedOn: addDays(today, -20) });
     c.close();
-    expect(section(hook(), "Coming up:")).toBe("");
+    expect(section(hook(), "Coming up:").split("\n")[1]).toBe(`- Through ${md(addDays(today, 3))} · Coast trip [${trip}]`);
   });
 
-  test("an overdue open item beside a passed result still shows, with the passed count", () => {
+  test("an overdue open item leads; a passed result beside it reads Was after it, nothing hidden", () => {
     const { c, today } = brain();
     memory(c, "Evidence for claim 2: the reviewer said it can't really fail.", { title: "Claim 2 can't fail, says the reviewer", eventDate: addDays(today, -5), occurredOn: addDays(today, -35), learnedOn: addDays(today, -35) });
     const open = memory(c, "Hear back about the hinge part.", { title: "Hear back about the hinge part", eventDate: addDays(today, -3), learnedOn: addDays(today, -10), meta: { unresolved: true } });
     c.close();
     const block = section(hook(), "Coming up:");
-    expect(block).toContain(`- 3 days overdue · Hear back about the hinge part [${open}]`);
-    expect(block).toContain("1 passed");
+    const lines = block.split("\n");
+    expect(lines[1]).toBe(`- 3 days overdue · Hear back about the hinge part [${open}]`);
+    expect(lines[2]).toMatch(/^- Was \d\d-\d\d · Claim 2 can't fail, says the reviewer \[mem_/);
   });
 });
 
@@ -190,7 +194,9 @@ describe("2 and 3. Coming up, through claude.ai's wake tool", () => {
     const text = woke.content[0]?.text ?? "";
     expect(text).toContain(`- Due by ${md(addDays(today, 28))} (window open) · Decide on the retirement plan [${window}]`);
     expect(text).not.toContain(`Due today (${md(addDays(today, -18))}`);
-    expect(text).not.toContain(`[${result}]`);
+    // The result is listed, last, as what it was.
+    expect(text).toContain(`- Was ${md(addDays(today, -7))} · Claim 1 hit: took the neighbour's story as mine [${result}]`);
+    expect(text.indexOf(`[${window}]`)).toBeLessThan(text.indexOf(`[${result}]`));
   });
 });
 
@@ -215,5 +221,10 @@ describe("4. Carried forward", () => {
     expect(carried).not.toBeNull();
     expect(asks).not.toContain(carried?.[2] ?? "");
     expect(mine).toContain(carried?.[2] ?? "");
+    // The ask still surfaces, as the owed line, once.
+    const waiting = /^- Waiting on Wren[^\n]*\[(mem_[0-9a-f]+)\]$/m.exec(section(wake, "Still open:"));
+    expect(waiting).not.toBeNull();
+    expect(asks).toContain(waiting?.[1] ?? "");
+    expect(wake.split(waiting?.[1] ?? "x").length - 1).toBe(1);
   });
 });

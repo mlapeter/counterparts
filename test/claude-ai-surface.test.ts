@@ -474,11 +474,11 @@ describe("4. the tool words for chat", () => {
     // keys: structure, no words), 29,935 B on 2026-12-01 (the reading sentences on `remember` and
     // `session_end`, a wording experiment), 29,984 B on 2026-12-01 (`retireHandoff`: a handoff in the
     // same call already replaces yours), 30,363 B on 2026-12-03 (GM2: reflect's bare feelings and traits
-    // lists name their entries' keys as `items`, and "none" is spelled where null was, for Gemini), 30,731 B on
+    // lists name their entries' keys as `items`, and "none" is spelled where null was, for Gemini), 30,737 B on
     // 2026-12-03 (WK1: whose words a quote is, on remember's and session_end's text and title; one ask per
     // memory on `asked`: a misattributed quote nearly went public).
     // A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_731);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_737);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));
