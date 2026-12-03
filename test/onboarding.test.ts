@@ -685,7 +685,7 @@ describe("the wake's line: no double offer", () => {
     expect(asked).not.toContain(SCRIPT_INTRO);
   });
 
-  test("ONB1: No thanks on the repeat is never asked again; an offer nobody saw (no meet call) keeps the intro on day 2", async () => {
+  test("ONB1: No thanks on the repeat is never asked again", async () => {
     newInstallStore();
     start("n1", "2026-10-11");
     await server({ session: "n1", now: () => localNoon("2026-10-11") }).call("meet", { session: "n1" });
@@ -695,13 +695,22 @@ describe("the wake's line: no double offer", () => {
     for (const x of open.splice(0)) x.counterpart.close();
     withStore((s) => expect(meetState(s)).toBe("skipped"));
     expect(start("n3", "2026-10-13")).not.toContain(MEET_LINE_OPEN);
-    // Another store: the wake's offer, and Claude never called meet. Not a repeat.
-    rmSync(storeDir, { recursive: true, force: true });
+  });
+
+  test("ONB1: a day-1 wake offer with no meet call (offered in prose, or not at all): day 2 is the short repeat, in the wake and the script; day 3 nothing", async () => {
     newInstallStore();
     expect(start("m1", "2026-10-11")).toContain(WAKE_INTRO);
+    withStore((s) => expect(meetState(s)).toBe("not_started"));
     const day2 = start("m2", "2026-10-12");
-    expect(day2).toContain(WAKE_INTRO);
-    expect(day2).not.toContain(REPEAT_QUESTION);
+    expect(day2).toContain(MEET_LINE_OPEN);
+    expect(day2).toContain(REPEAT_QUESTION);
+    expect(day2).not.toContain(WAKE_INTRO);
+    expect(day2).not.toContain("properly met");
+    // Claude reads the script on the "Now": still no intro.
+    const script = String((await server({ session: "m2", now: () => localNoon("2026-10-12") }).call("meet", { session: "m2" })).structuredContent["script"]);
+    expect(script).not.toContain(SCRIPT_INTRO);
+    expect(script).toContain(REPEAT_QUESTION);
+    for (const x of open.splice(0)) x.counterpart.close();
     expect(start("m3", "2026-10-13")).not.toContain(MEET_LINE_OPEN);
   });
 
