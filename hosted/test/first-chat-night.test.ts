@@ -266,4 +266,25 @@ describe("the first chat of the day runs the night (HN1)", () => {
     // Claimed: the connector's wake that day says nothing of it.
     assert.equal(told((await call(r, "wake", {})).text), false);
   });
+
+  test("the hooks door's wake (PLG1): the chat runs the night BEFORE the ack (turn 1), and the late claim changes nothing", async () => {
+    const r = await rig();
+    const today = await owed(r);
+    const woke = await r.tenants.withTenant(r.caller.storeId, {}, (t, server) => t.serial(async () => server.hookWake()));
+    const s = String(woke.result.structuredContent["session"]);
+    assert.ok(told(woke.result.content[0]?.text ?? ""));
+    // The model follows the line in its first turn: launch, writer, begin, with no claimed row yet.
+    const launched = await call(r, "dream", { phase: "launch", session: s });
+    assert.equal(launched.isError, false, launched.text);
+    const rowAfterLaunch = await dayRow(r, today);
+    assert.equal(rowAfterLaunch?.state, "launched", "the launch itself claims the day");
+    await call(r, "dream", { phase: "writer", session: s });
+    const begun = await call(r, "dream", { phase: "begin", session: s });
+    assert.equal(begun.isError, false, begun.text);
+    // Then the Stop hook's ack: the deferred claim finds the day already launched, and leaves it as it was.
+    await r.tenants.withTenant(r.caller.storeId, {}, (t) => t.serial(async () => woke.commit()));
+    assert.deepEqual(await dayRow(r, today).then((x) => ({ state: x?.state, session: x?.session })), { state: rowAfterLaunch?.state, session: rowAfterLaunch?.session });
+    // And no other chat is told while it runs.
+    assert.equal(told((await call(r, "wake", {})).text), false);
+  });
 });

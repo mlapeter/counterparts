@@ -942,7 +942,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     `hooksDoor` switch as §48 (off: both paths are a 404).
     - `POST /hooks/wake` `{"v":1,"event":"UserPromptSubmit"|"SessionStart","budgetMs":N}` answers 200 with the
       hook's own output (`{"hookSpecificOutput":{"hookEventName":…,"additionalContext":<the wake>}}`, so a
-      `sh` + `curl` hook prints it as it is) and the wake's id in `Counterparts-Wake-Id`.
+      `sh` + `curl` hook prints it as it is) and the wake's id in `Counterparts-Wake-Id`. The wake opens with one
+      line (`HOOK_WAKE_LEAD`) saying it is this conversation's wake and not to call the `wake` tool, which would
+      start a second session and could tell the night twice.
       `POST /hooks/wake/ack` `{"v":1,"wake":"<id>"}` answers `{"v":1,"committed":true|false}`.
     - **The gate:** POST only (405); any `Origin` refused (403); a hooks key and nothing else (401, with no OAuth
       pointer; 503 when it couldn't be checked), re-checked at the call's turn in the store's queue as `/mcp`

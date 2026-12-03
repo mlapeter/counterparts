@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { ERROR_HEADER, HOOKS_ACK_PATH, HOOKS_VERSION, HOOKS_WAKE_PATH, VERSION_HEADER, WAKE_ID_HEADER } from "../src/hooks-door.js";
+import { ERROR_HEADER, HOOK_WAKE_LEAD, HOOKS_ACK_PATH, HOOKS_VERSION, HOOKS_WAKE_PATH, VERSION_HEADER, WAKE_ID_HEADER } from "../src/hooks-door.js";
 import type { AppOptions } from "../src/app.js";
 import { rpc, tempRoot } from "./helpers.js";
 import { bearer, connect, rig } from "./oauth-rig.js";
@@ -77,7 +77,8 @@ describe("PLG1: the hooks door", () => {
     assert.match(id ?? "", /^[0-9a-f]{32}$/);
     const first = await contextOf(res);
     assert.equal(first.event, "UserPromptSubmit");
-    assert.match(first.text, /^Counterparts session [0-9a-f-]{36}/);
+    assert.ok(first.text.startsWith(HOOK_WAKE_LEAD), "the lead line first: this is the wake, no tool call");
+    assert.match(first.text, /^Counterparts session [0-9a-f-]{36}/m);
     assert.ok(first.text.includes(MEET), "a new memory's wake offers the first meeting");
     // Not acked: no mark. The day of the last wake is unwritten, and the next wake offers the meeting again.
     assert.equal(r.app.accounts.lastWakeOn(p.personId), null);
