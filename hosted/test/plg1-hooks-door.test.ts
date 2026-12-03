@@ -10,7 +10,10 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { ERROR_HEADER, HOOK_WAKE_LEAD, HOOKS_ACK_PATH, HOOKS_VERSION, HOOKS_WAKE_PATH, VERSION_HEADER, WAKE_ID_HEADER } from "../src/hooks-door.js";
+import { connect as connectSocket } from "node:net";
+import { performance } from "node:perf_hooks";
+
+import { ERROR_HEADER, ESTIMATE_MAX_MS, HOOK_WAKE_LEAD, HOOK_WAKE_LEAD_OPEN, HOOKS_ACK_PATH, HOOKS_ACK_WORDS, HOOKS_VERSION, HOOKS_WAKE_PATH, VERSION_HEADER, WAKE_ID_HEADER } from "../src/hooks-door.js";
 import type { AppOptions } from "../src/app.js";
 import { rpc, tempRoot } from "./helpers.js";
 import { bearer, connect, rig } from "./oauth-rig.js";
@@ -215,6 +218,133 @@ describe("PLG1: the hooks door", () => {
     const res = await post(r, HOOKS_WAKE_PATH, wakeBody(), { authorization: `Bearer cph_${"a".repeat(43)}` });
     assert.equal(res.status, 404);
     assert.equal((await post(r, HOOKS_ACK_PATH, { v: 1, wake: "0".repeat(32) })).status, 404);
+  });
+
+  test("one slow compose doesn't shut the door: the estimate is capped and halves at each drop, and a wake is served again", async () => {
+    // A monotonic clock the test can move: the store's first compose looks like 20 seconds.
+    let skew = 0;
+    const { r, p } = await setUp({ hooksMonotonic: () => performance.now() + skew });
+    await r.app.tenants.withTenant(p.storeId, {}, async (_t, server) => {
+      const real = server.hookWake.bind(server);
+      let once = true;
+      server.hookWake = () => {
+        if (once) {
+          once = false;
+          skew += 20_000;
+        }
+        return real();
+      };
+    });
+    const slow = await post(r, HOOKS_WAKE_PATH, wakeBody({ budgetMs: 2500 }), bearer(p.key));
+    assert.equal(slow.status, 503);
+    assert.equal(slow.headers.get(ERROR_HEADER), "deadline");
+    assert.equal(r.app.hooks?.estimateOf(p.storeId), ESTIMATE_MAX_MS, "capped, not 20 s");
+    const codes: number[] = [];
+    for (let i = 0; i < 6 && codes.at(-1) !== 200; i++) codes.push((await post(r, HOOKS_WAKE_PATH, wakeBody({ budgetMs: 2500 }), bearer(p.key))).status);
+    assert.equal(codes.at(-1), 200, `served again after a few drops: ${codes.join(",")}`);
+    assert.ok(codes.length <= 3, codes.join(","));
+    // The store's close forgets its estimate (and what it held).
+    await r.app.tenants.close(p.storeId);
+    assert.equal(r.app.hooks?.estimateOf(p.storeId), null);
+  });
+
+  test("a store's close drops the wakes held for it: the ack then marks nothing", async () => {
+    const { r, p } = await setUp();
+    const res = await post(r, HOOKS_WAKE_PATH, wakeBody(), bearer(p.key));
+    const id = res.headers.get(WAKE_ID_HEADER);
+    assert.equal(r.app.hooks?.pendingCount(), 1);
+    await r.app.tenants.close(p.storeId);
+    assert.equal(r.app.hooks?.pendingCount(), 0);
+    const ack = await post(r, HOOKS_ACK_PATH, { v: HOOKS_VERSION, wake: id }, bearer(p.key));
+    assert.deepEqual(await ack.json(), { v: HOOKS_VERSION, committed: false });
+    assert.equal(r.app.accounts.lastWakeOn(p.personId), null);
+  });
+
+  test("a morning share waiting: the lead doesn't say to skip the wake tool, and the connector's wake carries the share", async () => {
+    const { r, p } = await setUp();
+    const SHARE = "ZQSHARE I keep coming back to the lighthouse we talked about.";
+    await r.app.tenants.withTenant(p.storeId, {}, async (_t, server) => {
+      const c = server.counterpart;
+      const cite = c.store.put({
+        type: "memory",
+        kind: "fact",
+        body: "We talked about the lighthouse at Quillmere.",
+        salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 },
+        physics: { birthDay: c.store.livedDay(), lastUsedDay: c.store.livedDay() },
+      });
+      const begun = c.reflections.begin({ session: "night-1" });
+      assert.ok(begun.ok);
+      const done = c.reflections.finish({ reflection: begun.bundle.reflection, session: "night-1", entry: "The lighthouse stays with me.", cites: [cite], share: { text: SHARE, cites: [cite] } });
+      assert.ok(done.ok);
+    });
+    const res = await post(r, HOOKS_WAKE_PATH, wakeBody(), bearer(p.key));
+    const { text } = await contextOf(res);
+    assert.ok(text.startsWith(HOOK_WAKE_LEAD_OPEN), text.slice(0, 200));
+    assert.ok(!text.includes("Don't call the Counterparts wake tool"));
+    assert.ok(!text.includes("ZQSHARE"), "the share is the connector wake's");
+    await post(r, HOOKS_ACK_PATH, { v: HOOKS_VERSION, wake: res.headers.get(WAKE_ID_HEADER) }, bearer(p.key));
+    const woke = await rpc(`${r.origin}/mcp`, "tools/call", { name: "wake", arguments: {} }, bearer(p.access));
+    assert.match(JSON.stringify(woke.body), /ZQSHARE/);
+    // Nothing waiting now: the next hook wake says to skip the tool again.
+    const next = await contextOf(await post(r, HOOKS_WAKE_PATH, wakeBody(), bearer(p.key)));
+    assert.ok(next.text.startsWith(HOOK_WAKE_LEAD), next.text.slice(0, 200));
+  });
+
+  test("an ack that fails after its id is taken says the wake shows again, never to try again", async () => {
+    const { r, p } = await setUp();
+    const res = await post(r, HOOKS_WAKE_PATH, wakeBody(), bearer(p.key));
+    const id = res.headers.get(WAKE_ID_HEADER);
+    const tenants = r.app.tenants as unknown as { withTenant: (...a: unknown[]) => Promise<unknown> };
+    const real = tenants.withTenant.bind(r.app.tenants);
+    tenants.withTenant = () => Promise.reject(new Error("disk gone"));
+    const ack = await post(r, HOOKS_ACK_PATH, { v: HOOKS_VERSION, wake: id }, bearer(p.key));
+    tenants.withTenant = real;
+    assert.equal(ack.status, 500);
+    assert.equal(ack.headers.get(ERROR_HEADER), "failed");
+    assert.equal(ack.headers.get("retry-after"), null);
+    const words = await ack.text();
+    assert.equal(words, HOOKS_ACK_WORDS.failed);
+    assert.match(words, /show again next time/);
+    for (const w of Object.values(HOOKS_ACK_WORDS)) assert.ok(!/try again/i.test(w ?? ""), w);
+  });
+
+  test("a query string is refused on both paths, before the key is read", async () => {
+    const { r, p } = await setUp();
+    for (const path of [`${HOOKS_WAKE_PATH}?key=${p.key}`, `${HOOKS_ACK_PATH}?x=1`]) {
+      const res = await post(r, path, wakeBody(), bearer(p.key));
+      assert.equal(res.status, 400, path);
+      assert.equal(res.headers.get(ERROR_HEADER), "query", path);
+      assert.ok(!(await res.text()).includes(p.key));
+    }
+    assert.equal(await events(r, p.storeId, "mcp.wake"), 0);
+  });
+
+  test("a call that hangs up still counts in flight until its queued work is done; an answered wake notes the person seen", async () => {
+    const { r, p } = await setUp({ hooksLimits: { inFlight: 1 } });
+    await r.app.tenants.withTenant(p.storeId, {}, async () => undefined);
+    let release: () => void = () => undefined;
+    const held = r.app.tenants.withTenant(p.storeId, {}, (t) => t.serial(() => new Promise<void>((done) => (release = done))));
+    // A raw socket, so the hang-up is a real close the server sees (a fetch's abort may keep its socket pooled).
+    const body = JSON.stringify(wakeBody());
+    const port = Number(new URL(r.origin).port);
+    const sock = connectSocket(port, "127.0.0.1");
+    await new Promise<void>((done) => sock.once("connect", () => done()));
+    sock.write(`POST ${HOOKS_WAKE_PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${p.key}\r\nContent-Type: application/json\r\nContent-Length: ${String(Buffer.byteLength(body))}\r\n\r\n${body}`);
+    await new Promise((done) => setTimeout(done, 200));
+    sock.destroy();
+    await new Promise((done) => setTimeout(done, 200));
+    // Admitted, it would queue behind the held call: answered or not, the queue is let go after the look.
+    const meanwhile = fetch(`${r.origin}${HOOKS_WAKE_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...bearer(p.key) }, body: JSON.stringify(wakeBody()) });
+    const first = await Promise.race([meanwhile, new Promise<null>((done) => setTimeout(() => done(null), 2_000))]);
+    release();
+    await held;
+    assert.notEqual(first, null, "answered at once, not queued");
+    assert.equal(first?.status, 429);
+    assert.equal(first?.headers.get(ERROR_HEADER), "in-flight");
+    await new Promise((done) => setTimeout(done, 100));
+    const after = await post(r, HOOKS_WAKE_PATH, wakeBody(), bearer(p.key));
+    assert.equal(after.status, 200);
+    assert.notEqual(r.app.accounts.lastSeenOn(p.personId), null);
   });
 
   test("a pending delete closes the door at once", async () => {

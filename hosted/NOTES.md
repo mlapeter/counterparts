@@ -1161,10 +1161,27 @@ before EM1 deploys.
   `Dreams#mayStartAgain`). The first is the smaller harm.
 - **The share and the write-up pointer are left out** of the hook's wake: each is a claim that builds its words
   (`carryLine`, `deliverWriteUpAsk`), so there's no read to show first. They stay due for the connector's `wake`.
-  Splitting them is a follow-up if the hook wake becomes the only wake (INTERFACE-GAPS).
+  Splitting them is a follow-up if the hook wake becomes the only wake (INTERFACE-GAPS). The security review of
+  12-03 caught the first lead line telling the model never to call `wake`, which stranded both: now two peeks
+  (reads only, no carry, prune, claim or event) say whether either may be waiting, and the line drops that
+  sentence then. The pointer's peek stops at "something is owed" and errs toward yes.
 - **The deadline** is checked where the wait is: the call's turn in the store's queue. The compose itself is
   synchronous; its last measured time (halved toward each new one) is the estimate. The clock is monotonic
-  (`performance.now`), never the hook's.
+  (`performance.now`), never the hook's. The review of 12-03 found the estimate could stick: it moved only
+  after a compose, so one compose at or over the budget made every later wake a drop before composing, until a
+  restart. Now each such drop halves it, it is capped at a quarter of the longest budget, and the store's
+  close forgets it (`test/plg1-hooks-door.test.ts` makes a compose look 20 s long and sees a wake served
+  within three calls).
+- **Held wakes go with their store's handle** (`hooksDoor().forget`, told by `Tenants`' `tenant.close` through a
+  late-bound hook in `app.ts`, since the door is made after the tenants). A held wake pins its `McpServer` in
+  its closures, so dropping at the close is what frees it; the identity check at the ack stays as a backstop.
+  The hold happens inside the queued call, so a close (which drains the queue first) always finds it.
+- **In flight until the work is done.** The first build also gave a place back when the socket closed; a caller
+  that hangs up has still queued its wake, so that let a loop of hang-ups stack the store's queue past the
+  limit. Only the call's `finally` gives it back now.
+- **An ack's failure isn't retryable** (its id is taken first, so two acks can't both commit), so its words say
+  the wake shows again next time instead of "try again", and carry no `Retry-After`. Refusals before the id is
+  taken (the gate's 401/429) keep theirs.
 - **The answer is the hook's output as is** (`hookSpecificOutput`), with the id and version in headers: the
   spike hasn't said yet whether node runs in the sandbox, and `sh` can't JSON-escape 9 KB safely, so the door
   does it. The headers keep the body exactly what Claude Code reads.

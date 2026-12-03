@@ -180,6 +180,8 @@ export interface AppOptions {
   readonly hooksDoor?: boolean;
   /** The hooks door's own rate budget (`hooks-door.ts`), apart from `/mcp`'s; each absent number is that file's default. */
   readonly hooksLimits?: HooksLimitsOptions;
+  /** The hooks door's monotonic clock for deadlines (tests make a compose look slow); `performance.now` when absent. */
+  readonly hooksMonotonic?: () => number;
 }
 
 export interface StartOptions {
@@ -235,6 +237,8 @@ export interface App {
   readonly pages: Pages;
   readonly oauth: OAuth;
   readonly tenants: Tenants;
+  /** PLG1: the hooks door, when `hooksDoor` is on (its held wakes and estimates, for tests and the ops view); else null. */
+  readonly hooks: ReturnType<typeof hooksDoor> | null;
   /** ERR1: sign-in and server errors counted by kind (`errors.ts`), whether or not alerts are on. */
   readonly errors: ErrorCounts;
   readonly keys: KeyStore | null;
@@ -539,6 +543,8 @@ export function createApp(opts: AppOptions): App {
       errors.count(oauthKind(event, code) ?? "other");
     },
   });
+  // PLG1: the hooks door is made after the tenants; until then a close has nothing of it to drop.
+  let hooksForget: (storeId: string) => void = () => undefined;
   const tenants = new Tenants({
     root: join(opts.dataRoot, "tenants"),
     ...(opts.embedder === undefined ? {} : { embedder: opts.embedder }),
@@ -554,6 +560,10 @@ export function createApp(opts: AppOptions): App {
     // A store that lived and lost its files waits for a restore rather than
     // starting over (and being replicated over its own backup).
     openedBefore: (storeId) => accounts.wasOpened(storeId),
+    // PLG1: a store's handle closed; the hooks door drops what it held for it (built below, so told late).
+    onEvent: (name, storeId) => {
+      if (name === "tenant.close") hooksForget(storeId);
+    },
     // A store whose account is set to be deleted is kept and never opened (R6).
     locked: (storeId) => accounts.storeLocked(storeId),
     // A chat's delete (HD1): when its erase falls due, for the timer below.
@@ -962,11 +972,15 @@ export function createApp(opts: AppOptions): App {
           tenants,
           ...(opts.hooksLimits === undefined ? {} : { limits: opts.hooksLimits }),
           ...(opts.now === undefined ? {} : { now: opts.now }),
+          ...(opts.hooksMonotonic === undefined ? {} : { monotonic: opts.hooksMonotonic }),
           // The day of the last wake (LW1), written when the hook says the wake was shown, not before.
           onWakeGiven: (personId) => void accounts.noteWake(personId),
+          // A wake answered is a use of the memory, as `/mcp`'s tool call is (the onboarding nudge reads it).
+          onAnswered: (personId) => void accounts.noteSeen(personId),
           onError,
         })
       : null;
+  if (hooks !== null) hooksForget = hooks.forget;
   const server = createHostedServer({
     tenants,
     publicOrigin,
@@ -991,6 +1005,7 @@ export function createApp(opts: AppOptions): App {
     pages,
     oauth: o,
     tenants,
+    hooks,
     errors,
     keys,
     backups,

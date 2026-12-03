@@ -464,6 +464,9 @@ export interface HostLifecycle {
   /** Whether that pointer is retired: dreaming `auto`, where the nightly run
    *  catches up on everything owed (2026-10-11). A read. */
   writeUpPointerRetired(): boolean;
+  /** Whether `deliverWriteUpAsk` might point at a write-up for this session: a READ that writes and emits
+   *  nothing, and may say yes where the delivery would then give way (the hooks door, PLG1). */
+  writeUpPointerMayBeDue(input: SessionInput): boolean;
 
   /** The detached worker, planned, started and counted. */
   spawnWorker(input?: SessionInput): SpawnOutcome;
@@ -1109,6 +1112,40 @@ export class Lifecycle implements HostLifecycle {
    * fetch that session's words — then the day's count and the durable outcome.
    * A mark that will not land hands nothing over.
    */
+  /**
+   * MIGHT A POINTER BE DUE? (PLG1, 2026-12-03.) The hooks door's wake leaves the pointer out (delivering it is
+   * its mark) and must know whether a later `wake` would give one, to word its lead line. The same first
+   * checks as `deliverWriteUpAsk`, up to "something is owed", and nothing after: no prune, no claim, no
+   * record, no event. It errs toward yes (the room and a claim elsewhere are not weighed), the safe side: a
+   * yes only keeps the lead line from telling the model not to call `wake`. Never throws (false).
+   */
+  writeUpPointerMayBeDue(input: SessionInput): boolean {
+    try {
+      if (this.observer) return false;
+      if (input.sessionId.length === 0 || input.nightRun === true) return false;
+      if (this.writeUpPointerRetired()) return false;
+      const store = this.counterpart.store;
+      const dir = store.dir;
+      if (readSession(dir, input.sessionId)?.writeUpPointer !== undefined) return false;
+      const today = this.counterpart.self.calendarToday();
+      const spentToday =
+        store.getMeta(WRITE_UP_ASK_DATE_KEY) === today ? Number(store.getMeta(WRITE_UP_ASK_COUNT_KEY) ?? "0") : 0;
+      if (spentToday >= TUNABLES.WRITE_UP_ASKS_PER_DAY) return false;
+      const plan = writeUpPlan({ store, spans: this.counterpart.spans });
+      const zone = store.zone();
+      const folders = this.writeUpFolders();
+      const owed = owedWriteUps(plan, dir, input.scope, this.nowFn(), {
+        exclude: input.sessionId,
+        progress: readWriteUpProgress(store),
+        pointedToday: (at) => calendarDate(at, zone) === today,
+        ...(folders === undefined ? {} : { folders }),
+      });
+      return owed.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
   deliverWriteUpAsk(
     input: SessionInput,
     spent: number,
