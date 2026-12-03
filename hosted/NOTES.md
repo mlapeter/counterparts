@@ -1127,13 +1127,14 @@ before EM1 deploys.
 ## WALK3 (2026-12-03): the stranger's walk after WARM3 (ROADMAP's brief)
 
 - **Check your email** names the address as typed (escaped, to the browser that typed it, the same whether a link
-  went or not, §12), brings back NX1's "Next: connect…" line (off mid-connect), and has **Send again** (a quiet
+  went or not, §12), and has **Send again** (a quiet
   button posting the same `POST /login`: the per-IP and per-address hourly limits and EC1's cap apply unchanged; the
   where-from fields and the time zone ride along, since each ask is its own `login_links` row and the link pressed
   decides the sign-up) and **Wrong address?** (the form, `next` kept). Only the newest code works
   (`Accounts#useCode`), so the page after Send again says "use the newest one". An ask with an address refused for
   too many is no longer the bare "Too many tries" page: the check-your-email page, said plainly, the code box kept,
-  no Send again (a reviewer's code form keeps the old message).
+  no Send again (a reviewer's code form keeps the old message). The brief's "bring back the Next: connect… line"
+  was dropped by the product lead (12-03): Mike's WARM2 one-line-a-page standard wins.
 - **Home.** `landing()` (WARM2) already sent sign-ins, `/` and `/login` to the dashboard once connected, to `/account`
   before. What was missing was the way between them: `page({ nav })` puts Home · Settings at the header's right on
   both account pages (it replaces the connected page's "← Your dashboard"); the dashboard's nav already had Settings.

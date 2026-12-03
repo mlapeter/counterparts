@@ -164,8 +164,6 @@ const busyLead = (email: string): string => `<p>If ${addressHtml(email)} has an 
 /** Too many asks this hour (per address or per IP): said plainly, with the code box still there for the last email. */
 const tooManyLead = (email: string): string =>
   `<p>Too many emails were asked for in the last hour, so we didn&rsquo;t send one to ${addressHtml(email)} just now. Use the newest one you have, or try again in an hour.</p>`;
-/** NX1's next step (the 12-02 walk), dropped by WARM2 and back on this page by WALK3 (ROADMAP, 12-03): one line. */
-export const NEXT_STEP_WORDS = "Next: connect Counterparts to your AI (claude.ai, ChatGPT…). Your setup steps are on your account page.";
 /** The check-your-email page's fold (WARM2): where the code works, and where the link does. */
 const CODE_HERE_WORDS = "The code works only here, in this browser. The link works on any device.";
 /** The code box's caps (PR B), on top of a code's own 5 tries: per IP and per address an hour, and per address a day. */
@@ -180,8 +178,7 @@ export const TAKE_HOME_URL = "https://counterparts.ai/manual/#taking-your-hosted
 /**
  * MID-CONNECT: `next` is an Allow page, so the person is connecting already. NX1's "Next: connect…" line on the
  * sign-up pages went with WARM2 (Mike 12-03: one or two lines a page; after the sign-in the setup steps are the
- * page itself), and with it the sign-up email's (`email.ts`). WALK3 (ROADMAP, 12-03) put it back on the
- * check-your-email page only, where it is off mid-connect again.
+ * page itself), and with it the sign-up email's (`email.ts`). WALK3 left it out too (product lead, 12-03).
  */
 export const midConnect = (next: string): boolean => next.startsWith("/oauth/");
 /** The sign-up page's one line under its heading (WARM2, 01b: heading, email box, button, at most one line). */
@@ -585,7 +582,7 @@ ${
    * `next`, ride in hidden fields to `POST /login/code`.
    */
   /*
-   * WALK3 (1): under the box, the NX1 "Next: connect…" line (off mid-connect), then "Send again" (a quiet button
+   * WALK3 (1): under the box, "Send again" (a quiet button
    * posting the same `POST /login`, so its per-IP and per-address limits and the hourly email cap apply as to any
    * ask; the where-from fields and the time zone ride along, so a sign-up finished by the second email keeps them)
    * and "Wrong address?" (the form again). `again: false` leaves Send again out (just refused for too many).
@@ -618,7 +615,7 @@ ${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.
 <label>The 6-digit code from the email<br><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required></label>
 <button type="submit">Sign in with the code</button>
 </form>
-${midConnect(box.next) ? "" : `<p class="muted">${escapeHtml(NEXT_STEP_WORDS)}</p>\n`}${resend}
+${resend}
 ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtml(CODE_HERE_WORDS)}</p>`, "Details")}`;
     page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}\n${codeForm}` });
   };

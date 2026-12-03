@@ -1,7 +1,7 @@
 /**
  * WALK3 (the 12-03 stranger's walk, ROADMAP's brief), through the real doors (createApp on a socket, cookie jars,
  * mail in memory, a temp root per test):
- *   1. "Check your email" names the address, says what's next, and has Send again (the same POST /login, so its
+ *   1. "Check your email" names the address and has Send again (the same POST /login, so its
  *      limits apply; plainly said when they do) and Wrong address?;
  *   2. home: /account until an AI is connected, the dashboard after; each page's way to the other; the not-connected
  *      dashboard's first call answers "no store yet" without a failure;
@@ -60,7 +60,7 @@ function againFields(html: string): Record<string, string> | null {
 const personOf = (r: Rig, b: Browser): string | null => r.app.accounts.sessionPerson(b.jar.get("cp_session|/")?.v ?? null);
 
 describe("WALK3 1: Check your email", () => {
-  test("names the address, says what's next, and Send again sends a second email, keeping where they came from", async () => {
+  test("names the address, no next-step line (WARM2's one line a page), and Send again sends a second email, keeping where they came from", async () => {
     const r = await open();
     const me = new Browser(r.origin);
     const form = await (await me.go("/login?next=%2Faccount&r=reddit&land=%2Fget-started%2F")).text();
@@ -76,7 +76,6 @@ describe("WALK3 1: Check your email", () => {
       at("<h1>Check your email</h1>"),
       at("<p>Click the link in the email we sent to <strong>typo@example.com</strong>, or type its 6-digit code here.</p>"),
       at('<form method="post" action="/login/code">'),
-      at("Next: connect Counterparts to your AI"),
       at('<form method="post" action="/login" class="cp-again">'),
       at('<button type="submit">Send again</button>'),
       // Back to the form with where they came from, so a mistyped sign-up keeps its source.
@@ -84,6 +83,7 @@ describe("WALK3 1: Check your email", () => {
       at("<summary>Details</summary>"),
     ];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
+    assert.ok(!sent.includes("Next: connect"), "the product lead, 12-03: Mike's one line a page wins");
     // The time zone is filled by a script under the page's nonce; no inline handler anywhere.
     assert.match(sent, /<script nonce="[^"]+">try\{document\.getElementById\("tz-again"\)/);
     assert.doesNotMatch(sent, /\son[a-z]+=/i);
@@ -129,7 +129,7 @@ describe("WALK3 1: Check your email", () => {
     assert.match(words, /<a href="\/login\?next=%2Faccount">Wrong address\?<\/a>/);
   });
 
-  test("mid-connect (next is an Allow page): no next-step line; Wrong address keeps the Allow page", async () => {
+  test("mid-connect (next is an Allow page): Wrong address keeps the Allow page", async () => {
     const r = await open();
     const me = new Browser(r.origin);
     const form = await (await me.go("/login?next=%2Foauth%2Fallow%2Fabc")).text();
