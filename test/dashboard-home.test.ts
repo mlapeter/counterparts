@@ -75,7 +75,7 @@ function snapshot(dir: string): Map<string, string> {
 }
 
 describe("the headline (round 4, 2026-09-28)", () => {
-  type HeroJson = { headline: string; memories: number; newToday: number };
+  type HeroJson = { headline: string; memories: number; newToday: number; day: number };
 
   test("one line: the day and whose memory it is, the one memory count, how many are new today", () => {
     withSource(richDir, (src) => {
@@ -87,7 +87,8 @@ describe("the headline (round 4, 2026-09-28)", () => {
       expect(owner).not.toBeNull();
       const tail = today.newToday > 0 ? ` · ${today.newToday} new today` : "";
       expect(hero.headline).toBe(`Day ${src.store.livedDay()} with ${owner} · ${live} memories${tail}`);
-      expect(Object.keys(hero).sort()).toEqual(["headline", "memories", "newToday", "starter"]);
+      expect(Object.keys(hero).sort()).toEqual(["day", "headline", "memories", "newToday", "starter"]);
+      expect(hero.day).toBe(src.store.livedDay());
       expect(hero.memories).toBe(live);
       expect(hero.newToday).toBe(today.newToday);
       // No mechanism score and no tiles: those went to Health, or went.

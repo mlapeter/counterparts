@@ -218,7 +218,8 @@ describe("WARM2: Gemini by its name", () => {
     const account = await (await at.browser.go("/account")).text();
     assert.match(account, /<h2>Connected AIs<\/h2>[\s\S]*<strong>Gemini<\/strong>/);
     assert.doesNotMatch(account, /googleusercontent|calls itself/);
-    assert.match(await (await at.browser.go("/dashboard/")).text(), /<meta name="counterparts-welcome" content="hello-gemini">/);
+    // WARM3: the dashboard names the AI on every visit (its home then says "Gemini remembers…" and "Open Gemini").
+    assert.match(await (await at.browser.go("/dashboard/")).text(), /<meta name="counterparts-ai" content="gemini">\n<meta name="counterparts-welcome" content="hello">/);
   });
 
   test("only 'Google' AND every return under googleusercontent.com over https; a CIMD document keeps its host", () => {

@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { OAUTH_ERROR_UNKNOWN_WORDS, OAUTH_ERROR_WORDS, oauthErrorBody } from "../src/oauth.js";
-import { welcomeFor } from "../src/dashboard.js";
+import { aiFor, helloFor } from "../src/dashboard.js";
 import { AUTO_CONTINUE_SCRIPT } from "../src/pages.js";
 import { formFields, tempRoot } from "./helpers.js";
 import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
@@ -140,7 +140,7 @@ describe("3c/03b: the emailed link goes on by itself in the browser that asked, 
 });
 
 describe("06: landing on the dashboard, and its welcome line", () => {
-  test("nothing connected: sign-in lands on the setup wizard; the dashboard says 'connect' every time, and sets no cookie", async () => {
+  test("nothing connected: sign-in lands on the setup wizard; the dashboard says 'none' every time, and sets no cookie", async () => {
     const r = await open();
     const me = new Browser(r.origin);
     const res = await signInByLink(r, me, "wizard@example.com", "", "/account");
@@ -149,7 +149,10 @@ describe("06: landing on the dashboard, and its welcome line", () => {
     for (let i = 0; i < 2; i++) {
       const dash = await me.go("/dashboard/");
       assert.equal(dash.status, 200);
-      assert.match(await dash.text(), /<meta name="counterparts-welcome" content="connect">/);
+      // WARM3: the AI by name, `none` here (the home's button is "Connect your AI"); no hello.
+      const html = await dash.text();
+      assert.match(html, /<meta name="counterparts-ai" content="none">\n<\/head>/);
+      assert.doesNotMatch(html, /counterparts-welcome/);
       assert.equal(dash.headers.getSetCookie().some((c) => c.startsWith("cp_welcomed=")), false);
     }
   });
@@ -169,10 +172,12 @@ describe("06: landing on the dashboard, and its welcome line", () => {
     assert.match(await (await back.go("/account")).text(), /<a href="\/dashboard\/">&larr; Your dashboard<\/a>/);
     // The first look says hello (claude.ai: it was Claude that connected), and sets the cookie; the next says nothing.
     const first = await back.go("/dashboard/");
-    assert.match(await first.text(), /<meta name="counterparts-welcome" content="hello-claude">\n<\/head>/);
+    assert.match(await first.text(), /<meta name="counterparts-ai" content="claude">\n<meta name="counterparts-welcome" content="hello">\n<\/head>/);
     assert.ok(first.headers.getSetCookie().some((c) => /^cp_welcomed=1; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+$/.test(c)));
     const second = await back.go("/dashboard/");
-    assert.doesNotMatch(await second.text(), /counterparts-welcome/);
+    const secondHtml = await second.text();
+    assert.doesNotMatch(secondHtml, /counterparts-welcome/);
+    assert.match(secondHtml, /<meta name="counterparts-ai" content="claude">/, "the AI is named on every visit (WARM3)");
     // The dashboard's own CSP is untouched by it.
     assert.match(second.headers.get("content-security-policy") ?? "", /script-src 'self'/);
     // Elsewhere, an Allow page's `next` is not redirected: a sign-in mid-connect goes back to it.
@@ -181,13 +186,13 @@ describe("06: landing on the dashboard, and its welcome line", () => {
     assert.equal(midPress.headers.get("location"), "/oauth/allow/abc");
   });
 
-  test("the page's script draws the line from fixed words: the tag carries only its kind", async () => {
+  test("the page's script draws its words from fixed strings: the tags carry only which AI and a hello (WARM3: start.js)", async () => {
     const { readFileSync } = await import("node:fs");
-    const js = readFileSync(new URL("../../src/adapters/dashboard/web/app.js", import.meta.url), "utf8");
-    assert.ok(js.includes('meta[name="counterparts-welcome"]'));
-    assert.ok(js.includes('"Connect your AI"') && js.includes('"Open Claude and say hi"') && js.includes('"Open ChatGPT and say hi"') && js.includes('"Open Gemini and say hi"'));
-    assert.ok(js.includes('<a href="/account">Account settings</a>'));
-    assert.doesNotMatch(js.slice(js.indexOf("WELCOME")), /innerHTML/, "the welcome line is built with text nodes");
+    const js = readFileSync(new URL("../../src/adapters/dashboard/web/pages/home/sections/start.js", import.meta.url), "utf8");
+    assert.ok(js.includes('meta("counterparts-ai")') && js.includes('meta("counterparts-welcome") === "hello"'));
+    assert.doesNotMatch(js, /innerHTML/, "the block is built with text nodes");
+    const app = readFileSync(new URL("../../src/adapters/dashboard/web/app.js", import.meta.url), "utf8");
+    assert.ok(app.includes('note.textContent = "Only you see this page'));
   });
 });
 
@@ -311,21 +316,20 @@ describe("WARM2 review of #916", () => {
     assert.ok(oauthErrorBody("n", { error: "invalid_client" }).includes('href="/account#setup"'));
   });
 
-  test("F1/(5): the welcome keys on the known client, never the label", () => {
+  test("F1/(5): the AI is named by the known client, never the label (WARM3: aiFor)", () => {
     const at = { id: "g", createdAt: 0, lastUsedAt: null, active: true };
-    assert.equal(welcomeFor([{ ...at, client: "ChatGPT" }], false), "hello-claude", "a label alone says nothing");
-    assert.equal(welcomeFor([{ ...at, client: "openai.example (calls itself “ChatGPT”)" }], false), "hello-claude");
-    assert.equal(welcomeFor([{ ...at, client: "ChatGPT", kind: "chatgpt" }], false), "hello-chatgpt");
-    assert.equal(welcomeFor([{ ...at, client: "Gemini", kind: "gemini" }], false), "hello-gemini");
-    assert.equal(welcomeFor([{ ...at, client: "Gemini", kind: "gemini" }, { ...at, client: "claude.ai", kind: "claude" }], false), "hello-claude");
-    assert.equal(welcomeFor([{ ...at, client: "ChatGPT", kind: "chatgpt" }], true), null);
-  });
-
-  test("(5): while a hello shows, the dashboard leaves out the empty memory's sentence (it says the same)", async () => {
-    const { readFileSync } = await import("node:fs");
-    const js = readFileSync(new URL("../../src/adapters/dashboard/web/app.js", import.meta.url), "utf8");
-    assert.ok(js.includes('helloShown = kind.startsWith("hello-")') && js.includes("const quiet = helloShown && e && e.status === 409;"));
-    const api = readFileSync(new URL("../../src/adapters/dashboard/web/shared/api.js", import.meta.url), "utf8");
-    assert.ok(api.includes("err.status = res.status;"));
+    assert.equal(aiFor([{ ...at, client: "ChatGPT" }]), "other", "a label alone says nothing");
+    assert.equal(aiFor([{ ...at, client: "openai.example (calls itself “ChatGPT”)" }]), "other");
+    assert.equal(aiFor([{ ...at, client: "ChatGPT", kind: "chatgpt" }]), "chatgpt");
+    assert.equal(aiFor([{ ...at, client: "Gemini", kind: "gemini" }]), "gemini");
+    // Several: the one used most recently; one never used counts from when it connected.
+    assert.equal(aiFor([{ ...at, client: "Gemini", kind: "gemini", lastUsedAt: 5 }, { ...at, client: "claude.ai", kind: "claude", lastUsedAt: 9 }]), "claude");
+    assert.equal(aiFor([{ ...at, client: "Gemini", kind: "gemini", lastUsedAt: 50 }, { ...at, client: "claude.ai", kind: "claude", createdAt: 9 }]), "gemini");
+    // A signed-out connection (OB1) can't reach the memory: connect again.
+    assert.equal(aiFor([{ ...at, client: "claude.ai", kind: "claude", active: false }]), "none");
+    assert.equal(aiFor([]), "none");
+    assert.equal(helloFor("chatgpt", false), true);
+    assert.equal(helloFor("chatgpt", true), false);
+    assert.equal(helloFor("none", false), false);
   });
 });

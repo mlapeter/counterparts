@@ -1060,3 +1060,38 @@ before EM1 deploys.
   back/forward cache, or after 15 s if the submit hangs. The invite fold shows, closed, on a sign-in whose `next` is an /oauth/ page (RUNBOOK §9's
   reviewer). The empty-memory sentence is left out while a hello shows. The connected settings page has a closed
   "Connect another AI" fold holding the steps, so the OAuth error's `/account#setup` lands somewhere.
+
+## WARM3 (2026-12-03): the dashboard's home for a new person (part 1)
+
+- **Hosted only, by one switch.** `HOST.warmHome` (shared/host.js) and `DashboardHost.theme` (respond.ts): hosted
+  gets the new home, the nav and the warm look; the local dashboard is exactly as it was. Why not both: the local
+  one has no account and nothing to connect (the top block's whole point), and its look is the developer's
+  instrument (brain, flow, health), pinned by its live tests and `tools/visual-loop`; it gets its own walk later.
+- **The look is set by the server** (`<html data-theme="warm">`, rewritten in `pageFor`): the CSP allows no inline
+  script, so the first paint is already warm. `tokens.css` remaps the same variable names to the app pages' Paper
+  (web.ts#PAGE_STYLE), light and `prefers-color-scheme: dark`; `utilities.css` holds the rules that go with it,
+  including the few near-white literals the glow look had (memory rows, map labels, diff colours).
+- **The top block** (`pages/home/sections/start.js`): "Claude remembers N things about you", the newest three
+  (`overview.newest`, `views/today.ts#newestWritten`: the memories "Today" counts as written, never a starter note,
+  the journal or a held one), "See all N", one button, one hint. N is `hero.memories`, the count that already
+  leaves the starter notes out (S1). Words are fixed strings in `startWords`, DOM-free, so the hosted tests feed it
+  the served tag and the served view.
+- **Which AI: `<meta name="counterparts-ai">` on every visit** (`dashboard.ts#aiFor`): `none` when no connection
+  holds a live token (never connected, or all signed out: the button is "Connect your AI"), else the known client
+  (`ConnectionView.kind`, never the label) of the live connection used most recently, else `other` ("Your AI", and
+  no button: there's no address to open). A failed read sends no tag: no button rather than a wrong one. WARM2's
+  `counterparts-welcome` is now just `hello`, once per browser (same cookie), and shows as "Welcome! Your memory is
+  connected." above the same heading: one block, not a second line. Mixed kinds changed from WARM2's "Gemini only
+  when every connection is Gemini" to "the most recently used".
+- **No store yet** (a 409: not connected, or connected and never chatted) draws the top block at nothing
+  remembered, with its button; the other tabs say "Nothing here yet" in one line and fetch nothing. Locked and
+  restoring stores keep their one sentence.
+- **Hidden until there's something:** "How it feels" shows once a memory carries a feeling, "Around the core" once
+  the map has a memory; one alone takes the row. "Today" is left out on hosted (the top lists the newest), and the
+  brain was already off there. A small row of number cards, the journal app's insight cards: "Day N" from the
+  second lived day, "N new today" only when it says something the heading doesn't.
+- **Nav:** Home · Memories · Settings (`/account`) · More (a `<details>`). More lists only the tabs hosted shows
+  (today just Self): subjects, flow and health would each be a "not on hosted yet" stub. On a phone the four pills
+  wrap instead of scrolling sideways (which would clip More's list).
+- **Preview:** `bun hosted/test/preview-dashboard.ts <dir>`: three people through the real doors, playwright
+  screenshots light/dark, desktop/phone, plus a memory's card and More opened.
