@@ -825,9 +825,12 @@ repeat. Any weekly reminder hits this.
 ## WK1: what's ahead, said as ahead (2026-12-03)
 
 - **An open window (the shaped wake only).** A range was "Due today (11-15–12-31)" on each of its days, read as urgent
-  six weeks early. A non-plain range not yet at its last day now reads `- Due by MM-DD (window open)`, ranks after the
-  overdue (with the later dates, ahead of them), and is counted as more here when hidden, not as more due today. On
-  its last day it is `Due today (first–last)` as before. The shape-off composition and the doors are unchanged.
+  six weeks early. A range (plain or quiet; the live one was a plain
+  reminder, which a range never is as `plainDue`) not yet at its last day now reads `- Due by MM-DD (window open)`,
+  sits among the later dates by its last day under their cap, after the overdue, and is counted as more here when
+  hidden, not as more due today. On its last day it is `Due today (first–last)` as before. The shape-off composition
+  and the doors are unchanged (the `coming up` door still files a mid-window range under today). Human-memory check:
+  a deadline weeks out is held as "by then", not felt as today's; urgency rises as it nears.
 - **Passed items get no wake line.** The live case: "Was 11-26 · Dated claim 1 hit, 10-27 …" led Coming up. Its row
   was a `fact` with no status, no thread flag and `remind: quiet`, dated by the day the claim was to be checked
   (`occurredOn` a month earlier): the 2026-11-18 rule reads it as owed by nobody, and with nothing overdue the passed
