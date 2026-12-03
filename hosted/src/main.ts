@@ -1045,6 +1045,8 @@ async function main(): Promise<void> {
     if (rest[0] === "revoke") {
       const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
       const { revoked: n, personId } = accounts.revokeReviewer(rest[1]);
+      // PLG1: and every hooks key, so a plugin made with the account stops at its next wake.
+      if (personId !== null) accounts.hooksKeys.revokeAll(personId);
       accounts.close();
       if (personId === null) {
         process.stderr.write("[hosted] refused: no reviewer account has that email (revoke never touches a member's account).\n");

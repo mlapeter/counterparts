@@ -2510,3 +2510,8 @@ Recall's description is back to 3,954.
   chat's night (`claudeAiNight`'s claim). `wake` and `hookWake` share one composer (`composeChatWake`); with
   `defer` false it is `wake` exactly as before. Left out under `defer`: the share and the write-up pointer (their
   claims build their words). Why, and the night line's race: `hosted/NOTES.md`, PLG1.
+- `later` (the security review, 12-03): whether a later `wake` would carry either, from two peeks that write and
+  emit nothing (`wakeSharePending`, the same reads as `wakeShareLine` without the carry; and
+  `Lifecycle#writeUpPointerMayBeDue`, `deliverWriteUpAsk`'s checks up to "something is owed", no prune, no
+  claim). The door words its lead line by it. Proved in `test/plg1-hook-wake-later.test.ts`: after the hook's
+  wake and its commit, the share is still offered and the pointer still owed, and a `wake` call carries each.

@@ -69,6 +69,8 @@ export const BUDGET_MIN_MS = 100;
 export const BUDGET_MAX_MS = 10_000;
 /** What a store's compose is guessed to take before one was measured. */
 export const DEFAULT_COMPOSE_MS = 250;
+/** The most a store's estimate may say (a quarter of the longest budget), so one slow compose can't rule out every budget. */
+export const ESTIMATE_MAX_MS = BUDGET_MAX_MS / 4;
 export const HOOKS_PER_MINUTE = 30;
 export const HOOKS_PER_HOUR = 300;
 export const HOOKS_IN_FLIGHT = 4;
@@ -83,9 +85,17 @@ export const HOOK_EVENTS: ReadonlySet<string> = new Set(["UserPromptSubmit", "Se
 /** The line in front of a wake the door gives: this is the conversation's wake, so the tool isn't called again. */
 export const HOOK_WAKE_LEAD =
   "Counterparts: this is your memory's wake for this conversation, brought by the Counterparts plugin. Don't call the Counterparts wake tool in this conversation; use the session below on the other Counterparts tools.";
+/**
+ * The same line when a morning share or the write-up pointer may be waiting (`McpServer#hookWake`'s `later`):
+ * those ride only on the connector's `wake` (each is a claim that builds its words, ROADMAP 12-03), so this
+ * one doesn't tell the model to skip it.
+ */
+export const HOOK_WAKE_LEAD_OPEN =
+  "Counterparts: this is your memory's wake for this conversation, brought by the Counterparts plugin. Use the session below on the other Counterparts tools.";
 
 export type HooksErrorCode =
   | "method"
+  | "query"
   | "origin"
   | "key"
   | "auth-down"
@@ -103,6 +113,7 @@ export type HooksErrorCode =
 /** One plain sentence per refusal: what happened and what to do. Nothing the request sent. */
 export const HOOKS_WORDS: Readonly<Record<HooksErrorCode, string>> = {
   method: "405: the hooks door takes POST only.\n",
+  query: "400: the hooks door takes no query string; everything goes in the JSON body.\n",
   origin: "403: the hooks door doesn't take requests from web pages.\n",
   key: "401: this plugin's key isn't valid (revoked, or the account was set to be deleted). Make a new key on your Counterparts account page.\n",
   "auth-down": "503: the account service couldn't check this key just now, so nothing ran. Try again in 30 seconds.\n",
@@ -116,6 +127,16 @@ export const HOOKS_WORDS: Readonly<Record<HooksErrorCode, string>> = {
   locked: "401: this account is set to be deleted, so its memory is closed.\n",
   restoring: "503: this memory is being restored from its backup. Try again in a few minutes.\n",
   failed: "500: something went wrong on the server, and nothing was marked as shown.\n",
+};
+
+/**
+ * An ack's own words where they differ: once its wake id is taken, a failure can't be retried (the id is gone),
+ * so these never say "try again". Nothing was marked, so what the wake showed shows again next time.
+ */
+export const HOOKS_ACK_WORDS: Readonly<Partial<Record<HooksErrorCode, string>>> = {
+  "auth-down": "503: the account service couldn't check this key just now, so the wake wasn't marked as shown. What it showed will show again next time.\n",
+  restoring: "503: this memory is being restored from its backup, so the wake wasn't marked as shown. What it showed will show again next time.\n",
+  failed: "500: something went wrong on the server, so the wake wasn't marked as shown. What it showed will show again next time.\n",
 };
 
 export interface HooksLimitsOptions {
@@ -134,6 +155,8 @@ export interface HooksDoorOptions {
   readonly monotonic?: () => number;
   /** Told each answered wake's ack: the person (the app's `noteWake`). A throw is swallowed. */
   readonly onWakeGiven?: (personId: string) => void;
+  /** Told each wake answered with a session: the person (the app's `noteSeen`, as `/mcp`'s `onToolCall`). A throw is swallowed. */
+  readonly onAnswered?: (personId: string) => void;
   /** Told each error that became a 500, by where and the hashed store; never its message. A throw is swallowed. */
   readonly onError?: (where: ErrorWhere, store: string | null, err: unknown) => void;
 }
@@ -164,6 +187,7 @@ function hooksBearer(req: IncomingMessage): string | null {
 
 const STATUS: Readonly<Record<HooksErrorCode, number>> = {
   method: 405,
+  query: 400,
   origin: 403,
   key: 401,
   "auth-down": 503,
@@ -186,7 +210,9 @@ const BASE_HEADERS: Record<string, string> = {
   [VERSION_HEADER]: String(HOOKS_VERSION),
 };
 
-export function hooksDoor(opts: HooksDoorOptions): Route & { readonly pendingCount: () => number } {
+export function hooksDoor(
+  opts: HooksDoorOptions,
+): Route & { readonly pendingCount: () => number; readonly estimateOf: (storeId: string) => number | null; readonly forget: (storeId: string) => void } {
   const now = opts.now ?? ((): number => Date.now());
   const mono = opts.monotonic ?? ((): number => performance.now());
   const minute = new RateLimit(opts.limits?.perMinute ?? HOOKS_PER_MINUTE, 60_000, now);
@@ -196,15 +222,25 @@ export function hooksDoor(opts: HooksDoorOptions): Route & { readonly pendingCou
   const pending = new Map<string, Pending>();
   const estimates = new Map<string, number>();
 
-  const refuse = (req: IncomingMessage, res: ServerResponse, code: HooksErrorCode): void => {
+  /** `taken`: an ack whose wake id was already taken, so no retry is offered (`HOOKS_ACK_WORDS`). */
+  const refuse = (req: IncomingMessage, res: ServerResponse, code: HooksErrorCode, taken = false): void => {
     req.resume();
-    const extra: Record<string, string> = code === "rate-limited" || code === "in-flight" ? { "Retry-After": code === "in-flight" ? "5" : "60" } : code === "auth-down" ? { "Retry-After": "30" } : code === "restoring" ? { "Retry-After": "300" } : {};
+    const words = (taken ? HOOKS_ACK_WORDS[code] : undefined) ?? HOOKS_WORDS[code];
+    const extra: Record<string, string> = taken
+      ? {}
+      : code === "rate-limited" || code === "in-flight"
+        ? { "Retry-After": code === "in-flight" ? "5" : "60" }
+        : code === "auth-down"
+          ? { "Retry-After": "30" }
+          : code === "restoring"
+            ? { "Retry-After": "300" }
+            : {};
     if (res.headersSent) {
       res.destroy();
       return;
     }
     res.writeHead(STATUS[code], { ...BASE_HEADERS, "Content-Type": "text/plain; charset=utf-8", [ERROR_HEADER]: code, ...extra });
-    res.end(HOOKS_WORDS[code]);
+    res.end(words);
   };
   const json = (res: ServerResponse, body: string, extra: Record<string, string> = {}): void => {
     res.writeHead(200, { ...BASE_HEADERS, "Content-Type": "application/json", ...extra });
@@ -303,6 +339,8 @@ export function hooksDoor(opts: HooksDoorOptions): Route & { readonly pendingCou
     flying.set(caller.personId, n + 1);
     let held = true;
     const who = caller.personId;
+    // Given back when the call's work is done (its `finally`), never when the socket goes: a caller that hangs
+    // up has still queued its wake, and counting it gone would let a loop of hang-ups fill the store's queue.
     const leave = (): void => {
       if (!held) return;
       held = false;
@@ -310,17 +348,7 @@ export function hooksDoor(opts: HooksDoorOptions): Route & { readonly pendingCou
       if (m <= 0) flying.delete(who);
       else flying.set(who, m);
     };
-    // Given back at the answer, or when the socket goes; the listener goes with it, so a kept-alive socket
-    // doesn't gather one per call.
-    req.socket.once("close", leave);
-    return {
-      caller,
-      key,
-      leave: () => {
-        req.socket.removeListener("close", leave);
-        leave();
-      },
-    };
+    return { caller, key, leave };
   };
 
   /** At a call's turn in the queue: the key still names the same person and store (a revoke meanwhile stops it). */
@@ -351,27 +379,41 @@ export function hooksDoor(opts: HooksDoorOptions): Route & { readonly pendingCou
         target.serial(async () => {
           recheck(key, caller);
           const estimate = estimates.get(caller.storeId) ?? DEFAULT_COMPOSE_MS;
-          if (deadline - mono() < estimate) throw new Refusal("deadline");
+          if (deadline - mono() < estimate) {
+            // Dropped before composing: halve the guess, so one slow compose (or a long wait in the queue) can't
+            // hold every later wake of this store under its own shadow. A compose that runs measures it afresh.
+            estimates.set(caller.storeId, Math.round(estimate / 2));
+            throw new Refusal("deadline");
+          }
           const began = mono();
           const woke = server.hookWake();
           const took = mono() - began;
-          // A moving guess: the last compose weighs half.
-          estimates.set(caller.storeId, Math.round(estimates.has(caller.storeId) ? (estimate + took) / 2 : took));
+          // A moving guess: the last compose weighs half; never above `ESTIMATE_MAX_MS`.
+          estimates.set(caller.storeId, Math.min(ESTIMATE_MAX_MS, Math.round(estimates.has(caller.storeId) ? (estimate + took) / 2 : took)));
           if (mono() > deadline) throw new Refusal("deadline"); // its held marks go with it
-          return { woke, server };
+          const text = woke.result.content.map((c) => c.text).join("\n");
+          const session = typeof woke.result.structuredContent["session"] === "string" ? (woke.result.structuredContent["session"] as string) : null;
+          // A refusal (a stand-down, an old schema): said as the wake would be, with nothing to ack.
+          if (woke.result.isError === true || session === null) return { text, id: null, later: false };
+          // Held inside the queue, so a close of this store (which drains the queue first) finds it and drops it.
+          const id = hold({ personId: caller.personId, storeId: caller.storeId, server, commit: woke.commit, expires: now() + PENDING_TTL_MS });
+          return { text, id, later: woke.later.share || woke.later.pointer };
         }),
       );
-      const text = out.woke.result.content.map((c) => c.text).join("\n");
-      const session = typeof out.woke.result.structuredContent["session"] === "string" ? (out.woke.result.structuredContent["session"] as string) : null;
-      if (out.woke.result.isError === true || session === null) {
-        // A refusal (a stand-down, an old schema): said as the wake would be, with nothing to ack.
-        json(res, `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } })}\n`);
+      if (out.id === null) {
+        json(res, `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: out.text } })}\n`);
         return;
       }
-      const id = hold({ personId: caller.personId, storeId: caller.storeId, server: out.server, commit: out.woke.commit, expires: now() + PENDING_TTL_MS });
+      try {
+        opts.onAnswered?.(caller.personId);
+      } catch {
+        /* a note, not a gate */
+      }
       // The connector's instructions (and many people's own) say to call `wake` first: a second wake would start
-      // a second session and tell the night twice. One line first says this one is it.
-      json(res, `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: `${HOOK_WAKE_LEAD}\n\n${text}` } })}\n`, { [WAKE_ID_HEADER]: id });
+      // a second session and tell the night twice. One line first says this one is it, and to skip `wake`, unless
+      // a share or the write-up pointer waits for it (`HOOK_WAKE_LEAD_OPEN`).
+      const lead = out.later ? HOOK_WAKE_LEAD_OPEN : HOOK_WAKE_LEAD;
+      json(res, `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: `${lead}\n\n${out.text}` } })}\n`, { [WAKE_ID_HEADER]: out.id });
     } catch (err) {
       if (err instanceof Refusal) return refuse(req, res, err.code);
       if (err instanceof StoreLocked) return refuse(req, res, "locked");
@@ -388,6 +430,7 @@ export function hooksDoor(opts: HooksDoorOptions): Route & { readonly pendingCou
     if (g === null) return;
     const { caller, key } = g;
     const store = storeTag(caller.storeId);
+    let taken = false;
     try {
       const body = await readBody(req, new Set(["v", "wake"]));
       if (typeof body === "string") return refuse(req, res, body);
@@ -401,10 +444,13 @@ export function hooksDoor(opts: HooksDoorOptions): Route & { readonly pendingCou
         return;
       }
       pending.delete(id);
+      // From here the id is taken: a failure is not retried, and its words say the wake shows again instead.
+      taken = true;
       const committed = await opts.tenants.withTenant(caller.storeId, caller.timeZone === undefined ? {} : { timeZone: caller.timeZone }, (target, server) =>
         target.serial(async () => {
           recheck(key, caller);
-          // The store was closed and opened again since the wake: its held marks belong to a server that's gone.
+          // The store was closed and opened again since the wake: its held marks belong to a server that's gone
+          // (`forget` drops them at the close; this is the backstop).
           if (server !== p.server) return false;
           p.commit();
           return true;
@@ -419,26 +465,31 @@ export function hooksDoor(opts: HooksDoorOptions): Route & { readonly pendingCou
       }
       json(res, `${JSON.stringify({ v: HOOKS_VERSION, committed })}\n`);
     } catch (err) {
-      if (err instanceof Refusal) return refuse(req, res, err.code);
-      if (err instanceof StoreLocked) return refuse(req, res, "locked");
-      if (err instanceof StoreNeedsRestore) return refuse(req, res, "restoring");
+      if (err instanceof Refusal) return refuse(req, res, err.code, taken);
+      if (err instanceof StoreLocked) return refuse(req, res, "locked", taken);
+      if (err instanceof StoreNeedsRestore) return refuse(req, res, "restoring", taken);
       report(store, err);
-      refuse(req, res, "failed");
+      refuse(req, res, "failed", taken);
     } finally {
       g.leave();
     }
   };
 
   const route = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> => {
-    if (url.pathname === HOOKS_WAKE_PATH) {
-      await wake(req, res);
+    if (url.pathname !== HOOKS_WAKE_PATH && url.pathname !== HOOKS_ACK_PATH) return false;
+    // Nothing rides in a URL here (a key there would land in logs): a query string is refused before the gate.
+    if (url.search.length > 0) {
+      refuse(req, res, "query");
       return true;
     }
-    if (url.pathname === HOOKS_ACK_PATH) {
-      await ack(req, res);
-      return true;
-    }
-    return false;
+    if (url.pathname === HOOKS_WAKE_PATH) await wake(req, res);
+    else await ack(req, res);
+    return true;
   };
-  return Object.assign(route, { pendingCount: () => pending.size });
+  /** A store's handle closed (`Tenants`' `tenant.close`): its held marks and its compose estimate go with it. */
+  const forget = (storeId: string): void => {
+    estimates.delete(storeId);
+    for (const [id, p] of pending) if (p.storeId === storeId) pending.delete(id);
+  };
+  return Object.assign(route, { pendingCount: () => pending.size, estimateOf: (storeId: string) => estimates.get(storeId) ?? null, forget });
 }

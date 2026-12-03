@@ -3952,19 +3952,21 @@ export class McpServer {
    *   - the first chat's night line (shown from the offer; the day claimed at commit). Two chats opened before
    *     either commits may both be shown it; the dream's own latch lets one run.
    * Left out of this wake, for a later `wake` call to carry (each is a claim that builds its words): a morning
-   * share (`carryLine`) and the write-up pointer (`deliverWriteUpAsk`). Written at once, as `wake` does: the
+   * share (`carryLine`) and the write-up pointer (`deliverWriteUpAsk`); `later` says whether either may be
+   * waiting (reads that write nothing), so the door doesn't tell the model to skip that `wake`. Written at once, as `wake` does: the
    * session's start (its id must work on the connector at once) and the worker's start. `commit` runs once
    * however often it's called, and never throws.
    *
    * Through the same gates as `call`: the schema gate first, a stand-down, the size ceiling. Only a chat host
    * has a wake; any other gets `wake`'s refusal and nothing to commit.
    */
-  hookWake(): { readonly result: ToolResult; readonly commit: () => void } {
+  hookWake(): { readonly result: ToolResult; readonly commit: () => void; readonly later: { readonly share: boolean; readonly pointer: boolean } } {
     const none = (): void => undefined;
+    const nothing = { share: false, pointer: false };
     const stale = this.schemaGate("wake");
-    if (stale !== null) return { result: stale, commit: none };
-    if (!this.desktop) return { result: this.refuse("wake", "unknown-tool", { tool: "wake" }), commit: none };
-    const { result, commits } = this.composeChatWake({}, true);
+    if (stale !== null) return { result: stale, commit: none, later: nothing };
+    if (!this.desktop) return { result: this.refuse("wake", "unknown-tool", { tool: "wake" }), commit: none, later: nothing };
+    const { result, commits, later } = this.composeChatWake({}, true);
     let done = false;
     const commit = (): void => {
       if (done) return;
@@ -3978,13 +3980,20 @@ export class McpServer {
       }
       this.emit("mcp.wake.committed", undefined, { marks: commits.length });
     };
-    return { result: this.withinCeiling("wake", {}, result), commit };
+    return { result: this.withinCeiling("wake", {}, result), commit, later };
   }
 
-  /** `wakeTool`'s body, and `hookWake`'s with `defer` (see there): the result, and the marks held back. */
-  private composeChatWake(args: Record<string, unknown>, defer: boolean): { result: ToolResult; commits: (() => void)[] } {
+  /**
+   * `wakeTool`'s body, and `hookWake`'s with `defer` (see there): the result, the marks held back, and (deferred
+   * only) whether a later `wake` would carry what this one left out: a share (`wakeSharePending`) or the
+   * write-up pointer (`Lifecycle#writeUpPointerMayBeDue`). Both are reads that write nothing.
+   */
+  private composeChatWake(
+    args: Record<string, unknown>,
+    defer: boolean,
+  ): { result: ToolResult; commits: (() => void)[]; later: { share: boolean; pointer: boolean } } {
     const commits: (() => void)[] = [];
-    if (this.observer) return { result: this.standDown("wake"), commits };
+    if (this.observer) return { result: this.standDown("wake"), commits, later: { share: false, pointer: false } };
     // A NIGHT'S OWN WAKE (2026-10-26, OL1b, from OL1a's review): the routine
     // that runs the night passes `night: true`, and wakes quiet, as the
     // headless nightly run does (`SessionInput.nightRun`): no share carried —
@@ -4085,6 +4094,8 @@ export class McpServer {
           label: "wake",
         });
     const text = pointer.length === 0 ? body : `${body}\n\n${pointer}`;
+    // Deferred: what a later `wake` would carry that this one left out (reads only; the door words its lead by it).
+    const later = defer && !night ? { share: this.wakeSharePending(input), pointer: lc.writeUpPointerMayBeDue(input) } : { share: false, pointer: false };
     try {
       // Desktop's "last wake", which doctor's Desktop line reads; not claude.ai's.
       if (this.host === DESKTOP_HOST) store.setMeta(DESKTOP_WAKE_KEY, String(now));
@@ -4102,7 +4113,7 @@ export class McpServer {
       night,
       notices: notices.length,
       pointer: pointer.length > 0,
-      ...(defer ? { deferred: commits.length } : {}),
+      ...(defer ? { deferred: commits.length, later: (later.share ? 1 : 0) + (later.pointer ? 2 : 0) } : {}),
     });
     const payload: Record<string, unknown> = {
       session: input.sessionId,
@@ -4112,7 +4123,23 @@ export class McpServer {
     };
     // THE BRIEFING AS TEXT, not as JSON: whichever of the two a host hands the
     // model, it reads the wake as the wake, with the id on its first line.
-    return { result: { content: [{ type: "text", text }], structuredContent: payload }, commits };
+    return { result: { content: [{ type: "text", text }], structuredContent: payload }, commits, later };
+  }
+
+  /**
+   * Would `wakeShareLine` carry a share for this session? The same reads, and nothing after them: no carry, no
+   * event (the hooks door's wake, PLG1, which leaves the share for a later `wake`). Never throws (false).
+   */
+  private wakeSharePending(input: SessionInput): boolean {
+    if (this.observer) return false;
+    try {
+      const pending = this.counterpart.reflections.pendingShare({ session: input.sessionId });
+      if (pending === null) return false;
+      const record = pending.session === null ? null : readSession(this.registryDir, pending.session);
+      return reflectorDone(record, this.nowFn(), this.sessionTtlMs);
+    } catch {
+      return false;
+    }
   }
 
   /**
