@@ -23,9 +23,12 @@
  * at or tapped. No inline handlers: listeners from the script.
  */
 
+/** An attribute value, escaped (the labels are constants today; this keeps a quote from breaking the tag). */
+const attr = (v: string): string => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
 /** The canvas and its script. `nonce` is the page's (web.ts#page). */
 export function foxHtml(nonce: string): string {
-  return `<canvas class="cp-fox" id="cp-fox" width="76" height="81" role="img" aria-label="${FOX_LABEL}"></canvas>
+  return `<canvas class="cp-fox" id="cp-fox" width="76" height="81" role="img" aria-label="${attr(FOX_LABEL)}"></canvas>
 <script nonce="${nonce}">${FOX_SCRIPT}</script>`;
 }
 
@@ -39,7 +42,7 @@ export function foxHtml(nonce: string): string {
  */
 export type Scene = "hello" | "nap";
 export function sceneHtml(nonce: string, scene: Scene): string {
-  return `<canvas class="cp-scene" id="cp-fox" width="${String(SCENE_W)}" height="${String(SCENE_H)}" role="img" aria-label="${SCENES[scene].label}"></canvas>
+  return `<canvas class="cp-scene" id="cp-fox" width="${String(SCENE_W)}" height="${String(SCENE_H)}" role="img" aria-label="${attr(SCENES[scene].label)}"></canvas>
 <script nonce="${nonce}">${SCENES[scene].script}</script>`;
 }
 

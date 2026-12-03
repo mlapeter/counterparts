@@ -119,7 +119,8 @@ describe("the pages' look (LP1, WARM1)", () => {
   test("the OAuth library's own error page (WARM1): the pages' frame, look and CSP, not its bare page", async () => {
     const { csp, html } = await get("/oauth/authorize?client_id=nope&response_type=code&redirect_uri=https://x.example/cb&scope=memory");
     const nonce = /style-src 'nonce-([^']+)'/.exec(csp)![1]!;
-    assert.equal(csp, CSP(nonce));
+    // It has no form, so it posts nowhere: form-action 'none' (review nit, 12-02).
+    assert.equal(csp, CSP(nonce).replace("form-action 'self'", "form-action 'none'"));
     assert.ok(html.includes(`<style nonce="${nonce}">${PAGE_STYLE}</style>`));
     assert.match(html, /<h1>That sign-in didn&#39;t work<\/h1>|<h1>That sign-in didn't work<\/h1>/);
     assert.doesNotMatch(html, /\sstyle=/);

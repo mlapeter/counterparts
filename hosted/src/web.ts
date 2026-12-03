@@ -186,7 +186,7 @@ export const PAGE_STYLE = [
   ".cp-hero{text-align:center;margin:0 0 1.25rem}.cp-hero h1{margin:0 0 .4rem}.cp-hero p{margin:0}",
   ".cp-eyebrow{font:700 13px/1.4 var(--sans);color:var(--link);margin:0 0 .35rem}",
   ".cp-fox{display:block;width:152px;height:162px;margin:-4px auto 14px;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
-  ".cp-scene{display:block;width:100%;height:auto;aspect-ratio:232/120;margin:0 0 1.25rem;border-radius:16px;background:var(--tint);image-rendering:pixelated;image-rendering:crisp-edges;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
+  ".cp-scene{display:block;cursor:pointer;width:100%;height:auto;aspect-ratio:232/120;margin:0 0 1.25rem;border-radius:16px;background:var(--tint);image-rendering:pixelated;image-rendering:crisp-edges;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
   ":focus-visible{outline:3px solid var(--accent);outline-offset:3px}",
   "button:focus-visible{outline-offset:2px}",
   "@media (prefers-reduced-motion:reduce){button:active{transform:none}}",

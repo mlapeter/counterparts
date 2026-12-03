@@ -383,7 +383,8 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     renderError: async (ctx: KoaContextWithOIDC, out: { error: string; error_description?: string }) => {
       // WARM1: the pages' own frame, look and CSP (web.ts), with a nonce of its own.
       const nonce = randomBytes(16).toString("base64");
-      ctx.set("Content-Security-Policy", pageCsp(nonce));
+      // No form on this page: it posts nowhere (review nit, 12-02).
+      ctx.set("Content-Security-Policy", pageCsp(nonce).replace("form-action 'self'", "form-action 'none'"));
       ctx.set("X-Frame-Options", "DENY");
       ctx.set("X-Content-Type-Options", "nosniff");
       ctx.type = "html";
