@@ -565,7 +565,7 @@ export const EXPORT_SCRATCH_STALE_MS = 60 * 60_000;
  * the temp dir is shared on some systems, and a sweep that took somebody else's
  * directory would be a worse bug than the one it fixes. Never throws.
  */
-export function sweepStaleExportScratch(now = Date.now()): string[] {
+export function sweepStaleExportScratch(now = Date.now(), prefix: string = EXPORT_SCRATCH_PREFIX): string[] {
   const swept: string[] = [];
   const root = tmpdir();
   let names: string[];
@@ -575,7 +575,7 @@ export function sweepStaleExportScratch(now = Date.now()): string[] {
     return swept;
   }
   for (const name of names) {
-    if (!name.startsWith(EXPORT_SCRATCH_PREFIX)) continue;
+    if (!name.startsWith(prefix)) continue;
     const full = join(root, name);
     try {
       const st = statSync(full);
@@ -810,35 +810,135 @@ export function encryptBundle(bundle: Bundle, passphrase: string): Buffer {
 }
 
 /**
- * The read-back half. It exists because a backup nobody has ever opened is not
- * evidence of anything (contract §7 OQ3, and §2.17's "an untried path is
- * unproven"): `test/cli.test.ts` round-trips a real export through it.
+ * The first bytes of every encrypted export this module has written: the
+ * envelope is `JSON.stringify` of an object whose first key is `format`, so the
+ * file always opens with exactly this. `counterparts import` knows an encrypted
+ * export by it, never by the file's name (PX1, 2026-12-03).
+ */
+export const ENCRYPTED_EXPORT_HEAD = '{"format":"counterparts-export-';
+
+/** The envelope as written, every field checked. */
+export interface Envelope {
+  readonly format: string;
+  readonly kdf: { readonly N: number; readonly r: number; readonly p: number; readonly keyBytes: number };
+  readonly salt: Buffer;
+  readonly iv: Buffer;
+  readonly tag: Buffer;
+  readonly payload: Buffer;
+}
+
+/** What reading the envelope found, before any passphrase is asked for. */
+export type EnvelopeRead =
+  | { readonly ok: true; readonly envelope: Envelope }
+  | { readonly ok: false; readonly why: "newer" | "malformed"; readonly format?: string };
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+function fromBase64(v: unknown): Buffer | null {
+  return typeof v === "string" && BASE64.test(v) ? Buffer.from(v, "base64") : null;
+}
+
+function intIn(v: unknown, lo: number, hi: number): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : null;
+}
+
+/**
+ * Parse and check an encrypted export's envelope WITHOUT a passphrase, so a
+ * file that could never open is refused before anybody types one.
+ *
+ * Strict on purpose. The KDF's cost comes from the file, so it is bounded
+ * (scrypt's own `maxmem` bounds it again); the cipher is the one this module
+ * writes; and the tag must be the full 16 bytes, because GCM in `node:crypto`
+ * accepts a shorter tag unless told otherwise, and a 4-byte tag is a forgery
+ * anybody can brute-force.
+ */
+export function readEnvelope(blob: Buffer): EnvelopeRead {
+  let raw: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(blob.toString("utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { ok: false, why: "malformed" };
+    raw = parsed as Record<string, unknown>;
+  } catch {
+    return { ok: false, why: "malformed" };
+  }
+  const format = raw["format"];
+  if (typeof format !== "string") return { ok: false, why: "malformed" };
+  if (format !== EXPORT_FORMAT) {
+    return format.startsWith("counterparts-export-") ? { ok: false, why: "newer", format } : { ok: false, why: "malformed" };
+  }
+  const kdf = raw["kdf"];
+  if (raw["cipher"] !== CIPHER || typeof kdf !== "object" || kdf === null) return { ok: false, why: "malformed" };
+  const k = kdf as Record<string, unknown>;
+  if (k["name"] !== "scrypt") return { ok: false, why: "malformed" };
+  const N = intIn(k["N"], 2, 1 << 20);
+  const r = intIn(k["r"], 1, 32);
+  const p = intIn(k["p"], 1, 16);
+  const keyBytes = intIn(k["keyBytes"], KDF.keyBytes, KDF.keyBytes);
+  const salt = fromBase64(raw["salt"]);
+  const iv = fromBase64(raw["iv"]);
+  const tag = fromBase64(raw["tag"]);
+  const payload = fromBase64(raw["payload"]);
+  if (N === null || (N & (N - 1)) !== 0 || r === null || p === null || keyBytes === null) return { ok: false, why: "malformed" };
+  if (salt === null || salt.length < 8 || iv === null || iv.length !== 12 || tag === null || tag.length !== 16 || payload === null) {
+    return { ok: false, why: "malformed" };
+  }
+  return { ok: true, envelope: { format, kdf: { N, r, p, keyBytes }, salt, iv, tag, payload } };
+}
+
+/** What a passphrase made of an envelope. `passphrase` covers a tampered file
+ *  too: GCM cannot tell the two apart, and neither can anybody else. */
+export type EnvelopeOpen =
+  | { readonly ok: true; readonly bundle: Map<string, Buffer> }
+  | { readonly ok: false; readonly why: "passphrase" | "malformed" };
+
+/**
+ * Derive the key and decrypt. The tag is checked by `decipher.final()`, and
+ * nothing is decompressed, parsed or returned before it passes: a wrong
+ * passphrase yields no bytes at all to whoever called this.
+ */
+export function openEnvelope(envelope: Envelope, passphrase: string): EnvelopeOpen {
+  let plain: Buffer;
+  try {
+    const key = scryptSync(passphrase, envelope.salt, envelope.kdf.keyBytes, {
+      N: envelope.kdf.N,
+      r: envelope.kdf.r,
+      p: envelope.kdf.p,
+    });
+    const decipher = createDecipheriv(CIPHER, key, envelope.iv, { authTagLength: 16 });
+    decipher.setAuthTag(envelope.tag);
+    const body = decipher.update(envelope.payload);
+    plain = Buffer.concat([body, decipher.final()]);
+  } catch {
+    return { ok: false, why: "passphrase" };
+  }
+  try {
+    const manifest: unknown = JSON.parse(gunzipSync(plain).toString("utf8"));
+    if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) return { ok: false, why: "malformed" };
+    const out = new Map<string, Buffer>();
+    for (const [path, v] of Object.entries(manifest as Record<string, unknown>)) {
+      const buf = fromBase64(v);
+      if (buf === null) return { ok: false, why: "malformed" };
+      out.set(path, buf);
+    }
+    return { ok: true, bundle: out };
+  } catch {
+    return { ok: false, why: "malformed" };
+  }
+}
+
+/**
+ * The read-back half, as one call that throws. It exists because a backup
+ * nobody has ever opened is not evidence of anything (contract §7 OQ3, and
+ * §2.17's "an untried path is unproven"): `test/cli.test.ts` round-trips a real
+ * export through it, and `counterparts import` reads one back through the two
+ * steps above (PX1).
  */
 export function decryptBundle(blob: Buffer, passphrase: string): Map<string, Buffer> {
-  const envelope = JSON.parse(blob.toString("utf8")) as {
-    format: string;
-    kdf: { N: number; r: number; p: number; keyBytes: number };
-    salt: string;
-    iv: string;
-    tag: string;
-    payload: string;
-  };
-  if (envelope.format !== EXPORT_FORMAT) throw new Error(`unknown export format: ${envelope.format}`);
-  const salt = Buffer.from(envelope.salt, "base64");
-  const key = scryptSync(passphrase, salt, envelope.kdf.keyBytes, {
-    N: envelope.kdf.N,
-    r: envelope.kdf.r,
-    p: envelope.kdf.p,
-  });
-  const decipher = createDecipheriv(CIPHER, key, Buffer.from(envelope.iv, "base64"));
-  decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
-  const plain = gunzipSync(
-    Buffer.concat([decipher.update(Buffer.from(envelope.payload, "base64")), decipher.final()]),
-  );
-  const manifest = JSON.parse(plain.toString("utf8")) as Record<string, string>;
-  const out = new Map<string, Buffer>();
-  for (const [path, b64] of Object.entries(manifest)) out.set(path, Buffer.from(b64, "base64"));
-  return out;
+  const read = readEnvelope(blob);
+  if (!read.ok) throw new Error(read.why === "newer" ? `unknown export format: ${read.format ?? "?"}` : "not a readable encrypted export");
+  const opened = openEnvelope(read.envelope, passphrase);
+  if (!opened.ok) throw new Error(opened.why === "passphrase" ? "wrong passphrase, or the file was changed" : "damaged encrypted export");
+  return opened.bundle;
 }
 
 function plaintextReadme(files: number, bytes: number): string {
@@ -941,7 +1041,12 @@ function encryptedReadme(files: number, bytes: number, kind: ExportKind): string
     "The passphrase is yours and is not stored anywhere. There is no recovery path;",
     "that is the point of it being owner-keyed.",
     "",
-    "No counterparts command opens this file yet; the three steps above open it by hand.",
+    ...(kind === "markdown"
+      ? ["To read it back, open it by hand with the three steps above: `counterparts import` takes a database export, not this tree."]
+      : [
+          "To read it back: `counterparts import <this folder, or the .cpx file>` asks for the passphrase (a script",
+          "passes `--passphrase-file <path>`) and makes it the memory in use; the one in use is set aside, not deleted.",
+        ]),
     "",
   ].join("\n");
 }

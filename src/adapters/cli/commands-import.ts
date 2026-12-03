@@ -36,8 +36,10 @@ import {
   copyFileSync,
   closeSync,
   existsSync,
+  mkdtempSync,
   mkdirSync,
   openSync,
+  readFileSync,
   readSync,
   readdirSync,
   realpathSync,
@@ -47,7 +49,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 import { CREATED_TRIGGERS, DATABASE_FILE, SCHEMA_VERSION, Store, dropTriggersAndViews, readImmutable } from "../../core/store/index.js";
@@ -57,7 +59,7 @@ import type { ConfigChoice } from "../config-path.js";
 import { zoneBeside } from "../config.js";
 import { storeId } from "../store-id.js";
 import { BIN, CONFIG_FILE, installLayout } from "./install.js";
-import { BLOB_NAME } from "./export.js";
+import { BLOB_NAME, ENCRYPTED_EXPORT_HEAD, openEnvelope, readEnvelope, sweepStaleExportScratch } from "./export.js";
 import { readHolders } from "./rollback.js";
 import type { Holder } from "./rollback.js";
 import {
@@ -71,7 +73,7 @@ import {
   readImportMarker,
 } from "./start-fresh.js";
 import type { ParkStep, StartFreshPlan } from "./start-fresh.js";
-import { isInteractive, typed } from "./ui.js";
+import { askHidden, isInteractive, isPromptAborted, typed } from "./ui.js";
 import { realProcessLister } from "./wire.js";
 import { EXIT, customConfigPath, hostConfigFor, newerMemoryLine, snapshotsDirBeside } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
@@ -86,7 +88,9 @@ const SQLITE_MAGIC = "SQLite format 3\u0000";
 /** What the file is, read without changing it. */
 type Source =
   | { readonly ok: true; readonly path: string; readonly found: number }
-  | { readonly ok: false; readonly why: string };
+  /** `encrypted`: the path of a `counterparts export --passphrase` file, known
+   *  by its header; the caller asks for the passphrase and reads it back. */
+  | { readonly ok: false; readonly why: string; readonly encrypted?: string };
 
 function firstBytes(path: string, n: number): Buffer {
   const fd = openSync(path, "r");
@@ -107,10 +111,6 @@ function realOrSelf(path: string): string {
   }
 }
 
-const PASSPHRASE_WORDS =
-  "is a `counterparts export --passphrase` copy. Reading one back isn't built yet; " +
-  "the file this command takes is a plain .sqlite (Counterparts Online's \"Download my memory\", or a copy made with counterparts backup).";
-
 const DAMAGED = "is damaged (a download cut short, most likely): download it again, then run this again.";
 
 /** What the read-only look found. */
@@ -124,12 +124,15 @@ interface Look {
 }
 
 export function inspectSource(file: string, storeDir: string, env: Record<string, string | undefined> = process.env): Source {
-  const path = resolve(file);
+  let path = resolve(file);
   if (!existsSync(path)) return { ok: false, why: `refused: there is no file at ${path}.` };
-  const st = statSync(path);
-  if (st.isDirectory()) {
-    if (existsSync(join(path, BLOB_NAME))) return { ok: false, why: `refused: ${path} ${PASSPHRASE_WORDS}` };
-    return { ok: false, why: `refused: ${path} is a folder. Name the .sqlite file itself.` };
+  if (statSync(path).isDirectory()) {
+    // The folder an encrypted export was written into: the one file in it
+    // that is the export, which the header below still has to confirm.
+    if (!existsSync(join(path, BLOB_NAME)) || statSync(join(path, BLOB_NAME)).isDirectory()) {
+      return { ok: false, why: `refused: ${path} is a folder. Name the .sqlite file itself.` };
+    }
+    path = join(path, BLOB_NAME);
   }
   // The store's own database, or anything else inside the store: it would be
   // set aside with the folder it sits in before it could be copied.
@@ -138,10 +141,12 @@ export function inspectSource(file: string, storeDir: string, env: Record<string
   if (real === store || real.startsWith(`${store}${sep}`)) {
     return { ok: false, why: `refused: ${path} is inside the store it would replace (${storeDir}). Copy it somewhere else first, or name another store with --dir.` };
   }
-  const head = firstBytes(path, SQLITE_MAGIC.length).toString("latin1");
-  if (head !== SQLITE_MAGIC) {
-    if (basename(path) === BLOB_NAME || path.endsWith(".cpx")) return { ok: false, why: `refused: ${path} ${PASSPHRASE_WORDS}` };
-    return { ok: false, why: `refused: ${path} is not a Counterparts memory (it isn't a SQLite database).` };
+  // What the file IS, from its first bytes, never from its name: a renamed
+  // export is still an export, and a `.cpx` of anything else is not one.
+  const head = firstBytes(path, Math.max(SQLITE_MAGIC.length, ENCRYPTED_EXPORT_HEAD.length)).toString("latin1");
+  if (head.startsWith(ENCRYPTED_EXPORT_HEAD)) return { ok: false, encrypted: path, why: `${path} is an encrypted export.` };
+  if (!head.startsWith(SQLITE_MAGIC)) {
+    return { ok: false, why: `refused: ${path} is not a Counterparts memory (it isn't a SQLite database or an encrypted export).` };
   }
   // A database copied without its write-ahead file is missing what that file
   // still holds. A download never has one; a store copied by hand may.
@@ -199,6 +204,122 @@ export function checkDatabase(path: string, shown: string, env: Record<string, s
   return { ok: true, path: shown, found };
 }
 
+// ── an encrypted export, read back (PX1, 2026-12-03) ─────────────────────────
+
+/** The prefix of the one short-lived scratch folder a read-back makes, in the OS temp dir. */
+export const IMPORT_SCRATCH_PREFIX = "counterparts-import-";
+
+/**
+ * The passphrase, from `--passphrase-file` or a no-echo question at a
+ * terminal; never from an argument value, which would sit in shell history and
+ * in every `ps`. A number is the exit code of a refusal already said.
+ */
+async function passphraseFor(
+  blob: string,
+  parsed: Parsed,
+  io: Io,
+  env: Record<string, string | undefined>,
+): Promise<string | number> {
+  const fileFlag = parsed.flags["passphrase-file"];
+  if (typeof fileFlag === "string") {
+    let text: string;
+    try {
+      text = readFileSync(resolve(fileFlag), "utf8");
+    } catch {
+      io.err(`refused: there is no passphrase file to read at ${resolve(fileFlag)}. Nothing has changed.`);
+      return EXIT.refused;
+    }
+    // One line ending, as `echo` and an editor leave it; nothing else is trimmed.
+    const value = text.replace(/\r?\n$/, "");
+    if (value.length === 0) {
+      io.err(`refused: the passphrase file ${resolve(fileFlag)} is empty. Nothing has changed.`);
+      return EXIT.refused;
+    }
+    return value;
+  }
+  // The bin wires a no-echo reader even on a pipe: asking there would read
+  // the script's stdin, or wait for it forever.
+  if (!isInteractive(io, env)) {
+    io.err(`refused: ${blob} is encrypted, and nothing here can type its passphrase. Pass --passphrase-file <path>, a file holding only the passphrase. Nothing has changed.`);
+    return EXIT.refused;
+  }
+  let value: string;
+  try {
+    value = await askHidden(io, `Passphrase for ${blob} (not shown as you type; Esc stops): `);
+  } catch (err) {
+    if (!isPromptAborted(err)) throw err;
+    io.err(`refused: the passphrase couldn't be read here (${err.message}). Pass --passphrase-file <path> instead. Nothing has changed.`);
+    return EXIT.refused;
+  }
+  if (value.length === 0) {
+    io.out("Stopped. Nothing has changed.");
+    return EXIT.ok;
+  }
+  return value;
+}
+
+/**
+ * Read an encrypted export back to the database it holds, IN MEMORY. The
+ * envelope is checked before the passphrase is asked for, and the tag before
+ * one decrypted byte is used: a wrong passphrase writes nothing anywhere.
+ */
+async function readEncrypted(
+  blob: string,
+  parsed: Parsed,
+  io: Io,
+  env: Record<string, string | undefined>,
+): Promise<Buffer | number> {
+  const read = readEnvelope(readFileSync(blob));
+  if (!read.ok) {
+    io.err(
+      read.why === "newer"
+        ? `refused: ${blob} is an encrypted export from a newer Counterparts (${read.format ?? "?"}). Update first: npm install -g counterparts@latest (or bun add -g counterparts@latest). Nothing has changed.`
+        : `refused: ${blob} starts like an encrypted export but the rest of it can't be read (cut short or changed). Nothing has changed.`,
+    );
+    return EXIT.refused;
+  }
+  const passphrase = await passphraseFor(blob, parsed, io, env);
+  if (typeof passphrase === "number") return passphrase;
+  const opened = openEnvelope(read.envelope, passphrase);
+  if (!opened.ok) {
+    if (opened.why === "passphrase") {
+      // One sentence, exit 1, as the brief has it: GCM can't tell a wrong
+      // passphrase from a changed file, so the sentence names the likely one.
+      io.err(`refused: that passphrase doesn't open ${blob}, so nothing has changed.`);
+      return 1;
+    }
+    io.err(`refused: ${blob} opened with that passphrase but what it holds is damaged. Nothing has changed.`);
+    return EXIT.refused;
+  }
+  const db = opened.bundle.get(DATABASE_FILE);
+  if (db === undefined) {
+    io.err(`refused: ${blob} is an encrypted --markdown export, a readable tree rather than a memory database. Import takes an export made without --markdown. Nothing has changed.`);
+    return EXIT.refused;
+  }
+  return db;
+}
+
+/**
+ * `checkDatabase` on decrypted bytes. SQLite reads a path, so the bytes are
+ * written for the length of the look and no longer: a private folder
+ * (`mkdtemp`, 700), the file 600, both gone in the `finally` whatever the look
+ * did. The staged copy is later written from the same bytes, so no plaintext
+ * waits on disk while the typed yes does. A process killed inside the look
+ * (signal handlers can't run inside synchronous SQLite) leaves the folder;
+ * the next import sweeps one over an hour old, as export does its own.
+ */
+function checkDecrypted(plain: Buffer, shown: string, env: Record<string, string | undefined>): Source {
+  sweepStaleExportScratch(Date.now(), IMPORT_SCRATCH_PREFIX);
+  const dir = mkdtempSync(join(tmpdir(), IMPORT_SCRATCH_PREFIX));
+  try {
+    const file = join(dir, DATABASE_FILE);
+    writeFileSync(file, plain, { mode: 0o600 });
+    return checkDatabase(file, shown, env);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** `"…"`, for a path printed to be pasted. */
 function q(path: string): string {
   return `"${path.replace(/(["\\$`])/g, "\\$1")}"`;
@@ -226,8 +347,8 @@ export async function importCommand(
   const home = opts.home ?? homedir();
   const file = parsed.positional[0];
   if (file === undefined || parsed.positional.length > 1) {
-    io.err(`usage: ${BIN.cli} import <file.sqlite> [--yes] [--dir <store>]`);
-    io.err("The file is Counterparts Online's \"Download my memory\" (or a copy made with counterparts backup).");
+    io.err(`usage: ${BIN.cli} import <file> [--yes] [--dir <store>] [--passphrase-file <path>]`);
+    io.err("The file is Counterparts Online's \"Download my memory\", a copy made with counterparts backup, or a counterparts export --passphrase (it asks for the passphrase).");
     return EXIT.usage;
   }
 
@@ -387,7 +508,17 @@ export async function importCommand(
     if (stop !== null) return stop;
   }
 
-  const source = inspectSource(file, storeDir, env);
+  let source = inspectSource(file, storeDir, env);
+  // An encrypted export: read back in memory, checked as any file is, and
+  // staged later from the same bytes. `source.path` stays the file the person
+  // named, for every sentence; the bytes are what gets copied.
+  let decrypted: Buffer | null = null;
+  if (!source.ok && source.encrypted !== undefined) {
+    const read = await readEncrypted(source.encrypted, parsed, io, env);
+    if (typeof read === "number") return read;
+    decrypted = read;
+    source = checkDecrypted(decrypted, source.encrypted, env);
+  }
   if (!source.ok) {
     io.err(source.why);
     return EXIT.refused;
@@ -464,7 +595,8 @@ export async function importCommand(
   let recorded: string | null = null;
   try {
     mkdirSync(staged, { mode: 0o700 });
-    copyFileSync(source.path, join(staged, DATABASE_FILE));
+    if (decrypted !== null) writeFileSync(join(staged, DATABASE_FILE), decrypted, { mode: 0o600 });
+    else copyFileSync(source.path, join(staged, DATABASE_FILE));
     // A copy keeps the download's own mode (often 644); a memory is private.
     chmodSync(join(staged, DATABASE_FILE), 0o600);
     chmodSync(staged, 0o700);
@@ -611,7 +743,11 @@ export async function importCommand(
   if (copyBeside !== null) {
     io.out(`The copy taken before the upgrade is at ${copyBeside}, kept apart from the backups in ${String(finalSnapshots)} (they belong to the memory set aside), so rollback won't offer it.`);
   }
-  io.out(`The file you imported is still at ${source.path}. It isn't encrypted: delete it once you're happy.`);
+  io.out(
+    decrypted !== null
+      ? `The encrypted file you imported is still at ${source.path}, as it was; nothing decrypted was left on disk.`
+      : `The file you imported is still at ${source.path}. It isn't encrypted: delete it once you're happy.`,
+  );
   io.out("");
   if (configPresent) {
     io.out("Next: start a Claude Code or Claude Desktop session. Search by meaning is built at that first session.");

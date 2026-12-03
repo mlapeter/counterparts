@@ -564,7 +564,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   ],
   backup: ["out"],
   // `--dir` names the store; without it the configuration's `dataDir`, as for `rollback`.
-  import: ["config", "yes", "nothing-is-open"],
+  import: ["config", "yes", "nothing-is-open", "passphrase-file"],
   // `strike-by-content-across-scopes` is the one chase this console refuses by
   // default: a row whose provenance recorded no scope (every migrated row) can
   // only be chased in the buffer by matching its body, and matching a body
@@ -664,9 +664,9 @@ export const COMMAND_BLURB: Record<Command, string> = {
   ask: "Ask memory a question. Read-only.",
   recall: "Ask memory a question — the same command as `ask`, under its older name. Read-only.",
   export:
-    "A portable copy of the store. --passphrase encrypts it; --plaintext says on purpose that it is not encrypted. With neither, it refuses.",
+    "A portable copy of the store. --passphrase encrypts it; --plaintext says on purpose that it is not encrypted. With neither, it refuses. An encrypted database export is read back with `counterparts import <folder or .cpx file>`, which asks for the passphrase (or reads --passphrase-file); a --markdown one is opened by hand, as the README beside it says.",
   import:
-    "Take in a memory file — Counterparts Online's \"Download my memory\", or any store's counterparts.sqlite — as the memory this install uses. It replaces, it doesn't merge: the store in use (and its backups folder) is set aside beside itself under a dated name, never deleted, and the way back is printed. A file from an older Counterparts is upgraded; one from a newer Counterparts is refused with the update to run. It builds the word index. It asks for a typed yes at a terminal (--yes from a script); refuses a damaged file; and refuses while a session, a memory server or a dashboard serving this store has it open, or while a dashboard or worker that may be on it runs, unless --nothing-is-open. A run that stopped part way leaves a marker beside the store, and the next run (or the start-fresh way back) reads it. With no install yet it puts the memory where `counterparts install` will find and keep it.",
+    "Take in a memory file — Counterparts Online's \"Download my memory\", any store's counterparts.sqlite, or a `counterparts export --passphrase` (known by its first bytes; it asks for the passphrase without showing it, or reads --passphrase-file, and decrypts in memory) — as the memory this install uses. It replaces, it doesn't merge: the store in use (and its backups folder) is set aside beside itself under a dated name, never deleted, and the way back is printed. A file from an older Counterparts is upgraded; one from a newer Counterparts is refused with the update to run. It builds the word index. It asks for a typed yes at a terminal (--yes from a script); refuses a damaged file; and refuses while a session, a memory server or a dashboard serving this store has it open, or while a dashboard or worker that may be on it runs, unless --nothing-is-open. A run that stopped part way leaves a marker beside the store, and the next run (or the start-fresh way back) reads it. With no install yet it puts the memory where `counterparts install` will find and keep it.",
   backup: "Snapshot: the canonical DB via VACUUM INTO. The cache is excluded, and so is conversation text: backups never hold it.",
   remove:
     "The loud removal. With nothing after it, at a terminal, it asks for a memory id or for words to search for, numbers what it finds, lets you pick one or several (or name several ids outright), shows the plan for each, and asks once before it deletes them. --confirm is the scripted door: that exact id, confirmed by typing it back. Anywhere a person cannot be asked — a pipe, a redirect, a CI job — and without --confirm, it prints the plan and changes nothing.",
@@ -733,7 +733,7 @@ const COMMAND_ARGS: Partial<Record<Command, string>> = {
   // to find one by, or nothing at all and it asks.
   remove: " [<id>… | <words>]",
   delete: " conversation-text|backups|activity-log",
-  import: " <file.sqlite>",
+  import: " <file>",
   scope: " <path|.>",
   // The host is OPTIONAL and there is one of them: `counterparts connect` and
   // `counterparts connect claude-code` are the same command, and any other name
@@ -1028,6 +1028,8 @@ const IMPORT_FLAG_HELP: Record<string, string> = {
   yes: "for a script or a pipe, where nothing can be typed; at a terminal you type yes instead",
   "nothing-is-open":
     "you are saying a dashboard or worker it found running, whose command line doesn't say which store, isn't on this one. Never past a session, a memory server, or a dashboard that says it serves this store",
+  "passphrase-file":
+    "for an encrypted export, from a script: a file holding only its passphrase (one trailing newline is ignored). At a terminal it asks instead, without showing what you type; the passphrase itself is never taken on the command line",
 };
 
 /** `rollback`'s own (2026-10-11): it is not dry by default, and `--undo` and
@@ -1149,6 +1151,7 @@ const VALUED_FLAGS: readonly string[] = [
   "out",
   "reason",
   "passphrase",
+  "passphrase-file",
   "name",
   "kind",
   "title",
