@@ -6,6 +6,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { foxHtml } from "./fox.js";
+
 export const MAX_FORM_BYTES = 8 * 1024;
 
 export function escapeHtml(value: string): string {
@@ -199,6 +201,10 @@ export const PAGE_STYLE = [
   // A box to copy from with its Copy button on it (WARM2): the connector address, and the instructions as a short scroll.
   ".cp-box{position:relative;margin:0 0 1rem}.cp-box .cp-paste{padding-right:92px;margin:0}",
   ".cp-box .cp-copy{position:absolute;top:6px;right:6px;min-height:34px;margin:0;padding:0 14px;font-size:13px;background:var(--panel)}",
+  // WALK3 (6): an address is one line, never broken mid-word ("…counterparts.a / i/mcp" on a phone); on a narrow
+  // screen its Copy button moves under it so the whole address fits, and narrower still the line scrolls sideways.
+  ".cp-addr{white-space:pre;overflow-wrap:normal;overflow-x:auto}",
+  "@media (max-width:560px){.cp-box-addr .cp-paste{padding-right:14px}.cp-box-addr .cp-copy{position:static;margin:.5rem 0 0}}",
   ".cp-scroll{max-height:calc(6 * 1.5 * 13px + 26px);overflow:auto;user-select:text}",
   // The setup wizard (WARM2, 3a): with no script every step shows; with it, one at a time, a done step one line with a tick.
   ".cp-tabs{display:flex;gap:.5rem;margin:0 0 1rem}.cp-tabs a{display:inline-flex;align-items:center;min-height:40px;padding:0 18px;border:1px solid var(--field);border-radius:999px;font:700 14px/1 var(--sans);color:var(--ink);text-decoration:none}",
@@ -273,6 +279,40 @@ export function page(res: ServerResponse, status: number, opts: { title: string;
     ...(opts.headers ?? {}),
   });
   res.end(pageHtml({ title: opts.title, body: opts.body, nonce, ...(opts.head === undefined ? {} : { head: opts.head }), ...(opts.nav === undefined ? {} : { nav: opts.nav }) }));
+}
+
+/**
+ * A PERSON'S 404 (WALK3, 3): a browser asking for a page (GET or HEAD, `Accept` naming text/html, as a browser's
+ * navigation does) gets the app's look and one way on. Everything else keeps the plain-text line (server.ts's
+ * `DOOR_WORDS.notFound`): the MCP door and anything under `/.well-known/` always, and any client that didn't ask for
+ * HTML (an Accept of "anything" alone isn't asking).
+ */
+export function wantsPage(req: IncomingMessage, pathname: string): boolean {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  if (pathname === "/mcp" || pathname.startsWith("/mcp/") || pathname.startsWith("/.well-known/")) return false;
+  const accept = req.headers["accept"];
+  return typeof accept === "string" && /(^|,)\s*text\/html\s*(;|,|$)/i.test(accept);
+}
+
+/** The warm 404 page: nothing of the address it was asked for, and one button to `/`, which goes where a sign-in lands. */
+export function notFoundPage(res: ServerResponse): void {
+  const nonce = randomBytes(16).toString("base64");
+  page(res, 404, {
+    title: "Page not found",
+    nonce,
+    body: `${foxHtml(nonce)}
+<h1>We can&rsquo;t find that page</h1>
+<p>The address may have a typo, or the page has moved.</p>
+<p><a class="cp-button" href="/">Take me home</a></p>`,
+  });
+}
+
+/** A route that answers the 404 for people (`wantsPage`), last in the list; anything else falls through to the plain line. */
+export function notFoundRoute(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  if (!wantsPage(req, url.pathname)) return Promise.resolve(false);
+  req.resume();
+  notFoundPage(res);
+  return Promise.resolve(true);
 }
 
 export function redirect(res: ServerResponse, location: string, headers: Record<string, string | string[]> = {}): void {

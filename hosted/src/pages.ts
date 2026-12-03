@@ -198,7 +198,8 @@ export const SETUP_INSTRUCTIONS = `Always, in every conversation: I use Counterp
  * box). `scroll`: a short box (about six lines) that scrolls, for the instructions.
  */
 function copyBox(id: string, text: string, label: string, scroll = false): string {
-  return `<div class="cp-box"><pre class="cp-paste${scroll ? " cp-scroll" : ""}" id="${id}"${scroll ? ` tabindex="0" aria-label="${escapeHtml(label)}"` : ""}>${escapeHtml(text)}</pre>
+  // An address (not `scroll`) is one line that never breaks (WALK3, 6): it scrolls sideways if the screen is narrower.
+  return `<div class="cp-box${scroll ? "" : " cp-box-addr"}"><pre class="cp-paste${scroll ? " cp-scroll" : " cp-addr"}" id="${id}"${scroll ? ` tabindex="0" aria-label="${escapeHtml(label)}"` : ""}>${escapeHtml(text)}</pre>
 <button type="button" class="cp-copy" data-copy="${id}">Copy<span class="cp-sr"> ${escapeHtml(label)}</span></button></div>`;
 }
 
@@ -218,7 +219,7 @@ interface Step {
 }
 
 /** One AI's steps as the wizard (WARM2, 3a). With no script every step shows, as a numbered list. */
-function wizardHtml(id: string, title: string, steps: readonly Step[]): string {
+function wizardHtml(id: string, title: string, steps: readonly Step[], keep = false): string {
   const items = steps
     .map(
       (st, i) => `<li class="cp-step"><h3 class="cp-step-h"><span class="cp-num">${String(i + 1)}</span> ${escapeHtml(st.title)}</h3>
@@ -227,7 +228,7 @@ ${st.fold ?? ""}
 ${st.finish ?? `<button type="button" class="cp-next">Done, next</button>`}</div></li>`,
     )
     .join("\n");
-  return `<section class="cp-wiz" id="${id}">
+  return `<section class="cp-wiz" id="${id}"${keep ? " data-keep" : ""}>
 <h2>${escapeHtml(title)}</h2>
 <ol class="cp-steps">
 ${items}
@@ -240,7 +241,7 @@ const CLAUDE_NEW_CHAT = "https://claude.ai/new";
 const CHATGPT_NEW_CHAT = "https://chatgpt.com/";
 
 /** The claude.ai steps. `mcp` is this server's connector address. */
-function setupStepsHtml(mcp: string): string {
+function setupStepsHtml(mcp: string, keep = false): string {
   return wizardHtml("setup", "In claude.ai", [
     {
       title: "Add the connector",
@@ -272,7 +273,7 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
       fold: why(`<p class="muted">The first time, Counterparts suggests a short first meeting. After that you don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`, "Details"),
       finish: `<a class="cp-button" href="${CLAUDE_NEW_CHAT}">Open Claude and say hi</a>`,
     },
-  ]);
+  ], keep);
 }
 
 /*
@@ -285,7 +286,7 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
  * server, the risk warning, Create as a plugin; on the web; no developer mode. Plans: the 12-01 run was on the Free
  * plan (Mike), so that one is named; no claim about others.
  */
-function chatgptStepsHtml(mcp: string): string {
+function chatgptStepsHtml(mcp: string, keep = false): string {
   return wizardHtml("chatgpt", "In ChatGPT", [
     {
       title: "Add the connector",
@@ -300,7 +301,7 @@ ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
       fold: why(`<p class="muted">ChatGPT uses your memory only when you name it. Without it, ChatGPT answers from its own memory.</p>`),
       finish: `<a class="cp-button" href="${CHATGPT_NEW_CHAT}">Open ChatGPT and say hi</a>`,
     },
-  ]);
+  ], keep);
 }
 
 /**
@@ -324,8 +325,11 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * THE WIZARD (WARM2, 3a): each AI's steps one at a time. "Done, next" opens the next and folds the last to its one
  * line with a tick; that line (a button to the keyboard too) opens it again. The tabs show one AI's steps: the
  * hash's (#chatgpt) or claude.ai's. No script: every step of both shows, as before.
+ * WALK3 (4): on the setup page (`data-keep`) the open step is kept in localStorage (`cp-wiz-setup`, `cp-wiz-chatgpt`),
+ * so a reload opens where the person was; the tab already rides in the hash. The connected page's "Connect another
+ * AI" wizards start at step 1 and clear the kept step: once an AI is connected it has done its job.
  */
-const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");function show(i){s.forEach(function(e,j){e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",j<i);var h=e.querySelector(".cp-step-h");if(j<i){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){show(j+1);var t=s[j+1]&&s[j+1].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(0)});var t=document.querySelector(".cp-tabs");if(!t||ws.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){ws.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}pick(location.hash==="#chatgpt"?"chatgpt":"setup");t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){if(location.hash==="#chatgpt"||location.hash==="#setup")pick(location.hash.slice(1))})})()`;
+const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var k="cp-wiz-"+w.id,keep=w.hasAttribute("data-keep"),at=0;try{if(keep)at=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(at>=0&&at<s.length))at=0;function show(i){if(keep)try{localStorage.setItem(k,String(i))}catch(x){}s.forEach(function(e,j){e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",j<i);var h=e.querySelector(".cp-step-h");if(j<i){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){show(j+1);var t=s[j+1]&&s[j+1].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(at)});var t=document.querySelector(".cp-tabs");if(!t||ws.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){ws.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}pick(location.hash==="#chatgpt"?"chatgpt":"setup");t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){if(location.hash==="#chatgpt"||location.hash==="#setup")pick(location.hash.slice(1))})})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
@@ -968,8 +972,8 @@ ${why(
 <h1>Connect your AI</h1>
 ${elsewhereLine}<p>Your memory is ready. Which AI do you use?</p>
 ${CHOICE_HTML}
-${setupStepsHtml(mcp)}
-${chatgptStepsHtml(mcp)}
+${setupStepsHtml(mcp, true)}
+${chatgptStepsHtml(mcp, true)}
 <details id="your-account"><summary>Your account</summary>
 ${who}${settings}
 ${privacy}

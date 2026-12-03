@@ -79,7 +79,7 @@ describe("SU2: the account page with nothing connected", () => {
     assert.match(SETUP_INSTRUCTIONS, /^Always, in every conversation: I use Counterparts/);
     // ChatGPT: the same address, Add custom MCP server, and plainly that it needs @Counterparts.
     const gpt = html.slice(at(html, '<section class="cp-wiz" id="chatgpt">'), at(html, '<details id="your-account">'));
-    assert.ok(gpt.includes(`<pre class="cp-paste" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
+    assert.ok(gpt.includes(`<pre class="cp-paste cp-addr" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
     assert.ok(gpt.includes("It works on ChatGPT&rsquo;s free plan."));
     assert.doesNotMatch(gpt, /\bPro\b|Plus|developer mode/i);
     assert.ok(gpt.includes('On <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>Counterparts</strong> and paste this address:'));

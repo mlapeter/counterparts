@@ -348,7 +348,7 @@ describe("signing up and signing in", () => {
     // Drops: the filler and the repeats.
     assert.doesNotMatch(html, /About five minutes|One thing left|Make your account: done|<h2>Connected AIs<\/h2>/);
     // The address with its Copy button on it; the instructions in a short scroll box, the site's words exactly (escaped once).
-    assert.ok(html.includes('<div class="cp-box"><pre class="cp-paste" id="cp-mcp">http://127.0.0.1/mcp</pre>'));
+    assert.ok(html.includes('<div class="cp-box cp-box-addr"><pre class="cp-paste cp-addr" id="cp-mcp">http://127.0.0.1/mcp</pre>'));
     assert.ok(html.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions" tabindex="0" aria-label="instructions for Claude">${SETUP_INSTRUCTIONS.replace(/'/g, "&#39;")}</pre>`));
     assert.equal(html.match(/<button type="button" class="cp-copy" data-copy="cp-(mcp|instructions|mcp-chatgpt)">/g)?.length, 3);
     // The facts, each step's one or two lines; the reasons and edge cases in a fold beside it.
