@@ -19,7 +19,7 @@ import { foldWal, openDb } from "../../src/core/store/db.js";
 import { aiOf, likeOf, OUR_ADDRESSES, renderFunnel } from "../src/funnel.js";
 import { weekLabel, weekStart } from "../src/signups.js";
 import { MAIN, tempRoot, tool } from "./helpers.js";
-import { bearer, CALLBACK, CLAUDE_CODE_CIMD, CLAUDE_CODE_CIMD_URL, connect, rig } from "./oauth-rig.js";
+import { bearer, Browser, CALLBACK, CLAUDE_CODE_CIMD, CLAUDE_CODE_CIMD_URL, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -138,9 +138,19 @@ describe("FUN1: main.ts funnel on a volume seeded through createApp", () => {
       assert.equal(chat.personId, cy);
       await tool(`${r.origin}/mcp`, "status", {}, bearer(chat.access));
 
-      // This week: a store opened, nothing connected.
-      const dee = await signUp(r, "dee@example.com");
-      r.app.accounts.markOpened(r.app.accounts.person(dee)!.storeId!);
+      // This week, through the web door: one signs up and looks at the account page and the dashboard (a look
+      // makes no store): signed up. One downloads their memory from the account page, which makes it: opened.
+      const joy = new Browser(r.origin);
+      await signInByLink(r, joy, "joy@example.com", r.app.accounts.createInvite().code, "/account");
+      remember("joy@example.com", r.app.accounts.personByIdentity("email", "joy@example.com")!);
+      assert.equal((await joy.go("/account")).status, 200);
+      await (await joy.go("/dashboard/")).text();
+      await (await joy.go("/dashboard/api/memories")).text();
+      const dee = new Browser(r.origin);
+      await signInByLink(r, dee, "dee@example.com", r.app.accounts.createInvite().code, "/account");
+      remember("dee@example.com", r.app.accounts.personByIdentity("email", "dee@example.com")!);
+      const account = await (await dee.go("/account")).text();
+      assert.equal((await dee.form("/account/export", { csrf: csrfOf(account) })).status, 200);
       // claude.ai and Claude Code, the same person, no tool call: connected, counted under both.
       await connectAs(r, "eve@example.com", { clientId: CLAUDE_AI_URL });
       await connectAs(r, "eve@example.com", { clientId: CLAUDE_CODE_CIMD_URL, redirectUri: "http://127.0.0.1/callback" });
@@ -188,15 +198,15 @@ describe("FUN1: main.ts funnel on a volume seeded through createApp", () => {
     if (process.env["FUN1_SHOW"] === "1") console.log(text);
 
     assert.match(text, /^excluded: 5 \(our own, test and reviewer accounts; built-in patterns and 1 from HOSTED_FUNNEL_OURS\)$/m);
-    assert.match(text, /^counted: 8 /m);
+    assert.match(text, /^counted: 9 /m);
     assert.match(text, /^deleted: 1 /m);
     assert.match(text, /^not counted: a link asked for and never clicked/m);
 
     // signed up, opened, connected, used, used 7d, total
     assert.deepEqual(weekRow(text, weekLabel(weekStart(midWeekAgo(2)))), [1, 0, 0, 1, 1, 3]);
     assert.deepEqual(weekRow(text, weekLabel(weekStart(midWeekAgo(1)))), [0, 0, 0, 0, 0, 0]);
-    assert.deepEqual(weekRow(text, weekLabel(weekStart(Date.now()))), [0, 1, 2, 0, 2, 5]);
-    assert.deepEqual(weekRow(text, "all"), [1, 1, 2, 1, 3, 8]);
+    assert.deepEqual(weekRow(text, weekLabel(weekStart(Date.now()))), [1, 1, 2, 0, 2, 6]);
+    assert.deepEqual(weekRow(text, "all"), [2, 1, 2, 1, 3, 9]);
     assert.match(text, /^of the 4 who used it, 1 made their last tool call on a later UTC day than they signed up/m);
 
     assert.match(text, /^which AI, for the 6 connected or used \(a person with more than one is counted under each; people with more than one: 1\):$/m);
@@ -221,12 +231,12 @@ describe("FUN1: main.ts funnel on a volume seeded through createApp", () => {
     const plain = funnel();
     assert.equal(plain.status, 0, plain.stderr);
     assert.match(plain.stdout, /^excluded: 4 \(.*built-in patterns only; HOSTED_FUNNEL_OURS is not set\)$/m);
-    assert.match(plain.stdout, /^counted: 9 /m);
+    assert.match(plain.stdout, /^counted: 10 /m);
     const all = funnel(["--include-ours"]);
     assert.equal(all.status, 0, all.stderr);
     assert.match(all.stdout, /^excluded: none /m);
-    assert.match(all.stdout, /^counted: 13 /m);
-    assert.deepEqual(weekRow(all.stdout, "all"), [5, 1, 2, 1, 4, 13]);
+    assert.match(all.stdout, /^counted: 14 /m);
+    assert.deepEqual(weekRow(all.stdout, "all"), [6, 1, 2, 1, 4, 14]);
     for (const out of [plain.stdout, all.stdout]) {
       assert.ok(!out.includes("@"));
       for (const s of secrets) assert.ok(!out.includes(s));

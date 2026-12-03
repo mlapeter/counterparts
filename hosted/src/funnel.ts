@@ -22,7 +22,8 @@
  *   - connected, no tool call: a grant in `oauth.sqlite` for the person, or an `oauth.allowed` account
  *     event (kept 365 days; a grant goes at a disconnect). An Allow the library then failed leaves its
  *     `oauth.allowed` row too, so this can count one connect that never worked;
- *   - store opened, no AI: `stores.opened_at` (the store's files were made once);
+ *   - store opened, no AI: `stores.opened_at` (the store's files were made once: a first chat, a download
+ *     from the account page, a restore; a look at the account page or the dashboard makes none);
  *   - signed up only: a `people` row and nothing after.
  * A link asked for and never clicked is not counted: `login_links` rows are erased a day after they
  * expire, so it can't be told by week, and the output says so.
@@ -115,9 +116,9 @@ export function renderFunnel(input: FunnelInput, now: number): string {
   lines.push(row("all", people));
   lines.push("");
   lines.push("the stages:");
-  lines.push("  signed up: clicked the sign-up link; the store was never opened");
-  lines.push("  opened:    the store was opened once; no AI ever connected");
-  lines.push("  connected: an AI was allowed (a connection now, or its account event); no tool call on record");
+  lines.push("  signed up: clicked the sign-up link and nothing after (looking at the account page or the dashboard makes no store)");
+  lines.push("  opened:    the store exists but no AI connection is on record (a first chat makes it; so do a download from the account page and a restore)");
+  lines.push("  connected: an AI was allowed (a connection now, or its account event; an Allow that then failed counts too); no tool call on record");
   lines.push("  used:      a tool call on record, the last one more than 7 days ago (recorded since about 2026-11-10, so a floor before that)");
   lines.push("  used 7d:   the last tool call in the last 7 UTC days, today included");
   const used = people.filter((p) => p.stage === "used" || p.stage === "used7d");
@@ -146,7 +147,11 @@ export function patternsFrom(env: Record<string, string | undefined>): { all: st
 
 /** A client id in fixed words. `client` is the registered client's stored metadata, for a non-https id. */
 export function aiOf(clientId: string, client: { redirect_uris?: unknown; client_name?: unknown } | undefined): Ai {
-  if (Object.hasOwn(KNOWN_CLIENTS, clientId)) return KNOWN_CLIENTS[clientId] as Ai;
+  if (Object.hasOwn(KNOWN_CLIENTS, clientId)) {
+    // A name added to KNOWN_CLIENTS later, and not to AIS, reads as "other" rather than dropping out.
+    const name = KNOWN_CLIENTS[clientId]!;
+    return (AIS as readonly string[]).includes(name) ? (name as Ai) : "other";
+  }
   if (client !== undefined) {
     const uris = Array.isArray(client.redirect_uris) ? client.redirect_uris.filter((u): u is string => typeof u === "string") : [];
     if (isGeminiRelay(clientId, uris, typeof client.client_name === "string" ? client.client_name : undefined)) return "Gemini";
