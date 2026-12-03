@@ -26,3 +26,7 @@ tools/term-loop/out/
 # The single binary (spike): the generated embed manifest and the build output
 tools/single-binary/assets.gen.ts
 dist/
+
+# PLG1: a cloud plugin's key and address, if one was ever written into the checkout (the download writes them in scratch).
+hosted/plugin/counterparts-cloud/key
+hosted/plugin/counterparts-cloud/url

@@ -1259,3 +1259,27 @@ before EM1 deploys.
   does it. The headers keep the body exactly what Claude Code reads.
 - **A body over the cap is read to its end** before the 413: leaving `for await` early destroys the request,
   and under bun the answer then never arrives (an empty 200, seen in the first test run).
+
+## PLG1 (2026-12-03): the cloud plugin, wake only
+
+- **`sh` + `curl`, no node**, until the spike says node runs in the sandbox (`~/counterparts-notes`, plg1-spike).
+  The door answers in the hook's own shape, so the script never builds or escapes JSON except its one fixed
+  fallback line.
+- **State per session in `$TMPDIR/counterparts-cloud-<uid>/`** (0700): `woke` / `told` / `owed` /
+  `owed-nokey` / `owed-badkey`, and the pending ack id. The security review of 12-03 found the first build used a
+  shared fixed path made with `mkdir -p` (another user could pre-make it, or a symlink there), kept the fallback's
+  note in the state file and printed it back into the hook's JSON, and sent the ack file's digits as found. Now:
+  the directory is the user's own by uid, used only if it is a real directory this user owns (`-O`, which dash
+  and bash both have; `mktemp -d` can't work, since the state must outlive one hook run); the state is fixed
+  tokens mapped to fixed words; the ack id must be exactly 32 hex; the session id that names the files is
+  `[A-Za-z0-9_-]`, at most 128. Anything else and the hook does nothing, the connector still there. 12-01 RESULT 1: files in /tmp survived across a web chat's SessionEnd and its next prompt, and a resumed
+  chat runs UserPromptSubmit with no new SessionStart, so a flag by session id is what "first prompt" means here.
+- **The ack is on Stop** (it fires on web, RESULT 1), and on the next prompt as a backstop. Both send only the id.
+- **"Short acknowledgement"** is a fixed list of words up to 24 characters ("ok", "thanks", "got it", …), from
+  RESULT 6: a connector call on "Ok thanks" cost a round trip and bought nothing. Anything else is substantive.
+- **The download is gated twice** (its switch, and the image not carrying `hosted/plugin`), so turning it on in
+  production is a deliberate Dockerfile change as well as an env one, after Mike's word. The key is issued before
+  the zip is built; if the build throws, the key is revoked, so no live key exists that nobody holds.
+- **Tested against a local door** (`test/plg1-cloud-plugin.test.ts`): the script run as a hook (async spawn, so
+  the door in the same process can answer), a closed port for "unreachable", a local 200-with-HTML server for the
+  captive portal, and the downloaded zip unpacked and run with no key in the environment.

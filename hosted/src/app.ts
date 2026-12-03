@@ -33,6 +33,7 @@ import { dashboardRoute } from "./dashboard.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { createHostedServer } from "./server.js";
 import { hooksDoor } from "./hooks-door.js";
+import { cloudPluginPresent, cloudPluginZip } from "./cloud-plugin.js";
 import type { HooksLimitsOptions } from "./hooks-door.js";
 import { Csrf, notFoundRoute } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
@@ -182,6 +183,12 @@ export interface AppOptions {
   readonly hooksLimits?: HooksLimitsOptions;
   /** The hooks door's monotonic clock for deadlines (tests make a compose look slow); `performance.now` when absent. */
   readonly hooksMonotonic?: () => number;
+  /**
+   * PLG1: the account page's "Download the plugin" (`cloud-plugin.ts`): the cloud plugin with a new key inside.
+   * Needs `hooksDoor` too. NOT TO BE TURNED ON WITHOUT MIKE'S WORD (an uploaded plugin syncs to every device on
+   * that claude.ai account, key included). The entry point never sets it.
+   */
+  readonly hooksPluginDownload?: boolean;
 }
 
 export interface StartOptions {
@@ -511,6 +518,23 @@ export function createApp(opts: AppOptions): App {
     exportReadable,
     // PLG1: the hooks keys' section and forms, only with the hooks door on.
     ...(opts.hooksDoor === true ? { hooksKeys: accounts.hooksKeys } : {}),
+    // PLG1: the cloud plugin with a new key inside, only with both switches on and the plugin's files present
+    // (a checkout; the image doesn't copy them). Mike's word before it's turned on anywhere people are.
+    ...(opts.hooksDoor === true && opts.hooksPluginDownload === true && cloudPluginPresent()
+      ? {
+          hooksPluginZip: (personId: string) => {
+            const made = accounts.hooksKeys.issue(personId, "plugin download");
+            if (!made.ok) return made;
+            try {
+              return { ok: true as const, zip: cloudPluginZip({ key: made.key, url: publicOrigin, scratchRoot: join(opts.dataRoot, "scratch") }) };
+            } catch (err) {
+              // No zip, so no one holds this key: revoke it rather than leave a live key nobody has.
+              accounts.hooksKeys.revoke(personId, made.id);
+              throw err;
+            }
+          },
+        }
+      : {}),
     ...(opts.exportSendMs === undefined ? {} : { exportSendMs: opts.exportSendMs }),
     deleteAccount: (personId: string) => (deleteRef === null ? Promise.reject(new Error("not ready")) : deleteRef(personId)),
     scheduleDelete: (personId: string) => (scheduleRef === null ? Promise.reject(new Error("not ready")) : scheduleRef(personId)),
