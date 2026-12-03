@@ -177,7 +177,8 @@ export function dashboardRoute(opts: DashboardRouteOptions): Route {
         else send(res, json({ error: LOCKED_WORDS }, 403), head);
         return true;
       }
-      if (isPage) redirect(res, `/login?next=${encodeURIComponent(`${DASHBOARD_PREFIX}/`)}`);
+      // A browser's navigation to any dashboard address (WALK3: not only the page itself) goes to sign in.
+      if (isPage || (!isApi && wantsPage(req, p))) redirect(res, `/login?next=${encodeURIComponent(`${DASHBOARD_PREFIX}/`)}`);
       else send(res, json({ error: "sign in first" }, 401), head);
       return true;
     }

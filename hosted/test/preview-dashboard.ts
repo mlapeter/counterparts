@@ -90,6 +90,13 @@ try {
           const ctx = await browser.newContext({ viewport, colorScheme: scheme, deviceScaleFactor: size === "phone" ? 2 : 1 });
           await ctx.addCookies([...b.jar].map(([k, c]) => ({ name: k.split("|")[0]!, value: c.v, url: r.origin + c.path })));
           const page = await ctx.newPage();
+          // WALK3: what the console would show a person (a failed call is logged in red): said here, per page.
+          page.on("console", (m) => {
+            if (m.type() === "error") console.log(`  console error (${name} ${tab}): ${m.text()}`);
+          });
+          page.on("response", (res) => {
+            if (res.status() >= 400) console.log(`  ${String(res.status())} (${name} ${tab}): ${new URL(res.url()).pathname}`);
+          });
           await page.goto(`${r.origin}/dashboard/${tab === "home" ? "" : `#${tab}`}`);
           await page.waitForFunction(() => document.documentElement.dataset["loaded"] === "1", null, { timeout: 15000 });
           await page.waitForTimeout(400);

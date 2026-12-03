@@ -6,7 +6,8 @@
  *   2. home: /account until an AI is connected, the dashboard after; each page's way to the other; the not-connected
  *      dashboard's first call answers "no store yet" without a failure;
  *   3. a person's 404 is a page in the app's look; /mcp, /.well-known and API clients keep the plain line;
- *   4. the setup wizard keeps its step for a reload (the served script; a real reload is in the PR's preview run);
+ *   4. the setup wizard keeps its step for a reload (here, the served script; a reload was checked by hand in
+ *      chromium on the saved page, see the PR);
  *   5. "Counterparts" at the top links to the site;
  *   6. the connector address is one unbroken line.
  */
@@ -78,7 +79,8 @@ describe("WALK3 1: Check your email", () => {
       at("Next: connect Counterparts to your AI"),
       at('<form method="post" action="/login" class="cp-again">'),
       at('<button type="submit">Send again</button>'),
-      at('<a href="/login?next=%2Faccount">Wrong address?</a>'),
+      // Back to the form with where they came from, so a mistyped sign-up keeps its source.
+      at('<a href="/login?next=%2Faccount&amp;r=reddit&amp;land=%2Fget-started%2F">Wrong address?</a>'),
       at("<summary>Details</summary>"),
     ];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
@@ -211,6 +213,9 @@ describe("WALK3 3: the 404", () => {
   test("a signed-in person's unknown dashboard address is the warm page; a file fetch stays JSON", async () => {
     const r = await open();
     const me = new Browser(r.origin);
+    // Signed out, a browser's dashboard address goes to sign in; an API call is still a 401.
+    assert.equal((await me.go("/dashboard/nope", { headers: HTML })).headers.get("location"), "/login?next=%2Fdashboard%2F");
+    assert.equal((await me.go("/dashboard/api/meta", { headers: HTML })).status, 401);
     await signInByLink(r, me, "dash@example.com", "", "/account");
     const page = await me.go("/dashboard/nope", { headers: HTML });
     assert.equal(page.status, 404);

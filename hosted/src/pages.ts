@@ -595,7 +595,12 @@ ${
     const token = escapeHtml(csrf.token(box.browser));
     const from = box.from ?? NO_ATTRIBUTION;
     const hidden = (name: string, value: string | null): string => (value === null ? "" : `<input type="hidden" name="${name}" value="${escapeHtml(value)}">\n`);
-    const wrong = `<a href="/login?next=${escapeHtml(encodeURIComponent(box.next))}">Wrong address?</a>`;
+    // Back to the form with where they came from, so a mistyped sign-up keeps its source (GET /login reads these).
+    const back = new URLSearchParams({ next: box.next });
+    if (from.source !== null) back.set("r", from.source);
+    if (from.referrer !== null) back.set("ref", from.referrer);
+    if (from.landing !== null) back.set("land", from.landing);
+    const wrong = `<a href="/login?${escapeHtml(back.toString())}">Wrong address?</a>`;
     const resend =
       box.email.length === 0
         ? `<p class="muted">${wrong}</p>`
