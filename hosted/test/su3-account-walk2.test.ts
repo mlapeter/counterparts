@@ -205,8 +205,9 @@ describe("SU3 E: no personal address faces a user", () => {
     assert.ok(!seen.join("\n").includes("resonant"));
   });
 
-  test("hosted/src and the CLI (src/adapters/cli): every address in a string a user could see is support@ (comments aside)", () => {
-    const dirs = [join(import.meta.dirname, "..", "src"), join(import.meta.dirname, "..", "..", "src", "adapters", "cli")];
+  test("hosted/src: every address in a string a user could see is support@ (comments aside)", () => {
+    // The CLI's help page is the owner's approved screen (docs/new-user-findings.md) and keeps its address until he says.
+    const dirs = [join(import.meta.dirname, "..", "src")];
     let files = 0;
     for (const dir of dirs) {
       for (const f of readdirSync(dir, { recursive: true }).map(String).filter((n) => n.endsWith(".ts"))) {
@@ -218,6 +219,6 @@ describe("SU3 E: no personal address faces a user", () => {
         assert.deepEqual(strangers(code), [], join(dir, f));
       }
     }
-    assert.ok(files > 40, "both folders were read");
+    assert.ok(files > 20, "hosted/src was read");
   });
 });
