@@ -267,10 +267,10 @@ function shortLine(name: string, column: number): string[] {
 const ASK_A_COMMAND = "counterparts help <command>   everything a command can do";
 const ASK_ADVANCED = "counterparts help advanced    maintenance and developer commands";
 const HOME_PAGE = "https://www.npmjs.com/package/counterparts";
-/** Where to send a bug, and anything else (Mike, 2026-11-04). */
+/** Where to send a bug, and anything else (Mike, 2026-11-04; support@ since 2026-12-02, board #19). */
 const FEEDBACK = [
   "Bugs: https://github.com/mlapeter/counterparts/issues",
-  "Anything else: mike@resonantventures.com",
+  "Anything else: support@counterparts.ai",
 ];
 
 /**
