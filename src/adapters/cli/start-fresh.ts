@@ -76,6 +76,48 @@ export const PARKED_INFIX = "parked";
 /** And the one the BLANK store wears when a rollback parks it in turn. */
 export const BLANK_INFIX = "blank";
 
+/** The one an IMPORTED store wears when `start-fresh --undo` sets it aside (OWN2). */
+export const IMPORTED_INFIX = "imported";
+
+/** Box 2's meta key `counterparts import` writes into the store it put in place: the date. */
+export const STORE_IMPORTED_KEY = "store.imported";
+
+/**
+ * `<store>.imported-in-progress.json`, beside the store: written by
+ * `counterparts import` before its first rename and removed when it finishes
+ * or puts everything back. Its presence means a run stopped part way; it says
+ * where the original memory went. Read by a rerun and by `start-fresh --undo`.
+ */
+export function importMarkerPath(storeDir: string): string {
+  return `${resolve(storeDir)}.${IMPORTED_INFIX}-in-progress.json`;
+}
+
+export interface ImportMarker {
+  /** Where the original store was set aside, or null when there was none. */
+  readonly original: string | null;
+  readonly originalSnapshots: string | null;
+  /** The staged copy (`store.new-<pid>`) and its snapshots. */
+  readonly staged: string;
+  readonly at: number;
+  /** The run's date (`plan.date`), for the names its way back prints. */
+  readonly date: string;
+}
+
+/** The marker, or null when absent; a marker that won't parse is reported as such, never ignored. */
+export function readImportMarker(storeDir: string): ImportMarker | "unreadable" | null {
+  const path = importMarkerPath(storeDir);
+  if (!existsSync(path)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+    const staged = str(raw["staged"]);
+    if (staged === null) return "unreadable";
+    return { original: str(raw["original"]), originalSnapshots: str(raw["originalSnapshots"]), staged, at: Number(raw["at"] ?? 0), date: str(raw["date"]) ?? "<date>" };
+  } catch {
+    return "unreadable";
+  }
+}
+
 /**
  * How recently something must have touched the store for this command to call
  * it open.
@@ -1078,6 +1120,9 @@ export function planUndo(input: {
   readonly now: number;
   readonly home?: string;
   readonly taken?: (candidate: string) => boolean;
+  /** The name the store that is there now is set aside under: `blank`, or
+   *  `imported` when `counterparts import` put it there. */
+  readonly displacedInfix?: string;
 }): UndoPlan {
   const taken = input.taken ?? existsSync;
   const home = input.home ?? homedir();
@@ -1148,13 +1193,15 @@ export function planUndo(input: {
 
   const steps: UndoStep[] = [];
   const store = sight(storeDir);
-  if (store.present) {
+  const infix = input.displacedInfix ?? BLANK_INFIX;
+  const displacedTo = store.present ? parkedPath(storeDir, infix, date, taken) : null;
+  if (displacedTo !== null) {
     // THE BLANK STORE IS PARKED, NEVER REMOVED — the same rule as everything
     // else here. An undo that deleted would be the one delete in the command.
     steps.push({
       label: "the store that is there now",
       from: storeDir,
-      to: parkedPath(storeDir, BLANK_INFIX, date, taken),
+      to: displacedTo,
     });
   }
   steps.push({ label: "your parked memory", from: parked, to: storeDir });
@@ -1171,15 +1218,24 @@ export function planUndo(input: {
   const snapshotsRefusal =
     pathGuard("parked snapshots", parkedSnapshots, configPath, home, "this store's layout") ??
     parkedSiblingRefusal("parked snapshots", parkedSnapshots, dirname(storeDir), "snapshots");
+  // AN IMPORTED STORE (OWN2 review H2): the snapshots folder there now is the
+  // import's — its upgrade's copy, its rotation's — so it goes aside with it
+  // under the same suffix, whether or not a parked one comes back. Left in
+  // place, `rollback` on the restored memory would offer the imported one's
+  // copy. Never a merge: renames. (After a plain start-fresh it stays left, and said.)
+  const displaceSnapshots = displacedTo !== null && infix === IMPORTED_INFIX && taken(snapshots);
+  if (displaceSnapshots) {
+    const own = `${snapshots}${basename(displacedTo).slice(basename(storeDir).length)}`;
+    steps.push({ label: "the snapshots that are there now", from: snapshots, to: taken(own) ? parkedPath(snapshots, infix, date, taken) : own });
+  }
   if (taken(parkedSnapshots) && snapshotsRefusal !== null) {
     snapshotsLeft = parkedSnapshots;
   } else if (taken(parkedSnapshots)) {
-    if (taken(snapshots)) {
-      // Something put a snapshots folder back while the blank store was live —
-      // the rotation does, at the first boundary. Moving the parked one onto it
-      // would be the merge this command refuses everywhere else, and refusing
-      // the WHOLE undo over a folder of copies would be m2's mistake again. It
-      // is left, and said.
+    if (displaceSnapshots) {
+      steps.push({ label: "its snapshots", from: parkedSnapshots, to: snapshots });
+    } else if (taken(snapshots)) {
+      // Nothing displaced and a snapshots folder there anyway: moving the
+      // parked one onto it would be a merge. Left, and said.
       snapshotsLeft = parkedSnapshots;
     } else {
       steps.push({ label: "its snapshots", from: parkedSnapshots, to: snapshots });

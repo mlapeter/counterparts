@@ -56,6 +56,63 @@ export function runtimeIsBun(): boolean {
   return typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
 }
 
+/**
+ * A LOOK AT A FILE THAT IS NOT OURS (OWN2, `counterparts import`): read-only
+ * and `immutable=1`, so SQLite takes no lock and writes nothing beside it — no
+ * `-wal`, no `-shm`, no `-journal` next to a download. `ask` gets every row a
+ * query returns. The connection is closed (and its statements finalized)
+ * before this returns. Throws what the driver throws.
+ */
+export function readImmutable<T>(path: string, look: (ask: (sql: string) => Record<string, unknown>[]) => T): T {
+  const uri = `file:${encodeURI(path).replace(/\?/g, "%3F").replace(/#/g, "%23")}?mode=ro&immutable=1`;
+  let raw: RawDb;
+  if (runtimeIsBun()) {
+    // The URI is honoured only with SQLITE_OPEN_URI: bun's bundled SQLite (on
+    // Linux) isn't built to read `file:` names by default.
+    const { Database, constants } = require_("bun:sqlite") as {
+      Database: new (p: string, o?: unknown) => RawDb;
+      constants: Record<string, number>;
+    };
+    raw = new Database(uri, (constants["SQLITE_OPEN_READONLY"] ?? 0x01) | (constants["SQLITE_OPEN_URI"] ?? 0x40));
+  } else {
+    // No fallback to the plain path: a read-only open of a WAL file there
+    // can still write a `-shm` beside it. A Node that refuses the URI
+    // refuses the look, and the caller says the file couldn't be read.
+    const { DatabaseSync } = nodeSqlite();
+    raw = new DatabaseSync(uri, { readOnly: true });
+  }
+  const made: RawStatement[] = [];
+  try {
+    return look((sql) => {
+      const st = raw.prepare(sql);
+      made.push(st);
+      return st.all() as Record<string, unknown>[];
+    });
+  } finally {
+    for (const st of made) st.finalize?.();
+    raw.close();
+  }
+}
+
+/**
+ * Every trigger and view in a database that is about to be opened as a store
+ * for the first time (`counterparts import`'s staged copy): the store's own
+ * open makes the schema's again. Nothing else is touched.
+ */
+export function dropTriggersAndViews(path: string): void {
+  const { raw } = openRaw(path);
+  const made: RawStatement[] = [];
+  try {
+    const st = raw.prepare("SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view')");
+    made.push(st);
+    const rows = st.all() as { type: string; name: string }[];
+    for (const r of rows) raw.exec(`DROP ${r.type === "view" ? "VIEW" : "TRIGGER"} IF EXISTS "${r.name.replace(/"/g, '""')}"`);
+  } finally {
+    for (const st of made) st.finalize?.();
+    raw.close();
+  }
+}
+
 function openRaw(path: string): { raw: RawDb; driver: Db["driver"] } {
   if (runtimeIsBun()) {
     try {

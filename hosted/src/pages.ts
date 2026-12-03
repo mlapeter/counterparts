@@ -140,6 +140,8 @@ export const CODE_LIMITS = { perIpHour: 20, perEmailHour: 10, perEmailDay: 20 } 
 export const SETUP_URL = "https://counterparts.ai/claude-ai/#setup";
 /** The site's privacy page (NX1): linked from the sign-up page. */
 export const PRIVACY_URL = "https://counterparts.ai/privacy/#hosted";
+/** The manual's steps for making a download a local install's memory (OWN2): the site renders docs/manual.md, one anchor per section. */
+export const TAKE_HOME_URL = "https://counterparts.ai/manual/#taking-your-hosted-memory-home";
 /**
  * WHAT COMES NEXT (NX1, the 12-02 stranger walk, #3/#10): one line on the sign-up and "Check your email" pages,
  * the same for every visitor and every address (it says nothing of who has an account). Left out while hosted
@@ -811,6 +813,7 @@ ${
     : `<h2>Take your memory with you</h2>
 <form method="post" action="/account/export"><input type="hidden" name="csrf" value="${token}">
 <p class="muted">The whole memory as one SQLite file (not encrypted: keep it somewhere safe): complete, readable by any SQLite tool, and the shape a local install can take in.</p>
+<p class="muted">To make it your memory on your own computer: <code>counterparts import</code> with the file (<a href="${TAKE_HOME_URL}">the steps</a>).</p>
 <button type="submit">Download my memory</button></form>${
         opts.exportReadable === undefined
           ? ""

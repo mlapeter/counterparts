@@ -29,6 +29,8 @@ import type { Spawner, ProcessLister, Outcome as WireOutcome } from "./wire.js";
 import type { Binary } from "../runtime.js";
 import { upgradeWords } from "../hosts.js";
 import { hostsSeen, installedVersion } from "../sessions.js";
+import { installRoute } from "../plugin.js";
+import { byRoute, npmUpdateCommand } from "../update-words.js";
 import type { DashboardSeam } from "./commands-dashboard.js";
 
 export const EXIT = {
@@ -115,6 +117,12 @@ export interface RunOptions {
    * pass it and get `realDashboard()`, which loads the server module lazily.
    */
   dashboard?: DashboardSeam;
+  /**
+   * TESTS ONLY: `counterparts import` calls this between its renames
+   * ("parked": the old store aside; "placed": the file in place), so a test can
+   * make that step fail and see everything put back. Real runs never pass it.
+   */
+  importFault?: (step: "parked" | "placed") => void;
   /**
    * WHERE A NOTE IS FILED — the scope `note` stamps on what it writes. Real
    * terminal runs pass nothing and get the working directory, which is where
@@ -380,12 +388,13 @@ export function prefixedRefusal(said: string): string {
   return said.startsWith("refused:") ? said : `refused: ${said}`;
 }
 
-export function describeDirRefusal(err: unknown, dir?: string): string {
+export function describeDirRefusal(err: unknown, dir?: string, env: Record<string, string | undefined> = process.env): string {
   return (
     describeGuardRefusal(err, `Name the store: --dir <path>, or ${DATA_DIR_ENV}.`) ??
     describePreRowsRefusal(err, `Name a store with --dir <path>.`) ??
     preRowsInDisguise(err, dir) ??
     upgradePending(err) ??
+    newerMemory(err, env) ??
     // A rollback's hold: its remedy is the sentence, not the JSON around it.
     ((isStoreError(err, "STORE_ROLLED_BACK") || isStoreError(err, "UNRELEASED_FORMAT_REFUSED")) &&
     typeof err.detail["remedy"] === "string"
@@ -416,6 +425,29 @@ export function upgradePending(err: unknown): string | null {
   return (
     `this store is on schema v${String(found)}; ${words.who} copies it and upgrades it ` +
     `to v${String(SCHEMA_VERSION)}. Nothing to do: ${words.open}, then run this again.`
+  );
+}
+
+/**
+ * A memory a NEWER Counterparts wrote (`SCHEMA_AHEAD`), said as what it is and
+ * how to fix it (OWN2, 2026-12-02). The console printed the code and a JSON
+ * blob; the commonest way here is a "Download my memory" file from
+ * Counterparts Online taken into an install that is behind it. The fix is the
+ * update, in this copy's route's words; the code stays in brackets so a search
+ * for it still lands here. The cache's own variant names no path and has the
+ * same fix.
+ */
+export function newerMemory(err: unknown, env: Record<string, string | undefined> = process.env): string | null {
+  if (!isStoreError(err, "SCHEMA_AHEAD")) return null;
+  const found = err.detail["found"];
+  return newerMemoryLine(found === undefined || found === null ? null : String(found), String(err.detail["expected"] ?? SCHEMA_VERSION), env);
+}
+
+/** The sentence itself, for a door that read the version without opening the store (`import`). */
+export function newerMemoryLine(found: string | null, expected: string, env: Record<string, string | undefined> = process.env): string {
+  return (
+    `this memory was written by a newer version of Counterparts (${found === null ? "a newer memory format" : `memory format v${found}`}; this one reads up to v${expected}). ` +
+    `Update Counterparts (${byRoute(installRoute(env), npmUpdateCommand())}), then run this again. (SCHEMA_AHEAD)`
   );
 }
 

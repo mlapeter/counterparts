@@ -96,7 +96,7 @@ export function ownedKind(name: string, owned: OwnedNames, configDir?: string): 
       /^\d+\.tmp$/.test(suffix) ||
       suffix === "tmp" ||
       /^counterparts-backup-/.test(suffix) ||
-      /^(parked|blank|new)-/.test(suffix)
+      /^(parked|blank|new|imported)-/.test(suffix)
     ) {
       return "sidecar";
     }

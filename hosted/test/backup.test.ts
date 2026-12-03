@@ -27,6 +27,7 @@ import { EnvKeyWrapper, KeyStore, kekRingFromEnv, kekVersionOf, litestreamKey } 
 import { storeTag, tenantDir } from "../src/tenants.js";
 import { controlAside, prepareVolume, restoreCommand, startOverCommand } from "../src/main.js";
 import { sweepAside } from "../src/app.js";
+import { TAKE_HOME_URL } from "../src/pages.js";
 import { RECOVERY, listen, pressLink, storeId, tempRoot, testRecovery } from "./helpers.js";
 
 let tmp: { root: string; remove: () => void };
@@ -383,6 +384,9 @@ describe("sign-up, export and delete, through the app", () => {
       await server.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "remember", arguments: { session: woke.result.structuredContent.session, text: "The export holds the lemon tree by the gate." } } });
     });
     const page = await (await me.browser.go("/account")).text();
+    // OWN2: the line names the command and links the manual's steps.
+    assert.match(page, /<code>counterparts import<\/code>/);
+    assert.ok(page.includes(`href="${TAKE_HOME_URL}"`));
     assert.equal((await me.browser.form("/account/export", {})).status, 403);
     const res = await me.browser.form("/account/export", { csrf: csrfOf(page) });
     assert.equal(res.status, 200);
