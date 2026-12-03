@@ -125,7 +125,7 @@ async function evening(a: ClaudeCodeAdapter, date: string): Promise<CycleReport>
  * siblings ran twice their usual too (the two-year quiet one 29.7 s): a slow
  * runner, not a stall in the test. So the budget is the one thing raised.
  */
-const LONG_SIMULATION_MS = 120_000;
+const LONG_SIMULATION_MS = 60_000;
 
 function blocked(cycle: CycleReport, reason: string): number {
   return cycle.phases.find((p) => p.phase === "prune")?.skipped[`blocked:${reason}`] ?? 0;

@@ -406,9 +406,13 @@ describe("HD2: the dashboard on hosted, through the real door", () => {
 })();`;
     const probeChild = spawn(process.execPath, ["-e", prober, "--", r.origin], { stdio: ["pipe", "pipe", "inherit"] });
     let probeRaw = "";
-    const probeReady = new Promise<void>((res) => probeChild.stdout.once("data", () => res()));
+    // A prober that dies before "ready" fails here at once, not at the job's timeout.
+    const probeReady = new Promise<void>((res, rej) => {
+      probeChild.stdout.once("data", () => res());
+      probeChild.once("exit", (code, signal) => rej(new Error(`the /healthz prober exited before it was ready: code ${String(code)}, signal ${String(signal)}`)));
+    });
     probeChild.stdout.on("data", (b: Buffer) => (probeRaw += b.toString()));
-    const probeDone = new Promise<void>((res) => probeChild.once("exit", () => res()));
+    const probeDone = new Promise<number | null>((res) => probeChild.once("exit", (code) => res(code)));
     await probeReady;
 
     const N = 60;
@@ -433,8 +437,11 @@ describe("HD2: the dashboard on hosted, through the real door", () => {
     const statuses = replies.map(([s]) => s);
     const flood = Date.now() - t0;
     probeChild.stdin.end();
-    await probeDone;
-    const probes = JSON.parse(probeRaw.slice(probeRaw.indexOf("\n") + 1)) as [number, number][];
+    const probeCode = await probeDone;
+    const probeOut = probeRaw.slice(probeRaw.indexOf("\n") + 1);
+    assert.equal(probeCode, 0, "the /healthz prober failed (its stderr is above)");
+    assert.notEqual(probeOut, "", "the /healthz prober wrote no probes");
+    const probes = JSON.parse(probeOut) as [number, number][];
     const ok = statuses.filter((s) => s === 200).length;
     const busy = statuses.filter((s) => s === 429).length;
     tenants.withTenant = realWithTenant;
