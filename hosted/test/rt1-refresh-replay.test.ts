@@ -96,7 +96,9 @@ const grantOf = (r: Rig, email: string): string => {
   assert.equal(grants.length, 1);
   return grants[0]!.id;
 };
-const refreshRows = (r: Rig, grantId: string): { consumed_at: number | null }[] => r.app.oauth.store.db.all("SELECT consumed_at FROM oidc WHERE model = 'RefreshToken' AND grant_id = ? ORDER BY rowid", grantId);
+/** Plain objects: node:sqlite's rows have a null prototype, which `deepEqual` tells apart from `{}`. */
+const refreshRows = (r: Rig, grantId: string): { consumed_at: number | null }[] =>
+  r.app.oauth.store.db.all<{ consumed_at: number | null }>("SELECT consumed_at FROM oidc WHERE model = 'RefreshToken' AND grant_id = ? ORDER BY rowid", grantId).map((x) => ({ consumed_at: x.consumed_at }));
 const invalidGrants = (r: Rig): number => r.app.errors.day()["oauth.token.invalid_grant"] ?? 0;
 
 describe("RT1 A: ChatGPT's refresh token doesn't rotate", () => {
