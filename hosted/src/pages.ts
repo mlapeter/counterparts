@@ -109,6 +109,11 @@ export interface PagesOptions {
     issue(personId: string, label: unknown): IssueResult;
     revoke(personId: string, id: unknown): boolean;
   };
+  /**
+   * PLG1: the cloud plugin zipped with a new key inside (`cloud-plugin.ts`), only while
+   * `AppOptions.hooksPluginDownload` is on (Mike's word first). Absent: no button, and the form is a 404.
+   */
+  readonly hooksPluginZip?: (personId: string) => { readonly ok: true; readonly zip: Buffer } | { readonly ok: false; readonly reason: "limit" | "not-live" };
 }
 
 /** The hooks keys section's words (PLG1). A test, not for people yet: the section is behind a flag. */
@@ -120,6 +125,7 @@ export const HOOKS_KEYS_WORDS = {
   label: 'Name it (optional), like "claude.ai plugin"',
   limit: `You have ${String(HOOKS_KEYS_MAX)} keys, the most there can be. Revoke one first.`,
   shownOnce: "Copy this key now. It won't be shown again: we keep only a fingerprint of it.",
+  download: "Or download the plugin with a new key already inside, to upload to claude.ai (Customize > Plugins). Anyone with the file can bring your memory into their Claude, so keep it to yourself.",
 } as const;
 
 /** A deadline in the person's own zone, e.g. "Tuesday, October 28 at 2:05 PM MDT". */
@@ -958,7 +964,14 @@ ${
 <form method="post" action="/account/hooks-key"><input type="hidden" name="csrf" value="${token}">
 <label>${escapeHtml(HOOKS_KEYS_WORDS.label)}<br><input type="text" name="label" maxlength="${String(HOOKS_KEY_LABEL_MAX)}" autocomplete="off"></label>
 <button type="submit">${escapeHtml(HOOKS_KEYS_WORDS.make)}</button></form>
-`;
+${
+  opts.hooksPluginZip === undefined
+    ? ""
+    : `<form method="post" action="/account/hooks-plugin"><input type="hidden" name="csrf" value="${token}">
+<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.download)}</p>
+<button type="submit">Download the plugin</button></form>
+`
+}`;
       const settings = `${keysSection}<h2>Your day</h2>
 <form method="post" action="/account/timezone"><input type="hidden" name="csrf" value="${token}">
 <label>Time zone (your memory's day turns over at your midnight)<br><input type="text" name="tz" value="${escapeHtml(person.timeZone ?? "")}"></label>
@@ -1248,6 +1261,33 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
     }
     // PLG1: make a hooks key (shown once, on this answer: no-store, never in a URL) or revoke one. Active
     // accounts only (a pending delete has none to make), CSRF-bound and same-origin like every form here.
+    // PLG1, behind its own switch (Mike's word first): the cloud plugin with a new key inside, as a download.
+    if (p === "/account/hooks-plugin" && req.method === "POST") {
+      const zipOf = opts.hooksPluginZip;
+      if (zipOf === undefined) return false;
+      const browser = parseCookies(req).get(names.browser);
+      const form = await readForm(req);
+      const personId = personOf(req);
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
+        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+        return true;
+      }
+      const made = zipOf(personId);
+      if (!made.ok) {
+        const limit = made.reason === "limit";
+        message(res, limit ? 409 : 403, limit ? "Too many keys" : "Start again", limit ? HOOKS_KEYS_WORDS.limit : "This account can't make keys now.", { href: "/account#hooks-keys", text: "Your account" });
+        return true;
+      }
+      res.writeHead(200, {
+        "Content-Type": "application/zip",
+        "Content-Disposition": 'attachment; filename="counterparts-cloud.zip"',
+        "Content-Length": String(made.zip.length),
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(made.zip);
+      return true;
+    }
     if ((p === "/account/hooks-key" || p === "/account/hooks-key/revoke") && req.method === "POST") {
       const keys = opts.hooksKeys;
       if (keys === undefined) return false;

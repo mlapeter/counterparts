@@ -1,0 +1,11 @@
+{
+  "description": "Counterparts in cloud sessions: the wake on the first prompt, and its acknowledgement after the first reply.",
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "sh", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/wake.sh", "prompt"], "timeout": 10 }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "sh", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/wake.sh", "stop"], "timeout": 10 }] }
+    ]
+  }
+}

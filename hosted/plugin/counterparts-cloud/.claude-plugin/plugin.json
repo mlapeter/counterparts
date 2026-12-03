@@ -1,0 +1,6 @@
+{
+  "name": "counterparts-cloud",
+  "version": "0.0.1",
+  "description": "Counterparts in Claude's cloud sessions (claude.ai): brings your memory into each new conversation. Runs only in cloud sessions; sends no conversation text.",
+  "homepage": "https://counterparts.ai"
+}
