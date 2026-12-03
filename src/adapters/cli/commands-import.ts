@@ -30,6 +30,16 @@
  *      renames: the old store and snapshots aside, the staged folder in, the
  *      staged snapshots into the snapshots folder. A failure puts everything
  *      back; success removes the marker.
+ *
+ * AN ENCRYPTED EXPORT (PX1, 2026-12-03). A `counterparts export --passphrase`
+ * file (or the folder holding it) is known by its first bytes, never its name.
+ * Its envelope is checked before the passphrase is asked for; the passphrase
+ * comes from a no-echo question at a terminal or `--passphrase-file`, never an
+ * argument value; the GCM tag is checked before a decrypted byte is used, so a
+ * wrong one is one sentence, exit 1, nothing written. The database is held in
+ * memory: written only for the length of step 1's look (a private temp
+ * folder, removed in a `finally`, swept after an hour if a kill left it) and
+ * then into the staged folder in step 3, in place of the copy.
  */
 import {
   chmodSync,

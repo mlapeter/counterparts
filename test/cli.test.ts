@@ -5082,7 +5082,9 @@ describe("usage", () => {
         for (const flag of COMMAND_FLAGS[other]) {
           if (COMMAND_FLAGS[command].includes(flag) || COMMON_FLAGS.includes(flag)) continue;
           expect(unknownFlag(command, [`--${flag}`])).not.toBeNull();
-          expect(said).not.toContain(`--${flag}`);
+          // The whole flag, not a prefix of a longer one: import's
+          // `--passphrase-file` is not export's `--passphrase`.
+          expect(said).not.toMatch(new RegExp(`--${flag}(?![\\w-])`));
         }
       }
 

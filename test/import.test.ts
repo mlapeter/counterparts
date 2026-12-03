@@ -97,12 +97,20 @@ function stubPs(fails = false): string {
   return bin;
 }
 
+/** The child's own temp dir, so what a run leaves in it can be looked at. */
+function childTmp(): string {
+  const dir = join(root, "tmp");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 function spawnCli(args: string[], home: string, psFails = false): { status: number | null; stdout: string; stderr: string } {
   const r = Bun.spawnSync([process.execPath, "run", CLI, ...args], {
     cwd: root,
     env: {
       PATH: `${stubPs(psFails)}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
       HOME: home,
+      TMPDIR: childTmp(),
       COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1",
       COUNTERPARTS_UPDATE_CHECK: "off",
     },
@@ -309,11 +317,12 @@ describe("counterparts import", () => {
     expect(cli(["ask", "blue kayak", "--dir", store]).out).toContain(ex.kayak);
   }, 60_000);
 
-  test("a --passphrase export, a non-store and the store's own database are each refused for what they are", async () => {
+  test("a .cpx name that isn't an export, a non-store and the store's own database are each refused for what they are", async () => {
     const { store } = localInstall();
+    // Known by its bytes, not its name: a `.cpx` of junk is just junk.
     const cpx = join(root, "counterparts-export.cpx");
     writeFileSync(cpx, "CPX1 not sqlite");
-    expect(imp([cpx, "--dir", store]).err).toContain("counterparts export --passphrase");
+    expect(imp([cpx, "--dir", store]).err).toContain("not a Counterparts memory");
     const text = join(root, "notes.sqlite");
     writeFileSync(text, "hello");
     expect(imp([text, "--dir", store]).err).toContain("not a Counterparts memory");
@@ -680,5 +689,145 @@ describe("counterparts import, after review", () => {
     } finally {
       db.close();
     }
+  }, 60_000);
+});
+
+/**
+ * PX1 (2026-12-03): a `counterparts export --passphrase` copy read back by
+ * `counterparts import`. Every export here is made by the console, as a person
+ * makes one; the child's TMPDIR is the test's own, so a scratch file left
+ * behind would be seen.
+ */
+describe("counterparts import, an encrypted export", () => {
+  const PASS = "correct horse battery staple";
+
+  /** A local store with a memory in it, exported with a passphrase by the console. */
+  function encryptedExport(): { out: string; blob: string } {
+    const { store } = localInstall();
+    const out = join(root, "export-out");
+    const r = cli(["export", "--dir", store, "--out", out, "--passphrase", PASS]);
+    expect(r.status).toBe(0);
+    return { out, blob: join(out, "counterparts-export.cpx") };
+  }
+
+  function passFile(value: string): string {
+    const f = join(root, "pass.txt");
+    writeFileSync(f, value, { mode: 0o600 });
+    return f;
+  }
+
+  /** What a run left in the child's temp dir under import's prefix. */
+  function scratchLeft(): string[] {
+    return readdirSync(childTmp()).filter((n) => n.startsWith("counterparts-import-"));
+  }
+
+  /** Every file under `dir`, with a hash of its bytes. */
+  function snapshot(dir: string): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const rel of tree(dir)) out[rel] = new Bun.CryptoHasher("sha256").update(readFileSync(join(dir, rel))).digest("hex");
+    return out;
+  }
+
+  test("the right passphrase from a file: the memory lands in a fresh store, nothing decrypted is left behind", async () => {
+    const { out, blob } = encryptedExport();
+    const before = readFileSync(blob);
+    const fresh = join(root, "fresh", "store");
+
+    const r = imp([out, "--dir", fresh, "--passphrase-file", passFile(`${PASS}\n`)]);
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/Done: \d+ memor(y|ies) in place, word index built/);
+    expect(r.out).toContain(`The encrypted file you imported is still at ${blob}`);
+    expect(r.out + r.err).not.toContain(PASS);
+    expect(cli(["recall", "red bicycle garage", "--dir", fresh]).out).toContain("red bicycle");
+    expect(modeOf(join(fresh, "counterparts.sqlite"))).toBe(0o600);
+    expect(scratchLeft()).toEqual([]);
+    expect(readdirSync(join(root, "fresh")).some((n) => n.includes(".new-"))).toBe(false);
+    expect(readFileSync(blob).equals(before)).toBe(true);
+  }, 60_000);
+
+  test("known by its first bytes: the .cpx renamed to anything imports the same", async () => {
+    const { blob } = encryptedExport();
+    const renamed = join(root, "Downloads", "memory-backup.sqlite");
+    mkdirSync(join(root, "Downloads"), { recursive: true });
+    copyFileSync(blob, renamed);
+    const fresh = join(root, "fresh", "store");
+    const r = imp([renamed, "--dir", fresh, "--passphrase-file", passFile(PASS)]);
+    expect(r.status).toBe(0);
+    expect(cli(["recall", "red bicycle garage", "--dir", fresh]).out).toContain("red bicycle");
+  }, 60_000);
+
+  test("a wrong passphrase: one sentence, exit 1, every file of the store as it was, nothing in temp", async () => {
+    const { out } = encryptedExport();
+    // The store imported INTO is another install with its own memory.
+    const target = join(root, "other");
+    mkdirSync(target, { recursive: true });
+    const store = join(target, "store");
+    expect(cli(["init", "--dir", store]).status).toBe(0);
+    expect(cli(["note", "The green canoe is at the dock.", "--dir", store]).status).toBe(0);
+    const before = snapshot(target);
+
+    const wrong = "Tr0ub4dor&3 not it";
+    const r = imp([out, "--dir", store, "--passphrase-file", passFile(wrong)]);
+    expect(r.status).toBe(1);
+    const lines = r.err.split("\n").filter((l) => l.trim().length > 0);
+    expect(lines).toEqual([`refused: that passphrase doesn't open ${join(out, "counterparts-export.cpx")}, so nothing has changed.`]);
+    expect(r.out + r.err).not.toContain(wrong);
+    expect(snapshot(target)).toEqual(before);
+    expect(scratchLeft()).toEqual([]);
+    expect(cli(["recall", "green canoe dock", "--dir", store]).out).toContain("green canoe");
+  }, 60_000);
+
+  test("no passphrase source and no terminal: a plain refusal, not a hang, and the no-echo reader is never called", async () => {
+    const { out } = encryptedExport();
+    const fresh = join(root, "fresh", "store");
+    const piped = imp([out, "--dir", fresh]);
+    expect(piped.status).toBe(2);
+    expect(piped.err).toContain("Pass --passphrase-file <path>");
+    expect(existsSync(fresh)).toBe(false);
+
+    // In process: a console that has a no-echo reader but no terminal.
+    let called = 0;
+    const c = inProcess();
+    c.io.promptHidden = async () => {
+      called += 1;
+      return PASS;
+    };
+    expect(await runImport([out, "--dir", fresh, "--yes", "--nothing-is-open"], c)).toBe(2);
+    expect(called).toBe(0);
+    expect(existsSync(fresh)).toBe(false);
+  }, 60_000);
+
+  test("at a terminal it asks without echo, then for the typed yes; the passphrase is never an argument", async () => {
+    const { out } = encryptedExport();
+    const fresh = join(root, "fresh", "store");
+    const c = inProcess(["yes"]);
+    const hidden: string[] = [];
+    c.io.promptHidden = async (q: string) => {
+      hidden.push(q);
+      return PASS;
+    };
+    expect(await runImport([out, "--dir", fresh, "--nothing-is-open"], c)).toBe(0);
+    expect(hidden.length).toBe(1);
+    expect(hidden[0]).toContain("Passphrase for");
+    expect(c.asked[0]).toContain("Type yes");
+    expect(c.out.join("\n") + c.err.join("\n")).not.toContain(PASS);
+    expect(cli(["recall", "red bicycle garage", "--dir", fresh]).out).toContain("red bicycle");
+
+    const arg = imp([out, "--dir", join(root, "fresh2", "store"), "--passphrase", "sekrit-value"]);
+    expect(arg.status).not.toBe(0);
+    expect(arg.err).toContain("unknown flag --passphrase");
+    expect(arg.out + arg.err).not.toContain("sekrit-value");
+  }, 60_000);
+
+  test("an encrypted --markdown export is named for what it is, after the passphrase, and nothing moves", async () => {
+    const { store } = localInstall();
+    const out = join(root, "md-out");
+    expect(cli(["export", "--dir", store, "--out", out, "--passphrase", PASS, "--markdown"]).status).toBe(0);
+    const fresh = join(root, "fresh", "store");
+    const r = imp([out, "--dir", fresh, "--passphrase-file", passFile(PASS)]);
+    expect(r.status).toBe(2);
+    expect(r.err).toContain("encrypted --markdown export");
+    expect(existsSync(fresh)).toBe(false);
+    expect(scratchLeft()).toEqual([]);
   }, 60_000);
 });
