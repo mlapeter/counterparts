@@ -767,13 +767,23 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     const plain = ranked.filter((c) => c.plain && !shownEarlier.has(c.id) && !retold.has(c.id));
     const again = ranked.filter((c) => retold.has(c.id));
     const folded = live.filter((c) => shownEarlier.has(c.id)).length;
-    const rest = ranked.filter((c) => !c.plain);
+    // A WINDOW STILL OPEN (WK1, 2026-12-03): a range due "today" on each of its
+    // days read "Due today (11-15–12-31)" six weeks early. Until its last day it
+    // reads "Due by <last> (window open)" and ranks after the overdue, with the
+    // later dates; on its last day it is due today, as a day item is.
+    const windowOpen = (c: Cue): boolean => {
+      const s = c.plain || c.due === null ? null : daySpan(c.due);
+      return s !== null && s.first !== s.last && at < s.last;
+    };
+    const rest = ranked.filter((c) => !c.plain && !windowOpen(c));
+    const windows = ranked.filter((c) => !c.plain && windowOpen(c));
     // Overdue by the day it became overdue: a range by its last day (2026-11-16).
     const lastDue = (c: Cue): string => (c.due === null ? "null" : (daySpan(c.due)?.last ?? c.due));
     const overdue = live.filter((c) => c.past && c.mine && c.owed).sort((x, y) => lastDue(y).localeCompare(lastDue(x)));
     // PAST, AND NOBODY OWES IT (2026-11-18): a dated fact whose day went by.
-    // Listed after the overdue in the same slots, as what it was ("Was Nov 12"),
-    // and behind the door it is one more here, never overdue.
+    // Never overdue. No line since WK1 (2026-12-03): a recorded result led Coming
+    // up as "Was 11-26 · Dated claim 1 hit…", and what nobody owes isn't ahead.
+    // It is counted ("1 passed") beside anything else here, and the door lists it.
     const passed = live.filter((c) => c.past && c.mine && !c.owed).sort((x, y) => lastDue(y).localeCompare(lastDue(x)));
     const laterAll = live.filter((c) => !c.today && !c.past && c.mine).sort((x, y) => String(x.due ?? UNDATED_LAST).localeCompare(String(y.due ?? UNDATED_LAST)));
     const other = live.filter((c) => !saysHere(c));
@@ -797,14 +807,14 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       return c.due === null ? "Soon" : s === null ? monthDay(c.due) : spanWords(s);
     };
     const laterLine = (c: Cue): string => `- ${laterWhen(c)}${c.every === null ? "" : ` (${c.every})`} · ${c.title} [${c.id}]`;
-    const passedLine = (c: Cue): string => `- ${c.due === null ? "Passed" : `Was ${laterWhen(c)}`} · ${c.title} [${c.id}]`;
+    const windowLine = (c: Cue): string => `- Due by ${monthDay(spanOf(c)?.last ?? String(c.due))} (window open) · ${c.title}${settlesWords(c)} [${c.id}]`;
     const overdueShown = overdue.slice(0, SHAPE.OVERDUE_SHOWN);
     const order: { c: Cue; line: string }[] = [
       ...plain.map((c) => ({ c, line: dueLine(c) })),
       ...again.slice(0, SHAPE.RETOLD_SHOWN).map((c) => ({ c, line: againLine(c) })),
       ...rest.slice(0, SHAPE.DUE_TODAY_SHOWN).map((c) => ({ c, line: dueLine(c) })),
       ...overdueShown.map((c) => ({ c, line: overdueLine(c) })),
-      ...passed.slice(0, SHAPE.OVERDUE_SHOWN - overdueShown.length).map((c) => ({ c, line: passedLine(c) })),
+      ...windows.map((c) => ({ c, line: windowLine(c) })),
       ...laterAll.slice(0, laterCap).map((c) => ({ c, line: laterLine(c) })),
     ];
     // OTHER FOLDERS' PLAIN REMINDERS DUE TODAY BY NAME (SO1 step 3 fix round): at
@@ -830,20 +840,23 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     };
     const render = (shown: readonly { c: Cue; line: string }[], named = false, terse = false): string[] => {
       const ids = new Set(shown.map((s) => s.c.id));
-      const hiddenToday = todayAll.filter((c) => !ids.has(c.id) && !shownEarlier.has(c.id)).length;
+      const hiddenToday = todayAll.filter((c) => !ids.has(c.id) && !shownEarlier.has(c.id) && !windows.includes(c)).length;
       // OVERDUE IS SAID, NEVER FOLDED INTO "MORE HERE" (WK3): its own count, with
       // the oldest date, so eleven overdue items can't read as a few later ones.
       const lateHidden = overdue.filter((c) => !ids.has(c.id));
       const oldest = oldestOf(lateHidden);
       const lateWords = lateHidden.length === 0 ? "" : `${String(lateHidden.length)}${lateHidden.length < overdue.length ? " more" : ""} overdue${oldest === null || terse ? "" : ` (oldest ${monthDay(oldest)})`}`;
-      const hereMore = [...passed, ...laterAll].filter((c) => !ids.has(c.id)).length;
+      const hereMore = [...windows, ...laterAll].filter((c) => !ids.has(c.id)).length;
       const more = [hiddenToday > 0 ? `${String(hiddenToday)} more due today` : "", lateWords, hereMore > 0 ? `${String(hereMore)} more here` : "", other.length > 0 ? (terse ? `${String(other.length)} in other folders` : otherWords(named)) : ""].filter((x) => x.length > 0).join(", ");
       // The fold is its own clause: "2 due today, shown earlier in this session; 1 more due today; recall …".
       const words = [folded > 0 ? `${String(folded)} due today, shown earlier in this session` : "", more].filter((x) => x.length > 0).join("; ");
       // Nothing to list and nothing behind the door: no section (WF1), not "Nothing dated."
+      // What passed alone is no section either (WK1): only a count beside something else.
       if (shown.length === 0 && words.length === 0) return [];
+      const passedWords = passed.length > 0 ? `${String(passed.length)} passed` : "";
+      const all = [words, passedWords].filter((x) => x.length > 0).join(", ");
       const out = ["Coming up:", ...shown.map((s) => s.line)];
-      if (words.length > 0) out.push(`(${words}; recall "${COMING_UP_HANDLE}")`);
+      if (all.length > 0) out.push(`(${all}; recall "${COMING_UP_HANDLE}")`);
       return out;
     };
     // Whole lines in order; a line that doesn't fit goes behind the door, and a
@@ -936,7 +949,10 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     // THE MOMENT WAS TOLD: CARRY SOMETHING ELSE FORWARD (review of #792). The
     // night's own line said only what the wake already told, so the closing
     // line is an open thread no section above showed, newest first.
-    const forward = ownLine !== null || night?.own === null || night === null ? null : (openRows.find((x) => !claim.has(x.i.id) && !cueIds.has(x.i.id)) ?? null);
+    // Never an ask waiting on the owner (WK1, 2026-12-03): those are said once, as
+    // `owed`, on their raise schedule, or not at all (SO1 step 4); this line
+    // carried one past that rule, five decisions in one untitled sentence.
+    const forward = ownLine !== null || night?.own === null || night === null ? null : (openRows.find((x) => !claim.has(x.i.id) && !cueIds.has(x.i.id) && x.r?.status !== "asked") ?? null);
     const forwardLine = forward === null ? null : `Carried forward: ${forward.r === undefined ? forward.i.title : titleOfRow(forward.r)} [${forward.i.id}]`;
     const as = (f: readonly string[]): Sec => {
       const text = blockOf([...f]);
