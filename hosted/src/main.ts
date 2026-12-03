@@ -57,7 +57,9 @@
  *   HOSTED_ALERT_EMAIL the operator's address for alerts (alerts.ts): spots at 80%, 95%, 100% of the total, and the
  *                      data volume at 70% and 90% used. Unset: no alert is checked or sent
  *   HOSTED_STORAGE_ALERT_BYTES   optional: the first storage alert at this many used bytes, not 70% of the volume
- *                      (these three: a malformed value turns its feature off with a warning; the start goes on)
+ *   HOSTED_ERROR_ALERT_PER_HOUR  optional (ERR1): one error kind this many times within an hour emails
+ *                      HOSTED_ALERT_EMAIL at once (default 20; 0: off). The daily error digest goes regardless
+ *                      (these four: a malformed value turns its feature off with a warning; the start goes on)
  *   NEW_BUCKET         <R2_ENDPOINT's host>/<R2_BUCKET>: this volume has lived (a person or a store) and the
  *                      bucket has no control key ON PURPOSE (a move to a new bucket, or turning backups on after
  *                      BACKUPS=off). Without it such a start is refused (R7). One deploy, then unset
@@ -67,6 +69,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { openDb } from "../../src/core/store/db.js";
@@ -371,7 +374,7 @@ export function callLine(r: HostedCallRecord): string {
  * `HOSTED_STORAGE_ALERT_BYTES` (a whole number of bytes; malformed, the alerts run on 70% of the volume). A warning
  * never echoes a value.
  */
-export function opsEnv(env: Record<string, string | undefined>): { countsToken?: string; alerts?: { to: string; storageBytes?: number }; warnings: string[] } {
+export function opsEnv(env: Record<string, string | undefined>): { countsToken?: string; alerts?: { to: string; storageBytes?: number; errorsPerHour?: number }; warnings: string[] } {
   const warnings: string[] = [];
   const token = (env["HOSTED_COUNTS_TOKEN"] ?? "").trim();
   let countsToken: string | undefined;
@@ -380,7 +383,7 @@ export function opsEnv(env: Record<string, string | undefined>): { countsToken?:
     else countsToken = token;
   }
   const to = (env["HOSTED_ALERT_EMAIL"] ?? "").trim();
-  let alerts: { to: string; storageBytes?: number } | undefined;
+  let alerts: { to: string; storageBytes?: number; errorsPerHour?: number } | undefined;
   if (to !== "") {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) warnings.push("HOSTED_ALERT_EMAIL isn't one email address, so the alerts are OFF");
     else alerts = { to };
@@ -391,7 +394,26 @@ export function opsEnv(env: Record<string, string | undefined>): { countsToken?:
     if (!Number.isSafeInteger(n) || n <= 0) warnings.push("HOSTED_STORAGE_ALERT_BYTES isn't a whole number of bytes, so the storage alert uses 70% of the volume");
     else if (alerts !== undefined) alerts = { ...alerts, storageBytes: n };
   }
+  // ERR1: the hourly error alert's line.
+  const perHourRaw = (env["HOSTED_ERROR_ALERT_PER_HOUR"] ?? "").trim();
+  if (perHourRaw !== "") {
+    if (!/^\d{1,6}$/.test(perHourRaw)) warnings.push("HOSTED_ERROR_ALERT_PER_HOUR isn't a whole number, so the hourly error alert uses its default (20)");
+    else if (alerts !== undefined) alerts = { ...alerts, errorsPerHour: Number(perHourRaw) };
+  }
   return { ...(countsToken === undefined ? {} : { countsToken }), ...(alerts === undefined ? {} : { alerts }), warnings };
+}
+
+/** ERR1: the server's version for the error emails: the package's, and Railway's deployed commit when it says. */
+export function serverVersion(env: Record<string, string | undefined>): string {
+  let version = "unknown";
+  try {
+    const v = (JSON.parse(readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8")) as { version?: unknown }).version;
+    if (typeof v === "string" && /^[0-9A-Za-z.+-]{1,40}$/.test(v)) version = v;
+  } catch {
+    /* unknown */
+  }
+  const sha = (env["RAILWAY_GIT_COMMIT_SHA"] ?? "").trim();
+  return /^[0-9a-f]{7,40}$/.test(sha) ? `${version} (${sha.slice(0, 8)})` : version;
 }
 
 export function eventLine(name: string, store: string): string {
@@ -1262,6 +1284,8 @@ async function main(): Promise<void> {
     // CN1, AL1 (2026-11-17): the counts endpoint's token and the operator's alerts, each off when unset.
     ...(ops.countsToken === undefined ? {} : { countsToken: ops.countsToken }),
     ...(ops.alerts === undefined ? {} : { alerts: ops.alerts }),
+    // ERR1: named in the error emails.
+    version: serverVersion(env),
     // Uploads not landing in R2 while the sidecar runs (G3): every look while stale, and once when they land again.
     onUploads: (e) => process.stderr.write(uploadsLine(e)),
     // Every /mcp message, ids and codes only (CONTRACT §6), and every error that became a 500 or an

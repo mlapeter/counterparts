@@ -23,6 +23,11 @@
  * `CLAIM_STALE_MS` (the process died mid-send) is taken again by a later check: a
  * duplicate is acceptable, silence isn't.
  *
+ * ERRORS (ERR1, 2026-12-03): with an `ErrorCounts` (`errors.ts`), a daily digest of the day's errors by kind
+ * (one email per UTC day with any, sent at the first check after midnight UTC; state `alert.errors.digest`, the
+ * day sent), and an immediate email when one kind passes `perHour` within an hour (state `alert.errors.hour.<kind>`,
+ * when it was sent; once an hour per kind at most). Both claim and confirm like the others.
+ *
  * Sent through the app's mailer and not through the sign-in form, so it never
  * counts against the hourly sign-up email cap (EC1). Counts and sizes only: no
  * address, id or name of anyone is in an alert.
@@ -32,6 +37,8 @@ import { statfsSync } from "node:fs";
 import type { Accounts } from "./accounts.js";
 import { dirBytes } from "./limits.js";
 import type { Mailer } from "./egress.js";
+import { HOUR_MS, ROUTINE_KINDS } from "./errors.js";
+import type { ErrorCounts } from "./errors.js";
 
 export const SPOT_THRESHOLDS: readonly number[] = [80, 95, 100];
 /** The storage levels, as shares of the volume's size. `storageBytes` replaces the first's line. */
@@ -67,6 +74,8 @@ export interface AlertsConfig {
   readonly storageBytes?: number;
   /** How the volume is read (tests hand in their own). Default: `volumeUsage(dataRoot)`, and `dirBytes(dataRoot)` for `used` when that can't be read. */
   readonly volume?: () => VolumeUsage | { readonly total: null; readonly used: number } | null;
+  /** ERR1: one error kind this many times within an hour sends an email at once (`HOSTED_ERROR_ALERT_PER_HOUR`); 0 turns that off. Absent: `errors.ts#ERRORS_PER_HOUR_DEFAULT`. */
+  readonly errorsPerHour?: number;
 }
 
 export type AlertEvent = "alert.sent" | "alert.failed";
@@ -77,7 +86,11 @@ export interface AlertsOptions extends AlertsConfig {
   readonly dataRoot: string;
   readonly publicOrigin: string;
   readonly now?: () => number;
-  /** Each alert sent or failed, by its name (`spots-80`, `storage-70`). A throw is swallowed. */
+  /** ERR1: the error counts (`errors.ts`); absent, no error email is sent. */
+  readonly errors?: ErrorCounts;
+  /** ERR1: the server's version, named in the error emails. */
+  readonly version?: string;
+  /** Each alert sent or failed, by its name (`spots-80`, `storage-70`, `errors-digest`, `errors-hour`). A throw is swallowed. */
   readonly onEvent?: (name: AlertEvent, which: string) => void;
 }
 
@@ -107,25 +120,41 @@ export class Alerts {
   private readonly opts: AlertsOptions;
   private readonly now: () => number;
   private running: Promise<void> | null = null;
+  private again = false;
 
   constructor(opts: AlertsOptions) {
     this.opts = opts;
     this.now = opts.now ?? ((): number => Date.now());
   }
 
-  /** Both checks, one at a time (a call while one runs waits for that one). Never throws. */
+  /**
+   * Every check, one at a time. A call while one runs waits for that one, and one more round runs after it (an
+   * error count that passed its line mid-check is seen at once, not at the next tick). Never throws.
+   */
   check(): Promise<void> {
-    this.running ??= (async (): Promise<void> => {
-      try {
-        await this.checkSpots();
-      } catch {
-        /* the next check */
-      }
-      try {
-        await this.checkStorage();
-      } catch {
-        /* the next check */
-      }
+    if (this.running !== null) {
+      this.again = true;
+      return this.running;
+    }
+    this.running = (async (): Promise<void> => {
+      do {
+        this.again = false;
+        try {
+          await this.checkSpots();
+        } catch {
+          /* the next check */
+        }
+        try {
+          await this.checkStorage();
+        } catch {
+          /* the next check */
+        }
+        try {
+          await this.checkErrors();
+        } catch {
+          /* the next check */
+        }
+      } while (this.again);
     })().finally(() => {
       this.running = null;
     });
@@ -233,5 +262,63 @@ export class Alerts {
       "",
     ].join("\n");
     return (await this.send("storage", raw, { sent }, crossed, `storage-${String(crossed)}`, subject, text)) ? crossed : null;
+  }
+
+  /**
+   * ERR1: the hourly alert for each kind past its line, then the digest of each past UTC day with errors (the
+   * counts are flushed first). Returns what was sent: `hour:<kind>` and `digest:<day>`.
+   */
+  async checkErrors(): Promise<string[]> {
+    const errors = this.opts.errors;
+    if (errors === undefined) return [];
+    const sent: string[] = [];
+    const version = this.opts.version ?? "unknown";
+    for (const [kind, n] of errors.overThreshold()) {
+      const name = `errors.hour.${kind}`;
+      const { raw, state, busy } = this.read(name);
+      if (busy || this.now() - state.sent < HOUR_MS) continue;
+      const subject = `Counterparts hosted: ${kind} ${String(n)} times in the last hour`;
+      const text = [
+        `${kind}: ${String(n)} in the last hour (the line is ${String(errors.perHour)}).`,
+        "",
+        `Server ${version}. Kinds only: what failed and where, never who or what was sent. The container log has a`,
+        "[hosted] error line for each server error, with its code and code locations (docs/hosted/RUNBOOK.md, Errors).",
+        "",
+        `Sent at most once an hour per kind; the line is HOSTED_ERROR_ALERT_PER_HOUR. ${this.opts.publicOrigin}`,
+        "",
+      ].join("\n");
+      if (await this.send(name, raw, { sent: state.sent }, this.now(), "errors-hour", subject, text)) sent.push(`hour:${kind}`);
+    }
+    errors.flush();
+    for (const day of errors.pastDays()) {
+      const counts = Object.entries(errors.day(day)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      const total = counts.reduce((s, [, n]) => s + n, 0);
+      const dayNumber = Date.parse(`${day}T00:00:00Z`) / (24 * HOUR_MS);
+      const { raw, state, busy } = this.read("errors.digest");
+      if (busy) break;
+      if (total === 0 || state.sent >= dayNumber) {
+        errors.drop(day);
+        continue;
+      }
+      const width = String(counts[0]![1]).length;
+      const subject = `Counterparts hosted: ${String(total)} ${total === 1 ? "error" : "errors"} on ${day} (UTC)`;
+      const text = [
+        `Errors on ${day}, 00:00 to 24:00 UTC: ${String(total)}. Server ${version}.`,
+        "",
+        ...counts.map(([k, n]) => `  ${String(n).padStart(width)}  ${k}${ROUTINE_KINDS.has(k) ? "  (routine)" : ""}`),
+        "",
+        "oauth.<endpoint>.<code>: a sign-in or connection error the OAuth server answered. server.<where>.<Error>: a",
+        "500 or an MCP internal error (where: call, door, tenant, route, auth, oauth). Kinds only: never who, never",
+        "what was sent. The container log's [hosted] error lines have the codes and code locations.",
+        "",
+        `One email per UTC day with any errors (docs/hosted/RUNBOOK.md, Errors). ${this.opts.publicOrigin}`,
+        "",
+      ].join("\n");
+      if (!(await this.send("errors.digest", raw, { sent: state.sent }, dayNumber, "errors-digest", subject, text))) break;
+      errors.drop(day);
+      sent.push(`digest:${day}`);
+    }
+    errors.flush();
+    return sent;
   }
 }
