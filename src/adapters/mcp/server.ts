@@ -333,6 +333,9 @@ import {
   isKind,
   meaningPlacer,
   normalizeMemoryFields,
+  noneEndedEcho,
+  noneEndsOf,
+  readNoneWords,
   readAboutLoose,
   readFeelingsLoose,
   readReminderLoose,
@@ -1861,7 +1864,9 @@ export class McpServer {
     try {
       clean = await normalizeMemoryFields(args, "text", this.normalizeContext(), notes);
     } catch {
-      clean = args;
+      // The fallback still reads "none" as null (GM2): a cancel must not carry the old date over.
+      clean = { ...args };
+      readNoneWords(clean);
     }
     const done = await this.rememberRouted(clean, notes);
     const out = this.withWriteNotes(done, notes);
@@ -2068,6 +2073,7 @@ export class McpServer {
     const tags = readTags(args);
     // A READER HOST'S WRITE (CX2): its host, and `me` kept as its own note.
     const reader = this.readerDeposit(about.mark, draft["kind"], model, feelings.inputs, facts.sent);
+    const ended = noneEndsOf(args, (id) => this.counterpart.store.row(id));
     let deposit: DepositResult;
     try {
       deposit = await this.counterpart.submitJot(draft, {
@@ -2115,6 +2121,7 @@ export class McpServer {
       ...(traits.inputs.length > 0 && this.readerHost() ? this.readerKeeps(deposit, "traits") : this.recordTraits(deposit, traits.inputs, model)),
       ...(args["story"] === true && this.readerHost() ? this.readerKeeps(deposit, "story") : this.recordStory(deposit, args["story"])),
       ...reminderEcho(deposit, dated, this.today()),
+      ...noneEndedEcho(deposit, ended),
       ...titleEcho(deposit, TITLE_ASKED_NOTE),
       ...undatedReminderWarning(deposit, dated, args["title"], text),
       ...factsEcho(deposit, facts),

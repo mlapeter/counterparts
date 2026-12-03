@@ -960,8 +960,8 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   // a plan already carried out — the rule the one door keeps for a settle.
   // CLOSED IN WORDS SPENDS A REMINDER TOO (2026-11-18): `unresolved: false`
   // sent at a plain or repeating reminder, with no date of its own, is the
-  // close the tools teach ("its id with `eventDate: null` or `unresolved:
-  // false`"). It carried the date and the plain mode over before, so the
+  // close the tools teach ("its id with `eventDate: \"none\"` or `unresolved:
+  // false`"; "none" is read as null before this, GM2). It carried the date and the plain mode over before, so the
   // "closed" reminder stayed owed. Now it reads as a `done`: a one-off's date
   // drops, a repeat's occurrence closes. A quiet dated item keeps its date:
   // there the date is often when the thing happened, and it reads "Was".

@@ -29,6 +29,9 @@ import {
   isHow,
   isKind,
   normalizeMemoryFields,
+  noneEndedEcho,
+  noneEndsOf,
+  readNoneWords,
   readAboutLoose,
   readMemoriesList,
   readFeelingsLoose,
@@ -319,7 +322,9 @@ export async function depositEntries(
     try {
       rec = await normalizeMemoryFields(item as Record<string, unknown>, "content", ctx, notes);
     } catch {
-      rec = item as Record<string, unknown>;
+      // The fallback still reads "none" as null (GM2).
+      rec = { ...(item as Record<string, unknown>) };
+      readNoneWords(rec);
     }
     const draft: Record<string, unknown> = { content: rec["content"] };
     // Only what intake takes reaches it: its refusal would be the entry's loss.
@@ -379,6 +384,7 @@ export async function depositEntries(
     const tags = tagsOf[n] ?? { dropped: [] };
     // A READER HOST'S ENTRY (CX2): its host, and `me` kept as its own note.
     const reader = server["readerDeposit"](about.mark, draft["kind"], model, feelings.inputs, facts.sent);
+    const ended = noneEndsOf({ updates: draft["updates"], recurring: draft["recurring"], occurredOn: facts.sent.occurredOn }, (id) => server.counterpart.store.row(id));
     let result: DepositResult;
     try {
       result = await server.counterpart.submitSessionEnd(draft, {
@@ -433,6 +439,7 @@ export async function depositEntries(
       ...(server["readerSelfAbout"](result) ?? server["recordAbout"](result, reader.about)),
       ...(traits.inputs.length > 0 && server["readerHost"]() ? server["readerKeeps"](result, "traits") : server["recordTraits"](result, traits.inputs, model)),
       ...reminderEcho(result, dated, server["today"]()),
+      ...noneEndedEcho(result, ended),
       ...titleEcho(result, TITLE_ASKED_NOTE),
       ...undatedReminderWarning(result, dated, draft["title"], draft["content"]),
       ...factsEcho(result, facts),

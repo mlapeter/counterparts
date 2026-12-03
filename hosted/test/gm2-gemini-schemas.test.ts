@@ -110,4 +110,33 @@ describe("GM2: the hosted tools as Gemini sees them", () => {
     assert.equal(cancelled["stored"], true, JSON.stringify(cancelled));
     assert.equal((cancelled["reminder"] as Record<string, unknown>)["cleared"], true, JSON.stringify(cancelled));
   });
+
+  test("a revision's recurring \"none\" ends a repeat and says so; occurredOn \"none\" says what was not carried; \"null\" as text is none", async () => {
+    const r = await open();
+    const access = await asGoogle(r);
+    const url = `${r.origin}/mcp`;
+    const session = String((await tool(url, "wake", {}, bearer(access)))["session"]);
+
+    // recurring: a weekly class, then a revision that ends the repeat.
+    const weekly = await tool(url, "remember", { session, text: "Pottery class with Jun every week at the studio on Elm.", eventDate: ahead(9), recurring: "weekly" }, bearer(access));
+    assert.equal((weekly["reminder"] as Record<string, unknown>)["recurring"], "weekly", JSON.stringify(weekly));
+    const once = await tool(url, "remember", { session, text: "Pottery class with Jun at the studio on Elm is now a one-off, not weekly.", updates: String(weekly["id"]), recurring: "none" }, bearer(access));
+    assert.equal(once["stored"], true, JSON.stringify(once));
+    assert.equal((once["reminder"] as Record<string, unknown>)["recurring"], undefined, JSON.stringify(once));
+    const ended = once["ended"] as { field: string; was: string; note: string }[];
+    assert.deepEqual(ended.map((e) => [e.field, e.was]), [["recurring", "weekly"]], JSON.stringify(once));
+    assert.match(ended[0]!.note, /weekly repeat ended/);
+
+    // occurredOn: a dated happening, then a revision that sends "none" for it.
+    const cracked = await tool(url, "remember", { session, text: "The kiln shelf cracked during the bisque firing at the studio.", occurredOn: "2026-11-20" }, bearer(access));
+    const unsure = await tool(url, "remember", { session, text: "The kiln shelf crack at the studio: unsure when it happened after all.", updates: String(cracked["id"]), occurredOn: "none" }, bearer(access));
+    assert.equal(unsure["stored"], true, JSON.stringify(unsure));
+    assert.deepEqual((unsure["ended"] as { field: string; was: string }[]).map((e) => [e.field, e.was]), [["occurredOn", "2026-11-20"]], JSON.stringify(unsure));
+
+    // "null" written as text is none too: the date is dropped, not carried over.
+    const dated = await tool(url, "remember", { session, text: "Glaze workshop with Priya at the community center.", eventDate: ahead(20) }, bearer(access));
+    const off = await tool(url, "remember", { session, text: "The glaze workshop with Priya at the community center is cancelled.", updates: String(dated["id"]), eventDate: "null" }, bearer(access));
+    assert.equal((off["reminder"] as Record<string, unknown>)["cleared"], true, JSON.stringify(off));
+    assert.equal(off["dropped"], undefined, JSON.stringify(off));
+  });
 });
