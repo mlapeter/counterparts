@@ -2213,3 +2213,17 @@ the header actually rendered.
   open start and a closed end ("as of", "until", "by", "before") now stops the fold at the last version not dated
   after it; other windows ("last week", "on <date>") fold as before. See `src/adapters/mcp/NOTES.md`.
 - The facts side (a hard window shows its best matches from before it) is in `src/adapters/mcp/NOTES.md`.
+
+## S2: "between" ranges of months and years (2026-12-03, the HaluMem "between" read; #934)
+
+- **Before:** 11 of 12 HaluMem "between" questions were read as one day or one month. "Between Dec 01, 2025, and
+  Mar 15, 2026" broke on the comma before "and", and month or year ends ("between August 2025 and February 2026")
+  were not range ends at all.
+- **Now:** a comma may come before "and", and months and years are range ends inside "between … and" or "from …
+  to" (`time-ask.ts#coarseRange`). With no year written, the first month takes `yearFor`'s year. A range that wraps
+  the year end, asked in past verbs (`RANGE_PAST`, narrower than facts' `PAST_ASK`, so plans keep the coming
+  season), once its start month has come, is the one just gone.
+- **Trade-off taken (review of #934):** two bare month names are a time only, so "the fight between June and
+  August" loses June and August as names. Keeping them in the searched words turned "what did I do between March
+  and May" into "rows that mention March or May", which broke the main use. **Follow-up idea:** keep a month name
+  in the words only when the store knows a person by that name.

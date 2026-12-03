@@ -6,5 +6,4 @@
   "from … to". A month with no year takes the year a month alone would ("between March and May"
   asked in February is last year's), and a past-tense question across the year end means the one
   just gone ("what happened between November and February" asked in December is last winter).
-  Bare month names still search as words too ("the fight between June and August"), and amounts
-  are not years ("rent between 1900 and 2000").
+  Plans keep the coming one, and amounts are not years ("rent between 1900 and 2000").

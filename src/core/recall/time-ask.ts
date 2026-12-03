@@ -80,9 +80,8 @@
  *     `yearFor`'s when neither is written ("between March and May" asked in
  *     February is last year's), no `RANGE_ROLL_DAYS` cap ("between November
  *     and February" crosses the new year), and such a crossing asked about
- *     the past (`PAST_ASK`) once its start month has come is the one just
- *     gone (asked 12-03, 2025-11 to 2026-02). Two bare month names stay in
- *     `rest` (they may be people); a possessive after the second end, a year
+ *     the past (`RANGE_PAST`) once its start month has come is the one just
+ *     gone (asked 12-03, 2025-11 to 2026-02). A possessive after the second end, a year
  *     past this one + 5, or a counting noun in front ("rent between 1900 and
  *     2000") is no range (review of #934);
  *   - **dates**: `2026-09-21`, `2026-09`, `09-21`, `9/21` (month first),
@@ -184,17 +183,17 @@ export const SOFT_WORDS = /\b(?:recently|lately|these days|nowadays)\b/i;
 const SOFT_WORDS_ALL = new RegExp(SOFT_WORDS.source, "gi");
 
 /**
- * A question about what has happened (second review of #815): under "today"
- * it reads no reminder dates, so "what did I do today" answers as it always
- * did (`mcp/facts.ts`); and a month range with no year that wraps the year
- * end reads a year back (`coarseRange`, S2). A closed list of past markers.
+ * A question about what has happened, for a month range across the year end
+ * (`coarseRange`, review of #934): past verbs only. Narrower than
+ * `mcp/facts.ts#PAST_ASK`: no "was", "were", "had", "done" or "got", which
+ * plans carry too ("what needs to be done", "what have I got on", "what was
+ * planned for"). A closed list.
  */
-export const PAST_ASK = new RegExp(
+const RANGE_PAST = new RegExp(
   "\\b(?:" +
     [
-      "did", "didn['’]t", "happened", "was", "wasn['’]t", "were", "went", "done", "said", "decided", "finished", "worked",
-      "talked", "learned", "learnt", "wrote", "made", "had", "got", "spent", "ate", "met", "saw", "fixed", "changed",
-      "discussed", "mentioned", "told", "asked", "sent", "bought",
+      "did", "didn['’]t", "happened", "went", "said", "decided", "finished", "worked", "talked", "learned", "learnt",
+      "wrote", "spent", "ate", "met", "saw", "fixed", "changed", "discussed", "mentioned", "told", "sent", "bought",
     ].join("|") +
     ")\\b",
   "i",
@@ -780,7 +779,7 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
       // 2026-02, not the season only begun. Asked 01-15, `yearFor` already
       // puts November last year; a plan ("what's on between November and
       // February") keeps the coming one.
-      if (y2 > y1 && m1 <= Number(today.slice(5, 7)) && PAST_ASK.test(text)) {
+      if (y2 > y1 && m1 <= Number(today.slice(5, 7)) && RANGE_PAST.test(text)) {
         y1 -= 1;
         y2 -= 1;
       }
@@ -791,13 +790,6 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
   }
   if (to < from) return null;
   const phrase = text.slice(start, b.end);
-  // Two bare month names may be people too ("the fight between June and
-  // August"): the window applies and the names stay in the words searched
-  // (review of #934).
-  if (a.kind === "month" && b.kind === "month" && a.year === null && b.year === null) {
-    const names = `${text.slice(a.at, a.end)} ${text.slice(b.at, b.end)}`.replace(/\./g, "");
-    return ask(phrase, { from, to }, 0, `${text.slice(0, start)} ${names} ${text.slice(b.end)}`.replace(/\s+/g, " ").trim());
-  }
   return ask(phrase, { from, to }, 0, without(text, phrase));
 }
 

@@ -237,18 +237,24 @@ describe("a range of days is one window (time-ask.ts)", () => {
     expect(one(past, "2026-12-03T22:00:00Z")).toEqual(gone);
     expect(one(past, "2026-01-15T22:00:00Z")).toEqual(gone);
     expect(one(past, "2026-03-03T22:00:00Z")).toEqual(gone);
-    // A plan keeps the coming one.
-    expect(one("what's on between November and February", "2026-12-03T22:00:00Z")).toEqual({ from: "2026-11-01", to: "2027-02-28" });
+    // A plan keeps the coming one, also in words a plan shares with the past ("done", "got", "was").
+    const coming = { from: "2026-11-01", to: "2027-02-28" };
+    for (const q of [
+      "what's on between November and February",
+      "what needs to be done between November and February",
+      "what have I got on between November and February",
+      "what was planned for between November and February",
+    ]) {
+      expect({ q, said: one(q, "2026-12-03T22:00:00Z") }).toEqual({ q, said: coming });
+    }
     // A range inside one year is untouched.
     expect(one("what happened between March and May", "2026-10-03T22:00:00Z")).toEqual({ from: "2026-03-01", to: "2026-05-31" });
   });
 
-  test("two bare month names keep their words in the rest, so they still search as names (review of #934)", () => {
-    const r = readTimeAsk("the fight between June and August", clock);
-    expect(r?.said).toEqual({ from: "2026-06-01", to: "2026-08-31" });
-    expect(r?.rest).toBe("the fight June August");
-    // A month with a year is a time only.
-    expect(readTimeAsk("the fight between June 2025 and August 2025", clock)?.rest).toBe("the fight");
+  test("two bare month names are a time only: the rest is empty (review of #934)", () => {
+    const r = readTimeAsk("what did I do between March and May", clock);
+    expect(r?.said).toEqual({ from: "2026-03-01", to: "2026-05-31" });
+    expect(r?.rest).toBe("what did I do");
   });
 
   test("a possessive after the second month is no range end (review of #934)", () => {
@@ -593,21 +599,22 @@ describe("through the recall tool, end to end", () => {
     expect([...(out["ids"] as string[])].sort()).toEqual([first, middle, last, plan].sort());
   });
 
-  test("S2: two bare month names filter by the window, and a memory inside it that names neither month still comes back", async () => {
+  test("S2: a time-only month range returns every memory in the window, whatever it names", async () => {
     const c = brain();
     seed(c);
     const s = server(c);
     const put = async (title: string, text: string, occurredOn: string): Promise<string> =>
       body(await s.call("remember", { title, text, occurredOn }))["id"] as string;
-    const inside = await put("zqkayak trip", "Paddled the zqkayak loop on the lake.", "2026-04-12");
-    const late = await put("zqkayak repair", "Patched the zqkayak hull.", "2026-05-31");
-    const outside = await put("zqkayak bought secondhand", "Bought the zqkayak secondhand from a neighbour in Tahoe.", "2026-02-20");
-    const out = body(await s.call("recall", { question: "what happened with the zqkayak between March and May", mode: "facts" }));
+    const early = await put("zqkayak trip", "Paddled the zqkayak loop on the lake.", "2026-03-01");
+    const middle = await put("Dentist cleaning", "Teeth cleaned at the downtown dentist, no cavities.", "2026-04-12");
+    const late = await put("Fence painted", "Painted the back fence a dark green.", "2026-05-31");
+    const outside = await put("Ski weekend", "A weekend of skiing at Kirkwood with friends.", "2026-02-20");
+    expect(readTimeAsk("what did I do between March and May", clock)?.rest).toBe("what did I do");
+    const out = body(await s.call("recall", { question: "what did I do between March and May", mode: "facts" }));
     const text = String(out["answer"]);
     expect(text).toContain("time: between March and May");
-    const [shown] = text.split("outside the window, from before it");
-    expect(shown).toContain(inside);
-    expect(shown).toContain(late);
+    const [shown = ""] = text.split("outside the window, from before it");
+    for (const id of [early, middle, late]) expect(shown).toContain(id);
     expect(shown).not.toContain(outside);
   });
 });
