@@ -235,14 +235,18 @@ async function main(): Promise<void> {
     return;
   }
   process.stderr.write(`[counterparts] serving claude.ai's tools on 127.0.0.1:${String(running.port)} (store ${server.counterpart.store.dir}${launch.canary === undefined ? "" : ", canary set"})\n`);
-  // THE ONE LINE THAT CARRIES THE SECRET.
-  process.stdout.write(`url ${running.url}\n`);
-  await new Promise<void>((resolveStop) => {
+  // The stop is armed BEFORE the line goes out: whoever reads the URL may
+  // signal at once, and a SIGTERM that beat the handlers killed the process
+  // outright, exit code null (macOS CI, 12-03, test/remote-http.test.ts).
+  const stopped = new Promise<void>((resolveStop) => {
     const stop = (): void => resolveStop();
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
     process.once("SIGHUP", stop);
   });
+  // THE ONE LINE THAT CARRIES THE SECRET.
+  process.stdout.write(`url ${running.url}\n`);
+  await stopped;
   await running.close();
   opened.end("signal");
   server.forgetLaunch();

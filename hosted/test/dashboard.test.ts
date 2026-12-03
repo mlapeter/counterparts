@@ -370,8 +370,10 @@ describe("HD2: the dashboard on hosted, through the real door", () => {
     // enters (the route calls `withTenant` only past the cap), and keep the peak.
     const tenants = r.app.tenants;
     const realWithTenant = tenants.withTenant.bind(tenants);
+    // And when each one finished, to count the views a /healthz waited behind.
     let views = 0;
     let peak = 0;
+    const viewEnds: number[] = [];
     tenants.withTenant = async (storeId, opts, fn) => {
       if (storeId !== me.storeId) return realWithTenant(storeId, opts, fn);
       views += 1;
@@ -380,20 +382,40 @@ describe("HD2: the dashboard on hosted, through the real door", () => {
         return await realWithTenant(storeId, opts, fn);
       } finally {
         views -= 1;
+        viewEnds.push(Date.now());
       }
     };
 
+    // /healthz is asked from ANOTHER process too, as production's health check
+    // is (the image's HEALTHCHECK). Asked from this one, each probe's own fetch
+    // needs several turns of the loop the views run on, each turn can carry a
+    // whole view, and on Node 24 a flood that trickles in (below) kept one
+    // probe waiting behind several views: 1.7-7.6 s, eight CI failures from
+    // 11-25 to 12-03, every one a trickle; reproduced on a laptop (2.5-7 s)
+    // while a probe from another process in the same run waited 1 view. Its
+    // windows are wall-clock times, comparable across the two processes.
+    const prober = `const o = process.argv[process.argv.length - 1];
+(async () => {
+  let on = true;
+  process.stdin.on("data", () => {});
+  process.stdin.on("end", () => (on = false));
+  const out = [];
+  process.stdout.write("ready\\n");
+  while (on) { const t0 = Date.now(); const r = await fetch(o + "/healthz"); await r.arrayBuffer(); out.push([t0, Date.now()]); await new Promise((res) => setTimeout(res, 20)); }
+  process.stdout.write(JSON.stringify(out));
+})();`;
+    const probeChild = spawn(process.execPath, ["-e", prober, "--", r.origin], { stdio: ["pipe", "pipe", "inherit"] });
+    let probeRaw = "";
+    // A prober that dies before "ready" fails here at once, not at the job's timeout.
+    const probeReady = new Promise<void>((res, rej) => {
+      probeChild.stdout.once("data", () => res());
+      probeChild.once("exit", (code, signal) => rej(new Error(`the /healthz prober exited before it was ready: code ${String(code)}, signal ${String(signal)}`)));
+    });
+    probeChild.stdout.on("data", (b: Buffer) => (probeRaw += b.toString()));
+    const probeDone = new Promise<number | null>((res) => probeChild.once("exit", (code) => res(code)));
+    await probeReady;
+
     const N = 60;
-    const health: number[] = [];
-    let flooding = true;
-    const probe = (async () => {
-      while (flooding) {
-        const t0 = Date.now();
-        await fetch(`${r.origin}/healthz`);
-        health.push(Date.now() - t0);
-        await new Promise((res) => setTimeout(res, 20));
-      }
-    })();
     const t0 = Date.now();
     // The flood comes from ANOTHER process, as it would in production: a client
     // in this one shares the server's event loop, and its requests then only
@@ -414,13 +436,23 @@ describe("HD2: the dashboard on hosted, through the real door", () => {
     for (const [s, b] of replies) if (s === 429) assert.match(b, /still reading your memory/);
     const statuses = replies.map(([s]) => s);
     const flood = Date.now() - t0;
-    flooding = false;
-    await probe;
+    probeChild.stdin.end();
+    const probeCode = await probeDone;
+    const probeOut = probeRaw.slice(probeRaw.indexOf("\n") + 1);
+    assert.equal(probeCode, 0, "the /healthz prober failed (its stderr is above)");
+    assert.notEqual(probeOut, "", "the /healthz prober wrote no probes");
+    const probes = JSON.parse(probeOut) as [number, number][];
     const ok = statuses.filter((s) => s === 200).length;
     const busy = statuses.filter((s) => s === 429).length;
-    const worst = Math.max(...health);
     tenants.withTenant = realWithTenant;
-    console.log(`[HD2 flood] one view ${String(single)} ms; ${String(N)} at once: ${String(ok)} × 200, ${String(busy)} × 429 in ${String(flood)} ms; peak ${String(peak)} in flight; /healthz ${String(health.length)} probes, worst ${String(worst)} ms`);
+    // For each /healthz: how long it took, and how many views finished while it waited.
+    const behind = probes.map(([a, b]) => viewEnds.filter((e) => e >= a && e <= b).length);
+    const worst = Math.max(...probes.map(([a, b]) => b - a));
+    const mostBehind = Math.max(...behind);
+    const firstEnd = Math.min(...viewEnds);
+    const lastEnd = Math.max(...viewEnds);
+    const during = probes.filter(([a, b]) => a <= lastEnd && b >= firstEnd).length;
+    console.log(`[HD2 flood] one view ${String(single)} ms; ${String(N)} at once: ${String(ok)} × 200, ${String(busy)} × 429 in ${String(flood)} ms; peak ${String(peak)} in flight; /healthz ${String(probes.length)} probes (${String(during)} during the views), worst ${String(worst)} ms, behind at most ${String(mostBehind)} views`);
     assert.equal(ok + busy, N);
     // The cap: never more than two of this person's views at once, and the flood did reach it.
     assert.equal(MAX_VIEWS_IN_FLIGHT, 2, "the title and the page say two");
@@ -428,8 +460,13 @@ describe("HD2: the dashboard on hosted, through the real door", () => {
     assert.equal(views, 0);
     assert.ok(busy >= 1, "past the cap, a view is a 429");
     assert.ok(ok >= 1);
-    // Loose but real: /healthz never waits behind more than a few views.
-    assert.ok(worst < Math.max(1500, single * 4), `/healthz waited ${String(worst)} ms`);
+    // /healthz never waits behind more than a few views: the one running when
+    // it arrived, one more already on its way, and one at a window's edge
+    // (millisecond clocks; 1 at most in 20 laptop runs). Counted in views,
+    // not milliseconds, so a busy runner's slower views don't fail it (a 4 ×
+    // `single` bound did, 12-03: `single` is timed once, before the flood).
+    assert.ok(during >= 1, "no /healthz probe overlapped the flood");
+    assert.ok(mostBehind <= 3, `a /healthz waited behind ${String(mostBehind)} views (${String(worst)} ms)`);
     // And the cap is per person and lets go: the next view answers.
     assert.equal((await me.browser.go("/dashboard/api/meta")).status, 200);
   });
