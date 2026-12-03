@@ -25,8 +25,8 @@
  *
  * ERRORS (ERR1, 2026-12-03): with an `ErrorCounts` (`errors.ts`), a daily digest of the day's errors by kind
  * (one email per UTC day with any, sent at the first check after midnight UTC; state `alert.errors.digest`, the
- * day sent), and an immediate email when one kind passes `perHour` within an hour (state `alert.errors.hour.<kind>`,
- * when it was sent; once an hour per kind at most). Both claim and confirm like the others.
+ * day sent), and an immediate email when kinds pass their line within an hour: ONE email naming every kind past
+ * its line, at most one an hour in all (state `alert.errors.hour`, when it was sent). Both claim and confirm like the others.
  *
  * Sent through the app's mailer and not through the sign-in form, so it never
  * counts against the hourly sign-up email cap (EC1). Counts and sizes only: no
@@ -265,7 +265,7 @@ export class Alerts {
   }
 
   /**
-   * ERR1: the hourly alert for each kind past its line, then the digest of each past UTC day with errors (the
+   * ERR1: the hourly alert (one, for every kind past its line), then the digest of each past UTC day with errors (the
    * counts are flushed first). Returns what was sent: `hour:<kind>` and `digest:<day>`.
    */
   async checkErrors(): Promise<string[]> {
@@ -273,21 +273,31 @@ export class Alerts {
     if (errors === undefined) return [];
     const sent: string[] = [];
     const version = this.opts.version ?? "unknown";
-    for (const [kind, n] of errors.overThreshold()) {
-      const name = `errors.hour.${kind}`;
-      const { raw, state, busy } = this.read(name);
-      if (busy || this.now() - state.sent < HOUR_MS) continue;
-      const subject = `Counterparts hosted: ${kind} ${String(n)} times in the last hour`;
-      const text = [
-        `${kind}: ${String(n)} in the last hour (the line is ${String(errors.perHour)}).`,
-        "",
-        `Server ${version}. Kinds only: what failed and where, never who or what was sent. The container log has a`,
-        "[hosted] error line for each server error, with its code and code locations (docs/hosted/RUNBOOK.md, Errors).",
-        "",
-        `Sent at most once an hour per kind; the line is HOSTED_ERROR_ALERT_PER_HOUR. ${this.opts.publicOrigin}`,
-        "",
-      ].join("\n");
-      if (await this.send(name, raw, { sent: state.sent }, this.now(), "errors-hour", subject, text)) sent.push(`hour:${kind}`);
+    // ONE hourly email for every kind past its line, at most one an hour in all (`alert.errors.hour`): a scanner
+    // tripping twenty kinds sends one email, not twenty, through the account that sends sign-in links.
+    const over = errors.overThreshold();
+    if (over.length > 0) {
+      const { raw, state, busy } = this.read("errors.hour");
+      if (!busy && this.now() - state.sent >= HOUR_MS) {
+        const [first] = over;
+        const subject =
+          over.length === 1
+            ? `Counterparts hosted: ${first![0]} ${String(first![1])} times in the last hour`
+            : `Counterparts hosted: ${String(over.length)} kinds of error past their line in the last hour`;
+        const width = String(first![1]).length;
+        const text = [
+          `Past their line in the last hour (count, kind, line):`,
+          "",
+          ...over.map(([k, n, line]) => `  ${String(n).padStart(width)}  ${k}  (line ${String(line)})`),
+          "",
+          `Server ${version}. Kinds only: what failed and where, never who or what was sent. The container log has a`,
+          "[hosted] error line for each server error, with its code and code locations (docs/hosted/RUNBOOK.md, Errors).",
+          "",
+          `At most one of these an hour; the line is HOSTED_ERROR_ALERT_PER_HOUR (ten times it for invalid_grant). ${this.opts.publicOrigin}`,
+          "",
+        ].join("\n");
+        if (await this.send("errors.hour", raw, { sent: state.sent }, this.now(), "errors-hour", subject, text)) sent.push(...over.map(([k]) => `hour:${k}`));
+      }
     }
     errors.flush();
     for (const day of errors.pastDays()) {

@@ -58,11 +58,14 @@ export const OAUTH_EVENTS: Readonly<Record<string, string>> = {
   "revocation.error": "revoke",
 };
 
+/** Routine kinds: counted and in the digest, never the hourly alert. A person pressing Cancel happens in a healthy day. */
+export const ROUTINE_KINDS: ReadonlySet<string> = new Set(["oauth.authorize.access_denied"]);
 /**
- * Routine kinds: counted and in the digest, never the hourly alert. A person pressing Cancel, and an app's
- * expired refresh token (it signs in again), happen in a healthy day.
+ * Kinds common in a healthy day, so on a line this many times the others' (`HIGH_LINE_TIMES`): an app's expired
+ * refresh token (it signs in again). A refresh outage still reaches it within the hour.
  */
-export const ROUTINE_KINDS: ReadonlySet<string> = new Set(["oauth.authorize.access_denied", "oauth.token.invalid_grant"]);
+export const HIGH_LINE_KINDS: ReadonlySet<string> = new Set(["oauth.token.invalid_grant"]);
+export const HIGH_LINE_TIMES = 10;
 
 /** Where a server error happened (`server.ts#ErrorWhere`, and the OAuth library's own). */
 const SERVER_WHERE: ReadonlySet<string> = new Set(["call", "door", "tenant", "route", "auth", "oauth"]);
@@ -100,7 +103,12 @@ export function oauthKind(event: string, code: unknown): string | null {
 
 /** The kind for a server error: where, and the error's class name when it looks like one. */
 export function serverKind(where: ErrorWhere | "oauth", err: unknown): string {
-  const name = err !== null && typeof err === "object" ? (err as { name?: unknown }).name : undefined;
+  let name: unknown;
+  try {
+    name = err !== null && typeof err === "object" ? (err as { name?: unknown }).name : undefined;
+  } catch {
+    /* a name getter that throws: Other */
+  }
   const cls = typeof name === "string" && CLASS_NAME.test(name) ? name : "Other";
   return `server.${where}.${cls}`;
 }
@@ -143,6 +151,23 @@ export class ErrorCounts {
     this.load();
   }
 
+  /** A kind's hourly line: `perHour`, ten times it for a common kind, 0 (never) for a routine one. */
+  lineOf(kind: string): number {
+    if (this.perHour <= 0 || ROUTINE_KINDS.has(kind)) return 0;
+    return HIGH_LINE_KINDS.has(kind) ? this.perHour * HIGH_LINE_TIMES : this.perHour;
+  }
+
+  /** Count one server error (`serverKind`, inside the guard: an error whose `name` getter throws is `other`). Never throws. */
+  countServer(where: ErrorWhere | "oauth", err: unknown): void {
+    let kind = "other";
+    try {
+      kind = serverKind(where, err);
+    } catch {
+      /* other */
+    }
+    this.count(kind);
+  }
+
   /** Count one error of `kind`. Never throws, never writes. */
   count(kind: string): void {
     try {
@@ -154,13 +179,14 @@ export class ErrorCounts {
       if (!kinds.has(k) && kinds.size >= MAX_KINDS) k = "other";
       kinds.set(k, (kinds.get(k) ?? 0) + 1);
       this.dirty = true;
-      if (this.perHour <= 0 || ROUTINE_KINDS.has(k)) return;
+      const line = this.lineOf(k);
+      if (line <= 0) return;
       let minutes = this.recent.get(k);
       if (minutes === undefined) this.recent.set(k, (minutes = new Map()));
       const minute = Math.floor(now / MINUTE_MS);
       minutes.set(minute, (minutes.get(minute) ?? 0) + 1);
       const last = this.poked.get(k);
-      if (this.inLastHour(minutes, now) >= this.perHour && (last === undefined || now - last >= HOUR_MS)) {
+      if (this.inLastHour(minutes, now) >= line && (last === undefined || now - last >= HOUR_MS)) {
         this.poked.set(k, now);
         this.onThreshold?.();
       }
@@ -180,17 +206,18 @@ export class ErrorCounts {
     return [...this.days.keys()].filter((d) => d < today).sort();
   }
 
-  /** The kinds, not routine, at or past `perHour` within the last hour, with their counts in it. */
-  overThreshold(): [string, number][] {
+  /** The kinds at or past their line (`lineOf`) within the last hour: kind, its count in the hour, its line. */
+  overThreshold(): [string, number, number][] {
     if (this.perHour <= 0) return [];
     const now = this.now();
-    const out: [string, number][] = [];
+    const out: [string, number, number][] = [];
     for (const [k, minutes] of this.recent) {
       const n = this.inLastHour(minutes, now);
+      const line = this.lineOf(k);
       if (n === 0) this.recent.delete(k);
-      else if (n >= this.perHour) out.push([k, n]);
+      else if (line > 0 && n >= line) out.push([k, n, line]);
     }
-    return out;
+    return out.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }
 
   /** A kind's count in the last 60 minutes (this minute and the 59 before); older minutes are dropped. */

@@ -76,12 +76,19 @@ class LeakError extends Error {
 }
 
 /** A 500 from a page route: the session lookup throws an error carrying the plants (and, `hostile`, one named by them). */
-async function serverError(r: Rig, hostile = false): Promise<Response> {
+async function serverError(r: Rig, hostile: boolean | "throwing-name" = false): Promise<Response> {
   const accounts = r.app.accounts as unknown as { sessionPerson: (...a: unknown[]) => unknown };
   const real = accounts.sessionPerson.bind(r.app.accounts);
   accounts.sessionPerson = () => {
     const err = new LeakError(`no row for ${EMAIL} with ${token}`);
-    if (hostile) Object.defineProperty(err, "name", { value: EMAIL });
+    if (hostile === true) Object.defineProperty(err, "name", { value: EMAIL });
+    if (hostile === "throwing-name") {
+      Object.defineProperty(err, "name", {
+        get(): never {
+          throw new Error("no name");
+        },
+      });
+    }
     throw err;
   };
   try {
@@ -254,7 +261,7 @@ describe("ERR1: the kinds", () => {
     const clockH = { t: START };
     const h = new ErrorCounts({ accounts: { alertState: () => null, swapAlertState: () => true } as never, now: () => clockH.t, perHour: 3 });
     for (let i = 0; i < 10; i++) h.count("server.call.TypeError");
-    assert.deepEqual(h.overThreshold(), [["server.call.TypeError", 10]]);
+    assert.deepEqual(h.overThreshold(), [["server.call.TypeError", 10, 3]]);
     clockH.t += HOUR;
     assert.deepEqual(h.overThreshold(), []);
     // A day holds at most MAX_KINDS kinds; past it, `other`.
@@ -274,5 +281,68 @@ describe("ERR1: the kinds", () => {
     assert.deepEqual(bad.alerts, { to: OPS });
     assert.equal(bad.warnings.length, 1);
     assert.ok(!bad.warnings[0]!.includes("lots"));
+  });
+});
+
+describe("ERR1 review of #920", () => {
+  test("an error whose name getter throws: still logged (onError told), counted as server.route.Other", async () => {
+    const told: string[] = [];
+    const r = await open({ onError: (where) => told.push(where) });
+    assert.equal((await serverError(r, "throwing-name")).status, 500);
+    assert.deepEqual(told, ["route"]);
+    assert.deepEqual(r.app.errors.day(DAY), { "server.route.Other": 1 });
+  });
+
+  test("a storm across kinds: ONE hourly email naming every kind past its line; next hour, one more", async () => {
+    const r = await open({ alerts: { to: OPS, errorsPerHour: 3, volume: () => null } });
+    const kinds = ["oauth.authorize.invalid_client", "oauth.authorize.invalid_request", "oauth.authorize.invalid_scope", "oauth.register.invalid_client_metadata", "oauth.token.invalid_client", "oauth.revoke.invalid_request"];
+    // Two through the door (under the line), then the rest at once (no await between: the first kind past its
+    // line pokes the check, which runs after them).
+    for (let i = 0; i < 2; i++) await serverError(r);
+    r.app.errors.count("server.route.LeakError");
+    for (const k of kinds) for (let i = 0; i < 4; i++) r.app.errors.count(k);
+    await r.app.checkAlerts();
+    const hourly = mails(r, /in the last hour/);
+    assert.equal(hourly.length, 1, hourly.map((m) => m.subject).join("\n"));
+    assert.match(hourly[0]!.subject, /7 kinds of error past their line in the last hour/);
+    for (const k of [...kinds, "server.route.LeakError"]) assert.ok(hourly[0]!.text.includes(k), k);
+    // More within the hour, a new kind among them: still one.
+    clock.t += 30 * 60 * 1000;
+    for (let i = 0; i < 5; i++) r.app.errors.count("oauth.authorize.unsupported_response_type");
+    await r.app.checkAlerts();
+    assert.equal(mails(r, /in the last hour/).length, 1);
+    // The next hour: one more, naming what is past its line now.
+    clock.t += 31 * 60 * 1000;
+    await r.app.checkAlerts();
+    const again = mails(r, /in the last hour/);
+    assert.equal(again.length, 2);
+    assert.match(again[1]!.subject, /oauth\.authorize\.unsupported_response_type 5 times in the last hour/);
+    assert.notEqual(r.app.accounts.alertState("errors.hour"), null, "the cap's state is kept in the control database");
+  });
+
+  test("invalid_grant has its own line (ten times N); access_denied is digest-only", async () => {
+    const r = await open({ alerts: { to: OPS, errorsPerHour: 3, volume: () => null } });
+    for (let i = 0; i < 29; i++) r.app.errors.count("oauth.token.invalid_grant");
+    for (let i = 0; i < 50; i++) r.app.errors.count("oauth.authorize.access_denied");
+    await r.app.checkAlerts();
+    assert.equal(mails(r, /in the last hour/).length, 0, "29 of a line of 30, and Cancel: nothing");
+    r.app.errors.count("oauth.token.invalid_grant");
+    await r.app.checkAlerts();
+    const hourly = mails(r, /in the last hour/);
+    assert.equal(hourly.length, 1);
+    assert.match(hourly[0]!.subject, /oauth\.token\.invalid_grant 30 times in the last hour/);
+    assert.match(hourly[0]!.text, /oauth\.token\.invalid_grant {2}\(line 30\)/);
+    assert.ok(!hourly[0]!.text.includes("access_denied"));
+    clock.t = Date.parse("2026-12-03T00:05:00Z");
+    await r.app.checkAlerts();
+    assert.match(mails(r, /errors on 2026-12-02/)[0]!.text, /50 {2}oauth\.authorize\.access_denied {2}\(routine\)/);
+  });
+
+  test("the OAuth library's own server_error: counted once as server.oauth.<Name>, and logged (onError, `auth`)", async () => {
+    const told: { where: string; store: string | null }[] = [];
+    const r = await open({ onError: (where, store) => told.push({ where, store }) });
+    r.app.oauth.provider.emit("server_error", {}, new TypeError(`${EMAIL} ${token}`));
+    assert.deepEqual(r.app.errors.day(DAY), { "server.oauth.TypeError": 1 });
+    assert.deepEqual(told, [{ where: "auth", store: null }]);
   });
 });

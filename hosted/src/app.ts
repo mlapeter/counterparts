@@ -43,7 +43,7 @@ import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, UPLOADS_EVERY_MS, UploadWat
 import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./backup.js";
 import { McpLimits, dirBytes, storeBytes } from "./limits.js";
 import { Alerts } from "./alerts.js";
-import { ErrorCounts, oauthKind, serverKind } from "./errors.js";
+import { ErrorCounts, oauthKind } from "./errors.js";
 import type { AlertEvent, AlertsConfig } from "./alerts.js";
 import { countsRoute } from "./counts.js";
 import { seedSample } from "./sample.js";
@@ -319,7 +319,8 @@ export function createApp(opts: AppOptions): App {
   // ERR1: errors counted by kind, always; the emails only with the alerts' address.
   const errors = new ErrorCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.alerts?.errorsPerHour === undefined ? {} : { perHour: opts.alerts.errorsPerHour }) });
   const onError = (where: ErrorWhere, store: string | null, err: unknown): void => {
-    errors.count(serverKind(where, err));
+    // Counted inside its own guard (never throws), so the log line below is never lost to a hostile error.
+    errors.countServer(where, err);
     opts.onError?.(where, store, err);
   };
   // AL1: the operator's alerts, only when an address is named.
@@ -511,8 +512,19 @@ export function createApp(opts: AppOptions): App {
     ...(opts.cookieKeys === undefined ? {} : { cookieKeys: opts.cookieKeys }),
     ...(opts.cimdFetch === undefined ? {} : { fetch: opts.cimdFetch }),
     onError: (event, err) => {
-      const e = err !== null && typeof err === "object" ? (err as { error?: unknown }) : {};
-      errors.count(event === "server_error" ? serverKind("oauth", err) : (oauthKind(event, e.error) ?? "other"));
+      if (event === "server_error") {
+        // The library's own 500: counted once, as `server.oauth.<Name>`, and logged like any other (`auth`).
+        errors.countServer("oauth", err);
+        opts.onError?.("auth", null, err);
+        return;
+      }
+      let code: unknown;
+      try {
+        code = err !== null && typeof err === "object" ? (err as { error?: unknown }).error : undefined;
+      } catch {
+        /* other */
+      }
+      errors.count(oauthKind(event, code) ?? "other");
     },
   });
   const tenants = new Tenants({

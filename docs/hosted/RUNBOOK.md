@@ -359,9 +359,10 @@ server errors (500s) by KIND only: what failed and where, never who, never what 
   `oauth.<endpoint>.<code>` is a sign-in or connection error (the code is what the person's error page showed).
   `server.<where>.<Error>` is a 500 or an MCP internal error; the container log has a `[hosted] error where=...`
   line for each, with its code and code locations. A day with no errors sends nothing.
-- **The hourly alert**: when one kind happens 20 times within an hour, an email at once ("server.route.TypeError
-  20 times in the last hour"); at most once an hour per kind. Pressing Cancel (`access_denied`) and an app's
-  expired refresh (`invalid_grant`) never send it. **To change 20**, set `HOSTED_ERROR_ALERT_PER_HOUR` in
+- **The hourly alert**: when a kind happens 20 times within an hour, an email at once ("server.route.TypeError
+  20 times in the last hour", or "5 kinds of error past their line in the last hour", listing each with its
+  count). One email names every kind past its line, and at most one goes an hour. An app's expired refresh
+  (`invalid_grant`) has a line of 200 (ten times); pressing Cancel (`access_denied`) never sends it. **To change 20**, set `HOSTED_ERROR_ALERT_PER_HOUR` in
   Railway's variables (a whole number; `0` turns the hourly alert off, the digest still goes) and redeploy.
 
 The counts are kept in the control database (`alert.errors.counts`) every ten minutes, so a deploy loses at

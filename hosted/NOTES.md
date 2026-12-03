@@ -1034,8 +1034,13 @@ before EM1 deploys.
   one. So a kind's every part is checked against a fixed list; the class-name part (`...Error`) is the one shape
   check, and names come from code, not requests.
 - **Why not a write per error.** An error storm is exactly when the control database may be the thing failing.
-  Counts flush on the tick; a crash loses at most ten minutes. The hourly window is in memory: a restart within
-  the hour can send a kind's hourly email once more (at least once, as §42).
+  Counts flush on the tick; a crash loses at most ten minutes. The hourly window is in memory: a restart starts
+  it again, but the email's own state (`alert.errors.hour`, when it was sent) is in the control database, so a
+  restart within the hour never sends a second one.
+- **One hourly email, not one per kind** (review of #920). About twenty OAuth kinds can be caused without signing
+  in, so a scanner would have sent twenty emails an hour through Resend, past EC1's cap. Now one email names every
+  kind past its line, one an hour at most. `invalid_grant` has its own line (ten times N) instead of none, so a
+  refresh outage is heard the same hour; `access_denied` stays digest-only.
 - **The hour is counted by the minute** (per kind, the last 60 one-minute buckets), so the hourly email says the
   hour's real count (a storm of 5,000 says 5,000, not the line) in bounded memory.
 - **Without `HOSTED_ALERT_EMAIL`** nothing takes a day's counts, so `flush` drops days over a week old.

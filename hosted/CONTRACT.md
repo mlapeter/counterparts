@@ -909,10 +909,15 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       UTC day with any errors, at the first check after midnight UTC (kinds and counts, the window, the server
       version: the package's and Railway's `RAILWAY_GIT_COMMIT_SHA` when set; state `alert.errors.digest`, the day
       sent, so a deploy never re-sends one; a failed send keeps the day for the next check). And the HOURLY alert:
-      when one kind reaches `HOSTED_ERROR_ALERT_PER_HOUR` (default 20; 0: off) within an hour, an email at once,
-      at most once an hour per kind (state `alert.errors.hour.<kind>`, when it was sent). Routine kinds
-      (`oauth.authorize.access_denied`, someone pressing Cancel; `oauth.token.invalid_grant`, an expired refresh)
-      are in the digest only.
+      when kinds reach their line within an hour, ONE email at once naming every kind past its line, and at most
+      one such email an hour in all (state `alert.errors.hour`, when it was sent): about twenty OAuth kinds are
+      reachable without signing in, and these go through the account that sends sign-in links. The line is
+      `HOSTED_ERROR_ALERT_PER_HOUR` (default 20; 0: off); `oauth.token.invalid_grant` (an expired refresh, common
+      in a healthy day) has ten times it, so a refresh outage still shows the same hour; `oauth.authorize.access_denied`
+      (someone pressing Cancel) is in the digest only.
+    - **Logged too:** the library's own `server_error` is also told to `onError` as `auth` (counted once, as
+      `server.oauth.<Name>`), so every counted server error has its `[hosted] error` line. A kind is computed inside
+      its own guard (an error whose `name` getter throws is `Other`), so it never costs the log line.
 
 ## What it drops, for now
 
