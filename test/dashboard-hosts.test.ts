@@ -101,9 +101,11 @@ describe("the shared half, for a host that is not local", () => {
     expect(hosted).toContain('<meta name="counterparts-brain" content="off">');
     expect(hosted).toContain('<script type="module" src="/dashboard/app.js"></script>');
     expect(hosted).toContain('<link rel="icon" href="/dashboard/favicon.svg"');
+    // WARM3: hosted wears the warm look; the local page stays glow.
+    expect(hosted).toContain('<html lang="en" data-theme="warm">');
     expect(hosted).not.toMatch(/(href|src)="\/(?!dashboard\/)/);
-    // Only the base moved: take it out again and the page is the local one, brain and host aside.
-    const back = hosted.replaceAll('="/dashboard/', '="/').replace('content="hosted"', 'content="local"').replace('<meta name="counterparts-brain" content="off">', '<meta name="counterparts-brain" content="on">');
+    // Only the base moved: take it out again and the page is the local one, brain, host and look aside.
+    const back = hosted.replaceAll('="/dashboard/', '="/').replace('content="hosted"', 'content="local"').replace('<meta name="counterparts-brain" content="off">', '<meta name="counterparts-brain" content="on">').replace('data-theme="warm"', 'data-theme="glow"');
     expect(back).toBe(raw);
     expect(rebase('src:url("/shared/fonts/a.woff2") url("//x")', "/dashboard/")).toBe('src:url("/dashboard/shared/fonts/a.woff2") url("//x")');
   });

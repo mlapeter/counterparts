@@ -23,6 +23,7 @@ const PROFILES = {
     machine: true,
     pulseMs: 4000,
     pulseWhenHidden: true,
+    warmHome: false,
   },
   // Hosted's first release (Mike 2026-11-10): home, memories and self, read-only.
   hosted: {
@@ -34,6 +35,11 @@ const PROFILES = {
     // while the tab is hidden, so an idle store closes.
     pulseMs: 60000,
     pulseWhenHidden: false,
+    // WARM3 (2026-12-03): the home for a new person (pages/home/sections/start.js), the nav Home · Memories ·
+    // Settings · More (shell/tabs.js), and the warm look (the server sets `data-theme="warm"`, respond.ts#pageFor;
+    // shared/warm.css). The local dashboard keeps its own: it has no account to connect, and its look is the
+    // developer's instrument, walked with Mike on its own later.
+    warmHome: true,
   },
 };
 

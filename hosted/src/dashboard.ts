@@ -110,24 +110,39 @@ const BUSY_WORDS = "Your dashboard is still reading your memory. Try again in a 
 export const MAX_VIEWS_IN_FLIGHT = 2;
 
 /**
- * THE WELCOME LINE (WARM2, 06; Mike 12-03): sign-in lands here once an AI is connected, so the page says what to
- * do next, in one line with one link, drawn by the page's own script (`app.js`, hosted only) from a meta tag the
- * server adds: `connect` while nothing is connected (every visit: it is their next step), `hello-claude` or
- * `hello-chatgpt` or `hello-gemini` on a browser's first visit once something is (then a cookie, `cp_welcomed`, says it was seen).
- * Nothing of the person is in it.
+ * WHICH AI, AND A FIRST HELLO (WARM2, 06; WARM3, 12-03): sign-in lands here once an AI is connected, and the home
+ * page's top says, in plain words, "Claude remembers N things about you" with one button: "Open Claude" (or ChatGPT,
+ * Gemini), or "Connect your AI" while nothing is connected. The server says which AI in a meta tag the page's own
+ * script reads (`pages/home/sections/start.js`), on every visit:
+ *
+ *   - `none`: no connection holds a live token (never connected, or every one signed out, OB1): its next step is
+ *     to connect, as the account page's setup says;
+ *   - `claude` / `chatgpt` / `gemini`: the known client (`ConnectionView.kind`, never the label: review of #916) of
+ *     the live connection used most recently;
+ *   - `other`: connected, by a client we don't know for sure ("your AI", and no button: we have no address to open).
+ *
+ * A failed read of the connections says nothing (no tag): the page then shows no button rather than a wrong one.
+ * On a browser's first visit once something is connected, a second tag, `counterparts-welcome` = `hello`, adds
+ * "Welcome! Your memory is connected." above the same words (then a cookie, `cp_welcomed`, says it was seen): one
+ * block, not a second line saying the same thing. Nothing of the person is in either tag.
  */
-export type Welcome = "connect" | "hello-claude" | "hello-chatgpt" | "hello-gemini";
+export type ConnectedAi = "none" | "claude" | "chatgpt" | "gemini" | "other";
 export const WELCOME_COOKIE = "cp_welcomed";
 const WELCOME_MAX_AGE_S = 400 * 24 * 60 * 60;
 
-/** Which line, if any, for this person and this browser. */
-export function welcomeFor(connections: readonly ConnectionView[], seen: boolean): Welcome | null {
-  if (connections.length === 0) return "connect";
-  if (seen) return null;
-  // Keyed on the known client, never the label: a stranger's app can't name itself into another AI (review of #916).
-  if (connections.every((c) => c.kind === "chatgpt")) return "hello-chatgpt";
-  if (connections.every((c) => c.kind === "gemini")) return "hello-gemini";
-  return "hello-claude";
+/** Which AI the page names, from the person's connections. */
+export function aiFor(connections: readonly ConnectionView[]): ConnectedAi {
+  const live = connections.filter((c) => c.active);
+  if (live.length === 0) return "none";
+  const known = live.filter((c) => c.kind !== undefined);
+  if (known.length === 0) return "other";
+  const newest = [...known].sort((a, b) => (b.lastUsedAt ?? b.createdAt) - (a.lastUsedAt ?? a.createdAt))[0]!;
+  return newest.kind!;
+}
+
+/** The first-visit hello: once a browser, and only while something is connected. */
+export function helloFor(ai: ConnectedAi, seen: boolean): boolean {
+  return ai !== "none" && !seen;
 }
 
 export function dashboardRoute(opts: DashboardRouteOptions): Route {
@@ -170,19 +185,21 @@ export function dashboardRoute(opts: DashboardRouteOptions): Route {
     if (!isApi) {
       const asset = staticReply(sub, HOSTED_HOST, FILES, existsSync(BRAIN_LIBRARY));
       if (isPage && asset !== null && asset.status === 200 && opts.connections !== undefined) {
-        // WARM2: the welcome line's meta tag (above), and the cookie that says a hello was shown.
+        // WARM3: which AI (and, once, the hello), as meta tags (above); the cookie says the hello was shown.
         const secure = pages.cookieNames.secure;
         const name = secure ? `__Host-${WELCOME_COOKIE}` : WELCOME_COOKIE;
-        let welcome: Welcome | null = null;
+        let ai: ConnectedAi | null = null;
         try {
-          welcome = welcomeFor(await opts.connections(personId), parseCookies(req).has(name));
+          ai = aiFor(await opts.connections(personId));
         } catch {
-          welcome = null;
+          ai = null;
         }
-        if (welcome !== null) {
-          const body = asset.body.replace("</head>", `<meta name="counterparts-welcome" content="${welcome}">\n</head>`);
+        if (ai !== null) {
+          const hello = helloFor(ai, parseCookies(req).has(name));
+          const tags = `<meta name="counterparts-ai" content="${ai}">\n${hello ? `<meta name="counterparts-welcome" content="hello">\n` : ""}`;
+          const body = asset.body.replace("</head>", `${tags}</head>`);
           const headers: Record<string, string | string[]> = { ...asset.headers };
-          if (welcome !== "connect") headers["Set-Cookie"] = cookie(name, "1", { secure, maxAgeS: WELCOME_MAX_AGE_S });
+          if (hello) headers["Set-Cookie"] = cookie(name, "1", { secure, maxAgeS: WELCOME_MAX_AGE_S });
           send(res, { ...asset, body, headers: headers as Record<string, string> }, head);
           return true;
         }

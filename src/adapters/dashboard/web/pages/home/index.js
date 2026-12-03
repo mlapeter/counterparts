@@ -19,7 +19,9 @@ import * as brain from "./sections/brain.js";
 import * as feel from "./sections/feel.js";
 import * as hero from "./sections/hero.js";
 import * as map from "./sections/map.js";
+import * as start from "./sections/start.js";
 import * as today from "./sections/today.js";
+import { HOST } from "../../shared/host.js";
 
 const markup = `
     ${hero.markup}
@@ -33,16 +35,55 @@ const markup = `
     </div>
   `;
 
+/* WARM3 (2026-12-03): on hosted, the home is for a new person: the top block (`start.js`: how much their AI
+   remembers, the newest few, one button), a few numbers as cards, then the feelings and the self map, each only
+   once it has something in it (no "none yet" boxes). "Today" is left out there: the top block lists the newest
+   already, and saying it twice is noise. Locally the home is as it was. */
+const warmMarkup = `
+    ${start.markup}
+    ${start.statsMarkup}
+    <div class="home-row home-row-b" hidden>
+      ${feel.markup}
+      ${map.markup}
+    </div>
+  `;
+
+/** Show or hide a home panel by whether it has anything in it. */
+function shown(id, on) {
+  const el = document.getElementById(id);
+  const card = el && el.closest(".home-card");
+  if (card) card.hidden = !on;
+}
+
 /** Draw the home page's words and pictures from one `/api/overview` payload. */
 export function paintHome(d) {
+  if (HOST.warmHome) {
+    start.paint({ count: d.hero.memories, newest: d.newest });
+    start.paintStats(d);
+    const feels = d.feelings.carrying > 0;
+    const maps = d.map.total > 0;
+    shown("home-feel", feels);
+    shown("home-map", maps);
+    const row = document.querySelector("#tab-home .home-row-b");
+    if (row) { row.hidden = !feels && !maps; row.classList.toggle("is-solo", feels !== maps); }
+    if (feels) feel.paint(d);
+    // Drawn to its box's width: a box that just appeared is measured after it lays out.
+    if (maps) { map.paint(d); requestAnimationFrame(() => map.resize()); }
+    return;
+  }
   hero.paint(d);
   today.paint(d);
   feel.paint(d);
   map.paint(d);
 }
 
+/** Hosted with no store yet (a 409: never chatted, or nothing connected): the top block alone, at nothing remembered. */
+export function paintEmptyHome() {
+  start.paint({ count: 0, newest: [] });
+}
+
 async function render() {
-  await Promise.all([brain.refresh(), (async () => {
+  await Promise.all([HOST.warmHome ? null : brain.refresh(), (async () => {
     let d;
     try { d = await api("/api/overview"); } catch (e) { return fail("The home page", e); }
     paintHome(d);
@@ -56,7 +97,7 @@ async function render() {
  * what flares the brain: a mechanism whose newest row moved lights its region.
  */
 async function refresh() {
-  void brain.refresh();
+  if (!HOST.warmHome) void brain.refresh();
   const fresh = await api("/api/overview");
   paintHome(fresh);
 }
@@ -64,6 +105,12 @@ async function refresh() {
 export default {
   name: "home",
   mount(section) {
+    if (HOST.warmHome) {
+      section.innerHTML = warmMarkup;
+      start.mount();
+      feel.mount();
+      return;
+    }
     section.innerHTML = markup;
     hero.mount();
     today.mount();

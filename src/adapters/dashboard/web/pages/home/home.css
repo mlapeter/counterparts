@@ -85,3 +85,31 @@
   .td-line::before{top:21px}
   .home-more{min-height:44px}
 }
+
+/* ── the hosted home's top (WARM3, sections/start.js): a Paper card, one heading, the newest few, one button ── */
+.warm-start{background:var(--card);border:1px solid var(--border);border-radius:22px;padding:clamp(20px,4vw,32px);margin:0 0 18px}
+.ws-eyebrow{margin:0 0 6px;font:600 14px/1.4 var(--sans);color:var(--cyan)}
+.warm-start .ws-head{margin:0 0 12px;font:800 clamp(24px,4.2vw,34px)/1.15 var(--sans);letter-spacing:-.03em;color:var(--ink);text-wrap:balance}
+.ws-line{margin:0 0 4px;font-size:16px;color:var(--dim)}
+.ws-newest{list-style:none;margin:0 0 6px;padding:0}
+.ws-newest li{border-top:1px solid var(--border)}
+.ws-newest li:last-child{border-bottom:1px solid var(--border)}
+.ws-memory{display:block;width:100%;padding:11px 0;background:none;border:0;font:inherit;font-size:16px;line-height:1.45;text-align:left;
+  color:var(--ink);cursor:pointer;overflow-wrap:anywhere}
+.ws-memory:hover,.ws-memory:focus-visible{color:var(--cyan);outline:none}
+.ws-all{display:inline-flex;align-items:center;min-height:36px;font-size:14px;font-weight:600}
+.ws-go{margin:18px 0 0}
+.ws-button{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 26px;border-radius:999px;
+  background:var(--accent);color:var(--accent-ink);font:700 16px/1.2 var(--sans);text-decoration:none}
+.ws-button:hover{filter:brightness(1.08)}
+.ws-button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.ws-hint{margin:10px 0 0;font-size:14.5px;color:var(--dim)}
+/* the numbers, as the journal app's insight cards */
+.warm-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:12px;margin:0 0 18px}
+.ws-card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:16px 18px}
+.ws-big{margin:0;font:800 22px/1.2 var(--sans);letter-spacing:-.02em;color:var(--ink)}
+.ws-small{margin:4px 0 0;font-size:14px;color:var(--dim)}
+/* a panel shown alone takes the row */
+.home-row-b.is-solo{grid-template-columns:minmax(0,1fr)}
+[data-theme="warm"] .home-card .card{border-radius:18px}
+@media(max-width:720px),(pointer:coarse){.ws-memory{padding:13px 0}.ws-all{min-height:44px}}

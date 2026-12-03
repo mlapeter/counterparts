@@ -48,3 +48,36 @@
   --mono:Courier,"Courier Prime","Courier New",monospace;
   --hovershadow:0 0 15px rgba(0,229,255,.15), inset 0 0 15px rgba(0,229,255,.02);
 }
+
+/* ───────────────────────────────────────────────────────────────────────────
+   THE WARM LOOK (WARM3, 2026-12-03): the hosted dashboard wears the app pages'
+   Paper (hosted/src/web.ts#PAGE_STYLE, the site's paper.css), light or dark by
+   the browser. The server sets `<html data-theme="warm">` on hosted only
+   (respond.ts#DashboardHost.theme); the local dashboard stays glow. Same
+   variable names, so every rule above reads them unchanged: --cyan is the
+   accent text (links, the "on" tab), --purple the self's colour, and so on.
+   The rules that go with it (the ground, the header, headings, cards) are in
+   utilities.css, under the same attribute.
+   ─────────────────────────────────────────────────────────────────────────── */
+[data-theme="warm"]{
+  color-scheme:light;
+  --bg:#f7f5f0; --lift:#f7f5f0; --card:#ffffff; --hover:#f1ebe0; --deep:#efebe3;
+  --border:#e4dfd5; --glow:#c9bfb0;
+  --ink:#1d1b18; --dim:#625c53; --faint:#6e675d;
+  --cyan:#b03f15; --purple:#7a4aa8; --amber:#9a5b00; --teal:#1d7466; --red:#a8261b;
+  --accent:#c4491b; --accent-ink:#ffffff; --bright:#1d1b18;
+  --radius:14px;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Inter,system-ui,sans-serif;
+  --hovershadow:0 2px 10px rgba(60,40,20,.08);
+}
+@media (prefers-color-scheme:dark){
+  [data-theme="warm"]{
+    color-scheme:dark;
+    --bg:#211813; --lift:#211813; --card:#2c211b; --hover:#362922; --deep:#1a120e;
+    --border:#3b2e26; --glow:#5a473b;
+    --ink:#f2ede4; --dim:#b8aa9a; --faint:#a89a8a;
+    --cyan:#ff9a66; --purple:#c9a2ff; --amber:#ffc966; --teal:#6fd1bd; --red:#ff8f80;
+    --accent:#ff7a3d; --accent-ink:#211813; --bright:#fffaf2;
+    --hovershadow:0 2px 12px rgba(0,0,0,.35);
+  }
+}
