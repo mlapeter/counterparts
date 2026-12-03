@@ -10,9 +10,12 @@
  * This walks every tool's `inputSchema` on every list a server offers (Claude Code's and any other
  * host's, Desktop's, claude.ai's, which hosted serves to every connector) and fails on anything
  * outside that subset, so a `["string", "null"]` cannot come back. Kept, on the evidence:
- * `additionalProperties` (Counterparts Phone serves it and works in Gemini), `minimum`/`maximum`/
- * `maxItems` (in Gemini's Schema), an empty `properties` on a tool's own object (Phone's
- * check_messages has one and works).
+ * `minimum`/`maximum`/`maxItems` (in Gemini's Schema), an empty `properties` on a tool's own object
+ * (Phone's check_messages has one and works).
+ * GM3 (2026-12-03): `additionalProperties` is refused too, anywhere. GM2 kept it on the word that
+ * Phone serves it; Mike's Gemini API key showed otherwise: sent as `parameters` (the OpenAPI
+ * subset Gemini's app evidently uses), six of our tools carrying it made the whole request a 400
+ * ("Unknown name"), and the same request stripped of it called wake.
  */
 import { describe, expect, test } from "bun:test";
 
@@ -41,6 +44,19 @@ describe("every published tool schema is portable (Gemini's OpenAPI subset)", ()
     expect(unportable({ type: "object", properties: { r: { type: "string", enum: ["daily", null] } } })).toEqual(['.r: enum ["daily",null]']);
     expect(unportable({ type: "object", properties: { b: { type: "array" } } })).toEqual([".b: array without items"]);
     expect(unportable({ type: "object", properties: { a: { anyOf: [{ type: "string" }] } } })).toEqual([".a: keyword anyOf", ".a: type undefined"]);
-    expect(unportable({ type: "object", properties: {}, additionalProperties: false })).toEqual([]);
+    expect(unportable({ type: "object", properties: {} })).toEqual([]);
+  });
+
+  test("GM3: additionalProperties is refused in any form, at the top or nested", () => {
+    expect(unportable({ type: "object", properties: {}, additionalProperties: false })).toEqual([": keyword additionalProperties"]);
+    expect(unportable({ type: "object", properties: {}, additionalProperties: true })).toEqual([": keyword additionalProperties"]);
+    expect(unportable({ type: "object", properties: { o: { type: "object", properties: { k: { type: "string" } }, additionalProperties: { type: "string" } } } })).toEqual([".o: keyword additionalProperties"]);
+    expect(unportable({ type: "object", properties: { l: { type: "array", items: { type: "object", properties: { k: { type: "string" } }, additionalProperties: false } } } })).toEqual([".l[]: keyword additionalProperties"]);
+  });
+
+  test("GM3: no served list says additionalProperties anywhere, as text either", () => {
+    for (const host of [false, DESKTOP_HOST, CLAUDE_AI_HOST] as const) {
+      expect(JSON.stringify(toolDefinitions(host).map((t) => t["inputSchema"]))).not.toContain("additionalProperties");
+    }
   });
 });
