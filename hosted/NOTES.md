@@ -1123,3 +1123,32 @@ before EM1 deploys.
   wrap instead of scrolling sideways (which would clip More's list).
 - **Preview:** `bun hosted/test/preview-dashboard.ts <dir>`: three people through the real doors, playwright
   screenshots light/dark, desktop/phone, plus a memory's card and More opened.
+
+## WALK3 (2026-12-03): the stranger's walk after WARM3 (ROADMAP's brief)
+
+- **Check your email** names the address as typed (escaped, to the browser that typed it, the same whether a link
+  went or not, §12), brings back NX1's "Next: connect…" line (off mid-connect), and has **Send again** (a quiet
+  button posting the same `POST /login`: the per-IP and per-address hourly limits and EC1's cap apply unchanged; the
+  where-from fields and the time zone ride along, since each ask is its own `login_links` row and the link pressed
+  decides the sign-up) and **Wrong address?** (the form, `next` kept). Only the newest code works
+  (`Accounts#useCode`), so the page after Send again says "use the newest one". An ask with an address refused for
+  too many is no longer the bare "Too many tries" page: the check-your-email page, said plainly, the code box kept,
+  no Send again (a reviewer's code form keeps the old message).
+- **Home.** `landing()` (WARM2) already sent sign-ins, `/` and `/login` to the dashboard once connected, to `/account`
+  before. What was missing was the way between them: `page({ nav })` puts Home · Settings at the header's right on
+  both account pages (it replaces the connected page's "← Your dashboard"); the dashboard's nav already had Settings.
+  The not-connected dashboard drew the right warm step but its first call, `/api/meta`, was a 409 a browser logs in
+  red: `meta` alone now answers `{ empty: true }` (200) for a store never opened, and `app.js` takes the same
+  no-store path for it (the 409 is still understood; the other views keep it).
+- **404.** `web.ts#notFoundRoute`, last in `createApp`'s routes: GET/HEAD whose Accept names `text/html` (a
+  browser's navigation) gets a page with the fox and "Take me home" (to `/`, which routes by state); nothing of the
+  address is said back. `/mcp`, `/mcp/…`, `/.well-known/…`, other methods and any client that didn't ask for HTML
+  fall through to server.ts's plain line, unchanged. Under `/dashboard/` a signed-in person's unknown page gets the
+  same page; a file fetch stays JSON.
+- **Wizard step** in localStorage (`cp-wiz-setup`, `cp-wiz-chatgpt`), clamped, for wizards outside
+  `#connect-another`; the connected page's copies clear it. The tab already rides in the hash.
+- **The wordmark** links to https://counterparts.ai on every app page (and on the hosted dashboard, by `app.js`,
+  hosted only). web.test's "loads nothing" check takes that one link out before looking for URLs.
+- **The connector address** is `white-space:pre` in its box; under 560px wide its Copy button moves under the box so
+  the whole address fits at 390 (measured in chromium: 314 of 314 px), and narrower (320) the line scrolls sideways
+  rather than break. The instructions box keeps wrapping.
