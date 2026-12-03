@@ -22,7 +22,7 @@ import type { BarRow, ChapterRow, ContestedRow } from "./rows.js";
 import { FEED_LIMIT, LOG_CEILING, absenceFor, census, countMap } from "./shared.js";
 import { selfMap } from "./self-map.js";
 import type { SelfMap } from "./self-map.js";
-import { todayView } from "./today.js";
+import { newestWritten, todayView } from "./today.js";
 import type { TodayView } from "./today.js";
 import { starterNotes } from "../../../../core/told.js";
 
@@ -54,6 +54,8 @@ export interface Hero {
   readonly newToday: number;
   /** The starter memories (S1), counted apart from `memories`. */
   readonly starter: number;
+  /** The lived day (0 on the first): the hosted home's "Day N" card (WARM3). */
+  readonly day: number;
 }
 
 /** The headline, in short parts joined by a dot. A zero "new today" is left out. */
@@ -94,6 +96,8 @@ export interface OverviewView {
   readonly hero: Hero;
   /** "Today": a few plain lines about memory, newest first (`today.ts`). */
   readonly today: TodayView;
+  /** The newest few memories, newest first (`today.ts#newestWritten`): the hosted home lists them under its count (WARM3). */
+  readonly newest: readonly { readonly id: string; readonly text: string }[];
   /** "How it feels": the memories tab's radar numbers (`memories.ts#feelingsView`). */
   readonly feelings: FeelingsView;
   /** "Around the core": the Self tab's map (`self-map.ts`). */
@@ -223,11 +227,13 @@ export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): Over
     memories,
     newToday: today.newToday,
     starter,
+    day,
   };
 
   return {
     hero,
     today,
+    newest: newestWritten(src),
     feelings: feelingsView(src, rows),
     map: homeMap(src, e.identity),
     opening,

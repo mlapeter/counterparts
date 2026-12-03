@@ -14,36 +14,15 @@ import { live, tabs } from "./shared/state.js";
 import { PAGE, PAGES, TABS } from "./shell/pages.js";
 import { poll } from "./shell/pulse.js";
 import { mountNav, showTab } from "./shell/tabs.js";
+import { paintEmptyHome } from "./pages/home/index.js";
 
-// On hosted, one line under the header: who sees this page, and the way to the
-// account's settings (WARM2: sign-in lands here once an AI is connected).
-let helloShown = false;
+// On hosted, one quiet line at the foot: who sees this page. (WARM3: the welcome and what to do next are the home's
+// top block, pages/home/sections/start.js; the account's settings are the nav's Settings.)
 if (HOST.name === "hosted") {
   const note = document.createElement("p");
   note.className = "host-note";
-  note.innerHTML = 'Only you see this page: it is read from your memory each time you open it. <a href="/account">Account settings</a>';
-  $("err").before(note);
-  // WARM2: the welcome line, when the server's meta tag asks for one (hosted/src/dashboard.ts#welcomeFor):
-  // what to do next, one link. Fixed words here; nothing of the person in the tag.
-  const kind = document.querySelector('meta[name="counterparts-welcome"]')?.getAttribute("content");
-  const WELCOME = {
-    "connect": ["Your memory is ready. Connect it to your AI to start.", "/account", "Connect your AI"],
-    "hello-claude": ["Welcome! Your memory is connected.", "https://claude.ai/new", "Open Claude and say hi"],
-    "hello-chatgpt": ["Welcome! Your memory is connected.", "https://chatgpt.com/", "Open ChatGPT and say hi"],
-    "hello-gemini": ["Welcome! Your memory is connected.", "https://gemini.google.com/", "Open Gemini and say hi"],
-  };
-  const w = kind ? WELCOME[kind] : undefined;
-  if (w) {
-    const line = document.createElement("p");
-    line.className = "host-welcome";
-    line.append(w[0] + " ");
-    const a = document.createElement("a");
-    a.href = w[1];
-    a.textContent = w[2];
-    line.append(a);
-    note.before(line);
-    helloShown = kind.startsWith("hello-");
-  }
+  note.textContent = "Only you see this page: it is read from your memory each time you open it.";
+  document.querySelector(".wrap").append(note);
 }
 
 // Each page writes its own markup into its section and wires its listeners.
@@ -73,17 +52,25 @@ addEventListener("resize", () => {
     // deleted, being restored) says why in its one sentence, and nothing else
     // is drawn or polled: every panel would only say the same thing again.
     if (HOST.name === "hosted") {
-      // A memory still empty (409) says "start a chat with your AI": while the welcome's hello says the same
-      // thing with its link, the sentence is left out (WARM2 review of #916).
-      const quiet = helloShown && e && e.status === 409;
+      // A memory with no store yet (409: nothing connected, or connected and never chatted): the home's top block
+      // alone, at nothing remembered, with its one button (WARM3); the other tabs say so in one line, and
+      // nothing is fetched or polled.
+      if (e && e.status === 409 && HOST.warmHome) {
+        for (const t of TABS) {
+          tabs.loaded[t] = true;
+          if (t !== "home") $("tab-" + t).innerHTML = '<p class="not-here">Nothing here yet: it fills up as you talk with your AI.</p>';
+        }
+        paintEmptyHome();
+        showTab(location.hash.slice(1) || "home", false);
+        document.documentElement.dataset.loaded = "1";
+        return;
+      }
       for (const s of document.querySelectorAll("section.tab")) s.hidden = true;
       $("nav").hidden = true;
-      if (!quiet) {
-        const p = document.createElement("p");
-        p.className = "not-here";
-        p.textContent = e && e.message ? e.message : String(e);
-        $("err").before(p);
-      }
+      const p = document.createElement("p");
+      p.className = "not-here";
+      p.textContent = e && e.message ? e.message : String(e);
+      $("err").before(p);
       document.documentElement.dataset.loaded = "1";
       return;
     }

@@ -8,5 +8,47 @@
 /* The hosted page's one line under the header: who sees it (app.js). */
 .host-note{margin:-6px 0 14px;color:var(--dim);font-size:13px}
 .host-note a{color:var(--cyan)}
-.host-welcome{margin:-4px 0 12px;padding:10px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);font-size:14px}
-.host-welcome a{color:var(--cyan);font-weight:600}
+
+/* ── THE WARM LOOK's rules (WARM3; its tokens in tokens.css): hosted only, under `[data-theme="warm"]` ── */
+[data-theme="warm"] body{background:var(--bg);font-size:15px}
+[data-theme="warm"] body::after{display:none}
+[data-theme="warm"] .wrap{max-width:60rem;padding:20px clamp(16px,4vw,32px) 56px}
+[data-theme="warm"] header{gap:10px 18px;margin-bottom:22px}
+[data-theme="warm"] h1{font:800 18px/1 var(--sans);letter-spacing:-.02em;text-transform:none;color:var(--ink);text-shadow:none}
+[data-theme="warm"] h2{font-family:var(--sans);font-weight:800;letter-spacing:-.01em;color:var(--ink)}
+[data-theme="warm"] nav{gap:6px;align-items:center}
+[data-theme="warm"] nav a,[data-theme="warm"] .nav-more>summary{display:inline-flex;align-items:center;min-height:38px;padding:0 16px;
+  border:1px solid var(--border);border-radius:999px;font:600 14px/1 var(--sans);color:var(--ink);background:transparent}
+[data-theme="warm"] nav a:hover,[data-theme="warm"] .nav-more>summary:hover{border-color:var(--glow);background:var(--hover);color:var(--ink)}
+[data-theme="warm"] nav a.on,[data-theme="warm"] .nav-more.on>summary{background:var(--ink);border-color:var(--ink);color:var(--card)}
+[data-theme="warm"] .nav-more{position:relative}
+[data-theme="warm"] .nav-more>summary{cursor:pointer;list-style:none;gap:6px}
+[data-theme="warm"] .nav-more>summary::-webkit-details-marker{display:none}
+[data-theme="warm"] .nav-more>summary::after{content:"▾";font-size:11px}
+[data-theme="warm"] .nav-more-list{position:absolute;z-index:20;top:calc(100% + 6px);right:0;min-width:11rem;display:flex;flex-direction:column;gap:4px;
+  padding:8px;background:var(--card);border:1px solid var(--border);border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+[data-theme="warm"] .nav-more-list a{border-color:transparent;justify-content:flex-start}
+[data-theme="warm"] .card{border-radius:var(--radius);border-color:var(--border);background:var(--card)}
+[data-theme="warm"] .host-note{margin:40px 0 0;color:var(--dim);font-size:13px}
+[data-theme="warm"] .not-here{color:var(--dim)}
+/* What the glow look painted near-white, readable on a light page too */
+[data-theme="warm"] .td-core .td-link,[data-theme="warm"] .md b{color:var(--bright)}
+[data-theme="warm"] .sm-label.core{fill:var(--bright)}
+[data-theme="warm"] .sm-node.on .sm-dot,[data-theme="warm"] .sm-node.linked .sm-dot{stroke:var(--ink)}
+[data-theme="warm"] .sm-node.on .sm-label,[data-theme="warm"] .sm-node.linked .sm-label{fill:var(--bright)}
+[data-theme="warm"] .mrow{--t:var(--ink);--x:var(--dim)}
+[data-theme="warm"] .ev.notable .t{color:var(--ink)}
+[data-theme="warm"] .mbadge.core,[data-theme="warm"] .fchip .star{color:var(--purple)}
+[data-theme="warm"] .hsq.firm,[data-theme="warm"] .hkey.firm i,[data-theme="warm"] .hdot.firm{background:var(--teal)}
+[data-theme="warm"] .mclose-h{background:var(--deep)}
+[data-theme="warm"] .d-line ins{color:var(--ink)}
+[data-theme="warm"] .d-line del{color:var(--ink)}
+[data-theme="warm"] .d-del,[data-theme="warm"] .st-warn b{color:var(--red)}
+/* Four pills fit a phone's row, so the nav doesn't scroll sideways (layout.css), which would also clip More's list. */
+@media(max-width:720px){
+  [data-theme="warm"] nav{flex-wrap:wrap;overflow:visible;border-top:0;padding-top:0;gap:6px}
+}
+@media(max-width:560px){
+  [data-theme="warm"] header{flex-direction:column;align-items:flex-start}
+  [data-theme="warm"] nav a,[data-theme="warm"] .nav-more>summary{padding:0 13px;min-height:40px}
+}

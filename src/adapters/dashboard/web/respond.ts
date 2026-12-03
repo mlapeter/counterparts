@@ -92,6 +92,12 @@ export interface DashboardHost {
   readonly brain: boolean;
   /** A 500 says what failed. Off on hosted: a message there could name a path on the server. */
   readonly errorDetail: boolean;
+  /**
+   * The page's look, on `<html data-theme>`: `glow` (the local dashboard's) or `warm` (WARM3, 2026-12-03: hosted
+   * wears the app pages' Paper, light or dark by the browser; `shared/tokens.css`, `shared/utilities.css`). Set by
+   * the server, so the first paint is already in it (the CSP allows no inline script to set it).
+   */
+  readonly theme: "glow" | "warm";
 }
 
 export const LOCAL_HOST: DashboardHost = {
@@ -102,6 +108,7 @@ export const LOCAL_HOST: DashboardHost = {
   machine: true,
   brain: true,
   errorDetail: true,
+  theme: "glow",
 };
 
 /**
@@ -130,6 +137,7 @@ export const HOSTED_HOST: DashboardHost = {
   machine: false,
   brain: false,
   errorDetail: false,
+  theme: "warm",
 };
 
 const NO_STORE = { "cache-control": "no-store" } as const;
@@ -167,7 +175,9 @@ export function rebase(text: string, base: string): string {
 
 /** The page for one host: the brain switch, the host's name, the base. */
 export function pageFor(raw: string, host: DashboardHost, brainServed: boolean): string {
-  const named = raw.replace(HOST_META, `<meta name="counterparts-host" content="${host.name}">`);
+  const named = raw
+    .replace(HOST_META, `<meta name="counterparts-host" content="${host.name}">`)
+    .replace('<html lang="en" data-theme="glow">', `<html lang="en" data-theme="${host.theme}">`);
   return rebase(withBrainSwitch(named, brainServed && host.brain), host.base);
 }
 

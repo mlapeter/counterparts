@@ -94,6 +94,22 @@ export function wordEnd(text: string): string {
   return cut.length > 0 ? `${cut}…` : text;
 }
 
+/** How many of the newest memories the hosted home lists under its count (WARM3). */
+export const NEWEST_LINES = 3;
+
+/**
+ * The newest memories ever written (WARM3, the hosted home's "Claude remembers N things about you"): the same
+ * memories "Today" counts as written (live prose, not the journal, its chapters, a starter note or one on a
+ * hold), newest first, each with the words a line shows and its id for its card. Not bounded to a day.
+ */
+export function newestWritten(src: DashboardSource, n = NEWEST_LINES): { id: string; text: string }[] {
+  const all = [...writtenOn(src, 0).values()].flat();
+  return all
+    .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1))
+    .slice(0, n)
+    .map((m) => ({ id: m.id, text: words(src, m.id).text }));
+}
+
 export function todayView(src: DashboardSource): TodayView {
   const store = src.store;
   const today = store.livedDay();

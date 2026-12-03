@@ -94,6 +94,23 @@ try {
           const file = `${name}-${tab}-${scheme}-${size}.png`;
           await page.screenshot({ path: join(dir, file), fullPage: true });
           shots.push(file);
+          // WARM3: a memory's card, opened from the home's list, and the nav's More, opened.
+          if (tab === "home" && (await page.locator(".ws-memory").count()) > 0) {
+            await page.locator(".ws-memory").first().click();
+            await page.waitForTimeout(500);
+            const card = `${name}-home-card-${scheme}-${size}.png`;
+            await page.screenshot({ path: join(dir, card) });
+            shots.push(card);
+            await page.keyboard.press("Escape");
+            await page.waitForTimeout(200);
+          }
+          if (tab === "home" && (await page.locator("#nav-more summary").count()) > 0 && name.startsWith("3-")) {
+            await page.locator("#nav-more summary").click();
+            await page.waitForTimeout(150);
+            const more = `${name}-home-more-open-${scheme}-${size}.png`;
+            await page.screenshot({ path: join(dir, more) });
+            shots.push(more);
+          }
           await ctx.close();
         }
       }
