@@ -980,7 +980,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       answer printed as is, only when it is the door's: status 200, `Counterparts-Hooks-Version: 1`, and the
       body opening as hook output (a captive portal's 200 is not a wake). **Stop** after the first reply, or the
       next prompt if Stop didn't, acknowledges it with the wake's id. Later prompts add nothing.
-    - **Hosted unreachable** (Duet's sandbox today, a revoked key, a portal): one line asking Claude to call the
+    - **Hosted unreachable** (a sandbox whose network is shut, a revoked key, a portal): one line asking Claude to call the
       connector's `wake` once (and to carry on if there's no connector), with a plain note when the key was
       refused or missing; skipped on a short acknowledgement ("ok", "thanks") and given on the next real
       prompt, once.

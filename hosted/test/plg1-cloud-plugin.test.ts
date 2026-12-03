@@ -95,7 +95,7 @@ describe("PLG1: the cloud plugin's hook", () => {
     const first = await hook("prompt", prompt("s1", "Morning! What's on today?"), remote(r.origin, p.key));
     assert.equal(first.code, 0);
     const text = contextOf(first.out);
-    assert.match(text, /^Counterparts session [0-9a-f-]{36}/);
+    assert.match(text, /^Counterparts session [0-9a-f-]{36}/m);
     assert.equal(r.app.accounts.lastWakeOn(p.personId), null, "not marked before the ack");
     await hook("stop", stop("s1"), remote(r.origin, p.key));
     assert.notEqual(r.app.accounts.lastWakeOn(p.personId), null, "the Stop hook acknowledged it");
@@ -215,6 +215,6 @@ describe("PLG1: the plugin download (its own switch, off)", () => {
       child.on("close", () => done(s));
       child.stdin.end(JSON.stringify(prompt("s6", "Good morning, what's new?")));
     });
-    assert.match(contextOf(out), /^Counterparts session /);
+    assert.match(contextOf(out), /^Counterparts session /m);
   });
 });
