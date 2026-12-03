@@ -40,6 +40,12 @@ export interface MetaView {
    * it is not called `held`: nothing should ever render it as a memory count.
    */
   readonly rows: number;
+  /**
+   * The event log's newest sequence (WARM3b): where a page that just opened starts its pulse. Without it the
+   * first pulse asked for every event since 0 and took them all as news, re-reading the home on a store that
+   * hadn't moved (hosted draws no flow tab, which was the one page that set it).
+   */
+  readonly lastSeq: number;
   readonly generatedAt: number;
 }
 
@@ -59,6 +65,7 @@ export function metaView(src: DashboardSource): MetaView {
     retentionDays: store.retentionDays,
     empty: rows === 0,
     rows,
+    lastSeq: store.eventLog({ order: "desc", limit: 1 })[0]?.seq ?? 0,
     generatedAt: Date.now(),
   };
 }
