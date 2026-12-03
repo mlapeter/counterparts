@@ -439,7 +439,7 @@ const SAID_BY_PROPERTY = { type: "string", enum: ["owner", "self", "inferred"] }
  * Source monitoring, the human slip: the words kept, their speaker borrowed.
  */
 const QUOTE_SOURCE_TEXT =
-  ' Say whose words a quote is; someone\'s "your line" is their attribution, not fact: check the original.';
+  ' Say whose words a quote is; "your line" from someone else is their attribution, not fact: check the original if at hand.';
 const TITLE_QUOTE_TEXT = "A quote in it names whose words.";
 
 const STATUS_PROPERTY = {

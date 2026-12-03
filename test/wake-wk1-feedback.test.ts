@@ -117,7 +117,7 @@ describe("1. who said it, at write time", () => {
       const entry = defs.find((d) => d.name === "session_end")?.inputSchema.properties["memories"]?.items?.properties;
       for (const text of [remember?.["text"]?.description, entry?.["content"]?.description]) {
         expect(text).toContain("Say whose words a quote is");
-        expect(text).toContain('"your line" is their attribution, not fact');
+        expect(text).toContain('"your line" from someone else is their attribution, not fact');
       }
       for (const title of [remember?.["title"]?.description, entry?.["title"]?.description]) expect(title).toContain("A quote in it names whose words.");
       const status = defs.find((d) => d.name === "remember")?.inputSchema.properties["status"]?.description;
@@ -130,9 +130,12 @@ describe("2 and 3. Coming up, through the session-start hook", () => {
   test("an open window reads Due by its last day after the overdue; one on its last day is due today; a passed result is a count, not a line", () => {
     const { c, today } = brain();
     const learnedOn = addDays(today, -30);
-    const window = memory(c, "Decide on the retirement plan before the year closes.", { title: "Decide on the retirement plan", status: "planned", eventDate: `${addDays(today, -18)}..${addDays(today, 28)}`, learnedOn });
+    // The live shape: planned, `remind: plain`, a six-week range.
+    const window = memory(c, "Decide on the retirement plan before the year closes.", { title: "Decide on the retirement plan", status: "planned", eventDate: `${addDays(today, -18)}..${addDays(today, 28)}`, learnedOn, meta: { remind: "plain" } });
     const closing = memory(c, "Send the seed catalogue order within the week.", { title: "Send the seed catalogue order", status: "planned", eventDate: `${addDays(today, -6)}..${today}`, learnedOn });
     const late = memory(c, "Fix the cold frame hinge.", { title: "Fix the cold frame hinge", status: "planned", eventDate: addDays(today, -2), learnedOn });
+    // Dated sooner than the window ends: listed before it, with the later dates.
+    const soon = memory(c, "Pick up the frost cloth.", { title: "Pick up the frost cloth", status: "planned", eventDate: addDays(today, 2), learnedOn });
     // The live case: a recorded result (no status, no thread flag) dated by the day it was to be checked.
     const result = memory(c, "Evidence for claim 1: on the 27th I took the neighbour's story as mine and corrected it a minute later. A hit.", { title: "Claim 1 hit: took the neighbour's story as mine", eventDate: addDays(today, -7), occurredOn: addDays(today, -37), learnedOn: addDays(today, -37), meta: { remind: "quiet" } });
     c.close();
@@ -140,7 +143,8 @@ describe("2 and 3. Coming up, through the session-start hook", () => {
     const lines = block.split("\n");
     expect(lines[1]).toBe(`- Due today (${md(addDays(today, -6))}–${md(today)}) · Send the seed catalogue order [${closing}]`);
     expect(lines[2]).toBe(`- 2 days overdue · Fix the cold frame hinge [${late}]`);
-    expect(lines[3]).toBe(`- Due by ${md(addDays(today, 28))} (window open) · Decide on the retirement plan [${window}]`);
+    expect(lines[3]).toBe(`- ${md(addDays(today, 2))} · Pick up the frost cloth [${soon}]`);
+    expect(lines[4]).toBe(`- Due by ${md(addDays(today, 28))} (window open) · Decide on the retirement plan [${window}]`);
     expect(block).not.toMatch(/Due today \([^)]*\) · Decide/);
     expect(block).not.toContain(result);
     expect(block).not.toContain("Was ");

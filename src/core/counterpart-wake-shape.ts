@@ -814,8 +814,11 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       ...again.slice(0, SHAPE.RETOLD_SHOWN).map((c) => ({ c, line: againLine(c) })),
       ...rest.slice(0, SHAPE.DUE_TODAY_SHOWN).map((c) => ({ c, line: dueLine(c) })),
       ...overdueShown.map((c) => ({ c, line: overdueLine(c) })),
-      ...windows.map((c) => ({ c, line: windowLine(c) })),
-      ...laterAll.slice(0, laterCap).map((c) => ({ c, line: laterLine(c) })),
+      // An open window is one of the later dates, by its last day, under their cap (WK1).
+      ...[...windows.map((c) => ({ c, key: spanOf(c)?.last ?? String(c.due), line: windowLine(c) })), ...laterAll.map((c) => ({ c, key: String(c.due ?? UNDATED_LAST), line: laterLine(c) }))]
+        .sort((x, y) => x.key.localeCompare(y.key))
+        .slice(0, laterCap)
+        .map(({ c, line }) => ({ c, line })),
     ];
     // OTHER FOLDERS' PLAIN REMINDERS DUE TODAY BY NAME (SO1 step 3 fix round): at
     // most two, "folder: title", then "and N more", only when the line still fits.

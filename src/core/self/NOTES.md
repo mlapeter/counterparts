@@ -3417,3 +3417,10 @@ folder still says "Nothing here since yesterday."). The assembled road's pointer
 reads no handoff either. Set by the MCP `wake` tool when `nights: "host"`; every other host's
 wake is as before. Not gated: the Since door's `recall "handoffs"` words, and the turn lane's
 own handoff read (`owedForTurn`).
+
+- **Carried forward skips asks waiting on the owner (WK1, 2026-12-03).** `nightSec`'s pick took the newest open
+  thread no section had shown, including an `asked` row. That row was one untitled memory listing five decisions
+  waiting on the owner, so it showed whole, outside the owed line's raise schedule (SO1 step 4: said once, as `owed`,
+  or not at all). The pick now skips `asked`, and `asked` at write time says one ask per memory. Human-memory check:
+  one decision at a time with its reason is what a person acts on, and a pile gets deferred whole.
+  Test: `test/wake-wk1-feedback.test.ts`.
