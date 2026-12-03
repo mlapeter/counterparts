@@ -187,10 +187,41 @@ export const PAGE_STYLE = [
   ".cp-eyebrow{font:700 13px/1.4 var(--sans);color:var(--link);margin:0 0 .35rem}",
   ".cp-fox{display:block;width:152px;height:162px;margin:-4px auto 14px;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
   ".cp-scene{display:block;cursor:pointer;width:100%;height:auto;aspect-ratio:232/120;margin:0 0 1.25rem;border-radius:16px;background:var(--tint);image-rendering:pixelated;image-rendering:crisp-edges;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
+  // WARM2 (2026-12-03, Mike: "most people can't or won't read much"): `hidden` always wins (buttons are inline-flex).
+  "[hidden]{display:none!important}",
+  // A "Why?" / "Details" fold: the reasons and edge cases, closed, small, under what they explain.
+  ".cp-why{margin:.25rem 0 1rem}.cp-why>summary{display:inline-flex;align-items:center;gap:.35rem;font:600 13px/1.4 var(--sans);color:var(--ink-2);list-style:none}.cp-why>summary::-webkit-details-marker{display:none}",
+  ".cp-why>summary::before{content:\"i\";display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;border:1px solid var(--field);border-radius:999px;font:700 11px/1 var(--sans)}",
+  ".cp-why[open]>summary{margin-bottom:.5rem}.cp-why p{font-size:.9em}",
+  // The way back to the dashboard, over the account page's heading.
+  ".cp-back{margin:0 0 .75rem;font-size:.92em}",
+  // A box to copy from with its Copy button on it (WARM2): the connector address, and the instructions as a short scroll.
+  ".cp-box{position:relative;margin:0 0 1rem}.cp-box .cp-paste{padding-right:92px;margin:0}",
+  ".cp-box .cp-copy{position:absolute;top:6px;right:6px;min-height:34px;margin:0;padding:0 14px;font-size:13px;background:var(--panel)}",
+  ".cp-scroll{max-height:calc(6 * 1.5 * 13px + 26px);overflow:auto;user-select:text}",
+  // The setup wizard (WARM2, 3a): with no script every step shows; with it, one at a time, a done step one line with a tick.
+  ".cp-tabs{display:flex;gap:.5rem;margin:0 0 1rem}.cp-tabs a{display:inline-flex;align-items:center;min-height:40px;padding:0 18px;border:1px solid var(--field);border-radius:999px;font:700 14px/1 var(--sans);color:var(--ink);text-decoration:none}",
+  ".cp-tabs a[aria-current=page]{background:var(--ink);border-color:var(--ink);color:var(--panel)}",
+  ".cp-tabbed .cp-wiz>h2{display:none}",
+  ".cp-steps{list-style:none;margin:0 0 1rem;padding:0}.cp-steps>li{padding:.6rem 0}",
+  ".cp-step-h{display:flex;align-items:center;gap:.6rem;margin:0 0 .6rem;font-size:1.05rem}",
+  ".cp-num{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.7rem;height:1.7rem;border-radius:999px;background:var(--tint);border:1px solid var(--line);font:800 13px/1 var(--sans)}",
+  ".cp-next{display:none}.cp-js .cp-next{display:inline-flex}",
+  ".cp-js .cp-step{display:none}.cp-js .cp-step.cp-on,.cp-js .cp-step.cp-done{display:block}",
+  ".cp-js .cp-done .cp-step-b{display:none}.cp-js .cp-done .cp-step-h{margin:0;color:var(--ink-2);cursor:pointer}",
+  ".cp-js .cp-done .cp-num{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-size:0}.cp-js .cp-done .cp-num::before{content:\"\\2713\";font-size:13px}",
+  // The OAuth error's code, small, under the human words.
+  ".cp-err{font:12px/1.5 var(--mono);color:var(--ink-2);overflow-wrap:anywhere}",
   ":focus-visible{outline:3px solid var(--accent);outline-offset:3px}",
   "button:focus-visible{outline-offset:2px}",
   "@media (prefers-reduced-motion:reduce){button:active{transform:none}}",
 ].join("");
+
+/**
+ * The Copy buttons' few lines (11-25; shared by the account page and the OAuth error page since WARM2): the
+ * clipboard is written in the click, from the box's own text; the button says so for two seconds, then its own word.
+ */
+export const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEach(function(b){var w=b.firstChild,o=w.nodeValue;b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy"));if(!t)return;var done=function(s){w.nodeValue=s;setTimeout(function(){w.nodeValue=o},2000)};try{navigator.clipboard.writeText(t.textContent).then(function(){done("Copied")},function(){done("Select it and copy")})}catch(e){done("Select it and copy")}})})`;
 
 /** The pages' Content-Security-Policy: nothing loads; the one style and any script carry the nonce. */
 export function pageCsp(nonce: string): string {

@@ -15,12 +15,32 @@ import { PAGE, PAGES, TABS } from "./shell/pages.js";
 import { poll } from "./shell/pulse.js";
 import { mountNav, showTab } from "./shell/tabs.js";
 
-// On hosted, one line under the header: who sees this page, and the way back.
+// On hosted, one line under the header: who sees this page, and the way to the
+// account's settings (WARM2: sign-in lands here once an AI is connected).
 if (HOST.name === "hosted") {
   const note = document.createElement("p");
   note.className = "host-note";
-  note.innerHTML = 'Only you see this page: it is read from your memory each time you open it. <a href="/account">Your account</a>';
+  note.innerHTML = 'Only you see this page: it is read from your memory each time you open it. <a href="/account">Account settings</a>';
   $("err").before(note);
+  // WARM2: the welcome line, when the server's meta tag asks for one (hosted/src/dashboard.ts#welcomeFor):
+  // what to do next, one link. Fixed words here; nothing of the person in the tag.
+  const kind = document.querySelector('meta[name="counterparts-welcome"]')?.getAttribute("content");
+  const WELCOME = {
+    "connect": ["Your memory is ready. Connect it to your AI to start.", "/account", "Connect your AI"],
+    "hello-claude": ["Welcome! Your memory is connected.", "https://claude.ai/new", "Open Claude and say hi"],
+    "hello-chatgpt": ["Welcome! Your memory is connected.", "https://chatgpt.com/", "Open ChatGPT and say hi"],
+  };
+  const w = kind ? WELCOME[kind] : undefined;
+  if (w) {
+    const line = document.createElement("p");
+    line.className = "host-welcome";
+    line.append(w[0] + " ");
+    const a = document.createElement("a");
+    a.href = w[1];
+    a.textContent = w[2];
+    line.append(a);
+    note.before(line);
+  }
 }
 
 // Each page writes its own markup into its section and wires its listeners.

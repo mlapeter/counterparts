@@ -150,30 +150,27 @@ ${footer}
 `;
 }
 
-/** The site's "Add the connector" step, exactly as the site seat gave it (NX1, 12-02): the sign-up email's next step. */
-export const CONNECT_URL = "https://counterparts.ai/claude-ai/#connect";
-/** What comes next (NX1): in a sign-up's email only, and not mid-connect (the caller's `nextStep`). */
-const NEXT_WORDS = "Next: connect Counterparts to your AI (claude.ai, ChatGPT...). Your setup steps are on your account page once you're in, and here:";
-
 /**
- * The sign-in (or sign-up) email: the same link, code and expiry as its plain
- * text, with the link as a button and again as a raw link to copy.
+ * The sign-in (or sign-up) email (WARM2, Mike 12-03: shorter, one link, no repeats): the link as the one button,
+ * then the code. The plain text says the same, with the link as its address. NX1's "Next: connect…" line and the
+ * raw-link fallback under the button went with WARM2 (the plain text part still carries the link as text).
  */
-export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string; readonly nextStep?: boolean }): { subject: string; text: string; html: string } {
+export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string }): { subject: string; text: string; html: string } {
   const { signUp, link, code, minutes } = opts;
-  const nextStep = opts.nextStep ?? false;
   const subject = signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link";
-  const text = `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it:\n\n${link}\n\nOr type this code on the page where you asked, in that same browser: ${code}\n\n${nextStep ? `${NEXT_WORDS} ${CONNECT_URL}\n\n` : ""}If you didn't ask, ignore this email: nobody can sign in without it. Don't give this code or link to anyone, a person or an AI.\n`;
+  const lead = `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes.`;
+  const codeLine = "Or type this code on the page where you asked, in that same browser:";
+  const foot = "Didn't ask? Ignore this email. Don't give this code or link to anyone, a person or an AI.";
+  const text = `${lead}\n\n${link}\n\n${codeLine} ${code}\n\n${foot}\n`;
   const html = layout({
-    preheader: `Your link works once, for ${minutes} minutes, on the device that opens it.`,
+    preheader: `Your link works once, for ${minutes} minutes.`,
     label: signUp ? "Sign up" : "Sign in",
     title: signUp ? "Finish signing up" : "Your sign-in link",
     strip: true,
-    body: [esc(`Open this link on the device you want to sign in on. It works once, for ${minutes} minutes, and signs in whichever device opens it.`)],
+    body: [esc(lead)],
     button: { text: signUp ? "Finish signing up" : "Sign in to Counterparts", href: link },
-    aside: `${esc("If the button doesn't work, copy this link into your browser:")}<br>${rawLink(link)}`,
-    after: [esc("Or type this code on the page where you asked, in that same browser:"), exact(code), ...(nextStep ? [`${esc(NEXT_WORDS)} ${a(CONNECT_URL, CONNECT_URL)}`] : [])],
-    footer: [esc("If you didn't ask, ignore this email: nobody can sign in without it. Don't give this code or link to anyone, a person or an AI.")],
+    after: [esc(codeLine), exact(code)],
+    footer: [esc(foot)],
   });
   return { subject, text, html };
 }
@@ -217,7 +214,8 @@ function note(opts: { subject: string; preheader: string; label: string; body: r
   return { subject: opts.subject, text, html };
 }
 
-const SIGN = "The makers of Counterparts";
+/** Board #27 (Mike, 12-03): the welcome and the reminder are signed by him. The sender's name stays Counterparts. */
+export const SIGN = "Mike, Counterparts founder";
 
 /** The account page, from the server's own origin (`https://app.counterparts.ai` in production). */
 function accountOf(origin: string): string {
@@ -232,14 +230,13 @@ function accountOf(origin: string): string {
 export function welcomeMail(origin: string, unsubscribe: string): { subject: string; text: string; html: string } {
   return note({
     subject: "Welcome to Counterparts",
-    preheader: "Your account is ready. One thing left: connect it to the AI you use.",
+    preheader: "One thing left: connect it to the AI you use.",
     label: "Welcome to Counterparts",
     body: [
       ["Hi,"],
-      ["Thanks for signing up for Counterparts. Your account is ready. Your memory stays empty until you connect it to the AI you use, and that's the one thing left."],
-      ["Your account page asks which AI you use (claude.ai or ChatGPT) and walks you through it. It takes about five minutes, once:"],
+      ["Thanks for signing up for Counterparts. Your memory is ready; the one thing left is to connect it to the AI you use. Your account page walks you through it:"],
       [{ link: accountOf(origin) }],
-      ["Keep this email so you can find that page again. If anything gets stuck, just reply to this email."],
+      ["If anything gets stuck, just reply to this email."],
     ],
     sign: SIGN,
     unsubscribe,
@@ -250,15 +247,13 @@ export function welcomeMail(origin: string, unsubscribe: string): { subject: str
 export function nudgeMail(origin: string, unsubscribe: string): { subject: string; text: string; html: string } {
   return note({
     subject: "Your Counterparts memory is still empty",
-    preheader: "Connecting it takes about five minutes, once.",
+    preheader: "Nothing has connected to it yet.",
     label: "Your Counterparts memory is still empty",
     body: [
       ["Hi,"],
-      ["You signed up for Counterparts two days ago, and nothing has connected to it yet, so your AI has no memory to read."],
-      ["Connecting takes about five minutes, once, on claude.ai or ChatGPT. The steps for each are on your account page:"],
+      ["You signed up for Counterparts two days ago, and nothing has connected to it yet, so your AI has no memory to read. Your account page has the steps for claude.ai and ChatGPT:"],
       [{ link: accountOf(origin) }],
-      ["If you got stuck, just reply to this email and tell us where."],
-      ["This is the only reminder we'll send. If you'd rather delete your account, you can do that on the same page."],
+      ["Stuck? Just reply and tell me where. This is the only reminder I'll send."],
     ],
     sign: SIGN,
     unsubscribe,

@@ -8,3 +8,5 @@
 /* The hosted page's one line under the header: who sees it (app.js). */
 .host-note{margin:-6px 0 14px;color:var(--dim);font-size:13px}
 .host-note a{color:var(--cyan)}
+.host-welcome{margin:-4px 0 12px;padding:10px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);font-size:14px}
+.host-welcome a{color:var(--cyan);font-weight:600}

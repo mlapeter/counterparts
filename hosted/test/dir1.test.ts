@@ -320,7 +320,7 @@ describe("the operator's `reviewer` command (item 7)", () => {
     const made = run("reviewer@example.com", "--days", "30");
     assert.equal(made.status, 0, made.stderr);
     assert.match(made.stdout.trim(), /^cpr_[A-Za-z0-9_-]{43}$/);
-    assert.match(made.stderr, /sign in at \/login with that email and this code/);
+    assert.match(made.stderr, /sign in at \/login\?invite=1 with that email and this code/);
     assert.match(made.stderr, /expires \d{4}-\d{2}-\d{2}T/);
     const twice = run("reviewer@example.com");
     assert.equal(twice.status, 1);

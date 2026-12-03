@@ -31,11 +31,12 @@ import type { Accounts } from "./accounts.js";
 import { cimdFetch } from "./egress.js";
 import type { CimdFetch } from "./egress.js";
 import { QUOTA_CONTACT } from "./limits.js";
+import { foxHtml } from "./fox.js";
 import { OidcStore } from "./oauth-adapter.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
-import { RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
+import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
 
 export const SCOPE = "memory";
 export const ACCESS_TTL_S = 60 * 60;
@@ -388,11 +389,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       ctx.set("X-Frame-Options", "DENY");
       ctx.set("X-Content-Type-Options", "nosniff");
       ctx.type = "html";
-      ctx.body = pageHtml({
-        title: "Sign-in problem",
-        nonce,
-        body: `<h1>That sign-in didn't work</h1><p>${escapeHtml(out.error)}${out.error_description === undefined ? "" : `: ${escapeHtml(out.error_description)}`}</p><p>Start connecting again from the app.</p>`,
-      });
+      ctx.body = pageHtml({ title: "Sign-in problem", nonce, body: oauthErrorBody(nonce, out) });
     },
   } as unknown as Configuration;
 
@@ -871,3 +868,40 @@ export function createOAuth(opts: OAuthOptions): OAuth {
 }
 
 export { resourceMetadataUrl };
+
+/**
+ * THE OAUTH ERROR PAGE IN WORDS (WARM2, 16; Mike 12-03): what the library's error means for the person, first,
+ * and what to do; the code itself second, small, with a Copy button (for support). The codes are the ones this
+ * server's authorization endpoint can answer with a page (oidc-provider's `renderError`, when it can't send the
+ * error back to the app); anything else gets the general line. One button: the setup steps.
+ */
+export const OAUTH_ERROR_WORDS: Readonly<Record<string, string>> = {
+  invalid_client: "Your AI's connection to Counterparts is out of date. Remove Counterparts from your AI and add it again.",
+  unauthorized_client: "Your AI's connection to Counterparts is out of date. Remove Counterparts from your AI and add it again.",
+  invalid_client_metadata: "Your AI couldn't register with Counterparts. Remove Counterparts from your AI and add it again.",
+  invalid_redirect_uri: "Your AI's connection to Counterparts is set up for a different address. Remove Counterparts from your AI and add it again.",
+  invalid_request: "That sign-in was incomplete or has expired. Start connecting again from your AI.",
+  invalid_scope: "Your AI asked for something Counterparts doesn't offer. Remove Counterparts from your AI and add it again.",
+  invalid_target: "Your AI asked for something Counterparts doesn't offer. Remove Counterparts from your AI and add it again.",
+  unsupported_response_type: "Your AI asked for something Counterparts doesn't offer. Remove Counterparts from your AI and add it again.",
+  unsupported_response_mode: "Your AI asked for something Counterparts doesn't offer. Remove Counterparts from your AI and add it again.",
+  access_denied: "The connection was cancelled. Start connecting again from your AI whenever you like.",
+  login_required: "Your sign-in expired. Start connecting again from your AI.",
+  interaction_required: "Your sign-in expired. Start connecting again from your AI.",
+  consent_required: "Your sign-in expired. Start connecting again from your AI.",
+  server_error: "Something went wrong on our side. Try again in a minute, from your AI.",
+  temporarily_unavailable: "Something went wrong on our side. Try again in a minute, from your AI.",
+};
+export const OAUTH_ERROR_UNKNOWN_WORDS = `Connecting your AI didn't work. Start connecting again from your AI. If it keeps happening, copy the error below and send it to ${QUOTA_CONTACT}.`;
+
+export function oauthErrorBody(nonce: string, out: { error: string; error_description?: string }): string {
+  const words = Object.prototype.hasOwnProperty.call(OAUTH_ERROR_WORDS, out.error) ? OAUTH_ERROR_WORDS[out.error]! : OAUTH_ERROR_UNKNOWN_WORDS;
+  const code = `${out.error}${out.error_description === undefined ? "" : `: ${out.error_description}`}`;
+  return `${foxHtml(nonce)}
+<h1>That connection didn't work</h1>
+<p>${escapeHtml(words)}</p>
+<p><a class="cp-button" href="/account#setup">See the setup steps</a></p>
+<p class="cp-err">Error: <span id="cp-err">${escapeHtml(code)}</span></p>
+<button type="button" class="cp-copy" data-copy="cp-err">Copy the error</button>
+<script nonce="${nonce}">${COPY_SCRIPT}</script>`;
+}

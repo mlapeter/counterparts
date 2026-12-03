@@ -24,6 +24,7 @@ import { randomBytes } from "node:crypto";
 
 import type { Accounts } from "./accounts.js";
 import { unsubKey, unsubOpen, unsubSeal } from "./keys.js";
+import { foxHtml } from "./fox.js";
 import type { Route } from "./server.js";
 import { escapeHtml, page } from "./web.js";
 
@@ -96,12 +97,16 @@ export function unsubscribeRoute(opts: { accounts: Accounts; tokens: Unsubscribe
         return true;
       }
       const already = opts.accounts.emailOptedOut(who.email);
+      // WARM2 (13): the sidebar's sad fox, ears down, over the question.
+      const nonce = randomBytes(16).toString("base64");
       page(res, 200, {
         title: "Stop these emails",
         headers,
+        nonce,
         body: already
           ? `<h1>You're unsubscribed</h1>\n<p>We won't send you these emails again. Emails you ask for, like a sign-in link, still come.</p>`
-          : `<h1>Stop these emails?</h1>
+          : `${foxHtml(nonce, "sad")}
+<h1>Stop these emails?</h1>
 <p>You'll get no more emails about getting started with Counterparts. Emails you ask for, like a sign-in link, still come.</p>
 <form method="post" action="${escapeHtml(`${UNSUBSCRIBE_PATH}?t=${token ?? ""}`)}"><button type="submit">Stop these emails</button></form>`,
       });
