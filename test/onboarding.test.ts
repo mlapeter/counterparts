@@ -67,6 +67,11 @@ let proj: string;
 let scopesFile: string;
 const DAY1 = "2026-10-11";
 const DAY2 = "2026-10-12";
+/** The first offer's introduction, in the wake's line and in the script (ONB1: never in a repeat). */
+const WAKE_INTRO = "introduce yourself in one warm line";
+const SCRIPT_INTRO = "1. Introduce yourself in one warm line";
+/** The repeat's short question (ONB1, 2026-12-03). */
+const REPEAT_QUESTION = "Still up for getting to know each other?";
 /** The `origin` question since Q1 (2026-11-03), for everyone. */
 const INTO_LATELY = "What's something you've been into lately that has nothing to do with work — a show, a game, food, anything?";
 
@@ -614,25 +619,90 @@ describe("the wake's line: no double offer", () => {
     await server({ session: "s1" }).call("meet", {});
     for (const s of open.splice(0)) s.counterpart.close();
     const next = start("s2", DAY2);
-    expect(next).toContain("(last time they said later)");
+    // ONB1: the repeat is the short question, without the introduction.
+    expect(next).toContain(MEET_LINE_OPEN);
+    expect(next).toContain(REPEAT_QUESTION);
+    expect(next).not.toContain(WAKE_INTRO);
     withStore((s) => expect(meetState(s)).toBe("later"));
   });
 
-  test("an offer nobody answers is made on three days, then stops; the state stays, so the mod and a person asking still can", async () => {
+  test("an offer nobody answers is made on two days, then stops; the state stays, so the mod and a person asking still can", async () => {
     newInstallStore();
     expect(start("s1", "2026-10-11")).toContain(MEET_LINE_OPEN);
-    expect(start("s2", "2026-10-12")).toContain(MEET_LINE_OPEN);
-    // A meet read on the third day counts as that day's offer, not a fourth.
-    const third = localNoon("2026-10-13");
-    await server({ session: "s3", now: () => third }).call("meet", {});
+    // A meet read on the second day counts as that day's offer, not a third.
+    const second = localNoon("2026-10-12");
+    await server({ session: "s2", now: () => second }).call("meet", {});
     for (const x of open.splice(0)) x.counterpart.close();
-    expect(start("s3b", "2026-10-13")).not.toContain(MEET_LINE_OPEN);
-    expect(start("s4", "2026-10-14")).not.toContain(MEET_LINE_OPEN);
+    expect(start("s2b", "2026-10-12")).not.toContain(MEET_LINE_OPEN);
+    expect(start("s3", "2026-10-13")).not.toContain(MEET_LINE_OPEN);
     expect(start("s5", "2026-10-20")).not.toContain(MEET_LINE_OPEN);
     withStore((s) => expect(meetState(s)).toBe("later"));
     // A person who asks still gets the script.
     const script = await server({ session: "s6" }).call("meet", {});
     expect(String(script.structuredContent["script"])).toContain("THE FIRST MEETING");
+  });
+
+  test("ONB1: day 1 the offer with the intro, Later; day 2 once more, the short question and no intro, in the wake and the script; day 3 nothing", async () => {
+    newInstallStore();
+    const day = (d: string, session: string): McpServer => server({ session, now: () => localNoon(d) });
+    // Day 1: the first offer, the introduction in the wake and in the script.
+    const first = start("d1", "2026-10-11");
+    expect(first).toContain(MEET_LINE_OPEN);
+    expect(first).toContain(WAKE_INTRO);
+    const s1 = day("2026-10-11", "d1");
+    const script1 = String((await s1.call("meet", { session: "d1" })).structuredContent["script"]);
+    expect(script1).toContain(SCRIPT_INTRO);
+    expect(script1).not.toContain(REPEAT_QUESTION);
+    expect((await s1.call("meet", { session: "d1", step: "later" })).structuredContent).toMatchObject({ recorded: "later", meet: "later" });
+    for (const x of open.splice(0)) x.counterpart.close();
+    // Day 2: once more, the short question only.
+    const second = start("d2", "2026-10-12");
+    expect(second).toContain(MEET_LINE_OPEN);
+    expect(second).toContain(REPEAT_QUESTION);
+    expect(second).toContain("Now · Later · No thanks");
+    expect(second).not.toContain(WAKE_INTRO);
+    expect(second).not.toContain("Hi, I'm Claude");
+    // A second session that day: nothing.
+    expect(start("d2b", "2026-10-12")).not.toContain(MEET_LINE_OPEN);
+    const s2 = day("2026-10-12", "d2");
+    const script2 = String((await s2.call("meet", { session: "d2" })).structuredContent["script"]);
+    expect(script2).toContain("COUNTERPARTS: THE FIRST MEETING.");
+    expect(script2).not.toContain(SCRIPT_INTRO);
+    expect(script2).not.toContain("Hi, I'm Claude");
+    expect(script2).toContain(REPEAT_QUESTION);
+    expect(script2).toContain('No thanks → meet {step: "skipped"}');
+    // A second read the same day still asks no introduction.
+    expect(String((await s2.call("meet", { session: "d2" })).structuredContent["script"])).not.toContain(SCRIPT_INTRO);
+    expect((await s2.call("meet", { session: "d2", step: "later" })).structuredContent).toMatchObject({ recorded: "later", meet: "later" });
+    for (const x of open.splice(0)) x.counterpart.close();
+    // Day 3 and on: never again unless they ask.
+    expect(start("d3", "2026-10-13")).not.toContain(MEET_LINE_OPEN);
+    expect(start("d4", "2026-10-14")).not.toContain(MEET_LINE_OPEN);
+    withStore((s) => expect(meetState(s)).toBe("later"));
+    // A person who asks (the sidebar's row, /counterparts:meet) still gets the script, without the intro.
+    const asked = String((await day("2026-10-20", "d9").call("meet", { session: "d9" })).structuredContent["script"]);
+    expect(asked).toContain("If they asked to meet themselves");
+    expect(asked).not.toContain(SCRIPT_INTRO);
+  });
+
+  test("ONB1: No thanks on the repeat is never asked again; an offer nobody saw (no meet call) keeps the intro on day 2", async () => {
+    newInstallStore();
+    start("n1", "2026-10-11");
+    await server({ session: "n1", now: () => localNoon("2026-10-11") }).call("meet", { session: "n1" });
+    for (const x of open.splice(0)) x.counterpart.close();
+    expect(start("n2", "2026-10-12")).toContain(REPEAT_QUESTION);
+    await server({ session: "n2", now: () => localNoon("2026-10-12") }).call("meet", { session: "n2", step: "skipped" });
+    for (const x of open.splice(0)) x.counterpart.close();
+    withStore((s) => expect(meetState(s)).toBe("skipped"));
+    expect(start("n3", "2026-10-13")).not.toContain(MEET_LINE_OPEN);
+    // Another store: the wake's offer, and Claude never called meet. Not a repeat.
+    rmSync(storeDir, { recursive: true, force: true });
+    newInstallStore();
+    expect(start("m1", "2026-10-11")).toContain(WAKE_INTRO);
+    const day2 = start("m2", "2026-10-12");
+    expect(day2).toContain(WAKE_INTRO);
+    expect(day2).not.toContain(REPEAT_QUESTION);
+    expect(start("m3", "2026-10-13")).not.toContain(MEET_LINE_OPEN);
   });
 
   test("not for an upgraded store, a skipped or finished meeting, the nightly run, or a session nobody watches", () => {
@@ -732,7 +802,7 @@ describe("the wake's machine marker", () => {
     try {
       const out = a.sessionStart({ sessionId: "s2", scope: proj, at: DAY2 });
       expect(out.injection ?? "").toMatch(/^<!-- counterparts:(?:wake|session) meet=later /m);
-      expect(out.ask ?? "").toContain("(last time they said later)");
+      expect(out.ask ?? "").toContain(REPEAT_QUESTION);
     } finally {
       a.counterpart.close();
     }

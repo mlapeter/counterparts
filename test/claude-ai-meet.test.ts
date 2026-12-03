@@ -45,8 +45,8 @@ afterEach(async () => {
 });
 
 let nextId = 1;
-async function door(): Promise<string> {
-  const s = openServer({ dir, host: CLAUDE_AI_HOST, env: {}, lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null });
+async function door(now?: () => number): Promise<string> {
+  const s = openServer({ dir, host: CLAUDE_AI_HOST, env: {}, lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null, ...(now === undefined ? {} : { now }) });
   closers.push(() => s.counterpart.close());
   const http = await serveHttp({ server: s });
   closers.push(() => http.close());
@@ -103,6 +103,48 @@ describe("a cold first chat on claude.ai meets", () => {
     const again = await call(url, "wake", {});
     expect(again.text).not.toContain(MEET_LINE_OPEN);
     expect(again.text).toContain("meet=done");
+  });
+
+  test("ONB1: Later on day 1; day 2 asks once more, the short question with no intro, in the wake and the script; day 3 nothing", async () => {
+    const c = Counterpart.open({ dir });
+    beginNewInstall(c.store, { dreaming: false });
+    c.close();
+    const noon = (d: string): (() => number) => {
+      const [y, m, dd] = d.split("-").map(Number) as [number, number, number];
+      const t = new Date(y, m - 1, dd, 12).getTime();
+      return () => t;
+    };
+    const close = async (): Promise<void> => {
+      for (const x of closers.splice(0).reverse()) await x();
+    };
+
+    let url = await door(noon("2026-10-11"));
+    const w1 = await call(url, "wake", {});
+    const s1 = String(w1.structured["session"]);
+    expect(w1.text).toContain(MEET_LINE_OPEN);
+    expect(w1.text).toContain("introduce yourself in one warm line");
+    expect((await call(url, "meet", { session: s1 })).text).toContain("Hi, I'm Claude, with Counterparts now");
+    expect((await call(url, "meet", { session: s1, step: "later" })).structured).toMatchObject({ recorded: "later", meet: "later" });
+    await close();
+
+    url = await door(noon("2026-10-12"));
+    const w2 = await call(url, "wake", {});
+    const s2 = String(w2.structured["session"]);
+    expect(w2.text).toContain(MEET_LINE_OPEN);
+    expect(w2.text).toContain("Still up for getting to know each other?");
+    expect(w2.text).not.toContain("introduce yourself in one warm line");
+    expect(w2.text).not.toContain("Hi, I'm Claude");
+    const script = (await call(url, "meet", { session: s2 })).text;
+    expect(script).not.toContain("Hi, I'm Claude");
+    expect(script).not.toContain("Introduce yourself");
+    expect(script).toContain("Still up for getting to know each other?");
+    expect((await call(url, "meet", { session: s2, step: "later" })).structured).toMatchObject({ recorded: "later", meet: "later" });
+    await close();
+
+    url = await door(noon("2026-10-13"));
+    const w3 = await call(url, "wake", {});
+    expect(w3.text).not.toContain(MEET_LINE_OPEN);
+    expect(w3.text).toContain("meet=later");
   });
 
   test("H1/H1b: the misread `started` right after Now is no error (no red Failed card): nothing stored, plainly; the meeting goes on through `origin`", async () => {

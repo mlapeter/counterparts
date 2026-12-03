@@ -119,6 +119,7 @@ import {
   meetingInstructions,
   noteActive,
   noteOffered,
+  repeatOffer,
   onboardingView,
   recordAnswer,
   recordState,
@@ -1667,6 +1668,13 @@ export class McpServer {
     }
     if (step === undefined) {
       let state = meetState(store);
+      // A REPEAT OFFER (ONB1): read before this read marks today's offer.
+      let repeat = false;
+      try {
+        repeat = repeatOffer(store, on);
+      } catch {
+        /* the first offer's words */
+      }
       if (!this.observer) {
         try {
           state = noteOffered(store, { on, session, state: true });
@@ -1684,6 +1692,7 @@ export class McpServer {
         plugin: this.install === "plugin" && !this.desktop,
         web: this.host === CLAUDE_AI_HOST,
         state,
+        repeat,
       });
       this.emit("mcp.meet.read", undefined, { state });
       return { content: [{ type: "text", text: script }], structuredContent: { ...onboardingView(store), name, script } };

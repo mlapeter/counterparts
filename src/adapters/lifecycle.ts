@@ -67,7 +67,7 @@ import type {
 } from "../core/remember/index.js";
 import { calendarDate } from "../core/self/index.js";
 import { ONE_TAG, markerFields, storeMarker } from "./store-id.js";
-import { ahaDue, ahaLine, markAha, meetPending, meetState, noteOffered, offerDue, offerLine, onboardingMarker, settleOffer } from "../core/onboarding.js";
+import { ahaDue, ahaLine, markAha, meetPending, meetState, noteOffered, offerDue, offerLine, onboardingMarker, repeatOffer, settleOffer } from "../core/onboarding.js";
 import { localClock, localDate, readableDate } from "../core/time.js";
 import { PLAIN_CROSS_LOOKBACK_DAYS } from "../core/prospective/index.js";
 import { crossingWindow, readPresence } from "./presence.js";
@@ -847,7 +847,7 @@ export class Lifecycle implements HostLifecycle {
       if (offer.due) {
         return {
           kind: "offer",
-          text: offerLine(offer.state, { web: this.host === CLAUDE_AI_HOST }),
+          text: offerLine(offer.state, { web: this.host === CLAUDE_AI_HOST, repeat: repeatOffer(store, on) }),
           commit: () => {
             noteOffered(store, { on, session: input.sessionId, state: false });
             this.emit("adapter.meet.offered", { state: offer.state });
