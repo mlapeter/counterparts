@@ -139,14 +139,15 @@ export function newestWritten(src: DashboardSource, n = NEWEST_LINES, written: W
   return out;
 }
 
-/** A newer memory holds over this one (a settled pair, `changed` or a merge), and that newer one is still live:
- *  not archived and not on a hold (HD1). Else this one is the thread's current version again. */
+/** A newer memory holds over this one (a settled pair, `changed` or a merge), and that newer one is still a memory
+ *  this list would show: live, not on a hold (HD1), written prose (`isWritten`). Else this one is the thread's
+ *  current version again, and is listed. */
 function heldOver(src: DashboardSource, id: string, denied: ReadonlySet<string>): boolean {
   const pairs = src.store.contradictionsOf([id]).get(id) ?? [];
   return pairs.some((p) => {
     if (p.state !== "settled" || p.over !== id || p.holds === null || p.holds === id) return false;
     const holder = src.store.row(p.holds);
-    return holder !== undefined && holder.archived !== 1 && !denied.has(p.holds);
+    return holder !== undefined && holder.archived !== 1 && isWritten(holder, p.holds, denied);
   });
 }
 
