@@ -328,11 +328,11 @@ export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again 
  * scanner, a preview) makes nothing; the press does, so the account is made by a person, once.
  */
 /**
- * THE SAME-BROWSER PRESS (WARM2): the link page's own form (#cp-go) submitted on load, its button hidden meanwhile and
+ * THE SAME-BROWSER PRESS (WARM2): the link page's own form (its one form) submitted on load, its button hidden meanwhile and
  * shown again after 4 seconds if the page is still here. Served only when the link's browser is this one
  * (`peekLink().sameBrowser`) and nobody else is signed in here.
  */
-export const AUTO_CONTINUE_SCRIPT = `(function(){var f=document.getElementById("cp-go");if(!f)return;var b=f.querySelector("button");if(b){b.hidden=true;setTimeout(function(){b.hidden=false},4000)}f.submit()})()`;
+export const AUTO_CONTINUE_SCRIPT = `(function(){var f=document.querySelector('form[action="/login/link"]');if(!f)return;var b=f.querySelector("button");if(b){b.hidden=true;setTimeout(function(){b.hidden=false},4000)}f.submit()})()`;
 export const ONE_MORE_CLICK_WORDS = "Opening the link doesn't make your account; pressing this button does, so an email scanner that opens links can't sign you up.";
 
 /*
@@ -800,7 +800,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       // can't be pressed twice, and shows it again if the page is still here a few seconds later (a slow network,
       // or Back). With no script the button stays, and is the way.
       const auto = seen.sameBrowser && switching === "";
-      const form = `<form method="post" action="/login/link"${auto ? ' id="cp-go"' : ""}>
+      const form = `<form method="post" action="/login/link">
 <input type="hidden" name="csrf" value="${escapeHtml(csrf.token(browser))}">
 <input type="hidden" name="token" value="${escapeHtml(token)}">
 <input type="hidden" name="next" value="${escapeHtml(next)}">

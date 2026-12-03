@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { Accounts, INVITE_TTL_MS, normalizeEmail, validTimeZone } from "../src/accounts.js";
 import { createApp } from "../src/app.js";
 import { memoryMailer, resendMailer, RESEND_ENDPOINT } from "../src/egress.js";
-import { ONE_MORE_CLICK_WORDS, SETUP_INSTRUCTIONS, accountPages } from "../src/pages.js";
+import { AUTO_CONTINUE_SCRIPT, SETUP_INSTRUCTIONS, accountPages } from "../src/pages.js";
 import { createHostedServer } from "../src/server.js";
 import { Tenants } from "../src/tenants.js";
 import { escapeHtml, safeNext } from "../src/web.js";
@@ -132,7 +132,7 @@ describe("signing up and signing in", () => {
     }
   });
 
-  test("an unknown address without an invite gets the same page as a known one, and no email", async () => {
+  test("an unknown address without an invite gets the same page as a known one, and (WARM2: sign-up never closes) its email", async () => {
     const r = await rig();
     const { code } = r.accounts.createInvite();
     const first = new Browser(r.base);
@@ -142,8 +142,8 @@ describe("signing up and signing in", () => {
     const unknown = await askLink(r, new Browser(r.base), "stranger@example.com");
     const badInvite = await askLink(r, new Browser(r.base), "stranger2@example.com", "cpi_not-a-real-code-at-all-000000");
     assert.ok(known.link !== null);
-    assert.equal(unknown.link, null);
-    assert.equal(badInvite.link, null);
+    assert.ok(unknown.link !== null);
+    assert.ok(badInvite.link !== null);
     assert.equal(unknown.res.status, known.res.status);
     // The nonce, and the code box's own browser token and the address it was typed as (PR B), differ by request alone.
     const unNonced = (h: string): string => h.replace(/nonce="[^"]+"/g, "nonce").replace(/name="(csrf|email)" value="[^"]*"/g, 'name="$1"');
@@ -165,9 +165,10 @@ describe("signing up and signing in", () => {
       const mine = await me.go(a.link!);
       assert.equal(mine.status, 200);
       const html = await mine.text();
-      // WARM1 (the warm walk, finding 2): a new person is finishing a sign-up, so the page says so.
-      assert.match(html, /<h1>One more click<\/h1>/);
-      assert.ok(html.includes(`<p>${escapeHtml(ONE_MORE_CLICK_WORDS)}</p>`), "one line on why the click");
+      // WARM2: in the asking browser the page goes on by itself (its own form, posted by its nonce'd script);
+      // the button stays in the form for no script. Opening it still spends nothing (checked below).
+      assert.match(html, /<h1>Finishing your sign-up&hellip;<\/h1>/);
+      assert.ok(html.includes(AUTO_CONTINUE_SCRIPT), "the same-browser press");
       assert.match(html, /<button type="submit">Finish signing up<\/button>/);
       assert.doesNotMatch(html, />Sign in</);
       assert.doesNotMatch(html, /\*\*\*@/, "the asking browser isn't shown an address");
@@ -189,7 +190,7 @@ describe("signing up and signing in", () => {
     const returning = new Browser(r.base);
     const back = await askLink(r, returning, "a@example.com");
     const again = await (await returning.go(back.link!)).text();
-    assert.match(again, /<h1>Sign in<\/h1>/);
+    assert.match(again, /<h1>Signing you in&hellip;<\/h1>/);
     assert.match(again, /<button type="submit">Sign in<\/button>/);
     assert.doesNotMatch(again, /One more click|Finish signing up/);
   });
@@ -257,7 +258,7 @@ describe("signing up and signing in", () => {
     const pressed = await pressLink(phone, a.link!);
     assert.equal(pressed.headers.get("location"), "/account?from=elsewhere");
     const page = await (await phone.go(pressed.headers.get("location")!)).text();
-    assert.match(page, /Signed in here\. To finish connecting Claude, go back to the browser where you started\./);
+    assert.match(page, /Signed in here\. To finish connecting, go back to the browser where you started\./);
     assert.doesNotMatch(await (await phone.go("/account")).text(), /go back to the browser where you started/);
   });
 
@@ -301,14 +302,14 @@ describe("signing up and signing in", () => {
     const { code } = r.accounts.createInvite();
     const a = await askLink(r, new Browser(r.base), "words@example.com", code);
     const text = r.mail.sent.at(-1)!.text;
-    assert.match(text, /Open this link on the device you want to sign in on\. It works once, for 15 minutes, and signs in whichever device opens it/);
+    assert.match(text, /Open this link on the device you want to sign in on\. It works once, for 15 minutes\./);
     assert.match(text, /Don't give this code or link to anyone, a person or an AI\./);
     assert.doesNotMatch(text, /Open this link in the same browser/);
     assert.match(a.body, /It works once, for 15 minutes, and signs in whichever device opens it\./);
     assert.doesNotMatch(a.body, /once, in this browser/);
   });
 
-  test("a new account leads with the one thing left (SU2), then the setup steps (leak 4): the address and the instructions to copy; the beta note at the foot", async () => {
+  test("a new account lands on the setup wizard (SU2, WARM2 3a): a choice of AI, each AI's steps in order, the address and the instructions to copy; the account in a fold at the foot", async () => {
     const r = await rig();
     const { code } = r.accounts.createInvite();
     const me = new Browser(r.base);
@@ -320,25 +321,50 @@ describe("signing up and signing in", () => {
       assert.ok(i >= 0, `the page has ${s}`);
       return i;
     };
-    // The lead, the steps in order, the quiet dashboard link, then the settings, and the beta note at the foot (SU2, 12-02).
-    const order = [at("<h1>One thing left: connect Counterparts to your AI</h1>"), at('<h2 id="setup">Setting it up in claude.ai</h2>'), at("<h3>1. Make your account: done</h3>"), at("<h3>2. Add the connector</h3>"), at("<strong>Always allow</strong>"), at("<h3>4. Tell Claude to use it</h3>"), at("<h3>5. Say hi</h3>"), at('<h2 id="chatgpt">Setting it up in ChatGPT</h2>'), at('<a href="/dashboard/">your dashboard</a>'), at("<h2>Connected AIs</h2>"), at('<h2 id="privacy">What we keep, and your choices</h2>'), at("Hosted Counterparts is a free beta."), at("<h2>Your day</h2>")];
+    // One heading, one line, the choice, claude.ai's four steps, ChatGPT's two, then the fold with the settings and the note.
+    const order = [
+      at("<h1>Connect your AI</h1>"),
+      at("<p>Your memory is ready. Which AI do you use?</p>"),
+      at('<nav class="cp-tabs"'),
+      at('<section class="cp-wiz" id="setup">'),
+      at('<span class="cp-num">1</span> Add the connector</h3>'),
+      at('<span class="cp-num">2</span> Let Claude use it without asking</h3>'),
+      at('<span class="cp-num">3</span> Tell Claude to use it</h3>'),
+      at('<span class="cp-num">4</span> Say hi</h3>'),
+      at('<a class="cp-button" href="https://claude.ai/new">Open Claude and say hi</a>'),
+      at('<section class="cp-wiz" id="chatgpt">'),
+      at('<a class="cp-button" href="https://chatgpt.com/">Open ChatGPT and say hi</a>'),
+      at('<details id="your-account"><summary>Your account</summary>'),
+      at("Signed in as <strong>new@example.com</strong>"),
+      at("<h2>Your day</h2>"),
+      at('<h2 id="privacy">What we keep, and your choices</h2>'),
+      at("Hosted Counterparts is a free beta."),
+    ];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
-    assert.ok(html.includes('<pre class="cp-paste" id="cp-mcp">http://127.0.0.1/mcp</pre>'));
-    // The site's SITE1 wording (12-02), in the second copy too.
-    assert.ok(html.includes('open <a href="https://claude.ai/plugins">claude.ai/plugins</a> (or <strong>Settings &gt; Plugins &gt; Browse plugins</strong>)'));
-    assert.ok(html.includes("set every tool to <strong>Always allow</strong> except <strong>Delete a memory</strong>, which stays on <strong>Needs approval</strong>."));
-    assert.ok(html.includes("In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>, whole"));
-    assert.ok(html.includes("usually won&rsquo;t read its memory.") && html.includes("never read this one."));
-    // The instruction block, exactly the site's (escaped once), with its own Copy button.
-    assert.ok(html.includes(`<pre class="cp-paste" id="cp-instructions">${SETUP_INSTRUCTIONS.replace(/'/g, "&#39;")}</pre>`));
+    assert.equal(html.match(/<h1>/g)?.length, 1, "one heading");
+    // Drops: the filler and the repeats.
+    assert.doesNotMatch(html, /About five minutes|One thing left|Make your account: done|<h2>Connected AIs<\/h2>/);
+    // The address with its Copy button on it; the instructions in a short scroll box, the site's words exactly (escaped once).
+    assert.ok(html.includes('<div class="cp-box"><pre class="cp-paste" id="cp-mcp">http://127.0.0.1/mcp</pre>'));
+    assert.ok(html.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions" tabindex="0" aria-label="instructions for Claude">${SETUP_INSTRUCTIONS.replace(/'/g, "&#39;")}</pre>`));
     assert.equal(html.match(/<button type="button" class="cp-copy" data-copy="cp-(mcp|instructions|mcp-chatgpt)">/g)?.length, 3);
-    // The copy script runs under the page's nonce; the CSP is unchanged otherwise.
+    // The facts, each step's one or two lines; the reasons and edge cases in a fold beside it.
+    assert.ok(html.includes('Open <a href="https://claude.ai/plugins">claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>.'));
+    assert.ok(html.includes("set every tool to <strong>Always allow</strong>, except <strong>Delete a memory</strong>."));
+    assert.ok(html.includes("In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:"));
+    assert.ok(html.includes("usually won&rsquo;t read its memory.") && html.includes("never read this one."));
+    assert.ok(at('<details class="cp-why"><summary>Why?</summary><p class="muted">It&rsquo;s written in your voice on purpose') > at("cp-instructions"));
+    assert.ok(html.includes("<strong>Customize &gt; Connectors</strong>"), "the older menu, in Details");
+    // "Done, next" between steps; the last step's button instead.
+    assert.equal(html.match(/<button type="button" class="cp-next">Done, next<\/button>/g)?.length, 4);
+    // The scripts run under the page's nonce; the CSP is unchanged otherwise.
     const nonce = /script-src 'nonce-([^']+)'/.exec(res.headers.get("content-security-policy") ?? "")![1]!;
     assert.ok(html.includes(`<script nonce="${nonce}">`));
     assert.doesNotMatch(html, /\son[a-z]+=/i, "no inline handlers");
+    assert.doesNotMatch(html, /\sstyle=/i, "no style attributes (the CSP's style-src is the nonce)");
   });
 
-  test("an invite used up: the second sign-up through it is refused even if both links were asked for first", async () => {
+  test("an invite used up: the second sign-up through it still signs up (WARM2: sign-up never closes), as a spot", async () => {
     const r = await rig();
     const { code } = r.accounts.createInvite({ maxUses: 1 });
     const one = new Browser(r.base);
@@ -346,8 +372,10 @@ describe("signing up and signing in", () => {
     const l1 = await askLink(r, one, "one@example.com", code);
     const l2 = await askLink(r, two, "two@example.com", code);
     assert.equal((await pressLink(one, l1.link!)).status, 303);
-    assert.equal((await pressLink(two, l2.link!)).status, 400);
-    assert.equal((await two.go("/account")).status, 303); // not signed in: back to login
+    assert.equal((await pressLink(two, l2.link!)).status, 303);
+    assert.equal((await two.go("/account")).status, 200);
+    const signups = r.accounts.auditOf(r.accounts.sessionPerson(two.jar.get("cp_session")!)!).filter((x) => x.action === "signup");
+    assert.deepEqual(signups.map((x) => x.detail), ["spot"]);
   });
 
   test("G1 L4: an invite expires 7 days after it is made unless told otherwise; a code from before the default stays valid", async () => {
@@ -367,16 +395,22 @@ describe("signing up and signing in", () => {
     // A minute inside the week: the default code still signs up.
     r.setNow(start + INVITE_TTL_MS - 60_000);
     assert.ok((await askLink(r, new Browser(r.base), "inside@example.com", week.code)).link !== null);
-    // A minute past it: refused, the same page as no invite, and no email.
+    // A minute past it: no longer a code, so the ask is a code-less one (WARM2: that still signs up, as a spot).
     r.setNow(start + INVITE_TTL_MS + 60_000);
-    const late = await askLink(r, new Browser(r.base), "late@example.com", week.code);
-    assert.equal(late.link, null);
+    const lateBrowser = new Browser(r.base);
+    const late = await askLink(r, lateBrowser, "late@example.com", week.code);
     assert.equal(late.res.status, 200);
+    assert.equal((await pressLink(lateBrowser, late.link!)).status, 303);
+    assert.deepEqual(r.accounts.auditOf(r.accounts.sessionPerson(lateBrowser.jar.get("cp_session")!)!).filter((x) => x.action === "signup").map((x) => x.detail), ["spot"]);
     assert.ok((await askLink(r, new Browser(r.base), "month@example.com", month.code)).link !== null);
-    // Ninety days on: the month's code is gone, the code from before the default still works.
+    // Ninety days on: the month's code is gone (a spot), the code from before the default still works (the invite).
     r.setNow(start + 90 * 86_400_000);
-    assert.equal((await askLink(r, new Browser(r.base), "month2@example.com", month.code)).link, null);
-    assert.ok((await askLink(r, new Browser(r.base), "old@example.com", old.code)).link !== null);
+    const m2 = new Browser(r.base);
+    await pressLink(m2, (await askLink(r, m2, "month2@example.com", month.code)).link!);
+    assert.deepEqual(r.accounts.auditOf(r.accounts.sessionPerson(m2.jar.get("cp_session")!)!).filter((x) => x.action === "signup").map((x) => x.detail), ["spot"]);
+    const o2 = new Browser(r.base);
+    await pressLink(o2, (await askLink(r, o2, "old@example.com", old.code)).link!);
+    assert.deepEqual(r.accounts.auditOf(r.accounts.sessionPerson(o2.jar.get("cp_session")!)!).filter((x) => x.action === "signup").map((x) => x.detail), [old.id]);
   });
 
   test("forms: no CSRF token, a foreign Origin, or the wrong content type are refused", async () => {
@@ -501,6 +535,8 @@ describe("signing up and signing in", () => {
       }
     };
     const before = count();
+    // A refusal needs the email cap since WARM2 (no spots refuse): the member's ask takes the hour's last.
+    r.accounts.setEmailsPerHour(r.accounts.emailCap().thisHour + 1);
     assert.equal((await askLink(r, new Browser(r.base), "member@example.com")).link !== null, true);
     assert.equal(count(), before + 1);
     assert.equal((await askLink(r, new Browser(r.base), "outsider@example.com")).link, null);
@@ -703,10 +739,10 @@ describe("G4: the beta note, and the bare address", () => {
     assert.equal(visible(html).split(NOTE).length, 2, "once");
     assert.match(html, /<a href="https:\/\/github\.com\/mlapeter\/counterparts\/issues">https:\/\/github\.com\/mlapeter\/counterparts\/issues<\/a>/);
     assert.match(html, /<a href="mailto:support@counterparts\.ai">support@counterparts\.ai<\/a>/);
-    // Under its own heading (11-25), after the dashboard link; on a new account's page (nothing connected), above the
-    // closed "Your account" fold that holds the time zone, download and delete (SU3), so it is never folded.
+    // Under its own heading (11-25); on a new account's page (nothing connected, the setup wizard) it is the last thing
+    // in the closed "Your account" fold, after the settings (WARM2, Mike 12-03: the page shows the steps and little else).
     const head = html.indexOf('<h2 id="privacy">What we keep, and your choices</h2>');
-    assert.ok(html.indexOf('href="/dashboard/"') < head && head < html.indexOf('<details id="your-account">') && html.indexOf('<details id="your-account">') < html.indexOf("<h2>Your day</h2>"));
+    assert.ok(html.indexOf('<details id="your-account">') < html.indexOf("<h2>Your day</h2>") && html.indexOf("<h2>Your day</h2>") < head && head < html.indexOf("</details>", head));
     assert.ok(head < html.indexOf("Hosted Counterparts is a free beta."));
   });
 
@@ -742,11 +778,11 @@ describe("PR B: the 6-digit code, only in the browser that asked", () => {
     assert.match(asked.body, /<form method="post" action="\/login\/code">/);
     assert.match(asked.body, /autocomplete="one-time-code"/);
     // One recommendation leads (11-25): the link, then the code as the fallback; the code's limits stay said.
-    const lead = asked.body.indexOf("Click the link in the email. If it opens somewhere else, or you&#39;d rather not, type the 6-digit code here.");
-    // Just under the heading: the first paragraph after the h1, ahead of the sent words and the code form.
+    const lead = asked.body.indexOf("Click the link in the email we sent you, or type its 6-digit code here.");
+    // Just under the heading: the first paragraph after the h1, ahead of the code form and the sent words (in Details).
     const afterH1 = asked.body.slice(asked.body.indexOf("<h1>Check your email</h1>"));
-    assert.equal(afterH1.indexOf("<p>"), afterH1.indexOf("<p>Click the link in the email."));
-    assert.ok(lead >= 0 && lead < asked.body.indexOf("a link is on its way") && lead < asked.body.indexOf('<form method="post" action="/login/code">'));
+    assert.equal(afterH1.indexOf("<p>"), afterH1.indexOf("<p>Click the link in the email we sent you"));
+    assert.ok(lead >= 0 && lead < asked.body.indexOf('<form method="post" action="/login/code">') && asked.body.indexOf('<form method="post" action="/login/code">') < asked.body.indexOf("a link is on its way"));
     assert.match(asked.body, /The code works only here, in this browser\. The link works on any device\./);
     assert.match(asked.body, /It works once, for 15 minutes/);
     const code = codeOf(r);
@@ -893,7 +929,7 @@ describe("PR B: the 6-digit code, only in the browser that asked", () => {
 
   test("no enumeration: a member's and a stranger's code box answer a wrong code alike, and each try costs the same write", async () => {
     const r = await rig();
-    // Spots are 0 here (never set): a stranger without an invite gets no email, only the same page.
+    // The stranger is refused by the email cap (WARM2: spots refuse nobody): no email, only the same page.
     const { code: invite } = r.accounts.createInvite();
     const first = new Browser(r.base);
     await pressLink(first, (await askLink(r, first, "member2@example.com", invite)).link!);
@@ -901,6 +937,7 @@ describe("PR B: the 6-digit code, only in the browser that asked", () => {
     const known = await askLink(r, knownBrowser, "member2@example.com");
     const memberCode = codeOf(r);
     const sent = r.mail.sent.length;
+    r.accounts.setEmailsPerHour(r.accounts.emailCap().thisHour);
     const unknownBrowser = new Browser(r.base);
     const unknown = await askLink(r, unknownBrowser, "nobody@example.com");
     assert.equal(r.mail.sent.length, sent, "the stranger was sent nothing");
