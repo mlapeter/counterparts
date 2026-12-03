@@ -154,6 +154,10 @@ CREATE TABLE IF NOT EXISTS reviewer_codes (
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS mail_opt_outs (
+  email_hash TEXT PRIMARY KEY,
+  at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit (
   at INTEGER NOT NULL,
   person_id TEXT,
@@ -537,6 +541,11 @@ export class Accounts {
    * goes at most once; a failed send is audited by the caller and not tried again.
    */
   claimWelcome(personId: string): boolean {
+    // EM2: an address that stopped our emails (before a delete and a sign-up again, say) gets neither, settled now.
+    if (this.mailOptedOut(personId)) {
+      this.skipNudge(personId);
+      return false;
+    }
     this.db.run("UPDATE people SET onboard_mail = 'welcomed' WHERE id = ? AND onboard_mail = 'new' AND state = 'active'", personId);
     if ((this.db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0) !== 1) return false;
     this.audit(personId, null, "mail.welcome", null);
@@ -555,7 +564,8 @@ export class Accounts {
         this.now() - NUDGE_AFTER_MS,
         this.now() - NUDGE_UNTIL_MS,
       )
-      .map((r) => r.id);
+      .map((r) => r.id)
+      .filter((id) => !this.mailOptedOut(id));
   }
 
   /**
@@ -564,6 +574,7 @@ export class Accounts {
    */
   claimNudge(personId: string): boolean {
     return this.db.transaction((): boolean => {
+      if (this.mailOptedOut(personId)) return false;
       this.db.run(
         "UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND created_at <= ? AND created_at > ?",
         personId,
@@ -585,6 +596,37 @@ export class Accounts {
   /** An AI connected (the first grant: `oauth.ts`'s Allow), or found connected by the sweep: no nudge, ever (not audited; nothing was sent). */
   skipNudge(personId: string): void {
     this.db.run("UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed')", personId);
+  }
+
+  /**
+   * EM2: "stop these emails", for an ADDRESS (`unsubscribe.ts`'s POST, and `main.ts unsubscribe <email>`). Its
+   * sha256 (lowercased, unpeppered: this file holds no server secret, and the operator's command must work without
+   * one) goes in `mail_opt_outs`, which a delete does NOT clear: an address that said stop stays stopped through a
+   * delete and a sign-up again (the review of #912). Every account with that address (and `personId`, the token's,
+   * if still there) has its nudge settled unsent. Audited `mail.unsubscribed` only when the address is new to the
+   * list (a second press, or a provider's retried one-click POST, changes nothing). Returns whether it was new.
+   */
+  unsubscribe(email: string, personId?: string): boolean {
+    const address = email.trim().toLowerCase();
+    return this.db.transaction((): boolean => {
+      this.db.run("INSERT OR IGNORE INTO mail_opt_outs (email_hash, at) VALUES (?, ?)", sha256(address), this.now());
+      const added = (this.db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0) === 1;
+      const holder = this.personByIdentity("email", address);
+      const people = [...new Set([holder, personId ?? null].filter((x): x is string => x !== null))].filter((id) => this.person(id)?.state !== "deleted");
+      for (const id of people) this.skipNudge(id);
+      if (added) this.audit(people[0] ?? null, null, "mail.unsubscribed", null);
+      return added;
+    });
+  }
+
+  /** EM2: did this address stop our emails? */
+  emailOptedOut(email: string): boolean {
+    return this.db.get("SELECT 1 AS one FROM mail_opt_outs WHERE email_hash = ?", sha256(email.trim().toLowerCase())) !== undefined;
+  }
+
+  /** EM2: did any address of this person stop our emails? Every email they didn't ask for checks it first (a sign-in link doesn't). */
+  mailOptedOut(personId: string): boolean {
+    return this.db.all<{ value: string }>("SELECT value FROM identities WHERE person_id = ? AND kind = 'email'", personId).some((r) => this.emailOptedOut(r.value));
   }
 
   /** Nudges claimed in this clock hour (their audit rows), for the hourly email cap. */

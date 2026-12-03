@@ -51,6 +51,7 @@ import type { Readiness } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
 import { onboarding } from "./onboarding.js";
+import { UnsubscribeTokens, unsubscribeRoute } from "./unsubscribe.js";
 import type { KeyWrapper, RecoverySealer } from "./keys.js";
 import type { SharedEmbedder, TenantsOptions } from "./tenants.js";
 import type { Spawner } from "../../src/adapters/spawn.js";
@@ -299,6 +300,11 @@ export function createApp(opts: AppOptions): App {
   if (!isAbsolute(opts.dataRoot)) throw new Error("the hosted data root must be an absolute path");
   const refused = livePathRefusal(opts.dataRoot, "the hosted data root");
   if (refused !== null) throw new Error(refused);
+  // EM2: onboarding mail needs a cookie key, before anything opens: its stop-these-emails links are sealed under the
+  // COOKIE_KEYS, and a per-process key would end every link it sent at the next restart (`main.ts` turns it off then).
+  if (opts.onboardingMail === true && (opts.cookieKeys === undefined || opts.cookieKeys.length === 0)) {
+    throw new Error("onboarding mail needs COOKIE_KEYS (cookieKeys): its stop-these-emails links are sealed under them");
+  }
   // Before anything opens: a host database path that escapes its tenant's dir, or is hosted's own, is refused here.
   const tenantDatabases = tenantDatabasePaths(opts.backup?.tenantDatabases);
   // And a server database path that escapes the data root, or is in hosted's own part of it.
@@ -368,6 +374,9 @@ export function createApp(opts: AppOptions): App {
   // Allow page needs the signed-in person), and pages need the delete that
   // needs OAuth and the tenants. Bound late, through these holders.
   let oauth: OAuth | null = null;
+  // EM2: the emails' "stop these emails" links, sealed under the cookie keys (every one opens them; onboarding mail
+  // without one is refused at the top).
+  const unsubscribeTokens = new UnsubscribeTokens(opts.cookieKeys);
   // EM1: a new account's welcome and its day-two nudge, only when the entry point turns it on.
   const onboard =
     opts.onboardingMail === true
@@ -375,6 +384,7 @@ export function createApp(opts: AppOptions): App {
           accounts,
           mailer: opts.mailer,
           publicOrigin,
+          unsubscribeUrl: (personId, email) => unsubscribeTokens.url(publicOrigin, personId, email),
           connected: (personId) => (oauth?.store.grantsOf(personId).length ?? 0) > 0,
           onFailed: (which, storeId) => opts.onEvent?.(`mail.${which}.failed`, storeId === null ? "none" : storeTag(storeId)),
         })
@@ -899,7 +909,7 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }) }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, onError: (storeId, err) => opts.onError?.("route", storeId === null ? null : storeTag(storeId), err) })],
+    routes: [countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, onError: (storeId, err) => opts.onError?.("route", storeId === null ? null : storeTag(storeId), err) })],
     limits,
     readiness,
     ...(opts.allowedOrigins === undefined ? {} : { allowedOrigins: opts.allowedOrigins }),

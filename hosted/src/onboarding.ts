@@ -12,15 +12,21 @@
  * email cap (`spots emails M`, EC1); the rest wait for a later tick. They are not counted in EC1's
  * `email_hours`, so a sweep never makes a sign-up "busy". The welcome is one per sign-up, and every sign-up
  * already came through a counted ask (or an invite), so it needs no count of its own.
+ *
+ * "Stop these emails" (EM2, `unsubscribe.ts`): both carry the person's own stop link, in the text and the HTML,
+ * and the RFC 8058 one-click headers pointing at it. An address that used it (`mail_opt_outs`) gets neither.
  */
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import { SUPPORT_REPLY_TO, nudgeMail, welcomeMail } from "./email.js";
+import { unsubscribeHeaders } from "./unsubscribe.js";
 
 export interface OnboardingOptions {
   readonly accounts: Accounts;
   readonly mailer: Mailer;
   readonly publicOrigin: string;
+  /** EM2: this person's "stop these emails" link for this address (`UnsubscribeTokens#url`). */
+  readonly unsubscribeUrl: (personId: string, email: string) => string;
   /** Does this person hold an OAuth grant (an AI connected, even if it never called a tool)? */
   readonly connected: (personId: string) => boolean;
   /** A send that failed, by the person's store (the caller tags it); never the address. */
@@ -51,10 +57,11 @@ export function onboarding(opts: OnboardingOptions): Onboarding {
       /* a log, not a gate */
     }
   };
-  const send = async (personId: string, mail: { subject: string; text: string; html: string }): Promise<boolean> => {
+  const send = async (personId: string, build: (origin: string, unsubscribe: string) => { subject: string; text: string; html: string }): Promise<boolean> => {
     const to = accounts.person(personId)?.email ?? null;
     if (to === null) return false;
-    await opts.mailer.send({ to, ...mail, replyTo: SUPPORT_REPLY_TO });
+    const stop = opts.unsubscribeUrl(personId, to);
+    await opts.mailer.send({ to, ...build(opts.publicOrigin, stop), replyTo: SUPPORT_REPLY_TO, headers: unsubscribeHeaders(stop) });
     return true;
   };
   let sweeping = false;
@@ -62,7 +69,7 @@ export function onboarding(opts: OnboardingOptions): Onboarding {
     async welcome(personId: string): Promise<void> {
       try {
         if (!accounts.claimWelcome(personId)) return;
-        if (!(await send(personId, welcomeMail(opts.publicOrigin)))) failed("welcome", personId);
+        if (!(await send(personId, welcomeMail))) failed("welcome", personId);
       } catch {
         failed("welcome", personId);
       }
@@ -88,7 +95,7 @@ export function onboarding(opts: OnboardingOptions): Onboarding {
           if (!accounts.claimNudge(personId)) continue;
           left -= 1;
           try {
-            if (await send(personId, nudgeMail(opts.publicOrigin))) sent += 1;
+            if (await send(personId, nudgeMail)) sent += 1;
             else failed("nudge", personId);
           } catch {
             failed("nudge", personId);

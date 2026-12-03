@@ -29,6 +29,8 @@ export interface Mail {
   readonly html?: string;
   /** Optional Reply-To (EM1): where a reply goes, when it isn't the sender (`MAIL_FROM` is not read by a person). */
   readonly replyTo?: string;
+  /** Optional extra headers (EM2: `List-Unsubscribe` and `List-Unsubscribe-Post` on the welcome and the nudge). */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export interface Mailer {
@@ -45,7 +47,7 @@ export function resendMailer(opts: { apiKey: string; from: string; fetchFn?: typ
       const res = await doFetch(RESEND_ENDPOINT, {
         method: "POST",
         headers: { authorization: `Bearer ${opts.apiKey}`, "content-type": "application/json" },
-        body: JSON.stringify({ from: opts.from, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.html === undefined ? {} : { html: mail.html }), ...(mail.replyTo === undefined ? {} : { reply_to: mail.replyTo }) }),
+        body: JSON.stringify({ from: opts.from, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.html === undefined ? {} : { html: mail.html }), ...(mail.replyTo === undefined ? {} : { reply_to: mail.replyTo }), ...(mail.headers === undefined ? {} : { headers: mail.headers }) }),
         signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
       });
       if (!res.ok) throw new Error(`mail provider answered ${String(res.status)}`);

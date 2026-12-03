@@ -861,6 +861,30 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       links the site's `#connect` (EM1 deploys after SITE1). The ChatGPT line says to start with @Counterparts.
     - `/account#setup` and `/account#chatgpt` survive a sign-in: the login page's script puts a short lowercase
       fragment on `next`, `safeNext` keeps it for `/account` only; `/account#chatgpt` opens the folded ChatGPT steps.
+46. **"Stop these emails"** (EM2, 2026-12-02; `src/unsubscribe.ts`). The welcome and the nudge each end with "Don't
+    want these emails? Stop them: <link>", in the text and the HTML, and carry RFC 8058's `List-Unsubscribe:
+    <link>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (`Mail.headers`, Resend's `headers`). Sign-in
+    and delete emails are transactional: neither.
+    - **The link** is `/unsubscribe?t=u2.<base64url(nonce ‖ sealed ‖ tag)>`: AES-256-GCM over `<person id>\0<address>`,
+      AAD `counterparts unsub v2`, under `keys.ts#unsubKey` (HKDF of a COOKIE_KEYS key, its own label, apart from the
+      CSRF key's). Sealed with the first key, opened with any. It carries the address, sealed (none readable in the
+      URL, no hash to test a guess against), so it still works after the account is deleted. No expiry. Only the
+      canonical base64url spelling counts. It is not a sign-in link and can't become one: those are random `cpl_`
+      secrets found by their hash.
+    - **GET (and HEAD) changes nothing**, since mail scanners fetch links: a page with one button. **POST** stops
+      them, the button's and a provider's one-click alike; the body is not read (it may be multipart). The route
+      reads no cookie and sets none, so it takes no CSRF token or Origin check: the token is the only authority,
+      and it can do this one thing for the one address it holds. A bad token: 400, nothing changed.
+    - **What a stop does** (`Accounts#unsubscribe(email, personId?)`): the address's sha256 (lowercased; no pepper:
+      control holds no server secret, and the operator's command must work without one) goes in `mail_opt_outs`,
+      and the nudge of every live account with that address is settled unsent; audited `mail.unsubscribed` the
+      first time only. **A delete does not clear it** (a suppression list, kept on purpose, AR1 included): the
+      address stays stopped through a delete and a sign-up again, and an old link on a deleted account still
+      records its address. `claimWelcome`, `nudgesDue` and `claimNudge` skip any account whose address is listed
+      (`Accounts#mailOptedOut`; `#emailOptedOut` by address); any later email that isn't asked for checks it first.
+    - **The operator's `unsubscribe <email>`** (`main.ts`) does the same, for a "please stop" reply.
+    - **Onboarding mail needs COOKIE_KEYS:** `createApp` throws when `onboardingMail` is on without `cookieKeys`
+      (a per-process key would end every link at a restart), and `main.ts serve` turns it on only when they are set.
 
 ## What it drops, for now
 

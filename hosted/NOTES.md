@@ -976,3 +976,31 @@ words are the distribution seat's (`~/distribution/walks/2026-12-02/emails.md`).
   "nothing has connected" before); nudges only within 7 days of sign-up, older ones settled unsent; the ChatGPT
   line names @Counterparts; `#chatgpt`/`#setup` survive sign-in. A point-in-time restore of control to before a
   claim can resend that nudge (RUNBOOK): the once-only flag lives in the database it restores.
+
+## 2026-12-02 — "stop these emails" for the welcome and the nudge (EM2)
+
+The site's /privacy/ says "you can unsubscribe from our emails any time"; EM1's two emails had no way to. Built
+before EM1 deploys.
+
+- **A durable list, not `skipNudge` alone.** `skipNudge` only settles a nudge still to come: it does nothing once the
+  nudge went, and its `'done'` also means sent, connected or expired, so "did this person opt out?" couldn't be
+  answered from it (a later email, or the NUDGE-8 hand-sent note's recipient list, needs exactly that).
+- **By address, and it outlives a delete** (the review of #912; the first round had a per-person column a delete
+  cleared). `mail_opt_outs` holds sha256(lowercased address): someone who said stop, deleted, and signed up again
+  isn't welcomed. Unpeppered: control holds no server secret, the `unsubscribe <email>` command runs without
+  COOKIE_KEYS, and a peppered hash would break when the keys rotate. A sha256 of an address can be checked against a
+  guess, so this is the one thing a deleted account leaves behind; a suppression list is kept on purpose.
+- **The token is sealed, not stored.** Nothing to keep per email, and it can't collide with sign-in links (random
+  `cpl_` secrets found by hash). The first round was an HMAC over the person id; an old link then couldn't name the
+  address once the account was deleted, so it now seals `<id>\0<address>` (AES-256-GCM, key from COOKIE_KEYS
+  under its own HKDF label, opened with every key, so a rotation keeps old links). No address or address hash shows
+  in the URL. No expiry. The cost: a dropped key ends its links, and without COOKIE_KEYS `createApp` refuses
+  onboarding mail. The review also caught base64url's spare bits (a token's last character could be changed and
+  still decode the same): only the canonical spelling is accepted.
+- **No CSRF on the POST, on purpose.** RFC 8058's POST comes from a mail provider's server with no cookie and no
+  page of ours. The route reads and sets no cookie, so a forged POST can do only what its token says, and getting
+  the token means having the email. GET never writes (scanners prefetch). The body is never read: Gmail sends
+  urlencoded, the RFC allows multipart, and `readForm` takes only the former.
+- **One line, last**, after the signature in the text and the second footer line in HTML, both from one `Para` so
+  EM1's "text and HTML say the same" still holds.
+
