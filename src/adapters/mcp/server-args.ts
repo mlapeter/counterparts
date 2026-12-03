@@ -1056,18 +1056,32 @@ type PriorRow = { readonly event_date: string | null; readonly meta: string; rea
  * Read BEFORE the deposit: a revision (`updates`) that sends `recurring` or `occurredOn` as none
  * (`null`, after `readNoneWords`) at a memory that had one. The eventDate's cancel is said by
  * `reminderEcho`; these two were silent, and a model that fills "none" by habit would lose them.
+ *
+ * The repeat is read WHERE THE REMINDER NOW LIVES (GM2b): `holderOf` is `reminderHolder`, the
+ * lookup `carryReminder` makes, so a revision of an id whose reminder has since moved (its date
+ * cleared, the repeat on the successor) still says the repeat it ended. `occurredOn` never moves
+ * (`carryFacts`), so it is read on the named row.
  */
-export function noneEndsOf(rec: Record<string, unknown>, rowOf: (id: string) => PriorRow | undefined): NoneEnded {
+export function noneEndsOf(
+  rec: Record<string, unknown>,
+  rowOf: (id: string) => PriorRow | undefined,
+  holderOf: (id: string) => string | null = () => null,
+): NoneEnded {
   const id = rec["updates"];
   if (typeof id !== "string" || id.length === 0 || (rec["recurring"] !== null && rec["occurredOn"] !== null)) return {};
   let row: PriorRow | undefined;
+  let held: PriorRow | undefined;
   try {
     row = rowOf(id);
+    if (rec["recurring"] === null) {
+      const holder = holderOf(id);
+      held = holder === null || holder === id ? row : rowOf(holder);
+    }
   } catch {
     return {};
   }
   if (row === undefined) return {};
-  const rule = rec["recurring"] === null ? recurrenceOfRow(row) : null;
+  const rule = held === undefined ? null : recurrenceOfRow(held);
   const was = rec["occurredOn"] === null ? (row.occurred_on ?? null) : null;
   return { ...(rule === null ? {} : { recurring: rule }), ...(was === null ? {} : { occurredOn: was }) };
 }

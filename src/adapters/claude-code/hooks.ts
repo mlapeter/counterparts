@@ -929,12 +929,14 @@ export class ClaudeCodeAdapter extends Lifecycle {
       // THE FIRST MEETING'S LINE GOES FIRST (2026-10-11): the offer while the
       // meeting is due, or the second session's one memory from it
       // (`Lifecycle#onboardingLine`), only where a person will see the reply.
-      // While the meeting is still to happen the scope question waits: the
-      // meeting asks where memory is on, and asking twice is the wall of
-      // questions the meeting replaces.
+      // While the meeting is still to happen and its offer is still being
+      // made, the scope question waits: the meeting asks where memory is on,
+      // and asking twice is the wall of questions the meeting replaces. Once
+      // the offer has stopped (`MEET_OFFER_DAYS`: a person who said "later"
+      // or never answered), the scope question gets its turn (SCOPE1).
       const meet = watched ? this.deliverMeetLine(input, room) : "";
       const meetBytes = meet.length === 0 ? 0 : room.cost(`\n\n${meet}`);
-      const scope = wantsAsk && !this.meetPending() ? this.deliverScopeAsk(input, { ...room, spent: room.spent + meetBytes }) : "";
+      const scope = wantsAsk && !this.meetPending(input) ? this.deliverScopeAsk(input, { ...room, spent: room.spent + meetBytes }) : "";
       const chosen = [meet, scope].filter((a) => a.length > 0).join("\n\n");
       // THE WRITE-UP POINTER RIDES AFTER WHICHEVER ASK TOOK THE FIELD, never
       // instead of it (C2): it may coincide with either, it is measured against

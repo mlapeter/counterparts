@@ -183,7 +183,7 @@ describe("CN1: /ops/counts, and AL1's spots alert, through the real door", () =>
     await signUpFrom(r, first, "one@example.com", "r=reddit&ref=https://www.reddit.com/");
     const page = await (await first.go("/account")).text();
     assert.ok(page.includes(`href="${SETUP_URL}"`), "the empty state links the step-by-step");
-    assert.ok(page.includes(`<pre class="cp-paste" id="cp-mcp">${r.origin}/mcp</pre>`), "the connector address, to copy");
+    assert.ok(page.includes(`<pre class="cp-paste cp-addr" id="cp-mcp">${r.origin}/mcp</pre>`), "the connector address, to copy");
     // Connected over OAuth and one real tool call.
     const c = await connect(r, { browser: first, signIn: async () => assert.fail("already signed in") });
     await tool(`${r.origin}/mcp`, "status", {}, bearer(c.access));

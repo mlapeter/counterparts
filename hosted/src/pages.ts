@@ -167,14 +167,28 @@ const SENT_WORDS_OPEN = "If that address can sign in or sign up, a link is on it
 // same for every address, never by what happened to this one; true for a
 // member, who still gets a link, and for a newcomer, who gets none this hour.
 const SENT_WORDS_BUSY = "If that address has an account, a link is on its way. It works once, for 15 minutes, and signs in whichever device opens it.";
-/** The busy page's first line in view (WARM2): a member's link still comes. */
-const BUSY_LEAD_WORDS = "If that address has an account, a link is on its way.";
 const BUSY_WORDS = "Lots of people are signing up right now. New to Counterparts? Try again in an hour.";
 // THE CODE'S WORDS (PR B): one sentence for a wrong code, a dead one (5 wrong tries), a capped try, and a
 // browser that never asked, so the box says nothing of who has an account or of what went wrong.
 const CODE_WRONG_WORDS = "That code didn't work. Check it against the newest email, or open the email's link instead.";
 // One recommendation on the check-your-email page (11-25 walk, round 2): the link first, the code as the fallback.
 const CODE_OR_LINK_WORDS = "Click the link in the email we sent you, or type its 6-digit code here.";
+/**
+ * THE CHECK-YOUR-EMAIL LEADS (WALK3, 1: the 12-03 walk's "which address?"): the address as typed, escaped, said back
+ * to the browser that typed it, the same for every address whether a link went or not (§12). Already HTML.
+ */
+const addressHtml = (email: string): string => `<strong>${escapeHtml(email)}</strong>`;
+const sentLead = (email: string): string =>
+  email.length === 0 ? `<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>` : `<p>Click the link in the email we sent to ${addressHtml(email)}, or type its 6-digit code here.</p>`;
+/** After Send again: only the newest email's code works (`Accounts#useCode`), so say which. */
+const againLead = (email: string): string => `<p>We sent a new email to ${addressHtml(email)}. Use the newest one: click its link, or type its code here.</p>`;
+const busyLead = (email: string): string => `<p>If ${addressHtml(email)} has an account, a link is on its way.</p>\n<p>${escapeHtml(BUSY_WORDS)}</p>`;
+/** Send again while busy: no code box (see the POST), the links instead. The same for every address. */
+const busyAgainLead = (email: string): string =>
+  `<p>If a new link to ${addressHtml(email)} is on its way, use it. Your first email&rsquo;s link still works too.</p>\n<p>${escapeHtml(BUSY_WORDS)}</p>`;
+/** Too many asks this hour (per address or per IP): said plainly, with the code box still there for the last email. */
+const tooManyLead = (email: string, resend: boolean): string =>
+  `<p>Too many emails were asked for in the last hour, so we didn&rsquo;t send one to ${addressHtml(email)} just now. ${resend ? "Use the newest one you have, or try again in an hour." : "Try again in an hour."}</p>`;
 /** The check-your-email page's fold (WARM2): where the code works, and where the link does. */
 const CODE_HERE_WORDS = "The code works only here, in this browser. The link works on any device.";
 /** The code box's caps (PR B), on top of a code's own 5 tries: per IP and per address an hour, and per address a day. */
@@ -189,7 +203,7 @@ export const TAKE_HOME_URL = "https://counterparts.ai/manual/#taking-your-hosted
 /**
  * MID-CONNECT: `next` is an Allow page, so the person is connecting already. NX1's "Next: connect…" line on the
  * sign-up pages went with WARM2 (Mike 12-03: one or two lines a page; after the sign-in the setup steps are the
- * page itself), and with it the sign-up email's (`email.ts`).
+ * page itself), and with it the sign-up email's (`email.ts`). WALK3 left it out too (product lead, 12-03).
  */
 export const midConnect = (next: string): boolean => next.startsWith("/oauth/");
 /** The sign-up page's one line under its heading (WARM2, 01b: heading, email box, button, at most one line). */
@@ -220,7 +234,8 @@ export const SETUP_INSTRUCTIONS = `Always, in every conversation: I use Counterp
  * box). `scroll`: a short box (about six lines) that scrolls, for the instructions.
  */
 function copyBox(id: string, text: string, label: string, scroll = false): string {
-  return `<div class="cp-box"><pre class="cp-paste${scroll ? " cp-scroll" : ""}" id="${id}"${scroll ? ` tabindex="0" aria-label="${escapeHtml(label)}"` : ""}>${escapeHtml(text)}</pre>
+  // An address (not `scroll`) is one line that never breaks (WALK3, 6): it scrolls sideways if the screen is narrower.
+  return `<div class="cp-box${scroll ? "" : " cp-box-addr"}"><pre class="cp-paste${scroll ? " cp-scroll" : " cp-addr"}" id="${id}"${scroll ? ` tabindex="0" aria-label="${escapeHtml(label)}"` : ""}>${escapeHtml(text)}</pre>
 <button type="button" class="cp-copy" data-copy="${id}">Copy<span class="cp-sr"> ${escapeHtml(label)}</span></button></div>`;
 }
 
@@ -346,8 +361,11 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * THE WIZARD (WARM2, 3a): each AI's steps one at a time. "Done, next" opens the next and folds the last to its one
  * line with a tick; that line (a button to the keyboard too) opens it again. The tabs show one AI's steps: the
  * hash's (#chatgpt) or claude.ai's. No script: every step of both shows, as before.
+ * WALK3 (4): on the setup page (any wizard outside `#connect-another`) the open step is kept in localStorage (`cp-wiz-setup`, `cp-wiz-chatgpt`),
+ * so a reload opens where the person was; the tab already rides in the hash. The connected page's "Connect another
+ * AI" wizards start at step 1 and clear the kept step: once an AI is connected it has done its job.
  */
-const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");function show(i){s.forEach(function(e,j){e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",j<i);var h=e.querySelector(".cp-step-h");if(j<i){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){show(j+1);var t=s[j+1]&&s[j+1].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(0)});var t=document.querySelector(".cp-tabs");if(!t||ws.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){ws.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}pick(location.hash==="#chatgpt"?"chatgpt":"setup");t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){if(location.hash==="#chatgpt"||location.hash==="#setup")pick(location.hash.slice(1))})})()`;
+const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var k="cp-wiz-"+w.id,keep=!w.closest("#connect-another"),at=0;try{if(keep)at=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(at>=0&&at<s.length))at=0;function show(i){if(keep)try{localStorage.setItem(k,String(i))}catch(x){}s.forEach(function(e,j){e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",j<i);var h=e.querySelector(".cp-step-h");if(j<i){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){show(j+1);var t=s[j+1]&&s[j+1].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(at)});var t=document.querySelector(".cp-tabs");if(!t||ws.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){ws.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}pick(location.hash==="#chatgpt"?"chatgpt":"setup");t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){if(location.hash==="#chatgpt"||location.hash==="#setup")pick(location.hash.slice(1))})})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
@@ -588,15 +606,49 @@ ${
    * THE CODE BOX (PR B) under them, the same for every ask, sent or not: the address as typed (normalized), and
    * `next`, ride in hidden fields to `POST /login/code`.
    */
-  const sentPage = (res: ServerResponse, lead: string, box: { browser: string; email: string; next: string }, status = 200, details: string = SENT_WORDS_OPEN): void => {
+  /*
+   * WALK3 (1): under the box, "Send again" (a quiet button
+   * posting the same `POST /login`, so its per-IP and per-address limits and the hourly email cap apply as to any
+   * ask; the where-from fields and the time zone ride along, so a sign-up finished by the second email keeps them)
+   * and "Wrong address?" (the form again). `again: false` leaves Send again out (just refused for too many).
+   */
+  const sentPage = (res: ServerResponse, lead: string, box: { browser: string; email: string; next: string; from?: Attribution; invite?: string }, status = 200, details: string = SENT_WORDS_OPEN, again = true, codeBox = true): void => {
     const nonce = randomBytes(16).toString("base64");
-    const codeForm = `<form method="post" action="/login/code">
-<input type="hidden" name="csrf" value="${escapeHtml(csrf.token(box.browser))}">
+    const token = escapeHtml(csrf.token(box.browser));
+    const from = box.from ?? NO_ATTRIBUTION;
+    // An invite code the ask carried rides on Send again (review of #923); Wrong address? opens the form's invite
+    // field (`invite=1`) rather than put the code in a URL.
+    const invite = (box.invite ?? "").trim().slice(0, 200);
+    const hidden = (name: string, value: string | null): string => (value === null ? "" : `<input type="hidden" name="${name}" value="${escapeHtml(value)}">\n`);
+    // Back to the form with where they came from, so a mistyped sign-up keeps its source (GET /login reads these).
+    const back = new URLSearchParams({ next: box.next });
+    if (invite.length > 0) back.set("invite", "1");
+    if (from.source !== null) back.set("r", from.source);
+    if (from.referrer !== null) back.set("ref", from.referrer);
+    if (from.landing !== null) back.set("land", from.landing);
+    const wrong = `<a href="/login?${escapeHtml(back.toString())}">Wrong address?</a>`;
+    const resend =
+      box.email.length === 0
+        ? `<p class="muted">${wrong}</p>`
+        : again
+          ? `<form method="post" action="/login" class="cp-again">
+${hidden("csrf", csrf.token(box.browser))}${hidden("next", box.next)}${hidden("email", box.email)}${hidden("again", "1")}<input type="hidden" name="tz" id="tz-again" value="">
+${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.landing)}${invite.length > 0 ? hidden("invite", invite) : ""}<button type="submit">Send again</button> ${wrong}
+</form>
+<script nonce="${nonce}">try{document.getElementById("tz-again").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}</script>`
+          : `<p class="muted">${wrong}</p>`;
+    const codeForm = `${
+      codeBox
+        ? `<form method="post" action="/login/code">
+<input type="hidden" name="csrf" value="${token}">
 <input type="hidden" name="email" value="${escapeHtml(box.email)}">
 <input type="hidden" name="next" value="${escapeHtml(box.next)}">
 <label>The 6-digit code from the email<br><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required></label>
 <button type="submit">Sign in with the code</button>
 </form>
+`
+        : ""
+    }${resend}
 ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtml(CODE_HERE_WORDS)}</p>`, "Details")}`;
     page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}\n${codeForm}` });
   };
@@ -752,6 +804,15 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const next = safeNext(form.get("next"));
       const email = (form.get("email") ?? "").trim().toLowerCase();
       if (!perIp.take(clientIp(req, opts.trustProxy ?? 0)) || (email.length > 0 && !perEmail.take(email))) {
+        // WALK3 (1): an ask for an email (Send again, or the form) past a limit stays on the check-your-email page
+        // and says so plainly, with the code box for the email that did come; no Send again there.
+        // Send again carries an invite code too (review of #923), so a resend is told this way with or without one.
+        const resend = form.get("again") === "1";
+        if (email.length > 0 && (resend || (form.get("invite") ?? "").trim().length === 0)) {
+          const from = cleanAttribution({ r: form.get("r"), ref: form.get("ref"), land: form.get("land") });
+          sentPage(res, tooManyLead(email.slice(0, 320), resend), { browser: browser!, email: email.slice(0, 320), next, from, invite: form.get("invite") ?? "" }, 429, SENT_WORDS_OPEN, false);
+          return true;
+        }
         // A form that carried a code may have been a reviewer's sign-in, which sends no email (DIR1 review).
         message(res, 429, "Too many tries", (form.get("invite") ?? "").trim().length > 0 ? "Too many sign-in attempts in the last hour. Try again later." : "Too many sign-in emails asked for in the last hour. Try again later.", undefined);
         return true;
@@ -795,10 +856,15 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
           });
       }
       // The box carries the address as typed and normalized, sent or not (a refused ask's box can never sign in).
-      const box = { browser: browser!, email: email.slice(0, 320), next };
-      // Busy (EC1): said in view, since a newcomer gets no link this hour; otherwise the one line and the fold.
-      if (busy) sentPage(res, `<p>${escapeHtml(BUSY_LEAD_WORDS)}</p>\n<p>${escapeHtml(BUSY_WORDS)}</p>`, box, 200, SENT_WORDS_BUSY);
-      else sentPage(res, `<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>`, box);
+      const box = { browser: browser!, email: email.slice(0, 320), next, from, invite: form.get("invite") ?? "" };
+      // Busy (EC1): said in view, since a newcomer gets no link this hour; otherwise the one line and the fold. The
+      // address is named in each (WALK3, 1); after Send again, the newest email is the one to use.
+      // A Send again answered while busy (re-review of #923): its ask may have been refused, and a refused ask's dead
+      // row is the browser's newest, so no code would work here. Said the same to everyone (busy is per request), no
+      // code box: the first email's link is a token of its own and still works.
+      if (busy && form.get("again") === "1" && box.email.length > 0) sentPage(res, busyAgainLead(box.email), box, 200, SENT_WORDS_BUSY, true, false);
+      else if (busy) sentPage(res, busyLead(box.email), box, 200, SENT_WORDS_BUSY);
+      else sentPage(res, form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : sentLead(box.email), box);
       return true;
     }
     if (p === "/login/code" && req.method === "POST") {
@@ -1018,8 +1084,7 @@ ${who}${settings}
 ${privacy}
 </details>
 <script nonce="${nonce}">${COPY_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`
-        : `<p class="cp-back"><a href="/dashboard/">&larr; Your dashboard</a></p>
-<h1>Your account</h1>
+        : `<h1>Your account</h1>
 ${elsewhereLine}${who}<h2>Connected AIs</h2>
 <ul>${connections
             .map(
@@ -1037,7 +1102,9 @@ ${chatgptStepsHtml(mcp)}
 ${settings}
 ${privacy}
 <script nonce="${nonce}">${COPY_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`;
-      page(res, 200, { title: "Your account", nonce, body });
+      // WALK3 (2): the header's Home · Settings on both pages, so the setup page reaches the home too (WARM3's nav
+      // has the same two); it replaces the connected page's "← Your dashboard".
+      page(res, 200, { title: "Your account", nonce, body, nav: "settings" });
       return true;
     }
     if ((p === "/account/delete" || p === "/account/keep") && req.method === "POST") {

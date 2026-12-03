@@ -2,7 +2,7 @@
    boot — see `app.js`); coming back to it only redraws what is laid out by
    width. */
 import { $ } from "../shared/dom.js";
-import { HOST, showsTab } from "../shared/host.js";
+import { HOST } from "../shared/host.js";
 import { tabs } from "../shared/state.js";
 import { PAGE, TABS } from "./pages.js";
 
@@ -46,14 +46,14 @@ export function showTab(hash, push) {
 }
 
 /* WARM3 (2026-12-03), hosted: Home · Memories · Settings (the account page), and the rest under More, in plain
-   case. Only the tabs this host shows go under More: a "not on hosted yet" entry would be one more thing to read
-   that leads nowhere. The `nav-<tab>` ids stay, so switching marks the same links. */
+   case: Subjects, Self, Flow, Health (WARM3b: every other page, as the WARM3 brief has it; one hosted doesn't show
+   yet says so in its one line, shell/pages.js). The `nav-<tab>` ids stay, so switching marks the same links. */
 const PRIMARY = ["home", "memories"];
 const LABEL = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function warmNav() {
   const link = (t) => '<a id="nav-' + t + '" href="#' + t + '">' + LABEL(t) + "</a>";
-  const more = TABS.filter((t) => !PRIMARY.includes(t) && showsTab(t));
+  const more = TABS.filter((t) => !PRIMARY.includes(t));
   return PRIMARY.filter((t) => TABS.includes(t)).map(link).join("") +
     '<a id="nav-settings" href="/account">Settings</a>' +
     (more.length === 0 ? "" : '<details class="nav-more" id="nav-more"><summary>More</summary><div class="nav-more-list">' + more.map(link).join("") + "</div></details>");

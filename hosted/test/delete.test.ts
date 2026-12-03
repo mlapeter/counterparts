@@ -415,7 +415,7 @@ describe("the account page with a connected AI (11-25): what a returning person 
       return i;
     };
     const order = [
-      at('<a href="/dashboard/">&larr; Your dashboard</a>'),
+      at('<a href="/dashboard/">Home</a>'),
       at("<h1>Your account</h1>"),
       at("Signed in as <strong>back@example.com</strong>"),
       at('action="/logout"'),

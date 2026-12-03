@@ -2082,7 +2082,7 @@ export class McpServer {
     const tags = readTags(args);
     // A READER HOST'S WRITE (CX2): its host, and `me` kept as its own note.
     const reader = this.readerDeposit(about.mark, draft["kind"], model, feelings.inputs, facts.sent);
-    const ended = noneEndsOf(args, (id) => this.counterpart.store.row(id));
+    const ended = noneEndsOf(args, (id) => this.counterpart.store.row(id), (id) => this.counterpart["reminderHolder"](id));
     let deposit: DepositResult;
     try {
       deposit = await this.counterpart.submitJot(draft, {

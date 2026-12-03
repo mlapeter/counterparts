@@ -218,10 +218,20 @@ export function onboardingView(store: MetaReader): OnboardingView {
   };
 }
 
-/** Is the meeting still to happen (offered, put off, or never started)? The first-launch scope question waits while it is. */
-export function meetPending(store: MetaReader): boolean {
+/**
+ * DOES THE FIRST-LAUNCH SCOPE QUESTION STILL WAIT ON THE MEETING? While the
+ * meeting is still to happen (offered, put off, or never started) AND its offer
+ * is still being made: until it has been made on `MEET_OFFER_DAYS` days, and
+ * through the day of the last one. After that the wake never offers it again
+ * unasked, so the scope question gets its turn (SCOPE1, 2026-12-03: before it,
+ * a person who said "later", or never answered, was never asked which folders
+ * count either). `on` is the session's local date.
+ */
+export function meetPending(store: MetaReader, on: string): boolean {
   const s = meetState(store);
-  return s === "not_started" || s === "offered" || s === "later";
+  if (s !== "not_started" && s !== "offered" && s !== "later") return false;
+  const last = lastOffer(store);
+  return last === null || last.days < MEET_OFFER_DAYS || last.on >= on;
 }
 
 /**
