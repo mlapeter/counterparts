@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.4.5 — 2026-12-02
+
+Take a hosted memory home in one command, `counterparts import <file>`, and read your memory's counts as JSON with `counterparts status --json`. `import` takes the file the hosted account page's "Download my memory" saves and makes it this install's memory: the memory in use is set aside under a dated name, never deleted, and `counterparts start-fresh --undo` brings it back. A memory written by a newer version now says so in words with the update to run, and a markdown export quotes each title. On the hosted service, Gemini can connect, a new account gets a welcome email and at most one reminder (each with a link that stops them), and the account page offers your memory as readable files; those are live there already, and the account page's pointer to `counterparts import` arrives when hosted moves to this release. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.4 is a reinstall with no store restore: `counterparts disconnect`, 0.4.4's install, then `counterparts connect`.
+
+- **Take your hosted memory home in one command: `counterparts import <file>`.** Give it the file
+  Counterparts Online's "Download my memory" saves, and it becomes this install's memory: the memory in
+  use (and its backups folder) is set aside beside itself under a dated name, never deleted, the file goes
+  in its place private to you, and the word index is built so questions find things at once. It prints
+  how many memories came in, where the old one went and how to go back (`counterparts start-fresh --undo`),
+  and a step that fails after the first rename puts everything back by itself. It asks you
+  to type yes (`--yes` from a script), refuses a damaged download, and refuses while a session, the memory
+  tools or a dashboard serving the memory has it open, or while a dashboard or background run that may be on
+  it is running, unless you pass `--nothing-is-open`. The file is opened and upgraded in a copy before
+  anything moves, and a run that stops part way leaves a note beside the memory that the next run and
+  `start-fresh --undo` read; a file from an older version is
+  upgraded, and one from a newer version is refused with the update to run. With no install yet it puts
+  the memory where `counterparts install` finds and keeps it. The account page's download now names the
+  command and links the manual's steps, and the manual's "Taking your hosted memory home" is rewritten
+  around it, with the by-hand way kept.
+- **A memory written by a newer Counterparts is said in words.** `counterparts doctor`, `ask`, `status`
+  and the rest printed `SCHEMA_AHEAD` and a line of JSON; they now say a newer version wrote this memory
+  and give the update command.
+- **`counterparts status --json`: your memory's counts, for a script.** One JSON object: live memories,
+  starter, beliefs and entities, journal, archived, superseded, added today, counts by kind and by band,
+  dreams, reflections, the first day and the day number, and `faulted` only when it isn't zero. It holds
+  numbers only: no memory's words, title or id, and no path. A memory that is missing or won't open prints
+  `schema`, `error` and `message` with the same exit codes as plain `counterparts status`.
+- **Where to write.** `counterparts help` and the README now give support@counterparts.ai for anything
+  that isn't a bug (bugs still go to GitHub issues).
+- **Markdown export: a memory's title is quoted.** The `title:` line in each file's front matter is now a quoted
+  string on one line (`title: "…"`), so a title with a colon, a quote or a line break no longer breaks the YAML.
+  The same goes for the journal copy.
+- **Hosted: Gemini can connect.** Adding `https://app.counterparts.ai/mcp` as a custom app in Gemini
+  (or in Gemini's Developer Mode, or gemini-cli) should now get through sign-in: after you press Allow, the
+  page hands you back to the app in a way Chrome doesn't block when Google's sign-in relay passes you on,
+  an app that asks only for sign-in details (`openid profile email`) or for nothing is offered your memory
+  on the Allow page, and an app that registers asking for a client secret is registered without one, as every
+  app here is. Not yet tried with Gemini itself; ChatGPT, claude.ai and Claude Code sign in as before.
+- **Hosted: a welcome email, and one reminder if nothing connects.** A new hosted account gets a short email
+  right after signing up, with the four steps to connect Claude (and where ChatGPT's steps are). If no AI has
+  connected two days later, it gets one reminder, and only one. Replies reach a person. Accounts made before this
+  change get neither.
+- **Hosted: the welcome and reminder emails have a "stop these emails" link.** One click on the page it opens
+  stops them, and mail apps' own Unsubscribe button works too. Opening the link alone changes nothing. Sign-in and
+  account-deletion emails are unaffected.
+- **Hosted: download your memory as readable files.** Beside "Download my memory" (one SQLite file), the
+  account page now has "Download as readable files": one zip, `counterparts-YYYY-MM-DD.zip`, holding the same
+  folder a local `counterparts export --markdown --plaintext` writes: a README, your self page, the journal, one
+  markdown file per memory, and dreams and reflections. Open them in any text editor. It is made from a copy of
+  your memory, never the live one, and the copy is removed once it is sent. Not encrypted, like the SQLite download.
+  One is made at a time; if another is being prepared, the page says to try again in a minute.
+- **Hosted: a download cut off part way leaves nothing behind.** If the browser goes away while "Download my
+  memory" is being prepared or sent, the unencrypted copy on the server is removed straight away.
+
 ## 0.4.4 — 2026-12-02
 
 Facts questions read dates and long memories better, a handoff written and retired in one call is kept, the fox has more to show, and the hosted service's sign-in is fixed for ChatGPT and no longer drops after a day. "As of <date>" in a facts question now means everything through that date, and a value changed since is not taken for the one that held then; a time window also lists its best matches from just before it. A long memory's excerpt in a facts answer now shows the part your question reached, not only its opening. A `session_end` that sent a new handoff and retired its own old one no longer loses the new one. The sidebar's fox shows contradictions, merges and new core memories, reacts to web searches, failed tool calls and long turns, and has quieter moments of his own. On the hosted service, ChatGPT's sign-in finishes and connections last until you disconnect them (both already live there); once hosted moves to this release, a new account also asks before running its nights, the sign-in email is styled and the account page tells your connections apart. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.3 is a reinstall with no store restore: `counterparts disconnect`, 0.4.3's install, then `counterparts connect`.
