@@ -128,8 +128,8 @@ describe("a quiet dated plan the night closed", () => {
     expect(dated.find((x) => x.id === plan)).toMatchObject({ passed: true });
     expect(dated.find((x) => x.id === plan)?.overdue).toBeUndefined();
     const lane = w.lane("1f0e0000-0000-4000-8000-0000000000e2");
-    expect(lane).toContain(`[${plan}]`);
-    expect(lane).toContain("Was 11-02");
+    // WK1 (2026-12-03): passed, so no line in the wake's Coming up; the doors above list it.
+    expect(lane).not.toContain(`[${plan}]`);
     expect(lane).not.toMatch(/overdue/);
 
     // Reopened, the thread is open again, and the plan is owed again.

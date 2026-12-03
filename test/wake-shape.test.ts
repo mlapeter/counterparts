@@ -991,7 +991,7 @@ describe("Coming up", () => {
   }
   const idsOf = (xs: readonly { id: string }[] | undefined): string[] => (xs ?? []).map((x) => x.id);
 
-  test("only what someone owes is overdue: a dated fact nobody owes reads Was, and the door files it as passed", async () => {
+  test("only what someone owes is overdue: a dated fact nobody owes is counted as passed (no line since WK1), and the door files it as passed", async () => {
     const { c, today } = brain();
     const was = addDays(today, -3);
     const fact = memory(c, "The new rule takes effect.", { title: "The new rule takes effect", eventDate: was, learnedOn: addDays(today, -9) });
@@ -1003,10 +1003,9 @@ describe("Coming up", () => {
     const block = section(wake, "Coming up:");
     expect(block).toContain(`- Due today · The glaze order lands [${now}]`);
     expect(block).toContain(`- 3 days overdue · Send the kiln invoice [${planned}]`);
-    expect(block).toContain(`- Was ${was.slice(5)} · The new rule takes effect [${fact}]`);
-    expect(block).not.toMatch(/overdue · The new rule/);
-    // Owed first, then what passed, in the same slots.
-    expect(block.indexOf(planned)).toBeLessThan(block.indexOf(fact));
+    // WK1 (2026-12-03): what nobody owes isn't ahead: no line, a count beside the rest.
+    expect(block).not.toContain(fact);
+    expect(block).toContain(`(1 passed; recall "coming up")`);
     // Nothing behind the door, and nothing counted overdue.
     expect(block).not.toMatch(/\d+ (more )?overdue/);
     const d = await door();
@@ -1015,7 +1014,7 @@ describe("Coming up", () => {
     expect(idsOf(d["today"])).toContain(now);
   });
 
-  test("a thread closed through updates (unresolved: false, its settles-when kept) and a proposed item read Was, on every door", async () => {
+  test("a thread closed through updates (unresolved: false, its settles-when kept) and a proposed item are passed, on every door", async () => {
     const { c, today } = brain();
     const was = addDays(today, -3);
     const learnedOn = addDays(today, -9);
@@ -1037,11 +1036,8 @@ describe("Coming up", () => {
     const shownId = c.store.row(next)?.event_date === was ? next : thread;
     c.close();
     const block = section(hook().wake, "Coming up:");
-    expect(block).not.toContain("overdue");
-    expect(block).toContain(`- Was ${addDays(today, -2).slice(5)} · Maybe move the kiln [${proposed}]`);
-    expect(block).toContain(`- Was ${was.slice(5)} · Hear back from the supplier [${shownId}]`);
-    // Past the two slots, the closed one is one more here, not overdue.
-    expect(block).toContain(`(1 more here; recall "coming up")`);
+    // WK1 (2026-12-03): passed alone is no section; the door lists all three.
+    expect(block).toBe("");
     const d = await door();
     expect(idsOf(d["overdue"])).toEqual([]);
     expect(idsOf(d["passed"])).toEqual([proposed, shownId, shelf]);
@@ -1053,7 +1049,7 @@ describe("Coming up", () => {
     expect(still.filter((x) => x.passed === true).map((x) => x.id).sort()).toEqual([proposed, shownId, shelf].sort());
   });
 
-  test("a plain one and an unresolved quiet one stay overdue; owed rank first and a hidden passed fact is more here, not overdue", async () => {
+  test("a plain one and an unresolved quiet one stay overdue; owed rank first and a passed fact is counted as passed, not overdue", async () => {
     const { c, today } = brain();
     const learnedOn = addDays(today, -9);
     // The fact is the newest: by date alone it would be listed first.
@@ -1074,7 +1070,7 @@ describe("Coming up", () => {
     expect(lines[2]).toBe(`- 4 days overdue · Hear back about the kiln part [${loose}]`);
     expect(block).not.toContain(fact);
     expect(block).not.toContain(planned);
-    expect(block).toContain(`(1 more overdue (oldest ${addDays(today, -5).slice(5)}), 1 more here; recall "coming up")`);
+    expect(block).toContain(`(1 more overdue (oldest ${addDays(today, -5).slice(5)}), 1 passed; recall "coming up")`);
     const d = await door();
     // The door after the wake: the plain one, told, left the wake's lane but not the door (2026-11-18): still owed, so overdue.
     expect(idsOf(d["overdue"])).toEqual([plain, loose, planned]);
