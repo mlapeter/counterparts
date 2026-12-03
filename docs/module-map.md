@@ -78,7 +78,8 @@ and every write; `marks.ts`, `shapes.ts` and `index-text.ts` hold its marks, sha
 index text, and `reads-memories.ts`, `reads-marks.ts` and `reads-history.ts` the bodies of
 its public reads; `wave2.ts` holds the bodies of the v14 tables' reads and writes (each write
 entered through the class's `mutate`). `mcp/server.ts` keeps the class; `server-words.ts`, `server-options.ts`
-and `server-args.ts` hold its words, options and argument readers, and
+and `server-args.ts` hold its words, options and argument readers (`portable-schema.ts` says what a
+published tool schema may use, GM2), and
 `server-session-end.ts` and `server-self-tools.ts` the bodies of five of its tools.
 `cli/commands.ts` keeps the dispatcher, the help, and the repair that reads through the
 walk seam (its importers are pinned); each other command family is a `commands-*.ts` file. `claude-code/doctor.ts` keeps `doctorFindings` and about half the checks

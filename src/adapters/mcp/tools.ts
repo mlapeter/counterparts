@@ -248,7 +248,10 @@ function annotate(title: string, hints: { readOnly: boolean; destructive?: boole
  * `predictive`, a feeling's `core`, `strength`, `valence`, `beneath`,
  * `other_word`) is still read. So the write tools publish no
  * `additionalProperties: false`: a client that validates must not reject a
- * shape the server still takes.
+ * shape the server still takes. Since GM2 (2026-12-03) the feeling and trait
+ * items are published as strings alone and the date fields as one `type`
+ * (Gemini refuses a type array, `portable-schema.ts`), so a validating client
+ * would now refuse the object form or a `null`; the server reads both still.
  */
 
 /**

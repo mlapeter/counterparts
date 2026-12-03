@@ -3,7 +3,9 @@
  * tools, and failed every chat that used them before calling one. Gemini's function declarations
  * take an OpenAPI-3 subset (`Schema` in the Gemini API reference): `type` is ONE value, an array
  * names its `items`, an `enum` holds strings, and one declaration it refuses fails them all.
- * The evidence and its sources: ~/counterparts-notes/2026-12-03-briefs/GM2-evidence.md (private).
+ * Sources: https://ai.google.dev/api/caching#Schema (one `type`), the "Proto field is not
+ * repeating, cannot start list" reports (discuss.ai.google.dev, type arrays), google/adk-python#3086
+ * ("items: missing field"), and gemini-cli's own `["X","null"]` rewrite (google-gemini/gemini-cli#27228).
  *
  * This walks every tool's `inputSchema` on every list a server offers (Claude Code's and any other
  * host's, Desktop's, claude.ai's, which hosted serves to every connector) and fails on anything

@@ -10,7 +10,8 @@
  *   2. `remember` in the published shape (an eventDate, feelings as strings) stores the memory and
  *      says the date back;
  *   3. what older clients send still lands: an object-form feeling, `eventDate: null`;
- *   4. the new spelling cancels: a revision with `eventDate: "none"` drops the carried date.
+ *   4. "none" on a new memory is nothing (no reminder, nothing dropped), and on a revision it
+ *      cancels: `eventDate: "none"` drops the carried date.
  *
  * Hermetic: a temp data root per test, removed after; an in-memory mailer; no network.
  */
@@ -97,6 +98,12 @@ describe("GM2: the hosted tools as Gemini sees them", () => {
     assert.equal(old["stored"], true, JSON.stringify(old));
     assert.equal(old["reminder"], undefined, JSON.stringify(old));
     assert.ok(!JSON.stringify(old["dropped"] ?? []).includes("feelings"), JSON.stringify(old));
+
+    // A client that fills every field it is offered (Gemini may): "none" on a new memory is nothing.
+    const filled = await tool(url, "remember", { session, text: "Picked up the glaze order from the supply shop on Main Street.", eventDate: "none", recurring: "none", occurredOn: "none", tags: [] }, bearer(access));
+    assert.equal(filled["stored"], true, JSON.stringify(filled));
+    assert.equal(filled["reminder"], undefined, JSON.stringify(filled));
+    assert.equal(filled["dropped"], undefined, JSON.stringify(filled));
 
     // The new spelling of a cancel: a revision of the dated memory with eventDate "none".
     const cancelled = await tool(url, "remember", { session, text: "The dentist appointment for the cracked molar is cancelled; Dr. Ames is away.", updates: id, eventDate: "none" }, bearer(access));
