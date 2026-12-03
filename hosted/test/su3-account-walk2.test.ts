@@ -129,7 +129,7 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     const html = await (await browser.go("/account")).text();
     // The fragment's target is the ChatGPT wizard, open to read with no script (the tabs pick it with one).
     const gpt = html.slice(at(html, '<section class="cp-wiz" id="chatgpt">'), at(html, '<details id="your-account">'));
-    assert.ok(gpt.includes(`<pre class="cp-paste" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
+    assert.ok(gpt.includes(`<pre class="cp-paste cp-addr" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
     assert.ok(gpt.includes("<strong>Add custom MCP server</strong>"));
     assert.doesNotMatch(gpt, /claude\.ai\/plugins/);
   });
@@ -141,7 +141,7 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
     const html = await (await browser.go("/account")).text();
     const order = [
-      at(html, '<a href="/dashboard/">&larr; Your dashboard</a>'),
+      at(html, '<a href="/dashboard/">Home</a>'),
       at(html, "<h1>Your account</h1>"),
       at(html, "Signed in as <strong>done@example.com</strong>"),
       at(html, '<form method="post" action="/logout">'),

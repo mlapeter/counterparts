@@ -23,6 +23,16 @@ if (HOST.name === "hosted") {
   note.className = "host-note";
   note.textContent = "Only you see this page: it is read from your memory each time you open it.";
   document.querySelector(".wrap").append(note);
+  // WALK3 (2026-12-03): the name at the top is the way to the site, as on the account pages.
+  const mark = document.querySelector(".wrap > header h1");
+  if (mark) {
+    const a = document.createElement("a");
+    a.href = "https://counterparts.ai";
+    a.textContent = mark.textContent;
+    a.style.color = "inherit";
+    a.style.textDecoration = "none";
+    mark.replaceChildren(a);
+  }
 }
 
 // Each page writes its own markup into its section and wires its listeners.
@@ -40,29 +50,38 @@ addEventListener("resize", () => {
   }, 120);
 });
 
+/* A memory with no store yet (nothing connected, or connected and never chatted): the home's top block alone, at
+   nothing remembered, with its one button (WARM3); the other tabs say so in one line, and nothing is fetched or
+   polled. Hosted's `meta` says so as `{ empty: true }` (WALK3: a 200, so the console shows no failed call); a 409
+   is still understood. */
+function noStoreYet() {
+  for (const t of TABS) {
+    tabs.loaded[t] = true;
+    if (t !== "home") $("tab-" + t).innerHTML = '<p class="not-here">Nothing here yet: it fills up as you talk with your AI.</p>';
+  }
+  paintEmptyHome();
+  showTab(location.hash.slice(1) || "home", false);
+  document.documentElement.dataset.loaded = "1";
+}
+
 (async function boot() {
   try {
     // The store's shape, for the pulse's "did anything move" (round 4,
     // 2026-09-28: the header's store and day chips went — the day is in the
     // home tab's headline, the store's path on the health tab).
     const meta = await api("/api/meta");
+    if (HOST.warmHome && meta && meta.empty === true) {
+      noStoreYet();
+      return;
+    }
     live.fingerprint = { rows: meta.rows, day: meta.day };
   } catch (e) {
     // On hosted a store a look can't read (never connected yet, set to be
     // deleted, being restored) says why in its one sentence, and nothing else
     // is drawn or polled: every panel would only say the same thing again.
     if (HOST.name === "hosted") {
-      // A memory with no store yet (409: nothing connected, or connected and never chatted): the home's top block
-      // alone, at nothing remembered, with its one button (WARM3); the other tabs say so in one line, and
-      // nothing is fetched or polled.
       if (e && e.status === 409 && HOST.warmHome) {
-        for (const t of TABS) {
-          tabs.loaded[t] = true;
-          if (t !== "home") $("tab-" + t).innerHTML = '<p class="not-here">Nothing here yet: it fills up as you talk with your AI.</p>';
-        }
-        paintEmptyHome();
-        showTab(location.hash.slice(1) || "home", false);
-        document.documentElement.dataset.loaded = "1";
+        noStoreYet();
         return;
       }
       for (const s of document.querySelectorAll("section.tab")) s.hidden = true;

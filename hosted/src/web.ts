@@ -6,6 +6,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { foxHtml } from "./fox.js";
+
 export const MAX_FORM_BYTES = 8 * 1024;
 
 export function escapeHtml(value: string): string {
@@ -142,7 +144,9 @@ export const PAGE_STYLE = [
   "html{background:var(--bg);-webkit-text-size-adjust:100%}",
   "body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);-webkit-font-smoothing:antialiased;overflow-wrap:break-word}",
   ".cp-top{display:flex;align-items:center;padding:20px clamp(16px,4vw,40px) 4px}",
-  ".cp-mark{font:800 18px/1 var(--sans);letter-spacing:-.02em;color:var(--ink)}",
+  ".cp-mark{font:800 18px/1 var(--sans);letter-spacing:-.02em;color:var(--ink);text-decoration:none}a.cp-mark:hover{color:var(--link);text-decoration:none}",
+  // WALK3 (2026-12-03): a signed-in page's way to the other one, at the header's right (the dashboard's nav says the same).
+  ".cp-nav{display:flex;gap:.25rem;margin-left:auto}.cp-nav a{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border-radius:999px;font:700 14px/1 var(--sans);color:var(--ink-2);text-decoration:none}.cp-nav a:hover{color:var(--link)}.cp-nav a[aria-current=page]{color:var(--ink);background:var(--tint)}",
   ".cp-main{width:min(34rem,100% - 32px);margin:clamp(12px,4vw,36px) auto 48px;padding:clamp(20px,5vw,32px);background:var(--panel);border:1px solid var(--line);border-radius:22px}",
   "h1,h2,h3{font-family:var(--sans);color:var(--ink);text-wrap:balance}",
   "h1{font-size:clamp(1.6rem,5.5vw,2rem);font-weight:800;line-height:1.15;letter-spacing:-.03em;margin:0 0 .85rem}",
@@ -171,6 +175,8 @@ export const PAGE_STYLE = [
   "button[value=allow]:hover,form[action=\"/login\"] button:hover,form[action=\"/login/link\"] button:hover,form[action=\"/login/code\"] button:hover,form[action=\"/account/keep\"] button:hover{color:var(--accent-ink);filter:brightness(1.08)}",
   // The sign-in pages' one button fills the card's width (LP1).
   "form[action=\"/login\"] button,form[action=\"/login/link\"] button,form[action=\"/login/code\"] button{width:100%;margin:.5rem 0 0}",
+  // WALK3 (1): check-your-email's "Send again" is quiet (the code's button is the page's one primary), "Wrong address?" beside it.
+  "form.cp-again{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem}form.cp-again[action=\"/login\"] button{width:auto;margin:0;background:transparent;border-color:var(--field);color:var(--ink)}form.cp-again[action=\"/login\"] button:hover{border-color:var(--accent);color:var(--link);filter:none}",
   "form[action=\"/account/delete\"] button{color:var(--danger);border-color:var(--danger)}",
   "form[action=\"/account/delete\"] button:hover{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}",
   // SU3: the account page's "Your account" fold reads as a section, its label in the headings' face and size.
@@ -194,11 +200,13 @@ export const PAGE_STYLE = [
   ".cp-why{margin:.25rem 0 1rem}.cp-why>summary{display:inline-flex;align-items:center;gap:.35rem;font:600 13px/1.4 var(--sans);color:var(--ink-2);list-style:none}.cp-why>summary::-webkit-details-marker{display:none}",
   ".cp-why>summary::before{content:\"i\";display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;border:1px solid var(--field);border-radius:999px;font:700 11px/1 var(--sans)}",
   ".cp-why[open]>summary{margin-bottom:.5rem}.cp-why p{font-size:.9em}",
-  // The way back to the dashboard, over the account page's heading.
-  ".cp-back{margin:0 0 .75rem;font-size:.92em}",
   // A box to copy from with its Copy button on it (WARM2): the connector address, and the instructions as a short scroll.
   ".cp-box{position:relative;margin:0 0 1rem}.cp-box .cp-paste{padding-right:92px;margin:0}",
   ".cp-box .cp-copy{position:absolute;top:6px;right:6px;min-height:34px;margin:0;padding:0 14px;font-size:13px;background:var(--panel)}",
+  // WALK3 (6): an address is one line, never broken mid-word ("…counterparts.a / i/mcp" on a phone); on a narrow
+  // screen its Copy button moves under it so the whole address fits, and narrower still the line scrolls sideways.
+  ".cp-addr{white-space:pre;overflow-wrap:normal;overflow-x:auto}",
+  "@media (max-width:560px){.cp-box-addr .cp-paste{padding-right:14px}.cp-box-addr .cp-copy{position:static;margin:.5rem 0 0}}",
   ".cp-scroll{max-height:calc(6 * 1.5 * 13px + 26px);overflow:auto;user-select:text}",
   // The setup wizard (WARM2, 3a): with no script every step shows; with it, one at a time, a done step one line with a tick.
   ".cp-tabs{display:flex;gap:.5rem;margin:0 0 1rem}.cp-tabs a{display:inline-flex;align-items:center;min-height:40px;padding:0 18px;border:1px solid var(--field);border-radius:999px;font:700 14px/1 var(--sans);color:var(--ink);text-decoration:none}",
@@ -229,14 +237,27 @@ export function pageCsp(nonce: string): string {
   return ["default-src 'none'", `style-src 'nonce-${nonce}'`, `script-src 'nonce-${nonce}'`, "form-action 'self'", "frame-ancestors 'none'", "base-uri 'none'"].join("; ");
 }
 
-/** A page's HTML. `head` is markup the caller built and escaped, put in `<head>` (the OAuth hand-back's meta refresh). */
-export function pageHtml(opts: { title: string; body: string; nonce: string; head?: string }): string {
+/** The site's home: the "Counterparts" at the top of every page links there (WALK3, 2026-12-03). */
+export const SITE_URL = "https://counterparts.ai";
+/** Where a signed-in page sits in the app's two pages (WALK3): the header names both, this one marked. */
+export type AppNav = "home" | "settings";
+function navHtml(at: AppNav | undefined): string {
+  if (at === undefined) return "";
+  const link = (href: string, words: string, here: boolean): string => `<a href="${href}"${here ? ' aria-current="page"' : ""}>${words}</a>`;
+  return `<nav class="cp-nav" aria-label="Your pages">${link("/dashboard/", "Home", at === "home")}${link("/account", "Settings", at === "settings")}</nav>`;
+}
+
+/**
+ * A page's HTML. `head` is markup the caller built and escaped, put in `<head>` (the OAuth hand-back's meta refresh).
+ * `nav`: a signed-in page's place in the app (the header's Home · Settings); signed-out pages have none.
+ */
+export function pageHtml(opts: { title: string; body: string; nonce: string; head?: string; nav?: AppNav }): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(opts.title)} · Counterparts</title>${opts.head === undefined ? "" : `\n${opts.head}`}
 <style nonce="${opts.nonce}">${PAGE_STYLE}</style>
 </head><body>
-<header class="cp-top"><span class="cp-mark">Counterparts</span></header>
+<header class="cp-top"><a class="cp-mark" href="${SITE_URL}">Counterparts</a>${navHtml(opts.nav)}</header>
 <main class="cp-main">
 ${opts.body}
 </main>
@@ -245,7 +266,7 @@ ${opts.body}
 }
 
 /** The page frame. `nonce` gates the one inline style and any inline script. */
-export function page(res: ServerResponse, status: number, opts: { title: string; body: string; nonce?: string; headers?: Record<string, string | string[]>; head?: string }): void {
+export function page(res: ServerResponse, status: number, opts: { title: string; body: string; nonce?: string; headers?: Record<string, string | string[]>; head?: string; nav?: AppNav }): void {
   const nonce = opts.nonce ?? randomBytes(16).toString("base64");
   res.writeHead(status, {
     "Content-Type": "text/html; charset=utf-8",
@@ -259,7 +280,41 @@ export function page(res: ServerResponse, status: number, opts: { title: string;
     "Content-Security-Policy": pageCsp(nonce),
     ...(opts.headers ?? {}),
   });
-  res.end(pageHtml({ title: opts.title, body: opts.body, nonce, ...(opts.head === undefined ? {} : { head: opts.head }) }));
+  res.end(pageHtml({ title: opts.title, body: opts.body, nonce, ...(opts.head === undefined ? {} : { head: opts.head }), ...(opts.nav === undefined ? {} : { nav: opts.nav }) }));
+}
+
+/**
+ * A PERSON'S 404 (WALK3, 3): a browser asking for a page (GET or HEAD, `Accept` naming text/html, as a browser's
+ * navigation does) gets the app's look and one way on. Everything else keeps the plain-text line (server.ts's
+ * `DOOR_WORDS.notFound`): the MCP door and anything under `/.well-known/` always, and any client that didn't ask for
+ * HTML (an Accept of "anything" alone isn't asking).
+ */
+export function wantsPage(req: IncomingMessage, pathname: string): boolean {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  if (pathname === "/mcp" || pathname.startsWith("/mcp/") || pathname.startsWith("/.well-known/")) return false;
+  const accept = req.headers["accept"];
+  return typeof accept === "string" && /(^|,)\s*text\/html\s*(;|,|$)/i.test(accept);
+}
+
+/** The warm 404 page: nothing of the address it was asked for, and one button to `/`, which goes where a sign-in lands. */
+export function notFoundPage(res: ServerResponse): void {
+  const nonce = randomBytes(16).toString("base64");
+  page(res, 404, {
+    title: "Page not found",
+    nonce,
+    body: `${foxHtml(nonce)}
+<h1>We can&rsquo;t find that page</h1>
+<p>The address may have a typo, or the page has moved.</p>
+<p><a class="cp-button" href="/">Take me home</a></p>`,
+  });
+}
+
+/** A route that answers the 404 for people (`wantsPage`), last in the list; anything else falls through to the plain line. */
+export function notFoundRoute(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  if (!wantsPage(req, url.pathname)) return Promise.resolve(false);
+  req.resume();
+  notFoundPage(res);
+  return Promise.resolve(true);
 }
 
 export function redirect(res: ServerResponse, location: string, headers: Record<string, string | string[]> = {}): void {
