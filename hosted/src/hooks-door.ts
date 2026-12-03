@@ -218,11 +218,13 @@ export function hooksDoor(opts: HooksDoorOptions): Route & { readonly pendingCou
   const readBody = async (req: IncomingMessage, allowed: ReadonlySet<string>): Promise<Record<string, unknown> | HooksErrorCode> => {
     const chunks: Buffer[] = [];
     let size = 0;
+    // Read to the end, keeping at most the cap: leaving the loop early destroys the request, and under bun
+    // the answer then never arrives (an empty 200). The server's request timeout bounds a long body.
     for await (const chunk of req as AsyncIterable<Buffer>) {
       size += chunk.length;
-      if (size > HOOKS_MAX_BODY) return "too-big";
-      chunks.push(chunk);
+      if (size <= HOOKS_MAX_BODY) chunks.push(chunk);
     }
+    if (size > HOOKS_MAX_BODY) return "too-big";
     let parsed: unknown;
     try {
       parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));

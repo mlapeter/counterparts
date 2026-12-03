@@ -938,6 +938,38 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       keys first, so a Keep brings neither back. The erase deletes the rows (`markDeleted`, `forget`).
     - **Audited**: `hooks.key.issued` and `hooks.key.revoked` (the row's id), `hooks.key.refused` (`limit`),
       `hooks.keys.revoked-all` (how many). Never the key.
+49. **The hooks door, wake only** (PLG1, 2026-12-03; `src/hooks-door.ts`, `McpServer#hookWake`). Behind the same
+    `hooksDoor` switch as §48 (off: both paths are a 404).
+    - `POST /hooks/wake` `{"v":1,"event":"UserPromptSubmit"|"SessionStart","budgetMs":N}` answers 200 with the
+      hook's own output (`{"hookSpecificOutput":{"hookEventName":…,"additionalContext":<the wake>}}`, so a
+      `sh` + `curl` hook prints it as it is) and the wake's id in `Counterparts-Wake-Id`.
+      `POST /hooks/wake/ack` `{"v":1,"wake":"<id>"}` answers `{"v":1,"committed":true|false}`.
+    - **The gate:** POST only (405); any `Origin` refused (403); a hooks key and nothing else (401, with no OAuth
+      pointer; 503 when it couldn't be checked), re-checked at the call's turn in the store's queue as `/mcp`
+      does (#659); JSON (415), at most 1 KB (413); exactly the known fields (400): **an unknown field is
+      refused, so no prompt or conversation text can reach hosted through this door.**
+    - **The version handshake:** every request carries `v`; every answer, refusals too, carries
+      `Counterparts-Hooks-Version: 1`. Another `v` (or none) is a 400 with code `version` and words naming the
+      one the door speaks. A hook checks the header, so a captive portal's 200 isn't read as a wake.
+    - **The caller's deadline:** `budgetMs` (clamped 100 ms–10 s) runs from the request's arrival, on a
+      monotonic clock. At the call's turn in the store's queue, a wake that the store's last compose time says
+      would finish after it is not composed; one that finishes late is thrown away. Either is a 503 with code
+      `deadline` and one sentence, and nothing of it was marked.
+    - **Marks on acknowledgement only.** `hookWake` is the chat host's `wake`, composed with every "shown" mark
+      held: "Still open"'s raises, today's plain reminders (shown unclaimed), the first meeting's offer, the
+      first chat's night (the day's `dream_asks` claim). The ack runs them in the store's queue, once, for the
+      key's own person only, and writes `people.last_wake_on` (§37). Held in memory under a random id for 30
+      minutes (8 a person, 2,000 in all): never acked, expired, a restart, or the store closed and reopened
+      meanwhile, and nothing is marked, so the next wake shows them again. Two chats opened before either acks
+      may both be told the night; the dream's own latch lets one run. Left out of this wake for a later
+      connector `wake` to carry: a morning share and the write-up pointer (each is a claim that builds its
+      words). Written at once, as `wake` does: the session's start (its id works on the connector at once) and
+      the worker's start.
+    - **Its own rate budget**, apart from `/mcp`'s (§34): 30 a minute, 300 an hour, 4 in flight, per person
+      (`AppOptions.hooksLimits`). Wake and ack both count. Past it: 429 with `Retry-After`.
+    - Every refusal is one plain sentence with a code in `Counterparts-Hooks-Error`; none carries anything the
+      request sent. Nothing logs a key, a body or a wake's text; an error that became a 500 is told to `onError`
+      by type and code location (§47).
 
 ## What it drops, for now
 

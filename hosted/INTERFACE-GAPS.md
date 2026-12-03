@@ -303,3 +303,15 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
     - **No rate limit** on either download beyond that (loose-first); add one if a real misuse shows.
     - **Under bun a hang-up after the form was read is invisible**; the send deadline (30 minutes) is what ends it
       there. Production runs Node, which sees it at once.
+
+## The hooks door (PLG1, 2026-12-03)
+
+- **Wake only.** The turn (footnotes: needs the prompt's words, Mike's call), the boundary and the end are later
+  slices (thin-client design §2.5 item 1).
+- **A morning share and the write-up pointer aren't in the hook's wake** (each is a claim that builds its words:
+  `Reflections#carryLine`, `Lifecycle#deliverWriteUpAsk`). They stay due for the connector's `wake`. If the hook
+  wake becomes the only wake a chat gets, split each into a read and a claim and hold the claim for the ack.
+- **No priority in the store's queue** for the hook over a tool call (design §2.5): the deadline drop is the
+  answer for now; measure head-of-line waits once the spike gives a real round trip.
+- **The ack's held marks are in memory**, so a deploy forgets them (fails safe: shown again). Persist them only if
+  real use shows a deploy-time gap matters.

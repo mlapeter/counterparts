@@ -2501,3 +2501,12 @@ Recall's description is back to 3,954.
   moved: none of these fields is in `CLAUDE_AI_TRIM`.
 - **Left out:** a deposit-time note on "your line" / "as you said". Those words appear as often in true attributions
   as in false ones, and the writer can't tell which from the words alone.
+
+## `hookWake` (PLG1, 2026-12-03)
+
+- The chat host's `wake` for hosted's hooks door, with every "shown" mark held for the door's ack: "Still open"'s
+  raises (`Lifecycle#composeWake`'s `deferStillOpen`, then `noteStillOpenShownFor`), today's plain reminders
+  (shown unclaimed, claimed at the commit), the first meeting's offer (`onboardingLine().commit`) and the first
+  chat's night (`claudeAiNight`'s claim). `wake` and `hookWake` share one composer (`composeChatWake`); with
+  `defer` false it is `wake` exactly as before. Left out under `defer`: the share and the write-up pointer (their
+  claims build their words). Why, and the night line's race: `hosted/NOTES.md`, PLG1.

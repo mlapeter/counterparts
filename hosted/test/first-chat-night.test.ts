@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { CLAUDE_AI_NIGHT_SAID, claudeAiNightLine } from "../../src/adapters/mcp/server-words.js";
+import type { McpServer } from "../../src/adapters/mcp/server.js";
 import type { SpawnPlan } from "../../src/adapters/spawn.js";
 import { DREAM_TUNABLES } from "../../src/core/dream/tunables.js";
 import { addDays } from "../../src/core/time.js";
@@ -245,5 +246,24 @@ describe("the first chat of the day runs the night (HN1)", () => {
     const record = r.calls.filter((c) => c.tool === "dream").at(-1);
     assert.equal(record?.session, s);
     assert.equal(record?.ok, true);
+  });
+
+  test("the hooks door's wake (PLG1): the night line shown, the day claimed only at the commit", async () => {
+    const r = await rig();
+    const today = await owed(r);
+    const hook = (): Promise<ReturnType<McpServer["hookWake"]>> =>
+      r.tenants.withTenant(r.caller.storeId, {}, (t, server) => t.serial(async () => server.hookWake()));
+    const first = await hook();
+    const text = first.result.content[0]?.text ?? "";
+    assert.ok(told(text), text.slice(-400));
+    assert.equal(await dayRow(r, today), undefined, "not claimed before the commit");
+    // Not committed: a second hook wake is told too (two chats before either commits; the dream's latch lets one run).
+    const second = await hook();
+    assert.ok(told(second.result.content[0]?.text ?? ""));
+    first.commit();
+    first.commit(); // once, however often
+    assert.equal((await dayRow(r, today))?.state, "launched");
+    // Claimed: the connector's wake that day says nothing of it.
+    assert.equal(told((await call(r, "wake", {})).text), false);
   });
 });
