@@ -907,10 +907,15 @@ export class Lifecycle implements HostLifecycle {
     }
   }
 
-  /** Is the first meeting still to happen? The first-launch scope question waits while it is: the meeting asks where. */
-  meetPending(): boolean {
+  /**
+   * Does the first-launch scope question still wait on the first meeting? It
+   * does while the meeting's offer is still being made (the meeting asks
+   * where); once the offer has stopped (`MEET_OFFER_DAYS`), it gets its turn.
+   */
+  meetPending(input: { readonly at?: string | undefined }): boolean {
     try {
-      return meetPending(this.counterpart.store);
+      const store = this.counterpart.store;
+      return meetPending(store, input.at ?? store.today());
     } catch {
       return false;
     }
