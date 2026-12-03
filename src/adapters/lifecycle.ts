@@ -423,10 +423,12 @@ export interface HostLifecycle {
    *  registry's note of the sentinel it was printed with; with `tags`, the
    *  host's markers in its head tag (2026-10-20, ONE TAG). */
   composeWake(
-    input: SessionInput & { readonly source?: string; readonly withoutHandoffs?: boolean },
+    input: SessionInput & { readonly source?: string; readonly withoutHandoffs?: boolean; readonly deferStillOpen?: boolean },
     budget: number | undefined,
     tags?: () => readonly string[],
   ): ReturnType<Counterpart["wake"]> & { readonly tags?: readonly string[]; readonly tagged?: boolean };
+  /** "Still open"'s raises for a wake composed with `deferStillOpen`, written now (the hooks door's commit, PLG1). */
+  noteStillOpenShownFor(input: SessionInput, woke: ReturnType<Counterpart["wake"]>): void;
   /** `Now: Fri 25 Sep 2026, 1:40 pm MDT` — the lifecycle's clock, in the store's zone. */
   nowLine(): string;
   /** Plain reminders due today — a READ; nothing is claimed. */
@@ -615,7 +617,7 @@ export class Lifecycle implements HostLifecycle {
    * marker settles the meeting's state, which the compose does not read.
    */
   composeWake(
-    input: SessionInput & { readonly source?: string; readonly withoutHandoffs?: boolean },
+    input: SessionInput & { readonly source?: string; readonly withoutHandoffs?: boolean; readonly deferStillOpen?: boolean },
     budget: number | undefined,
     tags?: () => readonly string[],
   ): ReturnType<Counterpart["wake"]> & { readonly tags?: readonly string[]; readonly tagged?: boolean } {
@@ -649,8 +651,14 @@ export class Lifecycle implements HostLifecycle {
     // Still open's lines are raises (the putty, 2026-11-13): shown to a person, so
     // not a night's own wake and not a headless (agent) session's, which follow
     // the schedule but use none of it up.
-    if (input.nightRun !== true && input.attended !== false && !this.headlessSession(input.sessionId)) this.counterpart.noteStillOpenShown(woke.stillOpenShown ?? woke.threads ?? [], input.sessionId);
+    // `deferStillOpen` (the hooks door, PLG1): not yet; `noteStillOpenShownFor` writes them once the hook says
+    // the wake was shown.
+    if (input.deferStillOpen !== true) this.noteStillOpenShownFor(input, woke);
     return woke;
+  }
+
+  noteStillOpenShownFor(input: SessionInput, woke: ReturnType<Counterpart["wake"]>): void {
+    if (input.nightRun !== true && input.attended !== false && !this.headlessSession(input.sessionId)) this.counterpart.noteStillOpenShown(woke.stillOpenShown ?? woke.threads ?? [], input.sessionId);
   }
 
   /** Whether the registry names this session as one nobody attends (an agent's, `NON_INTERACTIVE_ENTRYPOINTS`). Unknown: attended. */
