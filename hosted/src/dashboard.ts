@@ -47,7 +47,7 @@ import type { ConnectionView, Pages } from "./pages.js";
 import type { Route } from "./server.js";
 import { StoreLocked, StoreNeedsRestore, tenantDir } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
-import { cookie, parseCookies, redirect } from "./web.js";
+import { cookie, notFoundPage, parseCookies, redirect, wantsPage } from "./web.js";
 
 export const DASHBOARD_PREFIX = "/dashboard";
 
@@ -177,7 +177,8 @@ export function dashboardRoute(opts: DashboardRouteOptions): Route {
         else send(res, json({ error: LOCKED_WORDS }, 403), head);
         return true;
       }
-      if (isPage) redirect(res, `/login?next=${encodeURIComponent(`${DASHBOARD_PREFIX}/`)}`);
+      // A browser's navigation to any dashboard address (WALK3: not only the page itself) goes to sign in.
+      if (isPage || (!isApi && wantsPage(req, p))) redirect(res, `/login?next=${encodeURIComponent(`${DASHBOARD_PREFIX}/`)}`);
       else send(res, json({ error: "sign in first" }, 401), head);
       return true;
     }
@@ -204,7 +205,9 @@ export function dashboardRoute(opts: DashboardRouteOptions): Route {
           return true;
         }
       }
-      send(res, asset ?? json({ error: "not found" }, 404), head);
+      // A person who typed a dashboard address that isn't one gets the warm 404 (WALK3, 3); a script or file fetch, JSON.
+      if (asset === null && wantsPage(req, p)) notFoundPage(res);
+      else send(res, asset ?? json({ error: "not found" }, 404), head);
       return true;
     }
 
@@ -223,7 +226,12 @@ export function dashboardRoute(opts: DashboardRouteOptions): Route {
     if (!existsSync(join(storeDir, DATABASE_FILE))) {
       // Never opened: a look doesn't create it (that is a first chat's). Opened
       // before and missing: it waits for a restore.
-      send(res, accounts.wasOpened(storeId) ? json({ error: RESTORE_WORDS }, 503) : json({ error: EMPTY_WORDS }, 409), head);
+      // WALK3 (2): the page's first call, `meta`, says "no store yet" as an answer (200, `empty`), not a 409 a
+      // browser logs in red as a failure; the page then draws the top block alone and asks for nothing else. The
+      // other views keep the 409.
+      if (accounts.wasOpened(storeId)) send(res, json({ error: RESTORE_WORDS }, 503), head);
+      else if (sub === "/api/meta") send(res, json({ empty: true, words: EMPTY_WORDS }), head);
+      else send(res, json({ error: EMPTY_WORDS }, 409), head);
       return true;
     }
     // Only the path and the query reach the view, under the page's base.

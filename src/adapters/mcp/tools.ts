@@ -252,6 +252,14 @@ function annotate(title: string, hints: { readOnly: boolean; destructive?: boole
  * items are published as strings alone and the date fields as one `type`
  * (Gemini refuses a type array, `portable-schema.ts`), so a validating client
  * would now refuse the object form or a `null`; the server reads both still.
+ * Since GM3 (2026-12-03) NO tool publishes `additionalProperties` at all: Gemini's
+ * `parameters` (the OpenAPI subset its app hands MCP schemas to) refuses the
+ * keyword, and one tool carrying it failed the whole request. The server never
+ * validated against a schema: an argument a tool does not name is ignored by its
+ * handler, as it always was. The few a handler reads without a host publishing
+ * them are on purpose: recall's `query` (read as `question`), claude.ai's scope
+ * `updates` (refused by name, `updates-not-here`), Desktop's wake `night` (a
+ * quiet wake, for the night's own run).
  */
 
 /**
@@ -874,7 +882,6 @@ const RECALL: ToolSpec = {
       },
     },
     required: [],
-    additionalProperties: false,
   },
 };
 
@@ -913,7 +920,7 @@ const STATUS: ToolSpec = {
       mechanizedBy: "src/adapters/mcp/server.ts#standDown",
     },
   ],
-  inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+  inputSchema: { type: "object", properties: {}, required: [] },
 };
 
 /**
@@ -1265,7 +1272,6 @@ const SCOPE: ToolSpec = {
       updates: UPDATES_PROPERTY,
     },
     required: [],
-    additionalProperties: false,
   },
 };
 
@@ -1675,7 +1681,6 @@ const MEET: ToolSpec = {
       traits: { type: "array", items: { type: "string" }, description: "Style character: the traits you said back; other: their words." },
     },
     required: [],
-    additionalProperties: false,
   },
 };
 
@@ -1734,7 +1739,7 @@ export const WAKE: ToolSpec = {
       mechanizedBy: "src/adapters/mcp/server.ts#standDown",
     },
   ],
-  inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+  inputSchema: { type: "object", properties: {}, required: [] },
 };
 
 /**
@@ -1883,7 +1888,6 @@ export const CLAUDE_AI_WAKE: ToolSpec = {
       },
     },
     required: [],
-    additionalProperties: false,
   },
 };
 
@@ -2045,7 +2049,6 @@ export const CLAUDE_AI_SCOPE: ToolSpec = {
       },
     },
     required: [],
-    additionalProperties: false,
   },
 };
 
@@ -2280,7 +2283,6 @@ export const CLAUDE_AI_DELETE: ToolSpec = {
       undo: { type: "boolean", description: "true brings back a memory deleted in the last 24 hours." },
     },
     required: ["id"],
-    additionalProperties: false,
   },
 };
 

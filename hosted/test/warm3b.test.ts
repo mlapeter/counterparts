@@ -166,21 +166,27 @@ describe("WARM3b: the hosted home's follow-ups, through the real door", () => {
     assert.ok((served["feelings"] as { carrying: number }).carrying >= 1);
   });
 
-  test("the first-chat page's re-check: /api/meta is a 409 until the first chat, then answers", async () => {
+  test("the first-chat page's re-check: /api/meta says empty until the first chat, then answers the store", async () => {
     const r = await open();
     const me = new Browser(r.origin);
     await signInByLink(r, me, "first@example.com", "", "/account");
     const c = await connect(r, { browser: me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
-    assert.equal((await me.go("/dashboard/api/meta")).status, 409);
-    // A look, however often, creates nothing.
-    assert.equal((await me.go("/dashboard/api/meta")).status, 409);
+    // What the page asks each time it looks again (app.js#untilTheFirstChat): no store yet is `{ empty: true }`
+    // (WALK3), and a look, however often, creates nothing.
+    for (let i = 0; i < 2; i++) {
+      const before = await me.go("/dashboard/api/meta");
+      assert.equal(before.status, 200);
+      assert.equal(((await before.json()) as { empty?: boolean }).empty, true);
+    }
+    assert.equal((await me.go("/dashboard/api/overview")).status, 409);
     const url = `${r.origin}/mcp`;
     const session = String((await tool(url, "wake", {}, bearer(c.access)))["session"]);
     await tool(url, "remember", { session, text: "Ben's first chat: he keeps bees on the roof." }, bearer(c.access));
     const after = await me.go("/dashboard/api/meta");
     assert.equal(after.status, 200);
     // Where the page's pulse starts: the log's newest event, so its first tick doesn't take every event as news.
-    const meta = (await after.json()) as { lastSeq: number };
+    const meta = (await after.json()) as { lastSeq: number; empty: boolean };
+    assert.equal(meta.empty, false);
     const activity = (await (await me.go("/dashboard/api/activity?limit=40&sinceSeq=0")).json()) as { lastSeq: number };
     assert.ok(meta.lastSeq > 0);
     assert.ok(meta.lastSeq >= activity.lastSeq);

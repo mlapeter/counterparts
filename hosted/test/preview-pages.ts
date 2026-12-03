@@ -22,6 +22,8 @@
  * PREVIEW_SERVE_MS set, the server stays up that long after the files are written and prints a sign-in link for
  * a connected person ("sam"), so the dashboard (which can't be saved as a file: it fetches its views) can be
  * opened and looked at live.
+ *
+ * WALK3 (2026-12-03): Send again's page (02e) and the warm 404 (17).
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -104,7 +106,11 @@ try {
   // only at /login?invite=1.)
   const loginHtml = await save("01-sign-in", await me.go("/login"));
   await save("01b-sign-in-invite-field", await new Browser(origin).go("/login?invite=1"));
-  await save("02-check-your-email", await me.form("/login", { csrf: csrfOf(loginHtml), email: "katie@example.com", tz: "America/Denver", next: "/account" }));
+  const sentHtml = await save("02-check-your-email", await me.form("/login", { csrf: csrfOf(loginHtml), email: "katie@example.com", tz: "America/Denver", next: "/account" }));
+  // WALK3: Send again (the same POST /login, its own fields), and the page after it.
+  const againForm = /<form method="post" action="\/login" class="cp-again">([\s\S]*?)<\/form>/.exec(sentHtml)![1]!;
+  const againFields = Object.fromEntries([...againForm.matchAll(/name="([^"]+)"(?: id="[^"]+")? value="([^"]*)"/g)].map((m) => [m[1]!, m[2]!.replace(/&amp;/g, "&")]));
+  await save("02e-check-your-email-sent-again", await me.form("/login", { ...againFields, tz: "America/Denver" }));
   const link = /https?:\/\/\S+/.exec(mail.sent.at(-1)!.text)![0];
   await save("03-link-opened-in-another-browser", await new Browser(origin).go(link));
   await save("03d-link-opened-by-a-scanner", await fetch(link, { redirect: "manual" }));
@@ -125,6 +131,8 @@ try {
   await save("15-unsubscribe-bad-link", await me.go("/unsubscribe?t=u2.nope"));
   // The OAuth library's own error page (an unknown app).
   await save("16-oauth-error", await me.go("/oauth/authorize?client_id=nope&response_type=code&redirect_uri=https://x.example/cb&scope=memory"));
+  // WALK3: a browser's unknown address.
+  await save("17-not-found", await me.go("/no-such-page", { headers: { accept: "text/html" } }));
 
   // EC1: this hour's email cap reached: the sent page everyone sees.
   app.accounts.setEmailsPerHour(0);

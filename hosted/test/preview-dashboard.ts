@@ -118,6 +118,13 @@ try {
         for (const tab of tabs) {
           if (tab !== "home" && size === "phone") continue;
           const { ctx, page } = await pageFor(b, viewport, scheme, size === "phone");
+          // WALK3: what the console would show a person (a failed call is logged in red): said here, per page.
+          page.on("console", (m) => {
+            if (m.type() === "error") console.log(`  console error (${name} ${tab}): ${m.text()}`);
+          });
+          page.on("response", (res) => {
+            if (res.status() >= 400) console.log(`  ${String(res.status())} (${name} ${tab}): ${new URL(res.url()).pathname}`);
+          });
           await page.goto(`${r.origin}/dashboard/${tab === "home" ? "" : `#${tab}`}`);
           await page.waitForFunction(() => document.documentElement.dataset["loaded"] === "1", null, { timeout: 15000 });
           await page.waitForTimeout(400);

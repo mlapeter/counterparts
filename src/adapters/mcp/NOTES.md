@@ -2501,3 +2501,17 @@ Recall's description is back to 3,954.
   moved: none of these fields is in `CLAUDE_AI_TRIM`.
 - **Left out:** a deposit-time note on "your line" / "as you said". Those words appear as often in true attributions
   as in false ones, and the writer can't tell which from the words alone.
+
+## GM3: no `additionalProperties` in any served schema (2026-12-03)
+
+- **The case:** with the owner's Gemini API key, hosted's tools/list sent as `parameters` (the OpenAPI subset the Gemini
+  app evidently hands MCP schemas to) was a 400 for the whole request: "Unknown name additionalProperties", on wake,
+  recall, status, scope, meet and delete_memory. Stripped, the same request called wake. GM2 had kept the keyword on
+  the belief that Counterparts Phone served it and worked; the API said otherwise.
+- **Now:** removed at the source definitions in `tools.ts` (RECALL, STATUS, SCOPE, MEET, Desktop's WAKE,
+  CLAUDE_AI_WAKE, CLAUDE_AI_SCOPE, CLAUDE_AI_DELETE), not stripped at serve time: nothing else reads `inputSchema`,
+  and the server never validated against one. `portable-schema.ts` refuses the keyword anywhere. claude.ai's list went
+  from 30,737 to 30,563 B; no drift hash moved (the keyword sat on the tool's own object, outside every hashed path).
+- **Extra arguments:** ignored by the handlers, as before; the `false` only asked a validating client to refuse them
+  first. The keys a handler reads without a host publishing them are deliberate: recall's `query`, claude.ai's scope
+  `updates` (refused by name, `updates-not-here`), Desktop's wake `night`.

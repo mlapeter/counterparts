@@ -1837,9 +1837,10 @@ describe("the MCP server in a directory set off", () => {
     Store.open({ dir: store }).close();
     const s = server();
     const result = await s.call("scope", { mode: "off", path: "/somewhere/else" });
-    // An unusable argument is refused by the schema's `additionalProperties`
-    // upstream; what matters here is that the write landed on this server's own
-    // scope and nowhere else.
+    // An argument the tool does not name is ignored by the handler (since GM3,
+    // 2026-12-03, no schema publishes `additionalProperties` for a client to
+    // refuse it first); what matters here is that the write landed on this
+    // server's own scope and nowhere else.
     expect(body(result)["scope"]).toBe(join(work, "project"));
     expect(Object.keys(readScopes(scopesFile).registry?.scopes ?? {})).toEqual([
       canonicalScopePath(join(work, "project")),
