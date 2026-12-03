@@ -1118,8 +1118,35 @@ before EM1 deploys.
   the map has a memory; one alone takes the row. "Today" is left out on hosted (the top lists the newest), and the
   brain was already off there. A small row of number cards, the journal app's insight cards: "Day N" from the
   second lived day, "N new today" only when it says something the heading doesn't.
-- **Nav:** Home · Memories · Settings (`/account`) · More (a `<details>`). More lists only the tabs hosted shows
-  (today just Self): subjects, flow and health would each be a "not on hosted yet" stub. On a phone the four pills
-  wrap instead of scrolling sideways (which would clip More's list).
-- **Preview:** `bun hosted/test/preview-dashboard.ts <dir>`: three people through the real doors, playwright
-  screenshots light/dark, desktop/phone, plus a memory's card and More opened.
+- **Nav:** Home · Memories · Settings (`/account`) · More (a `<details>`). On a phone the four pills wrap instead of
+  scrolling sideways (which would clip More's list). (WARM3 listed only the tabs hosted shows under More; WARM3b
+  lists them all, below.)
+- **Preview:** `bun hosted/test/preview-dashboard.ts <dir>`: people through the real doors, playwright screenshots
+  light/dark, phone (390) and desktop (1440), plus a memory's card and More opened.
+
+## WARM3b (2026-12-03): the home's follow-ups
+
+- **No button, no hint.** "Try asking…" goes with "Open Claude": an AI we don't know (`other`) or no tag shows
+  neither, so the hint never hangs alone.
+- **Each thread once, its current version** (`views/today.ts#newestWritten`). A `remember` with `updates` settles
+  `changed` by default: the older memory stays LIVE (faded) and the newer holds over it, so both were "newest".
+  A memory some live memory holds over (a settled pair; a dream merge's originals too) is skipped, two ids that
+  resolve to one head are listed once by the head's id, and the list fills to three from the rest. The count N is
+  unchanged (it is the memories list's live count, and the older one is still there, faded): "See all 6" with
+  five threads is honest about that.
+- **The hosted overview computes only what the warm home draws** (`views/overview.ts#homeView`, picked by
+  `DashboardHost.home`): hero, newest, feelings, map, one walk of the live rows. Measured on a seeded store of
+  10,000 memories (one observer handle per request, as the door opens it; bun on the laptop, median of 5):
+  `/api/overview` 1,524 ms before, 697 ms after; `/api/meta` 3-4 ms and `/api/activity` 4-7 ms either way. The
+  60 s pulse asks only those two; it re-reads the overview only when the store moved (`shell/pulse.js`), so the
+  cost is per page load and per minute while a chat is writing. What's left is the self map's (`self.enumerate`
+  ~300 ms, `coreCandidates` ~100-200 ms), shared with the Self tab. Not a cache: nothing is kept between requests.
+  The local home still gets the whole view.
+- **The first-chat page re-checks** (`app.js#untilTheFirstChat`): with no store (409), `/api/meta` again on focus,
+  when the tab comes back into view, and on the 60 s pulse while shown, never while hidden; an answer means the
+  first chat happened and the page reloads, as the home. With no store the door answers from a file check.
+- **Not connected, no store: Home and Settings only.** Memories and More are hidden (each would only say "Nothing
+  here yet"); a `#memories` link lands on Home. Connected and waiting for a first chat, they stay. Hiding was the
+  simpler of the two (no second copy of the Connect step).
+- **More lists every other page**: Subjects, Self, Flow, Health; the ones hosted doesn't show yet say so in their
+  one line (`shell/pages.js#notHere`), also with no store yet.
