@@ -821,3 +821,21 @@ repeat. Any weekly reminder hits this.
   again. Fixed in the one rule, not in the writes, so a reopen restores nothing extra. A repeat still owes, and so
   does a plain reminder: known, left, a night- or reflection-closed `remind: "plain"` row stays overdue (the author's
   close spends a plain reminder, `carryReminder`; those closes do not). Test: `test/night-close-owed.test.ts`.
+
+## WK1: what's ahead, said as ahead (2026-12-03)
+
+- **An open window (the shaped wake only).** A range was "Due today (11-15–12-31)" on each of its days, read as urgent
+  six weeks early. A non-plain range not yet at its last day now reads `- Due by MM-DD (window open)`, ranks after the
+  overdue (with the later dates, ahead of them), and is counted as more here when hidden, not as more due today. On
+  its last day it is `Due today (first–last)` as before. The shape-off composition and the doors are unchanged.
+- **Passed items get no wake line.** The live case: "Was 11-26 · Dated claim 1 hit, 10-27 …" led Coming up. Its row
+  was a `fact` with no status, no thread flag and `remind: quiet`, dated by the day the claim was to be checked
+  (`occurredOn` a month earlier): the 2026-11-18 rule reads it as owed by nobody, and with nothing overdue the passed
+  lines took the overdue slots first. A rule on status (done, `unresolved: false`, a closing memory) would not reach
+  it, so the change is class-wide: past and not owed is no line; the wake counts it ("1 passed") beside anything
+  else, makes no section for it alone, and the `coming up` door keeps listing it under `passed`. This reverses the
+  wake half of 11-18's "both are listed"; its worry (past rows with no status that are really follow-ups) is met by the
+  door and the count, and a follow-up written with `unresolved: true`, a status or a settles-when is owed and still
+  shows as overdue. Human-memory check: a prospective cue stops firing once its moment passes unless something is
+  still owed (the unfinished-task pull); what is done is recalled when asked, not offered.
+- Tests: `test/wake-wk1-feedback.test.ts` (the hook and claude.ai's wake tool), `test/range-coming-up.test.ts`.
