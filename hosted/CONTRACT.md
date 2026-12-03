@@ -925,17 +925,18 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     default: off, the account page has no keys section and its two forms are a 404.
     - **It opens the hooks door and nothing else.** Only the door calls `HooksKeys.caller`. `/mcp`'s
       `authenticate` is OAuth's (§17) and never reads `hooks_keys`; the dashboard and the account pages read
-      only the session cookie. The shapes keep them apart before any lookup as well: a key is `cph_` plus 43
-      base64url characters, which `/mcp`'s bearer parser never accepts (no `_`), and `caller` needs the
-      `cph_` prefix, which no OAuth token has. Tested both ways, the key as a bearer and as the session
-      cookie on `/mcp`, `/account`, `/dashboard/` and `/ops/counts` (`test/plg1-hooks-key.test.ts`).
+      only the session cookie. That separation is the barrier; the shapes are not one: a key (`cph_` plus 43
+      base64url characters) passes `/mcp`'s bearer parser, and `authenticate` refuses it for want of a grant.
+      The other way, `caller` needs the `cph_` prefix, which no OAuth token has. Tested both ways, the key as
+      a bearer and as the session cookie on `/mcp`, `/account`, `/dashboard/` and `/ops/counts`, and handed
+      to `authenticate` itself (`test/plg1-hooks-key.test.ts`).
     - **Only its SHA-256 is kept** (§9), in `control/accounts.sqlite` (`hooks_keys`: id, person, hash, label,
       made, last used to within ten minutes, revoked). The key is shown once, in the `no-store` answer to
       the CSRF-bound form that made it, and never again: not in a URL, an audit row, a log or the list.
     - **At most `HOOKS_KEYS_MAX` (5) live keys a person.** One more is refused (409) until one is revoked.
     - **It works only while its person is active and has an active store.** Every way an account's
-      connections end ends its keys too (`app.ts#revokeAll`: a delete's lock, a delete, a reviewer's end),
-      keys first, so a Keep brings neither back. The erase deletes the rows (`markDeleted`, `forget`).
+      connections end ends its keys too (`app.ts#revokeAll`: a delete's lock, a delete, a reviewer's end;
+      and the operator's `reviewer revoke`, in `main.ts`), keys first, so a Keep brings neither back. The erase deletes the rows (`markDeleted`, `forget`).
     - **Audited**: `hooks.key.issued` and `hooks.key.revoked` (the row's id), `hooks.key.refused` (`limit`),
       `hooks.keys.revoked-all` (how many). Never the key.
 49. **The hooks door, wake only** (PLG1, 2026-12-03; `src/hooks-door.ts`, `McpServer#hookWake`). Behind the same
