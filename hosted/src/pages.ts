@@ -342,11 +342,12 @@ export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again 
  * THE SAME-BROWSER PRESS (WARM2): the link page's own form (its one form) submitted on load, its button hidden so
  * it can't be pressed a second time while the first is on its way (review of #916: a timer brought it back on a
  * slow network, and a second press found the link spent). It comes back only if the page is shown again from the
- * browser's back/forward cache (Back): pressing it then finds the link spent, and, signed in by the first press,
- * goes on to the person's page (`usedLinkPerson`). Served only when the link's browser is this one
+ * browser's back/forward cache (Back), or after 15 seconds if the page is still here (a submit that hangs, e.g.
+ * blocked by an extension): pressing it then, after a press that worked, finds the link spent and, signed in by
+ * that press, goes on to the person's page (`usedLinkPerson`). Served only when the link's browser is this one
  * (`peekLink().sameBrowser`) and nobody else is signed in here.
  */
-export const AUTO_CONTINUE_SCRIPT = `(function(){var f=document.querySelector('form[action="/login/link"]');if(!f)return;var b=f.querySelector("button");if(b)b.hidden=true;window.addEventListener("pageshow",function(e){if(e.persisted&&b)b.hidden=false});f.submit()})()`;
+export const AUTO_CONTINUE_SCRIPT = `(function(){var f=document.querySelector('form[action="/login/link"]');if(!f)return;var b=f.querySelector("button");if(b){b.hidden=true;setTimeout(function(){b.hidden=false},15000)}window.addEventListener("pageshow",function(e){if(e.persisted&&b)b.hidden=false});f.submit()})()`;
 export const ONE_MORE_CLICK_WORDS = "Opening the link doesn't make your account; pressing this button does, so an email scanner that opens links can't sign you up.";
 
 /*

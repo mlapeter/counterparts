@@ -267,8 +267,24 @@ describe("WARM2 review of #916", () => {
     assert.equal((await new Browser(r.origin).go(link)).status, 400);
   });
 
-  test("F2: the press script keeps the button hidden; Back from the cache brings it back (no timer)", () => {
-    assert.doesNotMatch(AUTO_CONTINUE_SCRIPT, /setTimeout/);
+  test("F2, the POST: a press that worked, then a second POST from the same signed-in browser: 303 to the landing, no Set-Cookie", async () => {
+    const r = await open();
+    const me = new Browser(r.origin);
+    const link = await ask(r, me, "twice@example.com");
+    const fields = formFields(await (await me.go(link)).text(), "/login/link")!;
+    const first = await me.form("/login/link", fields);
+    assert.equal(first.status, 303);
+    assert.ok(first.headers.getSetCookie().some((c) => /session=/.test(c)), "the first press signs in");
+    const second = await me.form("/login/link", fields);
+    assert.equal(second.status, 303);
+    assert.equal(second.headers.get("location"), "/account");
+    assert.equal(second.headers.getSetCookie().length, 0, "no new session, nothing spent");
+    assert.equal(r.app.accounts.spots().people, 1);
+  });
+
+  test("F2: the press script keeps the button hidden; Back from the cache, or 15 s, brings it back", () => {
+    // Back after 15 s if the submit hangs (a second press after one that worked goes on, F2), not after 4 s.
+    assert.match(AUTO_CONTINUE_SCRIPT, /setTimeout\(function\(\)\{b\.hidden=false\},15000\)/);
     assert.match(AUTO_CONTINUE_SCRIPT, /addEventListener\("pageshow",function\(e\)\{if\(e\.persisted&&b\)b\.hidden=false\}\)/);
   });
 
