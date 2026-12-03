@@ -55,7 +55,9 @@ const WEEK_MS = 7 * DAY_MS;
  * characters). Personal addresses stay out of this public repo: they go in `HOSTED_FUNNEL_OURS` on the
  * server, in the same form, and are added to these.
  */
-export const OUR_ADDRESSES: readonly string[] = ["etienne@counterparts.ai", "etienne+*@counterparts.ai", "*cptest*"];
+// `etienne*@` is the walk account and its `+` aliases (and any other etienne… address on our own domain). One
+// glob, never a whole address: no address sits in a string in hosted/src (the SU3 guard).
+export const OUR_ADDRESSES: readonly string[] = ["etienne*@counterparts.ai", "*cptest*"];
 export const OURS_ENV = "HOSTED_FUNNEL_OURS";
 
 export type Stage = "signedUp" | "opened" | "connected" | "used" | "used7d";

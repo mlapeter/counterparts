@@ -279,8 +279,8 @@ Code, ChatGPT, Gemini, other; unknown when the connection and its event are both
 clicked isn't counted: those rows are erased a day after they expire.
 
 It leaves out our own and test accounts and reviewers, printing only how many. The built-in list
-(`hosted/src/funnel.ts#OUR_ADDRESSES`) has only the addresses safe in a public repo (`etienne@counterparts.ai`,
-`etienne+*@counterparts.ai`, anything with `cptest`). Personal ones go in `HOSTED_FUNNEL_OURS` on Railway,
+(`hosted/src/funnel.ts#OUR_ADDRESSES`) has only the addresses safe in a public repo (`etienne*@counterparts.ai`, which
+covers the walk account and its `+` aliases, and anything with `cptest`). Personal ones go in `HOSTED_FUNNEL_OURS` on Railway,
 comma-separated, `*` for any run of characters (for example `name@example.com,name+*@example.com`); the `excluded:`
 line says whether it was set. `funnel --include-ours` counts everyone. Small numbers print as they are, as with
 `signups`.

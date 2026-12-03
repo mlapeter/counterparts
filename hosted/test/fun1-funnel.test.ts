@@ -257,7 +257,7 @@ describe("FUN1: main.ts funnel on a volume seeded through createApp", () => {
 
 describe("FUN1: the pieces", () => {
   test("address globs become LIKE patterns, the SQL wildcards escaped", () => {
-    assert.equal(likeOf("etienne+*@counterparts.ai"), "etienne+%@counterparts.ai");
+    assert.equal(likeOf("etienne*@counterparts.ai"), "etienne%@counterparts.ai");
     assert.equal(likeOf(" A_B%c\\@X.org "), "a\\_b\\%c\\\\@x.org");
     assert.ok(OUR_ADDRESSES.includes("*cptest*"));
   });
