@@ -232,7 +232,7 @@ counterparts help <command>   everything a command can do
 counterparts help advanced    maintenance and developer commands
 https://www.npmjs.com/package/counterparts
 Bugs: https://github.com/mlapeter/counterparts/issues
-Anything else: mike@resonantventures.com
+Anything else: support@counterparts.ai
 ```
 
 *(2026-09-24: the `credentials` line was removed with the API keys, on the owner's word.
