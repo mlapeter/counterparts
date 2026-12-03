@@ -26,6 +26,7 @@ import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { cimdFetch, memoryMailer } from "../src/egress.js";
 import { clientLabel, returnsTo } from "../src/oauth.js";
+import { REFRESH_REUSE_GRACE_S } from "../src/oauth-adapter.js";
 import { followRefresh, listen, pressLink, rpc, tempRoot, tool } from "./helpers.js";
 import { toldSet } from "../../src/core/told.js";
 
@@ -103,7 +104,7 @@ interface Rig {
   fetched: { url: string; init: RequestInit | undefined }[];
 }
 
-async function rig(opts: { trustProxy?: number } = {}): Promise<Rig> {
+async function rig(opts: { trustProxy?: number; oauthSpendClock?: () => number } = {}): Promise<Rig> {
   const port = await freePort();
   const origin = `http://127.0.0.1:${String(port)}`;
   const mail = memoryMailer();
@@ -116,6 +117,7 @@ async function rig(opts: { trustProxy?: number } = {}): Promise<Rig> {
     embedder: null,
     spawner: () => ({ pid: 1 }),
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
+    ...(opts.oauthSpendClock === undefined ? {} : { oauthSpendClock: opts.oauthSpendClock }),
     cimdFetch: async (input, init) => {
       fetched.push({ url: String(input), init });
       const doc = cimd.get(String(input));
@@ -315,13 +317,15 @@ describe("connecting, as claude.ai does", () => {
     assert.doesNotMatch(account, /Totally Your Bank/);
   });
 
-  test("refresh rotates; the old refresh token is dead; an expired-or-unknown one is invalid_grant", async () => {
-    const r = await rig();
+  test("refresh rotates; the old refresh token is dead past its reuse grace (RT1); an expired-or-unknown one is invalid_grant", async () => {
+    let skew = 0;
+    const r = await rig({ oauthSpendClock: () => Date.now() + skew });
     const { code } = r.app.accounts.createInvite();
     const c = await connect(r, "r@example.com", { invite: code });
     const next = await oauth.processRefreshTokenResponse(c.as, c.client, await oauth.refreshTokenGrantRequest(c.as, c.client, oauth.None(), c.refresh, insecure));
     assert.notEqual(next.refresh_token, c.refresh);
     assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(next.access_token))).status, 200);
+    skew = (REFRESH_REUSE_GRACE_S + 1) * 1000;
     const old = await oauth.refreshTokenGrantRequest(c.as, c.client, oauth.None(), c.refresh, insecure);
     assert.equal(old.status, 400);
     assert.equal(((await old.json()) as { error: string }).error, "invalid_grant");
@@ -654,22 +658,22 @@ describe("review of #646: the attacker's cases", () => {
     assert.match(otherPage, /Signed in as <strong>other@example\.com<\/strong>/);
   });
 
-  test("a replayed refresh token revokes the grant: the tokens rotated from it die too", async () => {
-    const r = await rig();
+  test("a refresh token replayed past its reuse grace (RT1) revokes the grant: the tokens rotated from it die too", async () => {
+    let skew = 0;
+    const r = await rig({ oauthSpendClock: () => Date.now() + skew });
     const { code } = r.app.accounts.createInvite();
     const c = await connect(r, "replay@example.com", { invite: code });
     const next = await oauth.processRefreshTokenResponse(c.as, c.client, await oauth.refreshTokenGrantRequest(c.as, c.client, oauth.None(), c.refresh, insecure));
     assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(next.access_token))).status, 200);
-    // The thief replays the old one.
+    // The thief replays the old one, after the grace (inside it, it would refresh: rt1-refresh-replay.test.ts).
+    skew = (REFRESH_REUSE_GRACE_S + 1) * 1000;
     const replay = await oauth.refreshTokenGrantRequest(c.as, c.client, oauth.None(), c.refresh, insecure);
     assert.equal(((await replay.json()) as { error: string }).error, "invalid_grant");
     assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(next.access_token))).status, 401);
     const nextRefresh = await oauth.refreshTokenGrantRequest(c.as, c.client, oauth.None(), next.refresh_token!, insecure);
     assert.equal(((await nextRefresh.json()) as { error: string }).error, "invalid_grant");
-    // And racing the same refresh token four ways: exactly one wins.
-    const d = await connect(r, "replay@example.com", { browser: c.browser });
-    const raced = await Promise.all([0, 1, 2, 3].map(async () => (await oauth.refreshTokenGrantRequest(d.as, d.client, oauth.None(), d.refresh, insecure)).status));
-    assert.equal(raced.filter((s) => s === 200).length, 1);
+    // Racing one refresh token four ways used to be "exactly one wins", the losers' replay revoking the
+    // winner's tokens too: since RT1 all four answer, inside the grace (rt1-refresh-replay.test.ts).
   });
 
   test("a forged Host or X-Forwarded-Host never reaches a URL the library publishes", async () => {
