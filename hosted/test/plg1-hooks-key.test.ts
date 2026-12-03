@@ -101,6 +101,8 @@ describe("PLG1: the hooks key", () => {
     const { r, browser } = await setUp();
     const key = keyOf(await (await makeKey(browser)).text())!;
     // /mcp: a 401, the store never opened.
+    // /mcp's own check refuses it too, not only the bearer parser in front of it.
+    assert.equal(await r.app.oauth.authenticate(key), null);
     const mcp = await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(key));
     assert.equal(mcp.status, 401);
     assert.match(String(mcp.headers.get("www-authenticate")), /resource_metadata=/);
