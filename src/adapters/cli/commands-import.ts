@@ -83,7 +83,8 @@ import {
   readImportMarker,
 } from "./start-fresh.js";
 import type { ParkStep, StartFreshPlan } from "./start-fresh.js";
-import { askHidden, isInteractive, isPromptAborted, typed } from "./ui.js";
+import { isInteractive, typed } from "./ui.js";
+import { passphraseFor } from "./passphrase.js";
 import { realProcessLister } from "./wire.js";
 import { EXIT, customConfigPath, hostConfigFor, newerMemoryLine, snapshotsDirBeside } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
@@ -219,54 +220,8 @@ export function checkDatabase(path: string, shown: string, env: Record<string, s
 /** The prefix of the one short-lived scratch folder a read-back makes, in the OS temp dir. */
 export const IMPORT_SCRATCH_PREFIX = "counterparts-import-";
 
-/**
- * The passphrase, from `--passphrase-file` or a no-echo question at a
- * terminal; never from an argument value, which would sit in shell history and
- * in every `ps`. A number is the exit code of a refusal already said.
- */
-async function passphraseFor(
-  blob: string,
-  parsed: Parsed,
-  io: Io,
-  env: Record<string, string | undefined>,
-): Promise<string | number> {
-  const fileFlag = parsed.flags["passphrase-file"];
-  if (typeof fileFlag === "string") {
-    let text: string;
-    try {
-      text = readFileSync(resolve(fileFlag), "utf8");
-    } catch {
-      io.err(`refused: there is no passphrase file to read at ${resolve(fileFlag)}. Nothing has changed.`);
-      return EXIT.refused;
-    }
-    // One line ending, as `echo` and an editor leave it; nothing else is trimmed.
-    const value = text.replace(/\r?\n$/, "");
-    if (value.length === 0) {
-      io.err(`refused: the passphrase file ${resolve(fileFlag)} is empty. Nothing has changed.`);
-      return EXIT.refused;
-    }
-    return value;
-  }
-  // The bin wires a no-echo reader even on a pipe: asking there would read
-  // the script's stdin, or wait for it forever.
-  if (!isInteractive(io, env)) {
-    io.err(`refused: ${blob} is encrypted, and nothing here can type its passphrase. Pass --passphrase-file <path>, a file holding only the passphrase. Nothing has changed.`);
-    return EXIT.refused;
-  }
-  let value: string;
-  try {
-    value = await askHidden(io, `Passphrase for ${blob} (not shown as you type; Esc stops): `);
-  } catch (err) {
-    if (!isPromptAborted(err)) throw err;
-    io.err(`refused: the passphrase couldn't be read here (${err.message}). Pass --passphrase-file <path> instead. Nothing has changed.`);
-    return EXIT.refused;
-  }
-  if (value.length === 0) {
-    io.out("Stopped. Nothing has changed.");
-    return EXIT.ok;
-  }
-  return value;
-}
+/** An envelope whose key settings ask more memory than scrypt is allowed here. */
+const COSTLY = (blob: string): string => `this export can't be opened here (its key settings are too costly): ${blob}. Nothing has changed.`;
 
 /**
  * Read an encrypted export back to the database it holds, IN MEMORY. The
@@ -284,14 +239,28 @@ async function readEncrypted(
     io.err(
       read.why === "newer"
         ? `refused: ${blob} is an encrypted export from a newer Counterparts (${read.format ?? "?"}). Update first: npm install -g counterparts@latest (or bun add -g counterparts@latest). Nothing has changed.`
-        : `refused: ${blob} starts like an encrypted export but the rest of it can't be read (cut short or changed). Nothing has changed.`,
+        : read.why === "costly"
+          ? `refused: ${COSTLY(blob)}`
+          : `refused: ${blob} starts like an encrypted export but the rest of it can't be read (cut short or changed). Nothing has changed.`,
     );
     return EXIT.refused;
   }
-  const passphrase = await passphraseFor(blob, parsed, io, env);
+  const passphrase = await passphraseFor(
+    parsed.flags["passphrase-file"],
+    {
+      question: `for ${blob}`,
+      noSource: `refused: ${blob} is encrypted, and nothing here can type its passphrase. Pass --passphrase-file <path>, a file holding only the passphrase. Nothing has changed.`,
+    },
+    io,
+    env,
+  );
   if (typeof passphrase === "number") return passphrase;
   const opened = openEnvelope(read.envelope, passphrase);
   if (!opened.ok) {
+    if (opened.why === "costly") {
+      io.err(`refused: ${COSTLY(blob)}`);
+      return EXIT.refused;
+    }
     if (opened.why === "passphrase") {
       // One sentence, exit 1, as the brief has it: GCM can't tell a wrong
       // passphrase from a changed file, so the sentence names the likely one.

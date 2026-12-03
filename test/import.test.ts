@@ -22,7 +22,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { exportStore } from "../src/adapters/cli/export.js";
+import { SCRYPT_MAXMEM, exportStore, openEnvelope, readEnvelope, scryptMemory } from "../src/adapters/cli/export.js";
 import { run } from "../src/adapters/cli/index.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import type { RunOptions } from "../src/adapters/cli/commands-shared.js";
@@ -829,5 +829,93 @@ describe("counterparts import, an encrypted export", () => {
     expect(r.err).toContain("encrypted --markdown export");
     expect(existsSync(fresh)).toBe(false);
     expect(scratchLeft()).toEqual([]);
+  }, 60_000);
+
+  // ── after review (#931) ───────────────────────────────────────────────────
+
+  test("key settings too costly for scrypt here are said as such, before any passphrase, and never as a wrong one", async () => {
+    const { blob } = encryptedExport();
+    const envelope = JSON.parse(readFileSync(blob, "utf8")) as Record<string, unknown>;
+    // Well formed, and far past 32 MiB: 128 · 8 · (2^20 + 3) ≈ 1 GiB.
+    (envelope["kdf"] as Record<string, unknown>)["N"] = 2 ** 20;
+    expect(scryptMemory(2 ** 20, 8, 1)).toBeGreaterThan(SCRYPT_MAXMEM);
+    const costly = join(root, "costly.cpx");
+    writeFileSync(costly, JSON.stringify(envelope));
+    const fresh = join(root, "fresh", "store");
+    const r = imp([costly, "--dir", fresh, "--passphrase-file", passFile(PASS)]);
+    expect(r.status).toBe(2);
+    expect(r.err).toContain("this export can't be opened here (its key settings are too costly)");
+    expect(r.err).not.toContain("passphrase doesn't open");
+    expect(existsSync(fresh)).toBe(false);
+
+    // And the derive's own try, reached past the envelope check: scrypt's
+    // refusal is "costly", not "passphrase".
+    const read = readEnvelope(readFileSync(blob));
+    if (!read.ok) throw new Error("the real export should read");
+    const opened = openEnvelope({ ...read.envelope, kdf: { ...read.envelope.kdf, N: 2 ** 20 } }, PASS);
+    expect(opened.ok ? "ok" : opened.why).toBe("costly");
+    // This module's own settings sit well inside the bound.
+    expect(scryptMemory(read.envelope.kdf.N, read.envelope.kdf.r, read.envelope.kdf.p)).toBeLessThan(SCRYPT_MAXMEM);
+  }, 60_000);
+
+  test("export takes --passphrase-file too, and import reads it back; a group-readable file is noted, not refused", async () => {
+    const { store } = localInstall();
+    const out = join(root, "export-file-out");
+    const loose = join(root, "loose-pass.txt");
+    writeFileSync(loose, `${PASS}\n`);
+    chmodSync(loose, 0o644);
+    const ex = cli(["export", "--dir", store, "--out", out, "--passphrase-file", loose]);
+    expect(ex.status).toBe(0);
+    expect(ex.out).toContain("Mode: encrypted");
+    expect(ex.err).toContain("can be read by other users of this machine (mode 644)");
+    expect(ex.out + ex.err).not.toContain(PASS);
+
+    const fresh = join(root, "fresh", "store");
+    const r = imp([out, "--dir", fresh, "--passphrase-file", passFile(PASS)]);
+    expect(r.status).toBe(0);
+    expect(r.err).not.toContain("can be read by other users");
+    expect(cli(["recall", "red bicycle garage", "--dir", fresh]).out).toContain("red bicycle");
+
+    // Both at once is a usage error; nothing written.
+    const both = cli(["export", "--dir", store, "--out", join(root, "both-out"), "--passphrase", PASS, "--passphrase-file", loose]);
+    expect(both.status).toBe(1);
+    expect(existsSync(join(root, "both-out"))).toBe(false);
+    // With nothing to ask and no source, the refusal names the file door.
+    const none = cli(["export", "--dir", store, "--out", join(root, "none-out")]);
+    expect(none.status).toBe(2);
+    expect(none.err).toContain("--passphrase-file <path>");
+  }, 60_000);
+
+  test("export at a terminal asks twice without echo; two different answers write nothing", async () => {
+    const { store } = localInstall();
+    const exportAt = async (answers: string[], out: string): Promise<{ code: number; asked: string[]; said: string }> => {
+      const c = inProcess([]);
+      const asked: string[] = [];
+      c.io.promptHidden = async (q: string) => {
+        asked.push(q);
+        return answers.shift() ?? "";
+      };
+      const code = await run(["export", "--dir", store, "--out", out], {
+        io: c.io,
+        env: { COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", COUNTERPARTS_UPDATE_CHECK: "off" },
+        home: join(root, "home"),
+      });
+      return { code, asked, said: c.out.join("\n") + c.err.join("\n") };
+    };
+
+    const differ = await exportAt([PASS, "not the same"], join(root, "differ-out"));
+    expect(differ.code).toBe(2);
+    expect(differ.asked.length).toBe(2);
+    expect(differ.said).toContain("the two passphrases differ");
+    expect(existsSync(join(root, "differ-out"))).toBe(false);
+
+    const out = join(root, "tty-out");
+    const same = await exportAt([PASS, PASS], out);
+    expect(same.code).toBe(0);
+    expect(same.asked[0]).toContain("Passphrase to encrypt this export");
+    expect(same.said).not.toContain(PASS);
+    const fresh = join(root, "fresh", "store");
+    expect(imp([out, "--dir", fresh, "--passphrase-file", passFile(PASS)]).status).toBe(0);
+    expect(cli(["recall", "red bicycle garage", "--dir", fresh]).out).toContain("red bicycle");
   }, 60_000);
 });

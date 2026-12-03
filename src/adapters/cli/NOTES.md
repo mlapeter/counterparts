@@ -2163,4 +2163,11 @@ door the plugin's `/counterparts:uninstall` drives.
   file 600, removed in a `finally`, swept after an hour by the next encrypted import if a kill left it), then
   written straight into the staged folder instead of the copy. Nothing decrypted waits on disk during the typed yes.
 - A wrong passphrase exits 1, every other import refusal 2: the brief asked for 1.
-- `export` itself still takes its passphrase as an argument value (`--passphrase <secret>`); not changed here.
+- After review: `export` takes `--passphrase-file` and, at a terminal, a no-echo question asked twice (the shared
+  `passphrase.ts`); `--passphrase <value>` still works (the dashboard sends it) and its help calls it discouraged.
+  A passphrase file readable by group or others is noted on stderr, not refused.
+- scrypt runs with an explicit `maxmem` of 32 MiB (`SCRYPT_MAXMEM`, Node's default) on both sides; OpenSSL counts
+  128·r·(N + 2 + p), so ours (about 16 MiB) always fits. An envelope asking more is "too costly", said before the
+  passphrase; the key is derived in its own try, so a scrypt refusal is never called a wrong passphrase.
+- The manifest is gunzipped with `maxOutputLength` 2 GiB (`MANIFEST_MAX_BYTES`): past what either runtime can make
+  one string of anyway, so it cuts no real export, only a gzip bomb.

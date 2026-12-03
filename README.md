@@ -117,7 +117,7 @@ Once installed it runs on its own. A few commands are worth knowing:
 counterparts dashboard          # look at the memory in your browser
 counterparts ask "..."          # ask the memory a question
 counterparts scope . --off      # don't remember this directory
-counterparts export --out <dir> --passphrase <secret>   # an encrypted copy of everything
+counterparts export --out <dir>                         # an encrypted copy of everything (asks for a passphrase)
 counterparts --help             # the rest
 ```
 

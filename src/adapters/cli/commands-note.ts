@@ -29,7 +29,8 @@ import { dreamShowLines } from "./dream-core.js";
 import { BIN } from "./install.js";
 // The console's shared manners (2026-09-21): is there a person here, ask them,
 // and say one marked line back.
-import { paint } from "./ui.js";
+import { isInteractive, paint } from "./ui.js";
+import { passphraseFor } from "./passphrase.js";
 import { snapshotName, snapshot } from "./snapshot.js";
 import { feelingsLine } from "../feelings-line.js";
 import {
@@ -551,12 +552,13 @@ export function backupCommand(
 
 // ── export ──────────────────────────────────────────────────────────────────
 
-export function exportCommand(
+export async function exportCommand(
   dir: string,
   io: Io,
   flags: Record<string, string | boolean | undefined>,
   observer: boolean,
-): number {
+  env: Record<string, string | undefined> = {},
+): Promise<number> {
   const out = flags["out"];
   if (typeof out !== "string" || out.length === 0) {
     io.err("export needs --out <dir>");
@@ -565,6 +567,26 @@ export function exportCommand(
   if (!storeExists(dir)) {
     io.err(`no store at ${dir}`);
     return EXIT.failed;
+  }
+  // THE PASSPHRASE (PX1): `--passphrase <value>` still works (the dashboard
+  // sends it that way) but is discouraged — it lands in shell history.
+  // `--passphrase-file` is the script's door; at a terminal, with neither and
+  // no `--plaintext`, it asks twice without echo. Anywhere else with none of
+  // them, `exportStore` refuses to choose, as it always has.
+  let passphrase: string | undefined = typeof flags["passphrase"] === "string" ? flags["passphrase"] : undefined;
+  if (passphrase !== undefined && typeof flags["passphrase-file"] === "string") {
+    io.err("refused: --passphrase and --passphrase-file both name a passphrase; give one. Nothing was written.");
+    return EXIT.usage;
+  }
+  if (passphrase === undefined && (typeof flags["passphrase-file"] === "string" || (flags["plaintext"] !== true && isInteractive(io, env)))) {
+    const got = await passphraseFor(
+      flags["passphrase-file"],
+      { question: "to encrypt this export", noSource: "", confirm: true },
+      io,
+      env,
+    );
+    if (typeof got === "number") return got;
+    passphrase = got;
   }
   // AN EXPORT IS A READ, and a store this build cannot open refuses BEFORE the
   // target directory is created — nothing is touched on either side. The
@@ -595,7 +617,7 @@ export function exportCommand(
     }
     const report = exportStore(store, {
       target: out,
-      ...(typeof flags["passphrase"] === "string" ? { passphrase: flags["passphrase"] } : {}),
+      ...(passphrase !== undefined ? { passphrase } : {}),
       ...(flags["plaintext"] === true ? { plaintext: true } : {}),
       ...(markdown ? { markdown: true } : {}),
       ...(flags["include-confidential"] === true ? { includeConfidential: true } : {}),

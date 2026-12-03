@@ -848,7 +848,7 @@ describe("export", () => {
       expect(line).toContain("--passphrase");
       expect(line).not.toMatch(/encrypted (by default|unless)/);
     }
-    expect(head).toContain("With neither, it refuses.");
+    expect(head).toContain("and nothing to ask, it refuses.");
   });
 
   test("--plaintext is portable: one file, and the words are in it", async () => {
