@@ -129,6 +129,58 @@ describe("WALK3 1: Check your email", () => {
     assert.match(words, /<a href="\/login\?next=%2Faccount">Wrong address\?<\/a>/);
   });
 
+  test("a first ask past the per-IP limit isn't told to use an email it never got (review of #923)", async () => {
+    const r = await open();
+    const me = new Browser(r.origin);
+    const form = await (await me.go("/login")).text();
+    // Twenty asks an hour per IP, each to a fresh address; the 21st is refused before anything is sent.
+    for (let i = 0; i < 20; i++) await me.form("/login", { csrf: csrfOf(form), email: `ip${String(i)}@example.com`, tz: "UTC", next: "/account" });
+    const refused = await me.form("/login", { csrf: csrfOf(form), email: "first@example.com", tz: "UTC", next: "/account" });
+    assert.equal(refused.status, 429);
+    const html = await refused.text();
+    assert.match(html, /so we didn&rsquo;t send one to <strong>first@example\.com<\/strong> just now\. Try again in an hour\./);
+    assert.ok(!html.includes("Use the newest one"));
+  });
+
+  test("a Send again refused by the hourly cap leaves the first email's code working (review of #923)", async () => {
+    const r = await open();
+    r.app.accounts.setEmailsPerHour(1);
+    const me = new Browser(r.origin);
+    const form = await (await me.go("/login")).text();
+    const sent = await (await me.form("/login", { csrf: csrfOf(form), email: "capped@example.com", tz: "UTC", next: "/account" })).text();
+    assert.equal(r.mail.sent.length, 1);
+    const code = /\b(\d{6})\b/.exec(r.mail.sent[0]!.text)![1]!;
+    // The cap is full: the resend is a newcomer's refused ask (no email, a dead row).
+    const again = await (await me.form("/login", { ...againFields(sent)!, tz: "UTC" })).text();
+    assert.equal(r.mail.sent.length, 1, "nothing more sent");
+    const codeForm = /<form method="post" action="\/login\/code">([\s\S]*?)<\/form>/.exec(again)![1]!;
+    const fields = Object.fromEntries([...codeForm.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1]!, m[2]!]));
+    const used = await me.form("/login/code", { ...fields, code });
+    assert.equal(used.status, 303, "the first email's code still signs in");
+    assert.ok(personOf(r, me) !== null);
+  });
+
+  test("Send again carries the invite code; Wrong address? opens the invite field (review of #923)", async () => {
+    const r = await open();
+    const { id: inviteId, code: invite } = r.app.accounts.createInvite();
+    const me = new Browser(r.origin);
+    const form = await (await me.go("/login?invite=1")).text();
+    const sent = await (await me.form("/login", { csrf: csrfOf(form), email: "invited@example.com", invite, tz: "UTC", next: "/account" })).text();
+    const fields = againFields(sent)!;
+    assert.equal(fields["invite"], invite);
+    assert.match(sent, /<a href="\/login\?next=%2Faccount&amp;invite=1">Wrong address\?<\/a>/);
+    await me.form("/login", { ...fields, tz: "UTC" });
+    assert.equal(r.mail.sent.length, 2);
+    // The second email's link signs up under the invite.
+    const link = /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0];
+    const opened = await (await me.go(link)).text();
+    const press = /<form method="post" action="\/login\/link">([\s\S]*?)<\/form>/.exec(opened)![1]!;
+    const pressFields = Object.fromEntries([...press.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1]!, m[2]!.replace(/&amp;/g, "&")]));
+    assert.equal((await me.form("/login/link", pressFields)).status, 303);
+    const person = personOf(r, me)!;
+    assert.ok(r.app.accounts.auditOf(person).some((a) => a.action === "signup" && a.detail === inviteId));
+  });
+
   test("mid-connect (next is an Allow page): Wrong address keeps the Allow page", async () => {
     const r = await open();
     const me = new Browser(r.origin);

@@ -162,8 +162,8 @@ const sentLead = (email: string): string =>
 const againLead = (email: string): string => `<p>We sent a new email to ${addressHtml(email)}. Use the newest one: click its link, or type its code here.</p>`;
 const busyLead = (email: string): string => `<p>If ${addressHtml(email)} has an account, a link is on its way.</p>\n<p>${escapeHtml(BUSY_WORDS)}</p>`;
 /** Too many asks this hour (per address or per IP): said plainly, with the code box still there for the last email. */
-const tooManyLead = (email: string): string =>
-  `<p>Too many emails were asked for in the last hour, so we didn&rsquo;t send one to ${addressHtml(email)} just now. Use the newest one you have, or try again in an hour.</p>`;
+const tooManyLead = (email: string, resend: boolean): string =>
+  `<p>Too many emails were asked for in the last hour, so we didn&rsquo;t send one to ${addressHtml(email)} just now. ${resend ? "Use the newest one you have, or try again in an hour." : "Try again in an hour."}</p>`;
 /** The check-your-email page's fold (WARM2): where the code works, and where the link does. */
 const CODE_HERE_WORDS = "The code works only here, in this browser. The link works on any device.";
 /** The code box's caps (PR B), on top of a code's own 5 tries: per IP and per address an hour, and per address a day. */
@@ -587,13 +587,17 @@ ${
    * ask; the where-from fields and the time zone ride along, so a sign-up finished by the second email keeps them)
    * and "Wrong address?" (the form again). `again: false` leaves Send again out (just refused for too many).
    */
-  const sentPage = (res: ServerResponse, lead: string, box: { browser: string; email: string; next: string; from?: Attribution }, status = 200, details: string = SENT_WORDS_OPEN, again = true): void => {
+  const sentPage = (res: ServerResponse, lead: string, box: { browser: string; email: string; next: string; from?: Attribution; invite?: string }, status = 200, details: string = SENT_WORDS_OPEN, again = true): void => {
     const nonce = randomBytes(16).toString("base64");
     const token = escapeHtml(csrf.token(box.browser));
     const from = box.from ?? NO_ATTRIBUTION;
+    // An invite code the ask carried rides on Send again (review of #923); Wrong address? opens the form's invite
+    // field (`invite=1`) rather than put the code in a URL.
+    const invite = (box.invite ?? "").trim().slice(0, 200);
     const hidden = (name: string, value: string | null): string => (value === null ? "" : `<input type="hidden" name="${name}" value="${escapeHtml(value)}">\n`);
     // Back to the form with where they came from, so a mistyped sign-up keeps its source (GET /login reads these).
     const back = new URLSearchParams({ next: box.next });
+    if (invite.length > 0) back.set("invite", "1");
     if (from.source !== null) back.set("r", from.source);
     if (from.referrer !== null) back.set("ref", from.referrer);
     if (from.landing !== null) back.set("land", from.landing);
@@ -604,7 +608,7 @@ ${
         : again
           ? `<form method="post" action="/login" class="cp-again">
 ${hidden("csrf", csrf.token(box.browser))}${hidden("next", box.next)}${hidden("email", box.email)}${hidden("again", "1")}<input type="hidden" name="tz" id="tz-again" value="">
-${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.landing)}<button type="submit">Send again</button> ${wrong}
+${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.landing)}${invite.length > 0 ? hidden("invite", invite) : ""}<button type="submit">Send again</button> ${wrong}
 </form>
 <script nonce="${nonce}">try{document.getElementById("tz-again").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}</script>`
           : `<p class="muted">${wrong}</p>`;
@@ -773,9 +777,11 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       if (!perIp.take(clientIp(req, opts.trustProxy ?? 0)) || (email.length > 0 && !perEmail.take(email))) {
         // WALK3 (1): an ask for an email (Send again, or the form) past a limit stays on the check-your-email page
         // and says so plainly, with the code box for the email that did come; no Send again there.
-        if (email.length > 0 && (form.get("invite") ?? "").trim().length === 0) {
+        // Send again carries an invite code too (review of #923), so a resend is told this way with or without one.
+        const resend = form.get("again") === "1";
+        if (email.length > 0 && (resend || (form.get("invite") ?? "").trim().length === 0)) {
           const from = cleanAttribution({ r: form.get("r"), ref: form.get("ref"), land: form.get("land") });
-          sentPage(res, tooManyLead(email.slice(0, 320)), { browser: browser!, email: email.slice(0, 320), next, from }, 429, SENT_WORDS_OPEN, false);
+          sentPage(res, tooManyLead(email.slice(0, 320), resend), { browser: browser!, email: email.slice(0, 320), next, from, invite: form.get("invite") ?? "" }, 429, SENT_WORDS_OPEN, false);
           return true;
         }
         // A form that carried a code may have been a reviewer's sign-in, which sends no email (DIR1 review).
@@ -821,7 +827,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
           });
       }
       // The box carries the address as typed and normalized, sent or not (a refused ask's box can never sign in).
-      const box = { browser: browser!, email: email.slice(0, 320), next, from };
+      const box = { browser: browser!, email: email.slice(0, 320), next, from, invite: form.get("invite") ?? "" };
       // Busy (EC1): said in view, since a newcomer gets no link this hour; otherwise the one line and the fold. The
       // address is named in each (WALK3, 1); after Send again, the newest email is the one to use.
       if (busy) sentPage(res, busyLead(box.email), box, 200, SENT_WORDS_BUSY);

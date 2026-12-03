@@ -1135,6 +1135,11 @@ before EM1 deploys.
   too many is no longer the bare "Too many tries" page: the check-your-email page, said plainly, the code box kept,
   no Send again (a reviewer's code form keeps the old message). The brief's "bring back the Next: connect… line"
   was dropped by the product lead (12-03): Mike's WARM2 one-line-a-page standard wins.
+- **Review of #923.** `useCode` now reads the browser's newest *live* row first (`ORDER BY (email <> '') DESC, …`):
+  a refused ask (a busy Send again) writes a dead row and sent nothing, so it no longer kills the first email's code;
+  with no live row the dead one still takes the try (the same write as a member's, PR B's no-enumeration). Send
+  again carries a typed invite code (hidden field); Wrong address? opens the invite field (`invite=1`), never the
+  code in a URL. A first ask refused for too many says "Try again in an hour", not "use the newest one".
 - **Home.** `landing()` (WARM2) already sent sign-ins, `/` and `/login` to the dashboard once connected, to `/account`
   before. What was missing was the way between them: `page({ nav })` puts Home · Settings at the header's right on
   both account pages (it replaces the connected page's "← Your dashboard"); the dashboard's nav already had Settings.
