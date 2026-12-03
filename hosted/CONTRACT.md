@@ -287,6 +287,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     A sign-up is a `people` row, made at the click with a redeemed invite or a spot (§11). With no database it fails
     and makes none.
 
+    `funnel [--include-ours]` (`src/funnel.ts`, FUN1) prints, per sign-up week, each person's deepest stage (signed
+    up, store opened, an AI connected, used, used in the last 7 days) and which AI the connected picked, in fixed
+    words, counts only. It reads `control/accounts.sqlite` and `control/oauth.sqlite` the way `signups` reads (the
+    same read-only open, fixed refusals) and opens no person's store. Our own, test and reviewer accounts are left
+    out as one count: `OUR_ADDRESSES` plus `HOSTED_FUNNEL_OURS` (comma-separated globs), matched in SQL, so no
+    address reaches the process.
+
     Optional, each off when unset (2026-11-17; `main.ts#opsEnv`), each trimmed, and a malformed one turns its feature
     off with a warning at start, never a refused start: `HOSTED_COUNTS_TOKEN` (§40; 24+ characters, no whitespace),
     `HOSTED_ALERT_EMAIL` (§42; one address), `HOSTED_STORAGE_ALERT_BYTES` (§42; a whole number of bytes).
