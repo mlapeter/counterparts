@@ -1430,7 +1430,7 @@ const STORE_STARTED_META = "store.started";
  * physics clock, which the worker advances and which is 0 on a store whose
  * worker has never run.
  */
-function storeFirstDay(store: Store): string | null {
+export function storeFirstDay(store: Store): string | null {
   let first: string | null = null;
   for (const key of [STORE_CREATED_KEY, STORE_STARTED_META]) {
     const said = store.getMeta(key);

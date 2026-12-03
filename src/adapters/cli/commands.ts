@@ -506,7 +506,7 @@ async function bareConsole(
 export const COMMON_FLAGS: readonly string[] = ["dir", "observer", "help"];
 
 export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
-  status: ["layout"],
+  status: ["layout", "json"],
   // `--no-connect` was `--no-wire` until 2026-09-22 (item 3 renamed the verbs,
   // item 9 made connecting the default). Both are new in 0.2.0 and neither has
   // shipped, so there is no compatibility to keep and no alias to carry.
@@ -638,7 +638,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
  * a line.
  */
 export const COMMAND_BLURB: Record<Command, string> = {
-  status: "What is held, what left, what was removed. Read-only.",
+  status: "What is held, what left, what was removed. Read-only. --json prints the counts alone, as one object for a script.",
   install:
     "Cold start: create the store and write claude-code.json under ~/.counterparts/ (the path the hooks read unless --config names another). At a terminal it asks your name, turns on recall by meaning (a local table — nothing leaves this machine), connects Claude Code (counterparts disconnect undoes that), and offers back any memory a parked uninstall set aside. Anywhere else — a pipe, a script, a CI job — and with --no-connect it prints the host's hooks block and MCP line and changes nothing of the host's.",
   connect: "Connect an AI to your memory: put the five hooks in the host's settings file and register the memory tools, and keep Counterparts Online's claude.ai connector out of Claude Code with one deniedMcpServers entry. It backs the settings file up first and says the path, keeps every other tool's hooks exactly where they are, repairs an entry of ours that names a path that is gone, and refuses a settings file it cannot parse. With --host codex it connects OpenAI Codex instead: four hooks appended to $CODEX_HOME/hooks.json (default ~/.codex) and a counterparts MCP server in its config.toml, both backed up first; then you approve the hooks once in Codex's /hooks. Codex reads your memory as itself, not as your counterpart, and runs no dreams.",
@@ -1695,6 +1695,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
           localDate(now(), zoneBeside(dir)),
           parsed.flags["layout"] === true,
           env,
+          parsed.flags["json"] === true,
         );
       case "init":
         return initCommand(dir, io, opts.home, typeof parsed.flags["name"] === "string" ? parsed.flags["name"] : undefined);
