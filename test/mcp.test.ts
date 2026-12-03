@@ -936,9 +936,9 @@ describe("the tool-description audit", () => {
     const lost = payload(await s.call("remember", { text: "A second rainy afternoon, the gutters overflowing.", feelings: ["self: flibbertigibbet — the rain"] }));
     expect(lost["stored"]).toBe(true);
     expect(JSON.stringify(lost["dropped"])).toContain("name its core in parentheses after it");
-    // Every list a validating client reads takes the still-read object form too.
+    // GM2 (2026-12-03): published as strings alone (Gemini refuses a type array); the object form is still read.
     const props = (toolSpec("remember")?.inputSchema as { properties: Record<string, { items: { type: unknown } }> }).properties;
-    for (const f of ["feelings", "feelingsNow", "traits"]) expect(props[f]?.items.type).toEqual(["string", "object"]);
+    for (const f of ["feelings", "feelingsNow", "traits"]) expect(props[f]?.items.type).toBe("string");
   });
 
   // Changed 2026-11-13: the bad sibling is read on its scale and said, and lands too.

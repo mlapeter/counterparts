@@ -93,7 +93,8 @@ clothes. **Hold debts, lose deadlines.**
   told (`plainDue` skips a referenced window) — while the memory keeps its date, its repeat
   and its standing (no settle; the close counts as the occurrence's delivery when nothing
   had delivered it). The next occurrence comes back as ever. Ending the repeat is still
-  `eventDate: null` or `recurring: null` (NOTES §21).
+  `eventDate: null` or `recurring: null` (NOTES §21), which the tools publish as `"none"`
+  since GM2 (2026-12-03; `server-args.ts#readNoneWords` reads it as null).
   Two calendar rules, counted from the anchor every time so nothing drifts: **monthly on
   the 29th, 30th or 31st falls on the last day of a month too short to have it** (Jan 31
   → Feb 28, or 29 → Mar 31 → Apr 30), and **yearly on Feb 29 falls on Feb 28 in a common

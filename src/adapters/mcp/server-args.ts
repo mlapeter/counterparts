@@ -1,6 +1,6 @@
 /** The MCP tools' argument readers — and, since 2026-11-13, the cleaning that makes `remember` and `session_end` fail open (`normalizeMemoryFields`) — kinds, dimensions, reminders, feelings, traits, facts, tags, `about` — and the echoes that say back what was read (moved out of `server.ts`, 2026-10-11). */
 import type { DepositResult, SentFacts } from "../../core/counterpart.js";
-import { isRecurrence, occurrenceOnOrAfter, parseCalendarDate, readLooseDate, readableDate, readableRecurrence } from "../../core/time.js";
+import { NONE_WORD, isRecurrence, occurrenceOnOrAfter, parseCalendarDate, readLooseDate, readableDate, readableRecurrence } from "../../core/time.js";
 import { ALIASES, CORE_EMOTIONS, FEELINGS_THESAURUS, FEELINGS_WHEEL, V10_CORES, isCoreEmotion, lookupWord } from "../../core/feelings-wheel.js";
 import type { CoreEmotion } from "../../core/feelings-wheel.js";
 import type { Recurrence } from "../../core/time.js";
@@ -15,6 +15,7 @@ import {
   checkTraits,
   isStoreError,
   polesOf,
+  recurrenceOfRow,
   repairEmotion,
   saidByOf,
   statusOf,
@@ -263,7 +264,7 @@ export function titleEcho(deposit: DepositResult, askedNote: string): Record<str
  */
 function occurrenceEcho(o: NonNullable<DepositResult["occurrence"]>): Record<string, unknown> {
   const back = o.next === null ? "" : ` It comes back ${readableDate(o.next)}.`;
-  const how = " To end the repeat instead: updates its id with eventDate: null.";
+  const how = ' To end the repeat instead: updates its id with eventDate: "none".';
   const note =
     o.closed === null
       ? `No occurrence of it is open today, so nothing was closed; the reminder is unchanged.${back}`
@@ -1018,6 +1019,72 @@ function readRanged(rec: Record<string, unknown>, key: string, lo: number, hi: n
  * `settle`) are the tool's own to judge — this only reads `remove` given as
  * an id and `feelingsNow` given as strings.
  */
+/** "none", and "null" or "nil" sent as text by a model that means the null (GM2 review). */
+const NONE_SPELLINGS: ReadonlySet<string> = new Set([NONE_WORD, "null", "nil"]);
+
+/** The fields whose "none" is read as `null` (GM2): the date, its repeat, when it happened. */
+export const NONE_FIELDS = ["eventDate", "recurring", "occurredOn"] as const;
+
+/**
+ * "none" IS NULL (GM2, 2026-12-03). The published schemas give each field one `type` — Gemini's
+ * function declarations refuse `["string", "null"]` — so a revision's "drop the date", "no longer
+ * repeats" and "no date carried" are spelled `"none"` (`time.ts#NONE_WORD`; "null" and "nil" as
+ * text too, so a model that writes the null as a string carries no old date over), any case, and read
+ * here, silently (it is the published spelling, not a reinterpretation), as the `null` the
+ * readers always took. A real `null`, from a client that still sends one,
+ * passes as before. Tags need no word: an empty list is already none (`readTags`).
+ */
+export function readNoneWords(rec: Record<string, unknown>): void {
+  for (const field of NONE_FIELDS) {
+    const v = rec[field];
+    if (typeof v === "string" && NONE_SPELLINGS.has(v.trim().toLowerCase())) {
+      rec[field] = null;
+    }
+  }
+}
+
+/** What a revision's "none" ended on the memory it revises (GM2 review): its repeat, its date it happened. */
+export interface NoneEnded {
+  readonly recurring?: string;
+  readonly occurredOn?: string;
+}
+
+/** The row a revision names, as much of it as `noneEndsOf` reads. */
+type PriorRow = { readonly event_date: string | null; readonly meta: string; readonly occurred_on?: string | null };
+
+/**
+ * Read BEFORE the deposit: a revision (`updates`) that sends `recurring` or `occurredOn` as none
+ * (`null`, after `readNoneWords`) at a memory that had one. The eventDate's cancel is said by
+ * `reminderEcho`; these two were silent, and a model that fills "none" by habit would lose them.
+ */
+export function noneEndsOf(rec: Record<string, unknown>, rowOf: (id: string) => PriorRow | undefined): NoneEnded {
+  const id = rec["updates"];
+  if (typeof id !== "string" || id.length === 0 || (rec["recurring"] !== null && rec["occurredOn"] !== null)) return {};
+  let row: PriorRow | undefined;
+  try {
+    row = rowOf(id);
+  } catch {
+    return {};
+  }
+  if (row === undefined) return {};
+  const rule = rec["recurring"] === null ? recurrenceOfRow(row) : null;
+  const was = rec["occurredOn"] === null ? (row.occurred_on ?? null) : null;
+  return { ...(rule === null ? {} : { recurring: rule }), ...(was === null ? {} : { occurredOn: was }) };
+}
+
+/** Said beside a stored revision: what its "none" ended, and how to keep it. */
+export function noneEndedEcho(deposit: DepositResult, ended: NoneEnded): Record<string, unknown> {
+  if (!deposit.deposited || (ended.recurring === undefined && ended.occurredOn === undefined)) return {};
+  const out: Record<string, unknown>[] = [];
+  if (ended.recurring !== undefined) {
+    out.push({ field: "recurring", was: ended.recurring, note: `The ${ended.recurring} repeat ended. To keep it, send recurring: "${ended.recurring}" with this memory's id.` });
+  }
+  if (ended.occurredOn !== undefined) {
+    out.push({ field: "occurredOn", was: ended.occurredOn, note: `When it happened (${ended.occurredOn}) was not carried over. To keep it, send occurredOn: "${ended.occurredOn}" with this memory's id.` });
+  }
+  return { ended: out };
+}
+
 export async function normalizeMemoryFields(
   raw: Record<string, unknown>,
   contentKey: "text" | "content",
@@ -1025,6 +1092,7 @@ export async function normalizeMemoryFields(
   notes: WriteNotes,
 ): Promise<Record<string, unknown>> {
   const rec: Record<string, unknown> = { ...raw };
+  readNoneWords(rec);
   // THE CONTENT, under either name: `text` and `content` are one field. A list
   // of strings is its lines, joined; any other non-string is left for the
   // content-level refusal (review of #818).
@@ -1307,7 +1375,7 @@ export async function normalizeFeelings(
   for (const { i, from, f, item } of read) {
     const at = `${field}[${String(i)}]`;
     if (f === null) {
-      notes.drop(at, "feeling-unreadable", item, 'One feeling each: "self: relieved — what carried it", or {whose, emotion}.');
+      notes.drop(at, "feeling-unreadable", item, 'One feeling each: "self: relieved — what carried it".');
       continue;
     }
     const fixed = await fixFeeling(f, at, ctx, notes);
