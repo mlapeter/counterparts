@@ -8,10 +8,10 @@
  * THE GUARANTEES:
  *   - **A hooks key opens the hooks door and nothing else.** Only `hooks-door.ts` calls `caller`. `/mcp`'s
  *     `authenticate` is OAuth's and never reads this table; the dashboard and the account pages read the web
- *     session cookie, never a bearer. The shapes keep them apart before any lookup, too: a key is `cph_` and
- *     43 base64url characters, which `/mcp`'s bearer parser (`server.ts#bearer`, no `_`) never accepts, and an
- *     OAuth token has no `cph_` prefix, which `caller` requires. Tested both ways
- *     (`test/plg1-hooks-key.test.ts`).
+ *     session cookie, never a bearer. That is the barrier: the shapes are not one. A key passes `/mcp`'s
+ *     bearer parser (`server.ts#bearer` allows `_`), and `authenticate` then finds no grant for it and refuses.
+ *     The other way, `caller` needs the `cph_` prefix, which no OAuth token has. Tested both ways
+ *     (`test/plg1-hooks-key.test.ts`), the key handed to `authenticate` itself among them.
  *   - **Only a hash is kept** (`sha256` of the whole key, CONTRACT §9). The key is shown once, on the answer to
  *     the form that made it, and never again: not in a URL, an audit row, a log or the list.
  *   - **At most `HOOKS_KEYS_MAX` live keys a person.** A new one past it is refused until one is revoked.

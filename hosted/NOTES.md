@@ -1130,12 +1130,13 @@ before EM1 deploys.
   device key "scoped to the hooks door and `/mcp`"; the 12-01 direction keeps `/mcp` OAuth-only (§17), so this key
   is the door's alone. Making it an OAuth grant would have put it in `authenticate`'s path; a separate table and a
   separate check (`HooksKeys.caller`) that only the door calls keeps "a key opens nothing else" true by
-  construction, and the shapes (`cph_` + base64url with `_`, which `server.ts#bearer` never accepts) make it true
-  before any lookup too.
+  construction. The shapes don't add a second wall: `server.ts#bearer` allows `_`, so a key reaches
+  `authenticate`, which refuses it (no grant). The review of 12-03 caught an earlier draft claiming otherwise.
 - **Five live keys** is a guess: one per plugin download or device, plus room to rotate. Loose first.
 - **Revoked with the account's connections**, in the one helper (`app.ts#revokeAll`) every lock path already ran.
   Keys first: the OAuth revoke can throw (its own database); the keys' is a local write in the same file as the
-  person's state.
+  person's state. The operator's `reviewer revoke` (`main.ts`) runs outside the app and calls the OAuth store
+  directly, so it revokes the keys itself; the review of 12-03 found it missing (`test/dir1.test.ts`).
 - **"Last used" to within ten minutes**: a hook may call on every prompt later (footnotes); one write per key per
   ten minutes keeps Litestream quiet, as `touchGrant` does for connections.
 - **The page is minimal on purpose** (a list, a label box, a button, the key once with a Copy button), and the
