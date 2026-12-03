@@ -12,7 +12,8 @@
  *     200: `{"v":1,"committed":true|false}`. False: nothing waits under that id (unknown, already acked,
  *          expired, or its store closed meanwhile), so nothing was marked.
  *
- * THE GATE, in order: POST only (405); any `Origin` header refused (403: no browser has a reason to call this);
+ * THE GATE, in order: a query string refused (400 `query`: nothing rides in a URL); POST only (405); any
+ * `Origin` header refused (403: no browser has a reason to call this);
  * a hooks key in `Authorization: Bearer` (`hooks-keys.ts`; 401, or 503 when it couldn't be checked); a JSON
  * body (415), at most `HOOKS_MAX_BODY` bytes (413); its own rate budget (429); the body's fields, exactly the
  * known ones (400: an unknown field is refused, so "no prompt text reaches hosted" is a property of the door,
@@ -24,10 +25,11 @@
  *
  * THE DEADLINE: `budgetMs` is how long the door may take from the request's arrival to its answer (the hook
  * keeps its own travel time out of it). Measured on a monotonic clock, never the hook's. At the call's turn in
- * the store's queue (where the wait is), the door drops the wake when what's left is less than this store's last
- * compose took (`estimate`, `DEFAULT_COMPOSE_MS` until measured), and after composing, when it finished late. A
- * dropped wake is a 503 with code `deadline` and one sentence, and NOTHING of it was marked: dropped before, the
- * session never started; dropped after, its held marks are thrown away.
+ * the store's queue (where the wait is), the door drops the wake when what's left is less than this store's
+ * compose estimate (`DEFAULT_COMPOSE_MS` until measured, then a moving average capped at `ESTIMATE_MAX_MS`,
+ * halved at each drop before composing, forgotten when the store closes, so it can't shut the door), and after
+ * composing, when it finished late. A dropped wake is a 503 with code `deadline` and one sentence, and NOTHING of
+ * it was marked: dropped before, the session never started; dropped after, its held marks are thrown away.
  *
  * MARKS ON ACKNOWLEDGEMENT ONLY (the design's "delivered but dropped"). The wake is composed by
  * `McpServer#hookWake`, which writes nothing that says "shown" (see there); its marks wait here, in memory,
@@ -35,11 +37,19 @@
  * Stop hook after the first reply, or the next prompt); the ack runs them in the store's queue, and the day of
  * the person's last wake (`accounts.noteWake`, CONTRACT §37) is written then too. Never acked: nothing is
  * marked, and the next wake shows the same reminders, still-open lines and first-meeting words again. A restart
- * forgets what waited, which fails the same safe way. An ack is the person's own (another key's person gets
- * `committed: false`) and counts against the same rate budget.
+ * forgets what waited, and a store's close (`forget`, on `Tenants`' `tenant.close`) drops what it held: both fail
+ * the same safe way. An ack is the person's own (another key's person gets `committed: false`) and counts
+ * against the same rate budget. Once it takes its id, a failure isn't retryable, so its words
+ * (`HOOKS_ACK_WORDS`) say the wake shows again rather than "try again".
+ *
+ * THE LEAD LINE: `HOOK_WAKE_LEAD` tells the model this is the wake and not to call the `wake` tool; when a share
+ * or the write-up pointer may be waiting (`hookWake`'s `later`), which only that tool carries, it is
+ * `HOOK_WAKE_LEAD_OPEN`, without that sentence.
  *
  * ITS OWN RATE BUDGET, apart from `/mcp`'s (CONTRACT §34): `HOOKS_PER_MINUTE` and `HOOKS_PER_HOUR` per person,
  * `HOOKS_IN_FLIGHT` at once, so a morning of cloud sessions can't 429 the connector, nor the connector the hooks.
+ * A call is in flight until its queued work is done, not until its socket closes. A wake answered notes the
+ * person seen (`onAnswered`, the app's `noteSeen`).
  *
  * Every refusal is one plain sentence (`HOOKS_WORDS`) with a code in `Counterparts-Hooks-Error`, never
  * anything the request sent. Nothing here logs a key, a body or a wake's text.
