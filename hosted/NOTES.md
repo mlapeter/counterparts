@@ -1019,6 +1019,26 @@ before EM1 deploys.
 - **Welcome and nudge are notes**: one link in the body (the account page, which asks which AI), the EM2 stop line
   and headers unchanged.
 
+## ERR1 (2026-12-03): hearing about errors
+
+- **Where the counting hooks in.** Server errors: `createApp` wraps `opts.onError` once and hands the wrapper to
+  `createHostedServer` and the dashboard route, so a 500 is counted whether or not `main.ts` logs (the dashboard
+  answers its own 500 and doesn't rethrow, so nothing is counted twice; server.ts's `told` set covers the rest).
+  OAuth errors: `provider.on` for four error events and `server_error`, not `renderError`: the page shows only
+  when the library can't send the error back to the app, so it would miss most of them. The library's
+  `server_error` is a 500 that never reaches server.ts.
+- **Why a kind has no route.** The catch-all only has the raw path, and paths carry ids and tokens
+  (`/oauth/allow/<uid>`, a sign-in link). `where` plus the class name is enough to know where to look; the
+  `[hosted] error` log line has the rest.
+- **Why `isKind` and not a regex.** A lowercase hex token fits an OAuth code's shape (`[a-z_]+`); the test plants
+  one. So a kind's every part is checked against a fixed list; the class-name part (`...Error`) is the one shape
+  check, and names come from code, not requests.
+- **Why not a write per error.** An error storm is exactly when the control database may be the thing failing.
+  Counts flush on the tick; a crash loses at most ten minutes. The hourly window is in memory: a restart within
+  the hour can send a kind's hourly email once more (at least once, as §42).
+- **`Alerts.check()` now runs one more round** when called while one runs, so a kind passing its line mid-check is
+  emailed at once rather than at the next tick.
+
 ## WARM2 (2026-12-03): Mike's feedback on the warm app, "most people can't or won't read much"
 
 - **The standard.** Each page: one heading, one or two short lines, one primary button; reasons behind "Why?" or

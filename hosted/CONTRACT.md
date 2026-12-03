@@ -887,6 +887,33 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **Onboarding mail needs COOKIE_KEYS:** `createApp` throws when `onboardingMail` is on without `cookieKeys`
       (a per-process key would end every link at a restart), and `main.ts serve` turns it on only when they are set.
 
+47. **Errors, counted by kind and emailed** (ERR1, Mike 2026-12-03, "do we hear about errors?"; `src/errors.ts`,
+    `src/alerts.ts#checkErrors`). Our own, no third party (an error tracker would send request data out, against
+    /privacy; ROADMAP, undoable, review 12-10).
+    - **What is counted:** each OAuth error the library raises (its `authorization.error`, `grant.error`,
+      `registration_create.error` and `revocation.error` events) as `oauth.<authorize|token|register|revoke>.<code>`,
+      the code one of `errors.ts#OAUTH_KINDS` (the error page's codes and the token endpoint's) or `other`; and each
+      error that became a 500 or a JSON-RPC "internal error" (`server.ts`'s `onError`, the dashboard's, and the
+      library's own `server_error`) as `server.<call|door|tenant|route|auth|oauth>.<Name>`, Name the error's class
+      when it is an identifier ending in Error or Exception, else `Other`. Counted always, alerts on or not.
+    - **THE GUARANTEE: kinds only.** A kind is built from fixed lists, and `count` refuses (counts as `other`)
+      anything `isKind` doesn't accept, at most 50 kinds a day. Never an error's message or description, a path, a
+      query, a cookie, a body, an address, an id or memory text: in the stored counts or in an email. Tested
+      through the door: an email address and a token planted in a failing request's query, cookie, client id and
+      the thrown error's message and name appear nowhere in the control database's files or in any email
+      (`test/err1-error-digest.test.ts`). The `[hosted] error` log line (11-02) keeps the code and code locations.
+    - **State:** counts by UTC day in memory, flushed to `settings` (`alert.errors.counts`, JSON) on the
+      ten-minute tick and at close, read back at start: a deploy loses at most ten minutes of counts, and nothing
+      is written per error. The hourly window per kind is in memory only.
+    - **The emails** (only with `HOSTED_ALERT_EMAIL`), through §42's claim-and-confirm `send`: the DIGEST, one per
+      UTC day with any errors, at the first check after midnight UTC (kinds and counts, the window, the server
+      version: the package's and Railway's `RAILWAY_GIT_COMMIT_SHA` when set; state `alert.errors.digest`, the day
+      sent, so a deploy never re-sends one; a failed send keeps the day for the next check). And the HOURLY alert:
+      when one kind reaches `HOSTED_ERROR_ALERT_PER_HOUR` (default 20; 0: off) within an hour, an email at once,
+      at most once an hour per kind (state `alert.errors.hour.<kind>`, when it was sent). Routine kinds
+      (`oauth.authorize.access_denied`, someone pressing Cancel; `oauth.token.invalid_grant`, an expired refresh)
+      are in the digest only.
+
 ## What it drops, for now
 
 - Per-store replication lag in `/readyz` (it sees control's uploads only), alerts beyond Railway's own, and the Fly

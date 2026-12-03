@@ -339,6 +339,35 @@ Each send logs `[hosted] alert.sent which=<spots-80|spots-95|spots-100|storage-7
 `alert.spots` and `alert.storage`), so a deploy doesn't re-send one. It is at least once: a send cut off by a
 crash is sent again about 15 minutes later, so now and then one may arrive twice.
 
+### Errors (ERR1, 2026-12-03)
+
+With `HOSTED_ALERT_EMAIL` set, the server also emails you about errors. It counts sign-in (OAuth) errors and
+server errors (500s) by KIND only: what failed and where, never who, never what was sent. No third party.
+
+- **The daily digest**: one email per UTC day that had any errors, a few minutes after midnight UTC, for example:
+
+  ```
+  Counterparts hosted: 5 errors on 2026-12-02 (UTC)
+
+  Errors on 2026-12-02, 00:00 to 24:00 UTC: 5. Server 0.4.5 (7fc4d1b3).
+
+    3  oauth.authorize.invalid_client
+    1  oauth.authorize.access_denied  (routine)
+    1  server.route.TypeError
+  ```
+
+  `oauth.<endpoint>.<code>` is a sign-in or connection error (the code is what the person's error page showed).
+  `server.<where>.<Error>` is a 500 or an MCP internal error; the container log has a `[hosted] error where=...`
+  line for each, with its code and code locations. A day with no errors sends nothing.
+- **The hourly alert**: when one kind happens 20 times within an hour, an email at once ("server.route.TypeError
+  20 times in the last hour"); at most once an hour per kind. Pressing Cancel (`access_denied`) and an app's
+  expired refresh (`invalid_grant`) never send it. **To change 20**, set `HOSTED_ERROR_ALERT_PER_HOUR` in
+  Railway's variables (a whole number; `0` turns the hourly alert off, the digest still goes) and redeploy.
+
+The counts are kept in the control database (`alert.errors.counts`) every ten minutes, so a deploy loses at
+most ten minutes of them; the digest's state (`alert.errors.digest`) means a deploy never sends one twice. Each
+send logs `alert.sent which=errors-digest` or `which=errors-hour`.
+
 ## 7. BEFORE you add the connector: Claude Code
 
 Claude Code loads claude.ai's connectors. Once the hosted connector is in your claude.ai account, every Claude Code
