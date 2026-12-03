@@ -320,3 +320,15 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   answer for now; measure head-of-line waits once the spike gives a real round trip.
 - **The ack's held marks are in memory**, so a deploy forgets them (fails safe: shown again). Persist them only if
   real use shows a deploy-time gap matters.
+
+## Refresh tokens (RT1, 2026-12-03)
+
+- **ChatGPT signs in again every 30 days.** Its refresh token no longer rotates (RT1 A), so it ends `REFRESH_TTL_S`
+  after the sign-in instead of being renewed at each refresh. The way out, not now: **honour ChatGPT's
+  `private_key_jwt`** (its document's `jwks_uri`): a confidential client, authenticated by key at the token endpoint,
+  can keep a long-lived unrotated refresh token safely. Today the server fetches no key set and authenticates no
+  client by key (CG1), so it is a design change: a key-set fetch through `egress.ts`, caching, and a review. Until
+  then, ChatGPT's 30-day reconnect is the price of A; B alone (rotation with the reuse grace) would also keep
+  ChatGPT connected, and dropping A is the other option once B has run a while.
+- **Forked chains inside the reuse grace** are not detected (CONTRACT §19). If the reviewer finds that too costly,
+  NOTES (RT1, "Variants weighed") has the replay-the-first-answer variant.

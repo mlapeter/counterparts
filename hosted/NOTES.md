@@ -1283,3 +1283,43 @@ before EM1 deploys.
 - **Tested against a local door** (`test/plg1-cloud-plugin.test.ts`): the script run as a hook (async spawn, so
   the door in the same process can answer), a closed port for "unreachable", a local 200-with-HTML server for the
   captive portal, and the downloaded zip unpacked and run with no key in the environment.
+
+## RT1 (2026-12-03): a refresh token presented again no longer ends the connection
+
+- **What production showed.** ChatGPT's four grants live (to 2031), and not one ChatGPT refresh or access token; claude.ai
+  had 280 refresh tokens, 248 of them spent. The library's replay rule (`oidc-provider/lib/actions/grants/refresh_token.js`,
+  "refresh token already used") destroys a spent token presented again and revokes every token of its grant through
+  the adapter's `revokeByGrantId`, model by model, which leaves the Grant row: exactly that picture. CG1 made ChatGPT a
+  public client, so its token rotated; it re-presents one (a retry after a lost answer, or two refreshes at once).
+- **Why the grace is in the adapter, not a wrapper on `/oauth/token`.** Line 107 reads `consumed` from what `find`
+  returns, and `find` is ours. Hiding a recent spend there lets the library do the rest: every check before line 107
+  (client, expiry, grant, live account, scope) runs unchanged, and the refresh is a normal rotation, fresh tokens and
+  all. A wrapper would have had to re-implement those checks or replay an answer. Only `RefreshToken` rows are graced;
+  `AuthorizationCode` keeps its immediate replay revoke. `find` is also what revocation reads; a spent token revoked
+  inside the window is revoked as an unspent one would be (destroyed, nothing more), which is fine.
+- **Why `consume` stamps once** (`AND consumed_at IS NULL`). Inside the grace the library spends the token again;
+  restamping then would slide the window on every re-present, and a token presented every 59 s would never expire.
+  The window is from the first spend. The test re-presents at 30 s and 59 s, then at 61 s, which only a fixed window
+  refuses.
+- **The clock.** `consumed_at` stays whole seconds (what was stored before, and what the library's own adapters use),
+  so the window is at most 60 s, never more. It is read against `OidcStore#spendClock`, its own clock (`AppOptions.oauthSpendClock`
+  in tests), not `AppOptions.now`: every expiry in this file is stamped from the system clock in `upsert` and read in
+  `build`, and a fake `now` there would mix the two in test files that never meant it. A clock stepped back less than
+  60 s after a spend still reads it as just spent.
+- **Races.** None of it is locked, on purpose. Two refreshes at once with one unspent token: either both pass the
+  library's check before either spends it, or one spends first and the other reads a spend inside the grace; both
+  rotate either way. Two re-presents inside the grace both rotate. Each answer is a live chain of its own, and none of them revokes. The first stamp holds whichever request
+  spends first. Before RT1 the same race answered one and revoked all (the old `oauth.test.ts` line "exactly one
+  wins": the winner's tokens died with the losers' replay). A lock per token would make the parallel case one chain
+  plus graced re-presents; it would not change what a re-present inside the window gets.
+- **Variants weighed.** (1) `invalid_grant` without the revoke inside the window: safe, but the client that lost its
+  answer has nothing to refresh with and must connect again; not what the bug needs. (2) Replay the first answer
+  (cache it, sealed under a key derived from the spent token, for 60 s): no extra chains, and a thief would share the
+  real client's chain, so replay detection would still fire at its next spend. Stronger, but a store of sealed live
+  tokens and a capture of the library's answer. (3) What was built: Okta's and Auth0's reuse interval, fresh tokens.
+  Mike chose (3) on 12-03; (2) is the step up if the reviewer finds the forked chains too costly.
+- **Why ChatGPT is also spared rotation (A).** Belt and braces while B is new, and the cleanest fix for ChatGPT alone:
+  an unrotated token re-presented is simply the same token. Its cost (signs in again at 30 days) is in INTERFACE-GAPS.
+  Only the exact client id matches; a lookalike id or host rotates (unit-tested).
+- **What to watch after deploy.** The stderr line `a refresh token spent N s ago was presented again` says how often
+  the grace is used and how late. ERR1's `oauth.token.invalid_grant` should fall; one left is a replay past 60 s.
