@@ -316,7 +316,7 @@ async function readEncrypted(
  * did. The staged copy is later written from the same bytes, so no plaintext
  * waits on disk while the typed yes does. A process killed inside the look
  * (signal handlers can't run inside synchronous SQLite) leaves the folder;
- * the next import sweeps one over an hour old, as export does its own.
+ * the next encrypted import sweeps one over an hour old, as export does its own.
  */
 function checkDecrypted(plain: Buffer, shown: string, env: Record<string, string | undefined>): Source {
   sweepStaleExportScratch(Date.now(), IMPORT_SCRATCH_PREFIX);

@@ -12,7 +12,7 @@
  * 644 download; `ask`/`recall` find the memory with no `verify --rebuild`);
  * no store at all; the refusal while a session holds the store; a newer file's
  * sentence (here and from `ask`/`doctor` on a store that is ahead); an older
- * file upgraded; a `--passphrase` copy named for what it is.
+ * file upgraded; a `--passphrase` export read back (its own describe, PX1).
  *
  * Hermetic (CLAUDE.md): one temp dir per test, removed after it.
  */

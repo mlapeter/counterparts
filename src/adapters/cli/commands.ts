@@ -815,7 +815,7 @@ const FLAG_HELP: Record<string, string> = {
   "include-confidential":
     "ignored: nothing is held back as confidential any more (accepted for one release, then removed; still markdown only)",
   // NOT `--versions`: `self-page` takes both `--versions` and `--version`, and
-  // the help-page totality test reads flags as substrings — an `export
+  // the help-page totality test once read flags as substrings (it matches whole flags since PX1) — an `export
   // --versions` puts the string `--version` on export's page, where it names a
   // flag export does not take.
   "with-versions": "also write out every earlier wording of every memory (markdown only)",
