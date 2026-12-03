@@ -54,62 +54,54 @@ const at = (html: string, s: string): number => {
 };
 
 describe("SU3 B, C, H: the account page with nothing connected", () => {
-  test("a choice of AI first, each AI's steps its own section, the settings in a closed fold, Sign out last", async () => {
+  test("a choice of AI first, each AI's steps its own section, the account (settings, beta note, Sign out) in a closed fold at the foot (WARM2)", async () => {
     const r = await open();
     const browser = new Browser(r.origin);
     await signInByLink(r, browser, "choice@example.com", r.app.accounts.createInvite().code, "/account");
     const html = await (await browser.go("/account")).text();
 
     const order = [
-      at(html, "<h1>One thing left: connect Counterparts to your AI</h1>"),
+      at(html, "<h1>Connect your AI</h1>"),
       // B: the choice, plain links (no JavaScript needed), before any step.
-      at(html, '<p id="connect">Which AI do you use: <a href="#setup">claude.ai</a> or <a href="#chatgpt">ChatGPT</a>?</p>'),
-      at(html, '<h2 id="setup">Setting it up in claude.ai</h2>'),
-      at(html, "<h3>5. Say hi</h3>"),
-      at(html, '<h2 id="chatgpt">Setting it up in ChatGPT</h2>'),
+      at(html, '<nav class="cp-tabs" aria-label="Which AI do you use?"><a href="#setup">claude.ai</a><a href="#chatgpt">ChatGPT</a></nav>'),
+      at(html, '<section class="cp-wiz" id="setup">'),
+      at(html, '<span class="cp-num">4</span> Say hi'),
+      at(html, '<section class="cp-wiz" id="chatgpt">'),
       at(html, "Start a message with <strong>@Counterparts</strong>"),
-      at(html, '<a href="/dashboard/">your dashboard</a>'),
-      at(html, "<h2>Connected AIs</h2>"),
-      // H: the fold, closed, holding the settings and the beta note.
-      // The beta note stays in view (Mike, 11-25): above the fold, not in it.
-      at(html, '<h2 id="privacy">What we keep, and your choices</h2>'),
-      at(html, "Hosted Counterparts is a free beta."),
-      at(html, `<a href="mailto:${SUPPORT}">${SUPPORT}</a>`),
-      at(html, '<details id="your-account"><summary>Your account: time zone, download, delete</summary>'),
+      // H: the fold, closed, holding the settings, the beta note (WARM2) and who's signed in.
+      at(html, '<details id="your-account"><summary>Your account</summary>'),
+      at(html, "Signed in as <strong>choice@example.com</strong>"),
+      at(html, '<form method="post" action="/logout">'),
       at(html, "<h2>Your day</h2>"),
       at(html, "<h2>Take your memory with you</h2>"),
       at(html, "<h2>Delete your account</h2>"),
-      at(html, "</details>"),
-      // C: who's signed in and Sign out at the foot, outside the fold.
-      at(html, "Signed in as <strong>choice@example.com</strong>"),
-      at(html, '<form method="post" action="/logout">'),
+      at(html, '<h2 id="privacy">What we keep, and your choices</h2>'),
+      at(html, "Hosted Counterparts is a free beta."),
+      at(html, `<a href="mailto:${SUPPORT}">${SUPPORT}</a>`),
+      at(html, "</details>\n<script"),
     ];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
 
     // The fold is closed, and delete, download and the time zone are only inside it.
     const body = html.slice(at(html, "<h1>")); // the page, not its style sheet
-    assert.doesNotMatch(html, /<details[^>]* open/);
-    const fold = html.slice(at(html, '<details id="your-account">'), at(html, "</details>"));
-    for (const inside of ['action="/account/delete"', 'action="/account/export"', 'action="/account/timezone"', "Delete everything now"]) {
+    assert.doesNotMatch(html, /<details id="your-account"[^>]* open/);
+    const fold = html.slice(at(html, '<details id="your-account">'), at(html, "</details>\n<script"));
+    for (const inside of ['action="/account/delete"', 'action="/account/export"', 'action="/account/timezone"', "Delete everything now", "Sign out"]) {
       assert.ok(fold.includes(inside), `${inside} is in the fold`);
       assert.equal(body.split(inside).length - 1, fold.split(inside).length - 1, `${inside} only in the fold`);
     }
-    assert.ok(!fold.includes("Hosted Counterparts is a free beta.") && !fold.includes('id="privacy"'), "the beta note is not folded");
-    // Nothing before the steps but the heading and the choice: no button, no form.
-    const lead = html.slice(0, at(html, '<h2 id="setup">'));
+    // Nothing before the steps but the heading, the line and the choice: no button, no form.
+    const lead = html.slice(at(html, "<h1>"), at(html, '<section class="cp-wiz" id="setup">'));
     assert.doesNotMatch(lead, /<form|<button|Sign out/);
-    assert.equal(html.match(/Sign out/g)?.length, 1);
-    // The ChatGPT steps are not folded: no <details> around them, and the old toggle script is gone.
-    assert.doesNotMatch(html, /<details id="chatgpt"|Using ChatGPT instead\?|d\.open=true/);
     // One id each for the anchors the emails and the page use.
-    for (const id of ["connect", "setup", "chatgpt", "privacy", "your-account"]) assert.equal(html.split(`id="${id}"`).length - 1, 1, id);
-    // A link to an id inside the fold opens it, for a browser that doesn't by itself.
+    for (const id of ["setup", "chatgpt", "privacy", "your-account"]) assert.equal(html.split(`id="${id}"`).length - 1, 1, id);
+    // A link to an id inside the fold opens it, for a browser that doesn't by itself; the wizard and the tabs.
     // At load and on a later hash change on the page, under the page's nonce.
     assert.ok(html.includes('closest("details")') && html.includes("f.open=true") && html.includes('window.addEventListener("hashchange",o)'));
-    const nonce = /<script nonce="([^"]+)">[^<]*hashchange/.exec(html)?.[1];
-    assert.ok(nonce !== undefined && /<style nonce="([^"]+)">/.exec(html)?.[1] === nonce, "the fold's script runs under the page's nonce");
-    // The fold's label reads as a section: the headings' face and size, for this fold only.
-    assert.ok(html.includes("#your-account>summary{font:800 1.2rem/1.25 var(--sans)")); // WARM1: the headings are the sans now
+    assert.ok(html.includes('classList.add("cp-js")') && html.includes('location.hash==="#chatgpt"?"chatgpt":"setup"'));
+    const nonce = /<script nonce="([^"]+)">(?:(?!<\/script>)[\s\S])*hashchange/.exec(html)?.[1];
+    assert.ok(nonce !== undefined && /<style nonce="([^"]+)">/.exec(html)?.[1] === nonce, "the page's script runs under the page's nonce");
+    assert.ok(html.includes("#your-account>summary{font:800 1.2rem/1.25 var(--sans)"));
   });
 
   test("/account#your-account survives sign-in (safeNext keeps a hyphenated section), and the login page carries it", async () => {
@@ -135,24 +127,24 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     const res = await signInByLink(r, browser, "gpt@example.com", r.app.accounts.createInvite().code, "/account#chatgpt");
     assert.equal(res.headers.get("location"), "/account#chatgpt");
     const html = await (await browser.go("/account")).text();
-    // The fragment's target is the section's heading, open to read with no script.
-    const gpt = html.slice(at(html, '<h2 id="chatgpt">'), at(html, "Once an AI is connected"));
+    // The fragment's target is the ChatGPT wizard, open to read with no script (the tabs pick it with one).
+    const gpt = html.slice(at(html, '<section class="cp-wiz" id="chatgpt">'), at(html, '<details id="your-account">'));
     assert.ok(gpt.includes(`<pre class="cp-paste" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
     assert.ok(gpt.includes("<strong>Add custom MCP server</strong>"));
     assert.doesNotMatch(gpt, /claude\.ai\/plugins/);
   });
 
-  test("connected: the page as it was (who and Sign out on top, the dashboard button, settings open, no fold)", async () => {
+  test("connected (WARM2, 06): the dashboard's settings page: the way back, who and Sign out, the AIs, settings open, no fold", async () => {
     const r = await open();
     const browser = new Browser(r.origin);
     await signInByLink(r, browser, "done@example.com", r.app.accounts.createInvite().code, "/account");
     await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
     const html = await (await browser.go("/account")).text();
     const order = [
-      at(html, "<h1>Your Counterparts account</h1>"),
+      at(html, '<a href="/dashboard/">&larr; Your dashboard</a>'),
+      at(html, "<h1>Your account</h1>"),
       at(html, "Signed in as <strong>done@example.com</strong>"),
       at(html, '<form method="post" action="/logout">'),
-      at(html, '<a class="cp-button" href="/dashboard/">Open your dashboard</a>'),
       at(html, "<h2>Connected AIs</h2>"),
       at(html, "<h2>Your day</h2>"),
       at(html, "<h2>Take your memory with you</h2>"),
@@ -160,18 +152,16 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
       at(html, '<h2 id="privacy">What we keep, and your choices</h2>'),
     ];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
-    assert.doesNotMatch(html, /<details|One thing left|id="connect"|id="chatgpt"|class="cp-paste"/);
+    assert.doesNotMatch(html, /<details id="your-account"|Connect your AI|id="chatgpt"|class="cp-paste"/);
   });
 });
 
 describe("SU3 B: the sign-up page names no single AI", () => {
-  test("GET /login: no 'for claude.ai'; it names the AIs as the next-step line does", async () => {
+  test("GET /login: no 'for claude.ai'; one line for any AI (WARM2)", async () => {
     const r = await open();
-    r.app.accounts.setSpots(10);
     const html = await (await new Browser(r.origin).go("/login")).text();
     assert.doesNotMatch(html, /for claude\.ai/);
-    assert.ok(html.includes('<p class="cp-eyebrow">Counterparts, memory for your AI</p>'));
-    assert.ok(html.includes("This is the free hosted beta, for the AI you already use (claude.ai, ChatGPT…). New here?"));
+    assert.ok(html.includes('<p class="muted">Memory for the AI you already use. Your email is all it takes.</p>'));
   });
 });
 

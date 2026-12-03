@@ -70,11 +70,10 @@ describe("the pages' look (LP1, WARM1)", () => {
     assert.ok(scripts.length >= 2);
     for (const s of scripts) assert.equal(s, `<script nonce="${nonce}">`);
     for (const banned of [/<link\b/i, /<img\b/i, /\ssrc=/i, /\sstyle=/i, /url\(/i, /@import/i, /\son[a-z]+=/i]) assert.doesNotMatch(html, banned);
-    // The one line of context, and SU1's words where they were.
-    assert.match(html, /Counterparts, memory for your AI/); // SU3: names no single AI
-    assert.match(html, /<h1>Sign up or sign in<\/h1>/);
+    // WARM2 (01b): the heading, one line, the email box and the button; the invite field only at ?invite=1.
+    assert.match(html, /<h1>Sign up or sign in<\/h1>\n<p class="muted">Memory for the AI you already use\. Your email is all it takes\.<\/p>/);
     assert.match(html, /<button type="submit">Email me a link<\/button>/);
-    assert.match(html, /<details><summary>Have an invite code\? \(only if someone gave you one\)<\/summary>/);
+    assert.doesNotMatch(html, /invite|cp-eyebrow|Next: connect/i);
   });
 
   test("the heading (11-25, leak 5): 'Sign up or sign in' with no session cookie or with the site's where-from fields; 'Sign in' for a stale session alone", async () => {
@@ -88,9 +87,9 @@ describe("the pages' look (LP1, WARM1)", () => {
     // A session cookie that signs nobody in (expired, or signed out elsewhere): someone who had an account here.
     assert.equal(await h1("/login", "cp_session=cps_stale_and_gone_000000000000"), "Sign in to Counterparts");
     assert.equal(await h1("/login?land=/claude-ai/", "cp_session=cps_stale_and_gone_000000000000"), "Sign up or sign in");
-    // The "New here?" line stays while spots are open (none are set here: full, so it's the waiting-list line instead).
+    // Never a full line (WARM2: sign-up never closes; no spots are set here).
     const html = await (await fetch(`${base}/login`)).text();
-    assert.match(html, /Hosted is full for now/);
+    assert.doesNotMatch(html, /full|waiting list/i);
   });
 
   test("an emailed link's error page: the same look, without the fox; the CSP the same", async () => {
@@ -122,8 +121,15 @@ describe("the pages' look (LP1, WARM1)", () => {
     // It has no form, so it posts nowhere: form-action 'none' (review nit, 12-02).
     assert.equal(csp, CSP(nonce).replace("form-action 'self'", "form-action 'none'"));
     assert.ok(html.includes(`<style nonce="${nonce}">${PAGE_STYLE}</style>`));
-    assert.match(html, /<h1>That sign-in didn&#39;t work<\/h1>|<h1>That sign-in didn't work<\/h1>/);
-    assert.doesNotMatch(html, /\sstyle=/);
+    // WARM2 (16): the fox, a heading, the human words first, one button; the code second, small, with Copy.
+    assert.match(html, /<canvas class="cp-fox"/);
+    assert.match(html, /<h1>That connection didn&#39;t work<\/h1>|<h1>That connection didn't work<\/h1>/);
+    assert.match(html, /<p>Your AI&#39;s connection to Counterparts is out of date\. Remove Counterparts from your AI and add it again\.<\/p>/);
+    assert.match(html, /<a class="cp-button" href="\/account#setup">See the setup steps<\/a>/);
+    assert.match(html, /<p class="cp-err">Error: <span id="cp-err">invalid_client: [^<]*<\/span><\/p>/);
+    assert.match(html, /<button type="button" class="cp-copy" data-copy="cp-err">Copy the error<\/button>/);
+    for (const s of html.match(/<script\b[^>]*>/g) ?? []) assert.equal(s, `<script nonce="${nonce}">`);
+    assert.doesNotMatch(html, /\sstyle=|\son[a-z]+=/);
   });
 
   test("an account with nothing connected: the fox asleep under the night sky, above the page's own heading", async () => {
@@ -147,7 +153,7 @@ describe("the pages' look (LP1, WARM1)", () => {
     const html = await (await go("/account")).text();
     assert.equal(html.match(/<canvas\b/g)?.length, 1);
     assert.match(html, /<canvas class="cp-scene" id="cp-fox" width="232" height="120" role="img" aria-label="A small pixel fox asleep in a meadow under the night sky\.">/);
-    assert.ok(html.indexOf("cp-scene") < html.indexOf("<h1>One thing left: connect Counterparts to your AI</h1>"), "the nap, then the page's words, unchanged");
+    assert.ok(html.indexOf("cp-scene") < html.indexOf("<h1>Connect your AI</h1>"), "the nap, then the page's words");
   });
 
   test("the fox draws idle at once; reduced motion stops there", () => {

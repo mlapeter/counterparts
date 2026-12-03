@@ -168,9 +168,7 @@ describe("HD2: the dashboard on hosted, through the real door", () => {
       const res = await stranger.go(path);
       assert.equal(res.status, 401, path);
     }
-    // And the account page links to it.
-    const me = await signUp(r, "linked@example.com");
-    assert.match(await (await me.browser.go("/account")).text(), /href="\/dashboard\/"/);
+    // (WARM2: sign-in lands on it once an AI is connected, and the account page links back; warm2.test.ts.)
   });
 
   test("the owner: the page under a strict CSP, its files, and their own store's views", async () => {

@@ -182,10 +182,9 @@ export const PAGE_STYLE = [
   "a.cp-button{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 22px;font:700 15px/1.2 var(--sans);text-decoration:none;border:1px solid var(--accent);border-radius:999px;background:var(--accent);color:var(--accent-ink)}",
   "a.cp-button:hover{text-decoration:none;color:var(--accent-ink);filter:brightness(1.08)}",
   ".cp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}",
-  // The sign-up page's head (LP1): the eyebrow, the heading and one line, centred under the scene.
+  // The sign-up page's head (LP1; WARM2 dropped the eyebrow): the heading and one line, centred under the scene.
   ".cp-hero{text-align:center;margin:0 0 1.25rem}.cp-hero h1{margin:0 0 .4rem}.cp-hero p{margin:0}",
-  ".cp-eyebrow{font:700 13px/1.4 var(--sans);color:var(--link);margin:0 0 .35rem}",
-  ".cp-fox{display:block;width:152px;height:162px;margin:-4px auto 14px;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
+    ".cp-fox{display:block;width:152px;height:162px;margin:-4px auto 14px;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
   ".cp-scene{display:block;cursor:pointer;width:100%;height:auto;aspect-ratio:232/120;margin:0 0 1.25rem;border-radius:16px;background:var(--tint);image-rendering:pixelated;image-rendering:crisp-edges;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
   // WARM2 (2026-12-03, Mike: "most people can't or won't read much"): `hidden` always wins (buttons are inline-flex).
   "[hidden]{display:none!important}",

@@ -374,7 +374,7 @@ describe("the style's primary and danger selectors match the real pages", () => 
     await connect(r, me.browser, seen);
     const allow = seen.allow!;
     const account = await (await me.browser.go("/account")).text();
-    await deleteLater(me.browser, "styled@example.com");
+    const setToDelete = await (await deleteLater(me.browser, "styled@example.com")).text();
     const back = new Browser(r.origin);
     await signIn(r, back, "styled@example.com", "");
     const pending = await (await back.go("/account")).text();
@@ -382,15 +382,18 @@ describe("the style's primary and danger selectors match the real pages", () => 
 
     const primary = selectorsOf(/background:var\(--accent\)/);
     const danger = selectorsOf(/^color:var\(--danger\)/);
-    assert.deepEqual([...primary].sort(), ['a.cp-button', 'button[value=allow]', 'form[action="/account/keep"] button', 'form[action="/login"] button', 'form[action="/login/link"] button', 'form[action="/login/code"] button'].sort());
+    // (WARM2: the wizard's done-step tick is filled with the accent too; it is not a button.)
+    assert.deepEqual([...primary].sort(), ['.cp-js .cp-done .cp-num', 'a.cp-button', 'button[value=allow]', 'form[action="/account/keep"] button', 'form[action="/login"] button', 'form[action="/login/link"] button', 'form[action="/login/code"] button'].sort());
     assert.deepEqual(danger, ['form[action="/account/delete"] button']);
     // Each selector on the page it was written for.
     assert.ok(matches("button[value=allow]", allow), "Allow is primary on the Allow page");
     assert.ok(!matches("button[value=allow]", allow.replace(/<button\b[^>]*value="allow"[^>]*>/, "")), "and only Allow: Deny is not");
     assert.ok(matches('form[action="/login"] button', login), "the sign-in button");
     assert.ok(matches('form[action="/account/keep"] button', pending), "keep, on the pending page");
-    assert.ok(matches("a.cp-button", account), "the dashboard link, on the account page");
-    assert.match(account, /<a class="cp-button" href="\/dashboard\/">Open your dashboard<\/a>/);
+    // WARM2: the connected account page is the dashboard's settings (sign-in lands on the dashboard); the 09 page's one
+    // button, Sign in, is a primary link.
+    assert.ok(matches("a.cp-button", setToDelete), "Sign in, on the set-to-be-deleted page");
+    assert.match(setToDelete, /<a class="cp-button" href="\/login">Sign in<\/a>/);
     for (const [name, html] of [["account", account], ["pending", pending]] as const) {
       const deletes = [...html.matchAll(/<button\b[^>]*>Delete[^<]*<\/button>/g)].map((d) => d[0]);
       assert.ok(deletes.length > 0, `the ${name} page has delete buttons`);
@@ -401,7 +404,7 @@ describe("the style's primary and danger selectors match the real pages", () => 
 });
 
 describe("the account page with a connected AI (11-25): what a returning person came for first", () => {
-  test("Sign out and the dashboard lead, then the connected AIs, time zone, download, delete, and the note last; no setup steps", async () => {
+  test("the way back to the dashboard, then who and Sign out, the connected AIs, time zone, download, delete, and the note last; no setup steps (WARM2: the dashboard's settings)", async () => {
     const r = await rig();
     const me = await signUp(r, "back@example.com");
     await connect(r, me.browser);
@@ -412,9 +415,10 @@ describe("the account page with a connected AI (11-25): what a returning person 
       return i;
     };
     const order = [
+      at('<a href="/dashboard/">&larr; Your dashboard</a>'),
+      at("<h1>Your account</h1>"),
       at("Signed in as <strong>back@example.com</strong>"),
       at('action="/logout"'),
-      at('href="/dashboard/">Open your dashboard</a>'),
       at("<h2>Connected AIs</h2>"),
       at("<h2>Your day</h2>"),
       at("<h2>Take your memory with you</h2>"),
@@ -445,7 +449,9 @@ describe("delete, the default: locked at once, kept within 24 hours", () => {
     assert.equal(done.status, 200);
     const words = await done.text();
     assert.match(words, /set to be deleted/);
-    assert.match(words, /Changed your mind\? Sign in before then and keep your account/);
+    // WARM2 (09): one line with the erase time and what to do, one button; the rest in Details.
+    assert.match(words, /<p>Your memory will be erased on <strong>[^<]+<\/strong>\. Changed your mind\? Sign in before then\.<\/p>/);
+    assert.match(words, /<details class="cp-why"><summary>Details<\/summary>/);
     assert.equal(me.browser.cookie("cp_session"), null);
     const person = r.app.accounts.person(me.personId)!;
     assert.equal(person.state, "pending-delete");
@@ -511,12 +517,13 @@ describe("delete, the default: locked at once, kept within 24 hours", () => {
     // Keep it.
     const kept = await me.browser.form("/account/keep", { csrf: csrfOf(await (await me.browser.go("/account")).text()) });
     assert.equal(kept.status, 200);
-    assert.match(await kept.text(), /connect them again from Claude/);
+    // WARM2 (11): one line and the way on.
+    assert.match(await kept.text(), /<p>Your AIs were disconnected; reconnect from your dashboard\.<\/p><p><a class="cp-button" href="\/dashboard\/">Open your dashboard<\/a><\/p>/);
     const back = r.app.accounts.person(me.personId)!;
     assert.equal(back.state, "active");
     assert.equal(back.deleteAfter, null);
     assert.equal(back.storeId, me.storeId);
-    assert.match(await (await me.browser.go("/account")).text(), /Connected AIs/);
+    assert.match(await (await me.browser.go("/account")).text(), /<h1>Connect your AI<\/h1>/, "kept, nothing connected: the setup steps");
     // The old token and its refresh stay refused: grants are not restored.
     assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(c.access))).status, 401);
     const again = await oauth.refreshTokenGrantRequest(c.as, c.client, oauth.None(), c.refresh, insecure);
@@ -555,7 +562,9 @@ describe("delete, the default: locked at once, kept within 24 hours", () => {
     await until(() => r.app.accounts.person(me.personId)!.state === "deleted", "the erase");
     await assertErased(r, me.storeId);
     assert.equal(r.app.accounts.person(me.personId)!.email, null);
-    assert.equal(r.app.accounts.requestLink({ email: "erased@example.com", browser: "b".repeat(43) }).send, false);
+    // The address is a stranger's now: it would sign up afresh (WARM2: sign-up never closes), never back into the old account.
+    const again = r.app.accounts.requestLink({ email: "erased@example.com", browser: "b".repeat(43) });
+    assert.ok(again.send && again.signUp);
     assert.ok(r.app.accounts.auditOf(me.personId).some((a) => a.action === "account.deleting.due"));
     // The other person is untouched.
     await assertKept(r, other.storeId);
@@ -636,7 +645,8 @@ describe("delete everything now", () => {
     const me = await signUp(r, "both@example.com");
     await replicate(r, me.storeId);
     const page = await (await me.browser.go("/account")).text();
-    assert.match(page, /Delete my account \(24 hours to change your mind\)/);
+    assert.match(page, /<button type="submit" name="when" value="later">Delete my account<\/button>/);
+    assert.match(page, /Your memory is locked at once and erased after 24 hours\. Changed your mind\? Sign in before then and keep it\./);
     assert.match(page, /Delete everything now/);
     // The default button comes first, so Enter in the address field is the delete that can be kept.
     assert.ok(page.indexOf('value="later"') < page.indexOf('value="now"'));

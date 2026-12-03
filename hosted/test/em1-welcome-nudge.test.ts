@@ -125,9 +125,11 @@ describe("EM1: the welcome", () => {
     const w = welcome[0]!.text;
     assert.ok(w.startsWith("Hi,\n\nThanks for signing up for Counterparts."));
     assert.ok(w.includes(`\n\n${r.origin}/account\n\n`));
-    assert.ok(w.includes("(claude.ai or ChatGPT)"));
+    assert.ok(w.includes("the one thing left is to connect it to the AI you use"));
     assert.ok(w.includes("just reply to this email"));
-    assert.ok(w.includes("\n\nThe makers of Counterparts\n\nDon't want these emails? Stop them: "));
+    // Board #27 (Mike, 12-03): signed by him; the sender's name stays Counterparts.
+    assert.ok(w.includes("\n\nMike, Counterparts founder\n\nDon't want these emails? Stop them: "));
+    assert.doesNotMatch(w, /about five minutes|Keep this email/, "WARM2: shorter");
     assert.deepEqual(oneLinkAndStop(w), [`${r.origin}/account`]);
     assert.doesNotMatch(w, /\n\n[0-9]\. |Free plan|Pro plan|Max plan|Team plan|@Counterparts/, "no steps, no plan claim");
     partsAgree(welcome[0]!);
@@ -166,8 +168,10 @@ describe("EM1: the day-two nudge", () => {
     assert.equal(nudge[0]!.replyTo, SUPPORT_REPLY_TO);
     // WARM1: the same treatment as the welcome: a note, the account page its one link.
     assert.ok(nudge[0]!.text.startsWith("Hi,\n\nYou signed up for Counterparts two days ago"));
-    assert.ok(nudge[0]!.text.includes("This is the only reminder we'll send."));
-    assert.ok(nudge[0]!.text.includes("on claude.ai or ChatGPT"));
+    assert.ok(nudge[0]!.text.includes("This is the only reminder I'll send."));
+    assert.ok(nudge[0]!.text.includes("the steps for claude.ai and ChatGPT"));
+    assert.ok(nudge[0]!.text.includes("\n\nMike, Counterparts founder\n\n"));
+    assert.doesNotMatch(nudge[0]!.text, /about five minutes/);
     assert.deepEqual(oneLinkAndStop(nudge[0]!.text), [`${r.origin}/account`]);
     partsAgree(nudge[0]!);
     assert.equal(r.app.accounts.onboardMail(id), "done");
@@ -346,7 +350,7 @@ describe("EM1: review round (12-02)", () => {
     assert.equal(r.app.accounts.onboardMail(id), "done", "settled at the grant, before any sweep");
     const account = await (await browser.go("/account")).text();
     await browser.form("/account/disconnect", formFields(account, "/account/disconnect")!);
-    assert.match(await (await browser.go("/account")).text(), /One thing left/, "disconnected: nothing connected now");
+    assert.match(await (await browser.go("/account")).text(), /<h1>Connect your AI<\/h1>/, "disconnected: nothing connected now");
     clock.t += NUDGE_AFTER_MS + HOUR;
     assert.equal(await r.app.sendDueNudges(), 0);
     assert.equal(ofSubject(r, NUDGE).length, 0);
@@ -404,7 +408,7 @@ describe("EM1: review round (12-02)", () => {
     const res = await signInByLink(r, browser, "hash@example.com", r.app.accounts.createInvite().code, "/account#chatgpt");
     assert.equal(res.headers.get("location"), "/account#chatgpt");
     const account = await (await browser.go("/account")).text();
-    assert.ok(account.includes('<h2 id="chatgpt">Setting it up in ChatGPT</h2>'));
+    assert.ok(account.includes('<section class="cp-wiz" id="chatgpt">\n<h2>In ChatGPT</h2>'));
     assert.doesNotMatch(account, /<details id="chatgpt"/);
   });
 });
