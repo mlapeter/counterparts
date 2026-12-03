@@ -90,7 +90,7 @@ describe("SU2: the account page with nothing connected", () => {
     // Connected (WARM2, 06): /account is the dashboard's settings page: the way back, one heading, who, the AIs, settings.
     await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
     const connected = await (await browser.go("/account")).text();
-    const order2 = [at(connected, '<p class="cp-back"><a href="/dashboard/">&larr; Your dashboard</a></p>'), at(connected, "<h1>Your account</h1>"), at(connected, "Signed in as"), at(connected, "<h2>Connected AIs</h2>"), at(connected, "<h2>Your day</h2>"), at(connected, '<h2 id="privacy">')];
+    const order2 = [at(connected, '<a href="/dashboard/">Home</a>'), at(connected, "<h1>Your account</h1>"), at(connected, "Signed in as"), at(connected, "<h2>Connected AIs</h2>"), at(connected, "<h2>Your day</h2>"), at(connected, '<h2 id="privacy">')];
     assert.deepEqual([...order2].sort((x, y) => x - y), order2);
     assert.doesNotMatch(connected, /<h1>Connect your AI|<details id="your-account">/);
     assert.match(connected, /<details id="connect-another"><summary>Connect another AI<\/summary>/, "the steps, folded (review of #916)");

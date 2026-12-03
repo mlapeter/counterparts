@@ -141,7 +141,7 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
     const html = await (await browser.go("/account")).text();
     const order = [
-      at(html, '<a href="/dashboard/">&larr; Your dashboard</a>'),
+      at(html, '<a href="/dashboard/">Home</a>'),
       at(html, "<h1>Your account</h1>"),
       at(html, "Signed in as <strong>done@example.com</strong>"),
       at(html, '<form method="post" action="/logout">'),

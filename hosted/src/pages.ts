@@ -975,8 +975,7 @@ ${who}${settings}
 ${privacy}
 </details>
 <script nonce="${nonce}">${COPY_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`
-        : `<p class="cp-back"><a href="/dashboard/">&larr; Your dashboard</a></p>
-<h1>Your account</h1>
+        : `<h1>Your account</h1>
 ${elsewhereLine}${who}<h2>Connected AIs</h2>
 <ul>${connections
             .map(
@@ -994,7 +993,9 @@ ${chatgptStepsHtml(mcp)}
 ${settings}
 ${privacy}
 <script nonce="${nonce}">${COPY_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`;
-      page(res, 200, { title: "Your account", nonce, body });
+      // WALK3 (2): the header's Home · Settings on both pages, so the setup page reaches the home too (WARM3's nav
+      // has the same two); it replaces the connected page's "← Your dashboard".
+      page(res, 200, { title: "Your account", nonce, body, nav: "settings" });
       return true;
     }
     if ((p === "/account/delete" || p === "/account/keep") && req.method === "POST") {

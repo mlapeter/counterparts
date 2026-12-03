@@ -103,7 +103,8 @@ describe("the page frame's style (gate S: the site's look, under the same CSP)",
   test("dark mode follows the browser, and the wordmark is text", () => {
     const { html } = render();
     assert.match(html, /@media \(prefers-color-scheme:dark\)/);
-    assert.match(html, /<span class="cp-mark">Counterparts<\/span>/);
+    // WALK3 (5): the wordmark links to the site; a page with no `nav` has no Home · Settings.
+    assert.match(html, /<header class="cp-top"><a class="cp-mark" href="https:\/\/counterparts\.ai">Counterparts<\/a><\/header>/);
     assert.match(html, /<main class="cp-main">\n<h1>T<\/h1>/);
   });
 });

@@ -23,6 +23,16 @@ if (HOST.name === "hosted") {
   note.className = "host-note";
   note.textContent = "Only you see this page: it is read from your memory each time you open it.";
   document.querySelector(".wrap").append(note);
+  // WALK3 (2026-12-03): the name at the top is the way to the site, as on the account pages.
+  const mark = document.querySelector(".wrap > header h1");
+  if (mark) {
+    const a = document.createElement("a");
+    a.href = "https://counterparts.ai";
+    a.textContent = mark.textContent;
+    a.style.color = "inherit";
+    a.style.textDecoration = "none";
+    mark.replaceChildren(a);
+  }
 }
 
 // Each page writes its own markup into its section and wires its listeners.
