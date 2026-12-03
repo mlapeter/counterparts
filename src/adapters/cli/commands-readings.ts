@@ -81,6 +81,7 @@ import {
   readCheckout,
   readCounterpartOpen,
   reportJson,
+  storeFirstDay,
   // `reportLines` is NOT imported here any more: the plain arm reaches it from
   // inside `report.ts#printDoctorReport`, which is the one place that decides
   // between the two layouts. Two call sites would be two places to forget.
@@ -575,6 +576,9 @@ function snapshotAge(dir: string): string {
   }
 }
 
+/** `status --json`'s format version: bump it when a field changes meaning or goes. */
+export const STATUS_JSON_SCHEMA = 1;
+
 export function statusCommand(
   dir: string,
   io: Io,
@@ -586,8 +590,19 @@ export function statusCommand(
   // or fail with the developer's shell (`ui.ts`'s rule). Defaulted so every
   // existing caller and test compiles and gets the plain arm.
   env: Record<string, string | undefined> = {},
+  // `--json` (ST1, 2026-12-02): one object of COUNTS for a script — no memory
+  // text, title or id, and no path (a home directory carries a name). Every
+  // number is the census below, read off the same locals the text prints.
+  json = false,
 ): number {
+  const jsonError = (error: string, message: string): void => {
+    io.out(JSON.stringify({ schema: STATUS_JSON_SCHEMA, error, message }));
+  };
   if (!storeExists(dir)) {
+    if (json) {
+      jsonError("no-store", "No store at the directory named.");
+      return EXIT.usage;
+    }
     // An instrument that MINTS a data dir by looking at one is a wart — and
     // since 2026-08-26 the store itself refuses it (INTERFACE-GAPS §7 closed:
     // observer + absent store is STORE_UNINITIALIZED at open). This guard
@@ -617,6 +632,10 @@ export function statusCommand(
   try {
     store = openStoreAt({ dir, observer: true });
   } catch (err) {
+    if (json) {
+      jsonError("open-refused", "The store would not open; run counterparts status without --json to see why.");
+      return EXIT.failed;
+    }
     io.err(openRefusalLine(err, dir));
     return EXIT.failed;
   }
@@ -710,6 +729,35 @@ export function statusCommand(
           why: row.protected === 1 ? "protected" : "promoted to identity",
         });
       }
+    }
+
+    if (json) {
+      // Fixed key lists, zero-filled, exactly as the text's two lines: an
+      // unexpected stored kind never reaches a public page as a new key.
+      const faulted = store.faultedIds().length;
+      const reading = {
+        schema: STATUS_JSON_SCHEMA,
+        today,
+        firstDay: storeFirstDay(store),
+        day,
+        live: memories,
+        starter: told,
+        beliefsAndEntities: schemas,
+        journal,
+        archived,
+        superseded,
+        addedToday,
+        byKind: Object.fromEntries(kinds.map((k) => [k, byKind[k] ?? 0])),
+        byBand: Object.fromEntries(bands.map((b) => [b, byBand[b] ?? 0])),
+        dreams: store.dreamCount(),
+        reflections: store.reflectionCount(),
+        ...(faulted === 0 ? {} : { faulted }),
+        asOf: new Date(store.now()).toISOString(),
+      };
+      io.out(JSON.stringify(reading));
+      // A store no session can open still exits non-zero (as the text does),
+      // with the count in the object and no ids anywhere.
+      return faulted === 0 ? EXIT.ok : EXIT.failed;
     }
 
     // ── THE NUMBERS A PERSON CAME FOR, FIRST (2026-09-20, finding 3) ────────
