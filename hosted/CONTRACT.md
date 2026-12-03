@@ -999,12 +999,18 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       prompt, once.
     - **No conversation text leaves**: outbound is the key, `v`, the event name, the budget and the wake's id.
       The prompt is read only to tell a short acknowledgement, on the machine. Only a key's shape (`cph_`,
-      base64url) goes into a header; the address must be `https://` (or loopback, for tests).
+      base64url) goes into a header, and only a wake id's exact shape (32 hex) into an ack; the address must be
+      `https://` (or loopback, for tests).
+    - **Its state** is one directory of the user's own, `$TMPDIR/counterparts-cloud-<uid>`, made 0700 and used
+      only if it is a real directory (not a symlink) owned by that user; otherwise the hook does nothing. Each
+      session's state file holds one fixed token (`woke`, `told`, `owed`, `owed-nokey`, `owed-badkey`), mapped
+      to fixed words; nothing read from a file is ever printed into the hook's output.
     - **The key**: `COUNTERPARTS_HOOKS_KEY`, or a `key` file beside the plugin. **The per-person download with
       the key inside** (`cloud-plugin.ts`, the account page's "Download the plugin") is behind its own switch,
       `AppOptions.hooksPluginDownload`, which the entry point never sets, and the image doesn't copy
       `hosted/plugin`: **not to be turned on without Mike's word** (an uploaded plugin syncs to every device on
-      that claude.ai account). Each download makes a new key ("plugin download"), counted against the five.
+      that claude.ai account). Each download makes a new key ("plugin download"), counted against the five; a
+      zip that fails to build revokes the key it made.
 
 ## What it drops, for now
 

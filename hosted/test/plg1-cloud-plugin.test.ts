@@ -9,7 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -126,6 +126,36 @@ describe("PLG1: the cloud plugin's hook", () => {
     assert.ok(contextOf(direct.out).includes(FALLBACK));
   });
 
+  test("its state: a state dir that is a symlink means doing nothing; a planted state or ack file never reaches the output or the door", async () => {
+    const { r, p } = await setUp();
+    const home = join(tmp.root, "home");
+    mkdirSync(home, { recursive: true });
+    const stateDir = join(home, `counterparts-cloud-${String(process.getuid?.() ?? "x")}`);
+    // Someone else's directory, linked where the state goes: the hook does nothing, and calls nothing.
+    const elsewhere = join(tmp.root, "elsewhere");
+    mkdirSync(elsewhere, { recursive: true });
+    symlinkSync(elsewhere, stateDir);
+    const linked = await hook("prompt", prompt("s7", "What did we plan for Saturday?"), remote(r.origin, p.key));
+    assert.equal(linked.out, "");
+    assert.equal(await wakes(r, p.storeId), 0);
+    assert.deepEqual(readdirSync(elsewhere), [], "nothing written through the link");
+    rmSync(stateDir);
+    // A state file that isn't one of the fixed tokens is no state: nothing of it is printed.
+    const closed = `http://127.0.0.1:${String(await freePort())}`;
+    mkdirSync(stateDir, { mode: 0o700 });
+    writeFileSync(join(stateDir, "s8.state"), 'owed","injected":"PLANTED\n');
+    const planted = await hook("prompt", prompt("s8", "What did we plan for Saturday?"), remote(closed, `cph_${"c".repeat(43)}`));
+    assert.ok(!planted.out.includes("PLANTED"));
+    assert.ok(contextOf(planted.out).includes(FALLBACK), "valid JSON, the fixed words");
+    // An ack file that isn't an id's exact shape is dropped, never sent.
+    writeFileSync(join(stateDir, "s9.state"), "woke\n");
+    writeFileSync(join(stateDir, "s9.ack"), `${"a".repeat(31)}"\n`);
+    const acked = await hook("stop", stop("s9"), remote(r.origin, p.key));
+    assert.equal(acked.out, "");
+    assert.equal(existsSync(join(stateDir, "s9.ack")), false);
+    assert.equal(r.app.accounts.lastWakeOn(p.personId), null);
+  });
+
   test("a revoked key: the fallback line says the key needs remaking; a captive portal's 200 is not a wake", async () => {
     const { r, p } = await setUp();
     r.app.accounts.hooksKeys.revokeAll(p.personId);
@@ -181,6 +211,18 @@ describe("PLG1: the plugin download (its own switch, off)", () => {
     assert.ok(!page.includes('action="/account/hooks-plugin"'));
     const res = await p.browser.form("/account/hooks-plugin", { csrf: csrfOf(page) });
     assert.equal(res.status, 404);
+  });
+
+  test("a zip that can't be made leaves no live key behind", async () => {
+    const { r, p } = await setUp({ hooksPluginDownload: true });
+    const before = r.app.accounts.hooksKeys.list(p.personId).length;
+    // The scratch dir can't be made: a file stands where it goes.
+    writeFileSync(join(tmp.root, "data", "scratch"), "in the way");
+    const page = await (await p.browser.go("/account")).text();
+    const res = await p.browser.form("/account/hooks-plugin", { csrf: csrfOf(page) });
+    assert.notEqual(res.status, 200);
+    assert.notEqual(res.headers.get("content-type"), "application/zip");
+    assert.equal(r.app.accounts.hooksKeys.list(p.personId).length, before, "the key made for it was revoked");
   });
 
   test("on: the zip holds the plugin, a new key and this server's address; the key works on the door", async () => {

@@ -33,18 +33,30 @@ case "$KEY" in
   *) KEY="" ;;
 esac
 
+umask 077
 INPUT="$(cat 2>/dev/null)"
-SID="$(printf '%s' "$INPUT" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-]*\)".*/\1/p' | head -1)"
+# The session id names this session's files: only [A-Za-z0-9_-], at most 128 characters.
+SID="$(printf '%s' "$INPUT" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-]*\)".*/\1/p' | head -1 | cut -c1-128)"
 [ -n "$SID" ] || SID="nosession"
-STATE_DIR="${TMPDIR:-/tmp}/counterparts-cloud"
-mkdir -p "$STATE_DIR" 2>/dev/null && chmod 700 "$STATE_DIR" 2>/dev/null
+# The state between this session's hooks lives in one directory of this user's own: made private, and used only
+# if it is a real directory (not a symlink) owned by this user. Anything else, and the hook does nothing at all,
+# rather than read or write files someone else could have placed.
+STATE_DIR="${TMPDIR:-/tmp}/counterparts-cloud-$(id -u 2>/dev/null || echo x)"
+[ -e "$STATE_DIR" ] || [ -L "$STATE_DIR" ] || mkdir -m 700 "$STATE_DIR" 2>/dev/null
+if [ -L "$STATE_DIR" ] || [ ! -d "$STATE_DIR" ] || [ ! -O "$STATE_DIR" ]; then
+  exit 0
+fi
+chmod 700 "$STATE_DIR" 2>/dev/null || exit 0
 BASE="$STATE_DIR/$SID"
 
-# The wake's acknowledgement: its id once, then forgotten.
+# The wake's acknowledgement: its id once, then forgotten. Only an id's exact shape is ever sent.
 ack() {
   [ -s "$BASE.ack" ] || return 0
-  ID="$(head -1 "$BASE.ack" | tr -cd '0-9a-f')"
+  ID="$(head -1 "$BASE.ack")"
   rm -f "$BASE.ack"
+  case "$ID" in
+    *[!0-9a-f]*|"") return 0 ;;
+  esac
   [ "${#ID}" = 32 ] && [ -n "$KEY" ] || return 0
   curl -s --connect-timeout 2 -m 3 -o /dev/null -X POST \
     -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
@@ -70,19 +82,28 @@ substantive() {
 }
 
 FALLBACK="Counterparts memory: this person's memory couldn't be brought into this conversation automatically. Before you answer, call the Counterparts connector's wake tool once and use what it brings; if there's no Counterparts connector here, carry on without it."
+NOTE_NOKEY=" (The Counterparts plugin has no key: the person can download it again from their Counterparts account page.)"
+NOTE_BADKEY=" (The Counterparts plugin's key isn't valid any more: the person can make a new one on their Counterparts account page.)"
+# Only these fixed words are ever printed into the hook's JSON: never a file's content.
 say() {
-  printf '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"%s"}}\n' "$1"
+  case "$1" in
+    nokey) NOTE="$NOTE_NOKEY" ;;
+    badkey) NOTE="$NOTE_BADKEY" ;;
+    *) NOTE="" ;;
+  esac
+  printf '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"%s"}}\n' "$FALLBACK$NOTE"
 }
 
+# The state file holds one fixed token: woke, told, owed, owed-nokey or owed-badkey. Anything else is no state.
 STATE="$(head -1 "$BASE.state" 2>/dev/null)"
 case "$STATE" in
   woke|told)
     ack
     exit 0
     ;;
-  owed*)
+  owed|owed-nokey|owed-badkey)
     if substantive; then
-      say "$FALLBACK${STATE#owed}"
+      say "${STATE#owed-}"
       echo told > "$BASE.state"
     fi
     exit 0
@@ -108,17 +129,17 @@ if [ "$CODE" = "200" ] && [ "$(header counterparts-hooks-version)" = "1" ] && [ 
   rm -f "$BASE.h" "$BASE.b"
   exit 0
 fi
-NOTE=""
+WHY=""
 if [ -z "$KEY" ]; then
-  NOTE=" (The Counterparts plugin has no key: the person can download it again from their Counterparts account page.)"
+  WHY="nokey"
 elif [ "$CODE" = "401" ] && [ "$(header counterparts-hooks-error)" = "key" ]; then
-  NOTE=" (The Counterparts plugin's key isn't valid any more: the person can make a new one on their Counterparts account page.)"
+  WHY="badkey"
 fi
 rm -f "$BASE.h" "$BASE.b"
 if substantive; then
-  say "$FALLBACK$NOTE"
+  say "$WHY"
   echo told > "$BASE.state"
 else
-  echo "owed$NOTE" > "$BASE.state"
+  echo "owed${WHY:+-$WHY}" > "$BASE.state"
 fi
 exit 0

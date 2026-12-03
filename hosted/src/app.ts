@@ -525,7 +525,13 @@ export function createApp(opts: AppOptions): App {
           hooksPluginZip: (personId: string) => {
             const made = accounts.hooksKeys.issue(personId, "plugin download");
             if (!made.ok) return made;
-            return { ok: true as const, zip: cloudPluginZip({ key: made.key, url: publicOrigin, scratchRoot: join(opts.dataRoot, "scratch") }) };
+            try {
+              return { ok: true as const, zip: cloudPluginZip({ key: made.key, url: publicOrigin, scratchRoot: join(opts.dataRoot, "scratch") }) };
+            } catch (err) {
+              // No zip, so no one holds this key: revoke it rather than leave a live key nobody has.
+              accounts.hooksKeys.revoke(personId, made.id);
+              throw err;
+            }
           },
         }
       : {}),
