@@ -236,6 +236,10 @@ describe("a range of days is one window (time-ask.ts)", () => {
     expect(one("between 3 and May")).toBeUndefined();
     expect(one("between may and june")).toBeUndefined();
     expect(one("between 2000 and 2020 words")).toBeUndefined();
+    expect(one("between 1900 and 2000 calories")).toBeUndefined();
+    expect(one("between 2000 and 2020 employees")).toBeUndefined();
+    expect(one("between 2024 and 2025 at the cabin")).toEqual({ from: "2024-01-01", to: "2025-12-31" });
+    expect(one("between 2024 and 2025?")).toEqual({ from: "2024-01-01", to: "2025-12-31" });
     expect(one("between $2000 and $2020")).toBeUndefined();
     // Two written years that run backward are no range: the first month, as before.
     expect(one("between February 2026 and August 2025")).toEqual({ from: "2026-02-01", to: "2026-02-28" });

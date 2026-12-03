@@ -686,7 +686,9 @@ const BETWEEN_GAP = /^\s*,?\s+and\s+(?:the\s+)?$/i;
  * Only inside "between … and …" or "from … to / through / thru / till / until
  * / –": a month alone is a range end only when the question frames it as
  * one ("March to May" alone is not read). A year pairs only with a year, and
- * an amount after it ("between 2000 and 2020 words") is none; a bare day
+ * the second ends the range only as a bare second day does (the text's end,
+ * punctuation, or `RANGE_GOES_ON`): "between 2000 and 2020 employees" is an
+ * amount; a bare day
  * ("between 3 and May") pairs with no month end. Years as `rangeAsk` reads
  * them: written on one end only, the other end's is moved so the range runs
  * forward; written on neither, the first end's is `yearFor`'s (the one that
@@ -714,7 +716,11 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
   let to: string;
   if (a.kind === "year" || b.kind === "year") {
     if (a.kind !== "year" || b.kind !== "year" || a.year === null || b.year === null) return null;
-    if (QUANTITY_AFTER.test(text.slice(b.end))) return null;
+    // A year ends the range only where the text ends, before punctuation, or
+    // before a word that goes on with the question, as a bare second day does:
+    // "between 2000 and 2020 employees" is an amount.
+    const tail = text.slice(b.end);
+    if (!/^\s*(?:$|[^\w\s])/.test(tail) && !RANGE_GOES_ON.test(tail)) return null;
     from = `${String(a.year)}-01-01`;
     to = `${String(b.year)}-12-31`;
   } else {
