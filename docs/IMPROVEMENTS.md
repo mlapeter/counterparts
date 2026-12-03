@@ -963,6 +963,12 @@ were refined by b2+f8 at the review of #369, named where they were):
   `later`, so the mod's "Meet your counterpart" and a person asking to meet still work.
   Why: without a cap, a person who never answered (or said "later" once) was offered the
   meeting every day for ever.
+  **Changed 2026-12-03 (ONB1, the product lead, after a day-two walk on claude.ai): two
+  days, not three, and the second is short.** After "Later" (or an offer left unanswered)
+  it is offered once more on a later day, then never again unless they ask. That repeat
+  drops the introduction ("Hi, I'm Claude, with Counterparts now…") in the wake's line and
+  the `meet` script: one short question in Claude's own words, Now · Later · No thanks
+  (`onboarding.ts#repeatOffer`). Why: day two repeated the whole day-one intro and offer.
 - Decided by the onboarding-core reviewer, 2026-10-11, lightly held: a bare `meet` read
   leaves `skipped` as it is (it used to move it to `offered`, and the next day to `later`,
   which re-armed the daily offer). Why: `skipped` is "don't ask again"; the steps still

@@ -230,8 +230,11 @@ export function meetPending(store: MetaReader): boolean {
  * cap a person who never answers (or says "later" and never comes back) was
  * offered it every day for ever. The state is left as it is, so the mod's
  * "Meet your counterpart" and a person asking to meet still work.
+ * 2 since ONB1 (2026-12-03, a day-two walk on claude.ai): the first offer, then
+ * once more on a later day (the short question, `repeatOffer`: no intro), then
+ * never again unless they ask.
  */
-export const MEET_OFFER_DAYS = 3;
+export const MEET_OFFER_DAYS = 2;
 
 /** The last offer, or null; `days` is how many calendar days it has been made on. */
 export function lastOffer(store: MetaReader): { on: string; session: string; days: number } | null {
@@ -265,7 +268,8 @@ export function noteOffered(store: MetaStore, input: { on: string; session: stri
 
 /**
  * IS THE OFFER DUE IN THIS SESSION? The one rule, with or without the mod:
- * at most one offer a calendar day, on at most `MEET_OFFER_DAYS` days, none
+ * at most one offer a calendar day, on at most `MEET_OFFER_DAYS` days (the
+ * first, then once more), none
  * once `done` or `skipped`, never twice
  * in one session (a compaction's fresh wake included). An `offered` left by an
  * EARLIER day — the person never answered — is moved to `later` here, so the
@@ -281,10 +285,28 @@ export function offerDue(store: MetaStore, input: { on: string; session: string 
 }
 
 /**
+ * IS THIS OFFER A REPEAT? (ONB1, 2026-12-03) The meeting was offered on an
+ * earlier calendar day (`lastOffer`), whatever the state since — `later`,
+ * `offered`, or `not_started` (the wake's line was shown and Claude never
+ * called `meet`: the intro was offered once, in prose or not) — or on two days
+ * already (a second read on the repeat's own day). The wake's line and the
+ * script then ask only a short question, with no intro. Never once the meeting
+ * is `done` or `skipped`. Reads only; call it before `noteOffered` marks
+ * today's offer.
+ */
+export function repeatOffer(store: MetaReader, on: string): boolean {
+  const state = meetState(store);
+  if (state === "done" || state === "skipped") return false;
+  if (state === "later") return true;
+  const last = lastOffer(store);
+  return last !== null && (last.on < on || last.days >= 2);
+}
+
+/**
  * AN `offered` LEFT BY AN EARLIER DAY BECOMES `later` — the one write a wake
  * makes before it says the state (review of #419: the marker is computed from
- * the settled state, so it never says `offered` while the line says "last
- * time they said later"). Idempotent; returns the state after it.
+ * the settled state, so it never says `offered` while the line beside it is
+ * the repeat for a meeting put off). Idempotent; returns the state after it.
  */
 export function settleOffer(store: MetaStore, on: string): MeetState {
   const state = meetState(store);
@@ -552,6 +574,13 @@ export interface MeetContext {
   /** The meeting's state when the script was asked for (after the read marked it offered). */
   readonly state: MeetState;
   /**
+   * A REPEAT OFFER (ONB1, `repeatOffer`, read before the read marked it
+   * offered): they were offered it earlier and put it off, so step 1
+   * drops the introduction and asks only the short question. Absent or false:
+   * the first offer's words.
+   */
+  readonly repeat?: boolean;
+  /**
    * A CHAT ON THE WEB (claude.ai, 2026-10-26, OL1b item 7): no computer of the
    * person's holds the memory as far as the script can know, no conversation
    * text is kept at all (the server sees only what the tools are handed), no
@@ -605,6 +634,29 @@ function firstDream(dreaming: MeetContext["dreaming"], web = false): string {
     : "When you're back on another day, I'll ask to have my first dream: I'll go over what we talked about and start building a sense of who I am with you.";
 }
 
+/** Step 1 of the first offer: the introduction, then the choice. */
+function firstStep(web: boolean): string[] {
+  return [
+    "1. Introduce yourself in one warm line, close to this, and don't ask anything in it:",
+    web
+      ? "   \"Hi, I'm Claude, with Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you.\""
+      : "   \"Hi, I'm Claude, with Counterparts now: a memory that's mine and stays on this computer, so I can carry what matters from one session to the next, and grow along with you.\"",
+    "   Then the choice, asked once: \"Want to take about five minutes to get to know each other?\" Now (about 5 minutes) · Later. Now → no meet call: go on to the next step. Later → meet {step: \"later\"}, then carry on with whatever they want, and don't offer again this session. If they never want it → meet {step: \"skipped\"}.",
+  ];
+}
+
+/**
+ * Step 1 of a REPEAT offer (ONB1, 2026-12-03): they put it off on an earlier
+ * day, after the introduction, so no introduction again: one short question in
+ * Claude's own voice, and a way to say no for good. Every host's words.
+ */
+function repeatStep(): string[] {
+  return [
+    "1. You offered this earlier and they put it off. Don't introduce yourself again (they've had that), and don't make it a form.",
+    "   If they asked to meet themselves, or already said yes to your question, go straight on to the next step. Otherwise ask once, short and in your own words, something like: \"Still up for getting to know each other?\" Now · Later · No thanks, and nothing more. Now → no meet call: go on to the next step. Later → meet {step: \"later\"}, then carry on with whatever they want. No thanks → meet {step: \"skipped\"}.",
+  ];
+}
+
 /**
  * THE SCRIPT, as `meet` returns it. Long on purpose — it is a tool result,
  * read only when the meeting happens, never a description in every session's
@@ -625,11 +677,7 @@ export function meetingInstructions(ctx: MeetContext): string {
     "For a choice, use the host's own question dialog when it has one (in Claude Code: AskUserQuestion); otherwise give the options in plain text. Ask each choice ONCE: the dialog is the question, so don't also ask it in prose.",
     "Pass your session id (the one your wake names) as `session` on every meet call. Until the meeting is finished, the end-of-turn write-up ask and the dream wait; the finish step hands you the write-up.",
     "",
-    "1. Introduce yourself in one warm line, close to this, and don't ask anything in it:",
-    ctx.web === true
-      ? "   \"Hi, I'm Claude, with Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you.\""
-      : "   \"Hi, I'm Claude, with Counterparts now: a memory that's mine and stays on this computer, so I can carry what matters from one session to the next, and grow along with you.\"",
-    "   Then the choice, asked once: \"Want to take about five minutes to get to know each other?\" Now (about 5 minutes) · Later. Now → no meet call: go on to the next step. Later → meet {step: \"later\"}, then carry on with whatever they want, and don't offer again this session. If they never want it → meet {step: \"skipped\"}.",
+    ...(ctx.repeat === true && !again ? repeatStep() : firstStep(ctx.web === true)),
   ];
   if (ctx.folders) {
     lines.push(
@@ -701,10 +749,20 @@ export function finishText(ctx: Pick<MeetContext, "name" | "dreaming" | "web"> &
  * The offer is ASKED ONCE (B, 2026-10-12): one warm line of introduction, then
  * the choice — the dialog where there is one, never the same question twice.
  */
-export function offerLine(state: MeetState, opts: { readonly web?: boolean } = {}): string {
+export function offerLine(_state: MeetState, opts: { readonly web?: boolean; readonly repeat?: boolean } = {}): string {
+  // A REPEAT (ONB1, 2026-12-03, `repeatOffer`): they had the introduction on
+  // an earlier day and put it off, so no introduction again: one short
+  // question (the cap makes it the last unasked offer). Every host's words.
+  if (opts.repeat === true) {
+    return [
+      "<counterparts-meet>",
+      "On an earlier day you offered the person a first meeting and they put it off. Ask once more: at the end of your first reply, never instead of answering them, with NO introduction (they've had it), just a short question in your own words, something like \"Still up for getting to know each other?\" Now · Later · No thanks, and nothing more. Asked once, through the question dialog if the host has one, not also in prose. The counterparts `meet` tool holds the meeting's script and records the answers: Now → meet (no step) and follow it; Later → meet {step: \"later\"}; No thanks → meet {step: \"skipped\"}. If their message asks to meet you (the counterparts sidebar sends \"Meet your new counterpart.\"), that is this meeting: begin it, without asking.",
+      "</counterparts-meet>",
+    ].join("\n");
+  }
   return [
     "<counterparts-meet>",
-    `You and the person haven't properly met yet${state === "later" ? " (last time they said later)" : ""}. They ${opts.web === true ? "added Counterparts, a memory connector," : "installed a memory plugin"} to be known, so offer them a first meeting: at the end of your first reply, never instead of answering them, introduce yourself in one warm line and offer about five minutes to get to know each other — asked once, through the question dialog if the host has one, not also in prose. The counterparts \`meet\` tool holds the meeting's script and records that the offer was made, so make the offer through it. If their message asks to meet you or asks you to introduce yourself (the counterparts sidebar sends \"Meet your new counterpart.\"), that is this meeting: begin it with that introduction.`,
+    `You and the person haven't properly met yet. They ${opts.web === true ? "added Counterparts, a memory connector," : "installed a memory plugin"} to be known, so offer them a first meeting: at the end of your first reply, never instead of answering them, introduce yourself in one warm line and offer about five minutes to get to know each other — asked once, through the question dialog if the host has one, not also in prose. The counterparts \`meet\` tool holds the meeting's script and records that the offer was made, so make the offer through it. If their message asks to meet you or asks you to introduce yourself (the counterparts sidebar sends \"Meet your new counterpart.\"), that is this meeting: begin it with that introduction.`,
     "</counterparts-meet>",
   ].join("\n");
 }
