@@ -115,6 +115,18 @@ async function evening(a: ClaudeCodeAdapter, date: string): Promise<CycleReport>
   return (await a.counterpart.sessionEnd({ date, at: date })).cycle;
 }
 
+/**
+ * The budget for the tests below that live hundreds of nights through the
+ * hooks (200, ~790 and ~1,115). What they test is what those nights do, not
+ * how fast: each night is the whole cycle, its writes committed at
+ * `synchronous = FULL`, flat per night (~7 ms on a laptop, no growth across
+ * three years). On CI the three-year one ran 8.7-19.6 s and twice went past
+ * 30 s (31.1 s on 11-18, 32.3 s on 12-02), and in those same jobs its
+ * siblings ran twice their usual too (the two-year quiet one 29.7 s): a slow
+ * runner, not a stall in the test. So the budget is the one thing raised.
+ */
+const LONG_SIMULATION_MS = 120_000;
+
 function blocked(cycle: CycleReport, reason: string): number {
   return cycle.phases.find((p) => p.phase === "prune")?.skipped[`blocked:${reason}`] ?? 0;
 }
@@ -160,8 +172,8 @@ describe("each occurrence that reaches the person counts as a use", () => {
     // A schedule earns no RETURN: the credit is `surfaced`, so the core's
     // lanes do not move on the calendar alone.
     expect(row.return_days).toBe(0);
-    // 200 nights through the hooks: over bun's 5 s default on a loaded machine.
-  }, 30_000);
+    // 200 nights through the hooks (LONG_SIMULATION_MS).
+  }, LONG_SIMULATION_MS);
 
   test("a YEARLY plain repeat survives three years: credited each May 14, kept between by the prune's `recurring` gate", async () => {
     const a = hooks();
@@ -199,8 +211,8 @@ describe("each occurrence that reaches the person counts as a use", () => {
     expect(s.prospectiveFor(quiet).map((r) => r.window_key)).toEqual(["d:2027-06-20", "d:2028-06-20", "d:2029-06-20"]);
     expect(uses(s, quiet)).toBe(0.25 * 3);
     expect(a.counterpart.prospective.deriveFor(quiet, "2030-06-20", [], s.livedDay())?.blockedBy).not.toContain("faded");
-    // Three years of nights through the hooks: 5.5–6 s alone, over bun's 5 s default.
-  }, 30_000);
+    // Three years of nights through the hooks (LONG_SIMULATION_MS).
+  }, LONG_SIMULATION_MS);
 
   test("a QUIET yearly at the default salience has FADED by its 2nd and 3rd dates, and fires on both all the same", async () => {
     const a = hooks();
@@ -234,8 +246,8 @@ describe("each occurrence that reaches the person counts as a use", () => {
     // Each occurrence spent a fire and was credited once.
     for (const r of s.prospectiveFor(id)) expect(r.fires).toBeGreaterThan(0);
     expect(uses(s, id)).toBe(0.25 * 3);
-    // Two years of nights through the hooks: over bun's 5 s default on a loaded machine.
-  }, 30_000);
+    // Two years of nights through the hooks (LONG_SIMULATION_MS).
+  }, LONG_SIMULATION_MS);
 
   test("a QUIET weekly fired twice in each window is credited once per window, on its first fire", async () => {
     const a = hooks();
