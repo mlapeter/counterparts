@@ -43,6 +43,7 @@ import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, UPLOADS_EVERY_MS, UploadWat
 import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./backup.js";
 import { McpLimits, dirBytes, storeBytes } from "./limits.js";
 import { Alerts } from "./alerts.js";
+import { ErrorCounts, oauthKind } from "./errors.js";
 import type { AlertEvent, AlertsConfig } from "./alerts.js";
 import { countsRoute } from "./counts.js";
 import { seedSample } from "./sample.js";
@@ -161,6 +162,8 @@ export interface AppOptions {
   readonly countsToken?: string;
   /** AL1 (2026-11-17): the operator's alerts (`alerts.ts`; `HOSTED_ALERT_EMAIL`, `HOSTED_STORAGE_ALERT_BYTES`). Absent: none are checked or sent. */
   readonly alerts?: AlertsConfig;
+  /** ERR1 (2026-12-03): the server's version, named in the error emails (`main.ts`: package version and commit). */
+  readonly version?: string;
   /**
    * EM1 (Mike, 2026-12-02): a new account's welcome (right after its sign-up's first sign-in) and one day-two
    * nudge (48 hours on, only if nothing has connected), Counterparts' words (`onboarding.ts`). Only accounts
@@ -222,6 +225,8 @@ export interface App {
   readonly pages: Pages;
   readonly oauth: OAuth;
   readonly tenants: Tenants;
+  /** ERR1: sign-in and server errors counted by kind (`errors.ts`), whether or not alerts are on. */
+  readonly errors: ErrorCounts;
   readonly keys: KeyStore | null;
   readonly backups: Backups | null;
   /**
@@ -311,6 +316,13 @@ export function createApp(opts: AppOptions): App {
   const serverDatabases = serverDatabasePaths(opts.backup?.serverDatabases);
   const publicOrigin = opts.publicOrigin.replace(/\/+$/, "");
   const accounts = new Accounts({ path: join(opts.dataRoot, "control", "accounts.sqlite"), ...(opts.now === undefined ? {} : { now: opts.now }), onboardingMail: opts.onboardingMail === true });
+  // ERR1: errors counted by kind, always; the emails only with the alerts' address.
+  const errors = new ErrorCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.alerts?.errorsPerHour === undefined ? {} : { perHour: opts.alerts.errorsPerHour }) });
+  const onError = (where: ErrorWhere, store: string | null, err: unknown): void => {
+    // Counted inside its own guard (never throws), so the log line below is never lost to a hostile error.
+    errors.countServer(where, err);
+    opts.onError?.(where, store, err);
+  };
   // AL1: the operator's alerts, only when an address is named.
   const alerts =
     opts.alerts === undefined || opts.alerts.to.trim() === ""
@@ -318,12 +330,16 @@ export function createApp(opts: AppOptions): App {
       : new Alerts({
           ...opts.alerts,
           accounts,
+          errors,
+          ...(opts.version === undefined ? {} : { version: opts.version }),
           mailer: opts.mailer,
           dataRoot: opts.dataRoot,
           publicOrigin: opts.publicOrigin,
           ...(opts.now === undefined ? {} : { now: opts.now }),
           onEvent: (name, which) => opts.onEvent?.(name, which),
         });
+  // ERR1: a kind past its hourly line is emailed at once, not at the next tick.
+  if (alerts !== null) errors.onThreshold = () => void alerts.check();
   const keys = opts.backup === undefined ? null : new KeyStore({ path: join(opts.dataRoot, "keys", "keys.sqlite"), wrapper: opts.backup.wrapper });
   const backups =
     opts.backup === undefined || keys === null
@@ -495,6 +511,21 @@ export function createApp(opts: AppOptions): App {
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     ...(opts.cookieKeys === undefined ? {} : { cookieKeys: opts.cookieKeys }),
     ...(opts.cimdFetch === undefined ? {} : { fetch: opts.cimdFetch }),
+    onError: (event, err) => {
+      if (event === "server_error") {
+        // The library's own 500: counted once, as `server.oauth.<Name>`, and logged like any other (`auth`).
+        errors.countServer("oauth", err);
+        opts.onError?.("auth", null, err);
+        return;
+      }
+      let code: unknown;
+      try {
+        code = err !== null && typeof err === "object" ? (err as { error?: unknown }).error : undefined;
+      } catch {
+        /* other */
+      }
+      errors.count(oauthKind(event, code) ?? "other");
+    },
   });
   const tenants = new Tenants({
     root: join(opts.dataRoot, "tenants"),
@@ -909,7 +940,7 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => opts.onError?.("route", storeId === null ? null : storeTag(storeId), err) })],
+    routes: [countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) })],
     limits,
     readiness,
     ...(opts.allowedOrigins === undefined ? {} : { allowedOrigins: opts.allowedOrigins }),
@@ -918,7 +949,7 @@ export function createApp(opts: AppOptions): App {
     onWake: (personId) => void accounts.noteWake(personId),
     // The day of each person's last tool call (CN1): the counts' "used" and "active". A write once a day at most.
     onToolCall: (personId) => void accounts.noteSeen(personId),
-    ...(opts.onError === undefined ? {} : { onError: opts.onError }),
+    onError,
     ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }),
     ...(opts.logForwardedFor === undefined ? {} : { logForwardedFor: opts.logForwardedFor }),
   });
@@ -928,6 +959,7 @@ export function createApp(opts: AppOptions): App {
     pages,
     oauth: o,
     tenants,
+    errors,
     keys,
     backups,
     async start(startOpts: StartOptions = {}): Promise<StartReport> {
@@ -1064,8 +1096,10 @@ export function createApp(opts: AppOptions): App {
             });
           retentionTick();
           endExpiredReviewers();
-          // AL1: a `spots set` from another process, and the volume filling, are seen here.
+          // AL1: a `spots set` from another process, and the volume filling, are seen here; ERR1: the error emails.
           void alerts?.check();
+          // ERR1: the day's error counts kept across a deploy (without alerts too).
+          if (alerts === null) errors.flush();
           // EM1: day-two nudges now due.
           void onboard?.sweep();
           try {
@@ -1107,6 +1141,7 @@ export function createApp(opts: AppOptions): App {
       await opts.backup?.sidecar?.stop();
       o.close();
       keys?.close();
+      errors.flush();
       accounts.close();
     },
   };

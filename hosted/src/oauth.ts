@@ -34,6 +34,7 @@ import { QUOTA_CONTACT } from "./limits.js";
 import { foxHtml } from "./fox.js";
 import { OidcStore } from "./oauth-adapter.js";
 import type { ConnectionView, Pages } from "./pages.js";
+import { OAUTH_EVENTS } from "./errors.js";
 import { resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
 import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
@@ -71,6 +72,11 @@ export interface OAuthOptions {
   readonly cookieKeys?: readonly string[];
   /** How CIMD documents are fetched (tests point it at a fixture). The library adds its own SSRF guard on Node. */
   readonly fetch?: CimdFetch;
+  /**
+   * ERR1: told each error the OAuth library raised (`errors.ts#OAUTH_EVENTS`, and `server_error`), with the
+   * error. The listener reads its class and `error` code only (`errors.ts`), never its description. A throw is swallowed.
+   */
+  readonly onError?: (event: string, err: unknown) => void;
 }
 
 export interface OAuth {
@@ -424,6 +430,19 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   } as unknown as Configuration;
 
   const provider = new Provider(origin, configuration);
+  // ERR1: the library's errors, counted by kind (`errors.ts`). Emitted inside its error handler: never throw there.
+  if (opts.onError !== undefined) {
+    const told = opts.onError;
+    for (const event of [...Object.keys(OAUTH_EVENTS), "server_error"]) {
+      (provider.on as (name: string, listener: (ctx: unknown, err: unknown) => void) => unknown).call(provider, event, (_ctx: unknown, err: unknown) => {
+        try {
+          told(event, err);
+        } catch {
+          /* a count, not a gate */
+        }
+      });
+    }
+  }
   // At 1 or more hops koa trusts X-Forwarded-Proto (`ctx.secure`, the cookies'
   // `secure` flag). `maxIpsCount` makes koa's `ctx.ip` pick the same entry as
   // clientIp; the library reads `ctx.ip` only for the device flow, which is off.
