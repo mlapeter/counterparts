@@ -1130,18 +1130,24 @@ before EM1 deploys.
   neither, so the hint never hangs alone.
 - **Each thread once, its current version** (`views/today.ts#newestWritten`). A `remember` with `updates` settles
   `changed` by default: the older memory stays LIVE (faded) and the newer holds over it, so both were "newest".
-  A memory some live memory holds over (a settled pair; a dream merge's originals too) is skipped, two ids that
-  resolve to one head are listed once by the head's id, and the list fills to three from the rest. The count N is
-  unchanged (it is the memories list's live count, and the older one is still there, faded): "See all 6" with
-  five threads is honest about that.
+  A memory some live memory holds over (any settled pair; a dream merge's originals settle the same way, by the
+  same rule, though only `changed` is tested) is skipped, unless that holder is archived or on a hold; two ids that
+  resolve to one head are listed once by the head's id; and the list fills to three from the rest. The local
+  home's `newest` (same function) dedupes too; its "Today" lines don't (not asked). The count N is unchanged (it is
+  the memories list's live count, and the older one is still there, faded): "See all 6" with five threads.
 - **The hosted overview computes only what the warm home draws** (`views/overview.ts#homeView`, picked by
-  `DashboardHost.home`): hero, newest, feelings, map, one walk of the live rows. Measured on a seeded store of
-  10,000 memories (one observer handle per request, as the door opens it; bun on the laptop, median of 5):
-  `/api/overview` 1,524 ms before, 697 ms after; `/api/meta` 3-4 ms and `/api/activity` 4-7 ms either way. The
-  60 s pulse asks only those two; it re-reads the overview only when the store moved (`shell/pulse.js`), so the
-  cost is per page load and per minute while a chat is writing. What's left is the self map's (`self.enumerate`
-  ~300 ms, `coreCandidates` ~100-200 ms), shared with the Self tab. Not a cache: nothing is kept between requests.
-  The local home still gets the whole view.
+  `DashboardHost.home`): hero, newest, feelings, map, one walk of the live rows. `bun hosted/test/bench-dashboard.ts`
+  seeds 10,000 memories (mostly facts, people, places; spread over 120 days; one in 25 felt; one in 30 updated) and
+  times each view as the door serves it (one observer handle per request; bun on the laptop, median of 5):
+  `/api/overview` 1,578 ms as the whole view (what hosted served before), 641 ms as `homeView`; `/api/meta` 3 ms;
+  `/api/activity?sinceSeq=0` 25 ms. What's left is the self map's (`self.enumerate` ~300 ms, `coreCandidates`
+  ~100-200 ms), shared with the Self tab. Not a cache: nothing is kept between requests. The local home still gets
+  the whole view.
+- **The pulse no longer re-reads the home on an unmoved store.** The 60 s pulse asks `/api/activity` and
+  `/api/meta` and re-reads the overview only when the store moved (`shell/pulse.js`), but hosted's pulse started
+  from `lastSeq` 0 (only the flow tab, never drawn on hosted, set it), so its first tick took every event as news
+  and computed the overview again. `/api/meta` now carries `lastSeq` and boot starts there. Playwright (preview):
+  `/api/overview` asked once at load and 0 more after a pulse (1 more without the fix).
 - **The first-chat page re-checks** (`app.js#untilTheFirstChat`): with no store (409), `/api/meta` again on focus,
   when the tab comes back into view, and on the 60 s pulse while shown, never while hidden; an answer means the
   first chat happened and the page reloads, as the home. With no store the door answers from a file check.
