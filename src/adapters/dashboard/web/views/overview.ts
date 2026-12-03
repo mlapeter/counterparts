@@ -22,8 +22,8 @@ import type { BarRow, ChapterRow, ContestedRow } from "./rows.js";
 import { FEED_LIMIT, LOG_CEILING, absenceFor, census, countMap } from "./shared.js";
 import { selfMap } from "./self-map.js";
 import type { SelfMap } from "./self-map.js";
-import { newestWritten, todayView } from "./today.js";
-import type { TodayView } from "./today.js";
+import { NEWEST_LINES, addWritten, isWritten, newestWritten, todayView } from "./today.js";
+import type { TodayView, WrittenByDay } from "./today.js";
 import { starterNotes } from "../../../../core/told.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -281,6 +281,58 @@ export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): Over
   };
 }
 
+/**
+ * THE HOSTED HOME'S VIEW (WARM3b, 2026-12-03): `/api/overview` on a host whose home is the warm one
+ * (`DashboardHost.home`). That home draws four things: the count and its headline (`hero`), the newest few, the
+ * feelings and the self map. The rest of `overviewView` (tiles, bands, the identity and protected lists, contested
+ * beliefs, chapters, the opening sentence, Today, the feed) is the local home's or nobody's, and on a store of
+ * 10,000 memories it was most of the time. Here the live rows are walked ONCE, for the count, the starter notes and
+ * the memories written, by the same rules: `hero.memories` is what the full view's is (a starter note, the journal
+ * and a memory on a hold are not counted), and `newest` is `newestWritten`'s. Still render-time: nothing is kept
+ * between requests.
+ */
+export interface HomeView {
+  readonly hero: Hero;
+  readonly newest: readonly { readonly id: string; readonly text: string }[];
+  readonly feelings: FeelingsView;
+  readonly map: SelfMap;
+}
+
+export function homeView(src: DashboardSource): HomeView {
+  const store = src.store;
+  const day = store.livedDay();
+  const told = new Set(store.toldIds());
+  const denied = new Set(store.deniedIds());
+  const counted: { id: string }[] = [];
+  const written: WrittenByDay = new Map();
+  let starter = 0;
+  for (const id of store.list({ archived: false })) {
+    // Census's rules (`shared.ts#census`): a memory on a hold is left out, and the journal is not a memory.
+    if (denied.has(id)) continue;
+    const row = store.row(id);
+    if (row === undefined || isJournal(row)) continue;
+    if (told.has(id)) {
+      starter += 1;
+      continue;
+    }
+    counted.push({ id });
+    if (isWritten(row, id, denied)) addWritten(written, row, id);
+  }
+  const memories = counted.length;
+  const newToday = (written.get(day) ?? []).length;
+  return {
+    hero: {
+      headline: heroHeadline({ day, lived: !(day === 0 && memories === 0), owner: ownerName(src), memories, newToday, starter }),
+      memories,
+      newToday,
+      starter,
+      day,
+    },
+    newest: newestWritten(src, NEWEST_LINES, written),
+    feelings: feelingsView(src, counted),
+    map: homeMap(src, src.self.enumerate(day).identity),
+  };
+}
 
 function lastCycleDay(src: DashboardSource): number | null {
   let newest: number | null = null;

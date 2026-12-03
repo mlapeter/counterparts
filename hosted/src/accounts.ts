@@ -1161,6 +1161,9 @@ export class Accounts {
     if (input.browser === null) return { ok: false, reason: "wrong" };
     const at = this.now();
     const row = this.db.get<LinkRow & { code_hash: string | null; code_tries: number }>(
+      // Plain newest-first, refused rows included. Preferring a live row would be an enumeration oracle (re-review of
+      // #923): ask for your own address, then a victim's, and your code would work only if the victim's ask was
+      // refused. A busy Send again is handled on the page instead (pages.ts#busyAgainLead).
       `SELECT ${LINK_ROW}, code_hash, code_tries FROM login_links WHERE browser_hash = ? AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
       sha256(input.browser),
       at - CODE_LOOKBACK_MS,

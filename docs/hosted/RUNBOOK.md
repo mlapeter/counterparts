@@ -107,6 +107,7 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    | `RAILWAY_DOCKERFILE_PATH` | `hosted/Dockerfile` (step 1) |
    | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | `60`, so Litestream's last sync finishes before a redeploy kills the old container (unverified; check Railway's current name for it) |
    | `HOSTED_COUNTS_TOKEN` | optional: the bearer token for `GET /ops/counts` ("The counts endpoint" below). `openssl rand -hex 32`; 24+ characters, no spaces. Unset: that path is a 404 |
+   | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read only by `funnel`. Unset: only the built-in ones are left out, and `funnel` says so |
    | `HOSTED_ALERT_EMAIL` | optional: your address for the alerts ("Alerts to you" below). Unset: no alert is sent |
    | `HOSTED_STORAGE_ALERT_BYTES` | optional: the first storage alert at this many used bytes instead of 70% of the volume. Leave unset |
 
@@ -266,6 +267,23 @@ you see `reached` and the sign-ups look real, raise it; if they look like a floo
 codes, which get through either way.
 
 To count people, any time, beside the running server (counts only, safe to paste anywhere, your own account included): `railway ssh`, then `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts signups`.
+
+To see how far each sign-up got (FUN1, 2026-12-03), also counts only and safe beside the running server:
+`railway ssh "node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts funnel"` (`railway ssh` takes the command
+as one quoted string). It reads `control/accounts.sqlite` and `control/oauth.sqlite` read-only and opens no one's
+store. Per sign-up week it gives each person's deepest stage: **signed up** (nothing after), **opened** (the store was
+opened once, no AI connected), **connected** (an AI allowed, by a connection now or its `oauth.allowed` event, and no
+tool call), **used** (a tool call on record, the last over 7 days ago) and **used 7d**. Then how many of the used made
+their last tool call on a later day than they signed up, and which AI the connected and used picked (claude.ai, Claude
+Code, ChatGPT, Gemini, other; unknown when the connection and its event are both gone). A link asked for and never
+clicked isn't counted: those rows are erased a day after they expire.
+
+It leaves out our own and test accounts and reviewers, printing only how many. The built-in list
+(`hosted/src/funnel.ts#OUR_ADDRESSES`) has only the addresses safe in a public repo (`etienne*@counterparts.ai`, which
+covers the walk account and its `+` aliases, and anything with `cptest`). Personal ones go in `HOSTED_FUNNEL_OURS` on Railway,
+comma-separated, `*` for any run of characters (for example `name@example.com,name+*@example.com`); the `excluded:`
+line says whether it was set. `funnel --include-ours` counts everyone. Small numbers print as they are, as with
+`signups`.
 
 ### The counts endpoint (CN1, 2026-11-17)
 

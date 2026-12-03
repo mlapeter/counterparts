@@ -94,7 +94,8 @@ describe("the page frame's style (gate S: the site's look, under the same CSP)",
   });
 
   test("the frame loads nothing from anywhere: no link, image, src, style attribute, url() or @import", () => {
-    const { html } = render();
+    // The wordmark's link to the site (WALK3) is a link a person follows, not a load: it alone is taken out first.
+    const html = render().html.replace('<a class="cp-mark" href="https://counterparts.ai">', '<a class="cp-mark">');
     for (const banned of [/<link\b/i, /<img\b/i, /\ssrc=/i, /\sstyle=/i, /url\(/i, /@import/i, /https?:\/\//i, /\/\/[a-z0-9.-]+\.[a-z]{2,}/i]) {
       assert.doesNotMatch(html, banned);
     }
@@ -103,7 +104,8 @@ describe("the page frame's style (gate S: the site's look, under the same CSP)",
   test("dark mode follows the browser, and the wordmark is text", () => {
     const { html } = render();
     assert.match(html, /@media \(prefers-color-scheme:dark\)/);
-    assert.match(html, /<span class="cp-mark">Counterparts<\/span>/);
+    // WALK3 (5): the wordmark links to the site; a page with no `nav` has no Home · Settings.
+    assert.match(html, /<header class="cp-top"><a class="cp-mark" href="https:\/\/counterparts\.ai">Counterparts<\/a><\/header>/);
     assert.match(html, /<main class="cp-main">\n<h1>T<\/h1>/);
   });
 });

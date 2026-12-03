@@ -77,6 +77,8 @@ export function paintHome(d) {
   map.paint(d);
 }
 
+export { aiTag } from "./sections/start.js";
+
 /** Hosted with no store yet (a 409: never chatted, or nothing connected): the top block alone, at nothing remembered. */
 export function paintEmptyHome() {
   start.paint({ count: 0, newest: [] });

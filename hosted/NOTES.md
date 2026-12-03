@@ -1118,11 +1118,83 @@ before EM1 deploys.
   the map has a memory; one alone takes the row. "Today" is left out on hosted (the top lists the newest), and the
   brain was already off there. A small row of number cards, the journal app's insight cards: "Day N" from the
   second lived day, "N new today" only when it says something the heading doesn't.
-- **Nav:** Home · Memories · Settings (`/account`) · More (a `<details>`). More lists only the tabs hosted shows
-  (today just Self): subjects, flow and health would each be a "not on hosted yet" stub. On a phone the four pills
-  wrap instead of scrolling sideways (which would clip More's list).
-- **Preview:** `bun hosted/test/preview-dashboard.ts <dir>`: three people through the real doors, playwright
-  screenshots light/dark, desktop/phone, plus a memory's card and More opened.
+- **Nav:** Home · Memories · Settings (`/account`) · More (a `<details>`). On a phone the four pills wrap instead of
+  scrolling sideways (which would clip More's list). (WARM3 listed only the tabs hosted shows under More; WARM3b
+  lists them all, below.)
+- **Preview:** `bun hosted/test/preview-dashboard.ts <dir>`: people through the real doors, playwright screenshots
+  light/dark, phone (390) and desktop (1440), plus a memory's card and More opened.
+
+## WALK3 (2026-12-03): the stranger's walk after WARM3 (ROADMAP's brief)
+
+- **Check your email** names the address as typed (escaped, to the browser that typed it, the same whether a link
+  went or not, §12), and has **Send again** (a quiet
+  button posting the same `POST /login`: the per-IP and per-address hourly limits and EC1's cap apply unchanged; the
+  where-from fields and the time zone ride along, since each ask is its own `login_links` row and the link pressed
+  decides the sign-up) and **Wrong address?** (the form, `next` kept). Only the newest code works
+  (`Accounts#useCode`), so the page after Send again says "use the newest one". An ask with an address refused for
+  too many is no longer the bare "Too many tries" page: the check-your-email page, said plainly, the code box kept,
+  no Send again (a reviewer's code form keeps the old message). The brief's "bring back the Next: connect… line"
+  was dropped by the product lead (12-03): Mike's WARM2 one-line-a-page standard wins.
+- **Review of #923.** A busy Send again (its ask may be refused, writing a dead row that is then the browser's
+  newest, so no code works) is answered without the code box: "If a new link to x is on its way, use it. Your first
+  email's link still works too." (links are tokens of their own). The same page for every address, since busy is
+  per request. Tried first and reverted: `useCode` preferring a live row. That is an enumeration oracle (ask for
+  your own address, then a victim's: your code works only if the victim's ask was refused); `walk3.test` keeps
+  the probe as a regression test, and `useCode` stays plain newest-first. Send
+  again carries a typed invite code (hidden field); Wrong address? opens the invite field (`invite=1`), never the
+  code in a URL. A first ask refused for too many says "Try again in an hour", not "use the newest one".
+- **Home.** `landing()` (WARM2) already sent sign-ins, `/` and `/login` to the dashboard once connected, to `/account`
+  before. What was missing was the way between them: `page({ nav })` puts Home · Settings at the header's right on
+  both account pages (it replaces the connected page's "← Your dashboard"); the dashboard's nav already had Settings.
+  The not-connected dashboard drew the right warm step but its first call, `/api/meta`, was a 409 a browser logs in
+  red: `meta` alone now answers `{ empty: true }` (200) for a store never opened, and `app.js` takes the same
+  no-store path for it (the 409 is still understood; the other views keep it).
+- **404.** `web.ts#notFoundRoute`, last in `createApp`'s routes: GET/HEAD whose Accept names `text/html` (a
+  browser's navigation) gets a page with the fox and "Take me home" (to `/`, which routes by state); nothing of the
+  address is said back. `/mcp`, `/mcp/…`, `/.well-known/…`, other methods and any client that didn't ask for HTML
+  fall through to server.ts's plain line, unchanged. Under `/dashboard/` a signed-in person's unknown page gets the
+  same page; a file fetch stays JSON.
+- **Wizard step** in localStorage (`cp-wiz-setup`, `cp-wiz-chatgpt`), clamped, for wizards outside
+  `#connect-another`; the connected page's copies clear it. The tab already rides in the hash.
+- **The wordmark** links to https://counterparts.ai on every app page (and on the hosted dashboard, by `app.js`,
+  hosted only). web.test's "loads nothing" check takes that one link out before looking for URLs.
+- **The connector address** is `white-space:pre` in its box; under 560px wide its Copy button moves under the box so
+  the whole address fits at 390 (measured in chromium: 314 of 314 px), and narrower (320) the line scrolls sideways
+  rather than break. The instructions box keeps wrapping.
+
+## WARM3b (2026-12-03): the home's follow-ups
+
+- **No button, no hint.** "Try asking…" goes with "Open Claude": an AI we don't know (`other`) or no tag shows
+  neither, so the hint never hangs alone.
+- **Each thread once, its current version** (`views/today.ts#newestWritten`). A `remember` with `updates` settles
+  `changed` by default: the older memory stays LIVE (faded) and the newer holds over it, so both were "newest".
+  A memory some live memory holds over (any settled pair; a dream merge's originals settle the same way, by the
+  same rule, though only `changed` is tested) is skipped, unless that holder is archived or on a hold; two ids that
+  resolve to one head are listed once by the head's id; and the list fills to three from the rest. The local
+  home's `newest` (same function) dedupes too; its "Today" lines don't (not asked). The count N is unchanged (it is
+  the memories list's live count, and the older one is still there, faded): "See all 6" with five threads.
+- **The hosted overview computes only what the warm home draws** (`views/overview.ts#homeView`, picked by
+  `DashboardHost.home`): hero, newest, feelings, map, one walk of the live rows. `bun hosted/test/bench-dashboard.ts`
+  seeds 10,000 memories (mostly facts, people, places; spread over 120 days; one in 25 felt; one in 30 updated) and
+  times each view as the door serves it (one observer handle per request; bun on the laptop, median of 5):
+  `/api/overview` 1,578 ms as the whole view (what hosted served before), 641 ms as `homeView`; `/api/meta` 3 ms;
+  `/api/activity?sinceSeq=0` 25 ms. What's left is the self map's (`self.enumerate` ~300 ms, `coreCandidates`
+  ~100-200 ms), shared with the Self tab. Not a cache: nothing is kept between requests. The local home still gets
+  the whole view.
+- **The pulse no longer re-reads the home on an unmoved store.** The 60 s pulse asks `/api/activity` and
+  `/api/meta` and re-reads the overview only when the store moved (`shell/pulse.js`), but hosted's pulse started
+  from `lastSeq` 0 (only the flow tab, never drawn on hosted, set it), so its first tick took every event as news
+  and computed the overview again. `/api/meta` now carries `lastSeq` and boot starts there. Playwright (preview):
+  `/api/overview` asked once at load and 0 more after a pulse (1 more without the fix).
+- **The first-chat page re-checks** (`app.js#untilTheFirstChat`, from WALK3's `noStoreYet`): `/api/meta` again on
+  focus, when the tab comes back into view, and on the 60 s pulse while shown, never while hidden; a meta that is
+  not `{ empty: true }` (nor a 409) means the first chat happened and the page reloads, as the home. With no store
+  the door answers from a file check.
+- **Not connected, no store: Home and Settings only.** Memories and More are hidden (each would only say "Nothing
+  here yet"); a `#memories` link lands on Home. Connected and waiting for a first chat, they stay. Hiding was the
+  simpler of the two (no second copy of the Connect step).
+- **More lists every other page**: Subjects, Self, Flow, Health; the ones hosted doesn't show yet say so in their
+  one line (`shell/pages.js#notHere`), also with no store yet.
 
 ## PLG1 (2026-12-03): the hooks key, piece 1 of the Claude plugin
 

@@ -35,8 +35,15 @@ export function startWords({ ai, hello, count }) {
     ? { label: "Connect your AI", href: "/account" }
     : OPEN[ai] ? { label: "Open " + name, href: OPEN[ai] } : null;
   const line = !connected ? (n > 0 ? "Connect it again to keep going." : "Connect it to your AI to start.") : null;
-  const hint = !connected ? null : n > 0 ? "Try asking: “What do you remember about me?”" : "Say hi, and tell it something about you.";
+  // No button, no hint (WARM3b): "try asking…" goes with "Open Claude", and never hangs alone (an AI we don't
+  // know, or no tag at all).
+  const hint = !connected || button === null ? null : n > 0 ? "Try asking: “What do you remember about me?”" : "Say hi, and tell it something about you.";
   return { eyebrow: hello && connected ? "Welcome! Your memory is connected." : null, heading, line, button, hint };
+}
+
+/** Which AI the server named (`counterparts-ai`), or null with no tag. */
+export function aiTag() {
+  return meta("counterparts-ai");
 }
 
 function meta(name) {
