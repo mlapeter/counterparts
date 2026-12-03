@@ -252,6 +252,11 @@ function annotate(title: string, hints: { readOnly: boolean; destructive?: boole
  * items are published as strings alone and the date fields as one `type`
  * (Gemini refuses a type array, `portable-schema.ts`), so a validating client
  * would now refuse the object form or a `null`; the server reads both still.
+ * Since GM3 (2026-12-03) NO tool publishes `additionalProperties` at all: Gemini's
+ * `parameters` (the OpenAPI subset its app hands MCP schemas to) refuses the
+ * keyword, and one tool carrying it failed the whole request. An argument a tool
+ * does not name is ignored by its handler, as it always was (no handler reads
+ * one; the schema's `false` only asked a validating client to refuse it first).
  */
 
 /**
@@ -874,7 +879,6 @@ const RECALL: ToolSpec = {
       },
     },
     required: [],
-    additionalProperties: false,
   },
 };
 
@@ -913,7 +917,7 @@ const STATUS: ToolSpec = {
       mechanizedBy: "src/adapters/mcp/server.ts#standDown",
     },
   ],
-  inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+  inputSchema: { type: "object", properties: {}, required: [] },
 };
 
 /**
@@ -1265,7 +1269,6 @@ const SCOPE: ToolSpec = {
       updates: UPDATES_PROPERTY,
     },
     required: [],
-    additionalProperties: false,
   },
 };
 
@@ -1675,7 +1678,6 @@ const MEET: ToolSpec = {
       traits: { type: "array", items: { type: "string" }, description: "Style character: the traits you said back; other: their words." },
     },
     required: [],
-    additionalProperties: false,
   },
 };
 
@@ -1734,7 +1736,7 @@ export const WAKE: ToolSpec = {
       mechanizedBy: "src/adapters/mcp/server.ts#standDown",
     },
   ],
-  inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+  inputSchema: { type: "object", properties: {}, required: [] },
 };
 
 /**
@@ -1883,7 +1885,6 @@ export const CLAUDE_AI_WAKE: ToolSpec = {
       },
     },
     required: [],
-    additionalProperties: false,
   },
 };
 
@@ -2045,7 +2046,6 @@ export const CLAUDE_AI_SCOPE: ToolSpec = {
       },
     },
     required: [],
-    additionalProperties: false,
   },
 };
 
@@ -2280,7 +2280,6 @@ export const CLAUDE_AI_DELETE: ToolSpec = {
       undo: { type: "boolean", description: "true brings back a memory deleted in the last 24 hours." },
     },
     required: ["id"],
-    additionalProperties: false,
   },
 };
 
