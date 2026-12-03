@@ -45,6 +45,7 @@ import {
   metaView,
   mindView,
   nodeDetail,
+  homeView,
   overviewView,
   pulse,
   searchView,
@@ -98,6 +99,11 @@ export interface DashboardHost {
    * the server, so the first paint is already in it (the CSP allows no inline script to set it).
    */
   readonly theme: "glow" | "warm";
+  /**
+   * Which home the page draws (WARM3b): `full`, the local one, is served the whole `overviewView`; `warm`, the
+   * hosted one (`pages/home/sections/start.js`), only what it draws (`views/overview.ts#homeView`).
+   */
+  readonly home: "full" | "warm";
 }
 
 export const LOCAL_HOST: DashboardHost = {
@@ -109,6 +115,7 @@ export const LOCAL_HOST: DashboardHost = {
   brain: true,
   errorDetail: true,
   theme: "glow",
+  home: "full",
 };
 
 /**
@@ -138,6 +145,7 @@ export const HOSTED_HOST: DashboardHost = {
   brain: false,
   errorDetail: false,
   theme: "warm",
+  home: "warm",
 };
 
 const NO_STORE = { "cache-control": "no-store" } as const;
@@ -273,6 +281,8 @@ function view(url: URL, path: string, src: DashboardSource, host: DashboardHost)
   }
   if (path === "/api/pulse") return json(pulse(src));
   if (path === "/api/overview") {
+    // The warm home draws four parts, so only those are computed (WARM3b: the whole view was ~1.5 s on 10,000 memories).
+    if (host.home === "warm") return json(homeView(src));
     const overview = overviewView(src, cap(host, intParam(url, "limit", 40), 100));
     if (host.machine) return json(overview);
     // Home no longer draws the feed (round 4); off the wire where nothing reads it.

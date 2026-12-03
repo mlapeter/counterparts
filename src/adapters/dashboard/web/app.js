@@ -8,13 +8,37 @@
    ─────────────────────────────────────────────────────────────────────────── */
 import { api, fail } from "./shared/api.js";
 import { $ } from "./shared/dom.js";
-import { HOST } from "./shared/host.js";
+import { HOST, showsTab } from "./shared/host.js";
 import { mountModal } from "./shared/modal.js";
 import { live, tabs } from "./shared/state.js";
 import { PAGE, PAGES, TABS } from "./shell/pages.js";
 import { poll } from "./shell/pulse.js";
 import { mountNav, showTab } from "./shell/tabs.js";
-import { paintEmptyHome } from "./pages/home/index.js";
+import { aiTag, paintEmptyHome } from "./pages/home/index.js";
+
+/* THE FIRST CHAT, WITH THIS PAGE OPEN (WARM3b): with no store yet the page asks again, gently, whether one exists
+   now: when the tab comes back into view or the window gets focus (a person back from their chat), and on the
+   host's slow pulse while it's shown; never while hidden. A store that answers means the first chat happened: the
+   page loads again, as the home (and with the AI's tag read again). `/api/meta` with no store is a file check on the
+   server, nothing opened. */
+function untilTheFirstChat() {
+  let asking = false;
+  const ask = async () => {
+    if (asking || document.hidden) return;
+    asking = true;
+    try {
+      await api("/api/meta");
+      location.reload();
+    } catch (e) {
+      /* still nothing: the next look asks again */
+    } finally {
+      asking = false;
+    }
+  };
+  addEventListener("focus", () => void ask());
+  addEventListener("visibilitychange", () => void ask());
+  setInterval(() => void ask(), HOST.pulseMs);
+}
 
 // On hosted, one quiet line at the foot: who sees this page. (WARM3: the welcome and what to do next are the home's
 // top block, pages/home/sections/start.js; the account's settings are the nav's Settings.)
@@ -53,16 +77,24 @@ addEventListener("resize", () => {
     // is drawn or polled: every panel would only say the same thing again.
     if (HOST.name === "hosted") {
       // A memory with no store yet (409: nothing connected, or connected and never chatted): the home's top block
-      // alone, at nothing remembered, with its one button (WARM3); the other tabs say so in one line, and
-      // nothing is fetched or polled.
+      // alone, at nothing remembered, with its one button (WARM3); the other tabs say so in one line (a page
+      // hosted doesn't show keeps its own line), and nothing else is fetched.
       if (e && e.status === 409 && HOST.warmHome) {
         for (const t of TABS) {
           tabs.loaded[t] = true;
-          if (t !== "home") $("tab-" + t).innerHTML = '<p class="not-here">Nothing here yet: it fills up as you talk with your AI.</p>';
+          if (t !== "home" && showsTab(t)) $("tab-" + t).innerHTML = '<p class="not-here">Nothing here yet: it fills up as you talk with your AI.</p>';
+        }
+        // WARM3b: nothing connected, so the one step is Connect: Memories and More are hidden (each would only say
+        // "Nothing here yet"); Home and Settings stay. Connected and waiting for a first chat, they stay.
+        let route = location.hash.slice(1) || "home";
+        if (aiTag() === "none") {
+          for (const id of ["nav-memories", "nav-more"]) { const el = $(id); if (el) el.hidden = true; }
+          route = "home";
         }
         paintEmptyHome();
-        showTab(location.hash.slice(1) || "home", false);
+        showTab(route, route !== (location.hash.slice(1) || "home"));
         document.documentElement.dataset.loaded = "1";
+        untilTheFirstChat();
         return;
       }
       for (const s of document.querySelectorAll("section.tab")) s.hidden = true;

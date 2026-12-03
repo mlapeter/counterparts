@@ -22,6 +22,8 @@
 import { isJournal } from "../../../../core/sleep/index.js";
 import type { DashboardSource } from "../../source.js";
 import { reveal } from "../reveal.js";
+import type { Revealed } from "../reveal.js";
+import type { MemoryRow } from "../../../../core/store/index.js";
 import { isChapterMemory } from "./memory-words.js";
 import { isTold } from "../../../../core/told.js";
 
@@ -58,29 +60,41 @@ interface Dated {
   readonly at: number;
 }
 
+/**
+ * Is this row a memory "written" in the sense this file counts: live prose, not the journal, not its chapters,
+ * not a starter note (S1: told at birth, not written that day), not on a hold (HD1: a memory deleted in a chat is
+ * whole and unarchived, and hidden like a removal). The caller has already left out archived rows.
+ * Shared with `overview.ts#homeView`, which walks the rows once for its count and this.
+ */
+export function isWritten(row: MemoryRow | undefined, id: string, denied: ReadonlySet<string>): row is MemoryRow {
+  return row !== undefined && !denied.has(id) && row.type === "memory" && !isJournal(row) && !isChapterMemory(row) && !isTold(row);
+}
+
+/** Memories written by lived day, from a day on (`isWritten`). */
+export type WrittenByDay = Map<number, { id: string; at: number }[]>;
+
+/** Add one written memory to its day. */
+export function addWritten(out: WrittenByDay, row: MemoryRow, id: string): void {
+  const list = out.get(row.birth_day) ?? [];
+  list.push({ id, at: typeof row.created_at === "number" ? row.created_at : 0 });
+  out.set(row.birth_day, list);
+}
+
 /** Memories written on a lived day: live, prose memories, not the journal and not its chapters. */
-function writtenOn(src: DashboardSource, from: number): Map<number, { id: string; at: number }[]> {
-  const out = new Map<number, { id: string; at: number }[]>();
-  // A memory deleted in a chat is on a hold (HD1): whole and unarchived, and
-  // hidden like a removal. It was not "written today" as far as this feed says.
+function writtenOn(src: DashboardSource, from: number): WrittenByDay {
+  const out: WrittenByDay = new Map();
   const denied = new Set(src.store.deniedIds());
   for (const id of src.store.list({ archived: false })) {
-    if (denied.has(id)) continue;
     const row = src.store.row(id);
-    // A starter memory (S1) was told at birth, not written that day.
-    if (row === undefined || row.type !== "memory" || isJournal(row) || isChapterMemory(row) || isTold(row)) continue;
-    if (row.birth_day < from) continue;
-    const list = out.get(row.birth_day) ?? [];
-    list.push({ id, at: typeof row.created_at === "number" ? row.created_at : 0 });
-    out.set(row.birth_day, list);
+    if (!isWritten(row, id, denied) || row.birth_day < from) continue;
+    addWritten(out, row, id);
   }
   return out;
 }
 
 /** The words for a memory on a line: its title where it has one (as the
  *  memories list and its card lead with), else its own words. */
-function words(src: DashboardSource, id: string): { text: string } {
-  const r = reveal(src.store, id, 90);
+function words(src: DashboardSource, id: string, r: Revealed = reveal(src.store, id, 90)): { text: string } {
   // Only a PRESENT memory's title: a held one resolves to its head with the
   // words withheld, and its row still carries the title (HD1).
   const title = !r.present || r.headId === null ? null : (src.store.row(r.headId)?.title ?? "").trim();
@@ -101,13 +115,37 @@ export const NEWEST_LINES = 3;
  * The newest memories ever written (WARM3, the hosted home's "Claude remembers N things about you"): the same
  * memories "Today" counts as written (live prose, not the journal, its chapters, a starter note or one on a
  * hold), newest first, each with the words a line shows and its id for its card. Not bounded to a day.
+ *
+ * EACH THREAD ONCE, ITS CURRENT VERSION (WARM3b): a memory a newer one changed (a settled pair, `changed`) stays
+ * live, faded, as the earlier one, and a dream merge's originals stay live beside the merged memory: the newer
+ * holds, so the one it holds over isn't listed. Two ids that resolve to one memory are listed once, by that
+ * memory's id. The list fills to `n` from the rest, newest first. `written` is the caller's walk, when it has
+ * made one (`overview.ts#homeView`).
  */
-export function newestWritten(src: DashboardSource, n = NEWEST_LINES): { id: string; text: string }[] {
-  const all = [...writtenOn(src, 0).values()].flat();
-  return all
-    .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1))
-    .slice(0, n)
-    .map((m) => ({ id: m.id, text: words(src, m.id).text }));
+export function newestWritten(src: DashboardSource, n = NEWEST_LINES, written: WrittenByDay = writtenOn(src, 0)): { id: string; text: string }[] {
+  const all = [...written.values()].flat().sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
+  const out: { id: string; text: string }[] = [];
+  const heads = new Set<string>();
+  for (const m of all) {
+    if (out.length >= n) break;
+    if (heldOver(src, m.id)) continue;
+    const r = reveal(src.store, m.id, 90);
+    const head = r.present && r.headId !== null ? r.headId : m.id;
+    if (heads.has(head)) continue;
+    heads.add(head);
+    out.push({ id: head, text: words(src, m.id, r).text });
+  }
+  return out;
+}
+
+/** A newer memory holds over this one (a settled pair, `changed` or a merge), and that newer one is still live. */
+function heldOver(src: DashboardSource, id: string): boolean {
+  const pairs = src.store.contradictionsOf([id]).get(id) ?? [];
+  return pairs.some((p) => {
+    if (p.state !== "settled" || p.over !== id || p.holds === null || p.holds === id) return false;
+    const holder = src.store.row(p.holds);
+    return holder !== undefined && holder.archived !== 1;
+  });
 }
 
 export function todayView(src: DashboardSource): TodayView {

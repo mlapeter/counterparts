@@ -124,6 +124,17 @@ try {
           const file = `${name}-${tab}-${scheme}-${size}.png`;
           await page.screenshot({ path: join(dir, file), fullPage: true });
           shots.push(file);
+          if (tab === "home" && scheme === "light" && size === "desktop") {
+            const nav = await page.evaluate(() =>
+              [...document.querySelectorAll("#nav > a, #nav > details > summary, #nav-more .nav-more-list a")]
+                // Shown: on the strip, or in More's (closed) list while More itself is shown.
+                .filter((el) => ((el.closest("details") ?? el) as HTMLElement).offsetParent !== null)
+                .map((el) => (el.closest(".nav-more-list") ? `More/${el.textContent ?? ""}` : el.textContent ?? "")),
+            );
+            const hint = await page.locator("#ws-hint").evaluate((el) => ((el as HTMLElement).hidden ? null : el.textContent));
+            const button = await page.locator("#ws-go").evaluate((el) => ((el as HTMLElement).hidden ? null : el.textContent));
+            notes.push(`${name}: nav = ${JSON.stringify(nav)}; button = ${JSON.stringify(button)}; hint = ${JSON.stringify(hint)}`);
+          }
           // WARM3: a memory's card, opened from the home's list, and the nav's More, opened.
           if (tab === "home" && (await page.locator(".ws-memory").count()) > 0 && name.startsWith("3-")) {
             if (scheme === "light" && size === "desktop") notes.push(`${name}: newest listed = ${JSON.stringify(await page.locator(".ws-memory").allTextContents())}`);
