@@ -2515,6 +2515,19 @@ Recall's description is back to 3,954.
   `Lifecycle#writeUpPointerMayBeDue`, `deliverWriteUpAsk`'s checks up to "something is owed", no prune, no
   claim). The door words its lead line by it. Proved in `test/plg1-hook-wake-later.test.ts`: after the hook's
   wake and its commit, the share is still offered and the pointer still owed, and a `wake` call carries each.
+- **`fitBytes` (PLG1-F, 2026-12-03).** The spike on claude.ai web: a hook's output of 9,058 B arrived whole, one of
+  14.7 KB reached the model as its first ~2 KB and a file pointer. The door passes what its 9,000-byte cap leaves,
+  and `chat-wake.ts#fitClaudeAiWake` fits the claude.ai wake to it, measured as a hook prints it (`hookBytes`:
+  UTF-8 of the JSON-escaped text). Here, not in the door, because a mark must go with what it marks: "Still open"
+  left out drops its raises from the commits, and a wake that had to be cut on a line (its never-trimmed lines
+  alone over) holds no mark at all. The fit is a hook's only: `wake` (a tool result) is unchanged, and a wake that
+  fits comes back byte for byte. Trimmed first, last block first: the lines after the page, the notices, the
+  page past its first 2,000 bytes, "Still open", the page's head, "Coming up"; never the session line, the lead
+  (the clock and today's reminders), the head down to the framing line, the end line, the night or the meeting.
+  The page's end line goes with its first line out, so the page's own top line tells the model it was cut and
+  where to read it whole. Composing to a smaller budget instead was ruled out: `Counterpart#wake` treats another
+  ceiling as a reason to deliver the published bundle as it is, and the budget it reports sticks on the instance.
+  The event's `trimmed` and `cut` say how often it happens. Tests: `test/plg1f-hook-wake-fit.test.ts`.
 
 ## GM3: no `additionalProperties` in any served schema (2026-12-03)
 

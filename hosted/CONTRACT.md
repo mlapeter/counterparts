@@ -954,10 +954,25 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `sh` + `curl` hook prints it as it is) and the wake's id in `Counterparts-Wake-Id`. The wake opens with one
       line (`HOOK_WAKE_LEAD`) saying it is this conversation's wake and not to call the `wake` tool, which would
       start a second session and could tell the night twice; when a morning share or the write-up pointer may
-      be waiting (`hookWake`'s `later`, reads that write nothing), the line leaves that sentence out
-      (`HOOK_WAKE_LEAD_OPEN`), since only the connector's `wake` carries those (ROADMAP 12-03).
+      be waiting (`hookWake`'s `later`, reads that write nothing), the line says instead to call `wake` once
+      in the conversation for those, and not again (`HOOK_WAKE_LEAD_OPEN`), since only the connector's `wake`
+      carries them (ROADMAP 12-03; PLG1-F). `SessionStart` is accepted but no plugin of ours sends it: on
+      claude.ai web it runs at the first prompt and its context lands a turn late (the spike, 12-03).
       `POST /hooks/wake/ack` `{"v":1,"wake":"<id>"}` answers `{"v":1,"committed":true|false}`. Once its id is
       taken an ack can't be retried, so its failures say the wake shows again next time, never to try again.
+    - **The cap: the whole answer is at most `HOOK_OUTPUT_MAX_BYTES` (9,000) bytes** (PLG1-F; the spike of
+      12-03: on claude.ai web a 9,058-byte hook output arrived whole, a 14.7 KB one reached the model as its
+      first ~2 KB and a file pointer). Bytes of the body as the hook prints it, JSON escapes included. The wake
+      is fitted to what the lead and the JSON leave (`hookWake`'s `fitBytes`, `chat-wake.ts#fitClaudeAiWake`):
+      **trimmed, never refused**, a wake that fits unchanged. Never trimmed: the lead line, the session line,
+      the clock and today's reminders, the wake's head down to its framing line, its end line, the night line
+      and the first meeting's offer. **Dropped first to last**, each only while still over: (1) the lines after
+      the page (Might be relevant, the recent days, Last here), the last block first; (2) the notices; (3) the
+      page past its first 2,000 bytes, a line at a time from its end (the page's end line with it, so its top
+      line says it was cut and where to read it whole); (4) "Still open", whole; (5) the page's head, from its
+      end; (6) "Coming up", whole. What went is named in one closing line. **What is left out is never marked
+      at the ack**: "Still open" dropped holds no raises; never-trimmed lines alone over the cap are cut on a
+      line from the end, and then nothing is held at all.
     - **The gate:** a query string refused on either path (400 `query`; nothing rides in a URL); POST only
       (405); any `Origin` refused (403); a hooks key and nothing else (401, with no OAuth
       pointer; 503 when it couldn't be checked), re-checked at the call's turn in the store's queue as `/mcp`
@@ -987,7 +1002,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       the worker's start.
     - **Its own rate budget**, apart from `/mcp`'s (§34): 30 a minute, 300 an hour, 4 in flight, per person
       (`AppOptions.hooksLimits`). Wake and ack both count. Past it: 429 with `Retry-After`. A call counts in
-      flight until its queued work is done, not until its socket goes, so hanging up doesn't free a place.
+      flight until its queued work is done, not until its socket goes, so hanging up doesn't free a place. A
+      hang-up before the body is whole queued nothing, so that place comes back at once, with no answer and no
+      server error (PLG1-F: on the request's close as well as the read's end, whichever the runtime gives).
     - A wake answered notes the person seen today (`accounts.noteSeen`), as `/mcp`'s tool call does (§37's
       onboarding nudge reads it); the day of the last wake waits for the ack.
     - Every refusal is one plain sentence with a code in `Counterparts-Hooks-Error`; none carries anything the
@@ -999,18 +1016,24 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       local install (an uploaded plugin also syncs into local Claude Code).
     - **First prompt**: `POST /hooks/wake` (2.5 s for the door, 4 s for curl, inside the hook's 10) and the
       answer printed as is, only when it is the door's: status 200, `Counterparts-Hooks-Version: 1`, and the
-      body opening as hook output (a captive portal's 200 is not a wake). **Stop** after the first reply, or the
-      next prompt if Stop didn't, acknowledges it with the wake's id. Later prompts add nothing.
+      body opening as hook output (a captive portal's 200 is not a wake), and at most 9,500 bytes (its own guard
+      beside the door's cap: over it, nothing of it is printed or acknowledged, and the fallback line is given).
+      **Stop** after the first reply, or the next prompt if Stop didn't, acknowledges it with the wake's id.
+      Later prompts add nothing. **Never at SessionStart** (no such hook): on claude.ai web it runs at the
+      first prompt and its context lands a turn late.
     - **Hosted unreachable** (a sandbox whose network is shut, a revoked key, a portal): one line asking Claude to call the
       connector's `wake` once (and to carry on if there's no connector), with a plain note when the key was
       refused or missing; skipped on a short acknowledgement ("ok", "thanks") and given on the next real
       prompt, once.
     - **No conversation text leaves**: outbound is the key, `v`, the event name, the budget and the wake's id.
-      The prompt is read only to tell a short acknowledgement, on the machine. Only a key's shape (`cph_`,
+      The prompt is read only to tell a short acknowledgement, on the machine; Stop's `last_assistant_message`
+      and the transcript (`transcript_path`) are never read. Tested at a stand-in door that records each
+      request's address, headers and body whole (`test/plg1-cloud-plugin.test.ts`). Only a key's shape (`cph_`,
       base64url) goes into a header, and only a wake id's exact shape (32 hex) into an ack; the address must be
       `https://` (or loopback, for tests).
     - **Its state** is one directory of the user's own, `$TMPDIR/counterparts-cloud-<uid>`, made 0700 and used
-      only if it is a real directory (not a symlink) owned by that user; otherwise the hook does nothing. Each
+      only if it is a real directory (not a symlink) owned by that user (its numeric owner from `ls -ldn`, in
+      any shell, and `test -O` too where the shell has it); otherwise the hook does nothing. Each
       session's state file holds one fixed token (`woke`, `told`, `owed`, `owed-nokey`, `owed-badkey`), mapped
       to fixed words; nothing read from a file is ever printed into the hook's output.
     - **The key**: `COUNTERPARTS_HOOKS_KEY`, or a `key` file beside the plugin. **The per-person download with
@@ -1018,7 +1041,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `AppOptions.hooksPluginDownload`, which the entry point never sets, and the image doesn't copy
       `hosted/plugin`: **not to be turned on without Mike's word** (an uploaded plugin syncs to every device on
       that claude.ai account). Each download makes a new key ("plugin download"), counted against the five; a
-      zip that fails to build revokes the key it made.
+      zip that fails to build revokes the key it made (a revoke that fails too is told to `onError` on its own,
+      and the zip's error is the one that answers).
 
 ## What it drops, for now
 

@@ -1283,3 +1283,45 @@ before EM1 deploys.
 - **Tested against a local door** (`test/plg1-cloud-plugin.test.ts`): the script run as a hook (async spawn, so
   the door in the same process can answer), a closed port for "unreachable", a local 200-with-HTML server for the
   captive portal, and the downloaded zip unpacked and run with no key in the environment.
+
+## PLG1-F (2026-12-03): the spike's follow-ups
+
+- **The cap is 9,000 bytes of the whole answer**, not of the wake alone. The spike (claude.ai web, 12-03): a 9,058-B
+  hook output arrived whole; a 14.7 KB one became a 2 KB preview and a file pointer (Claude Code's ~10,000-character
+  field cap, `config.ts#HOST_OUTPUT_CHARS`). Bytes of the JSON as printed, so escapes and non-ASCII only make it
+  safer, with the margin the spike asked for. The fit lives in `chat-wake.ts` and runs inside `hookWake`, not in the
+  door, because a mark has to go with what it marks (`src/adapters/mcp/NOTES.md`, `fitBytes`). On a store with a
+  real page the fit is the common path: a wake published at 9,000 B plus the session line, the clock, the lead and
+  the JSON is over. The `mcp.wake` event's `trimmed` and `cut` count it.
+- **The page's head outlasts "Still open"**, as the brief ordered (the lead and the clock, what's due, the page's
+  head, then the rest). The page's end and the lines after it go before "Still open"; "Coming up" is the last to
+  go. A loose first order; the event fields are what would show it wrong.
+- **The plugin's own cap is 9,500 bytes**, at or above the door's and under Claude Code's. `sh` can't cut JSON
+  safely, so an answer over it isn't printed at all: the fallback line asks for the connector, and nothing is
+  acknowledged, so nothing is marked. It is for a door that didn't fit (an older one, or a bug), not a path in use.
+- **The wake stays on UserPromptSubmit.** Step 5 of the spike: on web, SessionStart and the first UserPromptSubmit
+  fire in the same second, prompt logged first; SessionStart runs lazily at the first prompt, and its context
+  arrives a turn late (the LARK-START-12 marker showed on the second turn, as on 12-01). The plugin has no
+  SessionStart hook and sends `event: "UserPromptSubmit"` only; the door still accepts `SessionStart`.
+- **Phase 2 idea only, not built:** after ~18 minutes idle the spike saw a second SessionStart (a resume) whose input
+  adds `prompt_cache_likely_expired`, `seconds_since_last_response`, `context_tokens` and
+  `estimated_cache_write_usd`. A plugin could re-wake there after a long gap (a new day, a night since). It would
+  land a turn late on web too, so it would want the same "next prompt" delivery.
+- **Privacy, tested where it leaves.** The hook input carries `prompt` (UserPromptSubmit), `last_assistant_message`
+  (Stop) and `transcript_path`. A stand-in door records each request's address, headers and body whole; with
+  markers in all three (quotes, a backslash and `$(…)` in them), every request is one of the two fixed bodies and
+  none carries a marker. The door's unknown-field refusal stays the second wall.
+- **The mid-body hang-up (review low a) didn't reproduce**: a partial body then a destroyed socket freed the place
+  on bun 1.3.10 and Node 24 before any change (Node ends the read with an error; it reached `onError` as a 500).
+  The read now also settles on the request's `close` or `aborted` before its `end`, answers nothing, and isn't an
+  error. A body that stalls with its socket open is still bounded by the server's `requestTimeout` (300 s) on
+  Node, which production runs; only the key's own person is held up meanwhile.
+- **The open lead (review low b)**: it said nothing about `wake`, which left the connector's own "call wake first"
+  to decide. It now says what `wake` is for here (a morning share or a write-up note) and to call it once in the
+  conversation, not again. Not measured live; a second session from one chat would show as two `mcp.wake` events a
+  few seconds apart for one person.
+- **`test -O` (review low c)**: the brief called it a curl option; it is the ownership test on the state directory.
+  A `test` without `-O` exits 2, and the old `||` chain read that as "owned", so the check failed open. Now the
+  numeric owner from `ls -ldn` (POSIX) must be `id -u` in every shell, and `-O` answering 1 also refuses.
+- **The orphan key's revoke (review low d)**: a revoke that throws after a failed zip is told to `onError` by
+  itself; the zip's error is the one rethrown, so the log names what actually failed.

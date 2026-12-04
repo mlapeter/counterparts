@@ -19,6 +19,11 @@
  * known ones (400: an unknown field is refused, so "no prompt text reaches hosted" is a property of the door,
  * not of the plugin); the version (400 `version`).
  *
+ * THE CAP (PLG1-F): a wake's whole answer is at most `HOOK_OUTPUT_MAX_BYTES`, as the hook prints it; the wake is
+ * fitted to what the lead and the JSON leave (`McpServer#hookWake`'s `fitBytes`), trimmed, never refused, and
+ * what the fit left out holds no mark. A caller that hangs up before its body is whole is answered nothing and
+ * gives its in-flight place back (nothing was queued).
+ *
  * THE VERSION HANDSHAKE, from day one: every request carries `v`; every answer, refusals included, carries
  * `Counterparts-Hooks-Version: 1`. A `v` the door doesn't speak is refused with code `version` and the words say
  * which it speaks. A hook checks the header too: a captive portal answers 200 with HTML, and its answer has none.
