@@ -3424,3 +3424,34 @@ own handoff read (`owedForTurn`).
   or not at all). The pick now skips `asked`, and `asked` at write time says one ask per memory. Human-memory check:
   one decision at a time with its reason is what a person acts on, and a pile gets deferred whole.
   Test: `test/wake-wk1-feedback.test.ts`.
+
+## 2026-12-04 — the craft rule had fired; what it lacked was supply, and a word at the cut (D-CRAFT)
+
+The owner's self-review read the craft rule (`stories.ts#pageCraftRule`) as never having fired:
+0 of 27 `self.page.set_down` events, days 51 to 74, while rules were the page's biggest churn
+and the page sat at its room. Read on a copy of the live store, it had fired: the payloads carry
+the moved lines as a `skills` id list, not as the why, so a search for "moved to a skill" in
+them finds nothing. The set-down memories carry the why. Five lines moved, all by day's end on
+0.3.54: three on day 51, two on day 52, each a `kind: skill` memory its set-down names.
+
+- **After day 52 there was little left to move.** Of the 20 lines set down after day 52, by my
+  reading three were practices only about the work. All three left on day 67, on 0.4.0, when
+  `setDown` reached the engine bare (the S1 item shapes, fixed in 0.4.2). They were recorded
+  set down unnamed, and no skill memory was made for them. One of the three carried the owner's
+  name, a borderline case. The rest were stories, owner lines, honesty lines and Lately lines
+  cut for room, which the rule rightly keeps. Today's page holds no line that is clearly about
+  the work alone in a section day's end writes.
+- **The cut is chosen at the refusal.** On days 73 and 74 day's end's first send was refused past
+  the room, and that answer said only "cut". The craft rule sat in the block it had read first.
+  The refusal now carries `beforeYouCut`: the same rule, word for word and no wider. Only day's
+  end gets it, on an own-form store, past-room only. Honesty, owner and relationship lines still
+  stay.
+- **What it will not do:** relieve today's page. The room pressure on that page is stories
+  against stories. Room cuts should be read by kind of line, not only by bytes (the
+  self-review's proposal D).
+- Human-memory check: a person stops reciting how they do a job once it is habit. They do not
+  stop telling the story of how they learned it, or what they owe the people close to them.
+  The bar stays at the work.
+
+Test: `test/page-stories.test.ts` (a past-room first send answered with the rule; the resend
+moves the practice to a skill; a default-form store hears nothing).
