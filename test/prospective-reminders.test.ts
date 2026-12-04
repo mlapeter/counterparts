@@ -682,7 +682,7 @@ describe("plain reminders reach the person AND the model, through the hooks", ()
     const result = a.sessionStart(input());
     expect(result.notices).toEqual(["Today: pay your taxes"]);
     // Right under the clock; the one tag (2026-10-20) sits under it: the wake's head, or the session tag.
-    expect(result.injection).toMatch(/^Now: .*\nPlain reminder \(they asked to be told\) — Today: pay your taxes \[[^\n]*\n<!-- counterparts:(?:wake|session) meet=done store=st_[0-9a-f]{16} /);
+    expect(result.injection).toMatch(/^Now: .*\nTheir reminder — Today: pay your taxes \[[^\n]*\n<!-- counterparts:(?:wake|session) meet=done store=st_[0-9a-f]{16} /);
     expect(result.injection).toContain(`[${id}]`);
     // Nothing is claimed until the delivery knows the envelope carries it.
     expect(a.counterpart.store.eventLog({ name: PROSPECTIVE_PLAIN_EVENT })).toEqual([]);

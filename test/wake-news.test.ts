@@ -530,7 +530,7 @@ describe("a dated item that already happened settles", () => {
     await launch("Shop launched: 11 pieces sold in the first two hours");
     const text = full(SHOP);
     expect(text).toContain("Shop launched: 11 pieces sold");
-    expect(text).not.toContain("Plain reminder (they asked to be told)");
+    expect(text).not.toContain("Their reminder");
     expect(text).not.toContain("Shop launch day");
     expect(text).not.toContain("pottery shop launches today");
   });
@@ -558,7 +558,7 @@ describe("a dated item that already happened settles", () => {
     const today = new Date(NOW).toISOString().slice(0, 10);
     await visit({ title: "Biscuit's vet check-up", date: today, ago: 10 * 24 * HOUR, plain: true }, { title: "Stitches out at the vet for Biscuit, all good", ago: 5 * 24 * HOUR });
     const text = full(NOTES);
-    expect(text).toContain("Plain reminder (they asked to be told) — Today: Biscuit's vet check-up");
+    expect(text).toContain("Their reminder — Today: Biscuit's vet check-up");
     expect(section(text.slice(text.indexOf("<!-- counterparts:wake ")), "Coming up:")).toContain("Biscuit's vet check-up");
   });
 
@@ -566,7 +566,7 @@ describe("a dated item that already happened settles", () => {
     await launch("Shop launched: 11 pieces sold in the first two hours", NOTES);
     scopes({ [NOTES]: "off", [SHOP]: "on" });
     const text = full(SHOP);
-    expect(text).toContain(`Plain reminder (they asked to be told) — Today: ${LAUNCH_DAY}`);
+    expect(text).toContain(`Their reminder — Today: ${LAUNCH_DAY}`);
     expect(section(text.slice(text.indexOf("<!-- counterparts:wake ")), "Coming up:")).toContain("- Due today · Dana's pottery shop launches today");
     expect(text).not.toContain("11 pieces sold");
   });
@@ -574,14 +574,14 @@ describe("a dated item that already happened settles", () => {
   test("the same memory from a folder that's on does settle it", async () => {
     await launch("Shop launched: 11 pieces sold in the first two hours", NOTES);
     const text = full(SHOP);
-    expect(text).not.toContain("Plain reminder (they asked to be told)");
+    expect(text).not.toContain("Their reminder");
     expect(text).not.toContain("pottery shop launches today");
   });
 
   test("a done memory that names the launch but not the shop's launch settles nothing", async () => {
     await launch("Drafted Dana's launch post, short and long versions");
     const text = full(SHOP);
-    expect(text).toContain(`Plain reminder (they asked to be told) — Today: ${LAUNCH_DAY}`);
+    expect(text).toContain(`Their reminder — Today: ${LAUNCH_DAY}`);
     expect(section(text.slice(text.indexOf("<!-- counterparts:wake ")), "Coming up:")).toContain("- Due today · Dana's pottery shop launches today");
   });
 });
