@@ -1019,6 +1019,33 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `hosted/plugin`: **not to be turned on without Mike's word** (an uploaded plugin syncs to every device on
       that claude.ai account). Each download makes a new key ("plugin download"), counted against the five; a
       zip that fails to build revokes the key it made.
+51. **A local memory moved in** (UP1 phase 1, 2026-12-03; `src/move-in.ts`, the CLI's `export --move-up`).
+    **Behind a switch** (`AppOptions.moveIn`, `MOVE_IN=1`), off until the security review, a drill of the swap
+    under a real sidecar, and Mike's word.
+    - **Replace, never merge**: only into a store never opened, or holding nothing but starters
+      (`source = 'told'`); checked before the body is read, and again on the closed file inside the swap. A
+      pending delete, a suspended account, a reviewer's unplanted sample and a store waiting for a restore are
+      refused. One sentence each, ending "Nothing was changed."
+    - **The person's own store only**: from the web session's person, never the request, the file or its
+      contents. `POST /account/import`, the file as the raw body (`application/octet-stream`), the CSRF token in
+      `X-CSRF-Token`, the `Origin` present and ours. The account page alone adds `connect-src 'self'` to its
+      CSP, for the script that sends it.
+    - **Caps**, each the store's own limit (`quota_bytes`, else the server's): the declared length (refused
+      before a byte is read, connection closed), the bytes received, and what a gzip inflates to; and room on
+      the volume for three times it. One import at a time on the server.
+    - **Hostile until checked**: `counterparts import`'s checks (`quick_check`, the stamp, no newer schema, no
+      foreign trigger or view), the writer's version no newer than the server's; an encrypted export is refused
+      (the service would need its passphrase). Then in scratch: triggers and views dropped, `gate_session`
+      emptied, migrated by the server's core (its copy in scratch), measured again. No error text reaches the
+      page or the log: the log has the store's tag and a word of ours.
+    - **Never half-imported**: the store held shut (`Tenants.hold`: opens wait, nothing is refused), its handle
+      and worker closed; out of the sidecar and its database's old replica deleted (its key and its host
+      databases' replicas stay); the cache dropped and the restored marker written, then one rename on the
+      same volume. Marked opened, back in the sidecar, opened once so the index is rebuilt before the first
+      wake. Audited `store.imported` with counts. **Unverified until the drill**: Litestream starting a new
+      replica at a prefix it used before (R1 §2).
+    - **The operator's door** for a big one: `main.ts import <email> <file>`, the server stopped, the same code.
+    - Folders (`folder_projects`, each memory's place) are kept as they came; hosted's wakes don't use them yet.
 
 ## What it drops, for now
 

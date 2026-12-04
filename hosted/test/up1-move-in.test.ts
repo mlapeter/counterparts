@@ -1,0 +1,420 @@
+/**
+ * UP1 (2026-12-03): a local memory moved up to hosted, end to end.
+ *
+ * The real path: a local temp store written through the memory server, then
+ * `export --move-up`'s own function, then the account page's upload through
+ * `createApp` (signed in, its CSRF token), then a wake and a recall through
+ * `/mcp` that find the local memories. Twice: into a store never opened, and
+ * into one opened with only the starter memories (two branches of the swap).
+ *
+ * Refusals, each leaving the online store as it was: a store that holds lived
+ * memories; another person's token, no session, another origin; a file over
+ * the store's limit (declared, and a gzip that inflates past it); an encrypted
+ * export; a damaged file; a failure after staging (the hold released, the old
+ * store still answering). The door is a 404 with the switch off, and the CSP
+ * lets only the account page's script connect, to our own origin.
+ *
+ * Hermetic: a temp data root per test, removed after; in-memory mail; a stub
+ * spawner; the local store in the same temp root. No network, no live store.
+ */
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import { gzipSync } from "node:zlib";
+
+import { HOSTED_QUOTA_BYTES, moveUpExport } from "../../src/adapters/cli/move-up.js";
+import { exportStore } from "../../src/adapters/cli/export.js";
+import { openServer } from "../../src/adapters/mcp/index.js";
+import type { SpawnPlan } from "../../src/adapters/spawn.js";
+import { openDb } from "../../src/core/store/db.js";
+import { Store } from "../../src/core/store/index.js";
+import { STORE_QUOTA_BYTES } from "../src/limits.js";
+import { TENANT_DATABASES_BASE, keyObject, replicaPrefix } from "../src/backup.js";
+import { memoryObjectStore } from "../src/egress.js";
+import { EnvKeyWrapper } from "../src/keys.js";
+import { MOVE_IN_WORDS } from "../src/move-in.js";
+import { Accounts } from "../src/accounts.js";
+import { importCommand } from "../src/main.js";
+import { MOVE_IN_EXPIRED_WORDS } from "../src/pages.js";
+import { tenantDir } from "../src/tenants.js";
+import { RECOVERY, tempRoot, tool } from "./helpers.js";
+import { Browser, bearer, connect, csrfOf, rig } from "./oauth-rig.js";
+import type { Rig } from "./oauth-rig.js";
+
+let tmp: { root: string; remove: () => void };
+const closers: (() => unknown)[] = [];
+beforeEach(() => {
+  tmp = tempRoot("up1");
+});
+afterEach(async () => {
+  for (const c of closers.splice(0).reverse()) {
+    try {
+      await c();
+    } catch {
+      /* closed */
+    }
+  }
+  tmp.remove();
+});
+
+/** A local store (Claude Code's host) with two memories, one in a folder; then `export --move-up`'s file. */
+async function movedUpFile(label = "local"): Promise<{ file: string; heron: string; kiln: string }> {
+  const dir = join(tmp.root, label, "store");
+  const server = openServer({ dir, host: "claude-code", env: {}, lifecycle: { spawner: (_p: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null });
+  let heron = "";
+  let kiln = "";
+  try {
+    const a = await server.call("remember", { session: "s1", title: "Heron by the mill pond", text: "The heron nests by the mill pond every April." });
+    heron = String((a.structuredContent as Record<string, unknown>)["id"]);
+    const b = await server.call("remember", { session: "s1", title: "The kiln project", text: "The pottery kiln build uses firebrick from the old mill." });
+    kiln = String((b.structuredContent as Record<string, unknown>)["id"]);
+  } finally {
+    server.counterpart.close();
+  }
+  const db = openDb(join(dir, "counterparts.sqlite"));
+  try {
+    db.run("INSERT INTO folder_projects (folder, project_id, via, created_at) VALUES (?, ?, ?, ?)", "/work/kiln", "proj-kiln", "test", Date.now());
+    db.run("UPDATE memories SET origin_scope = ? WHERE id = ?", "/work/kiln", kiln);
+    db.run("INSERT INTO gate_session (session_id, kind, ref, turn, value, last_day) VALUES (?, ?, ?, ?, ?, ?)", "s1", "cues", "t1", 1, "heron mill pond", 0);
+  } finally {
+    db.close();
+  }
+  const store = Store.open({ dir, observer: true });
+  try {
+    const r = await moveUpExport(store, { file: join(tmp.root, label, "up", "mine"), version: "0.0.1" });
+    assert.equal(r.reason, "");
+    return { file: r.file, heron, kiln };
+  } finally {
+    store.close();
+  }
+}
+
+interface Person {
+  browser: Browser;
+  access: string;
+  personId: string;
+  storeId: string;
+}
+
+async function person(r: Rig, email: string): Promise<Person> {
+  const c = await connect(r, { email, invite: r.app.accounts.createInvite().code });
+  const personId = r.app.accounts.sessionPerson([...c.browser.jar].find(([k]) => k.startsWith("cp_session|"))?.[1].v ?? null)!;
+  return { browser: c.browser, access: c.access, personId, storeId: r.app.accounts.person(personId)!.storeId! };
+}
+
+async function tokenOf(p: Person): Promise<string> {
+  return csrfOf(await (await p.browser.go("/account")).text());
+}
+
+/** The page's request, as its script sends it. */
+async function upload(r: Rig, browser: Browser, token: string, bytes: Buffer, headers: Record<string, string> = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await browser.go("/account/import", {
+    method: "POST",
+    headers: { origin: r.origin, "content-type": "application/octet-stream", "x-csrf-token": token, ...headers },
+    body: new Uint8Array(bytes),
+  });
+  const text = await res.text();
+  let body: Record<string, unknown> = {};
+  try {
+    body = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    body = { raw: text };
+  }
+  return { status: res.status, body };
+}
+
+const dbOf = (r: Rig, storeId: string): string => join(tenantDir(r.app.tenants.root, storeId), "store", "counterparts.sqlite");
+const sha = (p: string): string => (existsSync(p) ? createHash("sha256").update(readFileSync(p)).digest("hex") : "absent");
+const scratchLeft = (r: Rig): string[] => {
+  const s = join(tmp.root, "data", "scratch");
+  return existsSync(s) ? readdirSync(s) : [];
+};
+
+async function recallText(r: Rig, access: string, question: string): Promise<string> {
+  const mcp = `${r.origin}/mcp`;
+  const woke = await tool(mcp, "wake", {}, bearer(access));
+  return JSON.stringify(await tool(mcp, "recall", { session: String(woke["session"]), question, mode: "facts" }, bearer(access)));
+}
+
+async function app(extra: Parameters<typeof rig>[1] = {}): Promise<Rig> {
+  const events: string[] = [];
+  const r = await rig(tmp.root, { moveIn: true, onEvent: (name, store) => events.push(`${name} ${store}`), ...extra });
+  closers.push(() => r.close());
+  return r;
+}
+
+describe("UP1: a local memory moved in", () => {
+  test("the real path, into a store never opened: export --move-up, the upload, then a wake and recall through /mcp find it; folders kept, recall state gone", async () => {
+    const { file, heron, kiln } = await movedUpFile();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    assert.equal(r.app.accounts.wasOpened(me.storeId), false, "never opened before the upload");
+    assert.equal(existsSync(dbOf(r, me.storeId)), false);
+
+    const page = await me.browser.go("/account");
+    const html = await page.text();
+    assert.match(html, /Bring your local memory/);
+    assert.match(html, /counterparts export --move-up/);
+    assert.match(String(page.headers.get("content-security-policy")), /connect-src 'self'/);
+
+    const res = await upload(r, me.browser, csrfOf(html), readFileSync(file));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body["ok"], true);
+    assert.equal(res.body["memories"], 2);
+    assert.match(String(res.body["words"]), /Your memory is online: 2 memories/);
+    assert.equal(r.app.accounts.wasOpened(me.storeId), true, "marked opened");
+    assert.deepEqual(scratchLeft(r), []);
+
+    const found = await recallText(r, me.access, "heron mill pond");
+    assert.ok(found.includes(heron), found);
+    const db = openDb(dbOf(r, me.storeId));
+    try {
+      assert.equal(db.get<{ s: string }>("SELECT origin_scope AS s FROM memories WHERE id = ?", kiln)?.s, "/work/kiln");
+      assert.equal(db.get<{ p: string }>("SELECT project_id AS p FROM folder_projects WHERE folder = '/work/kiln'")?.p, "proj-kiln");
+      assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM gate_session WHERE session_id = 's1'")?.n, 0);
+    } finally {
+      db.close();
+    }
+    const audit = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
+    try {
+      const row = audit.get<{ detail: string }>("SELECT detail FROM audit WHERE person_id = ? AND action = 'store.imported'", me.personId);
+      assert.match(String(row?.detail), /^2 memories, \d+ bytes$/);
+    } finally {
+      audit.close();
+    }
+  });
+
+  test("into a store opened with only its starters: the same bearer recalls the moved-in memory after the swap", async () => {
+    const { file, heron } = await movedUpFile();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    const before = await recallText(r, me.access, "heron mill pond");
+    assert.ok(!before.includes(heron));
+    assert.equal(r.app.accounts.wasOpened(me.storeId), true);
+
+    const res = await upload(r, me.browser, await tokenOf(me), readFileSync(file));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const after = await recallText(r, me.access, "heron mill pond");
+    assert.ok(after.includes(heron), after);
+    assert.equal(existsSync(join(tenantDir(r.app.tenants.root, me.storeId), "restored.marker")), false, "the index rebuilt at the first open");
+  });
+
+  test("a store holding lived memories is refused with one sentence, and is left exactly as it was", async () => {
+    const { file } = await movedUpFile();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    const mcp = `${r.origin}/mcp`;
+    const woke = await tool(mcp, "wake", {}, bearer(me.access));
+    await tool(mcp, "remember", { session: String(woke["session"]), title: "Lighthouse", text: "The lighthouse keeper is called Ada." }, bearer(me.access));
+    await r.app.tenants.close(me.storeId);
+    const hash = sha(dbOf(r, me.storeId));
+    const res = await upload(r, me.browser, await tokenOf(me), readFileSync(file));
+    assert.equal(res.status, 409);
+    assert.equal(res.body["words"], MOVE_IN_WORDS.notEmpty);
+    await r.app.tenants.close(me.storeId);
+    assert.equal(sha(dbOf(r, me.storeId)), hash);
+    assert.match(await recallText(r, me.access, "lighthouse keeper"), /Ada/);
+  });
+
+  test("the wrong account: another person's token, no session, another origin, or a form post are refused; a person's own upload lands only in their own store", async () => {
+    const { file, heron } = await movedUpFile();
+    const r = await app();
+    const a = await person(r, "a@example.com");
+    const b = await person(r, "b@example.com");
+    // A is opened, with starters; its file is what must not change.
+    await recallText(r, a.access, "anything");
+    await r.app.tenants.close(a.storeId);
+    const aHash = sha(dbOf(r, a.storeId));
+    const aToken = await tokenOf(a);
+    const bytes = readFileSync(file);
+
+    // B's session with A's token: the token is bound to A's browser.
+    let res = await upload(r, b.browser, aToken, bytes);
+    assert.equal(res.status, 403);
+    assert.equal(res.body["words"], MOVE_IN_EXPIRED_WORDS);
+    // No session at all, A's token.
+    res = await upload(r, new Browser(r.origin), aToken, bytes);
+    assert.equal(res.status, 403);
+    // A's own browser and token, but from another origin, or with no origin, or as a form.
+    res = await upload(r, a.browser, aToken, bytes, { origin: "https://evil.example" });
+    assert.equal(res.status, 403);
+    res = await upload(r, a.browser, aToken, bytes, { "content-type": "application/x-www-form-urlencoded" });
+    assert.equal(res.status, 403);
+    assert.equal(sha(dbOf(r, a.storeId)), aHash, "A untouched by every refusal");
+
+    // B's own upload goes into B's store, never A's.
+    res = await upload(r, b.browser, await tokenOf(b), bytes);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    await r.app.tenants.close(a.storeId);
+    assert.equal(sha(dbOf(r, a.storeId)), aHash, "A untouched by B's move");
+    assert.ok((await recallText(r, b.access, "heron mill pond")).includes(heron));
+    assert.ok(!(await recallText(r, a.access, "heron mill pond")).includes(heron));
+  });
+
+  test("oversize: a declared length over the store's limit is refused before the body, a gzip that inflates past it after; nothing changes, no scratch left", async () => {
+    const { file } = await movedUpFile();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    const token = await tokenOf(me);
+    const bytes = readFileSync(file);
+
+    r.app.accounts.setQuota(me.storeId, bytes.length - 1);
+    let res = await upload(r, me.browser, token, bytes);
+    assert.equal(res.status, 413);
+    assert.match(String(res.body["words"]), /bigger than your online memory's limit/);
+
+    // A bomb: 8 MB of zeros gzip to a few KB; the limit is 1 MB.
+    r.app.accounts.setQuota(me.storeId, 1024 * 1024);
+    const bomb = gzipSync(Buffer.alloc(8 * 1024 * 1024));
+    assert.ok(bomb.length < 64 * 1024);
+    res = await upload(r, me.browser, token, bomb);
+    assert.equal(res.status, 413);
+    assert.equal(existsSync(dbOf(r, me.storeId)), false);
+    assert.equal(r.app.accounts.wasOpened(me.storeId), false);
+    assert.deepEqual(scratchLeft(r), []);
+
+    // And the limit the CLI checks against is the server's.
+    assert.equal(HOSTED_QUOTA_BYTES, STORE_QUOTA_BYTES);
+  });
+
+  test("an encrypted export, a damaged file and a file that isn't a memory are refused; nothing changes", async () => {
+    const { file } = await movedUpFile();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    const token = await tokenOf(me);
+
+    // An encrypted export of a real store, known by its first bytes.
+    const enc = join(tmp.root, "enc");
+    const local = Store.open({ dir: join(tmp.root, "local", "store"), observer: true });
+    try {
+      assert.equal(exportStore(local, { target: enc, passphrase: "correct horse battery" }).ok, true);
+    } finally {
+      local.close();
+    }
+    let res = await upload(r, me.browser, token, readFileSync(join(enc, "counterparts-export.cpx")));
+    assert.equal(res.status, 422);
+    assert.equal(res.body["words"], MOVE_IN_WORDS.encrypted);
+
+    const whole = readFileSync(file);
+    res = await upload(r, me.browser, token, whole.subarray(0, Math.floor(whole.length / 2)));
+    assert.equal(res.status, 422);
+    assert.equal(res.body["words"], MOVE_IN_WORDS.damaged);
+
+    res = await upload(r, me.browser, token, Buffer.from("hello, not a database\n"));
+    assert.equal(res.status, 422);
+    assert.equal(res.body["words"], MOVE_IN_WORDS.notMemory);
+
+    assert.equal(existsSync(dbOf(r, me.storeId)), false);
+    assert.deepEqual(scratchLeft(r), []);
+  });
+
+  test("a failure after staging leaves the old store as it was, answering, and the hold released", async () => {
+    const { file, heron } = await movedUpFile();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    await recallText(r, me.access, "anything");
+    const tenants = r.app.tenants as unknown as { close: (id: string) => Promise<void> };
+    const real = tenants.close.bind(tenants);
+    await real(me.storeId);
+    const hash = sha(dbOf(r, me.storeId));
+    tenants.close = async () => {
+      throw new Error("boom");
+    };
+    const res = await upload(r, me.browser, await tokenOf(me), readFileSync(file));
+    tenants.close = real;
+    assert.equal(res.status, 500);
+    assert.equal(res.body["words"], MOVE_IN_WORDS.failed);
+    assert.equal(r.app.tenants.isHeld(me.storeId), false);
+    await real(me.storeId);
+    assert.equal(sha(dbOf(r, me.storeId)), hash);
+    assert.ok(!(await recallText(r, me.access, "heron mill pond")).includes(heron));
+    assert.deepEqual(scratchLeft(r), []);
+  });
+
+  test("with backups on: the store is out of the sidecar's configuration during the swap and back after; its old replica goes, its key object and its host databases' replicas stay", async () => {
+    const { file, heron } = await movedUpFile();
+    const objects = memoryObjectStore();
+    const configs: string[] = [];
+    let configPath = "";
+    const r = await app({
+      backup: {
+        wrapper: new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1"),
+        sealer: RECOVERY.sealer,
+        objects,
+        bucket: "bkt",
+        endpoint: "https://acct.r2.cloudflarestorage.com",
+        sidecar: { reload: () => void configs.push(readFileSync(configPath, "utf8")), stop: async () => undefined },
+      },
+    });
+    configPath = r.app.backups!.configPath;
+    const me = await person(r, "owner@example.com");
+    await recallText(r, me.access, "anything");
+    const prefix = replicaPrefix(me.storeId);
+    await objects.put(`${prefix}0000/old.ltx`, "old starter-only replica");
+    await objects.put(`${prefix}${TENANT_DATABASES_BASE}/journal.sqlite/0000.ltx`, "a host database's replica");
+    assert.ok(objects.objects.has(keyObject(me.storeId)));
+    const storeLine = `tenants/${me.storeId}/store/counterparts.sqlite`;
+    configs.length = 0;
+
+    const res = await upload(r, me.browser, await tokenOf(me), readFileSync(file));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok(configs.length >= 2, `reloads: ${String(configs.length)}`);
+    assert.ok(!configs[0]!.includes(storeLine), "paused: out of the configuration");
+    assert.ok(configs.at(-1)!.includes(storeLine), "resumed: back in");
+    assert.equal(objects.objects.has(`${prefix}0000/old.ltx`), false);
+    assert.equal(objects.objects.has(`${prefix}${TENANT_DATABASES_BASE}/journal.sqlite/0000.ltx`), true);
+    assert.ok(objects.objects.has(keyObject(me.storeId)));
+    assert.ok((await recallText(r, me.access, "heron mill pond")).includes(heron));
+  });
+
+  test("the operator's import, the server stopped: the same checks and swap; refused over the store's limit, then taken once `quota` allows it, then refused as not empty", async () => {
+    const { file, heron } = await movedUpFile();
+    const r = await rig(tmp.root);
+    const me = await person(r, "big@example.com");
+    await r.close();
+    const dataRoot = join(tmp.root, "data");
+
+    const accounts = new Accounts({ path: join(dataRoot, "control", "accounts.sqlite") });
+    accounts.setQuota(me.storeId, 1000);
+    accounts.close();
+    let out = await importCommand(dataRoot, null, ["big@example.com", file], null);
+    assert.equal(out.ok, false);
+    assert.match(out.text, /bigger than your online memory's limit/);
+    assert.equal(existsSync(dbOf(r, me.storeId)), false);
+
+    const again = new Accounts({ path: join(dataRoot, "control", "accounts.sqlite") });
+    again.setQuota(me.storeId, null);
+    again.close();
+    out = await importCommand(dataRoot, null, ["big@example.com", file], null);
+    assert.equal(out.ok, true, out.text);
+    assert.match(out.text, /^imported: 2 memories \(store [0-9a-f]{16}\)/);
+    assert.ok(!out.text.includes(me.storeId), "a tag, never the id");
+    const store = Store.open({ dir: join(tenantDir(join(dataRoot, "tenants"), me.storeId), "store"), observer: true });
+    try {
+      assert.ok(store.list().includes(heron));
+    } finally {
+      store.close();
+    }
+    assert.equal(existsSync(join(tenantDir(join(dataRoot, "tenants"), me.storeId), "restored.marker")), false, "opened once: the index rebuilt offline");
+
+    out = await importCommand(dataRoot, null, ["big@example.com", file], null);
+    assert.equal(out.ok, false);
+    assert.equal(out.text, `refused: ${MOVE_IN_WORDS.notEmpty}`);
+    out = await importCommand(dataRoot, null, ["nobody@example.com", file], null);
+    assert.equal(out.text, "refused: no account has that email.");
+  });
+
+  test("with the switch off there is no section and no door", async () => {
+    const r = await rig(tmp.root);
+    closers.push(() => r.close());
+    const me = await person(r, "owner@example.com");
+    const page = await me.browser.go("/account");
+    const html = await page.text();
+    assert.doesNotMatch(html, /Bring your local memory/);
+    assert.doesNotMatch(String(page.headers.get("content-security-policy")), /connect-src/);
+    const res = await upload(r, me.browser, csrfOf(html), Buffer.from("x"));
+    assert.equal(res.status, 404);
+  });
+});

@@ -15,6 +15,8 @@
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts funnel [--include-ours]   (how far each sign-up got, per week, and which AI; counts only, reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts restore <storeId|control|--all> [--force]   (server stopped)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts start-over <storeId>   (a store that never reached the bucket)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts import <email> <file>   (UP1: a `counterparts export --move-up` file on the volume
+ *                                         into that account's EMPTY store; server stopped; `quota` first for a big one)
  *
  * Write-only backups (WB1; keys.ts, keyops.ts; docs/hosted/RUNBOOK.md, Write-only backups):
  *
@@ -61,13 +63,14 @@
  *   HOSTED_ERROR_ALERT_PER_HOUR  optional (ERR1): one error kind this many times within an hour emails
  *                      HOSTED_ALERT_EMAIL at once (default 20; 0: off). The daily error digest goes regardless
  *                      (these four: a malformed value turns its feature off with a warning; the start goes on)
+ *   MOVE_IN            "1": the account page's "Bring your local memory" (UP1, move-in.ts). Unset: no section, no door
  *   NEW_BUCKET         <R2_ENDPOINT's host>/<R2_BUCKET>: this volume has lived (a person or a store) and the
  *                      bucket has no control key ON PURPOSE (a move to a new bucket, or turning backups on after
  *                      BACKUPS=off). Without it such a start is refused (R7). One deploy, then unset
  *
  * No secret is ever printed. `invite` prints the new code once, to stdout.
  */
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,6 +92,9 @@ import { funnelCommand } from "./funnel.js";
 import { signupsCommand } from "./signups.js";
 import { STORE_ID, Tenants, storeTag } from "./tenants.js";
 import type { SharedEmbedder } from "./tenants.js";
+import { MoveIn } from "./move-in.js";
+import type { MoveInResult } from "./move-in.js";
+import { STORE_QUOTA_BYTES } from "./limits.js";
 import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recoverySealerFromEnv, volumeWrapperFromEnv } from "./keys.js";
 import { SERVING_EVERY_MS, SERVING_MARK, migrateKeys, recoverKeys } from "./keyops.js";
 import { memoryMailer, r2ObjectStore, resendMailer } from "./egress.js";
@@ -324,6 +330,47 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
   } finally {
     await tenants.closeAll();
     keys.close();
+    accounts.close();
+  }
+}
+
+/**
+ * `main.ts import <email> <file>` (UP1): a `counterparts export --move-up` file, already on the volume, moved
+ * into that account's EMPTY store by the operator: for a memory too big to upload through the account page
+ * comfortably (raise its limit first with `quota`). RUN WITH THE SERVER STOPPED (`hold`), as `restore` is:
+ * the swap's hold lives in one process, and a running server would still have the store open. The same code as
+ * the page (`move-in.ts`): the same caps (the store's own limit), checks, staging and swap; with backups on, the
+ * store's old replica goes and the configuration is rewritten, and the next `serve` replicates the new file.
+ * Says a store's tag, never its id or the address; never the file's contents.
+ */
+export async function importCommand(dataRoot: string, backup: AppBackupOptions | null, args: string[], embedder: SharedEmbedder): Promise<{ text: string; ok: boolean }> {
+  const email = normalizeEmail(args[0]);
+  const file = args[1];
+  if (email === null || file === undefined || args.length !== 2) return { text: "refused: import takes an account's email and the path of a counterparts export --move-up file on this volume.", ok: false };
+  if (!existsSync(file) || !statSync(file).isFile()) return { text: "refused: there is no file at that path.", ok: false };
+  const accountsPath = join(dataRoot, "control", "accounts.sqlite");
+  if (!existsSync(accountsPath)) return { text: "refused: no accounts database here.", ok: false };
+  const accounts = new Accounts({ path: accountsPath });
+  const keys = backup === null ? null : new KeyStore({ path: join(dataRoot, "keys", "keys.sqlite"), wrapper: backup.wrapper });
+  const tenants = new Tenants({ root: join(dataRoot, "tenants"), embedder, spawner: () => ({ pid: 0 }), locked: (id) => accounts.storeLocked(id), openedBefore: (id) => accounts.wasOpened(id) });
+  try {
+    const personId = accounts.personByIdentity("email", email);
+    if (personId === null) return { text: "refused: no account has that email.", ok: false };
+    const backups =
+      backup === null || keys === null
+        ? null
+        : new Backups({ dataRoot, keys, objects: backup.objects, sealer: backup.sealer, bucket: backup.bucket, endpoint: backup.endpoint, sidecar: null, tenantDatabases: backup.tenantDatabases ?? [], serverDatabases: backup.serverDatabases ?? [], liveStores: () => accounts.liveStoreIds(), openedBefore: (id) => accounts.wasOpened(id), locked: (id) => accounts.storeLocked(id) });
+    const moveIn = new MoveIn({ dataRoot, accounts, tenants, backups, defaultQuota: STORE_QUOTA_BYTES });
+    const size = statSync(file).size;
+    const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories` : `refused: ${r.words}`);
+    const pre = await moveIn.precheck(personId, size);
+    if (pre !== null) return { text: said(pre), ok: false };
+    const r = await moveIn.take(personId, createReadStream(file) as AsyncIterable<Buffer>, size);
+    const storeId = accounts.person(personId)?.storeId;
+    return { text: `${said(r)}${r.ok && storeId !== null && storeId !== undefined ? ` (store ${storeTag(storeId)}); start the server to replicate it` : ""}`, ok: r.ok };
+  } finally {
+    await tenants.closeAll();
+    keys?.close();
     accounts.close();
   }
 }
@@ -946,7 +993,7 @@ async function main(): Promise<void> {
     process.stdout.write(`${out.text}\n`);
     return;
   }
-  if (command === "invite" || command === "spots" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota" || command === "unsubscribe") {
+  if (command === "invite" || command === "spots" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota" || command === "unsubscribe" || command === "import") {
     // None may make a control database on a volume that isn't the bucket's
     // (prepareVolume); `invite` needs the backups named or BACKUPS=off said
     // (the #653 review, L6), so it can never skip that check by accident.
@@ -970,6 +1017,13 @@ async function main(): Promise<void> {
         return;
       }
       if (prepared.note !== undefined) process.stderr.write(`[hosted] ${prepared.note}\n`);
+    }
+    if (command === "import") {
+      // UP1: a big local memory moved in by the operator, the server stopped (`hold`), as `restore` runs.
+      const out = await importCommand(read.dataRoot, configured, rest, openEmbedder(withEmbedderDefault({})));
+      process.stdout.write(`${out.text}\n`);
+      if (!out.ok) process.exitCode = 1;
+      return;
     }
     if (command === "start-over") {
       if (configured === null) {
@@ -1128,7 +1182,7 @@ async function main(): Promise<void> {
     return;
   }
   if (command !== "serve" && command !== "migrate-keys" && command !== "recover-keys" && command !== "restore") {
-    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, restore, start-over, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
+    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, restore, start-over, import, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
     process.exitCode = 1;
     return;
   }
@@ -1309,6 +1363,8 @@ async function main(): Promise<void> {
     ...(ops.alerts === undefined ? {} : { alerts: ops.alerts }),
     // ERR1: named in the error emails.
     version: serverVersion(env),
+    // UP1: "Bring your local memory" on the account page, only when MOVE_IN=1 (Mike's word, after the security review and a drill).
+    ...(env["MOVE_IN"] === "1" ? { moveIn: true } : {}),
     // PLG1 (2026-12-03): the hooks keys and the hooks door, a test for the Claude plugin. Off unless set to 1.
     ...(env["HOSTED_HOOKS_DOOR"] === "1" ? { hooksDoor: true } : {}),
     // Uploads not landing in R2 while the sidecar runs (G3): every look while stale, and once when they land again.
