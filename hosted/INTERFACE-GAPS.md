@@ -313,11 +313,18 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   (ROADMAP 12-03). So when either may be waiting (`hookWake`'s `later`: `wakeSharePending`,
   `Lifecycle#writeUpPointerMayBeDue`, reads that write nothing and err toward yes), the hook's lead line leaves
   out "don't call the wake tool" (`HOOK_WAKE_LEAD_OPEN`): telling the model to skip `wake` then would strand
-  them. The cost: a model that does call `wake` starts a second session, and before the hook's ack its wake can
-  show the night line again. If the hook wake becomes the only wake a chat gets, split each into a read and a
+  them. Since PLG1-F it says to call `wake` once for them, at the start of the next reply (after the Stop
+  hook's ack), keeping the hook's session. The cost: that call still mints a second session nobody uses, since
+  `wake` can't join one. Not measured live yet. If the hook wake becomes the only wake a chat gets, split each into a read and a
   claim and hold the claim for the ack.
 - **No priority in the store's queue** for the hook over a tool call (design §2.5): the deadline drop is the
   answer for now; measure head-of-line waits once the spike gives a real round trip.
+- **No re-wake after a long idle** (phase 2, an idea): the resume SessionStart the spike saw after ~18 minutes
+  carries `prompt_cache_likely_expired` and `seconds_since_last_response`; a plugin could ask for a fresh wake
+  there. It lands a turn late on web, as every SessionStart does.
+- **A body that stalls with its socket open** holds its in-flight place until the server's `requestTimeout`
+  (300 s on Node; bun may not apply it). Only the key's own person waits meanwhile; add a read deadline if it
+  shows.
 - **The ack's held marks are in memory**, so a deploy forgets them (fails safe: shown again). Persist them only if
   real use shows a deploy-time gap matters.
 

@@ -8,8 +8,8 @@
  * answers 200 with HTML. No network beyond 127.0.0.1.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -190,6 +190,187 @@ describe("PLG1: the cloud plugin's hook", () => {
   });
 });
 
+/** What a stand-in door saw of one request: everything that left the sandbox. */
+interface Seen {
+  method: string;
+  url: string;
+  headers: string;
+  body: string;
+}
+
+/**
+ * A stand-in door that records every request whole and answers as the door does: a wake (version header, an id,
+ * the hook's output) or an ack. `wakeText` sets the wake's words (to size an answer); `status` refuses all.
+ */
+async function standIn(opts: { wakeText?: string; status?: number } = {}): Promise<{ base: string; seen: Seen[]; id: string }> {
+  const seen: Seen[] = [];
+  const id = "0123456789abcdef0123456789abcdef";
+  const server = createServer((req, res) => {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (c: string) => (body += c));
+    req.on("end", () => {
+      seen.push({ method: req.method ?? "", url: req.url ?? "", headers: JSON.stringify(req.rawHeaders), body });
+      if (opts.status !== undefined) {
+        res.writeHead(opts.status, { "Counterparts-Hooks-Version": "1", "Counterparts-Hooks-Error": "failed" });
+        res.end("no\n");
+        return;
+      }
+      if (req.url === "/hooks/wake") {
+        res.writeHead(200, { "Content-Type": "application/json", "Counterparts-Hooks-Version": "1", "Counterparts-Wake-Id": id });
+        res.end(`${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: opts.wakeText ?? "Counterparts session STANDIN: the wake." } })}\n`);
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json", "Counterparts-Hooks-Version": "1" });
+      res.end('{"v":1,"committed":true}\n');
+    });
+  });
+  const l = await listen(server);
+  closers.push(l.close);
+  return { base: l.base, seen, id };
+}
+
+/** Markers no request may carry: quotes, a backslash and shell syntax, so an escape slip would show too. */
+const PROMPT_MARK = `ZQPROMPT-7731 "quoted" \\ $(touch PWNED-P) \`touch PWNED-Q\` it's`;
+const REPLY_MARK = `ZQREPLY-4410 "said" \\ $(touch PWNED-R)`;
+const TRANSCRIPT_MARK = "ZQTRANSCRIPT-9902";
+
+describe("PLG1-F: what the plugin sends, and what it prints", () => {
+  test("never the prompt, the last reply or the transcript: each request's address, headers and body are the fixed ones", async () => {
+    const door = await standIn();
+    const key = `cph_${"k".repeat(43)}`;
+    // Every other field the hook is given is a marker too: the transcript's path, the folder, the prompt's id.
+    mkdirSync(join(tmp.root, "ZQPATHDIR"), { recursive: true });
+    const transcript = join(tmp.root, "ZQPATHDIR", "transcript.jsonl");
+    writeFileSync(transcript, `${JSON.stringify({ role: "user", text: TRANSCRIPT_MARK })}\n`);
+    const common = { transcript_path: transcript, cwd: join(tmp.root, "ZQCWD-3318"), permission_mode: "default", prompt_id: "ZQPROMPTID-5521" };
+    const env = remote(door.base, key);
+    // A wake, acknowledged by Stop (which carries the last reply).
+    const first = await hook("prompt", { ...prompt("priv-1", PROMPT_MARK), ...common }, env);
+    assert.match(contextOf(first.out), /STANDIN/);
+    await hook("stop", { ...stop("priv-1"), ...common, last_assistant_message: REPLY_MARK, stop_hook_active: false }, env);
+    await hook("prompt", { ...prompt("priv-1", `${PROMPT_MARK} again`), ...common }, env);
+    // A wake Stop didn't acknowledge: the next prompt does.
+    await hook("prompt", { ...prompt("priv-2", PROMPT_MARK), ...common }, env);
+    await hook("prompt", { ...prompt("priv-2", `${PROMPT_MARK} second`), ...common }, env);
+    await hook("stop", { ...stop("priv-2"), ...common, last_assistant_message: REPLY_MARK }, env);
+    const wake = '{"v":1,"event":"UserPromptSubmit","budgetMs":2500}';
+    const ack = `{"v":1,"wake":"${door.id}"}`;
+    assert.deepEqual(
+      door.seen.map((s) => [s.method, s.url, s.body]),
+      [
+        ["POST", "/hooks/wake", wake],
+        ["POST", "/hooks/wake/ack", ack],
+        ["POST", "/hooks/wake", wake],
+        ["POST", "/hooks/wake/ack", ack],
+      ],
+    );
+    // And when hosted refuses: the fallback asks nothing more of it.
+    const down = await standIn({ status: 503 });
+    const fell = await hook("prompt", { ...prompt("priv-3", PROMPT_MARK), ...common }, remote(down.base, key));
+    assert.ok(contextOf(fell.out).includes(FALLBACK));
+    await hook("stop", { ...stop("priv-3"), ...common, last_assistant_message: REPLY_MARK }, remote(down.base, key));
+    assert.deepEqual(down.seen.map((s) => [s.url, s.body]), [["/hooks/wake", wake]]);
+    for (const s of [...door.seen, ...down.seen]) {
+      for (const mark of ["ZQPROMPT", "ZQREPLY", "ZQTRANSCRIPT", "ZQPATHDIR", "ZQCWD", "ZQPROMPTID", "PWNED", "quoted", "priv-", tmp.root]) {
+        assert.ok(!s.url.includes(mark) && !s.headers.includes(mark) && !s.body.includes(mark), `${mark} left in ${s.url}`);
+      }
+      assert.match(s.headers, new RegExp(`"Bearer ${key}"`));
+    }
+    // Nothing ran from the prompt's text either.
+    const home = join(tmp.root, "home");
+    for (const f of ["PWNED-P", "PWNED-Q", "PWNED-R"]) assert.equal(existsSync(join(home, f)) || existsSync(f), false, f);
+  });
+
+  test("the plugin's own cap: an answer over 9,500 bytes isn't printed (the fallback line instead) and isn't acknowledged", async () => {
+    const key = `cph_${"k".repeat(43)}`;
+    const over = await standIn({ wakeText: "x".repeat(9_600) });
+    const big = await hook("prompt", prompt("cap-1", "What's on today?"), remote(over.base, key));
+    assert.ok(Buffer.byteLength(big.out, "utf8") < 1_000);
+    assert.ok(contextOf(big.out).includes(FALLBACK));
+    await hook("stop", stop("cap-1"), remote(over.base, key));
+    assert.deepEqual(over.seen.map((s) => s.url), ["/hooks/wake"], "nothing acknowledged");
+    // At the door's own cap, printed whole.
+    const under = await standIn({ wakeText: "y".repeat(8_900) });
+    const fits = await hook("prompt", prompt("cap-2", "What's on today?"), remote(under.base, key));
+    assert.equal(contextOf(fits.out), "y".repeat(8_900));
+  });
+
+  test("a body cut short is no wake: a timeout mid-body (curl exits 28 with a 200), or one ending early, prints the fallback, writes no `woke` and acknowledges nothing", async () => {
+    const key = `cph_${"k".repeat(43)}`;
+    const whole = `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `Counterparts session STANDIN: ${"z".repeat(400)}` } })}\n`;
+    const seen: string[] = [];
+    const sockets = new Set<import("node:net").Socket>();
+    // "stall": headers and part of the body, then nothing, the socket left open (curl's -m 4 ends it).
+    // "short": headers promising the whole body, part of it, then the connection closed.
+    let mode: "stall" | "short" = "stall";
+    const server = createServer((req, res) => {
+      seen.push(req.url ?? "");
+      req.resume();
+      if (req.url !== "/hooks/wake") {
+        res.writeHead(200, { "Content-Type": "application/json", "Counterparts-Hooks-Version": "1" });
+        res.end('{"v":1,"committed":true}\n');
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(whole)), "Counterparts-Hooks-Version": "1", "Counterparts-Wake-Id": "0123456789abcdef0123456789abcdef" });
+      res.write(whole.slice(0, 200));
+      if (mode === "short") setTimeout(() => res.socket?.destroy(), 100);
+    });
+    server.on("connection", (s) => {
+      sockets.add(s);
+      s.on("close", () => sockets.delete(s));
+    });
+    const l = await listen(server);
+    closers.push(async () => {
+      for (const s of sockets) s.destroy();
+      await l.close();
+    });
+    const home = join(tmp.root, "home");
+    const stateDir = join(home, `counterparts-cloud-${String(process.getuid?.() ?? "x")}`);
+    for (const m of ["stall", "short"] as const) {
+      mode = m;
+      const sid = `cut-${m}`;
+      const out = await hook("prompt", prompt(sid, "What's on today?"), remote(l.base, key));
+      assert.ok(contextOf(out.out).includes(FALLBACK), `${m}: the fallback line, as valid JSON`);
+      assert.ok(!out.out.includes("STANDIN"), m);
+      assert.notEqual(readFileSync(join(stateDir, `${sid}.state`), "utf8").trim(), "woke", m);
+      assert.equal(existsSync(join(stateDir, `${sid}.ack`)), false, m);
+      await hook("stop", stop(sid), remote(l.base, key));
+    }
+    assert.deepEqual(seen, ["/hooks/wake", "/hooks/wake"], "nothing acknowledged");
+  });
+
+  test("the wake is the first prompt's, never SessionStart's: the plugin's hooks are UserPromptSubmit and Stop", () => {
+    const hooks = JSON.parse(readFileSync(join(CLOUD_PLUGIN_DIR, "hooks", "hooks.json"), "utf8")) as { hooks: Record<string, unknown> };
+    assert.deepEqual(Object.keys(hooks.hooks).sort(), ["Stop", "UserPromptSubmit"]);
+    const script = readFileSync(SCRIPT, "utf8");
+    assert.ok(!/"event":"SessionStart"/.test(script));
+  });
+
+  test("its state dir's owner is read from `ls -ldn`, so a shell whose test has no -O still checks it", async () => {
+    const script = readFileSync(SCRIPT, "utf8");
+    assert.match(script, /ls -ldn "\$STATE_DIR"/);
+    // `-O` alone, failing with 2 in a shell without it, never reads as owned.
+    assert.match(script, /\[ "\$\?" = 1 \] && exit 0/);
+    // And under dash and bash both, the hook still works through its own directory.
+    const door = await standIn();
+    for (const shell of ["dash", "bash"]) {
+      if (spawnSync("sh", ["-c", `command -v ${shell}`]).status !== 0) continue;
+      const out = await new Promise<string>((done, fail) => {
+        const home = join(tmp.root, `home-${shell}`);
+        mkdirSync(home, { recursive: true });
+        const child = spawn(shell, [SCRIPT, "prompt"], { env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home, TMPDIR: home, CLAUDE_PLUGIN_ROOT: CLOUD_PLUGIN_DIR, ...remote(door.base, `cph_${"k".repeat(43)}`) } });
+        let s = "";
+        child.stdout.on("data", (b: Buffer) => (s += b.toString("utf8")));
+        child.on("error", fail);
+        child.on("close", () => done(s));
+        feed(child.stdin, JSON.stringify(prompt(`own-${shell}`, "What's on today?")), fail);
+      });
+      assert.match(contextOf(out), /STANDIN/, shell);
+    }
+  });
+});
+
 /** A zip's entries by name (stored or DEFLATE), CRCs checked (as `own1-readable-download.test.ts`). */
 function unzip(buf: Buffer): Map<string, string> {
   let end = buf.length - 22;
@@ -236,6 +417,22 @@ describe("PLG1: the plugin download (its own switch, off)", () => {
     assert.notEqual(res.status, 200);
     assert.notEqual(res.headers.get("content-type"), "application/zip");
     assert.equal(r.app.accounts.hooksKeys.list(p.personId).length, before, "the key made for it was revoked");
+  });
+
+  test("a zip that can't be made and a revoke that fails too: the zip's error is the one that answers, the revoke's is told apart", async () => {
+    const errors: unknown[] = [];
+    const { r, p } = await setUp({ hooksPluginDownload: true, onError: (_where, _store, err) => errors.push(err) });
+    r.app.accounts.hooksKeys.revoke = () => {
+      throw new Error("ZQREVOKE the revoke broke");
+    };
+    writeFileSync(join(tmp.root, "data", "scratch"), "in the way");
+    const page = await (await p.browser.go("/account")).text();
+    const res = await p.browser.form("/account/hooks-plugin", { csrf: csrfOf(page) });
+    assert.notEqual(res.status, 200);
+    const said = errors.map((e) => (e instanceof Error ? e.message : String(e)));
+    assert.ok(said.some((m) => m.includes("ZQREVOKE")), "the revoke's failure is told");
+    assert.ok(said.some((m) => !m.includes("ZQREVOKE")), `the zip's own error is told too: ${JSON.stringify(said)}`);
+    assert.ok(!(said.at(-1) ?? "").includes("ZQREVOKE"), "and it is the one that answered");
   });
 
   test("on: the zip holds the plugin, a new key and this server's address; the key works on the door", async () => {

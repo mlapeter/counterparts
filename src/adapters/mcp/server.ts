@@ -193,7 +193,8 @@ import type { DreamReadable, QuestionNightWhy } from "./nights.js";
 import { noteDreamRecalled } from "../../core/dream/recalled.js";
 import { cosine } from "../../core/physics/index.js";
 import type { DreamTouch } from "../../core/dream/recalled.js";
-import { claudeAiWakeText, sameYouLine } from "./chat-wake.js";
+import { claudeAiWakeText, cutToFit, fitClaudeAiWake, hookBytes, sameYouLine } from "./chat-wake.js";
+import type { ClaudeAiWakeParts, HookWakeFit } from "./chat-wake.js";
 
 /** Why a dream rode beside a question's answer, as the result says it. */
 const QUESTION_NIGHT_WHY: Readonly<Record<QuestionNightWhy, string>> = {
@@ -3959,14 +3960,19 @@ export class McpServer {
    *
    * Through the same gates as `call`: the schema gate first, a stand-down, the size ceiling. Only a chat host
    * has a wake; any other gets `wake`'s refusal and nothing to commit.
+   *
+   * `fitBytes` (PLG1-F, the spike: a hook's output past ~10,000 characters reaches the model as a 2 KB
+   * preview): the wake's text is fitted to that many bytes as a hook prints it (`chat-wake.ts#fitClaudeAiWake`,
+   * which says what goes first). A part it leaves out isn't marked: "Still open" left out holds no raises, and
+   * a wake that had to be cut on a line holds no mark at all.
    */
-  hookWake(): { readonly result: ToolResult; readonly commit: () => void; readonly later: { readonly share: boolean; readonly pointer: boolean } } {
+  hookWake(opts: { readonly fitBytes?: number } = {}): { readonly result: ToolResult; readonly commit: () => void; readonly later: { readonly share: boolean; readonly pointer: boolean } } {
     const none = (): void => undefined;
     const nothing = { share: false, pointer: false };
     const stale = this.schemaGate("wake");
     if (stale !== null) return { result: stale, commit: none, later: nothing };
     if (!this.desktop) return { result: this.refuse("wake", "unknown-tool", { tool: "wake" }), commit: none, later: nothing };
-    const { result, commits, later } = this.composeChatWake({}, true);
+    const { result, commits, later } = this.composeChatWake({}, true, opts.fitBytes);
     let done = false;
     const commit = (): void => {
       if (done) return;
@@ -3986,11 +3992,13 @@ export class McpServer {
   /**
    * `wakeTool`'s body, and `hookWake`'s with `defer` (see there): the result, the marks held back, and (deferred
    * only) whether a later `wake` would carry what this one left out: a share (`wakeSharePending`) or the
-   * write-up pointer (`Lifecycle#writeUpPointerMayBeDue`). Both are reads that write nothing.
+   * write-up pointer (`Lifecycle#writeUpPointerMayBeDue`). Both are reads that write nothing. `fitBytes`
+   * (deferred only, `hookWake`): the text fitted to it, and the marks of what it left out dropped.
    */
   private composeChatWake(
     args: Record<string, unknown>,
     defer: boolean,
+    fitBytes?: number,
   ): { result: ToolResult; commits: (() => void)[]; later: { share: boolean; pointer: boolean } } {
     const commits: (() => void)[] = [];
     if (this.observer) return { result: this.standDown("wake"), commits, later: { share: false, pointer: false } };
@@ -4024,7 +4032,8 @@ export class McpServer {
     // its wake says nothing of one, nor of another open session (journal finding 18).
     const composeInput = { ...input, ...(this.nights === "host" ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
     const woke = lc.composeWake(composeInput, this.lifecycleOpts.config?.injectionBudgetBytes, () => [lc.onboardingMarker(input)]);
-    if (defer) commits.push(() => lc.noteStillOpenShownFor(input, woke));
+    const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);
+    if (defer) commits.push(stillOpenShown);
     // A wake tool call can be a routine's or a hosted run's with nobody there: an
     // unsaid folder's reminder crosses (SO1 step 3) only when the host says a person
     // is (`CLAUDE_CODE_SESSION_ATTENDED`, what the session start's `interactive` reads).
@@ -4064,20 +4073,28 @@ export class McpServer {
     // here trims the wake (the briefing is composed to its budget beforehand,
     // and the write-up pointer gives way when there is no room), but a host
     // that cuts a long tool result cuts from the end — so it rides first.
-    const body = claudeAi
+    const parts: ClaudeAiWakeParts = {
+      session: input.sessionId,
+      share: share === null ? [] : [share],
+      lead,
+      wake: `${ONE_TAG_LINE ? tags : ""}${woke.text}`,
+      // No host shares a claude.ai store yet: the line waits for one that does.
+      sameYou: sameYouLine(this.counterpart.ownerDisplayName(), []),
+      notices,
+      night: nightLine,
+      meet: meet === null ? null : meet.text,
+    };
+    // THE HOOK'S CAP (PLG1-F): fitted, deferred only, and a part left out keeps no mark.
+    let fitted: HookWakeFit | null = null;
+    if (defer && fitBytes !== undefined && claudeAi) {
+      fitted = fitClaudeAiWake(parts, fitBytes);
+      if (fitted.cut) commits.length = 0;
+      else if (!fitted.threadsShown && commits.includes(stillOpenShown)) commits.splice(commits.indexOf(stillOpenShown), 1);
+    }
+    const composed = claudeAi
       ? // CLAUDE.AI'S SHAPE (`chat-wake.ts`): one short session line, what is
         // for the person first, the same words otherwise.
-        claudeAiWakeText({
-          session: input.sessionId,
-          share: share === null ? [] : [share],
-          lead,
-          wake: `${ONE_TAG_LINE ? tags : ""}${woke.text}`,
-          // No host shares a claude.ai store yet: the line waits for one that does.
-          sameYou: sameYouLine(this.counterpart.ownerDisplayName(), []),
-          notices,
-          night: nightLine,
-          meet: meet === null ? null : meet.text,
-        })
+        (fitted?.text ?? claudeAiWakeText(parts))
       : [
           head,
           ...(share === null ? [] : [share]),
@@ -4086,6 +4103,10 @@ export class McpServer {
           ...(dream === null ? [] : [`${dream}\n${chatWordsFor(this.host).dreamNote}`]),
           ...(meet === null ? [] : [meet.text]),
         ].join("\n\n");
+    // Another chat host's shape has no fit of its own (no door carries it today): cut on a line, holding no mark.
+    const cutHere = defer && fitBytes !== undefined && !claudeAi && hookBytes(composed) > fitBytes;
+    if (cutHere) commits.length = 0;
+    const body = cutHere && fitBytes !== undefined ? cutToFit(composed, fitBytes) : composed;
     // Deferred: no write-up pointer (delivering it is its mark); a later `wake` gives it.
     const pointer = defer
       ? ""
@@ -4114,6 +4135,8 @@ export class McpServer {
       notices: notices.length,
       pointer: pointer.length > 0,
       ...(defer ? { deferred: commits.length, later: (later.share ? 1 : 0) + (later.pointer ? 2 : 0) } : {}),
+      // The hook's cap (PLG1-F): how many parts the fit left out, and whether it had to cut on a line.
+      ...(defer && fitBytes !== undefined ? { trimmed: fitted?.dropped.size ?? 0, cut: fitted?.cut === true || cutHere } : {}),
     });
     const payload: Record<string, unknown> = {
       session: input.sessionId,

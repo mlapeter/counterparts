@@ -545,8 +545,13 @@ export function createApp(opts: AppOptions): App {
             try {
               return { ok: true as const, zip: cloudPluginZip({ key: made.key, url: publicOrigin, scratchRoot: join(opts.dataRoot, "scratch") }) };
             } catch (err) {
-              // No zip, so no one holds this key: revoke it rather than leave a live key nobody has.
-              accounts.hooksKeys.revoke(personId, made.id);
+              // No zip, so no one holds this key: revoke it rather than leave a live key nobody has. A revoke
+              // that fails too is told on its own; the zip's error is the one that answers (PLG1-F, review of 12-03).
+              try {
+                accounts.hooksKeys.revoke(personId, made.id);
+              } catch (revokeErr) {
+                onError("route", null, revokeErr);
+              }
               throw err;
             }
           },

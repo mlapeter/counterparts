@@ -1315,3 +1315,59 @@ before EM1 deploys.
   subject kind and birth route; the memory ids in versions, edges, feelings, traits, prospective, tags, subjects
   and cue edges; and the ids of nights, feelings and traits. Looser columns were left out, so a real store isn't
   refused on a guess. What a path is built from is checked again at the writer (`paths.ts#isPathSegment`).
+
+## PLG1-F (2026-12-03): the spike's follow-ups
+
+- **The cap is 9,000 bytes of the whole answer**, not of the wake alone. The spike (claude.ai web, 12-03): a 9,058-B
+  hook output arrived whole; a 14.7 KB one became a 2 KB preview and a file pointer (Claude Code's ~10,000-character
+  field cap, `config.ts#HOST_OUTPUT_CHARS`). Bytes of the JSON as printed, so escapes and non-ASCII only make it
+  safer, with the margin the spike asked for. The fit lives in `chat-wake.ts` and runs inside `hookWake`, not in the
+  door, because a mark has to go with what it marks (`src/adapters/mcp/NOTES.md`, `fitBytes`). On a store with a
+  real page the fit is the common path: a wake published at 9,000 B plus the session line, the clock, the lead and
+  the JSON is over. The `mcp.wake` event's `trimmed` and `cut` count it.
+- **The page's head outlasts "Still open"**, as the brief ordered (the lead and the clock, what's due, the page's
+  head, then the rest). The lines after the page (the recent days, Last here, hints) go first, then the page's
+  end, before "Still open"; "Coming up" is the last to go. The notices are never trimmed: a few short lines, and
+  the held-deletes count is the person's undo window. A loose first order; the event fields would show it wrong.
+- **The plugin's own cap is 9,500 bytes**, at or above the door's and under Claude Code's. `sh` can't cut JSON
+  safely, so an answer over it isn't printed at all: the fallback line asks for the connector, and nothing is
+  acknowledged, so nothing is marked. It is for a door that didn't fit (an older one, or a bug), not a path in use.
+- **The wake stays on UserPromptSubmit.** Step 5 of the spike: on web, SessionStart and the first UserPromptSubmit
+  fire in the same second, prompt logged first; SessionStart runs lazily at the first prompt, and its context
+  arrives a turn late (the LARK-START-12 marker showed on the second turn, as on 12-01). The plugin has no
+  SessionStart hook and sends `event: "UserPromptSubmit"` only; the door still accepts `SessionStart`.
+- **Phase 2 idea only, not built:** after ~18 minutes idle the spike saw a second SessionStart (a resume) whose input
+  adds `prompt_cache_likely_expired`, `seconds_since_last_response`, `context_tokens` and
+  `estimated_cache_write_usd`. A plugin could re-wake there after a long gap (a new day, a night since). It would
+  land a turn late on web too, so it would want the same "next prompt" delivery.
+- **Privacy, tested where it leaves.** The hook input carries `prompt` (UserPromptSubmit), `last_assistant_message`
+  (Stop) and `transcript_path`. A stand-in door records each request's address, headers and body whole; with
+  markers in all three (quotes, a backslash and `$(…)` in them), every request is one of the two fixed bodies and
+  none carries a marker. The door's unknown-field refusal stays the second wall.
+- **The mid-body hang-up (review low a) didn't reproduce**: a partial body then a destroyed socket freed the place
+  on bun 1.3.10 and Node 24 before any change (read from the code, not run: Node ends the read with an error,
+  which the old path would have told `onError` as a 500).
+  The read now also settles on the request's `close` or `aborted` before its `end`, answers nothing, and isn't an
+  error. A body that stalls with its socket open is still bounded by the server's `requestTimeout` (300 s) on
+  Node, which production runs; only the key's own person is held up meanwhile.
+- **The open lead (review low b)**: it said nothing about `wake`, which left the connector's own "call wake first"
+  to decide. It now says what `wake` is for here (a morning share or a write-up note), to call it once, and when:
+  at the start of the next reply, never before the first is done, keeping the hook's session for the other tools.
+  The security review of #938 found the first wording let the call come during turn 1, before the ack: a second
+  session, the night line and today's reminders told again, and "use the session below" contradicted. The `wake`
+  tool can't take an existing session (each call starts one, `CLAUDE_AI_WAKE`'s privileges), so the timing is the
+  fix: after the Stop hook's ack those are marked, and the later `wake` carries only what is still due (the share,
+  the pointer, what the schedule lets through). Its own session id goes unused. Not measured live; a second
+  session from one chat shows as two `mcp.wake` events for one person, a turn apart.
+- **`test -O` (review low c)**: the brief called it a curl option; it is the ownership test on the state directory.
+  A `test` without `-O` exits 2, and the old `||` chain read that as "owned", so the check failed open. Now the
+  numeric owner from `ls -ldn` (POSIX) must be `id -u` in every shell, and `-O` answering 1 also refuses.
+- **The orphan key's revoke (review low d)**: a revoke that throws after a failed zip is told to `onError` by
+  itself; the zip's error is the one rethrown, so the log names what actually failed.
+- **The security review of #938, F1 (medium):** `wake.sh` never read curl's exit status. A timeout mid-body exits 28
+  and still prints the 200 it got, and the half body passed the prefix check: broken JSON printed, `woke` written,
+  the ack saved, and Stop then committed marks for text the model never saw. Now a failed curl is code `000`, and
+  the body must also end as hook output does (`}}`) and match its Content-Length. A stand-in that sends the
+  headers and part of the body, then stalls (and one that closes early), sees the fallback line, no `woke`, no
+  ack. Also from it: `-q` first on both curl calls (no `~/.curlrc`), an unreadable size counts as over the cap,
+  and a lane heading inside the page's span is the lane in a fit.
