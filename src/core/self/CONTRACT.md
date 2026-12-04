@@ -927,6 +927,20 @@ instead, so one write never mints twins (2026-11-20). **[A]** Day's end on an ow
 hears the craft rule again, word for word, when its first send is refused past the room
 (`beforeYouCut`, D-CRAFT 2026-12-04): that refusal is where a full page's cuts are chosen.
 
+**The story reserve (A, 2026-12-04; an experiment, the host's `"lookBack": true`, default
+off).** **[M]** Off, nothing of it is read, written or said: the writer is told and held to
+`PAGE_ROOM_BYTES` as before, no meta key, no `self.page.reserve` row. **[M]** On, day's end
+(`by: writer`, not a run end's kept page) is told and held to `PAGE_ROOM_BYTES −
+STORY_RESERVE.BYTES + clamp(core − base, 0, BYTES)`, where `core` is the bytes of "## Core"
+on the page as it stands and `base` is Core's bytes when the reserve first acted
+(`STORY_RESERVE_BASE_KEY`, written once). The reflection, the session, the owner, the wake,
+the short version and the wake's rungs keep `PAGE_ROOM_BYTES`. **[M]** So the writer's lane
+loses at most `BYTES`, once, however often Core grows (no ratchet), and Core cut back reopens
+the reserve. **[A]** "For a story" is said, not checked: the reflection is told the held bytes
+are for a story and are the page's as usual when none belongs tonight, so an unused reserve
+falls back the same night. **[M]** Each day's-end write while on appends one
+`self.page.reserve` row (room, held, base, core, bytes): the measure's.
+
 ## 6. Scars honored
 
 **E7** (observers receive but deposit nothing) · **E8** (episode pacing and — until 2026-10-15, when nothing regrows any more — the regrow

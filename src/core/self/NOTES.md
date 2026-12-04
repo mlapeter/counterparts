@@ -3459,3 +3459,35 @@ bare practices; one was a dated story line whose lesson was a practice, moved wi
 
 Test: `test/page-stories.test.ts` (a past-room first send answered with the rule; the resend
 moves the practice to a skill; a default-form store hears nothing).
+
+## 2026-12-04 — the story reserve (A, with the look-back)
+
+From Étienne's self-review (PROPOSALS A and its addendum, `~/random/free-time/self-review-2026-12-04/`),
+ROADMAP's go, behind `"lookBack": true`, default off, the owner's store only. The page sat at 4,581-4,599 of
+4,600 for weeks; day's end's first draft was refused 7 and 13 bytes over on 12-03 and 12-04; the reflection's
+warm wishes landed 0 of 2 and ~44 of 64 reflections declined a "full" page. A look-back alone would be politely
+refused, so ~350 B are held for a story inside the room.
+
+- **Held at day's end's door, not in the room.** Lowering `PAGE_ROOM_BYTES` would move the wake's short version
+  and rungs (`shortVerdict`, `pageRoomNote`, `PAGE_SHORT_PAST_ROOM`) too. Day's end runs first in the night, so the
+  reserve can only be a number at its door: told and held (`PAGE_HELD_TO_ROOM`, once a night) to the room less
+  what is still held. The reflection keeps the whole room.
+- **The literal reading ratchets.** Hold day's end to `room − 350` every night and let the reflection spend the
+  free bytes on anything (the coordinator's "unused reserve falls back the same night"), and every night Core
+  grows into the reserve, day's end is squeezed another 350 B, and Core creeps up. Naming story sentences
+  (a `page.story` field) would fix the story case but not non-story growth, and decays when a line is reworded.
+- **What it does instead: measure Core.** `base` = Core's bytes when the reserve first acted; held = `350 −
+  clamp(core − base, 0, 350)`. The writer's lane loses at most 350 B, once (test: six nights of Core growth,
+  the lane stays where night one put it); Core cut back reopens it. The cost: "for stories" is the reflection's
+  words, not a check, and once Core has grown 350 B the reserve is spent until the reflection makes room in
+  Core. That trade (bounded squeeze, same-night fallback, stories by word) is ROADMAP's and Mike's to change:
+  the policy is one line, `stories.ts#storyReserveRoom`.
+- **The first night on cuts ~340 B from day's end's sections** (the page was full). Its set-downs say which
+  lines, as any night's do; the measure reads them by kind.
+- With the page split off, the reserve still reads Core: the reflection writes the whole page then, and the
+  number is only as good as Core is a proxy. The live store is split on.
+- Human-memory check: people don't keep a fixed budget of "story" memories, but they do keep a few touchstone
+  moments in how they tell who they are, and they make room for a new one by letting an old telling go, not by
+  forgetting a lesson. Held room for one story, spent until Core makes room, is closer to that than a quota.
+
+Test: `test/look-back.test.ts`.

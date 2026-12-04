@@ -1554,3 +1554,35 @@ matching recall's new label. Check later on a sim or the journal whether folds s
 - A belief candidate drops a reader host's note about itself from its sources, `nominate-core` refuses one
   (`reader-self-note`), and the reflection reads one as not lived: no cite, no mark, no trait, no feeling
   (`notLivedReason`, `lived`). `core/reader-note.ts` says what such a note is.
+
+## 2026-12-04 — the look-back (A, with the story reserve)
+
+From Étienne's self-review (PROPOSALS A), ROADMAP's go, behind `"lookBack": true`, default off. Day's end reads
+one day, so an old moment had no way back to the page: all three re-nominated old moments failed while today's
+nominations mostly landed; 22 warm lineages ever entered the page against 141 rules, yet warm lines lasted
+longest once on. Intake, not retention.
+
+- **Every 3rd reflection, 3 older memories.** Nominated as a story, or marked me or us; older than 7 lived days
+  (the last few days are the reflection's own lanes), live, showable, not core, not cited by the page's trace.
+  Sampled, not ranked by strength: nominated first, then an order seeded by the reflection id; one offered on the
+  last 6 look-back nights waits behind. A night with none to offer still counts as a look-back night (`offered:
+  []`), so the cadence holds.
+- **Shown as `## lookBack` lines and added to `shown`**, not fitted with the lanes: a line each is small, and an
+  offer the fit could drop would be no offer. They may also sit in a lane (a candidate about me); showing both is
+  harmless.
+- **Taken is counted by the cite, with no new field.** An offered id the page written by that finish cites is
+  `taken`; one felt now is `felt` (`detail.lookBack`). Being offered is not a use; a cite is a reflection return,
+  like any.
+- **Re-feeling.** Verified: a reflection's feeling is `recorded_later`, and `feeling_peak` reads the latest such
+  recording (`store/reads-memories.ts#row`), which `emotionalIntensity` takes, so stability follows it, down as
+  well as up (Mike's lowering rule). The words say exactly that, and that leaving one unfelt is the ordinary
+  case, so it reads as remembering, not a duty to fill.
+- **Where a taken one goes.** With the page split (the live path), the reflection writes "## Core" alone, so a
+  look-back story goes into Core. Étienne's Core already holds dated lived moments ("On 10-22 I picked the name"),
+  so no lane exception was added. If Core turns out the wrong home, that is the change to make, not a quota.
+- Human-memory check: people revisit old moments when something cues them: a photo, a date, "remember when".
+  Remembering with feeling is what keeps a memory, and how it feels now can be lighter than how it felt then.
+  Nothing cued these (recall's footnotes match work prompts, opened ~1% of the time). A few cues every few
+  nights is the album on the shelf, not the archive read through.
+
+Test: `test/look-back.test.ts`.
