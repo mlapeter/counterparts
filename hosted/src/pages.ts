@@ -188,6 +188,13 @@ const sentLead = (email: string): string =>
   email.length === 0 ? `<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>` : `<p>Click the link in the email we sent to ${addressHtml(email)}, or type its 6-digit code here.</p>`;
 /** After Send again: only the newest email's code works (`Accounts#useCode`), so say which. */
 const againLead = (email: string): string => `<p>We sent a new email to ${addressHtml(email)}. Use the newest one: click its link, or type its code here.</p>`;
+/**
+ * A wrong code (WALK4 5, the 12-03 walk5: the page no longer said which address): the code's one sentence, naming the
+ * address this browser's own form carried, never one looked up. Built from the form alone, so it reads byte for byte
+ * the same for a member and a newcomer, whatever `useCode` found (test: walk4.test.ts).
+ */
+const wrongLead = (email: string): string =>
+  email.length === 0 ? `<p>${escapeHtml(CODE_WRONG_WORDS)}</p>` : `<p>That code didn&#39;t work. Check it against the newest email to ${addressHtml(email)}, or open its link instead.</p>`;
 const busyLead = (email: string): string => `<p>If ${addressHtml(email)} has an account, a link is on its way.</p>\n<p>${escapeHtml(BUSY_WORDS)}</p>`;
 /** Send again while busy: no code box (see the POST), the links instead. The same for every address. */
 const busyAgainLead = (email: string): string =>
@@ -346,6 +353,44 @@ ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
   ]);
 }
 
+/** Where Gemini's "Say hi" opens (the dashboard's home names the same address, `start.js`). */
+const GEMINI_NEW_CHAT = "https://gemini.google.com/";
+
+/*
+ * GEMINI (beta, ACC1, 12-03): hosted connects from Gemini's web app since GM1/GM2 (the client is told apart by
+ * Google's OAuth relay, `oauth.ts#isGeminiRelay`). The steps are the coordinator's from the 12-03 run, word for
+ * word in order; labelled beta because Google's menus for custom connectors are new. No plan or region claims:
+ * none were checked. The welcome email's list of AIs is unchanged.
+ */
+function geminiStepsHtml(mcp: string): string {
+  return wizardHtml("gemini", "In Gemini (beta)", [
+    {
+      title: "Open Connectors",
+      body: `<p>In <a href="${GEMINI_NEW_CHAT}">Gemini</a>, open <strong>Settings &gt; Personal Intelligence &gt; Connected Apps &gt; Connectors</strong>, then click <strong>+ Custom</strong>.</p>`,
+      fold: why(`<p class="muted">Gemini support is a beta: Google&rsquo;s menus for this are new and may look different. If a step doesn&rsquo;t match, write to <a href="mailto:${FEEDBACK_EMAIL}">${FEEDBACK_EMAIL}</a>.</p>`, "Details"),
+    },
+    {
+      title: "Paste the address",
+      body: `<p>Paste this address:</p>
+${copyBox("cp-mcp-gemini", mcp, "connector address for Gemini")}`,
+    },
+    {
+      title: "Accept Google's warning",
+      body: `<p>Tick the box that says you understand the risk, then go on.</p>`,
+    },
+    {
+      title: "Sign in and allow",
+      body: `<p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>`,
+    },
+    {
+      title: "Say hi",
+      body: `<p>Start a new chat and say hi. The first time Gemini uses each Counterparts tool, pick <strong>Always allow</strong>.</p>`,
+      fold: why(`<p class="muted">Otherwise Gemini stops to ask before each tool.</p>`),
+      finish: `<a class="cp-button" href="${GEMINI_NEW_CHAT}">Open Gemini and say hi</a>`,
+    },
+  ]);
+}
+
 /**
  * EM1: an emailed link to a section of /account (`#setup`, `#chatgpt`) keeps its section through a sign-in: the
  * browser keeps the fragment across the redirect to /login, and this puts it on `next` (`safeNext` keeps a short
@@ -357,7 +402,9 @@ const HASH_INTO_NEXT = `try{var h=location.hash,n=document.querySelector('input[
  * to the two sections, so it works with no JavaScript; /account#setup and /account#chatgpt (the emails' links) land
  * on them. With the script, the tab shows its AI's steps only.
  */
-const CHOICE_HTML = `<nav class="cp-tabs" aria-label="Which AI do you use?"><a href="#setup">claude.ai</a><a href="#chatgpt">ChatGPT</a></nav>`;
+const CHOICE_HTML = `<nav class="cp-tabs" id="connect" aria-label="Which AI do you use?"><a href="#setup">claude.ai</a><a href="#chatgpt">ChatGPT</a><a href="#gemini">Gemini <span class="cp-beta">beta</span></a></nav>`;
+/** Every AI's steps, in the tabs' order. */
+const connectSteps = (mcp: string): string => `${setupStepsHtml(mcp)}\n${chatgptStepsHtml(mcp)}\n${geminiStepsHtml(mcp)}`;
 /**
  * SU3 (H): a link to the closed "Your account" fold (/account#your-account, or any id in it) opens the fold, at load
  * and when the hash changes on the page. Browsers that open a <details> for a fragment by themselves do it without this.
@@ -370,8 +417,11 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * WALK3 (4): on the setup page (any wizard outside `#connect-another`) the open step is kept in localStorage (`cp-wiz-setup`, `cp-wiz-chatgpt`),
  * so a reload opens where the person was; the tab already rides in the hash. The connected page's "Connect another
  * AI" wizards start at step 1 and clear the kept step: once an AI is connected it has done its job.
+ * WALK4 (3, the 12-03 walk5): what is kept is the furthest step reached, apart from the open one, so opening a done
+ * step again (to copy the address again) keeps the later ticks, and its "Done, next" goes back to the furthest step.
+ * Still per browser: a phone and a laptop each keep their own. Any wizard's id in the hash picks its tab.
  */
-const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var k="cp-wiz-"+w.id,keep=!w.closest("#connect-another"),at=0;try{if(keep)at=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(at>=0&&at<s.length))at=0;function show(i){if(keep)try{localStorage.setItem(k,String(i))}catch(x){}s.forEach(function(e,j){e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",j<i);var h=e.querySelector(".cp-step-h");if(j<i){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){show(j+1);var t=s[j+1]&&s[j+1].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(at)});var t=document.querySelector(".cp-tabs");if(!t||ws.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){ws.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}pick(location.hash==="#chatgpt"?"chatgpt":"setup");t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){if(location.hash==="#chatgpt"||location.hash==="#setup")pick(location.hash.slice(1))})})()`;
+const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var k="cp-wiz-"+w.id,keep=!w.closest("#connect-another"),far=0;try{if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;function show(i){if(i>far)far=i;if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t||ws.length<2)return;document.body.classList.add("cp-tabbed");var ids=ws.map(function(w){return w.id});function pick(id){ws.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
@@ -498,6 +548,29 @@ export function deleteNowMail(to: string, finished: boolean): { to: string; subj
   return finished
     ? { to, subject: "Your Counterparts account is deleted", text: `${ERASED_WORDS}\n\nThank you for trying Counterparts.\n` }
     : { to, subject: "Your Counterparts account is being deleted", text: `${ERASING_WORDS}\n` };
+}
+
+/** ACC1: the line at the top of /account while no connection works (none made, or every one signed out). */
+export const NONE_CONNECTED_WORDS = "No AI is connected right now.";
+/** ACC1: under the rows, once. */
+export const DISCONNECT_WORDS = "Disconnect stops only that connection. Your memory stays.";
+/** ACC1: when two rows share a name. */
+export const SAME_NAME_WORDS = "We can't see which account each one belongs to; their dates tell them apart.";
+
+/** Whether any connection still works (OB1's `active`): the account page, the landing and `dashboard.ts#aiFor` agree. */
+export function anyLive(connections: readonly ConnectionView[]): boolean {
+  return connections.some((c) => c.active);
+}
+
+/** ACC1: live first, then the most recently used (never used last), then the newest. */
+export function sortConnections(connections: readonly ConnectionView[]): ConnectionView[] {
+  return [...connections].sort((a, b) => Number(b.active) - Number(a.active) || (b.lastUsedAt ?? -1) - (a.lastUsedAt ?? -1) || b.createdAt - a.createdAt);
+}
+
+/** The steps a signed-out row's "connect again" goes to: its AI's, or the choice of AI when we don't know it. */
+function stepFor(c: ConnectionView): string {
+  if (c.kind === "chatgpt" || c.kind === "gemini") return c.kind;
+  return c.client === "claude.ai" ? "setup" : "connect";
 }
 
 export function accountPages(opts: PagesOptions): Pages {
@@ -681,7 +754,7 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
   const landing = async (personId: string, next: string): Promise<string> => {
     if (next !== "/account" || opts.connections === undefined) return next;
     try {
-      return (await opts.connections.list(personId)).length > 0 ? "/dashboard/" : next;
+      return anyLive(await opts.connections.list(personId)) ? "/dashboard/" : next;
     } catch {
       return next;
     }
@@ -889,7 +962,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         ? opts.accounts.useCode({ browser: browser!, email, code: form.get("code"), addressAllowed: () => codeAddressAllowed(email) })
         : ({ ok: false, reason: "wrong" } as const);
       if (!used.ok) {
-        sentPage(res, `<p>${escapeHtml(CODE_WRONG_WORDS)}</p>`, { browser: browser!, email, next }, 400);
+        sentPage(res, wrongLead(email), { browser: browser!, email, next }, 400);
         return true;
       }
       await signIn(req, res, used, next);
@@ -1001,7 +1074,9 @@ ${switching}${form}`,
       // their last AI, or kept the account after a delete: the words fit both. Connected (WARM2 06): sign-in lands
       // on the dashboard, and this is its settings page, a link from it: the way back, who's signed in, the
       // connected AIs, the time zone, download, delete, and the beta note at the foot, in view.
-      const setUp = connections.length === 0;
+      // ACC1 (12-03): "connected" means a connection that still works (`active`, as `dashboard.ts#aiFor` reads it),
+      // so a person whose every connection signed out gets the steps, with those rows under them.
+      const setUp = !anyLive(connections);
       const elsewhere = url.searchParams.get("from") === "elsewhere";
       const nonce = randomBytes(16).toString("base64");
       const mcp = `${opts.publicOrigin}/mcp`;
@@ -1085,39 +1160,49 @@ ${why(
 )}`
 }</form>`
 }`;
+      // ACC1 (12-03): the rows, live first, then the most recently used; a name two rows share gets "(older)" on all
+      // but the newest. We can't see which of an AI's accounts a row is, so the page doesn't pretend to.
+      const rows = sortConnections(connections);
+      const shared = new Set(rows.map((c) => c.client).filter((n, i, all) => all.indexOf(n) !== i));
+      const newestOf = new Map<string, number>();
+      for (const c of rows) newestOf.set(c.client, Math.max(newestOf.get(c.client) ?? 0, c.createdAt));
+      const rowsHtml =
+        rows.length === 0
+          ? ""
+          : `<ul class="cp-conns">${rows
+              .map(
+                (c) =>
+                  `<li><strong>${escapeHtml(c.client)}${shared.has(c.client) && c.createdAt !== newestOf.get(c.client) ? " (older)" : ""}</strong> <span class="muted">— connected ${when(c.createdAt)}; last used ${c.lastUsedAt === null ? "never" : when(c.lastUsedAt)}</span>
+${c.active ? "" : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a></p>\n`}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
+              )
+              .join("\n")}</ul>
+<p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>
+${why(`<p class="muted">Times are ${escapeHtml(zoneName)}. &ldquo;Last used&rdquo; is when the app last reached your memory, to within ten minutes.</p>`, "Details")}`;
       const body = setUp
         ? `${sceneHtml(nonce, "nap")}
 <h1>Connect your AI</h1>
-${elsewhereLine}<p>Your memory is ready. Which AI do you use?</p>
+${elsewhereLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
 ${CHOICE_HTML}
-${setupStepsHtml(mcp)}
-${chatgptStepsHtml(mcp)}
-<details id="your-account"><summary>Your account</summary>
+${connectSteps(mcp)}
+${rows.length === 0 ? "" : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details id="your-account"><summary>Your account</summary>
 ${who}${settings}
 ${privacy}
 </details>
 <script nonce="${nonce}">${COPY_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`
         : `<h1>Your account</h1>
 ${elsewhereLine}${who}<h2>Connected AIs</h2>
-<ul>${connections
-            .map(
-              (c) =>
-                `<li><strong>${escapeHtml(c.client)}</strong> <span class="muted">— connected ${when(c.createdAt)}; ${c.lastUsedAt === null ? "no use recorded" : `last used ${when(c.lastUsedAt)}`}${c.active ? "" : "; signed out: it can't reach your memory until it's connected again"}</span>
-<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
-            )
-            .join("\n")}</ul>
-${why(`<p class="muted">Times are ${escapeHtml(zoneName)}. &ldquo;Last used&rdquo; is when the app last reached your memory, to within ten minutes.</p>`, "Details")}
+${rowsHtml}
 <details id="connect-another"><summary>Connect another AI</summary>
 ${CHOICE_HTML}
-${setupStepsHtml(mcp)}
-${chatgptStepsHtml(mcp)}
+${connectSteps(mcp)}
 </details>
 ${settings}
 ${privacy}
 <script nonce="${nonce}">${COPY_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`;
       // WALK3 (2): the header's Home · Settings on both pages, so the setup page reaches the home too (WARM3's nav
-      // has the same two); it replaces the connected page's "← Your dashboard".
-      page(res, 200, { title: "Your account", nonce, body, nav: "settings" });
+      // has the same two); it replaces the connected page's "← Your dashboard". WALK4 (1): "Set up" while no AI is
+      // connected, since connecting is this page's one job then.
+      page(res, 200, { title: "Your account", nonce, body, nav: setUp ? "setup" : "settings" });
       return true;
     }
     if ((p === "/account/delete" || p === "/account/keep") && req.method === "POST") {

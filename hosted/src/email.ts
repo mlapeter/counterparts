@@ -5,7 +5,8 @@
  * scheme. Two shapes:
  *   - the sign-in email: the dusk strip on top (the site's bg_dusk.png sky as solid colour bands, below), an
  *     eyebrow and a heading, one orange pill button;
- *   - a note (the welcome and the nudge, WARM1): words only, like a letter; links as their own addresses.
+ *   - a note (the welcome and the nudge, WARM1): words, like a letter; since WALK4 (12-03) the account page is its
+ *     one pill button and the stop line links the words "Stop them".
  * WARM2 (2026-12-03): every email shorter; the sign-in email has the button and the code (the raw link stays in
  * the plain text); the welcome and the nudge are signed by Mike (`SIGN`, board #27) while the sender's display
  * name stays Counterparts.
@@ -182,7 +183,8 @@ export function signInMail(opts: { readonly signUp: boolean; readonly link: stri
 // EM1's words were the distribution seat's (`~/distribution/walks/2026-12-02/emails.md`): the steps, numbered
 // as on /account. WARM1 (distribution, 12-02 19:51, and the warm walk's finding 4) makes each a short personal
 // note: mostly words, ONE link in the body (the account page, which asks which AI and holds each AI's steps),
-// no button, no tracking, sent as Counterparts. Neither leads with claude.ai: the account page asks which AI.
+// no tracking, sent as Counterparts (WALK4, 12-03: that link is the HTML's one button).
+// Neither leads with claude.ai: the account page asks which AI.
 // "Just reply": replies go to support@counterparts.ai (`SUPPORT_REPLY_TO`). The nudge still says "two days ago"
 // (it goes at 48 hours, `accounts.ts#NUDGE_AFTER_MS`) and "the only reminder". The EM2 stop line comes last in
 // both, in the text and the HTML's footer, with its headers (`onboarding.ts`), unchanged.
@@ -193,8 +195,11 @@ export const SUPPORT_REPLY_TO = "support@counterparts.ai";
 /** The site's support page (EM1's emails linked it; WARM1's notes keep to one link, the account page). */
 export const SUPPORT_URL = "https://counterparts.ai/support/";
 
-/** A paragraph: words and links, in order. A link is shown as its own address, in the text and the HTML alike. */
-type Para = readonly (string | { readonly link: string })[];
+/**
+ * A paragraph: words and links, in order. A link is shown as its own address in the text, and in the HTML too
+ * unless it is the note's button (`button`, WALK4 2: a paragraph that is that one link alone).
+ */
+type Para = readonly (string | { readonly link: string; readonly button?: string })[];
 
 function paraText(p: Para): string {
   return p.map((s) => (typeof s === "string" ? s : s.link)).join("");
@@ -204,16 +209,36 @@ function paraHtml(p: Para): string {
   return p.map((s) => (typeof s === "string" ? esc(s) : rawLink(s.link))).join("");
 }
 
-/** EM2: the one line that stops these emails (`unsubscribe.ts`), last in the text and in the HTML's footer. */
-function unsubscribePara(url: string): Para {
-  return ["Don't want these emails? Stop them: ", { link: url }];
+/**
+ * EM2: the one line that stops these emails (`unsubscribe.ts`), last in the text and in the HTML's footer. WALK4 (2,
+ * the 12-03 walk5): in the HTML the words "Stop them" are the link (its address is about 150 characters); the text
+ * keeps the address.
+ */
+function unsubscribeLine(url: string): { text: string; html: string } {
+  return { text: `Don't want these emails? Stop them: ${url}`, html: `${esc("Don't want these emails? ")}${a(url, "Stop them")}.` };
 }
 
-/** A note (WARM1): the words, the sign-off as the last paragraph, and the stop line under the card. */
+/**
+ * A note (WARM1): the words, the sign-off as the last paragraph, and the stop line under the card. WALK4 (2): a
+ * paragraph that is one link with `button` is the HTML's pill button (as in the sign-in email); the text keeps it
+ * as its address on its own line.
+ */
 function note(opts: { subject: string; preheader: string; label: string; body: readonly Para[]; sign: string; unsubscribe: string }): { subject: string; text: string; html: string } {
-  const stop = unsubscribePara(opts.unsubscribe);
-  const text = `${[...opts.body.map(paraText), opts.sign, paraText(stop)].join("\n\n")}\n`;
-  const html = layout({ preheader: opts.preheader, label: opts.label, body: [...opts.body.map(paraHtml), esc(opts.sign)], footer: [paraHtml(stop)] });
+  const stop = unsubscribeLine(opts.unsubscribe);
+  const text = `${[...opts.body.map(paraText), opts.sign, stop.text].join("\n\n")}\n`;
+  const at = opts.body.findIndex((p) => p.length === 1 && typeof p[0] !== "string" && p[0]?.button !== undefined);
+  const only = at < 0 ? undefined : opts.body[at]![0];
+  const html =
+    only === undefined || typeof only === "string" || only.button === undefined
+      ? layout({ preheader: opts.preheader, label: opts.label, body: [...opts.body.map(paraHtml), esc(opts.sign)], footer: [stop.html] })
+      : layout({
+          preheader: opts.preheader,
+          label: opts.label,
+          body: opts.body.slice(0, at).map(paraHtml),
+          button: { text: only.button, href: only.link },
+          after: [...opts.body.slice(at + 1).map(paraHtml), esc(opts.sign)],
+          footer: [stop.html],
+        });
   return { subject: opts.subject, text, html };
 }
 
@@ -238,7 +263,7 @@ export function welcomeMail(origin: string, unsubscribe: string): { subject: str
     body: [
       ["Hi,"],
       ["Thanks for signing up for Counterparts. Your memory is ready; the one thing left is to connect it to the AI you use. Your account page walks you through it:"],
-      [{ link: accountOf(origin) }],
+      [{ link: accountOf(origin), button: "Connect your AI" }],
       ["If anything gets stuck, just reply to this email."],
     ],
     sign: SIGN,
@@ -255,7 +280,7 @@ export function nudgeMail(origin: string, unsubscribe: string): { subject: strin
     body: [
       ["Hi,"],
       ["You signed up for Counterparts two days ago, and nothing has connected to it yet, so your AI has no memory to read. Your account page has the steps for claude.ai and ChatGPT:"],
-      [{ link: accountOf(origin) }],
+      [{ link: accountOf(origin), button: "Connect your AI" }],
       ["Stuck? Just reply and tell me where. This is the only reminder I'll send."],
     ],
     sign: SIGN,

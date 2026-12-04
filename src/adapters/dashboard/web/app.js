@@ -52,7 +52,7 @@ if (HOST.name === "hosted") {
   if (mark) {
     const a = document.createElement("a");
     a.href = "https://counterparts.ai";
-    a.textContent = mark.textContent;
+    a.textContent = "Counterparts"; // WALK4 (1): the account page's wordmark, the same case
     a.style.color = "inherit";
     a.style.textDecoration = "none";
     mark.replaceChildren(a);

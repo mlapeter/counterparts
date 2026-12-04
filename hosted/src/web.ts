@@ -146,7 +146,8 @@ export const PAGE_STYLE = [
   ".cp-top{display:flex;align-items:center;padding:20px clamp(16px,4vw,40px) 4px}",
   ".cp-mark{font:800 18px/1 var(--sans);letter-spacing:-.02em;color:var(--ink);text-decoration:none}a.cp-mark:hover{color:var(--link);text-decoration:none}",
   // WALK3 (2026-12-03): a signed-in page's way to the other one, at the header's right (the dashboard's nav says the same).
-  ".cp-nav{display:flex;gap:.25rem;margin-left:auto}.cp-nav a{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border-radius:999px;font:700 14px/1 var(--sans);color:var(--ink-2);text-decoration:none}.cp-nav a:hover{color:var(--link)}.cp-nav a[aria-current=page]{color:var(--ink);background:var(--tint)}",
+  // WALK4 (1): the same pills as the dashboard's warm nav (utilities.css): outlined, the current one filled with ink.
+  ".cp-nav{display:flex;gap:6px;margin-left:auto}.cp-nav a{display:inline-flex;align-items:center;min-height:38px;padding:0 16px;border:1px solid var(--line);border-radius:999px;font:600 14px/1 var(--sans);color:var(--ink);text-decoration:none}.cp-nav a:hover{border-color:var(--field);text-decoration:none}.cp-nav a[aria-current=page]{color:var(--panel);background:var(--ink);border-color:var(--ink)}",
   ".cp-main{width:min(34rem,100% - 32px);margin:clamp(12px,4vw,36px) auto 48px;padding:clamp(20px,5vw,32px);background:var(--panel);border:1px solid var(--line);border-radius:22px}",
   "h1,h2,h3{font-family:var(--sans);color:var(--ink);text-wrap:balance}",
   "h1{font-size:clamp(1.6rem,5.5vw,2rem);font-weight:800;line-height:1.15;letter-spacing:-.03em;margin:0 0 .85rem}",
@@ -209,8 +210,11 @@ export const PAGE_STYLE = [
   "@media (max-width:560px){.cp-box-addr .cp-paste{padding-right:14px}.cp-box-addr .cp-copy{position:static;margin:.5rem 0 0}}",
   ".cp-scroll{max-height:calc(6 * 1.5 * 13px + 26px);overflow:auto;user-select:text}",
   // The setup wizard (WARM2, 3a): with no script every step shows; with it, one at a time, a done step one line with a tick.
-  ".cp-tabs{display:flex;gap:.5rem;margin:0 0 1rem}.cp-tabs a{display:inline-flex;align-items:center;min-height:40px;padding:0 18px;border:1px solid var(--field);border-radius:999px;font:700 14px/1 var(--sans);color:var(--ink);text-decoration:none}",
+  ".cp-tabs{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 1rem}.cp-tabs a{display:inline-flex;align-items:center;min-height:40px;padding:0 18px;border:1px solid var(--field);border-radius:999px;font:700 14px/1 var(--sans);color:var(--ink);text-decoration:none}",
   ".cp-tabs a[aria-current=page]{background:var(--ink);border-color:var(--ink);color:var(--panel)}",
+  ".cp-beta{margin-left:.35em;font-size:.8em;font-weight:600;opacity:.75}",
+  // ACC1: a connection that signed out says so in its row.
+  ".cp-conns{padding-left:1.2rem}.cp-conns>li{margin:.6rem 0}.cp-dead{margin:.2rem 0 .4rem;color:var(--danger);font-weight:600}",
   ".cp-tabbed .cp-wiz>h2{display:none}",
   ".cp-steps{list-style:none;margin:0 0 1rem;padding:0}.cp-steps>li{padding:.6rem 0}",
   ".cp-step-h{display:flex;align-items:center;gap:.6rem;margin:0 0 .6rem;font-size:1.05rem}",
@@ -240,11 +244,12 @@ export function pageCsp(nonce: string): string {
 /** The site's home: the "Counterparts" at the top of every page links there (WALK3, 2026-12-03). */
 export const SITE_URL = "https://counterparts.ai";
 /** Where a signed-in page sits in the app's two pages (WALK3): the header names both, this one marked. */
-export type AppNav = "home" | "settings";
+export type AppNav = "home" | "settings" | "setup";
 function navHtml(at: AppNav | undefined): string {
   if (at === undefined) return "";
   const link = (href: string, words: string, here: boolean): string => `<a href="${href}"${here ? ' aria-current="page"' : ""}>${words}</a>`;
-  return `<nav class="cp-nav" aria-label="Your pages">${link("/dashboard/", "Home", at === "home")}${link("/account", "Settings", at === "settings")}</nav>`;
+  // WALK4 (1): the account page is "Set up" while no AI is connected (the dashboard's nav says the same, shell/tabs.js).
+  return `<nav class="cp-nav" aria-label="Your pages">${link("/dashboard/", "Home", at === "home")}${link("/account", at === "setup" ? "Set up" : "Settings", at === "settings" || at === "setup")}</nav>`;
 }
 
 /**
