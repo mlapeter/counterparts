@@ -23,6 +23,34 @@ on the prose it reads anyway.
 
 ## 2. `expandHandle` has no scope filter
 
+**Closed 2026-12-04.** `deliberate.ts#expandHandle` takes the asker's folder
+(`DeliberateOptions.scope`; the MCP server always passes it) and a handoff left in another
+folder answers `handle-unknown`, exactly as an id that does not exist: by id, among `ids`,
+and by its exact title (where it is skipped before matches are counted, so two of another
+folder's handoffs are not named as a choice). The two folders are compared trimmed, as
+strings; `write` stores the meta's folder trimmed, so this agrees with `liveHandoffsFor`, and
+a handoff opens in the folder it was left in and in no other. A retired or expired one still
+opens there, as before. The owner's console passes no folder and reads every row.
+
+**The updates road, closed the same day (fix round of #945).** A write's `updates` and a
+settle's `over` or `holds` are addresses too, and they reached handoffs from any folder: the new
+memory took the handoff's title (`titleCarried`), was linked to it (`link-only`), or a held
+update showed its words, while a missing `sch_` id answered differently. That made it an
+existence check as well. Now a handoff is never one of those addresses, from ANY folder,
+its own included, because it is revised only through session_end's `handoff` field:
+- `counterpart-sweep.ts#resolveUpdatesFor` leaves a declared handoff unresolved and offers
+  none as a content match;
+- `revision.ts#applyRevision` answers one `target-unresolvable`;
+- `reconsolidation.ts#doorRefusal` answers `unknown-memory` ("There is no memory …"), not
+  "a schema row".
+
+Each answer is the one a missing id gets. `retireHandoff` already answered `not-here` for both
+and is unchanged.
+
+Tests: `test/handoff-read-scope.test.ts`, through MCP `recall`, `remember` and `session_end`,
+each set beside a twin store asked with a missing id. The record of the gap as it stood is
+kept below.
+
 **Owner:** `mcp/deliberate.ts`.
 **Needed:** a handoff reachable by id from the directory it belongs to, and only there.
 **Have:** `recall({ handle: <id> })` expands any live row by exact id or title, and a handoff

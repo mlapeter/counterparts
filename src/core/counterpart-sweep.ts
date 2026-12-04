@@ -27,6 +27,7 @@ import type {
 } from "./remember/index.js";
 import { redactSecrets, preselectSchemas, renderSchemaContext } from "./encode/index.js";
 import type { SchemaSlice as EncodeSchemaSlice, Proposal as EncodeProposal } from "./encode/index.js";
+import { isHandoffDoc, isHandoffRow } from "./handoff/index.js";
 import { applyRevision } from "./revision.js";
 import type { RevisionApplication } from "./revision.js";
 import { byteLength } from "./self/index.js";
@@ -850,6 +851,13 @@ export async function resolveUpdatesFor(
     resolveId: (id: string) => {
       try {
         const resolved = cp.store.resolve(id);
+        // A HANDOFF IS NOT AN ADDRESS here (2026-12-04, handoff INTERFACE-GAPS
+        // §2): it is revised only through session_end's handoff field, and one
+        // resolved here carried its title and its words (`titleCarried`, a
+        // held update's view) into another folder's write, and answered
+        // differently from an id that does not exist. Unresolved, exactly as
+        // a dangling address: whatever folder it is in, the same answer.
+        if (isHandoffRow(cp.store, resolved)) return null;
         // `resolve` hands back a REMOVED id as itself (so a reader can say
         // "removed"), but a removed memory is not one a new memory can update:
         // the mint's claim against it is refused by the store, and that refusal
@@ -876,6 +884,8 @@ export async function resolveUpdatesFor(
       for (const hit of cp.store.search(query.content, query.limit)) {
         try {
           const doc = cp.store.readProse(hit.id);
+          // Nor a content match: a handoff is never what a memory updates.
+          if (isHandoffDoc(doc)) continue;
           const aliases = doc.meta["aliases"];
           out.push({
             id: hit.id,

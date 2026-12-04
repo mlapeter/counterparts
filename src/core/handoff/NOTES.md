@@ -132,6 +132,14 @@ directory's handoff id can read that body. The id only ever appears in that dire
 wake, so this is a hazard for a session that was told an id, not one that can find one. Filed
 in INTERFACE-GAPS §2.
 
+**Closed 2026-12-04.** The read is now the folder's too: `expandHandle` answers another
+folder's handoff as not-found (by id, among `ids`, by exact title), so it opens in the
+folder it was left in (retired or expired included) and in no other. Not-found rather than
+"refused", which would say the row exists. A joined project folder does not share handoffs
+(the listing never did). The write side closed too: a handoff is never a write's `updates`
+target or a settle's `over`/`holds`, from any folder, and answers as a missing id there.
+INTERFACE-GAPS §2 has the detail.
+
 ## 5b. What a PRESENT but blank field means, and why archiving is the retirement
 
 `handoff: ""` used to be total silence: `writeHandoffField` returned null, nothing was

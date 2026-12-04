@@ -26,11 +26,12 @@ import { homedir } from "node:os";
 import type { Counterpart } from "../../core/counterpart.js";
 import { sessionsHere } from "../../core/coverage/index.js";
 import { wireChars } from "../../core/fit/index.js";
-import { handoffAuthorship, sessionWords } from "../../core/handoff/index.js";
+import { HANDOFF_META_SCOPE, handoffAuthorship, isHandoffDoc, sessionWords } from "../../core/handoff/index.js";
 import { belowReach, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/types.js";
 import { isSelfPage, standingOf } from "../../core/recall/index.js";
 import { stemTerm } from "../../core/store/index.js";
+import type { ProseDoc } from "../../core/store/index.js";
 import { parseChapterAddress, resolveChapter } from "../../core/self/chapter-address.js";
 import { nightKindOf, readNight } from "./nights.js";
 import type { NightSummary } from "./nights.js";
@@ -573,6 +574,14 @@ export interface DeliberateOptions {
   readonly sessionId: string;
   /** What a night's reader may not open (`core/dream/slices.ts`); absent for everyone else. */
   readonly closed?: ReadonlySet<string>;
+  /**
+   * THE FOLDER THE ASKER IS IN (2026-12-04, handoff INTERFACE-GAPS §2): a
+   * handoff opens only for a reader in the folder it was left in, the folder
+   * `recall "handoffs"` lists it for. Given by every session's door (the MCP
+   * server), empty included, which is no folder and opens none; absent only
+   * for the owner's console, which reads every row.
+   */
+  readonly scope?: string;
 }
 
 /**
@@ -656,6 +665,11 @@ export function deliberateRecall(
  * where something exists would be a lie, so the refusal names itself. In a
  * list (facts mode), the same material is dropped silently, because a list
  * that announces its gaps is a list that leaks their existence.
+ *
+ * THE EXCEPTIONS read as not-found, never as a refusal: the self page, a
+ * denied (removed) id, and since 2026-12-04 a handoff left in another folder
+ * than the asker's (`opts.scope`). Each is a row this reader has no door to,
+ * and "refused" would tell it the row is there.
  */
 export function expandHandle(
   counterpart: Counterpart,
@@ -721,7 +735,11 @@ export function expandHandle(
       if (row === undefined || row.superseded_by !== null || opts.closed?.has(id) === true) continue;
       let title: string | null = null;
       try {
-        title = store.readProse(id).title ?? null;
+        const doc = store.readProse(id);
+        // Another folder's handoff is no match here, so two of them are not
+        // named as a choice, and a memory titled like one still opens.
+        if (handoffElsewhere(doc, opts.scope)) continue;
+        title = doc.title ?? null;
       } catch {
         continue;
       }
@@ -745,6 +763,12 @@ export function expandHandle(
   }
 
   const id = matches[0] as string;
+  // ANOTHER FOLDER'S HANDOFF IS NOT FOUND (2026-12-04, handoff INTERFACE-GAPS
+  // §2): a handoff is working context for the folder it was left in, opened
+  // there by the id its wake and `recall "handoffs"` name. From anywhere else
+  // its id answers as an id that does not exist, never "refused", which would
+  // say it does; and before the night's stated fence, for the same reason.
+  if (handoffElsewhereById(store, id, opts.scope)) return { ...base, reason: "handle-unknown", memories: [], considered: 0 };
   if (opts.closed?.has(id) === true) return { ...base, reason: "closed-to-the-night", memories: [], considered: 0 };
   // A DENIED ID IS NOT FOUND (HD1, 2026-11-04): `resolve` stops at a removed
   // id and returns it, and `read` refuses it by name — which reached the wire
@@ -778,6 +802,32 @@ export function expandHandle(
       },
     ],
   };
+}
+
+/**
+ * IS THIS A HANDOFF LEFT IN A FOLDER OTHER THAN `scope`? Both folders
+ * trimmed and compared as strings. `handoff/#liveHandoffsFor` trims only the
+ * asker's, but `Handoffs#write` stores the meta's folder trimmed, so on every
+ * row it writes the two agree: a handoff opens in the folder it was left in,
+ * whatever its age, and in no other. No `scope` (the owner's console): never.
+ * An empty one: every handoff is elsewhere.
+ */
+function handoffElsewhere(doc: ProseDoc, scope: string | undefined): boolean {
+  if (scope === undefined || !isHandoffDoc(doc)) return false;
+  const there = doc.meta[HANDOFF_META_SCOPE];
+  const here = scope.trim();
+  return typeof there !== "string" || here.length === 0 || there.trim() !== here;
+}
+
+/** `handoffElsewhere` by id. A row whose words will not read is left to the
+ *  read after it, which answers for it as it always has. Never throws. */
+function handoffElsewhereById(store: Counterpart["store"], id: string, scope: string | undefined): boolean {
+  if (scope === undefined) return false;
+  try {
+    return handoffElsewhere(store.readProse(id), scope);
+  } catch {
+    return false;
+  }
 }
 
 /**
