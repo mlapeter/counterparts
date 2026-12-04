@@ -51,11 +51,18 @@ export function showTab(hash, push) {
 const PRIMARY = ["home", "memories"];
 const LABEL = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
+/* WALK4 (1): the account page is "Set up" while nothing is connected (the server's `counterparts-ai` tag says
+   `none`; no tag keeps "Settings"), as the account page's own header says. */
+function setUp() {
+  const m = document.querySelector('meta[name="counterparts-ai"]');
+  return m !== null && m.getAttribute("content") === "none";
+}
+
 function warmNav() {
   const link = (t) => '<a id="nav-' + t + '" href="#' + t + '">' + LABEL(t) + "</a>";
   const more = TABS.filter((t) => !PRIMARY.includes(t));
   return PRIMARY.filter((t) => TABS.includes(t)).map(link).join("") +
-    '<a id="nav-settings" href="/account">Settings</a>' +
+    '<a id="nav-settings" href="/account">' + (setUp() ? "Set up" : "Settings") + "</a>" +
     (more.length === 0 ? "" : '<details class="nav-more" id="nav-more"><summary>More</summary><div class="nav-more-list">' + more.map(link).join("") + "</div></details>");
 }
 

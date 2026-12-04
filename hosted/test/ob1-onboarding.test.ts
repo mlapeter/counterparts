@@ -126,13 +126,18 @@ describe("the account page's connections (OB1)", () => {
     const html = await (await first.browser.go("/account")).text();
     const rows = [...html.matchAll(/<li><strong>([^<]+)<\/strong> <span class="muted">— ([^<]+)<\/span>/g)].map((m) => ({ name: m[1]!, facts: m[2]! }));
     assert.equal(rows.length, 3, html);
-    assert.deepEqual(rows.map((x) => x.name).sort(), ["ChatGPT", "claude.ai", "claude.ai"]);
+    // ACC1: live first, the most recently used first; the older of two claude.ai rows says so.
+    assert.deepEqual(
+      rows.map((x) => x.name),
+      ["claude.ai", "ChatGPT", "claude.ai (older)"],
+    );
     assert.equal(new Set(rows.map((x) => `${x.name} ${x.facts}`)).size, 3, "no two rows read the same");
-    const used = rows.find((x) => x.name === "claude.ai" && x.facts.includes("last used"))!;
-    const lapsed = rows.find((x) => x.name === "claude.ai" && x.facts.includes("signed out"))!;
+    const used = rows[0]!;
+    const lapsed = rows[2]!;
     assert.match(used.facts, /^connected \d{4}-\d\d-\d\d \d\d:\d\d; last used \d{4}-\d\d-\d\d \d\d:\d\d$/);
-    assert.match(lapsed.facts, /^connected \d{4}-\d\d-\d\d \d\d:\d\d; no use recorded; signed out: it can't reach your memory until it's connected again$/);
-    assert.match(rows.find((x) => x.name === "ChatGPT")!.facts, /^connected \d{4}-\d\d-\d\d \d\d:\d\d; no use recorded$/);
+    assert.match(lapsed.facts, /^connected \d{4}-\d\d-\d\d \d\d:\d\d; last used never$/);
+    assert.match(rows[1]!.facts, /^connected \d{4}-\d\d-\d\d \d\d:\d\d; last used never$/);
+    assert.equal([...html.matchAll(/Not working: <a href="#setup">connect again<\/a>/g)].length, 1, "only the lapsed row");
     // In the person's own zone (signed up with America/Denver), and the page says so.
     assert.match(html, /Times are in your time zone \(America\/Denver\)\./);
     assert.ok(used.facts.includes(connectionTimes("America/Denver").when(grants.find((g) => g.id !== unusedId && g.client === "claude.ai")!.createdAt)));
@@ -159,7 +164,7 @@ describe("the account page's connections (OB1)", () => {
     // Every refresh token consumed (its only one spent, none newer): signed out.
     db.run("UPDATE oidc SET consumed_at = ? WHERE grant_id = ? AND model = 'RefreshToken'", Math.floor(Date.now() / 1000), conn!.id);
     assert.equal(store.grantActive(conn!.id), false);
-    assert.match(await (await c.browser.go("/account")).text(), /signed out: it can't reach your memory until it's connected again/);
+    assert.match(await (await c.browser.go("/account")).text(), /Not working: <a href="#setup">connect again<\/a>/);
   });
 
   test("names: known CIMD ids by product, by exact id only; anything else keeps clientLabel's host", () => {
