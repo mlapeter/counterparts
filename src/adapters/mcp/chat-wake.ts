@@ -28,8 +28,7 @@
  */
 import { Buffer } from "node:buffer";
 
-import { FRAMING, LEGACY_CONTEXT, LEGACY_FRAMING, SHAPED_CONTEXT, collapsedLane } from "../../core/self/briefing.js";
-import { PAGE_END_LINES } from "../../core/self/briefing-page.js";
+import { FRAMING, LEGACY_CONTEXT, LEGACY_FRAMING, PAGE_END_LINES, SHAPED_CONTEXT, collapsedLane } from "../../core/self/briefing.js";
 
 /** The session line a claude.ai wake opens with. */
 export function claudeAiSessionLine(session: string): string {
