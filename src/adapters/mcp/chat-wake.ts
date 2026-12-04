@@ -29,6 +29,7 @@
 import { Buffer } from "node:buffer";
 
 import { FRAMING, LEGACY_CONTEXT, LEGACY_FRAMING, SHAPED_CONTEXT, collapsedLane } from "../../core/self/briefing.js";
+import { PAGE_END_LINES } from "../../core/self/briefing-page.js";
 
 /** The session line a claude.ai wake opens with. */
 export function claudeAiSessionLine(session: string): string {
@@ -163,6 +164,11 @@ export function hookWakeFitLine(dropped: ReadonlySet<HookWakeDrop>): string {
 }
 
 const WAKE_END = /^<!-- counterparts:wake\/end\b/;
+/** The page's end line, whichever rung of the page's ladder printed it. */
+const PAGE_ENDS: ReadonlySet<string> = new Set(Object.values(PAGE_END_LINES));
+
+/** The page's end line's group: it goes with the first page line left out. */
+const PAGE_END_LINE = -1;
 
 /** A line of a fit: `group` null is never trimmed. */
 interface FitLine {
@@ -173,8 +179,9 @@ interface FitLine {
 /**
  * The claude.ai wake (`claudeAiWakeText`) fitted to `maxBytes` (`hookBytes`). Trims, never fails; a wake that
  * fits comes back as it is. Never trimmed: the session line, the lead (the clock, and today's reminders, which
- * are claimed at the ack), the wake's head down to its framing line, the page's end line, the wake's end line,
- * the night line and the first meeting's offer (both claimed at the ack). Left out first to last, each only
+ * are claimed at the ack), the wake's head down to its framing line, the wake's end line, the night line and the
+ * first meeting's offer (both claimed at the ack). The page's end line goes with its first line left out, so
+ * the page's own top line says it was cut and where to read it whole. Left out first to last, each only
  * while the text is still over:
  *
  *   1. the lines after the page (Might be relevant, the recent days, Last here), the last block first;
@@ -227,7 +234,7 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
     let g: number | null = null;
     for (let i = from; i < to; i += 1) {
       const t = w[i] ?? "";
-      if (t === "") {
+      if (t === "" || WAKE_END.test(t)) {
         g = null;
         tag(t, null);
         continue;
@@ -270,26 +277,27 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
         i += 1;
       }
     }
-    const pageEnd = w.indexOf(PAGE_END, i);
-    if (pageEnd < 0) {
-      blocks(i, w.length);
-    } else {
-      // The page, a line at a time: its head (whole lines up to `PAGE_HEAD_BYTES`) outlasts "Still open".
-      let used = 0;
-      const head: number[] = [];
-      const body: number[] = [];
-      for (let k = i; k < pageEnd; k += 1) {
-        const t = w[k] ?? "";
-        used += hookBytes(t) + 2;
-        const g = group("page");
-        (used <= PAGE_HEAD_BYTES ? head : body).push(g);
-        tag(t, g);
-      }
-      bodyOrder.push(...body.reverse());
-      headOrder.push(...head.reverse());
-      tag(PAGE_END, null);
-      blocks(pageEnd + 1, w.length);
+    // The page: up to its end line, whichever rung printed it; a wake too young for an end line has its "Who I
+    // am" block where the page goes (day 0), which stands for it.
+    const ended = w.findIndex((l, k) => k >= i && PAGE_ENDS.has(l));
+    const pageTo = ended >= 0 ? ended : w[i] === FRAMING.identity ? w.indexOf("", i) < 0 ? w.length : w.indexOf("", i) : i;
+    // A line at a time: the head (whole lines up to `PAGE_HEAD_BYTES`) outlasts "Still open".
+    let used = 0;
+    const head: number[] = [];
+    const body: number[] = [];
+    for (let k = i; k < pageTo; k += 1) {
+      const t = w[k] ?? "";
+      used += hookBytes(t) + 2;
+      const g = group("page");
+      (used <= PAGE_HEAD_BYTES ? head : body).push(g);
+      tag(t, g);
     }
+    bodyOrder.push(...body.reverse());
+    headOrder.push(...head.reverse());
+    // The end line goes with the first page line left out: the page's top line says that a page without it was
+    // cut, and where to read it whole (`briefing-page.ts#pageTopLine`).
+    if (ended >= 0) lines.push({ text: w[ended] ?? "", group: PAGE_END_LINE });
+    blocks(ended >= 0 ? ended + 1 : pageTo, w.length);
   }
   if (p.notices.length > 0) {
     notices = group("notices");
@@ -304,7 +312,7 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
   const render = (): string => {
     const out: string[] = [];
     for (const l of lines) {
-      if (l.group !== null && gone.has(l.group)) continue;
+      if (l.group === PAGE_END_LINE ? dropped.has("page") : l.group !== null && gone.has(l.group)) continue;
       // No two blank lines in a row, and none first.
       if (l.text === "" && (out.length === 0 || out[out.length - 1] === "")) continue;
       out.push(l.text);
