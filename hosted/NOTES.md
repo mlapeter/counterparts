@@ -1213,7 +1213,7 @@ before EM1 deploys.
   ten minutes keeps Litestream quiet, as `touchGrant` does for connections.
 - **The page is minimal on purpose** (a list, a label box, a button, the key once with a Copy button), and the
   words say "(test)": it's behind `HOSTED_HOOKS_DOOR`, for Mike and the spike, not for people yet. The per-user
-  plugin download with the key inside (brief, phase 1) waits on Mike's word.
+  plugin download with the key inside (brief, phase 1) waited on Mike's word; he gave it 12-04 (PLG1-Q1, below).
 
 ## PLG1 (2026-12-03): the hooks door, wake only
 
@@ -1285,8 +1285,7 @@ before EM1 deploys.
   `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` (an allowlist, for Mike's live check first). The list fails closed: an
   entry that is neither a plausible email nor a 32-hex person id is dropped, a list left with none offers it to
   nobody, and an account with no email matches only by id. The person's email is read at each request, not at
-  start. Nothing in the image build was run here (no Docker build in this lane); the tests run the switch from
-  the env through `hooksEnv` into `createApp` and the account page.
+  start. The tests run the switch from the env through `hooksEnv` into `createApp` and the account page.
 - **Tested against a local door** (`test/plg1-cloud-plugin.test.ts`): the script run as a hook (async spawn, so
   the door in the same process can answer), a closed port for "unreachable", a local 200-with-HTML server for the
   captive portal, and the downloaded zip unpacked and run with no key in the environment.

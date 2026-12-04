@@ -121,7 +121,8 @@ export interface PagesOptions {
   };
   /**
    * PLG1: the cloud plugin zipped with a new key inside (`cloud-plugin.ts`), only while
-   * `AppOptions.hooksPluginDownload` is on (Mike's word first). Absent: no button, and the form is a 404.
+   * `AppOptions.hooksPluginDownload` is on (the entry point's `HOSTED_HOOKS_PLUGIN_DOWNLOAD(_ONLY)`). Absent: no
+   * button, and the form is a 404.
    */
   readonly hooksPluginZip?: (personId: string) => { readonly ok: true; readonly zip: Buffer } | { readonly ok: false; readonly reason: "limit" | "not-live" };
   /**
