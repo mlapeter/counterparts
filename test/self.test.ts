@@ -2502,7 +2502,7 @@ describe("the journal's markdown copy", () => {
     const rel = list[0] as string;
     // The path says which episode and which day, and nothing else — never a
     // title, which can be as sensitive as the body.
-    expect(rel).toBe(journalRelativePath(s.readProse(episodeId)));
+    expect(rel).toBe(journalRelativePath(s.readProse(episodeId)) as string);
     expect(rel).toMatch(/^journal\/\d{4}\/\d{4}-\d{2}-\d{2}-epi_.+\.md$/);
     // ONE RENDERER. Byte-for-byte what `render.ts` produces from the row — no
     // summary, no re-rendering of the words (owner ruling 2, 2026-09-18).
@@ -2665,7 +2665,7 @@ describe("the journal's markdown copy", () => {
     const doomed = [...ids].sort().slice(0, JOURNAL_BACKFILL_PER_PASS);
     const healthy = [...ids].sort().slice(JOURNAL_BACKFILL_PER_PASS);
     for (const id of doomed) {
-      mkdirSync(join(dir, journalRelativePath(s.readProse(id))), { recursive: true });
+      mkdirSync(join(dir, journalRelativePath(s.readProse(id)) as string), { recursive: true });
     }
 
     // Pass one spends its whole budget on the doomed ones — that is the

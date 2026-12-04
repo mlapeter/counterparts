@@ -236,9 +236,12 @@ export const PAGE_STYLE = [
  */
 export const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEach(function(b){var w=b.firstChild,o=w.nodeValue;b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy"));if(!t)return;var done=function(s){w.nodeValue=s;setTimeout(function(){w.nodeValue=o},2000)};try{navigator.clipboard.writeText(t.textContent).then(function(){done("Copied")},function(){done("Select it and copy")})}catch(e){done("Select it and copy")}})})`;
 
-/** The pages' Content-Security-Policy: nothing loads; the one style and any script carry the nonce. */
-export function pageCsp(nonce: string): string {
-  return ["default-src 'none'", `style-src 'nonce-${nonce}'`, `script-src 'nonce-${nonce}'`, "form-action 'self'", "frame-ancestors 'none'", "base-uri 'none'"].join("; ");
+/**
+ * The pages' Content-Security-Policy: nothing loads; the one style and any script carry the nonce. `connectSelf`
+ * (UP1, the account page's upload alone): its script may send a request to our own origin, nowhere else.
+ */
+export function pageCsp(nonce: string, connectSelf = false): string {
+  return ["default-src 'none'", `style-src 'nonce-${nonce}'`, `script-src 'nonce-${nonce}'`, ...(connectSelf ? ["connect-src 'self'"] : []), "form-action 'self'", "frame-ancestors 'none'", "base-uri 'none'"].join("; ");
 }
 
 /** The site's home: the "Counterparts" at the top of every page links there (WALK3, 2026-12-03). */
@@ -271,7 +274,7 @@ ${opts.body}
 }
 
 /** The page frame. `nonce` gates the one inline style and any inline script. */
-export function page(res: ServerResponse, status: number, opts: { title: string; body: string; nonce?: string; headers?: Record<string, string | string[]>; head?: string; nav?: AppNav }): void {
+export function page(res: ServerResponse, status: number, opts: { title: string; body: string; nonce?: string; headers?: Record<string, string | string[]>; head?: string; nav?: AppNav; connectSelf?: boolean }): void {
   const nonce = opts.nonce ?? randomBytes(16).toString("base64");
   res.writeHead(status, {
     "Content-Type": "text/html; charset=utf-8",
@@ -282,7 +285,7 @@ export function page(res: ServerResponse, status: number, opts: { title: string;
     // still get no referrer.
     "Referrer-Policy": "same-origin",
     "X-Frame-Options": "DENY",
-    "Content-Security-Policy": pageCsp(nonce),
+    "Content-Security-Policy": pageCsp(nonce, opts.connectSelf === true),
     ...(opts.headers ?? {}),
   });
   res.end(pageHtml({ title: opts.title, body: opts.body, nonce, ...(opts.head === undefined ? {} : { head: opts.head }), ...(opts.nav === undefined ? {} : { nav: opts.nav }) }));

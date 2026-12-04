@@ -1255,6 +1255,8 @@ export class Backups {
       // missing file at its replica's prefix. A store never opened yet stays in,
       // so its first database is replicated from the start.
       if (id !== restoring && this.opts.openedBefore?.(id) === true && !existsSync(join(dir, "store", DATABASE_FILE))) continue;
+      // A store whose database is being replaced (UP1, `pauseStore`) is out of the configuration until it's back.
+      if (this.paused.has(id)) continue;
       // Its own state beside the store, never in it (`tenants.ts#LITESTREAM_META`).
       lines.push(`  - path: ${yamlString(join(dir, "store", DATABASE_FILE))}`, `    meta-path: ${yamlString(join(dir, LITESTREAM_META))}`, ...replica(replicaPrefix(id).slice(0, -1), this.keyFile(id)));
       listed.push(id);
@@ -1307,6 +1309,51 @@ export class Backups {
 
   /** The stores the configuration last generated listed. */
   private lastListed: string[] = [];
+
+  /** Stores taken out of the configuration while their database is replaced (UP1). */
+  private readonly paused = new Set<string>();
+
+  /**
+   * TAKE ONE STORE OUT OF THE SIDECAR while its database is replaced (UP1, a
+   * memory moved in): the configuration written without it, and the sidecar
+   * restarted on that (resolves when the old child has exited), so nothing it
+   * flushes on the way out lands after `dropStoreReplica`. The delete's order
+   * (DESIGN §5.4 steps 2-4).
+   */
+  async pauseStore(storeId: string): Promise<void> {
+    if (!STORE_ID.test(storeId)) throw new Error("not a store id");
+    this.paused.add(storeId);
+    await this.reload();
+  }
+
+  /**
+   * THE STORE DATABASE'S OWN REPLICA, GONE (UP1): every object under the
+   * store's prefix except its host databases' (`tenantDatabasePrefix`), which
+   * keep replicating from where they were. Its key object stays: the same key
+   * backs the new database up. Only while paused. Returns how many went.
+   *
+   * Why gone and not kept: the replica describes the database being replaced
+   * (a starter-only store), and Litestream's behaviour on a different file at
+   * an existing replica is unverified (R1 §2): a new database starts a new
+   * replica from nothing. A drill step settles it before this runs live.
+   */
+  async dropStoreReplica(storeId: string): Promise<number> {
+    if (!this.paused.has(storeId)) throw new Error("pause the store first");
+    const host = `${replicaPrefix(storeId)}${TENANT_DATABASES_BASE}/`;
+    let n = 0;
+    for (const key of await this.opts.objects.list(replicaPrefix(storeId))) {
+      if (key.startsWith(host)) continue;
+      await this.opts.objects.delete(key);
+      n += 1;
+    }
+    return n;
+  }
+
+  /** Back into the sidecar after `pauseStore`: its key ensured, the configuration rewritten with it, the sidecar restarted. */
+  async resumeStore(storeId: string): Promise<void> {
+    this.paused.delete(storeId);
+    await this.ensureStore(storeId);
+  }
 
   /** Is this store in the configuration as last written (`reload`)? (The #653 re-review, N1.) */
   inConfig(storeId: string): boolean {

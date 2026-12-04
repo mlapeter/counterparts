@@ -44,6 +44,8 @@ import type { Mailer } from "./egress.js";
 import { signInMail } from "./email.js";
 import type { Route } from "./server.js";
 import { foxHtml, sceneHtml } from "./fox.js";
+import { MOVE_IN_WORDS } from "./move-in.js";
+import type { MoveInResult } from "./move-in.js";
 import type { CookieNames } from "./web.js";
 import { COPY_SCRIPT, Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin } from "./web.js";
 
@@ -88,6 +90,14 @@ export interface PagesOptions {
   readonly exportStore?: (personId: string) => Promise<{ readonly path: string; readonly filename: string; readonly cleanup: () => void }>;
   /** The readable download (OWN1): the markdown tree, zipped; a file to send, and how to clean it up. */
   readonly exportReadable?: (personId: string) => Promise<{ readonly path: string; readonly filename: string; readonly cleanup: () => void }>;
+  /**
+   * UP1: "Bring your local memory" (`move-in.ts`): what can be said before the body is read (null: go on), then the
+   * move itself. Absent: no section on the page, and the door is a 404.
+   */
+  readonly moveIn?: {
+    readonly precheck: (personId: string, declared: number | null) => Promise<MoveInResult | null>;
+    readonly take: (personId: string, body: AsyncIterable<Buffer>, declared: number) => Promise<MoveInResult>;
+  };
   /** Delete everything now: the account and memory erased at once (step 5). */
   readonly deleteAccount?: (personId: string) => Promise<void>;
   /** Delete, the default (R6): locked at once, erased after 24 hours unless kept. Resolves to the deadline (null: not active). */
@@ -427,6 +437,22 @@ const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAl
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
 /** The longest a download's sending may take (OWN1): 100 MB at ~1 Mbit/s, with room. */
 export const EXPORT_SEND_MS = 30 * 60 * 1000;
+
+/** UP1: the command the "Bring your local memory" section shows, to run on the person's computer. */
+export const MOVE_UP_COMMAND = "counterparts export --move-up ~/my-memory";
+/** UP1: what goes and what doesn't, under Details. */
+export const MOVE_IN_DETAILS =
+  "The file is your memory's database, not encrypted (this service has to read it), and it's checked before anything changes. What it replaces here is only the starter memories every new account begins with. Your conversations' raw text never leaves your computer. Folders come along as they are.";
+/** UP1: how many tries at moving a memory in one person gets an hour, whatever became of them. */
+export const MOVE_IN_TRIES_PER_HOUR = 6;
+export const MOVE_IN_TRIES_WORDS = "That's a lot of tries in one hour. Wait an hour and try again, or write to us. Nothing was changed.";
+/** UP1: the door's answer to a request that isn't this page's own (no session, a wrong token, another origin). */
+export const MOVE_IN_EXPIRED_WORDS = "This page has expired, or the request didn't come from it. Reload the page and try again. Nothing was changed.";
+/**
+ * UP1: the upload, from the page: the chosen file as the request body (XMLHttpRequest, for its progress), the CSRF
+ * token in a header, the answer's sentence shown. Without JavaScript the form stays hidden and a line says why.
+ */
+export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button");f.hidden=false;if(n)n.hidden=true;f.addEventListener("submit",function(e){e.preventDefault();var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.onload=function(){var w;try{w=JSON.parse(x.responseText).words}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){s.textContent="The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)})})()`;
 /** Answer to a second readable download while one is being made (OWN1: one at a time per process). */
 export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again in a minute.";
 
@@ -580,6 +606,8 @@ export function accountPages(opts: PagesOptions): Pages {
   const perIp = new RateLimit(20, 60 * 60 * 1000, now);
   const perEmail = new RateLimit(5, 60 * 60 * 1000, now);
   const codePerIp = new RateLimit(CODE_LIMITS.perIpHour, 60 * 60 * 1000, now);
+  // UP1: a move-in's checks and migration run on the event loop every tenant shares, so tries are counted per person.
+  const moveInPerPerson = new RateLimit(MOVE_IN_TRIES_PER_HOUR, 60 * 60 * 1000, now);
   const codePerEmail = new RateLimit(CODE_LIMITS.perEmailHour, 60 * 60 * 1000, now);
   const codePerEmailDay = new RateLimit(CODE_LIMITS.perEmailDay, 24 * 60 * 60 * 1000, now);
   /**
@@ -1138,6 +1166,23 @@ ${why(
 )}`
 }
 ${
+  opts.moveIn === undefined
+    ? ""
+    : `<h2 id="move-in">${escapeHtml(MOVE_IN_WORDS.heading)}</h2>
+<p class="muted">${escapeHtml(MOVE_IN_WORDS.lead)}</p>
+${why(
+  `<p class="muted">${escapeHtml(MOVE_IN_WORDS.steps)}</p>
+${copyBox("move-up-command", MOVE_UP_COMMAND, "the command")}
+<p class="muted">${escapeHtml(MOVE_IN_DETAILS)}</p>
+<p class="muted" id="cp-move-in-noscript">${escapeHtml(MOVE_IN_WORDS.noScript)}</p>
+<form id="cp-move-in" hidden data-csrf="${token}">
+<label>The file it wrote<br><input type="file" name="file" accept=".gz,.sqlite,application/gzip,application/vnd.sqlite3"></label>
+<button type="submit">Move it in</button></form>
+<p id="cp-move-in-said" role="status" aria-live="polite"></p>`,
+  "Details",
+)}`
+}
+${
   opts.deleteAccount === undefined
     ? ""
     : `<h2>Delete your account</h2>
@@ -1199,10 +1244,12 @@ ${connectSteps(mcp)}
 ${settings}
 ${privacy}
 <script nonce="${nonce}">${COPY_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`;
+      const withMoveIn = opts.moveIn === undefined ? body : `${body}\n<script nonce="${nonce}">${MOVE_IN_SCRIPT}</script>`;
       // WALK3 (2): the header's Home · Settings on both pages, so the setup page reaches the home too (WARM3's nav
       // has the same two); it replaces the connected page's "← Your dashboard". WALK4 (1): "Set up" while no AI is
       // connected, since connecting is this page's one job then.
-      page(res, 200, { title: "Your account", nonce, body, nav: setUp ? "setup" : "settings" });
+      // UP1: the upload goes by XMLHttpRequest to our own origin, so this page alone may connect to 'self'.
+      page(res, 200, { title: "Your account", nonce, body: withMoveIn, nav: setUp ? "setup" : "settings", ...(opts.moveIn === undefined ? {} : { connectSelf: true }) });
       return true;
     }
     if ((p === "/account/delete" || p === "/account/keep") && req.method === "POST") {
@@ -1350,6 +1397,46 @@ ${why(`<p class="muted">${escapeHtml(ERASING_WORDS)}</p>\n<p class="muted">${esc
 ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${escapeHtml(MAIL_ON_ITS_WAY)}</p>`, "Details")}`,
       });
       return true;
+    }
+    // UP1: "Bring your local memory". The body is the file itself (application/octet-stream), never a form: the
+    // CSRF token comes in a header, which a page on another site can't set without our CORS (we send none), and
+    // the Origin must be ours, present. Everything that can refuse does so before a byte of the body is read
+    // (`MoveIn#precheck`); a refusal closes the connection rather than read an upload it won't take.
+    if (p === "/account/import" && req.method === "POST") {
+      const door = opts.moveIn;
+      if (door === undefined) return false;
+      const answer = (status: number, said: Record<string, unknown>, close: boolean): true => {
+        res.writeHead(status, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          ...(close ? { Connection: "close" } : {}),
+        });
+        res.end(JSON.stringify(said));
+        return true;
+      };
+      const browser = parseCookies(req).get(names.browser);
+      const personId = personOf(req);
+      const presented = req.headers["x-csrf-token"];
+      const type = req.headers["content-type"];
+      if (
+        personId === null ||
+        req.headers["origin"] !== opts.publicOrigin ||
+        typeof presented !== "string" ||
+        !csrf.check(browser, presented) ||
+        typeof type !== "string" ||
+        !/^application\/octet-stream\s*(;|$)/i.test(type)
+      ) {
+        return answer(403, { ok: false, words: MOVE_IN_EXPIRED_WORDS }, true);
+      }
+      if (!moveInPerPerson.take(personId)) return answer(429, { ok: false, words: MOVE_IN_TRIES_WORDS }, true);
+      const length = req.headers["content-length"];
+      const declared = typeof length === "string" && /^\d{1,15}$/.test(length) ? Number(length) : null;
+      const pre = await door.precheck(personId, declared);
+      if (pre !== null) return answer(pre.ok ? 500 : pre.status, { ok: false, words: pre.ok ? MOVE_IN_WORDS.failed : pre.words }, true);
+      const done = await door.take(personId, req as AsyncIterable<Buffer>, declared!);
+      if (!done.ok) return answer(done.status, { ok: false, words: done.words }, true);
+      return answer(200, { ok: true, memories: done.memories, words: MOVE_IN_WORDS.done(done.memories) }, false);
     }
     if ((p === "/account/export" || p === "/account/export-readable") && req.method === "POST") {
       const browser = parseCookies(req).get(names.browser);

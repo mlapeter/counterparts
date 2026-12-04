@@ -327,3 +327,20 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   shows.
 - **The ack's held marks are in memory**, so a deploy forgets them (fails safe: shown again). Persist them only if
   real use shows a deploy-time gap matters.
+
+## A local memory moved in (UP1, 2026-12-03)
+
+- **The Litestream drill**: a new database file at a replica prefix used before. The swap drops the old replica and
+  clears the position. Only the real binary shows that it starts a new replica cleanly. This comes before
+  `MOVE_IN=1`, along with Mike's word.
+- **No `foreign_key_check` on the rebuilt store.** A local store ran with foreign keys on, so a real file has no
+  violations, and a crafted one harms only the store it becomes. Refusing on violations risks refusing old stores,
+  so add it only if a real file shows a need.
+- **DEFENSIVE is set only under Node** (`node:sqlite`'s option). bun's driver has no switch for it. Production runs
+  Node, and the other guards (`trusted_schema=OFF`, the schema read first, no file index used, the heap limit)
+  hold under both.
+- **Same schema version only.** A person on an older Counterparts updates and exports again. Staging can't migrate
+  a hostile file safely. If version skew turns out to be common, build the copy for each older version with that
+  version's DDL.
+- **An early refusal on a big upload** may reach the browser as a dropped connection rather than its sentence,
+  because the connection closes before the body is read. Railway's proxy limits on body size and time are unknown.
