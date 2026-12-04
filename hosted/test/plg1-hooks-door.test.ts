@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { connect as connectSocket } from "node:net";
 import { performance } from "node:perf_hooks";
 
-import { ERROR_HEADER, ESTIMATE_MAX_MS, HOOK_WAKE_LEAD, HOOK_WAKE_LEAD_OPEN, HOOKS_ACK_PATH, HOOKS_ACK_WORDS, HOOKS_VERSION, HOOKS_WAKE_PATH, VERSION_HEADER, WAKE_ID_HEADER } from "../src/hooks-door.js";
+import { ERROR_HEADER, ESTIMATE_MAX_MS, HOOK_OUTPUT_MAX_BYTES, HOOK_WAKE_LEAD, HOOK_WAKE_LEAD_OPEN, hookOutputOverhead, HOOKS_ACK_PATH, HOOKS_ACK_WORDS, HOOKS_VERSION, HOOKS_WAKE_PATH, VERSION_HEADER, WAKE_ID_HEADER } from "../src/hooks-door.js";
 import type { AppOptions } from "../src/app.js";
 import { rpc, tempRoot } from "./helpers.js";
 import { bearer, connect, rig } from "./oauth-rig.js";
@@ -281,6 +281,7 @@ describe("PLG1: the hooks door", () => {
     const { text } = await contextOf(res);
     assert.ok(text.startsWith(HOOK_WAKE_LEAD_OPEN), text.slice(0, 200));
     assert.ok(!text.includes("Don't call the Counterparts wake tool"));
+    assert.match(text, /call it once in this conversation for that, and not again/, "the second wake is deliberate, and once");
     assert.ok(!text.includes("ZQSHARE"), "the share is the connector wake's");
     await post(r, HOOKS_ACK_PATH, { v: HOOKS_VERSION, wake: res.headers.get(WAKE_ID_HEADER) }, bearer(p.key));
     const woke = await rpc(`${r.origin}/mcp`, "tools/call", { name: "wake", arguments: {} }, bearer(p.access));
@@ -347,19 +348,58 @@ describe("PLG1: the hooks door", () => {
     assert.notEqual(r.app.accounts.lastSeenOn(p.personId), null);
   });
 
-  test("a hang-up in the middle of the body gives its in-flight place back (nothing was queued yet)", async () => {
-    const { r, p } = await setUp({ hooksLimits: { inFlight: 1 } });
-    const body = JSON.stringify(wakeBody());
+  test("a hang-up in the middle of the body gives its in-flight place back (nothing was queued yet), and isn't a server error", async () => {
+    const errors: unknown[] = [];
+    const { r, p } = await setUp({ hooksLimits: { inFlight: 1 }, onError: (_where, _store, err) => errors.push(err) });
     const port = Number(new URL(r.origin).port);
-    const sock = connectSocket(port, "127.0.0.1");
-    await new Promise<void>((done) => sock.once("connect", () => done()));
-    // The headers promise the whole body; only half of it comes, then the caller is gone.
-    sock.write(`POST ${HOOKS_WAKE_PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${p.key}\r\nContent-Type: application/json\r\nContent-Length: ${String(Buffer.byteLength(body))}\r\n\r\n${body.slice(0, 10)}`);
-    await new Promise((done) => setTimeout(done, 200));
-    sock.destroy();
-    await new Promise((done) => setTimeout(done, 300));
-    const after = await post(r, HOOKS_WAKE_PATH, wakeBody(), bearer(p.key));
-    assert.equal(after.status, 200, "the place came back");
+    for (const path of [HOOKS_WAKE_PATH, HOOKS_ACK_PATH]) {
+      const body = JSON.stringify(path === HOOKS_WAKE_PATH ? wakeBody() : { v: HOOKS_VERSION, wake: "a".repeat(32) });
+      const sock = connectSocket(port, "127.0.0.1");
+      await new Promise<void>((done) => sock.once("connect", () => done()));
+      // The headers promise the whole body; only part of it comes, then the caller is gone.
+      sock.write(`POST ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${p.key}\r\nContent-Type: application/json\r\nContent-Length: ${String(Buffer.byteLength(body))}\r\n\r\n${body.slice(0, 10)}`);
+      await new Promise((done) => setTimeout(done, 200));
+      sock.destroy();
+      await new Promise((done) => setTimeout(done, 300));
+      const after = await post(r, HOOKS_WAKE_PATH, wakeBody(), bearer(p.key));
+      assert.equal(after.status, 200, `the place came back (${path})`);
+      await post(r, HOOKS_ACK_PATH, { v: HOOKS_VERSION, wake: after.headers.get(WAKE_ID_HEADER) }, bearer(p.key));
+    }
+    assert.deepEqual(errors, [], "a caller that hung up is not a server error");
+  });
+
+  test("a full-size wake is fitted to the hook's cap: the whole answer at most 9,000 bytes, the lead and session first, what it left out named", async () => {
+    const { r, p } = await setUp();
+    const page = Array.from({ length: 14 }, (_, s) => [`## Part ${String(s)}`, ...Array.from({ length: 6 }, (_, l) => `PAGELINE-${String(s)}-${String(l)} I keep the garden's notes, and the cold frame's lid, and the trellis.`)].join("\n")).join("\n\n");
+    const unfitted = await r.app.tenants.withTenant(p.storeId, {}, async (_t, server) => {
+      await server.call("self_page", { body: page });
+      const sal = { relevance: 0.8, emotional: 0.4, predictive: 0.7 };
+      for (let i = 0; i < 8; i += 1) {
+        server.counterpart.store.put({ type: "memory", kind: "fact", title: `Open question ${String(i)}?`, body: `OPENQ-${String(i)}: does the greenhouse vent need a new hinge?`, meta: { unresolved: true }, salience: sal });
+      }
+      server.counterpart.rebrief({ budgetBytes: 9_000 });
+      // What the wake would be without the fit (no ack: nothing of it is held or marked).
+      return server.hookWake().result.content.map((c) => c.text).join("\n");
+    });
+    const overhead = hookOutputOverhead("UserPromptSubmit");
+    assert.ok(Buffer.byteLength(JSON.stringify(unfitted), "utf8") - 2 + overhead > HOOK_OUTPUT_MAX_BYTES, "the wake would be over the cap: the test trims");
+    // The page's last line as the wake would carry it (its ladder may have shortened it).
+    const last = [...unfitted.matchAll(/PAGELINE-\d+-\d+/g)].at(-1)?.[0] ?? "none";
+    assert.ok(last !== "PAGELINE-0-0" && unfitted.includes("Open question"), "a page of many lines and Still open, before the fit");
+    const res = await post(r, HOOKS_WAKE_PATH, wakeBody(), bearer(p.key));
+    assert.equal(res.status, 200);
+    const raw = await res.text();
+    assert.ok(Buffer.byteLength(raw, "utf8") <= HOOK_OUTPUT_MAX_BYTES, `${String(Buffer.byteLength(raw, "utf8"))} bytes`);
+    const text = (JSON.parse(raw) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
+    assert.ok(text.startsWith(HOOK_WAKE_LEAD) || text.startsWith(HOOK_WAKE_LEAD_OPEN));
+    assert.match(text, /^Counterparts session [0-9a-f-]{36}/m);
+    assert.match(text, /^Now: /m);
+    assert.ok(text.includes("PAGELINE-0-0"), "the page's head");
+    assert.ok(!text.includes(`${last} `), "the page's end went first");
+    assert.match(text, /this wake leaves out .*part of my page/);
+    // Acked, it marks what it showed: still a wake, not a failure.
+    const ack = await post(r, HOOKS_ACK_PATH, { v: HOOKS_VERSION, wake: res.headers.get(WAKE_ID_HEADER) }, bearer(p.key));
+    assert.deepEqual(await ack.json(), { v: HOOKS_VERSION, committed: true });
   });
 
   test("a pending delete closes the door at once", async () => {
