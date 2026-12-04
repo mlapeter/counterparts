@@ -104,8 +104,19 @@ export const STORY_RESERVE = {
   BYTES: 350,
 } as const;
 
-/** Meta: Core's bytes when the reserve first acted on this store (written only while it is on). */
+/**
+ * Meta: Core's bytes when the reserve last took its base (written only while it is on).
+ * Taken again (`Self#storyReserve`) when Core stands below it, when the owner or a
+ * session changed Core (cleared at that write), or after STORY_RESERVE_STALE_DAYS
+ * with no day's-end write under the reserve (the key off, or no nights).
+ */
 export const STORY_RESERVE_BASE_KEY = "self.storyReserve.coreBase";
+/** Meta: the calendar date the base was last taken. */
+export const STORY_RESERVE_BASE_ON_KEY = "self.storyReserve.coreBaseOn";
+/** Meta: the calendar date of the last day's-end write kept under the reserve. */
+export const STORY_RESERVE_LAST_ON_KEY = "self.storyReserve.lastOn";
+/** No day's-end write under the reserve for more than this many days, and the base is taken again. */
+export const STORY_RESERVE_STALE_DAYS = 7;
 /** Meta: the claim keys of Core's sentences when the reserve first acted, so the lines that grew Core since can be named. */
 export const STORY_RESERVE_BASE_LINES_KEY = "self.storyReserve.coreBaseLines";
 /** At most this many lines named as having entered the reserve on one row. */
@@ -121,8 +132,24 @@ export function storyReserveRoom(room: number, base: number, core: number, reser
 }
 
 /** What day's end is told while bytes are held (said only then). */
-export function storyReserveWriterNote(held: number, room: number, full: number): string {
-  return `Tonight ${String(held)} bytes of the page's ${String(full)}-byte room are held for a story the reflection may write into "## Core" after you: your page, "## Core" as it stands included, is held to ${String(room)} bytes. Say less rather than squeeze; nothing you set down is lost.`;
+export function storyReserveWriterNote(held: number, room: number, full: number, first = false): string {
+  const base = `Tonight ${String(held)} bytes of the page's ${String(full)}-byte room are held for a story the reflection may write into "## Core" after you: your page, "## Core" as it stands included, is held to ${String(room)} bytes. Say less rather than squeeze; nothing you set down is lost.`;
+  return first ? `${base} ${STORY_RESERVE_FIRST_CUT}` : base;
+}
+
+/**
+ * WHERE THE FIRST CUT COMES FROM (review of #946): the night the room is first
+ * held, day's end is told what to give up first, so the bytes leave the page's
+ * passing parts and its craft rather than what it learned about the person.
+ */
+export const STORY_RESERVE_FIRST_CUT =
+  `The room is newly held tonight, so cut first from "## Lately" and from practices that are only about work (set those down as skills), and keep the owner's corrections and the lines about the owner, about honesty, or about the two of you.`;
+
+/** Whole days from one calendar date (YYYY-MM-DD) to another; null when either does not read. */
+export function calendarDaysBetween(from: string, to: string): number | null {
+  const a = Date.parse(`${from}T00:00:00Z`);
+  const b = Date.parse(`${to}T00:00:00Z`);
+  return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 86_400_000) : null;
 }
 
 /** Fewer bytes free than this, and the reflection is told there is no room tonight rather than a number too small for a sentence. */

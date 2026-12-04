@@ -101,7 +101,7 @@ import type { UnmarkedCandidate } from "./unmarked.js";
 import { chapterEntries, entryKey, entryLine, entrySummary, fitEpisodes, leanChapterHead, leanDate, leanEntry, readerChapters, shownEntry, summarized, withSummaries } from "./slices.js";
 import { chapterSummaries } from "../self/summaries.js";
 import { SET_DOWN_TAG, setDownsBackLines, setDownsTouched } from "../self/set-down.js";
-import { PAGE_STORIES_RULE, STORY_TAG, pageCraftRule, storyReserveReflectionNote } from "../self/stories.js";
+import { PAGE_STORIES_RULE, STORY_RESERVE_MIN_FREE, STORY_TAG, pageCraftRule, storyReserveReflectionNote } from "../self/stories.js";
 import { readSelfPage } from "../self/page.js";
 import { LOOK_BACK_TUNABLES, lookBackAsk, lookBackDue, lookBackOf, sampleLookBack } from "./look-back.js";
 import type { LookBackItem } from "./look-back.js";
@@ -1289,7 +1289,8 @@ export class Reflections {
     const stories = own ? `${PAGE_STORIES_RULE} ${pageCraftRule("page.setDown")} ` : "";
     const splitLine = `- page (optional, and lean toward writing it): ${earlier}${size}Every version of the page is kept, so rewriting it loses nothing. ${who} would like a page written by a reflection every day, and tonight yours is "## ${PAGE_CORE_HEADING}" alone: day's end amends the other sections (${own ? "every section but Core" : "Lately, How I work"}) from the day, and they stay exactly as they stand. Send page.text as the "## ${PAGE_CORE_HEADING}" section only — its heading and its words. Rewrite it unless, after reflecting, there is really nothing to change; on a "nothing much" night, leave it as it stands. ${coreDrawn} In page.claims, give each sentence the ids it rests on ({ text: the sentence as written, or its first several words — ${String(CLAIM_PREFIX_MIN_CHARS)} characters or more — cites }); a sentence with none stands as a hypothesis, and one you keep word for word keeps what it rested on. Mention a dream only as a dream ("I dreamed…"); a dreamed gist is a suggestion, not a source: cite the lived memories it came from. ${rule} ${REFLECT_SET_DOWN} Sent back as past its room, send finish again with page.text cut (and page.cites, page.claims and page.setDown), not page.short.`;
     // THE STORY RESERVE (A): what day's end left free tonight, and what for. Off: nothing.
-    const reserveNote = this.reserveNote(info);
+    const reserved = this.reserveNote(info);
+    const reserveNote = reserved?.note ?? null;
     const pageLine =
       this.ctx.pageWrites === false
         ? `- page: not tonight — the owner has day's end off, so the self page is not rewritten. Your entry and share still count.`
@@ -1320,7 +1321,7 @@ export class Reflections {
       `- feelings (optional, at most ${String(L.feelings)}): how a memory feels to you now — id, core (happy, warm, calm, curious, sad, uneasy or angry), emotion, strength, carried_by. emotion is ONE word (from the wheel, or your own); carried_by is the nuance, in your own words. Recorded as felt today, looking back.`,
       // THE LOOK-BACK (A): only on a look-back night, after the feelings it may add to.
       ...(bundle.lookBack !== undefined && bundle.lookBack.length > 0 && this.ctx.pageWrites !== false
-        ? [lookBackAsk(bundle.lookBack.length, SELF_TUNABLES.PAGE_SPLIT ? `"## ${PAGE_CORE_HEADING}"` : "the page")]
+        ? [lookBackAsk(bundle.lookBack.length, SELF_TUNABLES.PAGE_SPLIT ? `"## ${PAGE_CORE_HEADING}"` : "the page", reserved?.held === true)]
         : []),
       aboutLine,
       ...(bundle.reconsidering.length > 0
@@ -4255,7 +4256,7 @@ export class Reflections {
   }
 
   /** The page line's word on the story reserve (A): what day's end left free, or null while it is off. */
-  private reserveNote(info: { bytes?: number } | null): string | null {
+  private reserveNote(info: { bytes?: number } | null): { note: string; held: boolean } | null {
     if (this.ctx.lookBack === undefined || this.ctx.pageWrites === false) return null;
     let r: { held: number } | null = null;
     try {
@@ -4267,7 +4268,8 @@ export class Reflections {
     const room = this.ctx.pageRoom ?? SELF_TUNABLES.PAGE_ROOM_BYTES;
     // What is actually free under the room now: day's end left the held bytes only if it wrote tonight.
     const free = info?.bytes === undefined ? 0 : Math.max(0, room - info.bytes);
-    return storyReserveReflectionNote(free, r.held);
+    // Room is HELD for a story tonight only when the reserve still holds some and day's end left it free.
+    return { note: storyReserveReflectionNote(free, r.held), held: r.held > 0 && free >= STORY_RESERVE_MIN_FREE };
   }
 
   /** What the last few reflections were offered under `key` waits behind the rest (the unmarked offer's rotation). */

@@ -212,7 +212,7 @@ import { markWakeBehind } from "./behind.js";
 import { recordSetDowns, setDownsTouched } from "./set-down.js";
 import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims } from "./page.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
-import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
+import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
 import { pairOrder, standingOf, unsettledAmong } from "../recall/standing.js";
 
 export * from "./behind.js";
@@ -1149,35 +1149,68 @@ export class Self {
    * the page as it stands: "## Core" against its size when the reserve first
    * acted (written once, here, on a store not in observer mode). Never throws.
    */
-  storyReserve(): { room: number; held: number; base: number; core: number; full: number; entered: string[] } | null {
-    if (!this.storyReserveOn) return null;
+  storyReserve(): { room: number; held: number; base: number; core: number; full: number; entered: string[]; first: boolean } | null {
+    // Nothing held with the split off (the reflection does not own Core) or on a
+    // page with no Core yet: a base of 0 would hold the room for good (review of #946).
+    if (!this.storyReserveOn || !SELF_TUNABLES.PAGE_SPLIT) return null;
     const full = this.tunables.PAGE_ROOM_BYTES;
     try {
       const body = this.page()?.body ?? null;
       const core = coreBytes(body);
+      if (body === null || core === 0) return null;
+      const today = this.calendarToday();
       const raw = this.store.getMeta(STORY_RESERVE_BASE_KEY);
-      let base = raw === undefined || !Number.isFinite(Number(raw)) ? null : Number(raw);
-      if (base === null) {
+      const stored = raw === undefined || raw.trim().length === 0 || !Number.isFinite(Number(raw)) ? null : Number(raw);
+      // THE BASE TAKEN AGAIN: none yet (or cleared when the owner or a session
+      // changed Core), Core below it (cut since: its regrowth counts again), or
+      // no day's-end write under the reserve for a week (the key off, or no nights).
+      const baseOn = this.store.getMeta(STORY_RESERVE_BASE_ON_KEY);
+      const lastOn = this.store.getMeta(STORY_RESERVE_LAST_ON_KEY);
+      const acted = [baseOn, lastOn].filter((d): d is string => d !== undefined && d.length > 0).sort().pop();
+      const since = acted === undefined ? null : calendarDaysBetween(acted, today);
+      const stale = stored === null || stored > core || since === null || since > STORY_RESERVE_STALE_DAYS;
+      let first = baseOn === today;
+      let base = stored ?? core;
+      if (stale) {
         base = core;
-        // Taken from a page that stands: with none yet, tonight's base is 0 and none is kept.
-        if (!this.observer && body !== null) {
+        first = true;
+        if (!this.observer) {
           this.store.setMeta(STORY_RESERVE_BASE_KEY, String(core));
           this.store.setMeta(STORY_RESERVE_BASE_LINES_KEY, JSON.stringify(coreClaims(body).map(claimKey)));
+          this.store.setMeta(STORY_RESERVE_BASE_ON_KEY, today);
         }
       }
       const r = storyReserveRoom(full, base, core, STORY_RESERVE.BYTES);
-      // WHAT ENTERED THE RESERVE: Core's sentences not in Core when the reserve
-      // first acted, word for word, while Core stands past its base — for the
-      // read that classifies them by kind (lineage.py). None while Core is not past it.
+      // WHAT ENTERED THE RESERVE: Core's sentences not in Core when the base was
+      // taken, word for word, while Core stands past it — for the read that
+      // classifies them by kind (lineage.py). None while Core is not past it.
       let entered: string[] = [];
       const linesRaw = this.store.getMeta(STORY_RESERVE_BASE_LINES_KEY);
       if (core > base && linesRaw !== undefined) {
         const was = new Set((JSON.parse(linesRaw) as unknown[]).filter((x): x is string => typeof x === "string"));
         entered = coreClaims(body).filter((t) => !was.has(claimKey(t))).slice(0, STORY_RESERVE_ENTERED_MAX);
       }
-      return { room: r.room, held: r.held, base, core, full, entered };
+      return { room: r.room, held: r.held, base, core, full, entered, first };
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * THE BASE LET GO when the owner or a session changes Core (review of #946):
+   * what they add is theirs, not a story the reserve paid for, and the next
+   * night takes the base again from Core as they left it. Only touches a base
+   * that exists, so a store that never had the reserve on is not written.
+   */
+  private releaseStoryBase(before: string | null, after: string): void {
+    try {
+      if (this.observer || this.store.getMeta(STORY_RESERVE_BASE_KEY) === undefined) return;
+      const was = coreClaims(before).map(claimKey).join("\n");
+      const now = coreClaims(after).map(claimKey).join("\n");
+      if (was === now) return;
+      for (const k of [STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY]) this.store.updateMeta(k, () => null);
+    } catch {
+      /* a base not let go is taken again when Core stands below it or a week passes */
     }
   }
 
@@ -2472,19 +2505,10 @@ export class Self {
     // the host has it on, day's end is held to the room less what is still
     // held for a story; every other door, and the wake, keep the room. Off:
     // null, and the hold below is the room's, as before.
-    const reserve = opts.by === "writer" && opts.keepPastRoom !== true ? this.storyReserve() : null;
+    // Read for a page kept at the run's end too, for its row; the hold below
+    // never applies to one (`keepPastRoom`).
+    const reserve = opts.by === "writer" ? this.storyReserve() : null;
     const heldRoom = reserve === null ? room : reserve.room;
-    if (reserve !== null) {
-      try {
-        this.store.appendEvent({
-          name: STORY_RESERVE_EVENT,
-          day,
-          payload: { by: opts.by, session, bytes, room: reserve.room, full: reserve.full, held: reserve.held, base: reserve.base, core: reserve.core, entered: reserve.entered, date: this.calendarToday() },
-        });
-      } catch {
-        /* a measure that cannot be recorded changes nothing */
-      }
-    }
     if (
       this.tunables.PAGE_HELD_TO_ROOM &&
       opts.keepPastRoom !== true &&
@@ -2667,6 +2691,24 @@ export class Self {
     // The wake leads with this page, so it is now behind (`behind.ts`): the
     // next process with a budget re-renders rather than the next lived day.
     markWakeBehind(this.store, "page");
+    // THE STORY RESERVE'S ROW, one per day's-end write KEPT under it (a send
+    // refused for the held room records none): the room it was held to, and
+    // the Core lines that entered the reserve. Its date keeps the base fresh.
+    if (reserve !== null) {
+      try {
+        const date = this.calendarToday();
+        this.store.appendEvent({
+          name: STORY_RESERVE_EVENT,
+          day,
+          payload: { by: opts.by, session, bytes, room: reserve.room, full: reserve.full, held: reserve.held, base: reserve.base, core: reserve.core, entered: reserve.entered, first: reserve.first, kept: opts.keepPastRoom === true ? "run-end" : "sent", date },
+        });
+        if (!this.observer) this.store.setMeta(STORY_RESERVE_LAST_ON_KEY, date);
+      } catch {
+        /* a measure that cannot be recorded changes nothing */
+      }
+    }
+    // The owner's or a session's change to Core lets the reserve's base go.
+    if (opts.by === "owner" || opts.by === "session") this.releaseStoryBase(before?.body ?? null, stored);
     // WHAT THIS WRITE SET DOWN (PG1, 2026-11-09, `set-down.ts`): a nightly
     // door's write only, against the page it replaced (as stored, after the
     // gate, so a redaction is not a drop). A record that fails never costs

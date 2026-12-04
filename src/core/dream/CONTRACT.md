@@ -715,14 +715,19 @@ dream having run.
   the last `EVERY − 1` reflections offered one; then at most `OFFER` live memories it may see,
   older than `MIN_AGE_DAYS` lived days, not core, not cited by the page's trace, nominated as
   a story or marked me or us, sampled (nominated first, one offered on the last `REST`
-  look-back nights behind, an order seeded by the reflection's id) are shown as
+  look-back nights behind, an order seeded by the reflection's id) — never a set-down record,
+  a dreamed row, a protected or denied (held) one, or one closed to the night by its folder —
+  are shown as
   `## lookBack` lines and added to `shown`, so they may be cited, felt and put on the page.
-  **[M]** Being shown is not a use. **[M]** The row keeps `detail.lookBack`: `offered` at
+  **[M]** Being shown is not a use, and neither is opening one by id in the night child (it
+  captures no turns, so no credit pass judges its calls). **[M]** The row keeps `detail.lookBack`: `offered` at
   begin; at finish `taken` (offered ids the page written by this finish cites) and `felt`
   (offered ids felt now), across finishes. **[A]** A feeling recorded now replaces the
   memory's weight (`feeling_peak` is the latest recording's), lower as well as higher; the
   words say so and call leaving one unfelt the ordinary case. **[A]** Every night while on,
-  the page line says what day's end left free for a story (`self/stories.ts#STORY_RESERVE`).
+  the page line says what day's end left free for a story (`self/stories.ts#STORY_RESERVE`);
+  the look-back's ask says room is held for a story only when some is (held and at least
+  `STORY_RESERVE_MIN_FREE` free).
 - **A gist takes the writer's three fields** (v12, 2026-10-03): `occurredOn`, `saidBy`,
   `status`, read loose-first — **[M]** one that cannot be read is left off with a note and
   the gist is written; nothing is defaulted. A merge takes none; the store carries each

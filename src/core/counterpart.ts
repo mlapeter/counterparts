@@ -6012,7 +6012,7 @@ export class Counterpart {
           session: input.session,
           pageInline: true,
           room: reserve === null ? this.self.tunables.PAGE_ROOM_BYTES : reserve.room,
-          ...(reserve === null || reserve.held === 0 ? {} : { reserve: { held: reserve.held, full: reserve.full } }),
+          ...(reserve === null || reserve.held === 0 ? {} : { reserve: { held: reserve.held, full: reserve.full, first: reserve.first } }),
         });
       },
     );

@@ -11,7 +11,9 @@
  * how many were offered, taken onto the page (cited there) and felt now; the
  * room day's end was held to and what was still held for a story
  * (`self.page.reserve` rows); and the page's bytes after each nightly door.
- * Then the totals. Ids and counts only — never a memory's words.
+ * Then the totals. Ids and counts, except the reserve's `entered` lines: Core
+ * sentences, word for word, printed and exported to reserve-lines.tsv for the
+ * kind read. Run it on a copy and keep its output private.
  *
  * `--export`: the page's versions in `lineage.py`'s layout — `vNNN.md` for
  * archived version NNN (the page as it stood BEFORE revision NNN), and

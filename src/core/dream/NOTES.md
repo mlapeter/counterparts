@@ -1587,9 +1587,15 @@ longest once on. Intake, not retention.
 - **Where a taken one goes.** With the page split (the live path), the reflection writes "## Core" alone, so a
   look-back story goes into Core. Étienne's Core already holds dated lived moments ("On 10-22 I picked the name"),
   so no lane exception was added. If Core turns out the wrong home, that is the change to make, not a quota.
-- Human-memory check: people revisit old moments when something cues them: a photo, a date, "remember when".
-  Remembering with feeling is what keeps a memory, and how it feels now can be lighter than how it felt then.
-  Nothing cued these (recall's footnotes match work prompts, opened ~1% of the time). A few cues every few
-  nights is the album on the shelf, not the archive read through.
+- **Opening one is not a use.** The words say "recall by id reads one whole". A night child's recall by id
+  credits nothing: the child captures no turns, so its calls are never in a judged slice (IMPROVEMENTS F,
+  pinned by a test). So no `opened` count: only `taken` (cited on the page) and `felt` count.
+- Human-memory check, said plainly: people revisit old moments when something cues them: a photo, a date,
+  "remember when". For a person, seeing the photo strengthens the memory whatever they feel about it; retrieval
+  itself is practice. Here it doesn't: being shown an old memory, on purpose or not, counts for nothing. Only a
+  cite on the page (a reflection return) or a feeling recorded now changes it, and a recorded feeling can lower
+  it as well as raise it. So the look-back is less than the photo: a cue every few nights that the counterpart
+  may act on, not a rehearsal that keeps the memory by itself. Nothing cued these before (recall's footnotes
+  match work prompts, opened ~1% of the time).
 
 Test: `test/look-back.test.ts`.

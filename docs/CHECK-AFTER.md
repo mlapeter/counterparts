@@ -891,15 +891,16 @@ reflections declined a "full" page, and re-nominated old moments never got back 
     an old memory's weight — `feeling_peak` is latest-wins, so lowering is allowed and real).
   - Mike and Étienne read the wake: does it still read as Étienne?
   - **The success test.** Each day's-end `self.page.reserve` row names the Core lines that entered the reserve
-    (`entered`: Core's sentences not in Core when the reserve first acted, while Core stands past its base); the
+    (`entered`: Core's sentences not in Core when the base was taken, while Core stands past its base); the
     tool prints the ones in it now and `--export` writes them all to `reserve-lines.tsv`. Classify them by kind as
     the 12-04 baseline did: **of the lines that filled the reserve, are most warm, relationship or identity rather
     than rule or correction? If not, revisit with a kind check** (a check at the door, not more words).
 - **What would change it:** taken stays at 0 over two weeks, so the offer is declined like the full page was:
   look at the words, or offer to day's end instead. Corrections squeezed off: lower the reserve. Feelings
   recorded on every offer: the words read as a quota; soften them.
-- **Revert:** take `"lookBack": true` out of the configuration. The meta key `self.storyReserve.coreBase` and the
-  rows' `detail.lookBack` stay, read by nothing else.
+- **Revert:** take `"lookBack": true` out of the configuration. The `self.storyReserve.*` meta keys and the
+  reflection rows' `detail.lookBack` stay, read by nothing while the key is off; on again, a base older than 7 days
+  without a day's-end write, or one the owner or a session changed Core under, is taken again, never reused.
 
 ## The night closes open items itself (SO1 step 1)
 

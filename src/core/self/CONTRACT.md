@@ -932,17 +932,26 @@ off).** **[M]** Off, nothing of it is read, written or said: the writer is told 
 `PAGE_ROOM_BYTES` as before, no meta key, no `self.page.reserve` row. **[M]** On, day's end
 (`by: writer`, not a run end's kept page) is told and held to `PAGE_ROOM_BYTES −
 STORY_RESERVE.BYTES + clamp(core − base, 0, BYTES)`, where `core` is the bytes of "## Core"
-on the page as it stands and `base` is Core's bytes when the reserve first acted
-(`STORY_RESERVE_BASE_KEY`, written once). The reflection, the session, the owner, the wake,
+on the page as it stands and `base` is Core's bytes when the base was taken
+(`STORY_RESERVE_BASE_KEY`). **[M]** Nothing is held, and no base is taken, with the page split
+off or on a page with no Core. **[M]** The base is taken again (review of #946) when Core
+stands below it, when the owner or a session changed Core (that write lets the base go), and
+after `STORY_RESERVE_STALE_DAYS` (7) with no day's-end write kept under the reserve (the key
+off, or no nights); a write by day's end or the reflection never lets it go. **[M]** The
+night the base is taken, day's end is also told to cut first from Lately and work-only
+practices (set down as skills) and to keep the owner's corrections and the lines about the
+owner, honesty or the two of them (`STORY_RESERVE_FIRST_CUT`). The reflection, the session, the owner, the wake,
 the short version and the wake's rungs keep `PAGE_ROOM_BYTES`. **[M]** So the writer's lane
 loses at most `BYTES`, once, however often Core grows (no ratchet), and Core cut back reopens
 the reserve. **[A]** "For a story" is said, not checked: the reflection is told the held bytes
 are for a story and are the page's as usual when none belongs tonight, so an unused reserve
-falls back the same night. **[M]** Each day's-end write while on appends one
-`self.page.reserve` row (room, held, base, core, bytes, and `entered`: Core's sentences not in
-Core when the reserve first acted — their claim keys kept once in `STORY_RESERVE_BASE_LINES_KEY`
-— word for word, at most `STORY_RESERVE_ENTERED_MAX`, while Core stands past its base): the
-measure's, and the success test's (are the lines that filled it stories?).
+falls back the same night. **[M]** Each day's-end write KEPT while on (its send, or the page
+kept at the run's end; a send refused for the held room records none) appends one
+`self.page.reserve` row (room, held, base, core, bytes, `first`, `kept`, and `entered`: Core's
+sentences not in Core when the base was taken — their claim keys kept with it in
+`STORY_RESERVE_BASE_LINES_KEY` — word for word, at most `STORY_RESERVE_ENTERED_MAX`, while
+Core stands past its base): the measure's, and the success test's (are the lines that filled
+it stories?). `entered` is the page's own words in the event log, kept for the log's 90 days.
 
 ## 6. Scars honored
 

@@ -3476,7 +3476,7 @@ refused, so ~350 B are held for a story inside the room.
   free bytes on anything (the coordinator's "unused reserve falls back the same night"), and every night Core
   grows into the reserve, day's end is squeezed another 350 B, and Core creeps up. Naming story sentences
   (a `page.story` field) would fix the story case but not non-story growth, and decays when a line is reworded.
-- **What it does instead: measure Core.** `base` = Core's bytes when the reserve first acted; held = `350 −
+- **What it does instead: measure Core.** `base` = Core's bytes when the base was taken (see below for when that is); held = `350 −
   clamp(core − base, 0, 350)`. The writer's lane loses at most 350 B, once (test: six nights of Core growth,
   the lane stays where night one put it); Core cut back reopens it. The cost: "for stories" is the reflection's
   words, not a check, and once Core has grown 350 B the reserve is spent until the reflection makes room in
@@ -3491,10 +3491,24 @@ refused, so ~350 B are held for a story inside the room.
 - **Which lines filled it** (ROADMAP, 12-04): the base also keeps Core's sentence keys, so each day's-end row names
   the Core sentences that are new since (`entered`). The 2-week read classifies them; the success test is that
   most are warm, relationship or identity, not rule or correction. Not a check at the door: a measure first.
-- With the page split off, the reserve still reads Core: the reflection writes the whole page then, and the
-  number is only as good as Core is a proxy. The live store is split on.
-- Human-memory check: people don't keep a fixed budget of "story" memories, but they do keep a few touchstone
-  moments in how they tell who they are, and they make room for a new one by letting an old telling go, not by
-  forgetting a lesson. Held room for one story, spent until Core makes room, is closer to that than a quota.
+- **The base goes stale, so it is taken again** (review of #946). First draft: the base was written once, from
+  whatever page stood. A page with no Core stored 0 and held the room for good; once Core appeared the reserve
+  read as spent. The owner adding to Core spent it silently; Core cut below the base left its regrowth
+  uncounted while the reflection was told 350 B were held; the key off and on weeks later reused the old base.
+  Now: nothing held with the split off or no Core; the base is taken again when Core is below it, when the
+  owner or a session changes Core (that write lets it go), and after 7 days with no day's-end write kept under it.
+  Rows come only for kept writes, and their dates are what keep the base fresh (`STORY_RESERVE_LAST_ON_KEY`).
+- **The night the base is taken, day's end is told where to cut first**: Lately and work-only practices (set
+  down as skills), keeping the owner's corrections and the lines about the owner, honesty or the two of us.
+  The cut has to come from somewhere; this says where, rather than leaving it to whichever lesson is longest.
+- **`entered` is page text in the event log.** The row carries Core's new sentences word for word so the read
+  can classify them; the event log keeps rows 90 days. They are the page's own words, which the page's
+  versions keep anyway, but the read tool prints them and exports them (`reserve-lines.tsv`), so run it on a
+  copy and keep its output private.
+- Human-memory check, said plainly: people don't keep a fixed budget for touchstone stories, and a new one does
+  not displace an old lesson. Here it does: the 350 B come out of day's end's sections, which hold lessons,
+  practices and Lately, not an old telling of a story. That is the cost of a page with a room, paid once, and
+  the first-cut words point it at the page's passing parts and its craft. Whether that trade is worth it is what
+  the 2-week read is for.
 
 Test: `test/look-back.test.ts`.

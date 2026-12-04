@@ -18,17 +18,19 @@
  * invented placeholder prose (a potter and a kiln).
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { runNight } from "../src/adapters/claude-code/index.js";
 import type { NightAnswer } from "../src/adapters/claude-code/index.js";
 import { loadConfig, lookBackOption } from "../src/adapters/config.js";
+import { emptyRegistry, setScope, writeScopes } from "../src/adapters/scopes.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct, SeatAsk } from "../src/core/counterpart.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
 import { LOOK_BACK_TUNABLES, lookBackAsk, lookBackDue, sampleLookBack } from "../src/core/dream/look-back.js";
 import { SET_DOWN_TAG } from "../src/core/self/set-down.js";
 import {
@@ -36,7 +38,10 @@ import {
   SELF_TUNABLES,
   STORY_RESERVE,
   STORY_RESERVE_BASE_KEY,
+  STORY_RESERVE_BASE_ON_KEY,
   STORY_RESERVE_EVENT,
+  STORY_RESERVE_FIRST_CUT,
+  STORY_RESERVE_STALE_DAYS,
   STORY_TAG,
   coreBytes,
   storyReserveRoom,
@@ -52,12 +57,15 @@ const R = STORY_RESERVE.BYTES;
 const TODAY = 20;
 let root: string;
 let dir: string;
+/** The folder setting the night's servers read, when a test sets one. */
+let scopesFile: string | undefined;
 
 beforeEach(() => {
   process.env["COUNTERPARTS_REQUIRE_EXPLICIT_DIR"] = "1";
   root = mkdtempSync(join(tmpdir(), "counterparts-look-back-"));
   dir = join(root, "store");
   S.PAGE_SPLIT = true;
+  scopesFile = undefined;
 });
 
 afterEach(() => {
@@ -135,7 +143,7 @@ function seat(lookBack: boolean | undefined, acts: Partial<Record<SeatAct, Act>>
       if (act !== undefined) {
         const c = open(lookBack);
         try {
-          const s = new McpServer({ counterpart: c, session: ask.session, scope: ask.scope, registryDir: dir, env: { COUNTERPARTS_NIGHT_CHILD: ask.act, COUNTERPARTS_NIGHT_RUN: ask.run } });
+          const s = new McpServer({ counterpart: c, session: ask.session, scope: ask.scope, registryDir: dir, env: { COUNTERPARTS_NIGHT_CHILD: ask.act, COUNTERPARTS_NIGHT_RUN: ask.run }, ...(scopesFile === undefined ? {} : { scopesFile }) });
           await act(ask, s);
         } finally {
           c.close();
@@ -234,8 +242,9 @@ describe("A on (split on, own form): the reserve at day's end, the look-back at 
       },
     });
 
-    // Day's end: told the held room and why, word for word.
-    expect(n.writer).toContain(storyReserveWriterNote(R, held, ROOM));
+    // Day's end: told the held room and why, word for word, and on this first night where to cut first.
+    expect(n.writer).toContain(storyReserveWriterNote(R, held, ROOM, true));
+    expect(n.writer).toContain(STORY_RESERVE_FIRST_CUT);
     expect(n.writer).toContain(`has ${String(held)} bytes of room`);
     // And the result's own how, beside the block, names the same room.
     expect(n.writerHow).toContain(`has ${String(held)} bytes of room`);
@@ -247,7 +256,8 @@ describe("A on (split on, own form): the reserve at day's end, the look-back at 
 
     // The reflection: told what day's end left free and what for; offered the old moments.
     expect(has(n.reflect, "held for one")).toBe(true);
-    expect(has(n.reflect, lookBackAsk(2, '"## Core"'))).toBe(true);
+    expect(has(n.reflect, lookBackAsk(2, '"## Core"', true))).toBe(true);
+    expect(has(n.reflect, "the room held for a story is there for it")).toBe(true);
     const c = open(true);
     try {
       const aliases = c.reflections.aliasesOf(n.reflection);
@@ -272,9 +282,11 @@ describe("A on (split on, own form): the reserve at day's end, the look-back at 
       // Counted: offered, taken (cited on the page), felt now.
       const d = detailOf(c, n.reflection);
       expect(d["lookBack"]).toEqual({ offered: [w.oldNominated, w.oldUs], taken: [w.oldNominated], felt: [w.oldNominated] });
-      expect(eventsNamed(c, STORY_RESERVE_EVENT).length).toBe(2);
-      // Tonight's rows name nothing: Core had not grown past its base when day's end wrote.
-      for (const e of eventsNamed(c, STORY_RESERVE_EVENT) as { payload: string }[]) expect(JSON.parse(e.payload)["entered"]).toEqual([]);
+      // One row, for the write kept: the send refused for the held room records none.
+      const rows = eventsNamed(c, STORY_RESERVE_EVENT) as { payload: string }[];
+      expect(rows.length).toBe(1);
+      // It names nothing: Core had not grown past its base when day's end wrote.
+      expect(JSON.parse(rows[0]?.payload ?? "{}")).toMatchObject({ entered: [], first: true, kept: "sent", held: R });
       // The story the reflection wrote is what entered the reserve, by its words; Core's own lines are not.
       expect(c.self.storyReserve()?.entered).toEqual([STORY]);
       expect(c.store.getMeta(STORY_RESERVE_BASE_KEY)).toBe(String(coreBytes(CORE)));
@@ -294,7 +306,9 @@ describe("A on (split on, own form): the reserve at day's end, the look-back at 
       expect(sc(r)["stored"]).toBe(true);
       const rows = eventsNamed(c2, STORY_RESERVE_EVENT) as { payload: string }[];
       const last = JSON.parse(rows[rows.length - 1]?.payload ?? "{}") as Record<string, unknown>;
+      expect(rows.length).toBe(2);
       expect(last["entered"]).toEqual([STORY]);
+      expect(last["first"]).toBe(false);
       expect(last["held"]).toBe(R - (coreBytes(body) - coreBytes(CORE)));
     } finally {
       c2.close();
@@ -306,8 +320,9 @@ describe("A on (split on, own form): the reserve at day's end, the look-back at 
     const n = await night(true);
     expect(has(n.reflect, "No room was left for a story tonight")).toBe(true);
     expect(has(n.reflect, "held for one")).toBe(false);
-    // The offer still comes: it may be felt or cited in the entry.
+    // The offer still comes: it may be felt or cited in the entry, but no room is promised it.
     expect(n.bundle).toContain("## lookBack");
+    expect(has(n.reflect, "the room held for a story is there for it")).toBe(false);
   });
 
   test("the cadence: a look-back night when none of the last EVERY - 1 reflections had one", () => {
@@ -433,5 +448,230 @@ describe("the configuration key (A)", () => {
       expect(lookBackOption(off.config)).toEqual({});
     }
     expect(lookBackOption(loadConfig({ dataDir: "/tmp/x" }).config)).toEqual({});
+  });
+});
+
+/** Day's end's door, as a night child calls it, at `at`. */
+async function writerDoor(at: number, body: (page: string) => string): Promise<Record<string, unknown>> {
+  const c = open(true, () => at);
+  try {
+    const s = new McpServer({ counterpart: c, session: "s-door", scope: "/shop", registryDir: dir, env: { COUNTERPARTS_NIGHT_CHILD: "writer", COUNTERPARTS_NIGHT_RUN: `nrn_${String(at)}` } });
+    const page = c.self.page();
+    return sc(await s.call("self_page", { body: body(page?.body ?? ""), reason: "day's end", session: "s-door", ifVersion: page?.version }));
+  } finally {
+    c.close();
+  }
+}
+
+/** A Core line of about `n` bytes, not a story. */
+const filler = (tag: string, n: number): string => `${tag}: ${"I keep the kiln log close. ".repeat(20)}`.slice(0, n);
+
+describe("the reserve's base, taken again when it would be stale (review of #946)", () => {
+  test("a page with no Core: nothing held, no base kept; the base is taken once Core appears", async () => {
+    yesterday(true);
+    {
+      const c = open(true);
+      try {
+        // The owner's page with no Core yet (before any base exists, so nothing to let go).
+        c.revisePage(pageOf("## About me\n\nA potter's counterpart.", ROOM - 1000), { reason: "no core", by: "owner" });
+        expect(coreBytes(c.self.page()?.body ?? "")).toBe(0);
+      } finally {
+        c.close();
+      }
+    }
+    const n = await night(true);
+    expect(n.writer).toContain(`has ${String(ROOM)} bytes of room`);
+    expect(n.writer).not.toContain("held for a story");
+    const c = open(true);
+    try {
+      expect(c.self.storyReserve()).toBeNull();
+      expect(c.store.getMeta(STORY_RESERVE_BASE_KEY)).toBeUndefined();
+      expect(eventsNamed(c, STORY_RESERVE_EVENT)).toHaveLength(0);
+      // The reflection writes Core: the reserve takes its base from it, the whole reserve held.
+      expect(c.revisePage(CORE, { reason: "reflection", by: "reflection", session: "r-1" }).written).toBe(true);
+      const r = c.self.storyReserve();
+      expect(r).toMatchObject({ base: coreBytes(CORE), held: R, first: true });
+    } finally {
+      c.close();
+    }
+  });
+
+  test("the split off: nothing held, no base kept; day's end keeps a page past the reserve's room the first time", async () => {
+    yesterday(true);
+    S.PAGE_SPLIT = false;
+    const body = pageOf(CORE).replace("Wren and I fired the autumn batch.", "Wren and I fired the autumn batch, and planned.");
+    expect(bytes(body)).toBeGreaterThan(ROOM - R);
+    expect((await writerDoor(Date.now(), () => body))["stored"]).toBe(true);
+    const c = open(true);
+    try {
+      expect(c.self.storyReserve()).toBeNull();
+      expect(c.store.getMeta(STORY_RESERVE_BASE_KEY)).toBeUndefined();
+      expect(eventsNamed(c, STORY_RESERVE_EVENT)).toHaveLength(0);
+    } finally {
+      c.close();
+    }
+  });
+
+  for (const by of ["session", "owner"] as const) {
+    test(`Core changed by ${by === "session" ? "a session (self_page)" : "the owner"}: the base is let go and taken again from Core as they left it; the reserve is not spent on their line`, async () => {
+      const t = Date.now();
+      {
+        const c = open(true, () => t);
+        try {
+          c.store.setMeta(PAGE_FORM_KEY, "own");
+          c.revisePage(pageOf(CORE), { reason: "a first page", by: "owner" });
+        } finally {
+          c.close();
+        }
+      }
+      // Day's end, under the reserve: the base taken, its row kept.
+      expect((await writerDoor(t, () => pageOf(CORE, ROOM - R - 10)))["stored"]).toBe(true);
+      const added = `${CORE}\n\n${filler("Theirs", 200)}`;
+      const c = open(true, () => t + DAY_MS);
+      try {
+        expect(c.store.getMeta(STORY_RESERVE_BASE_KEY)).toBe(String(coreBytes(CORE)));
+        const page = pageOf(added, ROOM - R - 10);
+        if (by === "session") {
+          const s = new McpServer({ counterpart: c, session: "s-day", scope: "/shop", registryDir: dir, env: {} });
+          const r = await s.call("self_page", { body: page, reason: "a line of mine", session: "s-day", ifVersion: c.self.page()?.version });
+          expect(sc(r)["stored"]).toBe(true);
+        } else {
+          expect(c.revisePage(page, { reason: "the owner's line", by: "owner" }).written).toBe(true);
+        }
+        expect(c.store.getMeta(STORY_RESERVE_BASE_KEY)).toBeUndefined();
+        // Taken again at the next read: the whole reserve held, nothing entered.
+        expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(added), held: R, entered: [], first: true });
+      } finally {
+        c.close();
+      }
+      // A day's-end write is not a change by the owner: the base stands.
+      const before = open(true, () => t + DAY_MS);
+      let base = "";
+      try {
+        base = before.store.getMeta(STORY_RESERVE_BASE_KEY) ?? "";
+      } finally {
+        before.close();
+      }
+      expect((await writerDoor(t + DAY_MS, (p) => p.replace("Wren and I fired the autumn batch.", "Wren and I fired the winter batch.")))["stored"]).toBe(true);
+      const after = open(true, () => t + DAY_MS);
+      try {
+        expect(after.store.getMeta(STORY_RESERVE_BASE_KEY)).toBe(base);
+      } finally {
+        after.close();
+      }
+    });
+  }
+
+  test("Core cut below the base: the base is taken again, so its regrowth counts against the reserve", () => {
+    const c = open(true);
+    try {
+      c.store.setMeta(PAGE_FORM_KEY, "own");
+      const big = `${CORE}\n\n${filler("Old", 300)}`;
+      c.revisePage(pageOf(big), { reason: "a first page", by: "owner" });
+      expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(big), held: R });
+      // The reflection cuts Core below the base.
+      expect(c.revisePage(CORE, { reason: "reflection: cut", by: "reflection", session: "r-cut" }).written).toBe(true);
+      expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(CORE), held: R });
+      // And grows it by a line: that line is what the reserve paid for.
+      const grown = `${CORE}\n\n${filler("New", 100)}`;
+      expect(c.revisePage(grown, { reason: "reflection: grew", by: "reflection", session: "r-grow" }).written).toBe(true);
+      const r = c.self.storyReserve();
+      expect(r?.held).toBe(R - (coreBytes(grown) - coreBytes(CORE)));
+      expect(r?.entered.length).toBeGreaterThan(0);
+      for (const line of r?.entered ?? []) expect(CORE).not.toContain(line);
+    } finally {
+      c.close();
+    }
+  });
+
+  test(`the key off and on again more than ${String(STORY_RESERVE_STALE_DAYS)} days later: the base is taken again; within them it stands`, async () => {
+    const t = Date.now();
+    {
+      const c = open(true, () => t);
+      try {
+        c.store.setMeta(PAGE_FORM_KEY, "own");
+        c.revisePage(pageOf(CORE), { reason: "a first page", by: "owner" });
+      } finally {
+        c.close();
+      }
+    }
+    expect((await writerDoor(t, () => pageOf(CORE, ROOM - R - 10)))["stored"]).toBe(true);
+    // The key off: the reflection grows Core by 200 bytes, unwatched.
+    const grown = `${CORE}\n\n${filler("Off", 200)}`;
+    {
+      const c = open(false, () => t + DAY_MS);
+      try {
+        expect(c.revisePage(grown, { reason: "reflection", by: "reflection", session: "r-off" }).written).toBe(true);
+        expect(c.self.storyReserve()).toBeNull();
+      } finally {
+        c.close();
+      }
+    }
+    const growth = coreBytes(grown) - coreBytes(CORE);
+    // On again three days later: the base stands, the growth counts.
+    {
+      const c = open(true, () => t + 3 * DAY_MS);
+      try {
+        expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(CORE), held: R - growth, first: false });
+      } finally {
+        c.close();
+      }
+    }
+    // On again past the stale days with no day's-end write since: taken again from Core as it stands.
+    const c = open(true, () => t + (STORY_RESERVE_STALE_DAYS + 3) * DAY_MS);
+    try {
+      expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(grown), held: R, first: true });
+      expect(c.store.getMeta(STORY_RESERVE_BASE_ON_KEY)).toBe(c.self.calendarToday());
+    } finally {
+      c.close();
+    }
+  });
+});
+
+describe("what the look-back never offers (A)", () => {
+  test("a memory in a paused or off folder, a protected one, one deleted (held), a dreamed one: never offered; an old moment beside them is", async () => {
+    const w = yesterday(true);
+    const base = realpathSync(root);
+    const paused = join(base, "paused");
+    const off = join(base, "off");
+    scopesFile = join(root, "scopes.json");
+    writeScopes(scopesFile, setScope(setScope(emptyRegistry(), paused, "paused", { at: new Date().toISOString() }), off, "off", { at: new Date().toISOString() }));
+    const ids: Record<string, string> = {};
+    {
+      const c = open(true, () => Date.now() - DAY_MS);
+      try {
+        const put = (body: string, extra: Record<string, unknown>): string =>
+          c.store.put({ type: "memory", kind: "fact", body, about: "us", salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 }, physics: { birthDay: 5, lastUsedDay: 5, ...((extra["physics"] as object | undefined) ?? {}) }, ...(extra["origin"] === undefined ? {} : { origin: extra["origin"] as { scope: string } }), ...(extra["source"] === undefined ? {} : { source: extra["source"] as "dreamed" }) });
+        ids["paused"] = put("Wren and I talked in the paused folder about the old wheel.", { origin: { scope: paused } });
+        ids["off"] = put("Wren and I talked in the off folder about the old wheel.", { origin: { scope: off } });
+        ids["protected"] = put("Wren and I shared something protected about the wheel.", { physics: { protected: true } });
+        ids["deleted"] = put("Wren and I talked about a thing she later deleted.", {});
+        ids["dreamed"] = put("A dreamed gist: Wren and I and the wheel, together.", { source: "dreamed" });
+      } finally {
+        c.close();
+      }
+    }
+    {
+      // Deleted in a chat: held, so denied everywhere at once.
+      const c = open(true);
+      try {
+        holdForRemoval(c.store, ids["deleted"] as string);
+        expect(c.store.deniedIds()).toContain(ids["deleted"] as string);
+      } finally {
+        c.close();
+      }
+    }
+    const n = await night(true);
+    expect(n.bundle).toContain("## lookBack");
+    const c = open(true);
+    try {
+      const offered = (detailOf(c, n.reflection)["lookBack"] as { offered: string[] }).offered;
+      expect(offered).toContain(w.oldNominated);
+      expect(offered).toContain(w.oldUs);
+      for (const k of Object.keys(ids)) expect(offered).not.toContain(ids[k] as string);
+      for (const words of ["paused folder", "off folder", "something protected", "later deleted", "A dreamed gist"]) expect(n.bundle).not.toContain(words);
+    } finally {
+      c.close();
+    }
   });
 });
