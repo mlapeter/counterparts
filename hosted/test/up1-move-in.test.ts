@@ -453,7 +453,7 @@ describe("UP1: a local memory moved in", () => {
     const failed = events.filter((e) => e.startsWith("[hosted] store.import.failed"));
     assert.equal(failed.length, 1, events.join(""));
     assert.match(failed[0]!, /^\[hosted\] store\.import\.failed storeTag=[0-9a-f]{16} stage=close error=TypeError: /);
-    assert.ok(!failed[0]!.includes(me.storeId) && !failed[0]!.includes("boom"), failed[0]);
+    assert.ok(!failed[0]!.includes(me.storeId) && !failed[0]!.includes("boom"), String(failed[0]));
     const audit = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
     try {
       const rows = audit.all<{ detail: string }>("SELECT detail FROM audit WHERE store_id = ? AND action = 'store.import.failed'", me.storeId);
@@ -541,7 +541,12 @@ describe("UP1: a local memory moved in", () => {
     assert.ok(!(await recallText(r, me.access, "heron mill pond")).includes(heron));
     const audit = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
     try {
-      assert.equal(audit.get<{ n: number }>("SELECT COUNT(*) AS n FROM audit WHERE store_id = ? AND action = 'store.import.failed'", me.storeId)?.n, 1);
+      // Two rows: where it failed (the R2 listing, while the replica was dropped), and that the old replica restarts.
+      const rows = audit.all<{ detail: string }>("SELECT detail FROM audit WHERE store_id = ? AND action = 'store.import.failed' ORDER BY rowid", me.storeId);
+      assert.deepEqual(
+        rows.map((x) => x.detail),
+        ["after the sidecar pause: the old database's replica starts again", "stage=drop error=Error"],
+      );
     } finally {
       audit.close();
     }

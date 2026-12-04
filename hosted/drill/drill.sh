@@ -657,10 +657,10 @@ step_14() { # move in through the account page: the old replica gone, a new LTX 
   local since i
   for i in $(seq 1 20); do # the event is written as the swap ends; the follower may not have it yet
     since=$(tail -n +"$MOVEIN_FROM" "$LOG")
-    grep -q '\[hosted\] store.imported store=' <<<"$since" && break
+    grep -qE '\[hosted\] store\.imported store(Tag)?=' <<<"$since" && break
     sleep 1
   done
-  grep -q '\[hosted\] store.imported store=' <<<"$since" || fail '"[hosted] store.imported store=…" in the log since the first upload attempt, within 20 s' "$(hosted_lines | tail -5 | tr '\n' ' ')"
+  grep -qE '\[hosted\] store\.imported store(Tag)?=' <<<"$since" || fail '"[hosted] store.imported storeTag=…" in the log since the first upload attempt, within 20 s' "$(hosted_lines | tail -5 | tr '\n' ' ')"
   movein_errors "$since" "since the first upload attempt"
   local starts exits warns
   starts=$(grep -c 'sidecar.start' <<<"$since" || true); exits=$(grep -c 'sidecar.exit' <<<"$since" || true); warns=$(grep -c 'level=WARN' <<<"$since" || true)

@@ -32,7 +32,10 @@
  *      closed file (a chat may have written since the upload began);
  *   2. the store out of the sidecar, its database's old replica dropped (DESIGN
  *      §5.4's order; Litestream on a replaced file at a used prefix is
- *      unverified, R1 §2, so it starts a new replica);
+ *      unverified, R1 §2, so it starts a new replica); then, with nothing
+ *      holding the file, its write-ahead file folded in and emptied
+ *      (`settleWal`): Litestream keeps a read open on every database it
+ *      replicates, so until it lets go the file can't be (the 12-04 drill);
  *   3. the account and the store asked once more, synchronously, right before
  *      the files move (a delete that began during step 2 is seen here);
  *   4. `restore`'s order: the cache dropped and the restored marker written
@@ -51,6 +54,8 @@ import { spawn } from "node:child_process";
 import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { openDb } from "../../src/core/store/db.js";
 
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { STATIC_WEIGHTS_ENV } from "../../src/core/embed/static.js";
@@ -229,6 +234,43 @@ export function clearLitestreamPosition(dir: string): void {
 }
 
 /**
+ * THE OLD DATABASE'S WRITE-AHEAD FILE, FOLDED IN AND EMPTIED, once nothing holds
+ * the file (its handle closed, out of the sidecar): a `TRUNCATE` checkpoint that
+ * must not come back busy, then the file must be empty. A file left with frames
+ * would be read into the database renamed over this one. While Litestream
+ * replicates the database it holds a read open on its own connection, so the
+ * server's close leaves frames there and no checkpoint can fold them: measured in
+ * the 12-04 drill (`wal_checkpoint` busy 0, log 1, checkpointed 0, beside
+ * Litestream 0.5.17). True when there is no file, or it is settled.
+ */
+export function settleWal(db: string): boolean {
+  if (!existsSync(db)) return !existsSync(`${db}-wal`) || statSync(`${db}-wal`).size === 0;
+  const c = openDb(db);
+  let row: { busy: number; log: number; checkpointed: number } | undefined;
+  try {
+    row = c.get<{ busy: number; log: number; checkpointed: number }>("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    c.close();
+  }
+  if (row === undefined || row.busy !== 0) return false;
+  return !existsSync(`${db}-wal`) || statSync(`${db}-wal`).size === 0;
+}
+
+/** A thrown value's class for the log and the audit: its `code` (`EACCES`, `SQLITE_BUSY`) or its name, never its message. */
+export function errorClass(err: unknown): string {
+  if (typeof err === "object" && err !== null) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === "string" && /^[A-Z][A-Z0-9_]{1,47}$/.test(code)) return code;
+    const name = (err as { name?: unknown }).name;
+    if (typeof name === "string" && /^[A-Za-z]\w{0,47}$/.test(name)) return name;
+  }
+  return "unknown";
+}
+
+/** Where a move-in was when it failed: a word of ours, for the log line and the audit row. */
+export type MoveInStage = "precheck" | "receive" | "stage" | "hold" | "close" | "pause" | "drop" | "wal" | "swap" | "resume" | "account";
+
+/**
  * THE FILES MOVE, in `restore`'s order, with nothing holding the store (its
  * handle closed, its worker dropped, out of the sidecar): the cache and
  * Litestream's position go and the marker is written FIRST, then one rename
@@ -270,6 +312,7 @@ export interface MoveInOptions {
   readonly stageTimeoutMs?: number;
   /** Tests: the free bytes the volume has (default: `statfs`; a failure reads as none). */
   readonly freeBytes?: () => number;
+  /** `detail`: a refusal's word, or a failure's `stage=<step> error=<class>`; never a message, a path, an id or the file's contents. */
   readonly onEvent?: (name: "store.imported" | "store.import.refused" | "store.import.failed", store: string, detail?: string) => void;
 }
 
@@ -331,6 +374,14 @@ export class MoveIn {
    * and whether another import runs. Null: go on to `take`.
    */
   async precheck(personId: string, declared: number | null): Promise<MoveInResult | null> {
+    try {
+      return this.prechecked(personId, declared);
+    } catch (err) {
+      return this.failed(personId, null, "precheck", err);
+    }
+  }
+
+  private prechecked(personId: string, declared: number | null): MoveInResult | null {
     if (this.busy || this.receiving >= MAX_RECEIVING) return refuse(429, MOVE_IN_WORDS.busy);
     const ready = this.ready(personId);
     if ("ok" in ready) return ready;
@@ -365,6 +416,8 @@ export class MoveIn {
     let scratch: string | null = null;
     let storeId: string | null = null;
     let mine = false;
+    // Where it is, for the one line a failure logs.
+    const at: { stage: MoveInStage } = { stage: "receive" };
     try {
       const ready = this.ready(personId);
       if ("ok" in ready) return ready;
@@ -386,15 +439,15 @@ export class MoveIn {
       if (this.busy) return refuse(429, MOVE_IN_WORDS.busy);
       this.busy = true;
       mine = true;
+      at.stage = "stage";
       const staged = await stageUpload(scratch, upload, cap, {
         embed: this.opts.embed === true,
         ...(this.opts.stageTimeoutMs === undefined ? {} : { timeoutMs: this.opts.stageTimeoutMs }),
       });
       if ("ok" in staged) return this.refused(personId, storeId, staged, `staged-${"status" in staged ? String(staged.status) : "?"}${"why" in staged && staged.why !== undefined ? ` ${staged.why}` : ""}`);
-      return await this.swap(personId, storeId, staged);
-    } catch {
-      if (storeId !== null) this.tell("store.import.failed", storeId);
-      return refuse(500, MOVE_IN_WORDS.failed);
+      return await this.swap(personId, storeId, staged, at);
+    } catch (err) {
+      return this.failed(personId, storeId, at.stage, err);
     } finally {
       if (scratch !== null) rmSync(scratch, { recursive: true, force: true });
       if (mine) this.busy = false;
@@ -402,36 +455,46 @@ export class MoveIn {
   }
 
   /** The swap, with the store held shut (the module's steps 1-5). */
-  private async swap(personId: string, storeId: string, staged: Staged): Promise<MoveInResult> {
+  private async swap(personId: string, storeId: string, staged: Staged, at: { stage: MoveInStage }): Promise<MoveInResult> {
     const { accounts, tenants, backups } = this.opts;
+    at.stage = "hold";
     const release = await tenants.hold(storeId);
     let paused = false;
     let swapped = false;
     try {
+      at.stage = "close";
       await tenants.close(storeId);
       // Again, now nothing can write: the account, the store's state, and emptiness on the closed file.
+      at.stage = "account";
       const ready = this.ready(personId);
       if ("ok" in ready) return ready;
       if (ready.storeId !== storeId) return refuse(409, MOVE_IN_WORDS.failed);
       const db = join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE);
       if (existsSync(db) && livedMemories(db) > 0) return this.refused(personId, storeId, refuse(409, MOVE_IN_WORDS.notEmpty), "not-empty");
-      // Before the sidecar is touched: a write-ahead file left with something in it would be read into the new database.
-      if (existsSync(`${db}-wal`) && statSync(`${db}-wal`).size > 0) return refuse(500, MOVE_IN_WORDS.failed);
       if (backups !== null) {
         // Set BEFORE the pause is awaited: a reload that fails after the store left the configuration must still
         // put it back (`resumeStore` on a store that never left is a no-op reload).
         paused = true;
+        at.stage = "pause";
         await backups.pauseStore(storeId);
         // Litestream's position goes with the replica it describes, at once: if anything after this fails, the
         // old file, back in the sidecar, starts a new replica rather than continuing one that is gone.
         clearLitestreamPosition(tenantDir(tenants.root, storeId));
+        at.stage = "drop";
         await backups.dropStoreReplica(storeId);
       }
+      // ONLY NOW can the old database's write-ahead file be folded in and emptied: Litestream held a read on it
+      // until the pause (the 12-04 drill's 500 was this check, made before the pause). Anything left in it would
+      // be read into the new database; a checkpoint that can't finish means something still holds the file.
+      at.stage = "wal";
+      if (!settleWal(db)) return this.failed(personId, storeId, "wal", "busy");
       // ONCE MORE, SYNCHRONOUSLY, right before the files move (M2): a delete that began while the replica was
       // being dropped marked the account first, and nothing can run between this check and the renames.
+      at.stage = "account";
       const still = this.ready(personId);
       if ("ok" in still) return still;
       if (still.storeId !== storeId) return refuse(409, MOVE_IN_WORDS.failed);
+      at.stage = "swap";
       swapIn(tenants.root, storeId, staged);
       swapped = true;
       accounts.markOpened(storeId);
@@ -442,14 +505,15 @@ export class MoveIn {
         if (!swapped) accounts.audit(personId, storeId, "store.import.failed", "after the sidecar pause: the old database's replica starts again");
         try {
           await backups.resumeStore(storeId);
-        } catch {
+        } catch (err) {
           accounts.audit(personId, storeId, "backup.ensure.failed", null);
-          this.tell("store.import.failed", storeId);
+          // Logged, not answered: the files moved (or the old ones stand) either way; the next start retries it.
+          this.event("store.import.failed", storeId, `stage=resume error=${errorClass(err)}`);
         }
       }
       release();
     }
-    if (!swapped) return refuse(500, MOVE_IN_WORDS.failed);
+    if (!swapped) return this.failed(personId, storeId, "swap", "not-swapped");
     accounts.audit(personId, storeId, "store.imported", `${String(staged.memories)} memories, ${String(staged.bytes)} bytes`);
     this.tell("store.imported", storeId);
     // Opened once now, so the first call finds it open (its index was built in staging).
@@ -462,11 +526,33 @@ export class MoveIn {
     return { ok: true, memories };
   }
 
-  private tell(name: "store.imported" | "store.import.failed", storeId: string): void {
+  private tell(name: "store.imported", storeId: string): void {
+    this.event(name, storeId);
+  }
+
+  private event(name: "store.imported" | "store.import.failed", storeId: string | null, detail?: string): void {
     try {
-      this.opts.onEvent?.(name, storeTag(storeId));
+      this.opts.onEvent?.(name, storeId === null ? "none" : storeTag(storeId), detail);
     } catch {
       /* a log, not a gate */
     }
+  }
+
+  /**
+   * EVERY 500 SAYS WHERE (the 12-04 drill: one answered with no line and no audit row): one event and one audit
+   * row, `stage=<step> error=<class>`, the class a thrown value's code or name (`errorClass`) or a word of ours.
+   * Never its message, a path, the id or anything of the file.
+   */
+  private failed(personId: string, storeId: string | null, stage: MoveInStage, err: unknown): MoveInResult {
+    const detail = `stage=${stage} error=${typeof err === "string" ? err : errorClass(err)}`;
+    this.event("store.import.failed", storeId, detail);
+    if (storeId !== null) {
+      try {
+        this.opts.accounts.audit(personId, storeId, "store.import.failed", detail);
+      } catch {
+        /* the audit, not a gate */
+      }
+    }
+    return refuse(500, MOVE_IN_WORDS.failed, detail);
   }
 }

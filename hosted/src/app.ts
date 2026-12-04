@@ -130,9 +130,10 @@ export interface AppOptions {
    * (`delete.mail.failed`, by `storeTag`; R9). AR1's retention pass, with no
    * id in the second argument: `retention.failed` with a code (`r2`,
    * `leftover`, `forget`), and `retention.waiting` with how many tombstones
-   * wait (when that count changes).
+   * wait (when that count changes). UP1's move-in by `storeTag`, with a
+   * `detail`: a refusal's word, a failure's `stage=<step> error=<class>`.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent, store: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent, store: string, detail?: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -677,10 +678,11 @@ export function createApp(opts: AppOptions): App {
       defaultQuota: opts.mcpLimits?.quotaBytes ?? STORE_QUOTA_BYTES,
       // Staging builds the vectors when this server's tenants have them, so the first open has nothing to redo.
       embed: opts.embedder !== undefined && opts.embedder !== null,
-      // Logged by tag; a refusal's reason is a word of ours ("too-big", "not-empty"), never the file's.
-      onEvent: (name, tag) => {
+      // Logged by tag; a refusal's reason is a word of ours ("too-big", "not-empty"), a failure's its stage and
+      // error class (`stage=wal error=busy`), never the file's, a message or the id.
+      onEvent: (name, tag, detail) => {
         try {
-          opts.onEvent?.(name, tag);
+          opts.onEvent?.(name, tag, detail);
         } catch {
           /* a log, not a gate */
         }
