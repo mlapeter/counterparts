@@ -320,7 +320,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
             // the room in bytes, said plainly; a page past it is sent back
             // once, with how far over, to be cut and sent again.
             how:
-              `Read the block. If something about who you are moved on ${out.about}, call the self_page tool with the WHOLE page, reason, ifVersion: ${String(out.version ?? NO_PAGE_VERSION)} and session: ${session}; if nothing moved, write nothing — that is an answer too. The whole page has ${String(server.counterpart.self.tunables.PAGE_ROOM_BYTES)} bytes of room (UTF-8), and should stay thin. If self_page answers past-room, cut by \`over\` bytes or more and send the whole page again — cut, don't add a short version. If the answer has a roomNote, do what it says before you go on.` +
+              `Read the block. If something about who you are moved on ${out.about}, call the self_page tool with the WHOLE page, reason, ifVersion: ${String(out.version ?? NO_PAGE_VERSION)} and session: ${session}; if nothing moved, write nothing — that is an answer too. The whole page has ${String(server.counterpart.self.storyReserve()?.room ?? server.counterpart.self.tunables.PAGE_ROOM_BYTES)} bytes of room (UTF-8), and should stay thin. If self_page answers past-room, cut by \`over\` bytes or more and send the whole page again — cut, don't add a short version. If the answer has a roomNote, do what it says before you go on.` +
               // THE DAY SUMMARY (2026-10-23, lane D2, `self.DAY_SUMMARY`, read at use).
               (SELF_TUNABLES.DAY_SUMMARY ? ` ${daySummaryHow(out.about, session)}` : ""),
             ...(next === null ? {} : { next: `Then: ${next}` }),

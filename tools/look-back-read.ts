@@ -34,6 +34,7 @@ import { join, sep } from "node:path";
 import { Counterpart } from "../src/core/counterpart.js";
 import { lookBackOf } from "../src/core/dream/look-back.js";
 import { STORY_RESERVE_EVENT } from "../src/core/self/index.js";
+import { calendarDate } from "../src/core/self/calendar.js";
 import { DEFAULT_DATA_DIR_NAME, FORBIDDEN_ROOT_NAMES } from "../src/core/store/paths.js";
 
 const args = process.argv.slice(2);
@@ -83,7 +84,8 @@ try {
     const p = payload(e.payload);
     const by = p["by"];
     if ((by !== "writer" && by !== "reflection") || typeof p["bytes"] !== "number") continue;
-    const date = new Date(e.at).toISOString().slice(0, 10);
+    // The store's own calendar day, as the rows' `date` is (an evening run is not the next UTC day).
+    const date = calendarDate(e.at, c.store.zone());
     bytesBy.set(date, { ...(bytesBy.get(date) ?? {}), [by]: p["bytes"] });
   }
 

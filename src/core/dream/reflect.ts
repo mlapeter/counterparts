@@ -100,7 +100,7 @@ import { orderUnmarked, personNames } from "./unmarked.js";
 import type { UnmarkedCandidate } from "./unmarked.js";
 import { chapterEntries, entryKey, entryLine, entrySummary, fitEpisodes, leanChapterHead, leanDate, leanEntry, readerChapters, shownEntry, summarized, withSummaries } from "./slices.js";
 import { chapterSummaries } from "../self/summaries.js";
-import { setDownsBackLines, setDownsTouched } from "../self/set-down.js";
+import { SET_DOWN_TAG, setDownsBackLines, setDownsTouched } from "../self/set-down.js";
 import { PAGE_STORIES_RULE, STORY_TAG, pageCraftRule, storyReserveReflectionNote } from "../self/stories.js";
 import { readSelfPage } from "../self/page.js";
 import { LOOK_BACK_TUNABLES, lookBackAsk, lookBackDue, lookBackOf, sampleLookBack } from "./look-back.js";
@@ -4212,7 +4212,9 @@ export class Reflections {
     const before = this.store
       .reflections({ limit: Math.max(T.EVERY, 40) })
       .filter((r) => r.id !== id);
-    if (!lookBackDue(before.map((r) => lookBackOf(parseDetail(r.detail))), T.EVERY)) return undefined;
+    // The cadence counts finished reflections only: one begun and left behind
+    // (relaunched the same night) does not use up the night's look-back.
+    if (!lookBackDue(before.filter((r) => r.state === "reflected").map((r) => lookBackOf(parseDetail(r.detail))), T.EVERY)) return undefined;
     const lately = new Set(
       before
         .map((r) => lookBackOf(parseDetail(r.detail)))
@@ -4227,14 +4229,19 @@ export class Reflections {
       onPage = new Set();
     }
     let nominated: Set<string>;
+    // A set-down record is a page line kept as a memory, not a moment: the way
+    // back for those is `setDownBack`'s.
+    let setDown: Set<string>;
     try {
       nominated = new Set(this.store.memoriesTagged(STORY_TAG));
+      setDown = new Set(this.store.memoriesTagged(SET_DOWN_TAG));
     } catch {
       nominated = new Set();
+      setDown = new Set();
     }
     const pool: (LookBackItem & { id: string })[] = [];
     for (const mid of this.store.list({ type: "memory", archived: false })) {
-      if (onPage.has(mid)) continue;
+      if (onPage.has(mid) || setDown.has(mid)) continue;
       const row = this.store.row(mid);
       if (row === undefined || row.promoted_identity === 1 || row.birth_day > day - T.MIN_AGE_DAYS) continue;
       const about = row.about ?? null;
@@ -4258,7 +4265,8 @@ export class Reflections {
     }
     if (r === null) return null;
     const room = this.ctx.pageRoom ?? SELF_TUNABLES.PAGE_ROOM_BYTES;
-    const free = info?.bytes === undefined ? r.held : Math.max(0, room - info.bytes);
+    // What is actually free under the room now: day's end left the held bytes only if it wrote tonight.
+    const free = info?.bytes === undefined ? 0 : Math.max(0, room - info.bytes);
     return storyReserveReflectionNote(free, r.held);
   }
 

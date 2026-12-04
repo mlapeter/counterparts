@@ -1153,12 +1153,14 @@ export class Self {
     if (!this.storyReserveOn) return null;
     const full = this.tunables.PAGE_ROOM_BYTES;
     try {
-      const core = coreBytes(this.page()?.body ?? null);
+      const body = this.page()?.body ?? null;
+      const core = coreBytes(body);
       const raw = this.store.getMeta(STORY_RESERVE_BASE_KEY);
       let base = raw === undefined || !Number.isFinite(Number(raw)) ? null : Number(raw);
       if (base === null) {
         base = core;
-        if (!this.observer) this.store.setMeta(STORY_RESERVE_BASE_KEY, String(core));
+        // Taken from a page that stands: with none yet, tonight's base is 0 and none is kept.
+        if (!this.observer && body !== null) this.store.setMeta(STORY_RESERVE_BASE_KEY, String(core));
       }
       const r = storyReserveRoom(full, base, core, STORY_RESERVE.BYTES);
       return { room: r.room, held: r.held, base, core, full };

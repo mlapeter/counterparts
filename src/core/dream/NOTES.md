@@ -1566,7 +1566,14 @@ longest once on. Intake, not retention.
   (the last few days are the reflection's own lanes), live, showable, not core, not cited by the page's trace.
   Sampled, not ranked by strength: nominated first, then an order seeded by the reflection id; one offered on the
   last 6 look-back nights waits behind. A night with none to offer still counts as a look-back night (`offered:
-  []`), so the cadence holds.
+  []`), so the cadence holds. The cadence counts finished reflections only: one begun, left behind and relaunched
+  the same night does not use the night up. Not set-down records (`set down`-tagged `me` memories): those are page
+  lines, not moments, and `setDownBack` is their way back.
+- **Departures from the proposal, on purpose.** The me/us tier has no warmth signal: an old correction about me is
+  sampled as readily as a warm evening (most of Étienne's faded warm memories carry no feeling, so a feeling filter
+  would have dropped them). Past reflections' own lines (`detail.line`) are not in the pool: they are words, not
+  memories, so they can't be cited or felt, and "taken" couldn't be counted. Chapter copies marked me or us are in
+  it, since many of the warm faint ones are exactly those.
 - **Shown as `## lookBack` lines and added to `shown`**, not fitted with the lanes: a line each is small, and an
   offer the fit could drop would be no offer. They may also sit in a lane (a candidate about me); showing both is
   harmless.

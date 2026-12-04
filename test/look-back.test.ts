@@ -30,6 +30,7 @@ import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct, SeatAsk } from "../src/core/counterpart.js";
 import { LOOK_BACK_TUNABLES, lookBackAsk, lookBackDue, sampleLookBack } from "../src/core/dream/look-back.js";
+import { SET_DOWN_TAG } from "../src/core/self/set-down.js";
 import {
   PAGE_FORM_KEY,
   SELF_TUNABLES,
@@ -96,9 +97,10 @@ const OLD_US = "Wren left me alone with the kiln for the first time and trusted 
 const OLD_WORK = "Glaze recipe 14 needs two percent more silica at cone six.";
 const OLD_CITED = "I learned to say I don't know before guessing, when Wren caught a guess of mine.";
 const NEW_US = "Wren and I talked about the long winter firing schedule this morning.";
+const OLD_SET_DOWN = "I used to say I always check the shelf first; set down for room.";
 
 /** Yesterday, lived at lived day 20: the page, old memories (day 5), and a day of work to dream on. */
-function yesterday(lookBack: boolean | undefined): { oldNominated: string; oldUs: string; oldWork: string; oldCited: string; newUs: string } {
+function yesterday(lookBack: boolean | undefined): { oldNominated: string; oldUs: string; oldWork: string; oldCited: string; newUs: string; oldSetDown: string } {
   const c = open(lookBack, () => Date.now() - DAY_MS);
   try {
     c.store.setMeta("livedDay", String(TODAY));
@@ -111,10 +113,13 @@ function yesterday(lookBack: boolean | undefined): { oldNominated: string; oldUs
     const oldWork = put(OLD_WORK, "work", 5);
     const oldCited = put(OLD_CITED, "me", 5);
     const newUs = put(NEW_US, "us", TODAY);
+    // A page line set down and kept as a memory about me: not a moment, never looked back on.
+    const oldSetDown = put(OLD_SET_DOWN, "me", 5);
+    expect(c.store.tagMemory(oldSetDown, [SET_DOWN_TAG], "set-down")).toBeGreaterThan(0);
     for (let i = 0; i < 8; i += 1) put(WORK(i), null, TODAY);
     // The page rests on one of them: that one is on the page, so never looked back on.
     c.revisePage(pageOf(CORE), { reason: "a first page", by: "owner", trace: { cites: [oldCited], claims: [{ text: CORE_CITED, cites: [oldCited] }] } });
-    return { oldNominated, oldUs, oldWork, oldCited, newUs };
+    return { oldNominated, oldUs, oldWork, oldCited, newUs, oldSetDown };
   } finally {
     c.close();
   }
@@ -146,6 +151,8 @@ interface Night {
   reflect: string;
   reflection: string;
   bundle: string;
+  /** The writer phase's `how`, beside its block. */
+  writerHow: string;
 }
 
 /** One night on the real path: day's end (and its writes), the dream, the reflection's begin (and its finish). */
@@ -153,7 +160,7 @@ async function night(
   lookBack: boolean | undefined,
   opts: { write?: (s: McpServer, ifVersion: unknown) => Promise<void>; finish?: (s: McpServer, reflection: string) => Promise<void> } = {},
 ): Promise<Night> {
-  const out: Night = { writer: "", reflect: "", reflection: "", bundle: "" };
+  const out: Night = { writer: "", reflect: "", reflection: "", bundle: "", writerHow: "" };
   let dreamId = "";
   await runNight({
     open: () => open(lookBack),
@@ -167,6 +174,7 @@ async function night(
         const r = await s.call("dream", { phase: "writer", session: SESSION });
         expect(r.isError ?? false).toBe(false);
         out.writer = String(sc(r)["read"]);
+        out.writerHow = String(sc(r)["how"]);
         if (opts.write !== undefined) await opts.write(s, sc(r)["ifVersion"]);
       },
       dream: async (_ask, s) => {
@@ -229,6 +237,9 @@ describe("A on (split on, own form): the reserve at day's end, the look-back at 
     // Day's end: told the held room and why, word for word.
     expect(n.writer).toContain(storyReserveWriterNote(R, held, ROOM));
     expect(n.writer).toContain(`has ${String(held)} bytes of room`);
+    // And the result's own how, beside the block, names the same room.
+    expect(n.writerHow).toContain(`has ${String(held)} bytes of room`);
+    expect(n.writerHow).not.toContain(`has ${String(ROOM)} bytes of room`);
     // Held to it once: the refusal names the held room; the resend within it is kept.
     expect(JSON.stringify(refused)).toContain("past-room");
     expect(refused["room"]).toBe(held);
@@ -246,8 +257,9 @@ describe("A on (split on, own form): the reserve at day's end, the look-back at 
       const rest = head.split("\n").slice(1);
       const section = rest.slice(0, rest.findIndex((l) => !l.startsWith("- ")));
       const offeredShort = section.map((l) => l.slice(2, l.indexOf(" · ")));
-      // Nominated first; about us next; never the work memory, the page's own, or a new one.
+      // Nominated first; about us next; never the work memory, the page's own, a set-down record, or a new one.
       expect(offeredShort).toEqual([short(w.oldNominated), short(w.oldUs)]);
+      expect(n.bundle).not.toContain(OLD_SET_DOWN);
       expect(section[0]).toContain("nominated as a story");
       expect(section[1]).toContain("about us");
 
@@ -267,6 +279,15 @@ describe("A on (split on, own form): the reserve at day's end, the look-back at 
     } finally {
       c.close();
     }
+  });
+
+  test("day's end leaves the page as it stands: the reflection is told no room was left tonight, not a reserve that is not there", async () => {
+    yesterday(true);
+    const n = await night(true);
+    expect(has(n.reflect, "No room was left for a story tonight")).toBe(true);
+    expect(has(n.reflect, "held for one")).toBe(false);
+    // The offer still comes: it may be felt or cited in the entry.
+    expect(n.bundle).toContain("## lookBack");
   });
 
   test("the cadence: a look-back night when none of the last EVERY - 1 reflections had one", () => {
@@ -362,6 +383,7 @@ describe("A off: the nights as they were", () => {
       });
       expect(stored["stored"]).toBe(true);
       expect(n.writer).toContain(`has ${String(ROOM)} bytes of room`);
+      expect(n.writerHow).toContain(`has ${String(ROOM)} bytes of room`);
       expect(n.writer).not.toContain("held for a story");
       expect(has(n.reflect, "held for one")).toBe(false);
       expect(has(n.reflect, "room held for a story")).toBe(false);

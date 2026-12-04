@@ -121,11 +121,19 @@ export function storyReserveWriterNote(held: number, room: number, full: number)
   return `Tonight ${String(held)} bytes of the page's ${String(full)}-byte room are held for a story the reflection may write into "## Core" after you: your page, "## Core" as it stands included, is held to ${String(room)} bytes. Say less rather than squeeze; nothing you set down is lost.`;
 }
 
-/** What the reflection is told about the reserve (said only while the reserve is on). */
+/** Fewer bytes free than this, and the reflection is told there is no room tonight rather than a number too small for a sentence. */
+export const STORY_RESERVE_MIN_FREE = 80;
+
+/**
+ * What the reflection is told about the reserve (said only while the reserve
+ * is on), from what is actually free under the room tonight: day's end
+ * leaves the held bytes free only on a night it writes, so a night it left
+ * the page as it stood says so, not a number that is not there.
+ */
 export function storyReserveReflectionNote(free: number, held: number): string {
-  return held > 0
-    ? `Day's end left room for a story tonight: ${String(free)} bytes free under the room, ${String(held)} of them held for one. A story is a moment — something between you and the owner, something that went right, something you found — that belongs in "## Core" now, from tonight or from what you look back on. If one belongs, it has room without cutting anything. If none does, the room is the page's as usual: don't write a story to fill it.`
-    : `The room held for a story is in use: "## Core" has grown into it. A new story needs room made in "## Core" first.`;
+  if (held === 0) return `The room held for a story is in use: "## Core" has grown into it. A new story needs room made in "## Core" first.`;
+  if (free < STORY_RESERVE_MIN_FREE) return `No room was left for a story tonight (${String(Math.max(0, free))} bytes free under the room: day's end did not make it). A story tonight needs room made in "## Core" first; most nights that can wait.`;
+  return `Day's end left room for a story tonight: ${String(free)} bytes free under the room, ${String(Math.min(free, held))} of them held for one. A story is a moment — something between you and the owner, something that went right, something you found — that belongs in "## Core" now, from tonight or from what you look back on. If one belongs, it has room without cutting anything. If none does, the room is the page's as usual: don't write a story to fill it.`;
 }
 
 /** The head start a memory gets in day's end's order: `HEAD_START` when it is marked me or us and the store keeps its own form. Pure. */

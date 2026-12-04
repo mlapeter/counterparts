@@ -3482,6 +3482,10 @@ refused, so ~350 B are held for a story inside the room.
   words, not a check, and once Core has grown 350 B the reserve is spent until the reflection makes room in
   Core. That trade (bounded squeeze, same-night fallback, stories by word) is ROADMAP's and Mike's to change:
   the policy is one line, `stories.ts#storyReserveRoom`.
+- **The reserve opens only on a night day's end writes.** A night it leaves the page as it stands (or is refused
+  and never resends; the held page is kept at the run's end, after the reflection), the page stays full; the
+  reflection is told "no room was left for a story tonight", not a number that isn't there
+  (`STORY_RESERVE_MIN_FREE`), and the writer's `how` beside its block names the same held room as the block.
 - **The first night on cuts ~340 B from day's end's sections** (the page was full). Its set-downs say which
   lines, as any night's do; the measure reads them by kind.
 - With the page split off, the reserve still reads Core: the reflection writes the whole page then, and the
