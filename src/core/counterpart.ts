@@ -662,6 +662,8 @@ export class Counterpart {
       },
       now: this.nowFn,
       ...(opts.selfTunables === undefined ? {} : { tunables: opts.selfTunables }),
+      // A (2026-12-04): the story reserve, with the look-back, on the host's word.
+      ...(opts.lookBack === true ? { storyReserve: true } : {}),
     });
     this.recall = new Recall({
       store: this.store,
@@ -771,6 +773,8 @@ export class Counterpart {
       ...(opts.shares === undefined && opts.sharesPerWeek === undefined
         ? {}
         : { shares: { mode: opts.shares === "off" ? ("off" as const) : ("on" as const), ...(opts.sharesPerWeek === undefined ? {} : { perWeek: opts.sharesPerWeek }) } }),
+      // A (2026-12-04): the look-back and the story reserve, on the host's word. Absent: neither.
+      ...(opts.lookBack === true ? { lookBack: { reserve: () => this.self.storyReserve() } } : {}),
       today: () => this.store.today(),
       closed: () => this.nightClosed,
       ownerName: () => this.ownerDisplayName(),
@@ -6000,7 +6004,17 @@ export class Counterpart {
     const setDownsBack = this.self.setDownsBack(this.self.page()?.body ?? null).filter((t) => !closed.has(t.id) && (t.by_memory === undefined || !closed.has(t.by_memory)));
     return fitNightWriter(
       (budgetBytes) => this.pageWriterInput({ about: input.about, budgetBytes, max: NIGHT_WRITER_MEMORY_MAX, setDownsBack }),
-      (built) => writerInstruction(built, { tool: input.tool, session: input.session, pageInline: true, room: this.self.tunables.PAGE_ROOM_BYTES }),
+      (built) => {
+        // THE STORY RESERVE (A): told the room it is held to, and why. Off: the room, as before.
+        const reserve = this.self.storyReserve();
+        return writerInstruction(built, {
+          tool: input.tool,
+          session: input.session,
+          pageInline: true,
+          room: reserve === null ? this.self.tunables.PAGE_ROOM_BYTES : reserve.room,
+          ...(reserve === null || reserve.held === 0 ? {} : { reserve: { held: reserve.held, full: reserve.full, first: reserve.first } }),
+        });
+      },
     );
   }
 

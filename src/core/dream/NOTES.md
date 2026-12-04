@@ -1554,3 +1554,50 @@ matching recall's new label. Check later on a sim or the journal whether folds s
 - A belief candidate drops a reader host's note about itself from its sources, `nominate-core` refuses one
   (`reader-self-note`), and the reflection reads one as not lived: no cite, no mark, no trait, no feeling
   (`notLivedReason`, `lived`). `core/reader-note.ts` says what such a note is.
+
+## 2026-12-04 — the look-back (A, with the story reserve)
+
+From Étienne's self-review (PROPOSALS A), ROADMAP's go, behind `"lookBack": true`, default off. Day's end reads
+one day, so an old moment had no way back to the page: all three re-nominated old moments failed while today's
+nominations mostly landed; 22 warm lineages ever entered the page against 141 rules, yet warm lines lasted
+longest once on. Intake, not retention.
+
+- **Every 3rd reflection, 3 older memories.** Nominated as a story, or marked me or us; older than 7 lived days
+  (the last few days are the reflection's own lanes), live, showable, not core, not cited by the page's trace.
+  Sampled, not ranked by strength: nominated first, then an order seeded by the reflection id; one offered on the
+  last 6 look-back nights waits behind. A night with none to offer still counts as a look-back night (`offered:
+  []`), so the cadence holds. The cadence counts finished reflections only: one begun, left behind and relaunched
+  the same night does not use the night up. Not set-down records (`set down`-tagged `me` memories): those are page
+  lines, not moments, and `setDownBack` is their way back.
+- **Departures from the proposal, on purpose.** The me/us tier has no warmth signal: an old correction about me is
+  sampled as readily as a warm evening (most of Étienne's faded warm memories carry no feeling, so a feeling filter
+  would have dropped them). Past reflections' own lines (`detail.line`) are not in the pool: they are words, not
+  memories, so they can't be cited or felt, and "taken" couldn't be counted. Chapter copies marked me or us are in
+  it, since many of the warm faint ones are exactly those.
+- **Shown as `## lookBack` lines and added to `shown`**, not fitted with the lanes: a line each is small, and an
+  offer the fit could drop would be no offer. They may also sit in a lane (a candidate about me); showing both is
+  harmless.
+- **Taken is counted by the cite, with no new field.** An offered id the page written by that finish cites is
+  `taken`; one felt now is `felt` (`detail.lookBack`). Being offered is not a use; a cite is a reflection return,
+  like any.
+- **Re-feeling.** Verified: a reflection's feeling is `recorded_later`, and `feeling_peak` reads the latest such
+  recording (`store/reads-memories.ts#row`), which `emotionalIntensity` takes, so stability follows it, down as
+  well as up (Mike's lowering rule). The words say exactly that, and that leaving one unfelt is the ordinary
+  case, so it reads as remembering, not a duty to fill.
+- **Where a taken one goes.** With the page split (the live path), the reflection writes "## Core" alone, so a
+  look-back story goes into Core. Étienne's Core already holds dated lived moments ("On 10-22 I picked the name"),
+  so no lane exception was added. If Core turns out the wrong home, that is the change to make, not a quota.
+- **Opening one is not a use.** The words say "recall by id reads one whole". A night child's recall by id
+  credits nothing: the child captures no turns, so its calls are never in a judged slice (IMPROVEMENTS F;
+  `test/night-child-no-recall.test.ts` "its boundary credits nothing it read" drives a night child's
+  `recall { ids: [id] }` and its Stop, and the credit row has `expanded` 0 and `credited` 0). So no `opened`
+  count: only `taken` (cited on the page) and `felt` count.
+- Human-memory check, said plainly: people revisit old moments when something cues them: a photo, a date,
+  "remember when". For a person, seeing the photo strengthens the memory whatever they feel about it; retrieval
+  itself is practice. Here it doesn't: being shown an old memory, on purpose or not, counts for nothing. Only a
+  cite on the page (a reflection return) or a feeling recorded now changes it, and a recorded feeling can lower
+  it as well as raise it. So the look-back is less than the photo: a cue every few nights that the counterpart
+  may act on, not a rehearsal that keeps the memory by itself. Nothing cued these before (recall's footnotes
+  match work prompts, opened ~1% of the time).
+
+Test: `test/look-back.test.ts`.

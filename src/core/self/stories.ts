@@ -73,6 +73,100 @@ export function nominateStory(store: Pick<Store, "tagMemory">, memoryId: string)
   }
 }
 
+/**
+ * THE STORY RESERVE (A, 2026-12-04; Étienne's proposal, ROADMAP's go; one
+ * experiment with the look-back, behind the configuration's `"lookBack":
+ * true`, default off). The page was full every night (4,581–4,599 of 4,600),
+ * so a warm line had to displace an incumbent, and the reflection declined
+ * ~44 of 64 nights because the page was "full". Corrections landed 6 of 7
+ * wishes; warm moments 0 of 2.
+ *
+ * Inside the page's room (`PAGE_ROOM_BYTES`, unchanged — the wake, the short
+ * version and the wake's rungs read it as before), `BYTES` are held at the
+ * nightly writer's door: day's end, which runs first, is told and held to the
+ * room less what is still held. The reflection after it keeps the whole room,
+ * and is told the held bytes are there for a story — a moment, tonight's or
+ * one looked back on — and that with no story tonight they are the page's as
+ * usual. So an unused reserve falls back the same night; "for stories" is the
+ * reflection's words, not a check.
+ *
+ * WHAT IS STILL HELD is measured from the page, never kept as a count:
+ * "## Core" (the reflection's lane under the split) is compared with its size
+ * when the reserve first acted (`STORY_RESERVE_BASE_KEY`). Core grown by n
+ * bytes over that base has taken n of the reserve, so the writer is held to
+ * `room − BYTES + clamp(core − base, 0, BYTES)`. The writer's sections lose at
+ * most `BYTES`, once, however often Core grows (no ratchet); Core cut back
+ * reopens the reserve. A day's-end page past it is held once a night like any
+ * other (`PAGE_HELD_TO_ROOM`) and its resend is kept — so the reserve is as
+ * firm as the room, no firmer. CAL.
+ */
+export const STORY_RESERVE = {
+  BYTES: 350,
+} as const;
+
+/**
+ * Meta: Core's bytes when the reserve last took its base (written only while it is on).
+ * Taken again (`Self#storyReserve`) when Core stands below it, when the owner or a
+ * session changed Core (cleared at that write), or after STORY_RESERVE_STALE_DAYS
+ * with no day's-end write under the reserve (the key off, or no nights).
+ */
+export const STORY_RESERVE_BASE_KEY = "self.storyReserve.coreBase";
+/** Meta: the calendar date the base was last taken. */
+export const STORY_RESERVE_BASE_ON_KEY = "self.storyReserve.coreBaseOn";
+/** Meta: the calendar date of the last day's-end write kept under the reserve. */
+export const STORY_RESERVE_LAST_ON_KEY = "self.storyReserve.lastOn";
+/** No day's-end write under the reserve for more than this many days, and the base is taken again. */
+export const STORY_RESERVE_STALE_DAYS = 7;
+/** Meta: the claim keys of Core's sentences when the reserve first acted, so the lines that grew Core since can be named. */
+export const STORY_RESERVE_BASE_LINES_KEY = "self.storyReserve.coreBaseLines";
+/** At most this many lines named as having entered the reserve on one row. */
+export const STORY_RESERVE_ENTERED_MAX = 12;
+/** The event a day's-end write records while the reserve is on: the room it was held to, and why. */
+export const STORY_RESERVE_EVENT = "self.page.reserve";
+
+/** The writer's held room under the reserve. Pure. */
+export function storyReserveRoom(room: number, base: number, core: number, reserve: number = STORY_RESERVE.BYTES): { room: number; held: number } {
+  const taken = Math.min(reserve, Math.max(0, core - base));
+  const held = reserve - taken;
+  return { room: room - held, held };
+}
+
+/** What day's end is told while bytes are held (said only then). */
+export function storyReserveWriterNote(held: number, room: number, full: number, first = false): string {
+  const base = `Tonight ${String(held)} bytes of the page's ${String(full)}-byte room are held for a story the reflection may write into "## Core" after you: your page, "## Core" as it stands included, is held to ${String(room)} bytes. Say less rather than squeeze; nothing you set down is lost.`;
+  return first ? `${base} ${STORY_RESERVE_FIRST_CUT}` : base;
+}
+
+/**
+ * WHERE THE FIRST CUT COMES FROM (review of #946): the night the room is first
+ * held, day's end is told what to give up first, so the bytes leave the page's
+ * passing parts and its craft rather than what it learned about the person.
+ */
+export const STORY_RESERVE_FIRST_CUT =
+  `The room is newly held tonight, so cut first from "## Lately" and from practices that are only about work (set those down as skills), and keep the owner's corrections and the lines about the owner, about honesty, or about the two of you.`;
+
+/** Whole days from one calendar date (YYYY-MM-DD) to another; null when either does not read. */
+export function calendarDaysBetween(from: string, to: string): number | null {
+  const a = Date.parse(`${from}T00:00:00Z`);
+  const b = Date.parse(`${to}T00:00:00Z`);
+  return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 86_400_000) : null;
+}
+
+/** Fewer bytes free than this, and the reflection is told there is no room tonight rather than a number too small for a sentence. */
+export const STORY_RESERVE_MIN_FREE = 80;
+
+/**
+ * What the reflection is told about the reserve (said only while the reserve
+ * is on), from what is actually free under the room tonight: day's end
+ * leaves the held bytes free only on a night it writes, so a night it left
+ * the page as it stood says so, not a number that is not there.
+ */
+export function storyReserveReflectionNote(free: number, held: number): string {
+  if (held === 0) return `The room held for a story is in use: "## Core" has grown into it. A new story needs room made in "## Core" first.`;
+  if (free < STORY_RESERVE_MIN_FREE) return `No room was left for a story tonight (${String(Math.max(0, free))} bytes free under the room: day's end did not make it). A story tonight needs room made in "## Core" first; most nights that can wait.`;
+  return `Day's end left room for a story tonight: ${String(free)} bytes free under the room, ${String(Math.min(free, held))} of them held for one. A story is a moment — something between you and the owner, something that went right, something you found — that belongs in "## Core" now, from tonight or from what you look back on. If one belongs, it has room without cutting anything. If none does, the room is the page's as usual: don't write a story to fill it.`;
+}
+
 /** The head start a memory gets in day's end's order: `HEAD_START` when it is marked me or us and the store keeps its own form. Pure. */
 export function storyHeadStart(about: string | null | undefined, own: boolean): number {
   return own && (about === "me" || about === "us") ? L.HEAD_START : 0;

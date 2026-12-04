@@ -100,8 +100,11 @@ import { orderUnmarked, personNames } from "./unmarked.js";
 import type { UnmarkedCandidate } from "./unmarked.js";
 import { chapterEntries, entryKey, entryLine, entrySummary, fitEpisodes, leanChapterHead, leanDate, leanEntry, readerChapters, shownEntry, summarized, withSummaries } from "./slices.js";
 import { chapterSummaries } from "../self/summaries.js";
-import { setDownsBackLines, setDownsTouched } from "../self/set-down.js";
-import { PAGE_STORIES_RULE, pageCraftRule } from "../self/stories.js";
+import { SET_DOWN_TAG, setDownsBackLines, setDownsTouched } from "../self/set-down.js";
+import { PAGE_STORIES_RULE, STORY_RESERVE_MIN_FREE, STORY_TAG, pageCraftRule, storyReserveReflectionNote } from "../self/stories.js";
+import { readSelfPage } from "../self/page.js";
+import { LOOK_BACK_TUNABLES, lookBackAsk, lookBackDue, lookBackOf, sampleLookBack } from "./look-back.js";
+import type { LookBackItem } from "./look-back.js";
 import type { ChapterEntry, EpisodeInView, EpisodesFit, ShownChapter } from "./slices.js";
 import { DREAM_TUNABLES } from "./tunables.js";
 import type { Schemas } from "../schemas/index.js";
@@ -486,6 +489,13 @@ export interface ReflectBundle {
    */
   readonly settlesOpen?: readonly { readonly id: string; readonly text: string; readonly settlesWhen: string; readonly untouched: number; readonly reopened?: true }[];
   /**
+   * THE LOOK-BACK (A, 2026-12-04, `look-back.ts`; the host's `"lookBack":
+   * true`): on a look-back night, a few older memories not on the page now,
+   * a line each, which it may cite, feel and put on the page. Absent on every
+   * other night, and always while the host has it off.
+   */
+  readonly lookBack?: readonly LookBackItem[];
+  /**
    * NO LONGER CARRIED (2026-10-22, the open-threads brief): how many open
    * threads stopped being carried since the last reflection whose share reached a session —
    * untouched for `SELF_TUNABLES.OPEN_CARRY_DAYS`, so out of "Still open"
@@ -645,6 +655,15 @@ export interface ReflectContext {
    * offered before is not delivered either. Absent: on, no cap — today's behavior.
    */
   readonly shares?: { readonly mode: "on" | "off"; readonly perWeek?: number };
+  /**
+   * THE LOOK-BACK AND THE STORY RESERVE (A, 2026-12-04; the host's
+   * `"lookBack": true`, `CounterpartOptions.lookBack`): present, every
+   * `LOOK_BACK_TUNABLES.EVERY` nights a few older memories are offered, and
+   * the page line says what day's end left free for a story (`reserve`:
+   * `Self#storyReserve`, null when it cannot be read). Absent: neither, and
+   * the bundle, its words and the row are as before.
+   */
+  readonly lookBack?: { readonly reserve: () => { readonly held: number } | null };
   readonly today: () => string;
   /** What the night may not read (`dream/slices.ts`): not shown, not cited, no chapter of it. */
   readonly closed?: () => ReadonlySet<string>;
@@ -974,7 +993,8 @@ export class Reflections {
     const aliases = DREAM_TUNABLES.LEAN_BUNDLE ? new AliasMap(base).extend(reflectBundleIds(composed)) : null;
     const packed = this.pack(id, input.session, composed, questions, aliases);
     const bundle = packed.bundle;
-    const shown = [...new Set([...Object.keys(composed.memories), ...saw.map((x) => x.id)])];
+    // The look-back's offer may be cited and felt like the rest (A): shown. Off, absent.
+    const shown = [...new Set([...Object.keys(composed.memories), ...saw.map((x) => x.id), ...(composed.lookBack ?? []).map((x) => x.id)])];
     this.store.openReflection({
       id,
       dreamId,
@@ -999,7 +1019,7 @@ export class Reflections {
     // offered to mark, an empty list included — until then an empty offer
     // wrote no key, and 10-10 to 10-23 read as silence, not as "offered 0".
     this.store.updateReflection(id, {
-      detail: { ...(packed.later.length > 0 ? { parts: packed.later } : {}), fit: fitRecord, lanes, ...(composed.chaptersAs === undefined ? {} : { chaptersAs: composed.chaptersAs }), ...beliefsDetail(composed.beliefs ?? null), ...(composed.spine === undefined ? {} : { spine: composed.spine.map((b) => b.id) }), unmarked: composed.unmarked, ...(composed.staleOpen.length > 0 ? { staleOpen: composed.staleOpen.map((x) => x.id) } : {}), ...((composed.settlesOpen ?? []).length > 0 ? { settlesOpen: (composed.settlesOpen ?? []).map((x) => x.id) } : {}), ...(fitted.notCarried.length > 0 ? { notCarried: fitted.notCarried } : {}), ...(composed.reconsidering.length > 0 ? { coreOffered: composed.reconsidering.map((x) => x.id) } : {}) },
+      detail: { ...(packed.later.length > 0 ? { parts: packed.later } : {}), fit: fitRecord, lanes, ...(composed.chaptersAs === undefined ? {} : { chaptersAs: composed.chaptersAs }), ...beliefsDetail(composed.beliefs ?? null), ...(composed.spine === undefined ? {} : { spine: composed.spine.map((b) => b.id) }), unmarked: composed.unmarked, ...(composed.staleOpen.length > 0 ? { staleOpen: composed.staleOpen.map((x) => x.id) } : {}), ...((composed.settlesOpen ?? []).length > 0 ? { settlesOpen: (composed.settlesOpen ?? []).map((x) => x.id) } : {}), ...(fitted.notCarried.length > 0 ? { notCarried: fitted.notCarried } : {}), ...(composed.reconsidering.length > 0 ? { coreOffered: composed.reconsidering.map((x) => x.id) } : {}), ...(composed.lookBack === undefined ? {} : { lookBack: { offered: composed.lookBack.map((x) => x.id) } }) },
     });
     writeIndex(this.store, "reflection", { ref: id, at: this.store.now(), offered: fitted.offered, looked: [], lineCap: fitted.lineCap, ...(aliases === null ? {} : { aliases: aliases.toJSON() }) });
     this.record("reflection.begun", id, { dream: dreamId, shown: shown.length, ...fitRecord });
@@ -1268,6 +1288,9 @@ export class Reflections {
     // and that craft may move to a skill memory.
     const stories = own ? `${PAGE_STORIES_RULE} ${pageCraftRule("page.setDown")} ` : "";
     const splitLine = `- page (optional, and lean toward writing it): ${earlier}${size}Every version of the page is kept, so rewriting it loses nothing. ${who} would like a page written by a reflection every day, and tonight yours is "## ${PAGE_CORE_HEADING}" alone: day's end amends the other sections (${own ? "every section but Core" : "Lately, How I work"}) from the day, and they stay exactly as they stand. Send page.text as the "## ${PAGE_CORE_HEADING}" section only — its heading and its words. Rewrite it unless, after reflecting, there is really nothing to change; on a "nothing much" night, leave it as it stands. ${coreDrawn} In page.claims, give each sentence the ids it rests on ({ text: the sentence as written, or its first several words — ${String(CLAIM_PREFIX_MIN_CHARS)} characters or more — cites }); a sentence with none stands as a hypothesis, and one you keep word for word keeps what it rested on. Mention a dream only as a dream ("I dreamed…"); a dreamed gist is a suggestion, not a source: cite the lived memories it came from. ${rule} ${REFLECT_SET_DOWN} Sent back as past its room, send finish again with page.text cut (and page.cites, page.claims and page.setDown), not page.short.`;
+    // THE STORY RESERVE (A): what day's end left free tonight, and what for. Off: nothing.
+    const reserved = this.reserveNote(info);
+    const reserveNote = reserved?.note ?? null;
     const pageLine =
       this.ctx.pageWrites === false
         ? `- page: not tonight — the owner has day's end off, so the self page is not rewritten. Your entry and share still count.`
@@ -1293,9 +1316,13 @@ export class Reflections {
       `Reflect on the questions, in your own voice. Cite the memory ids your thoughts rest on — an insight that cites nothing is not one. The chapters hold what happened; the lessons and patterns in it are yours to draw here. If nothing much stands out tonight, say so in a line and cite nothing: that is a normal night, and it rewrites nothing.`,
       `Then call the reflect tool with phase "finish", reflection: ${id}, session: ${session}, and:`,
       `- entry: your reflection, first person (title: optional). cites: the ids it rests on.`,
-      pageLine,
+      reserveNote === null ? pageLine : `${pageLine} ${reserveNote}`,
       `- share (optional): two or three sentences for ${who} this morning, the way a partner would say it ("While I slept I dreamed about x — I think because of y"), citing what it rests on. Say something about ${who} only when it could help them, tentatively ("I wonder if…") — never a list of flaws. No share on a quiet night.${bundle.becameCore.length > 0 ? ` Tell ${who} that ${bundle.becameCore.join(", ")} became part of who you are.` : ""}`,
       `- feelings (optional, at most ${String(L.feelings)}): how a memory feels to you now — id, core (happy, warm, calm, curious, sad, uneasy or angry), emotion, strength, carried_by. emotion is ONE word (from the wheel, or your own); carried_by is the nuance, in your own words. Recorded as felt today, looking back.`,
+      // THE LOOK-BACK (A): only on a look-back night, after the feelings it may add to.
+      ...(bundle.lookBack !== undefined && bundle.lookBack.length > 0 && this.ctx.pageWrites !== false
+        ? [lookBackAsk(bundle.lookBack.length, SELF_TUNABLES.PAGE_SPLIT ? `"## ${PAGE_CORE_HEADING}"` : "the page", reserved?.held === true)]
+        : []),
       aboutLine,
       ...(bundle.reconsidering.length > 0
         ? [
@@ -2320,6 +2347,18 @@ export class Reflections {
     if (selfClosed.length > 0) detail["selfClosed"] = selfClosed;
     const reopenedEarlier = parseDetail(row.detail)["reopened"];
     if (Array.isArray(reopenedEarlier)) detail["reopened"] = reopenedEarlier;
+    // THE LOOK-BACK (A): what it was offered, which it put on the page
+    // (cited there) and which it felt now, across finishes; the next look-back
+    // night's rotation and the measure read it. Off, no key.
+    const lookBackBegun = lookBackOf(parseDetail(row.detail));
+    if (lookBackBegun !== null) {
+      const offeredLB = new Set(lookBackBegun.offered);
+      const priorLB = lookBackOf(prior);
+      const taken = [...new Set([...(priorLB?.taken ?? []), ...(page.written && page.version !== null && page.reason !== "written-earlier" ? pageCites.filter((x) => offeredLB.has(x)) : [])])];
+      const felt = [...new Set([...(priorLB?.felt ?? []), ...feelings.filter((f) => f.ok && f.reason !== "already-recorded" && f.id !== null && offeredLB.has(f.id)).map((f) => f.id as string)])];
+      detail["lookBack"] = { offered: lookBackBegun.offered, taken, felt };
+      this.record("reflection.lookback", row.id, { offered: lookBackBegun.offered.length, taken: taken.length, felt: felt.length, page: pageStands });
+    }
     // The waiting core memories it was offered, and what it decided on the
     // core with why (2026-10-20): the next night's rotation and CHECK-AFTER read them.
     const offeredCore = parseDetail(row.detail)["coreOffered"];
@@ -3490,6 +3529,9 @@ export class Reflections {
     // And the open items that name what would settle them (S1, 2026-10-27).
     const settlesOpen = this.settlesOpen(id, day, see, new Set(staleOpen.map((x) => x.id)));
     const uncarried = this.noLongerCarried(id, day);
+    // THE LOOK-BACK (A, `look-back.ts`): on a look-back night only, and only
+    // while the host has it on. Off: undefined, and nothing below changes.
+    const lookBack = this.ctx.lookBack === undefined || this.ctx.pageWrites === false ? undefined : this.lookBackOffer(id, day, see);
     // THE OFFER'S OWN ROOM (2026-10-11, the about-marks review): exactly what
     // the offered ids cost as lines, held back from the shared room — so a
     // full night, whose ids alone fill the room before priority 2 is reached,
@@ -3602,6 +3644,7 @@ export class Reflections {
       dreamSaw.reduce((n, s) => n + wireChars(s.text) + 30, 0) +
       staleOpen.reduce((n, s) => n + wireChars(s.text) + wireChars(s.settlesWhen ?? "") + 40, 0) +
       settlesOpen.reduce((n, s) => n + wireChars(s.text) + wireChars(s.settlesWhen) + 40, 0) +
+      (lookBack ?? []).reduce((n, s) => n + wireChars(s.text) + 60, 0) +
       (beliefs === null ? 0 : wireChars(JSON.stringify(beliefs))) +
       (spine === null ? 0 : wireChars(JSON.stringify(spine)));
     const avail = Math.max(0, T.ROOM_CHARS - spent - REFLECT_FURNITURE);
@@ -3704,6 +3747,7 @@ export class Reflections {
       unmarked: unmarkedIds.filter(kept),
       staleOpen,
       ...(settlesOpen.length > 0 ? { settlesOpen } : {}),
+      ...(lookBack === undefined ? {} : { lookBack }),
       ...(uncarried.fresh > 0 ? { noLongerCarried: uncarried.fresh } : {}),
       // Off, the bundle is as it was before beliefs: no key at all.
       ...(beliefs === null ? {} : { beliefs }),
@@ -4152,6 +4196,80 @@ export class Reflections {
     }
     found.sort((a, b) => b.untouched - a.untouched || (a.id < b.id ? -1 : 1));
     return this.rotated(id, "staleOpen", found).slice(0, T.STALE_OPEN);
+  }
+
+  /**
+   * THE LOOK-BACK'S OFFER (A, 2026-12-04, `look-back.ts`): undefined unless
+   * tonight is a look-back night (none of the last `EVERY − 1` reflections had
+   * one). Then live memories the reflection may see, older than
+   * `MIN_AGE_DAYS` lived days, not core and not cited by the page as it
+   * stands, nominated as a story or marked about me or us — sampled
+   * (`sampleLookBack`), what the last `REST` look-back nights offered waiting
+   * behind the rest. An empty list on a night with none to offer: the night
+   * is still counted, so the cadence holds.
+   */
+  private lookBackOffer(id: string, day: number, see: (mid: string) => { row: MemoryRow; whole: string; line: string } | null): LookBackItem[] | undefined {
+    const T = LOOK_BACK_TUNABLES;
+    const before = this.store
+      .reflections({ limit: Math.max(T.EVERY, 40) })
+      .filter((r) => r.id !== id);
+    // The cadence counts finished reflections only: one begun and left behind
+    // (relaunched the same night) does not use up the night's look-back.
+    if (!lookBackDue(before.filter((r) => r.state === "reflected").map((r) => lookBackOf(parseDetail(r.detail))), T.EVERY)) return undefined;
+    const lately = new Set(
+      before
+        .map((r) => lookBackOf(parseDetail(r.detail)))
+        .filter((x) => x !== null)
+        .slice(0, T.REST)
+        .flatMap((x) => [...x.offered]),
+    );
+    let onPage: Set<string>;
+    try {
+      onPage = new Set(readSelfPage(this.store)?.trace?.cites ?? []);
+    } catch {
+      onPage = new Set();
+    }
+    let nominated: Set<string>;
+    // A set-down record is a page line kept as a memory, not a moment: the way
+    // back for those is `setDownBack`'s.
+    let setDown: Set<string>;
+    try {
+      nominated = new Set(this.store.memoriesTagged(STORY_TAG));
+      setDown = new Set(this.store.memoriesTagged(SET_DOWN_TAG));
+    } catch {
+      nominated = new Set();
+      setDown = new Set();
+    }
+    const pool: (LookBackItem & { id: string })[] = [];
+    for (const mid of this.store.list({ type: "memory", archived: false })) {
+      if (onPage.has(mid) || setDown.has(mid)) continue;
+      const row = this.store.row(mid);
+      if (row === undefined || row.promoted_identity === 1 || row.birth_day > day - T.MIN_AGE_DAYS) continue;
+      const about = row.about ?? null;
+      const why: LookBackItem["why"] | null = nominated.has(mid) ? "nominated" : about === "me" || about === "us" ? about : null;
+      if (why === null || row.source === "dreamed") continue;
+      const v = see(mid);
+      if (v === null) continue;
+      pool.push({ id: mid, text: v.line, learned: row.learned_on, why });
+    }
+    return sampleLookBack(pool, lately, id, T.OFFER);
+  }
+
+  /** The page line's word on the story reserve (A): what day's end left free, or null while it is off. */
+  private reserveNote(info: { bytes?: number } | null): { note: string; held: boolean } | null {
+    if (this.ctx.lookBack === undefined || this.ctx.pageWrites === false) return null;
+    let r: { held: number } | null = null;
+    try {
+      r = this.ctx.lookBack.reserve();
+    } catch {
+      r = null;
+    }
+    if (r === null) return null;
+    const room = this.ctx.pageRoom ?? SELF_TUNABLES.PAGE_ROOM_BYTES;
+    // What is actually free under the room now: day's end left the held bytes only if it wrote tonight.
+    const free = info?.bytes === undefined ? 0 : Math.max(0, room - info.bytes);
+    // Room is HELD for a story tonight only when the reserve still holds some and day's end left it free.
+    return { note: storyReserveReflectionNote(free, r.held), held: r.held > 0 && free >= STORY_RESERVE_MIN_FREE };
   }
 
   /** What the last few reflections were offered under `key` waits behind the rest (the unmarked offer's rotation). */
@@ -4979,6 +5097,11 @@ function leanReflectLines(b: ReflectBundle, aliases: AliasMap): string[] {
     out.push("## settlesOpen");
     for (const x of b.settlesOpen ?? []) out.push(`- ${s(x.id)} · untouched ${String(x.untouched)}${x.reopened === true ? " · reopened" : ""} · ${x.text} · settlesWhen: ${x.settlesWhen}`);
   }
+  // The look-back (A): only on a look-back night; no heading otherwise.
+  if (b.lookBack !== undefined && b.lookBack.length > 0) {
+    out.push("## lookBack: older memories not on your page now (see the lookBack line of how)");
+    for (const x of b.lookBack) out.push(`- ${s(x.id)} · ${leanDate(x.learned, year)} · ${x.why === "nominated" ? "nominated as a story" : `about ${x.why}`} · ${x.text}`);
+  }
   if (b.noLongerCarried !== undefined) out.push(`noLongerCarried: ${String(b.noLongerCarried)}`);
   if (b.beliefs !== undefined && b.beliefs !== null) {
     out.push(`## beliefs (births ${String(b.beliefs.births)})`);
@@ -5004,6 +5127,7 @@ export function reflectBundleIds(b: ReflectBundle): string[] {
     // Named outside `memories`: the open threads offered to close, and what a dream's belief candidate cites.
     ...b.staleOpen.map((x) => x.id),
     ...(b.settlesOpen ?? []).map((x) => x.id),
+    ...(b.lookBack ?? []).map((x) => x.id),
     ...(b.beliefs?.candidates ?? []).flatMap((c) => c.sources),
     ...b.chapters.map((c) => c.id),
   ];

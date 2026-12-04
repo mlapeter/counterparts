@@ -95,7 +95,7 @@ import { SELF_TUNABLES } from "./tunables.js";
 import { TOLD_SOURCE, isTold } from "../told.js";
 import { SET_DOWN_RULE, setDownsBackLines } from "./set-down.js";
 import type { SetDownTouched } from "./set-down.js";
-import { NOMINATED_MARK, NOMINATED_NOTE, PAGE_STORIES_RULE, pageCraftRule } from "./stories.js";
+import { NOMINATED_MARK, NOMINATED_NOTE, PAGE_STORIES_RULE, pageCraftRule, storyReserveWriterNote } from "./stories.js";
 import { PAGE_STORY_LIMITS } from "./tunables.js";
 
 /** The durable row every page-writer attempt leaves. Read by `fired`, doctor. */
@@ -1171,6 +1171,12 @@ export function writerInstruction(
      * the page is sent back at. Absent: `PAGE_ROOM_BYTES`.
      */
     room?: number;
+    /**
+     * THE STORY RESERVE (A, 2026-12-04, `stories.ts#STORY_RESERVE`): bytes of
+     * the page's `full` room still held for a story, when the host has it on
+     * and some are; `room` is then the room less them. Absent: nothing said.
+     */
+    reserve?: { held: number; full: number; first?: boolean };
   },
 ): string {
   const room = opts.room ?? PAGE_ROOM_BYTES;
@@ -1214,6 +1220,8 @@ export function writerInstruction(
     pageWritingRule(input.pageForm, room),
     "",
   );
+  // THE STORY RESERVE (A): said beside the room only while bytes are held.
+  if (opts.reserve !== undefined && opts.reserve.held > 0) lines.push(storyReserveWriterNote(opts.reserve.held, room, opts.reserve.full, opts.reserve.first === true), "");
   // WHAT IT SETS DOWN (PG1, 2026-11-09, `set-down.ts`): in the nightly run's
   // block (a tool result, with room). The ask beside a session's wake has a
   // ceiling to fit and goes without; what it drops is still caught by the diff.

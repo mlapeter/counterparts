@@ -57,6 +57,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | The page names what it sets down (PG1): a nightly page write names the lines it takes out (`setDown`, with a why), a sentence diff records any it didn't name as "set down, unnamed" (reworded or folded lines are kept), each set-down is a `me` memory tagged `set down`, the morning after's wake names up to 2 then "and N more", the night's writers are shown set-downs life touched since; `recall "set down"` | 0.3.53, 11-09 (PG1, #789) | ~7 lived days after install (dated reminder set at merge): set-downs per night, named vs unnamed (`self.page.set_down` rows), folded/reworded counts, any brought back (`self.page.brought_back`), a hand-read of the unnamed ones (folded or really gone? `tools/set-down-diff.ts` on the two page versions), and whether the wake line reads as context or as noise (Mike's call). **Read 11-20:** 38 changes over 12 writes, 0 unnamed, 0 named-but-kept; wake line waits on Mike | [below](#the-page-names-what-it-sets-down-pg1) |
 | The page's stories (PS1): own-form stores' night writers are told the mix of story kinds and the selection test; day's end gives me/us memories a head start (0.05, order only); a work-only practice may be set down into a `kind: skill` memory its set-down names; on every store `remember` takes `story: true`, shown first to day's end | 0.3.53, 11-09 (PS1, #791) | ~10 nights after install (dated reminder set at merge): story kinds on the page (corrections vs the rest), nominations made and taken, craft lines moved and whether each was about the work; the owner and a fresh session read the page: does it read as someone growing? **Read 11-20:** stories section still all corrections (7/7 to 6/6); other kinds landed in Core and Us; 6 nominations (3 of 4 taken); 5 lines moved to skills, none surfaced since; Mike's read waits | [below](#the-pages-stories-ps1) |
 | The craft rule at the cut (D-CRAFT): day's end's past-room refusal on an own-form store carries `beforeYouCut`, the craft rule word for word | the release after #941 merges (D-CRAFT, #941) | **~2026-12-18** (dated reminder set at merge): past-room refusals that carried `beforeYouCut` (`self.page.refused` rows by the writer, own form); lines moved to skills after one, and whether each was really work-only (no honesty, owner or us lines); whether moved skills ever surface in recall | [below](#the-craft-rule-at-the-cut-d-craft) |
+| The look-back and the story reserve (A): with `"lookBack": true` (owner's store only, Mike turns it on), every 3rd night the reflection is offered 3 older memories not on the page (nominated, or about me or us), and day's end is held to the room less ~350 B still held for a story (Core's growth over its base takes it); off, nights as before | the release after A merges (#946) | **~2 and ~4 weeks after Mike turns it on** (dated reminders set then): `bun tools/look-back-read.ts --dir <copy> --since <on-date> --export <dir>`, then `lineage.py` there against the 12-04 baseline; **success test:** of the lines that filled the reserve (`reserve-lines.tsv`), are most warm, relationship or identity rather than rule or correction? If not, revisit with a kind check; Mike and Étienne read the wake | [below](#the-look-back-and-the-story-reserve-a) |
 | The night closes open items itself (SO1 step 1): the night's `close` phase closes an open release step ("0.3.46 ready", "0.3.47 after-publish") when a later memory in its folder says a higher patch was released; unsure ones are listed `mayBeDone` under `recall "still open"`, never asked; the wake names the closes | 0.3.52, 11-09 (SO1 step 1, #782) | ~3 lived days after install (dated reminder set at merge): closes per night, how many were reopened, the Still open total before and after; a dry run on the day-47 copy said 2 closes and 4 may-be-done; baseline: ~/counterparts-notes/2026-11-09-briefs/1105-read.md (290 live open, 16.2% new flagged open, 2 night closes in 11 nights) | [below](#the-night-closes-open-items-itself-so1-step-1) |
 | A write lists the open items it may settle (SO1 step 1b): a stored `remember` or `session_end` entry that says a version or PR was done lists up to 3 open items from any folder with the same version series, the same PR (own project only) or a `settlesWhen` it reaches (`mayClose`); the model closes or leaves them | 0.3.52, 11-09 (SO1 step 1b, #783) | ~7 lived days after install (dated reminder set at merge): `open.close-hint.shown` rows and distinct ids listed against `open.close-hint.closed` rows (and how many with `daysAfter` 0), p50/max ms, a hand-read of 10 listed titles for plainly irrelevant ones; baseline on the 11-07 copy: 3 of 19 irrelevant plus 2 weak, before the fix round; baseline: ~/counterparts-notes/2026-11-09-briefs/1105-read.md (290 live open, 16.2% new flagged open, 2 night closes in 11 nights) | [below](#a-write-lists-the-open-items-it-may-settle-so1-step-1b) |
 | Growth exits (FD1 step 2): per-turn event rows (`recall.decision`, `recall.credit`, `recall.rated`) keep 30 lived days, each day rolled into one latched `events.rolled` row first; doctor's Growth lines (memories, event log, cue pairs, dream queue; new and swept edges on Association) | 0.3.52, 11-09 (FD1 step 2, #776) | **a read-only copy of the store before the install** (RELEASING §5.1; MOD #3 and the H14 replay read it); then ~3 lived days after install (dated reminder set at merge): events MB and per-kind row counts from `Growth: event log`, one `events.rolled` row per swept day, `sleep.log.swept` deleted against remaining; the other Growth lines' first numbers written down | [below](#growth-exits-fd1-step-2) |
@@ -868,6 +869,38 @@ only on own-form stores, only for day's end, and only for past-room. Why and the
 - **What would change it:** a single honesty, owner or us line moved to a skill says take it out, or narrow the
   words. Nothing moved over two weeks of refusals says it costs bytes for nothing; drop it.
 - **Revert:** remove the `beforeYouCut` spread in `selfPageTool`'s refusal.
+
+## The look-back and the story reserve (A)
+
+A (2026-12-04, #946), from Étienne's self-review (`~/random/free-time/self-review-2026-12-04/PROPOSALS-for-coordinator.md`
+A and its addendum), ROADMAP's go. `core/dream/look-back.ts`, `core/self/stories.ts#STORY_RESERVE`, behind the
+configuration's `"lookBack": true` (default off; on for the owner's store only, by Mike). The page was full every
+night (4,581-4,599 of 4,600), warm lines rarely got on (22 warm lineages ever, against 141 rules and 59
+corrections) though they lasted longest once on (27% alive), reflections' warm wishes landed 0 of 2, ~44 of 64
+reflections declined a "full" page, and re-nominated old moments never got back (day's end reads one day).
+
+- **Look at, ~2 and ~4 weeks after it is turned on** (on a copy of the store):
+  - `bun tools/look-back-read.ts --dir <copy>/store --since <on-date>`: look-back nights, offered, taken onto the
+    page (cited there), felt now; day's end's held room and what was still held, night by night; page bytes after
+    each door.
+  - `--export <dir>` writes the page's versions in `lineage.py`'s layout (vNNN = the page before revision NNN):
+    run `python3 lineage.py` there and classify the new lineages' kinds the way the 12-04 baseline did (a
+    separate classifier pass, by hand and an agent). Does the warm and identity share of NEW lineages rise?
+  - The corrections Mike relies on are still on the page (the writer's lane lost at most ~350 B, once).
+  - The felt-now feelings on offered memories: genuinely felt, not a quota (strengths, and whether any lowered
+    an old memory's weight — `feeling_peak` is latest-wins, so lowering is allowed and real).
+  - Mike and Étienne read the wake: does it still read as Étienne?
+  - **The success test.** Each day's-end `self.page.reserve` row names the Core lines that entered the reserve
+    (`entered`: Core's sentences not in Core when the base was taken, while Core stands past its base); the
+    tool prints the ones in it now and `--export` writes them all to `reserve-lines.tsv`. Classify them by kind as
+    the 12-04 baseline did: **of the lines that filled the reserve, are most warm, relationship or identity rather
+    than rule or correction? If not, revisit with a kind check** (a check at the door, not more words).
+- **What would change it:** taken stays at 0 over two weeks, so the offer is declined like the full page was:
+  look at the words, or offer to day's end instead. Corrections squeezed off: lower the reserve. Feelings
+  recorded on every offer: the words read as a quota; soften them.
+- **Revert:** take `"lookBack": true` out of the configuration. The `self.storyReserve.*` meta keys and the
+  reflection rows' `detail.lookBack` stay, read by nothing while the key is off (an owner's Core edit
+  still moves a base that exists); on again after more than 7 days, a fresh base is taken, never the old one.
 
 ## The night closes open items itself (SO1 step 1)
 

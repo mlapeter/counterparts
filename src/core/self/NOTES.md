@@ -3459,3 +3459,70 @@ bare practices; one was a dated story line whose lesson was a practice, moved wi
 
 Test: `test/page-stories.test.ts` (a past-room first send answered with the rule; the resend
 moves the practice to a skill; a default-form store hears nothing).
+
+## 2026-12-04 — the story reserve (A, with the look-back)
+
+From Étienne's self-review (PROPOSALS A and its addendum, `~/random/free-time/self-review-2026-12-04/`),
+ROADMAP's go, behind `"lookBack": true`, default off, the owner's store only. The page sat at 4,581-4,599 of
+4,600 for weeks; day's end's first draft was refused 7 and 13 bytes over on 12-03 and 12-04; the reflection's
+warm wishes landed 0 of 2 and ~44 of 64 reflections declined a "full" page. A look-back alone would be politely
+refused, so ~350 B are held for a story inside the room.
+
+- **Held at day's end's door, not in the room.** Lowering `PAGE_ROOM_BYTES` would move the wake's short version
+  and rungs (`shortVerdict`, `pageRoomNote`, `PAGE_SHORT_PAST_ROOM`) too. Day's end runs first in the night, so the
+  reserve can only be a number at its door: told and held (`PAGE_HELD_TO_ROOM`, once a night) to the room less
+  what is still held. The reflection keeps the whole room.
+- **The literal reading ratchets.** Hold day's end to `room − 350` every night and let the reflection spend the
+  free bytes on anything (the coordinator's "unused reserve falls back the same night"), and every night Core
+  grows into the reserve, day's end is squeezed another 350 B, and Core creeps up. Naming story sentences
+  (a `page.story` field) would fix the story case but not non-story growth, and decays when a line is reworded.
+- **What it does instead: measure Core.** `base` = Core's bytes when the base was taken (see below for when that is); held = `350 −
+  clamp(core − base, 0, 350)`. The writer's lane loses at most 350 B, once (test: six nights of Core growth,
+  the lane stays where night one put it); Core cut back reopens it. The cost: "for stories" is the reflection's
+  words, not a check, and once Core has grown 350 B the reserve is spent until the reflection makes room in
+  Core. That trade (bounded squeeze, same-night fallback, stories by word) is ROADMAP's and Mike's to change:
+  the policy is one line, `stories.ts#storyReserveRoom`.
+- **The reserve opens only on a night day's end writes.** A night it leaves the page as it stands (or is refused
+  and never resends; the held page is kept at the run's end, after the reflection), the page stays full; the
+  reflection is told "no room was left for a story tonight", not a number that isn't there
+  (`STORY_RESERVE_MIN_FREE`), and the writer's `how` beside its block names the same held room as the block.
+- **The first night on cuts ~340 B from day's end's sections** (the page was full). Its set-downs say which
+  lines, as any night's do; the measure reads them by kind.
+- **Which lines filled it** (ROADMAP, 12-04): the base also keeps Core's sentence keys, so each day's-end row names
+  the Core sentences that are new since (`entered`). The 2-week read classifies them; the success test is that
+  most are warm, relationship or identity, not rule or correction. Not a check at the door: a measure first.
+- **The base goes stale, so it is taken again** (review of #946). First draft: the base was written once, from
+  whatever page stood. A page with no Core stored 0 and held the room for good; once Core appeared the reserve
+  read as spent. The owner adding to Core spent it silently; Core cut below the base left its regrowth
+  uncounted while the reflection was told 350 B were held; the key off and on weeks later reused the old base.
+  Now: nothing held with the split off or no Core; the base comes down to Core when Core is below it; a fresh
+  base after 7 days without a read while on (`STORY_RESERVE_LAST_ON_KEY`, stamped on each read); and an owner's
+  Core edit MOVES the base, adding its new lines to the base's. A session's does not (third review): moving
+  for sessions raised the base with every session line, so the whole reserve was held again each night and
+  day's end's lane shrank night after night (a probe: 3,979 → 3,467 B over 4 nights as sessions grew Core
+  289 → 949 B), and a night child calling self_page directly is labelled a session too. Session lines count
+  as spent, as the reflection's do. Clearing it there
+  (the first fix) would have reset the reserve to 350 with the story still in Core, squeezing day's end a
+  second time for it: the churn again. Rows come only for kept writes (a refused send records none).
+- **The move keeps what the standing stories took, by bytes.** A plain shift by the edit's bytes (the second
+  fix) left a story the owner deleted still counted as spent. Now the growth before the edit is kept in
+  proportion to the bytes of the entered lines that remain. Two edges: a story the owner rewords
+  leaves `entered` (its new key joins the base lines), though its bytes stay counted; and a row with
+  `kept: "run-end"` is computed after the reflection ran, so its room and held are not what day's end was held to.
+- **A fresh base after a long gap holds the whole reserve again.** The key off for a week, or no nights: Core
+  may have changed unwatched, so it is taken as it stands, and day's end may cut once more. Accepted: rare, and
+  a stale base is worse (it would count or miss growth nobody watched).
+- **The night the base is taken, day's end is told where to cut first**: Lately and work-only practices (set
+  down as skills), keeping the owner's corrections and the lines about the owner, honesty or the two of us.
+  The cut has to come from somewhere; this says where, rather than leaving it to whichever lesson is longest.
+- **`entered` is page text in the event log.** The row carries Core's new sentences word for word so the read
+  can classify them; the event log keeps rows 90 days. They are the page's own words, which the page's
+  versions keep anyway, but the read tool prints them and exports them (`reserve-lines.tsv`), so run it on a
+  copy and keep its output private.
+- Human-memory check, said plainly: people don't keep a fixed budget for touchstone stories, and a new one does
+  not displace an old lesson. Here it does: the 350 B come out of day's end's sections, which hold lessons,
+  practices and Lately, not an old telling of a story. That is the cost of a page with a room, paid once, and
+  the first-cut words point it at the page's passing parts and its craft. Whether that trade is worth it is what
+  the 2-week read is for.
+
+Test: `test/look-back.test.ts`.
