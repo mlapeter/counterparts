@@ -1,5 +1,170 @@
 # Changelog
 
+## 0.4.6 — 2026-12-04
+
+A folder's handoff now stays in that folder: from another folder, recalling its id or exact title answers as if there were no such handoff. Exports and imports go further: `counterparts import` reads an encrypted export back, `counterparts export` asks for its passphrase at a terminal, a readable export never writes outside its folder, and `counterparts export --move-up <file>` writes your memory as one file for Counterparts Online (whose upload is not switched on yet). "Between" questions read the whole range, the wake's Coming up reads closer to what's ahead, the tool schemas are plain enough for Gemini, and a first meeting put off gets one more brief offer before the folder question takes its turn. Two things are off by default: the night's look back (`"lookBack": true`) and, on the hosted side, the Claude cloud plugin and its keys. The hosted changes in this entry are live there already. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.5 is a reinstall with no store restore: `counterparts disconnect`, 0.4.5's install, then `counterparts connect`.
+
+- **The tool schemas are plain enough for Gemini.** Every field now has one type: a date, a
+  repeat or "when it happened" is dropped on a revision with `"none"` instead of `null`, feelings,
+  feelings-now and traits are lists of strings, and every list names what it holds. Gemini's
+  function declarations refuse the old shapes, and one refused tool fails them all. `null` and the
+  object form of a feeling or trait are still read from clients that send them.
+- **Hosted: a warmer, shorter app.** Every hosted page and email takes counterparts.ai's look, with the pixel fox.
+  Each page says one thing and what to do next, with reasons tucked behind "Why?" and "Details". Connecting is a
+  short step-by-step setup for claude.ai or ChatGPT, with Copy buttons. An emailed sign-in link opened in the
+  browser that asked for it goes on by itself. Once an AI is connected, signing in lands on the dashboard, and the
+  account page becomes its settings. Connection errors are said in plain words, with the error to copy. Sign-up
+  no longer closes when the beta's spots run out.
+- **Said "Later" to the first meeting? Claude asks once more, briefly, then lets it be.** On a
+  later day it asks a short question in its own words ("Still up for getting to know each
+  other?" Now · Later · No thanks) instead of repeating the whole introduction and offer, and
+  after that it doesn't offer again unless you ask (the sidebar's Meet row and
+  `/counterparts:meet` still work). It used to offer on three days, introducing itself each
+  time.
+- **Hosted: the dashboard's home says what matters first.** It opens on "Claude remembers N things about you" (or
+  ChatGPT, Gemini: whichever AI is connected), the newest few things it remembers, and one button: Open Claude, with
+  a question to try, or Connect your AI while nothing is connected. Starter notes aren't counted. Empty panels stay
+  hidden until they have something in them. The tabs are Home, Memories and Settings, with the rest under More. The
+  dashboard wears the warm look of the other app pages, light or dark, and fits a phone. The local dashboard is
+  unchanged.
+- **Hosted: the operator hears about errors.** Sign-in errors and server errors are counted by kind only (what
+  failed and where, never who or what was sent), with no third-party service. With `HOSTED_ALERT_EMAIL` set, one
+  digest email goes each day that had errors, and an email goes at once when one kind of error happens 20 times
+  within an hour (`HOSTED_ERROR_ALERT_PER_HOUR` changes that).
+- **The wake's Coming up reads closer to what's ahead.** A dated window that is still open (a
+  range like 11-15 to 12-31) reads "Due by 12-31 (window open)", or "Through 12-06" for something
+  nobody owes, like a trip, and sits with the later dates; it says "Due today" only on its last
+  day. A past item nobody owes ("Was 11-26 · …") now comes after the later dates, one line at
+  most, with the rest counted, so a recorded result no longer leads the list. Overdue open items
+  show as before.
+- **Carried forward no longer carries an ask waiting on you.** Those are raised once, on their
+  own schedule, as before; the night's closing line carries one of the counterpart's own open
+  threads instead.
+- **Whose words a quote is.** The memory-writing words now ask that a quote say whose words it
+  is, and that someone calling words "your line" is kept as their attribution, not as fact. One
+  ask per memory, too.
+- **Hosted: the operator can see how far sign-ups got.** `main.ts funnel` counts, per sign-up week, how many people
+  only signed up, opened their memory, connected an AI, or used it (and used it in the last week), and which AI they
+  connected. Counts only: no address, name or id is printed, and our own and test accounts are left out as one number.
+  It reads the control files read-only and opens no one's memory.
+- **No tool schema says `additionalProperties` any more.** Gemini reads a tool's arguments in an
+  OpenAPI subset that has no such keyword, and six of our tools (wake, recall, status, scope, meet,
+  delete_memory) carried it, so every Gemini request with our tools in it was refused before a
+  tool was called. An argument a tool does not name is still ignored, as it always was, and a
+  test now refuses the keyword anywhere in a served list.
+- **Hosted: the dashboard's home, a few fixes.** A memory that a newer one updated is no longer listed beside it
+  among the newest: each is listed once, as it stands now. The "try asking" line shows only with its Open button.
+  Waiting for the first chat, the page checks again when you come back to it and moves to the home once there's
+  something remembered. Until an AI is connected, the tabs are just Home and Settings. More lists every other page.
+  The home loads more than twice as fast on a large memory, and no longer reloads its numbers when nothing changed.
+- **Never got round to the first meeting? Claude now asks which folders to remember.** The
+  question about where memory is on waits while the first meeting is still being offered,
+  since the meeting asks it too. It used to wait for ever, so someone who said "Later" or
+  never answered was never asked at all. Now, once the offer has stopped (after its second
+  day), the folder question gets its turn.
+- **Ending a repeat on a rescheduled reminder now says so.** When a repeating reminder had
+  been moved to a new date, and a later change sent `recurring: "none"` to the id from before
+  the move, the repeat ended but the reply didn't mention it. Now the reply says which repeat
+  ended and how to keep it, the same as when the change uses the newest id.
+- **Hosted (a test, off by default): keys for the Claude plugin.** With `HOSTED_HOOKS_DOOR=1`, the account
+  page can make, list and revoke up to five keys a Claude plugin's hook uses to bring the memory into a cloud
+  session. A key is shown once and kept only as a fingerprint; it opens nothing but the plugin's door, not the
+  connector, the dashboard or the account page, and it stops when the account is set to be deleted.
+- **Hosted (a test, off by default): the Claude plugin's door brings the memory into a new cloud conversation.**
+  With `HOSTED_HOOKS_DOOR=1`, a plugin's hook can ask for the wake with its key on the first prompt. Nothing the
+  wake shows (reminders, the first-meeting offer, the night's turn, still-open lines) is marked as shown until the
+  plugin says it reached the conversation, so a wake that arrived too late, or never, is shown again next time. It
+  has its own rate limits, apart from the connector's, and takes no conversation text.
+- **A Counterparts plugin for Claude's cloud sessions (a test, not released).** In a claude.ai conversation it
+  asks hosted for the memory on the first message and puts it in front of Claude, then tells hosted it arrived.
+  When hosted can't be reached it adds one line asking Claude to use the Counterparts connector instead (not on
+  a plain "ok" or "thanks"). It does nothing outside cloud sessions and sends no conversation text.
+- **An encrypted export can be read back.** `counterparts import` now takes a
+  `counterparts export --passphrase` copy (the folder, or the .cpx file in it, known by its
+  first bytes rather than its name), asks for the passphrase without showing it, and puts the
+  memory in place as any import does. A script passes `--passphrase-file <path>`; the
+  passphrase is never taken on the command line. A wrong passphrase is refused in one sentence
+  (exit 1) with nothing changed, and nothing decrypted is left on disk.
+- **Export asks for its passphrase too.** At a terminal, `counterparts export --out <dir>` asks
+  for a passphrase twice without showing it; a script passes `--passphrase-file <path>`.
+  `--passphrase <value>` still works but is discouraged, since it stays in shell history.
+- **"Between" reads the whole range.** "Between Dec 01, 2025, and Mar 15, 2026" was read as
+  December 1 alone: a comma before "and" broke the range. Months or years as ends were read as
+  the first month alone ("between August 2025 and February 2026") or not as a time at all
+  ("between March and May", "between 2024 and 2025"). Each now runs from the first day of the
+  first end to the last day of the second, across a year end too, inside "between … and" or
+  "from … to". A month with no year takes the year a month alone would ("between March and May"
+  asked in February is last year's), and a past-tense question across the year end means the one
+  just gone ("what happened between November and February" asked in December is last winter).
+  Plans keep the coming one, and amounts are not years ("rent between 1900 and 2000").
+- **A reminder's label no longer reads as a duty.** The line the AI gets for each reminder you
+  marked to be said on the day opened "Plain reminder (they asked to be told)", and claude.ai
+  said that back in its own voice ("I'm required to tell you about all of them"). It now opens
+  "Their reminder", and every reminder due is still listed.
+- **Hosted: the account page says plainly when no AI is connected, and tells connections apart (ACC1).** While no
+  connection works (none made, or every one signed out), /account opens with "No AI is connected right now" and the
+  connect steps, and a sign-in lands there, not on the dashboard. Each connection shows its AI, when it was
+  connected and when it was last used ("never" if not); one that signed out reads "Not working: connect again",
+  linked to its AI's steps. Working ones come first, and two of the same AI are told apart with "(older)".
+  Disconnect stops only that one connection; the memory stays.
+- **Hosted: Gemini (beta) on the account page.** A third tab beside claude.ai and ChatGPT, with Gemini's five steps
+  and the same copy button for the connector address.
+- **Hosted: smaller fixes from the 12-03 walk.** The header's "Settings" reads "Set up" until an AI is connected, and
+  the account page and the dashboard share one header style. The welcome and reminder emails have a "Connect your
+  AI" button, and their unsubscribe line is a short "Stop them" link. Opening a done setup step again to re-copy the
+  address keeps the later steps ticked. A wrong code's page names the address it was sent to, worded the same
+  whether or not that address has an account.
+- **The cloud plugin's wake fits claude.ai's limit (a test, not released).** A hook's output over about 10,000
+  characters reaches Claude only as a short preview, so hosted now fits the wake to 9,000 bytes: it trims the
+  least important parts first and never refuses. The clock, today's reminders, the start of the self page and
+  what's coming up stay longest. Anything it leaves out isn't marked as shown, and the plugin refuses an
+  oversized answer itself. Tests show the plugin never sends the prompt, Claude's reply or the transcript.
+- **`counterparts export --move-up <file>` writes your memory as one file for Counterparts
+  Online.** It is the database, gzipped, for the account page's "Bring your local memory" (not
+  switched on yet). It isn't encrypted (the service has to read it), and it says so. It leaves
+  out each conversation's recall state, keeps your folders, and trims old telemetry only when the
+  memory is over the online limit, saying what that costs. It also says how many sessions still
+  wait to be written up, since their words don't travel. The memory on your computer is only read.
+- **A readable export never writes outside its folder.** A memory's id or kind that isn't one plain name (only a
+  hand-made or moved-in file could hold one) is listed as not rendered instead of written, and every path is
+  checked inside the export folder before anything is written. The journal copy does the same.
+- **Day's end hears the craft rule again when its page is too long.** On a page kept in its own
+  form, when day's end's first draft is past the room, the answer that asks for a cut repeats
+  that a practice only about the work may move to a skill memory instead of being dropped.
+  Honesty and owner lines still stay on the page.
+- **Hosted (a test, off by default): download the cloud plugin from your account page.** With the hooks door on,
+  an operator can offer "Download the plugin" to every account or only to the accounts it names. The download is
+  the claude.ai cloud plugin with a new key of your own inside, counted against your five keys. That key opens
+  only the wake for Claude's cloud sessions, never your memory's connector. An account the operator didn't name
+  sees no button.
+- **Hosted: moving a local memory online works with backups on.** If your online memory had already been
+  opened, for example by a chat that connected first, the upload failed with "Something went wrong taking this in".
+  The backup process keeps that memory's file open, and the move now waits until backups have let go of it.
+  Every failure of the move also leaves one line in the server's log saying at which step it failed.
+- **Hosted: "Use a different email" on the Allow page keeps the connect going (ACC2).** The Allow page now says
+  whose memory an app will connect to, in bold beside the buttons. "Not you? Use a different email" signs that
+  person out and shows the sign-in form for the same connect; after the emailed link, the new person is back on the
+  same Allow page and the app gets their memory. Before, it went to the account page, still signed in, and the
+  connect was lost. A connect that expired or already finished says "Start again from your AI".
+- **Hosted: a second person can connect in a browser where someone else connected before.** After one person's Allow
+  in a browser, another person signing in there and pressing Allow ended on a sign-out page and the app got nothing.
+- **Hosted: Gemini is named "Gemini" on the account page** for every Google relay address Gemini uses.
+- **Hosted: reconnect steps.** A connection that stopped working shows how to reconnect it where it lives: claude.ai's
+  Plugins page (Customize > Connectors on older menus), or ChatGPT's Settings > Integrations > Plugins, then
+  Counterparts > Reconnect.
+- **A folder's handoff stays in that folder.** From another folder, recalling a handoff's id, or its exact title,
+  answers as if there were no such handoff, the same as a mistyped id. In its own folder it opens as before, retired
+  ones included. A new memory that names a handoff in `updates`, or a settle that names one, from any folder, is
+  treated as if it named an id that doesn't exist. It no longer takes the handoff's title, links to it or shows its
+  words. A handoff changes only through the end of a session.
+- **An experiment, off by default: the night looks back.** With `"lookBack": true` in the configuration,
+  every few nights the reflection is shown a few older moments that never made it onto the page (ones you
+  nominated as a story, or about you two) and asked, without pressure, whether one belongs there now. It
+  can also say how one feels to it now. And about 350 bytes of the page's room are kept free at day's end
+  for a story the reflection may write into Core. Those bytes come once out of day's end's own sections, and
+  the first night it is told to cut Lately and work-only practices first and keep your corrections and the
+  lines about you, honesty and the two of you. With the setting absent, nights are exactly as before.
+
 ## 0.4.5 — 2026-12-02
 
 Take a hosted memory home in one command, `counterparts import <file>`, and read your memory's counts as JSON with `counterparts status --json`. `import` takes the file the hosted account page's "Download my memory" saves and makes it this install's memory: the memory in use is set aside under a dated name, never deleted, and `counterparts start-fresh --undo` brings it back. A memory written by a newer version now says so in words with the update to run, and a markdown export quotes each title. On the hosted service, Gemini can connect, a new account gets a welcome email and at most one reminder (each with a link that stops them), and the account page offers your memory as readable files; those are live there already, and the account page's pointer to `counterparts import` arrives when hosted moves to this release. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.4 is a reinstall with no store restore: `counterparts disconnect`, 0.4.4's install, then `counterparts connect`.
