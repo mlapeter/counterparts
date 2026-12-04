@@ -1094,8 +1094,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       it replicates, so this can't happen before the pause: the 12-04 drill); the account and store asked once more,
       synchronously, right before the files move; the cache dropped and the restored marker written, then one
       rename on the same volume, then the staged cache, and the marker goes. Marked opened, back in the
-      sidecar, opened once. Audited `store.imported` with counts. **Unverified until the drill**: Litestream
-      starting a new replica at a prefix it used before (R1 §2).
+      sidecar, opened once. Audited `store.imported` with counts. Litestream starting a new replica at a
+      prefix it used before (R1 §2): **verified by the local drill on 2026-12-04** (`drill.sh --local`, Litestream
+      0.5.17, steps 13-16): a new LTX series from TXID 1, nothing of the old replica left, and a restore from the
+      bucket afterwards held the moved-in memories and one written after the move. Not yet run against R2.
     - **The operator's door** for a big one: `main.ts import <email> <file>`, refused beside a running server's
       mark (`SERVING_MARK`), the same code.
     - Folders (`folder_projects`, each memory's place) are kept as they came; hosted's wakes don't use them yet.
