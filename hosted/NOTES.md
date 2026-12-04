@@ -1321,6 +1321,25 @@ before EM1 deploys.
   subject kind and birth route; the memory ids in versions, edges, feelings, traits, prospective, tags, subjects
   and cue edges; and the ids of nights, feelings and traits. Looser columns were left out, so a real store isn't
   refused on a guess. What a path is built from is checked again at the writer (`paths.ts#isPathSegment`).
+- **The drill's 500 (2026-12-04, `drill.sh --local` at ecbc20db, step 14).** The upload into a starter-only store
+  answered 500 with no log line and no audit row. The swap checked the old database's write-ahead file for
+  frames right after closing the server's handle, BEFORE the sidecar pause, and refused if it had any. Under
+  real Litestream it always has them. Litestream keeps its own connection with a read open on every database it
+  replicates, so the server's close isn't the last close and SQLite neither checkpoints nor deletes the file.
+  Measured in the drill container: with the server's handle closed, only Litestream held the store's files, its
+  `-wal` was 24,752 bytes, and `PRAGMA wal_checkpoint(PASSIVE)` answered busy 0, log 1, checkpointed 0 (the read
+  pins the frame). The tests missed it because their stand-in sidecar holds nothing, so the server's close was
+  the last one. Now the write-ahead file is folded in and emptied after the pause and the replica's drop
+  (`settleWal`: a `TRUNCATE` checkpoint that must not come back busy, then an empty file). A test's stand-in
+  sidecar now holds a connection with a read open while the store is in its configuration, and lets go when it
+  leaves (`up1-move-in.test.ts`, "the drill's 500"). It answers 500 on the old code.
+- **Every 500 now says where.** That refusal was a bare `refuse(500)`, and the other 500s logged a bare
+  `store.import.failed store=<tag>`. Each failure now writes one event and one audit row,
+  `stage=<step> error=<class>`. The stage is a word of ours (`close`, `pause`, `drop`, `wal`, `swap`, ...), and
+  the class is the thrown value's `code` or name (`EACCES`, `TypeError`), never its message. The line is
+  `[hosted] store.import.failed storeTag=<16 hex> stage=wal error=busy: ...`. `app.ts` used to drop the refusal's
+  detail on the way to the log; it carries it now. `precheck` no longer throws: a failure there is a 500 with
+  `stage=precheck`.
 
 ## PLG1-F (2026-12-03): the spike's follow-ups
 

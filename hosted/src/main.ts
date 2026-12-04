@@ -375,7 +375,8 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
         : new Backups({ dataRoot, keys, objects: backup.objects, sealer: backup.sealer, bucket: backup.bucket, endpoint: backup.endpoint, sidecar: null, tenantDatabases: backup.tenantDatabases ?? [], serverDatabases: backup.serverDatabases ?? [], liveStores: () => accounts.liveStoreIds(), openedBefore: (id) => accounts.wasOpened(id), locked: (id) => accounts.storeLocked(id) });
     const moveIn = new MoveIn({ dataRoot, accounts, tenants, backups, defaultQuota: STORE_QUOTA_BYTES, embed: embedder !== undefined && embedder !== null });
     const size = statSync(file).size;
-    const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories` : `refused: ${r.words}`);
+    // A failure says where (`stage=wal error=busy`), as the server's log line does.
+    const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories` : `refused: ${r.words}${r.status === 500 && r.why !== undefined ? ` (${r.why})` : ""}`);
     const pre = await moveIn.precheck(personId, size);
     if (pre !== null) return { text: said(pre), ok: false };
     const r = await moveIn.take(personId, createReadStream(file) as AsyncIterable<Buffer>, size);
@@ -516,7 +517,13 @@ export function serverVersion(env: Record<string, string | undefined>): string {
   return /^[0-9a-f]{7,40}$/.test(sha) ? `${version} (${sha.slice(0, 8)})` : version;
 }
 
-export function eventLine(name: string, store: string): string {
+export function eventLine(name: string, store: string, detail?: string): string {
+  // UP1: a move-in, by `storeTag` (`none` before a store is known). The detail is ours: a refusal's check
+  // (`too-big`, `staged-500 child`), a failure's `stage=<step> error=<class>` (a code or an error's name).
+  const said = detail === undefined || !/^[\w .:=-]{1,120}$/.test(detail) ? "" : ` ${detail}`;
+  if (name === "store.import.failed") return `[hosted] ${name} storeTag=${store}${said}: a move-in (UP1) failed at this step and answered 500, the person's online memory as it was; but stage=resume is the store's return to the sidecar after the files moved (the answer stood; its backup restarts at the next start). The audit has it\n`;
+  if (name === "store.import.refused") return `[hosted] ${name} storeTag=${store}${said}\n`;
+  if (name === "store.imported") return `[hosted] ${name} storeTag=${store}: a local memory moved in (UP1); the audit has its counts\n`;
   // AL1: which alert (`spots-80`, `storage`), never an address.
   if (name === "alert.sent") return `[hosted] ${name} which=${store}: an alert went to HOSTED_ALERT_EMAIL\n`;
   if (name === "alert.failed") return `[hosted] ${name} which=${store}: an alert to HOSTED_ALERT_EMAIL didn't send; the next check (ten minutes) tries again\n`;
@@ -1406,7 +1413,7 @@ async function main(): Promise<void> {
     ...(backup === null ? {} : { backup }),
     // DIR1: exact browser origins `/mcp` answers (MCP Inspector's web page while testing); unset: none.
     ...(allowedOrigins.length === 0 ? {} : { allowedOrigins }),
-    onEvent: (name, store) => process.stderr.write(eventLine(name, store)),
+    onEvent: (name, store, detail) => process.stderr.write(eventLine(name, store, detail)),
     // EM1 (Mike, 2026-12-02): a new account's welcome and one day-two nudge if nothing connected; accounts made from now on only.
     // EM2: only with COOKIE_KEYS, whose keys seal the emails' "stop these emails" links (createApp refuses otherwise): without them the key is
     // random per process, and a link would stop working at the next restart (the line below says so).
