@@ -181,8 +181,10 @@ export interface Pages {
   /**
    * ACC2: sign this browser out, as POST /logout does: its session row ended in the store, and the cookie cleared on
    * `res` (added to any Set-Cookie already there). The caller has checked the form (CSRF, Origin) and answers.
+   * `switchedFrom`: the uid of the Allow page it came from ("Use a different email"), remembered in this browser so
+   * the sign-in form can name that app.
    */
-  signOut(req: IncomingMessage, res: ServerResponse): void;
+  signOut(req: IncomingMessage, res: ServerResponse, switchedFrom?: string): void;
   readonly csrf: Csrf;
   readonly cookieNames: CookieNames;
 }
@@ -246,6 +248,8 @@ export const midConnect = (next: string): boolean => next.startsWith("/oauth/");
 export const switchWords = (label: string): string => `Signed out. Sign in as someone else to connect ${label}.`;
 /** ACC2: the same, when the pending sign-in can't be found (it expired: the Allow page will say so after the sign-in). */
 export const SWITCH_WORDS_ANY = "Signed out. Sign in as someone else to finish connecting your AI.";
+/** ACC2: how long the sign-in form remembers which pending sign-in this browser switched out of: that sign-in's own life. */
+const SWITCH_MAX_AGE_S = 60 * 60;
 /** The sign-up page's one line under its heading (WARM2, 01b: heading, email box, button, at most one line). */
 export const SIGN_UP_LINE = "Memory for the AI you already use. Your email is all it takes.";
 
@@ -676,11 +680,14 @@ export function accountPages(opts: PagesOptions): Pages {
   };
 
   const personOf = (req: IncomingMessage): string | null => opts.accounts.sessionPerson(parseCookies(req).get(names.session) ?? null);
-  const signOut = (req: IncomingMessage, res: ServerResponse): void => {
+  /** ACC2: names the pending sign-in this browser switched out of (`signOut`'s `switchedFrom`), for the sign-in form's line. */
+  const switchCookie = names.secure ? "__Host-cp_switch" : "cp_switch";
+  const signOut = (req: IncomingMessage, res: ServerResponse, switchedFrom?: string): void => {
     opts.accounts.endSession(parseCookies(req).get(names.session) ?? null);
     const prev = res.getHeader("Set-Cookie");
     const list = prev === undefined ? [] : Array.isArray(prev) ? prev.map(String) : [String(prev)];
-    res.setHeader("Set-Cookie", [...list, cookie(names.session, "", { secure: names.secure, maxAgeS: 0 })]);
+    const marks = switchedFrom === undefined ? [] : [cookie(switchCookie, switchedFrom, { secure: names.secure, maxAgeS: SWITCH_MAX_AGE_S })];
+    res.setHeader("Set-Cookie", [...list, cookie(names.session, "", { secure: names.secure, maxAgeS: 0 }), ...marks]);
   };
   /** A signed-in person whose delete is pending (R6): served the pending page, keep, and delete now, and nothing else. */
   const pendingOf = (req: IncomingMessage): string | null => opts.accounts.sessionPendingDelete(parseCookies(req).get(names.session) ?? null);
@@ -941,11 +948,12 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const from = cleanAttribution({ r: q.get("r"), utm_source: q.get("utm_source"), ref: q.get("ref") ?? (ownReferer ? null : referer), land: q.get("land") });
       const next = safeNext(q.get("next"));
       // ACC2: "Use a different email" on an Allow page lands here, signed out, with that page as `next`. The line names
-      // the app as the Allow page does, looked up from the pending sign-in (never text from the URL); `switch` only
-      // picks the words.
+      // the app as the Allow page does, looked up from the pending sign-in (never text from the URL), and only in the
+      // browser that switched out of it (its `cp_switch` cookie names that sign-in): a link to this URL sent to someone
+      // else shows them no app name an app chose for itself.
       const allowUid = /^\/oauth\/allow\/([A-Za-z0-9_-]+)$/.exec(next)?.[1];
       let notice = "";
-      if (q.get("switch") === "1" && allowUid !== undefined) {
+      if (allowUid !== undefined && parseCookies(req).get(switchCookie) === allowUid) {
         const label = (await opts.pendingLabel?.(allowUid).catch(() => null)) ?? null;
         notice = label === null ? SWITCH_WORDS_ANY : switchWords(label);
       }

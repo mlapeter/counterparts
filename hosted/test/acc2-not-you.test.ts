@@ -151,7 +151,7 @@ describe("ACC2: Use a different email", () => {
     // The switch, with a forged `next` beside it: not read.
     const sw = await b.form(s.allowPath, { csrf: csrfOf(html), decision: "switch", next: "https://evil.example/x" });
     assert.equal(sw.status, 303);
-    assert.equal(sw.headers.get("location"), `/login?next=${encodeURIComponent(s.allowPath)}&switch=1`);
+    assert.equal(sw.headers.get("location"), `/login?next=${encodeURIComponent(s.allowPath)}`);
     assert.equal(sessionCookie(b), undefined, "the session cookie is cleared");
     // Signed out in the store, not just the cookie: A's old cookie, replayed, is no one.
     const replay = new Browser(r.origin);
@@ -166,6 +166,17 @@ describe("ACC2: Use a different email", () => {
     const login = await (await b.go(sw.headers.get("location")!)).text();
     assert.ok(login.includes(`<p>${escapeHtml(switchWords(label))}</p>`));
     assert.ok(login.includes(`<input type="hidden" name="next" value="${escapeHtml(s.allowPath)}">`));
+    // Only in this browser: the same address opened anywhere else names no app (an app's name is its own claim, and
+    // anyone can start a sign-in and send its address around), and a stranger's first connect page is unchanged.
+    for (const elsewhere of [new Browser(r.origin), (() => {
+      const forged = new Browser(r.origin);
+      forged.jar.set("cp_switch|/", { v: "someone-elses-uid", path: "/" });
+      return forged;
+    })()]) {
+      const theirs = await (await elsewhere.go(sw.headers.get("location")!)).text();
+      assert.doesNotMatch(theirs, /Sign in as someone else|calls itself/);
+      assert.ok(theirs.includes(`<input type="hidden" name="next" value="${escapeHtml(s.allowPath)}">`));
+    }
 
     // B signs in by the emailed link: it carries the Allow page as `next` and nothing else of the sign-in.
     const before = r.mail.sent.length;
@@ -288,7 +299,7 @@ describe("ACC2: Use a different email", () => {
     const r = await open();
     const b = new Browser(r.origin);
     const evil = `/oauth/authorize?client_id=${encodeURIComponent(CLAUDE_AI_ID)}&redirect_uri=${encodeURIComponent(CALLBACK)}&response_type=code&scope=memory`;
-    const form = await (await b.go(`/login?next=${encodeURIComponent(evil)}&switch=1`)).text();
+    const form = await (await b.go(`/login?next=${encodeURIComponent(evil)}`)).text();
     assert.ok(form.includes('<input type="hidden" name="next" value="/account">'));
     assert.doesNotMatch(form, /Sign in as someone else/);
     await b.form("/login", { csrf: csrfOf(form), email: "redir@example.com", invite: "", tz: "UTC", next: evil });

@@ -1423,3 +1423,13 @@ before EM1 deploys.
   code for A's memory with no Allow page at all (`loadExistingGrant`): "Use a different email" can't help there, as
   no page is shown; signing out first is the way. The site's own copy of the steps (counterparts-site) is another
   repo's to change. ChatGPT's add clicks are unchanged: the 12-04 notes walked only a reconnect.
+- **Known limits of `leaveLibraryLogin`:** it sees only a library login copied into the sign-in when the sign-in
+  started. With two connects open in one browser, where one finishes as A and then the other is answered as B, the
+  second still ends on the library's logout page (start again from the app). Ending the library login also makes any
+  other connect pending in that browser, started while that login stood, read "Start again from your AI".
+- **The sign-in form names the app only in the browser that switched** (a `cp_switch` cookie with the uid, an hour).
+  At first it named the app for any `/login?next=/oauth/allow/<uid>&switch=1`: anyone can register an app with a name
+  of their choosing, start a sign-in and send that address around, so our sign-in page would have shown their words.
+- **Gemini's rule is stricter than phone's on purpose, for ROADMAP to decide:** hosted also wants the name "Google".
+- **For ROADMAP:** ChatGPT's add step still says chatgpt.com/plugins and "+" (OpenAI's help article, 12-01); only the
+  reconnect lines say Settings > Integrations > Plugins. Rewrite the add step after someone walks a fresh add.

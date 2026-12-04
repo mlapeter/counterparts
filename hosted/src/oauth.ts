@@ -640,9 +640,9 @@ export function createOAuth(opts: OAuthOptions): OAuth {
      */
     if (form.get("decision") === "switch") {
       await leaveLibraryLogin(details);
-      pages.signOut(req, res);
+      pages.signOut(req, res, uid);
       accounts.audit(personId, null, "oauth.switched", null);
-      redirect(res, `/login?next=${encodeURIComponent(`/oauth/allow/${uid}`)}&switch=1`);
+      redirect(res, `/login?next=${encodeURIComponent(`/oauth/allow/${uid}`)}`);
       return;
     }
     if (form.get("decision") !== "allow") {

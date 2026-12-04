@@ -216,10 +216,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **Says whose memory, and offers another email** (ACC2, 2026-12-04): "You'll connect <app> to **x@y**'s
       memory" beside the buttons, and "Not you? Use a different email", a third answer of the same form (a POST,
       CSRF-bound, Origin-checked, behind the interaction cookie; a GET never signs out). It ends this browser's web
-      session in the store (its cookie replayed is no one), takes the library's own login out of this sign-in (below),
-      and sends the browser to `/login?next=/oauth/allow/<uid>&switch=1`, built from the checked path uid, nothing the
-      form sends. The sign-in form says "Signed out. Sign in as someone else to connect <app>" (the app looked up from
-      the pending sign-in, never text from the URL; `switch` only picks the words). The emailed link carries that
+      session in the store (its cookie replayed is no one; audited `oauth.switched`, no detail), takes the library's own login out of this sign-in (below),
+      and sends the browser to `/login?next=/oauth/allow/<uid>`, built from the checked path uid, nothing the
+      form sends. The sign-in form says "Signed out. Sign in as someone else to connect <app>": the app looked up from
+      the pending sign-in, never text from the URL, and only in the browser that switched (a `cp_switch` cookie naming
+      that uid, an hour; the same address opened elsewhere names no app, since a registered app's name is its own
+      claim and anyone can start a sign-in and send its address around). The emailed link carries that
       `next` as on a first connect and nothing more; the press lands back on the same Allow page, same client,
       redirect URI and state. The way back is single use: it is the pending sign-in, which the library ends when its
       answer is read and which expires with it (`INTERACTION_TTL_S`). An expired, finished or other browser's sign-in
