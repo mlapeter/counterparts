@@ -606,7 +606,8 @@ step_13() { # MOVE_IN=1: user 3 signs up, connects, wakes: a store with only its
     pass "skipped, and 14-16 with it: the image (${SHA:0:8}) is from before UP1 (no hosted/src/move-in.ts)"; return
   fi
   save MOVEIN on
-  save MOVEIN_FROM '' # step 14's log window starts at its first upload attempt
+  # MOVEIN_FROM (step 14's log window) is never reset here: the log is append-only, so the first upload attempt's line
+  # stays valid across a --from 13, and a re-run after a move-in (the client sends nothing) still sees store.imported.
   if running; then stop_timed; note "  step 12's container stopped in $STOP_S s, to serve again on the same volume with MOVE_IN=1"; fi
   end_follower
   if ! gone; then remove; fi
