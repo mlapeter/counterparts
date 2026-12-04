@@ -44,7 +44,7 @@ import { vacuumInto } from "../../src/core/store/pre-migration.js";
 import { zipDirectory } from "./zip.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./backup.js";
-import { McpLimits, dirBytes, storeBytes } from "./limits.js";
+import { McpLimits, STORE_QUOTA_BYTES, dirBytes, storeBytes } from "./limits.js";
 import { Alerts } from "./alerts.js";
 import { ErrorCounts, oauthKind } from "./errors.js";
 import type { AlertEvent, AlertsConfig } from "./alerts.js";
@@ -55,6 +55,7 @@ import type { Readiness } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
 import { onboarding } from "./onboarding.js";
+import { MOVE_IN_WORDS, MoveIn } from "./move-in.js";
 import { UnsubscribeTokens, unsubscribeRoute } from "./unsubscribe.js";
 import type { KeyWrapper, RecoverySealer } from "./keys.js";
 import type { SharedEmbedder, TenantsOptions } from "./tenants.js";
@@ -131,7 +132,7 @@ export interface AppOptions {
    * `leftover`, `forget`), and `retention.waiting` with how many tombstones
    * wait (when that count changes).
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | AlertEvent, store: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent, store: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -189,6 +190,12 @@ export interface AppOptions {
    * that claude.ai account, key included). The entry point never sets it.
    */
   readonly hooksPluginDownload?: boolean;
+  /**
+   * UP1: the account page's "Bring your local memory" (`move-in.ts`): a file from `counterparts export --move-up`
+   * replaces an EMPTY online store. Off unless set; the entry point sets it only from `MOVE_IN=1`, after the security
+   * review and a drill of the swap under a real sidecar (Mike's word before it's on anywhere people are).
+   */
+  readonly moveIn?: boolean;
 }
 
 export interface StartOptions {
@@ -430,6 +437,8 @@ export function createApp(opts: AppOptions): App {
   let deleteRef: ((personId: string) => Promise<void>) | null = null;
   let scheduleRef: ((personId: string) => Promise<number | null>) | null = null;
   let keepRef: ((personId: string) => boolean) | null = null;
+  // UP1: made once the tenants are (below); the page's door reaches it through this holder.
+  let moveInRef: MoveIn | null = null;
 
   // Export's plaintext copy is made on the data volume (swept at start-up after
   // a crash), never in the container's /tmp.
@@ -516,6 +525,14 @@ export function createApp(opts: AppOptions): App {
     ...(onboard === null ? {} : { onWelcome: (personId: string) => void onboard.welcome(personId) }),
     exportStore,
     exportReadable,
+    ...(opts.moveIn === true
+      ? {
+          moveIn: {
+            precheck: (personId: string, declared: number | null) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.precheck(personId, declared)),
+            take: (personId: string, body: AsyncIterable<Buffer>, declared: number) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.take(personId, body, declared)),
+          },
+        }
+      : {}),
     // PLG1: the hooks keys' section and forms, only with the hooks door on.
     ...(opts.hooksDoor === true ? { hooksKeys: accounts.hooksKeys } : {}),
     // PLG1: the cloud plugin with a new key inside, only with both switches on and the plugin's files present
@@ -634,6 +651,23 @@ export function createApp(opts: AppOptions): App {
   });
   tenantsRef = tenants;
   tenants.startSweeping();
+  if (opts.moveIn === true) {
+    moveInRef = new MoveIn({
+      dataRoot: opts.dataRoot,
+      accounts,
+      tenants,
+      backups,
+      defaultQuota: opts.mcpLimits?.quotaBytes ?? STORE_QUOTA_BYTES,
+      // Logged by tag; a refusal's reason is a word of ours ("too-big", "not-empty"), never the file's.
+      onEvent: (name, tag) => {
+        try {
+          opts.onEvent?.(name, tag);
+        } catch {
+          /* a log, not a gate */
+        }
+      },
+    });
+  }
   const o = oauth;
   // EVERY WAY AN ACCOUNT'S CONNECTIONS END ENDS ITS HOOKS KEYS TOO (PLG1): a delete's lock, a delete, a
   // reviewer's end. The keys first (a local write), so a revoke on the OAuth side that throws can't leave them

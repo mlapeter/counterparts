@@ -248,6 +248,8 @@ export class Tenants {
   private readonly open = new Map<string, Handle>();
   /** Stores deleted in this process: never opened again (`retire`). */
   private readonly retired = new Set<string>();
+  /** Stores held shut for a moment (`hold`, UP1's swap): an open waits for the hold's end. */
+  private readonly holds = new Map<string, Promise<void>>();
   private readonly opts: TenantsOptions;
   private readonly spawner: Spawner;
   private readonly now: () => number;
@@ -370,10 +372,41 @@ export class Tenants {
     await this.evict(h);
   }
 
+  /**
+   * HOLD ONE STORE SHUT for a moment (UP1, a memory moved in): every open of it
+   * WAITS until the returned release is called, the way it waits for a handle
+   * that is closing. Not the delete's lock: a lock refuses (a 401 that says the
+   * account is going), a hold only delays, so a chat that calls during the swap
+   * is answered by the new store a moment later. The caller closes the handle
+   * after taking the hold (`close`), and must release on every path.
+   */
+  async hold(storeId: string): Promise<() => void> {
+    for (let held = this.holds.get(storeId); held !== undefined; held = this.holds.get(storeId)) await held;
+    let done!: () => void;
+    this.holds.set(storeId, new Promise<void>((r) => (done = r)));
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.holds.delete(storeId);
+      done();
+    };
+  }
+
+  /** Is this store held shut now (`hold`)? */
+  isHeld(storeId: string): boolean {
+    return this.holds.has(storeId);
+  }
+
   private async acquire(storeId: string, tenant: TenantOptions): Promise<Handle> {
     for (;;) {
       if (this.retired.has(storeId)) throw new Error("that store was deleted");
       if (this.isLocked(storeId)) throw new StoreLocked();
+      const held = this.holds.get(storeId);
+      if (held !== undefined) {
+        await held;
+        continue;
+      }
       const h = this.open.get(storeId);
       if (h === undefined) break;
       if (h.closing !== null) {
