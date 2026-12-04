@@ -232,6 +232,9 @@ export function clearLitestreamPosition(dir: string): void {
   rmSync(oldLitestreamMeta(dir), { recursive: true, force: true });
 }
 
+/** How long `settleWal` waits on a lock before it answers busy (openDb's default is 5 s, on the server's one loop). */
+export const SETTLE_BUSY_MS = 250;
+
 /**
  * THE OLD DATABASE'S WRITE-AHEAD FILE, FOLDED IN AND EMPTIED, once nothing holds
  * the file (its handle closed, out of the sidecar): a `TRUNCATE` checkpoint that
@@ -244,7 +247,8 @@ export function clearLitestreamPosition(dir: string): void {
  */
 export function settleWal(db: string): boolean {
   if (!existsSync(db)) return !existsSync(`${db}-wal`) || statSync(`${db}-wal`).size === 0;
-  const c = openDb(db);
+  // A short wait: nothing should hold the file now, and the wait blocks the server's one loop.
+  const c = openDb(db, { busyTimeoutMs: SETTLE_BUSY_MS });
   let row: { busy: number; log: number; checkpointed: number } | undefined;
   try {
     row = c.get<{ busy: number; log: number; checkpointed: number }>("PRAGMA wal_checkpoint(TRUNCATE)");

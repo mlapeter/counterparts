@@ -436,6 +436,57 @@ describe("UP1: a local memory moved in", () => {
     assert.ok(events.some((e) => e.startsWith("[hosted] store.imported storeTag=")), events.join(""));
   });
 
+  test("a holder that never lets go (a reader past the pause): stage=wal error=busy, a 500 in well under a second, the old store answering, back in the configuration", async () => {
+    const { file, heron } = await movedUpFile();
+    const objects = memoryObjectStore();
+    const events: string[] = [];
+    const configs: string[] = [];
+    let configPath = "";
+    const r = await app({
+      onEvent: (name, store, detail) => events.push(eventLine(name, store, detail)),
+      backup: {
+        wrapper: new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1"),
+        sealer: RECOVERY.sealer,
+        objects,
+        bucket: "bkt",
+        endpoint: "https://acct.r2.cloudflarestorage.com",
+        sidecar: { reload: () => void configs.push(readFileSync(configPath, "utf8")), stop: async () => undefined },
+      },
+    });
+    configPath = r.app.backups!.configPath;
+    const me = await person(r, "owner@example.com");
+    await recallText(r, me.access, "anything");
+    const stray = openDb(dbOf(r, me.storeId));
+    closers.push(() => stray.close());
+    stray.exec("BEGIN");
+    stray.get("SELECT COUNT(*) AS n FROM memories");
+    configs.length = 0;
+    const t0 = Date.now();
+    const res = await upload(r, me.browser, await tokenOf(me), readFileSync(file));
+    const ms = Date.now() - t0;
+    stray.exec("COMMIT");
+    assert.equal(res.status, 500);
+    assert.equal(res.body["words"], MOVE_IN_WORDS.failed);
+    assert.ok(ms < 4000, `answered in ${String(ms)} ms: the checkpoint's wait is short, not openDb's 5 s`);
+    const failed = events.filter((e) => e.startsWith("[hosted] store.import.failed"));
+    assert.equal(failed.length, 1, events.join(""));
+    assert.match(failed[0]!, /storeTag=[0-9a-f]{16} stage=wal error=busy: /);
+    const storeLine = `tenants/${me.storeId}/store/counterparts.sqlite`;
+    assert.ok(configs.at(-1)!.includes(storeLine), "back in the configuration");
+    assert.equal(r.app.tenants.isHeld(me.storeId), false);
+    assert.ok(!(await recallText(r, me.access, "heron mill pond")).includes(heron));
+    const audit = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
+    try {
+      const rows = audit.all<{ detail: string }>("SELECT detail FROM audit WHERE store_id = ? AND action = 'store.import.failed' ORDER BY rowid", me.storeId);
+      assert.deepEqual(
+        rows.map((x) => x.detail),
+        ["stage=wal error=busy", "after the sidecar pause: the old database's replica starts again"],
+      );
+    } finally {
+      audit.close();
+    }
+  });
+
   test("every 500 says where in one log line and one audit row: a stage word and an error class, never a message, a path or the id", async () => {
     const { file } = await movedUpFile();
     const events: string[] = [];

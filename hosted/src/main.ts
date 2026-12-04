@@ -521,7 +521,7 @@ export function eventLine(name: string, store: string, detail?: string): string 
   // UP1: a move-in, by `storeTag` (`none` before a store is known). The detail is ours: a refusal's check
   // (`too-big`, `staged-500 child`), a failure's `stage=<step> error=<class>` (a code or an error's name).
   const said = detail === undefined || !/^[\w .:=-]{1,120}$/.test(detail) ? "" : ` ${detail}`;
-  if (name === "store.import.failed") return `[hosted] ${name} storeTag=${store}${said}: a move-in (UP1) answered 500 at this step; the person's online memory is as it was unless the stage is resume (the files moved; its backup restarts at the next start). The audit has it\n`;
+  if (name === "store.import.failed") return `[hosted] ${name} storeTag=${store}${said}: a move-in (UP1) failed at this step and answered 500, the person's online memory as it was; but stage=resume is the store's return to the sidecar after the files moved (the answer stood; its backup restarts at the next start). The audit has it\n`;
   if (name === "store.import.refused") return `[hosted] ${name} storeTag=${store}${said}\n`;
   if (name === "store.imported") return `[hosted] ${name} storeTag=${store}: a local memory moved in (UP1); the audit has its counts\n`;
   // AL1: which alert (`spots-80`, `storage`), never an address.
