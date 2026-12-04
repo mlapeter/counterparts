@@ -1225,9 +1225,22 @@ export class Self {
         return;
       }
       const lines = (JSON.parse(linesRaw) as unknown[]).filter((x): x is string => typeof x === "string");
+      const inBase = new Set(lines);
       const had = new Set(was);
-      const added = now.filter((k) => !had.has(k) && !lines.includes(k));
-      this.store.setMeta(STORY_RESERVE_BASE_KEY, String(Math.max(0, base + coreBytes(after) - coreBytes(before))));
+      const added = now.filter((k) => !had.has(k) && !inBase.has(k));
+      // What the stories took before the edit, kept in proportion to the bytes
+      // of the entered lines that still stand: a story they delete gives its
+      // room back, a line they add takes none.
+      const grew = coreBytes(before) - base;
+      let taken = grew;
+      if (grew > 0) {
+        const still = new Set(now);
+        const entered = coreClaims(before).filter((t) => !inBase.has(claimKey(t)));
+        const all = entered.reduce((n, t) => n + byteLength(t), 0);
+        const standing = entered.filter((t) => still.has(claimKey(t))).reduce((n, t) => n + byteLength(t), 0);
+        taken = all === 0 ? grew : Math.round((grew * standing) / all);
+      }
+      this.store.setMeta(STORY_RESERVE_BASE_KEY, String(Math.max(0, coreBytes(after) - taken)));
       if (added.length > 0) this.store.setMeta(STORY_RESERVE_BASE_LINES_KEY, JSON.stringify([...lines, ...added]));
     } catch {
       /* a base not moved is taken down when Core stands below it, or fresh after a week unread */

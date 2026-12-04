@@ -571,6 +571,56 @@ describe("the reserve's base, taken again when it would be stale (review of #946
     });
   }
 
+  for (const lookBack of [true, false] as const) {
+    test(`a story the owner deletes from Core gives its room back (key ${lookBack ? "on" : "off"} at the edit): the next day's end is held to the whole reserve again`, async () => {
+      const t = Date.now();
+      {
+        const c = open(true, () => t);
+        try {
+          c.store.setMeta(PAGE_FORM_KEY, "own");
+          c.revisePage(pageOf(CORE), { reason: "a first page", by: "owner" });
+        } finally {
+          c.close();
+        }
+      }
+      expect((await writerDoor(t, () => pageOf(CORE, ROOM - R - 10)))["stored"]).toBe(true);
+      const story = "On 10-05 Wren and I found the speckled glaze by accident and laughed all afternoon.";
+      const withStory = `${CORE}\n\n${story}`;
+      {
+        const c = open(true, () => t);
+        try {
+          expect(c.revisePage(withStory, { reason: "reflection", by: "reflection", session: "r-1" }).written).toBe(true);
+          expect(c.self.storyReserve()?.held).toBe(R - (coreBytes(withStory) - coreBytes(CORE)));
+        } finally {
+          c.close();
+        }
+      }
+      // The owner takes the story out and adds a line of their own.
+      const theirs = `${CORE}\n\n${filler("Theirs", 120)}`;
+      {
+        const c = open(lookBack, () => t + DAY_MS);
+        try {
+          const page = (c.self.page()?.body ?? "").replace(withStory, theirs);
+          expect(page).toContain(theirs);
+          expect(c.revisePage(page, { reason: "the owner's edit", by: "owner" }).written).toBe(true);
+          expect(c.store.getMeta(STORY_RESERVE_BASE_KEY)).toBe(String(coreBytes(theirs)));
+        } finally {
+          c.close();
+        }
+      }
+      // Day's end's door: the whole reserve held again, nothing entered.
+      const r = await writerDoor(t + DAY_MS, () => pageOf(theirs, ROOM - R + 60));
+      expect(r["stored"]).toBe(false);
+      expect(r["room"]).toBe(ROOM - R);
+      const c = open(true, () => t + DAY_MS);
+      try {
+        expect(c.self.storyReserve()).toMatchObject({ held: R, entered: [] });
+      } finally {
+        c.close();
+      }
+    });
+  }
+
   test("Core cut below the base: the base comes down with it, so its regrowth counts against the reserve at day's end's door", async () => {
     const t = Date.now();
     const big = `${CORE}\n\n${filler("Old", 300)}`;

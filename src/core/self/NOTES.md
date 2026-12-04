@@ -3500,6 +3500,11 @@ refused, so ~350 B are held for a story inside the room.
   or a session's Core edit MOVES the base by its bytes, adding its new lines to the base's. Clearing it there
   (the first fix) would have reset the reserve to 350 with the story still in Core, squeezing day's end a
   second time for it: the churn again. Rows come only for kept writes (a refused send records none).
+- **The move keeps what the standing stories took, by bytes.** A plain shift by the edit's bytes (the second
+  fix) left a story the owner deleted still counted as spent. Now the growth before the edit is kept in
+  proportion to the bytes of the entered lines that remain. Two edges: a story the owner or a session rewords
+  leaves `entered` (its new key joins the base lines), though its bytes stay counted; and a row with
+  `kept: "run-end"` is computed after the reflection ran, so its room and held are not what day's end was held to.
 - **A fresh base after a long gap holds the whole reserve again.** The key off for a week, or no nights: Core
   may have changed unwatched, so it is taken as it stands, and day's end may cut once more. Accepted: rare, and
   a stale base is worse (it would count or miss growth nobody watched).

@@ -939,8 +939,10 @@ off or on a page with no Core (review of #946). **[M]** A fresh base is taken wh
 none or the reserve has not been read while on for more than `STORY_RESERVE_STALE_DAYS` (7:
 the key off, so Core changed unwatched); the base comes down to Core when Core stands below
 it (its regrowth counts again); and an owner's or a session's write that changes Core moves
-the base by the edit's bytes and adds its new lines to the base's, so their edit neither
-spends the reserve nor refunds it, and day's end is not squeezed again for a story already in.
+the base to Core less what the stories still standing took (the growth before the edit, in
+proportion to the bytes of entered lines that remain) and adds its new lines to the base's:
+a line they add spends nothing, a story they delete gives its room back, and day's end is not
+squeezed again for a story already in.
 **[M]** The night a fresh base is taken, day's end is told, in its block and again at a
 past-room refusal (`beforeYouCut`), to cut first from Lately and work-only practices (set down
 as skills) and to keep the owner's corrections and the lines about the owner, honesty or the
