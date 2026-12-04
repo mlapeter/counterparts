@@ -25,6 +25,8 @@ import { withEmbedderDefault } from "../config.js";
 import { openEmbedder } from "../claude-code/embed-client.js";
 import type { LiveEmbedder } from "../claude-code/embed-client.js";
 import { exportStore } from "./export.js";
+import { moveUpExport, moveUpLines } from "./move-up.js";
+import { readOwed } from "../claude-code/doctor-write-ups.js";
 import { dreamShowLines } from "./dream-core.js";
 import { BIN } from "./install.js";
 // The console's shared manners (2026-09-21): is there a person here, ask them,
@@ -558,7 +560,9 @@ export async function exportCommand(
   flags: Record<string, string | boolean | undefined>,
   observer: boolean,
   env: Record<string, string | undefined> = {},
+  version = "unknown",
 ): Promise<number> {
+  if (flags["move-up"] !== undefined) return moveUpCommand(dir, io, flags, observer, version);
   const out = flags["out"];
   if (typeof out !== "string" || out.length === 0) {
     io.err("export needs --out <dir>");
@@ -670,6 +674,68 @@ export async function exportCommand(
       io.out(
         "No store.export row was written: this console is in observer stance, and an instrument does not write to the store it is reading.",
       );
+    }
+    return EXIT.ok;
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * `export --move-up <file>` (UP1): the file "Bring your local memory" takes
+ * (`move-up.ts`). Its own arm, because it answers none of a plain export's
+ * questions: no folder, no passphrase (the server must read it), no markdown.
+ * Each of those flags beside it is refused by name rather than ignored.
+ */
+async function moveUpCommand(
+  dir: string,
+  io: Io,
+  flags: Record<string, string | boolean | undefined>,
+  observer: boolean,
+  version: string,
+): Promise<number> {
+  const file = flags["move-up"];
+  if (typeof file !== "string" || file.length === 0) {
+    io.err("export --move-up needs a file name: counterparts export --move-up <file>");
+    return EXIT.usage;
+  }
+  const beside = ["out", "passphrase", "passphrase-file", "markdown", "with-versions", "into-non-empty", "include-confidential"].filter((f) => flags[f] !== undefined);
+  if (beside.length > 0) {
+    io.err(
+      `refused: --move-up writes one file for the online service to take in, so ${beside.map((f) => `--${f}`).join(", ")} ${beside.length === 1 ? "doesn't" : "don't"} apply. ` +
+        "It can't be encrypted: the service has to read it. Nothing was written.",
+    );
+    return EXIT.usage;
+  }
+  if (!storeExists(dir)) {
+    io.err(`no store at ${dir}`);
+    return EXIT.failed;
+  }
+  let store: Store;
+  try {
+    store = openStoreAt({ dir, observer });
+  } catch (err) {
+    io.err(`export refused: ${describeDirRefusal(err, dir)}`);
+    return EXIT.refused;
+  }
+  try {
+    const report = await moveUpExport(store, { file, version, overwrite: flags["overwrite"] === true, now: () => store.now() });
+    if (!report.ok) {
+      io.err(`refused: ${report.reason}`);
+      return EXIT.refused;
+    }
+    const owed = readOwed(store);
+    for (const line of moveUpLines(report, owed === "failed" ? null : owed.waiting)) io.out(line);
+    if (!observer) {
+      try {
+        store.appendEvent({
+          name: STORE_EXPORT_EVENT,
+          day: store.livedDay(),
+          payload: { date: store.today(), kind: "move-up", encrypted: false, files: 1, bytes: report.bytes, rows: report.memories, trimmed: report.trimmedEvents + report.trimmedTurns },
+        });
+      } catch {
+        /* a copy that was made is not undone by a row that could not be written */
+      }
     }
     return EXIT.ok;
   } finally {

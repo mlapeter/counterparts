@@ -554,6 +554,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   recall: ["id", "json", "full", "page", "mode", "config", "voiced"],
   export: [
     "out",
+    "move-up",
     "passphrase",
     "passphrase-file",
     "plaintext",
@@ -814,6 +815,8 @@ const FLAG_HELP: Record<string, string> = {
   "passphrase-file":
     "encrypt the export with the passphrase in this file (only the passphrase; one trailing newline is ignored), so it never appears on the command line. Keep the file chmod 600",
   plaintext: "do not encrypt the export (said on purpose, never by default)",
+  "move-up":
+    "write this memory as one file for Counterparts Online's \"Bring your local memory\" (the database, gzipped, NOT encrypted: the service has to read it). It leaves out per-session recall state, trims old telemetry only when over the online limit (and says so), and keeps folders. Takes a file name, not --out",
   markdown:
     "export the readable markdown tree instead of the database file: memories, the journal, the self page, and a file per dream and per reflection (its README says what is where)",
   "include-confidential":
@@ -1764,7 +1767,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
       case "backup":
         return await backupCommand(dir, io, parsed.flags["out"], now);
       case "export":
-        return await exportCommand(dir, io, parsed.flags, observer, env);
+        return await exportCommand(dir, io, parsed.flags, observer, env, packageVersion());
       case "remove":
         // EVERY positional, not just the first: since 2026-09-22 what follows
         // `remove` may be words to search for, and `counterparts remove culvert
