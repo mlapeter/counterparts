@@ -56,6 +56,9 @@ COPY src src
 COPY docs/manual.md docs/manual.md
 COPY hosted/package.json hosted/
 COPY hosted/src hosted/src
+# The claude.ai cloud plugin, zipped per person with a new hooks key by "Download the plugin" (PLG1-Q1,
+# cloud-plugin.ts). Served only with HOSTED_HOOKS_DOOR=1 and HOSTED_HOOKS_PLUGIN_DOWNLOAD(_ONLY) set.
+COPY hosted/plugin hosted/plugin
 # Not root. /data exists and is node's, so a run with a plain Docker volume
 # there (the RUNBOOK's drill) can write it. A volume the platform mounts
 # root-owned needs its own answer (docs/hosted/RUNBOOK.md, step 2).

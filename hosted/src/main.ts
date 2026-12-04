@@ -64,6 +64,12 @@
  *                      HOSTED_ALERT_EMAIL at once (default 20; 0: off). The daily error digest goes regardless
  *                      (these four: a malformed value turns its feature off with a warning; the start goes on)
  *   MOVE_IN            "1": the account page's "Bring your local memory" (UP1, move-in.ts). Unset: no section, no door
+ *   HOSTED_HOOKS_DOOR  "1": the hooks door (/hooks/wake) and the account page's hooks keys (PLG1). Unset: both a 404
+ *   HOSTED_HOOKS_PLUGIN_DOWNLOAD  "1": the account page's "Download the plugin" (the claude.ai cloud plugin with a
+ *                      new hooks key inside, counted against the five; cloud-plugin.ts) for every account
+ *   HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY  comma-separated emails (any case) or person ids: the download for those
+ *                      accounts only, set alone or beside the one above (the list wins). Either does NOTHING
+ *                      without HOSTED_HOOKS_DOOR=1 (a warning says so). Everyone else: no button, the form a 404
  *   NEW_BUCKET         <R2_ENDPOINT's host>/<R2_BUCKET>: this volume has lived (a person or a store) and the
  *                      bucket has no control key ON PURPOSE (a move to a new bucket, or turning backups on after
  *                      BACKUPS=off). Without it such a start is refused (R7). One deploy, then unset
@@ -83,7 +89,8 @@ import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
 import { Accounts, MAX_EMAILS_PER_HOUR, MAX_SPOTS, PUBLIC_SPOTS_WINDOW, REVIEWER_DEFAULT_DAYS, normalizeEmail, publicSpots } from "./accounts.js";
 import { OidcStore } from "./oauth-adapter.js";
 import { controlVolume, createApp, foreignControlRefusal, restoreControl } from "./app.js";
-import type { AppBackupOptions, ControlVolume } from "./app.js";
+import type { AppBackupOptions, AppOptions, ControlVolume } from "./app.js";
+import { allowlistEntries, cloudPluginPresent } from "./cloud-plugin.js";
 import { errorLine } from "./server.js";
 import type { HostedCallRecord } from "./server.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
@@ -456,6 +463,44 @@ export function opsEnv(env: Record<string, string | undefined>): { countsToken?:
     else if (alerts !== undefined) alerts = { ...alerts, errorsPerHour: Number(perHourRaw) };
   }
   return { ...(countsToken === undefined ? {} : { countsToken }), ...(alerts === undefined ? {} : { alerts }), warnings };
+}
+
+/**
+ * PLG1, PLG1-Q1 (2026-12-04): the hooks door and the cloud plugin's download, each off unless set.
+ * `HOSTED_HOOKS_DOOR=1` turns on the door and the account page's keys. `HOSTED_HOOKS_PLUGIN_DOWNLOAD=1` offers the
+ * download to every account; `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` (comma-separated emails or person ids) to those
+ * accounts only, on its own or beside `=1` (the list wins), and set but naming no account it offers it to nobody.
+ * The download does nothing without the door, or without the plugin's files beside the server (`pluginPresent`):
+ * each of those is a warning, as is a list naming no account. A warning never echoes a value.
+ */
+export function hooksEnv(env: Record<string, string | undefined>, pluginPresent: boolean = cloudPluginPresent()): { options: Pick<AppOptions, "hooksDoor" | "hooksPluginDownload" | "hooksPluginOnly">; warnings: string[] } {
+  const warnings: string[] = [];
+  const door = env["HOSTED_HOOKS_DOOR"] === "1";
+  const onlyRaw = env["HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY"];
+  const only = onlyRaw === undefined ? undefined : onlyRaw.split(",").map((e) => e.trim()).filter((e) => e !== "");
+  const download = env["HOSTED_HOOKS_PLUGIN_DOWNLOAD"] === "1" || only !== undefined;
+  if (download) {
+    const which = only === undefined ? "HOSTED_HOOKS_PLUGIN_DOWNLOAD" : "HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY";
+    if (!door) warnings.push(`${which} does nothing without HOSTED_HOOKS_DOOR=1: no account is offered the plugin download`);
+    if (!pluginPresent) warnings.push(`${which} is set but the plugin's files aren't beside the server (hosted/plugin/counterparts-cloud): no account is offered the plugin download`);
+    if (only !== undefined) {
+      const { ids, emails } = allowlistEntries(only);
+      const dropped = only.filter((e) => {
+        const one = allowlistEntries([e]);
+        return one.ids.size + one.emails.size === 0;
+      }).length;
+      if (ids.size + emails.size === 0) warnings.push("HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY names no account (an email, or a person's 32-hex id), so the plugin download is offered to NOBODY");
+      else if (dropped > 0) warnings.push(`HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY: ${String(dropped)} entries are neither an email nor a person id, and match nobody`);
+    }
+  }
+  return {
+    options: {
+      ...(door ? { hooksDoor: true } : {}),
+      ...(download ? { hooksPluginDownload: true } : {}),
+      ...(only === undefined ? {} : { hooksPluginOnly: only }),
+    },
+    warnings,
+  };
 }
 
 /** ERR1: the server's version for the error emails: the package's, and Railway's deployed commit when it says. */
@@ -1344,6 +1389,8 @@ async function main(): Promise<void> {
   // loose-first: one replica and a refused boot is an outage).
   const ops = opsEnv(env);
   for (const w of ops.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
+  const hooks = hooksEnv(env);
+  for (const w of hooks.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   if ("refusal" in allowedOrigins) {
     process.stderr.write(`[hosted] ${allowedOrigins.refusal}\n`);
     process.exitCode = 1;
@@ -1372,7 +1419,8 @@ async function main(): Promise<void> {
     // UP1: "Bring your local memory" on the account page, only when MOVE_IN=1 (Mike's word, after the security review and a drill).
     ...(env["MOVE_IN"] === "1" ? { moveIn: true } : {}),
     // PLG1 (2026-12-03): the hooks keys and the hooks door, a test for the Claude plugin. Off unless set to 1.
-    ...(env["HOSTED_HOOKS_DOOR"] === "1" ? { hooksDoor: true } : {}),
+    // PLG1-Q1 (2026-12-04): the cloud plugin's download with a key inside, for everyone or an allowlist, with the door only.
+    ...hooks.options,
     // Uploads not landing in R2 while the sidecar runs (G3): every look while stale, and once when they land again.
     onUploads: (e) => process.stderr.write(uploadsLine(e)),
     // Every /mcp message, ids and codes only (CONTRACT §6), and every error that became a 500 or an

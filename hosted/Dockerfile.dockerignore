@@ -7,5 +7,6 @@
 !hosted/package.json
 !hosted/bun.lock
 !hosted/src/
+!hosted/plugin/
 **/node_modules
 **/*.test.ts

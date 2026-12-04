@@ -124,6 +124,11 @@ export interface PagesOptions {
    * `AppOptions.hooksPluginDownload` is on (Mike's word first). Absent: no button, and the form is a 404.
    */
   readonly hooksPluginZip?: (personId: string) => { readonly ok: true; readonly zip: Buffer } | { readonly ok: false; readonly reason: "limit" | "not-live" };
+  /**
+   * PLG1-Q1 (2026-12-04): whether this person is offered `hooksPluginZip` (the entry point's
+   * `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY`). False: no button, and the form is a 404 that makes no key. Absent: everyone.
+   */
+  readonly hooksPluginFor?: (personId: string) => boolean;
 }
 
 /** The hooks keys section's words (PLG1). A test, not for people yet: the section is behind a flag. */
@@ -1134,7 +1139,7 @@ ${
 <label>${escapeHtml(HOOKS_KEYS_WORDS.label)}<br><input type="text" name="label" maxlength="${String(HOOKS_KEY_LABEL_MAX)}" autocomplete="off"></label>
 <button type="submit">${escapeHtml(HOOKS_KEYS_WORDS.make)}</button></form>
 ${
-  opts.hooksPluginZip === undefined
+  opts.hooksPluginZip === undefined || opts.hooksPluginFor?.(person.id) === false
     ? ""
     : `<form method="post" action="/account/hooks-plugin"><input type="hidden" name="csrf" value="${token}">
 <p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.download)}</p>
@@ -1504,6 +1509,9 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
     if (p === "/account/hooks-plugin" && req.method === "POST") {
       const zipOf = opts.hooksPluginZip;
       if (zipOf === undefined) return false;
+      // PLG1-Q1: someone the allowlist leaves out finds no form here, before any key is made.
+      const asker = personOf(req);
+      if (asker !== null && opts.hooksPluginFor?.(asker) === false) return false;
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       const personId = personOf(req);

@@ -16,12 +16,13 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import type { Writable } from "node:stream";
 import { inflateRawSync } from "node:zlib";
 
-import { CLOUD_PLUGIN_DIR } from "../src/cloud-plugin.js";
-import { HOOKS_KEY_SHAPE } from "../src/hooks-keys.js";
+import { CLOUD_PLUGIN_DIR, pluginAllowlist } from "../src/cloud-plugin.js";
+import { HOOKS_KEYS_MAX, HOOKS_KEY_SHAPE } from "../src/hooks-keys.js";
+import { hooksEnv } from "../src/main.js";
 import { crc32 } from "../src/zip.js";
 import type { AppOptions } from "../src/app.js";
-import { freePort, listen, tempRoot } from "./helpers.js";
-import { connect, csrfOf, rig } from "./oauth-rig.js";
+import { freePort, listen, rpc, tempRoot } from "./helpers.js";
+import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
 import type { Browser, Rig } from "./oauth-rig.js";
 
 let tmp: { root: string; remove: () => void };
@@ -398,7 +399,7 @@ function unzip(buf: Buffer): Map<string, string> {
   return out;
 }
 
-describe("PLG1: the plugin download (its own switch, off)", () => {
+describe("PLG1: the plugin download (its own switch)", () => {
   test("off, even with the hooks door on: no button, and the form is not found", async () => {
     const { p } = await setUp();
     const page = await (await p.browser.go("/account")).text();
@@ -468,5 +469,117 @@ describe("PLG1: the plugin download (its own switch, off)", () => {
       feed(child.stdin, JSON.stringify(prompt("s6", "Good morning, what's new?")), fail);
     });
     assert.match(contextOf(out), /^Counterparts session /m);
+  });
+});
+
+/**
+ * PLG1-Q1 (2026-12-04): the switch as production sets it, from the environment through `main.ts#hooksEnv` into
+ * `createApp`, then the account page and its form as a signed-in browser sees them.
+ */
+describe("PLG1-Q1: the download's switch from the environment (main.ts#hooksEnv)", () => {
+  async function fromEnv(env: Record<string, string>): Promise<Rig> {
+    const { options, warnings } = hooksEnv(env);
+    for (const w of warnings) assert.ok(!w.includes("example.com"), `a warning never echoes a value: ${w}`);
+    const r = await rig(tmp.root, options);
+    closers.push(r.close);
+    return r;
+  }
+  async function signUp(r: Rig, email: string): Promise<{ personId: string; browser: Browser }> {
+    const c = await connect(r, { email, invite: r.app.accounts.createInvite().code });
+    return { personId: r.app.accounts.sessionPerson(c.browser.jar.get("cp_session|/")!.v)!, browser: c.browser };
+  }
+  async function download(browser: Browser): Promise<{ button: boolean; res: Response }> {
+    const page = await (await browser.go("/account")).text();
+    const res = await browser.form("/account/hooks-plugin", { csrf: csrfOf(page) });
+    return { button: page.includes('action="/account/hooks-plugin"'), res };
+  }
+  const keyIn = async (res: Response): Promise<string> => unzip(Buffer.from(await res.arrayBuffer())).get("counterparts-cloud/key")!.trim();
+
+  test("on with the door on: the button, a working zip, a NEW key each time, counted against the five; the key opens the wake door and never /mcp", async () => {
+    const r = await fromEnv({ HOSTED_HOOKS_DOOR: "1", HOSTED_HOOKS_PLUGIN_DOWNLOAD: "1" });
+    const p = await signUp(r, "everyone@example.com");
+    const first = await download(p.browser);
+    assert.ok(first.button);
+    assert.equal(first.res.status, 200);
+    assert.equal(first.res.headers.get("content-type"), "application/zip");
+    const key1 = await keyIn(first.res);
+    assert.equal(r.app.accounts.hooksKeys.caller(key1)?.personId, p.personId);
+    // The wake door opens to it...
+    const door = await fetch(`${r.origin}/hooks/wake`, { method: "POST", headers: { ...bearer(key1), "content-type": "application/json" }, body: JSON.stringify({ v: 1, event: "UserPromptSubmit", budgetMs: 2500 }) });
+    assert.equal(door.status, 200);
+    await door.text();
+    // ...and /mcp never does.
+    assert.equal(await r.app.oauth.authenticate(key1), null);
+    assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(key1))).status, 401);
+    assert.equal((await rpc(`${r.origin}/mcp`, "tools/call", { name: "wake", arguments: {} }, bearer(key1))).status, 401);
+    // Each download makes a new key, counted against HOOKS_KEYS_MAX: the one past it is refused and makes none.
+    const keys = new Set([key1]);
+    for (let i = 1; i < HOOKS_KEYS_MAX; i++) {
+      const next = await download(p.browser);
+      assert.equal(next.res.status, 200);
+      keys.add(await keyIn(next.res));
+    }
+    assert.equal(keys.size, HOOKS_KEYS_MAX, "every download's key is a new one");
+    assert.equal(r.app.accounts.hooksKeys.list(p.personId).length, HOOKS_KEYS_MAX);
+    const over = await download(p.browser);
+    assert.equal(over.res.status, 409);
+    assert.equal(r.app.accounts.hooksKeys.list(p.personId).length, HOOKS_KEYS_MAX);
+  });
+
+  test("on with the door off: no button and a 404, no key made, and a warning says why", async () => {
+    assert.ok(hooksEnv({ HOSTED_HOOKS_PLUGIN_DOWNLOAD: "1" }).warnings.some((w) => w.includes("HOSTED_HOOKS_DOOR=1")));
+    const r = await fromEnv({ HOSTED_HOOKS_PLUGIN_DOWNLOAD: "1" });
+    const p = await signUp(r, "nodoor@example.com");
+    const d = await download(p.browser);
+    assert.ok(!d.button);
+    assert.equal(d.res.status, 404);
+    assert.equal(r.app.accounts.hooksKeys.list(p.personId).length, 0);
+  });
+
+  test("off (the door on): no button and a 404", async () => {
+    assert.deepEqual(hooksEnv({ HOSTED_HOOKS_DOOR: "1" }), { options: { hooksDoor: true }, warnings: [] });
+    assert.deepEqual(hooksEnv({}), { options: {}, warnings: [] });
+    const r = await fromEnv({ HOSTED_HOOKS_DOOR: "1" });
+    const p = await signUp(r, "off@example.com");
+    const d = await download(p.browser);
+    assert.ok(!d.button);
+    assert.equal(d.res.status, 404);
+    assert.equal(r.app.accounts.hooksKeys.list(p.personId).length, 0);
+  });
+
+  test("an allowlist alone: the account it names (any case) gets the button and the zip; another gets no button, a 404 and no key", async () => {
+    const r = await fromEnv({ HOSTED_HOOKS_DOOR: "1", HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY: " Owner@Example.COM , not-an-entry" });
+    const owner = await signUp(r, "owner@example.com");
+    const other = await signUp(r, "other@example.com");
+    const mine = await download(owner.browser);
+    assert.ok(mine.button);
+    assert.equal(mine.res.status, 200);
+    assert.equal(r.app.accounts.hooksKeys.caller(await keyIn(mine.res))?.personId, owner.personId);
+    const theirs = await download(other.browser);
+    assert.ok(!theirs.button);
+    assert.equal(theirs.res.status, 404);
+    assert.equal(r.app.accounts.hooksKeys.list(other.personId).length, 0, "no key made for someone the list leaves out");
+  });
+
+  test("an allowlist beside =1 still limits it; a person id is an entry; a list naming no account offers it to nobody", async () => {
+    const r = await fromEnv({ HOSTED_HOOKS_DOOR: "1", HOSTED_HOOKS_PLUGIN_DOWNLOAD: "1", HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY: "listed@example.com" });
+    const listed = await signUp(r, "listed@example.com");
+    const other = await signUp(r, "unlisted@example.com");
+    assert.equal((await download(listed.browser)).res.status, 200);
+    assert.equal((await download(other.browser)).res.status, 404);
+    // By person id (the server's own `pluginAllowlist`, as createApp hands it the list).
+    const byId = pluginAllowlist([other.personId.toUpperCase()], () => null);
+    assert.ok(byId(other.personId));
+    assert.ok(!byId(listed.personId));
+    // Set but naming no account: nobody, with a warning that never echoes the value.
+    for (const raw of ["", " , ", "nobody, also-nobody@"]) {
+      const h = hooksEnv({ HOSTED_HOOKS_DOOR: "1", HOSTED_HOOKS_PLUGIN_DOWNLOAD: "1", HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY: raw }, true);
+      assert.ok(h.options.hooksPluginOnly !== undefined, `${JSON.stringify(raw)} is a list`);
+      assert.ok(h.warnings.some((w) => w.includes("NOBODY")), JSON.stringify(h.warnings));
+      assert.ok(h.warnings.every((w) => !w.includes("also-nobody")));
+      assert.ok(!pluginAllowlist(h.options.hooksPluginOnly, () => "anyone@example.com")(listed.personId));
+    }
+    // The plugin's files missing (an image without them): a warning.
+    assert.ok(hooksEnv({ HOSTED_HOOKS_DOOR: "1", HOSTED_HOOKS_PLUGIN_DOWNLOAD: "1" }, false).warnings.some((w) => w.includes("plugin's files")));
   });
 });

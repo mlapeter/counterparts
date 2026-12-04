@@ -33,7 +33,7 @@ import { dashboardRoute } from "./dashboard.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { createHostedServer } from "./server.js";
 import { hooksDoor } from "./hooks-door.js";
-import { cloudPluginPresent, cloudPluginZip } from "./cloud-plugin.js";
+import { cloudPluginPresent, cloudPluginZip, pluginAllowlist } from "./cloud-plugin.js";
 import type { HooksLimitsOptions } from "./hooks-door.js";
 import { Csrf, notFoundRoute } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
@@ -186,10 +186,17 @@ export interface AppOptions {
   readonly hooksMonotonic?: () => number;
   /**
    * PLG1: the account page's "Download the plugin" (`cloud-plugin.ts`): the cloud plugin with a new key inside.
-   * Needs `hooksDoor` too. NOT TO BE TURNED ON WITHOUT MIKE'S WORD (an uploaded plugin syncs to every device on
-   * that claude.ai account, key included). The entry point never sets it.
+   * Needs `hooksDoor` too, and the plugin's files beside the server (the image copies them since PLG1-Q1). An
+   * uploaded plugin syncs to every device on that claude.ai account, key included. The entry point sets it from
+   * `HOSTED_HOOKS_PLUGIN_DOWNLOAD=1` or `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` (PLG1-Q1, Mike's yes of 12-04).
    */
   readonly hooksPluginDownload?: boolean;
+  /**
+   * PLG1-Q1: with `hooksPluginDownload`, only these accounts are offered it: emails (matched case-insensitively)
+   * or person ids (`cloud-plugin.ts#pluginAllowlist`). Absent: every account; empty: none. Anyone else gets no
+   * button, and the form is a 404 that makes no key.
+   */
+  readonly hooksPluginOnly?: readonly string[];
   /**
    * UP1: the account page's "Bring your local memory" (`move-in.ts`): a file from `counterparts export --move-up`
    * replaces an EMPTY online store. Off unless set; the entry point sets it only from `MOVE_IN=1`, after the security
@@ -507,6 +514,8 @@ export function createApp(opts: AppOptions): App {
     }
   };
 
+  // PLG1-Q1: who is offered the plugin download (everyone the switch allows, unless `hooksPluginOnly` names them).
+  const pluginFor = pluginAllowlist(opts.hooksPluginOnly, (personId) => accounts.person(personId)?.email ?? null);
   const pages = accountPages({
     accounts,
     mailer: opts.mailer,
@@ -536,10 +545,13 @@ export function createApp(opts: AppOptions): App {
     // PLG1: the hooks keys' section and forms, only with the hooks door on.
     ...(opts.hooksDoor === true ? { hooksKeys: accounts.hooksKeys } : {}),
     // PLG1: the cloud plugin with a new key inside, only with both switches on and the plugin's files present
-    // (a checkout; the image doesn't copy them). Mike's word before it's turned on anywhere people are.
+    // (a checkout, or the image since PLG1-Q1), and only for the accounts `hooksPluginOnly` names when it's set.
     ...(opts.hooksDoor === true && opts.hooksPluginDownload === true && cloudPluginPresent()
       ? {
+          hooksPluginFor: pluginFor,
           hooksPluginZip: (personId: string) => {
+            // The page asks `hooksPluginFor` first; this is the second lock, before any key is made.
+            if (!pluginFor(personId)) return { ok: false as const, reason: "not-live" as const };
             const made = accounts.hooksKeys.issue(personId, "plugin download");
             if (!made.ok) return made;
             try {
