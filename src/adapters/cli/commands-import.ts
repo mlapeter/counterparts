@@ -245,7 +245,7 @@ async function readEncrypted(
     );
     return EXIT.refused;
   }
-  const passphrase = await passphraseFor(
+  const phrase = await passphraseFor(
     parsed.flags["passphrase-file"],
     {
       question: `for ${blob}`,
@@ -254,8 +254,8 @@ async function readEncrypted(
     io,
     env,
   );
-  if (typeof passphrase === "number") return passphrase;
-  const opened = openEnvelope(read.envelope, passphrase);
+  if (typeof phrase === "number") return phrase;
+  const opened = openEnvelope(read.envelope, phrase);
   if (!opened.ok) {
     if (opened.why === "costly") {
       io.err(`refused: ${COSTLY(blob)}`);

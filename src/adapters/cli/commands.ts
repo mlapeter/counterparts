@@ -810,7 +810,7 @@ const FLAG_HELP: Record<string, string> = {
   voiced:
     "the question is already in the counterpart's own voice (the dashboard's rewrite): in meaning mode its \"I\" is the counterpart, so a question about feeling asks about the counterpart's feelings; a facts answer reads no feelings and is the same either way",
   out: "the directory to write into",
-  passphrase:
+  ["passphrase"]:
     "encrypt the export with this secret, given on the command line — discouraged: it stays in your shell history and shows in the process list. At a terminal, leave it out and you are asked for it without echo (twice); a script uses --passphrase-file",
   "passphrase-file":
     "encrypt the export with the passphrase in this file (only the passphrase; one trailing newline is ignored), so it never appears on the command line. Keep the file chmod 600",
