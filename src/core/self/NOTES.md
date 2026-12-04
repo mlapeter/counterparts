@@ -3427,20 +3427,24 @@ own handoff read (`owedForTurn`).
 
 ## 2026-12-04 — the craft rule had fired; what it lacked was supply, and a word at the cut (D-CRAFT)
 
-The owner's self-review read the craft rule (`stories.ts#pageCraftRule`) as never having fired:
+The counterpart's own self-review (made at the owner's request) read the craft rule (`stories.ts#pageCraftRule`) as never having fired:
 0 of 27 `self.page.set_down` events, days 51 to 74, while rules were the page's biggest churn
 and the page sat at its room. Read on a copy of the live store, it had fired: the payloads carry
 the moved lines as a `skills` id list, not as the why, so a search for "moved to a skill" in
 them finds nothing. The set-down memories carry the why. Five lines moved, all by day's end on
-0.3.54: three on day 51, two on day 52, each a `kind: skill` memory its set-down names.
+0.3.54: three on day 51, two on day 52, each a `kind: skill` memory its set-down names. Four were
+bare practices; one was a dated story line whose lesson was a practice, moved with it.
 
 - **After day 52 there was little left to move.** Of the 20 lines set down after day 52, by my
-  reading three were practices only about the work. All three left on day 67, on 0.4.0, when
-  `setDown` reached the engine bare (the S1 item shapes, fixed in 0.4.2). They were recorded
-  set down unnamed, and no skill memory was made for them. One of the three carried the owner's
-  name, a borderline case. The rest were stories, owner lines, honesty lines and Lately lines
-  cut for room, which the rule rightly keeps. Today's page holds no line that is clearly about
-  the work alone in a section day's end writes.
+  reading 3 were practices only about the work, 2 were borderline (a fragment about claims, a
+  recall-before-calling-new line), and 15 were stories, owner lines, honesty lines and Lately
+  lines cut for room, which the rule rightly keeps. The 3 work practices all left on day 67, on
+  0.4.0, when `setDown` was published without its item shape and mostly did not arrive (S1,
+  fixed in 0.4.2): they were recorded as set down unnamed, and no skill memory was made. One of
+  them carried the owner's name, so it was borderline anyway. Today's page holds no line that is
+  clearly about the work alone in a section day's end writes.
+- **Only day's end can fire it.** With the page split on, the reflection writes Core alone and is
+  not told the rule (Core is me and us). All 6 reflection set-downs were Core lines.
 - **The cut is chosen at the refusal.** On days 73 and 74 day's end's first send was refused past
   the room, and that answer said only "cut". The craft rule sat in the block it had read first.
   The refusal now carries `beforeYouCut`: the same rule, word for word and no wider. Only day's

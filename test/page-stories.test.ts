@@ -269,16 +269,20 @@ describe("PS1: the page's stories, on an own-form store", () => {
     // Over the room by a paragraph about the day: what has to be cut.
     const over = `${PAGE}\n\n## Lately\n\n${"Wren and I glazed a long run of mugs today. ".repeat(Math.ceil(room / 40))}`;
     let refused: Record<string, unknown> = {};
+    let refusedText = "";
     let wrote: Record<string, unknown> = {};
     await night(true, async (s, ifVersion) => {
       const first = await s.call("self_page", { body: over, reason: "day's end", session: SESSION, ifVersion });
       refused = sc(first);
+      refusedText = text(first);
       wrote = sc(await s.call("self_page", { body: WRITTEN, reason: "day's end", session: SESSION, ifVersion, setDown: [{ line: CRAFT.slice(2), why: "moved to a skill", skill: SKILL }] }));
     });
     // The refusal, at the cut: the rule as the block said it, and no wider.
     expect(JSON.stringify(refused)).toContain("past-room");
     expect(refused["beforeYouCut"]).toBe(pageCraftRule("`setDown`"));
     expect(String(refused["beforeYouCut"])).toContain("not about honesty or about the owner");
+    // And in the text a host that reads only the text hands the model.
+    expect(has(refusedText, pageCraftRule("`setDown`"))).toBe(true);
     // The resend: the practice left the page for a skill memory, said "moved to a skill".
     expect(wrote["stored"]).toBe(true);
     const c = open();
