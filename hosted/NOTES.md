@@ -1396,3 +1396,40 @@ before EM1 deploys.
   headers and part of the body, then stalls (and one that closes early), sees the fallback line, no `woke`, no
   ack. Also from it: `-q` first on both curl calls (no `~/.curlrc`), an unreadable size counts as over the cap,
   and a lane heading inside the page's span is the lane in a fit.
+
+## ACC2 (2026-12-04): "Use a different email" on the Allow page, and connection names
+
+- **What Mike hit (12-04 10:44):** the Allow page said "Signed in as" a test account left in his browser; "Not you?"
+  was a link to `/account`, still signed in, and the claude.ai connect was gone. Now it is a third answer of the
+  Allow form: sign out, then the sign-in form with this Allow page as `next` (the same return-to a first connect
+  already used: a signed-out Allow page sends anyone to `/login?next=/oauth/allow/<uid>`), then back on the same
+  Allow page. Nothing new is minted for the way back: the pending sign-in's uid is the binding, the library's
+  interaction cookie keeps it to this browser, and it ends when the sign-in does.
+- **A bug under it, older than ACC2:** after someone's Allow finished in a browser, the library kept its own login
+  for them (24 h). A later sign-in in that browser answered by someone else (sign out, another person signs in,
+  Allow) reached the library's resume with a different account, which form-posts to its logout confirmation
+  (`resume.js`) instead of handing back a code. `oauth.test.ts` had walked to that Allow page but never pressed it.
+  `leaveLibraryLogin` does what the library's own branch does: drops the sign-in's copy of the login, then ends that
+  login. The order matters: a sign-in whose copy names a login that is gone is refused (`provider.js#getInteraction`).
+  With the fix switched off, the ACC2 test ends on the library's page; with it, the second person's code and token.
+- **`safeNext` under `/oauth/` is now one shape**: `/oauth/allow/<uid>`, bare. It used to follow any `/oauth/…`
+  path with its query, so a sign-in link could carry `next=/oauth/authorize?client_id=…&redirect_uri=…`. Not an open
+  redirect by itself (the library checks the redirect URI against the client), but nothing needed it.
+- **Gemini's name** follows counterparts-phone's relay rule (be36d11): `/r/` or `/a/` on the three hosts, no port,
+  no user or password. Hosted still asks that the client call itself "Google" too; phone doesn't. Mike's row on
+  12-04 did call itself Google, so why it didn't read "Gemini" isn't known from here: a relay URI under `/a/`, or a
+  live image from before WARM2's naming, would each explain it.
+- **Not done here:** a browser still signed in as A, with A's grant for the same CIMD app (claude.ai), gets a silent
+  code for A's memory with no Allow page at all (`loadExistingGrant`): "Use a different email" can't help there, as
+  no page is shown; signing out first is the way. The site's own copy of the steps (counterparts-site) is another
+  repo's to change. ChatGPT's add clicks are unchanged: the 12-04 notes walked only a reconnect.
+- **Known limits of `leaveLibraryLogin`:** it sees only a library login copied into the sign-in when the sign-in
+  started. With two connects open in one browser, where one finishes as A and then the other is answered as B, the
+  second still ends on the library's logout page (start again from the app). Ending the library login also makes any
+  other connect pending in that browser, started while that login stood, read "Start again from your AI".
+- **The sign-in form names the app only in the browser that switched** (a `cp_switch` cookie with the uid, an hour).
+  At first it named the app for any `/login?next=/oauth/allow/<uid>&switch=1`: anyone can register an app with a name
+  of their choosing, start a sign-in and send that address around, so our sign-in page would have shown their words.
+- **Gemini's rule is stricter than phone's on purpose, for ROADMAP to decide:** hosted also wants the name "Google".
+- **For ROADMAP:** ChatGPT's add step still says chatgpt.com/plugins and "+" (OpenAI's help article, 12-01); only the
+  reconnect lines say Settings > Integrations > Plugins. Rewrite the add step after someone walks a fresh add.

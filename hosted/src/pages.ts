@@ -106,6 +106,8 @@ export interface PagesOptions {
   readonly keepAccount?: (personId: string) => boolean;
   /** A delete's email failed to send (R9): for the operator's log, by store. Never given the address or the error. */
   readonly onDeleteMailFailed?: (storeId: string | null) => void;
+  /** ACC2: the app a pending OAuth sign-in is for (`oauth.ts#pendingLabel`), for "Use a different email"'s sign-in line. */
+  readonly pendingLabel?: (uid: string) => Promise<string | null>;
   /** Origins a browser may read `/spots` from (SU1). Default `SPOTS_ORIGINS`: the site only. */
   readonly spotsOrigins?: readonly string[];
   /** How long a download's sending may take before it is cut off (OWN1). Default `EXPORT_SEND_MS`. */
@@ -176,6 +178,13 @@ export interface Pages {
   personOf(req: IncomingMessage): string | null;
   /** This browser's binding cookie value, setting one on `res` when missing. */
   browserOf(req: IncomingMessage, res: ServerResponse): string;
+  /**
+   * ACC2: sign this browser out, as POST /logout does: its session row ended in the store, and the cookie cleared on
+   * `res` (added to any Set-Cookie already there). The caller has checked the form (CSRF, Origin) and answers.
+   * `switchedFrom`: the uid of the Allow page it came from ("Use a different email"), remembered in this browser so
+   * the sign-in form can name that app.
+   */
+  signOut(req: IncomingMessage, res: ServerResponse, switchedFrom?: string): void;
   readonly csrf: Csrf;
   readonly cookieNames: CookieNames;
 }
@@ -235,6 +244,12 @@ export const TAKE_HOME_URL = "https://counterparts.ai/manual/#taking-your-hosted
  * page itself), and with it the sign-up email's (`email.ts`). WALK3 left it out too (product lead, 12-03).
  */
 export const midConnect = (next: string): boolean => next.startsWith("/oauth/");
+/** ACC2: the sign-in form's line after "Use a different email" on an Allow page, naming the app as that page did. */
+export const switchWords = (label: string): string => `Signed out. Sign in as someone else to connect ${label}.`;
+/** ACC2: the same, when the pending sign-in can't be found (it expired: the Allow page will say so after the sign-in). */
+export const SWITCH_WORDS_ANY = "Signed out. Sign in as someone else to finish connecting your AI.";
+/** ACC2: how long the sign-in form remembers which pending sign-in this browser switched out of: that sign-in's own life. */
+const SWITCH_MAX_AGE_S = 60 * 60;
 /** The sign-up page's one line under its heading (WARM2, 01b: heading, email box, button, at most one line). */
 export const SIGN_UP_LINE = "Memory for the AI you already use. Your email is all it takes.";
 
@@ -315,6 +330,7 @@ ${copyBox("cp-mcp", mcp, "connector address")}
 <p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>`,
       fold: why(
         `<p class="muted">No <strong>Add</strong> button? If your claude.ai has <strong>Customize &gt; Connectors</strong> instead, click <strong>+ Add</strong> there, then <strong>Add custom connector</strong>. Keep the suggested sign-in settings. On Team or Enterprise, an Owner adds it first and you click Connect. The Free plan allows one custom connector.</p>
+<p class="muted">Already added, and it says <strong>Sign-in expired</strong>? On <a href="https://claude.ai/plugins">claude.ai/plugins</a>, click <strong>Reconnect</strong> beside ${CONNECTOR_NAME} (or in <strong>Customize &gt; Connectors</strong>).</p>
 <p class="muted"><a href="${SETUP_URL}">The same steps, with pictures</a></p>`,
         "Details",
       ),
@@ -358,7 +374,11 @@ function chatgptStepsHtml(mcp: string): string {
       body: `<p>On <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 <p>Choose <strong>OAuth</strong> if it asks, accept the warning, click <strong>Create as a plugin</strong>, then <strong>Allow</strong>.</p>`,
-      fold: why(`<p class="muted">On the web (chatgpt.com), not the mobile app. It works on ChatGPT&rsquo;s free plan. Sign in with your email if it asks.</p>`, "Details"),
+      fold: why(
+        `<p class="muted">On the web (chatgpt.com), not the mobile app. It works on ChatGPT&rsquo;s free plan. Sign in with your email if it asks.</p>
+<p class="muted">Already added, and it says <strong>Reconnect</strong>? Open <strong>Settings &gt; Integrations &gt; Plugins</strong>, then <strong>${CONNECTOR_NAME} &gt; Reconnect &gt; Continue to ${CONNECTOR_NAME}</strong>. The sign-in opens in a new tab; click <strong>Allow</strong> there, then come back.</p>`,
+        "Details",
+      ),
     },
     {
       title: "Name it when you want it",
@@ -605,6 +625,19 @@ function stepFor(c: ConnectionView): string {
   return c.client === "claude.ai" ? "setup" : "connect";
 }
 
+/**
+ * ACC2 (12-04): how a signed-out connection is mended where it lives, after "connect again" (the full steps). claude.ai:
+ * Plugins first (claude.ai/plugins, its row says "Sign-in expired" with Reconnect), the older Customize > Connectors
+ * menu as the fallback. ChatGPT, as Mike clicked it on 12-04 (~/counterparts-notes/2026-12-04-chatgpt-ui-steps.md):
+ * Settings > Integrations > Plugins, Counterparts, Reconnect; its sign-in opens in a new tab. Others: the steps alone.
+ */
+export const RECONNECT_CLAUDE_HTML = `In claude.ai, open <a href="https://claude.ai/plugins">claude.ai/plugins</a> and click <strong>Reconnect</strong> beside ${CONNECTOR_NAME} (no Plugins page? It&rsquo;s under <strong>Customize &gt; Connectors</strong>).`;
+export const RECONNECT_CHATGPT_HTML = `In ChatGPT, open <strong>Settings &gt; Integrations &gt; Plugins</strong>, then <strong>${CONNECTOR_NAME} &gt; Reconnect</strong>. The sign-in opens in a new tab.`;
+function reconnectFor(c: ConnectionView): string {
+  if (c.kind === "chatgpt") return `. ${RECONNECT_CHATGPT_HTML}`;
+  return c.client === "claude.ai" ? `. ${RECONNECT_CLAUDE_HTML}` : "";
+}
+
 export function accountPages(opts: PagesOptions): Pages {
   const names = cookieNames(opts.publicOrigin);
   const csrf = opts.csrf ?? new Csrf();
@@ -647,6 +680,15 @@ export function accountPages(opts: PagesOptions): Pages {
   };
 
   const personOf = (req: IncomingMessage): string | null => opts.accounts.sessionPerson(parseCookies(req).get(names.session) ?? null);
+  /** ACC2: names the pending sign-in this browser switched out of (`signOut`'s `switchedFrom`), for the sign-in form's line. */
+  const switchCookie = names.secure ? "__Host-cp_switch" : "cp_switch";
+  const signOut = (req: IncomingMessage, res: ServerResponse, switchedFrom?: string): void => {
+    opts.accounts.endSession(parseCookies(req).get(names.session) ?? null);
+    const prev = res.getHeader("Set-Cookie");
+    const list = prev === undefined ? [] : Array.isArray(prev) ? prev.map(String) : [String(prev)];
+    const marks = switchedFrom === undefined ? [] : [cookie(switchCookie, switchedFrom, { secure: names.secure, maxAgeS: SWITCH_MAX_AGE_S })];
+    res.setHeader("Set-Cookie", [...list, cookie(names.session, "", { secure: names.secure, maxAgeS: 0 }), ...marks]);
+  };
   /** A signed-in person whose delete is pending (R6): served the pending page, keep, and delete now, and nothing else. */
   const pendingOf = (req: IncomingMessage): string | null => opts.accounts.sessionPendingDelete(parseCookies(req).get(names.session) ?? null);
 
@@ -904,7 +946,18 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const referer = cleanReferrer(req.headers["referer"]);
       const ownReferer = referer !== null && (referer === new URL(opts.publicOrigin).origin || /^https?:\/\/([a-z0-9-]+\.)*counterparts\.ai(:\d+)?$/.test(referer));
       const from = cleanAttribution({ r: q.get("r"), utm_source: q.get("utm_source"), ref: q.get("ref") ?? (ownReferer ? null : referer), land: q.get("land") });
-      loginForm(res, browser, safeNext(q.get("next")), 200, "", from, "", signUpHeading(req, from), inviteField(q.get("invite") === "1", safeNext(q.get("next"))));
+      const next = safeNext(q.get("next"));
+      // ACC2: "Use a different email" on an Allow page lands here, signed out, with that page as `next`. The line names
+      // the app as the Allow page does, looked up from the pending sign-in (never text from the URL), and only in the
+      // browser that switched out of it (its `cp_switch` cookie names that sign-in): a link to this URL sent to someone
+      // else shows them no app name an app chose for itself.
+      const allowUid = /^\/oauth\/allow\/([A-Za-z0-9_-]+)$/.exec(next)?.[1];
+      let notice = "";
+      if (allowUid !== undefined && parseCookies(req).get(switchCookie) === allowUid) {
+        const label = (await opts.pendingLabel?.(allowUid).catch(() => null)) ?? null;
+        notice = label === null ? SWITCH_WORDS_ANY : switchWords(label);
+      }
+      loginForm(res, browser, next, 200, notice, from, "", signUpHeading(req, from), inviteField(q.get("invite") === "1", next));
       return true;
     }
     if (p === "/login" && req.method === "POST") {
@@ -1224,7 +1277,7 @@ ${why(
               .map(
                 (c) =>
                   `<li><strong>${escapeHtml(c.client)}${shared.has(c.client) && c.createdAt !== newestOf.get(c.client) ? " (older)" : ""}</strong> <span class="muted">— connected ${when(c.createdAt)}; last used ${c.lastUsedAt === null ? "never" : when(c.lastUsedAt)}</span>
-${c.active ? "" : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a></p>\n`}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
+${c.active ? "" : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
               )
               .join("\n")}</ul>
 <p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>
@@ -1580,8 +1633,8 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
         return true;
       }
       if (p === "/logout") {
-        opts.accounts.endSession(parseCookies(req).get(names.session) ?? null);
-        redirect(res, "/login", { "Set-Cookie": cookie(names.session, "", { secure: names.secure, maxAgeS: 0 }) });
+        signOut(req, res);
+        redirect(res, "/login");
         return true;
       }
       if (p === "/account/disconnect") {
@@ -1600,5 +1653,5 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
     return false;
   };
 
-  return { route, personOf, browserOf, csrf, cookieNames: names };
+  return { route, personOf, browserOf, signOut, csrf, cookieNames: names };
 }

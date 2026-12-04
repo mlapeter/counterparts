@@ -91,6 +91,11 @@ export interface OAuth {
   };
   /** Every connection of one person (account delete, suspension). */
   revokeAll(personId: string): void;
+  /**
+   * ACC2: the app a pending sign-in is for, as its Allow page names it (`clientLabel`), for the sign-in form's
+   * "Sign in as someone else to connect …" line; null when there is no such sign-in, or it has expired. Fetches nothing.
+   */
+  pendingLabel(uid: string): Promise<string | null>;
   close(): void;
 }
 
@@ -178,18 +183,21 @@ export const KNOWN_CLIENTS: Readonly<Record<string, string>> = {
 /**
  * Gemini's web app (WARM2, 2026-12-03): it registers by DCR, so there is no CIMD URL to key it on. It is named
  * "Gemini" only when it calls itself "Google" AND every place it returns to is Google's OAuth relay (GM1): one of
- * the three relay hosts exactly, over https, under `/r/` (as every real registration seen has it). Not any
- * *.googleusercontent.com: a Compute Engine VM's address is `<ip>.bc.googleusercontent.com` (review of #916).
- * The name alone could be anyone's; codes for such a client only ever go to Google's relay. Otherwise it reads
- * as `clientLabel` does, hosts first.
+ * the three relay hosts exactly, over https on the default port, with no user or password, under `/r/` or `/a/`.
+ * Not any *.googleusercontent.com: a Compute Engine VM's address is `<ip>.bc.googleusercontent.com` (review of #916).
+ * ACC2 (12-04): the same URL rule as counterparts-phone's `GOOGLE_RELAY_HOSTS` and `GOOGLE_RELAY_PATHS` (its
+ * `lib/oauth.ts`), which takes `/a/` too; matched here, not imported. The name alone could be anyone's; codes for
+ * such a client only ever go to Google's relay. Otherwise it reads as `clientLabel` does, hosts first.
  */
 export const GEMINI_RELAY_HOSTS: readonly string[] = ["oauth-redirect.googleusercontent.com", "oauth-redirect-sandbox.googleusercontent.com", "oauth-redirect-test.googleusercontent.com"];
+export const GEMINI_RELAY_PATHS: readonly string[] = ["/r/", "/a/"];
 export function isGeminiRelay(clientId: string, redirectUris: readonly string[], clientName?: string): boolean {
   if (/^https:\/\//i.test(clientId) || clientName?.trim() !== "Google" || redirectUris.length === 0) return false;
   return redirectUris.every((u) => {
     try {
       const url = new URL(u);
-      return url.protocol === "https:" && url.port === "" && url.username === "" && GEMINI_RELAY_HOSTS.includes(url.hostname) && url.pathname.startsWith("/r/");
+      // `host`, not `hostname`: a port fails.
+      return url.protocol === "https:" && url.username === "" && url.password === "" && GEMINI_RELAY_HOSTS.includes(url.host) && GEMINI_RELAY_PATHS.some((p) => url.pathname.startsWith(p));
     } catch {
       return false;
     }
@@ -510,17 +518,45 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     });
   };
 
+  /**
+   * THE LIBRARY'S OWN LOGIN LEAVES THIS SIGN-IN (ACC2, 2026-12-04). oidc-provider keeps a login Session of its own
+   * (its `_session` cookie, 24 h), set when an Allow in this browser last finished, and a sign-in started while it
+   * held someone carries a copy (`interaction.session`). When the person who answers Allow is someone else (after
+   * "Use a different email", or a plain sign-out and another person's sign-in), the library's resume would see a
+   * different account and form-post to its logout confirmation (`resume.js`): never our page, and the app got no
+   * code. So, as the library's own branch does, the copy is dropped from the sign-in first (the library refuses a
+   * sign-in whose copy names a session that is gone: `provider.js#getInteraction`), then that login Session is
+   * ended. Connections don't hang on it (`expiresWithSession` is false), so the first person's connected AIs keep
+   * working; what ends is only the library's silent re-authorization in this browser, which already needed our web
+   * session to be the same person (`loadExistingGrant`).
+   */
+  const leaveLibraryLogin = async (details: Awaited<ReturnType<Provider["interactionDetails"]>>): Promise<void> => {
+    const held = details.session?.uid;
+    if (held === undefined) return;
+    const left = details.exp - Math.floor(Date.now() / 1000);
+    if (left <= 0) return;
+    delete (details as { session?: unknown }).session;
+    await details.save(left);
+    const session = await provider.Session.findByUid(held);
+    if (session !== undefined) await session.destroy();
+  };
+
+  /** A sign-in that can't go on (expired, done, another browser's): the app starts a new one. Never a 500, never /account. */
+  const startAgain = (res: ServerResponse, why: string): void => {
+    page(res, 400, { title: "Start again from your AI", body: `<h1>Start again from your AI</h1><p>${escapeHtml(why)} Go back to your AI (claude.ai, ChatGPT or Gemini) and connect Counterparts again.</p>` });
+  };
+
   const allowPage = async (req: IncomingMessage, res: ServerResponse, uid: string): Promise<void> => {
     pin(req);
     let details: Awaited<ReturnType<Provider["interactionDetails"]>>;
     try {
       details = await provider.interactionDetails(req, res);
     } catch {
-      page(res, 400, { title: "Start again", body: `<h1>Start again</h1><p>This sign-in has expired or was started in another browser. Start connecting again from the app.</p>` });
+      startAgain(res, "This sign-in has expired, was already finished, or was started in another browser.");
       return;
     }
     if (details.uid !== uid) {
-      page(res, 400, { title: "Start again", body: `<h1>Start again</h1><p>This sign-in doesn't match. Start connecting again from the app.</p>` });
+      startAgain(res, "This sign-in doesn't match the one this browser started.");
       return;
     }
     // Allow was already pressed in this sign-in (the library carries it as `lastSubmission`) and the
@@ -558,23 +594,26 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     const params = details.params as Record<string, unknown>;
     const client = await provider.Client.find(String(params["client_id"]));
     if (client === undefined || person === null) {
-      page(res, 400, { title: "Start again", body: `<h1>Start again</h1><p>The app that sent you here isn't known. Start connecting again from the app.</p>` });
+      startAgain(res, "The app that sent you here isn't known.");
       return;
     }
     const redirectUri = String(params["redirect_uri"] ?? "");
     const label = clientLabel(client.clientId, client.redirectUris ?? [], client.clientName);
     if (req.method === "GET") {
       // `form-action 'self'` (page()'s default): the answer to the form is our own page (`handBack`), never a redirect to the app.
+      // ACC2 (12-04): whose memory, in bold beside the buttons, and "Use a different email" as the form's third answer
+      // (it signs out, so it is a POST with the form's CSRF token, never a link). Allow stays first, so Enter is Allow.
       page(res, 200, {
         title: "Allow access",
         body: `<h1>Connect ${escapeHtml(label)} to your memory?</h1>
 <p><strong>${escapeHtml(label)}</strong> is asking to <strong>read and add to your Counterparts memory</strong>, as you.</p>
 <p class="muted">It will send you back to ${escapeHtml(returnsTo(redirectUri))}. You can disconnect it any time from your account page.</p>
-<p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>. <a href="/account">Not you?</a></p>
 <form method="post" action="/oauth/allow/${escapeHtml(uid)}">
 <input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser))}">
+<p class="cp-account">You&rsquo;ll connect ${escapeHtml(label)} to <strong>${escapeHtml(person.email ?? "")}</strong>&rsquo;s memory.</p>
 <button type="submit" name="decision" value="allow">Allow</button>
 <button type="submit" name="decision" value="deny">Deny</button>
+<p class="muted">Not you? <button type="submit" name="decision" value="switch">Use a different email</button></p>
 </form>`,
       });
       return;
@@ -583,6 +622,27 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     const form = await readForm(req);
     if (form === null || !sameOrigin(req, origin) || !pages.csrf.check(parseCookies(req).get(pages.cookieNames.browser), form.get("csrf"))) {
       page(res, 403, { title: "Start again", body: `<h1>Start again</h1><p>This form expired or came from somewhere else.</p>` });
+      return;
+    }
+    /*
+     * USE A DIFFERENT EMAIL (ACC2, 2026-12-04; Mike's reconnect: "Not you?" was a link to /account, still signed in,
+     * the connect gone). It signs this browser out and goes back into THIS sign-in: the sign-in form, whose `next` is
+     * this Allow page, the same way a signed-out Allow page sends anyone (above). The emailed link carries that
+     * `next`, as on a first connect, and nothing more. What keeps it safe:
+     *   - it is this form's answer: CSRF-bound to this browser, Origin-checked, and only reached past the library's
+     *     interaction cookie for this uid (`interactionDetails`, `details.uid`), so a page elsewhere can't sign anyone
+     *     out, and another browser can't reach this sign-in at all;
+     *   - where it goes is built from the uid of the path, already checked; nothing the form sends is read for it;
+     *   - the web session is ended in the accounts store, not just its cookie, and the library's own login leaves this
+     *     sign-in (`leaveLibraryLogin`), so the next Allow is answered as whoever signs in next, or no one;
+     *   - the way back is single use: it is the pending sign-in itself, which the library ends when its answer is
+     *     read, and which expires on its own (INTERACTION_TTL_S); `safeNext` returns to nothing else under /oauth/.
+     */
+    if (form.get("decision") === "switch") {
+      await leaveLibraryLogin(details);
+      pages.signOut(req, res, uid);
+      accounts.audit(personId, null, "oauth.switched", null);
+      redirect(res, `/login?next=${encodeURIComponent(`/oauth/allow/${uid}`)}`);
       return;
     }
     if (form.get("decision") !== "allow") {
@@ -619,6 +679,9 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     // stored in grants; the rest it ignores anyway (`requestParamOIDCScopes`).
     const declined = [...new Set(requested.filter((s) => DECLINABLE.has(s)))];
     if (declined.length > 0) grant.rejectOIDCScope(declined.join(" "));
+    // Someone else's login is still the library's in this browser (signed out of ours, then another person signed
+    // in): it leaves this sign-in first, or the resume would not hand this person's answer back (ACC2).
+    if (details.session?.accountId !== undefined && details.session.accountId !== personId) await leaveLibraryLogin(details);
     const grantId = await grant.save();
     accounts.audit(personId, null, "oauth.allowed", client.clientId.slice(0, 120));
     // EM1: an AI connected: the day-two nudge ("nothing has connected") is settled for good, even if it disconnects.
@@ -913,6 +976,20 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     authenticate,
     connections,
     revokeAll: (personId) => store.revokeAccount(personId),
+    pendingLabel: async (uid) => {
+      if (!/^[A-Za-z0-9_-]{8,64}$/.test(uid)) return null;
+      try {
+        const interaction = await provider.Interaction.find(uid);
+        if (interaction === undefined || interaction.exp * 1000 <= Date.now()) return null;
+        const clientId = String((interaction.params as Record<string, unknown>)["client_id"] ?? "");
+        // A CIMD client by its host, with no lookup (as `connections.list`): this page must not fetch anyone's document.
+        if (/^https:\/\//i.test(clientId)) return clientLabel(clientId, []);
+        const client = await provider.Client.find(clientId);
+        return client === undefined ? null : clientLabel(client.clientId, client.redirectUris ?? [], client.clientName);
+      } catch {
+        return null;
+      }
+    },
     close: () => store.close(),
   };
 }

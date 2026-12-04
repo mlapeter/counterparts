@@ -141,8 +141,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     writes one `login_links` row in one commit (a refused one is dead on arrival and keeps no address), so the disk
     write doesn't say it. Rows a day past expiry are swept by the next ask.
 13. **Every form is CSRF-bound** (an HMAC of the browser cookie) and Origin-checked. After login, only our own paths
-    (`/account`, `/dashboard/`, `/oauth/…`) are followed, checked on the path AFTER dot-segments resolve: `//evil`, `/\evil`,
-    `/oauth/..//evil` and schemes all fall back to `/account`.
+    (`/account`, `/dashboard/`, an Allow page) are followed, checked on the path AFTER dot-segments resolve: `//evil`, `/\evil`,
+    `/oauth/..//evil` and schemes all fall back to `/account`. Under `/oauth/` only an Allow page
+    (`/oauth/allow/<uid>`), and bare: no query, no fragment (ACC2, 2026-12-04). Never `/oauth/authorize?…`, whose
+    query would name a client and where its answer goes.
 14. **Rate limits on the login form**: 20 an hour per IP and 5 an hour per address. The code box (§10a) has its own,
     taken before the code is read: 20 an hour per IP on every try, and 10 an hour and 20 a day per address, taken
     only once the browser's ask is known to be for that address (`pages.ts#CODE_LIMITS`); any full, or any error
@@ -211,6 +213,24 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       computer".
     - A grant is reused without the page (the library's silent re-authorization) only while OUR web session is the
       same person as the library's own session. A sign-out of ours brings the page, and the login, back.
+    - **Says whose memory, and offers another email** (ACC2, 2026-12-04): "You'll connect <app> to **x@y**'s
+      memory" beside the buttons, and "Not you? Use a different email", a third answer of the same form (a POST,
+      CSRF-bound, Origin-checked, behind the interaction cookie; a GET never signs out). It ends this browser's web
+      session in the store (its cookie replayed is no one; audited `oauth.switched`, no detail), takes the library's own login out of this sign-in (below),
+      and sends the browser to `/login?next=/oauth/allow/<uid>`, built from the checked path uid, nothing the
+      form sends. The sign-in form says "Signed out. Sign in as someone else to connect <app>": the app looked up from
+      the pending sign-in, never text from the URL, and only in the browser that switched (a `cp_switch` cookie naming
+      that uid, an hour; the same address opened elsewhere names no app, since a registered app's name is its own
+      claim and anyone can start a sign-in and send its address around). The emailed link carries that
+      `next` as on a first connect and nothing more; the press lands back on the same Allow page, same client,
+      redirect URI and state. The way back is single use: it is the pending sign-in, which the library ends when its
+      answer is read and which expires with it (`INTERACTION_TTL_S`). An expired, finished or other browser's sign-in
+      is a 400 "Start again from your AI" page, never a 500 or `/account`, and its switch signs nobody out.
+    - **Whoever answers Allow is the one connected, even after someone else's Allow in this browser** (ACC2). The
+      library's own login (its `_session`, set when an Allow last finished here) rides in each new sign-in; answered as
+      a different person, its resume form-posted to its logout confirmation and the app got no code. So when the
+      sign-in's copy names someone else (or on the switch), the copy is dropped first and that library login then ended.
+      Connections don't hang on it (`expiresWithSession: false`), so the first person's AIs keep working.
     - **Allow grants `memory` and nothing else; any other scope asked for is recorded as declined** (CG2,
       2026-12-01). ChatGPT asks for `openid memory`: `openid` is never granted, so no ID token is issued and its
       token response says `scope: memory`. A GET authorize naming no `memory` and nothing but `DECLINABLE`
