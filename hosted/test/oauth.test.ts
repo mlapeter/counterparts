@@ -651,7 +651,7 @@ describe("review of #646: the attacker's cases", () => {
     const other = await signIn(r, c.browser, "other@example.com", code, allow.pathname);
     assert.equal(other.headers.get("location"), allow.pathname);
     const otherPage = await (await c.browser.go(allow.pathname)).text();
-    assert.match(otherPage, /Signed in as <strong>other@example\.com<\/strong>/);
+    assert.match(otherPage, /to <strong>other@example\.com<\/strong>&rsquo;s memory/);
   });
 
   test("a replayed refresh token revokes the grant: the tokens rotated from it die too", async () => {

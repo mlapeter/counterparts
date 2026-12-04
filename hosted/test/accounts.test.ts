@@ -481,7 +481,8 @@ describe("signing up and signing in", () => {
       assert.ok(!out.startsWith("//"), `${JSON.stringify(bad)} → ${out}`);
       assert.equal(out, "/account", JSON.stringify(bad));
     }
-    assert.equal(safeNext("/oauth/allow/abc?x=1"), "/oauth/allow/abc?x=1");
+    // ACC2: an Allow page is returned to bare (no query); nothing else under /oauth/ at all.
+    assert.equal(safeNext("/oauth/allow/abc?x=1"), "/oauth/allow/abc");
     // Through the door: a signed-in browser opening /login?next=… is redirected at once.
     const r = await rig();
     const { code } = r.accounts.createInvite();

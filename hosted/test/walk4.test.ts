@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { DISCONNECT_WORDS, NONE_CONNECTED_WORDS, SAME_NAME_WORDS } from "../src/pages.js";
+import { DISCONNECT_WORDS, NONE_CONNECTED_WORDS, RECONNECT_CHATGPT_HTML, RECONNECT_CLAUDE_HTML, SAME_NAME_WORDS } from "../src/pages.js";
 import { formFields, tempRoot } from "./helpers.js";
 import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -118,7 +118,7 @@ describe("ACC1: the account page's connections", () => {
       ["claude.ai"],
     );
     assert.match(rowsOf(html)[0]!.facts, /^connected \d{4}-\d\d-\d\d \d\d:\d\d; last used never$/);
-    assert.ok(html.includes('<p class="cp-dead">Not working: <a href="#setup">connect again</a></p>'));
+    assert.ok(html.includes(`<p class="cp-dead">Not working: <a href="#setup">connect again</a>. ${RECONNECT_CLAUDE_HTML}</p>`));
     assert.ok(html.includes(`<p class="muted">${esc(DISCONNECT_WORDS)}</p>`));
     noIdTwice(html);
     // Where a sign-in lands agrees (and the dashboard's welcome says none, as `aiFor` reads `active`).
@@ -148,7 +148,7 @@ describe("ACC1: the account page's connections", () => {
       ["claude.ai", "claude.ai (older)", "ChatGPT"],
     );
     assert.equal([...html.matchAll(/<p class="cp-dead">/g)].length, 1);
-    assert.ok(html.includes('<p class="cp-dead">Not working: <a href="#chatgpt">connect again</a></p>'));
+    assert.ok(html.includes(`<p class="cp-dead">Not working: <a href="#chatgpt">connect again</a>. ${RECONNECT_CHATGPT_HTML}</p>`));
     assert.ok(html.includes(`<p class="muted">${esc(DISCONNECT_WORDS)} ${esc(SAME_NAME_WORDS)}</p>`));
     assert.equal([...html.matchAll(/action="\/account\/disconnect"/g)].length, 3);
     // The steps "connect again" points to are on this page, in the closed "Connect another AI" fold.
