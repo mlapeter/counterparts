@@ -88,6 +88,19 @@ export function forbiddenRoots(): string[] {
   return FORBIDDEN_ROOT_NAMES.map((n) => resolve(join(home, n)));
 }
 
+/**
+ * ONE PLAIN PATH SEGMENT, for a name built from a row's value (an id, a kind):
+ * letters, digits, `_` and `-`, at most 128. Every id and kind this engine
+ * writes is one; a row that came in from a file someone else made (UP1's move
+ * in, a hand-edited import) may not be, and `memories/${kind}/${id}.md` with
+ * `kind = "../../x"` is a write outside the folder (the #939 security review,
+ * H1). A writer that builds a path from a row asks this first, and still checks
+ * the joined path is inside its folder (`isWithin`) before it writes.
+ */
+export function isPathSegment(s: unknown): s is string {
+  return typeof s === "string" && s.length > 0 && s.length <= 128 && /^[A-Za-z0-9_-]+$/.test(s);
+}
+
 /** True when `child` is `parent` or lives underneath it. Both sides resolved first. */
 export function isWithin(parent: string, child: string): boolean {
   const rel = relative(resolve(parent), resolve(child));

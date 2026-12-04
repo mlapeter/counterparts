@@ -57,7 +57,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { renderMarkdown, rowTombstoned } from "../store/index.js";
+import { isPathSegment, isWithin, renderMarkdown, rowTombstoned } from "../store/index.js";
 import type { ProseDoc, Store } from "../store/index.js";
 
 /** The directory, spelled once. `store/paths.ts#LAYOUT` classified it before
@@ -168,7 +168,11 @@ export function journalDir(storeDir: string): string {
  * not used: it is stated at whatever precision the author gave (`2026`,
  * `2026-08`), and a filename that is sometimes a year is not a filename.
  */
-export function journalRelativePath(doc: Pick<ProseDoc, "id" | "learnedOn">): string {
+export function journalRelativePath(doc: Pick<ProseDoc, "id" | "learnedOn">): string | null {
+  // NULL FOR AN ID THAT ISN'T ONE PLAIN SEGMENT (#939 review, H1): none this
+  // engine mints is anything else, and a moved-in row's `epi_../../x` would
+  // otherwise name a file outside `journal/`. Callers say so rather than write.
+  if (!isPathSegment(doc.id)) return null;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(doc.learnedOn) ? doc.learnedOn : UNDATED;
   const year = date === UNDATED ? UNDATED : date.slice(0, 4);
   return `${JOURNAL_DIR}/${year}/${date}-${doc.id}.md`;
@@ -459,6 +463,11 @@ export function syncJournalCopy(store: Store, episodeId: string): JournalCopyRes
   }
   const rel = journalRelativePath(doc);
   const bytes = Buffer.byteLength(text, "utf8");
+  // An id that isn't one plain segment, or a path that would land outside
+  // `journal/` anyway: named, never written (#939 review, H1).
+  if (rel === null || !isWithin(journalDir(store.dir), join(store.dir, rel))) {
+    return result("failed", { reason: "bad-id", bytes });
+  }
   const target = join(store.dir, rel);
 
   // EVERY COMPONENT ON THE WAY DOWN, before the mkdir: a linked year directory

@@ -2665,7 +2665,7 @@ describe("the journal's markdown copy", () => {
     const doomed = [...ids].sort().slice(0, JOURNAL_BACKFILL_PER_PASS);
     const healthy = [...ids].sort().slice(JOURNAL_BACKFILL_PER_PASS);
     for (const id of doomed) {
-      mkdirSync(join(dir, journalRelativePath(s.readProse(id))), { recursive: true });
+      mkdirSync(join(dir, journalRelativePath(s.readProse(id)) as string), { recursive: true });
     }
 
     // Pass one spends its whole budget on the doomed ones — that is the

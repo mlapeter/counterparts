@@ -41,6 +41,8 @@ import { join, relative } from "node:path";
 
 import {
   DATABASE_FILE,
+  isPathSegment,
+  isWithin,
   paths,
   renderMarkdown,
   rowTombstoned,
@@ -245,6 +247,11 @@ function collectMarkdown(store: Store, opts: ExportOptions): { bundle: Bundle; c
     if (denied.has(id)) continue;
     const row = store.row(id);
     if (row === undefined || rowTombstoned(row)) continue;
+    if (!isPathSegment(id)) {
+      // Not an id this engine mints (#939 review, H1): named, never read or written.
+      counts.notRendered.push("(an id that isn't a plain name)");
+      continue;
+    }
     if (row.type === "schema" && isSelfPageRow(store, id)) counts.page = true;
     let doc: ProseDoc;
     try {
@@ -260,7 +267,14 @@ function collectMarkdown(store: Store, opts: ExportOptions): { bundle: Bundle; c
     // database does. The database export carries the table whole.
     // Its trait nudges too (v9), the same way.
     const text = rendered + feelingsSection(store, id) + traitsSection(store, id);
-    put(pathFor(store, row, doc), text);
+    // A row whose id or kind isn't one plain path segment is named, never
+    // written somewhere odd (#939 review, H1: a moved-in `kind = "../../x"`).
+    const path = pathFor(store, row, doc);
+    if (path === null) {
+      counts.notRendered.push(id);
+      continue;
+    }
+    put(path, text);
     counts.rows += 1;
     if (row.type === "episode") counts.journal += 1;
     if (row.archived === 1) counts.archived += 1;
@@ -276,6 +290,7 @@ function collectMarkdown(store: Store, opts: ExportOptions): { bundle: Bundle; c
       }
       const priorText = render(`${id}@${String(version.seq)}`, prior);
       if (priorText === null) continue;
+      if (!isPathSegment(id)) continue;
       put(`versions/${id}/${String(version.seq).padStart(4, "0")}.md`, priorText);
       counts.versions += 1;
     }
@@ -363,14 +378,16 @@ function traitsSection(store: Store, id: string): string {
   return `\n\n## Traits\n\n${lines.join("\n")}\n`;
 }
 
-function pathFor(store: Store, row: MemoryRow, doc: ProseDoc): string {
+function pathFor(store: Store, row: MemoryRow, doc: ProseDoc): string | null {
+  // Null when the id (or a memory's kind) isn't one plain path segment.
+  if (!isPathSegment(row.id)) return null;
   if (row.type === "episode") return journalRelativePath(doc);
   if (row.type === "schema") {
     // THE SELF PAGE IS ITS OWN FILE, at the top, because it is the one document
     // in the store the owner is most likely to want on its own.
     return isSelfPageRow(store, row.id) ? "self-page.md" : `schemas/${row.id}.md`;
   }
-  return `memories/${row.kind}/${row.id}.md`;
+  return isPathSegment(row.kind) ? `memories/${row.kind}/${row.id}.md` : null;
 }
 
 /**
@@ -717,6 +734,13 @@ export function exportStore(store: Store, opts: ExportOptions): ExportReport {
     // irreplaceable" and report nothing (MINOR-3). Nothing is written until
     // every path has been checked, so a refused export leaves the directory
     // exactly as it found it.
+    // EVERY PATH INSIDE THE TARGET, checked before anything is written (#939
+    // review, H1): the paths are built from rows, and the rows may have come
+    // from a file someone else made. One outside refuses the whole export.
+    const outside = [...bundle.keys()].filter((path) => join(target, path) === target || !isWithin(target, join(target, path)));
+    if (outside.length > 0) {
+      return refused(`refusing to write ${String(outside.length)} file${outside.length === 1 ? "" : "s"} whose name would land outside ${target}. Nothing was written.`);
+    }
     const collisions = [...bundle.keys()].filter((path) => existsSync(join(target, path))).sort();
     if (collisions.length > 0 && opts.overwrite !== true) {
       return refused(
@@ -727,6 +751,7 @@ export function exportStore(store: Store, opts: ExportOptions): ExportReport {
     }
     for (const [path, buf] of bundle) {
       const out = join(target, path);
+      if (!isWithin(target, out)) throw new Error("export: a path outside the target");
       mkdirSync(join(out, ".."), { recursive: true });
       writeFileSync(out, buf);
     }
