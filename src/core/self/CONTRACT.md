@@ -930,7 +930,7 @@ hears the craft rule again, word for word, when its first send is refused past t
 **The story reserve (A, 2026-12-04; an experiment, the host's `"lookBack": true`, default
 off).** **[M]** Off, nothing of it is said or held: the writer is told and held to
 `PAGE_ROOM_BYTES` as before, and no meta key or `self.page.reserve` row is written — except
-that an owner's or a session's Core edit still moves a base left from a time it was on (below). **[M]** On, day's end
+that an owner's Core edit still moves a base left from a time it was on (below). **[M]** On, day's end
 (`by: writer`, not a run end's kept page) is told and held to `PAGE_ROOM_BYTES −
 STORY_RESERVE.BYTES + clamp(core − base, 0, BYTES)`, where `core` is the bytes of "## Core"
 on the page as it stands and `base` is Core's bytes when the base was taken
@@ -938,11 +938,12 @@ on the page as it stands and `base` is Core's bytes when the base was taken
 off or on a page with no Core (review of #946). **[M]** A fresh base is taken when there is
 none or the reserve has not been read while on for more than `STORY_RESERVE_STALE_DAYS` (7:
 the key off, so Core changed unwatched); the base comes down to Core when Core stands below
-it (its regrowth counts again); and an owner's or a session's write that changes Core moves
-the base to Core less what the stories still standing took (the growth before the edit, in
+it (its regrowth counts again); and an owner's write that changes Core moves the base to Core less what the stories still standing took (the growth before the edit, in
 proportion to the bytes of entered lines that remain) and adds its new lines to the base's:
 a line they add spends nothing, a story they delete gives its room back, and day's end is not
-squeezed again for a story already in.
+squeezed again for a story already in. A session's Core lines are not moved for: they count
+as spent, as the reflection's do (moving there ratchets, and a night child's self_page is a
+session too).
 **[M]** The night a fresh base is taken, day's end is told, in its block and again at a
 past-room refusal (`beforeYouCut`), to cut first from Lately and work-only practices (set down
 as skills) and to keep the owner's corrections and the lines about the owner, honesty or the

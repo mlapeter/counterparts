@@ -3497,12 +3497,16 @@ refused, so ~350 B are held for a story inside the room.
   uncounted while the reflection was told 350 B were held; the key off and on weeks later reused the old base.
   Now: nothing held with the split off or no Core; the base comes down to Core when Core is below it; a fresh
   base after 7 days without a read while on (`STORY_RESERVE_LAST_ON_KEY`, stamped on each read); and an owner's
-  or a session's Core edit MOVES the base by its bytes, adding its new lines to the base's. Clearing it there
+  Core edit MOVES the base, adding its new lines to the base's. A session's does not (third review): moving
+  for sessions raised the base with every session line, so the whole reserve was held again each night and
+  day's end's lane shrank night after night (a probe: 3,979 → 3,467 B over 4 nights as sessions grew Core
+  289 → 949 B), and a night child calling self_page directly is labelled a session too. Session lines count
+  as spent, as the reflection's do. Clearing it there
   (the first fix) would have reset the reserve to 350 with the story still in Core, squeezing day's end a
   second time for it: the churn again. Rows come only for kept writes (a refused send records none).
 - **The move keeps what the standing stories took, by bytes.** A plain shift by the edit's bytes (the second
   fix) left a story the owner deleted still counted as spent. Now the growth before the edit is kept in
-  proportion to the bytes of the entered lines that remain. Two edges: a story the owner or a session rewords
+  proportion to the bytes of the entered lines that remain. Two edges: a story the owner rewords
   leaves `entered` (its new key joins the base lines), though its bytes stay counted; and a row with
   `kept: "run-end"` is computed after the reflection ran, so its room and held are not what day's end was held to.
 - **A fresh base after a long gap holds the whole reserve again.** The key off for a week, or no nights: Core

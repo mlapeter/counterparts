@@ -1202,9 +1202,11 @@ export class Self {
   }
 
   /**
-   * THE BASE MOVED WITH AN OWNER'S OR A SESSION'S CORE EDIT (review of #946):
-   * what they add or take out of Core is theirs, not a story the reserve paid
-   * for, so the base moves by the edit's bytes and its new lines join the
+   * THE BASE MOVED WITH THE OWNER'S CORE EDIT (review of #946): what the owner
+   * adds or takes out of Core is theirs, not a story the reserve paid for. Not a
+   * session's: each session line would raise the base, hold the whole reserve
+   * again, and squeeze day's end night after night (the ratchet), and a night
+   * child calling self_page directly is labelled a session too. So so the base moves by the edit's bytes and its new lines join the
    * base's — the reserve is neither spent nor refunded by it, and day's end is
    * not squeezed again for stories already in. Runs whether the key is on or
    * off, but only on a base that exists, so a store that never had the reserve
@@ -2740,8 +2742,10 @@ export class Self {
         /* a measure that cannot be recorded changes nothing */
       }
     }
-    // The owner's or a session's change to Core moves the reserve's base with it.
-    if (opts.by === "owner" || opts.by === "session") this.moveStoryBase(before?.body ?? null, stored);
+    // The owner's change to Core moves the reserve's base with it. A session's
+    // does not: its additions count as spent, as the reflection's do (a night
+    // child calling self_page is a session too, so moving there would ratchet).
+    if (opts.by === "owner") this.moveStoryBase(before?.body ?? null, stored);
     // WHAT THIS WRITE SET DOWN (PG1, 2026-11-09, `set-down.ts`): a nightly
     // door's write only, against the page it replaced (as stored, after the
     // gate, so a redaction is not a drop). A record that fails never costs

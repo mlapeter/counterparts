@@ -513,8 +513,79 @@ describe("the reserve's base, taken again when it would be stale (review of #946
     }
   });
 
-  for (const by of ["session", "owner"] as const) {
-    test(`Core changed by ${by === "session" ? "a session (self_page)" : "the owner"}: the base moves with the edit, so their line neither spends the reserve nor squeezes day's end again for the story already in`, async () => {
+  test("sessions growing Core night after night: their lines count as spent, so day's end's lane stops shrinking once the reserve is spent (no ratchet)", async () => {
+    const t = Date.now();
+    {
+      const c = open(true, () => t);
+      try {
+        c.store.setMeta(PAGE_FORM_KEY, "own");
+        c.revisePage(pageOf(CORE), { reason: "a first page", by: "owner" });
+      } finally {
+        c.close();
+      }
+    }
+    let core = CORE;
+    const lanes: number[] = [];
+    for (let night = 0; night < 5; night += 1) {
+      const at = t + night * DAY_MS;
+      // Day's end fills what it is held to.
+      let room = 0;
+      {
+        const c = open(true, () => at);
+        try {
+          room = c.self.storyReserve()?.room ?? 0;
+        } finally {
+          c.close();
+        }
+      }
+      expect((await writerDoor(at, () => pageOf(core, room - 5)))["stored"]).toBe(true);
+      {
+        const c = open(true, () => at);
+        try {
+          lanes.push(lane(c.self.page()?.body ?? ""));
+          // A session adds a line to Core through self_page, into what is free under the room.
+          const free = ROOM - bytes(c.self.page()?.body ?? "");
+          const add = filler(`Session ${String(night)}`, Math.max(0, Math.min(160, free - 4)));
+          if (add.length > 20) {
+            const grown = `${core}\n\n${add}`;
+            const page = (c.self.page()?.body ?? "").replace(core, grown);
+            const s = new McpServer({ counterpart: c, session: `s-${String(night)}`, scope: "/shop", registryDir: dir, env: {} });
+            const r = await s.call("self_page", { body: page, reason: "a line of mine", session: `s-${String(night)}`, ifVersion: c.self.page()?.version });
+            expect(sc(r)["stored"]).toBe(true);
+            core = grown;
+          }
+        } finally {
+          c.close();
+        }
+      }
+    }
+    // Core grew past the reserve's worth, and none is held now.
+    expect(coreBytes(core) - coreBytes(CORE)).toBeGreaterThan(R);
+    const c = open(true, () => t + 5 * DAY_MS);
+    try {
+      expect(c.self.storyReserve()?.held).toBe(0);
+    } finally {
+      c.close();
+    }
+    // Once spent, day's end is held to the whole room again: the lane gives up only what Core itself
+    // took of the page, never the reserve on top (with the base moving for sessions, it was held 350 every night).
+    const c2 = open(true, () => t + 5 * DAY_MS);
+    try {
+      const rows = (eventsNamed(c2, STORY_RESERVE_EVENT) as { payload: string }[]).map((e) => JSON.parse(e.payload) as Record<string, unknown>);
+      expect(rows).toHaveLength(5);
+      expect(rows[0]).toMatchObject({ held: R });
+      expect(rows[rows.length - 1]).toMatchObject({ held: 0, room: ROOM });
+      const held = rows.map((r) => r["held"] as number);
+      for (let i = 1; i < held.length; i += 1) expect(held[i]).toBeLessThanOrEqual(held[i - 1] as number);
+    } finally {
+      c2.close();
+    }
+    const last = lanes[lanes.length - 1] as number;
+    expect(last).toBeGreaterThanOrEqual(ROOM - coreBytes(core) - 60);
+  });
+
+  for (const by of ["owner"] as const) {
+    test(`Core changed by the owner (${by}): the base moves with the edit, so their line neither spends the reserve nor squeezes day's end again for the story already in`, async () => {
       const t = Date.now();
       {
         const c = open(true, () => t);
@@ -545,13 +616,7 @@ describe("the reserve's base, taken again when it would be stale (review of #946
       try {
         const page = (c.self.page()?.body ?? "").replace(withStory, theirs);
         expect(page).toContain(theirs);
-        if (by === "session") {
-          const s = new McpServer({ counterpart: c, session: "s-day", scope: "/shop", registryDir: dir, env: {} });
-          const r = await s.call("self_page", { body: page, reason: "a line of mine", session: "s-day", ifVersion: c.self.page()?.version });
-          expect(sc(r)["stored"]).toBe(true);
-        } else {
-          expect(c.revisePage(page, { reason: "the owner's line", by: "owner" }).written).toBe(true);
-        }
+        expect(c.revisePage(page, { reason: "the owner's line", by }).written).toBe(true);
         // The base moved by their bytes: what is held, and what entered, are as before their line.
         expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(CORE) + (coreBytes(theirs) - coreBytes(withStory)), held: R - growth, entered: [story], first: false });
       } finally {
