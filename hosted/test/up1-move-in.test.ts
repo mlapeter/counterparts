@@ -32,6 +32,7 @@ import { openServer } from "../../src/adapters/mcp/index.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import type { SpawnPlan } from "../../src/adapters/spawn.js";
 import { openDb } from "../../src/core/store/db.js";
+import { Self } from "../../src/core/self/index.js";
 import { SCHEMA_VERSION, Store } from "../../src/core/store/index.js";
 import { SERVING_MARK } from "../src/keyops.js";
 import { STORE_QUOTA_BYTES } from "../src/limits.js";
@@ -516,6 +517,82 @@ function schemaOf(path: string): string[] {
   }
 }
 
+describe("UP1 review (#939): the rebuild is faithful", () => {
+  test("a richer store (a chapter, a revision, feelings, folders) is copied row for row; meta too, but the stamp and the night setting", async () => {
+    const dir = join(tmp.root, "rich", "store");
+    const server = openServer({ dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "rich", "scopes.json"), lifecycle: { spawner: (_p: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null });
+    let heron = "";
+    try {
+      const a = await server.call("remember", { session: "s1", title: "Heron by the mill pond", text: "The heron nests by the mill pond every April.", feelings: ["owner: delighted — the heron came back"] });
+      heron = String((a.structuredContent as Record<string, unknown>)["id"]);
+    } finally {
+      server.counterpart.close();
+    }
+    // A chapter (the journal's episode row) through the self's own door, and a revision (the old words kept as a version).
+    const writer = Store.open({ dir });
+    try {
+      const self = new Self({ store: writer, gate: () => ({ ok: true }) });
+      self.openChapter("s1", { turns: 9, bytes: 6_000 });
+      assert.ok(self.appendChapter("s1", "We walked to the mill pond and counted herons; two this year.").episodeId);
+      writer.revise(heron, { body: "The heron nests by the mill pond every April, and this year two came.", reason: "test" });
+    } finally {
+      writer.close();
+    }
+    const db0 = openDb(join(dir, "counterparts.sqlite"));
+    try {
+      db0.run("INSERT INTO folder_projects (folder, project_id, via, created_at) VALUES (?, ?, ?, ?)", "/work/kiln", "proj-kiln", "test", Date.now());
+      db0.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('dream.setting', 'auto')");
+      for (const [t, min] of [["versions", 1], ["feelings", 1], ["memories", 2]] as const) {
+        assert.ok((db0.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${t}`)?.n ?? 0) >= min, `the fixture has ${t}`);
+      }
+      assert.ok((db0.get<{ n: number }>("SELECT COUNT(*) AS n FROM memories WHERE type = 'episode'")?.n ?? 0) >= 1, "the fixture has an episode");
+    } finally {
+      db0.close();
+    }
+    const local = Store.open({ dir, observer: true });
+    let file: string;
+    try {
+      file = (await moveUpExport(local, { file: join(tmp.root, "rich", "up", "mine"), version: "0.0.1" })).file;
+    } finally {
+      local.close();
+    }
+    const scratch = join(tmp.root, "stage-rich");
+    mkdirSync(scratch, { recursive: true });
+    writeFileSync(join(scratch, "upload"), readFileSync(file));
+    const plain = join(tmp.root, "rich-upload.sqlite");
+    writeFileSync(plain, gunzipSync(readFileSync(file)));
+    const a = await stageFile(scratch, join(scratch, "upload"), STORE_QUOTA_BYTES, { embed: false });
+    assert.equal(a.ok, true, JSON.stringify(a));
+
+    const db = openDb(join(scratch, "stage", "counterparts.sqlite"));
+    try {
+      db.exec(`ATTACH '${plain.replace(/'/g, "''")}' AS up`);
+      const tables = db.all<{ name: string }>("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('meta', 'gate_session')").map((r) => r.name);
+      for (const t of tables) {
+        const cols = db.all<{ name: string }>(`PRAGMA main.table_info("${t}")`).map((c) => `"${c.name}"`).join(", ");
+        for (const [x, y] of [["up", "main"], ["main", "up"]] as const) {
+          // The event ring also holds what this server's own open of the staged store logged, after the file's.
+          const after = t === "events" && x === "main" ? ` WHERE seq <= (SELECT COALESCE(MAX(seq), 0) FROM up."events")` : "";
+          const n = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM (SELECT ${cols} FROM ${x}."${t}"${after} EXCEPT SELECT ${cols} FROM ${y}."${t}")`)?.n;
+          assert.equal(n, 0, `${t}: rows in ${x} not in ${y}`);
+        }
+      }
+      const theirs = new Map(db.all<{ key: string; value: string }>("SELECT key, value FROM up.meta").map((r) => [r.key, r.value]));
+      const ours = new Map(db.all<{ key: string; value: string }>("SELECT key, value FROM main.meta").map((r) => [r.key, r.value]));
+      for (const [k, v] of theirs) {
+        if (k === "schemaVersion") assert.equal(ours.get(k), v);
+        else if (k.startsWith("dream.setting")) assert.equal(ours.has(k), false, `${k} stays hosted's`);
+        else assert.equal(ours.get(k), v, `meta ${k}`);
+      }
+      // Anything the staged store has that the file didn't is what this server's open wrote, never a fresh store's leftovers.
+      const extra = [...ours.keys()].filter((k) => !theirs.has(k));
+      assert.deepEqual(extra.filter((k) => !k.startsWith("build.")), [], `meta only here: ${extra.join(", ")}`);
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe("UP1 review (#939): a hostile file", () => {
   test("H2: its schema never reaches the store; a foreign index, a same-named expression index, a same-named trigger with another body, a CHECK, an unknown table, a view and sqlite_stat1 are all left behind", async () => {
     const { file, heron } = await movedUpFile();
@@ -638,21 +715,31 @@ describe("UP1 review (#939): a hostile file", () => {
     }
   });
 
-  test("L1: a starter whose words were changed, or that has a version of its own, counts as lived", async () => {
+  test("L1: a starter whose words were changed, or that has a version of its own, counts as lived; one in an older starter wording doesn't", async () => {
     const { file } = await movedUpFile();
     const r = await app();
     const changed = await person(r, "changed@example.com");
     const versioned = await person(r, "versioned@example.com");
-    for (const p of [changed, versioned]) {
+    const older = await person(r, "older@example.com");
+    for (const p of [changed, versioned, older]) {
       await recallText(r, p.access, "anything");
       await r.app.tenants.close(p.storeId);
     }
     let db = openDb(dbOf(r, changed.storeId));
     try {
-      db.run("UPDATE memories SET body = 'Told, not lived: words the person changed.' WHERE id = (SELECT id FROM memories WHERE source = 'told' LIMIT 1)");
+      db.run("UPDATE memories SET body = 'Words the person wrote over a starter.' WHERE id = (SELECT id FROM memories WHERE source = 'told' LIMIT 1)");
     } finally {
       db.close();
     }
+    // A wording planted between releases and never frozen in told.ts (HN1's, 11-04): still a starter as planted.
+    db = openDb(dbOf(r, older.storeId));
+    try {
+      db.run("UPDATE memories SET body = 'Told, not lived: an older starter wording.' WHERE id = (SELECT id FROM memories WHERE source = 'told' LIMIT 1)");
+    } finally {
+      db.close();
+    }
+    const res = await upload(r, older.browser, await tokenOf(older), readFileSync(file));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     db = openDb(dbOf(r, versioned.storeId));
     try {
       db.run(

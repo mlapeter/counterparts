@@ -1301,6 +1301,12 @@ before EM1 deploys.
   one loop, so staging builds the word index and vectors in the child, in the staged store's `cache/`, and the
   swap moves that folder into place. The restored marker is written first and removed only once the cache has
   followed. The first open then rebuilds nothing.
+- **The shipped path at that size, measured the same day.** The same 101.6 MB store (10.6 MB gzipped) went through
+  `moveUpExport` and then the child, with the static embedder: **41.6 s** end to end. The 768 MB heap limit wasn't
+  reached. Scratch peaked at **410 MB**: the inflated file, the staged store, the copy's WAL and the cache. So the
+  free-space check asks for five times the cap per body arriving, and the child's timeout is 5 minutes. Opening the
+  staged store as a tenant does, with the same embedder, took **5 ms**. The embedder verdict was `match`, and all
+  25,001 vectors were kept, none rebuilt.
 - **Why a child and not a worker thread.** `hard_heap_limit` is process-wide, and staging also wants its own
   timeout and an environment without the server's keys. The child is spawned the way the tenants' workers are
   (`scriptArgs`). An image-layout copy (package.json, src, docs/manual.md, hosted/src) ran it under Node 24 with

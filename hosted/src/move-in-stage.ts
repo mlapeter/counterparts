@@ -51,7 +51,7 @@ import { MOVE_UP_VERSION_KEY } from "../../src/adapters/cli/move-up.js";
 import { AUTO_RESET_KEY, AUTO_RESET_NOTICE_KEY, DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
 import { BIRTH_ROUTES, DATABASE_FILE, PROSE_TYPES, SCHEMA_VERSION, SUBJECT_KINDS, Store } from "../../src/core/store/index.js";
 import { openDb, runtimeIsBun } from "../../src/core/store/db.js";
-import { HOSTED_NIGHTS_V2_AUTO_WORDS, TOLD_REVISE_REASON, toldSet, toldV1Words } from "../../src/core/told.js";
+import { HOSTED_NIGHTS_V2_AUTO_WORDS, TOLD_BODY_PREFIX, TOLD_REVISE_REASON, toldSet, toldV1Words } from "../../src/core/told.js";
 import { MEMORY_SOURCES } from "../../src/core/types.js";
 import type { Band, Kind } from "../../src/core/types.js";
 
@@ -107,8 +107,13 @@ function plantedBodies(): Set<string> {
 /**
  * MEMORIES THAT AREN'T STARTERS AS PLANTED, in a database (the one place both
  * emptiness checks ask): every row that isn't `told`, and a `told` row whose
- * words were changed (a body no set planted, or a version other than the v1 to
- * v2 revision). Opened normally, so a WAL it has is read too.
+ * words were changed. The engine changes words only through a version, so a
+ * version other than the v1-to-v2 revision is a change. So is a body that no
+ * set planted AND that has lost the starters' "Told, not lived: " opening: the
+ * opening is the test rather than the exact words, because wordings planted
+ * between releases (HN1's, 11-04) were never frozen here, and an empty account
+ * still holding one must not read as full. Opened normally, so a WAL it has is
+ * read too.
  */
 export function livedMemories(dbPath: string): number {
   const db = openDb(dbPath);
@@ -119,7 +124,7 @@ export function livedMemories(dbPath: string): number {
       "SELECT m.body AS body, (SELECT COUNT(*) FROM versions v WHERE v.memory_id = m.id AND v.reason IS NOT ?) AS changes FROM memories m WHERE m.source = 'told'",
       TOLD_REVISE_REASON,
     );
-    for (const r of told) if (r.changes > 0 || !planted.has(r.body)) n += 1;
+    for (const r of told) if (r.changes > 0 || (!planted.has(r.body) && !r.body.startsWith(TOLD_BODY_PREFIX))) n += 1;
     return n;
   } finally {
     db.close();
@@ -363,8 +368,12 @@ async function stage(scratch: string, upload: string, cap: number, opts: StageOp
     // THE COPY: rows only, into this server's tables, in one transaction.
     raw.exec("BEGIN");
     try {
-      const order = ["memories", ...[...upTables].filter((t) => t !== "memories" && t !== "meta").sort()];
+      // `memories` LAST: our feelings triggers touch `memories` on insert, and with it still empty they touch
+      // nothing, so every row lands exactly as the file had it (foreign keys are off for the copy).
+      const order = [...[...upTables].filter((t) => t !== "memories" && t !== "meta").sort(), "memories"];
       for (const t of [...known].filter((t) => t !== "meta")) raw.exec(`DELETE FROM main.${q(t)}`);
+      // The fresh store's own meta goes too (a `build.<version>.since` of this server's would outlive the file's).
+      raw.exec("DELETE FROM main.meta WHERE key IS NOT 'schemaVersion'");
       for (const t of order) {
         if (NOT_COPIED.has(t)) continue;
         const cols = copyCols.get(t) ?? [];
@@ -378,13 +387,6 @@ async function stage(scratch: string, upload: string, cap: number, opts: StageOp
         st.run(...META_KEPT_HERE);
       } finally {
         st.finalize?.();
-      }
-      // The keys hosted owns are this server's default: absent.
-      const drop = raw.prepare(`DELETE FROM main.meta WHERE key IN (${kept}) AND key IS NOT 'schemaVersion'`);
-      try {
-        drop.run(...META_KEPT_HERE);
-      } finally {
-        drop.finalize?.();
       }
       raw.exec("COMMIT");
     } catch {

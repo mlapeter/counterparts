@@ -1033,7 +1033,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       CSP, for the script that sends it.
     - **Caps**, each the store's own limit (`quota_bytes`, else the server's): the declared length (refused
       before a byte is read, connection closed), the bytes received, and what a gzip inflates to; and room on
-      the volume for three times it per body arriving (a failure to tell reads as none). At most two bodies
+      the volume for five times it per body arriving (a failure to tell reads as none). At most two bodies
       arriving at once; one staging at a time, taken after the body has arrived.
     - **The file is never adopted** (the #939 review, H2 and M1; `move-in-stage.ts`), in a child process with
       an allow-listed environment, a SQLite heap limit and a timeout: a fresh store is made from the server's

@@ -140,8 +140,8 @@ export interface Staged {
 
 /** The staging child's script. */
 export const STAGE_SCRIPT = fileURLToPath(new URL("./move-in-stage-bin.ts", import.meta.url));
-/** How long staging may take before the child is stopped: a 100 MB store's index build alone took 21 s here (NOTES). */
-export const STAGE_TIMEOUT_MS = 10 * 60_000;
+/** How long staging may take before the child is stopped: a 100 MB store took 42 s here, end to end with vectors (NOTES); room for a slower machine. */
+export const STAGE_TIMEOUT_MS = 5 * 60_000;
 const STAGE_REFUSALS: readonly StageRefusal[] = ["tooBig", "encrypted", "notMemory", "damaged", "newer", "older", "failed"];
 
 /** The child's environment: the basics, where the static table lives, and nothing of the server's (its keys). */
@@ -337,8 +337,8 @@ export class MoveIn {
     const cap = this.quotaOf(ready.storeId);
     if (declared === null) return refuse(411, MOVE_IN_WORDS.noLength);
     if (declared > cap) return this.refused(personId, ready.storeId, refuse(413, MOVE_IN_WORDS.tooBig(cap)), "too-big");
-    // The upload, its inflated copy and the staged store: room for three, for each body arriving.
-    if (this.freeBytes() < 3 * cap * (this.receiving + 1)) return refuse(507, MOVE_IN_WORDS.noRoom);
+    // Staging a 100 MB store peaked at 410 MB of scratch (NOTES: the inflated file, the staged store, its copy's WAL, its cache): room for five times the cap, per body arriving.
+    if (this.freeBytes() < 5 * cap * (this.receiving + 1)) return refuse(507, MOVE_IN_WORDS.noRoom);
     if (this.holdsMemories(ready.storeId)) return this.refused(personId, ready.storeId, refuse(409, MOVE_IN_WORDS.notEmpty), "not-empty");
     return null;
   }
