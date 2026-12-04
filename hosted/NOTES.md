@@ -1319,11 +1319,23 @@ before EM1 deploys.
   error. A body that stalls with its socket open is still bounded by the server's `requestTimeout` (300 s) on
   Node, which production runs; only the key's own person is held up meanwhile.
 - **The open lead (review low b)**: it said nothing about `wake`, which left the connector's own "call wake first"
-  to decide. It now says what `wake` is for here (a morning share or a write-up note) and to call it once in the
-  conversation, not again. Not measured live; a second session from one chat would show as two `mcp.wake` events a
-  few seconds apart for one person.
+  to decide. It now says what `wake` is for here (a morning share or a write-up note), to call it once, and when:
+  at the start of the next reply, never before the first is done, keeping the hook's session for the other tools.
+  The security review of #938 found the first wording let the call come during turn 1, before the ack: a second
+  session, the night line and today's reminders told again, and "use the session below" contradicted. The `wake`
+  tool can't take an existing session (each call starts one, `CLAUDE_AI_WAKE`'s privileges), so the timing is the
+  fix: after the Stop hook's ack those are marked, and the later `wake` carries only what is still due (the share,
+  the pointer, what the schedule lets through). Its own session id goes unused. Not measured live; a second
+  session from one chat shows as two `mcp.wake` events for one person, a turn apart.
 - **`test -O` (review low c)**: the brief called it a curl option; it is the ownership test on the state directory.
   A `test` without `-O` exits 2, and the old `||` chain read that as "owned", so the check failed open. Now the
   numeric owner from `ls -ldn` (POSIX) must be `id -u` in every shell, and `-O` answering 1 also refuses.
 - **The orphan key's revoke (review low d)**: a revoke that throws after a failed zip is told to `onError` by
   itself; the zip's error is the one rethrown, so the log names what actually failed.
+- **The security review of #938, F1 (medium):** `wake.sh` never read curl's exit status. A timeout mid-body exits 28
+  and still prints the 200 it got, and the half body passed the prefix check: broken JSON printed, `woke` written,
+  the ack saved, and Stop then committed marks for text the model never saw. Now a failed curl is code `000`, and
+  the body must also end as hook output does (`}}`) and match its Content-Length. A stand-in that sends the
+  headers and part of the body, then stalls (and one that closes early), sees the fallback line, no `woke`, no
+  ack. Also from it: `-q` first on both curl calls (no `~/.curlrc`), an unreadable size counts as over the cap,
+  and a lane heading inside the page's span is the lane in a fit.

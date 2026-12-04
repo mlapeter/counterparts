@@ -954,9 +954,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `sh` + `curl` hook prints it as it is) and the wake's id in `Counterparts-Wake-Id`. The wake opens with one
       line (`HOOK_WAKE_LEAD`) saying it is this conversation's wake and not to call the `wake` tool, which would
       start a second session and could tell the night twice; when a morning share or the write-up pointer may
-      be waiting (`hookWake`'s `later`, reads that write nothing), the line says instead to call `wake` once
-      in the conversation for those, and not again (`HOOK_WAKE_LEAD_OPEN`), since only the connector's `wake`
-      carries them (ROADMAP 12-03; PLG1-F). `SessionStart` is accepted but no plugin of ours sends it: on
+      be waiting (`hookWake`'s `later`, reads that write nothing), the line says instead to call `wake` once,
+      at the start of the next reply and never before the first is done, keeping this session for the other
+      tools (`HOOK_WAKE_LEAD_OPEN`), since only the connector's `wake` carries them (ROADMAP 12-03; PLG1-F).
+      `wake` can't join this session (each call starts one), so it waits for the Stop hook's ack, after which
+      the night line and today's reminders are marked and not told again. `SessionStart` is accepted but no plugin of ours sends it: on
       claude.ai web it runs at the first prompt and its context lands a turn late (the spike, 12-03).
       `POST /hooks/wake/ack` `{"v":1,"wake":"<id>"}` answers `{"v":1,"committed":true|false}`. Once its id is
       taken an ack can't be retried, so its failures say the wake shows again next time, never to try again.
@@ -971,7 +973,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       relevant, the recent days, Last here), the last block first; (2) the page past its first 2,000 bytes, a
       line at a time from its end (the page's end line with it, so its top line says it was cut and where to
       read it whole); (3) "Still open", whole; (4) the page's head, from its end; (5) "Coming up", whole. A
-      lane is known by its heading wherever it sits. What went is named in one closing line. **What is left out
+      lane is known by its heading at a block's start wherever it sits, inside the page's span too. What went is named in one closing line. **What is left out
       is never marked at the ack**: "Still open" dropped holds no raises; never-trimmed lines alone over the
       cap are cut on a line from the end, and then nothing is held at all.
     - **The gate:** a query string refused on either path (400 `query`; nothing rides in a URL); POST only
@@ -1018,7 +1020,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **First prompt**: `POST /hooks/wake` (2.5 s for the door, 4 s for curl, inside the hook's 10) and the
       answer printed as is, only when it is the door's: status 200, `Counterparts-Hooks-Version: 1`, and the
       body opening as hook output (a captive portal's 200 is not a wake), and at most 9,500 bytes (its own guard
-      beside the door's cap: over it, nothing of it is printed or acknowledged, and the fallback line is given).
+      beside the door's cap: over it, or a size it can't read, nothing of it is printed or acknowledged, and
+      the fallback line is given). And whole: curl must have succeeded (a timeout mid-body exits 28 with the
+      200 it got), the body must end as hook output does (`}}`) and match its Content-Length. A body cut short
+      is never printed, so no `woke` and no ack for text the model didn't see (the security review of #938).
+      curl runs with `-q` first, so no `~/.curlrc` adds to a request.
       **Stop** after the first reply, or the next prompt if Stop didn't, acknowledges it with the wake's id.
       Later prompts add nothing. **Never at SessionStart** (no such hook): on claude.ai web it runs at the
       first prompt and its context lands a turn late.

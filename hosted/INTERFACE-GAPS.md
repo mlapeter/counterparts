@@ -313,8 +313,9 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   (ROADMAP 12-03). So when either may be waiting (`hookWake`'s `later`: `wakeSharePending`,
   `Lifecycle#writeUpPointerMayBeDue`, reads that write nothing and err toward yes), the hook's lead line leaves
   out "don't call the wake tool" (`HOOK_WAKE_LEAD_OPEN`): telling the model to skip `wake` then would strand
-  them. Since PLG1-F it says to call `wake` once for them, and not again. The cost: that call starts a second
-  session, and before the hook's ack its wake can show the night line again. Not measured live yet. If the hook wake becomes the only wake a chat gets, split each into a read and a
+  them. Since PLG1-F it says to call `wake` once for them, at the start of the next reply (after the Stop
+  hook's ack), keeping the hook's session. The cost: that call still mints a second session nobody uses, since
+  `wake` can't join one. Not measured live yet. If the hook wake becomes the only wake a chat gets, split each into a read and a
   claim and hold the claim for the ack.
 - **No priority in the store's queue** for the hook over a tool call (design §2.5): the deadline drop is the
   answer for now; measure head-of-line waits once the spike gives a real round trip.

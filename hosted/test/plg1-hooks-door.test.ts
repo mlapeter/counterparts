@@ -281,7 +281,8 @@ describe("PLG1: the hooks door", () => {
     const { text } = await contextOf(res);
     assert.ok(text.startsWith(HOOK_WAKE_LEAD_OPEN), text.slice(0, 200));
     assert.ok(!text.includes("Don't call the Counterparts wake tool"));
-    assert.match(text, /call it once in this conversation for that, and not again/, "the second wake is deliberate, and once");
+    assert.match(text, /don.t call it before you have answered this first message; at the start of your next reply, call it once/, "the second wake: once, after the ack");
+    assert.match(text, /keep passing the session below/);
     assert.ok(!text.includes("ZQSHARE"), "the share is the connector wake's");
     await post(r, HOOKS_ACK_PATH, { v: HOOKS_VERSION, wake: res.headers.get(WAKE_ID_HEADER) }, bearer(p.key));
     const woke = await rpc(`${r.origin}/mcp`, "tools/call", { name: "wake", arguments: {} }, bearer(p.access));

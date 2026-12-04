@@ -18,6 +18,7 @@ import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer, ToolResult } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { raiseRecord } from "../src/core/owner-waits.js";
 import { FRAMING } from "../src/core/self/briefing.js";
 
 let root: string;
@@ -174,6 +175,29 @@ describe("PLG1-F: the hook's wake, fitted to its cap", () => {
     expect(droppedOnce).toBe(true);
   });
 
+  test("a Still open lane inside the page's span is the lane, not page lines: dropped, its raises aren't marked", () => {
+    const wake = [
+      FRAMING.context,
+      "",
+      FRAMING.identity,
+      ...Array.from({ length: 20 }, (_, i) => `PAGE-${String(i)} a line of the page, in some words.`),
+      "",
+      items(FRAMING.threads, 6, "OPEN"),
+      "",
+      ...Array.from({ length: 20 }, (_, i) => `LATER-${String(i)} a line of the page, in some words.`),
+      END_OF_PAGE,
+    ].join("\n");
+    const p = parts({ wake });
+    let droppedOnce = false;
+    for (let max = hookBytes(claudeAiWakeText(p)) - 1; max > 300; max -= 20) {
+      const fit = fitClaudeAiWake(p, max);
+      if (fit.cut) continue;
+      expect(fit.threadsShown).toBe(fit.text.includes("OPEN-0"));
+      if (!fit.threadsShown) droppedOnce = true;
+    }
+    expect(droppedOnce).toBe(true);
+  });
+
   test("cutToFit: whole lines from the end; one line too long, cut within; never over", () => {
     expect(cutToFit("one\ntwo\nthree", 8)).toBe("one\ntwo");
     const long = "—".repeat(100);
@@ -197,7 +221,7 @@ function chatServer(): McpServer {
 const PAGE = Array.from({ length: 12 }, (_, s) => [`## Part ${String(s)}`, ...Array.from({ length: 6 }, (_, l) => `PAGELINE-${String(s)}-${String(l)} I keep the garden's notes with Wren, and the cold frame's lid, and the trellis.`)].join("\n")).join("\n\n");
 
 /** A store whose wake is published at 9,000 bytes: a long page, many memories, some of them open. */
-async function fullStore(): Promise<void> {
+async function fullStore(): Promise<Map<string, string>> {
   const w = chatServer();
   await w.call("self_page", { body: PAGE });
   open.splice(open.indexOf(w.counterpart), 1);
@@ -208,20 +232,26 @@ async function fullStore(): Promise<void> {
     for (let i = 0; i < 40; i += 1) {
       c.store.put({ type: "memory", kind: "fact", title: `Garden note ${String(i)}`, body: `The garden note number ${String(i)}: the cold frame, the trellis, the rain barrel and the shed.`, salience: sal });
     }
+    const open = new Map<string, string>();
     for (let i = 0; i < 8; i += 1) {
-      c.store.put({ type: "memory", kind: "fact", title: `Open question ${String(i)} about the greenhouse?`, body: `OPENQ-${String(i)}: does the greenhouse vent need a new hinge?`, meta: { unresolved: true }, salience: sal });
+      open.set(`OPENQ-${String(i)}:`, c.store.put({ type: "memory", kind: "fact", title: `Open question ${String(i)} about the greenhouse?`, body: `OPENQ-${String(i)}: does the greenhouse vent need a new hinge?`, meta: { unresolved: true }, salience: sal }));
     }
     c.rebrief({ budgetBytes: 9_000 });
+    return open;
   } finally {
     c.close();
   }
 }
 
+/** The open memories a commit raised (the raise record's ids), and the ones a text lists, by their marker. */
+const raised = (s: McpServer): string[] => Object.keys(raiseRecord(s.counterpart.store)).sort();
+const listed = (text: string, open: Map<string, string>): string[] => [...open].filter(([mark]) => text.includes(mark)).map(([, id]) => id).sort();
+
 const lastWake = (s: McpServer): Record<string, unknown> => s.events("mcp.wake").at(-1)?.data ?? {};
 
 describe("PLG1-F: hookWake's fitBytes, on a full-size wake", () => {
   test("fitted under the cap with Still open kept: its raises still held for the ack", async () => {
-    await fullStore();
+    const open = await fullStore();
     const s = chatServer();
     const whole = textOf(s.hookWake().result);
     const held = lastWake(s)["deferred"] as number;
@@ -242,6 +272,9 @@ describe("PLG1-F: hookWake's fitBytes, on a full-size wake", () => {
     expect((lastWake(s)["trimmed"] as number) > 0).toBe(true);
     woke.commit();
     expect(s.events("mcp.wake.committed").at(-1)?.data).toMatchObject({ marks: held });
+    // Exactly the open memories the fitted text listed were raised.
+    expect(listed(text, open).length).toBeGreaterThan(0);
+    expect(raised(s)).toEqual(listed(text, open));
   });
 
   test("tight enough that Still open goes: its raises aren't marked; cut on a line: nothing is", async () => {
@@ -258,6 +291,7 @@ describe("PLG1-F: hookWake's fitBytes, on a full-size wake", () => {
     expect(lastWake(s)).toMatchObject({ deferred: held - 1, cut: false });
     tight.commit();
     expect(s.events("mcp.wake.committed").at(-1)?.data).toMatchObject({ marks: held - 1 });
+    expect(raised(s)).toEqual([]);
     // Smaller than the lines that are never trimmed: cut, and no mark held at all.
     const cut = s.hookWake({ fitBytes: 120 });
     expect(hookBytes(textOf(cut.result))).toBeLessThanOrEqual(120);

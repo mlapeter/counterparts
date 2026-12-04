@@ -289,6 +289,20 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
     const body: number[] = [];
     for (let k = i; k < pageTo; k += 1) {
       const t = w[k] ?? "";
+      // A lane's heading at a block's start inside this span is taken as the lane (the review of #938): a
+      // "Still open" left as page lines would go with its raises still held. At worst a page's own heading of
+      // that name is taken for one, and its block counts as the lane: fewer marks, never more.
+      const lane = k === i || w[k - 1] === "" ? laneOf(t) : null;
+      if (lane !== null) {
+        const g = group(lane);
+        (lane === "threads" ? threads : horizon).push(g);
+        while (k < pageTo && w[k] !== "") {
+          tag(w[k] ?? "", g);
+          k += 1;
+        }
+        k -= 1;
+        continue;
+      }
       used += hookBytes(t) + 2;
       const g = group("page");
       (used <= PAGE_HEAD_BYTES ? head : body).push(g);

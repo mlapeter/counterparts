@@ -121,11 +121,15 @@ export const HOOK_WAKE_LEAD =
 /**
  * The same line when a morning share or the write-up pointer may be waiting (`McpServer#hookWake`'s `later`):
  * those ride only on the connector's `wake` (each is a claim that builds its words, ROADMAP 12-03), so this
- * one doesn't tell the model to skip it. It says why the tool would be called and to call it once (PLG1-F,
- * the review of 12-03: leaving it unsaid left the connector's own "call wake first" to decide, every turn).
+ * one doesn't tell the model to skip it. It says why the tool would be called, and when: once, and not
+ * before the first reply is done (PLG1-F, the security review of #938). The wake tool can't join an existing
+ * session (each call starts a new one, `CLAUDE_AI_WAKE`), so a call during the first turn, before the hook's
+ * ack, would start a second session and show the night line and today's reminders again. After the first
+ * reply the Stop hook has acked, so those are marked and a later `wake` leaves them out; the line keeps the
+ * hook's session for the other tools either way.
  */
 export const HOOK_WAKE_LEAD_OPEN =
-  "Counterparts: this is your memory's wake for this conversation, brought by the Counterparts plugin. Use the session below on the other Counterparts tools. A morning share or a note about the write-up may also be waiting, which only the Counterparts wake tool brings: call it once in this conversation for that, and not again.";
+  "Counterparts: this is your memory's wake for this conversation, brought by the Counterparts plugin. Use the session below on the other Counterparts tools for the whole conversation. A morning share or a note about the write-up may also be waiting, which only the Counterparts wake tool brings: don't call it before you have answered this first message; at the start of your next reply, call it once for that (keep passing the session below, not the one it gives), and not again.";
 
 /** The bytes a wake's answer takes besides the wake's own text: the hook's JSON, the longer lead, its blank line. */
 export function hookOutputOverhead(event: string): number {
