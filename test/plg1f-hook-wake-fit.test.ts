@@ -80,7 +80,7 @@ function parts(over: Partial<ClaudeAiWakeParts> = {}): ClaudeAiWakeParts {
   };
 }
 
-const KEPT = [claudeAiSessionLine("s-1"), "Now: Thu 3 Dec 2026", "REMIND-1", FRAMING.context, "<!-- counterparts:wake/end", "NIGHT-1", "MEET-1"];
+const KEPT = [claudeAiSessionLine("s-1"), "Now: Thu 3 Dec 2026", "REMIND-1", FRAMING.context, "<!-- counterparts:wake/end", "NOTICE-1", "NIGHT-1", "MEET-1"];
 
 describe("PLG1-F: the hook's wake, fitted to its cap", () => {
   test("hookBytes measures as a hook prints it: UTF-8, escaped inside a JSON string", () => {
@@ -99,11 +99,11 @@ describe("PLG1-F: the hook's wake, fitted to its cap", () => {
     expect(fit.cut).toBe(false);
   });
 
-  test("the order things go in: after the page, the notices, the page's end, Still open, the page's head, Coming up; the lead, the night and the meeting stay", () => {
+  test("the order things go in: after the page, the page's end, Still open, the page's head, Coming up; the lead, the notices, the night and the meeting stay", () => {
     const p = parts();
     const full = hookBytes(claudeAiWakeText(p));
     // The cap at which each marker is first missing, sweeping down from the whole wake.
-    const markers = ["YESTERDAY-1", "HINT-0", "NOTICE-1", "PAGE-39", "OPEN-0", "PAGE-0", "DUE-0"];
+    const markers = ["YESTERDAY-1", "HINT-0", "PAGE-39", "OPEN-0", "PAGE-0", "DUE-0"];
     const goneAt = new Map<string, number>();
     let cutAt: number | null = null;
     for (let max = full - 1; max > 200; max -= 10) {
@@ -127,14 +127,14 @@ describe("PLG1-F: the hook's wake, fitted to its cap", () => {
     expect([...goneAt.keys()].sort()).toEqual([...markers].sort());
     // And each one goes alone at some cap, except where one step can't free enough (the first drop also adds
     // the closing line): the page's end before Still open, Still open before the page's head, before Coming up.
-    for (const [a, b] of [["NOTICE-1", "PAGE-39"], ["PAGE-39", "OPEN-0"], ["OPEN-0", "PAGE-0"], ["PAGE-0", "DUE-0"]] as const) expect(goneAt.get(a) ?? 0).toBeGreaterThan(goneAt.get(b) ?? 0);
+    for (const [a, b] of [["HINT-0", "PAGE-39"], ["PAGE-39", "OPEN-0"], ["OPEN-0", "PAGE-0"], ["PAGE-0", "DUE-0"]] as const) expect(goneAt.get(a) ?? 0).toBeGreaterThan(goneAt.get(b) ?? 0);
     expect(cutAt).not.toBeNull();
     expect(cutAt ?? 0).toBeLessThan(goneAt.get("DUE-0") ?? 0);
   });
 
   test("the closing line names what was left out", () => {
     expect(hookWakeFitLine(new Set(["threads"]))).toBe("(To fit this conversation's start, this wake leaves out Still open. The Counterparts recall tool finds what you need from them.)");
-    expect(hookWakeFitLine(new Set(["tail", "page", "threads"]))).toContain("leaves out Still open, part of my page and the lines after my page.");
+    expect(hookWakeFitLine(new Set(["tail", "page", "threads"] as const))).toContain("leaves out Still open, part of my page and the lines after my page.");
   });
 
   test("lines that are never trimmed and still don't fit: cut on a line, and the fit says so (the caller holds no mark)", () => {
@@ -155,6 +155,23 @@ describe("PLG1-F: the hook's wake, fitted to its cap", () => {
     expect(fit.text).toContain("No briefing has been composed yet.");
     for (const k of ["NIGHT-1", "MEET-1", "REMIND-1"]) expect(fit.text).toContain(k);
     expect(fit.dropped.has("tail")).toBe(true);
+  });
+
+  test("a Still open lane anywhere is known as Still open: dropped, its raises aren't marked (no framing line, a lane left in place)", () => {
+    const wake = ["A head line of some shape this doesn't know.", "", items(FRAMING.threads, 6, "OPEN"), "", ...Array.from({ length: 30 }, (_, i) => `EXTRA-${String(i)} a block of something.\n`)].join("\n");
+    const p = parts({ wake });
+    let droppedOnce = false;
+    for (let max = hookBytes(claudeAiWakeText(p)) - 1; max > 300; max -= 20) {
+      const fit = fitClaudeAiWake(p, max);
+      if (fit.cut) continue;
+      expect(fit.threadsShown).toBe(fit.text.includes("OPEN-0"));
+      if (!fit.threadsShown) {
+        droppedOnce = true;
+        expect(fit.dropped.has("threads")).toBe(true);
+        expect(fit.text).not.toContain("EXTRA-0");
+      }
+    }
+    expect(droppedOnce).toBe(true);
   });
 
   test("cutToFit: whole lines from the end; one line too long, cut within; never over", () => {

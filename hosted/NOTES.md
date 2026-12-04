@@ -1294,8 +1294,9 @@ before EM1 deploys.
   real page the fit is the common path: a wake published at 9,000 B plus the session line, the clock, the lead and
   the JSON is over. The `mcp.wake` event's `trimmed` and `cut` count it.
 - **The page's head outlasts "Still open"**, as the brief ordered (the lead and the clock, what's due, the page's
-  head, then the rest). The page's end and the lines after it go before "Still open"; "Coming up" is the last to
-  go. A loose first order; the event fields are what would show it wrong.
+  head, then the rest). The lines after the page (the recent days, Last here, hints) go first, then the page's
+  end, before "Still open"; "Coming up" is the last to go. The notices are never trimmed: a few short lines, and
+  the held-deletes count is the person's undo window. A loose first order; the event fields would show it wrong.
 - **The plugin's own cap is 9,500 bytes**, at or above the door's and under Claude Code's. `sh` can't cut JSON
   safely, so an answer over it isn't printed at all: the fallback line asks for the connector, and nothing is
   acknowledged, so nothing is marked. It is for a door that didn't fit (an older one, or a bug), not a path in use.
@@ -1312,7 +1313,8 @@ before EM1 deploys.
   markers in all three (quotes, a backslash and `$(…)` in them), every request is one of the two fixed bodies and
   none carries a marker. The door's unknown-field refusal stays the second wall.
 - **The mid-body hang-up (review low a) didn't reproduce**: a partial body then a destroyed socket freed the place
-  on bun 1.3.10 and Node 24 before any change (Node ends the read with an error; it reached `onError` as a 500).
+  on bun 1.3.10 and Node 24 before any change (read from the code, not run: Node ends the read with an error,
+  which the old path would have told `onError` as a 500).
   The read now also settles on the request's `close` or `aborted` before its `end`, answers nothing, and isn't an
   error. A body that stalls with its socket open is still bounded by the server's `requestTimeout` (300 s) on
   Node, which production runs; only the key's own person is held up meanwhile.

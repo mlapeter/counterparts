@@ -134,7 +134,7 @@ export function hookBytes(text: string): number {
 export const PAGE_HEAD_BYTES = 2_000;
 
 /** What a fit can leave out, named in its one closing line. */
-export type HookWakeDrop = "tail" | "notices" | "page" | "threads" | "horizon";
+export type HookWakeDrop = "tail" | "page" | "threads" | "horizon";
 
 export interface HookWakeFit {
   readonly text: string;
@@ -156,7 +156,6 @@ export function hookWakeFitLine(dropped: ReadonlySet<HookWakeDrop>): string {
     ["threads", "Still open"],
     ["page", "part of my page"],
     ["tail", "the lines after my page"],
-    ["notices", "the notices"],
   ];
   const left = names.filter(([d]) => dropped.has(d)).map(([, n]) => n);
   const list = left.length <= 1 ? left.join("") : `${left.slice(0, -1).join(", ")} and ${left[left.length - 1] ?? ""}`;
@@ -164,6 +163,13 @@ export function hookWakeFitLine(dropped: ReadonlySet<HookWakeDrop>): string {
 }
 
 const WAKE_END = /^<!-- counterparts:wake\/end\b/;
+
+/** The lane a line heads ("Coming up" or "Still open", in full or collapsed to its one line), or null. */
+function laneOf(l: string): "horizon" | "threads" | null {
+  if (l === FRAMING.horizon || l === LEGACY_FRAMING.horizon || collapsedLane(l) === "horizon") return "horizon";
+  if (l === FRAMING.threads || collapsedLane(l) === "threads") return "threads";
+  return null;
+}
 /** The page's end line, whichever rung of the page's ladder printed it. */
 const PAGE_ENDS: ReadonlySet<string> = new Set(Object.values(PAGE_END_LINES));
 
@@ -179,17 +185,20 @@ interface FitLine {
 /**
  * The claude.ai wake (`claudeAiWakeText`) fitted to `maxBytes` (`hookBytes`). Trims, never fails; a wake that
  * fits comes back as it is. Never trimmed: the session line, the lead (the clock, and today's reminders, which
- * are claimed at the ack), the wake's head down to its framing line, the wake's end line, the night line and the
- * first meeting's offer (both claimed at the ack). The page's end line goes with its first line left out, so
+ * are claimed at the ack), the wake's head down to its framing line, the wake's end line, the notices (a few
+ * short lines: an update, the doctor's red line, a chat's deletes still held), the night line and the first
+ * meeting's offer (both claimed at the ack). The page's end line goes with its first line left out, so
  * the page's own top line says it was cut and where to read it whole. Left out first to last, each only
  * while the text is still over:
  *
  *   1. the lines after the page (Might be relevant, the recent days, Last here), the last block first;
- *   2. the notices;
- *   3. the page past its head (`PAGE_HEAD_BYTES`), a line at a time from its end;
- *   4. "Still open", whole (and then its raises aren't marked: `threadsShown`);
- *   5. the page's head, a line at a time from its end;
- *   6. "Coming up", whole.
+ *   2. the page past its head (`PAGE_HEAD_BYTES`), a line at a time from its end;
+ *   3. "Still open", whole (and then its raises aren't marked: `threadsShown`);
+ *   4. the page's head, a line at a time from its end;
+ *   5. "Coming up", whole.
+ *
+ * A lane is known by its heading wherever it sits (under the framing line, where `chatLanesFirst` moves it, or
+ * anywhere after), so "Still open" never goes as an unnamed block with its raises still held.
  *
  * What it left out is named in one closing line (`hookWakeFitLine`). A wake without the framing line: its
  * lines after the first go from the end, as (1). Still over after all of that: cut on a line from the end
@@ -218,9 +227,8 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
   const tailOrder: number[] = [];
   const bodyOrder: number[] = [];
   const headOrder: number[] = [];
-  let threads: number | null = null;
-  let horizon: number | null = null;
-  let notices: number | null = null;
+  const threads: number[] = [];
+  const horizon: number[] = [];
 
   part(claudeAiSessionLine(p.session), null);
   if (p.sameYou !== null) part(p.sameYou, null);
@@ -228,7 +236,7 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
   // The lead and the wake are one part, joined by one newline (`claudeAiWakeText`): the lead's lines are kept.
   part(p.lead, null);
   const w = chatLanesFirst(p.wake).trimEnd().split("\n");
-  // Blocks between blank lines, each its own group; the last goes first.
+  // Blocks between blank lines, each its own group; the last goes first. A lane's block is the lane's.
   const blocks = (from: number, to: number): void => {
     const made: number[] = [];
     let g: number | null = null;
@@ -240,8 +248,9 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
         continue;
       }
       if (g === null) {
-        g = group("tail");
-        made.push(g);
+        const lane = laneOf(t);
+        g = group(lane ?? "tail");
+        (lane === "threads" ? threads : lane === "horizon" ? horizon : made).push(g);
       }
       tag(t, g);
     }
@@ -254,11 +263,6 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
   } else {
     for (let i = 0; i <= framing; i += 1) tag(w[i] ?? "", null);
     // The lanes `chatLanesFirst` moved to just under the framing line.
-    const laneOf = (l: string): "horizon" | "threads" | null => {
-      if (l === FRAMING.horizon || l === LEGACY_FRAMING.horizon || collapsedLane(l) === "horizon") return "horizon";
-      if (l === FRAMING.threads || collapsedLane(l) === "threads") return "threads";
-      return null;
-    };
     let i = framing + 1;
     while (i < w.length) {
       const t = w[i] ?? "";
@@ -268,10 +272,9 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
         continue;
       }
       const lane = laneOf(t);
-      if (lane === null || (lane === "horizon" ? horizon : threads) !== null) break;
+      if (lane === null) break;
       const g = group(lane);
-      if (lane === "horizon") horizon = g;
-      else threads = g;
+      (lane === "horizon" ? horizon : threads).push(g);
       while (i < w.length && w[i] !== "") {
         tag(w[i] ?? "", g);
         i += 1;
@@ -299,14 +302,11 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
     if (ended >= 0) lines.push({ text: w[ended] ?? "", group: PAGE_END_LINE });
     blocks(ended >= 0 ? ended + 1 : pageTo, w.length);
   }
-  if (p.notices.length > 0) {
-    notices = group("notices");
-    part(p.notices.join("\n"), notices);
-  }
+  if (p.notices.length > 0) part(p.notices.join("\n"), null);
   if (p.night !== null) part(p.night, null);
   if (p.meet !== null) part(p.meet, null);
 
-  const order = [...tailOrder, ...(notices === null ? [] : [notices]), ...bodyOrder, ...(threads === null ? [] : [threads]), ...headOrder, ...(horizon === null ? [] : [horizon])];
+  const order = [...tailOrder, ...bodyOrder, ...threads, ...headOrder, ...horizon];
   const gone = new Set<number>();
   const dropped = new Set<HookWakeDrop>();
   const render = (): string => {
@@ -326,7 +326,7 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
     const kind = kinds.get(g);
     if (kind !== undefined) dropped.add(kind);
     const text = render();
-    if (hookBytes(text) <= maxBytes) return { text, dropped, threadsShown: threads === null || !gone.has(threads), cut: false };
+    if (hookBytes(text) <= maxBytes) return { text, dropped, threadsShown: threads.every((t) => !gone.has(t)), cut: false };
   }
   return { text: cutToFit(render(), maxBytes), dropped, threadsShown: false, cut: true };
 }

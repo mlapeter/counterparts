@@ -2521,13 +2521,16 @@ Recall's description is back to 3,954.
   UTF-8 of the JSON-escaped text). Here, not in the door, because a mark must go with what it marks: "Still open"
   left out drops its raises from the commits, and a wake that had to be cut on a line (its never-trimmed lines
   alone over) holds no mark at all. The fit is a hook's only: `wake` (a tool result) is unchanged, and a wake that
-  fits comes back byte for byte. Trimmed first, last block first: the lines after the page, the notices, the
-  page past its first 2,000 bytes, "Still open", the page's head, "Coming up"; never the session line, the lead
-  (the clock and today's reminders), the head down to the framing line, the end line, the night or the meeting.
-  The page's end line goes with its first line out, so the page's own top line tells the model it was cut and
-  where to read it whole. Composing to a smaller budget instead was ruled out: `Counterpart#wake` treats another
-  ceiling as a reason to deliver the published bundle as it is, and the budget it reports sticks on the instance.
-  The event's `trimmed` and `cut` say how often it happens. Tests: `test/plg1f-hook-wake-fit.test.ts`.
+  fits comes back byte for byte. Trimmed first, last block first: the lines after the page, the page past its
+  first 2,000 bytes, "Still open", the page's head, "Coming up"; never the session line, the lead (the clock and
+  today's reminders), the head down to the framing line, the end line, the notices (short, and the held-deletes
+  count is the person's undo window), the night or the meeting. A lane is known by its heading wherever it
+  sits, so a "Still open" the layout didn't move still drops its raises. The page's end line goes with its
+  first line out, so the page's own top line tells the model it was cut and where to read it whole. Composing
+  to a smaller budget instead wasn't tried: reading `Counterpart#wake`, another ceiling looks like a reason to
+  deliver the published bundle as it is, and the budget it reports sticks on the instance. The compose-time
+  records (the lookup ledger, the priming threads) still list lines the fit dropped: statistics, not "shown"
+  marks. The event's `trimmed` and `cut` say how often it happens. Tests: `test/plg1f-hook-wake-fit.test.ts`.
 
 ## GM3: no `additionalProperties` in any served schema (2026-12-03)
 

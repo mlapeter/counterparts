@@ -141,7 +141,8 @@ header() {
 # The door fits the wake to 9,000 bytes; this is the plugin's own guard against a door that didn't. JSON can't be
 # cut safely here, so an answer over it isn't printed: the fallback line asks for the connector instead, and
 # nothing is acknowledged, so nothing is marked as shown.
-SIZE="$(wc -c < "$BASE.b" 2>/dev/null | tr -cd '0-9')"
+SIZE=0
+[ -f "$BASE.b" ] && SIZE="$(wc -c < "$BASE.b" 2>/dev/null | tr -cd '0-9')"
 [ -n "$SIZE" ] || SIZE=0
 if [ "$CODE" = "200" ] && [ "$(header counterparts-hooks-version)" = "1" ] && [ "$(head -c 22 "$BASE.b" 2>/dev/null)" = '{"hookSpecificOutput":' ] && [ "$SIZE" -le "$MAX_OUTPUT_BYTES" ]; then
   cat "$BASE.b"

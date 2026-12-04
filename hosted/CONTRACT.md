@@ -965,14 +965,15 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       first ~2 KB and a file pointer). Bytes of the body as the hook prints it, JSON escapes included. The wake
       is fitted to what the lead and the JSON leave (`hookWake`'s `fitBytes`, `chat-wake.ts#fitClaudeAiWake`):
       **trimmed, never refused**, a wake that fits unchanged. Never trimmed: the lead line, the session line,
-      the clock and today's reminders, the wake's head down to its framing line, its end line, the night line
-      and the first meeting's offer. **Dropped first to last**, each only while still over: (1) the lines after
-      the page (Might be relevant, the recent days, Last here), the last block first; (2) the notices; (3) the
-      page past its first 2,000 bytes, a line at a time from its end (the page's end line with it, so its top
-      line says it was cut and where to read it whole); (4) "Still open", whole; (5) the page's head, from its
-      end; (6) "Coming up", whole. What went is named in one closing line. **What is left out is never marked
-      at the ack**: "Still open" dropped holds no raises; never-trimmed lines alone over the cap are cut on a
-      line from the end, and then nothing is held at all.
+      the clock and today's reminders, the wake's head down to its framing line, its end line, the notices (an
+      update, the doctor's red line, a chat's deletes still held), the night line and the first meeting's
+      offer. **Dropped first to last**, each only while still over: (1) the lines after the page (Might be
+      relevant, the recent days, Last here), the last block first; (2) the page past its first 2,000 bytes, a
+      line at a time from its end (the page's end line with it, so its top line says it was cut and where to
+      read it whole); (3) "Still open", whole; (4) the page's head, from its end; (5) "Coming up", whole. A
+      lane is known by its heading wherever it sits. What went is named in one closing line. **What is left out
+      is never marked at the ack**: "Still open" dropped holds no raises; never-trimmed lines alone over the
+      cap are cut on a line from the end, and then nothing is held at all.
     - **The gate:** a query string refused on either path (400 `query`; nothing rides in a URL); POST only
       (405); any `Origin` refused (403); a hooks key and nothing else (401, with no OAuth
       pointer; 503 when it couldn't be checked), re-checked at the call's turn in the store's queue as `/mcp`
