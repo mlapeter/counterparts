@@ -103,7 +103,7 @@ function yesterday(lookBack: boolean | undefined): { oldNominated: string; oldUs
   try {
     c.store.setMeta("livedDay", String(TODAY));
     c.store.setMeta(PAGE_FORM_KEY, "own");
-    const put = (body: string, about: string | null, birthDay: number): string =>
+    const put = (body: string, about: "me" | "us" | "work" | null, birthDay: number): string =>
       c.store.put({ type: "memory", kind: "fact", body, ...(about === null ? {} : { about }), salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 }, physics: { birthDay, lastUsedDay: birthDay } });
     const oldNominated = put(OLD_NOMINATED, null, 5);
     expect(c.store.tagMemory(oldNominated, [STORY_TAG], "story")).toBeGreaterThan(0);
