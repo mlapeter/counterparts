@@ -805,11 +805,12 @@ export function expandHandle(
 }
 
 /**
- * IS THIS A HANDOFF LEFT IN A FOLDER OTHER THAN `scope`? The listing's own
- * comparison (`handoff/#liveHandoffsFor`: the meta's folder, exactly, against
- * the asker's, trimmed), so a handoff opens where `recall "handoffs"` would
- * list it, whatever its age, and nowhere else. No `scope` (the owner's
- * console): never. An empty one: every handoff is elsewhere.
+ * IS THIS A HANDOFF LEFT IN A FOLDER OTHER THAN `scope`? Both folders
+ * trimmed and compared as strings. `handoff/#liveHandoffsFor` trims only the
+ * asker's, but `Handoffs#write` stores the meta's folder trimmed, so on every
+ * row it writes the two agree: a handoff opens in the folder it was left in,
+ * whatever its age, and in no other. No `scope` (the owner's console): never.
+ * An empty one: every handoff is elsewhere.
  */
 function handoffElsewhere(doc: ProseDoc, scope: string | undefined): boolean {
   if (scope === undefined || !isHandoffDoc(doc)) return false;

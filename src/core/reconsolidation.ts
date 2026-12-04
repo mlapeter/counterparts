@@ -354,12 +354,28 @@ export function pairStanding(store: Pick<Store, "row">, pair: ContradictionRow):
 }
 
 /**
+ * A HANDOFF IS NO MEMORY TO ANY DOOR HERE (2026-12-04, handoff INTERFACE-GAPS
+ * §2): it answers as an id that does not exist, not "a schema row", which
+ * told a session in another folder that the id was there. A handoff is
+ * revised only through session_end's handoff field. `revision.ts` asks it of a
+ * declared `updates` target too. Never throws.
+ */
+export function handoffRow(store: Pick<Store, "readProse">, row: Pick<MemoryRow, "id" | "type">): boolean {
+  if (row.type !== "schema") return false;
+  try {
+    return isHandoff(store.readProse(row.id));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * What every door checks of both memories: there, not removed, a memory row,
  * not replaced, not archived. A refusal or null.
  */
 function doorRefusal(store: Store, id: string, opts: { beliefMay?: boolean } = {}): SettleOutcome | null {
   const row = store.row(id);
-  if (row === undefined) return refuse("unknown-memory", `There is no memory ${id}.`);
+  if (row === undefined || handoffRow(store, row)) return refuse("unknown-memory", `There is no memory ${id}.`);
   if (rowTombstoned(row)) return refuse("removed", `${id} was removed by the owner.`);
   // A BELIEF MAY BE SETTLED OVER (wave 2 lane C, 2026-10-21): the owner's
   // correction and a reasoned settle are the "at once" door, beside the

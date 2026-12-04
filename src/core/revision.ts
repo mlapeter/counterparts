@@ -96,7 +96,7 @@ import { directionOf } from "./mint.js";
 import { DATE_MOVED_TO_META } from "./prospective/index.js";
 import { headOf } from "./recall/standing.js";
 import { isBeliefRow } from "./recall/index.js";
-import { FULFILLED_SOURCE, PRESSURE_UNDONE_REASON, flag, settle as settlePair, settleOnWrite, supersede } from "./reconsolidation.js";
+import { FULFILLED_SOURCE, PRESSURE_UNDONE_REASON, flag, handoffRow, settle as settlePair, settleOnWrite, supersede } from "./reconsolidation.js";
 import type { SettleOutcome } from "./reconsolidation.js";
 import type { SettleHow } from "./types.js";
 import type { Schemas } from "./schemas/index.js";
@@ -285,7 +285,9 @@ export function applyRevision(
   targetId = forwardedHead(store, targetId) ?? targetId;
   const retargeted = targetId !== declared;
   const row = store.row(targetId);
-  if (row === undefined) return settle("none", "target-unresolvable", null, { retargeted });
+  // A HANDOFF is no target (2026-12-04, handoff INTERFACE-GAPS §2): answered
+  // exactly as an address that resolves to nothing, wherever it was left.
+  if (row === undefined || handoffRow(store, row)) return settle("none", "target-unresolvable", null, { retargeted });
   // A REMOVED memory resolves as itself, and its row may still be here; it is
   // not one anything can revise (review of #400). Said as itself, so the writer
   // learns it was removed, not that it could not be found (review of #422).

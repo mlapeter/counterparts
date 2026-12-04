@@ -948,8 +948,10 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   (`DeliberateOptions.scope`, empty included), and another folder's handoff is
   `handle-unknown`, the same answer as an id that does not exist, before the night's
   `closed-to-the-night`. A title match skips it before counting, so it is never named as
-  ambiguous. The comparison is `recall "handoffs"`' own, so whatever that lists opens; a
-  retired or expired one still opens in its own folder. The console passes no folder and
+  ambiguous. Both folders are compared trimmed, so whatever `recall "handoffs"` lists opens; a
+  retired or expired one still opens in its own folder. `remember`'s and `session_end`'s
+  `updates`, and `settle`'s `over`/`holds`, never reach a handoff from any folder. They
+  answer as for a missing id: unresolved, `target-unresolvable`, `unknown-memory`. The console passes no folder and
   reads every row. Other handle kinds are unchanged by this. Tests: `test/handoff-read-scope.test.ts`.
 - **[M]** A QUESTION reaches dreams by what they were about (OL1b 2026-10-26, extended by
   D1 2026-10-27; `nights.ts#nightsForQuestion`, dream CONTRACT rule 2 and G6): beside the

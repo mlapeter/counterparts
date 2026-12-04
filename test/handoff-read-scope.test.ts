@@ -10,7 +10,11 @@
  * chapter's address and a dream's id open anywhere (the wake's Elsewhere
  * names them; dream CONTRACT rule 6, "its id still opens anywhere").
  *
- * Through the door: the MCP server's `recall` tool. Hermetic (CLAUDE.md): a
+ * The write side (fix round): from any folder, a handoff is never a write's
+ * `updates` target or a settle's `over`/`holds`; each answers as a missing id.
+ *
+ * Through the doors: the MCP server's `recall`, `remember` and `session_end`
+ * tools. Hermetic (CLAUDE.md): a
  * fresh temp data dir per test, removed afterwards.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -21,6 +25,7 @@ import { join } from "node:path";
 import { McpServer, deliberateRecall } from "../src/adapters/mcp/index.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { setScope, writeScopes } from "../src/adapters/scopes.js";
 import { handoffTitle } from "../src/core/handoff/index.js";
 
 const A = "/proj/alpha";
@@ -44,22 +49,24 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function open(): Counterpart {
-  const c = Counterpart.open({ dir });
+/** A store in the test's dir, or in a subfolder of it (`sub`) for a twin. */
+function open(sub?: string): Counterpart {
+  const at = sub === undefined ? dir : join(dir, sub);
+  const c = Counterpart.open({ dir: at });
   opened.push(c);
   return c;
 }
 
-function handoffIn(c: Counterpart, scope: string, session: string, body: string): string {
-  recordSession(dir, { sessionId: session, scope, phase: "start" });
-  const w = c.handoffs.write({ body, scope, session });
+function handoffIn(c: Counterpart, scope: string, session: string, body: string, day?: number): string {
+  recordSession(c.store.dir, { sessionId: session, scope, phase: "start" });
+  const w = c.handoffs.write({ body, scope, session, ...(day === undefined ? {} : { day }) });
   expect(w.written).toBe(true);
   return w.id as string;
 }
 
 function serverIn(c: Counterpart, scope: string, session: string): McpServer {
-  recordSession(dir, { sessionId: session, scope, phase: "start" });
-  return new McpServer({ counterpart: c, scope, registryDir: dir });
+  recordSession(c.store.dir, { sessionId: session, scope, phase: "start" });
+  return new McpServer({ counterpart: c, scope, registryDir: c.store.dir, session });
 }
 
 /** The parts of an answer that would tell "missing" from "hidden". */
@@ -155,6 +162,34 @@ describe("a handoff's id opens in its own folder only", () => {
     expect(r.reason).toBe("handle-unknown");
   });
 
+  test("the same, through a night child's door: B set off, so the night is fenced from it, and still not-found", async () => {
+    const c = open();
+    const id = handoffIn(c, B, "sess-b1", `Next: ${SECRET}.`);
+    const scopesFile = join(dir, "scopes.json");
+    writeScopes(scopesFile, setScope(null, B, "off", { at: "2026-12-04" }));
+    const s = new McpServer({
+      counterpart: c,
+      session: "b8b8b8b8-0000-4000-8000-0000000000aa",
+      scope: A,
+      registryDir: dir,
+      scopesFile,
+      env: { COUNTERPARTS_NIGHT_CHILD: "dream", COUNTERPARTS_NIGHT_RUN: "1" },
+    });
+    const r = await s.call("recall", { handle: id });
+    expect(JSON.stringify(r.structuredContent)).not.toContain(SECRET);
+    expect(r.structuredContent["reason"]).toBe("handle-unknown");
+  });
+
+  test("an expired handoff (no longer listed) still opens in its own folder, and not from another", async () => {
+    const c = open();
+    c.store.advanceClock("2026-12-31");
+    const day = c.store.livedDay();
+    const id = handoffIn(c, B, "sess-b1", `Next: ${SECRET}.`, day - 60);
+    expect(c.handoffsHere(B).map((h) => h.id)).not.toContain(id);
+    expect((await serverIn(c, B, "sess-b2").call("recall", { handle: id })).structuredContent["reason"]).toBe("expanded");
+    expect((await serverIn(c, A, "sess-a1").call("recall", { handle: id })).structuredContent["reason"]).toBe("handle-unknown");
+  });
+
   test("no folder (an empty scope) opens no handoff", () => {
     const c = open();
     const id = handoffIn(c, B, "sess-b1", `Next: ${SECRET}.`);
@@ -189,5 +224,115 @@ describe("cross-folder reads recall allows by design stay open", () => {
     expect(r.structuredContent["reason"]).toBe("expanded");
     expect((r.structuredContent["memories"] as { id: string }[]).map((m) => m.id)).toEqual([mem]);
     expect(JSON.stringify(r.structuredContent)).not.toContain(SECRET);
+  });
+});
+
+/**
+ * THE UPDATES ROAD (fix round of #945): a write's `updates` and a settle's
+ * `over` are addresses too. A handoff is revised only through session_end's
+ * handoff field, so from any folder an `sch_` handoff id there answers exactly
+ * as an id that does not exist: no title carried, no held view of its words,
+ * no link, no "a schema row"; and the handoff row is left as it was.
+ */
+describe("the updates road treats a handoff as a missing id", () => {
+  const WROTE = "The bravo deploy key now rotates on Monday, after the kiln log check.";
+  const MISSING = "sch_00000000dead";
+
+  /** Two stores set up alike, each with B's handoff: one is asked with its id, the twin with a missing one. */
+  function twins(): { c: Counterpart; id: string; t: Counterpart } {
+    const c = open();
+    const id = handoffIn(c, B, "sess-b1", `Next: ${SECRET}. Check the kiln log first.`);
+    const t = open("twin");
+    handoffIn(t, B, "sess-b1", `Next: ${SECRET}. Check the kiln log first.`);
+    return { c, id, t };
+  }
+
+  /** An answer with its minted and asked ids masked, so the twins compare. */
+  function masked(x: unknown, asked: string): string {
+    return JSON.stringify(x).split(asked).join("ASKED").replace(/mem_[0-9a-f]+/g, "mem_X");
+  }
+
+  /** A check that the handoff row, and every edge at it, is as it was now. */
+  function untouched(c: Counterpart, id: string): () => void {
+    const before = c.store.row(id);
+    const edges = JSON.stringify(c.store.edgesFrom(id));
+    const into = JSON.stringify(c.store.allEdges().filter((e) => e.dst === id));
+    return () => {
+      const after = c.store.row(id);
+      expect(after?.body).toBe(before?.body as string);
+      expect(after?.revision).toBe(before?.revision as number);
+      expect(after?.superseded_by ?? null).toBeNull();
+      expect(after?.archived).toBe(0);
+      expect(JSON.stringify(c.store.edgesFrom(id))).toBe(edges);
+      expect(JSON.stringify(c.store.allEdges().filter((e) => e.dst === id))).toBe(into);
+    };
+  }
+
+  for (const how of ["changed", "corrected", "open", undefined] as const) {
+    test(`remember {text, updates: <another folder's handoff>${how === undefined ? "" : `, how: ${how}`}}: the missing id's answer, the handoff unchanged`, async () => {
+      const { c, id, t } = twins();
+      const check = untouched(c, id);
+      const args = (u: string): Record<string, unknown> => ({ text: WROTE, updates: u, ...(how === undefined ? {} : { how }) });
+      const got = await serverIn(c, A, "sess-a1").call("remember", args(id));
+      const missing = await serverIn(t, A, "sess-a1").call("remember", args(MISSING));
+      const said = JSON.stringify(got.structuredContent);
+      expect(said).not.toContain(SECRET);
+      expect(said).not.toContain(handoffTitle(B));
+      expect(said).not.toContain("titleCarried");
+      expect(masked(got.structuredContent, id)).toBe(masked(missing.structuredContent, MISSING));
+      expect(got.isError ?? false).toBe(missing.isError ?? false);
+      check();
+      const minted = String(got.structuredContent["id"]);
+      expect(c.store.row(minted)?.title ?? null).not.toBe(handoffTitle(B));
+    });
+  }
+
+  test("remember {text, updates: <its own folder's handoff>}: also the missing id's answer (only session_end's handoff field revises one)", async () => {
+    const { c, id, t } = twins();
+    const check = untouched(c, id);
+    const got = await serverIn(c, B, "sess-b2").call("remember", { text: WROTE, updates: id, how: "changed" });
+    const missing = await serverIn(t, B, "sess-b2").call("remember", { text: WROTE, updates: MISSING, how: "changed" });
+    expect(masked(got.structuredContent, id)).toBe(masked(missing.structuredContent, MISSING));
+    check();
+  });
+
+  test("session_end memories [{content, updates: <another folder's handoff>}]: the missing id's answer, the handoff unchanged", async () => {
+    const { c, id, t } = twins();
+    const check = untouched(c, id);
+    const got = await serverIn(c, A, "sess-a1").call("session_end", { session: "sess-a1", memories: [{ content: WROTE, updates: id }] });
+    const missing = await serverIn(t, A, "sess-a1").call("session_end", { session: "sess-a1", memories: [{ content: WROTE, updates: MISSING }] });
+    const said = JSON.stringify(got.structuredContent);
+    expect(said).not.toContain(SECRET);
+    expect(said).not.toContain(handoffTitle(B));
+    expect(masked(got.structuredContent, id)).toBe(masked(missing.structuredContent, MISSING));
+    check();
+  });
+
+  test("a write with no updates, in words close to the handoff's, is not linked to it by content either", async () => {
+    const c = open();
+    const id = handoffIn(c, B, "sess-b1", `Next: ${SECRET}. Check the kiln log first.`);
+    const check = untouched(c, id);
+    const got = await serverIn(c, A, "sess-a1").call("remember", { text: `Next: ${SECRET}. Check the kiln log first, then the gate.`, how: "changed" });
+    expect(JSON.stringify(got.structuredContent)).not.toContain("titleCarried");
+    check();
+  });
+
+  test("remember {settle: {over or holds: <a handoff>}}: unknown-memory, worded as for a missing id", async () => {
+    const { c, id, t } = twins();
+    const check = untouched(c, id);
+    const body = { type: "memory" as const, kind: "fact" as const, body: "The kiln log is read first now.", salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } };
+    const holds = c.store.put(body);
+    const tholds = t.store.put(body);
+    const settle = (h: string, over: string): Record<string, unknown> => ({ settle: { holds: h, over, how: "changed", why: "moved" } });
+    const got = await serverIn(c, A, "sess-a1").call("remember", settle(holds, id));
+    const missing = await serverIn(t, A, "sess-a1").call("remember", settle(tholds, MISSING));
+    expect(JSON.stringify(got.structuredContent)).not.toContain("schema");
+    expect(got.structuredContent["settle"]).toMatchObject({ reason: "unknown-memory" });
+    expect(masked(got.structuredContent, id)).toBe(masked(missing.structuredContent, MISSING));
+    expect(got.isError ?? false).toBe(missing.isError ?? false);
+    const asHolds = await serverIn(c, A, "sess-a1").call("remember", settle(id, holds));
+    const missingHolds = await serverIn(t, A, "sess-a1").call("remember", settle(MISSING, tholds));
+    expect(masked(asHolds.structuredContent, id)).toBe(masked(missingHolds.structuredContent, MISSING));
+    check();
   });
 });

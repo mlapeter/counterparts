@@ -2561,8 +2561,23 @@ where a full page's cuts are chosen. Why and the evidence: `core/self/NOTES.md`,
   whose meta folder isn't the asker's is `handle-unknown`, the literal answer for an id that does not exist: no new
   reason, no event field, no `blockedBy`. Checked on the resolved id before `closed-to-the-night`, and in the title
   loop before matches are counted, so a memory that shares the title still opens and another folder's pair is never
-  named as a choice. The comparison is `liveHandoffsFor`'s (meta folder exact, asker's trimmed), not "is it in
-  `handoffsHere`", which would have newly hidden a retired, expired or race-losing handoff in its own folder.
+  named as a choice. The folders are compared as strings, both trimmed. `liveHandoffsFor` trims only the asker's,
+  but `write` stores the meta's trimmed, so the two agree. The test is not "is it in `handoffsHere`", which would have
+  newly hidden a retired, expired or race-losing handoff in its own folder.
+- **The updates road (fix round, same day).** `remember {text, updates: <sch>}`, a `session_end` memory's `updates`,
+  and `settle {over|holds: <sch>}` reached any folder's handoff. The new memory took its title (`titleCarried`), was
+  linked to it (`link-only`), or a held update showed its words, and the settle refused "a schema row". A missing
+  `sch_` id answered otherwise, so this was an existence check too. A handoff is now never such an address, from any
+  folder (only session_end's `handoff` field revises one), and it answers as a missing id:
+  - `resolveUpdatesFor`: unresolved, never a content match;
+  - `applyRevision`: `target-unresolvable`;
+  - `doorRefusal`: `unknown-memory`.
+
+  The tests compare each answer, ids masked, with a twin store asked with a missing id, and check that the handoff
+  row and its edges are unchanged.
+- **Accepted difference: `elapsedMs`.** Another folder's id costs one prose read more than a missing one, so
+  `mcp.recall`'s `elapsedMs` can differ. That is a ring event, never on the wire, and a denied id already works the
+  same way.
 - **Not fenced, on purpose:** a memory's id and a chapter's address (facts and meaning reach every folder's for an
   ordinary session, and `recall "elsewhere"` names them to open), and a dream's id (dream CONTRACT rule 6: "its id
   still opens anywhere"). A reflection's `rfl_…` id also still opens anywhere: no rule says otherwise, though "last
