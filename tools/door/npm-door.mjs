@@ -226,6 +226,17 @@ try {
 
 // ── 4. Claude Code starts the server itself ──────────────────────────────────
 {
+  // Claude Code 2.1.33x and later skip the health check in a folder nobody has trusted ("Not checked (folder not
+  // trusted; run `claude` here)"). A person who installs then opens claude in their folder and accepts the trust
+  // prompt; the door does the same by marking PROJECT trusted in its own temp ~/.claude.json, in both path spellings.
+  try {
+    const cfg = JSON.parse(readFileSync(mcpFile, "utf8"));
+    cfg.projects ??= {};
+    for (const key of new Set([PROJECT, PROJECT.replace(/\\/g, "/")])) cfg.projects[key] = { ...(cfg.projects[key] ?? {}), hasTrustDialogAccepted: true };
+    writeFileSync(mcpFile, JSON.stringify(cfg, null, 2));
+  } catch (e) {
+    show("could not mark the project folder trusted", String(e));
+  }
   const r = shell(TERMINAL, "claude mcp list", { timeout: 120_000 });
   show("claude mcp list", `${r.out}${r.err}`);
   const line = `${r.out}\n${r.err}`.split(/\r?\n/).find((l) => /^counterparts\b/.test(l.trim())) ?? "";
