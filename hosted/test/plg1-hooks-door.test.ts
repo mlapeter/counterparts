@@ -347,6 +347,21 @@ describe("PLG1: the hooks door", () => {
     assert.notEqual(r.app.accounts.lastSeenOn(p.personId), null);
   });
 
+  test("a hang-up in the middle of the body gives its in-flight place back (nothing was queued yet)", async () => {
+    const { r, p } = await setUp({ hooksLimits: { inFlight: 1 } });
+    const body = JSON.stringify(wakeBody());
+    const port = Number(new URL(r.origin).port);
+    const sock = connectSocket(port, "127.0.0.1");
+    await new Promise<void>((done) => sock.once("connect", () => done()));
+    // The headers promise the whole body; only half of it comes, then the caller is gone.
+    sock.write(`POST ${HOOKS_WAKE_PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${p.key}\r\nContent-Type: application/json\r\nContent-Length: ${String(Buffer.byteLength(body))}\r\n\r\n${body.slice(0, 10)}`);
+    await new Promise((done) => setTimeout(done, 200));
+    sock.destroy();
+    await new Promise((done) => setTimeout(done, 300));
+    const after = await post(r, HOOKS_WAKE_PATH, wakeBody(), bearer(p.key));
+    assert.equal(after.status, 200, "the place came back");
+  });
+
   test("a pending delete closes the door at once", async () => {
     const { r, p } = await setUp();
     await r.app.scheduleDelete(p.personId);
