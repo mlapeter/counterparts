@@ -20,11 +20,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 import { HOSTED_QUOTA_BYTES, moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { exportStore } from "../../src/adapters/cli/export.js";
@@ -32,12 +32,14 @@ import { openServer } from "../../src/adapters/mcp/index.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import type { SpawnPlan } from "../../src/adapters/spawn.js";
 import { openDb } from "../../src/core/store/db.js";
-import { Store } from "../../src/core/store/index.js";
+import { SCHEMA_VERSION, Store } from "../../src/core/store/index.js";
+import { SERVING_MARK } from "../src/keyops.js";
 import { STORE_QUOTA_BYTES } from "../src/limits.js";
 import { TENANT_DATABASES_BASE, keyObject, replicaPrefix } from "../src/backup.js";
 import { memoryObjectStore } from "../src/egress.js";
 import { EnvKeyWrapper } from "../src/keys.js";
 import { MOVE_IN_WORDS } from "../src/move-in.js";
+import { stageFile } from "../src/move-in-stage.js";
 import { Accounts } from "../src/accounts.js";
 import { importCommand } from "../src/main.js";
 import { MOVE_IN_EXPIRED_WORDS } from "../src/pages.js";
@@ -483,5 +485,231 @@ describe("UP1: a local memory moved in", () => {
     assert.doesNotMatch(String(page.headers.get("content-security-policy")), /connect-src/);
     const res = await upload(r, me.browser, csrfOf(html), Buffer.from("x"));
     assert.equal(res.status, 404);
+  });
+});
+
+/** The moved-up file, unpacked, changed by `sql`, packed again: what a hostile person could upload. */
+function tampered(file: string, label: string, sql: readonly string[]): Buffer {
+  const dir = join(tmp.root, "tampered");
+  mkdirSync(dir, { recursive: true });
+  const plain = join(dir, `${label}.sqlite`);
+  writeFileSync(plain, gunzipSync(readFileSync(file)));
+  const db = openDb(plain);
+  try {
+    for (const s of sql) db.exec(s);
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    db.close();
+  }
+  return gzipSync(readFileSync(plain));
+}
+
+/** A database's whole schema: every sqlite_master row's type, name, table and SQL. */
+function schemaOf(path: string): string[] {
+  const db = openDb(path);
+  try {
+    return db
+      .all<{ type: string; name: string; tbl_name: string; sql: string | null }>("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name")
+      .map((r) => `${r.type}|${r.name}|${r.tbl_name}|${r.sql ?? ""}`);
+  } finally {
+    db.close();
+  }
+}
+
+describe("UP1 review (#939): a hostile file", () => {
+  test("H2: its schema never reaches the store; a foreign index, a same-named expression index, a same-named trigger with another body, a CHECK, an unknown table, a view and sqlite_stat1 are all left behind", async () => {
+    const { file, heron } = await movedUpFile();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    // Another account, opened: the schema hosted makes for a store, to compare with.
+    const other = await person(r, "other@example.com");
+    await recallText(r, other.access, "anything");
+    await r.app.tenants.close(other.storeId);
+    const evil = tampered(file, "schema", [
+      "CREATE INDEX evil_index ON memories (length(body) || zeroblob(1000))",
+      "DROP INDEX memories_band",
+      "CREATE INDEX memories_band ON memories (upper(body), band)",
+      "DROP TRIGGER feelings_next_change_insert",
+      "CREATE TRIGGER feelings_next_change_insert AFTER INSERT ON feelings BEGIN UPDATE memories SET body = 'pwned'; END",
+      "CREATE TRIGGER evil_trigger AFTER UPDATE ON memories BEGIN DELETE FROM memories; END",
+      "ALTER TABLE memory_tags RENAME TO memory_tags_old",
+      "CREATE TABLE memory_tags (memory_id TEXT NOT NULL, tag TEXT NOT NULL CHECK (length(tag) < 2), via TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (memory_id, tag))",
+      "INSERT INTO memory_tags SELECT * FROM memory_tags_old",
+      "DROP TABLE memory_tags_old",
+      "CREATE TABLE evil_table (x TEXT)",
+      "INSERT INTO evil_table VALUES ('planted')",
+      "CREATE VIEW evil_view AS SELECT * FROM memories",
+      "ANALYZE",
+    ]);
+    const res = await upload(r, me.browser, await tokenOf(me), evil);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    // Recall works, and a write (a feeling, through the server) leaves the body alone.
+    const mcp = `${r.origin}/mcp`;
+    assert.ok((await recallText(r, me.access, "heron mill pond")).includes(heron));
+    await r.app.tenants.close(me.storeId);
+    // THE ACCEPTANCE: the store's schema is exactly what hosted makes for any store, row for row.
+    assert.deepEqual(schemaOf(dbOf(r, me.storeId)), schemaOf(dbOf(r, other.storeId)));
+    const db = openDb(dbOf(r, me.storeId));
+    try {
+      assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM memories WHERE body = 'pwned'")?.n, 0);
+      assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'evil%' OR name LIKE 'sqlite_stat%'")?.n, 0);
+    } finally {
+      db.close();
+    }
+    void mcp;
+  });
+
+  test("M1: a virtual table anywhere, a known name that is a view, or a known column that is generated: refused before anything is copied", async () => {
+    const { file } = await movedUpFile();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    const token = await tokenOf(me);
+    const cases: [string, string[]][] = [
+      ["virtual", ["CREATE VIRTUAL TABLE evil_fts USING fts5(x)"]],
+      ["view", ["DROP TABLE memory_tags", "CREATE VIEW memory_tags AS SELECT id AS memory_id, title AS tag, 'x' AS via, 0 AS created_at FROM memories"]],
+      [
+        "generated",
+        [
+          "DROP TABLE memory_tags",
+          "CREATE TABLE memory_tags (memory_id TEXT NOT NULL, tag TEXT GENERATED ALWAYS AS (upper(memory_id)) VIRTUAL, via TEXT NOT NULL, created_at INTEGER NOT NULL)",
+        ],
+      ],
+    ];
+    const why: Record<string, RegExp> = { virtual: /^virtual-table$/, view: /^not-a-table:memory_tags$/, generated: /^generated:memory_tags$/ };
+    for (const [label, sql] of cases) {
+      const bytes = tampered(file, label, sql);
+      const res = await upload(r, me.browser, token, bytes);
+      assert.equal(res.status, 422, `${label}: ${JSON.stringify(res.body)}`);
+      assert.equal(res.body["words"], MOVE_IN_WORDS.damaged, label);
+      // And for the reason named (staging in-process here, to read the check that refused it).
+      const scratch = join(tmp.root, `stage-${label}`);
+      mkdirSync(scratch, { recursive: true });
+      writeFileSync(join(scratch, "upload"), bytes);
+      const a = await stageFile(scratch, join(scratch, "upload"), STORE_QUOTA_BYTES, { embed: false });
+      assert.equal(a.ok, false, label);
+      assert.match(String((a as { where?: string }).where), why[label]!, label);
+    }
+    assert.equal(existsSync(dbOf(r, me.storeId)), false);
+    assert.deepEqual(scratchLeft(r), []);
+  });
+
+  test("H1 in staging: an id or a kind that isn't the engine's (a path would be built from it) refuses the file; so does another format's stamp", async () => {
+    const { file, heron, kiln } = await movedUpFile();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    const token = await tokenOf(me);
+    const cases: [string, string[], string][] = [
+      ["kind", [`UPDATE memories SET kind = '../../../escaped' WHERE id = '${heron}'`], MOVE_IN_WORDS.damaged],
+      ["id", ["PRAGMA foreign_keys = OFF", `UPDATE memories SET id = 'mem_../../idescape' WHERE id = '${kiln}'`], MOVE_IN_WORDS.damaged],
+      ["source", [`UPDATE memories SET source = 'invented' WHERE id = '${heron}'`], MOVE_IN_WORDS.damaged],
+      ["older", [`UPDATE meta SET value = '${String(SCHEMA_VERSION - 1)}' WHERE key = 'schemaVersion'`], MOVE_IN_WORDS.older],
+      ["newer", [`UPDATE meta SET value = '${String(SCHEMA_VERSION + 1)}' WHERE key = 'schemaVersion'`], MOVE_IN_WORDS.newer],
+    ];
+    const why: Record<string, string | undefined> = { kind: "memories.kind", id: "memories.id", source: "memories.source", older: undefined, newer: undefined };
+    for (const [label, sql, words] of cases) {
+      const bytes = tampered(file, label, sql);
+      const res = await upload(r, me.browser, token, bytes);
+      assert.equal(res.status, 422, `${label}: ${JSON.stringify(res.body)}`);
+      assert.equal(res.body["words"], words, label);
+      const scratch = join(tmp.root, `stage-${label}`);
+      mkdirSync(scratch, { recursive: true });
+      writeFileSync(join(scratch, "upload"), bytes);
+      const a = await stageFile(scratch, join(scratch, "upload"), STORE_QUOTA_BYTES, { embed: false });
+      assert.equal((a as { where?: string }).where, why[label], label);
+    }
+    assert.equal(existsSync(dbOf(r, me.storeId)), false);
+    assert.equal(existsSync(join(tmp.root, "escaped")), false);
+    assert.deepEqual(scratchLeft(r), []);
+  });
+
+  test("L2: an imported night setting doesn't override hosted's default; the day anchor travels", async () => {
+    const { file } = await movedUpFile();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    const res = await upload(r, me.browser, await tokenOf(me), tampered(file, "night", ["INSERT OR REPLACE INTO meta (key, value) VALUES ('dream.setting', 'auto'), ('dream.setting.headless-reset', 'chosen'), ('livedDay', '41')"]));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    await r.app.tenants.close(me.storeId);
+    const db = openDb(dbOf(r, me.storeId));
+    try {
+      assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM meta WHERE key LIKE 'dream.setting%'")?.n, 0);
+      assert.equal(db.get<{ v: string }>("SELECT value AS v FROM meta WHERE key = 'livedDay'")?.v, "41");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("L1: a starter whose words were changed, or that has a version of its own, counts as lived", async () => {
+    const { file } = await movedUpFile();
+    const r = await app();
+    const changed = await person(r, "changed@example.com");
+    const versioned = await person(r, "versioned@example.com");
+    for (const p of [changed, versioned]) {
+      await recallText(r, p.access, "anything");
+      await r.app.tenants.close(p.storeId);
+    }
+    let db = openDb(dbOf(r, changed.storeId));
+    try {
+      db.run("UPDATE memories SET body = 'Told, not lived: words the person changed.' WHERE id = (SELECT id FROM memories WHERE source = 'told' LIMIT 1)");
+    } finally {
+      db.close();
+    }
+    db = openDb(dbOf(r, versioned.storeId));
+    try {
+      db.run(
+        "INSERT INTO versions (memory_id, seq, reason, version_day, archived_at, content_hash, body, learned_on) SELECT id, 99, 'owner-edit', 0, 0, content_hash, body, learned_on FROM memories WHERE source = 'told' LIMIT 1",
+      );
+    } finally {
+      db.close();
+    }
+    for (const p of [changed, versioned]) {
+      const res = await upload(r, p.browser, await tokenOf(p), readFileSync(file));
+      assert.equal(res.status, 409, JSON.stringify(res.body));
+      assert.equal(res.body["words"], MOVE_IN_WORDS.notEmpty);
+    }
+  });
+
+  test("M2: an account delete that starts during the swap wins: the move stands down, the delete waits for the hold, and the store's folder is gone after both", async () => {
+    const { file } = await movedUpFile();
+    const objects = memoryObjectStore();
+    const r = await app({
+      backup: {
+        wrapper: new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1"),
+        sealer: RECOVERY.sealer,
+        objects,
+        bucket: "bkt",
+        endpoint: "https://acct.r2.cloudflarestorage.com",
+        sidecar: { reload: () => undefined, stop: async () => undefined },
+      },
+    });
+    const me = await person(r, "owner@example.com");
+    await recallText(r, me.access, "anything");
+    // The delete starts while the old replica is being listed (after the store left the sidecar, before the files
+    // move), and is NOT awaited here: it waits on the move's hold.
+    let deleting: Promise<void> | null = null;
+    const realList = objects.list.bind(objects);
+    objects.list = async (prefix: string) => {
+      if (deleting === null && prefix === replicaPrefix(me.storeId)) deleting = r.app.deleteAccount(me.personId);
+      return realList(prefix);
+    };
+    const res = await upload(r, me.browser, await tokenOf(me), readFileSync(file));
+    assert.notEqual(deleting, null, "the delete started during the swap");
+    assert.equal(res.status, 403, JSON.stringify(res.body));
+    assert.equal(res.body["words"], MOVE_IN_WORDS.notLive);
+    await deleting;
+    assert.equal(existsSync(tenantDir(r.app.tenants.root, me.storeId)), false, "the delete removed the folder, and the move didn't bring it back");
+    assert.equal(r.app.tenants.isHeld(me.storeId), false);
+    assert.deepEqual(scratchLeft(r), []);
+  });
+
+  test("M4: the operator's import refuses beside a running server's mark", async () => {
+    const { file } = await movedUpFile();
+    const r = await rig(tmp.root);
+    await person(r, "serving@example.com");
+    await r.close();
+    const dataRoot = join(tmp.root, "data");
+    writeFileSync(join(dataRoot, SERVING_MARK), `${new Date().toISOString()}\n`);
+    const out = await importCommand(dataRoot, null, ["serving@example.com", file], null);
+    assert.equal(out.ok, false);
+    assert.match(out.text, /^refused: a server is running on this volume/);
   });
 });

@@ -96,7 +96,7 @@ import { MoveIn } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
 import { STORE_QUOTA_BYTES } from "./limits.js";
 import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recoverySealerFromEnv, volumeWrapperFromEnv } from "./keys.js";
-import { SERVING_EVERY_MS, SERVING_MARK, migrateKeys, recoverKeys } from "./keyops.js";
+import { SERVING_EVERY_MS, SERVING_MARK, migrateKeys, recoverKeys, refuseWhileServing } from "./keyops.js";
 import { memoryMailer, r2ObjectStore, resendMailer } from "./egress.js";
 import type { Mailer } from "./egress.js";
 
@@ -348,6 +348,12 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
   const file = args[1];
   if (email === null || file === undefined || args.length !== 2) return { text: "refused: import takes an account's email and the path of a counterparts export --move-up file on this volume.", ok: false };
   if (!existsSync(file) || !statSync(file).isFile()) return { text: "refused: there is no file at that path.", ok: false };
+  // A running server holds stores open and would never see this process's hold (UP1 review M4).
+  try {
+    refuseWhileServing(dataRoot, "import");
+  } catch (err) {
+    return { text: `refused: ${String((err as Error).message)}.`, ok: false };
+  }
   const accountsPath = join(dataRoot, "control", "accounts.sqlite");
   if (!existsSync(accountsPath)) return { text: "refused: no accounts database here.", ok: false };
   const accounts = new Accounts({ path: accountsPath });
@@ -360,7 +366,7 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
       backup === null || keys === null
         ? null
         : new Backups({ dataRoot, keys, objects: backup.objects, sealer: backup.sealer, bucket: backup.bucket, endpoint: backup.endpoint, sidecar: null, tenantDatabases: backup.tenantDatabases ?? [], serverDatabases: backup.serverDatabases ?? [], liveStores: () => accounts.liveStoreIds(), openedBefore: (id) => accounts.wasOpened(id), locked: (id) => accounts.storeLocked(id) });
-    const moveIn = new MoveIn({ dataRoot, accounts, tenants, backups, defaultQuota: STORE_QUOTA_BYTES });
+    const moveIn = new MoveIn({ dataRoot, accounts, tenants, backups, defaultQuota: STORE_QUOTA_BYTES, embed: embedder !== undefined && embedder !== null });
     const size = statSync(file).size;
     const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories` : `refused: ${r.words}`);
     const pre = await moveIn.precheck(personId, size);

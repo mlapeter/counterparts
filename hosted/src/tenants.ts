@@ -337,6 +337,11 @@ export class Tenants {
     this.retired.add(storeId);
   }
 
+  /** Was this store deleted in this process (`retire`)? */
+  isRetired(storeId: string): boolean {
+    return this.retired.has(storeId);
+  }
+
   /**
    * Close one store now, for account delete: waits for its calls, closes the
    * handle, and drops its worker (an owed run is forgotten and a running child

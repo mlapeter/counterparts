@@ -658,6 +658,8 @@ export function createApp(opts: AppOptions): App {
       tenants,
       backups,
       defaultQuota: opts.mcpLimits?.quotaBytes ?? STORE_QUOTA_BYTES,
+      // Staging builds the vectors when this server's tenants have them, so the first open has nothing to redo.
+      embed: opts.embedder !== undefined && opts.embedder !== null,
       // Logged by tag; a refusal's reason is a word of ours ("too-big", "not-empty"), never the file's.
       onEvent: (name, tag) => {
         try {
@@ -754,15 +756,23 @@ export function createApp(opts: AppOptions): App {
   const runDelete = async (personId: string): Promise<void> => {
     accounts.markDeleting(personId);
     revokeAll(personId);
-    for (const storeId of accounts.storesToDelete(personId)) {
-      tenants.retire(storeId);
-      await tenants.close(storeId);
-      if (backups !== null) {
-        const gone = await backups.removeStore(storeId);
-        accounts.audit(personId, storeId, "delete.backups", String(gone));
+    const stores = accounts.storesToDelete(personId);
+    // Retired before anything is awaited, so a move-in about to swap (`move-in.ts`, its last check) sees it.
+    for (const storeId of stores) tenants.retire(storeId);
+    for (const storeId of stores) {
+      // THE MOVE-IN'S HOLD (UP1 review M2): a swap in progress finishes or stands down before the files go.
+      const release = await tenants.hold(storeId);
+      try {
+        await tenants.close(storeId);
+        if (backups !== null) {
+          const gone = await backups.removeStore(storeId);
+          accounts.audit(personId, storeId, "delete.backups", String(gone));
+        }
+        rmSync(tenantDir(tenants.root, storeId), { recursive: true, force: true });
+        accounts.audit(personId, storeId, "delete.store", null);
+      } finally {
+        release();
       }
-      rmSync(tenantDir(tenants.root, storeId), { recursive: true, force: true });
-      accounts.audit(personId, storeId, "delete.store", null);
     }
     accounts.markDeleted(personId);
   };
