@@ -112,7 +112,11 @@ export function safeNext(raw: unknown): string {
   const path = u.pathname;
   if (path.startsWith("//") || path.includes("\\")) return "/account";
   // `/dashboard/` (HD2): the page a signed-out visitor to the dashboard was sent from.
-  if (!(path === "/account" || path === "/dashboard/" || path.startsWith("/oauth/"))) return "/account";
+  // ACC2: of /oauth/, only an Allow page (`oauth.ts`'s route, its uid's characters), and bare: no query, no fragment.
+  // The one way back into a connect is the pending sign-in's own page, which checks the library's interaction cookie;
+  // never `/oauth/authorize?…`, whose query names a client and where its answer goes.
+  if (/^\/oauth\/allow\/[A-Za-z0-9_-]{1,64}$/.test(path)) return path;
+  if (!(path === "/account" || path === "/dashboard/")) return "/account";
   // EM1: the account page's own sections (`#setup`, `#chatgpt`, the emails' links; SU3's `#your-account`) survive a
   // sign-in; nothing else. Lowercase letters and hyphens, starting with a letter.
   const hash = path === "/account" && /^#[a-z][a-z-]{0,19}$/.test(u.hash) ? u.hash : "";
@@ -188,6 +192,8 @@ export const PAGE_STYLE = [
   ".cp-paste{margin:0 0 .25rem;padding:12px 14px;font:13px/1.5 var(--mono);color:var(--ink);background:var(--code);border:1px solid var(--line);border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}",
   // The account page's head (11-25): who's signed in beside Sign out, and the dashboard as a primary button-styled link.
   ".cp-who{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 1rem;margin:0 0 1rem}.cp-who p,.cp-who form{margin:0}",
+  // ACC2: the Allow page's "Use a different email", a form's button that reads as a link (it signs out, so it posts).
+  "button[value=switch]{display:inline;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:none;font:inherit;color:var(--link);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}button[value=switch]:hover{color:var(--link);text-decoration-thickness:2px}",
   "a.cp-button{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 22px;font:700 15px/1.2 var(--sans);text-decoration:none;border:1px solid var(--accent);border-radius:999px;background:var(--accent);color:var(--accent-ink)}",
   "a.cp-button:hover{text-decoration:none;color:var(--accent-ink);filter:brightness(1.08)}",
   ".cp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}",
