@@ -73,10 +73,11 @@ try {
     }
   };
   // Day's end's held room, by calendar date (the last write of the date wins).
-  const reserve = new Map<string, { room: number; held: number }>();
+  const reserve = new Map<string, { room: number; held: number; entered: string[] }>();
   for (const e of c.store.eventLog({ name: STORY_RESERVE_EVENT, order: "asc", limit: 100_000 })) {
     const p = payload(e.payload);
-    if (typeof p["date"] === "string" && typeof p["room"] === "number" && typeof p["held"] === "number") reserve.set(p["date"], { room: p["room"], held: p["held"] });
+    const entered = Array.isArray(p["entered"]) ? p["entered"].filter((x): x is string => typeof x === "string") : [];
+    if (typeof p["date"] === "string" && typeof p["room"] === "number" && typeof p["held"] === "number") reserve.set(p["date"], { room: p["room"], held: p["held"], entered });
   }
   // The page's bytes after each nightly door, by the date it was written.
   const bytesBy = new Map<string, { writer?: number; reflection?: number }>();
@@ -124,6 +125,13 @@ try {
       ].join(" "),
     );
   }
+  // THE LINES THAT FILLED THE RESERVE (A): Core's sentences past its base, as the newest row names them,
+  // and the date each was first named — the read classifies them by kind (CHECK-AFTER's success test).
+  const firstNamed = new Map<string, string>();
+  for (const [date, r] of [...reserve.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) for (const t of r.entered) if (!firstNamed.has(t)) firstNamed.set(t, date);
+  const latest = [...reserve.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1))[0]?.[1].entered ?? [];
+  console.log(`\nlines in the reserve now (Core past its base): ${String(latest.length)}`);
+  for (const t of latest) console.log(`  ${firstNamed.get(t) ?? "?"} · ${t}`);
   console.log(`\nlook-back nights ${String(nights)} · offered ${String(offered)} · taken onto the page ${String(taken)}${offered > 0 ? ` (${((100 * taken) / offered).toFixed(0)}%)` : ""} · felt now ${String(felt)}`);
 
   if (exportDir !== undefined) {
@@ -136,7 +144,9 @@ try {
     }
     const page = c.self.page();
     if (page !== null) writeFileSync(join(exportDir, "current.md"), page.body);
-    console.log(`exported ${String(n)} versions${page === null ? "" : " and current.md"} to ${exportDir} (lineage.py's layout: vNNN is the page before revision NNN)`);
+    // The reserve's lines, for classifying beside lineage.py's: date first named, then the sentence.
+    writeFileSync(join(exportDir, "reserve-lines.tsv"), ["first_named\tline", ...[...firstNamed.entries()].map(([t, d]) => `${d}\t${t.replace(/\t/g, " ")}`)].join("\n") + "\n");
+    console.log(`exported ${String(n)} versions${page === null ? "" : " and current.md"}, and reserve-lines.tsv, to ${exportDir} (lineage.py's layout: vNNN is the page before revision NNN)`);
   }
 } finally {
   c.close();

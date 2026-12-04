@@ -273,11 +273,31 @@ describe("A on (split on, own form): the reserve at day's end, the look-back at 
       const d = detailOf(c, n.reflection);
       expect(d["lookBack"]).toEqual({ offered: [w.oldNominated, w.oldUs], taken: [w.oldNominated], felt: [w.oldNominated] });
       expect(eventsNamed(c, STORY_RESERVE_EVENT).length).toBe(2);
+      // Tonight's rows name nothing: Core had not grown past its base when day's end wrote.
+      for (const e of eventsNamed(c, STORY_RESERVE_EVENT) as { payload: string }[]) expect(JSON.parse(e.payload)["entered"]).toEqual([]);
+      // The story the reflection wrote is what entered the reserve, by its words; Core's own lines are not.
+      expect(c.self.storyReserve()?.entered).toEqual([STORY]);
       expect(c.store.getMeta(STORY_RESERVE_BASE_KEY)).toBe(String(coreBytes(CORE)));
       // The feeling recorded now is the memory's weight now (latest wins).
       expect(c.store.row(w.oldNominated)?.feeling_peak).toBeCloseTo(0.6, 5);
     } finally {
       c.close();
+    }
+
+    // The next night: day's end writes through its door, and its reserve row names the line in the reserve.
+    const tomorrow = Date.now() + DAY_MS;
+    const c2 = open(true, () => tomorrow);
+    try {
+      const s = new McpServer({ counterpart: c2, session: "s-next-night", scope: "/shop", registryDir: dir, env: { COUNTERPARTS_NIGHT_CHILD: "writer", COUNTERPARTS_NIGHT_RUN: "nrn_next" } });
+      const body = c2.self.page()?.body ?? "";
+      const r = await s.call("self_page", { body: body.replace("and the winter one is planned.", "and the winter one is near."), reason: "day's end", session: "s-next-night", ifVersion: c2.self.page()?.version });
+      expect(sc(r)["stored"]).toBe(true);
+      const rows = eventsNamed(c2, STORY_RESERVE_EVENT) as { payload: string }[];
+      const last = JSON.parse(rows[rows.length - 1]?.payload ?? "{}") as Record<string, unknown>;
+      expect(last["entered"]).toEqual([STORY]);
+      expect(last["held"]).toBe(R - (coreBytes(body) - coreBytes(CORE)));
+    } finally {
+      c2.close();
     }
   });
 

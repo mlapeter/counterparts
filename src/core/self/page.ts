@@ -941,6 +941,13 @@ export function coreBytes(body: string | null): number {
   return core === null ? 0 : byteLengthOf(core.lines.join("\n").trim());
 }
 
+/** The sentences of a page's "## Core" (`pageClaims`, its heading left out); none for a page with none. Pure. */
+export function coreClaims(body: string | null): string[] {
+  if (body === null) return [];
+  const core = coreGroup(laneBlocks(body));
+  return core === null ? [] : pageClaims(core.lines.slice(1).join("\n"));
+}
+
 /** Every Core block of a page, as one block in order (blank-line apart); null for none. */
 function coreGroup(bs: readonly LaneBlock[]): LaneBlock | null {
   const cs = bs.filter(isCoreBlock);

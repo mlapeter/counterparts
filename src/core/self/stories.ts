@@ -106,6 +106,10 @@ export const STORY_RESERVE = {
 
 /** Meta: Core's bytes when the reserve first acted on this store (written only while it is on). */
 export const STORY_RESERVE_BASE_KEY = "self.storyReserve.coreBase";
+/** Meta: the claim keys of Core's sentences when the reserve first acted, so the lines that grew Core since can be named. */
+export const STORY_RESERVE_BASE_LINES_KEY = "self.storyReserve.coreBaseLines";
+/** At most this many lines named as having entered the reserve on one row. */
+export const STORY_RESERVE_ENTERED_MAX = 12;
 /** The event a day's-end write records while the reserve is on: the room it was held to, and why. */
 export const STORY_RESERVE_EVENT = "self.page.reserve";
 

@@ -210,9 +210,9 @@ import { calendarDate } from "./calendar.js";
 import { daySpan, isDay, yearOf } from "../time.js";
 import { markWakeBehind } from "./behind.js";
 import { recordSetDowns, setDownsTouched } from "./set-down.js";
-import { PAGE_CORE_HEADING, coreBytes } from "./page.js";
+import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims } from "./page.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
-import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_EVENT, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
+import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
 import { pairOrder, standingOf, unsettledAmong } from "../recall/standing.js";
 
 export * from "./behind.js";
@@ -1149,7 +1149,7 @@ export class Self {
    * the page as it stands: "## Core" against its size when the reserve first
    * acted (written once, here, on a store not in observer mode). Never throws.
    */
-  storyReserve(): { room: number; held: number; base: number; core: number; full: number } | null {
+  storyReserve(): { room: number; held: number; base: number; core: number; full: number; entered: string[] } | null {
     if (!this.storyReserveOn) return null;
     const full = this.tunables.PAGE_ROOM_BYTES;
     try {
@@ -1160,10 +1160,22 @@ export class Self {
       if (base === null) {
         base = core;
         // Taken from a page that stands: with none yet, tonight's base is 0 and none is kept.
-        if (!this.observer && body !== null) this.store.setMeta(STORY_RESERVE_BASE_KEY, String(core));
+        if (!this.observer && body !== null) {
+          this.store.setMeta(STORY_RESERVE_BASE_KEY, String(core));
+          this.store.setMeta(STORY_RESERVE_BASE_LINES_KEY, JSON.stringify(coreClaims(body).map(claimKey)));
+        }
       }
       const r = storyReserveRoom(full, base, core, STORY_RESERVE.BYTES);
-      return { room: r.room, held: r.held, base, core, full };
+      // WHAT ENTERED THE RESERVE: Core's sentences not in Core when the reserve
+      // first acted, word for word, while Core stands past its base — for the
+      // read that classifies them by kind (lineage.py). None while Core is not past it.
+      let entered: string[] = [];
+      const linesRaw = this.store.getMeta(STORY_RESERVE_BASE_LINES_KEY);
+      if (core > base && linesRaw !== undefined) {
+        const was = new Set((JSON.parse(linesRaw) as unknown[]).filter((x): x is string => typeof x === "string"));
+        entered = coreClaims(body).filter((t) => !was.has(claimKey(t))).slice(0, STORY_RESERVE_ENTERED_MAX);
+      }
+      return { room: r.room, held: r.held, base, core, full, entered };
     } catch {
       return null;
     }
@@ -2467,7 +2479,7 @@ export class Self {
         this.store.appendEvent({
           name: STORY_RESERVE_EVENT,
           day,
-          payload: { by: opts.by, session, bytes, room: reserve.room, full: reserve.full, held: reserve.held, base: reserve.base, core: reserve.core, date: this.calendarToday() },
+          payload: { by: opts.by, session, bytes, room: reserve.room, full: reserve.full, held: reserve.held, base: reserve.base, core: reserve.core, entered: reserve.entered, date: this.calendarToday() },
         });
       } catch {
         /* a measure that cannot be recorded changes nothing */

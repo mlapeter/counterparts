@@ -3488,6 +3488,9 @@ refused, so ~350 B are held for a story inside the room.
   (`STORY_RESERVE_MIN_FREE`), and the writer's `how` beside its block names the same held room as the block.
 - **The first night on cuts ~340 B from day's end's sections** (the page was full). Its set-downs say which
   lines, as any night's do; the measure reads them by kind.
+- **Which lines filled it** (ROADMAP, 12-04): the base also keeps Core's sentence keys, so each day's-end row names
+  the Core sentences that are new since (`entered`). The 2-week read classifies them; the success test is that
+  most are warm, relationship or identity, not rule or correction. Not a check at the door: a measure first.
 - With the page split off, the reserve still reads Core: the reflection writes the whole page then, and the
   number is only as good as Core is a proxy. The live store is split on.
 - Human-memory check: people don't keep a fixed budget of "story" memories, but they do keep a few touchstone

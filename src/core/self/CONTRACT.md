@@ -939,7 +939,10 @@ loses at most `BYTES`, once, however often Core grows (no ratchet), and Core cut
 the reserve. **[A]** "For a story" is said, not checked: the reflection is told the held bytes
 are for a story and are the page's as usual when none belongs tonight, so an unused reserve
 falls back the same night. **[M]** Each day's-end write while on appends one
-`self.page.reserve` row (room, held, base, core, bytes): the measure's.
+`self.page.reserve` row (room, held, base, core, bytes, and `entered`: Core's sentences not in
+Core when the reserve first acted — their claim keys kept once in `STORY_RESERVE_BASE_LINES_KEY`
+— word for word, at most `STORY_RESERVE_ENTERED_MAX`, while Core stands past its base): the
+measure's, and the success test's (are the lines that filled it stories?).
 
 ## 6. Scars honored
 
