@@ -10,11 +10,17 @@
 #
 # Runs only in a cloud session (CLAUDE_CODE_REMOTE=true), so it never fires beside a local install.
 # Sends no conversation text: outbound is the key, the protocol version, the event name and a time budget; the
-# ack sends the wake's id. The prompt is read only to tell a short acknowledgement, here, and never leaves.
+# ack sends the wake's id. The prompt is read only to tell a short acknowledgement, here, and never leaves; the
+# Stop hook's last reply (`last_assistant_message`) and the transcript (`transcript_path`) are never read at all.
+# The wake is asked for on the first prompt, never at SessionStart: on claude.ai web that runs at the first
+# prompt too, and its context lands a turn late (the spike, 12-03).
 # Settings: COUNTERPARTS_HOOKS_KEY or a `key` file beside this plugin; COUNTERPARTS_HOOKS_URL or a `url` file
 # (default https://app.counterparts.ai).
 MODE="${1:-prompt}"
 [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || exit 0
+# The most of the door's answer this prints, in bytes: at or above the door's own cap (9,000), under Claude
+# Code's ~10,000-character one.
+MAX_OUTPUT_BYTES=9500
 
 ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)}"
 URL="${COUNTERPARTS_HOOKS_URL:-}"
@@ -43,9 +49,18 @@ SID="$(printf '%s' "$INPUT" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"
 # rather than read or write files someone else could have placed.
 STATE_DIR="${TMPDIR:-/tmp}/counterparts-cloud-$(id -u 2>/dev/null || echo x)"
 [ -e "$STATE_DIR" ] || [ -L "$STATE_DIR" ] || mkdir -m 700 "$STATE_DIR" 2>/dev/null
-if [ -L "$STATE_DIR" ] || [ ! -d "$STATE_DIR" ] || [ ! -O "$STATE_DIR" ]; then
+if [ -L "$STATE_DIR" ] || [ ! -d "$STATE_DIR" ]; then
   exit 0
 fi
+# Owned by this user: the numeric owner from `ls -ldn` (POSIX, in every shell), always; and `-O` as well where
+# this shell's `test` has it. A `test` without `-O` fails with 2, which must never read as "owned".
+ME="$(id -u 2>/dev/null)"
+OWNER="$(ls -ldn "$STATE_DIR" 2>/dev/null | awk '{ print $3 }')"
+if [ -z "$ME" ] || [ "$OWNER" != "$ME" ]; then
+  exit 0
+fi
+[ -O "$STATE_DIR" ] 2>/dev/null
+[ "$?" = 1 ] && exit 0
 chmod 700 "$STATE_DIR" 2>/dev/null || exit 0
 BASE="$STATE_DIR/$SID"
 
@@ -122,7 +137,13 @@ header() {
   grep -i "^$1:" "$BASE.h" 2>/dev/null | head -1 | tr -d '\r' | sed 's/^[^:]*:[[:space:]]*//'
 }
 # The door's answer, not a captive portal's 200: its version header, and the hook output's own first bytes.
-if [ "$CODE" = "200" ] && [ "$(header counterparts-hooks-version)" = "1" ] && [ "$(head -c 22 "$BASE.b" 2>/dev/null)" = '{"hookSpecificOutput":' ]; then
+# And within the cap: past ~10,000 characters Claude Code shows the model only a 2 KB preview (the spike of 12-03).
+# The door fits the wake to 9,000 bytes; this is the plugin's own guard against a door that didn't. JSON can't be
+# cut safely here, so an answer over it isn't printed: the fallback line asks for the connector instead, and
+# nothing is acknowledged, so nothing is marked as shown.
+SIZE="$(wc -c < "$BASE.b" 2>/dev/null | tr -cd '0-9')"
+[ -n "$SIZE" ] || SIZE=0
+if [ "$CODE" = "200" ] && [ "$(header counterparts-hooks-version)" = "1" ] && [ "$(head -c 22 "$BASE.b" 2>/dev/null)" = '{"hookSpecificOutput":' ] && [ "$SIZE" -le "$MAX_OUTPUT_BYTES" ]; then
   cat "$BASE.b"
   echo woke > "$BASE.state"
   header counterparts-wake-id | tr -cd '0-9a-f' > "$BASE.ack"
