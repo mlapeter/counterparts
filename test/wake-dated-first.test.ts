@@ -529,7 +529,7 @@ describe("a plain reminder due the morning the wake is read, under the widest de
         // own budget cannot crowd it out (it is deferred to the first prompt
         // when the envelope has no room, never dropped).
         const injection = m.result.injection ?? "";
-        const said = injection.indexOf("Plain reminder (they asked to be told) — Today: ");
+        const said = injection.indexOf("Their reminder — Today: ");
         expect(said).toBeGreaterThanOrEqual(0);
         expect(said).toBeLessThan(injection.indexOf("<!-- counterparts:wake "));
         expect(m.result.notices?.some((n) => n.startsWith("Today: Remind him on the 12th"))).toBe(true);

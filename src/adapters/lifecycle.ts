@@ -2313,12 +2313,18 @@ export function plainLine(r: Pick<PlainReminder, "beat" | "precision" | "lastDay
 }
 
 /**
- * The MODEL's copy of one plain reminder: says it was asked for, and names the
+ * The MODEL's copy of one plain reminder: says whose it is, and names the
  * memory so it can be looked up. One line, no newline — `what` is folded to
  * single spaces upstream — so `withoutPlain` can take it back out by line.
+ *
+ * A LABEL, NOT A DUTY (WK2-LEAK, 2026-12-03): it said "Plain reminder (they
+ * asked to be told)", and claude.ai said that back in its own voice — "I'm
+ * required to tell you about all of them, even the dentist." The label names
+ * what the line is and carries no verb about asking, telling or owing; the
+ * line's being here is what gets it said.
  */
 export function plainContextLine(r: Pick<PlainReminder, "beat" | "precision" | "lastDay" | "what" | "memoryId" | "late" | "crossFrom">): string {
-  return `Plain reminder (they asked to be told) — ${plainLine(r)} [${r.memoryId}]`;
+  return `Their reminder — ${plainLine(r)} [${r.memoryId}]`;
 }
 
 /** An error's code, or its name, or `UNKNOWN` — ids and codes only on a row. */

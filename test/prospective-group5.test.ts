@@ -175,7 +175,7 @@ describe("a missed plain day is told once, late, within its grace", () => {
     const input: HookInput = { sessionId: "s1", scope: "proj", turns: [], at: "2026-10-13" };
     const result = a.sessionStart(input);
     expect(result.notices).toEqual(["This was for Mon 12 Oct 2026: renew the library card"]);
-    expect(result.injection).toContain(`Plain reminder (they asked to be told) — This was for Mon 12 Oct 2026: renew the library card [${id}]`);
+    expect(result.injection).toContain(`Their reminder — This was for Mon 12 Oct 2026: renew the library card [${id}]`);
     const delivered = deliverTurn(
       "session-start",
       result,

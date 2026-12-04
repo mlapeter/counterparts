@@ -118,7 +118,7 @@ describe("2. claude.ai's wake, through the door", () => {
     expect(text).not.toContain("Pass session:");
     expect(text).not.toContain("on session_end, chapter, dream and reflect");
     expect(lines[2]?.startsWith("Now: ")).toBe(true);
-    expect(text).toContain("Plain reminder (they asked to be told)");
+    expect(text).toContain("Their reminder");
     const framing = lines.indexOf(FRAMING.context);
     const coming = lines.indexOf(FRAMING.horizon);
     const open = lines.indexOf(FRAMING.threads);
@@ -799,9 +799,9 @@ describe("a night's own wake (night: true), through the door", () => {
     const first = String((await tool(http.url, "wake", {})).structured["session"]);
     await tool(http.url, "remember", { session: first, kind: "fact", title: "Seed order", text: "The seed order goes in today.", eventDate: today(), remind: "plain" });
     const quiet = await tool(http.url, "wake", { night: true });
-    expect(quiet.text).not.toContain("Plain reminder");
+    expect(quiet.text).not.toContain("Their reminder");
     const chat = await tool(http.url, "wake", {});
-    expect(chat.text).toContain("Plain reminder (they asked to be told)");
+    expect(chat.text).toContain("Their reminder");
   });
 });
 

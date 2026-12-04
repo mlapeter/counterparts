@@ -754,7 +754,7 @@ describe("a closed folder's plain reminder", () => {
       // A prompt: no line, no quiet cue in its place, and no fire of it spent.
       const prompt = said("UserPromptSubmit");
       expect(prompt.person).not.toContain("zqshut");
-      expect(prompt.model).not.toContain("Plain reminder (they asked to be told) — Today: zqshut");
+      expect(prompt.model).not.toContain("Their reminder — Today: zqshut");
       for (const id of Object.values(held)) {
         expect(prompt.model).not.toContain(id);
         expect(latches(id)).toBe(0);

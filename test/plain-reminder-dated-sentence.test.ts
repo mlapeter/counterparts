@@ -1,6 +1,6 @@
 /**
  * A PLAIN REMINDER IS TOLD BY THE SENTENCE THAT NAMES ITS DAY (2026-11-17,
- * after #840). The turn-time line ("Plain reminder (they asked to be told) —
+ * after #840). The turn-time line ("Their reminder —
  * Today: <what>") said a dated memory by its title, else its first line. The
  * living journal's month-14 memory, untitled and dated 2026-10-16, opened "On 1
  * Oct Tomás listed Elena's grey 2014 CR-V…", so on the 16th the person was told
@@ -95,7 +95,7 @@ describe("the turn-time plain reminder says the sentence that names its day", ()
     const t = turnOnTheDay();
     expect(t.notices).toEqual([`Today: ${MARISOL}`]);
     expect(t.person).toBe(`Today: ${MARISOL}`);
-    expect(t.model).toContain(`Plain reminder (they asked to be told) — Today: ${MARISOL} [${id}]`);
+    expect(t.model).toContain(`Their reminder — Today: ${MARISOL} [${id}]`);
     expect(t.model).not.toContain("Today: On 1 Oct");
     expect(t.person).not.toContain("CR-V");
   });

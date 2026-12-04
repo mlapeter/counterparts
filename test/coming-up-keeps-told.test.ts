@@ -365,7 +365,7 @@ describe("closing in words: the follow-ups", () => {
     // On its day it is back as it was: plain, told by the wake.
     dayOf(a, "2026-11-10");
     expect(c.comingUp({ scope: SCOPE }).today.map((x) => x.id)).toEqual([String(back["id"])]);
-    expect((await wake(a, "s-day")).all).toContain("Plain reminder (they asked to be told) — Today:");
+    expect((await wake(a, "s-day")).all).toContain("Their reminder — Today:");
   });
 
   test("status done beside unresolved false at a reminder still ahead spends it with no put-back note", async () => {
