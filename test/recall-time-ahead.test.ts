@@ -185,6 +185,109 @@ describe("a range of days is one window (time-ask.ts)", () => {
     // "since" a range not yet come this year is last year's, as for one date.
     expect(readTimeAsk("since Oct 12-18", clock)?.said).toEqual({ from: "2025-10-12", to: "2026-10-03" });
   });
+
+  // S2 (2026-12-03, the HaluMem "between" read): each was one day or one month on master.
+  test("a comma before \"and\" keeps the range", () => {
+    const r = readTimeAsk("what happened between Dec 01, 2025, and Mar 15, 2026", clock);
+    expect(r?.said).toEqual({ from: "2025-12-01", to: "2026-03-15" });
+    expect(r?.stretch).toBe(0);
+    expect(r?.cue).toBe("between Dec 01, 2025, and Mar 15, 2026");
+    expect(r?.rest).toBe("what happened");
+    expect(readTimeAsk("between Dec 1, 2025, and Mar 15, 2026 at the cabin", clock)?.rest).toBe("at the cabin");
+    expect(readTimeAsk("between 12, and 18 October", clock)?.said).toEqual({ from: "2026-10-12", to: "2026-10-18" });
+  });
+
+  test("months and years are range ends: first day of the first through the last day of the second", () => {
+    const one = (q: string, at = clock): { from: string; to: string } | null | undefined => readTimeAsk(q, at)?.said;
+    const r = readTimeAsk("what happened between August 2025 and February 2026", clock);
+    expect(r?.said).toEqual({ from: "2025-08-01", to: "2026-02-28" });
+    expect(r?.window).toEqual({ from: "2025-08-01", to: "2026-02-28" });
+    expect(r?.cue).toBe("between August 2025 and February 2026");
+    expect(r?.rest).toBe("what happened");
+    expect(one("between Aug 2025, and Feb 2026")).toEqual({ from: "2025-08-01", to: "2026-02-28" });
+    expect(one("from August 2025 to February 2026")).toEqual({ from: "2025-08-01", to: "2026-02-28" });
+    expect(one("from March through May")).toEqual({ from: "2026-03-01", to: "2026-05-31" });
+    // A leap February ends on the 29th.
+    expect(one("between January 2024 and February 2024")).toEqual({ from: "2024-01-01", to: "2024-02-29" });
+    // A day on one end, a month on the other.
+    expect(one("between Dec 1 and March")).toEqual({ from: "2025-12-01", to: "2026-03-31" });
+    expect(one("between March and Dec 1")).toEqual({ from: "2026-03-01", to: "2026-12-01" });
+    // A year written on one end only is the other's, moved so the range runs forward.
+    expect(one("between August and February 2026")).toEqual({ from: "2025-08-01", to: "2026-02-28" });
+    expect(one("between August 2025 and February")).toEqual({ from: "2025-08-01", to: "2026-02-28" });
+    // Years alone.
+    expect(one("between 2024 and 2025")).toEqual({ from: "2024-01-01", to: "2025-12-31" });
+  });
+
+  test("a month range with no year: the first month's year as a month alone (yearFor), the second on or after it, across a year end", () => {
+    const one = (q: string, iso: string): { from: string; to: string } | null | undefined => readTimeAsk(q, clockAt(iso))?.said;
+    // March has begun by October: this year's.
+    expect(one("between March and May", "2026-10-03T22:00:00Z")).toEqual({ from: "2026-03-01", to: "2026-05-31" });
+    // March has not begun in February: last year's.
+    expect(one("between March and May", "2026-02-10T22:00:00Z")).toEqual({ from: "2025-03-01", to: "2025-05-31" });
+    // Across the new year.
+    expect(one("between November and February", "2026-03-03T22:00:00Z")).toEqual({ from: "2025-11-01", to: "2026-02-28" });
+    expect(one("between November and February", "2026-12-03T22:00:00Z")).toEqual({ from: "2026-11-01", to: "2027-02-28" });
+  });
+
+  test("a range across the year end, its start month come, asked about the past, is the one just gone (review of #934)", () => {
+    const one = (q: string, iso: string): { from: string; to: string } | null | undefined => readTimeAsk(q, clockAt(iso))?.said;
+    const past = "what happened between November and February";
+    const gone = { from: "2025-11-01", to: "2026-02-28" };
+    expect(one(past, "2026-12-03T22:00:00Z")).toEqual(gone);
+    expect(one(past, "2026-01-15T22:00:00Z")).toEqual(gone);
+    expect(one(past, "2026-03-03T22:00:00Z")).toEqual(gone);
+    // A plan keeps the coming one, also in words a plan shares with the past ("done", "got", "was").
+    const coming = { from: "2026-11-01", to: "2027-02-28" };
+    for (const q of [
+      "what's on between November and February",
+      "what needs to be done between November and February",
+      "what have I got on between November and February",
+      "what was planned for between November and February",
+    ]) {
+      expect({ q, said: one(q, "2026-12-03T22:00:00Z") }).toEqual({ q, said: coming });
+    }
+    // A range inside one year is untouched.
+    expect(one("what happened between March and May", "2026-10-03T22:00:00Z")).toEqual({ from: "2026-03-01", to: "2026-05-31" });
+  });
+
+  test("two bare month names are a time only: the rest is empty (review of #934)", () => {
+    const r = readTimeAsk("what did I do between March and May", clock);
+    expect(r?.said).toEqual({ from: "2026-03-01", to: "2026-05-31" });
+    expect(r?.rest).toBe("what did I do");
+  });
+
+  test("a possessive after the second month is no range end (review of #934)", () => {
+    expect(readTimeAsk("from May to June's wedding", clock)?.said).not.toEqual({ from: "2026-05-01", to: "2026-06-30" });
+  });
+
+  test("unitless amounts are not years: past this year + 5, or a counting noun before (review of #934)", () => {
+    const one = (q: string): { from: string; to: string } | null | undefined => readTimeAsk(q, clock)?.said;
+    expect(one("rent between 1900 and 2000")).toBeUndefined();
+    expect(one("a salary between 2000 and 2025")).toBeUndefined();
+    expect(one("between 1500 and 2050")).toBeUndefined();
+    expect(one("between 2020 and 2031")).toEqual({ from: "2020-01-01", to: "2031-12-31" });
+    expect(one("between 2020 and 2032")).toBeUndefined();
+  });
+
+  test("not a month or year range: no frame, a backward range, a bare day with a month, an amount, a lowercase may", () => {
+    const one = (q: string): { from: string; to: string } | null | undefined => readTimeAsk(q, clock)?.said;
+    expect(one("March to May")).toBeUndefined();
+    expect(one("between 3 and May")).toBeUndefined();
+    expect(one("between may and june")).toBeUndefined();
+    expect(one("between 2000 and 2020 words")).toBeUndefined();
+    expect(one("between 1900 and 2000 calories")).toBeUndefined();
+    expect(one("between 2000 and 2020 employees")).toBeUndefined();
+    expect(one("between 2024 and 2025 at the cabin")).toEqual({ from: "2024-01-01", to: "2025-12-31" });
+    expect(one("between 2024 and 2025?")).toEqual({ from: "2024-01-01", to: "2025-12-31" });
+    expect(one("between $2000 and $2020")).toBeUndefined();
+    // Two written years that run backward are no range: the first month, as before.
+    expect(one("between February 2026 and August 2025")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    // The day forms are unchanged.
+    expect(one("between 12 and 18 October")).toEqual({ from: "2026-10-12", to: "2026-10-18" });
+    expect(one("between 3/4 and 1/2")).toEqual({ from: "2026-03-04", to: "2026-03-04" });
+    expect(one("in August")).toEqual({ from: "2026-08-01", to: "2026-08-31" });
+  });
 });
 
 describe("the forward words (time-ask.ts)", () => {
@@ -469,5 +572,49 @@ describe("through the recall tool, end to end", () => {
     expect([...(out["ids"] as string[])].sort()).toEqual([first, middle, last].sort());
     const text = String(out["answer"]);
     expect(text).toContain("time: between 12 and 18 September → 09-12..09-18 · 1 more match outside it");
+  });
+
+  test("S2: a range of months across a year end, a comma before \"and\", returns the whole span, the end month's last day too", async () => {
+    const c = brain();
+    seed(c);
+    const s = server(c);
+    const put = async (title: string, text: string, occurredOn: string): Promise<string> =>
+      body(await s.call("remember", { title, text, occurredOn }))["id"] as string;
+    const first = await put("zqgarden beds dug", "Dug the zqgarden beds before the frost.", "2025-11-01");
+    const middle = await put("zqgarden seed order", "Ordered the zqgarden seeds for spring.", "2026-01-10");
+    const last = await put("zqgarden cold frame", "Built the zqgarden cold frame.", "2026-02-28");
+    const plan = await put("zqgarden plan", "Sketched the zqgarden plan.", "2025-10-31");
+    const sowing = await put("zqgarden first sowing", "Sowed the first zqgarden peas.", "2026-03-01");
+    const out = body(await s.call("recall", { question: "zqgarden between November 2025, and February 2026", mode: "facts" }));
+    const text = String(out["answer"]);
+    expect(text).toContain("3 match · showing 3");
+    expect(text).toContain("time: between November 2025, and February 2026 → 2025-11-01..02-28 · 2 more match outside it");
+    // The three inside are the results; the day before the window comes only
+    // under TW1's labeled before-block; the day after it, not at all.
+    const [inside, before = ""] = text.split("outside the window, from before it");
+    for (const id of [first, middle, last]) expect(inside).toContain(id);
+    expect(inside).not.toContain(plan);
+    expect(before).toContain(plan);
+    expect(text).not.toContain(sowing);
+    expect([...(out["ids"] as string[])].sort()).toEqual([first, middle, last, plan].sort());
+  });
+
+  test("S2: a time-only month range returns every memory in the window, whatever it names", async () => {
+    const c = brain();
+    seed(c);
+    const s = server(c);
+    const put = async (title: string, text: string, occurredOn: string): Promise<string> =>
+      body(await s.call("remember", { title, text, occurredOn }))["id"] as string;
+    const early = await put("zqkayak trip", "Paddled the zqkayak loop on the lake.", "2026-03-01");
+    const middle = await put("Dentist cleaning", "Teeth cleaned at the downtown dentist, no cavities.", "2026-04-12");
+    const late = await put("Fence painted", "Painted the back fence a dark green.", "2026-05-31");
+    const outside = await put("Ski weekend", "A weekend of skiing at Kirkwood with friends.", "2026-02-20");
+    expect(readTimeAsk("what did I do between March and May", clock)?.rest).toBe("what did I do");
+    const out = body(await s.call("recall", { question: "what did I do between March and May", mode: "facts" }));
+    const text = String(out["answer"]);
+    expect(text).toContain("time: between March and May");
+    const [shown = ""] = text.split("outside the window, from before it");
+    for (const id of [early, middle, late]) expect(shown).toContain(id);
+    expect(shown).not.toContain(outside);
   });
 });

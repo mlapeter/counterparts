@@ -70,7 +70,20 @@
  *     range bounds the range (review of #815): "until" / "till" / "by" / "up
  *     to" / "as of" through its last day, "before" every day before its first, "after"
  *     every day after its last, "since" from its first day to today ("by
- *     10/12-10/18" is through 10-18), exact;
+ *     10/12-10/18" is through 10-18), exact. "Between" takes a comma before
+ *     its "and" ("between Dec 01, 2025, and Mar 15, 2026"; S2, 2026-12-03).
+ *     MONTHS AND YEARS as ends (S2): "between August 2025 and February 2026",
+ *     "between March and May", "from March through May", "between Dec 1 and
+ *     March", "between 2024 and 2025" run from the first day of the first
+ *     end to the last day of the second, exact (`coarseRange`), and only
+ *     inside "between … and" or "from … to": years as above, the first end's
+ *     `yearFor`'s when neither is written ("between March and May" asked in
+ *     February is last year's), no `RANGE_ROLL_DAYS` cap ("between November
+ *     and February" crosses the new year), and such a crossing asked about
+ *     the past (`RANGE_PAST`) once its start month has come is the one just
+ *     gone (asked 12-03, 2025-11 to 2026-02). A possessive after the second end, a year
+ *     past this one + 5, or a counting noun in front ("rent between 1900 and
+ *     2000") is no range (review of #934);
  *   - **dates**: `2026-09-21`, `2026-09`, `09-21`, `9/21` (month first),
  *     `9/21/2026`, "Sep 21", "September 21st", "21 September", "September 21,
  *     2026" — a year written with the date is the year meant; without one,
@@ -168,6 +181,23 @@ export interface TimeAsk {
  */
 export const SOFT_WORDS = /\b(?:recently|lately|these days|nowadays)\b/i;
 const SOFT_WORDS_ALL = new RegExp(SOFT_WORDS.source, "gi");
+
+/**
+ * A question about what has happened, for a month range across the year end
+ * (`coarseRange`, review of #934): past verbs only. Narrower than
+ * `mcp/facts.ts#PAST_ASK`: no "was", "were", "had", "done" or "got", which
+ * plans carry too ("what needs to be done", "what have I got on", "what was
+ * planned for"). A closed list.
+ */
+const RANGE_PAST = new RegExp(
+  "\\b(?:" +
+    [
+      "did", "didn['’]t", "happened", "went", "said", "decided", "finished", "worked", "talked", "learned", "learnt",
+      "wrote", "spent", "ate", "met", "saw", "fixed", "changed", "discussed", "mentioned", "told", "sent", "bought",
+    ].join("|") +
+    ")\\b",
+  "i",
+);
 
 const MONTH_NAMES = [
   ["january", "jan"],
@@ -502,6 +532,11 @@ const RANGE_END = new RegExp(
     `\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH_ALT})\\b\\.?(?:,?\\s+(\\d{4})\\b)?`,
     "\\b(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?\\b",
     "\\b(\\d{1,2})(?:st|nd|rd|th)?\\b",
+    // S2 (2026-12-03): a year alone, and a month with no day, as the coarse
+    // ends of "between August 2025 and February 2026" (`coarseRange`). Last,
+    // so a month with a day is read whole first.
+    "\\b((?:19|20)\\d{2})\\b(?![-/]\\d)",
+    `\\b(${MONTH_ALT})\\b\\.?(?:,?\\s+(\\d{4})\\b)?`,
   ].join("|"),
   "gi",
 );
@@ -509,6 +544,9 @@ const RANGE_END = new RegExp(
 interface RangeEnd {
   readonly at: number;
   readonly end: number;
+  /** "day": a date or a bare day; "month": a month with no day; "year": a year alone. */
+  readonly kind: "day" | "month" | "year";
+  /** The day of the month; 0 for a month or a year end. */
   readonly day: number;
   readonly month: number | null;
   readonly year: number | null;
@@ -524,21 +562,29 @@ function rangeEnds(text: string): RangeEnd[] {
     const after = text.slice(end);
     const num = (i: number): number | null => (m?.[i] === undefined ? null : Number(m[i]));
     if (m[1] !== undefined) {
-      out.push({ at, end, day: Number(m[3]), month: Number(m[2]), year: Number(m[1]) });
+      out.push({ at, end, kind: "day", day: Number(m[3]), month: Number(m[2]), year: Number(m[1]) });
     } else if (m[4] !== undefined || m[8] !== undefined) {
       const name = (m[4] ?? m[8]) as string;
       // "may" as a month asks a capital, as "in May" does: "3 and 5 may be" is not May.
       if (name.toLowerCase() === "may" && !/\bMay\b/.test(m[0])) continue;
-      out.push({ at, end, day: Number(m[5] ?? m[7]), month: monthOf(name), year: num(m[4] !== undefined ? 6 : 9) });
+      out.push({ at, end, kind: "day", day: Number(m[5] ?? m[7]), month: monthOf(name), year: num(m[4] !== undefined ? 6 : 9) });
     } else if (m[10] !== undefined) {
       // An `M/D` that is an amount ("3/4 cup") is no end; `isQuantity` reads groups 1-3.
       const shaped = Object.assign([m[0], m[10], m[11], m[12]], { index: at, input: text }) as unknown as RegExpExecArray;
       if (isQuantity(text, shaped)) continue;
-      out.push({ at, end, day: Number(m[11]), month: Number(m[10]), year: num(12) });
+      out.push({ at, end, kind: "day", day: Number(m[11]), month: Number(m[10]), year: num(12) });
     } else if (m[13] !== undefined) {
       // A bare day with an amount or a clock after it ("7 people", "7:30") is no end.
       if (QUANTITY_AFTER.test(after) || /^:\d/.test(after)) continue;
-      out.push({ at, end, day: Number(m[13]), month: null, year: null });
+      out.push({ at, end, kind: "day", day: Number(m[13]), month: null, year: null });
+    } else if (m[14] !== undefined) {
+      // A year alone; a price ("$2000") is none.
+      if (/[$£€]$/.test(text.slice(0, at))) continue;
+      out.push({ at, end, kind: "year", day: 0, month: null, year: Number(m[14]) });
+    } else if (m[15] !== undefined) {
+      const name = m[15];
+      if (name.toLowerCase() === "may" && !/\bMay\b/.test(m[0])) continue;
+      out.push({ at, end, kind: "month", day: 0, month: monthOf(name), year: num(16) });
     }
   }
   return out;
@@ -558,6 +604,11 @@ function rangeAsk(text: string, today: string): TimeAsk | null {
   for (let i = 0; i + 1 < ends.length; i += 1) {
     const a = ends[i] as RangeEnd;
     let b = ends[i + 1] as RangeEnd;
+    if (a.kind !== "day" || b.kind !== "day") {
+      const coarse = coarseRange(text, today, a, b);
+      if (coarse !== null) return coarse;
+      continue;
+    }
     if (a.month === null && b.month === null) continue;
     const tail = text.slice(b.end);
     // A day number right after the second end starts a date of its own: "sets
@@ -577,7 +628,8 @@ function rangeAsk(text: string, today: string): TimeAsk | null {
     const between = /\bbetween\s+(?:the\s+)?$/i.exec(before);
     let start: number;
     if (between !== null) {
-      if (!/^\s+and\s+(?:the\s+)?$/i.test(gap)) continue;
+      // A comma may come before "and": "between Dec 01, 2025, and Mar 15, 2026" (S2).
+      if (!BETWEEN_GAP.test(gap)) continue;
       start = between.index;
     } else {
       if (!/^(?:\s+(?:to|through|thru|till|until)\s+(?:the\s+)?|\s*[-–—]\s*)$/i.test(gap)) continue;
@@ -643,6 +695,109 @@ function rangeAsk(text: string, today: string): TimeAsk | null {
   }
   return null;
 }
+
+/** The words between the two ends of "between … and …", a comma before "and" allowed (S2). */
+const BETWEEN_GAP = /^\s*,?\s+and\s+(?:the\s+)?$/i;
+
+/**
+ * A RANGE OF MONTHS OR YEARS (S2, 2026-12-03, the HaluMem "between" read):
+ * "between August 2025 and February 2026", "between March and May", "from
+ * March through May", "between Dec 1 and March", "between 2024 and 2025" —
+ * from the first day of the first end to the last day of the second, exact.
+ * Only inside "between … and …" or "from … to / through / thru / till / until
+ * / –": a month alone is a range end only when the question frames it as
+ * one ("March to May" alone is not read). A year pairs only with a year, and
+ * the second ends the range only as a bare second day does (the text's end,
+ * punctuation, or `RANGE_GOES_ON`): "between 2000 and 2020 employees" is an
+ * amount; a bare day
+ * ("between 3 and May") pairs with no month end. Years as `rangeAsk` reads
+ * them: written on one end only, the other end's is moved so the range runs
+ * forward; written on neither, the first end's is `yearFor`'s (the one that
+ * has begun) and the second end comes on or after it, so "between November
+ * and February" crosses the new year. A range that runs backward is none.
+ * No `RANGE_ROLL_DAYS` cap: a month named is a month meant, not an `M/D`
+ * that might be an amount.
+ */
+function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): TimeAsk | null {
+  const gap = text.slice(a.end, b.at);
+  const before = text.slice(0, a.at);
+  const between = /\bbetween\s+(?:the\s+)?$/i.exec(before);
+  const fromWord = /\bfrom\s+(?:the\s+)?$/i.exec(before);
+  let start: number;
+  if (between !== null) {
+    if (!BETWEEN_GAP.test(gap)) return null;
+    start = between.index;
+  } else if (fromWord !== null) {
+    if (!/^(?:\s+(?:to|through|thru|till|until)\s+(?:the\s+)?|\s*[-–—]\s*)$/i.test(gap)) return null;
+    start = fromWord.index;
+  } else {
+    return null;
+  }
+  // A possessive after the second end names a thing, not a range end:
+  // "from May to June's wedding" (review of #934).
+  if (/^['’]s\b/i.test(text.slice(b.end))) return null;
+  let from: string;
+  let to: string;
+  if (a.kind === "year" || b.kind === "year") {
+    if (a.kind !== "year" || b.kind !== "year" || a.year === null || b.year === null) return null;
+    // Unitless amounts are not years (review of #934): a second year past the
+    // next few, or a counting noun right before the range ("rent between 1900
+    // and 2000").
+    if (b.year > Number(today.slice(0, 4)) + YEAR_RANGE_AHEAD) return null;
+    if (COUNTING_BEFORE.test(text.slice(0, start))) return null;
+    // A year ends the range only where the text ends, before punctuation, or
+    // before a word that goes on with the question, as a bare second day does:
+    // "between 2000 and 2020 employees" is an amount.
+    const tail = text.slice(b.end);
+    if (!/^\s*(?:$|[^\w\s])/.test(tail) && !RANGE_GOES_ON.test(tail)) return null;
+    from = `${String(a.year)}-01-01`;
+    to = `${String(b.year)}-12-31`;
+  } else {
+    // A month on both ends; a day on one of them at most (two days are `rangeAsk`'s).
+    if (a.month === null || b.month === null) return null;
+    const m1 = a.month;
+    const m2 = b.month;
+    const k1 = monthDay(m1, a.kind === "day" ? a.day : 1);
+    const k2 = monthDay(m2, b.kind === "day" ? b.day : 31);
+    let y1: number;
+    let y2: number;
+    if (a.year !== null && b.year !== null) {
+      y1 = a.year;
+      y2 = b.year;
+    } else if (a.year !== null) {
+      y1 = a.year;
+      y2 = k2 < k1 ? y1 + 1 : y1;
+    } else if (b.year !== null) {
+      y2 = b.year;
+      y1 = k1 > k2 ? y2 - 1 : y2;
+    } else {
+      y1 = yearFor(m1, today);
+      y2 = k2 < k1 ? y1 + 1 : y1;
+      // A range across the year end whose start month has come this year,
+      // asked about the past, is the one just gone (review of #934): "what
+      // happened between November and February" asked 12-03 is 2025-11 to
+      // 2026-02, not the season only begun. Asked 01-15, `yearFor` already
+      // puts November last year; a plan ("what's on between November and
+      // February") keeps the coming one.
+      if (y2 > y1 && m1 <= Number(today.slice(5, 7)) && RANGE_PAST.test(text)) {
+        y1 -= 1;
+        y2 -= 1;
+      }
+    }
+    from = `${String(y1).padStart(4, "0")}-${pad(m1)}-${pad(a.kind === "day" ? a.day : 1)}`;
+    to = b.kind === "day" ? `${String(y2).padStart(4, "0")}-${pad(m2)}-${pad(b.day)}` : lastDayOf(y2, m2);
+    if (parseCalendarDate(from)?.precision !== "day" || parseCalendarDate(to)?.precision !== "day") return null;
+  }
+  if (to < from) return null;
+  const phrase = text.slice(start, b.end);
+  return ask(phrase, { from, to }, 0, without(text, phrase));
+}
+
+/** How far past this year a year-only range may end (review of #934): further is an amount. */
+const YEAR_RANGE_AHEAD = 5;
+
+/** A counting noun right before a range of bare numbers: "rent between 1900 and 2000" is money, not years. */
+const COUNTING_BEFORE = /\b(?:rent|price|prices|cost|costs|budget|salary|pay|income)\s+$/i;
 
 /**
  * After a bare second day, the words that go on with the question rather than
