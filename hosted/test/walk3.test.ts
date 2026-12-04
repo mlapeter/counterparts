@@ -325,7 +325,7 @@ describe("WALK3 4, 5, 6: the setup page's details", () => {
     await signInByLink(r, me, "steps@example.com", "", "/account");
     const html = await (await me.go("/account")).text();
     // 4: kept per wizard, outside the connected page's "Connect another AI" fold; restored clamped to the steps.
-    assert.match(html, /var k="cp-wiz-"\+w\.id,keep=!w\.closest\("#connect-another"\),far=0/);
+    assert.match(html, /var k="cp-wiz-"\+w\.id,keep=!w\.closest\("#connect-another"\)&&!document\.querySelector\("\.cp-dead"\),far=0/);
     assert.match(html, /localStorage\.setItem\(k,String\(far\)\)/, "WALK4 (3): the furthest step is kept");
     assert.match(html, /if\(!\(far>=0&&far<s\.length\)\)far=0/);
     // 6: both addresses in one-line boxes; the instructions box still wraps.
