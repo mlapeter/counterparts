@@ -282,6 +282,12 @@ export async function stageUpload(scratch: string, upload: string, cap: number):
  * puts the staged database over the old. A crash between leaves the old
  * database with a marker (one needless rebuild); after, the new one with it.
  */
+/** Litestream's position for a store's database, both places it has lived (`tenants.ts#LITESTREAM_META`). */
+export function clearLitestreamPosition(dir: string): void {
+  rmSync(join(dir, LITESTREAM_META), { recursive: true, force: true });
+  rmSync(oldLitestreamMeta(dir), { recursive: true, force: true });
+}
+
 export function swapIn(tenantsRoot: string, storeId: string, staged: string): void {
   const dir = tenantDir(tenantsRoot, storeId);
   const storeDir = join(dir, "store");
@@ -291,8 +297,7 @@ export function swapIn(tenantsRoot: string, storeId: string, staged: string): vo
   if (existsSync(`${target}-wal`) && statSync(`${target}-wal`).size > 0) throw new Error("the old database's write-ahead file isn't empty");
   rmSync(join(storeDir, "cache"), { recursive: true, force: true });
   writeFileSync(join(dir, RESTORED_MARKER), `${new Date().toISOString()}\n`, { mode: 0o600 });
-  rmSync(join(dir, LITESTREAM_META), { recursive: true, force: true });
-  rmSync(oldLitestreamMeta(dir), { recursive: true, force: true });
+  clearLitestreamPosition(dir);
   rmSync(`${target}-wal`, { force: true });
   rmSync(`${target}-shm`, { force: true });
   chmodSync(staged, 0o600);
@@ -430,9 +435,14 @@ export class MoveIn {
       if (ready.storeId !== storeId) return refuse(409, MOVE_IN_WORDS.failed);
       const db = join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE);
       if (existsSync(db) && livedMemories(db) > 0) return this.refused(storeId, refuse(409, MOVE_IN_WORDS.notEmpty), "not-empty");
+      // Before the sidecar is touched: a write-ahead file left with something in it would be read into the new database.
+      if (existsSync(`${db}-wal`) && statSync(`${db}-wal`).size > 0) return refuse(500, MOVE_IN_WORDS.failed);
       if (backups !== null) {
         await backups.pauseStore(storeId);
         paused = true;
+        // Litestream's position goes with the replica it describes, at once: if anything after this fails, the
+        // old file, back in the sidecar, starts a new replica rather than continuing one that is gone.
+        clearLitestreamPosition(tenantDir(tenants.root, storeId));
         await backups.dropStoreReplica(storeId);
       }
       swapIn(tenants.root, storeId, staged.db);

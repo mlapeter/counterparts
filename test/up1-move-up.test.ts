@@ -117,6 +117,17 @@ describe("UP1: export --move-up", () => {
     expect(await run(["export", "--move-up", file, "--overwrite", "--dir", dir], { io: consoleIo().io, env: {} })).toBe(0);
   });
 
+  test("a file inside the store is refused; one in the folder that holds the store is fine", async () => {
+    const dir = join(root, "store");
+    await localStore(dir);
+    const c = consoleIo();
+    expect(await run(["export", "--move-up", join(dir, "inside"), "--dir", dir], { io: c.io, env: {} })).toBe(2);
+    expect(c.err.join("\n")).toContain("refusing to write inside");
+    expect(existsSync(join(dir, "inside.sqlite.gz"))).toBe(false);
+    expect(await run(["export", "--move-up", join(root, "beside"), "--dir", dir], { io: consoleIo().io, env: {} })).toBe(0);
+    expect(existsSync(join(root, "beside.sqlite.gz"))).toBe(true);
+  });
+
   test("a passphrase, --out or --markdown beside it is refused by name, and nothing is written", async () => {
     const dir = join(root, "store");
     await localStore(dir);
