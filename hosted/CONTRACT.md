@@ -1045,9 +1045,14 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       to fixed words; nothing read from a file is ever printed into the hook's output.
     - **The key**: `COUNTERPARTS_HOOKS_KEY`, or a `key` file beside the plugin. **The per-person download with
       the key inside** (`cloud-plugin.ts`, the account page's "Download the plugin") is behind its own switch,
-      `AppOptions.hooksPluginDownload`, which the entry point never sets, and the image doesn't copy
-      `hosted/plugin`: **not to be turned on without Mike's word** (an uploaded plugin syncs to every device on
-      that claude.ai account). Each download makes a new key ("plugin download"), counted against the five; a
+      `AppOptions.hooksPluginDownload`, off by default (an uploaded plugin syncs to every device on that
+      claude.ai account). Since PLG1-Q1 (Mike's yes, 2026-12-04) the entry point sets it (`main.ts#hooksEnv`):
+      `HOSTED_HOOKS_PLUGIN_DOWNLOAD=1` for every account, or `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` (comma-separated
+      emails, matched case-insensitively, or person ids; `AppOptions.hooksPluginOnly`) for those accounts only,
+      alone or beside `=1` (the list wins; a list naming no account offers it to nobody, with a warning). **Either
+      does nothing without `HOSTED_HOOKS_DOOR=1`** (a start warning says so), nor without the plugin's files,
+      which the image copies since PLG1-Q1. Someone the list leaves out gets no button, and the form is a 404
+      that makes no key (checked by the page and again before the key is issued). Each download makes a new key ("plugin download"), counted against the five; a
       zip that fails to build revokes the key it made (a revoke that fails too is told to `onError` on its own,
       and the zip's error is the one that answers).
 51. **A local memory moved in** (UP1 phase 1, 2026-12-03; `src/move-in.ts`, the CLI's `export --move-up`).
