@@ -1283,3 +1283,29 @@ before EM1 deploys.
 - **Tested against a local door** (`test/plg1-cloud-plugin.test.ts`): the script run as a hook (async spawn, so
   the door in the same process can answer), a closed port for "unreachable", a local 200-with-HTML server for the
   captive portal, and the downloaded zip unpacked and run with no key in the environment.
+
+## UP1 (2026-12-03): a local memory moved in, after the #939 security review
+
+- **The file is rebuilt, never adopted.** The first build checked the upload with `counterparts import`'s checks,
+  dropped its triggers and views, and opened it as a store. The review showed that a file's own indexes survived
+  into the live store: an expression index cost 1.5 s and about 1 GB per write on the shared loop. Now a fresh
+  store is made from our DDL, the upload is ATTACHed read-only, and only our columns of our tables are copied out
+  (`move-in-stage.ts`). Older or newer formats are refused rather than migrated, because migrating in place would
+  run against the file's schema, and copying into today's tables would skip the migrations' data steps.
+- **`quick_check` never runs on the upload**, because it evaluates the file's own index expressions. It runs on
+  the rebuilt database. The read of the upload uses `NOT INDEXED`, so no index of the file's is consulted, and
+  `table_xinfo` refuses a known column that is generated (it would compute on every read).
+- **M3, measured 2026-12-03 on a Mac (Node 24.22).** `rebuildCache` on a 101.6 MB store (25,000 memories of
+  about 1.8 KB each) took **21.4 s** with no embedder. On a 20.6 MB store with the static embedder (hosted's), it
+  took 4.3 s after a 0.9 s open. So it is about 0.2 s per MB either way. That is far too long for the server's
+  one loop, so staging builds the word index and vectors in the child, in the staged store's `cache/`, and the
+  swap moves that folder into place. The restored marker is written first and removed only once the cache has
+  followed. The first open then rebuilds nothing.
+- **Why a child and not a worker thread.** `hard_heap_limit` is process-wide, and staging also wants its own
+  timeout and an environment without the server's keys. The child is spawned the way the tenants' workers are
+  (`scriptArgs`). An image-layout copy (package.json, src, docs/manual.md, hosted/src) ran it under Node 24 with
+  the static embedder, and it wrote vectors.
+- **Ids are checked where a writer's shape is certain.** These are a memory's id, kind, type, band, source,
+  subject kind and birth route; the memory ids in versions, edges, feelings, traits, prospective, tags, subjects
+  and cue edges; and the ids of nights, feelings and traits. Looser columns were left out, so a real store isn't
+  refused on a guess. What a path is built from is checked again at the writer (`paths.ts#isPathSegment`).

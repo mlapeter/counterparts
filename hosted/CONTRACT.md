@@ -1022,29 +1022,42 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 51. **A local memory moved in** (UP1 phase 1, 2026-12-03; `src/move-in.ts`, the CLI's `export --move-up`).
     **Behind a switch** (`AppOptions.moveIn`, `MOVE_IN=1`), off until the security review, a drill of the swap
     under a real sidecar, and Mike's word.
-    - **Replace, never merge**: only into a store never opened, or holding nothing but starters
-      (`source = 'told'`); checked before the body is read, and again on the closed file inside the swap. A
-      pending delete, a suspended account, a reviewer's unplanted sample and a store waiting for a restore are
-      refused. One sentence each, ending "Nothing was changed."
+    - **Replace, never merge**: only into a store never opened, or holding nothing but starters as they were
+      planted (`source = 'told'`, words some set planted, no version but the v1-to-v2 revision;
+      `move-in-stage.ts#livedMemories`); checked before the body is read, and again on the closed file inside the
+      swap. A pending delete, a suspended account, a deleted store, a reviewer's unplanted sample and a store
+      waiting for a restore are refused. One sentence each, ending "Nothing was changed."
     - **The person's own store only**: from the web session's person, never the request, the file or its
       contents. `POST /account/import`, the file as the raw body (`application/octet-stream`), the CSRF token in
       `X-CSRF-Token`, the `Origin` present and ours. The account page alone adds `connect-src 'self'` to its
       CSP, for the script that sends it.
     - **Caps**, each the store's own limit (`quota_bytes`, else the server's): the declared length (refused
       before a byte is read, connection closed), the bytes received, and what a gzip inflates to; and room on
-      the volume for three times it. One import at a time on the server.
-    - **Hostile until checked**: `counterparts import`'s checks (`quick_check`, the stamp, no newer schema, no
-      foreign trigger or view), the writer's version no newer than the server's; an encrypted export is refused
-      (the service would need its passphrase). Then in scratch: triggers and views dropped, `gate_session`
-      emptied, migrated by the server's core (its copy in scratch), measured again. No error text reaches the
-      page or the log: the log has the store's tag and a word of ours.
-    - **Never half-imported**: the store held shut (`Tenants.hold`: opens wait, nothing is refused), its handle
-      and worker closed; out of the sidecar and its database's old replica deleted (its key and its host
-      databases' replicas stay); the cache dropped and the restored marker written, then one rename on the
-      same volume. Marked opened, back in the sidecar, opened once so the index is rebuilt before the first
-      wake. Audited `store.imported` with counts. **Unverified until the drill**: Litestream starting a new
-      replica at a prefix it used before (R1 §2).
-    - **The operator's door** for a big one: `main.ts import <email> <file>`, the server stopped, the same code.
+      the volume for three times it per body arriving (a failure to tell reads as none). At most two bodies
+      arriving at once; one staging at a time, taken after the body has arrived.
+    - **The file is never adopted** (the #939 review, H2 and M1; `move-in-stage.ts`), in a child process with
+      an allow-listed environment, a SQLite heap limit and a timeout: a fresh store is made from the server's
+      own DDL and the upload ATTACHed read-only (`immutable=1`), on a connection with `trusted_schema=OFF`,
+      `cell_size_check=ON` and DEFENSIVE (Node). The first statement on the file reads its `sqlite_master`: a
+      virtual table, a known name that isn't a plain table, or a known column that is generated refuses it.
+      Only the server's columns of the server's tables are copied (`NOT INDEXED`), so no index, trigger, view,
+      CHECK, `sqlite_stat*` or unknown table of the file's exists afterwards: the store's schema equals a fresh
+      store's, row for row. Same schema version only (older: update and export again; newer: wait). Every
+      `meta` row travels but the stamp and hosted's night setting (`dream.setting*`, absent = hosted's default).
+      `gate_session` doesn't travel. Then the rebuilt rows: memory ids and kinds, nights' ids and the core
+      vocabularies (type, band, source, subject kind, birth route) checked, then `quick_check`, then the word
+      index and vectors built there. An encrypted export is refused (the service would need its passphrase).
+      No error text reaches the page or the log: the log has the store's tag, and the audit row
+      `store.import.refused` the check's name (`memories.kind`, `virtual-table`), never a value.
+    - **Never half-imported**: the store held shut (`Tenants.hold`: opens wait, nothing is refused; an account
+      delete takes the same hold), its handle and worker closed; out of the sidecar and its database's old
+      replica deleted (its key and its host databases' replicas stay); the account and store asked once more,
+      synchronously, right before the files move; the cache dropped and the restored marker written, then one
+      rename on the same volume, then the staged cache, and the marker goes. Marked opened, back in the
+      sidecar, opened once. Audited `store.imported` with counts. **Unverified until the drill**: Litestream
+      starting a new replica at a prefix it used before (R1 §2).
+    - **The operator's door** for a big one: `main.ts import <email> <file>`, refused beside a running server's
+      mark (`SERVING_MARK`), the same code.
     - Folders (`folder_projects`, each memory's place) are kept as they came; hosted's wakes don't use them yet.
 
 ## What it drops, for now

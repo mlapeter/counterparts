@@ -336,18 +336,24 @@ export class MoveIn {
     if ("ok" in ready) return ready;
     const cap = this.quotaOf(ready.storeId);
     if (declared === null) return refuse(411, MOVE_IN_WORDS.noLength);
-    if (declared > cap) return this.refused(ready.storeId, refuse(413, MOVE_IN_WORDS.tooBig(cap)), "too-big");
+    if (declared > cap) return this.refused(personId, ready.storeId, refuse(413, MOVE_IN_WORDS.tooBig(cap)), "too-big");
     // The upload, its inflated copy and the staged store: room for three, for each body arriving.
     if (this.freeBytes() < 3 * cap * (this.receiving + 1)) return refuse(507, MOVE_IN_WORDS.noRoom);
-    if (this.holdsMemories(ready.storeId)) return this.refused(ready.storeId, refuse(409, MOVE_IN_WORDS.notEmpty), "not-empty");
+    if (this.holdsMemories(ready.storeId)) return this.refused(personId, ready.storeId, refuse(409, MOVE_IN_WORDS.notEmpty), "not-empty");
     return null;
   }
 
-  private refused(storeId: string, r: MoveInResult, why: string): MoveInResult {
+  /** A refusal, logged by tag and audited with which check refused it (a word of ours, never a value from the file). */
+  private refused(personId: string, storeId: string, r: MoveInResult, why: string): MoveInResult {
     try {
       this.opts.onEvent?.("store.import.refused", storeTag(storeId), why);
     } catch {
       /* a log, not a gate */
+    }
+    try {
+      this.opts.accounts.audit(personId, storeId, "store.import.refused", why);
+    } catch {
+      /* the audit, not a gate */
     }
     return r;
   }
@@ -375,7 +381,7 @@ export class MoveIn {
       } finally {
         this.receiving -= 1;
       }
-      if (got === "too-big") return this.refused(storeId, refuse(413, MOVE_IN_WORDS.tooBig(cap)), "too-big");
+      if (got === "too-big") return this.refused(personId, storeId, refuse(413, MOVE_IN_WORDS.tooBig(cap)), "too-big");
       if (got === "cut-short") return refuse(400, MOVE_IN_WORDS.cutShort);
       if (this.busy) return refuse(429, MOVE_IN_WORDS.busy);
       this.busy = true;
@@ -384,7 +390,7 @@ export class MoveIn {
         embed: this.opts.embed === true,
         ...(this.opts.stageTimeoutMs === undefined ? {} : { timeoutMs: this.opts.stageTimeoutMs }),
       });
-      if ("ok" in staged) return this.refused(storeId, staged, `staged-${"status" in staged ? String(staged.status) : "?"}${"why" in staged && staged.why !== undefined ? ` ${staged.why}` : ""}`);
+      if ("ok" in staged) return this.refused(personId, storeId, staged, `staged-${"status" in staged ? String(staged.status) : "?"}${"why" in staged && staged.why !== undefined ? ` ${staged.why}` : ""}`);
       return await this.swap(personId, storeId, staged);
     } catch {
       if (storeId !== null) this.tell("store.import.failed", storeId);
@@ -408,7 +414,7 @@ export class MoveIn {
       if ("ok" in ready) return ready;
       if (ready.storeId !== storeId) return refuse(409, MOVE_IN_WORDS.failed);
       const db = join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE);
-      if (existsSync(db) && livedMemories(db) > 0) return this.refused(storeId, refuse(409, MOVE_IN_WORDS.notEmpty), "not-empty");
+      if (existsSync(db) && livedMemories(db) > 0) return this.refused(personId, storeId, refuse(409, MOVE_IN_WORDS.notEmpty), "not-empty");
       // Before the sidecar is touched: a write-ahead file left with something in it would be read into the new database.
       if (existsSync(`${db}-wal`) && statSync(`${db}-wal`).size > 0) return refuse(500, MOVE_IN_WORDS.failed);
       if (backups !== null) {
