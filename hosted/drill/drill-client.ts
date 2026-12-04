@@ -15,7 +15,8 @@
  * repository. It never prints a token, a cookie, an invite code, the KEK or
  * the R2 secret.
  *
- * Environment: DRILL_STATE (required), DRILL_NAME (the container, for
+ * Environment: DRILL_STATE (required), DRILL_AS (which signed-up user the browser,
+ * OAuth and memory commands act as; default 1), DRILL_NAME (the container, for
  * `invite` and the SSE-C key file `ssec-check` reads), and for the bucket commands R2_ENDPOINT,
  * R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY.
  *
@@ -24,11 +25,13 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 
 import { AwsClient } from "aws4fetch";
 import * as oauth from "oauth4webapi";
 
+import { TENANT_DATABASES_BASE } from "../src/backup.js";
 import { r2ObjectStore } from "../src/egress.js";
 import { followRefresh, rpc, s3StandIn } from "../test/helpers.js";
 
@@ -45,13 +48,32 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 // ── state ─────────────────────────────────────────────────────────────────────
 
+interface Tokens {
+  clientId: string;
+  access: string;
+  refresh: string;
+  issuedAt: number;
+}
+/** One bucket object as a listing shows it: its name, ETag, size and LastModified. */
+interface Listed {
+  key: string;
+  etag: string;
+  size: string;
+  modified: string;
+}
 interface State {
   emails: string[];
   invites: string[];
   jars: Record<string, Record<string, string>>;
-  oauth?: { clientId: string; access: string; refresh: string; issuedAt: number };
+  /** User 1's tokens and session (steps 3-12); every other user's are under `users`. */
+  oauth?: Tokens;
   session?: string;
+  users?: Record<string, { oauth?: Tokens; session?: string }>;
   nonces: Record<string, string[]>;
+  /** UP1's move-in steps: the export the CLI made, listings kept by name, and who moved in (how many memories). */
+  moveInFile?: string;
+  marks?: Record<string, Listed[]>;
+  movedIn?: Record<string, number>;
 }
 const STATE = process.env["DRILL_STATE"] ?? fail("DRILL_STATE set", "nothing");
 function load(): State {
@@ -63,6 +85,34 @@ function save(s: State): void {
   chmodSync(STATE, 0o600);
 }
 
+/**
+ * WHICH PERSON a command acts as: DRILL_AS (default 1). User 1 is steps 3-12's; the
+ * move-in steps (13-16) act as user 3, whose store holds only its starters.
+ */
+function who(): string {
+  const n = process.env["DRILL_AS"] ?? "1";
+  if (!/^[1-9]$/.test(n)) fail("DRILL_AS a user number 1-9", n);
+  return n;
+}
+function tokensOf(s: State): Tokens | undefined {
+  const n = who();
+  return n === "1" ? s.oauth : s.users?.[n]?.oauth;
+}
+function setTokens(s: State, t: Tokens): void {
+  const n = who();
+  if (n === "1") s.oauth = t;
+  else s.users = { ...s.users, [n]: { ...s.users?.[n], oauth: t } };
+}
+function sessionOf(s: State): string | undefined {
+  const n = who();
+  return n === "1" ? s.session : s.users?.[n]?.session;
+}
+function setSession(s: State, session: string): void {
+  const n = who();
+  if (n === "1") s.session = session;
+  else s.users = { ...s.users, [n]: { ...s.users?.[n], session } };
+}
+
 // ── a browser (ops.test.ts) ───────────────────────────────────────────────────
 
 class Browser {
@@ -70,12 +120,12 @@ class Browser {
   constructor(jar: Record<string, string> = {}) {
     this.jar = new Map(Object.entries(jar));
   }
-  async go(target: string, init: RequestInit = {}): Promise<Response> {
+  async go(target: string, init: RequestInit = {}, timeoutMs = 30_000): Promise<Response> {
     const url = new URL(target, ORIGIN);
     if (url.origin !== ORIGIN) fail(`a request to ${ORIGIN}`, `a request to ${url.origin}`);
     const headers = new Headers(init.headers);
     if (this.jar.size > 0) headers.set("cookie", [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "));
-    const res = await fetch(url, { ...init, headers, redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    const res = await fetch(url, { ...init, headers, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
     for (const raw of res.headers.getSetCookie()) {
       const parts = raw.split(";").map((p) => p.trim());
       const i = parts[0]!.indexOf("=");
@@ -162,7 +212,7 @@ async function discover(): Promise<{ as: oauth.AuthorizationServer; resource: st
 
 async function connect(): Promise<string> {
   const s = load();
-  const b = new Browser(s.jars["1"] ?? fail("user 1's cookie jar in the state file", "none"));
+  const b = new Browser(s.jars[who()] ?? fail(`user ${who()}'s cookie jar in the state file`, "none"));
   const { as, resource } = await discover();
   const reg = await oauth.processDynamicClientRegistrationResponse(
     await oauth.dynamicClientRegistrationRequest(as, { redirect_uris: [CALLBACK], token_endpoint_auth_method: "none", client_name: "Claude", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }, insecure),
@@ -187,22 +237,22 @@ async function connect(): Promise<string> {
   const params = oauth.validateAuthResponse(as, client, loc, "drill");
   const tokens = await oauth.processAuthorizationCodeResponse(as, client, await oauth.authorizationCodeGrantRequest(as, client, oauth.None(), params, CALLBACK, verifier, { additionalParameters: { resource }, ...insecure }));
   if (tokens.refresh_token === undefined) fail("a refresh token", "none");
-  s.oauth = { clientId: client.client_id, access: tokens.access_token, refresh: tokens.refresh_token!, issuedAt: Date.now() };
-  s.jars["1"] = Object.fromEntries(b.jar);
+  setTokens(s, { clientId: client.client_id, access: tokens.access_token, refresh: tokens.refresh_token!, issuedAt: Date.now() });
+  s.jars[who()] = Object.fromEntries(b.jar);
   save(s);
-  return `OAuth: DCR, PKCE, Allow, code exchanged; access token (expires_in ${String(tokens.expires_in)} s) and refresh token kept`;
+  return `OAuth${who() === "1" ? "" : ` (user ${who()})`}: DCR, PKCE, Allow, code exchanged; access token (expires_in ${String(tokens.expires_in)} s) and refresh token kept`;
 }
 
 async function refresh(): Promise<string> {
   const s = load();
-  const o = s.oauth ?? fail("tokens in the state file", "none");
+  const o = tokensOf(s) ?? fail(`user ${who()}'s tokens in the state file`, "none");
   const { as } = await discover();
   const client: oauth.Client = { client_id: o.clientId, token_endpoint_auth_method: "none" };
   const res = await oauth.refreshTokenGrantRequest(as, client, oauth.None(), o.refresh, insecure);
   if (res.status !== 200) fail("the refresh grant 200", `${String(res.status)} ${(await res.clone().text()).slice(0, 200)}`);
   const next = await oauth.processRefreshTokenResponse(as, client, res);
   // Rotation (oauth.ts rotateRefreshToken): the old one is spent now, so the new one is kept at once.
-  s.oauth = { clientId: o.clientId, access: next.access_token, refresh: next.refresh_token ?? o.refresh, issuedAt: Date.now() };
+  setTokens(s, { clientId: o.clientId, access: next.access_token, refresh: next.refresh_token ?? o.refresh, issuedAt: Date.now() });
   save(s);
   if (next.access_token === o.access) fail("a new access token", "the old one");
   return `refresh: 200, new access token${next.refresh_token !== undefined && next.refresh_token !== o.refresh ? ", refresh token rotated" : ", refresh token NOT rotated"}`;
@@ -212,7 +262,7 @@ async function refresh(): Promise<string> {
 
 async function call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const s = load();
-  const o = s.oauth ?? fail("tokens in the state file", "none");
+  const o = tokensOf(s) ?? fail(`user ${who()}'s tokens in the state file`, "none");
   const out = await rpc(MCP, "tools/call", { name, arguments: args }, { authorization: `Bearer ${o.access}` });
   if (out.status !== 200) fail(`tools/call ${name}: HTTP 200`, `HTTP ${String(out.status)} ${JSON.stringify(out.body).slice(0, 300)}`);
   const result = (out.body["result"] as Record<string, unknown> | undefined) ?? fail(`tools/call ${name}: a result`, JSON.stringify(out.body).slice(0, 300));
@@ -225,7 +275,7 @@ async function wake(): Promise<string> {
   const session = (r["structuredContent"] as { session?: unknown } | undefined)?.session;
   if (typeof session !== "string" || session.length === 0) fail("wake to return a session", JSON.stringify(r).slice(0, 300));
   const s = load();
-  s.session = session as string;
+  setSession(s, session as string);
   save(s);
   return `wake: 200, session ${(session as string).slice(0, 6)}…`;
 }
@@ -239,14 +289,20 @@ const MEMORIES: Record<string, { words: string; question: string }> = {
   A: { words: "the brass lantern hangs on the hook in the north shed", question: "where does the brass lantern hang" },
   B: { words: "the spare canoe paddles lean behind the boathouse door", question: "where are the spare canoe paddles" },
   C: { words: "the copper kettle sits on the second shelf of the pantry", question: "where is the copper kettle" },
+  // UP1's move-in (steps 13-16): M and N written on a local store by the CLI and moved in; D remembered online after.
+  M: { words: "the grey heron nests in the reeds by the mill pond every April", question: "where does the grey heron nest" },
+  N: { words: "the pottery kiln is built from firebrick salvaged from the old mill", question: "what is the pottery kiln built from" },
+  D: { words: "the blue rowboat is tied at the far end of the east dock", question: "where is the blue rowboat tied" },
 };
-const memory = (label: string): { words: string; question: string } => MEMORIES[label] ?? fail("a label A, B or C", label);
+const memory = (label: string): { words: string; question: string } => MEMORIES[label] ?? fail("a label A, B, C, M, N or D", label);
+const sentence = (label: string, nonce: string): string => `Drill memory ${label}, tag ${nonce}: ${memory(label).words}.`;
+const newNonce = (label: string): string => `drill${label.toLowerCase()}${randomBytes(5).toString("hex")}`;
 
 async function remember(label: string): Promise<string> {
   const s = load();
-  const session = s.session ?? fail("a session from wake", "none");
-  const nonce = `drill${label.toLowerCase()}${randomBytes(5).toString("hex")}`;
-  await call("remember", { session, text: `Drill memory ${label}, tag ${nonce}: ${memory(label).words}.` });
+  const session = sessionOf(s) ?? fail("a session from wake", "none");
+  const nonce = newNonce(label);
+  await call("remember", { session, text: sentence(label, nonce) });
   // Every nonce a label was given: a re-run step remembers the same sentence again, and
   // recall may show the earlier copy of what is then a near-duplicate.
   s.nonces[label] = [...(s.nonces[label] ?? []), nonce];
@@ -266,7 +322,7 @@ async function recall(labels: string[]): Promise<string> {
   for (const raw of labels) {
     const newest = raw.endsWith("!");
     const l = newest ? raw.slice(0, -1) : raw;
-    const r = await call("recall", { session: s.session, question: memory(l).question, mode: "facts" });
+    const r = await call("recall", { session: sessionOf(s), question: memory(l).question, mode: "facts" });
     const text = JSON.stringify(r);
     const mine = s.nonces[l] ?? fail(`a nonce for ${l} in the state file`, "none");
     if (newest) {
@@ -284,7 +340,7 @@ async function recall(labels: string[]): Promise<string> {
 
 /** Minutes since the access token was issued (step 10 says an expired token is time, not the restore). */
 function tokenAge(): string {
-  const o = load().oauth ?? fail("tokens in the state file", "none");
+  const o = tokensOf(load()) ?? fail(`user ${who()}'s tokens in the state file`, "none");
   return String(Math.floor((Date.now() - o.issuedAt) / 60_000));
 }
 
@@ -363,9 +419,9 @@ const aws = (r: R2): AwsClient => new AwsClient({ accessKeyId: r.accessKeyId, se
 const objectUrl = (r: R2, key: string): string => `${r.endpoint}/${encodeURIComponent(r.bucket)}/${key.split("/").map(encodeURIComponent).join("/")}`;
 const xmlText = (s: string): string => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
-/** ListObjectsV2 with each object's ETag and Size (r2ObjectStore.list keeps the keys only). */
-async function listDetailed(r: R2, prefix: string, fetchFn: FetchFn = fetch): Promise<{ key: string; etag: string; size: string }[]> {
-  const out: { key: string; etag: string; size: string }[] = [];
+/** ListObjectsV2 with each object's ETag, Size and LastModified (r2ObjectStore.list keeps the keys only). */
+async function listDetailed(r: R2, prefix: string, fetchFn: FetchFn = fetch): Promise<Listed[]> {
+  const out: Listed[] = [];
   let token: string | null = null;
   for (let page = 0; page < 1000; page++) {
     const q = new URLSearchParams({ "list-type": "2", prefix, ...(token === null ? {} : { "continuation-token": token }) });
@@ -374,7 +430,7 @@ async function listDetailed(r: R2, prefix: string, fetchFn: FetchFn = fetch): Pr
     if (res.status !== 200) fail("LIST 200", `${String(res.status)} ${xml.slice(0, 200)}`);
     for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
       const field = (name: string): string => xmlText(new RegExp(`<${name}>([^<]*)</${name}>`).exec(m[1]!)?.[1] ?? "");
-      out.push({ key: field("Key"), etag: field("ETag"), size: field("Size") });
+      out.push({ key: field("Key"), etag: field("ETag"), size: field("Size"), modified: field("LastModified") });
     }
     token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? xmlText(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1] ?? "") : null;
     if (token === null || token.length === 0) break;
@@ -472,6 +528,157 @@ async function sealedCheck(r: R2, storeId: string, fingerprint: string, keyOf: (
   return `sealed: ${String(names.length)} key objects, every one keys/<id>.sealed, sealed to recovery key ${fingerprint}; none holds the store's SSE-C key`;
 }
 
+// ── UP1: a local memory moved in (steps 13-16) ────────────────────────────────
+
+/**
+ * A SMALL LOCAL STORE MADE BY THE CLI, and its `export --move-up` file: the CLI from
+ * `root` (the worktree the image is built from, so the file's schema and version are the
+ * image's own), run with a HOME of its own and an explicit `--dir` inside `dir`, which
+ * is made fresh. M and N are written with `note`; their nonces go to the state file.
+ */
+function localStore(root: string, dir: string): string {
+  const s = load();
+  const done = s.movedIn?.[who()];
+  if (done !== undefined && s.moveInFile !== undefined) return `local store: user ${who()} already moved in (${String(done)} memories); not made again`;
+  if (!isAbsolute(dir) || /\/\.(counterparts|bansai|claude-engram)(\/|$)/.test(dir)) fail("an absolute scratch directory for the local store, never a live store", dir);
+  const cli = join(root, "src", "adapters", "cli", "bin", "counterparts.ts");
+  if (!existsSync(cli)) fail(`the CLI at ${cli}`, "no such file");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, "home"), { recursive: true, mode: 0o700 });
+  const storeDir = join(dir, "store");
+  const env = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: join(dir, "home"), TMPDIR: dir, TZ: "UTC", COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" };
+  const run = (args: string[]): string => {
+    const out = spawnSync(process.execPath, [cli, ...args], { cwd: dir, env, encoding: "utf8", timeout: 120_000 });
+    if (out.status !== 0) fail(`counterparts ${args[0]!} to exit 0`, `exit ${String(out.status)}: ${(out.stderr || out.stdout).trim().slice(-300)}`);
+    return out.stdout;
+  };
+  run(["init", "--dir", storeDir]);
+  const nonces: string[] = [];
+  for (const label of ["M", "N"]) {
+    const nonce = newNonce(label);
+    run(["note", "--dir", storeDir, "--title", `Drill ${label}`, sentence(label, nonce)]);
+    s.nonces[label] = [...(s.nonces[label] ?? []), nonce];
+    nonces.push(`${label} ${nonce}`);
+  }
+  run(["export", "--dir", storeDir, "--move-up", join(dir, "up", "mine")]);
+  const file = join(dir, "up", "mine.sqlite.gz");
+  if (!existsSync(file)) fail(`export --move-up to write ${file}`, "no file");
+  s.moveInFile = file;
+  save(s);
+  return `local store made by the CLI from ${root}: init, note ${nonces.join(", note ")}; export --move-up: ${String(statSync(file).size)} bytes`;
+}
+
+/**
+ * THE ACCOUNT PAGE'S "Bring your local memory", as its script sends it: the signed-in
+ * browser reads the page's token, then POSTs the file itself (application/octet-stream,
+ * the token in X-CSRF-Token, our Origin). A move-in that already happened isn't sent
+ * again (a re-run would be refused as not empty, and the door allows six tries an hour).
+ */
+async function moveIn(): Promise<string> {
+  const s = load();
+  const done = s.movedIn?.[who()];
+  if (done !== undefined) return `move-in: user ${who()} already moved in (${String(done)} memories); not sent again`;
+  const file = s.moveInFile ?? fail("the export file from local-store in the state file", "none");
+  const b = new Browser(s.jars[who()] ?? fail(`user ${who()}'s cookie jar in the state file`, "none"));
+  const page = await b.go("/account");
+  const html = await page.text();
+  if (page.status !== 200) fail("GET /account 200", String(page.status));
+  if (!html.includes('id="cp-move-in"')) fail('the account page\'s "Bring your local memory" form (MOVE_IN=1 in this container)', "no such form");
+  const token = /data-csrf="([^"]+)"/.exec(html)?.[1] ?? fail("the form's data-csrf", "none");
+  const bytes = readFileSync(file);
+  // Staging, the sidecar's pause and resume, and the first open all happen inside this one request.
+  const res = await b.go("/account/import", { method: "POST", headers: { origin: ORIGIN, "content-type": "application/octet-stream", "x-csrf-token": token }, body: new Uint8Array(bytes) }, 6 * 60_000);
+  const text = await res.text();
+  let body: Record<string, unknown> = {};
+  try {
+    body = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    body = { words: text.slice(0, 200) };
+  }
+  if (res.status !== 200 || body["ok"] !== true) fail("POST /account/import: 200, ok", `${String(res.status)} ${String(body["words"])}`);
+  const memories = body["memories"];
+  if (typeof memories !== "number" || memories < 2) fail("at least the 2 memories the local store holds moved in", String(memories));
+  s.movedIn = { ...s.movedIn, [who()]: memories as number };
+  s.jars[who()] = Object.fromEntries(b.jar);
+  save(s);
+  return `move-in through the account page (user ${who()}): POST /account/import, ${String(bytes.length)} bytes, 200, ${String(memories)} memories ("${String(body["words"]).slice(0, 60)}…")`;
+}
+
+const LTX = /^([0-9a-f]{4})\/([0-9a-f]{16})-([0-9a-f]{16})\.ltx$/;
+const sameObject = (a: Listed, b: Listed): boolean => a.key === b.key && a.etag === b.etag && a.size === b.size && a.modified === b.modified;
+
+/**
+ * ONE STORE'S REPLICA BEFORE AND AFTER ITS DATABASE WAS REPLACED. Under the store's
+ * prefix, the host databases' replicas (`<prefix>host/`) are left by design; everything
+ * else is the store database's own. An old object is LEFT if one with the same key,
+ * ETag, size and LastModified is still listed: Litestream 0.5 has no generations, and
+ * a new series reuses the old one's names from TXID 1 (a listing with no ETag or date,
+ * like the test stand-in's, reads a reused name as left: it fails safe).
+ */
+function compareReplica(before: Listed[], after: Listed[], prefix: string): { left: Listed[]; fresh: Listed[]; ltx: { level: string; min: bigint; max: bigint }[]; reused: number; hostBefore: number; hostKept: number; hostAfter: number } {
+  const host = `${prefix}${TENANT_DATABASES_BASE}/`;
+  const own = (o: Listed): boolean => o.key.startsWith(prefix) && !o.key.startsWith(host);
+  const storeBefore = before.filter(own);
+  const storeAfter = after.filter(own);
+  const left = storeBefore.filter((b) => storeAfter.some((a) => sameObject(a, b)));
+  const fresh = storeAfter.filter((a) => !storeBefore.some((b) => sameObject(a, b)));
+  const ltx: { level: string; min: bigint; max: bigint }[] = [];
+  for (const o of fresh) {
+    const m = LTX.exec(o.key.slice(prefix.length));
+    if (m !== null) ltx.push({ level: m[1]!, min: BigInt(`0x${m[2]!}`), max: BigInt(`0x${m[3]!}`) });
+  }
+  const hostOld = before.filter((o) => o.key.startsWith(host));
+  const hostNew = after.filter((o) => o.key.startsWith(host));
+  return {
+    left,
+    fresh,
+    ltx,
+    reused: fresh.filter((a) => storeBefore.some((b) => b.key === a.key)).length,
+    hostBefore: hostOld.length,
+    hostKept: hostOld.filter((b) => hostNew.some((a) => sameObject(a, b))).length,
+    hostAfter: hostNew.length,
+  };
+}
+
+/** A listing kept by name in the state file, to compare with later (`r2-fresh`). */
+async function mark(r: R2, name: string, prefix: string): Promise<string> {
+  const objects = await listDetailed(r, prefix);
+  const s = load();
+  s.marks = { ...s.marks, [name]: objects };
+  save(s);
+  const c = compareReplica(objects, [], prefix);
+  const own = objects.length - c.hostBefore;
+  return `${name}: ${String(objects.length)} objects under ${prefix} (${String(own)} the store database's own, maxTXID ${maxTxid(objects.map((o) => o.key), prefix).toString()}; ${String(c.hostBefore)} under ${TENANT_DATABASES_BASE}/)`;
+}
+
+/**
+ * Until the store database's replica is a NEW one: nothing of the marked listing's own
+ * objects left, and new LTX objects present. Then what it is, what went and what stayed.
+ */
+async function replicaFresh(r: R2, name: string, prefix: string, seconds: number): Promise<string> {
+  const before = load().marks?.[name] ?? fail(`a listing marked ${name} in the state file`, "none");
+  const own = before.length - compareReplica(before, [], prefix).hostBefore;
+  const until = Date.now() + seconds * 1000;
+  const started = Date.now();
+  for (;;) {
+    const after = await listDetailed(r, prefix);
+    const c = compareReplica(before, after, prefix);
+    if (c.left.length === 0 && c.ltx.length > 0) {
+      const min = c.ltx.reduce((m, x) => (x.min < m ? x.min : m), c.ltx[0]!.min);
+      const max = c.ltx.reduce((m, x) => (x.max > m ? x.max : m), 0n);
+      const levels = [...new Set(c.ltx.map((x) => x.level))].sort().join(", ");
+      const other = c.fresh.length - c.ltx.length;
+      return [
+        `new replica after ${((Date.now() - started) / 1000).toFixed(1)} s: ${String(c.ltx.length)} LTX objects (level ${levels}), TXIDs ${min.toString()}-${max.toString()}${min === 1n ? ", a new series from TXID 1" : `, NOT from TXID 1 (min ${min.toString()})`}${other > 0 ? `; ${String(other)} other new objects` : ""}`,
+        `old replica: ${String(own)} objects of the store database's own before, 0 left${c.reused > 0 ? ` (${String(c.reused)} of their names reused by the new series, with new contents)` : ""}`,
+        `kept by design: ${String(c.hostKept)} of ${String(c.hostBefore)} objects under ${TENANT_DATABASES_BASE}/ unchanged (${String(c.hostAfter)} now: the host databases' own replicas), and keys/<id>.sealed (the same key backs the new database)`,
+      ].join("; ");
+    }
+    if (Date.now() > until) fail(`under ${prefix}, nothing of the old replica left and a new LTX series within ${String(seconds)} s`, `${String(c.left.length)} old objects left (${c.left.slice(0, 4).map((o) => o.key.slice(prefix.length)).join(" ")}), ${String(c.ltx.length)} new LTX objects`);
+    await sleep(1000);
+  }
+}
+
 /** The bucket helpers against the SSE-C stand-in from hosted/test/helpers.ts: no network, no credentials. */
 async function smoke(): Promise<string> {
   const s3 = await s3StandIn();
@@ -528,6 +735,24 @@ async function smoke(): Promise<string> {
     await failsWith("ssec-check fails on a plain replica object", () => ssecCheck(r, "abc", key));
     lines.push(await empty(r));
     eq("listing after empty", JSON.stringify(await store(r).list("")), "[]");
+    // UP1: a replica replaced. Pure first (ETags and dates, as SeaweedFS and R2 list them), then through the stand-in.
+    const P = "tenants/abc/";
+    const o = (key: string, etag: string, modified = "2026-12-04T10:00:00.000Z", size = "10"): Listed => ({ key: `${P}${key}`, etag, size, modified });
+    const old = [o("0000/0000000000000001-0000000000000003.ltx", "e1"), o("0001/0000000000000001-000000000000000a.ltx", "e2"), o("host/x/0000/0000000000000001-0000000000000001.ltx", "h1")];
+    let cmp = compareReplica(old, [o("0000/0000000000000001-0000000000000001.ltx", "e9", "2026-12-04T10:05:00.000Z"), old[2]!], P);
+    eq("replaced: nothing left, one new LTX from 1, the host replica kept", `${String(cmp.left.length)} ${String(cmp.ltx.length)} ${cmp.ltx[0]!.min.toString()} ${String(cmp.reused)} ${String(cmp.hostKept)}`, "0 1 1 0 1");
+    cmp = compareReplica(old, [o("0000/0000000000000001-0000000000000003.ltx", "e7", "2026-12-04T10:05:00.000Z")], P);
+    eq("replaced: a reused name with new contents is new, not left", `${String(cmp.left.length)} ${String(cmp.reused)} ${String(cmp.hostKept)}`, "0 1 0");
+    cmp = compareReplica(old, [old[1]!, o("0000/0000000000000001-0000000000000001.ltx", "e9", "2026-12-04T10:05:00.000Z")], P);
+    eq("replaced: an old object still listed is left", `${String(cmp.left.length)} ${cmp.left[0]!.key.slice(P.length, P.length + 4)}`, "1 0001");
+    await put("tenants/abc/0000/0000000000000001-0000000000000003.ltx", sse);
+    await put("tenants/abc/host/x/0000/0000000000000001-0000000000000001.ltx", sse);
+    eq("mark", (await mark(r, "smoke", P)).split(":")[1]!.trim().split(" ")[0]!, "2");
+    await failsWith("r2-fresh times out while the old replica is still there", () => replicaFresh(r, "smoke", P, 1));
+    await store(r).delete("tenants/abc/0000/0000000000000001-0000000000000003.ltx");
+    await put("tenants/abc/0000/0000000000000001-0000000000000002.ltx", sse);
+    lines.push(await replicaFresh(r, "smoke", P, 5));
+    lines.push(await empty(r));
     return lines.map((l) => `smoke ok: ${l}`).join("\n");
   } finally {
     await s3.close();
@@ -571,10 +796,18 @@ async function main(argv: string[]): Promise<string> {
       return ssecCheck(r2FromEnv(), a[0] ?? fail("ssec-check <storeId>", "none"), containerKey);
     case "sealed-check":
       return sealedCheck(r2FromEnv(), a[0] ?? fail("sealed-check <storeId> <fingerprint>", "none"), a[1] ?? fail("sealed-check <storeId> <fingerprint>", "no fingerprint"), containerKey);
+    case "local-store":
+      return localStore(a[0] ?? fail("local-store <checkout root> <dir>", "none"), a[1] ?? fail("local-store <checkout root> <dir>", "no dir"));
+    case "move-in":
+      return moveIn();
+    case "r2-mark":
+      return mark(r2FromEnv(), a[0] ?? fail("r2-mark <name> <prefix>", "none"), a[1] ?? fail("r2-mark <name> <prefix>", "no prefix"));
+    case "r2-fresh":
+      return replicaFresh(r2FromEnv(), a[0] ?? fail("r2-fresh <name> <prefix> <s>", "none"), a[1] ?? fail("r2-fresh <name> <prefix> <s>", "no prefix"), Number(a[2] ?? "60"));
     case "smoke":
       return smoke();
     default:
-      return fail("a command: invite signup oauth refresh wake remember recall token-age r2-list r2-txid r2-wait r2-settle r2-empty r2-snapshot ssec-check sealed-check smoke", String(cmd));
+      return fail("a command: invite signup oauth refresh wake remember recall token-age local-store move-in r2-list r2-txid r2-wait r2-settle r2-empty r2-snapshot r2-mark r2-fresh ssec-check sealed-check smoke", String(cmd));
   }
 }
 
