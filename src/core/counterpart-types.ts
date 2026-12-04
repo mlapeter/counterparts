@@ -348,6 +348,15 @@ export interface CounterpartOptions extends Stance {
    */
   pageWriterMode?: PageWriterMode;
   /**
+   * THE LOOK-BACK AND THE STORY RESERVE (A, 2026-12-04; one experiment, the
+   * host's `"lookBack": true`, default off): every few nights the reflection
+   * is offered a few older moments that never reached the page
+   * (`dream/look-back.ts`), and day's end is held to the page's room less a
+   * small reserve for a story (`self/stories.ts#STORY_RESERVE`). Absent or
+   * false: neither, and nothing of either is read, written or said.
+   */
+  lookBack?: boolean;
+  /**
    * THE MORNING SHARE, as the host wants it (2026-11-13, an experiment,
    * lightly held): `off` and the reflection still writes its entry but offers
    * no share (`reason: "host-off"`), and a share offered before is not

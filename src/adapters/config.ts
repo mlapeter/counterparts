@@ -474,6 +474,16 @@ export interface AdapterConfig {
    */
   readonly sessionArms?: true;
   /**
+   * THE LOOK-BACK AND THE STORY RESERVE (A, 2026-12-04; one experiment,
+   * Étienne's proposal, ROADMAP's go): `"lookBack": true` and every few nights
+   * the reflection is offered a few older moments that never reached the page
+   * (`core/dream/look-back.ts`), and day's end is held to the page's room less
+   * a small reserve for a story (`core/self/stories.ts#STORY_RESERVE`). The
+   * owner's store only, turned on by the owner. Absent: neither — every night
+   * exactly as before. Read leniently and quietly: only `true` turns it on.
+   */
+  readonly lookBack?: true;
+  /**
    * SETTINGS THIS BUILD NO LONGER READS, phrased for a person — e.g.
    * `"credentialsFile" is no longer used …`. Present only when the file named
    * one. A REPORT, not a stance: the setting was ignored and nothing else
@@ -544,6 +554,7 @@ export function loadConfig(raw: unknown): LoadedConfig {
     shares?: "on" | "off";
     sharesPerWeek?: number;
     sessionArms?: true;
+    lookBack?: true;
     retired?: string[];
     timeZone?: string;
     timeZoneUnknown?: string;
@@ -749,6 +760,8 @@ export function loadConfig(raw: unknown): LoadedConfig {
   if (typeof sharesPerWeek === "number" && Number.isFinite(sharesPerWeek) && sharesPerWeek >= 0) out.sharesPerWeek = Math.floor(sharesPerWeek);
   // SESSION ARMS (2026-11-30): lenient and quiet; only `true` opts in.
   if (rec["sessionArms"] === true) out.sessionArms = true;
+  // THE LOOK-BACK (A, 2026-12-04): lenient and quiet; only `true` opts in.
+  if (rec["lookBack"] === true) out.lookBack = true;
   const identity = rec["identity"];
   if (identity !== undefined) {
     const i = identity as Record<string, unknown>;
@@ -1132,6 +1145,11 @@ export function shareOptions(config: AdapterConfig): { shares?: "on" | "off"; sh
     ...(config.shares === undefined ? {} : { shares: config.shares }),
     ...(config.sharesPerWeek === undefined ? {} : { sharesPerWeek: config.sharesPerWeek }),
   };
+}
+
+/** The configuration's look-back (A, 2026-12-04), as `Counterpart.open` and `openServer` take it: only what the file set. */
+export function lookBackOption(config: AdapterConfig): { lookBack?: true } {
+  return config.lookBack === true ? { lookBack: true } : {};
 }
 
 /**

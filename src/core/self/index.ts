@@ -210,9 +210,9 @@ import { calendarDate } from "./calendar.js";
 import { daySpan, isDay, yearOf } from "../time.js";
 import { markWakeBehind } from "./behind.js";
 import { recordSetDowns, setDownsTouched } from "./set-down.js";
-import { PAGE_CORE_HEADING } from "./page.js";
+import { PAGE_CORE_HEADING, coreBytes } from "./page.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
-import { nominatedIds, storyHeadStart } from "./stories.js";
+import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_EVENT, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
 import { pairOrder, standingOf, unsettledAmong } from "../recall/standing.js";
 
 export * from "./behind.js";
@@ -486,6 +486,13 @@ export interface SelfOptions {
    * test pins it so it passes on any machine.
    */
   zone?: string;
+  /**
+   * THE STORY RESERVE (A, 2026-12-04, `stories.ts#STORY_RESERVE`): the host's
+   * `"lookBack": true`. On, day's end is held to the room less what is still
+   * held for a story (`Self#storyReserve`). Absent or false: nothing of it is
+   * read, written or said.
+   */
+  storyReserve?: boolean;
 }
 
 /** An arriving occasion. `prospective/` owns the ordering (INTERFACE-GAPS #3). */
@@ -1115,6 +1122,8 @@ export class Self {
   private readonly retarget: SelfOptions["retarget"];
   private readonly now: () => number;
   private readonly zone: string | undefined;
+  /** The story reserve is on (A, `SelfOptions.storyReserve`). */
+  readonly storyReserveOn: boolean;
   private readonly ring: SelfEvent[] = [];
   /** Observer-only state that may never be deposited (observer-mode G3/G6). */
   private readonly volatileState = new Map<string, EpisodeState>();
@@ -1131,6 +1140,31 @@ export class Self {
     this.retarget = opts.retarget;
     this.now = opts.now ?? (() => Date.now());
     this.zone = opts.zone;
+    this.storyReserveOn = opts.storyReserve === true;
+  }
+
+  /**
+   * THE ROOM DAY'S END IS HELD TO TONIGHT under the story reserve (A,
+   * 2026-12-04, `stories.ts#STORY_RESERVE`), or null while it is off. Read off
+   * the page as it stands: "## Core" against its size when the reserve first
+   * acted (written once, here, on a store not in observer mode). Never throws.
+   */
+  storyReserve(): { room: number; held: number; base: number; core: number; full: number } | null {
+    if (!this.storyReserveOn) return null;
+    const full = this.tunables.PAGE_ROOM_BYTES;
+    try {
+      const core = coreBytes(this.page()?.body ?? null);
+      const raw = this.store.getMeta(STORY_RESERVE_BASE_KEY);
+      let base = raw === undefined || !Number.isFinite(Number(raw)) ? null : Number(raw);
+      if (base === null) {
+        base = core;
+        if (!this.observer) this.store.setMeta(STORY_RESERVE_BASE_KEY, String(core));
+      }
+      const r = storyReserveRoom(full, base, core, STORY_RESERVE.BYTES);
+      return { room: r.room, held: r.held, base, core, full };
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -2420,14 +2454,32 @@ export class Self {
     // "## Core" alone, so it is held only when its Core grew the page — not
     // for bytes in sections it cannot cut.
     const coreOnlyHeldFree = laneKept !== null && opts.by === "reflection" && before !== null && bytes <= byteLength(before.body);
+    // THE STORY RESERVE (A, 2026-12-04, `stories.ts#STORY_RESERVE`): while
+    // the host has it on, day's end is held to the room less what is still
+    // held for a story; every other door, and the wake, keep the room. Off:
+    // null, and the hold below is the room's, as before.
+    const reserve = opts.by === "writer" && opts.keepPastRoom !== true ? this.storyReserve() : null;
+    const heldRoom = reserve === null ? room : reserve.room;
+    if (reserve !== null) {
+      try {
+        this.store.appendEvent({
+          name: STORY_RESERVE_EVENT,
+          day,
+          payload: { by: opts.by, session, bytes, room: reserve.room, full: reserve.full, held: reserve.held, base: reserve.base, core: reserve.core, date: this.calendarToday() },
+        });
+      } catch {
+        /* a measure that cannot be recorded changes nothing */
+      }
+    }
     if (
       this.tunables.PAGE_HELD_TO_ROOM &&
       opts.keepPastRoom !== true &&
       PAGE_HELD_DOORS.includes(opts.by) &&
-      bytes > room &&
+      bytes > heldRoom &&
       !coreOnlyHeldFree &&
       !this.heldTonight(opts.by, session)
     ) {
+      const room = heldRoom;
       const over = bytes - room;
       // THE SHORT VERSION THROUGH ITS GATES BEFORE IT IS STORED (review of
       // #541): the row is durable for the log's retention, so a credential in

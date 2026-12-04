@@ -48,7 +48,7 @@ import {
   scopesPath,
   stanceOfMode,
 } from "../../scopes.js";
-import { loadConfig, shareOptions, withEmbedderDefault } from "../../config.js";
+import { loadConfig, lookBackOption, shareOptions, withEmbedderDefault } from "../../config.js";
 import type { AdapterConfig } from "../../config.js";
 import { openEmbedder } from "../../claude-code/embed-client.js";
 import type { LiveEmbedder } from "../../claude-code/embed-client.js";
@@ -527,6 +527,8 @@ async function main(): Promise<void> {
     ...(pageWriterMode === undefined ? {} : { pageWriterMode }),
     // The host's morning-share setting (2026-11-13): the night's reflection finishes here.
     ...shareOptions(config),
+    // The look-back and the story reserve (A, 2026-12-04): the night's writer and reflection run here.
+    ...lookBackOption(config),
     lifecycle: {
       config,
       configPath: choice.path,
