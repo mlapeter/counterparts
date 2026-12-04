@@ -618,11 +618,10 @@ step_13() { # MOVE_IN=1: user 3 signs up, connects, wakes: a store with only its
   export DRILL_AS=3
   cn oauth; cn wake
   docker exec "$NAME" test -f "/data/tenants/$STORE3/store/counterparts.sqlite" || fail "user 3's store database on the volume after wake" "none"
-  local t s; t=$(wait_txid "tenants/$STORE3/" 0); s=$(c r2-settle "tenants/$STORE3/")
-  note "  user 3's store ${STORE3:0:8}… replicated: maxTXID $t; settled at $s"
-  cn r2-mark before-move-in "tenants/$STORE3/"
+  local t settled; t=$(wait_txid "tenants/$STORE3/" 0); settled=$(c r2-settle "tenants/$STORE3/")
+  note "  user 3's store ${STORE3:0:8}… replicated: maxTXID $t; settled at $settled"
   unset DRILL_AS
-  pass "serving with MOVE_IN=1; user 3 signed up, connected and woke: a store with only its starters, its replica in the bucket (listed as before-move-in)"
+  pass "serving with MOVE_IN=1; user 3 signed up, connected and woke: a store with only its starters, its replica in the bucket"
 }
 
 step_14() { # move in through the account page: the old replica gone, a new LTX series, no sidecar error
@@ -630,7 +629,12 @@ step_14() { # move in through the account page: the old replica gone, a new LTX 
   LOG=$LOGS/13-move-in.log; need_running 13
   export DRILL_AS=3
   cn local-store "$WT" "$SCRATCH/move-in"
-  local from out fresh
+  # The old replica's listing, settled, just before the upload (not on a re-run after the move-in: that would list the new one).
+  if ! grep -q '"movedIn":{[^}]*"3"' "$DRILL_STATE" 2>/dev/null; then
+    local settled; settled=$(c r2-settle "tenants/$STORE3/")
+    cn r2-mark before-move-in "tenants/$STORE3/"
+  fi
+  local from out fresh keys
   from=$(wc -l < "$LOG")
   out=$(c move-in); note "  $out"
   if ! fresh=$(client r2-fresh before-move-in "tenants/$STORE3/" 90); then
@@ -638,6 +642,9 @@ step_14() { # move in through the account page: the old replica gone, a new LTX 
   fi
   note "  $fresh"
   [[ $fresh == *"a new series from TXID 1"* ]] || finding "the new replica's LTX series doesn't start at TXID 1 (see the line above)"
+  keys=$(c r2-list keys/)
+  grep -qx "keys/$STORE3.sealed" <<<"$keys" || fail "keys/${STORE3:0:8}….sealed still in the bucket (the same key backs the new database)" "$(tr '\n' ' ' <<<"$keys")"
+  note "  kept by design: keys/${STORE3:0:8}….sealed (the store's key, which backs the new database too)"
   local t; t=$(c r2-settle "tenants/$STORE3/"); note "  tenants/${STORE3:0:8}… settled at maxTXID $t"
   local since; since=$(tail -n +"$((from + 1))" "$LOG")
   if [[ $out != *"already moved in"* ]]; then

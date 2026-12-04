@@ -77,7 +77,7 @@ interface State {
 }
 const STATE = process.env["DRILL_STATE"] ?? fail("DRILL_STATE set", "nothing");
 function load(): State {
-  if (!existsSync(STATE)) return { emails: [], invites: [], jars: {}, nonces: {} };
+  if (!existsSync(STATE) || statSync(STATE).size === 0) return { emails: [], invites: [], jars: {}, nonces: {} }; // mktemp's empty file is no state
   return JSON.parse(readFileSync(STATE, "utf8")) as State;
 }
 function save(s: State): void {
@@ -556,7 +556,7 @@ function localStore(root: string, dir: string): string {
   const nonces: string[] = [];
   for (const label of ["M", "N"]) {
     const nonce = newNonce(label);
-    run(["note", "--dir", storeDir, "--title", `Drill ${label}`, sentence(label, nonce)]);
+    run(["note", "--dir", storeDir, sentence(label, nonce)]);
     s.nonces[label] = [...(s.nonces[label] ?? []), nonce];
     nonces.push(`${label} ${nonce}`);
   }
@@ -671,7 +671,9 @@ async function replicaFresh(r: R2, name: string, prefix: string, seconds: number
       return [
         `new replica after ${((Date.now() - started) / 1000).toFixed(1)} s: ${String(c.ltx.length)} LTX objects (level ${levels}), TXIDs ${min.toString()}-${max.toString()}${min === 1n ? ", a new series from TXID 1" : `, NOT from TXID 1 (min ${min.toString()})`}${other > 0 ? `; ${String(other)} other new objects` : ""}`,
         `old replica: ${String(own)} objects of the store database's own before, 0 left${c.reused > 0 ? ` (${String(c.reused)} of their names reused by the new series, with new contents)` : ""}`,
-        `kept by design: ${String(c.hostKept)} of ${String(c.hostBefore)} objects under ${TENANT_DATABASES_BASE}/ unchanged (${String(c.hostAfter)} now: the host databases' own replicas), and keys/<id>.sealed (the same key backs the new database)`,
+        c.hostBefore === 0 && c.hostAfter === 0
+          ? `nothing under ${TENANT_DATABASES_BASE}/ before or after (this container runs no host databases)`
+          : `kept by design: ${String(c.hostKept)} of ${String(c.hostBefore)} objects under ${TENANT_DATABASES_BASE}/ unchanged (${String(c.hostAfter)} now: the host databases' own replicas)`,
       ].join("; ");
     }
     if (Date.now() > until) fail(`under ${prefix}, nothing of the old replica left and a new LTX series within ${String(seconds)} s`, `${String(c.left.length)} old objects left (${c.left.slice(0, 4).map((o) => o.key.slice(prefix.length)).join(" ")}), ${String(c.ltx.length)} new LTX objects`);
