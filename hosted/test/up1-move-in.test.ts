@@ -18,15 +18,18 @@
  * spawner; the local store in the same temp root. No network, no live store.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 import { HOSTED_QUOTA_BYTES, moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { exportStore } from "../../src/adapters/cli/export.js";
 import { openServer } from "../../src/adapters/mcp/index.js";
+import { scriptArgs } from "../../src/adapters/runtime.js";
 import type { SpawnPlan } from "../../src/adapters/spawn.js";
 import { openDb } from "../../src/core/store/db.js";
 import { Store } from "../../src/core/store/index.js";
@@ -44,6 +47,7 @@ import { Browser, bearer, connect, csrfOf, rig } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 let tmp: { root: string; remove: () => void };
+const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const closers: (() => unknown)[] = [];
 beforeEach(() => {
   tmp = tempRoot("up1");
@@ -62,7 +66,7 @@ afterEach(async () => {
 /** A local store (Claude Code's host) with two memories, one in a folder; then `export --move-up`'s file. */
 async function movedUpFile(label = "local"): Promise<{ file: string; heron: string; kiln: string }> {
   const dir = join(tmp.root, label, "store");
-  const server = openServer({ dir, host: "claude-code", env: {}, lifecycle: { spawner: (_p: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null });
+  const server = openServer({ dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, label, "scopes.json"), lifecycle: { spawner: (_p: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null });
   let heron = "";
   let kiln = "";
   try {
@@ -169,6 +173,9 @@ describe("UP1: a local memory moved in", () => {
 
     const found = await recallText(r, me.access, "heron mill pond");
     assert.ok(found.includes(heron), found);
+    // The folder memory too: hosted has no folder, and its recall shows a memory whatever folder it came from (R1 §3's open question).
+    const inFolder = await recallText(r, me.access, "pottery kiln firebrick");
+    assert.ok(inFolder.includes(kiln), inFolder);
     const db = openDb(dbOf(r, me.storeId));
     try {
       assert.equal(db.get<{ s: string }>("SELECT origin_scope AS s FROM memories WHERE id = ?", kiln)?.s, "/work/kiln");
@@ -404,6 +411,66 @@ describe("UP1: a local memory moved in", () => {
     assert.equal(out.text, `refused: ${MOVE_IN_WORDS.notEmpty}`);
     out = await importCommand(dataRoot, null, ["nobody@example.com", file], null);
     assert.equal(out.text, "refused: no account has that email.");
+  });
+
+  test("with backups on, a failure after the sidecar pause: a 500, the store back in the configuration, the old store answering, audited", async () => {
+    const { file, heron } = await movedUpFile();
+    const objects = memoryObjectStore();
+    const configs: string[] = [];
+    let configPath = "";
+    const r = await app({
+      backup: {
+        wrapper: new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1"),
+        sealer: RECOVERY.sealer,
+        objects,
+        bucket: "bkt",
+        endpoint: "https://acct.r2.cloudflarestorage.com",
+        sidecar: { reload: () => void configs.push(readFileSync(configPath, "utf8")), stop: async () => undefined },
+      },
+    });
+    configPath = r.app.backups!.configPath;
+    const me = await person(r, "owner@example.com");
+    await recallText(r, me.access, "anything");
+    const realList = objects.list.bind(objects);
+    let fail = true;
+    objects.list = async (prefix: string) => {
+      if (fail && prefix.startsWith("tenants/")) {
+        fail = false;
+        throw new Error("R2 said no");
+      }
+      return realList(prefix);
+    };
+    configs.length = 0;
+    const res = await upload(r, me.browser, await tokenOf(me), readFileSync(file));
+    assert.equal(res.status, 500);
+    assert.equal(res.body["words"], MOVE_IN_WORDS.failed);
+    const storeLine = `tenants/${me.storeId}/store/counterparts.sqlite`;
+    assert.ok(!configs[0]!.includes(storeLine), "it was paused");
+    assert.ok(configs.at(-1)!.includes(storeLine), "and put back");
+    assert.equal(r.app.tenants.isHeld(me.storeId), false);
+    assert.ok(!(await recallText(r, me.access, "heron mill pond")).includes(heron));
+    const audit = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
+    try {
+      assert.equal(audit.get<{ n: number }>("SELECT COUNT(*) AS n FROM audit WHERE store_id = ? AND action = 'store.import.failed'", me.storeId)?.n, 1);
+    } finally {
+      audit.close();
+    }
+  });
+
+  test("main.ts import, through the entry point: BACKUPS=off, the server stopped, one line with the store's tag", async () => {
+    const { file } = await movedUpFile();
+    const r = await rig(tmp.root);
+    const me = await person(r, "cli@example.com");
+    await r.close();
+    const run = spawnSync(process.execPath, [...scriptArgs(MAIN), "import", "cli@example.com", file], {
+      env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: tmp.root, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", HOSTED_DATA_ROOT: join(tmp.root, "data"), PUBLIC_ORIGIN: "https://app.counterparts.ai", BACKUPS: "off" },
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /^imported: 2 memories \(store [0-9a-f]{16}\)/);
+    assert.ok(!run.stdout.includes(me.storeId) && !run.stderr.includes(me.storeId));
+    assert.ok(!run.stdout.includes("cli@example.com"));
   });
 
   test("with the switch off there is no section and no door", async () => {

@@ -1159,6 +1159,7 @@ const VALUED_FLAGS: readonly string[] = [
   "reason",
   "passphrase",
   "passphrase-file",
+  "move-up",
   "name",
   "kind",
   "title",

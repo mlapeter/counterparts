@@ -443,6 +443,9 @@ export const MOVE_UP_COMMAND = "counterparts export --move-up ~/my-memory";
 /** UP1: what goes and what doesn't, under Details. */
 export const MOVE_IN_DETAILS =
   "The file is your memory's database, not encrypted (this service has to read it), and it's checked before anything changes. What it replaces here is only the starter memories every new account begins with. Your conversations' raw text never leaves your computer. Folders come along as they are.";
+/** UP1: how many tries at moving a memory in one person gets an hour, whatever became of them. */
+export const MOVE_IN_TRIES_PER_HOUR = 6;
+export const MOVE_IN_TRIES_WORDS = "That's a lot of tries in one hour. Wait an hour and try again, or write to us. Nothing was changed.";
 /** UP1: the door's answer to a request that isn't this page's own (no session, a wrong token, another origin). */
 export const MOVE_IN_EXPIRED_WORDS = "This page has expired, or the request didn't come from it. Reload the page and try again. Nothing was changed.";
 /**
@@ -603,6 +606,8 @@ export function accountPages(opts: PagesOptions): Pages {
   const perIp = new RateLimit(20, 60 * 60 * 1000, now);
   const perEmail = new RateLimit(5, 60 * 60 * 1000, now);
   const codePerIp = new RateLimit(CODE_LIMITS.perIpHour, 60 * 60 * 1000, now);
+  // UP1: a move-in's checks and migration run on the event loop every tenant shares, so tries are counted per person.
+  const moveInPerPerson = new RateLimit(MOVE_IN_TRIES_PER_HOUR, 60 * 60 * 1000, now);
   const codePerEmail = new RateLimit(CODE_LIMITS.perEmailHour, 60 * 60 * 1000, now);
   const codePerEmailDay = new RateLimit(CODE_LIMITS.perEmailDay, 24 * 60 * 60 * 1000, now);
   /**
@@ -1424,6 +1429,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       ) {
         return answer(403, { ok: false, words: MOVE_IN_EXPIRED_WORDS }, true);
       }
+      if (!moveInPerPerson.take(personId)) return answer(429, { ok: false, words: MOVE_IN_TRIES_WORDS }, true);
       const length = req.headers["content-length"];
       const declared = typeof length === "string" && /^\d{1,15}$/.test(length) ? Number(length) : null;
       const pre = await door.precheck(personId, declared);

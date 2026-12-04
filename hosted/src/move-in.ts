@@ -438,8 +438,10 @@ export class MoveIn {
       // Before the sidecar is touched: a write-ahead file left with something in it would be read into the new database.
       if (existsSync(`${db}-wal`) && statSync(`${db}-wal`).size > 0) return refuse(500, MOVE_IN_WORDS.failed);
       if (backups !== null) {
-        await backups.pauseStore(storeId);
+        // Set BEFORE the pause is awaited: a reload that fails after the store left the configuration must still
+        // put it back (`resumeStore` on a store that never left is a no-op reload).
         paused = true;
+        await backups.pauseStore(storeId);
         // Litestream's position goes with the replica it describes, at once: if anything after this fails, the
         // old file, back in the sidecar, starts a new replica rather than continuing one that is gone.
         clearLitestreamPosition(tenantDir(tenants.root, storeId));
@@ -450,6 +452,9 @@ export class MoveIn {
       accounts.markOpened(storeId);
     } finally {
       if (paused && backups !== null) {
+        // A failure after the pause may have dropped part of the old replica (its position is already cleared, so
+        // the old file starts a new one): audited, so an operator can see which store's backup restarted.
+        if (!swapped) accounts.audit(personId, storeId, "store.import.failed", "after the sidecar pause: the old database's replica starts again");
         try {
           await backups.resumeStore(storeId);
         } catch {
