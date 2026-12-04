@@ -239,9 +239,11 @@ describe("PLG1-F: what the plugin sends, and what it prints", () => {
   test("never the prompt, the last reply or the transcript: each request's address, headers and body are the fixed ones", async () => {
     const door = await standIn();
     const key = `cph_${"k".repeat(43)}`;
-    const transcript = join(tmp.root, "transcript.jsonl");
+    // Every other field the hook is given is a marker too: the transcript's path, the folder, the prompt's id.
+    mkdirSync(join(tmp.root, "ZQPATHDIR"), { recursive: true });
+    const transcript = join(tmp.root, "ZQPATHDIR", "transcript.jsonl");
     writeFileSync(transcript, `${JSON.stringify({ role: "user", text: TRANSCRIPT_MARK })}\n`);
-    const common = { transcript_path: transcript, cwd: tmp.root, permission_mode: "default", prompt_id: "p-1" };
+    const common = { transcript_path: transcript, cwd: join(tmp.root, "ZQCWD-3318"), permission_mode: "default", prompt_id: "ZQPROMPTID-5521" };
     const env = remote(door.base, key);
     // A wake, acknowledged by Stop (which carries the last reply).
     const first = await hook("prompt", { ...prompt("priv-1", PROMPT_MARK), ...common }, env);
@@ -270,7 +272,7 @@ describe("PLG1-F: what the plugin sends, and what it prints", () => {
     await hook("stop", { ...stop("priv-3"), ...common, last_assistant_message: REPLY_MARK }, remote(down.base, key));
     assert.deepEqual(down.seen.map((s) => [s.url, s.body]), [["/hooks/wake", wake]]);
     for (const s of [...door.seen, ...down.seen]) {
-      for (const mark of ["ZQPROMPT", "ZQREPLY", "ZQTRANSCRIPT", "PWNED", "quoted", "priv-"]) {
+      for (const mark of ["ZQPROMPT", "ZQREPLY", "ZQTRANSCRIPT", "ZQPATHDIR", "ZQCWD", "ZQPROMPTID", "PWNED", "quoted", "priv-", tmp.root]) {
         assert.ok(!s.url.includes(mark) && !s.headers.includes(mark) && !s.body.includes(mark), `${mark} left in ${s.url}`);
       }
       assert.match(s.headers, new RegExp(`"Bearer ${key}"`));
@@ -292,6 +294,50 @@ describe("PLG1-F: what the plugin sends, and what it prints", () => {
     const under = await standIn({ wakeText: "y".repeat(8_900) });
     const fits = await hook("prompt", prompt("cap-2", "What's on today?"), remote(under.base, key));
     assert.equal(contextOf(fits.out), "y".repeat(8_900));
+  });
+
+  test("a body cut short is no wake: a timeout mid-body (curl exits 28 with a 200), or one ending early, prints the fallback, writes no `woke` and acknowledges nothing", async () => {
+    const key = `cph_${"k".repeat(43)}`;
+    const whole = `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `Counterparts session STANDIN: ${"z".repeat(400)}` } })}\n`;
+    const seen: string[] = [];
+    const sockets = new Set<import("node:net").Socket>();
+    // "stall": headers and part of the body, then nothing, the socket left open (curl's -m 4 ends it).
+    // "short": headers promising the whole body, part of it, then the connection closed.
+    let mode: "stall" | "short" = "stall";
+    const server = createServer((req, res) => {
+      seen.push(req.url ?? "");
+      req.resume();
+      if (req.url !== "/hooks/wake") {
+        res.writeHead(200, { "Content-Type": "application/json", "Counterparts-Hooks-Version": "1" });
+        res.end('{"v":1,"committed":true}\n');
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(whole)), "Counterparts-Hooks-Version": "1", "Counterparts-Wake-Id": "0123456789abcdef0123456789abcdef" });
+      res.write(whole.slice(0, 200));
+      if (mode === "short") setTimeout(() => res.socket?.destroy(), 100);
+    });
+    server.on("connection", (s) => {
+      sockets.add(s);
+      s.on("close", () => sockets.delete(s));
+    });
+    const l = await listen(server);
+    closers.push(async () => {
+      for (const s of sockets) s.destroy();
+      await l.close();
+    });
+    const home = join(tmp.root, "home");
+    const stateDir = join(home, `counterparts-cloud-${String(process.getuid?.() ?? "x")}`);
+    for (const m of ["stall", "short"] as const) {
+      mode = m;
+      const sid = `cut-${m}`;
+      const out = await hook("prompt", prompt(sid, "What's on today?"), remote(l.base, key));
+      assert.ok(contextOf(out.out).includes(FALLBACK), `${m}: the fallback line, as valid JSON`);
+      assert.ok(!out.out.includes("STANDIN"), m);
+      assert.notEqual(readFileSync(join(stateDir, `${sid}.state`), "utf8").trim(), "woke", m);
+      assert.equal(existsSync(join(stateDir, `${sid}.ack`)), false, m);
+      await hook("stop", stop(sid), remote(l.base, key));
+    }
+    assert.deepEqual(seen, ["/hooks/wake", "/hooks/wake"], "nothing acknowledged");
   });
 
   test("the wake is the first prompt's, never SessionStart's: the plugin's hooks are UserPromptSubmit and Stop", () => {

@@ -73,9 +73,10 @@ ack() {
     *[!0-9a-f]*|"") return 0 ;;
   esac
   [ "${#ID}" = 32 ] && [ -n "$KEY" ] || return 0
-  curl -s --connect-timeout 2 -m 3 -o /dev/null -X POST \
+  # `-q` first: no ~/.curlrc can add to what is sent.
+  curl -q -s --connect-timeout 2 -m 3 -o /dev/null -X POST \
     -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-    --data "{\"v\":1,\"wake\":\"$ID\"}" "$URL/hooks/wake/ack" 2>/dev/null
+    --data "{\"v\":1,\"wake\":\"$ID\"}" "$URL/hooks/wake/ack" 2>/dev/null || true
   return 0
 }
 
@@ -128,9 +129,11 @@ esac
 # The first prompt: the wake from the door. The door gets 2.5 s; curl stops at 4 s (connect at 2), inside the hook's 10.
 CODE="000"
 if [ -n "$KEY" ] && command -v curl >/dev/null 2>&1; then
-  CODE="$(curl -s --connect-timeout 2 -m 4 -D "$BASE.h" -o "$BASE.b" -w '%{http_code}' -X POST \
+  # `-q` first: no ~/.curlrc can add to what is sent. A curl that failed (a timeout mid-body exits 28 and still
+  # prints the 200 it got) is no answer: what it wrote may be half a body.
+  CODE="$(curl -q -s --connect-timeout 2 -m 4 -D "$BASE.h" -o "$BASE.b" -w '%{http_code}' -X POST \
     -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-    --data '{"v":1,"event":"UserPromptSubmit","budgetMs":2500}' "$URL/hooks/wake" 2>/dev/null)"
+    --data '{"v":1,"event":"UserPromptSubmit","budgetMs":2500}' "$URL/hooks/wake" 2>/dev/null)" || CODE="000"
   [ -n "$CODE" ] || CODE="000"
 fi
 header() {
@@ -141,10 +144,21 @@ header() {
 # The door fits the wake to 9,000 bytes; this is the plugin's own guard against a door that didn't. JSON can't be
 # cut safely here, so an answer over it isn't printed: the fallback line asks for the connector instead, and
 # nothing is acknowledged, so nothing is marked as shown.
-SIZE=0
+# A size that can't be read counts as over.
+SIZE=""
 [ -f "$BASE.b" ] && SIZE="$(wc -c < "$BASE.b" 2>/dev/null | tr -cd '0-9')"
-[ -n "$SIZE" ] || SIZE=0
-if [ "$CODE" = "200" ] && [ "$(header counterparts-hooks-version)" = "1" ] && [ "$(head -c 22 "$BASE.b" 2>/dev/null)" = '{"hookSpecificOutput":' ] && [ "$SIZE" -le "$MAX_OUTPUT_BYTES" ]; then
+[ -n "$SIZE" ] || SIZE=$((MAX_OUTPUT_BYTES + 1))
+# And whole: the hook output's own last bytes (`}}`, then the door's newline), and its Content-Length when it gave
+# one. A body cut short is never printed, so nothing is acknowledged for text the model didn't see.
+whole() {
+  case "$(tail -c 3 "$BASE.b" 2>/dev/null | tr -d '\n')" in
+    *'}}') ;;
+    *) return 1 ;;
+  esac
+  LEN="$(header content-length | tr -cd '0-9')"
+  [ -z "$LEN" ] || [ "$LEN" = "$SIZE" ]
+}
+if [ "$CODE" = "200" ] && [ "$(header counterparts-hooks-version)" = "1" ] && [ "$(head -c 22 "$BASE.b" 2>/dev/null)" = '{"hookSpecificOutput":' ] && [ "$SIZE" -le "$MAX_OUTPUT_BYTES" ] && whole; then
   cat "$BASE.b"
   echo woke > "$BASE.state"
   header counterparts-wake-id | tr -cd '0-9a-f' > "$BASE.ack"
