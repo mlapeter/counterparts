@@ -55,10 +55,9 @@ import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, renam
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { openDb } from "../../src/core/store/db.js";
-
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { STATIC_WEIGHTS_ENV } from "../../src/core/embed/static.js";
+import { openDb } from "../../src/core/store/db.js";
 import { DATABASE_FILE } from "../../src/core/store/index.js";
 import type { Accounts } from "./accounts.js";
 import type { Backups } from "./backup.js";
