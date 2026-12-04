@@ -332,7 +332,13 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 
 - **The Litestream drill**: a new database file at a replica prefix used before. The swap drops the old replica and
   clears the position. Only the real binary shows that it starts a new replica cleanly. This comes before
-  `MOVE_IN=1`, along with Mike's word.
+  `MOVE_IN=1`, along with Mike's word. **Drill steps written, not yet run (2026-12-04):** `hosted/drill/drill.sh`
+  steps 13-16 (RUNBOOK, "The drill with the real binary") move a CLI-made export into a starter-only store that
+  has a replica, through the account page, then check that nothing of the old replica is left, that a new LTX
+  series starts from TXID 1, that the log shows no failure event, and that the store restores with a write made
+  after the move-in. They don't exercise host databases' replicas (`tenants/<id>/host/`, left in place by the
+  swap): the drill runs no host database, so that path is still covered only by the hermetic tests. Docker was
+  down when they were written. Run `hosted/drill/drill.sh --local` first.
 - **No `foreign_key_check` on the rebuilt store.** A local store ran with foreign keys on, so a real file has no
   violations, and a crafted one harms only the store it becomes. Refusing on violations risks refusing old stores,
   so add it only if a real file shows a need.

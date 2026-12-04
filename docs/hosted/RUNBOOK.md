@@ -813,7 +813,7 @@ hosted/drill/drill.sh --migration --old-sha <hosted-live's commit>   # local too
 ```
 
 `--local` needs no Cloudflare account and no credentials: it starts `chrislusf/seaweedfs:4.50` on a Docker network of
-its own, with a throwaway CA, certificate and access key made for the run, and removes all of it at step 13. It
+its own, with a throwaway CA, certificate and access key made for the run, and removes all of it at step 17. It
 proves everything the R2 drill does except R2 itself (the local S3 enforces SSE-C the same way: a plain GET of an
 SSE-C object answers 400).
 
@@ -836,12 +836,18 @@ only. The steps, and what each proves:
 | 10 | `hold`, `recover-keys --dry-run` and `recover-keys` with P1 on stdin (as through `railway ssh`), then `RESTORE_ON_BOOT=1`; recall A and B with the token from before; refresh | the Railway restore works; everything comes back, the person stays connected, the never-opened store doesn't fail |
 | 11 | `remember` C, waits for it to replicate | replication goes on after a restore |
 | 12 | A second cycle: stop, volume gone, `hold` + `recover-keys`, restore, recall A, B and C | a restored server restores again |
-| 13 | Cleanup: container, volume, bucket emptied, image, worktree, state, the throwaway private keys (and the local S3) | nothing of the drill is left but its logs |
+| 13 | Serves again on the same volume with `MOVE_IN=1` (in this container only); user 3 signs up, connects and wakes: a store with only its starters, replicated. Skipped, with 14-16, on an image from before UP1 | a store ready to take a memory, with a replica at its prefix |
+| 14 | `counterparts init`, two `note`s and `export --move-up`, from the image's own commit, in a temp store under the drill dir; then the replica's listing kept, and the account page's upload (`POST /account/import`, as its script sends it) | UP1's swap with the real Litestream: nothing of the store's old replica left (key, ETag, size and date compared: a new series reuses the old names), a new LTX series from TXID 1 (Litestream 0.5 has no generations), `keys/<id>.sealed` still listed, by design; `store.imported` logged, no `sidecar.backoff`/`kill` or import failure (a Litestream `level=ERROR` is a finding, quoted). **Not exercised: host databases' replicas** (`tenants/<id>/host/`, which the swap leaves in place): the drill runs none, so their count is only noted |
+| 15 | Recalls the moved-in M and N, `remember` D, waits for it to replicate | the new database replicates after the move-in |
+| 16 | Stop, volume gone, `hold` + `recover-keys` (3 keys), `RESTORE_ON_BOOT=1` (2 stores), recall M, N and D as user 3 | the moved-in store and what was written after it restore from the bucket |
+| 17 | Cleanup: container, volume, bucket emptied, image, worktree, state, the throwaway private keys, the move-in's temp store (and the local S3) | nothing of the drill is left but its logs |
+
+Steps 13-16 were written on 2026-12-04 (UP1's open item) and have **not run yet**: the first run is `--local`.
 
 **Cleanup.** A rehearsal that passes removes its container, volume and state; one that fails leaves them for
 `--from`, and holds port 8080 until you clean it up:
 `docker rm -f drill-rehearsal; docker volume rm cp-drill-rehearsal; rm "$COUNTERPARTS_DRILL_DIR"/rehearsal-state.*`.
-Step 13 empties the bucket and removes everything local except the logs. Then you delete the drill
+Step 17 empties the bucket and removes everything local except the logs. Then you delete the drill
 token and the empty bucket in Cloudflare, and the logs directory when you're done reading it.
 
 **Run it again after a new recovery key, or a Litestream bump.** A new recovery key needs the fingerprints again; a

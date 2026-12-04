@@ -6,7 +6,8 @@
 # as on Railway). On a Mac, with Docker, from a checkout with hosted/'s dependencies
 # (bun install --cwd hosted --frozen-lockfile).
 #
-#   hosted/drill/drill.sh              the whole drill, steps 0-13 (refuses while a run's state exists)
+#   hosted/drill/drill.sh              the whole drill, steps 0-17 (refuses while a run's state exists);
+#                                      13-16 move a local memory in (UP1, MOVE_IN=1 in the drill container only)
 #   hosted/drill/drill.sh --from N     resume a failed run at step N (the state file has its keys, tokens, ids)
 #   hosted/drill/drill.sh --rehearse   steps 0-3 with BACKUPS=off on a scratch volume: no bucket, no credentials
 #                                      (--rehearse --from N resumes a rehearsal)
@@ -18,7 +19,7 @@
 # Run it as one background process. Everything it writes goes to one scratch directory
 # outside the repository, $COUNTERPARTS_DRILL_DIR (default $TMPDIR/counterparts-drill):
 # RESULTS.md (REHEARSAL.md for --rehearse), the container logs, the state with the
-# throwaway keys (deleted at step 13), and the worktree at the commit that the image is
+# throwaway keys (deleted at step 17), and the worktree at the commit that the image is
 # built from. The R2 credentials come from ~/.config/counterparts-drill.env (not with
 # --local). Nothing secret is printed or put on a command line: docker gets secrets by
 # name (-e NAME), from this shell's env; a private key goes in on stdin.
@@ -34,7 +35,7 @@ SCRATCH=${SCRATCH%/}
 GH_REPO=mlapeter/counterparts
 BUN=$HOME/.bun/bin/bun
 ENVFILE=$HOME/.config/counterparts-drill.env
-LAST=13
+LAST=17
 case $SCRATCH/ in
   /*) ;;
   *) echo "COUNTERPARTS_DRILL_DIR must be an absolute path" >&2; exit 2 ;;
@@ -47,7 +48,7 @@ if git -C "$SCRATCH" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   (( MADE )) && rmdir "$SCRATCH" 2>/dev/null
   echo "COUNTERPARTS_DRILL_DIR ($SCRATCH) is inside a git work tree: the drill's state, KEKs and logs never go there" >&2; exit 2
 fi
-WT=$SCRATCH/worktree   # production's deployed commit, for the image (made at step 0, removed at step 13)
+WT=$SCRATCH/worktree   # production's deployed commit, for the image (made at step 0, removed at step 17)
 SHA=''                 # that commit: read from GitHub's deployments at step 0, kept in the state for a resume
 IMAGE=''
 
@@ -59,7 +60,7 @@ OLD_SHA=''
 WANT_SHA=''
 while (( $# )); do
   case $1 in
-    --from) FROM=${2:?--from N}; [[ $FROM =~ ^([0-9]|1[0-3])$ ]] || { echo "--from takes 0-13" >&2; exit 2; }; shift 2 ;;
+    --from) FROM=${2:?--from N}; [[ $FROM =~ ^([0-9]|1[0-7])$ ]] || { echo "--from takes 0-17" >&2; exit 2; }; shift 2 ;;
     --rehearse) REHEARSE=1; LAST=3; shift ;;
     --local) LOCAL=1; shift ;;
     --migration) LOCAL=1; MIGRATION=1; LAST=7; shift ;;
@@ -334,7 +335,7 @@ step_0() { # preflight: deployed sha and its worktree, Docker, port, no leftover
   local want; want=$(sed -n 's/^ARG LITESTREAM_VERSION=//p' "$WT/hosted/Dockerfile")
   [[ -n $want && $lsv == *"$want"* ]] || fail "Litestream ${want:-(no ARG LITESTREAM_VERSION in the Dockerfile)} in the image, as the Dockerfile pins" "$lsv"
   # Two throwaway recovery keypairs (WB1): P1, the drill's, and P2, a wrong one. The private keys
-  # go to 0600 files in the scratch dir (deleted at step 13) and reach a container on stdin only.
+  # go to 0600 files in the scratch dir (deleted at step 17) and reach a container on stdin only.
   local made p
   for p in 1 2; do
     rm -f "$SCRATCH/p$p.key"
@@ -353,7 +354,7 @@ step_0() { # preflight: deployed sha and its worktree, Docker, port, no leftover
 }
 
 # --local's S3: a throwaway CA and certificate (s3 and 127.0.0.1), credentials made now, SeaweedFS on
-# its own network, the bucket made. Everything under $CERTS goes at step 13.
+# its own network, the bucket made. Everything under $CERTS goes at step 17.
 local_s3() {
   docker rm -f "$S3NAME" >/dev/null 2>&1 || true
   docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
@@ -581,8 +582,148 @@ step_12() { # a second cycle: stop, volume gone, restore, A B C
   pass "second restore: A, B and C recalled (after a new connection: see the finding)"
 }
 
-step_13() { # cleanup
-  LOG=$LOGS/13-cleanup.log
+# ── UP1: a local memory moved in (steps 13-16) ────────────────────────────────
+# MOVE_IN=1 in the drill's container only. The swap (hosted/src/move-in.ts) takes the store out of the sidecar
+# (a reload: the old Litestream child exits first), deletes its database's replica (the host databases' replicas
+# under tenants/<id>/host/ and keys/<id>.sealed stay), clears Litestream's position, renames the staged database over
+# the old one and puts the store back (another reload). A NEW database file at a replica prefix used before is what
+# only the real binary shows (R1 §2). Litestream 0.5 has no generations: "a new replica" here is a new LTX series
+# from TXID 1, nothing of the old one left. User 3 moves in: user 1's store holds A, B and C (the door says not
+# empty), and user 2's is the never-opened store steps 10 and 12 count.
+movein_skipped() { [[ ${MOVEIN:-} == skipped ]]; }
+# hosted's own events fail a step; Litestream's level=ERROR lines are a FINDING, quoted (as mstep_4).
+MOVEIN_ERRORS='sidecar\.backoff|sidecar\.kill|store\.import\.(failed|refused)|backup\.ensure\.failed'
+movein_errors() { # movein_errors <text> <what>: fail on hosted's events, a finding on Litestream's level=ERROR
+  if grep -qE "$MOVEIN_ERRORS" <<<"$1"; then fail "no sidecar or move-in failure event $2" "$(grep -E "$MOVEIN_ERRORS" <<<"$1" | redact | head -5 | tr '\n' ' ')"; fi
+  if grep -q 'level=ERROR' <<<"$1"; then finding "Litestream level=ERROR $2: $(grep 'level=ERROR' <<<"$1" | redact | head -3 | tr '\n' ' ')"; fi
+  return 0
+}
+
+step_13() { # MOVE_IN=1: user 3 signs up, connects, wakes: a store with only its starters, replicated
+  LOG=$LOGS/13-move-in.log
+  if [[ ! -f $WT/hosted/src/move-in.ts ]]; then
+    save MOVEIN skipped
+    pass "skipped, and 14-16 with it: the image (${SHA:0:8}) is from before UP1 (no hosted/src/move-in.ts)"; return
+  fi
+  save MOVEIN on
+  # MOVEIN_FROM (step 14's log window) is never reset here: the log is append-only, so the first upload attempt's line
+  # stays valid across a --from 13, and a re-run after a move-in (the client sends nothing) still sees store.imported.
+  if running; then stop_timed; note "  step 12's container stopped in $STOP_S s, to serve again on the same volume with MOVE_IN=1"; fi
+  end_follower
+  if ! gone; then remove; fi
+  export HOSTED_RECOVERY_PUBKEY=$PUB1
+  serve "$LOG" -e MOVE_IN=1
+  cn invite 3; cn signup 3 "$LOG"
+  local keys i
+  for i in $(seq 1 30); do
+    keys=$(c r2-list keys/)
+    STORE3=$(grep -v -e '^keys/control.sealed$' -e "^keys/$STORE1.sealed$" -e "^keys/$STORE2.sealed$" <<<"$keys" | sed -E 's#^keys/(.*)\.sealed$#\1#' || true)
+    [[ $STORE3 =~ ^[0-9a-f]{32}$ ]] && break
+    sleep 1
+  done
+  [[ $STORE3 =~ ^[0-9a-f]{32}$ ]] || fail "one new key object, user 3's store's, within 30 s of the sign-up" "$(tr '\n' ' ' <<<"$keys")"
+  save STORE3 "$STORE3"
+  export DRILL_AS=3
+  cn oauth; cn wake
+  docker exec "$NAME" test -f "/data/tenants/$STORE3/store/counterparts.sqlite" || fail "user 3's store database on the volume after wake" "none"
+  local t settled; t=$(wait_txid "tenants/$STORE3/" 0); settled=$(c r2-settle "tenants/$STORE3/")
+  note "  user 3's store ${STORE3:0:8}… replicated: maxTXID $t; settled at $settled"
+  unset DRILL_AS
+  pass "serving with MOVE_IN=1; user 3 signed up, connected and woke: a store with only its starters, its replica in the bucket"
+}
+
+step_14() { # move in through the account page: the old replica gone, a new LTX series, no sidecar error
+  if movein_skipped; then pass "skipped (step 13)"; return; fi
+  LOG=$LOGS/13-move-in.log; need_running 13
+  export DRILL_AS=3
+  cn local-store "$WT" "$SCRATCH/move-in"
+  # The old replica's listing, settled, just before the first upload attempt. r2-mark keeps the first listing it took and
+  # never overwrites it: a re-run (even one where the swap happened and the client died) compares with the old replica.
+  local settled; settled=$(c r2-settle "tenants/$STORE3/")
+  cn r2-mark before-move-in "tenants/$STORE3/"
+  # The log window starts at the first attempt and is kept in the state, so a re-run still sees that attempt's lines.
+  [[ -n ${MOVEIN_FROM:-} ]] || save MOVEIN_FROM "$(( $(wc -l < "$LOG") + 1 ))"
+  local out fresh keys
+  out=$(c move-in); note "  $out"
+  if ! fresh=$(client r2-fresh before-move-in "tenants/$STORE3/" 90); then
+    ltx_diagnostic; fail "under tenants/${STORE3:0:8}…/, nothing of the old replica left and a new LTX series within 90 s" "$fresh"
+  fi
+  note "  $fresh"
+  [[ $fresh == *"a new series from TXID 1"* ]] || fail "the new replica's LTX series starting at TXID 1" "$fresh"
+  keys=$(c r2-list keys/)
+  grep -qx "keys/$STORE3.sealed" <<<"$keys" || fail "keys/${STORE3:0:8}….sealed still in the bucket (the same key backs the new database)" "$(tr '\n' ' ' <<<"$keys")"
+  note "  kept by design: keys/${STORE3:0:8}….sealed (the store's key, which backs the new database too)"
+  local t; t=$(c r2-settle "tenants/$STORE3/"); note "  tenants/${STORE3:0:8}… settled at maxTXID $t"
+  local since i
+  for i in $(seq 1 20); do # the event is written as the swap ends; the follower may not have it yet
+    since=$(tail -n +"$MOVEIN_FROM" "$LOG")
+    grep -q '\[hosted\] store.imported store=' <<<"$since" && break
+    sleep 1
+  done
+  grep -q '\[hosted\] store.imported store=' <<<"$since" || fail '"[hosted] store.imported store=…" in the log since the first upload attempt, within 20 s' "$(hosted_lines | tail -5 | tr '\n' ' ')"
+  movein_errors "$since" "since the first upload attempt"
+  local starts exits warns
+  starts=$(grep -c 'sidecar.start' <<<"$since" || true); exits=$(grep -c 'sidecar.exit' <<<"$since" || true); warns=$(grep -c 'level=WARN' <<<"$since" || true)
+  note "  sidecar since the upload: $exits sidecar.exit, $starts sidecar.start (the pause and the resume each reload it), $warns level=WARN lines (user 2's never-opened store warns each minute, steps 1-2)"
+  if (( warns > 0 )); then note "  the WARN messages: $(grep 'level=WARN' <<<"$since" | sed -nE 's/.*msg="?([^"=]*)"?.*/\1/p' | sort | uniq -c | head -5 | tr -s ' ' | tr '\n' ';')"; fi
+  unset DRILL_AS
+  pass "moved in through the account page; the store's old replica gone, a new one replicating; no error in the log"
+}
+
+step_15() { # after the move-in: M and N recalled, D remembered and replicated
+  if movein_skipped; then pass "skipped (step 13)"; return; fi
+  LOG=$LOGS/13-move-in.log; need_running 13
+  export DRILL_AS=3
+  local from; from=$(( $(wc -l < "$LOG") + 1 ))
+  cn recall M N # recall wakes first: a session on the new database
+  local t0 t; t0=$(c r2-settle "tenants/$STORE3/")
+  cn remember D
+  t=$(wait_txid "tenants/$STORE3/" "$t0")
+  movein_errors "$(tail -n +"$from" "$LOG")" "during this step"
+  unset DRILL_AS
+  pass "M and N recalled from the moved-in store; D remembered after it and replicated: tenants/${STORE3:0:8}… maxTXID $t; no failure event during this step"
+}
+
+step_16() { # the volume lost after the move-in: hold + recover-keys, RESTORE_ON_BOOT=1; M, N and D back
+  if movein_skipped; then pass "skipped (step 13)"; return; fi
+  LOG=$LOGS/13-move-in.log
+  export DRILL_AS=3
+  if running; then
+    local oa; oa=$(c r2-settle control/oauth.sqlite/)
+    note "  control/oauth.sqlite maxTXID before the stop (settled): $oa"
+    stop_timed; note "  docker stop -t 60 took $STOP_S s"
+    if lg -q 'sidecar.kill'; then finding "sidecar.kill in the log: the shutdown sync was cut short"; fi
+  else
+    # A resume (--from 16): no container from step 13 to stop; whatever is left of an earlier attempt goes.
+    end_follower
+    if ! gone; then docker rm -f "$NAME" >/dev/null; wait_gone || fail "the container removed" "it is still listed"; fi
+    note "  resumed: no running container; any leftover container and the volume removed"
+  fi
+  docker volume rm -f "$VOL" >/dev/null
+  ! docker volume inspect "$VOL" >/dev/null 2>&1 || fail "volume $VOL removed" "it is still there"
+  export HOSTED_RECOVERY_PUBKEY=$PUB1
+  recover_in_hold "$LOGS/16-hold.log" "$SCRATCH/p1.key"
+  [[ $RKC == 0 && $RK == *"3 keys brought back from the bucket"* ]] || fail "recover-keys with P1: 3 keys brought back (control, user 1's store, user 3's moved-in store), each proven against its replica" "exit $RKC: $(redact <<<"$RK" | tr '\n' ' ')"
+  note "  recover-keys with P1 in hold: $(sed -n 2p <<<"$RK" | redact)"
+  serve "$LOGS/16-restore.log" -e RESTORE_ON_BOOT=1
+  lg -q 'restored the control databases: 2 restored' || fail '"restored the control databases: 2 restored"' "$(hosted_lines | tr '\n' ' ')"
+  lg -q 'RESTORE_ON_BOOT: 2 store databases restored' || fail '"RESTORE_ON_BOOT: 2 store databases restored" (user 1'"'"'s and user 3'"'"'s)' "$(hosted_lines | tr '\n' ' ')"
+  ! lg -qE 'FAILED|waits? for a restore' || fail "no FAILED, no \"wait(s) for a restore\"" "$(lg -E 'FAILED|waits? for a restore' | redact)"
+  note "  start-up:"; hosted_lines | tee -a "$RESULTS"
+  local out
+  if ! out=$(ctry recall M N D); then
+    [[ $out == *"HTTP 401"* ]] || fail "recall M N D as user 3 after the restore" "$out"
+    note "  user 3's access token got 401 after the restore (as step 12's finding: a rotation after the last sync); a new connection from user 3's browser"
+    cn oauth
+    out=$(c recall M N D)
+  fi
+  note "  $out"
+  unset DRILL_AS
+  pass "restored from the bucket: user 3's store holds the moved-in memories (M, N) and the one written after the move-in (D)"
+}
+
+step_17() { # cleanup
+  LOG=$LOGS/17-cleanup.log
   local did=()
   if running; then docker stop -t 60 "$NAME" >/dev/null; did+=("container stopped"); fi
   end_follower
@@ -599,6 +740,7 @@ step_13() { # cleanup
     rm -rf "$CERTS"
     [[ -z $(docker ps -aq -f "name=^/${S3NAME}$") && ! -e $CERTS ]] || fail "the local S3, its network and certificate removed" "something is left"; did+=("local S3, its network and certificate removed")
   fi
+  if [[ -e $SCRATCH/move-in ]]; then rm -rf "$SCRATCH/move-in"; did+=("the move-in's local store and export removed"); fi
   rm -P -f "$STATE" "$DRILL_STATE" "$SCRATCH/p1.key" "$SCRATCH/p2.key" 2>/dev/null || rm -f "$STATE" "$DRILL_STATE" "$SCRATCH/p1.key" "$SCRATCH/p2.key"
   [[ ! -e $STATE && ! -e $DRILL_STATE && ! -e $SCRATCH/p1.key && ! -e $SCRATCH/p2.key ]] || fail "state files and private keys deleted" "they are still there"; did+=("state files and the throwaway private keys deleted")
   local line="" d; for d in "${did[@]}"; do line+="${line:+, }$d"; done
@@ -726,7 +868,7 @@ mstep_6() { # what the env from before the migration still opens: nothing of con
 }
 
 mstep_7() { # cleanup, and the old image and worktree
-  step_13
+  step_17
   STEP=7
   docker image rm "$OLDIMAGE" >/dev/null 2>&1 || true
   if [[ -e $SCRATCH/worktree-old ]]; then git -C "$REPO" worktree remove --force "$SCRATCH/worktree-old"; fi
