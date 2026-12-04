@@ -301,6 +301,22 @@ describe("PS1: the page's stories, on an own-form store", () => {
     }
   });
 
+  test("a session's page past the room is not held, so it is never answered with the craft rule (D-CRAFT)", async () => {
+    await yesterday(true);
+    const over = `${PAGE}\n\n## Lately\n\n${"Wren and I glazed a long run of mugs today. ".repeat(Math.ceil(SELF_TUNABLES.PAGE_ROOM_BYTES / 40))}`;
+    const c = open();
+    try {
+      const s = new McpServer({ counterpart: c, session: "s-session", scope: "/shop", registryDir: dir });
+      const r = await s.call("self_page", { body: over, reason: "a session's edit", session: "s-session", ifVersion: c.self.page()?.version });
+      expect(sc(r)["stored"]).toBe(true);
+      expect(JSON.stringify(sc(r))).not.toContain("past-room");
+      expect(sc(r)["beforeYouCut"]).toBeUndefined();
+      expect(has(text(r), pageCraftRule("`setDown`"))).toBe(false);
+    } finally {
+      c.close();
+    }
+  });
+
   test("page split off: the reflection writes the whole page, and is told the mix, the test and the craft rule", async () => {
     await yesterday(true);
     const { reflect } = await night(false);

@@ -3448,8 +3448,8 @@ bare practices; one was a dated story line whose lesson was a practice, moved wi
 - **The cut is chosen at the refusal.** On days 73 and 74 day's end's first send was refused past
   the room, and that answer said only "cut". The craft rule sat in the block it had read first.
   The refusal now carries `beforeYouCut`: the same rule, word for word and no wider. Only day's
-  end gets it, on an own-form store, past-room only. Honesty, owner and relationship lines still
-  stay.
+  end gets it, on an own-form store, past-room only. Honesty and owner lines still stay, as the
+  rule says.
 - **What it will not do:** relieve today's page. The room pressure on that page is stories
   against stories. Room cuts should be read by kind of line, not only by bytes (the
   self-review's proposal D).
