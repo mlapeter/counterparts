@@ -943,6 +943,15 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   `nights` carries `label: "[dream]"` and `dreamed: "dreamed, not lived: …"` (D1,
   2026-10-27), and opening one notes it recalled (a `dream.recalled` event, so it keeps its
   reach — `dream/recalled.ts`); no memory is credited.
+- **[M]** `ids` / `handle` open a HANDOFF (`sch_…`, or its exact title) only in the folder
+  it was left in (2026-12-04, handoff INTERFACE-GAPS §2): the server passes its folder
+  (`DeliberateOptions.scope`, empty included), and another folder's handoff is
+  `handle-unknown`, the same answer as an id that does not exist, before the night's
+  `closed-to-the-night`. A title match skips it before counting, so it is never named as
+  ambiguous. The comparison is `recall "handoffs"`' own, so whatever that lists opens; a
+  retired or expired one still opens in its own folder. The console passes no folder and
+  reads every row. Memories, chapters, dreams and reflections are not fenced by folder here.
+  Tests: `test/handoff-read-scope.test.ts`.
 - **[M]** A QUESTION reaches dreams by what they were about (OL1b 2026-10-26, extended by
   D1 2026-10-27; `nights.ts#nightsForQuestion`, dream CONTRACT rule 2 and G6): beside the
   answer in `nights`, and in the answer's own words — `[dream] <title> · drm_… · dreamed

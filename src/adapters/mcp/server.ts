@@ -2930,7 +2930,9 @@ export class McpServer {
         ...(typeof question === "string" ? { question } : {}),
         ...(askedIds.length > 0 ? { ids: askedIds } : {}),
       },
-      { sessionId: this.session ?? key, closed: this.nightClosed() },
+      // `scope` always, empty or not: a handoff opens only in its own folder,
+      // the one `recall "handoffs"` lists it for (handoff INTERFACE-GAPS §2).
+      { sessionId: this.session ?? key, closed: this.nightClosed(), scope: this.scope ?? "" },
     );
     const elapsedMs = Math.max(0, this.nowFn() - startedAt);
     if (manual !== null && result.reason === "handle-unknown") return this.manualTool(manual);

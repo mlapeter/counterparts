@@ -18,7 +18,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { McpServer } from "../src/adapters/mcp/index.js";
+import { McpServer, deliberateRecall } from "../src/adapters/mcp/index.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { handoffTitle } from "../src/core/handoff/index.js";
@@ -139,14 +139,55 @@ describe("a handoff's id opens in its own folder only", () => {
     expect(JSON.stringify(r.structuredContent)).not.toContain(SECRET);
     expect(r.structuredContent["reason"]).toBe("handle-unknown");
   });
+
+  test("a retired handoff still opens in its own folder, as it did", async () => {
+    const c = open();
+    const id = handoffIn(c, B, "sess-b1", `Next: ${SECRET}.`);
+    c.store.archive(id, "retired in test");
+    const r = await serverIn(c, B, "sess-b2").call("recall", { handle: id });
+    expect(r.structuredContent["reason"]).toBe("expanded");
+  });
+
+  test("a night reader in another folder is told not-found, not that the night is fenced from it", () => {
+    const c = open();
+    const id = handoffIn(c, B, "sess-b1", `Next: ${SECRET}.`);
+    const r = deliberateRecall(c, { handle: id }, { sessionId: "night", closed: new Set([id]), scope: A });
+    expect(r.reason).toBe("handle-unknown");
+  });
+
+  test("no folder (an empty scope) opens no handoff", () => {
+    const c = open();
+    const id = handoffIn(c, B, "sess-b1", `Next: ${SECRET}.`);
+    expect(deliberateRecall(c, { handle: id }, { sessionId: "s", scope: "" }).reason).toBe("handle-unknown");
+    expect(deliberateRecall(c, { handle: id }, { sessionId: "s", scope: "  " }).reason).toBe("handle-unknown");
+  });
+
+  test("the owner's console (no scope given, as `counterparts note --id` calls it) still reads any handoff", () => {
+    const c = open();
+    const id = handoffIn(c, B, "sess-b1", `Next: ${SECRET}.`);
+    const r = deliberateRecall(c, { handle: id }, { sessionId: "console" });
+    expect(r.reason).toBe("expanded");
+    expect(r.memories[0]?.body).toContain(SECRET);
+  });
 });
 
 describe("cross-folder reads recall allows by design stay open", () => {
   test("a memory written in another folder opens by id", async () => {
     const c = open();
-    const mem = c.store.put({ type: "memory", kind: "fact", body: "The bravo kiln runs hot on the left.", originScope: B, salience: { relevance: 0.9, emotional: 0.5, predictive: 0.5 } });
+    const mem = c.store.put({ type: "memory", kind: "fact", body: "The bravo kiln runs hot on the left.", origin: { scope: B }, salience: { relevance: 0.9, emotional: 0.5, predictive: 0.5 } });
+    expect(c.store.row(mem)?.origin_scope).toBe(B);
     const r = await serverIn(c, A, "sess-a1").call("recall", { handle: mem });
     expect(r.structuredContent["reason"]).toBe("expanded");
     expect(JSON.stringify(r.structuredContent)).toContain("runs hot on the left");
+  });
+
+  test("a memory titled like another folder's handoff opens by that title, not shadowed by it", async () => {
+    const c = open();
+    handoffIn(c, B, "sess-b1", `Next: ${SECRET}.`);
+    const mem = c.store.put({ type: "memory", kind: "fact", title: handoffTitle(B), body: "A note about the bravo handoff habit.", salience: { relevance: 0.9, emotional: 0.5, predictive: 0.5 } });
+    const r = await serverIn(c, A, "sess-a1").call("recall", { handle: handoffTitle(B) });
+    expect(r.structuredContent["reason"]).toBe("expanded");
+    expect((r.structuredContent["memories"] as { id: string }[]).map((m) => m.id)).toEqual([mem]);
+    expect(JSON.stringify(r.structuredContent)).not.toContain(SECRET);
   });
 });

@@ -299,7 +299,11 @@ what was learned, and it carries no project scope a search could honour, so left
 it would put one directory's unfinished business in front of another's turn. It is NOT
 refused at `deliberate.ts#expandHandle`, because the pointer's whole shape is a line and an
 id; what it is refused is CREDIT (`counterpart.ts#creditReferences`), so expanding one
-reinforces nothing and can never promote.*
+reinforces nothing and can never promote. Since 2026-12-04 it opens there ONLY: from
+another folder its id, its exact title and its id among `ids` answer `handle-unknown`, as an
+id that does not exist (`deliberate.ts#handoffElsewhere`, the listing's comparison; handoff
+INTERFACE-GAPS §2). A memory's id, a chapter's address and a dream's or reflection's id still
+open from any folder.*
 *A THIRD (2026-10-11, Group 3 part D): an ENTITY CARD (`activate.ts#isEntityCardRow`, off
 the row's `meta` column). A card is how a name reaches its memories — subjects, facts mode's
 subject channel — and a newborn one holds only its name, so once cards were born from the
