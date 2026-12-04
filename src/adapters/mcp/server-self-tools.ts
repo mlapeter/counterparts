@@ -12,6 +12,7 @@ import {
   NIGHT_WRITER_TOOL,
   NO_PAGE_VERSION,
   SELF_TUNABLES,
+  STORY_RESERVE_FIRST_CUT,
   pageCraftRule,
   pageFormOf,
   pageSections,
@@ -975,7 +976,7 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
       // writer decides what leaves at this refusal, not in the block it read
       // first. Day's end on an own-form store hears the same rule again here,
       // word for word and no wider (`stories.ts#pageCraftRule`).
-      ...(written.reason === "past-room" && common.by === "writer" && pageFormOf(server.counterpart.store) === "own" ? { beforeYouCut: pageCraftRule("`setDown`") } : {}),
+      ...(written.reason === "past-room" && common.by === "writer" && pageFormOf(server.counterpart.store) === "own" ? { beforeYouCut: firstCutToo(server, pageCraftRule("`setDown`")) } : {}),
     });
   }
   return server["result"](
@@ -1521,5 +1522,19 @@ function recordNightLists(server: McpServer, tool: string, phase: string, receiv
     store.appendEvent({ name: NIGHT_LISTS_EVENT, day: store.livedDay(), payload: { tool, phase, session: server.session, received, accepted } });
   } catch {
     /* the call stands; the row is bookkeeping */
+  }
+}
+
+/**
+ * THE FIRST CUT AT THE REFUSAL (A, review of #946): the night the story
+ * reserve's base is taken, the refusal day's end chooses its cuts at says where
+ * to cut first, as its block did. The reserve off, or not newly held: the rule alone.
+ */
+function firstCutToo(server: McpServer, rule: string): string {
+  try {
+    const r = server.counterpart.self.storyReserve();
+    return r !== null && r.first && r.held > 0 ? `${rule} ${STORY_RESERVE_FIRST_CUT}` : rule;
+  } catch {
+    return rule;
   }
 }

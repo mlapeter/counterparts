@@ -1161,25 +1161,30 @@ export class Self {
       const today = this.calendarToday();
       const raw = this.store.getMeta(STORY_RESERVE_BASE_KEY);
       const stored = raw === undefined || raw.trim().length === 0 || !Number.isFinite(Number(raw)) ? null : Number(raw);
-      // THE BASE TAKEN AGAIN: none yet (or cleared when the owner or a session
-      // changed Core), Core below it (cut since: its regrowth counts again), or
-      // no day's-end write under the reserve for a week (the key off, or no nights).
+      // THE BASE TAKEN AGAIN (review of #946): none yet, or none read while on for
+      // more than a week (the key off: Core changed unwatched) — a fresh base, and
+      // day's end hears where to cut first; or Core below it (cut since), which
+      // takes the base down so its regrowth counts, and cuts nothing new. The
+      // owner's and a session's Core edits move the base with them
+      // (`moveStoryBase`), so they neither spend the reserve nor refund it.
       const baseOn = this.store.getMeta(STORY_RESERVE_BASE_ON_KEY);
       const lastOn = this.store.getMeta(STORY_RESERVE_LAST_ON_KEY);
       const acted = [baseOn, lastOn].filter((d): d is string => d !== undefined && d.length > 0).sort().pop();
       const since = acted === undefined ? null : calendarDaysBetween(acted, today);
-      const stale = stored === null || stored > core || since === null || since > STORY_RESERVE_STALE_DAYS;
-      let first = baseOn === today;
+      const fresh = stored === null || since === null || since > STORY_RESERVE_STALE_DAYS;
+      const dip = !fresh && stored !== null && stored > core;
       let base = stored ?? core;
-      if (stale) {
+      if (fresh || dip) {
         base = core;
-        first = true;
         if (!this.observer) {
           this.store.setMeta(STORY_RESERVE_BASE_KEY, String(core));
           this.store.setMeta(STORY_RESERVE_BASE_LINES_KEY, JSON.stringify(coreClaims(body).map(claimKey)));
-          this.store.setMeta(STORY_RESERVE_BASE_ON_KEY, today);
+          if (fresh) this.store.setMeta(STORY_RESERVE_BASE_ON_KEY, today);
         }
       }
+      // Read while on: the base is watched today (so a quiet week with the key on is not a stale one).
+      if (!this.observer && lastOn !== today) this.store.setMeta(STORY_RESERVE_LAST_ON_KEY, today);
+      const first = fresh || baseOn === today;
       const r = storyReserveRoom(full, base, core, STORY_RESERVE.BYTES);
       // WHAT ENTERED THE RESERVE: Core's sentences not in Core when the base was
       // taken, word for word, while Core stands past it — for the read that
@@ -1197,20 +1202,35 @@ export class Self {
   }
 
   /**
-   * THE BASE LET GO when the owner or a session changes Core (review of #946):
-   * what they add is theirs, not a story the reserve paid for, and the next
-   * night takes the base again from Core as they left it. Only touches a base
-   * that exists, so a store that never had the reserve on is not written.
+   * THE BASE MOVED WITH AN OWNER'S OR A SESSION'S CORE EDIT (review of #946):
+   * what they add or take out of Core is theirs, not a story the reserve paid
+   * for, so the base moves by the edit's bytes and its new lines join the
+   * base's — the reserve is neither spent nor refunded by it, and day's end is
+   * not squeezed again for stories already in. Runs whether the key is on or
+   * off, but only on a base that exists, so a store that never had the reserve
+   * on is not written. A base it cannot move is let go, and taken fresh.
    */
-  private releaseStoryBase(before: string | null, after: string): void {
+  private moveStoryBase(before: string | null, after: string): void {
     try {
-      if (this.observer || this.store.getMeta(STORY_RESERVE_BASE_KEY) === undefined) return;
-      const was = coreClaims(before).map(claimKey).join("\n");
-      const now = coreClaims(after).map(claimKey).join("\n");
-      if (was === now) return;
-      for (const k of [STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY]) this.store.updateMeta(k, () => null);
+      if (this.observer) return;
+      const raw = this.store.getMeta(STORY_RESERVE_BASE_KEY);
+      if (raw === undefined) return;
+      const was = coreClaims(before).map(claimKey);
+      const now = coreClaims(after).map(claimKey);
+      if (was.join("\n") === now.join("\n")) return;
+      const base = Number(raw);
+      const linesRaw = this.store.getMeta(STORY_RESERVE_BASE_LINES_KEY);
+      if (!Number.isFinite(base) || linesRaw === undefined) {
+        for (const k of [STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY]) this.store.updateMeta(k, () => null);
+        return;
+      }
+      const lines = (JSON.parse(linesRaw) as unknown[]).filter((x): x is string => typeof x === "string");
+      const had = new Set(was);
+      const added = now.filter((k) => !had.has(k) && !lines.includes(k));
+      this.store.setMeta(STORY_RESERVE_BASE_KEY, String(Math.max(0, base + coreBytes(after) - coreBytes(before))));
+      if (added.length > 0) this.store.setMeta(STORY_RESERVE_BASE_LINES_KEY, JSON.stringify([...lines, ...added]));
     } catch {
-      /* a base not let go is taken again when Core stands below it or a week passes */
+      /* a base not moved is taken down when Core stands below it, or fresh after a week unread */
     }
   }
 
@@ -2707,8 +2727,8 @@ export class Self {
         /* a measure that cannot be recorded changes nothing */
       }
     }
-    // The owner's or a session's change to Core lets the reserve's base go.
-    if (opts.by === "owner" || opts.by === "session") this.releaseStoryBase(before?.body ?? null, stored);
+    // The owner's or a session's change to Core moves the reserve's base with it.
+    if (opts.by === "owner" || opts.by === "session") this.moveStoryBase(before?.body ?? null, stored);
     // WHAT THIS WRITE SET DOWN (PG1, 2026-11-09, `set-down.ts`): a nightly
     // door's write only, against the page it replaced (as stored, after the
     // gate, so a redaction is not a drop). A record that fails never costs

@@ -252,6 +252,7 @@ describe("A on (split on, own form): the reserve at day's end, the look-back at 
     // Held to it once: the refusal names the held room; the resend within it is kept.
     expect(JSON.stringify(refused)).toContain("past-room");
     expect(refused["room"]).toBe(held);
+    expect(String(refused["beforeYouCut"])).toContain(STORY_RESERVE_FIRST_CUT);
     expect(stored["stored"]).toBe(true);
 
     // The reflection: told what day's end left free and what for; offered the old moments.
@@ -513,7 +514,7 @@ describe("the reserve's base, taken again when it would be stale (review of #946
   });
 
   for (const by of ["session", "owner"] as const) {
-    test(`Core changed by ${by === "session" ? "a session (self_page)" : "the owner"}: the base is let go and taken again from Core as they left it; the reserve is not spent on their line`, async () => {
+    test(`Core changed by ${by === "session" ? "a session (self_page)" : "the owner"}: the base moves with the edit, so their line neither spends the reserve nor squeezes day's end again for the story already in`, async () => {
       const t = Date.now();
       {
         const c = open(true, () => t);
@@ -524,13 +525,26 @@ describe("the reserve's base, taken again when it would be stale (review of #946
           c.close();
         }
       }
-      // Day's end, under the reserve: the base taken, its row kept.
+      // Day's end under the reserve: the base taken. Then the reflection writes a story into Core.
       expect((await writerDoor(t, () => pageOf(CORE, ROOM - R - 10)))["stored"]).toBe(true);
-      const added = `${CORE}\n\n${filler("Theirs", 200)}`;
+      const story = "On 10-05 Wren and I found the speckled glaze by accident and laughed all afternoon.";
+      const withStory = `${CORE}\n\n${story}`;
+      const theirs = `${withStory}\n\n${filler("Theirs", 200)}`;
+      const growth = coreBytes(withStory) - coreBytes(CORE);
+      {
+        const c = open(true, () => t);
+        try {
+          expect(c.revisePage(withStory, { reason: "reflection", by: "reflection", session: "r-1" }).written).toBe(true);
+          expect(c.self.storyReserve()).toMatchObject({ held: R - growth, entered: [story] });
+        } finally {
+          c.close();
+        }
+      }
+      // The next day, they add a line to Core (and the page around it stays as it was).
       const c = open(true, () => t + DAY_MS);
       try {
-        expect(c.store.getMeta(STORY_RESERVE_BASE_KEY)).toBe(String(coreBytes(CORE)));
-        const page = pageOf(added, ROOM - R - 10);
+        const page = (c.self.page()?.body ?? "").replace(withStory, theirs);
+        expect(page).toContain(theirs);
         if (by === "session") {
           const s = new McpServer({ counterpart: c, session: "s-day", scope: "/shop", registryDir: dir, env: {} });
           const r = await s.call("self_page", { body: page, reason: "a line of mine", session: "s-day", ifVersion: c.self.page()?.version });
@@ -538,53 +552,69 @@ describe("the reserve's base, taken again when it would be stale (review of #946
         } else {
           expect(c.revisePage(page, { reason: "the owner's line", by: "owner" }).written).toBe(true);
         }
-        expect(c.store.getMeta(STORY_RESERVE_BASE_KEY)).toBeUndefined();
-        // Taken again at the next read: the whole reserve held, nothing entered.
-        expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(added), held: R, entered: [], first: true });
+        // The base moved by their bytes: what is held, and what entered, are as before their line.
+        expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(CORE) + (coreBytes(theirs) - coreBytes(withStory)), held: R - growth, entered: [story], first: false });
       } finally {
         c.close();
       }
-      // A day's-end write is not a change by the owner: the base stands.
-      const before = open(true, () => t + DAY_MS);
-      let base = "";
-      try {
-        base = before.store.getMeta(STORY_RESERVE_BASE_KEY) ?? "";
-      } finally {
-        before.close();
-      }
-      expect((await writerDoor(t + DAY_MS, (p) => p.replace("Wren and I fired the autumn batch.", "Wren and I fired the winter batch.")))["stored"]).toBe(true);
+      // Day's end's door: held to the room it had the night before, not squeezed for the story again.
+      const room = ROOM - (R - growth);
+      const fit = await writerDoor(t + DAY_MS, () => pageOf(theirs, room - 5));
+      expect(fit["stored"]).toBe(true);
       const after = open(true, () => t + DAY_MS);
       try {
-        expect(after.store.getMeta(STORY_RESERVE_BASE_KEY)).toBe(base);
+        const rows = eventsNamed(after, STORY_RESERVE_EVENT) as { payload: string }[];
+        expect(JSON.parse(rows[rows.length - 1]?.payload ?? "{}")).toMatchObject({ held: R - growth, room, entered: [story], first: false });
       } finally {
         after.close();
       }
     });
   }
 
-  test("Core cut below the base: the base is taken again, so its regrowth counts against the reserve", () => {
-    const c = open(true);
+  test("Core cut below the base: the base comes down with it, so its regrowth counts against the reserve at day's end's door", async () => {
+    const t = Date.now();
+    const big = `${CORE}\n\n${filler("Old", 300)}`;
+    {
+      const c = open(true, () => t);
+      try {
+        c.store.setMeta(PAGE_FORM_KEY, "own");
+        c.revisePage(pageOf(big), { reason: "a first page", by: "owner" });
+      } finally {
+        c.close();
+      }
+    }
+    expect((await writerDoor(t, () => pageOf(big, ROOM - R - 10)))["stored"]).toBe(true);
+    // The reflection cuts Core below the base, then grows it by a line.
+    const grown = `${CORE}\n\n${filler("New", 150)}`;
+    const growth = coreBytes(grown) - coreBytes(CORE);
+    {
+      const c = open(true, () => t);
+      try {
+        expect(c.revisePage(CORE, { reason: "reflection: cut", by: "reflection", session: "r-cut" }).written).toBe(true);
+        expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(CORE), held: R, first: true });
+        expect(c.revisePage(grown, { reason: "reflection: grew", by: "reflection", session: "r-grow" }).written).toBe(true);
+      } finally {
+        c.close();
+      }
+    }
+    // Day's end the next night: held to the room less what the regrowth took, not the whole reserve.
+    const room = ROOM - (R - growth);
+    expect(room).toBeGreaterThan(ROOM - R + 100);
+    const r = await writerDoor(t + DAY_MS, () => pageOf(grown, room - 5));
+    expect(r["stored"]).toBe(true);
+    const c = open(true, () => t + DAY_MS);
     try {
-      c.store.setMeta(PAGE_FORM_KEY, "own");
-      const big = `${CORE}\n\n${filler("Old", 300)}`;
-      c.revisePage(pageOf(big), { reason: "a first page", by: "owner" });
-      expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(big), held: R });
-      // The reflection cuts Core below the base.
-      expect(c.revisePage(CORE, { reason: "reflection: cut", by: "reflection", session: "r-cut" }).written).toBe(true);
-      expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(CORE), held: R });
-      // And grows it by a line: that line is what the reserve paid for.
-      const grown = `${CORE}\n\n${filler("New", 100)}`;
-      expect(c.revisePage(grown, { reason: "reflection: grew", by: "reflection", session: "r-grow" }).written).toBe(true);
-      const r = c.self.storyReserve();
-      expect(r?.held).toBe(R - (coreBytes(grown) - coreBytes(CORE)));
-      expect(r?.entered.length).toBeGreaterThan(0);
-      for (const line of r?.entered ?? []) expect(CORE).not.toContain(line);
+      const rows = eventsNamed(c, STORY_RESERVE_EVENT) as { payload: string }[];
+      const last = JSON.parse(rows[rows.length - 1]?.payload ?? "{}") as Record<string, unknown>;
+      expect(last).toMatchObject({ base: coreBytes(CORE), held: R - growth, room, first: false });
+      expect((last["entered"] as string[]).length).toBeGreaterThan(0);
+      for (const line of last["entered"] as string[]) expect(CORE).not.toContain(line);
     } finally {
       c.close();
     }
   });
 
-  test(`the key off and on again more than ${String(STORY_RESERVE_STALE_DAYS)} days later: the base is taken again; within them it stands`, async () => {
+  test(`the key off and on again more than ${String(STORY_RESERVE_STALE_DAYS)} days later: a fresh base, at day's end's door; within them the base stands`, async () => {
     const t = Date.now();
     {
       const c = open(true, () => t);
@@ -598,6 +628,7 @@ describe("the reserve's base, taken again when it would be stale (review of #946
     expect((await writerDoor(t, () => pageOf(CORE, ROOM - R - 10)))["stored"]).toBe(true);
     // The key off: the reflection grows Core by 200 bytes, unwatched.
     const grown = `${CORE}\n\n${filler("Off", 200)}`;
+    const growth = coreBytes(grown) - coreBytes(CORE);
     {
       const c = open(false, () => t + DAY_MS);
       try {
@@ -607,21 +638,46 @@ describe("the reserve's base, taken again when it would be stale (review of #946
         c.close();
       }
     }
-    const growth = coreBytes(grown) - coreBytes(CORE);
-    // On again three days later: the base stands, the growth counts.
-    {
-      const c = open(true, () => t + 3 * DAY_MS);
-      try {
-        expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(CORE), held: R - growth, first: false });
-      } finally {
-        c.close();
-      }
-    }
-    // On again past the stale days with no day's-end write since: taken again from Core as it stands.
-    const c = open(true, () => t + (STORY_RESERVE_STALE_DAYS + 3) * DAY_MS);
+    // A page between the two rooms: within the stale base's, past a fresh one's.
+    const between = pageOf(grown, ROOM - R + 100);
+    expect(bytes(between)).toBeGreaterThan(ROOM - R);
+    expect(bytes(between)).toBeLessThanOrEqual(ROOM - R + growth);
+    // On again three days later: the base stands, the growth counts, the page is kept.
+    expect((await writerDoor(t + 3 * DAY_MS, () => between))["stored"]).toBe(true);
+    // Off again, and on again past the stale days with nothing read meanwhile: a fresh base from Core as it stands.
+    const later = t + (3 + STORY_RESERVE_STALE_DAYS + 2) * DAY_MS;
+    const refused = await writerDoor(later, (p) => p.replace("Wren and I fired the autumn batch.", "Wren and I fired the autumn batch again."));
+    expect(refused["stored"]).toBe(false);
+    expect(refused["room"]).toBe(ROOM - R);
+    expect(String(refused["beforeYouCut"])).toContain(STORY_RESERVE_FIRST_CUT);
+    const c = open(true, () => later);
     try {
       expect(c.self.storyReserve()).toMatchObject({ base: coreBytes(grown), held: R, first: true });
       expect(c.store.getMeta(STORY_RESERVE_BASE_ON_KEY)).toBe(c.self.calendarToday());
+      // Rows: the first night's and the three-days-later one; the refused send records none.
+      const rows = (eventsNamed(c, STORY_RESERVE_EVENT) as { payload: string }[]).map((e) => JSON.parse(e.payload) as Record<string, unknown>);
+      expect(rows.map((r) => r["held"])).toEqual([R, R - growth]);
+    } finally {
+      c.close();
+    }
+  });
+
+  test("a send refused for the held room and never resent: the page kept at the run's end records the one row", async () => {
+    yesterday(true);
+    const page0 = pageOf(CORE);
+    let refused: Record<string, unknown> = {};
+    await night(true, {
+      write: async (s, ifVersion) => {
+        refused = sc(await s.call("self_page", { body: page0.replace("Wren and I fired the autumn batch.", "Wren and I fired the autumn batch, and planned."), reason: "day's end", session: SESSION, ifVersion }));
+      },
+    });
+    expect(refused["stored"]).toBe(false);
+    const c = open(true);
+    try {
+      const rows = (eventsNamed(c, STORY_RESERVE_EVENT) as { payload: string }[]).map((e) => JSON.parse(e.payload) as Record<string, unknown>);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ kept: "run-end", held: R });
+      expect(c.self.page()?.body).toContain("and planned.");
     } finally {
       c.close();
     }

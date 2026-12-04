@@ -1588,8 +1588,10 @@ longest once on. Intake, not retention.
   look-back story goes into Core. Étienne's Core already holds dated lived moments ("On 10-22 I picked the name"),
   so no lane exception was added. If Core turns out the wrong home, that is the change to make, not a quota.
 - **Opening one is not a use.** The words say "recall by id reads one whole". A night child's recall by id
-  credits nothing: the child captures no turns, so its calls are never in a judged slice (IMPROVEMENTS F,
-  pinned by a test). So no `opened` count: only `taken` (cited on the page) and `felt` count.
+  credits nothing: the child captures no turns, so its calls are never in a judged slice (IMPROVEMENTS F;
+  `test/night-child-no-recall.test.ts` "its boundary credits nothing it read" drives a night child's
+  `recall { ids: [id] }` and its Stop, and the credit row has `expanded` 0 and `credited` 0). So no `opened`
+  count: only `taken` (cited on the page) and `felt` count.
 - Human-memory check, said plainly: people revisit old moments when something cues them: a photo, a date,
   "remember when". For a person, seeing the photo strengthens the memory whatever they feel about it; retrieval
   itself is practice. Here it doesn't: being shown an old memory, on purpose or not, counts for nothing. Only a

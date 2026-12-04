@@ -928,22 +928,27 @@ hears the craft rule again, word for word, when its first send is refused past t
 (`beforeYouCut`, D-CRAFT 2026-12-04): that refusal is where a full page's cuts are chosen.
 
 **The story reserve (A, 2026-12-04; an experiment, the host's `"lookBack": true`, default
-off).** **[M]** Off, nothing of it is read, written or said: the writer is told and held to
-`PAGE_ROOM_BYTES` as before, no meta key, no `self.page.reserve` row. **[M]** On, day's end
+off).** **[M]** Off, nothing of it is said or held: the writer is told and held to
+`PAGE_ROOM_BYTES` as before, and no meta key or `self.page.reserve` row is written — except
+that an owner's or a session's Core edit still moves a base left from a time it was on (below). **[M]** On, day's end
 (`by: writer`, not a run end's kept page) is told and held to `PAGE_ROOM_BYTES −
 STORY_RESERVE.BYTES + clamp(core − base, 0, BYTES)`, where `core` is the bytes of "## Core"
 on the page as it stands and `base` is Core's bytes when the base was taken
 (`STORY_RESERVE_BASE_KEY`). **[M]** Nothing is held, and no base is taken, with the page split
-off or on a page with no Core. **[M]** The base is taken again (review of #946) when Core
-stands below it, when the owner or a session changed Core (that write lets the base go), and
-after `STORY_RESERVE_STALE_DAYS` (7) with no day's-end write kept under the reserve (the key
-off, or no nights); a write by day's end or the reflection never lets it go. **[M]** The
-night the base is taken, day's end is also told to cut first from Lately and work-only
-practices (set down as skills) and to keep the owner's corrections and the lines about the
-owner, honesty or the two of them (`STORY_RESERVE_FIRST_CUT`). The reflection, the session, the owner, the wake,
+off or on a page with no Core (review of #946). **[M]** A fresh base is taken when there is
+none or the reserve has not been read while on for more than `STORY_RESERVE_STALE_DAYS` (7:
+the key off, so Core changed unwatched); the base comes down to Core when Core stands below
+it (its regrowth counts again); and an owner's or a session's write that changes Core moves
+the base by the edit's bytes and adds its new lines to the base's, so their edit neither
+spends the reserve nor refunds it, and day's end is not squeezed again for a story already in.
+**[M]** The night a fresh base is taken, day's end is told, in its block and again at a
+past-room refusal (`beforeYouCut`), to cut first from Lately and work-only practices (set down
+as skills) and to keep the owner's corrections and the lines about the owner, honesty or the
+two of them (`STORY_RESERVE_FIRST_CUT`). The reflection, the session, the owner, the wake,
 the short version and the wake's rungs keep `PAGE_ROOM_BYTES`. **[M]** So the writer's lane
 loses at most `BYTES`, once, however often Core grows (no ratchet), and Core cut back reopens
-the reserve. **[A]** "For a story" is said, not checked: the reflection is told the held bytes
+the reserve. **[A]** A fresh base (a week unread, the key back on) holds the whole reserve again,
+so day's end may cut once more then. **[A]** "For a story" is said, not checked: the reflection is told the held bytes
 are for a story and are the page's as usual when none belongs tonight, so an unused reserve
 falls back the same night. **[M]** Each day's-end write KEPT while on (its send, or the page
 kept at the run's end; a send refused for the held room records none) appends one

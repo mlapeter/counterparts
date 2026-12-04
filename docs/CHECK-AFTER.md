@@ -899,8 +899,8 @@ reflections declined a "full" page, and re-nominated old moments never got back 
   look at the words, or offer to day's end instead. Corrections squeezed off: lower the reserve. Feelings
   recorded on every offer: the words read as a quota; soften them.
 - **Revert:** take `"lookBack": true` out of the configuration. The `self.storyReserve.*` meta keys and the
-  reflection rows' `detail.lookBack` stay, read by nothing while the key is off; on again, a base older than 7 days
-  without a day's-end write, or one the owner or a session changed Core under, is taken again, never reused.
+  reflection rows' `detail.lookBack` stay, read by nothing while the key is off (an owner's or a session's Core edit
+  still moves a base that exists); on again after more than 7 days, a fresh base is taken, never the old one.
 
 ## The night closes open items itself (SO1 step 1)
 

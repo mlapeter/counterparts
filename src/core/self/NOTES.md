@@ -3495,9 +3495,14 @@ refused, so ~350 B are held for a story inside the room.
   whatever page stood. A page with no Core stored 0 and held the room for good; once Core appeared the reserve
   read as spent. The owner adding to Core spent it silently; Core cut below the base left its regrowth
   uncounted while the reflection was told 350 B were held; the key off and on weeks later reused the old base.
-  Now: nothing held with the split off or no Core; the base is taken again when Core is below it, when the
-  owner or a session changes Core (that write lets it go), and after 7 days with no day's-end write kept under it.
-  Rows come only for kept writes, and their dates are what keep the base fresh (`STORY_RESERVE_LAST_ON_KEY`).
+  Now: nothing held with the split off or no Core; the base comes down to Core when Core is below it; a fresh
+  base after 7 days without a read while on (`STORY_RESERVE_LAST_ON_KEY`, stamped on each read); and an owner's
+  or a session's Core edit MOVES the base by its bytes, adding its new lines to the base's. Clearing it there
+  (the first fix) would have reset the reserve to 350 with the story still in Core, squeezing day's end a
+  second time for it: the churn again. Rows come only for kept writes (a refused send records none).
+- **A fresh base after a long gap holds the whole reserve again.** The key off for a week, or no nights: Core
+  may have changed unwatched, so it is taken as it stands, and day's end may cut once more. Accepted: rare, and
+  a stale base is worse (it would count or miss growth nobody watched).
 - **The night the base is taken, day's end is told where to cut first**: Lately and work-only practices (set
   down as skills), keeping the owner's corrections and the lines about the owner, honesty or the two of us.
   The cut has to come from somewhere; this says where, rather than leaving it to whichever lesson is longest.
