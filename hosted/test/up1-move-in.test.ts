@@ -42,7 +42,7 @@ import { EnvKeyWrapper } from "../src/keys.js";
 import { MOVE_IN_WORDS } from "../src/move-in.js";
 import { stageFile } from "../src/move-in-stage.js";
 import { Accounts } from "../src/accounts.js";
-import { importCommand } from "../src/main.js";
+import { eventLine, importCommand } from "../src/main.js";
 import { MOVE_IN_EXPIRED_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { RECOVERY, tempRoot, tool } from "./helpers.js";
@@ -377,6 +377,93 @@ describe("UP1: a local memory moved in", () => {
     assert.equal(objects.objects.has(`${prefix}${TENANT_DATABASES_BASE}/journal.sqlite/0000.ltx`), true);
     assert.ok(objects.objects.has(keyObject(me.storeId)));
     assert.ok((await recallText(r, me.access, "heron mill pond")).includes(heron));
+  });
+
+  test("the drill's 500 (12-04): a sidecar that holds the database like Litestream (its own connection, a read transaction pinning the write-ahead file) while the store is in its configuration; the move-in still lands", async () => {
+    // The stub sidecars above hold nothing, so the server's own close was the last one and SQLite deleted the
+    // write-ahead file. Litestream keeps a connection with a read open on every database it replicates: the
+    // server's close leaves the file with frames in it, and a checkpoint can't fold them until Litestream lets go.
+    const { file, heron } = await movedUpFile();
+    const objects = memoryObjectStore();
+    const events: string[] = [];
+    let configPath = "";
+    let storeLine = "";
+    let dbPath = "";
+    let held: ReturnType<typeof openDb> | null = null;
+    const letGo = (): void => {
+      if (held === null) return;
+      held.exec("COMMIT");
+      held.close();
+      held = null;
+    };
+    const holdOn = (): void => {
+      if (held !== null || dbPath === "" || !existsSync(dbPath)) return;
+      held = openDb(dbPath);
+      held.exec("BEGIN");
+      held.get("SELECT COUNT(*) AS n FROM memories");
+    };
+    closers.push(letGo);
+    const r = await app({
+      onEvent: (name, store, detail) => events.push(eventLine(name, store, detail)),
+      backup: {
+        wrapper: new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1"),
+        sealer: RECOVERY.sealer,
+        objects,
+        bucket: "bkt",
+        endpoint: "https://acct.r2.cloudflarestorage.com",
+        sidecar: {
+          reload: () => {
+            if (storeLine === "") return;
+            if (readFileSync(configPath, "utf8").includes(storeLine)) holdOn();
+            else letGo();
+          },
+          stop: async () => letGo(),
+        },
+      },
+    });
+    configPath = r.app.backups!.configPath;
+    const me = await person(r, "owner@example.com");
+    await recallText(r, me.access, "anything");
+    storeLine = `tenants/${me.storeId}/store/counterparts.sqlite`;
+    dbPath = dbOf(r, me.storeId);
+    holdOn();
+    assert.notEqual(held, null, "the stand-in Litestream holds the store");
+
+    const res = await upload(r, me.browser, await tokenOf(me), readFileSync(file));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body["memories"], 2);
+    assert.ok((await recallText(r, me.access, "heron mill pond")).includes(heron));
+    assert.ok(events.some((e) => e.startsWith("[hosted] store.imported storeTag=")), events.join(""));
+  });
+
+  test("every 500 says where in one log line and one audit row: a stage word and an error class, never a message, a path or the id", async () => {
+    const { file } = await movedUpFile();
+    const events: string[] = [];
+    const r = await app({ onEvent: (name, store, detail) => events.push(eventLine(name, store, detail)) });
+    const me = await person(r, "owner@example.com");
+    await recallText(r, me.access, "anything");
+    const tenants = r.app.tenants as unknown as { close: (id: string) => Promise<void> };
+    const real = tenants.close.bind(tenants);
+    tenants.close = async () => {
+      throw new TypeError(`boom at ${dbOf(r, me.storeId)}`);
+    };
+    const res = await upload(r, me.browser, await tokenOf(me), readFileSync(file));
+    tenants.close = real;
+    assert.equal(res.status, 500);
+    const failed = events.filter((e) => e.startsWith("[hosted] store.import.failed"));
+    assert.equal(failed.length, 1, events.join(""));
+    assert.match(failed[0]!, /^\[hosted\] store\.import\.failed storeTag=[0-9a-f]{16} stage=close error=TypeError: /);
+    assert.ok(!failed[0]!.includes(me.storeId) && !failed[0]!.includes("boom"), failed[0]);
+    const audit = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
+    try {
+      const rows = audit.all<{ detail: string }>("SELECT detail FROM audit WHERE store_id = ? AND action = 'store.import.failed'", me.storeId);
+      assert.deepEqual(
+        rows.map((x) => x.detail),
+        ["stage=close error=TypeError"],
+      );
+    } finally {
+      audit.close();
+    }
   });
 
   test("the operator's import, the server stopped: the same checks and swap; refused over the store's limit, then taken once `quota` allows it, then refused as not empty", async () => {
