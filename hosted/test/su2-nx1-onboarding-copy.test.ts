@@ -85,7 +85,8 @@ describe("SU2: the account page with nothing connected", () => {
     assert.ok(gpt.includes('On <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>Counterparts</strong> and paste this address:'));
     assert.ok(gpt.includes("Choose <strong>OAuth</strong> if it asks, accept the warning, click <strong>Create as a plugin</strong>, then <strong>Allow</strong>."));
     assert.ok(gpt.includes("ChatGPT uses your memory only when you name it.") && gpt.includes("Start a message with <strong>@Counterparts</strong>"));
-    assert.doesNotMatch(html, /Gemini/);
+    // ACC1: Gemini is a third tab, labelled beta, after ChatGPT (walk4.test.ts reads its steps).
+    assert.ok(at(html, '<section class="cp-wiz" id="gemini">') > at(html, '<section class="cp-wiz" id="chatgpt">'));
 
     // Connected (WARM2, 06): /account is the dashboard's settings page: the way back, one heading, who, the AIs, settings.
     await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });

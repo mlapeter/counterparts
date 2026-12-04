@@ -239,7 +239,7 @@ describe("WALK3 2: which page is home", () => {
     assert.equal((await me.go("/login")).headers.get("location"), "/account");
     const account = await (await me.go("/account")).text();
     assert.match(account, /<h1>Connect your AI<\/h1>/);
-    assert.ok(account.includes(`<header class="cp-top">${WORDMARK}<nav class="cp-nav" aria-label="Your pages"><a href="/dashboard/">Home</a><a href="/account" aria-current="page">Settings</a></nav></header>`));
+    assert.ok(account.includes(`<header class="cp-top">${WORDMARK}<nav class="cp-nav" aria-label="Your pages"><a href="/dashboard/">Home</a><a href="/account" aria-current="page">Set up</a></nav></header>`), "WALK4 (1): Set up until an AI is connected");
     const home = await me.go("/dashboard/");
     assert.equal(home.status, 200);
     assert.match(await home.text(), /<meta name="counterparts-ai" content="none">/);
@@ -325,9 +325,9 @@ describe("WALK3 4, 5, 6: the setup page's details", () => {
     await signInByLink(r, me, "steps@example.com", "", "/account");
     const html = await (await me.go("/account")).text();
     // 4: kept per wizard, outside the connected page's "Connect another AI" fold; restored clamped to the steps.
-    assert.match(html, /var k="cp-wiz-"\+w\.id,keep=!w\.closest\("#connect-another"\)/);
-    assert.match(html, /localStorage\.setItem\(k,String\(i\)\)/);
-    assert.match(html, /if\(!\(at>=0&&at<s\.length\)\)at=0/);
+    assert.match(html, /var k="cp-wiz-"\+w\.id,keep=!w\.closest\("#connect-another"\),far=0/);
+    assert.match(html, /localStorage\.setItem\(k,String\(far\)\)/, "WALK4 (3): the furthest step is kept");
+    assert.match(html, /if\(!\(far>=0&&far<s\.length\)\)far=0/);
     // 6: both addresses in one-line boxes; the instructions box still wraps.
     assert.ok(html.includes(`<div class="cp-box cp-box-addr"><pre class="cp-paste cp-addr" id="cp-mcp">${r.origin}/mcp</pre>`));
     assert.ok(html.includes(`<pre class="cp-paste cp-addr" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));

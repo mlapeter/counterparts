@@ -63,7 +63,7 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     const order = [
       at(html, "<h1>Connect your AI</h1>"),
       // B: the choice, plain links (no JavaScript needed), before any step.
-      at(html, '<nav class="cp-tabs" aria-label="Which AI do you use?"><a href="#setup">claude.ai</a><a href="#chatgpt">ChatGPT</a></nav>'),
+      at(html, '<nav class="cp-tabs" id="connect" aria-label="Which AI do you use?"><a href="#setup">claude.ai</a><a href="#chatgpt">ChatGPT</a><a href="#gemini">Gemini <span class="cp-beta">beta</span></a></nav>'),
       at(html, '<section class="cp-wiz" id="setup">'),
       at(html, '<span class="cp-num">4</span> Say hi'),
       at(html, '<section class="cp-wiz" id="chatgpt">'),
@@ -77,7 +77,7 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
       at(html, "<h2>Delete your account</h2>"),
       at(html, '<h2 id="privacy">What we keep, and your choices</h2>'),
       at(html, "Hosted Counterparts is a free beta."),
-      at(html, `<a href="mailto:${SUPPORT}">${SUPPORT}</a>`),
+      html.lastIndexOf(`<a href="mailto:${SUPPORT}">${SUPPORT}</a>`), // the beta note's (Gemini's steps name it too)
       at(html, "</details>\n<script"),
     ];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
@@ -94,11 +94,11 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     const lead = html.slice(at(html, "<h1>"), at(html, '<section class="cp-wiz" id="setup">'));
     assert.doesNotMatch(lead, /<form|<button|Sign out/);
     // One id each for the anchors the emails and the page use.
-    for (const id of ["setup", "chatgpt", "privacy", "your-account"]) assert.equal(html.split(`id="${id}"`).length - 1, 1, id);
+    for (const id of ["setup", "chatgpt", "gemini", "connect", "privacy", "your-account"]) assert.equal(html.split(`id="${id}"`).length - 1, 1, id);
     // A link to an id inside the fold opens it, for a browser that doesn't by itself; the wizard and the tabs.
     // At load and on a later hash change on the page, under the page's nonce.
     assert.ok(html.includes('closest("details")') && html.includes("f.open=true") && html.includes('window.addEventListener("hashchange",o)'));
-    assert.ok(html.includes('classList.add("cp-js")') && html.includes('location.hash==="#chatgpt"?"chatgpt":"setup"'));
+    assert.ok(html.includes('classList.add("cp-js")') && html.includes('pick(at()||ids[0])'), "ACC1: any wizard's id in the hash picks its tab");
     const nonce = /<script nonce="([^"]+)">(?:(?!<\/script>)[\s\S])*hashchange/.exec(html)?.[1];
     assert.ok(nonce !== undefined && /<style nonce="([^"]+)">/.exec(html)?.[1] === nonce, "the page's script runs under the page's nonce");
     assert.ok(html.includes("#your-account>summary{font:800 1.2rem/1.25 var(--sans)"));

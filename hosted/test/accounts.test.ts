@@ -335,7 +335,7 @@ describe("signing up and signing in", () => {
     // One heading, one line, the choice, claude.ai's four steps, ChatGPT's two, then the fold with the settings and the note.
     const order = [
       at("<h1>Connect your AI</h1>"),
-      at("<p>Your memory is ready. Which AI do you use?</p>"),
+      at("<p><strong>No AI is connected right now.</strong> Your memory is ready. Which AI do you use?</p>"),
       at('<nav class="cp-tabs"'),
       at('<section class="cp-wiz" id="setup">'),
       at('<span class="cp-num">1</span> Add the connector</h3>'),
@@ -358,7 +358,7 @@ describe("signing up and signing in", () => {
     // The address with its Copy button on it; the instructions in a short scroll box, the site's words exactly (escaped once).
     assert.ok(html.includes('<div class="cp-box cp-box-addr"><pre class="cp-paste cp-addr" id="cp-mcp">http://127.0.0.1/mcp</pre>'));
     assert.ok(html.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions" tabindex="0" aria-label="instructions for Claude">${SETUP_INSTRUCTIONS.replace(/'/g, "&#39;")}</pre>`));
-    assert.equal(html.match(/<button type="button" class="cp-copy" data-copy="cp-(mcp|instructions|mcp-chatgpt)">/g)?.length, 3);
+    assert.equal(html.match(/<button type="button" class="cp-copy" data-copy="cp-(mcp|instructions|mcp-chatgpt|mcp-gemini)">/g)?.length, 4);
     // The facts, each step's one or two lines; the reasons and edge cases in a fold beside it.
     assert.ok(html.includes('Open <a href="https://claude.ai/plugins">claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>.'));
     assert.ok(html.includes("set every tool to <strong>Always allow</strong>, except <strong>Delete a memory</strong>."));
@@ -367,7 +367,7 @@ describe("signing up and signing in", () => {
     assert.ok(at('<details class="cp-why"><summary>Why?</summary><p class="muted">It&rsquo;s written in your voice on purpose') > at("cp-instructions"));
     assert.ok(html.includes("<strong>Customize &gt; Connectors</strong>"), "the older menu, in Details");
     // "Done, next" between steps; the last step's button instead.
-    assert.equal(html.match(/<button type="button" class="cp-next">Done, next<\/button>/g)?.length, 4);
+    assert.equal(html.match(/<button type="button" class="cp-next">Done, next<\/button>/g)?.length, 8, "claude.ai 3, ChatGPT 1, Gemini 4");
     // The scripts run under the page's nonce; the CSP is unchanged otherwise.
     const nonce = /script-src 'nonce-([^']+)'/.exec(res.headers.get("content-security-policy") ?? "")![1]!;
     assert.ok(html.includes(`<script nonce="${nonce}">`));
@@ -956,7 +956,8 @@ describe("PR B: the 6-digit code, only in the browser that asked", () => {
     const a = await typeCode(knownBrowser, known.body, notIt(memberCode));
     const b = await typeCode(unknownBrowser, unknown.body, notIt(memberCode));
     assert.equal(a.status, b.status);
-    assert.equal(words(await a.text()), words(await b.text()));
+    // WALK4 (5): the page names the address its own form carried; past that, the same words.
+    assert.equal(words((await a.text()).split("member2@example.com").join("EMAIL")), words((await b.text()).split("nobody@example.com").join("EMAIL")));
     // The stranger's dead row took its try too: one write each.
     const db = openDb(join(tmp.root, "control", "accounts.sqlite"));
     try {

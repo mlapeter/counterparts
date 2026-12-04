@@ -92,9 +92,14 @@ function oneLinkAndStop(text: string): string[] {
 function partsAgree(m: { text: string; html?: string }): void {
   assert.ok(m.html !== undefined, "an HTML part");
   const html = words(m.html);
+  const hrefs = [...m.html.matchAll(/href="([^"]+)"/g)].map((x) => x[1]!.replace(/&amp;/g, "&"));
   for (const para of m.text.split("\n\n").map((p) => p.trim().replace(/\s+/g, " ")).filter((p) => p.length > 0)) {
-    // A link is its own address in both parts, so the words match exactly, link included.
-    assert.ok(html.includes(para), `the HTML says: ${para}`);
+    // WALK4 (2): the account page is the HTML's button, and the stop line links the words "Stop them"; the text
+    // keeps both addresses. Any other paragraph says the same words in both parts, a link as its address.
+    const stop = /^Don't want these emails\? Stop them: (\S+)$/.exec(para);
+    if (/^https?:\/\/\S+$/.test(para)) assert.ok(hrefs.includes(para), `the HTML links ${para}`);
+    else if (stop !== null) assert.ok(html.includes("Don't want these emails? Stop them.") && hrefs.includes(stop[1]!), "the stop line, as a word link");
+    else assert.ok(html.includes(para), `the HTML says: ${para}`);
   }
   for (const href of [...m.html.matchAll(/href="([^"]+)"/g)].map((x) => x[1]!)) assert.ok(m.text.includes(href), `the text has ${href}`);
 }
@@ -427,9 +432,14 @@ describe("EM1: the mail itself", () => {
   test("both emails: the text and HTML say the same, with production's addresses", () => {
     for (const m of [welcomeMail("https://app.counterparts.ai", "https://app.counterparts.ai/unsubscribe?t=x"), nudgeMail("https://app.counterparts.ai/", "https://app.counterparts.ai/unsubscribe?t=x")]) {
       partsAgree(m);
-      // WARM1: one link in the body, production's account page; the stop link after it; no button in the HTML.
+      // WARM1: one link in the body, production's account page; the stop link after it. WALK4 (2): in the HTML that
+      // link is the one pill button, and the stop line's link is the words "Stop them", not its long address.
       assert.deepEqual(oneLinkAndStop(m.text), ["https://app.counterparts.ai/account"]);
-      assert.doesNotMatch(m.html, /border-radius:999px/, "no button");
+      const links = [...m.html.matchAll(/<a href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((x) => ({ href: x[1]!, words: x[2]!, pill: x[0].includes("border-radius:999px") }));
+      assert.deepEqual(links, [
+        { href: "https://app.counterparts.ai/account", words: "Connect your AI", pill: true },
+        { href: "https://app.counterparts.ai/unsubscribe?t=x", words: "Stop them", pill: false },
+      ]);
       assert.doesNotMatch(m.html, /<img\b/i, "no image, nothing to track");
       assert.ok(!m.text.includes("counterparts.ai//"));
     }

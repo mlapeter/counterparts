@@ -103,7 +103,8 @@ describe("EM2: the link in both emails", () => {
       const link = stopLink(m);
       assert.ok(link.startsWith(`${r.origin}/unsubscribe?t=u2.`));
       assert.ok(m.html!.includes(`href="${link}"`), "the HTML part links the same address");
-      assert.ok(m.html!.includes("Don&#39;t want these emails? Stop them:"));
+      // WALK4 (2): the words are the link in the HTML; the text keeps the address.
+      assert.ok(m.html!.includes(`Don&#39;t want these emails? <a href="${link}"`) && m.html!.includes(">Stop them</a>."));
       assert.deepEqual(m.headers, { "List-Unsubscribe": `<${link}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
       assert.ok(!link.includes("example.com") && !decodeURIComponent(link).includes("both@"), "no address in the link");
     }
