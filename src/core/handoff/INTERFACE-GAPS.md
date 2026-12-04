@@ -28,8 +28,8 @@ on the prose it reads anyway.
 folder answers `handle-unknown`, exactly as an id that does not exist: by id, among `ids`,
 and by its exact title (where it is skipped before matches are counted, so two of another
 folder's handoffs are not named as a choice). The comparison is the listing's
-(`liveHandoffsFor`: the meta's folder, exactly), so what `recall "handoffs"` lists opens and
-nothing else does; a retired or expired handoff still opens in its own folder, as before.
+(`liveHandoffsFor`: the meta's folder, exactly), so a handoff opens in the folder it was left
+in and in no other; a retired or expired one still opens there, as before.
 The owner's console passes no folder and reads every row. Tests:
 `test/handoff-read-scope.test.ts`. The record of the gap as it stood is kept below.
 

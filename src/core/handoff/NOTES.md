@@ -134,7 +134,8 @@ in INTERFACE-GAPS §2.
 
 **Closed 2026-12-04.** The read is now the folder's too: `expandHandle` answers another
 folder's handoff as not-found (by id, among `ids`, by exact title), on the listing's own
-comparison, so it opens wherever `recall "handoffs"` lists it and nowhere else. Not-found
+comparison, so it opens in the folder it was left in (retired or expired included) and in no
+other. Not-found
 rather than "refused", which would say the row exists. A joined project folder does not
 share handoffs (the listing never did). INTERFACE-GAPS §2 has the detail.
 
