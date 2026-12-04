@@ -591,15 +591,22 @@ step_12() { # a second cycle: stop, volume gone, restore, A B C
 # from TXID 1, nothing of the old one left. User 3 moves in: user 1's store holds A, B and C (the door says not
 # empty), and user 2's is the never-opened store steps 10 and 12 count.
 movein_skipped() { [[ ${MOVEIN:-} == skipped ]]; }
-MOVEIN_ERRORS='level=ERROR|sidecar\.backoff|sidecar\.kill|store\.import\.(failed|refused)|backup\.ensure\.failed'
+# hosted's own events fail a step; Litestream's level=ERROR lines are a FINDING, quoted (as mstep_4).
+MOVEIN_ERRORS='sidecar\.backoff|sidecar\.kill|store\.import\.(failed|refused)|backup\.ensure\.failed'
+movein_errors() { # movein_errors <text> <what>: fail on hosted's events, a finding on Litestream's level=ERROR
+  if grep -qE "$MOVEIN_ERRORS" <<<"$1"; then fail "no sidecar or move-in failure event $2" "$(grep -E "$MOVEIN_ERRORS" <<<"$1" | redact | head -5 | tr '\n' ' ')"; fi
+  if grep -q 'level=ERROR' <<<"$1"; then finding "Litestream level=ERROR $2: $(grep 'level=ERROR' <<<"$1" | redact | head -3 | tr '\n' ' ')"; fi
+  return 0
+}
 
 step_13() { # MOVE_IN=1: user 3 signs up, connects, wakes: a store with only its starters, replicated
   LOG=$LOGS/13-move-in.log
-  if ! docker run --rm --entrypoint test "$IMAGE" -f /app/hosted/src/move-in.ts; then
+  if [[ ! -f $WT/hosted/src/move-in.ts ]]; then
     save MOVEIN skipped
     pass "skipped, and 14-16 with it: the image (${SHA:0:8}) is from before UP1 (no hosted/src/move-in.ts)"; return
   fi
   save MOVEIN on
+  save MOVEIN_FROM '' # step 14's log window starts at its first upload attempt
   if running; then stop_timed; note "  step 12's container stopped in $STOP_S s, to serve again on the same volume with MOVE_IN=1"; fi
   end_follower
   if ! gone; then remove; fi
@@ -629,28 +636,31 @@ step_14() { # move in through the account page: the old replica gone, a new LTX 
   LOG=$LOGS/13-move-in.log; need_running 13
   export DRILL_AS=3
   cn local-store "$WT" "$SCRATCH/move-in"
-  # The old replica's listing, settled, just before the upload (not on a re-run after the move-in: that would list the new one).
-  if ! grep -q '"movedIn":{[^}]*"3"' "$DRILL_STATE" 2>/dev/null; then
-    local settled; settled=$(c r2-settle "tenants/$STORE3/")
-    cn r2-mark before-move-in "tenants/$STORE3/"
-  fi
-  local from out fresh keys
-  from=$(wc -l < "$LOG")
+  # The old replica's listing, settled, just before the first upload attempt. r2-mark keeps the first listing it took and
+  # never overwrites it: a re-run (even one where the swap happened and the client died) compares with the old replica.
+  local settled; settled=$(c r2-settle "tenants/$STORE3/")
+  cn r2-mark before-move-in "tenants/$STORE3/"
+  # The log window starts at the first attempt and is kept in the state, so a re-run still sees that attempt's lines.
+  [[ -n ${MOVEIN_FROM:-} ]] || save MOVEIN_FROM "$(( $(wc -l < "$LOG") + 1 ))"
+  local out fresh keys
   out=$(c move-in); note "  $out"
   if ! fresh=$(client r2-fresh before-move-in "tenants/$STORE3/" 90); then
     ltx_diagnostic; fail "under tenants/${STORE3:0:8}…/, nothing of the old replica left and a new LTX series within 90 s" "$fresh"
   fi
   note "  $fresh"
-  [[ $fresh == *"a new series from TXID 1"* ]] || finding "the new replica's LTX series doesn't start at TXID 1 (see the line above)"
+  [[ $fresh == *"a new series from TXID 1"* ]] || fail "the new replica's LTX series starting at TXID 1" "$fresh"
   keys=$(c r2-list keys/)
   grep -qx "keys/$STORE3.sealed" <<<"$keys" || fail "keys/${STORE3:0:8}….sealed still in the bucket (the same key backs the new database)" "$(tr '\n' ' ' <<<"$keys")"
   note "  kept by design: keys/${STORE3:0:8}….sealed (the store's key, which backs the new database too)"
   local t; t=$(c r2-settle "tenants/$STORE3/"); note "  tenants/${STORE3:0:8}… settled at maxTXID $t"
-  local since; since=$(tail -n +"$((from + 1))" "$LOG")
-  if [[ $out != *"already moved in"* ]]; then
-    grep -q '\[hosted\] store.imported store=' <<<"$since" || fail '"[hosted] store.imported store=…" in the log' "$(hosted_lines | tail -5 | tr '\n' ' ')"
-  fi
-  if grep -qE "$MOVEIN_ERRORS" <<<"$since"; then fail "no error from Litestream, the sidecar or the move-in after the upload" "$(grep -E "$MOVEIN_ERRORS" <<<"$since" | redact | head -5 | tr '\n' ' ')"; fi
+  local since i
+  for i in $(seq 1 20); do # the event is written as the swap ends; the follower may not have it yet
+    since=$(tail -n +"$MOVEIN_FROM" "$LOG")
+    grep -q '\[hosted\] store.imported store=' <<<"$since" && break
+    sleep 1
+  done
+  grep -q '\[hosted\] store.imported store=' <<<"$since" || fail '"[hosted] store.imported store=…" in the log since the first upload attempt, within 20 s' "$(hosted_lines | tail -5 | tr '\n' ' ')"
+  movein_errors "$since" "since the first upload attempt"
   local starts exits warns
   starts=$(grep -c 'sidecar.start' <<<"$since" || true); exits=$(grep -c 'sidecar.exit' <<<"$since" || true); warns=$(grep -c 'level=WARN' <<<"$since" || true)
   note "  sidecar since the upload: $exits sidecar.exit, $starts sidecar.start (the pause and the resume each reload it), $warns level=WARN lines (user 2's never-opened store warns each minute, steps 1-2)"
@@ -663,24 +673,33 @@ step_15() { # after the move-in: M and N recalled, D remembered and replicated
   if movein_skipped; then pass "skipped (step 13)"; return; fi
   LOG=$LOGS/13-move-in.log; need_running 13
   export DRILL_AS=3
+  local from; from=$(( $(wc -l < "$LOG") + 1 ))
   cn recall M N # recall wakes first: a session on the new database
   local t0 t; t0=$(c r2-settle "tenants/$STORE3/")
   cn remember D
   t=$(wait_txid "tenants/$STORE3/" "$t0")
-  ! lg -qE "$MOVEIN_ERRORS" || fail "no error from Litestream, the sidecar or the move-in in this container's log" "$(lg -E "$MOVEIN_ERRORS" | redact | head -5 | tr '\n' ' ')"
+  movein_errors "$(tail -n +"$from" "$LOG")" "during this step"
   unset DRILL_AS
-  pass "M and N recalled from the moved-in store; D remembered after it and replicated: tenants/${STORE3:0:8}… maxTXID $t; no error in this container's log"
+  pass "M and N recalled from the moved-in store; D remembered after it and replicated: tenants/${STORE3:0:8}… maxTXID $t; no failure event during this step"
 }
 
 step_16() { # the volume lost after the move-in: hold + recover-keys, RESTORE_ON_BOOT=1; M, N and D back
   if movein_skipped; then pass "skipped (step 13)"; return; fi
-  LOG=$LOGS/13-move-in.log; need_running 13
+  LOG=$LOGS/13-move-in.log
   export DRILL_AS=3
-  local oa; oa=$(c r2-settle control/oauth.sqlite/)
-  note "  control/oauth.sqlite maxTXID before the stop (settled): $oa"
-  stop_timed; note "  docker stop -t 60 took $STOP_S s"
-  if lg -q 'sidecar.kill'; then finding "sidecar.kill in the log: the shutdown sync was cut short"; fi
-  docker volume rm "$VOL" >/dev/null
+  if running; then
+    local oa; oa=$(c r2-settle control/oauth.sqlite/)
+    note "  control/oauth.sqlite maxTXID before the stop (settled): $oa"
+    stop_timed; note "  docker stop -t 60 took $STOP_S s"
+    if lg -q 'sidecar.kill'; then finding "sidecar.kill in the log: the shutdown sync was cut short"; fi
+  else
+    # A resume (--from 16): no container from step 13 to stop; whatever is left of an earlier attempt goes.
+    end_follower
+    if ! gone; then docker rm -f "$NAME" >/dev/null; wait_gone || fail "the container removed" "it is still listed"; fi
+    note "  resumed: no running container; any leftover container and the volume removed"
+  fi
+  docker volume rm -f "$VOL" >/dev/null
+  ! docker volume inspect "$VOL" >/dev/null 2>&1 || fail "volume $VOL removed" "it is still there"
   export HOSTED_RECOVERY_PUBKEY=$PUB1
   recover_in_hold "$LOGS/16-hold.log" "$SCRATCH/p1.key"
   [[ $RKC == 0 && $RK == *"3 keys brought back from the bucket"* ]] || fail "recover-keys with P1: 3 keys brought back (control, user 1's store, user 3's moved-in store), each proven against its replica" "exit $RKC: $(redact <<<"$RK" | tr '\n' ' ')"

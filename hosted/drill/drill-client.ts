@@ -642,12 +642,16 @@ function compareReplica(before: Listed[], after: Listed[], prefix: string): { le
 
 /** A listing kept by name in the state file, to compare with later (`r2-fresh`). */
 async function mark(r: R2, name: string, prefix: string): Promise<string> {
+  const kept = load().marks?.[name];
+  // The FIRST listing under a name stays: a re-run after the swap (even one whose client died) must compare with the old replica, never the new one.
+  if (kept !== undefined) return `${name}: kept from an earlier attempt (${String(kept.length)} objects); not listed again`;
   const objects = await listDetailed(r, prefix);
+  const c = compareReplica(objects, [], prefix);
+  const own = objects.length - c.hostBefore;
+  if (own < 1) fail(`at least one object of the store database's own replica under ${prefix} to mark`, `${String(own)} (${String(objects.length)} objects in all)`);
   const s = load();
   s.marks = { ...s.marks, [name]: objects };
   save(s);
-  const c = compareReplica(objects, [], prefix);
-  const own = objects.length - c.hostBefore;
   return `${name}: ${String(objects.length)} objects under ${prefix} (${String(own)} the store database's own, maxTXID ${maxTxid(objects.map((o) => o.key), prefix).toString()}; ${String(c.hostBefore)} under ${TENANT_DATABASES_BASE}/)`;
 }
 
@@ -672,7 +676,7 @@ async function replicaFresh(r: R2, name: string, prefix: string, seconds: number
         `new replica after ${((Date.now() - started) / 1000).toFixed(1)} s: ${String(c.ltx.length)} LTX objects (level ${levels}), TXIDs ${min.toString()}-${max.toString()}${min === 1n ? ", a new series from TXID 1" : `, NOT from TXID 1 (min ${min.toString()})`}${other > 0 ? `; ${String(other)} other new objects` : ""}`,
         `old replica: ${String(own)} objects of the store database's own before, 0 left${c.reused > 0 ? ` (${String(c.reused)} of their names reused by the new series, with new contents)` : ""}`,
         c.hostBefore === 0 && c.hostAfter === 0
-          ? `nothing under ${TENANT_DATABASES_BASE}/ before or after (this container runs no host databases)`
+          ? `nothing under ${TENANT_DATABASES_BASE}/ before or after (the drill runs no host databases: their replicas are not exercised here)`
           : `kept by design: ${String(c.hostKept)} of ${String(c.hostBefore)} objects under ${TENANT_DATABASES_BASE}/ unchanged (${String(c.hostAfter)} now: the host databases' own replicas)`,
       ].join("; ");
     }
@@ -749,7 +753,9 @@ async function smoke(): Promise<string> {
     eq("replaced: an old object still listed is left", `${String(cmp.left.length)} ${cmp.left[0]!.key.slice(P.length, P.length + 4)}`, "1 0001");
     await put("tenants/abc/0000/0000000000000001-0000000000000003.ltx", sse);
     await put("tenants/abc/host/x/0000/0000000000000001-0000000000000001.ltx", sse);
+    await failsWith("mark refuses a listing with none of the store's own objects", () => mark(r, "smoke-empty", "tenants/none/"));
     eq("mark", (await mark(r, "smoke", P)).split(":")[1]!.trim().split(" ")[0]!, "2");
+    eq("mark keeps its first listing", String((await mark(r, "smoke", P)).includes("kept from an earlier attempt")), "true");
     await failsWith("r2-fresh times out while the old replica is still there", () => replicaFresh(r, "smoke", P, 1));
     await store(r).delete("tenants/abc/0000/0000000000000001-0000000000000003.ltx");
     await put("tenants/abc/0000/0000000000000001-0000000000000002.ltx", sse);
