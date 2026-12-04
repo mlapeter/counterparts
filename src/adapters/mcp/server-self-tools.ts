@@ -12,6 +12,8 @@ import {
   NIGHT_WRITER_TOOL,
   NO_PAGE_VERSION,
   SELF_TUNABLES,
+  pageCraftRule,
+  pageFormOf,
   pageSections,
   pageTooLargeDetail,
 } from "../../core/self/index.js";
@@ -969,6 +971,11 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
       ...toldAnswer,
       ...notReadAnswer,
       detail: PAGE_REFUSAL_DETAIL[written.reason] ?? "The page was not written.",
+      // THE CRAFT RULE AT THE CUT (D-CRAFT, 2026-12-04): on a full page the
+      // writer decides what leaves at this refusal, not in the block it read
+      // first. Day's end on an own-form store hears the same rule again here,
+      // word for word and no wider (`stories.ts#pageCraftRule`).
+      ...(written.reason === "past-room" && common.by === "writer" && pageFormOf(server.counterpart.store) === "own" ? { beforeYouCut: pageCraftRule("`setDown`") } : {}),
     });
   }
   return server["result"](

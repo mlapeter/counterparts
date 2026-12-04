@@ -261,6 +261,62 @@ describe("PS1: the page's stories, on an own-form store", () => {
     }
   });
 
+  // D-CRAFT (2026-12-04): on a full page day's end decides what leaves at the
+  // past-room refusal, so the craft rule is said again there, word for word.
+  test("a first send past the room is answered with the craft rule, and the resend that moves the practice makes a skill memory its set-down names", async () => {
+    await yesterday(true);
+    const room = SELF_TUNABLES.PAGE_ROOM_BYTES;
+    // Over the room by a paragraph about the day: what has to be cut.
+    const over = `${PAGE}\n\n## Lately\n\n${"Wren and I glazed a long run of mugs today. ".repeat(Math.ceil(room / 40))}`;
+    let refused: Record<string, unknown> = {};
+    let refusedText = "";
+    let wrote: Record<string, unknown> = {};
+    await night(true, async (s, ifVersion) => {
+      const first = await s.call("self_page", { body: over, reason: "day's end", session: SESSION, ifVersion });
+      refused = sc(first);
+      refusedText = text(first);
+      wrote = sc(await s.call("self_page", { body: WRITTEN, reason: "day's end", session: SESSION, ifVersion, setDown: [{ line: CRAFT.slice(2), why: "moved to a skill", skill: SKILL }] }));
+    });
+    // The refusal, at the cut: the rule as the block said it, and no wider.
+    expect(JSON.stringify(refused)).toContain("past-room");
+    expect(refused["beforeYouCut"]).toBe(pageCraftRule("`setDown`"));
+    expect(String(refused["beforeYouCut"])).toContain("not about honesty or about the owner");
+    // And in the text a host that reads only the text hands the model.
+    expect(has(refusedText, pageCraftRule("`setDown`"))).toBe(true);
+    // The resend: the practice left the page for a skill memory, said "moved to a skill".
+    expect(wrote["stored"]).toBe(true);
+    const c = open();
+    try {
+      const body = c.self.page()?.body ?? "";
+      expect(body).not.toContain(CRAFT.slice(2));
+      expect(body).toContain("I say what I don't know before I guess.");
+      const rows = readSetDowns(c.store);
+      expect(rows.map((r) => r.line)).toEqual([CRAFT.slice(2)]);
+      expect(rows[0]?.why).toBe("moved to a skill");
+      const skill = c.store.row(String(rows[0]?.skill));
+      expect(skill?.kind).toBe("skill");
+      expect(c.store.readProse(String(rows[0]?.skill)).body).toBe(SKILL);
+    } finally {
+      c.close();
+    }
+  });
+
+  test("a session's page past the room is not held, so it is never answered with the craft rule (D-CRAFT)", async () => {
+    await yesterday(true);
+    const over = `${PAGE}\n\n## Lately\n\n${"Wren and I glazed a long run of mugs today. ".repeat(Math.ceil(SELF_TUNABLES.PAGE_ROOM_BYTES / 40))}`;
+    const c = open();
+    try {
+      const s = new McpServer({ counterpart: c, session: "s-session", scope: "/shop", registryDir: dir });
+      const r = await s.call("self_page", { body: over, reason: "a session's edit", session: "s-session", ifVersion: c.self.page()?.version });
+      expect(sc(r)["stored"]).toBe(true);
+      expect(JSON.stringify(sc(r))).not.toContain("past-room");
+      expect(sc(r)["beforeYouCut"]).toBeUndefined();
+      expect(has(text(r), pageCraftRule("`setDown`"))).toBe(false);
+    } finally {
+      c.close();
+    }
+  });
+
   test("page split off: the reflection writes the whole page, and is told the mix, the test and the craft rule", async () => {
     await yesterday(true);
     const { reflect } = await night(false);
@@ -348,6 +404,17 @@ describe("PS1 on a store in the default form", () => {
     // Without the head start the dozen is the strongest work: the memory about me is cut.
     expect(order).not.toContain(me);
     expect(order.slice(1).every((id) => work.includes(id))).toBe(true);
+  });
+
+  test("a first send past the room is not answered with the craft rule (D-CRAFT)", async () => {
+    await yesterday(false);
+    const over = `${PAGE}\n\n## Lately\n\n${"Wren and I glazed a long run of mugs today. ".repeat(Math.ceil(SELF_TUNABLES.PAGE_ROOM_BYTES / 40))}`;
+    let refused: Record<string, unknown> = {};
+    await night(true, async (s, ifVersion) => {
+      refused = sc(await s.call("self_page", { body: over, reason: "day's end", session: SESSION, ifVersion }));
+    });
+    expect(JSON.stringify(refused)).toContain("past-room");
+    expect(refused["beforeYouCut"]).toBeUndefined();
   });
 
   test("the head start is a weight on the order for me and us only, on an own-form store only", () => {

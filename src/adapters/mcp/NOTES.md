@@ -2545,3 +2545,9 @@ Recall's description is back to 3,954.
 - **Extra arguments:** ignored by the handlers, as before; the `false` only asked a validating client to refuse them
   first. The keys a handler reads without a host publishing them are deliberate: recall's `query`, claude.ai's scope
   `updates` (refused by name, `updates-not-here`), Desktop's wake `night`.
+
+## 2026-12-04 — `beforeYouCut` on day's end's past-room refusal (D-CRAFT)
+
+`self_page` refused past the room adds `beforeYouCut` (`stories.ts#pageCraftRule`, word for
+word) when the write is day's end's and the store keeps its page in its own form: the refusal is
+where a full page's cuts are chosen. Why and the evidence: `core/self/NOTES.md`, 2026-12-04.
