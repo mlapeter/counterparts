@@ -19,6 +19,11 @@
  * known ones (400: an unknown field is refused, so "no prompt text reaches hosted" is a property of the door,
  * not of the plugin); the version (400 `version`).
  *
+ * THE CAP (PLG1-F): a wake's whole answer is at most `HOOK_OUTPUT_MAX_BYTES`, as the hook prints it; the wake is
+ * fitted to what the lead and the JSON leave (`McpServer#hookWake`'s `fitBytes`), trimmed, never refused, and
+ * what the fit left out holds no mark. A caller that hangs up before its body is whole is answered nothing and
+ * gives its in-flight place back (nothing was queued).
+ *
  * THE VERSION HANDSHAKE, from day one: every request carries `v`; every answer, refusals included, carries
  * `Counterparts-Hooks-Version: 1`. A `v` the door doesn't speak is refused with code `version` and the words say
  * which it speaks. A hook checks the header too: a captive portal answers 200 with HTML, and its answer has none.
@@ -58,6 +63,7 @@ import { performance } from "node:perf_hooks";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { cutToFit, hookBytes } from "../../src/adapters/mcp/chat-wake.js";
 import type { McpServer } from "../../src/adapters/mcp/server.js";
 import type { Accounts } from "./accounts.js";
 import type { HooksKeyCaller } from "./hooks-keys.js";
@@ -90,7 +96,24 @@ export const PENDING_TTL_MS = 30 * 60 * 1000;
 export const PENDING_PER_PERSON = 8;
 export const PENDING_MAX = 2_000;
 
+/**
+ * The most a wake's answer may be, in UTF-8 bytes of the whole body the hook prints (PLG1-F, the spike of
+ * 12-03 on claude.ai web: a 9,058-byte output arrived whole; a 14.7 KB one reached the model as its first ~2 KB
+ * and a file pointer, Claude Code's ~10,000-character cap on a hook's field, `config.ts#HOST_OUTPUT_CHARS`).
+ * Bytes, so a JSON escape or a non-ASCII character can only make it safer. The wake is fitted to what this
+ * leaves (`McpServer#hookWake`'s `fitBytes`): trimmed, never refused.
+ */
+export const HOOK_OUTPUT_MAX_BYTES = 9_000;
+
+/**
+ * The events a wake may name. The plugin sends only `UserPromptSubmit`: on claude.ai web, SessionStart runs
+ * lazily at the first prompt and its context lands a turn late (the spike, 12-03). `SessionStart` stays
+ * accepted for a later slice (a re-wake on the resume after a long idle), not used today.
+ */
 export const HOOK_EVENTS: ReadonlySet<string> = new Set(["UserPromptSubmit", "SessionStart"]);
+
+/** A request whose caller hung up before its body was whole (`readBody`). */
+const GONE: unique symbol = Symbol("gone");
 
 /** The line in front of a wake the door gives: this is the conversation's wake, so the tool isn't called again. */
 export const HOOK_WAKE_LEAD =
@@ -98,10 +121,21 @@ export const HOOK_WAKE_LEAD =
 /**
  * The same line when a morning share or the write-up pointer may be waiting (`McpServer#hookWake`'s `later`):
  * those ride only on the connector's `wake` (each is a claim that builds its words, ROADMAP 12-03), so this
- * one doesn't tell the model to skip it.
+ * one doesn't tell the model to skip it. It says why the tool would be called, and when: once, and not
+ * before the first reply is done (PLG1-F, the security review of #938). The wake tool can't join an existing
+ * session (each call starts a new one, `CLAUDE_AI_WAKE`), so a call during the first turn, before the hook's
+ * ack, would start a second session and show the night line and today's reminders again. After the first
+ * reply the Stop hook has acked, so those are marked and a later `wake` leaves them out; the line keeps the
+ * hook's session for the other tools either way.
  */
 export const HOOK_WAKE_LEAD_OPEN =
-  "Counterparts: this is your memory's wake for this conversation, brought by the Counterparts plugin. Use the session below on the other Counterparts tools.";
+  "Counterparts: this is your memory's wake for this conversation, brought by the Counterparts plugin. Use the session below on the other Counterparts tools for the whole conversation. A morning share or a note about the write-up may also be waiting, which only the Counterparts wake tool brings: don't call it before you have answered this first message; at the start of your next reply, call it once for that (keep passing the session below, not the one it gives), and not again.";
+
+/** The bytes a wake's answer takes besides the wake's own text: the hook's JSON, the longer lead, its blank line. */
+export function hookOutputOverhead(event: string): number {
+  const wrapper = Buffer.byteLength(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: "" } })}\n`, "utf8");
+  return wrapper + Math.max(hookBytes(`${HOOK_WAKE_LEAD}\n\n`), hookBytes(`${HOOK_WAKE_LEAD_OPEN}\n\n`));
+}
 
 export type HooksErrorCode =
   | "method"
@@ -264,16 +298,50 @@ export function hooksDoor(
     }
   };
 
-  /** The body as an object of only `allowed` fields, or the refusal's code. */
-  const readBody = async (req: IncomingMessage, allowed: ReadonlySet<string>): Promise<Record<string, unknown> | HooksErrorCode> => {
+  /**
+   * The body as an object of only `allowed` fields, the refusal's code, or `GONE` when the caller hung up before
+   * the body was whole (nothing was queued: the caller answers nothing, and its `finally` gives the place back).
+   */
+  const readBody = async (req: IncomingMessage, allowed: ReadonlySet<string>): Promise<Record<string, unknown> | HooksErrorCode | typeof GONE> => {
     const chunks: Buffer[] = [];
     let size = 0;
     // Read to the end, keeping at most the cap: leaving the loop early destroys the request, and under bun
     // the answer then never arrives (an empty 200). The server's request timeout bounds a long body.
-    for await (const chunk of req as AsyncIterable<Buffer>) {
-      size += chunk.length;
-      if (size <= HOOKS_MAX_BODY) chunks.push(chunk);
-    }
+    let ended = false;
+    const onEnd = (): void => {
+      ended = true;
+    };
+    req.once("end", onEnd);
+    const whole = (async (): Promise<boolean> => {
+      try {
+        for await (const chunk of req as AsyncIterable<Buffer>) {
+          size += chunk.length;
+          if (size <= HOOKS_MAX_BODY) chunks.push(chunk);
+        }
+        return true;
+      } catch {
+        // Node ends the loop with an error when the caller hangs up mid-body.
+        return false;
+      }
+    })();
+    // And a runtime that only closes the request without ending the loop (the review of 12-03 asked this of
+    // bun): a close before the body's end settles it too, so the in-flight place can't leak.
+    const socket = req.socket as IncomingMessage["socket"] | null | undefined;
+    let gone: () => void = () => undefined;
+    const closed = new Promise<boolean>((done) => {
+      gone = (): void => {
+        if (!ended) done(false);
+      };
+      req.once("close", gone);
+      req.once("aborted", gone);
+      socket?.once("close", gone);
+    });
+    const ok = await Promise.race([whole, closed]);
+    req.off("end", onEnd);
+    req.off("close", gone);
+    req.off("aborted", gone);
+    socket?.off("close", gone);
+    if (!ok) return GONE;
     if (size > HOOKS_MAX_BODY) return "too-big";
     let parsed: unknown;
     try {
@@ -380,6 +448,7 @@ export function hooksDoor(
     const store = storeTag(caller.storeId);
     try {
       const body = await readBody(req, new Set(["v", "event", "budgetMs"]));
+      if (body === GONE) return void res.destroy();
       if (typeof body === "string") return refuse(req, res, body);
       const event = body["event"];
       const budget = body["budgetMs"];
@@ -396,7 +465,8 @@ export function hooksDoor(
             throw new Refusal("deadline");
           }
           const began = mono();
-          const woke = server.hookWake();
+          // Fitted to the hook's cap (`HOOK_OUTPUT_MAX_BYTES`) less what the answer adds around it.
+          const woke = server.hookWake({ fitBytes: HOOK_OUTPUT_MAX_BYTES - hookOutputOverhead(event) });
           const took = mono() - began;
           // A moving guess: the last compose weighs half; never above `ESTIMATE_MAX_MS`.
           estimates.set(caller.storeId, Math.min(ESTIMATE_MAX_MS, Math.round(estimates.has(caller.storeId) ? (estimate + took) / 2 : took)));
@@ -411,7 +481,9 @@ export function hooksDoor(
         }),
       );
       if (out.id === null) {
-        json(res, `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: out.text } })}\n`);
+        // Short words, but held to the same cap: nothing is marked, so a cut costs nothing.
+        const said = cutToFit(out.text, HOOK_OUTPUT_MAX_BYTES - hookOutputOverhead(event));
+        json(res, `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: said } })}\n`);
         return;
       }
       try {
@@ -443,6 +515,7 @@ export function hooksDoor(
     let taken = false;
     try {
       const body = await readBody(req, new Set(["v", "wake"]));
+      if (body === GONE) return void res.destroy();
       if (typeof body === "string") return refuse(req, res, body);
       const id = body["wake"];
       if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) return refuse(req, res, "bad-request");
