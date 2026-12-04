@@ -813,10 +813,10 @@ function notRenderedNote(ids: readonly string[]): string {
   return ` ${String(ids.length)} row${ids.length === 1 ? "" : "s"} could not be rendered and ${ids.length === 1 ? "is" : "are"} NOT in this copy: ${ids.join(", ")}.`;
 }
 
-export function encryptBundle(bundle: Bundle, passphrase: string): Buffer {
+export function encryptBundle(bundle: Bundle, phrase: string): Buffer {
   const salt = randomBytes(KDF.saltBytes);
   const iv = randomBytes(12);
-  const key = scryptSync(passphrase, salt, KDF.keyBytes, { N: KDF.N, r: KDF.r, p: KDF.p, maxmem: SCRYPT_MAXMEM });
+  const key = scryptSync(phrase, salt, KDF.keyBytes, { N: KDF.N, r: KDF.r, p: KDF.p, maxmem: SCRYPT_MAXMEM });
   const manifest: Record<string, string> = {};
   for (const [path, buf] of bundle) manifest[path] = buf.toString("base64");
   const plain = gzipSync(Buffer.from(JSON.stringify(manifest), "utf8"));
@@ -962,10 +962,10 @@ export const MANIFEST_MAX_BYTES = 2 * 1024 ** 3;
  * The key is derived in its OWN try: scrypt refusing the cost (more than
  * `SCRYPT_MAXMEM`) is not a wrong passphrase, and must not be called one.
  */
-export function openEnvelope(envelope: Envelope, passphrase: string): EnvelopeOpen {
+export function openEnvelope(envelope: Envelope, phrase: string): EnvelopeOpen {
   let key: Buffer;
   try {
-    key = scryptSync(passphrase, envelope.salt, envelope.kdf.keyBytes, {
+    key = scryptSync(phrase, envelope.salt, envelope.kdf.keyBytes, {
       N: envelope.kdf.N,
       r: envelope.kdf.r,
       p: envelope.kdf.p,
@@ -1005,10 +1005,10 @@ export function openEnvelope(envelope: Envelope, passphrase: string): EnvelopeOp
  * export through it, and `counterparts import` reads one back through the two
  * steps above (PX1).
  */
-export function decryptBundle(blob: Buffer, passphrase: string): Map<string, Buffer> {
+export function decryptBundle(blob: Buffer, phrase: string): Map<string, Buffer> {
   const read = readEnvelope(blob);
   if (!read.ok) throw new Error(read.why === "newer" ? `unknown export format: ${read.format ?? "?"}` : read.why === "costly" ? "key settings too costly to derive here" : "not a readable encrypted export");
-  const opened = openEnvelope(read.envelope, passphrase);
+  const opened = openEnvelope(read.envelope, phrase);
   if (!opened.ok) throw new Error(opened.why === "passphrase" ? "wrong passphrase, or the file was changed" : opened.why === "costly" ? "key settings too costly to derive here" : "damaged encrypted export");
   return opened.bundle;
 }

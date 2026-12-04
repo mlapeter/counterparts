@@ -590,7 +590,7 @@ export async function exportCommand(
       env,
     );
     if (typeof got === "number") return got;
-    passphrase = got;
+    passphrase = String(got);
   }
   // AN EXPORT IS A READ, and a store this build cannot open refuses BEFORE the
   // target directory is created — nothing is touched on either side. The
