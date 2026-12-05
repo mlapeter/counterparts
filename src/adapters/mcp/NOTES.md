@@ -2584,3 +2584,24 @@ where a full page's cuts are chosen. Why and the evidence: `core/self/NOTES.md`,
   night" and the wake apply the dream folder rule to reflections. Left as it was and named in the PR.
 - **Owner's console:** `counterparts note --id` calls `deliberateRecall` with no folder and reads every row, as before.
 - Tests: `test/handoff-read-scope.test.ts`.
+
+## A superseded id's use lands on its head (2026-12-04)
+
+Backlog item (coordinator 12-04), the remainder of INTERFACE-GAPS §9. Root cause: the boundary
+credits the `ids` path from the transcript's literal strings (`reference.ts`, exact addresses
+only), and G50's resolution log was written for the `handle` path alone. An id since superseded
+is an archived row, so `creditReferences` refused it `archived` and the use went to nobody, though
+the read itself worked (`expandHandle` shows an old id as itself, "replaced by"; an emptied one
+forwards through `Store#resolve`).
+
+- `deliberate.ts#creditTargetOf(store, id)`: the id while it stands, else its head. Only where the
+  use lands; what the read SHOWS is unchanged.
+- `expandIds` sets `credits` on a `perId` entry only when that differs from the id typed;
+  `server.ts#noteIdResolutions` writes one `recordHandleResolution({handle: <id typed>, id: <head>})`
+  each, in the same project scope and log as a handle's. `noteHandleResolution` passes its id
+  through `creditTargetOf` too, so an old id as a `handle` credits the head.
+- `perId` on the wire is `{id, reason}` as before.
+- Human-memory check: reading an old version of a belief exercises the belief that replaced it;
+  the old wording is not revived.
+- Tests: `test/lifecycle.test.ts` "the ids door, for a superseded id" (ids, handle, the old refusal
+  without a recorded resolution, a live id records nothing and is credited once).
