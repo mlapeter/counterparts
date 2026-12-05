@@ -768,7 +768,7 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
   answered 500, the person's online memory as it was (`storeTag=none` when it failed before a store was known). The
   stage words, in order: `precheck`, `receive` (the upload), `stage` (checking it in scratch), `hold`, `close`,
   `account` (the account checked again), `pause` and `drop` (the store's backup paused, its old replica dropped),
-  `wal`, `swap` (the files moving). A failure from `pause` on also restarts the old database's backup (audited "after
+  `wal`, `account` again, `swap` (the files moving). A failure from `pause` on also restarts the old database's backup (audited "after
   the sidecar pause"). **`stage=resume`** is different: the store's return to the backup sidecar after the move,
   logged, not answered. With a `store.imported` line beside it the files were moved and the person's memory is in;
   its backup starts again at the next start (restart the service to have it sooner). Many in a row: tell the

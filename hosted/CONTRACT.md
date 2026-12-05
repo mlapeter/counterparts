@@ -890,8 +890,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `/account#setup`, `/account#chatgpt`) and the site's setup and support pages. Text and HTML are built from one
       list of paragraphs. No plan claim for claude.ai; ChatGPT "works on the free plan, on the web" (SU2's run).
     - A tombstone never keeps `onboard_mail` (`markDeleted`, and the open's clean-up, as `last_seen_on`).
-    - Steps are numbered 2 to 5, as on /account (step 1, the account, is done); "the same steps on counterparts.ai"
-      links the site's `#connect` (EM1 deploys after SITE1). The ChatGPT line says to start with @Counterparts.
+    - The welcome carries no steps (WARM1): one link to /account. (Before WARM1 it listed steps 2 to 5 and told
+      ChatGPT users to start with @Counterparts; CG3 retired that.)
     - `/account#setup` and `/account#chatgpt` survive a sign-in: the login page's script puts a short lowercase
       fragment on `next`, `safeNext` keeps it for `/account` only; `/account#chatgpt` opens the folded ChatGPT steps.
 46. **"Stop these emails"** (EM2, 2026-12-02; `src/unsubscribe.ts`). The welcome and the nudge each end with "Don't
