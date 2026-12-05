@@ -392,3 +392,24 @@ describe("back to its own day, and the one-off edited by its own id", () => {
     expect(told(s, "2026-10-27")).toEqual([]);
   });
 });
+
+// ── fix round 3 of #949 ─────────────────────────────────────────────────────
+
+describe("a done time is never reopened", () => {
+  test("done → move → back: Tuesday stays silent", async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-20", "08:40");
+    await remember(s, { text: "Ran the store backup at 08:40; the archive landed fine.", updates: id, status: "done" });
+    const moved = await remember(s, { text: "Actually this week's store backup also moves to Thursday the 22nd.", updates: id, eventDate: "2026-10-22" });
+    const thu = moved["id"] as string;
+    expect(moved["reminder"]).toMatchObject({ occurrenceMoved: false, occurrence: "2026-10-20" });
+    // Untagged: it stands in for no time a move owns.
+    expect(c.store.readProse(thu).meta["occurrenceOf"]).toBeUndefined();
+    const back = await remember(s, { text: "Never mind, this week's store backup stays on Tuesday.", updates: id, eventDate: "2026-10-20" });
+    expect((back["reminder"] as Record<string, unknown>)["reopened"]).toBeUndefined();
+    expect(told(s, "2026-10-20").map(([m]) => m)).not.toContain(back["id"] as string);
+    expect(told(s, "2026-10-20").map(([m]) => m)).not.toContain(id);
+  });
+});

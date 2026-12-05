@@ -885,8 +885,13 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
   while the reply said next: Tuesday. Now a day on the rule that a live one-off stands in for
   reopens that occurrence (`Prospective#reopenOccurrence`, the window armed again on the memory it
   was closed on, which the new holder's lineage reads) and retires the one-off through the chain
-  close. The reply carries `reopened` and `alsoClosed` and says so. A done leaves no one-off, so a
-  done occurrence is not reopened this way.
+  close. The reply carries `reopened` and `alsoClosed` and says so.
+- **A done time is never reopened (fix round 3):** done → move → back reopened a done Tuesday,
+  because the move after the done still tagged its one-off. Now `carryReminder` tags a one-off with
+  `occurrenceOf` only when its occurrence is still open, or a tagged one-off already stands in for
+  it (a second move); a move of a time closed any other way gets an untagged one-off, which nothing
+  later retires or reopens through the reminder (it is its own one-off date). Test: done → move →
+  back, Tuesday stays silent.
 - **The one-off edited by its own id (fix round 2):** its revision minted a successor without the
   tie, so a later "none" or series move left it firing. `carryReminder` now carries
   `occurrenceOf` onto a revision of a one-off that keeps its date (once).

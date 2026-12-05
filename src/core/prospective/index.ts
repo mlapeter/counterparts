@@ -1712,8 +1712,11 @@ export class Prospective {
    * (`closeMovedOccurrence`, `why: moved`) is armed again, on `memoryId`, the
    * memory it was closed on — a reminder carried on since reads it through its
    * lineage. The caller asks only for an occurrence a live one-off stands in
-   * for (`OCCURRENCE_OF_META`), which is what says a move closed it: a done
-   * leaves no one-off, and stays done. True when armed.
+   * for (`OCCURRENCE_OF_META`), and that tag is what says a move closed it:
+   * `carryReminder` tags a one-off only when its occurrence was still open, or
+   * already stood in for by a tagged one-off (a second move). A move made after
+   * a done gets an untagged one-off, so a done time is never reopened here.
+   * This method itself checks only that the window is closed. True when armed.
    */
   reopenOccurrence(memoryId: string, occurrence: string): boolean {
     if (this.observer) return false;

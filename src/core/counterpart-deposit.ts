@@ -1038,8 +1038,13 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   if (sentDay !== null && !onRule && priorRule !== null && intent.recurring === null && sentStatus !== "done") {
     const occ = cp.prospective.movedOccurrence(from, today, sentDay);
     if (occ !== null) {
+      // TAGGED ONLY WHILE IT STANDS IN FOR A TIME A MOVE OWNS (fix round 3 of
+      // #949): the occurrence still open, or one a live one-off already stands
+      // in for (a second move). One closed any other way — a done — gets an
+      // untagged one-off, so nothing later reopens a done time.
+      const tag = !occ.closed || oneOffsOf(cp, from).some((o) => o.occurrence === occ.occurrence);
       return {
-        proposal: { ...p, remind: intent.remind ?? priorMode, recurring: null, occurrenceOf: { reminder: from, occurrence: occ.occurrence } },
+        proposal: { ...p, remind: intent.remind ?? priorMode, recurring: null, ...(tag ? { occurrenceOf: { reminder: from, occurrence: occ.occurrence } } : {}) },
         from: null,
         inherited: intent.remind === null ? ["remind"] : [],
         occurrence: { holder: from, recurring: priorRule, movedTo: sentDay, occurrenceDate: occ.occurrence },
