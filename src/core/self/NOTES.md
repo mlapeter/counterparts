@@ -3541,6 +3541,12 @@ Test: `test/look-back.test.ts`.
   a date ("A long day at the studio…"), and `sameMoment` needs one, so an undated sentence is read as about the
   day the summary tells. Matched against the page as shown (`self.text`), not the whole page, so a rung that
   leaves Lately out never hides a moment from both. Nothing dropped, the wake is byte-for-byte as before.
+- **What to watch after the first live nights.** Day's end writes the page and the summary in one act, so an
+  undated summary sentence read as yesterday's may share three content words with a page line dated yesterday
+  more often than a fixture does: an over-drop would quietly shorten day's end. A sentence goes whole, so a
+  one-sentence summary that tells the page's moment plus something else is dropped with its other clause and
+  the Yesterday section falls back to its chapter list. Worth a read of a few real wakes: is day's end ever
+  missing something the page didn't say?
 - Human-memory check: telling someone the same incident twice in one breath reads as rumination, not
   memory; people tell it once and move on to what else happened. The page keeps the telling (it is the
   settled one); day's end keeps the rest of the day.

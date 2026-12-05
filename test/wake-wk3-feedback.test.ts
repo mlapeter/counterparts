@@ -515,13 +515,16 @@ describe("2c. day's end and the page tell a moment once (2026-12-04)", () => {
     const yest = addDays(today, -1);
     const page = `## Core\n\nI keep the kiln's ledger.\n\n## Lately\n\nOn ${yest.slice(5)} I left the kiln door open overnight, and the whole glaze batch cracked.`;
     c.revisePage(page, { reason: "first", by: "owner" });
-    told(c, yest, "A long day at the studio. The glaze batch cracked after the kiln door stayed open overnight. The clay order arrived in the afternoon.");
+    // Loosely reworded (4 of 10 content words on the page: not `lineOnPage`), naming no day: the same moment
+    // only because it is read as about the day it tells. And a Core sentence word for word, undated.
+    told(c, yest, "A long day at the studio. We lost a whole glaze batch when someone forgot the kiln and the shelves had to be scrubbed twice. I keep the kiln's ledger. The clay order arrived in the afternoon.");
     c.close();
     const wake = hook();
     intact(wake);
     expect(wake).toContain(`On ${yest.slice(5)} I left the kiln door open overnight, and the whole glaze batch cracked.`);
     expect(dayEnd(wake)).toBe("Yesterday, in day's end's words: A long day at the studio. The clay order arrived in the afternoon.");
-    expect(count(wake, "cracked")).toBe(1);
+    expect(count(wake, "glaze batch")).toBe(1);
+    expect(count(wake, "I keep the kiln's ledger.")).toBe(1);
   });
 
   test("a summary the page tells whole is not said (nothing that day to fall back to)", () => {

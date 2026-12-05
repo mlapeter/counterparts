@@ -197,6 +197,17 @@ describe("a work cite from another folder no longer holds the summary back", () 
     scopes({ [HERE]: "on", [BAKERY]: "on" });
     expect(summaryLed(sessionStart(c))).toBe(true);
   });
+
+  test("the page already tells the summary (2026-12-04): said once, by the page; the Yesterday line is the chapter list", async () => {
+    const { c, here } = await citeOnly();
+    scopes({ [HERE]: "on" });
+    c.revisePage(`## Core\n\nI keep the garden's ledger.\n\n## Lately\n\n${TOLD}`, { reason: "first", by: "owner" });
+    const wake = sessionStart(c);
+    expect(summaryLed(wake)).toBe(false);
+    expect(yesterday(wake)).toStartWith("Yesterday: ");
+    expect(yesterday(wake)).toContain(`"Sowing the broad beans" (${here})`);
+    expect(wake.split(TOLD).length - 1).toBe(1);
+  });
 });
 
 describe("a folder the owner excluded still holds it back: the chapter-list form", () => {

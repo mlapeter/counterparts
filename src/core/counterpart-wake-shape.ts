@@ -1990,7 +1990,8 @@ export function summaryLessPage(summary: string, page: string, about: string): s
   const told = [preparePage(page)];
   const sentences = preparePage(summary).sentences.map((x) => x.text);
   if (sentences.length === 0) return summary;
-  const kept = sentences.filter((x) => !toldIn(datesIn(x).size > 0 ? x : `${about}: ${x}`, told));
+  // The day is lent to `sameMoment` alone: word for word (`lineOnPage`) reads the sentence as written.
+  const kept = sentences.filter((x) => !toldIn(x, told) && (datesIn(x).size > 0 || !told.some((p) => sameMoment(`${about}: ${x}`, p))));
   if (kept.length === sentences.length) return summary;
   return kept.length === 0 ? null : kept.join(" ");
 }
