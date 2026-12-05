@@ -3521,7 +3521,7 @@ refused, so ~350 B are held for a story inside the room.
   copy and keep its output private.
 - Human-memory check, said plainly: people don't keep a fixed budget for touchstone stories, and a new one does
   not displace an old lesson. Here it does: the 350 B come out of day's end's sections, which hold lessons,
-  practices and Lately, not an old telling of a story. That is the cost of a page with a room, paid once, and
+  practices and Lately, not an old telling of a story. That is the cost of a page with a room, paid once (again after a week's gap), and
   the first-cut words point it at the page's passing parts and its craft. Whether that trade is worth it is what
   the 2-week read is for.
 

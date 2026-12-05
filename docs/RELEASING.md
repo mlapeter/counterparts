@@ -281,7 +281,7 @@ Each empties its clone (keeping `.git`) and writes the bundle. Check each with
 from the split on; and `--bundle=directory`), and `build.ts --check <clone>` against a
 second build, with the flavor written there: `--flavor core` and `--flavor sidebar` from
 the split on (no flavor means full, which the tripwire refuses then), no flavor before it,
-and `--flavor directory` only when the directory steps call for it (the directory flavor's bundled bytes depend on the Bun version), then commit them
+and `--flavor directory` only when the directory steps call for it (bundled bytes depend on the Bun version: the directory flavor's, and core's too since #952 bundled its dashboard JS, so run `--check` on the same Bun as the build), then commit them
 there. When the sidebar changed, compare `validate`'s hooks, calls and env lines with the
 README's "What it can reach" (`tools/plugin-bundle/bundle-readme.md`, one block per
 flavor; `tools/plugin-bundle/sidebar-readme.md` for the sidebar plugin) and update both. At

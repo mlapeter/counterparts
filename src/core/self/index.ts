@@ -1206,7 +1206,7 @@ export class Self {
    * adds or takes out of Core is theirs, not a story the reserve paid for. Not a
    * session's: each session line would raise the base, hold the whole reserve
    * again, and squeeze day's end night after night (the ratchet), and a night
-   * child calling self_page directly is labelled a session too. So so the base moves by the edit's bytes and its new lines join the
+   * child calling self_page directly is labelled a session too. So the base moves by the edit's bytes and its new lines join the
    * base's — the reserve is neither spent nor refunded by it, and day's end is
    * not squeezed again for stories already in. Runs whether the key is on or
    * off, but only on a base that exists, so a store that never had the reserve
