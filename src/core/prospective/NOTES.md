@@ -859,11 +859,29 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
   revision does not run (no settle, no fade, no core pressure). The written memory is a ONE-OFF on the
   new day, its `remind` the reminder's unless sent, its title carried (a move does not close the
   title, unlike a done). The reminder's anchor, repeat and standing are untouched.
-- **Which occurrence (`Prospective#movedOccurrence`):** of the one a `done` that day would close
-  (`doneOccurrence`, if open and unclosed) and the next one on or after that day, the one nearer the
-  new day; on a tie the earlier. So "this week's is Thursday" said on Monday moves Tuesday's; a
-  monthly moved mid-month moves the next one; last Tuesday's still open in its grace and moved to
-  Friday is last Tuesday's.
+- **Which occurrence (`Prospective#movedOccurrence`, fix round of #949):** the occurrence of the
+  series nearest the new day, on a tie the earlier, walking from the one open that day (or, none
+  open, the next one) so a time already gone by is never moved. "This week's is Thursday" said on
+  Monday moves Tuesday's; "the Nov 3 one moves to Nov 4" said in October moves Nov 3 (the first cut
+  picked only between this one and the next, and closed Oct 20); December's 5th moved to the 8th
+  leaves November's.
+- **A day on the rule is not a move (fix round):** the anchor resent, or the next occurrence's own
+  date, with new words, wrote a one-off (one dated in the past, for the anchor) and left the reminder
+  unrevised. Now any day the series comes round on takes the ordinary carry: the words revise, the
+  date and repeat carry, every occurrence as before.
+- **The one-off stays tied to its repeat (fix round):** the one-off carries `meta.occurrenceOf`
+  (`{reminder, occurrence}`, `OCCURRENCE_OF_META`; no schema bump, read by `Store#occurrenceMoves`,
+  followed through the reminder's `reminderFrom` lineage by `oneOffsOf`). The coordinator's sketch
+  stored `by` on the moved window; the prospective row has no column for it and the event that
+  carries `by` is not durable, so the link lives on the one-off instead. What reads it:
+  - a second move of the same occurrence at the reminder's id spends the earlier one-off (its date
+    cleared, `reminderSpentBy` the new one) and answers "Moved this occurrence again";
+  - a `done` at the reminder's id closes the one-off for the occurrence it closed, or one whose own
+    day is open that day (done on the moved day), and lists it (`alsoClosed`);
+  - a series moved (`recurring` sent), ended (`"none"`), or redated off its rule takes the one-offs
+    still ahead with it, through the chain close the carry already runs.
+- **The dashboard's waiting list** (`mechanism-panel.ts#prospectivePicture`) skips a repeat's
+  occurrence whose window is closed and waits for the next one; the one-off is listed on its own day.
 - **The close (`closeMovedOccurrence`):** that occurrence's window is referenced, `why: moved` (and
   `to`), the same suppressed state a done writes, so the old day is silent in every lane. When the
   occurrence had reached nobody, the move counts as its delivery (`creditOccurrence`, `via: moved`),
@@ -881,18 +899,16 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
 - **A window referenced before it opens** is new for this module (a done only ever closed an open one).
   Checked through the readers that list a repeat's next occurrence: `plainDue`, `horizon` and the
   `coming up` door all skip it, and list the one-off in its place (the monthly test).
-- **Moved again at the reminder's id:** the nearest occurrence is already closed, so nothing more is
-  closed and the answer says so (`occurrenceMoved: false`); a second one-off is still written. The
-  answer to every move names the written memory's id as the address for that one time
-  (`movedEcho`), which is the address to move or close it again.
-- **Named, not fixed:** a `done` sent at the REMINDER's id on the moved day answers "already closed"
-  and leaves the one-off owed (close it at its own id, which the move's answer named). A `done` WITH a
-  new day still re-anchors the series, as before. If the written memory loses its date
-  (`ownPlumbingOf`), nothing is closed (`closeOccurrenceFor` checks the date landed). The
-  dashboard's waiting list was not walked.
+- The answer to every move names the written memory's id as the address for that one time
+  (`movedEcho`), and every branch says how to move the series instead.
+- **Named, not fixed:** a `done` WITH a new day still re-anchors the series, as before. If the written
+  memory loses its date (`ownPlumbingOf`), nothing is closed (`closeOccurrenceFor` checks the date
+  landed).
 - **What it costs:** a model that means "moved to Wednesdays from now on" and sends only the date gets
   a one-time move. The reply names the date moved and how to move every one; nothing is lost (the
   reminder is intact), and a second write moves the series.
 - Tests: `test/reminder-moved-this-once.test.ts` (remember and session_end, weekly and monthly, the
-  series path, a done, `"none"`, a one-off reschedule). `test/none-ended-after-move.test.ts`'s
+  series path, a done, `"none"`, a one-off reschedule; fix round: the anchor and the next date
+  resent, moves weeks ahead weekly and monthly, a double move, the series advice, `"none"` and a done
+  after a move, the dashboard's waiting list). `test/none-ended-after-move.test.ts`'s
   fixture now restates `recurring` for its series move.

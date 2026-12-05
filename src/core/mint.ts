@@ -56,6 +56,7 @@ import { HOST_META_KEY, READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READE
 import type { ReaderSelf } from "./reader-note.js";
 import { isDay, isRecurrence, localDate } from "./time.js";
 import type { AboutMark, AboutSetter, Store } from "./store/index.js";
+import { OCCURRENCE_OF_META } from "./store/index.js";
 import { SECOND_HAND_META_KEY, SETTLES_WHEN_META_KEY, settlesWhenOf, WRITTEN_UP_BY_META_KEY } from "./types.js";
 import type { Band, Salience } from "./types.js";
 
@@ -279,6 +280,8 @@ export function mintProposal(store: Store, proposal: Proposal, opts: MintOptions
   // The memory a revision took its reminder from (`Counterpart#carryReminder`):
   // an id, so what was already said for the same window still counts.
   if (proposal.reminderFrom !== undefined) meta[DATE_FROM_META] = proposal.reminderFrom;
+  // The repeat and the occurrence a one-time move's one-off stands in for (2026-12-04).
+  if (proposal.occurrenceOf !== undefined) meta[OCCURRENCE_OF_META] = { reminder: proposal.occurrenceOf.reminder, occurrence: proposal.occurrenceOf.occurrence };
   if (opts.ownPlumbing !== undefined) meta[OWN_PLUMBING_META_KEY] = opts.ownPlumbing;
   // A READER HOST'S WRITE (CX2): which host, and whether it is the reader's note about itself.
   if (opts.host !== undefined) meta[HOST_META_KEY] = opts.host;

@@ -176,6 +176,12 @@ export interface Proposal {
    */
   reminderFrom?: string;
   /**
+   * A one-time move of a repeat (2026-12-04): the reminder and the occurrence
+   * this one-off stands in for, set by `carryReminder` only; written to
+   * `meta.occurrenceOf` at the minting seam (`OCCURRENCE_OF_META`).
+   */
+  occurrenceOf?: { readonly reminder: string; readonly occurrence: string };
+  /**
    * v12 (2026-10-03): the writer's three fields — when it happened, who said
    * it, what kind of thing it is — set by `Counterpart#deposit` from what the
    * door read (never from intake: they are not draft fields, so an unreadable

@@ -21,6 +21,8 @@ import { Counterpart } from "../src/core/counterpart.js";
 import { RECURRING_META } from "../src/core/prospective/index.js";
 import { fadeOf } from "../src/core/physics/index.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
+import { Dashboard } from "../src/adapters/dashboard/index.js";
+import { mechanismPanel } from "../src/adapters/dashboard/web/views/mechanism-panel.js";
 
 let dir: string;
 const open: { close(): void }[] = [];
@@ -140,16 +142,21 @@ describe("updates + a new day at a repeating reminder moves this occurrence only
     expect(c.prospective.horizon({ at: "2026-11-05" }).items).toEqual([]);
   });
 
-  test("moved twice at the reminder's id: the second says that time was already moved, and names the address for it", async () => {
+  test("moved twice at the reminder's id (Thu, then Fri): the Friday one-off replaces the Thursday one", async () => {
     const s = server();
+    const c = s.counterpart;
     const id = await weekly(s);
     dayOf(s, "2026-10-19");
     const first = await remember(s, { text: "This week's store backup moves to Thursday the 22nd.", updates: id, eventDate: "2026-10-22" });
-    const moved = first["id"] as string;
-    expect(String((first["reminder"] as Record<string, unknown>)["note"])).toContain(`use ${moved}`);
-    const again = await remember(s, { text: "This week's store backup moves to Wednesday the 21st instead.", updates: id, eventDate: "2026-10-21" });
-    expect(again["reminder"]).toMatchObject({ occurrenceMoved: false, occurrence: "2026-10-20", movedTo: "2026-10-21" });
-    expect(String((again["reminder"] as Record<string, unknown>)["note"])).toContain("already closed or moved");
+    const thu = first["id"] as string;
+    expect(String((first["reminder"] as Record<string, unknown>)["note"])).toContain(`use ${thu}`);
+    const again = await remember(s, { text: "This week's store backup moves again, to Friday the 23rd.", updates: id, eventDate: "2026-10-23" });
+    const fri = again["id"] as string;
+    expect(again["reminder"]).toMatchObject({ occurrenceMoved: true, occurrence: "2026-10-20", movedTo: "2026-10-23", alsoClosed: [thu] });
+    expect(String((again["reminder"] as Record<string, unknown>)["note"])).toContain("Moved this occurrence again");
+    expect(c.store.row(thu)?.event_date).toBeNull();
+    expect(told(s, "2026-10-22")).toEqual([]);
+    expect(told(s, "2026-10-23")).toEqual([[fri, "d:2026-10-23"]]);
     expect(told(s, "2026-10-27")).toContainEqual([id, "d:2026-10-27"]);
   });
 
@@ -221,5 +228,129 @@ describe("what stays as it was", () => {
     expect(c.store.row(head)?.event_date).toBe("2026-10-23");
     expect(told(s, "2026-10-20")).toEqual([]);
     expect(told(s, "2026-10-23")).toEqual([[head, "d:2026-10-23"]]);
+  });
+});
+
+// ── fix round of #949 ───────────────────────────────────────────────────────
+
+describe("a day on the rule is an ordinary revision, not a move", () => {
+  test("the anchor resent with new words: the reminder is revised, no one-off, every Tuesday as before", async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const body = await remember(s, { title: "Weekly backup", text: `${BACKUP} Check the archive opens afterwards.`, updates: id, eventDate: "2026-10-06" });
+    const head = body["id"] as string;
+    expect((body["reminder"] as Record<string, unknown>)["occurrenceMoved"]).toBeUndefined();
+    expect(c.store.row(head)?.event_date).toBe("2026-10-06");
+    expect(c.store.readProse(head).meta[RECURRING_META]).toBe("weekly");
+    expect(c.store.readProse(head).body).toContain("Check the archive opens");
+    expect(c.store.row(id)?.event_date).toBeNull();
+    expect(c.store.recurringMemories().map((r) => r.id)).toEqual([head]);
+    expect(told(s, "2026-10-20")).toEqual([[head, "d:2026-10-20"]]);
+    expect(told(s, "2026-10-27")).toEqual([[head, "d:2026-10-27"]]);
+  });
+
+  test("the next occurrence's own date resent: no one-off, nothing dated in the past, still every Tuesday", async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const body = await remember(s, { text: `${BACKUP} Use the external drive.`, updates: id, eventDate: "2026-10-20" });
+    const head = body["id"] as string;
+    expect((body["reminder"] as Record<string, unknown>)["occurrenceMoved"]).toBeUndefined();
+    expect(c.store.readProse(head).meta[RECURRING_META]).toBe("weekly");
+    expect(told(s, "2026-10-20")).toEqual([[head, "d:2026-10-20"]]);
+    expect(told(s, "2026-10-27")).toEqual([[head, "d:2026-10-27"]]);
+  });
+});
+
+describe("the occurrence moved is the one nearest the new day", () => {
+  test("weekly, weeks ahead: 'the Nov 3 one moves to Nov 4' moves Nov 3; Oct 20 and 27 stay", async () => {
+    const s = server();
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const body = await remember(s, { text: "The Nov 3 store backup moves to Wednesday Nov 4.", updates: id, eventDate: "2026-11-04" });
+    const moved = body["id"] as string;
+    expect(body["reminder"]).toMatchObject({ occurrenceMoved: true, occurrence: "2026-11-03", movedTo: "2026-11-04" });
+    expect(told(s, "2026-10-20")).toEqual([[id, "d:2026-10-20"]]);
+    expect(told(s, "2026-10-27")).toEqual([[id, "d:2026-10-27"]]);
+    expect(told(s, "2026-11-03")).toEqual([]);
+    expect(told(s, "2026-11-04")).toEqual([[moved, "d:2026-11-04"]]);
+    expect(told(s, "2026-11-10")).toContainEqual([id, "d:2026-11-10"]);
+  });
+
+  test("monthly, weeks ahead: December's 5th moves to the 8th; November's stays", async () => {
+    const s = server();
+    dayOf(s, "2026-10-13");
+    const id = (await remember(s, { title: "Monthly invoices", text: "On the 5th of every month, send the invoices.", eventDate: "2026-10-05", recurring: "monthly", remind: "plain" }))["id"] as string;
+    dayOf(s, "2026-10-20");
+    const body = await remember(s, { text: "December's invoices go out on the 8th, after the holiday close.", updates: id, eventDate: "2026-12-08" });
+    const moved = body["id"] as string;
+    expect(body["reminder"]).toMatchObject({ occurrenceMoved: true, occurrence: "2026-12-05", movedTo: "2026-12-08" });
+    expect(told(s, "2026-11-05")).toEqual([[id, "d:2026-11-05"]]);
+    expect(told(s, "2026-12-05")).toEqual([]);
+    expect(told(s, "2026-12-08")).toEqual([[moved, "d:2026-12-08"]]);
+    expect(told(s, "2027-01-05")).toEqual([[id, "d:2027-01-05"]]);
+  });
+});
+
+describe("later writes at the reminder's id reach the one-off a move wrote", () => {
+  test("the reply's own series-move advice (date + recurring) takes the stray one-off with it", async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const thu = (await remember(s, { text: "This week's store backup moves to Thursday the 22nd.", updates: id, eventDate: "2026-10-22" }))["id"] as string;
+    const series = await remember(s, { text: "The store backup is on Wednesdays from now on.", updates: id, eventDate: "2026-10-21", recurring: "weekly" });
+    const head = series["id"] as string;
+    expect(c.store.row(thu)?.event_date).toBeNull();
+    expect(told(s, "2026-10-21")).toEqual([[head, "d:2026-10-21"]]);
+    // (The Wednesday one, never told on its day, is owed late on the 22nd; the Thursday one-off is gone.)
+    expect(told(s, "2026-10-22").map(([m]) => m)).not.toContain(thu);
+    expect(told(s, "2026-10-28")).toEqual([[head, "d:2026-10-28"]]);
+  });
+
+  test('eventDate "none" at the reminder ends the repeat and its one-off', async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const thu = (await remember(s, { text: "This week's store backup moves to Thursday the 22nd.", updates: id, eventDate: "2026-10-22" }))["id"] as string;
+    await remember(s, { text: "No more weekly store backups; the hosted copy covers it.", updates: id, eventDate: "none" });
+    expect(c.store.row(thu)?.event_date).toBeNull();
+    expect(told(s, "2026-10-22")).toEqual([]);
+    expect(told(s, "2026-10-27")).toEqual([]);
+  });
+
+  test("done at the reminder's id on the moved day closes the one-off", async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const thu = (await remember(s, { text: "This week's store backup moves to Thursday the 22nd.", updates: id, eventDate: "2026-10-22" }))["id"] as string;
+    dayOf(s, "2026-10-22", "08:00");
+    const done = await remember(s, { text: "Ran the store backup this morning, on the moved day.", updates: id, status: "done" });
+    expect(done["reminder"]).toMatchObject({ occurrenceClosed: true, alsoClosed: [thu] });
+    expect(c.store.row(thu)?.event_date).toBeNull();
+    expect(told(s, "2026-10-22")).toEqual([]);
+    expect(told(s, "2026-10-27")).toEqual([[id, "d:2026-10-27"]]);
+  });
+});
+
+describe("the dashboard's waiting list", () => {
+  test("a repeat whose next occurrence moved away waits for the one after it", async () => {
+    const s = server();
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const moved = (await remember(s, { text: "This week's store backup moves to Thursday the 22nd.", updates: id, eventDate: "2026-10-22" }))["id"] as string;
+    const dash = Dashboard.open({ dir });
+    try {
+      const p = mechanismPanel(dash.source, "prospective").picture as unknown as { waiting: { id: string; date: string }[] };
+      expect(p.waiting.find((w) => w.id === id)?.date).toBe("2026-10-27");
+      expect(p.waiting.find((w) => w.id === moved)?.date).toBe("2026-10-22");
+    } finally {
+      dash.close();
+    }
   });
 });

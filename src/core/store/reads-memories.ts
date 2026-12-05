@@ -8,6 +8,7 @@ import { SETTLES_WHEN_META_KEY } from "../types.js";
 import {
   CLAIMS_ERA_CUTOFF_KEY,
   rowToPhysics,
+  OCCURRENCE_OF_META,
   RECURRING_META,
   CLAIMS_ERA_RECORDED_KEY,
   ERA_WRITTEN_AT_META,
@@ -402,6 +403,29 @@ export function datedMemories(store: Store, from: string, to: string, opts: { ar
     .filter((r) => calendarOverlaps(r.event_date, from, to))
     .sort((a, b) => compareCalendarDates(a.event_date, b.event_date) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((r) => ({ id: r.id, eventDate: r.event_date }));
+}
+
+/**
+ * The LIVE dated one-offs a move wrote for `reminder`'s occurrences
+ * (`OCCURRENCE_OF_META`), by the occurrence each stands in for. A loose text
+ * match on the meta over the dated rows (a few hundred), the parsed meta decides.
+ */
+export function occurrenceMoves(store: Store, reminder: string): { id: string; eventDate: string; occurrence: string }[] {
+  const rows = store["ops"].all<{ id: string; event_date: string; meta: string }>(
+    `SELECT id, event_date, meta FROM memories
+      WHERE event_date IS NOT NULL AND meta LIKE '%"${OCCURRENCE_OF_META}":%' AND ${LIVE_BY_DATE} AND superseded_by IS NULL
+      ORDER BY +id`,
+  );
+  const out: { id: string; eventDate: string; occurrence: string }[] = [];
+  for (const r of rows) {
+    try {
+      const v = (JSON.parse(r.meta) as Record<string, unknown>)[OCCURRENCE_OF_META] as { reminder?: unknown; occurrence?: unknown } | undefined;
+      if (v !== undefined && v !== null && v.reminder === reminder && typeof v.occurrence === "string") out.push({ id: r.id, eventDate: r.event_date, occurrence: v.occurrence });
+    } catch {
+      // Unreadable meta: not one of these.
+    }
+  }
+  return out;
 }
 
 export function recurringMemories(store: Store, opts: { archived?: boolean } = {}): RecurringMemory[] {

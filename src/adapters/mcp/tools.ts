@@ -408,7 +408,7 @@ const TRAITS_PROPERTY = {
 const EVENT_DATE_PROPERTY = {
   type: "string",
   description:
-    "A future date it should come back on: \"2026-10-15\", \"2026-10\", \"2026-10-20..2026-10-31\" or words like \"next Friday\". A past date is occurredOn; \"none\" drops it. If the dated thing moves or is cancelled: `updates` with the old memory's id and the new date here (\"none\" to cancel), not a new memory beside it.",
+    "A future date it should come back on: \"2026-10-15\", \"2026-10\", \"2026-10-20..2026-10-31\" or words like \"next Friday\". A past date is occurredOn; \"none\" drops it. If the dated thing moves or is cancelled: `updates` with the old memory's id and the new date here (\"none\" to cancel), not a new memory beside it. At a repeat a date alone moves this occurrence; add recurring to move the series.",
 } as const;
 
 /**
@@ -418,7 +418,7 @@ const EVENT_DATE_PROPERTY = {
 const RECURRING_PROPERTY = {
   type: "string",
   enum: [...RECURRENCES, NONE_WORD],
-  description: "With a day eventDate; \"none\" ends a repeat; on updates a new day alone moves one time, and recurring with it moves all.",
+  description: "With a day eventDate; \"none\" ends a repeat.",
 } as const;
 
 /**

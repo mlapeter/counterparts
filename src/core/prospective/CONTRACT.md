@@ -96,9 +96,13 @@ clothes. **Hold debts, lose deadlines.**
   `eventDate: null` or `recurring: null` (NOTES §21), which the tools publish as `"none"`
   since GM2 (2026-12-03; `server-args.ts#readNoneWords` reads it as null).
   **One occurrence can be moved** (2026-12-04, lightly held): a write that `updates` a
-  repeating reminder with a new DAY and no `recurring` sent moves one occurrence, not the
-  series — the one a `done` that day would close, or the next one, whichever is nearer
-  the new day (`Prospective#movedOccurrence`). That occurrence is closed as a done one is
+  repeating reminder with a new DAY off its rule and no `recurring` sent moves one
+  occurrence, not the series — the occurrence of the series nearest the new day, never one
+  already gone by (`Prospective#movedOccurrence`). A day ON the rule (the anchor resent, or
+  any day it comes round on) is an ordinary revision. The one-off carries
+  `meta.occurrenceOf` (the reminder and the occurrence), so a later write at the reminder's
+  id reaches it: a second move of that time replaces it, a `done` closes it, and a series
+  moved or ended takes the ones still ahead with it. That occurrence is closed as a done one is
   (`closeMovedOccurrence`, the window referenced with `why: moved`); the written memory is
   a one-off on the new day, under a one-off's brakes; the reminder keeps its anchor, its
   repeat and its standing. **The series still moves** when `recurring` is restated beside

@@ -839,6 +839,8 @@ export interface DepositOccurrence {
    * the written memory holds as a one-off. The reminder keeps its anchor.
    */
   readonly movedTo?: string;
+  /** One-offs an earlier move wrote that this write spent: a second move of the same time, or a done (fix round of #949). */
+  readonly alsoClosed?: readonly string[];
 }
 
 /** `carryReminder`'s answer: the proposal to mint, and what it took from where. */
@@ -857,7 +859,9 @@ export interface ReminderCarryPlan {
    * whose open occurrence the deposit closes. `from` is null then: nothing is
    * carried or moved, and the new memory is undated.
    */
-  readonly occurrence?: { readonly holder: string; readonly recurring: Recurrence; readonly movedTo?: string };
+  readonly occurrence?: { readonly holder: string; readonly recurring: Recurrence; readonly movedTo?: string; readonly occurrenceDate?: string };
+  /** One-offs a move wrote for this repeat, still ahead, that go with a series moved or ended (fix round of #949). */
+  readonly retire?: readonly string[];
 }
 
 export interface SweepEntry {

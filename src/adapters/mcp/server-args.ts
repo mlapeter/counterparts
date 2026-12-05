@@ -266,14 +266,17 @@ function occurrenceEcho(o: NonNullable<DepositResult["occurrence"]>, written: st
   if (o.movedTo !== undefined) return movedEcho(o, o.movedTo, written);
   const back = o.next === null ? "" : ` It comes back ${readableDate(o.next)}.`;
   const how = ' To end the repeat instead: updates its id with eventDate: "none".';
+  // A one-time move of this time, closed with it (fix round of #949).
+  const offs = o.alsoClosed === undefined ? "" : ` The one-time move for it (${o.alsoClosed.join(", ")}) is closed too.`;
   const note =
     o.closed === null
-      ? `No occurrence of it is open today, so nothing was closed; the reminder is unchanged.${back}`
+      ? `No occurrence of it is open today, so nothing was closed; the reminder is unchanged.${offs}${back}`
       : o.already === true
-        ? `This occurrence (${readableDate(o.closed)}) was already closed; the reminder keeps its date and its repeat.${back}`
-        : `Closed this occurrence only (${readableDate(o.closed)}): it will not come up again this time. The reminder keeps its date and its repeat, and nothing about it faded.${back}${how}`;
+        ? `This occurrence (${readableDate(o.closed)}) was already closed; the reminder keeps its date and its repeat.${offs}${back}`
+        : `Closed this occurrence only (${readableDate(o.closed)}): it will not come up again this time. The reminder keeps its date and its repeat, and nothing about it faded.${offs}${back}${how}`;
   return {
-    occurrenceClosed: o.closed !== null && o.already !== true,
+    occurrenceClosed: o.closed !== null && (o.already !== true || o.alsoClosed !== undefined),
+    ...(o.alsoClosed === undefined ? {} : { alsoClosed: [...o.alsoClosed] }),
     ...(o.closed === null ? {} : { occurrence: o.closed }),
     recurring: o.recurring,
     from: o.reminder,
@@ -292,14 +295,19 @@ function movedEcho(o: NonNullable<DepositResult["occurrence"]>, to: string, writ
   const how = ` To move every occurrence instead: updates ${o.reminder} with the new eventDate and recurring: "${o.recurring}".`;
   // The address for this one time from now on is the memory just written, not the reminder's.
   const again = written === null ? "" : ` To change or close this one time again, use ${written}.`;
+  // Moved AGAIN (fix round of #949): the earlier one-off for this time was spent by this one.
+  const movedAgain = o.already === true && o.alsoClosed !== undefined;
   const note =
     o.closed === null
-      ? `Saved for ${readableDate(to)}, once. No occurrence of the repeat was found to move, so the repeat is unchanged.${back}`
-      : o.already === true
-        ? `Saved for ${readableDate(to)}, once. The occurrence it is nearest (${readableDate(o.closed)}) was already closed or moved, so the repeat is unchanged.${back}${again}`
-        : `Moved this occurrence only: ${readableDate(o.closed)} is now ${readableDate(to)}, once. The repeat keeps its days, and nothing about it faded.${back}${again}${how}`;
+      ? `Saved for ${readableDate(to)}, once. No occurrence of the repeat was found to move, so the repeat is unchanged.${back}${how}`
+      : movedAgain
+        ? `Moved this occurrence again: ${readableDate(o.closed)} is now ${readableDate(to)}, once; the earlier move (${(o.alsoClosed ?? []).join(", ")}) no longer comes up.${back}${again}${how}`
+        : o.already === true
+          ? `Saved for ${readableDate(to)}, once. The occurrence it is nearest (${readableDate(o.closed)}) was already closed, so the repeat is unchanged.${back}${again}${how}`
+          : `Moved this occurrence only: ${readableDate(o.closed)} is now ${readableDate(to)}, once. The repeat keeps its days, and nothing about it faded.${back}${again}${how}`;
   return {
-    occurrenceMoved: o.closed !== null && o.already !== true,
+    occurrenceMoved: o.closed !== null && (o.already !== true || movedAgain),
+    ...(o.alsoClosed === undefined ? {} : { alsoClosed: [...o.alsoClosed] }),
     ...(o.closed === null ? {} : { occurrence: o.closed }),
     movedTo: to,
     recurring: o.recurring,
