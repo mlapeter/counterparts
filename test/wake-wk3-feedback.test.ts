@@ -527,6 +527,17 @@ describe("2c. day's end and the page tell a moment once (2026-12-04)", () => {
     expect(count(wake, "I keep the kiln's ledger.")).toBe(1);
   });
 
+  test("a new sentence that only shares words with a standing line stays; undated, 3 shared words with the day's page line is not the same moment (review of #951)", () => {
+    const { c, today } = brain();
+    const yest = addDays(today, -1);
+    // "Ana decided to ship…" is `lineOnPage`'s near share of the Us line, and is new; "The kiln door stayed
+    // open…" shares 3 content words (kiln, door, open) with the dated Lately line: under the assumed day's 4.
+    c.revisePage(`## Us\n\nAna decides what ships, and I say when a glaze isn't ready.\n\n## Lately\n\nOn ${yest.slice(5)} I left the kiln door open overnight, and the whole glaze batch cracked.`, { reason: "first", by: "owner" });
+    told(c, yest, "Ana decided to ship the spring glaze. The kiln door stayed open in the cold.");
+    c.close();
+    expect(dayEnd(hook())).toBe("Yesterday, in day's end's words: Ana decided to ship the spring glaze. The kiln door stayed open in the cold.");
+  });
+
   test("a summary the page tells whole is not said (nothing that day to fall back to)", () => {
     const { c, today } = brain();
     const yest = addDays(today, -1);

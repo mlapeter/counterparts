@@ -68,6 +68,7 @@ import { TOLD_SOURCE, isTold } from "./told.js";
 import { OWN_PLUMBING_META_KEY } from "./remember/own-plumbing.js";
 import { happenedAlready, lastNightAt, sinceLastNight } from "./counterpart-wake-news.js";
 import { SET_DOWN_HANDLE, SET_DOWN_TOLD_KEY, contentWords, lineOnPage, nightSetDowns, preparePage } from "./self/set-down.js";
+import { claimKey } from "./self/page.js";
 import type { PreparedPage } from "./self/set-down.js";
 import type { NewsItem } from "./counterpart-wake-news.js";
 import { NO_TERMS, laneHeld, noteRaised, ownerParked, raiseRecord, raisesAt, sharedWeight, termsOf, touches, waitState, weighMany } from "./owner-waits.js";
@@ -1923,13 +1924,13 @@ export function datesIn(text: string): Set<string> {
  * match by identity (a reflection's `detail.line` is text), so this is the
  * rule. Pure.
  */
-export function sameMoment(sentence: string, page: PreparedPage): boolean {
+export function sameMoment(sentence: string, page: PreparedPage, shared: number = SHAPE.MOMENT_SHARED_WORDS): boolean {
   const days = datesIn(sentence);
   if (days.size === 0) return false;
   const words = [...contentWords(sentence)].filter((w) => !/\d/.test(w));
   for (const p of page.sentences) {
     if (![...datesIn(p.text)].some((d) => days.has(d))) continue;
-    if (words.filter((w) => p.words.has(w)).length >= SHAPE.MOMENT_SHARED_WORDS) return true;
+    if (words.filter((w) => p.words.has(w)).length >= shared) return true;
   }
   return false;
 }
@@ -1979,19 +1980,25 @@ function toldIn(sentence: string, told: readonly PreparedPage[]): boolean {
 /**
  * DAY'S END LESS WHAT THE PAGE TELLS (2026-12-04): the page and day's end's
  * words in one wake told the same moment twice. Each summary sentence the
- * page shown in this wake already tells (`toldIn`, the rule `ownToldOnce`
- * reads) is dropped; the page is never changed. A sentence naming no day is
- * about the day the summary tells (`about`), so a page line dated that day
- * matches it as one moment. Nothing dropped, the summary as it was; nothing
+ * page shown in this wake already tells, word for word or as the same moment
+ * (`sameMoment`), is dropped; the page is never changed. Not `lineOnPage`'s
+ * near share (`ownToldOnce` keeps it): a new day's sentence often shares words
+ * with a standing Core line. A sentence naming no day is about the day the
+ * summary tells (`about`), so a page line dated that day matches it as one
+ * moment, on `MOMENT_SHARED_WORDS_ASSUMED` shared words. Nothing dropped, the summary as it was; nothing
  * left, null (the Yesterday section falls back to its chapter list). Pure.
  */
 export function summaryLessPage(summary: string, page: string, about: string): string | null {
   if (page.trim().length === 0) return summary;
-  const told = [preparePage(page)];
+  const shown = preparePage(page);
   const sentences = preparePage(summary).sentences.map((x) => x.text);
   if (sentences.length === 0) return summary;
-  // The day is lent to `sameMoment` alone: word for word (`lineOnPage`) reads the sentence as written.
-  const kept = sentences.filter((x) => !toldIn(x, told) && (datesIn(x).size > 0 || !told.some((p) => sameMoment(`${about}: ${x}`, p))));
+  // Word for word, or the same moment; not `lineOnPage`'s near share, which
+  // dropped new sentences that only shared words with a standing Core or Us line
+  // (review of #951: "Mike decided to ship 0.4.6." against "Mike decides what
+  // ships"). A sentence naming no day is lent the summary's day, and then needs
+  // `MOMENT_SHARED_WORDS_ASSUMED` words, one more than a dated one.
+  const kept = sentences.filter((x) => !(shown.keys.has(claimKey(x)) || (datesIn(x).size > 0 ? sameMoment(x, shown) : sameMoment(`${about}: ${x}`, shown, SHAPE.MOMENT_SHARED_WORDS_ASSUMED))));
   if (kept.length === sentences.length) return summary;
   return kept.length === 0 ? null : kept.join(" ");
 }

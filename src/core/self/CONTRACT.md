@@ -842,10 +842,11 @@ reflection's) is its first clause with "…", or nothing. A paraphrase of a page
 counts as told when both name the same day and share `MOMENT_SHARED_WORDS` content words; then the
 closing line carries an unshown open thread forward instead. A read; nothing is recorded, and PG1's
 told-once latch for set-downs is untouched. **[A]** Day's end's words follow the same rule
-against the page (2026-12-04, `counterpart-wake-shape.ts#summaryLessPage`, shared matching
-`toldIn`): a summary sentence the page shown in this wake already tells is dropped from
-"Yesterday, in day's end's words"; an undated summary sentence is read as about the day it
-tells. The page is never changed; with no sentence left the Yesterday section falls back to
+against the page (2026-12-04, `counterpart-wake-shape.ts#summaryLessPage`,
+word for word or as the same moment, never `lineOnPage`'s near share): a summary sentence the
+page shown in this wake already tells is dropped from "Yesterday, in day's end's words"; an
+undated summary sentence is read as about the day it tells, on `MOMENT_SHARED_WORDS_ASSUMED`
+shared words. The page is never changed; with no sentence left the Yesterday section falls back to
 its chapter list. The unshaped wake's Yesterday line filters against the whole page the same
 way. **[A]** Overdue items not listed are their own
 clause at Coming up's door, "N (more) overdue (oldest MM-DD)", never folded into "more here";
