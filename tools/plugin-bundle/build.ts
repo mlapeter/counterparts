@@ -96,7 +96,7 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { tmpdir } from "node:os";
 import { dirname, join, normalize, posix, relative, resolve, sep } from "node:path";
 import ts from "typescript";
-import { type BundleResult, bundleSync } from "./bundle-js.js";
+import { type BundleRequest, type BundleResult, bundleSync } from "./bundle-js.js";
 
 export const REPO = resolve(import.meta.dir, "../..");
 const HERE = import.meta.dir;
@@ -234,10 +234,23 @@ export const DIRECTORY_DROPPED: readonly string[] = [
 ];
 
 /** The flavors whose dashboard loads one joined stylesheet (`joinSheets`). The
- *  directory flavor alone for now: it is the one at its file limit, and nobody
- *  installs it yet. Core has room, and is pinned as the full flavor less the
- *  sidebar (test/plugin-split.test.ts), so adding it means loosening that. */
-export const JOINED_SHEET_FLAVORS: readonly Flavor[] = ["directory"];
+ *  directory flavor first (2026-10-30), core from 2026-12-04, when it reached
+ *  508 of the 512: core is the full flavor less the sidebar, and but for the
+ *  dashboard's page, which it carries joined and bundled
+ *  (test/plugin-split.test.ts). */
+export const JOINED_SHEET_FLAVORS: readonly Flavor[] = ["directory", "core"];
+
+/** The flavors whose dashboard page's JavaScript is bundled for the browser
+ *  (bundle-js.ts, `target: "browser"`; its header, "THE DASHBOARD'S PAGE"):
+ *  core alone (2026-12-04: ~100 modules became a handful of files). Not the
+ *  directory flavor: it drops the brain picture, whose module the page imports
+ *  on demand. A module the server imports too (`shared/dates.js`) is also
+ *  carried as it is; three.js stays a file of its own, which the server looks
+ *  for on disk (`BRAIN_LIBRARY`). The sources, the npm install and every other
+ *  flavor keep the separate modules. */
+export const WEB_BUNDLE_FLAVORS: readonly Flavor[] = ["core"];
+/** Where the page's shared chunks land: under `/shared/`, served by `web/static.ts`. */
+export const WEB_CHUNK_DIR = "src/adapters/dashboard/web/shared/chunks";
 /** The dashboard's page, and the one sheet those flavors serve: under `/shared/`,
  *  one of the places `web/static.ts` hands a stylesheet out from. */
 export const DASHBOARD_WEB = "src/adapters/dashboard/web";
@@ -275,6 +288,8 @@ export interface Plan {
   /** The directory flavor's JavaScript: the bundle's entries (the given ones
    *  and those it promoted) and the sources it holds (bundle-js.ts). */
   readonly bundled?: { readonly entries: readonly string[]; readonly inputs: readonly string[] };
+  /** The dashboard page's JavaScript, bundled for the browser (`WEB_BUNDLE_FLAVORS`): the same. */
+  readonly webBundled?: { readonly entries: readonly string[]; readonly inputs: readonly string[] };
 }
 
 // ── the roots Claude Code reads ────────────────────────────────────────────
@@ -429,7 +444,11 @@ function pluginRootPaths(text: string): string[] {
 /** The bundle's file set, traced from what Claude Code reads. For the
  *  directory flavor, a root naming `src/…/x.js` is traced from `src/…/x.ts`,
  *  and the roots themselves are generated (not in the set). */
-export function traceFiles(repo: string = REPO, flavor: Flavor = "full", roots?: Roots): { files: string[]; problems: string[]; scripts: string[] } {
+export function traceFiles(
+  repo: string = REPO,
+  flavor: Flavor = "full",
+  roots?: Roots,
+): { files: string[]; problems: string[]; scripts: string[]; pageOnly: string[] } {
   const files = new Set<string>();
   const scripts = new Set<string>();
   const problems: string[] = [];
@@ -509,14 +528,21 @@ export function traceFiles(repo: string = REPO, flavor: Flavor = "full", roots?:
 
   // The dashboard's page: served from a directory the server names by
   // `packagePath`, so the browser's references are followed from app.html.
+  // `pageOnly`: what the page alone reaches, no server module.
   const web = "src/adapters/dashboard/web";
+  const serverSide = new Set(files);
   if (files.has(`${web}/server.ts`)) {
     for (const w of traceWeb(repo, web, problems)) add(w, "the dashboard's page");
   }
 
   const kept = (f: string): boolean => flavor !== "directory" || !DIRECTORY_DROPPED.includes(f);
   const out = [...files].filter(kept);
-  return { files: out.sort(), problems, scripts: [...scripts].filter((s) => kept(s) && files.has(s)).sort() };
+  return {
+    files: out.sort(),
+    problems,
+    scripts: [...scripts].filter((s) => kept(s) && files.has(s)).sort(),
+    pageOnly: out.filter((f) => !serverSide.has(f)).sort(),
+  };
 }
 
 function followModule(
@@ -622,13 +648,50 @@ const bundles = new Map<string, BundleResult>();
  *  once per repository and entry set in this process. The output depends on
  *  the Bun version, which `--check` names. */
 export function bundleDirectoryJs(repo: string, entries: readonly string[]): BundleResult {
-  const key = JSON.stringify([repo, [...entries].sort()]);
+  return bundleOnce({ repo, entries: [...entries].sort() });
+}
+
+/** The dashboard page's JavaScript for the browser (`WEB_BUNDLE_FLAVORS`), the same way. */
+export function bundleWebJs(repo: string, entries: readonly string[], external: readonly string[]): BundleResult {
+  return bundleOnce({ repo, entries: [...entries].sort(), target: "browser", chunkDir: WEB_CHUNK_DIR, external: [...external].sort() });
+}
+
+function bundleOnce(req: BundleRequest): BundleResult {
+  const key = JSON.stringify(req);
   let b = bundles.get(key);
   if (b === undefined) {
-    b = bundleSync({ repo, entries: [...entries].sort() });
+    b = bundleSync(req);
     bundles.set(key, b);
   }
   return b;
+}
+
+/**
+ * What would make the bundled page not the page the sources are: a module the
+ * bundler reached that the page's trace did not, a page module it left out
+ * (nothing would serve it), an output where a file is carried as it is, or an
+ * output the dashboard would not hand out (`web/static.ts`). Pure.
+ */
+export function webBundleProblems(
+  traced: readonly string[],
+  pageJs: readonly string[],
+  external: readonly string[],
+  bundle: Pick<BundleResult, "inputs" | "outputs">,
+  copied: readonly string[],
+): string[] {
+  const problems: string[] = [];
+  const reached = new Set(traced);
+  const inputs = new Set(bundle.inputs);
+  for (const i of bundle.inputs) if (!reached.has(i)) problems.push(`the page's bundle holds ${i}, which the trace did not reach`);
+  for (const f of pageJs) if (!inputs.has(f) && !external.includes(f)) problems.push(`${f} is the page's, and the page's bundle left it out`);
+  for (const f of Object.keys(bundle.outputs)) {
+    if (copied.includes(f)) problems.push(`${f} is both the page's bundled output and a file carried as it is`);
+    // web/static.ts's rule (not imported: test/plugin-split.test.ts runs this file in a tree with no src/).
+    if (!/^src\/adapters\/dashboard\/web\/(app\.js|(shared|shell|pages|mechanisms)\/([A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.js)$/.test(f)) {
+      problems.push(`${f} is the page's bundled output, which the dashboard does not serve`);
+    }
+  }
+  return problems;
 }
 
 /**
@@ -951,6 +1014,24 @@ export function planBundle(repo: string = REPO, flavor: Flavor = "full"): Plan {
     generated[inWeb(JOINED_SHEET_URL)] = one.css;
   }
 
+  let webInfo: Plan["webBundled"];
+  const appJs = `${DASHBOARD_WEB}/app.js`;
+  if (WEB_BUNDLE_FLAVORS.includes(flavor) && copied.includes(appJs)) {
+    // The browser's modules: the page's own .js, less the vendored libraries
+    // (kept as files); a module the server imports too is not the page's
+    // alone, and is carried as it is besides.
+    const pageJs = traced.pageOnly.filter((f) => f.startsWith(`${DASHBOARD_WEB}/`) && f.endsWith(".js"));
+    const external = pageJs.filter((f) => f.includes("/vendor/"));
+    if (existsSync(join(repo, WEB_CHUNK_DIR))) problems.push(`${WEB_CHUNK_DIR} exists, and the page's chunks would take its place`);
+    const web = bundleWebJs(repo, [appJs], external);
+    problems.push(...web.problems);
+    const taken = new Set(web.inputs.filter((f) => pageJs.includes(f)));
+    copied = copied.filter((f) => !taken.has(f));
+    problems.push(...webBundleProblems(traced.files, pageJs, external, web, copied));
+    for (const [f, js] of Object.entries(web.outputs)) generated[f] = js;
+    webInfo = { entries: web.entries, inputs: web.inputs };
+  }
+
   if (flavor === "directory") {
     generated["hooks/hooks.json"] = roots.hooks;
     Object.assign(generated, roots.commands);
@@ -995,8 +1076,18 @@ export function planBundle(repo: string = REPO, flavor: Flavor = "full"): Plan {
     }
   }
 
-  const plan: Plan = { flavor, copied, placed, generated, executable: executable.sort(), warnings, version };
-  return finishPlan(repo, bundledInfo === undefined ? plan : { ...plan, bundled: bundledInfo }, problems);
+  const plan: Plan = {
+    flavor,
+    copied,
+    placed,
+    generated,
+    executable: executable.sort(),
+    warnings,
+    version,
+    ...(bundledInfo === undefined ? {} : { bundled: bundledInfo }),
+    ...(webInfo === undefined ? {} : { webBundled: webInfo }),
+  };
+  return finishPlan(repo, plan, problems);
 }
 
 /** The checks every flavor's plan passes (header: what it refuses), then the plan. */
