@@ -514,6 +514,8 @@ fi
 # ── 4. the server, launched by Claude Code from the plugin root ────────────
 
 step "claude mcp list starts the plugin's server from the plugin root, and it connects"
+# Newer Claude Code says "Not checked (folder not trusted)": mark the temp PROJECT trusted in the temp HOME .claude.json (as tools/door/npm-door.mjs does).
+"$BUN_BIN" -e 'const fs=require("fs");const f=process.argv[1];let c={};try{c=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};c.projects??={};for(const k of new Set([process.argv[2],fs.realpathSync(process.argv[2])]))c.projects[k]={...(c.projects[k]??{}),hasTrustDialogAccepted:true};fs.writeFileSync(f,JSON.stringify(c,null,2))' "$HOME/.claude.json" "$PROJECT"
 MCPL=$( cd "$PROJECT" && claude mcp list 2>&1 )
 printf '%s\n' "$MCPL" > "$WORK/mcp-list.txt"
 if grep -q "plugin:counterparts:counterparts" <<<"$MCPL" && grep -E "plugin:counterparts:counterparts" <<<"$MCPL" | grep -qi "connected"; then

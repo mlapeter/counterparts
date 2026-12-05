@@ -96,8 +96,12 @@ JOB=$(grep -F "$(printf '\t')release (pack" <<<"$JOBS" | cut -f1)
 LOGGED=$(gh api --allow-escape-sequences "repos/$REPO/actions/jobs/$JOB/logs" | grep -oE 'TARBALL_SHA256=[0-9a-f]{64}' | head -1 | cut -d= -f2 || true)
 [ "$LOGGED" = "$HASH" ] || stop "the file hashes to $HASH, the job's log says ${LOGGED:-nothing}: $URL"
 
-PACKED=$(tar -xzOf "$TARBALL" package/package.json | grep -m1 '"version"' | cut -d'"' -f4)
-WANTED=$(gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/package.json?ref=$SHA" | grep -m1 '"version"' | cut -d'"' -f4)
+# Capture each producer's whole output before grep -m1: grep exiting early would SIGPIPE
+# the producer, and under pipefail that stops the script.
+PACKED_JSON=$(tar -xzOf "$TARBALL" package/package.json)
+PACKED=$(grep -m1 '"version"' <<<"$PACKED_JSON" | cut -d'"' -f4)
+WANTED_JSON=$(gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/package.json?ref=$SHA")
+WANTED=$(grep -m1 '"version"' <<<"$WANTED_JSON" | cut -d'"' -f4)
 [ "$PACKED" = "$WANTED" ] || stop "the tarball is version $PACKED, the commit says $WANTED"
 [ "$TARBALL" = "counterparts-$WANTED.tgz" ] || stop "the tarball is called $TARBALL, and the commit's version is $WANTED"
 
