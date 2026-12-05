@@ -296,6 +296,8 @@ start wake
 MODS=$(modules_loaded "$LOGS/wake.log")
 [ -z "$MODS" ] && ok "2. no hooks module loads (no sidebar)" || no "2. hooks modules loaded: $MODS"
 if woke wake; then ok "2. it works: SessionStart woke the session"; else no "2. no first-run wake" "$(grep -i 'SessionStart' "$LOGS/wake.log" | tail -5)"; fi
+# Newer Claude Code says "Not checked (folder not trusted)": mark the temp PROJECT trusted in the temp HOME .claude.json (as tools/door/npm-door.mjs does).
+"$BUN_BIN" -e 'const fs=require("fs");const f=process.argv[1];let c={};try{c=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};c.projects??={};for(const k of new Set([process.argv[2],fs.realpathSync(process.argv[2])]))c.projects[k]={...(c.projects[k]??{}),hasTrustDialogAccepted:true};fs.writeFileSync(f,JSON.stringify(c,null,2))' "$HOME/.claude.json" "$PROJECT"
 MCPL=$( cd "$PROJECT" && claude mcp list 2>&1 )
 printf '%s\n' "$MCPL" >"$LOGS/mcp-list.txt"
 if grep -E "plugin:counterparts:counterparts" <<<"$MCPL" | grep -qi connected; then ok "2. the memory server connects"; else no "2. the memory server did not connect" "$MCPL"; fi
