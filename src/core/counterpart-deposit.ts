@@ -938,6 +938,9 @@ export function closeThread(cp: Counterpart, p: Proposal, successor: string): { 
  * a reminder that faded or was put away is not revived onto a live row by a
  * revision that did not ask for it.
  */
+// Two exceptions to "carried field by field", both per occurrence of a REPEAT:
+// a `done` with no date closes the one open (2026-10-20), and a new day with no
+// `recurring` moves one occurrence (2026-12-04). Both are below.
 export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemoryStatus | null = null, writerDay: string | null = null): ReminderCarryPlan {
   const intent = p.dateIntent;
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
@@ -1065,6 +1068,14 @@ export function closeOccurrenceFor(cp: Counterpart, occ: { holder: string; recur
     // A MOVE (2026-12-04) closes the occurrence it is about — the open one or
     // the next, whichever is nearer the new day — rather than the one open now.
     const moving = occ.movedTo;
+    // The new day must have landed on the written memory (`ownPlumbingOf` can
+    // drop a date): otherwise closing the old day would lose this time on both.
+    if (moving !== undefined && cp.store.row(by)?.event_date !== moving) {
+      const anchor = cp.store.row(occ.holder)?.event_date ?? null;
+      next = anchor === null ? null : (occurrenceOnOrAfter(anchor, occ.recurring, at)?.date ?? null);
+      cp["emit"]("counterpart.reminder.occurrence", occ.holder, { by, closed: null, already: false, next, movedTo: moving, landed: false });
+      return { reminder: occ.holder, recurring: occ.recurring, closed: null, next, movedTo: moving };
+    }
     const open = moving === undefined ? cp.prospective.doneOccurrence(occ.holder, at) : cp.prospective.movedOccurrence(occ.holder, at, moving);
     const undelivered = open !== null && !open.closed && cp.prospective.occurrenceUndelivered(occ.holder, open.windowKey);
     const out = moving === undefined ? cp.prospective.closeOccurrence(occ.holder, at, { by, day }) : cp.prospective.closeMovedOccurrence(occ.holder, at, moving, { by, day });

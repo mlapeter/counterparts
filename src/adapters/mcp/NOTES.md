@@ -2594,8 +2594,14 @@ is an archived row, so `creditReferences` refused it `archived` and the use went
 the read itself worked (`expandHandle` shows an old id as itself, "replaced by"; an emptied one
 forwards through `Store#resolve`).
 
-- `deliberate.ts#creditTargetOf(store, id)`: the id while it stands, else its head. Only where the
-  use lands; what the read SHOWS is unchanged.
+- `deliberate.ts#creditTargetOf(store, id)`: the id while the boundary can credit it; once superseded
+  or archived by a `corrected` settle (which leaves no forwarding address, only the settle pair), the
+  live head `recall/standing.ts#headOf` walks to, else `Store#resolve`. A `changed` settle leaves
+  the old memory live, and it keeps its own credit as before. Only where the use lands; what the read
+  SHOWS is unchanged.
+- Only for a typed string that NAMES A ROW. A title passed in `ids` still credits nothing, as before:
+  its resolution would need the handle path's shadows when a later asking is refused, and this path
+  writes none. Chapter addresses (`epi_…#N`) and nights name no row either.
 - `expandIds` sets `credits` on a `perId` entry only when that differs from the id typed;
   `server.ts#noteIdResolutions` writes one `recordHandleResolution({handle: <id typed>, id: <head>})`
   each, in the same project scope and log as a handle's. `noteHandleResolution` passes its id
@@ -2603,5 +2609,7 @@ forwards through `Store#resolve`).
 - `perId` on the wire is `{id, reason}` as before.
 - Human-memory check: reading an old version of a belief exercises the belief that replaced it;
   the old wording is not revived.
-- Tests: `test/lifecycle.test.ts` "the ids door, for a superseded id" (ids, handle, the old refusal
-  without a recorded resolution, a live id records nothing and is credited once).
+- Tests: `test/lifecycle.test.ts` "the ids door, for a superseded id" (a superseded id through
+  `ids` and as `handle`; a `corrected` settle made through MCP `remember`; the old refusal without a
+  recorded resolution; a title in `ids` records nothing; a live id records nothing and is credited
+  once).

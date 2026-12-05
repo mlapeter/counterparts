@@ -391,7 +391,9 @@ written for both precisions so the two cannot drift if that changes.
   words ("every May 14", "every Monday", "every month on the 31st", "every day"), from the
   anchor so a February occurrence of the 31st still reads as the 31st. Words live there,
   not here: this module still exports nothing that produces text.
-- **Carried field by field on `updates`** (`Counterpart#carryReminder`): sent wins,
+- **Carried field by field on `updates`** (`Counterpart#carryReminder`; two per-occurrence
+  exceptions since: a `done` with no date, §21, and a new day with no `recurring`, "Moved this
+  once" below): sent wins,
   `null` stops the repeat (the date stays, once), left out comes from the memory being
   revised. The old row keeps its `meta.recurring` when its date is cleared — inert with no
   date, and kept in its version either way.
@@ -876,6 +878,18 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
 - **Human-memory check:** people hold "every Tuesday" and "this week it's Thursday" as two things:
   the habit stays, the exception is remembered once and does not rewrite the habit. Only an explicit
   "from now on" moves the habit.
+- **A window referenced before it opens** is new for this module (a done only ever closed an open one).
+  Checked through the readers that list a repeat's next occurrence: `plainDue`, `horizon` and the
+  `coming up` door all skip it, and list the one-off in its place (the monthly test).
+- **Moved again at the reminder's id:** the nearest occurrence is already closed, so nothing more is
+  closed and the answer says so (`occurrenceMoved: false`); a second one-off is still written. The
+  answer to every move names the written memory's id as the address for that one time
+  (`movedEcho`), which is the address to move or close it again.
+- **Named, not fixed:** a `done` sent at the REMINDER's id on the moved day answers "already closed"
+  and leaves the one-off owed (close it at its own id, which the move's answer named). A `done` WITH a
+  new day still re-anchors the series, as before. If the written memory loses its date
+  (`ownPlumbingOf`), nothing is closed (`closeOccurrenceFor` checks the date landed). The
+  dashboard's waiting list was not walked.
 - **What it costs:** a model that means "moved to Wednesdays from now on" and sends only the date gets
   a one-time move. The reply names the date moved and how to move every one; nothing is lost (the
   reminder is intact), and a second write moves the series.

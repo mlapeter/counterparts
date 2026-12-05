@@ -262,8 +262,8 @@ export function titleEcho(deposit: DepositResult, askedNote: string): Record<str
  * occurrence a `done` at a repeating reminder closed, that the reminder kept
  * its date and repeat, when it comes back, and how to end the repeat instead.
  */
-function occurrenceEcho(o: NonNullable<DepositResult["occurrence"]>): Record<string, unknown> {
-  if (o.movedTo !== undefined) return movedEcho(o, o.movedTo);
+function occurrenceEcho(o: NonNullable<DepositResult["occurrence"]>, written: string | null): Record<string, unknown> {
+  if (o.movedTo !== undefined) return movedEcho(o, o.movedTo, written);
   const back = o.next === null ? "" : ` It comes back ${readableDate(o.next)}.`;
   const how = ' To end the repeat instead: updates its id with eventDate: "none".';
   const note =
@@ -287,15 +287,19 @@ function occurrenceEcho(o: NonNullable<DepositResult["occurrence"]>): Record<str
  * to when, that the repeat stays on its days, when the next one is, and how to
  * move the whole series instead.
  */
-function movedEcho(o: NonNullable<DepositResult["occurrence"]>, to: string): Record<string, unknown> {
+function movedEcho(o: NonNullable<DepositResult["occurrence"]>, to: string, written: string | null): Record<string, unknown> {
   const back = o.next === null ? "" : ` The next one stays on ${readableDate(o.next)}.`;
-  const how = ` To move every occurrence instead: updates its id with the new eventDate and recurring: "${o.recurring}".`;
+  const how = ` To move every occurrence instead: updates ${o.reminder} with the new eventDate and recurring: "${o.recurring}".`;
+  // The address for this one time from now on is the memory just written, not the reminder's.
+  const again = written === null ? "" : ` To change or close this one time again, use ${written}.`;
   const note =
     o.closed === null
       ? `Saved for ${readableDate(to)}, once. No occurrence of the repeat was found to move, so the repeat is unchanged.${back}`
-      : `Moved this occurrence only: ${readableDate(o.closed)} is now ${readableDate(to)}, once. The repeat keeps its days, and nothing about it faded.${back}${how}`;
+      : o.already === true
+        ? `Saved for ${readableDate(to)}, once. The occurrence it is nearest (${readableDate(o.closed)}) was already closed or moved, so the repeat is unchanged.${back}${again}`
+        : `Moved this occurrence only: ${readableDate(o.closed)} is now ${readableDate(to)}, once. The repeat keeps its days, and nothing about it faded.${back}${again}${how}`;
   return {
-    occurrenceMoved: o.closed !== null,
+    occurrenceMoved: o.closed !== null && o.already !== true,
     ...(o.closed === null ? {} : { occurrence: o.closed }),
     movedTo: to,
     recurring: o.recurring,
@@ -310,7 +314,7 @@ export function reminderEcho(deposit: DepositResult, dated: ReminderRead, today:
   // Its date was not kept (TC1): `ownPlumbingEcho` says why, beside it.
   if (deposit.ownPlumbing?.dropped.includes("eventDate") === true) return {};
   const occurrence = deposit.occurrence;
-  if (occurrence !== undefined) return { reminder: occurrenceEcho(occurrence) };
+  if (occurrence !== undefined) return { reminder: occurrenceEcho(occurrence, deposit.memoryId ?? null) };
   const carried = deposit.reminder;
   if (carried !== undefined) {
     const unmoved = carried.moved ? {} : { unmoved: true };

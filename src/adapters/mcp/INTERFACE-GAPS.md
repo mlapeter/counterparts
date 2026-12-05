@@ -301,9 +301,11 @@ EXPANDING a memory in full is using it, credited at the session boundary once pe
 nothing: the read showed the old row as itself (or, for an emptied row, forwarded to its
 successor), but `reference.ts` saw only the id typed and the boundary refused the archived
 row. `expandIds` now carries, per id, the memory its use belongs to (`PerIdOutcome.credits`,
-`creditTargetOf`: the id itself while it stands, else `Store#resolve`'s head), and
+`creditTargetOf`: the id itself while the boundary can credit it; superseded, or archived by
+a `corrected` settle, the live head `recall/standing.ts#headOf` reaches), and
 `McpServer#noteIdResolutions` records each one that differs from the id typed, keyed by
-that id, exactly as a handle's resolution is. The boundary translates it with no change.
+that id, exactly as a handle's resolution is (only for a string that names a row: a title in
+`ids` still credits nothing, having no shadows here). The boundary translates it with no change.
 The same rule now holds for an old id passed as a `handle`. `credits` stays off the wire.
 `resolvedHandles` on the boundary row counts these translations too.
 

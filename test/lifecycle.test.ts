@@ -901,6 +901,43 @@ describe("the ids door, for a superseded id", () => {
     expect(c.store.physicsOf(head).uses).toBe(0);
   });
 
+  test("settled over CORRECTED through remember: the old id's use lands on the correction", async () => {
+    const a = adapter();
+    recordSession(dir, { sessionId: "s1", scope: "proj", phase: "start" });
+    const c = a.counterpart;
+    seed(c);
+    const old = await mint(a);
+    c.store.advanceClock("2026-01-02");
+    const wrote = (
+      await tool(a).call("remember", {
+        title: "storage split",
+        text: `${BODY} Correction: the cache is rebuilt on open, not kept between runs.`,
+        updates: old,
+        how: "corrected",
+      })
+    ).structuredContent;
+    expect(wrote["stored"]).toBe(true);
+    const head = wrote["id"] as string;
+    // A corrected settle archives the old row; it keeps no forwarding address.
+    expect(c.store.row(old)?.archived).toBe(1);
+    c.store.advanceClock("2026-01-03");
+    expect(((await tool(a).call("recall", { ids: [old] })).structuredContent)["reason"]).toBe("expanded");
+    a.stop(input({ sessionId: "s1", at: "2026-01-03", turns: REPLY, expansions: [{ atTurn: 3, ids: [old] }] }));
+    expect(creditRows(c).at(-1)?.ids).toEqual([head]);
+    expect(c.store.physicsOf(head).uses).toBe(1);
+  });
+
+  test("a TITLE passed in ids records nothing (the handle path's shadows are not written here)", async () => {
+    const a = adapter();
+    recordSession(dir, { sessionId: "s1", scope: "proj", phase: "start" });
+    const c = a.counterpart;
+    seed(c);
+    await mint(a);
+    c.store.advanceClock("2026-01-02");
+    expect(((await tool(a).call("recall", { ids: ["storage split"] })).structuredContent)["reason"]).toBe("expanded");
+    expect(readHandleResolutions(dir).map.get(saltedKey("storage split"))).toBeUndefined();
+  });
+
   test("regression: a live id records nothing and is credited once, as itself", async () => {
     const a = adapter();
     recordSession(dir, { sessionId: "s1", scope: "proj", phase: "start" });

@@ -126,6 +126,31 @@ describe("updates + a new day at a repeating reminder moves this occurrence only
     expect(told(s, "2026-11-05")).toEqual([]);
     expect(told(s, "2026-11-09")).toEqual([[moved, "d:2026-11-09"]]);
     expect(told(s, "2026-12-05")).toEqual([[id, "d:2026-12-05"]]);
+
+    // Through the `coming up` door too: the old 5th is not listed, the 9th is, then December's 5th.
+    const comingUp = async (date: string): Promise<{ id: string; due: string }[]> => {
+      dayOf(s, date);
+      const out = (await s.call("recall", { handle: "coming up" })).structuredContent;
+      return ["today", "overdue", "later"].flatMap((k) => (out[k] as { id: string; due: string }[]).map((r) => ({ id: r.id, due: r.due })));
+    };
+    expect(await comingUp("2026-11-03")).toEqual([]);
+    expect(await comingUp("2026-11-05")).toEqual([]);
+    expect(await comingUp("2026-11-07")).toEqual([{ id: moved, due: "2026-11-09" }]);
+    expect(await comingUp("2026-12-03")).toEqual([{ id, due: "2026-12-05" }]);
+    expect(c.prospective.horizon({ at: "2026-11-05" }).items).toEqual([]);
+  });
+
+  test("moved twice at the reminder's id: the second says that time was already moved, and names the address for it", async () => {
+    const s = server();
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const first = await remember(s, { text: "This week's store backup moves to Thursday the 22nd.", updates: id, eventDate: "2026-10-22" });
+    const moved = first["id"] as string;
+    expect(String((first["reminder"] as Record<string, unknown>)["note"])).toContain(`use ${moved}`);
+    const again = await remember(s, { text: "This week's store backup moves to Wednesday the 21st instead.", updates: id, eventDate: "2026-10-21" });
+    expect(again["reminder"]).toMatchObject({ occurrenceMoved: false, occurrence: "2026-10-20", movedTo: "2026-10-21" });
+    expect(String((again["reminder"] as Record<string, unknown>)["note"])).toContain("already closed or moved");
+    expect(told(s, "2026-10-27")).toContainEqual([id, "d:2026-10-27"]);
   });
 
   test("session_end: the same move, entry by entry", async () => {

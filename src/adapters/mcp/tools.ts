@@ -418,7 +418,7 @@ const EVENT_DATE_PROPERTY = {
 const RECURRING_PROPERTY = {
   type: "string",
   enum: [...RECURRENCES, NONE_WORD],
-  description: "With a day eventDate; \"none\" ends a repeat. On updates, a new day alone moves one time; add recurring to move all.",
+  description: "With a day eventDate; \"none\" ends a repeat; on updates a new day alone moves one time, and recurring with it moves all.",
 } as const;
 
 /**
@@ -505,7 +505,7 @@ const REMINDER_PRIVILEGES: readonly Privilege[] = [
   },
   {
     claim:
-      "A revision OWNS the reminder: revising a dated memory by its id carries its date and remind over unless you send your own (\"none\" drops the date), and the old memory's date is cleared — kept in its version — so one reminder never comes back twice. A later revision of the older id still finds the reminder where it moved, and what was already said or used for the same window still counts.",
+      "A revision OWNS the reminder: revising a dated memory by its id carries its date and remind over unless you send your own (\"none\" drops the date), and the old memory's date is cleared — kept in its version — so one reminder never comes back twice. A later revision of the older id still finds the reminder where it moved, and what was already said or used for the same window still counts. At a repeating reminder, a new day with no recurring moves that one time only, and a done with no date closes it; recurring sent beside the new day moves every time.",
     mechanizedBy:
       "src/core/counterpart.ts#carryReminder + reminderHolder + moveReminder -> src/core/store/index.ts#revise (eventDate: null, meta.reminderMovedTo) -> src/core/prospective/index.ts#lineage (meta.reminderFrom)",
   },
