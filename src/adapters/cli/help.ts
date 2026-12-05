@@ -119,7 +119,7 @@ export const SHORT: Record<string, string | readonly string[]> = {
   scope: "Choose which folders it remembers",
   uninstall: "Remove Counterparts; keeps your memory unless you say otherwise",
   // ── your data ──
-  export: "A copy of your memory you can take anywhere, encrypted with --passphrase",
+  export: "A copy of your memory you can take anywhere, encrypted with a passphrase it asks for",
   import: "Use a memory file (Counterparts Online's download); sets this one aside",
   backup: "Save a snapshot of your memory to a folder",
   remove: "Delete one memory for good",
