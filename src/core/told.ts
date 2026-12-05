@@ -218,7 +218,7 @@ export function toldSet(surface: ToldSurface): readonly ToldMemory[] {
       [
         "the memory is theirs to keep or leave with.",
         pick(
-          "`counterparts export --out <dir>` makes an encrypted copy they can take anywhere, asking for its passphrase without showing it (a script passes `--passphrase-file <path>`); `counterparts backup --out <dir>` saves a snapshot; `counterparts uninstall` keeps the memories unless they say otherwise.",
+          "`counterparts export --out <dir> --passphrase <secret>` makes an encrypted copy they can take anywhere; `counterparts backup --out <dir>` saves a snapshot; `counterparts uninstall` keeps the memories unless they say otherwise.",
           "The account page downloads all of it, or deletes the account, which erases everything after a day (or at once if they choose).",
         ),
       ].join(" "),
@@ -349,19 +349,6 @@ export const HOSTED_NIGHTS_V2_AUTO_WORDS: ReadonlyMap<string, readonly string[]>
   ["Told: how my memory works", [HOSTED_V2_AUTO_HOW]],
 ]);
 
-/*
- * LOCAL v2 "TAKING THE MEMORY WITH THEM" AS PLANTED BEFORE 0.4.7 (POL1, 2026-12-05), frozen the same way:
- * it taught `--passphrase <secret>` on the command line, which PX1 (#931) made
- * the discouraged road (a terminal asks without echo). New stores get the new
- * words; a store still holding these counts as "as planted" for the surface
- * switch, as before.
- */
-const LOCAL_V2_EXPORT_TAKE =
-  `${TOLD_BODY_PREFIX}the memory is theirs to keep or leave with. ` +
-  "`counterparts export --out <dir> --passphrase <secret>` makes an encrypted copy they can take anywhere; `counterparts backup --out <dir>` saves a snapshot; `counterparts uninstall` keeps the memories unless they say otherwise.";
-/** Earlier local v2 bodies that still count as "as planted", by title. */
-export const LOCAL_V2_EARLIER_WORDS: ReadonlyMap<string, readonly string[]> = new Map([["Told: taking the memory with them", [LOCAL_V2_EXPORT_TAKE]]]);
-
 /** The starter memories v2 changed on this surface, each by its title, with every body that counts as its v1 words. */
 export function toldV1Words(surface: ToldSurface): readonly { readonly title: string; readonly bodies: readonly string[] }[] {
   return [
@@ -446,9 +433,7 @@ export function reviseTold(store: Store, opening?: ToldSurface): ToldRevision | 
     // The words that count as "as planted": v2's for the recorded surface,
     // and v1's while the store still says v1.
     // And on hosted, #1 and #2 as planted before DIR2 changed their nights words.
-    // And on local, "taking the memory" as planted before POL1 changed its export words.
-    const earlier = surface === "hosted" ? HOSTED_NIGHTS_V2_AUTO_WORDS : LOCAL_V2_EARLIER_WORDS;
-    const bodies = [was.body, ...(v1.get(was.title) ?? []), ...(earlier.get(was.title) ?? [])];
+    const bodies = [was.body, ...(v1.get(was.title) ?? []), ...(surface === "hosted" ? (HOSTED_NIGHTS_V2_AUTO_WORDS.get(was.title) ?? []) : [])];
     // ONE TEST, asked of the first read and again under the write lock: the
     // row already says the target words (nothing to do), or it is still as
     // planted (rewrite it). Without the first half under the lock, a second
