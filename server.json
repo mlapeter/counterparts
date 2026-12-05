@@ -8,12 +8,12 @@
     "url": "https://github.com/mlapeter/counterparts",
     "source": "github"
   },
-  "version": "0.4.6",
+  "version": "0.4.7",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "counterparts",
-      "version": "0.4.6",
+      "version": "0.4.7",
       "runtimeHint": "npx",
       "runtimeArguments": [
         { "type": "positional", "value": "-y" },
