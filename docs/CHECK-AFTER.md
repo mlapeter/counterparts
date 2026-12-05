@@ -402,6 +402,17 @@ named set-downs; 0.4.0 changed `self/writer.ts` and `set-down.ts` in several PRs
 next skipped day. Question for the owner: does the page writer's lost audit trail (claims, named set-downs) matter?**
 Full read: the owner's private notes, `2026-11-28-check-after-reads.md`.
 
+**Read 2026-12-05 (nights about 11-28 to 12-04; 0.4.0 and 0.4.2–0.4.4), read-only.** Ahead lines
+(`AHEAD_PASSED_RULE`): **held**. Both ahead lines on the page at the 11-28 read passed in this window, and each was
+handled on the first night at or after its day (taken off, or rewritten to what became of it once a memory told it);
+no past tense without a memory behind it was seen, and no ahead line is left on the page. Skipped-day lookback
+(`NIGHT_LOOKBACK_DAYS`): **still no data**: every day had memories, each night was about the day before, and no
+`about` closed twice. Room: n/a, as before. **#824 stays open for the lookback; re-read after the first day with no
+memories.** Watch item, not #824's: past-tense story lines were reworded 0–7 times a night (3, 2, 7, 0, 5, 1, 6;
+was 1–3 on 0.3.54), the writers giving room or shortening as the reason; the page sat at 4,579–4,600 B against the
+4,600 room, so this is likely room pressure. Read again after 0.4.7, with the over-dropped-lines check. Full read:
+the owner's private notes, `2026-12-05-briefs/CHECK-824-read.md`.
+
 ## The first real Windows user's install (W1)
 
 W1 (2026-11-09) made the npm install work on native Windows, proven in CI only (`.github/workflows/windows.yml`, the
