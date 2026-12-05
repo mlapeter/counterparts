@@ -238,6 +238,9 @@ export function recurrenceOf(doc: Pick<ProseDoc, "eventDate"> & { readonly meta?
 export const DATE_FROM_META = "reminderFrom";
 export const DATE_MOVED_TO_META = "reminderMovedTo";
 
+/** How many occurrences `movedOccurrence` walks toward the new day before it stops (a daily repeat over ~3 years). */
+const MOVE_WALK_MAX = 1200;
+
 /** How far either pointer is followed. A reminder revised this many times in a
  *  row is still found; a longer chain answers as if it ended there. */
 export const DATE_LINEAGE_MAX = 16;
@@ -1614,6 +1617,121 @@ export class Prospective {
       extra: { day: d, why: "done", ...(opts.by === undefined ? {} : { by: opts.by }) },
     }));
     return { ...open, closed: out.recorded, closedNow: out.recorded };
+  }
+
+  /**
+   * THE OCCURRENCE A MOVE IS ABOUT (2026-12-04, lightly held; fix round of
+   * #949): a write that gives a REPEATING reminder a new day off its rule,
+   * without restating `recurring`, moves one occurrence — "this week's backup
+   * is Thursday", "the Nov 3 one moves to Nov 4" — not the series
+   * (`counterpart-deposit.ts#carryReminder`). Which one: the occurrence of the
+   * series NEAREST the new day (on a tie the earlier), never one before the
+   * occurrence that is open on `at` (or, none open, the next one on or after
+   * `at`): a time already gone by is not moved. A read; null when the memory
+   * holds no repeat.
+   */
+  movedOccurrence(memoryId: string, at: string, to: string): OpenOccurrence | null {
+    if (!isDay(at) || !isDay(to)) return null;
+    let doc: ProseDoc;
+    try {
+      doc = this.store.read(memoryId).doc;
+    } catch {
+      return null;
+    }
+    const anchor = doc.eventDate;
+    const rule = recurrenceOf(doc);
+    if (anchor === undefined || rule === null || !isDay(anchor)) return null;
+    const open = this.openOccurrence(memoryId, at);
+    const floor = open !== null && open.recurring !== null ? open.occurrence : (occurrenceOnOrAfter(anchor, rule, at)?.date ?? null);
+    if (floor === null) return null;
+    // Walk the series from the floor to the first occurrence on or after `to`
+    // (bounded: a daily repeat moved years ahead stops at the cap).
+    let before: string | null = null;
+    let after: string | null = floor;
+    for (let steps = 0; after !== null && after < to && steps < MOVE_WALK_MAX; steps++) {
+      before = after;
+      after = occurrenceOnOrAfter(anchor, rule, addDays(after, 1))?.date ?? null;
+    }
+    const picks = [before, after].filter((d): d is string => d !== null);
+    if (picks.length === 0) return null;
+    const distance = (d: string): number => Math.abs(daysBetween(d, to));
+    const occurrence = [...picks].sort((x, y) => distance(x) - distance(y) || (x < y ? -1 : 1))[0] as string;
+    return this.occurrenceRecord(memoryId, anchor, rule, occurrence);
+  }
+
+  /** One occurrence of a repeat as an `OpenOccurrence` record (its window, whether closed). */
+  private occurrenceRecord(memoryId: string, anchor: string, rule: Recurrence, occurrence: string): OpenOccurrence | null {
+    const w = recurringWindowAt(anchor, rule, occurrence, this.tunables, memoryId);
+    if (w === null || w.eventDate !== occurrence) return null;
+    return {
+      memoryId,
+      windowKey: w.key,
+      occurrence: w.eventDate,
+      firstDay: w.firstDay,
+      recurring: rule,
+      next: occurrenceOnOrAfter(anchor, rule, addDays(w.eventDate, 1))?.date ?? null,
+      closed: this.firingRowsFor(memoryId).get(w.key)?.state === "suppressed",
+    };
+  }
+
+  /**
+   * MOVED, THIS TIME ONLY (2026-12-04, lightly held): the named occurrence of
+   * a repeat (`movedOccurrence` chose it) is closed the way a `done` closes
+   * one — its window referenced, `why: moved` — so the old day is silent, and
+   * the next occurrence is its own key, armed as ever. The new day is not this
+   * module's: the deposit mints a one-off dated memory for it (linked back by
+   * `OCCURRENCE_OF_META`), which arrives under every brake a one-off date has.
+   * Observer: null, nothing written.
+   */
+  closeMovedOccurrence(memoryId: string, occurrence: string, to: string, opts: { by?: string; day?: number } = {}): ClosedOccurrence | null {
+    if (this.observer) return null;
+    let occ: OpenOccurrence | null = null;
+    try {
+      const doc = this.store.read(memoryId).doc;
+      const rule = recurrenceOf(doc);
+      if (doc.eventDate !== undefined && rule !== null) occ = this.occurrenceRecord(memoryId, doc.eventDate, rule, occurrence);
+    } catch {
+      occ = null;
+    }
+    if (occ === null) return null;
+    if (occ.closed) return { ...occ, closedNow: false };
+    const d = opts.day ?? this.store.livedDay();
+    const out = this.write("reference", memoryId, occ.windowKey, (parsed, row) => ({
+      state: "suppressed",
+      fires: row?.fires ?? 0,
+      lastFiredDay: row?.last_fired_day ?? null,
+      eventDate: parsed.eventDate,
+      precision: parsed.precision,
+      extra: { day: d, why: "moved", to, ...(opts.by === undefined ? {} : { by: opts.by }) },
+    }));
+    return { ...occ, closed: out.recorded, closedNow: out.recorded };
+  }
+
+  /**
+   * BACK TO ITS OWN DAY (fix round 2 of #949): an occurrence a move closed
+   * (`closeMovedOccurrence`, `why: moved`) is armed again, on `memoryId`, the
+   * memory it was closed on — a reminder carried on since reads it through its
+   * lineage. The caller asks only for an occurrence a live one-off stands in
+   * for (`OCCURRENCE_OF_META`), and that tag is what says a move closed it:
+   * `carryReminder` tags a one-off only when its occurrence was still open, or
+   * already stood in for by a tagged one-off (a second move). A move made after
+   * a done gets an untagged one-off, so a done time is never reopened here.
+   * This method itself checks only that the window is closed. True when armed.
+   */
+  reopenOccurrence(memoryId: string, occurrence: string): boolean {
+    if (this.observer) return false;
+    const key = `d:${occurrence}`;
+    const row = this.rowsFor(memoryId).get(key);
+    if (row === undefined || row.state !== "suppressed") return false;
+    const out = this.write("arm", memoryId, key, (parsed, r) => ({
+      state: "armed",
+      fires: r?.fires ?? 0,
+      lastFiredDay: r?.last_fired_day ?? null,
+      eventDate: parsed.eventDate,
+      precision: parsed.precision,
+      extra: { why: "moved-back" },
+    }));
+    return out.recorded;
   }
 
   /**

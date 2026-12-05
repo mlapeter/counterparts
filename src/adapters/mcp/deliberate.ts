@@ -29,7 +29,7 @@ import { wireChars } from "../../core/fit/index.js";
 import { HANDOFF_META_SCOPE, handoffAuthorship, isHandoffDoc, sessionWords } from "../../core/handoff/index.js";
 import { belowReach, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/types.js";
-import { isSelfPage, standingOf } from "../../core/recall/index.js";
+import { headOf, isSelfPage, standingOf } from "../../core/recall/index.js";
 import { stemTerm } from "../../core/store/index.js";
 import type { ProseDoc } from "../../core/store/index.js";
 import { parseChapterAddress, resolveChapter } from "../../core/self/chapter-address.js";
@@ -548,7 +548,7 @@ export interface DeliberateResult {
   /** The `ids` path only: what happened to each id asked for, in the order
    *  asked. A multi-id lookup is still a DIRECT lookup, so each id's refusal is
    *  stated by name rather than folded into one total (§9.1 G5). */
-  readonly perId?: readonly { id: string; reason: DeliberateReason }[];
+  readonly perId?: readonly PerIdOutcome[];
   /**
    * A DREAM OR A REFLECTION asked for by its id (`drm_…`, `rfl_…`,
    * 2026-10-20): a read-only summary (`nights.ts`). Beside `memories`, never
@@ -1007,6 +1007,44 @@ function standingField(store: Counterpart["store"], id: string, byId: boolean): 
 }
 
 /**
+ * One id's outcome on the `ids` path. `credits` is set only when the memory a
+ * use of this id should credit is NOT the id typed: an id since superseded
+ * (settled over, revised, merged) reads as itself, but its row is archived and
+ * the boundary refuses it, so the credit goes to the memory standing for it now
+ * (`creditTargetOf`). The server records that translation
+ * (`McpServer#noteIdResolutions`) and strips the field from the wire.
+ */
+export interface PerIdOutcome {
+  readonly id: string;
+  readonly reason: DeliberateReason;
+  readonly credits?: string;
+}
+
+/**
+ * THE MEMORY A READ OF `id` CREDITS (2026-12-04, mcp/INTERFACE-GAPS §9's
+ * remainder): `id` itself while the boundary can credit it; once it has left
+ * recall — superseded (a forwarding address) or settled over `corrected`
+ * (archived) — the live memory standing for it now (`recall/standing.ts
+ * #headOf`, which walks both a forwarding address and a settle; `Store#resolve`
+ * when no head is found). The read still SHOWS the old row as itself ("an old
+ * id reads as itself", above): this decides only where the use lands, the way
+ * reading an old version of a belief exercises the belief that replaced it. A
+ * memory settled over `changed` is still live and keeps its own credit, as
+ * before. No head: `id`, which the boundary refuses as before. Never throws.
+ */
+export function creditTargetOf(store: Counterpart["store"], id: string): string {
+  try {
+    const row = store.row(id);
+    if (row === undefined || (row.superseded_by === null && row.archived !== 1)) return id;
+    const head = headOf(store, id);
+    if (head !== null) return head;
+    return row.superseded_by === null ? id : store.resolve(id);
+  } catch {
+    return id;
+  }
+}
+
+/**
  * THE ID PATH — "those three, in full", after a list.
  *
  * It is `expandHandle` in a loop and deliberately nothing more: each id crosses
@@ -1040,11 +1078,27 @@ export function expandIds(
   }
   const memories: Recalled[] = [];
   const ambiguous: string[] = [];
-  const perId: { id: string; reason: DeliberateReason }[] = [];
+  const perId: PerIdOutcome[] = [];
   const nights: NightSummary[] = [];
   for (const id of unique) {
     const one = expandHandle(counterpart, id, opts);
-    perId.push({ id, reason: one.reason });
+    // WHAT THIS ID REACHED, for the boundary's credit (2026-12-04): the one
+    // memory shown, carried forward to its head when it has been superseded.
+    // Recorded only when that differs from the id typed — a live id is a
+    // literal address `reference.ts` already credits — and only for a typed
+    // string that names a row: a TITLE in `ids` is left to the literal path
+    // (credits nothing, as before), because a title's resolution needs the
+    // handle path's shadows when it is later refused, and this path writes none.
+    const namesRow = (() => {
+      try {
+        return counterpart.store.row(id) !== undefined;
+      } catch {
+        return false;
+      }
+    })();
+    const shown = namesRow && one.reason === "expanded" && one.memories.length === 1 ? one.memories[0]?.id : undefined;
+    const credits = shown === undefined ? undefined : creditTargetOf(counterpart.store, shown);
+    perId.push({ id, reason: one.reason, ...(credits !== undefined && credits !== id ? { credits } : {}) });
     memories.push(...one.memories);
     ambiguous.push(...one.ambiguous);
     nights.push(...(one.nights ?? []));

@@ -297,12 +297,21 @@ gets stronger for having been looked at", which was false from the credit seam (
 EXPANDING a memory in full is using it, credited at the session boundary once per lived day
 (`tools.ts`, the `recall` entry's first privilege).
 
-**What it still owes.** The `ids` path is untouched: a literal id that has been SUPERSEDED
-still credits nothing, because `Store.resolve` follows the forwarding address inside
-`expandHandle` while `reference.ts` sees only the id the model typed, and the boundary
-then refuses the archived row. It is the same gap one level down and out of G50's scope;
-`expandIds` already pairs `perId` with `memories`, so recording per-id resolutions there is
-a small, separate change when someone wants it.
+**The `ids` path — CLOSED 2026-12-04.** A literal id that had been SUPERSEDED credited
+nothing: the read showed the old row as itself (or, for an emptied row, forwarded to its
+successor), but `reference.ts` saw only the id typed and the boundary refused the archived
+row. `expandIds` now carries, per id, the memory its use belongs to (`PerIdOutcome.credits`,
+`creditTargetOf`: the id itself while the boundary can credit it; superseded, or archived by
+a `corrected` settle, the live head `recall/standing.ts#headOf` reaches), and
+`McpServer#noteIdResolutions` records each one that differs from the id typed, keyed by
+that id, exactly as a handle's resolution is (only for a string that names a row: a title in
+`ids` still credits nothing, having no shadows here). The boundary translates it with no change.
+The same rule now holds for an old id passed as a `handle`. `credits` stays off the wire.
+`resolvedHandles` on the boundary row counts these translations too.
+
+Residual, named: a memory superseded and read on the SAME lived day credits nothing — the
+head was born that day, and physics never credits a birth day (prospective NOTES §21's F6b
+note). Proof: `test/lifecycle.test.ts` "the ids door, for a superseded id".
 
 ## 10. The update notice needs `claude-code/bin/hook.ts` to print it — CLOSED 2026-09-23
 

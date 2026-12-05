@@ -408,7 +408,7 @@ const TRAITS_PROPERTY = {
 const EVENT_DATE_PROPERTY = {
   type: "string",
   description:
-    "A future date it should come back on: \"2026-10-15\", \"2026-10\", \"2026-10-20..2026-10-31\" or words like \"next Friday\". A past date is occurredOn; \"none\" drops it. If the dated thing moves or is cancelled: `updates` with the old memory's id and the new date here (\"none\" to cancel), not a new memory beside it.",
+    "A future date it should come back on: \"2026-10-15\", \"2026-10\", \"2026-10-20..2026-10-31\" or words like \"next Friday\". A past date is occurredOn; \"none\" drops it. If the dated thing moves or is cancelled: `updates` with the old memory's id and the new date here (\"none\" to cancel), not a new memory beside it. At a repeat a date alone moves this occurrence; add recurring to move the series.",
 } as const;
 
 /**
@@ -505,7 +505,7 @@ const REMINDER_PRIVILEGES: readonly Privilege[] = [
   },
   {
     claim:
-      "A revision OWNS the reminder: revising a dated memory by its id carries its date and remind over unless you send your own (\"none\" drops the date), and the old memory's date is cleared — kept in its version — so one reminder never comes back twice. A later revision of the older id still finds the reminder where it moved, and what was already said or used for the same window still counts.",
+      "A revision OWNS the reminder: revising a dated memory by its id carries its date and remind over unless you send your own (\"none\" drops the date), and the old memory's date is cleared — kept in its version — so one reminder never comes back twice. A later revision of the older id still finds the reminder where it moved, and what was already said or used for the same window still counts. At a repeating reminder, a new day with no recurring moves that one time only, and a done with no date closes it; recurring sent beside the new day moves every time.",
     mechanizedBy:
       "src/core/counterpart.ts#carryReminder + reminderHolder + moveReminder -> src/core/store/index.ts#revise (eventDate: null, meta.reminderMovedTo) -> src/core/prospective/index.ts#lineage (meta.reminderFrom)",
   },

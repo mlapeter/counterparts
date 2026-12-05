@@ -818,6 +818,144 @@ describe("the handle door (G50)", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
+// The ids door, for a superseded id (2026-12-04, mcp/INTERFACE-GAPS §9's
+// remainder). `recall {ids:[old]}` reads an id since superseded, but the
+// transcript carries the OLD id, whose row is archived — so the boundary
+// refused it and the use credited nobody. The tool now records what each id's
+// use belongs to, the way G50 records a handle's resolution, and the boundary
+// credits the memory standing for it now.
+//
+// Physics never credits a memory on its birth day, so every successor here is
+// born a lived day before the boundary that judges it.
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("the ids door, for a superseded id", () => {
+  function tool(a: ClaudeCodeAdapter): McpServer {
+    return new McpServer({ counterpart: a.counterpart, scope: "proj", registryDir: dir });
+  }
+  function creditPayload(c: Counterpart): Record<string, unknown> {
+    return JSON.parse(c.store.eventLog({ name: RECALL_CREDIT_EVENT }).at(-1)?.payload ?? "{}") as Record<string, unknown>;
+  }
+  const REPLY = [...TURNS, { role: "assistant" as const, text: "Read the old one in full before answering." }];
+
+  /** Mint the memory on day 1, supersede it on day 2, judge on day 3. */
+  async function supersededArc(a: ClaudeCodeAdapter): Promise<{ old: string; head: string }> {
+    recordSession(dir, { sessionId: "s1", scope: "proj", phase: "start" });
+    const c = a.counterpart;
+    seed(c);
+    const old = await mint(a);
+    c.store.advanceClock("2026-01-02");
+    const head = c.store.supersede(old, {
+      type: "memory",
+      kind: "self",
+      title: "storage split",
+      body: `${BODY} Revised: the cache now rebuilds on open.`,
+      salience: { relevance: 0.9, emotional: 0.6, predictive: 0.8 },
+    });
+    c.store.advanceClock("2026-01-03");
+    return { old, head };
+  }
+
+  test("recall ids [an old id], then a boundary: the use lands on the memory standing for it now", async () => {
+    const a = adapter();
+    const c = a.counterpart;
+    const { old, head } = await supersededArc(a);
+    const answered = (await tool(a).call("recall", { ids: [old] })).structuredContent;
+    expect(answered["reason"]).toBe("expanded");
+    // The read still shows the old row as itself — only where the use lands changed.
+    const shown = (answered["memories"] as { id: string }[]).map((m) => m.id);
+    expect(shown).toEqual([old]);
+    // The bookkeeping stays off the wire.
+    expect(answered["perId"]).toEqual([{ id: old, reason: "expanded" }]);
+    expect(readHandleResolutions(dir).map.get(saltedKey(old))).toBe(head);
+
+    a.stop(input({ sessionId: "s1", at: "2026-01-03", turns: REPLY, expansions: [{ atTurn: 3, ids: [old] }] }));
+    const row = creditRows(c).at(-1);
+    expect(row?.credited).toBe(1);
+    expect(row?.ids).toEqual([head]);
+    const p = creditPayload(c);
+    expect(p["resolvedHandles"]).toBe(1);
+    expect(p["refused"]).toEqual({});
+    expect(c.store.physicsOf(head).uses).toBe(1);
+  });
+
+  test("the same old id as a HANDLE credits the head too (one rule for both doors)", async () => {
+    const a = adapter();
+    const c = a.counterpart;
+    const { old, head } = await supersededArc(a);
+    expect(((await tool(a).call("recall", { handle: old })).structuredContent)["reason"]).toBe("expanded");
+    a.stop(input({ sessionId: "s1", at: "2026-01-03", turns: REPLY, expansions: [{ atTurn: 3, ids: [old] }] }));
+    expect(creditRows(c).at(-1)?.ids).toEqual([head]);
+    expect(c.store.physicsOf(head).uses).toBe(1);
+  });
+
+  test("regression: before the fix's record, the old id is refused archived (no translation, no credit)", async () => {
+    const a = adapter();
+    const c = a.counterpart;
+    const { old, head } = await supersededArc(a);
+    // No recall call this session: nothing recorded, so the literal stands.
+    a.stop(input({ sessionId: "s1", at: "2026-01-03", turns: REPLY, expansions: [{ atTurn: 3, ids: [old] }] }));
+    const p = creditPayload(c);
+    expect(p["credited"]).toBe(0);
+    expect((p["refused"] as Record<string, number>)["archived"]).toBe(1);
+    expect(c.store.physicsOf(head).uses).toBe(0);
+  });
+
+  test("settled over CORRECTED through remember: the old id's use lands on the correction", async () => {
+    const a = adapter();
+    recordSession(dir, { sessionId: "s1", scope: "proj", phase: "start" });
+    const c = a.counterpart;
+    seed(c);
+    const old = await mint(a);
+    c.store.advanceClock("2026-01-02");
+    const wrote = (
+      await tool(a).call("remember", {
+        title: "storage split",
+        text: `${BODY} Correction: the cache is rebuilt on open, not kept between runs.`,
+        updates: old,
+        how: "corrected",
+      })
+    ).structuredContent;
+    expect(wrote["stored"]).toBe(true);
+    const head = wrote["id"] as string;
+    // A corrected settle archives the old row; it keeps no forwarding address.
+    expect(c.store.row(old)?.archived).toBe(1);
+    c.store.advanceClock("2026-01-03");
+    expect(((await tool(a).call("recall", { ids: [old] })).structuredContent)["reason"]).toBe("expanded");
+    a.stop(input({ sessionId: "s1", at: "2026-01-03", turns: REPLY, expansions: [{ atTurn: 3, ids: [old] }] }));
+    expect(creditRows(c).at(-1)?.ids).toEqual([head]);
+    expect(c.store.physicsOf(head).uses).toBe(1);
+  });
+
+  test("a TITLE passed in ids records nothing (the handle path's shadows are not written here)", async () => {
+    const a = adapter();
+    recordSession(dir, { sessionId: "s1", scope: "proj", phase: "start" });
+    const c = a.counterpart;
+    seed(c);
+    await mint(a);
+    c.store.advanceClock("2026-01-02");
+    expect(((await tool(a).call("recall", { ids: ["storage split"] })).structuredContent)["reason"]).toBe("expanded");
+    expect(readHandleResolutions(dir).map.get(saltedKey("storage split"))).toBeUndefined();
+  });
+
+  test("regression: a live id records nothing and is credited once, as itself", async () => {
+    const a = adapter();
+    recordSession(dir, { sessionId: "s1", scope: "proj", phase: "start" });
+    const c = a.counterpart;
+    seed(c);
+    const id = await mint(a);
+    c.store.advanceClock("2026-01-02");
+    const answered = (await tool(a).call("recall", { ids: [id] })).structuredContent;
+    expect(answered["perId"]).toEqual([{ id, reason: "expanded" }]);
+    expect(readHandleResolutions(dir).map.get(saltedKey(id))).toBeUndefined();
+    a.stop(input({ sessionId: "s1", at: "2026-01-02", turns: REPLY, expansions: [{ atTurn: 3, ids: [id] }] }));
+    expect(creditRows(c).at(-1)?.ids).toEqual([id]);
+    expect(creditPayload(c)["resolvedHandles"]).toBe(0);
+    expect(c.store.physicsOf(id).uses).toBe(1);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
 // The handle door, ACROSS PROJECTS (review of #112, 2026-09-15)
 //
 // The shadow alone is not the confidentiality boundary the first two commits

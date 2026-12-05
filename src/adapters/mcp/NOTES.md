@@ -2584,3 +2584,32 @@ where a full page's cuts are chosen. Why and the evidence: `core/self/NOTES.md`,
   night" and the wake apply the dream folder rule to reflections. Left as it was and named in the PR.
 - **Owner's console:** `counterparts note --id` calls `deliberateRecall` with no folder and reads every row, as before.
 - Tests: `test/handoff-read-scope.test.ts`.
+
+## A superseded id's use lands on its head (2026-12-04)
+
+Backlog item (coordinator 12-04), the remainder of INTERFACE-GAPS §9. Root cause: the boundary
+credits the `ids` path from the transcript's literal strings (`reference.ts`, exact addresses
+only), and G50's resolution log was written for the `handle` path alone. An id since superseded
+is an archived row, so `creditReferences` refused it `archived` and the use went to nobody, though
+the read itself worked (`expandHandle` shows an old id as itself, "replaced by"; an emptied one
+forwards through `Store#resolve`).
+
+- `deliberate.ts#creditTargetOf(store, id)`: the id while the boundary can credit it; once superseded
+  or archived by a `corrected` settle (which leaves no forwarding address, only the settle pair), the
+  live head `recall/standing.ts#headOf` walks to, else `Store#resolve`. A `changed` settle leaves
+  the old memory live, and it keeps its own credit as before. Only where the use lands; what the read
+  SHOWS is unchanged.
+- Only for a typed string that NAMES A ROW. A title passed in `ids` still credits nothing, as before:
+  its resolution would need the handle path's shadows when a later asking is refused, and this path
+  writes none. Chapter addresses (`epi_…#N`) and nights name no row either.
+- `expandIds` sets `credits` on a `perId` entry only when that differs from the id typed;
+  `server.ts#noteIdResolutions` writes one `recordHandleResolution({handle: <id typed>, id: <head>})`
+  each, in the same project scope and log as a handle's. `noteHandleResolution` passes its id
+  through `creditTargetOf` too, so an old id as a `handle` credits the head.
+- `perId` on the wire is `{id, reason}` as before.
+- Human-memory check: reading an old version of a belief exercises the belief that replaced it;
+  the old wording is not revived.
+- Tests: `test/lifecycle.test.ts` "the ids door, for a superseded id" (a superseded id through
+  `ids` and as `handle`; a `corrected` settle made through MCP `remember`; the old refusal without a
+  recorded resolution; a title in `ids` records nothing; a live id records nothing and is credited
+  once).

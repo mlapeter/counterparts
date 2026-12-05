@@ -253,7 +253,7 @@ const OCCURRENCE_TITLE_NOTE =
 export function titleEcho(deposit: DepositResult, askedNote: string): Record<string, unknown> {
   if (!deposit.deposited) return {};
   // A done at a repeat closes one time, not the reminder (2026-10-20).
-  if (deposit.titleAsked === true) return { titleAsked: deposit.occurrence === undefined ? askedNote : OCCURRENCE_TITLE_NOTE };
+  if (deposit.titleAsked === true) return { titleAsked: deposit.occurrence === undefined || deposit.occurrence.movedTo !== undefined ? askedNote : OCCURRENCE_TITLE_NOTE };
   return deposit.titleCarried === undefined ? {} : { titleCarried: { title: deposit.titleCarried.title, from: deposit.titleCarried.from } };
 }
 
@@ -262,18 +262,54 @@ export function titleEcho(deposit: DepositResult, askedNote: string): Record<str
  * occurrence a `done` at a repeating reminder closed, that the reminder kept
  * its date and repeat, when it comes back, and how to end the repeat instead.
  */
-function occurrenceEcho(o: NonNullable<DepositResult["occurrence"]>): Record<string, unknown> {
+function occurrenceEcho(o: NonNullable<DepositResult["occurrence"]>, written: string | null): Record<string, unknown> {
+  if (o.movedTo !== undefined) return movedEcho(o, o.movedTo, written);
   const back = o.next === null ? "" : ` It comes back ${readableDate(o.next)}.`;
   const how = ' To end the repeat instead: updates its id with eventDate: "none".';
+  // A one-time move of this time, closed with it (fix round of #949).
+  const offs = o.alsoClosed === undefined ? "" : ` The one-time move for it (${o.alsoClosed.join(", ")}) is closed too.`;
   const note =
     o.closed === null
-      ? `No occurrence of it is open today, so nothing was closed; the reminder is unchanged.${back}`
+      ? `No occurrence of it is open today, so nothing was closed; the reminder is unchanged.${offs}${back}`
       : o.already === true
-        ? `This occurrence (${readableDate(o.closed)}) was already closed; the reminder keeps its date and its repeat.${back}`
-        : `Closed this occurrence only (${readableDate(o.closed)}): it will not come up again this time. The reminder keeps its date and its repeat, and nothing about it faded.${back}${how}`;
+        ? `This occurrence (${readableDate(o.closed)}) was already closed; the reminder keeps its date and its repeat.${offs}${back}`
+        : `Closed this occurrence only (${readableDate(o.closed)}): it will not come up again this time. The reminder keeps its date and its repeat, and nothing about it faded.${offs}${back}${how}`;
   return {
-    occurrenceClosed: o.closed !== null && o.already !== true,
+    occurrenceClosed: o.closed !== null && (o.already !== true || o.alsoClosed !== undefined),
+    ...(o.alsoClosed === undefined ? {} : { alsoClosed: [...o.alsoClosed] }),
     ...(o.closed === null ? {} : { occurrence: o.closed }),
+    recurring: o.recurring,
+    from: o.reminder,
+    ...(o.next === null ? {} : { next: o.next }),
+    note,
+  };
+}
+
+/**
+ * MOVED, THIS TIME ONLY, said plainly (2026-12-04): which occurrence moved and
+ * to when, that the repeat stays on its days, when the next one is, and how to
+ * move the whole series instead.
+ */
+function movedEcho(o: NonNullable<DepositResult["occurrence"]>, to: string, written: string | null): Record<string, unknown> {
+  const back = o.next === null ? "" : ` The next one stays on ${readableDate(o.next)}.`;
+  const how = ` To move every occurrence instead: updates ${o.reminder} with the new eventDate and recurring: "${o.recurring}".`;
+  // The address for this one time from now on is the memory just written, not the reminder's.
+  const again = written === null ? "" : ` To change or close this one time again, use ${written}.`;
+  // Moved AGAIN (fix round of #949): the earlier one-off for this time was spent by this one.
+  const movedAgain = o.already === true && o.alsoClosed !== undefined;
+  const note =
+    o.closed === null
+      ? `Saved for ${readableDate(to)}, once. No occurrence of the repeat was found to move, so the repeat is unchanged.${back}${how}`
+      : movedAgain
+        ? `Moved this occurrence again: ${readableDate(o.closed)} is now ${readableDate(to)}, once; the earlier move (${(o.alsoClosed ?? []).join(", ")}) no longer comes up.${back}${again}${how}`
+        : o.already === true
+          ? `Saved for ${readableDate(to)}, once. The occurrence it is nearest (${readableDate(o.closed)}) was already closed, so the repeat is unchanged.${back}${again}${how}`
+          : `Moved this occurrence only: ${readableDate(o.closed)} is now ${readableDate(to)}, once. The repeat keeps its days, and nothing about it faded.${back}${again}${how}`;
+  return {
+    occurrenceMoved: o.closed !== null && (o.already !== true || movedAgain),
+    ...(o.alsoClosed === undefined ? {} : { alsoClosed: [...o.alsoClosed] }),
+    ...(o.closed === null ? {} : { occurrence: o.closed }),
+    movedTo: to,
     recurring: o.recurring,
     from: o.reminder,
     ...(o.next === null ? {} : { next: o.next }),
@@ -286,7 +322,7 @@ export function reminderEcho(deposit: DepositResult, dated: ReminderRead, today:
   // Its date was not kept (TC1): `ownPlumbingEcho` says why, beside it.
   if (deposit.ownPlumbing?.dropped.includes("eventDate") === true) return {};
   const occurrence = deposit.occurrence;
-  if (occurrence !== undefined) return { reminder: occurrenceEcho(occurrence) };
+  if (occurrence !== undefined) return { reminder: occurrenceEcho(occurrence, deposit.memoryId ?? null) };
   const carried = deposit.reminder;
   if (carried !== undefined) {
     const unmoved = carried.moved ? {} : { unmoved: true };
@@ -315,7 +351,12 @@ export function reminderEcho(deposit: DepositResult, dated: ReminderRead, today:
     const ruleDropped = carried.recurringDropped === true;
     // Notes are JOINED, never one over another (review of #855).
     const dated = dateNote(carried.eventDate, today, carried.recurring);
-    const notes = [...(typeof dated["note"] === "string" ? [dated["note"]] : []), ...(ruleDropped ? [RECURRING_DROPPED_NOTE] : [])];
+    // Back to its own day (fix round 2 of #949): said, with the one-off it retired.
+    const back =
+      carried.reopened === undefined
+        ? []
+        : [`${readableDate(carried.reopened)} comes up again on its own day${carried.alsoClosed === undefined ? "" : `; the one-time move (${carried.alsoClosed.join(", ")}) no longer does`}.`];
+    const notes = [...(typeof dated["note"] === "string" ? [dated["note"]] : []), ...(ruleDropped ? [RECURRING_DROPPED_NOTE] : []), ...back];
     const { note: _dn, ...datedRest } = dated;
     void _dn;
     return {
@@ -325,6 +366,8 @@ export function reminderEcho(deposit: DepositResult, dated: ReminderRead, today:
         ...(carried.recurring === null ? {} : { recurring: carried.recurring }),
         from: carried.from,
         ...(carried.inherited.length > 0 ? { carriedOver: [...carried.inherited] } : {}),
+        ...(carried.reopened === undefined ? {} : { reopened: carried.reopened }),
+        ...(carried.alsoClosed === undefined ? {} : { alsoClosed: [...carried.alsoClosed] }),
         ...unmoved,
         ...datedRest,
         ...(notes.length === 0 ? {} : { note: notes.join(" ") }),

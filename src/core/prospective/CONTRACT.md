@@ -95,6 +95,21 @@ clothes. **Hold debts, lose deadlines.**
   had delivered it). The next occurrence comes back as ever. Ending the repeat is still
   `eventDate: null` or `recurring: null` (NOTES §21), which the tools publish as `"none"`
   since GM2 (2026-12-03; `server-args.ts#readNoneWords` reads it as null).
+  **One occurrence can be moved** (2026-12-04, lightly held): a write that `updates` a
+  repeating reminder with a new DAY off its rule and no `recurring` sent moves one
+  occurrence, not the series — the occurrence of the series nearest the new day, never one
+  already gone by (`Prospective#movedOccurrence`). A day ON the rule (the anchor resent, or
+  any day it comes round on) is an ordinary revision. The one-off carries
+  `meta.occurrenceOf` (the reminder and the occurrence), so a later write at the reminder's
+  id reaches it: a second move of that time replaces it, a `done` closes it, and a series
+  moved or ended takes the ones still ahead with it; the occurrence's own day sent back reopens
+  it and retires the one-off; a revision of the one-off keeps the tie. That occurrence is closed as a done one is
+  (`closeMovedOccurrence`, the window referenced with `why: moved`); the written memory is
+  a one-off on the new day, under a one-off's brakes; the reminder keeps its anchor, its
+  repeat and its standing. **The series still moves** when `recurring` is restated beside
+  the new date (the same word or another): the reminder is carried and re-anchored there,
+  as every revision of a date was before. A month or a range sent at a repeat is as before
+  (the repeat drops, said).
   Two calendar rules, counted from the anchor every time so nothing drifts: **monthly on
   the 29th, 30th or 31st falls on the last day of a month too short to have it** (Jan 31
   → Feb 28, or 29 → Mar 31 → Apr 30), and **yearly on Feb 29 falls on Feb 28 in a common
@@ -239,7 +254,8 @@ physics.
 5. **[M] All four once-ness brakes are independently enforced**, and referenced-stop is the
    decisive one; its live callers are `drewOn` (`Counterpart#creditDrewOn` →
    `Prospective#actedOn`, 2026-10-11) and a `done` at a repeat
-   (`counterpart-deposit.ts#closeOccurrenceFor` → `Prospective#closeOccurrence`, 2026-10-20).
+   (`counterpart-deposit.ts#closeOccurrenceFor` → `Prospective#closeOccurrence`, 2026-10-20),
+   and a new day at a repeat (`closeOccurrenceFor` → `Prospective#closeMovedOccurrence`, 2026-12-04).
 6. **[M] Arrival cues are suppressed during refractory, and the horizon beat is suppressed
    wholesale after a high-affect previous session.**
 7. **[M] Rescheduling is a compare-and-swap that names the current value**, so a stale

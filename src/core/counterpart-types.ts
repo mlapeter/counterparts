@@ -786,6 +786,8 @@ export type ThreadRefusal = "protected-refuses-revision" | "target-archived";
 
 /** A revision's reminder: carried over, replaced, or dropped — and moved. */
 export interface DepositReminder {
+  /** An occurrence a move had closed that this revision put back on its own day (fix round 2 of #949). */
+  readonly reopened?: string;
   /** The memory the reminder came from — the one revised, or, when its reminder
    *  had already moved on, the memory holding it now. Its own date was cleared
    *  (kept in its version) when `moved`. */
@@ -834,6 +836,13 @@ export interface DepositOccurrence {
   readonly already?: boolean;
   /** The next occurrence after the one closed (or after today), which comes back as normal. */
   readonly next: string | null;
+  /**
+   * Set when the write MOVED this occurrence (2026-12-04): the new day, which
+   * the written memory holds as a one-off. The reminder keeps its anchor.
+   */
+  readonly movedTo?: string;
+  /** One-offs an earlier move wrote that this write spent: a second move of the same time, or a done (fix round of #949). */
+  readonly alsoClosed?: readonly string[];
 }
 
 /** `carryReminder`'s answer: the proposal to mint, and what it took from where. */
@@ -852,7 +861,11 @@ export interface ReminderCarryPlan {
    * whose open occurrence the deposit closes. `from` is null then: nothing is
    * carried or moved, and the new memory is undated.
    */
-  readonly occurrence?: { readonly holder: string; readonly recurring: Recurrence };
+  readonly occurrence?: { readonly holder: string; readonly recurring: Recurrence; readonly movedTo?: string; readonly occurrenceDate?: string };
+  /** One-offs a move wrote for this repeat, still ahead, that go with a series moved or ended (fix round of #949). */
+  readonly retire?: readonly string[];
+  /** An occurrence a move had closed, sent back to its own day: reopened after the carry (fix round 2). */
+  readonly reopen?: string;
 }
 
 export interface SweepEntry {

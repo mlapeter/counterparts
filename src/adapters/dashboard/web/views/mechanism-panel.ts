@@ -30,7 +30,7 @@ import { TUNABLES, floorDay, pruneVerdict, strength } from "../../../../core/phy
 import type { MemoryPhysics } from "../../../../core/types.js";
 import { isJournal } from "../../../../core/sleep/index.js";
 import type { DreamRow, EventRow } from "../../../../core/store/index.js";
-import { compareCalendarDates, occurrenceOnOrAfter, readableRecurrence } from "../../../../core/time.js";
+import { addDays, compareCalendarDates, occurrenceOnOrAfter, readableRecurrence } from "../../../../core/time.js";
 import type { Band, Kind } from "../../../../core/types.js";
 import type { DashboardSource } from "../../source.js";
 import { narrateForPanel } from "../narrate.js";
@@ -635,7 +635,11 @@ function prospectivePicture(src: DashboardSource, day: number): Picture {
   for (const { r } of rows) if (r.ref !== null) seen.add(r.ref);
   const repeating = new Map<string, { date: string; repeats: string }>();
   for (const r of store.recurringMemories()) {
-    const next = occurrenceOnOrAfter(r.eventDate, r.recurring, from);
+    // The next occurrence still to come: one closed already (done early, or
+    // moved to a one-off of its own, 2026-12-04) is not waiting.
+    const closed = new Set(store.prospectiveFor(r.id).filter((p) => p.state === "suppressed").map((p) => p.window_key));
+    let next = occurrenceOnOrAfter(r.eventDate, r.recurring, from);
+    for (let steps = 0; next !== null && closed.has(`d:${next.date}`) && steps < 64; steps++) next = occurrenceOnOrAfter(r.eventDate, r.recurring, addDays(next.date, 1));
     if (next !== null) repeating.set(r.id, { date: next.date, repeats: readableRecurrence(r.eventDate, r.recurring) });
   }
   const ahead: { id: string; date: string; repeats?: string }[] = [

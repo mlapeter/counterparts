@@ -2761,6 +2761,14 @@ export function rowToSalience(row: MemoryRow): Salience {
  */
 export const RECURRING_META = "recurring";
 
+/**
+ * A ONE-TIME MOVE OF A REPEAT (2026-12-04): on the one-off memory a move wrote,
+ * `{ reminder, occurrence }` — the repeating reminder and the occurrence it
+ * stands in for — so a later write at the reminder's id can find it (a second
+ * move, a series move, an end, a done). In meta, no schema bump.
+ */
+export const OCCURRENCE_OF_META = "occurrenceOf";
+
 /** `self/page.ts#SELF_PAGE_ROLE`, spelled here (store imports no core module); a test holds them equal. */
 export const SELF_PAGE_ROLE_SPELLED = "page";
 

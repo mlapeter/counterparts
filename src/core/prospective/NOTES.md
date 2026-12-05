@@ -391,7 +391,9 @@ written for both precisions so the two cannot drift if that changes.
   words ("every May 14", "every Monday", "every month on the 31st", "every day"), from the
   anchor so a February occurrence of the 31st still reads as the 31st. Words live there,
   not here: this module still exports nothing that produces text.
-- **Carried field by field on `updates`** (`Counterpart#carryReminder`): sent wins,
+- **Carried field by field on `updates`** (`Counterpart#carryReminder`; two per-occurrence
+  exceptions since: a `done` with no date, §21, and a new day with no `recurring`, "Moved this
+  once" below): sent wins,
   `null` stops the repeat (the date stays, once), left out comes from the memory being
   revised. The old row keeps its `meta.recurring` when its date is cleared — inert with no
   date, and kept in its version either way.
@@ -841,3 +843,88 @@ repeat. Any weekly reminder hits this.
   are counted "N passed". A first review round hid them altogether; the fix round put them back.
 - Tests: `test/wake-wk1-feedback.test.ts` (the hook and claude.ai's wake tool), `test/range-coming-up.test.ts`,
   `test/wake-shape.test.ts`.
+
+## Moved this once: one occurrence of a repeat moves, the repeat stays (2026-12-04)
+
+Backlog item (coordinator 12-04): `remember {updates: <id>, eventDate: <new day>}` at a `recurring`
+reminder, meant for this one time, moved the whole series. Root cause: `carryReminder` treats every
+revision of a date alike: the sent date wins, `recurring` is inherited from the memory revised, and
+`moveReminder` clears the old row's date, so the repeat re-anchored on the new day and every later
+occurrence shifted. That series move was documented (§15 "a revision that moves the anchor ... starts
+fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reachable.
+
+- **The rule:** a new DAY, no `recurring` sent, no `done`, at a memory whose reminder repeats: one
+  occurrence. The same per-occurrence treatment as a `done` (§21): `carryReminder` returns
+  `from: null` and an `occurrence` with `movedTo`, so nothing is carried or moved and the declared
+  revision does not run (no settle, no fade, no core pressure). The written memory is a ONE-OFF on the
+  new day, its `remind` the reminder's unless sent, its title carried (a move does not close the
+  title, unlike a done). The reminder's anchor, repeat and standing are untouched.
+- **Which occurrence (`Prospective#movedOccurrence`, fix round of #949):** the occurrence of the
+  series nearest the new day, on a tie the earlier, walking from the one open that day (or, none
+  open, the next one) so a time already gone by is never moved. "This week's is Thursday" said on
+  Monday moves Tuesday's; "the Nov 3 one moves to Nov 4" said in October moves Nov 3 (the first cut
+  picked only between this one and the next, and closed Oct 20); December's 5th moved to the 8th
+  leaves November's.
+- **A day on the rule is not a move (fix round):** the anchor resent, or the next occurrence's own
+  date, with new words, wrote a one-off (one dated in the past, for the anchor) and left the reminder
+  unrevised. Now any day the series comes round on takes the ordinary carry: the words revise, the
+  date and repeat carry, every occurrence as before.
+- **The one-off stays tied to its repeat (fix round):** the one-off carries `meta.occurrenceOf`
+  (`{reminder, occurrence}`, `OCCURRENCE_OF_META`; no schema bump, read by `Store#occurrenceMoves`,
+  followed through the reminder's `reminderFrom` lineage by `oneOffsOf`). The coordinator's sketch
+  stored `by` on the moved window; the prospective row has no column for it and the event that
+  carries `by` is not durable, so the link lives on the one-off instead. What reads it:
+  - a second move of the same occurrence at the reminder's id spends the earlier one-off (its date
+    cleared, `reminderSpentBy` the new one) and answers "Moved this occurrence again";
+  - a `done` at the reminder's id closes the one-off for the occurrence it closed, or one whose own
+    day is open that day (done on the moved day), and lists it (`alsoClosed`);
+  - a series moved (`recurring` sent), ended (`"none"`), or redated off its rule takes the one-offs
+    still ahead with it, through the chain close the carry already runs.
+- **Back to its own day (fix round 2):** moved Tue → Thu, then the Tuesday sent at the reminder
+  ("never mind, stays Tuesday") took the revision path and left Tuesday closed and Thursday firing,
+  while the reply said next: Tuesday. Now a day on the rule that a live one-off stands in for
+  reopens that occurrence (`Prospective#reopenOccurrence`, the window armed again on the memory it
+  was closed on, which the new holder's lineage reads) and retires the one-off through the chain
+  close. The reply carries `reopened` and `alsoClosed` and says so.
+- **A done time is never reopened (fix round 3):** done → move → back reopened a done Tuesday,
+  because the move after the done still tagged its one-off. Now `carryReminder` tags a one-off with
+  `occurrenceOf` only when its occurrence is still open, or a tagged one-off already stands in for
+  it (a second move); a move of a time closed any other way gets an untagged one-off, which nothing
+  later retires or reopens through the reminder (it is its own one-off date). Test: done → move →
+  back, Tuesday stays silent.
+- **The one-off edited by its own id (fix round 2):** its revision minted a successor without the
+  tie, so a later "none" or series move left it firing. `carryReminder` now carries
+  `occurrenceOf` onto a revision of a one-off that keeps its date (once).
+- **The dashboard's waiting list** (`mechanism-panel.ts#prospectivePicture`) skips a repeat's
+  occurrence whose window is closed and waits for the next one; the one-off is listed on its own day.
+- **The close (`closeMovedOccurrence`):** that occurrence's window is referenced, `why: moved` (and
+  `to`), the same suppressed state a done writes, so the old day is silent in every lane. When the
+  occurrence had reached nobody, the move counts as its delivery (`creditOccurrence`, `via: moved`),
+  as a done does: the repeat is attended to, and a yearly date moved once should not lose a year's use.
+- **The series path:** restate `recurring` with the new date (`recurring: "weekly"` beside
+  `eventDate`). That is the pre-existing carry: re-anchored, old date cleared. The answer to a move
+  says how (`server-args.ts#movedEcho`), and `recurring`'s property words say it in one line.
+- **Left as it was:** a month or a range sent at a repeat (the repeat drops, `recurringDropped`), a
+  `done` with a date (carried, as before), `eventDate: "none"` and `recurring: "none"` (end the
+  repeat). A month sent at a repeat ("the party is sometime in November this year") is arguably a
+  one-time move too; not changed here.
+- **Human-memory check:** people hold "every Tuesday" and "this week it's Thursday" as two things:
+  the habit stays, the exception is remembered once and does not rewrite the habit. Only an explicit
+  "from now on" moves the habit.
+- **A window referenced before it opens** is new for this module (a done only ever closed an open one).
+  Checked through the readers that list a repeat's next occurrence: `plainDue`, `horizon` and the
+  `coming up` door all skip it, and list the one-off in its place (the monthly test).
+- The answer to every move names the written memory's id as the address for that one time
+  (`movedEcho`), and every branch says how to move the series instead.
+- **Named, not fixed:** a `done` WITH a new day still re-anchors the series, as before. If the written
+  memory loses its date (`ownPlumbingOf`), nothing is closed (`closeOccurrenceFor` checks the date
+  landed).
+- **What it costs:** a model that means "moved to Wednesdays from now on" and sends only the date gets
+  a one-time move. The reply names the date moved and how to move every one; nothing is lost (the
+  reminder is intact), and a second write moves the series.
+- Tests: `test/reminder-moved-this-once.test.ts` (remember and session_end, weekly and monthly, the
+  series path, a done, `"none"`, a one-off reschedule; fix round: the anchor and the next date
+  resent, moves weeks ahead weekly and monthly, a double move, the series advice, `"none"` and a done
+  after a move, the dashboard's waiting list; fix round 2: moved back to its own day, the one-off
+  edited by its own id then "none" at the reminder). `test/none-ended-after-move.test.ts`'s
+  fixture now restates `recurring` for its series move.

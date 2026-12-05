@@ -78,6 +78,7 @@ import {
   EVENTS_ROLLED_EVENT,
   SHORT_RETENTION_DAYS,
   SHORT_RETENTION_NAMES,
+  OCCURRENCE_OF_META,
   RECURRING_META,
   SCHEMA_VERSION,
   SUBJECT_KINDS,
@@ -481,7 +482,7 @@ export type {
  * anchor as a one-off date already passed. Only a DAY repeats; on a month, a
  * range or a year the key is inert. `prospective/` is its reader.
  */
-export { RECURRING_META };
+export { OCCURRENCE_OF_META, RECURRING_META };
 
 /**
  * THE DAY THIS STORE CAME INTO EXISTENCE — one meta row, written once.
@@ -4955,6 +4956,11 @@ export class Store {
    * loose (a text match on the meta, as `planCandidates` does for
    * `unresolved`) and the parsed meta decides. Ordered by id.
    */
+  /** The live one-offs a one-time move wrote for `reminder`'s occurrences (`OCCURRENCE_OF_META`, 2026-12-04). */
+  occurrenceMoves(reminder: string): { id: string; eventDate: string; occurrence: string }[] {
+    return memoryReads.occurrenceMoves(this, reminder);
+  }
+
   recurringMemories(opts?: { archived?: boolean }): RecurringMemory[] {
     return memoryReads.recurringMemories(this, opts);
   }

@@ -3493,7 +3493,7 @@ export class Counterpart {
    * never credited here. Physics keeps its own refusals (birth day, already
    * credited today). Never throws into the turn.
    */
-  private creditOccurrence(memoryId: string, windowKey: string, day: number, via: "quiet" | "plain" | "done"): void {
+  private creditOccurrence(memoryId: string, windowKey: string, day: number, via: "quiet" | "plain" | "done" | "moved"): void {
     try {
       const out = this.store.reinforce(memoryId, day, "surfaced");
       this.emit("counterpart.prospective.occurrence.credited", memoryId, {
