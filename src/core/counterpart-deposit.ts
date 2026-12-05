@@ -241,7 +241,9 @@ export async function deposit(
   // A repeat's occurrence closed in words (`unresolved: false`, 2026-11-19)
   // closes too: "Sweep the kiln room" on the memory that says it was swept
   // this time reads as the reminder itself, as it does after a `done`.
-  const closes = (carry.from !== null && carry.proposal.eventDate === null) || carry.occurrence !== undefined || ctx.facts?.status === "done";
+  // A MOVED occurrence (2026-12-04) closes nothing for the title: the one-off
+  // on the new day is the reminder, this once, and keeps its words.
+  const closes = (carry.from !== null && carry.proposal.eventDate === null) || (carry.occurrence !== undefined && carry.occurrence.movedTo === undefined) || ctx.facts?.status === "done";
   const titled = carryTitle(cp, withFacts, closes);
   const titledProposal: Proposal = titled.carried === undefined ? withFacts : { ...withFacts, title: titled.carried.title };
   // v14, lane B: its tags, a revision's carried over when none were sent.
@@ -996,6 +998,26 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
       occurrence: { holder: from, recurring: priorRule },
     };
   }
+  // MOVED, THIS TIME ONLY (2026-12-04, lightly held): a new DAY sent at a
+  // REPEATING reminder, with no `recurring` sent beside it and no `done`, moves
+  // one occurrence — "this week's backup is Thursday" — not the series. It used
+  // to re-anchor the repeat on the new day (the date carried as sent, the repeat
+  // inherited, `moveReminder` clearing the old anchor), so every later
+  // occurrence shifted with it. Now the reminder keeps its anchor, its repeat
+  // and its standing, as for a `done`; the occurrence the move is about
+  // (`Prospective#movedOccurrence`) is closed `why: moved`, and the new memory
+  // is a ONE-OFF on the new day, which arrives once under a one-off's brakes.
+  // MOVING THE SERIES is still a path: restate `recurring` beside the new date
+  // (the same word, or another) and the repeat re-anchors there as before.
+  // A month or a range is left as it was (the repeat drops, `recurringDropped`).
+  if (intent.eventDate === "set" && priorRule !== null && intent.recurring === null && sentStatus !== "done" && typeof p.eventDate === "string" && isDay(p.eventDate)) {
+    return {
+      proposal: { ...p, remind: intent.remind ?? priorMode, recurring: null },
+      from: null,
+      inherited: intent.remind === null ? ["remind"] : [],
+      occurrence: { holder: from, recurring: priorRule, movedTo: p.eventDate },
+    };
+  }
   const eventDate =
     intent.eventDate === "set" ? p.eventDate : intent.eventDate === "cleared" || spent ? null : priorDate;
   const remind = eventDate === null ? null : intent.remind ?? priorMode;
@@ -1030,7 +1052,7 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
  * before it was said keeps the reminder alive as a week that was said does.
  * Never throws: a lost close costs one more mention, never the write.
  */
-export function closeOccurrenceFor(cp: Counterpart, occ: { holder: string; recurring: Recurrence }, by: string, on?: string | null): DepositOccurrence {
+export function closeOccurrenceFor(cp: Counterpart, occ: { holder: string; recurring: Recurrence; movedTo?: string }, by: string, on?: string | null): DepositOccurrence {
   // The day it was done on: the caller's (a write-up's own day, or the door's
   // clock — review of #540: the store's own clock is not the server's), else
   // the store's today.
@@ -1040,14 +1062,17 @@ export function closeOccurrenceFor(cp: Counterpart, occ: { holder: string; recur
   let already = false;
   let next: string | null = null;
   try {
-    const open = cp.prospective.doneOccurrence(occ.holder, at);
+    // A MOVE (2026-12-04) closes the occurrence it is about — the open one or
+    // the next, whichever is nearer the new day — rather than the one open now.
+    const moving = occ.movedTo;
+    const open = moving === undefined ? cp.prospective.doneOccurrence(occ.holder, at) : cp.prospective.movedOccurrence(occ.holder, at, moving);
     const undelivered = open !== null && !open.closed && cp.prospective.occurrenceUndelivered(occ.holder, open.windowKey);
-    const out = cp.prospective.closeOccurrence(occ.holder, at, { by, day });
+    const out = moving === undefined ? cp.prospective.closeOccurrence(occ.holder, at, { by, day }) : cp.prospective.closeMovedOccurrence(occ.holder, at, moving, { by, day });
     if (out !== null) {
       closed = out.occurrence;
       already = !out.closedNow;
       next = out.next;
-      if (out.closedNow && undelivered) cp["creditOccurrence"](occ.holder, out.windowKey, day, "done");
+      if (out.closedNow && undelivered) cp["creditOccurrence"](occ.holder, out.windowKey, day, moving === undefined ? "done" : "moved");
     } else {
       const anchor = cp.store.row(occ.holder)?.event_date ?? null;
       next = anchor === null ? null : (occurrenceOnOrAfter(anchor, occ.recurring, at)?.date ?? null);
@@ -1055,8 +1080,8 @@ export function closeOccurrenceFor(cp: Counterpart, occ: { holder: string; recur
   } catch (err) {
     cp["emit"]("counterpart.reminder.occurrence.failed", occ.holder, { by, error: errCode(err) });
   }
-  cp["emit"]("counterpart.reminder.occurrence", occ.holder, { by, closed, already, next });
-  return { reminder: occ.holder, recurring: occ.recurring, closed, ...(already ? { already: true } : {}), next };
+  cp["emit"]("counterpart.reminder.occurrence", occ.holder, { by, closed, already, next, movedTo: occ.movedTo ?? null });
+  return { reminder: occ.holder, recurring: occ.recurring, closed, ...(already ? { already: true } : {}), next, ...(occ.movedTo === undefined ? {} : { movedTo: occ.movedTo }) };
 }
 
 /**

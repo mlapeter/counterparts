@@ -418,7 +418,7 @@ const EVENT_DATE_PROPERTY = {
 const RECURRING_PROPERTY = {
   type: "string",
   enum: [...RECURRENCES, NONE_WORD],
-  description: "With a day eventDate; \"none\" ends a repeat.",
+  description: "With a day eventDate; \"none\" ends a repeat. On updates, a new day alone moves one time; add recurring to move all.",
 } as const;
 
 /**

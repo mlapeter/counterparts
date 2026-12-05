@@ -834,6 +834,11 @@ export interface DepositOccurrence {
   readonly already?: boolean;
   /** The next occurrence after the one closed (or after today), which comes back as normal. */
   readonly next: string | null;
+  /**
+   * Set when the write MOVED this occurrence (2026-12-04): the new day, which
+   * the written memory holds as a one-off. The reminder keeps its anchor.
+   */
+  readonly movedTo?: string;
 }
 
 /** `carryReminder`'s answer: the proposal to mint, and what it took from where. */
@@ -852,7 +857,7 @@ export interface ReminderCarryPlan {
    * whose open occurrence the deposit closes. `from` is null then: nothing is
    * carried or moved, and the new memory is undated.
    */
-  readonly occurrence?: { readonly holder: string; readonly recurring: Recurrence };
+  readonly occurrence?: { readonly holder: string; readonly recurring: Recurrence; readonly movedTo?: string };
 }
 
 export interface SweepEntry {

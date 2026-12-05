@@ -253,7 +253,7 @@ const OCCURRENCE_TITLE_NOTE =
 export function titleEcho(deposit: DepositResult, askedNote: string): Record<string, unknown> {
   if (!deposit.deposited) return {};
   // A done at a repeat closes one time, not the reminder (2026-10-20).
-  if (deposit.titleAsked === true) return { titleAsked: deposit.occurrence === undefined ? askedNote : OCCURRENCE_TITLE_NOTE };
+  if (deposit.titleAsked === true) return { titleAsked: deposit.occurrence === undefined || deposit.occurrence.movedTo !== undefined ? askedNote : OCCURRENCE_TITLE_NOTE };
   return deposit.titleCarried === undefined ? {} : { titleCarried: { title: deposit.titleCarried.title, from: deposit.titleCarried.from } };
 }
 
@@ -263,6 +263,7 @@ export function titleEcho(deposit: DepositResult, askedNote: string): Record<str
  * its date and repeat, when it comes back, and how to end the repeat instead.
  */
 function occurrenceEcho(o: NonNullable<DepositResult["occurrence"]>): Record<string, unknown> {
+  if (o.movedTo !== undefined) return movedEcho(o, o.movedTo);
   const back = o.next === null ? "" : ` It comes back ${readableDate(o.next)}.`;
   const how = ' To end the repeat instead: updates its id with eventDate: "none".';
   const note =
@@ -274,6 +275,29 @@ function occurrenceEcho(o: NonNullable<DepositResult["occurrence"]>): Record<str
   return {
     occurrenceClosed: o.closed !== null && o.already !== true,
     ...(o.closed === null ? {} : { occurrence: o.closed }),
+    recurring: o.recurring,
+    from: o.reminder,
+    ...(o.next === null ? {} : { next: o.next }),
+    note,
+  };
+}
+
+/**
+ * MOVED, THIS TIME ONLY, said plainly (2026-12-04): which occurrence moved and
+ * to when, that the repeat stays on its days, when the next one is, and how to
+ * move the whole series instead.
+ */
+function movedEcho(o: NonNullable<DepositResult["occurrence"]>, to: string): Record<string, unknown> {
+  const back = o.next === null ? "" : ` The next one stays on ${readableDate(o.next)}.`;
+  const how = ` To move every occurrence instead: updates its id with the new eventDate and recurring: "${o.recurring}".`;
+  const note =
+    o.closed === null
+      ? `Saved for ${readableDate(to)}, once. No occurrence of the repeat was found to move, so the repeat is unchanged.${back}`
+      : `Moved this occurrence only: ${readableDate(o.closed)} is now ${readableDate(to)}, once. The repeat keeps its days, and nothing about it faded.${back}${how}`;
+  return {
+    occurrenceMoved: o.closed !== null,
+    ...(o.closed === null ? {} : { occurrence: o.closed }),
+    movedTo: to,
     recurring: o.recurring,
     from: o.reminder,
     ...(o.next === null ? {} : { next: o.next }),

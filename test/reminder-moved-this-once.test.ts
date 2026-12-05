@@ -1,0 +1,200 @@
+/**
+ * MOVED, THIS TIME ONLY (2026-12-04, lightly held).
+ *
+ * A repeating reminder given a new day with `updates` used to move the whole
+ * series: the date carried as sent, the repeat inherited, the old anchor
+ * cleared — so "this week's backup is Thursday" shifted every later Tuesday
+ * to Thursday. Now a new DAY with no `recurring` sent moves one occurrence:
+ * that occurrence is closed (`why: moved`), the written memory is a one-off on
+ * the new day, and the reminder keeps its anchor, repeat and standing. Moving
+ * the whole series is still a path: restate `recurring` beside the new date.
+ *
+ * Through the real doors: MCP `remember` and `session_end`.
+ * Hermetic (CLAUDE.md): a fresh temp dir per test, removed in `afterEach`.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Counterpart } from "../src/core/counterpart.js";
+import { RECURRING_META } from "../src/core/prospective/index.js";
+import { fadeOf } from "../src/core/physics/index.js";
+import { McpServer } from "../src/adapters/mcp/index.js";
+
+let dir: string;
+const open: { close(): void }[] = [];
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "counterparts-moved-once-"));
+});
+
+afterEach(() => {
+  for (const c of open.splice(0)) {
+    try {
+      c.close();
+    } catch {
+      /* already closed */
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const SESSION = "sess_moved_once";
+let clock = Date.parse("2026-10-13T09:00:00Z");
+
+function server(): McpServer {
+  const counterpart = Counterpart.open({ dir, now: () => clock, timeZone: "UTC" });
+  open.push(counterpart);
+  return new McpServer({ counterpart, session: SESSION, scope: "/scope/one", now: () => clock });
+}
+
+function dayOf(s: McpServer, date: string, hour = "09:00"): void {
+  clock = Date.parse(`${date}T${hour}:00Z`);
+  s.counterpart.store.advanceClock(date);
+}
+
+async function remember(s: McpServer, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const body = (await s.call("remember", args)).structuredContent;
+  expect(body["stored"]).toBe(true);
+  return body;
+}
+
+const BACKUP = "Every Tuesday, back up the Counterparts store with counterparts backup, before starting the day's work.";
+
+/** A weekly reminder, written Tuesday 13 Oct, anchored on Tuesday 6 Oct. */
+async function weekly(s: McpServer): Promise<string> {
+  dayOf(s, "2026-10-13");
+  const body = await remember(s, { title: "Weekly backup", text: BACKUP, eventDate: "2026-10-06", recurring: "weekly", remind: "plain" });
+  return body["id"] as string;
+}
+
+/** What the plain lane tells on `at`: [memory, window key]. */
+function told(s: McpServer, at: string): [string, string][] {
+  return s.counterpart.prospective.plainDue({ at }).map((d) => [d.memoryId, d.windowKey]);
+}
+
+describe("updates + a new day at a repeating reminder moves this occurrence only", () => {
+  test("weekly, moved Tue 20 → Thu 22 on the Monday: silent Tuesday, said Thursday once, back on Tue 27", async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const before = c.store.row(id);
+
+    const body = await remember(s, { text: "This week's store backup moves to Thursday; Tuesday is the move.", updates: id, eventDate: "2026-10-22" });
+    const moved = body["id"] as string;
+    expect(body["reminder"]).toMatchObject({ occurrenceMoved: true, occurrence: "2026-10-20", movedTo: "2026-10-22", recurring: "weekly", from: id, next: "2026-10-27" });
+    const note = String((body["reminder"] as Record<string, unknown>)["note"]);
+    expect(note).toContain("Moved this occurrence only");
+    expect(note).toContain('recurring: "weekly"');
+    expect(body["held"]).toBeUndefined();
+
+    // The reminder: same anchor, same repeat, not superseded, not faded.
+    const after = c.store.row(id);
+    expect(after?.event_date).toBe("2026-10-06");
+    expect(c.store.readProse(id).meta[RECURRING_META]).toBe("weekly");
+    expect(after?.superseded_by).toBeNull();
+    expect(after?.archived).toBe(0);
+    expect(fadeOf({ fade: after?.fade ?? 1 })).toBe(fadeOf({ fade: before?.fade ?? 1 }));
+    expect(c.store.recurringMemories().map((r) => r.id)).toEqual([id]);
+
+    // The written memory is a one-off on Thursday, plain like the reminder, with its title.
+    expect(c.store.row(moved)?.event_date).toBe("2026-10-22");
+    expect(c.store.readProse(moved).meta[RECURRING_META]).toBeUndefined();
+    expect(c.store.readProse(moved).title).toBe("Weekly backup");
+
+    // Tuesday is silent; Thursday says it once; next Tuesday is on schedule.
+    expect(told(s, "2026-10-20")).toEqual([]);
+    expect(told(s, "2026-10-22")).toEqual([[moved, "d:2026-10-22"]]);
+    expect(c.plainReminders({ at: "2026-10-22" }).map((r) => r.memoryId)).toEqual([moved]);
+    expect(told(s, "2026-10-22")).toEqual([]);
+    expect(told(s, "2026-10-27")).toEqual([[id, "d:2026-10-27"]]);
+    expect(told(s, "2026-11-03")).toEqual([[id, "d:2026-11-03"]]);
+  });
+
+  test("monthly, moved mid-month (no window open): the NEXT occurrence moves, the one after stays", async () => {
+    const s = server();
+    const c = s.counterpart;
+    dayOf(s, "2026-10-13");
+    const id = (await remember(s, { title: "Monthly invoices", text: "On the 5th of every month, send the invoices.", eventDate: "2026-10-05", recurring: "monthly", remind: "plain" }))["id"] as string;
+    dayOf(s, "2026-10-20");
+    const body = await remember(s, { text: "November's invoices go out on the 9th instead, after the audit.", updates: id, eventDate: "2026-11-09" });
+    const moved = body["id"] as string;
+    expect(body["reminder"]).toMatchObject({ occurrenceMoved: true, occurrence: "2026-11-05", movedTo: "2026-11-09", next: "2026-12-05" });
+    expect(c.store.row(id)?.event_date).toBe("2026-10-05");
+    expect(told(s, "2026-11-05")).toEqual([]);
+    expect(told(s, "2026-11-09")).toEqual([[moved, "d:2026-11-09"]]);
+    expect(told(s, "2026-12-05")).toEqual([[id, "d:2026-12-05"]]);
+  });
+
+  test("session_end: the same move, entry by entry", async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const body = (
+      await s.call("session_end", {
+        memories: [{ kind: "fact", content: "Mike moved this week's store backup to Thursday the 22nd.", updates: id, eventDate: "2026-10-22" }],
+      })
+    ).structuredContent;
+    const outcome = (body["outcomes"] as Record<string, unknown>[])[0] as Record<string, unknown>;
+    expect(outcome["stored"]).toBe(true);
+    expect(outcome["reminder"]).toMatchObject({ occurrenceMoved: true, occurrence: "2026-10-20", movedTo: "2026-10-22", next: "2026-10-27" });
+    expect(c.store.row(id)?.event_date).toBe("2026-10-06");
+    expect(told(s, "2026-10-20")).toEqual([]);
+    // (The one-off on the 22nd, never told here, is still owed late on the 27th: a one-off's grace.)
+    expect(told(s, "2026-10-27")).toContainEqual([id, "d:2026-10-27"]);
+  });
+});
+
+describe("what stays as it was", () => {
+  test("restating recurring with the new date moves the whole series (the series path)", async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const body = await remember(s, { text: "The store backup is on Thursdays from now on.", updates: id, eventDate: "2026-10-22", recurring: "weekly" });
+    const head = body["id"] as string;
+    expect(body["reminder"]).toMatchObject({ eventDate: "2026-10-22", recurring: "weekly" });
+    expect(c.store.row(id)?.event_date).toBeNull();
+    expect(c.store.row(head)?.event_date).toBe("2026-10-22");
+    expect(c.store.readProse(head).meta[RECURRING_META]).toBe("weekly");
+    expect(told(s, "2026-10-27")).toEqual([]);
+    expect(told(s, "2026-10-29")).toEqual([[head, "d:2026-10-29"]]);
+  });
+
+  test("a done with no date still closes the open occurrence (not a move)", async () => {
+    const s = server();
+    const id = await weekly(s);
+    dayOf(s, "2026-10-20");
+    const body = await remember(s, { text: "Ran the store backup at 08:40; the archive landed fine.", updates: id, status: "done" });
+    expect(body["reminder"]).toMatchObject({ occurrenceClosed: true, occurrence: "2026-10-20", next: "2026-10-27" });
+    expect((body["reminder"] as Record<string, unknown>)["movedTo"]).toBeUndefined();
+  });
+
+  test('eventDate "none" still ends the repeat', async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    await remember(s, { text: "No more weekly store backups; the hosted copy covers it.", updates: id, eventDate: "none" });
+    expect(c.store.recurringMemories()).toEqual([]);
+    expect(told(s, "2026-10-20")).toEqual([]);
+    expect(told(s, "2026-10-27")).toEqual([]);
+  });
+
+  test("a one-off date moved with updates is rescheduled as before", async () => {
+    const s = server();
+    const c = s.counterpart;
+    dayOf(s, "2026-10-13");
+    const id = (await remember(s, { title: "Dentist", text: "Dentist appointment for the cleaning.", eventDate: "2026-10-20", remind: "plain" }))["id"] as string;
+    const body = await remember(s, { text: "The dentist moved the cleaning to the 23rd.", updates: id, eventDate: "2026-10-23" });
+    const head = body["id"] as string;
+    expect(body["reminder"]).toMatchObject({ eventDate: "2026-10-23" });
+    expect(c.store.row(id)?.event_date).toBeNull();
+    expect(c.store.row(head)?.event_date).toBe("2026-10-23");
+    expect(told(s, "2026-10-20")).toEqual([]);
+    expect(told(s, "2026-10-23")).toEqual([[head, "d:2026-10-23"]]);
+  });
+});

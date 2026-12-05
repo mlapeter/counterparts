@@ -56,7 +56,7 @@ async function remember(s: McpServer, args: Record<string, unknown>): Promise<Re
 async function movedWeekly(s: McpServer): Promise<{ old: string; holder: string }> {
   const first = await remember(s, { text: "Pottery class with Jun every week at the studio on Elm.", eventDate: "2026-11-10", recurring: "weekly" });
   const old = String(first["id"]);
-  const moved = await remember(s, { text: "Pottery class with Jun at the studio on Elm moved to Wednesdays.", updates: old, eventDate: "2026-11-11" });
+  const moved = await remember(s, { text: "Pottery class with Jun at the studio on Elm moved to Wednesdays.", updates: old, eventDate: "2026-11-11", recurring: "weekly" });
   const holder = String(moved["id"]);
   expect((moved["reminder"] as Record<string, unknown>)["recurring"]).toBe("weekly");
   // The old id stays live, its date gone to the successor.

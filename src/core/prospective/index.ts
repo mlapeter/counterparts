@@ -1617,6 +1617,75 @@ export class Prospective {
   }
 
   /**
+   * THE OCCURRENCE A MOVE IS ABOUT (2026-12-04, lightly held): a write that
+   * gives a REPEATING reminder a new day, without restating `recurring`, moves
+   * one occurrence — "this week's backup is Thursday" — not the series
+   * (`counterpart-deposit.ts#carryReminder`). Of the two it could mean — the
+   * one a `done` said on `at` would close (`doneOccurrence`, when still open
+   * and unclosed) and the next one on or after `at` — the one whose date is
+   * nearer `to`; on a tie the earlier. A read; null when the memory holds no
+   * repeat.
+   */
+  movedOccurrence(memoryId: string, at: string, to: string): OpenOccurrence | null {
+    if (!isDay(at) || !isDay(to)) return null;
+    let doc: ProseDoc;
+    try {
+      doc = this.store.read(memoryId).doc;
+    } catch {
+      return null;
+    }
+    const anchor = doc.eventDate;
+    const rule = recurrenceOf(doc);
+    if (anchor === undefined || rule === null || !isDay(anchor)) return null;
+    const candidates: OpenOccurrence[] = [];
+    const open = this.doneOccurrence(memoryId, at);
+    if (open !== null && open.recurring !== null && !open.closed) candidates.push(open);
+    const coming = occurrenceOnOrAfter(anchor, rule, at)?.date ?? null;
+    if (coming !== null && !candidates.some((c) => c.occurrence === coming)) {
+      const w = recurringWindowAt(anchor, rule, coming, this.tunables, memoryId);
+      if (w !== null && w.eventDate === coming) {
+        candidates.push({
+          memoryId,
+          windowKey: w.key,
+          occurrence: w.eventDate,
+          firstDay: w.firstDay,
+          recurring: rule,
+          next: occurrenceOnOrAfter(anchor, rule, addDays(w.eventDate, 1))?.date ?? null,
+          closed: this.firingRowsFor(memoryId).get(w.key)?.state === "suppressed",
+        });
+      }
+    }
+    if (candidates.length === 0) return null;
+    const distance = (c: OpenOccurrence): number => Math.abs(daysBetween(c.occurrence, to));
+    return [...candidates].sort((a, b) => distance(a) - distance(b) || (a.occurrence < b.occurrence ? -1 : 1))[0] ?? null;
+  }
+
+  /**
+   * MOVED, THIS TIME ONLY (2026-12-04, lightly held): the occurrence
+   * `movedOccurrence` names is closed the way a `done` closes one — its window
+   * referenced, `why: moved` — so the old day is silent, and the next
+   * occurrence is its own key, armed as ever. The new day is not this
+   * module's: the deposit mints a one-off dated memory for it, which arrives
+   * under every brake a one-off date has. Observer: null, nothing written.
+   */
+  closeMovedOccurrence(memoryId: string, at: string, to: string, opts: { by?: string; day?: number } = {}): ClosedOccurrence | null {
+    if (this.observer) return null;
+    const occ = this.movedOccurrence(memoryId, at, to);
+    if (occ === null) return null;
+    if (occ.closed) return { ...occ, closedNow: false };
+    const d = opts.day ?? this.store.livedDay();
+    const out = this.write("reference", memoryId, occ.windowKey, (parsed, row) => ({
+      state: "suppressed",
+      fires: row?.fires ?? 0,
+      lastFiredDay: row?.last_fired_day ?? null,
+      eventDate: parsed.eventDate,
+      precision: parsed.precision,
+      extra: { day: d, why: "moved", to, ...(opts.by === undefined ? {} : { by: opts.by }) },
+    }));
+    return { ...occ, closed: out.recorded, closedNow: out.recorded };
+  }
+
+  /**
    * Retire a window terminally. The row is KEPT in state `expired` — this module
    * destroys nothing, and the exit accounting needs it (§5 G12).
    */
