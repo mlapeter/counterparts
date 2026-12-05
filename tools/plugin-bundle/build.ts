@@ -81,8 +81,10 @@
  * ONE STYLESHEET, in the directory flavor (2026-10-30, for file room): the
  * dashboard's sheets are traced as above (their `url()`s bring the fonts), then
  * joined in `app.html`'s link order into `shared/dashboard.css`, with `app.html`
- * rewritten to link that one (`joinSheets`). The sources and every other flavor
- * keep the separate files.
+ * rewritten to link that one (`joinSheets`). Core joins them too from
+ * 2026-12-04, and bundles the page's browser modules (`WEB_BUNDLE_FLAVORS`,
+ * bundle-js.ts with `target: "browser"`): 508 files became 389. The sources
+ * and every other flavor keep the separate files.
  *
  * It refuses, rather than writes, a bundle that breaks a directory rule it can
  * check here: a symlink, a test or module doc, a macOS/Windows system file, a
