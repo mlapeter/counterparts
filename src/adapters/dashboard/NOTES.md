@@ -769,7 +769,7 @@ a "this is wrong" button on each belief.
 - **Why.** The core plugin reached 508 of the 512 files a plugin may hold, ~170 of them this
   page's. `tools/plugin-bundle/build.ts` now bundles the page's browser modules for core
   (`WEB_BUNDLE_FLAVORS`, through `bundle-js.ts` with `target: "browser"`) and joins its sheets
-  (`JOINED_SHEET_FLAVORS`): 389 files. The source tree, the npm install and the full flavor
+  (`JOINED_SHEET_FLAVORS`): 387 files. The source tree, the npm install and the full flavor
   keep every module and sheet separate; nothing here changed.
 - **What the bundle has to keep true.** `shared/api.js` finds the page's base from its own
   `import.meta.url`, so every `.js` module's URL is marked and resolved as the server-side

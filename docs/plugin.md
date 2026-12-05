@@ -347,13 +347,16 @@ release commit adds the sidebar's entry, [RELEASING.md](RELEASING.md)):
   `--flavor core`. Same name as before, so every install keeps working. For file room
   (2026-12-04: 508 of the 512) its dashboard page ships bundled: the browser modules
   (`web/app.js` and the ~100 it imports, on demand too) go through
-  `tools/plugin-bundle/bundle-js.ts` with `target: "browser"` into `app.js`, a promoted
-  entry or two and a few chunks under `shared/chunks/`, and the 24 stylesheets are joined
-  into `shared/dashboard.css` as the directory flavor's are. `shared/dates.js` (the server
-  imports it too) and three.js (the server looks for it on disk) stay files of their own.
-  That took core to 389 files. The sources, the npm install and the full flavor keep the
-  separate files; `test/plugin-core-web.test.ts` starts core's dashboard from a written
-  bundle and fetches every file the page loads.
+  `tools/plugin-bundle/bundle-js.ts` with `target: "browser"` into `app.js` and two chunks
+  under `shared/chunks/` (the brain picture's, loaded on demand, and Bun's helpers), and
+  the 24 stylesheets are joined into `shared/dashboard.css` as the directory flavor's are.
+  `shared/dates.js` (the server imports it too) and three.js (the server looks for it on
+  disk) stay files of their own. That took core to 387 files. Those files now come from
+  Bun's bundler, so core's bytes depend on the Bun version as the directory flavor's do
+  (`--check` names it). The sources, the npm install, the single binary (it embeds the
+  repository's page) and the full flavor keep the separate files;
+  `test/plugin-core-web.test.ts` starts core's dashboard from a written bundle and fetches
+  every file the page loads.
 - `counterparts-sidebar`: the mod, built with `--flavor sidebar` from `hooks/sidebar/`
   as its root. Its plugin.json lists `counterparts` under `dependencies`, so installing
   it installs memory too. It has no MCP server, no command hooks and no commands, so

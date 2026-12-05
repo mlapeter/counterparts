@@ -365,7 +365,10 @@ export async function bundle(req: BundleRequest): Promise<BundleResult> {
     const promote: string[] = [];
     const stuck: string[] = [];
     const over: [string, Meta["outputs"][string]][] = Object.entries(built.meta.outputs)
-      .filter(([, o]) => o.bytes > TARGET)
+      // The page has no 256 KiB line to keep (core, the flavor that bundles it,
+      // is not the directory's), and a module promoted there would be a file
+      // at its own path nothing loads: no split for the browser.
+      .filter(([, o]) => opts.target !== "browser" && o.bytes > TARGET)
       .sort(([a], [b]) => a.localeCompare(b));
     for (const [out, o] of over) {
       const sizes = Object.fromEntries(Object.entries(o.inputs).map(([m, v]) => [m, v.bytesInOutput]));

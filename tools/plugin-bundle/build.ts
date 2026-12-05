@@ -83,7 +83,7 @@
  * joined in `app.html`'s link order into `shared/dashboard.css`, with `app.html`
  * rewritten to link that one (`joinSheets`). Core joins them too from
  * 2026-12-04, and bundles the page's browser modules (`WEB_BUNDLE_FLAVORS`,
- * bundle-js.ts with `target: "browser"`): 508 files became 389. The sources
+ * bundle-js.ts with `target: "browser"`): 508 files became 387. The sources
  * and every other flavor keep the separate files.
  *
  * It refuses, rather than writes, a bundle that breaks a directory rule it can
