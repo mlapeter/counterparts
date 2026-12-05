@@ -496,7 +496,67 @@ describe("3b. due today before the overdue words", () => {
     c.close();
     const coming = section(hook(), "Coming up:");
     expect(coming).toContain(`[${id}]`);
-    expect(coming).toContain("3 in other folders");
+    // Terse, other folders' overdue count stays; only its date goes (2026-12-04).
+    expect(coming).toContain("3 in other folders (3 overdue)");
+    expect(coming).not.toContain("oldest");
+  });
+});
+
+describe("2c. day's end and the page tell a moment once (2026-12-04)", () => {
+  /** Day's end's summary of `about`, as the night's closing call records it (no cites, nothing that day: the gate passes). */
+  const told = (c: Counterpart, about: string, summary: string): void => {
+    c.recordPageWriterRun({ about, mode: "session", outcome: "nothing-to-say", summary, summaryCites: [], session: "dddd4444-0000-4000-8000-0000000000aa", run: "run-2c" });
+  };
+  const dayEnd = (wake: string): string => wake.split("\n").find((l) => l.startsWith("Yesterday, in day's end's words:")) ?? "";
+  const count = (text: string, word: string): number => text.split(word).length - 1;
+
+  test("a summary sentence the page already tells (reworded, undated: about the day it tells) is dropped; the rest stands; the page is whole", () => {
+    const { c, today } = brain();
+    const yest = addDays(today, -1);
+    const page = `## Core\n\nI keep the kiln's ledger.\n\n## Lately\n\nOn ${yest.slice(5)} I left the kiln door open overnight, and the whole glaze batch cracked.`;
+    c.revisePage(page, { reason: "first", by: "owner" });
+    // Loosely reworded (4 of 10 content words on the page: not `lineOnPage`), naming no day: the same moment
+    // only because it is read as about the day it tells. And a Core sentence word for word, undated.
+    told(c, yest, "A long day at the studio. We lost a whole glaze batch when someone forgot the kiln and the shelves had to be scrubbed twice. I keep the kiln's ledger. The clay order arrived in the afternoon.");
+    c.close();
+    const wake = hook();
+    intact(wake);
+    expect(wake).toContain(`On ${yest.slice(5)} I left the kiln door open overnight, and the whole glaze batch cracked.`);
+    expect(dayEnd(wake)).toBe("Yesterday, in day's end's words: A long day at the studio. The clay order arrived in the afternoon.");
+    expect(count(wake, "glaze batch")).toBe(1);
+    expect(count(wake, "I keep the kiln's ledger.")).toBe(1);
+  });
+
+  test("a new sentence that only shares words with a standing line stays; undated, 3 shared words with the day's page line is not the same moment (review of #951)", () => {
+    const { c, today } = brain();
+    const yest = addDays(today, -1);
+    // "Ana decided to ship…" is `lineOnPage`'s near share of the Us line, and is new; "The kiln door stayed
+    // open…" shares 3 content words (kiln, door, open) with the dated Lately line: under the assumed day's 4.
+    c.revisePage(`## Us\n\nAna decides what ships, and I say when a glaze isn't ready.\n\n## Lately\n\nOn ${yest.slice(5)} I left the kiln door open overnight, and the whole glaze batch cracked.`, { reason: "first", by: "owner" });
+    told(c, yest, "Ana decided to ship the spring glaze. The kiln door stayed open in the cold.");
+    c.close();
+    expect(dayEnd(hook())).toBe("Yesterday, in day's end's words: Ana decided to ship the spring glaze. The kiln door stayed open in the cold.");
+  });
+
+  test("a summary the page tells whole is not said (nothing that day to fall back to)", () => {
+    const { c, today } = brain();
+    const yest = addDays(today, -1);
+    c.revisePage(`## Lately\n\nOn ${yest.slice(5)} I left the kiln door open overnight, and the whole glaze batch cracked.`, { reason: "first", by: "owner" });
+    told(c, yest, `On ${yest.slice(5)} the kiln door was left open overnight and the whole glaze batch cracked.`);
+    c.close();
+    const once = hook();
+    intact(once);
+    expect(dayEnd(once)).toBe("");
+    expect(count(once, "cracked")).toBe(1);
+  });
+
+  test("the same words about another day are a different moment: day's end says it", () => {
+    const { c, today } = brain();
+    const yest = addDays(today, -1);
+    c.revisePage(`## Lately\n\nOn ${addDays(today, -5).slice(5)} I left the kiln door open overnight, and the whole glaze batch cracked.`, { reason: "first", by: "owner" });
+    told(c, yest, `On ${yest.slice(5)} the kiln door was open again, but the glaze batch came through.`);
+    c.close();
+    expect(dayEnd(hook())).toBe(`Yesterday, in day's end's words: On ${yest.slice(5)} the kiln door was open again, but the glaze batch came through.`);
   });
 });
 

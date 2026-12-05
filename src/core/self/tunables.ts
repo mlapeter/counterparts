@@ -707,6 +707,8 @@ export const WAKE_SHAPE_LIMITS = {
   LEAD_SHOWN_KEPT: 8,
   /** A closing-line sentence and a page sentence naming the same day and sharing this many content words tell one moment (review of #792: the paraphrase shared a date and a few key words). */
   MOMENT_SHARED_WORDS: 3,
+  /** The same, for a day's-end sentence naming no day of its own, read as about the day it tells (2026-12-04, review of #951): told ones shared 4–7 words with the page, the borderline over-drop 3. */
+  MOMENT_SHARED_WORDS_ASSUMED: 4,
   /** The most days a month has, for reading `MM-DD` in prose. */
   MONTH_DAYS_MAX: 31,
   /** A handoff this old that nothing written since refers to (by its id) is no longer listed in the wake; still under recall "handoffs" for its life (WK3: ten-day-old ones were still listed). A week: a seat that stops for a weekend is still listed on Monday. */

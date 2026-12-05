@@ -3526,3 +3526,35 @@ refused, so ~350 B are held for a story inside the room.
   the 2-week read is for.
 
 Test: `test/look-back.test.ts`.
+
+## Two wake repeats closed (2026-12-04)
+
+- **The terse Coming up door lost other folders' overdue count.** When a line due today needed the room, the
+  door went terse and said only "N in other folders", so three overdue items in another folder read the same
+  as three later ones. The terse door now keeps the count without its oldest date: "N in other folders
+  (M overdue)", about 12 bytes more than before and still well under the full door. Only the dates and the
+  other folders' names go.
+- **Day's end and the page told the same moment.** `ownToldOnce` already kept the night's closing line from
+  repeating the page; day's end's summary had no such check, so a slip the page's Lately told came back a
+  section later in day's end's words. `summaryLessPage` drops each summary sentence the page shown in this
+  wake already tells: word for word (the page's claim keys), or the same moment (`sameMoment`: a shared day
+  and shared content words). Not `lineOnPage`'s near share, which `ownToldOnce` still uses: on realistic
+  material it dropped new sentences that only shared words with a standing Core or Us line (3 of 12 short ones,
+  "Mike decided to ship 0.4.6." against "Mike decides what ships"; review of #951). Day's end's sentences
+  rarely name a date ("A long day at the studio…"), and `sameMoment` needs one, so an undated sentence is read
+  as about the day the summary tells, and then needs `MOMENT_SHARED_WORDS_ASSUMED` (4) shared words, not 3:
+  in the review's sample the told ones shared 4–7, and the borderline over-drop shared 3. Matched against the
+  page as shown (`self.text`), not the whole page, so a rung that leaves Lately out never hides a moment from
+  both. Nothing dropped, the wake is byte-for-byte as before.
+- **What to watch after the first live nights.** Day's end writes the page and the summary in one act, so an
+  undated sentence may still share four content words with a page line dated yesterday when it says something
+  new about the same thing; an over-drop would quietly shorten day's end. The other way, a reworded telling
+  that shares only three words, or that the page dates to a different day, now stays: a repeat, not a loss.
+  A sentence goes whole, so a one-sentence summary that tells the page's moment plus something else is dropped
+  with its other clause and the Yesterday section falls back to its chapter list. Worth a read of a few real
+  wakes: is day's end ever missing something the page didn't say, or still repeating it?
+- Human-memory check: telling someone the same incident twice in one breath reads as rumination, not
+  memory; people tell it once and move on to what else happened. The page keeps the telling (it is the
+  settled one); day's end keeps the rest of the day.
+
+Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionStart hook.
