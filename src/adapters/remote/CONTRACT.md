@@ -55,7 +55,11 @@ on the owner's machine through a tunnel he starts.
 7. The call log holds ids and codes only: time, method, tool, the connection id
    (`Mcp-Session-Id`, issued at `initialize`), the Counterparts session named or minted,
    ok or the refusal's reason, and at `initialize` the client's name and version.
-8. The canary (`--canary`) goes into `initialize`'s `instructions` and into no tool
+8. A door that passes a `ConnectionClients` (the hosted one; GW1, 2026-12-05) keeps, in memory and bounded,
+   the client name each connection's `initialize` sent, and hands it to every later message on that id; an id
+   it doesn't know is handed as unknown (the server keeps that wake quiet about the night only on a store
+   that has had a Gemini-like client). The local door passes none.
+9. The canary (`--canary`) goes into `initialize`'s `instructions` and into no tool
    description (`test/remote-http.test.ts`).
 
 ## What it drops, on purpose, for now

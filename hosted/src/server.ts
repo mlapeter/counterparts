@@ -37,7 +37,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 
-import { handleMcpPost } from "../../src/adapters/remote/http.js";
+import { ConnectionClients, handleMcpPost } from "../../src/adapters/remote/http.js";
 import type { CallRecord } from "../../src/adapters/remote/http.js";
 import type { LimitReason, McpLimits } from "./limits.js";
 import { StoreLocked, StoreNeedsRestore } from "./tenants.js";
@@ -223,6 +223,8 @@ export function createHostedServer(opts: HostedServerOptions): Server {
   });
 
   const unauthorized = { status: 401, headers: challenge("invalid_token") };
+  // Who each connection is (GW1): one server per store serves every connection, so the door remembers.
+  const clients = new ConnectionClients();
 
   const mcp = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     // A BROWSER CLIENT ON THE ALLOW-LIST (DIR1: MCP Inspector's web page): its preflight is answered and
@@ -320,6 +322,7 @@ export function createHostedServer(opts: HostedServerOptions): Server {
             });
           const mcpServer = limits === undefined ? target.server : limits.wrap(target.server, caller.personId, caller.storeId, (reason) => event(`limit.${reason}`, store));
           handleMcpPost(req, res, { serial, server: mcpServer }, {
+            clients,
             ...(opts.maxBodyBytes === undefined ? {} : { maxBodyBytes: opts.maxBodyBytes }),
             // A store locked (a delete) while this body was still arriving: the
             // same 401 its revoked token now gets, and no message runs (#659 review).

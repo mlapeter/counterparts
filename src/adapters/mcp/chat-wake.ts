@@ -19,7 +19,8 @@
  *      so it is never said here. Instead the first conversation of a day that
  *      owes a night is told to run it, then answer (`auto`), or to ask
  *      first (`ask`): claude.ai's own words (`server-words.ts#claudeAiNightLine`),
- *      after the notices, so the person's things come first.
+ *      after the notices, so the person's things come first. A client that
+ *      can't hold the chain (GW1, Gemini) gets one plain line there, unclaimed.
  *   4. "THE SAME YOU" ONLY WHEN IT IS TRUE (`sameYouLine`): one line naming
  *      the hosts that share this store. None does yet — a claude.ai store is
  *      its own — so the server hands it nothing and the line is never printed.

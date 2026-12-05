@@ -421,6 +421,14 @@ export function claudeAiNightLine(p: { readonly session: string; readonly settin
 }
 
 /**
+ * THE NIGHT, FOR A CLIENT THAT CAN'T RUN IT IN ITS CHAT (GW1, 2026-12-05;
+ * `hosts.ts#NO_NIGHT_CHAIN_CLIENTS`): one plain line, on auto or ask (off says nothing), in the
+ * place `claudeAiNightLine` would go. It tells nobody to call anything, and the
+ * day stays unclaimed, so another host's first chat today still runs the night.
+ */
+export const NO_CHAIN_NIGHT_LINE = "Last night's memory sorting will run the next time you use Counterparts in claude.ai or ChatGPT.";
+
+/**
  * THE WORDS A HOOKLESS CHAT HOST'S RESULTS SAY ABOUT IT, by host. Desktop's
  * entry is the constants above, unchanged; claude.ai's names no Code tab.
  */

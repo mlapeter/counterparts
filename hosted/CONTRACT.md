@@ -332,10 +332,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   - On this host no path from the server or its worker spawns a night run (that is Claude Code's hooks alone).
   - The day's first claude.ai chat that owes a night is told (HN1, 2026-11-04): its wake claims the day
     (`dream_asks`, one row per calendar day, so of two chats one is told). On `ask` it answers, asks once, and runs
-    the night with its own tool calls on a yes; on `auto` it runs the night first, then answers. The person's own
+    the night with its own tool calls on a yes; on `auto` it runs the night first, then answers. A Gemini chat
+    (GW1, 2026-12-05) is told only that the night runs in claude.ai or ChatGPT, and claims nothing; the door keeps
+    each connection's client name, since one server per store serves them all. The person's own
     routine can run it too, through the `dream` tool, on either setting. Tests check that a new store writes no
     setting and plans only the worker (`runner.ts`) and no night run, that `dream` launch works, the first-chat
-    night through the real socket (`first-chat-night.test.ts`), and day two for a new account — asked once, a yes
+    night through the real socket (`first-chat-night.test.ts`), Gemini's one line, unclaimed, and an unknown
+    connection id after a deploy saying nothing on a store that has had Gemini (and the night as before on one that hasn't) (`gw1-gemini-no-night-chain.test.ts`), and day two for a new account — asked once, a yes
     runs it, an `auto` account unchanged (`night-ask-default.test.ts`).
   - The src lane OL1d makes "auto on a hookless host spawns no night run" true in `src/` too, and makes launch refuse
     while dreaming is `off`.

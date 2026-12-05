@@ -97,7 +97,7 @@ import { homedir } from "node:os";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -302,6 +302,7 @@ import {
   claudeAiInstructions,
   deletedNote,
   claudeAiNightLine,
+  NO_CHAIN_NIGHT_LINE,
 } from "./server-words.js";
 import { resolveScope, SEEN_SESSIONS, EVENT_RING } from "./server-options.js";
 import type {
@@ -416,6 +417,15 @@ export class McpServer {
   clientName: string | null = null;
   /** The `clientInfo.version` it sent beside it, or null (the claude.ai trial's call log reads both). */
   clientVersion: string | null = null;
+  /**
+   * THIS CALL'S CLIENT, as the door that carried it knows it (GW1, 2026-12-05): the hosted door's one
+   * server per store serves every connection, so `clientName` is whichever initialized last. Undefined
+   * when the door doesn't say (stdio, the local door, a connection it never saw initialize), and then
+   * `clientName` stands in. Set for one `handle`; calls on one server run one at a time.
+   */
+  private callClient: string | null | undefined = undefined;
+  /** This call carried a connection id the door doesn't know (GW1 review: after a deploy): no night line, no claim. */
+  private callUnknownConnection = false;
   /** The claude.ai trial's canary, said in `instructions` only (`McpServerOptions.canary`). */
   private readonly canary: string | undefined;
 
@@ -656,7 +666,18 @@ export class McpServer {
    * One request in, one response out — or `null` for a notification, which is
    * answered with nothing at all.
    */
-  async handle(request: Request): Promise<Response | null> {
+  async handle(request: Request, context: { readonly client?: string | null; readonly unknownConnection?: boolean } = {}): Promise<Response | null> {
+    this.callClient = context.client;
+    this.callUnknownConnection = context.unknownConnection === true;
+    try {
+      return await this.handleRequest(request);
+    } finally {
+      this.callClient = undefined;
+      this.callUnknownConnection = false;
+    }
+  }
+
+  private async handleRequest(request: Request): Promise<Response | null> {
     const id = request.id;
     const params = request.params ?? {};
 
@@ -679,6 +700,15 @@ export class McpServer {
             ? (clientInfo as Record<string, unknown>)["version"]
             : undefined;
         this.clientVersion = typeof clientVersion === "string" ? clientVersion.slice(0, 64) : null;
+        // GW1: this store has had a client that can't hold the night's chain; once, and it stays (a deploy
+        // forgets the door's connections, not this). Only then is an unknown connection's wake kept quiet.
+        if (runsNoNightChain(this.clientName) && !this.observer) {
+          try {
+            if (this.counterpart.store.getMeta(NO_NIGHT_CHAIN_SEEN_KEY) === undefined) this.counterpart.store.setMeta(NO_NIGHT_CHAIN_SEEN_KEY, String(this.nowFn()));
+          } catch {
+            /* a lost mark is the old fallback, never a failed initialize */
+          }
+        }
         // A server LAUNCHED as another chat host keeps it (2026-10-26): claude.ai's
         // remote client may say `claude-ai` too, which is Desktop's chat's name.
         const launchedChat = this.desktop && this.host !== DESKTOP_HOST;
@@ -4080,7 +4110,16 @@ export class McpServer {
     const claudeAi = this.host === CLAUDE_AI_HOST;
     const dream = claudeAi || night || defer ? null : this.wakeDreamLine(input);
     // A host that runs nights itself (`nights: "host"`, JS1): no line, no claim.
-    const nightLine = claudeAi && !night && this.nights === "first-chat" ? this.claudeAiNight(input, defer ? commits : null) : null;
+    // A client whose chat can't hold the night's chain (GW1): one plain line, no claim. Never the hooks door's (`defer`).
+    const noChain = !defer && runsNoNightChain(this.callClient === undefined ? this.clientName : this.callClient);
+    // A connection the door doesn't know (it restarted since that client's `initialize`), on a store that has
+    // had such a client (`NO_NIGHT_CHAIN_SEEN_KEY`): it could be one, so nothing of the night and no claim; the
+    // next freshly initialized chat gets it. A store that never had one keeps the fallback (claude.ai keeps
+    // its connection ids all day, remote NOTES), deploy or not.
+    const unknown = !noChain && !defer && this.callUnknownConnection && this.noNightChainSeen();
+    const firstChat = claudeAi && !night && this.nights === "first-chat";
+    if (unknown && firstChat) this.quietUnknownNight(input);
+    const nightLine = firstChat && !unknown ? this.claudeAiNight(input, defer ? commits : null, noChain) : null;
     // Deferred: no share (carrying it is its claim, and builds its words), so a later `wake` carries it.
     const share = night || defer ? null : this.wakeShareLine(input);
     // A CHAT'S DELETES STILL HELD (HD1): counted, never titled — titles would
@@ -4158,7 +4197,7 @@ export class McpServer {
       bytes: Buffer.byteLength(text, "utf8"),
       plain: told.length,
       spawned: spawn.started,
-      dream: dream !== null || nightLine !== null,
+      dream: dream !== null || (nightLine !== null && !noChain),
       share: share !== null,
       night,
       notices: notices.length,
@@ -4240,12 +4279,39 @@ export class McpServer {
    * `deferTo` (`hookWake`, PLG1): the line is built from the offer and the claim waits there, for the hook's
    * commit; an offer another chat already claimed is still null here, as before.
    */
-  private claudeAiNight(input: SessionInput, deferTo: (() => void)[] | null = null): string | null {
+  /** Has this store had a client in `NO_NIGHT_CHAIN_CLIENTS` (GW1)? Never throws (false). */
+  private noNightChainSeen(): boolean {
+    try {
+      return this.counterpart.store.getMeta(NO_NIGHT_CHAIN_SEEN_KEY) !== undefined;
+    } catch {
+      return false;
+    }
+  }
+
+  /** An unknown connection's wake on such a store (GW1): said nothing, claimed nothing; logged when a night is owed. */
+  private quietUnknownNight(input: SessionInput): void {
+    if (this.observer || input.at === undefined) return;
+    try {
+      const offer = this.counterpart.dreams.offer({ at: input.at, session: input.sessionId });
+      if (offer !== null && offer.setting !== "off") this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: "unknown-connection" });
+    } catch {
+      /* a log line, never a wake */
+    }
+  }
+
+  private claudeAiNight(input: SessionInput, deferTo: (() => void)[] | null = null, noChain = false): string | null {
     if (this.observer || input.at === undefined) return null;
     try {
       const dreams = this.counterpart.dreams;
       const offer = dreams.offer({ at: input.at, session: input.sessionId });
       if (offer === null || offer.setting === "off") return null;
+      // GW1 (2026-12-05): a client that can't hold the chain (`hosts.ts#NO_NIGHT_CHAIN_CLIENTS`) is told
+      // nothing to run, on auto or ask, and CLAIMS NOTHING: `offer` is a read, so the day stays another
+      // host's first chat's to run.
+      if (noChain) {
+        this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: "client-no-chain", setting: offer.headless ? "auto" : "ask" });
+        return NO_CHAIN_NIGHT_LINE;
+      }
       if (deferTo !== null) deferTo.push(() => void dreams.claimOffer(offer));
       else if (!dreams.claimOffer(offer)) {
         this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: "claimed-elsewhere" });
