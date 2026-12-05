@@ -4177,7 +4177,7 @@ export class McpServer {
       bytes: Buffer.byteLength(text, "utf8"),
       plain: told.length,
       spawned: spawn.started,
-      dream: dream !== null || nightLine !== null,
+      dream: dream !== null || (nightLine !== null && !noChain),
       share: share !== null,
       night,
       notices: notices.length,

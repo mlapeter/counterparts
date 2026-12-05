@@ -363,7 +363,12 @@ async function one(raw: unknown, connection: string | null, target: McpTarget, o
     }
   }
   if (isInit) {
-    if (connection !== null) opts.clients?.set(connection, target.server.clientName ?? null);
+    // The name this message itself sent, never the server's field (one server, many connections).
+    if (connection !== null && opts.clients !== undefined) {
+      const info = params["clientInfo"];
+      const name = info !== null && typeof info === "object" && !Array.isArray(info) ? (info as Record<string, unknown>)["name"] : undefined;
+      opts.clients.set(connection, typeof name === "string" ? name.slice(0, 128) : null);
+    }
     record["client"] = printable(target.server.clientName, 128);
     record["clientVersion"] = printable(target.server.clientVersion, 64);
     const asked = code(params["protocolVersion"], 32);

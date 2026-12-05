@@ -197,6 +197,16 @@ describe("Gemini's wake through hosted /mcp (GW1)", () => {
     assert.equal((await dayRow(r, today))?.state, "launched");
   });
 
+  test("a Gemini wake that carries no Mcp-Session-Id falls back to the store's last initialize: Gemini's, the one line, no claim", async () => {
+    const r = await rig();
+    const today = await owed(r, "auto");
+    await connect(r, "Gemini");
+    const g = await call(r, r.headers, "wake", {});
+    assert.ok(g.text.trimEnd().endsWith(NO_CHAIN_NIGHT_LINE), g.text.slice(-400));
+    noChain(g.text);
+    assert.equal(await dayRow(r, today), undefined);
+  });
+
   test("the dream tool stays callable from Gemini; the hooks door's wake is never Gemini's", async () => {
     const r = await rig();
     const today = await owed(r, "auto");
