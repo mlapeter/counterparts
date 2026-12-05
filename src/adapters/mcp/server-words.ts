@@ -422,7 +422,7 @@ export function claudeAiNightLine(p: { readonly session: string; readonly settin
 
 /**
  * THE NIGHT, FOR A CLIENT THAT CAN'T RUN IT IN ITS CHAT (GW1, 2026-12-05;
- * `hosts.ts#NO_NIGHT_CHAIN_CLIENTS`): one plain line, on any setting, in the
+ * `hosts.ts#NO_NIGHT_CHAIN_CLIENTS`): one plain line, on auto or ask (off says nothing), in the
  * place `claudeAiNightLine` would go. It tells nobody to call anything, and the
  * day stays unclaimed, so another host's first chat today still runs the night.
  */

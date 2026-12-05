@@ -472,7 +472,8 @@ actually wrote (chapter), the written self page or the version a write to it pro
     first on `ask`; no other wake is told while that claim holds (a later one only if the
     night was never run, after `ABANDONED_AFTER_MS`, at most `RELAUNCHES_PER_DAY` times).
     A client whose chat can't hold that chain (GW1, 2026-12-05: `hosts.ts#NO_NIGHT_CHAIN_CLIENTS`,
-    Gemini) gets one plain line instead, on any setting, and claims nothing.
+    Gemini) gets one plain line instead, on auto or ask (off says nothing), and claims nothing;
+    a connection id the hosted door doesn't know (after a deploy) gets no night line and claims nothing.
     `nights: "host"` (JS1, 2026-11-13; absent: `first-chat`, unchanged) is for a host that
     runs nights itself: the chat wake carries no night line and claims nothing. Since
     2026-11-16 (journal finding 18) its wake also reads no handoff and names no other open

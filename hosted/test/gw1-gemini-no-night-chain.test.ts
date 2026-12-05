@@ -52,10 +52,11 @@ interface Rig {
   headers: Record<string, string>;
 }
 
-async function rig(): Promise<Rig> {
+/** A door and its tenants; `same` reopens that rig's store behind a new door (a deploy). */
+async function rig(same?: Rig): Promise<Rig> {
   const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }) });
   closers.push(() => tenants.closeAll());
-  const caller: Caller = { personId: "person-a", storeId: storeId(), timeZone: "UTC" };
+  const caller: Caller = same?.caller ?? { personId: "person-a", storeId: storeId(), timeZone: "UTC" };
   const token = randomBytes(24).toString("base64url");
   const server = createHostedServer({ tenants, publicOrigin: "https://app.counterparts.ai", authenticate: async (t) => (t === token ? caller : null) });
   const { base, close } = await listen(server);
@@ -123,13 +124,14 @@ describe("the night words for a client that can't hold the chain (GW1)", () => {
     assert.equal(NO_CHAIN_NIGHT_LINE, "Last night's memory sorting will run the next time you use Counterparts in claude.ai or ChatGPT.");
   });
 
-  test("the door's connection map is bounded, oldest first", () => {
+  test("the door's connection map is bounded, least recently used first", () => {
     const m = new ConnectionClients(2);
     m.set("a", "Gemini");
     m.set("b", null);
+    assert.equal(m.get("a"), "Gemini"); // a read makes "a" the newest
     m.set("c", "claude-ai");
-    assert.equal(m.get("a"), undefined);
-    assert.equal(m.get("b"), null);
+    assert.equal(m.get("b"), undefined);
+    assert.equal(m.get("a"), "Gemini");
     assert.equal(m.get("c"), "claude-ai");
   });
 });
@@ -205,6 +207,25 @@ describe("Gemini's wake through hosted /mcp (GW1)", () => {
     assert.ok(g.text.trimEnd().endsWith(NO_CHAIN_NIGHT_LINE), g.text.slice(-400));
     noChain(g.text);
     assert.equal(await dayRow(r, today), undefined);
+  });
+
+  test("after a deploy (a new door), an old connection id says nothing of the night and claims nothing; a fresh claude.ai chat still gets it", async () => {
+    const before = await rig();
+    const today = await owed(before, "auto");
+    const gemini = await connect(before, "Gemini");
+    await before.tenants.closeAll();
+    const after = await rig(before);
+    // Gemini comes back on its old id, with the new door's token.
+    const old = await call(after, { ...after.headers, "mcp-session-id": gemini["mcp-session-id"]! }, "wake", {});
+    assert.equal(old.isError, false);
+    noChain(old.text);
+    assert.equal(old.text.includes(NO_CHAIN_NIGHT_LINE), false);
+    assert.equal(await dayRow(after, today), undefined);
+    const claude = await connect(after, "claude-ai");
+    const c = await call(after, claude, "wake", {});
+    const session = String(c.out["session"]);
+    assert.ok(c.text.trimEnd().endsWith(claudeAiNightLine({ session, setting: "auto", reflects: null, who: "the person" })), c.text.slice(-400));
+    assert.deepEqual(await dayRow(after, today).then((x) => ({ state: x?.state, session: x?.session })), { state: "launched", session });
   });
 
   test("the dream tool stays callable from Gemini; the hooks door's wake is never Gemini's", async () => {

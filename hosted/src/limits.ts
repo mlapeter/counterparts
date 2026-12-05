@@ -30,7 +30,7 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import type { HttpMcpServer } from "../../src/adapters/remote/http.js";
+import type { HttpMcpServer, McpCallContext } from "../../src/adapters/remote/http.js";
 import { success } from "../../src/adapters/mcp/protocol.js";
 import type { Request, Response } from "../../src/adapters/mcp/protocol.js";
 import { RateLimit } from "./web.js";
@@ -203,7 +203,7 @@ export class McpLimits {
   /** `inner`, with `check` in front of every message. */
   wrap(inner: HttpMcpServer, personId: string, storeId: string, onLimit?: (reason: LimitReason) => void): HttpMcpServer {
     return {
-      handle: async (request: Request, context?: { readonly client?: string | null }): Promise<Response | null> => {
+      handle: async (request: Request, context?: McpCallContext): Promise<Response | null> => {
         const refused = this.check(personId, storeId, request);
         if (refused === null) return inner.handle(request, context);
         try {

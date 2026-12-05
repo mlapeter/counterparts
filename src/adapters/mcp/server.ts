@@ -424,6 +424,8 @@ export class McpServer {
    * `clientName` stands in. Set for one `handle`; calls on one server run one at a time.
    */
   private callClient: string | null | undefined = undefined;
+  /** This call carried a connection id the door doesn't know (GW1 review: after a deploy): no night line, no claim. */
+  private callUnknownConnection = false;
   /** The claude.ai trial's canary, said in `instructions` only (`McpServerOptions.canary`). */
   private readonly canary: string | undefined;
 
@@ -664,12 +666,14 @@ export class McpServer {
    * One request in, one response out — or `null` for a notification, which is
    * answered with nothing at all.
    */
-  async handle(request: Request, context: { readonly client?: string | null } = {}): Promise<Response | null> {
+  async handle(request: Request, context: { readonly client?: string | null; readonly unknownConnection?: boolean } = {}): Promise<Response | null> {
     this.callClient = context.client;
+    this.callUnknownConnection = context.unknownConnection === true;
     try {
       return await this.handleRequest(request);
     } finally {
       this.callClient = undefined;
+      this.callUnknownConnection = false;
     }
   }
 
@@ -4099,7 +4103,11 @@ export class McpServer {
     // A host that runs nights itself (`nights: "host"`, JS1): no line, no claim.
     // A client whose chat can't hold the night's chain (GW1): one plain line, no claim. Never the hooks door's (`defer`).
     const noChain = !defer && runsNoNightChain(this.callClient === undefined ? this.clientName : this.callClient);
-    const nightLine = claudeAi && !night && this.nights === "first-chat" ? this.claudeAiNight(input, defer ? commits : null, noChain) : null;
+    // A connection the door doesn't know (it restarted since that client's `initialize`): it could be one of
+    // those clients, so nothing of the night and no claim; the next freshly initialized chat gets it.
+    const unknown = !defer && this.callUnknownConnection;
+    if (unknown && claudeAi && !night && this.nights === "first-chat") this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: "unknown-connection" });
+    const nightLine = claudeAi && !night && this.nights === "first-chat" && !unknown ? this.claudeAiNight(input, defer ? commits : null, noChain) : null;
     // Deferred: no share (carrying it is its claim, and builds its words), so a later `wake` carries it.
     const share = night || defer ? null : this.wakeShareLine(input);
     // A CHAT'S DELETES STILL HELD (HD1): counted, never titled — titles would
@@ -4266,7 +4274,7 @@ export class McpServer {
       const offer = dreams.offer({ at: input.at, session: input.sessionId });
       if (offer === null || offer.setting === "off") return null;
       // GW1 (2026-12-05): a client that can't hold the chain (`hosts.ts#NO_NIGHT_CHAIN_CLIENTS`) is told
-      // nothing to run, on any setting, and CLAIMS NOTHING: `offer` is a read, so the day stays another
+      // nothing to run, on auto or ask, and CLAIMS NOTHING: `offer` is a read, so the day stays another
       // host's first chat's to run.
       if (noChain) {
         this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: "client-no-chain", setting: offer.headless ? "auto" : "ask" });

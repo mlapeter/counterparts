@@ -39,6 +39,10 @@
  *     (its Desktop binding, the write guard), and stdio delivers one message at
  *     a time. HTTP does not — claude.ai may send two tool calls at once, from
  *     web and phone — so every message is handed to `handle` through one queue.
+ *   - **Who each connection is** (GW1, 2026-12-05). A door that passes a
+ *     `ConnectionClients` (the hosted one) keeps the client name each
+ *     `Mcp-Session-Id`'s `initialize` sent and hands it to every later message
+ *     on that id, since one server may serve many connections.
  *   - **Inbound only.** It opens no connection and resolves no host
  *     (`test/claude-code.test.ts` pins it).
  *
@@ -81,15 +85,20 @@ export function newSecret(): string {
 /** Connections the door remembers a client for (`McpPostOptions.clients`); the oldest is let go past this. */
 export const MAX_CONNECTION_CLIENTS = 4096;
 
-/** Each connection's client name, bounded (the oldest dropped first). One per door, shared by its requests. */
+/** Each connection's client name, bounded (least recently used dropped first). One per door, shared by its requests. */
 export class ConnectionClients {
   private readonly names = new Map<string, string | null>();
   private readonly max: number;
   constructor(max = MAX_CONNECTION_CLIENTS) {
     this.max = max;
   }
+  /** The name, or undefined for a connection never seen (or let go). A hit becomes the newest (LRU). */
   get(connection: string): string | null | undefined {
-    return this.names.get(connection);
+    if (!this.names.has(connection)) return undefined;
+    const name = this.names.get(connection) ?? null;
+    this.names.delete(connection);
+    this.names.set(connection, name);
+    return name;
   }
   set(connection: string, client: string | null): void {
     this.names.delete(connection);
@@ -102,10 +111,19 @@ export class ConnectionClients {
   }
 }
 
+/**
+ * What the door knows of one message's connection (GW1): `client`, the name its `initialize` sent;
+ * `unknownConnection`, it carried an id the door's map doesn't know.
+ */
+export interface McpCallContext {
+  readonly client?: string | null;
+  readonly unknownConnection?: boolean;
+}
+
 /** What the transport needs of the server: `handle`, and who the client said it was. */
 export interface HttpMcpServer {
   /** `context.client`: the client this message's connection named at `initialize`, when the door knows it (GW1). */
-  handle(request: Request, context?: { readonly client?: string | null }): Promise<Response | null>;
+  handle(request: Request, context?: McpCallContext): Promise<Response | null>;
   readonly clientName?: string | null;
   readonly clientVersion?: string | null;
 }
@@ -153,9 +171,11 @@ export interface McpPostOptions {
   readonly now?: () => number;
   /**
    * WHO EACH CONNECTION IS (GW1, 2026-12-05): the `clientInfo.name` each `Mcp-Session-Id` named at its
-   * `initialize`, kept by the door (`connectionClients`) and handed to every later message on it, since one
+   * `initialize`, kept by the door (`ConnectionClients`) and handed to every later message on it, since one
    * server can serve many connections (the hosted door: one per store). Absent ⇒ the server's own
-   * `clientName`, as before.
+   * `clientName`, as before. Present, a message carrying an `Mcp-Session-Id` the map doesn't know (the
+   * door restarted, a deploy; or the id was let go) is handed `unknownConnection`: its wake says nothing of
+   * the night and claims nothing. A message with no id keeps the server's `clientName`.
    */
   readonly clients?: ConnectionClients;
   /**
@@ -313,8 +333,11 @@ async function one(raw: unknown, connection: string | null, target: McpTarget, o
   const request = parsed.request;
   let response: Response | null;
   try {
-    const known = connection !== null && request.method !== "initialize" ? opts.clients?.get(connection) : undefined;
-    response = await target.serial(() => target.server.handle(request, known === undefined ? {} : { client: known }));
+    const clients = opts.clients;
+    const asks = connection !== null && request.method !== "initialize" && clients !== undefined;
+    const known = asks ? clients.get(connection) : undefined;
+    const context = known !== undefined ? { client: known } : asks ? { unknownConnection: true } : {};
+    response = await target.serial(() => target.server.handle(request, context));
     ran.any = true;
   } catch (err) {
     const refused = opts.refusal?.(err) ?? null;
