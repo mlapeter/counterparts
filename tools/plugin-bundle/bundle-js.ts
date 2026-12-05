@@ -43,6 +43,16 @@
  * the choice is the metafile's, tie broken by path, so the same sources make
  * the same files.
  *
+ * THE DASHBOARD'S PAGE, FOR THE BROWSER (2026-12-04, core's file room). The
+ * same path bundles the dashboard's browser modules (`web/app.js` and what it
+ * imports, on demand too) when the request says `target: "browser"`: the
+ * entry lands at its own path, the chunks in the request's `chunkDir` (under
+ * `web/shared/`, where `web/static.ts` serves them), every `.js` module's
+ * `import.meta.url` is marked and resolved like a `.ts` one's (`shared/api.js`
+ * finds the page's base from it), and each of `external` (a vendored library
+ * the server looks for on disk, three.js) stays a file of its own, imported
+ * by its path from the file that now holds the import.
+ *
  * CHUNK NAMES FROM MEMBERSHIP. Bun names a chunk by a hash of its content;
  * each is renamed `chunk-<hash of its sorted module paths>.js`
  * (`chunkName`), so an edit inside a module leaves every name alone and a
@@ -72,7 +82,17 @@ const MAX_ROUNDS = 32;
 export interface BundleRequest {
   readonly repo: string;
   readonly entries: readonly string[];
+  /** `bun` (the default: the server-side sources) or `browser` (the dashboard's page). */
+  readonly target?: "bun" | "browser";
+  /** Where the shared chunks land, repository-relative (default `CHUNK_DIR`). */
+  readonly chunkDir?: string;
+  /** Repository-relative modules kept out of the bundle, each imported by its
+   *  path from the file that holds the import (browser only). */
+  readonly external?: readonly string[];
 }
+
+/** What an external module's specifier becomes before bundling. */
+export const EXTERNAL = "__counterparts_external__/";
 
 export interface BundleResult {
   /** Bundle path → JavaScript, marks resolved. */
@@ -92,6 +112,25 @@ export function markModuleUrl(rel: string, text: string): { text: string; proble
   }
   const js = rel.replace(/\.ts$/, ".js");
   return { text: text.replace(/\bimport\.meta\.url\b/g, `${MARK}(${JSON.stringify(js)})`), problems };
+}
+
+/** A module's relative imports of an external module as `EXTERNAL<its
+ *  repository-relative path>`; every other import as written. Pure. */
+export function externalSpecifiers(rel: string, text: string, external: ReadonlySet<string>): string {
+  if (external.size === 0) return text;
+  return text.replace(/\b(from|import)(\s*\(?\s*)(["'])(\.{1,2}\/[^"'\n]+)\3/g, (m, kw: string, gap: string, q: string, spec: string) => {
+    const target = posix.normalize(posix.join(posix.dirname(rel), spec));
+    return external.has(target) ? `${kw}${gap}${q}${EXTERNAL}${target}${q}` : m;
+  });
+}
+
+/** One output's external imports as paths from that output's own. Pure. */
+export function resolveExternals(outPath: string, js: string): string {
+  return js.replace(new RegExp(`(["'])${EXTERNAL}([^"']+)\\1`, "g"), (_m, q: string, target: string) => {
+    let rel = posix.relative(posix.dirname(outPath), target);
+    if (!rel.startsWith(".")) rel = `./${rel}`;
+    return `${q}${rel}${q}`;
+  });
 }
 
 /** One output's marks as URLs from that output's own. Pure. */
@@ -173,31 +212,47 @@ export function splitPoint(output: Readonly<Record<string, number>>, imports: Re
   return best;
 }
 
-async function buildOnce(repo: string, entries: readonly string[], problems: string[]): Promise<{ outputs: Record<string, string>; meta: Meta } | null> {
+interface BuildOptions {
+  readonly target: "bun" | "browser";
+  readonly chunkDir: string;
+  readonly external: readonly string[];
+}
+
+/** Which sources carry a mark for their own URL: `.ts`, and in the browser `.js` too. */
+function marked(target: BuildOptions["target"]): RegExp {
+  return target === "browser" ? /\.(ts|js)$/ : /\.ts$/;
+}
+
+async function buildOnce(repo: string, entries: readonly string[], problems: string[], opts: BuildOptions): Promise<{ outputs: Record<string, string>; meta: Meta } | null> {
   const seenProblems = new Set<string>();
+  const external = new Set(opts.external);
   const r = await Bun.build({
     entrypoints: entries.map((e) => join(repo, e)),
     root: repo,
-    target: "bun",
+    target: opts.target,
     format: "esm",
     splitting: true,
     minify: false,
     sourcemap: "none",
     metafile: true,
-    naming: { entry: "[dir]/[name].[ext]", chunk: `${CHUNK_DIR}/chunk-[hash].[ext]`, asset: `${CHUNK_DIR}/[name]-[hash].[ext]` },
+    naming: { entry: "[dir]/[name].[ext]", chunk: `${opts.chunkDir}/chunk-[hash].[ext]`, asset: `${opts.chunkDir}/[name]-[hash].[ext]` },
     plugins: [
       {
         name: "module-url",
         setup(b) {
-          b.onLoad({ filter: /\.ts$/ }, (args) => {
+          // Bun (1.3.10) prints an external import as it was written, whatever
+          // path the resolver returns, so the specifier is rewritten in the
+          // source (`externalSpecifiers`) and resolved after (`resolveExternals`).
+          b.onResolve({ filter: new RegExp(`^${EXTERNAL}`) }, (args) => ({ path: args.path, external: true }));
+          b.onLoad({ filter: marked(opts.target) }, (args) => {
             const rel = posix.relative(repo.split("\\").join("/"), args.path.split("\\").join("/"));
-            const marked = markModuleUrl(rel, readFileSync(args.path, "utf8"));
+            const marked = markModuleUrl(rel, externalSpecifiers(rel, readFileSync(args.path, "utf8"), external));
             for (const p of marked.problems) {
               if (seenProblems.has(p)) continue;
               seenProblems.add(p);
               problems.push(p);
             }
-            return { contents: marked.text, loader: "ts" };
+            return { contents: marked.text, loader: args.path.endsWith(".js") ? "js" : "ts" };
           });
         },
       },
@@ -251,9 +306,9 @@ function unsplittable(out: string, bytes: number, inside: readonly string[], imp
  * directory's branch; this way a name changes only when what is in it does.
  * Pure.
  */
-export function chunkName(modules: readonly string[]): string {
+export function chunkName(modules: readonly string[], chunkDir: string = CHUNK_DIR): string {
   const h = new Bun.CryptoHasher("sha256").update([...modules].sort().join("\n")).digest("hex").slice(0, 8);
-  return `${CHUNK_DIR}/chunk-${h}.js`;
+  return `${chunkDir}/chunk-${h}.js`;
 }
 
 /**
@@ -261,10 +316,15 @@ export function chunkName(modules: readonly string[]): string {
  * match. Bun's names are `chunk-` and 8 base-36 characters, unique strings
  * in the output, so each is replaced wherever it stands. Pure.
  */
-export function renameChunks(outputs: Readonly<Record<string, string>>, membership: Readonly<Record<string, readonly string[]>>, problems: string[]): Record<string, string> {
+export function renameChunks(
+  outputs: Readonly<Record<string, string>>,
+  membership: Readonly<Record<string, readonly string[]>>,
+  problems: string[],
+  chunkDir: string = CHUNK_DIR,
+): Record<string, string> {
   const rename = new Map<string, string>();
   for (const path of Object.keys(outputs)) {
-    if (!path.startsWith(`${CHUNK_DIR}/`)) continue;
+    if (!path.startsWith(`${chunkDir}/`)) continue;
     const modules = membership[path];
     if (modules === undefined) {
       problems.push(`${path}: the metafile names no modules for it`);
@@ -274,7 +334,7 @@ export function renameChunks(outputs: Readonly<Record<string, string>>, membersh
     // named by those bytes, which change only with the Bun version, less any
     // other chunk's name it imports (Bun's, which follow content).
     const own = outputs[path]!.replace(/chunk-[0-9a-z]{8}\.js/g, "chunk.js");
-    rename.set(path, chunkName(modules.length > 0 ? modules : [`bun-runtime:${own}`]));
+    rename.set(path, chunkName(modules.length > 0 ? modules : [`bun-runtime:${own}`], chunkDir));
   }
   const names = [...rename.values()];
   if (new Set(names).size !== names.length) problems.push("two chunks would take one name");
@@ -297,14 +357,18 @@ export async function bundle(req: BundleRequest): Promise<BundleResult> {
   // sources one way to the bundler and another way in the metafile.
   const repo = realpathSync(req.repo);
   const entries = new Set(req.entries);
+  const opts: BuildOptions = { target: req.target ?? "bun", chunkDir: req.chunkDir ?? CHUNK_DIR, external: req.external ?? [] };
   for (let round = 0; ; round++) {
-    const built = await buildOnce(repo, [...entries].sort(), problems);
+    const built = await buildOnce(repo, [...entries].sort(), problems, opts);
     if (built === null) return { outputs: {}, inputs: [], entries: [...entries].sort(), problems };
     const imports = staticImports(repo, built.meta);
     const promote: string[] = [];
     const stuck: string[] = [];
     const over: [string, Meta["outputs"][string]][] = Object.entries(built.meta.outputs)
-      .filter(([, o]) => o.bytes > TARGET)
+      // The page has no 256 KiB line to keep (core, the flavor that bundles it,
+      // is not the directory's), and a module promoted there would be a file
+      // at its own path nothing loads: no split for the browser.
+      .filter(([, o]) => opts.target !== "browser" && o.bytes > TARGET)
       .sort(([a], [b]) => a.localeCompare(b));
     for (const [out, o] of over) {
       const sizes = Object.fromEntries(Object.entries(o.inputs).map(([m, v]) => [m, v.bytesInOutput]));
@@ -321,20 +385,22 @@ export async function bundle(req: BundleRequest): Promise<BundleResult> {
       const membership: Record<string, string[]> = {};
       for (const [k, o] of Object.entries(built.meta.outputs)) membership[posix.normalize(k.replace(/^\.\//, ""))] = Object.keys(o.inputs);
       const outputs: Record<string, string> = {};
-      for (const [path, js] of Object.entries(renameChunks(built.outputs, membership, problems))) {
-        const out = resolveMarks(path, js);
+      for (const [path, js] of Object.entries(renameChunks(built.outputs, membership, problems, opts.chunkDir))) {
+        const out = resolveExternals(path, resolveMarks(path, js));
         if (out.includes(MARK)) problems.push(`${path} still holds a module-URL mark the build did not resolve`);
+        if (out.includes(EXTERNAL)) problems.push(`${path} still holds an external import the build did not resolve`);
         outputs[path] = out;
       }
       for (const e of entries) if (outputs[e.replace(/\.ts$/, ".js")] === undefined) problems.push(`the entry ${e} came out at no ${e.replace(/\.ts$/, ".js")}`);
       // A bundled module the marks do not cover (a `.js` the server shares with
       // the browser, `dashboard/web/shared/dates.js`) must not read its own URL.
       for (const i of Object.keys(built.meta.inputs)) {
-        if (!/\.ts$/.test(i) && /\bimport\.meta\b/.test(readFileSync(join(repo, i), "utf8"))) {
-          problems.push(`${i} reads import.meta, and only .ts sources keep their own URL in the bundle`);
+        if (i.startsWith(EXTERNAL)) continue;
+        if (!marked(opts.target).test(i) && /\bimport\.meta\b/.test(readFileSync(join(repo, i), "utf8"))) {
+          problems.push(`${i} reads import.meta, and only ${opts.target === "browser" ? ".ts and .js" : ".ts"} sources keep their own URL in the bundle`);
         }
       }
-      return { outputs, inputs: Object.keys(built.meta.inputs).sort(), entries: [...entries].sort(), problems };
+      return { outputs, inputs: Object.keys(built.meta.inputs).filter((i) => !i.startsWith(EXTERNAL)).sort(), entries: [...entries].sort(), problems };
     }
     for (const m of promote) entries.add(m);
   }

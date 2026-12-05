@@ -76,8 +76,9 @@ const paths = bundlePaths(plan);
  *  Core's margin went to 510 the same day (CX2's Codex modules took it to 498):
  *  it only ever guarded "should core become what the directory gets", and the
  *  directory now builds its own bundled flavor. Core ships through our
- *  marketplace, which has no file limit, so 510 is a loose tripwire for a trace
- *  that suddenly balloons, not a budget. */
+ *  marketplace, which has no file limit, so 510 was a loose tripwire for a trace
+ *  that suddenly balloons, not a budget (until 2026-12-04, below: the plan
+ *  refuses core over 512, so the limit binds it after all). */
 const FILE_MARGIN = 510;
 // 2026-12-01: the fox's round 9 batch 1 added 63 PNGs (7 frames, 56 prebuilt frame + effect pairs: the kits, the
 // "!", the leaf, the trail), so the directory (271 + the fox) and the sidebar margins moved up by about that.
@@ -88,7 +89,10 @@ const FILE_MARGIN = 510;
 // files; another batch this size would take it to about 466, so the next one should weigh composing fx at runtime.
 // 2026-12-01, batch 4: its 15 effects are laid at run time (no frame + effect PNGs), so it added 8 frame PNGs and
 // one module (fox-art-native.ts): directory 432, sidebar 216. The margins stand (8 and 34 above).
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 440, core: 510, sidebar: 250 };
+// 2026-12-04: core reached 508, and the 512 binds it (the plan refuses over it). Bundling its dashboard page for the
+// browser and joining the page's sheets (WEB_BUNDLE_FLAVORS, JOINED_SHEET_FLAVORS) took it to 387; its margin is 420,
+// room for a few waves of modules, while a change that brought back one file per page module would fail here.
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 440, core: 420, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {
@@ -745,9 +749,12 @@ describe("the directory flavor", () => {
       ]);
     });
 
-    test("only the directory flavor joins, for now; core stays the full flavor less the sidebar", () => {
-      expect(JOINED_SHEET_FLAVORS).toEqual(["directory"]);
-      expect(planBundle(REPO, "core").copied).toContain(`${DASHBOARD_WEB}/app.html`);
+    test("the directory flavor and core join (core from 2026-12-04, test/plugin-core-web.test.ts); full keeps the sheets", () => {
+      expect(JOINED_SHEET_FLAVORS).toEqual(["directory", "core"]);
+      const core = planBundle(REPO, "core");
+      expect(core.copied).not.toContain(`${DASHBOARD_WEB}/app.html`);
+      expect(core.generated[`${DASHBOARD_WEB}${JOINED_SHEET_URL}`]).toBe(css);
+      expect(plan.copied).toContain(`${DASHBOARD_WEB}/app.html`);
     });
   });
 
