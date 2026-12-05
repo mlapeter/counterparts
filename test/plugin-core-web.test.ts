@@ -13,7 +13,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 
@@ -74,6 +74,26 @@ describe("the plan", () => {
     expect(full.copied).toContain(`${DASHBOARD_WEB}/app.js`);
     expect(full.copied).toContain(`${DASHBOARD_WEB}/shared/api.js`);
     expect(full.webBundled).toBeUndefined();
+  });
+
+  test("a shared/chunks folder already in the page's tree is refused, not overwritten (#952)", () => {
+    // A temp copy of what the full flavor carries, so the checkout is never
+    // touched: first it plans core as the checkout does (the control), then,
+    // with the folder the chunks would land in made, it refuses and names it.
+    const copy = realpathSync(mkdtempSync(join(tmpdir(), "counterparts-core-chunks-")));
+    try {
+      const roots = ["package.json", "bun.lock", "hooks/hooks.json", ...readdirSync(join(REPO, ".claude-plugin")).map((f) => `.claude-plugin/${f}`)];
+      const commands = readdirSync(join(REPO, "commands")).map((f) => `commands/${f}`);
+      for (const f of new Set([...roots, ...commands, ...full.copied, ...Object.values(full.placed)])) {
+        mkdirSync(join(copy, f, ".."), { recursive: true });
+        cpSync(join(REPO, f), join(copy, f));
+      }
+      expect(planBundle(copy, "core").webBundled?.entries).toEqual(core.webBundled!.entries);
+      mkdirSync(join(copy, WEB_CHUNK_DIR), { recursive: true });
+      expect(() => planBundle(copy, "core")).toThrow(`${WEB_CHUNK_DIR} exists, and the page's chunks would take its place`);
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
   });
 });
 
