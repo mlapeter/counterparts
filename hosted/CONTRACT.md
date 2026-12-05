@@ -338,7 +338,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     routine can run it too, through the `dream` tool, on either setting. Tests check that a new store writes no
     setting and plans only the worker (`runner.ts`) and no night run, that `dream` launch works, the first-chat
     night through the real socket (`first-chat-night.test.ts`), Gemini's one line, unclaimed, and an unknown
-    connection id after a deploy saying nothing (`gw1-gemini-no-night-chain.test.ts`), and day two for a new account — asked once, a yes
+    connection id after a deploy saying nothing on a store that has had Gemini (and the night as before on one that hasn't) (`gw1-gemini-no-night-chain.test.ts`), and day two for a new account — asked once, a yes
     runs it, an `auto` account unchanged (`night-ask-default.test.ts`).
   - The src lane OL1d makes "auto on a hookless host spawns no night run" true in `src/` too, and makes launch refuse
     while dreaming is `off`.

@@ -97,7 +97,7 @@ import { homedir } from "node:os";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -700,6 +700,15 @@ export class McpServer {
             ? (clientInfo as Record<string, unknown>)["version"]
             : undefined;
         this.clientVersion = typeof clientVersion === "string" ? clientVersion.slice(0, 64) : null;
+        // GW1: this store has had a client that can't hold the night's chain; once, and it stays (a deploy
+        // forgets the door's connections, not this). Only then is an unknown connection's wake kept quiet.
+        if (runsNoNightChain(this.clientName) && !this.observer) {
+          try {
+            if (this.counterpart.store.getMeta(NO_NIGHT_CHAIN_SEEN_KEY) === undefined) this.counterpart.store.setMeta(NO_NIGHT_CHAIN_SEEN_KEY, String(this.nowFn()));
+          } catch {
+            /* a lost mark is the old fallback, never a failed initialize */
+          }
+        }
         // A server LAUNCHED as another chat host keeps it (2026-10-26): claude.ai's
         // remote client may say `claude-ai` too, which is Desktop's chat's name.
         const launchedChat = this.desktop && this.host !== DESKTOP_HOST;
@@ -4103,11 +4112,14 @@ export class McpServer {
     // A host that runs nights itself (`nights: "host"`, JS1): no line, no claim.
     // A client whose chat can't hold the night's chain (GW1): one plain line, no claim. Never the hooks door's (`defer`).
     const noChain = !defer && runsNoNightChain(this.callClient === undefined ? this.clientName : this.callClient);
-    // A connection the door doesn't know (it restarted since that client's `initialize`): it could be one of
-    // those clients, so nothing of the night and no claim; the next freshly initialized chat gets it.
-    const unknown = !defer && this.callUnknownConnection;
-    if (unknown && claudeAi && !night && this.nights === "first-chat") this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: "unknown-connection" });
-    const nightLine = claudeAi && !night && this.nights === "first-chat" && !unknown ? this.claudeAiNight(input, defer ? commits : null, noChain) : null;
+    // A connection the door doesn't know (it restarted since that client's `initialize`), on a store that has
+    // had such a client (`NO_NIGHT_CHAIN_SEEN_KEY`): it could be one, so nothing of the night and no claim; the
+    // next freshly initialized chat gets it. A store that never had one keeps the fallback (claude.ai keeps
+    // its connection ids all day, remote NOTES), deploy or not.
+    const unknown = !noChain && !defer && this.callUnknownConnection && this.noNightChainSeen();
+    const firstChat = claudeAi && !night && this.nights === "first-chat";
+    if (unknown && firstChat) this.quietUnknownNight(input);
+    const nightLine = firstChat && !unknown ? this.claudeAiNight(input, defer ? commits : null, noChain) : null;
     // Deferred: no share (carrying it is its claim, and builds its words), so a later `wake` carries it.
     const share = night || defer ? null : this.wakeShareLine(input);
     // A CHAT'S DELETES STILL HELD (HD1): counted, never titled — titles would
@@ -4267,6 +4279,26 @@ export class McpServer {
    * `deferTo` (`hookWake`, PLG1): the line is built from the offer and the claim waits there, for the hook's
    * commit; an offer another chat already claimed is still null here, as before.
    */
+  /** Has this store had a client in `NO_NIGHT_CHAIN_CLIENTS` (GW1)? Never throws (false). */
+  private noNightChainSeen(): boolean {
+    try {
+      return this.counterpart.store.getMeta(NO_NIGHT_CHAIN_SEEN_KEY) !== undefined;
+    } catch {
+      return false;
+    }
+  }
+
+  /** An unknown connection's wake on such a store (GW1): said nothing, claimed nothing; logged when a night is owed. */
+  private quietUnknownNight(input: SessionInput): void {
+    if (this.observer || input.at === undefined) return;
+    try {
+      const offer = this.counterpart.dreams.offer({ at: input.at, session: input.sessionId });
+      if (offer !== null && offer.setting !== "off") this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: "unknown-connection" });
+    } catch {
+      /* a log line, never a wake */
+    }
+  }
+
   private claudeAiNight(input: SessionInput, deferTo: (() => void)[] | null = null, noChain = false): string | null {
     if (this.observer || input.at === undefined) return null;
     try {

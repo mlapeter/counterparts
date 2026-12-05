@@ -197,6 +197,9 @@ export function hostOfClient(clientName: unknown): string | null {
  */
 export const NO_NIGHT_CHAIN_CLIENTS: ReadonlySet<string> = new Set(["Gemini"]);
 
+/** The store meta key set once at the first `initialize` from such a client (GW1): it survives a deploy. */
+export const NO_NIGHT_CHAIN_SEEN_KEY = "adapter.hosts.noNightChainSeen";
+
 /** Is this the name of a client whose chat must not be told to run the night (`NO_NIGHT_CHAIN_CLIENTS`)? */
 export function runsNoNightChain(clientName: string | null | undefined): boolean {
   return typeof clientName === "string" && NO_NIGHT_CHAIN_CLIENTS.has(clientName);

@@ -174,8 +174,8 @@ export interface McpPostOptions {
    * `initialize`, kept by the door (`ConnectionClients`) and handed to every later message on it, since one
    * server can serve many connections (the hosted door: one per store). Absent ⇒ the server's own
    * `clientName`, as before. Present, a message carrying an `Mcp-Session-Id` the map doesn't know (the
-   * door restarted, a deploy; or the id was let go) is handed `unknownConnection`: its wake says nothing of
-   * the night and claims nothing. A message with no id keeps the server's `clientName`.
+   * door restarted, a deploy; or the id was let go) is handed `unknownConnection`: on a store that has had a
+   * Gemini-like client, its wake says nothing of the night and claims nothing. A message with no id keeps the server's `clientName`.
    */
   readonly clients?: ConnectionClients;
   /**

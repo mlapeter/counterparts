@@ -228,6 +228,18 @@ describe("Gemini's wake through hosted /mcp (GW1)", () => {
     assert.deepEqual(await dayRow(after, today).then((x) => ({ state: x?.state, session: x?.session })), { state: "launched", session });
   });
 
+  test("after a deploy, on a store that never had Gemini, claude.ai's old connection id still gets and claims the night", async () => {
+    const before = await rig();
+    const today = await owed(before, "auto");
+    const claudeOld = await connect(before, "claude-ai");
+    await before.tenants.closeAll();
+    const after = await rig(before);
+    const c = await call(after, { ...after.headers, "mcp-session-id": claudeOld["mcp-session-id"]! }, "wake", {});
+    const session = String(c.out["session"]);
+    assert.ok(c.text.trimEnd().endsWith(claudeAiNightLine({ session, setting: "auto", reflects: null, who: "the person" })), c.text.slice(-400));
+    assert.deepEqual(await dayRow(after, today).then((x) => ({ state: x?.state, session: x?.session })), { state: "launched", session });
+  });
+
   test("the dream tool stays callable from Gemini; the hooks door's wake is never Gemini's", async () => {
     const r = await rig();
     const today = await owed(r, "auto");
