@@ -848,6 +848,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     roadmap's call: delete never sits right under the steps; a link to an id inside the fold opens it), and last
     who's signed in with Sign out. The contact line is support@counterparts.ai. The sign-up page names no
     single AI. A connected account's page is unchanged.
+    **CG3 (12-05, board #87):** the ChatGPT steps give their own instructions block (`pages.ts#CHATGPT_INSTRUCTIONS`,
+    the text tested 12-05: a new chat called wake unprompted), pasted into ChatGPT's Settings > Personalization >
+    Custom instructions, in a scrolling Copy box like claude.ai's; naming it with @Counterparts is only the fold's
+    fallback now. Gemini's steps carry no block yet (untested there).
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
     as" with Sign out beside it; the dashboard as a primary button-styled link (`a.cp-button`); the steps or the
     connected AIs; the time zone; download; delete; and last, under its own heading "What we keep, and your

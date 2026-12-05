@@ -332,7 +332,7 @@ describe("signing up and signing in", () => {
       assert.ok(i >= 0, `the page has ${s}`);
       return i;
     };
-    // One heading, one line, the choice, claude.ai's four steps, ChatGPT's two, then the fold with the settings and the note.
+    // One heading, one line, the choice, claude.ai's four steps, ChatGPT's three, then the fold with the settings and the note.
     const order = [
       at("<h1>Connect your AI</h1>"),
       at("<p><strong>No AI is connected right now.</strong> Your memory is ready. Which AI do you use?</p>"),

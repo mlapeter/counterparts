@@ -67,7 +67,7 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
       at(html, '<section class="cp-wiz" id="setup">'),
       at(html, '<span class="cp-num">4</span> Say hi'),
       at(html, '<section class="cp-wiz" id="chatgpt">'),
-      at(html, "Start a message with <strong>@Counterparts</strong>"),
+      at(html, 'id="cp-instructions-chatgpt"'),
       // H: the fold, closed, holding the settings, the beta note (WARM2) and who's signed in.
       at(html, '<details id="your-account"><summary>Your account</summary>'),
       at(html, "Signed in as <strong>choice@example.com</strong>"),

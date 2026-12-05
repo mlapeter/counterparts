@@ -406,7 +406,7 @@ extend `deniedMcpServers`. It already lists `*.trycloudflare.com`, `claude.ai co
 
 ## 8. The connector
 
-1. claude.ai → Customize > Connectors, + Add → Add custom connector.
+1. claude.ai/plugins → Add → Add custom connector (an older claude.ai has Customize > Connectors, + Add instead).
 2. The name is `Counterparts` (the same name as in step 7). The URL is `https://app.counterparts.ai/mcp`.
 3. Connect, sign in, then Allow. Your account page now lists it.
 4. In a new chat, ask it to wake. The first wake offers the first meeting.
@@ -758,6 +758,21 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
   like `spots`; safe beside the running server, at once). It prints `done` or `already`, and whether an account
   has the address; an address with no account is kept, so a later sign-up gets no welcome either. It outlives a
   delete. Sign-in and delete emails still go: they are asked for.
+- **`store.imported storeTag=<tag>`** (UP1, not a refusal): a local memory moved in from the account page's upload.
+  Nothing to do; the audit has its counts (memories, bytes).
+- **`store.import.refused storeTag=<tag> <check>`** (UP1): an upload was turned away before anything moved, the
+  person's online memory as it was. The check: `too-big` (over the cap), `not-empty` (the online memory already holds
+  memories), `staged-<status> <why>` (the file didn't pass staging: not a Counterparts store, or a check of it
+  failed). Nothing to do unless one person repeats; the audit has it.
+- **`store.import.failed storeTag=<tag> stage=<stage> error=<class>`** (UP1): a move-in failed at that step and
+  answered 500, the person's online memory as it was (`storeTag=none` when it failed before a store was known). The
+  stage words, in order: `precheck`, `receive` (the upload), `stage` (checking it in scratch), `hold`, `close`,
+  `account` (the account checked again), `pause` and `drop` (the store's backup paused, its old replica dropped),
+  `wal`, `swap` (the files moving). A failure from `pause` on also restarts the old database's backup (audited "after
+  the sidecar pause"). **`stage=resume`** is different: the store's return to the backup sidecar after the move,
+  logged, not answered. With a `store.imported` line beside it the files were moved and the person's memory is in;
+  its backup starts again at the next start (restart the service to have it sooner). Many in a row: tell the
+  coordinator.
 - **`delete.mail.failed storeTag=<tag>`** (not a refusal): a person deleted their account and its confirmation email
   (R9) didn't send. The delete stands and their page said so; nothing retries the email. If it repeats, check Resend
   (`RESEND_API_KEY`, `MAIL_FROM`'s domain); sign-in links would be failing too. `storeTag=none` is possible: the

@@ -8,5 +8,8 @@
 !hosted/bun.lock
 !hosted/src/
 !hosted/plugin/
+# A cloud plugin's key and address, if one was ever written into the checkout (.gitignore has them too).
+hosted/plugin/**/key
+hosted/plugin/**/url
 **/node_modules
 **/*.test.ts
