@@ -203,9 +203,9 @@ export class McpLimits {
   /** `inner`, with `check` in front of every message. */
   wrap(inner: HttpMcpServer, personId: string, storeId: string, onLimit?: (reason: LimitReason) => void): HttpMcpServer {
     return {
-      handle: async (request: Request): Promise<Response | null> => {
+      handle: async (request: Request, context?: { readonly client?: string | null }): Promise<Response | null> => {
         const refused = this.check(personId, storeId, request);
-        if (refused === null) return inner.handle(request);
+        if (refused === null) return inner.handle(request, context);
         try {
           onLimit?.(refused.reason);
         } catch {

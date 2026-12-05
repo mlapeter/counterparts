@@ -187,6 +187,22 @@ export function hostOfClient(clientName: unknown): string | null {
 }
 
 /**
+ * MCP CLIENTS WHOSE CHAT CAN'T HOLD THE NIGHT'S CHAIN OF CALLS (GW1, 2026-12-05;
+ * brief ~/counterparts-notes/2026-12-05-briefs/GW1-gemini-no-night-chain.md).
+ * Gemini's web app (`clientInfo.name` "Gemini") follows the first-chat night line
+ * literally and hung at "Connecting to Counterparts" for a minute on "hi": its
+ * wake never tells the model to run the night, and leaves the day's night for
+ * another host (`server.ts#claudeAiNight`). The exact name, one set: another
+ * client found to do this is added here.
+ */
+export const NO_NIGHT_CHAIN_CLIENTS: ReadonlySet<string> = new Set(["Gemini"]);
+
+/** Is this the name of a client whose chat must not be told to run the night (`NO_NIGHT_CHAIN_CLIENTS`)? */
+export function runsNoNightChain(clientName: string | null | undefined): boolean {
+  return typeof clientName === "string" && NO_NIGHT_CHAIN_CLIENTS.has(clientName);
+}
+
+/**
  * A "NO FOLDER" SCRATCH WORKSPACE OF DESKTOP'S CODE TAB (2026-09-30, brief item
  * 10). A Code-tab session started without a folder runs in a directory Desktop
  * makes for it and deletes with the session —

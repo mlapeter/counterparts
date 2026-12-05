@@ -78,9 +78,34 @@ export function newSecret(): string {
   return randomBytes(SECRET_BYTES).toString("base64url");
 }
 
+/** Connections the door remembers a client for (`McpPostOptions.clients`); the oldest is let go past this. */
+export const MAX_CONNECTION_CLIENTS = 4096;
+
+/** Each connection's client name, bounded (the oldest dropped first). One per door, shared by its requests. */
+export class ConnectionClients {
+  private readonly names = new Map<string, string | null>();
+  private readonly max: number;
+  constructor(max = MAX_CONNECTION_CLIENTS) {
+    this.max = max;
+  }
+  get(connection: string): string | null | undefined {
+    return this.names.get(connection);
+  }
+  set(connection: string, client: string | null): void {
+    this.names.delete(connection);
+    this.names.set(connection, client);
+    while (this.names.size > this.max) {
+      const oldest = this.names.keys().next().value;
+      if (oldest === undefined) break;
+      this.names.delete(oldest);
+    }
+  }
+}
+
 /** What the transport needs of the server: `handle`, and who the client said it was. */
 export interface HttpMcpServer {
-  handle(request: Request): Promise<Response | null>;
+  /** `context.client`: the client this message's connection named at `initialize`, when the door knows it (GW1). */
+  handle(request: Request, context?: { readonly client?: string | null }): Promise<Response | null>;
   readonly clientName?: string | null;
   readonly clientVersion?: string | null;
 }
@@ -126,6 +151,13 @@ export interface McpPostOptions {
    *  for the door to log what it may (its type and where it was thrown, never its message). A throw is swallowed. */
   readonly onError?: (where: "call" | "door", err: unknown) => void;
   readonly now?: () => number;
+  /**
+   * WHO EACH CONNECTION IS (GW1, 2026-12-05): the `clientInfo.name` each `Mcp-Session-Id` named at its
+   * `initialize`, kept by the door (`connectionClients`) and handed to every later message on it, since one
+   * server can serve many connections (the hosted door: one per store). Absent ⇒ the server's own
+   * `clientName`, as before.
+   */
+  readonly clients?: ConnectionClients;
   /**
    * Asked once the whole body has arrived, before any message reaches the
    * server: a refusal is answered with its status and headers instead. The
@@ -281,7 +313,8 @@ async function one(raw: unknown, connection: string | null, target: McpTarget, o
   const request = parsed.request;
   let response: Response | null;
   try {
-    response = await target.serial(() => target.server.handle(request));
+    const known = connection !== null && request.method !== "initialize" ? opts.clients?.get(connection) : undefined;
+    response = await target.serial(() => target.server.handle(request, known === undefined ? {} : { client: known }));
     ran.any = true;
   } catch (err) {
     const refused = opts.refusal?.(err) ?? null;
@@ -330,6 +363,7 @@ async function one(raw: unknown, connection: string | null, target: McpTarget, o
     }
   }
   if (isInit) {
+    if (connection !== null) opts.clients?.set(connection, target.server.clientName ?? null);
     record["client"] = printable(target.server.clientName, 128);
     record["clientVersion"] = printable(target.server.clientVersion, 64);
     const asked = code(params["protocolVersion"], 32);
