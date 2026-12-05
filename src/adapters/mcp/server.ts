@@ -172,6 +172,7 @@ import {
   RECALL_MAX_IDS,
   RECALL_ID_RESULT_CHARS,
   boundById,
+  creditTargetOf,
   deliberateRecall,
   embedQuestion,
 } from "./deliberate.js";
@@ -2936,7 +2937,8 @@ export class McpServer {
     );
     const elapsedMs = Math.max(0, this.nowFn() - startedAt);
     if (manual !== null && result.reason === "handle-unknown") return this.manualTool(manual);
-    const resolved = this.noteHandleResolution(handle, result);
+    const handleResolved = this.noteHandleResolution(handle, result);
+    const resolved = this.noteIdResolutions(result) > 0 || handleResolved;
     // THE MEASUREMENT (2026-09-28): did this lookup fetch what a mechanism's
     // index offered only in part? Counted per mechanism, never the ids.
     const payload: Record<string, unknown> = {
@@ -3773,9 +3775,9 @@ export class McpServer {
    * refusal between the owner's call and the owner's Stop costing the owner the
    * credit — because that shadow now carries the stranger's scope.
    *
-   * The `ids` path is out of scope: those are literal addresses the credit pass
-   * already sees, and a per-id account of what each resolved to is `perId`'s
-   * job, not this one's.
+   * The `ids` path is `noteIdResolutions`' (2026-12-04): a live id is a
+   * literal address the credit pass already sees; only one whose use belongs to
+   * another memory (superseded since) is recorded, from `perId`.
    *
    * Never throws and never changes the answer. A write that FAILED is not
    * symmetrical, though, and the asymmetry is worth naming: a lost RESOLUTION
@@ -3788,8 +3790,11 @@ export class McpServer {
   private noteHandleResolution(handle: unknown, result: DeliberateResult): boolean {
     if (typeof handle !== "string" || handle.trim().length === 0) return false;
     if (result.path !== "handle") return false;
-    const id = resolvedIdOf(result);
-    if (id === undefined) return false;
+    const reached = resolvedIdOf(result);
+    if (reached === undefined) return false;
+    // An old id passed as the handle reads as itself; its use lands on the
+    // memory standing for it now, as on the `ids` path (`creditTargetOf`).
+    const id = reached === null ? null : creditTargetOf(this.counterpart.store, reached);
     const written = recordHandleResolution(this.registryDir, {
       handle,
       id,
@@ -3797,6 +3802,27 @@ export class McpServer {
       at: this.nowFn(),
     });
     return written && id !== null;
+  }
+
+  /**
+   * THE IDS PATH'S RESOLUTIONS (2026-12-04, mcp/INTERFACE-GAPS §9's
+   * remainder). A literal id is credited at the boundary as typed, so an id
+   * since SUPERSEDED credited nobody: the read showed it (or forwarded to its
+   * successor), but the boundary saw only the archived row and refused it. Each
+   * id whose use belongs to another memory (`PerIdOutcome.credits`, set by
+   * `expandIds`) is recorded here exactly as a handle's resolution is, keyed
+   * by the id typed — the transcript carries that string, and
+   * `translateExpansions` maps it the same way. A live id records nothing.
+   * Returns how many were written. Never throws.
+   */
+  private noteIdResolutions(result: DeliberateResult): number {
+    if (result.path !== "handle" || result.perId === undefined) return 0;
+    let n = 0;
+    for (const p of result.perId) {
+      if (p.credits === undefined) continue;
+      if (recordHandleResolution(this.registryDir, { handle: p.id, id: p.credits, scope: this.scope, at: this.nowFn() })) n += 1;
+    }
+    return n;
   }
 
   /**
@@ -3866,7 +3892,8 @@ export class McpServer {
           }
         : {}),
       ...(result.ambiguous.length > 0 ? { ambiguous: [...result.ambiguous] } : {}),
-      ...(result.perId === undefined ? {} : { perId: result.perId.map((p) => ({ ...p })) }),
+      // `credits` is bookkeeping for the boundary, not the answer: off the wire.
+      ...(result.perId === undefined ? {} : { perId: result.perId.map((p) => ({ id: p.id, reason: p.reason })) }),
       ...(result.reason === "ids-too-many"
         ? { refused: `At most ${RECALL_MAX_IDS} ids per call. Effort is not enumeration.` }
         : {}),
