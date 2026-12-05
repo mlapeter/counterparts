@@ -604,6 +604,9 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     // What Elsewhere names is Elsewhere's, not a hint's: so its door can count what it counts (`readElsewhere`).
     skip: new Set([...cueIds, ...news.items.map((n) => n.id), ...elsewhere.list.flatMap((e) => (e.id === null ? [] : [e.id]))]),
   });
+  // ONE TELLING OF A MOMENT, DAY'S END TOO (2026-12-04): day's end's words less
+  // what the page shown above already tells; the page stays whole.
+  const dayEnd = summary === null ? null : safe(() => summaryLessPage(summary, self.text, yest), summary);
 
   // ── the sections ──
   const spareOn = new Set<SectionKey>();
@@ -844,8 +847,10 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     const otherLate = other.filter((c) => c.past && c.owed);
     const otherOldest = oldestOf(otherLate);
     const otherLateWords = otherLate.length === 0 ? "" : `${String(otherLate.length)} overdue${otherOldest === null ? "" : `, oldest ${monthDay(otherOldest)}`}`;
-    const otherWords = (named: boolean): string => {
-      const inside = [otherLateWords, ...(named ? namedParts : [])].filter((x) => x.length > 0);
+    // Terse, the count stays and only its date goes (2026-12-04): "3 in other folders (3 overdue)".
+    const otherWords = (named: boolean, terse = false): string => {
+      const late = terse && otherLate.length > 0 ? `${String(otherLate.length)} overdue` : otherLateWords;
+      const inside = [late, ...(named ? namedParts : [])].filter((x) => x.length > 0);
       return `${String(other.length)} in other folders${inside.length === 0 ? "" : ` (${inside.join("; ")})`}`;
     };
     const render = (shown: readonly { c: Cue; line: string }[], named = false, terse = false): string[] => {
@@ -857,7 +862,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       const oldest = oldestOf(lateHidden);
       const lateWords = lateHidden.length === 0 ? "" : `${String(lateHidden.length)}${lateHidden.length < overdue.length ? " more" : ""} overdue${oldest === null || terse ? "" : ` (oldest ${monthDay(oldest)})`}`;
       const hereMore = [...windows, ...laterAll].filter((c) => !ids.has(c.id)).length;
-      const more = [hiddenToday > 0 ? `${String(hiddenToday)} more due today` : "", lateWords, hereMore > 0 ? `${String(hereMore)} more here` : "", other.length > 0 ? (terse ? `${String(other.length)} in other folders` : otherWords(named)) : ""].filter((x) => x.length > 0).join(", ");
+      const more = [hiddenToday > 0 ? `${String(hiddenToday)} more due today` : "", lateWords, hereMore > 0 ? `${String(hereMore)} more here` : "", other.length > 0 ? otherWords(named && !terse, terse) : ""].filter((x) => x.length > 0).join(", ");
       // The fold is its own clause: "2 due today, shown earlier in this session; 1 more due today; recall …".
       const words = [folded > 0 ? `${String(folded)} due today, shown earlier in this session` : "", more].filter((x) => x.length > 0).join("; ");
       // Nothing to list and nothing behind the door: no section (WF1), not "Nothing dated."
@@ -872,7 +877,8 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     // Whole lines in order; a line that doesn't fit goes behind the door, and a
     // later one may still fit: a long plain reminder doesn't hide what's after it.
     // A line due today comes before the overdue words (review of #792): short of
-    // room, the door drops its dates and other folders' overdue count to keep it.
+    // room, the door drops its dates and other folders' names to keep it; other
+    // folders' overdue count stays, without its oldest date (2026-12-04).
     const dueToday = new Set([...plain, ...again, ...rest].map((c) => c.id));
     const shown: { c: Cue; line: string }[] = [];
     let terse = false;
@@ -936,8 +942,8 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   };
 
   const yesterdaySec = (b: number, claim: ReadonlySet<string>): Sec => {
-    if (summary !== null) {
-      const whole = blockOf([`Yesterday, in day's end's words: ${flatten(summary)}`]);
+    if (dayEnd !== null) {
+      const whole = blockOf([`Yesterday, in day's end's words: ${flatten(dayEnd)}`]);
       if (byteLength(whole) <= b) return { text: whole, ids: [], items: 0 };
     }
     const list = yestHere.filter((c) => !claim.has(c.id));
@@ -1021,7 +1027,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
 
   // A plain reminder's room: its whole body, or its title when told in another session (WK3).
   const plainBytes = cues.filter((c) => c.plain && saysHere(c) && !shownEarlier.has(c.id)).reduce((n, c) => n + byteLength(`- Due today · ${retold.has(c.id) ? c.title : c.body}${c.settles === null ? "" : ` · settles when ${flatten(c.settles)}`} [${c.id}]\n`), byteLength("Coming up:\n\n"));
-  const summaryBytes = summary === null ? 0 : byteLength(`Yesterday, in day's end's words: ${flatten(summary)}\n\n`);
+  const summaryBytes = dayEnd === null ? 0 : byteLength(`Yesterday, in day's end's words: ${flatten(dayEnd)}\n\n`);
   const budgets: Budgets = { ...SHAPE.ROOM, coming: Math.max(SHAPE.ROOM.coming, plainBytes + SHAPE.COMING_PAST_PLAIN), yesterday: Math.max(SHAPE.ROOM.yesterday, summaryBytes) };
   let sec = compose(budgets);
   // ── the one pass: over, room given back in `GIVE`'s order; a plain reminder's
@@ -1953,7 +1959,7 @@ function ownToldOnce(cp: Counterpart, night: { readonly own: string | null; read
   // One sentence of the line telling a told moment is the line telling it (review 2 of
   // #792): its undated rest is the same moment, and alone it would be a fragment.
   const kept = sentences.length === 0 ? [own] : sentences;
-  if (kept.some((x) => already.some((p) => lineOnPage(x, p) || sameMoment(x, p)))) return null;
+  if (kept.some((x) => toldIn(x, already))) return null;
   const line = kept.join(" ");
   const before = previousOwn(cp, night.reflection);
   if (before === null) return line;
@@ -1963,6 +1969,30 @@ function ownToldOnce(cp: Counterpart, night: { readonly own: string | null; read
   const clause = first.split(CLAUSE_BREAK)[0]?.trim() ?? "";
   if (clause.length === 0 || clause === first) return null;
   return `${clause.replace(/[,.;:!?]+$/u, "")}…`;
+}
+
+/** Is `sentence` told in one of `told` — word for word, reworded (`lineOnPage`), or the same moment (`sameMoment`)? Pure. */
+function toldIn(sentence: string, told: readonly PreparedPage[]): boolean {
+  return told.some((p) => lineOnPage(sentence, p) || sameMoment(sentence, p));
+}
+
+/**
+ * DAY'S END LESS WHAT THE PAGE TELLS (2026-12-04): the page and day's end's
+ * words in one wake told the same moment twice. Each summary sentence the
+ * page shown in this wake already tells (`toldIn`, the rule `ownToldOnce`
+ * reads) is dropped; the page is never changed. A sentence naming no day is
+ * about the day the summary tells (`about`), so a page line dated that day
+ * matches it as one moment. Nothing dropped, the summary as it was; nothing
+ * left, null (the Yesterday section falls back to its chapter list). Pure.
+ */
+export function summaryLessPage(summary: string, page: string, about: string): string | null {
+  if (page.trim().length === 0) return summary;
+  const told = [preparePage(page)];
+  const sentences = preparePage(summary).sentences.map((x) => x.text);
+  if (sentences.length === 0) return summary;
+  const kept = sentences.filter((x) => !toldIn(datesIn(x).size > 0 ? x : `${about}: ${x}`, told));
+  if (kept.length === sentences.length) return summary;
+  return kept.length === 0 ? null : kept.join(" ");
 }
 
 /** The own line of the reflection before `id` (the newest reflected one dated before it), or null. Reads only. */

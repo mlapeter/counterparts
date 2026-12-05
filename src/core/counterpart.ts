@@ -232,7 +232,7 @@ import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder
 import type { FolderOn } from "./dream/slices.js";
 import { DREAM_TUNABLES } from "./dream/tunables.js";
 import { SELF_TUNABLES } from "./self/tunables.js";
-import { UNDATED_LAST, WAKE_SHAPE_KEY, headlessOf, owedForTurn, readCues, readElsewhere, shapedDelivery, sinceHere } from "./counterpart-wake-shape.js";
+import { UNDATED_LAST, WAKE_SHAPE_KEY, headlessOf, owedForTurn, readCues, readElsewhere, shapedDelivery, sinceHere, summaryLessPage } from "./counterpart-wake-shape.js";
 import { happenedAlready } from "./counterpart-wake-news.js";
 import type { Cue, ElsewhereListed, SinceItem } from "./counterpart-wake-shape.js";
 import type { CoreDecision, CoreDecisionActor } from "./sleep/index.js";
@@ -2400,7 +2400,9 @@ export class Counterpart {
       // DAY'S END'S SUMMARY LEADS (2026-10-24, lane W1, `self.YESTERDAY_FROM_SUMMARY`,
       // read at use): at a session start only, and only past the privacy
       // gate (`daySummaryShown`). Otherwise the chapter list, as before.
-      const told = reader === undefined || !SELF_TUNABLES.YESTERDAY_FROM_SUMMARY ? null : this.daySummaryShown(date, reader.here);
+      // Less what the page already tells (2026-12-04, `summaryLessPage`): one telling of a moment.
+      const shown = reader === undefined || !SELF_TUNABLES.YESTERDAY_FROM_SUMMARY ? null : this.daySummaryShown(date, reader.here);
+      const told = shown === null ? null : summaryLessPage(shown, this.self.page()?.body ?? "", date);
       if (told !== null) {
         const [widest, ...narrower] = yesterdaySummaryForms(told, day, date, elsewhere, dated);
         if (widest === undefined) return {};

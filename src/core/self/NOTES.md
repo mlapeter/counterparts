@@ -3526,3 +3526,23 @@ refused, so ~350 B are held for a story inside the room.
   the 2-week read is for.
 
 Test: `test/look-back.test.ts`.
+
+## Two wake repeats closed (2026-12-04)
+
+- **The terse Coming up door lost other folders' overdue count.** When a line due today needed the room, the
+  door went terse and said only "N in other folders", so three overdue items in another folder read the same
+  as three later ones. The terse door now keeps the count without its oldest date: "N in other folders
+  (M overdue)", about 12 bytes more than before and still well under the full door. Only the dates and the
+  other folders' names go.
+- **Day's end and the page told the same moment.** `ownToldOnce` already kept the night's closing line from
+  repeating the page; day's end's summary had no such check, so a slip the page's Lately told came back a
+  section later in day's end's words. `summaryLessPage` drops each summary sentence the page shown in this
+  wake tells, by the same matching (`toldIn`: `lineOnPage` or `sameMoment`). Day's end's sentences rarely name
+  a date ("A long day at the studio…"), and `sameMoment` needs one, so an undated sentence is read as about the
+  day the summary tells. Matched against the page as shown (`self.text`), not the whole page, so a rung that
+  leaves Lately out never hides a moment from both. Nothing dropped, the wake is byte-for-byte as before.
+- Human-memory check: telling someone the same incident twice in one breath reads as rumination, not
+  memory; people tell it once and move on to what else happened. The page keeps the telling (it is the
+  settled one); day's end keeps the rest of the day.
+
+Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionStart hook.
