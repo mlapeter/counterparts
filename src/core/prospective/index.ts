@@ -1708,6 +1708,30 @@ export class Prospective {
   }
 
   /**
+   * BACK TO ITS OWN DAY (fix round 2 of #949): an occurrence a move closed
+   * (`closeMovedOccurrence`, `why: moved`) is armed again, on `memoryId`, the
+   * memory it was closed on — a reminder carried on since reads it through its
+   * lineage. The caller asks only for an occurrence a live one-off stands in
+   * for (`OCCURRENCE_OF_META`), which is what says a move closed it: a done
+   * leaves no one-off, and stays done. True when armed.
+   */
+  reopenOccurrence(memoryId: string, occurrence: string): boolean {
+    if (this.observer) return false;
+    const key = `d:${occurrence}`;
+    const row = this.rowsFor(memoryId).get(key);
+    if (row === undefined || row.state !== "suppressed") return false;
+    const out = this.write("arm", memoryId, key, (parsed, r) => ({
+      state: "armed",
+      fires: r?.fires ?? 0,
+      lastFiredDay: r?.last_fired_day ?? null,
+      eventDate: parsed.eventDate,
+      precision: parsed.precision,
+      extra: { why: "moved-back" },
+    }));
+    return out.recorded;
+  }
+
+  /**
    * Retire a window terminally. The row is KEPT in state `expired` — this module
    * destroys nothing, and the exit accounting needs it (§5 G12).
    */

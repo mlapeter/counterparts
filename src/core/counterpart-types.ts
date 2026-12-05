@@ -786,6 +786,8 @@ export type ThreadRefusal = "protected-refuses-revision" | "target-archived";
 
 /** A revision's reminder: carried over, replaced, or dropped — and moved. */
 export interface DepositReminder {
+  /** An occurrence a move had closed that this revision put back on its own day (fix round 2 of #949). */
+  readonly reopened?: string;
   /** The memory the reminder came from — the one revised, or, when its reminder
    *  had already moved on, the memory holding it now. Its own date was cleared
    *  (kept in its version) when `moved`. */
@@ -862,6 +864,8 @@ export interface ReminderCarryPlan {
   readonly occurrence?: { readonly holder: string; readonly recurring: Recurrence; readonly movedTo?: string; readonly occurrenceDate?: string };
   /** One-offs a move wrote for this repeat, still ahead, that go with a series moved or ended (fix round of #949). */
   readonly retire?: readonly string[];
+  /** An occurrence a move had closed, sent back to its own day: reopened after the carry (fix round 2). */
+  readonly reopen?: string;
 }
 
 export interface SweepEntry {

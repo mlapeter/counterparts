@@ -354,3 +354,41 @@ describe("the dashboard's waiting list", () => {
     }
   });
 });
+
+// ── fix round 2 of #949 ─────────────────────────────────────────────────────
+
+describe("back to its own day, and the one-off edited by its own id", () => {
+  test("moved Tue → Thu, then 'never mind, stays Tuesday' (the Tuesday sent): Tuesday is told again, Thursday is silent", async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const thu = (await remember(s, { text: "This week's store backup moves to Thursday the 22nd.", updates: id, eventDate: "2026-10-22" }))["id"] as string;
+    expect(told(s, "2026-10-20")).toEqual([]);
+    const back = await remember(s, { text: "Never mind, this week's store backup stays on Tuesday.", updates: id, eventDate: "2026-10-20" });
+    const head = back["id"] as string;
+    const reminder = back["reminder"] as Record<string, unknown>;
+    expect(reminder).toMatchObject({ reopened: "2026-10-20", alsoClosed: [thu], recurring: "weekly" });
+    expect(String(reminder["note"])).toContain("comes up again on its own day");
+    expect(c.store.row(thu)?.event_date).toBeNull();
+    expect(c.store.readProse(head).meta[RECURRING_META]).toBe("weekly");
+    expect(told(s, "2026-10-20")).toEqual([[head, "d:2026-10-20"]]);
+    expect(told(s, "2026-10-22").map(([m]) => m)).not.toContain(thu);
+    expect(told(s, "2026-10-27")).toContainEqual([head, "d:2026-10-27"]);
+  });
+
+  test("the one-off revised by its own id keeps its tie: 'none' at the reminder afterwards silences Oct 22", async () => {
+    const s = server();
+    const c = s.counterpart;
+    const id = await weekly(s);
+    dayOf(s, "2026-10-19");
+    const thu = (await remember(s, { text: "This week's store backup moves to Thursday the 22nd.", updates: id, eventDate: "2026-10-22" }))["id"] as string;
+    const edited = (await remember(s, { text: "This week's store backup moves to Thursday the 22nd; use the external drive.", updates: thu }))["id"] as string;
+    expect(c.store.row(edited)?.event_date).toBe("2026-10-22");
+    expect(c.store.readProse(edited).meta["occurrenceOf"]).toEqual({ reminder: id, occurrence: "2026-10-20" });
+    await remember(s, { text: "No more weekly store backups; the hosted copy covers it.", updates: id, eventDate: "none" });
+    expect(c.store.row(edited)?.event_date).toBeNull();
+    expect(told(s, "2026-10-22")).toEqual([]);
+    expect(told(s, "2026-10-27")).toEqual([]);
+  });
+});

@@ -880,6 +880,16 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
     day is open that day (done on the moved day), and lists it (`alsoClosed`);
   - a series moved (`recurring` sent), ended (`"none"`), or redated off its rule takes the one-offs
     still ahead with it, through the chain close the carry already runs.
+- **Back to its own day (fix round 2):** moved Tue → Thu, then the Tuesday sent at the reminder
+  ("never mind, stays Tuesday") took the revision path and left Tuesday closed and Thursday firing,
+  while the reply said next: Tuesday. Now a day on the rule that a live one-off stands in for
+  reopens that occurrence (`Prospective#reopenOccurrence`, the window armed again on the memory it
+  was closed on, which the new holder's lineage reads) and retires the one-off through the chain
+  close. The reply carries `reopened` and `alsoClosed` and says so. A done leaves no one-off, so a
+  done occurrence is not reopened this way.
+- **The one-off edited by its own id (fix round 2):** its revision minted a successor without the
+  tie, so a later "none" or series move left it firing. `carryReminder` now carries
+  `occurrenceOf` onto a revision of a one-off that keeps its date (once).
 - **The dashboard's waiting list** (`mechanism-panel.ts#prospectivePicture`) skips a repeat's
   occurrence whose window is closed and waits for the next one; the one-off is listed on its own day.
 - **The close (`closeMovedOccurrence`):** that occurrence's window is referenced, `why: moved` (and
@@ -910,5 +920,6 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
 - Tests: `test/reminder-moved-this-once.test.ts` (remember and session_end, weekly and monthly, the
   series path, a done, `"none"`, a one-off reschedule; fix round: the anchor and the next date
   resent, moves weeks ahead weekly and monthly, a double move, the series advice, `"none"` and a done
-  after a move, the dashboard's waiting list). `test/none-ended-after-move.test.ts`'s
+  after a move, the dashboard's waiting list; fix round 2: moved back to its own day, the one-off
+  edited by its own id then "none" at the reminder). `test/none-ended-after-move.test.ts`'s
   fixture now restates `recurring` for its series move.

@@ -5,6 +5,7 @@ import { nightClosedOf, reopenNightClosed } from "./open-close.js";
 import type { MintResult } from "./mint.js";
 import { screenTags } from "./tag-screen.js";
 import { cueModeOf, recurrenceOf, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META } from "./prospective/index.js";
+import { OCCURRENCE_OF_META } from "./store/index.js";
 import { errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
 import {
@@ -343,10 +344,19 @@ export async function deposit(
   if (carry.retire !== undefined && !cp.observer) chain.push(...carry.retire.filter((id) => !chain.includes(id)));
   const moved = carry.from === null ? null : cp["moveReminder"](carry, mint.id);
   const ended = moved === null ? { closed: [], skipped: [] } : closeReminderChain(cp, chain, mint.id);
+  // Back to its own day (fix round 2 of #949): the occurrence a move had closed
+  // is armed again on the memory it was closed on, which the new holder's
+  // lineage reads.
+  const reopened = carry.reopen !== undefined && carry.from !== null && !cp.observer && cp.prospective.reopenOccurrence(carry.from, carry.reopen) ? carry.reopen : null;
   const reminder =
     moved === null
       ? null
-      : { ...moved, ...(ended.closed.length === 0 ? {} : { alsoClosed: ended.closed }), ...(ended.skipped.length === 0 ? {} : { chainSkipped: ended.skipped }) };
+      : {
+          ...moved,
+          ...(ended.closed.length === 0 ? {} : { alsoClosed: ended.closed }),
+          ...(ended.skipped.length === 0 ? {} : { chainSkipped: ended.skipped }),
+          ...(reopened === null ? {} : { reopened }),
+        };
   const thread = cp["closeThread"](proposal, mint.id);
   cp["emit"]("counterpart.deposit", mint.id, {
     source,
@@ -955,10 +965,15 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   if (priorDate === null) return none;
   let priorMode: "plain" | "quiet" = "quiet";
   let priorRule: Recurrence | null = null;
+  // A one-time move's one-off (fix round 2 of #949): the repeat and the time it
+  // stands in for, carried onto its revision so later writes at the reminder still reach it.
+  let priorOccurrenceOf: { reminder: string; occurrence: string } | null = null;
   try {
     const prior = cp.store.readProse(from);
     priorMode = cueModeOf(prior);
     priorRule = recurrenceOf(prior);
+    const o = prior.meta[OCCURRENCE_OF_META] as { reminder?: unknown; occurrence?: unknown } | undefined;
+    if (o !== undefined && o !== null && typeof o.reminder === "string" && typeof o.occurrence === "string") priorOccurrenceOf = { reminder: o.reminder, occurrence: o.occurrence };
   } catch {
     // Unreadable prose: the date still carries, at the default mode, once.
   }
@@ -1046,18 +1061,32 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   // otherwise it fires beside the re-anchored repeat, or after the repeat ended.
   // A revision on the rule (the words, the same days) keeps them.
   const seriesChanged = priorRule !== null && (sentRule !== null || eventDate === null || (eventDate !== priorDate && !onRule));
-  const retire = seriesChanged ? oneOffsOf(cp, from).filter((o) => o.eventDate >= today).map((o) => o.id) : [];
+  const offs = priorRule === null ? [] : oneOffsOf(cp, from);
+  // BACK TO ITS OWN DAY (fix round 2 of #949): a day on the rule sent for an
+  // occurrence a move took away ("never mind, stays Tuesday") reopens that
+  // occurrence and retires the one-off that stood in for it.
+  const backTo = onRule && sentDay !== null ? offs.filter((o) => o.occurrence === sentDay) : [];
+  const retire = [...(seriesChanged ? offs.filter((o) => o.eventDate >= today) : []), ...backTo].map((o) => o.id).filter((id, i, all) => all.indexOf(id) === i);
   const inherited: ("eventDate" | "remind" | "recurring")[] = [];
   if (eventDate !== null && intent.eventDate === "absent") inherited.push("eventDate");
   if (eventDate !== null && intent.remind === null) inherited.push("remind");
   if (recurring !== null && sentRule === null) inherited.push("recurring");
   return {
-    proposal: { ...p, eventDate, remind, recurring, reminderFrom: from },
+    proposal: {
+      ...p,
+      eventDate,
+      remind,
+      recurring,
+      reminderFrom: from,
+      // A one-off revised by its own id stays the stand-in for its time (fix round 2).
+      ...(priorOccurrenceOf !== null && eventDate !== null && recurring === null ? { occurrenceOf: priorOccurrenceOf } : {}),
+    },
     from,
     inherited,
     ...(wanted !== null && recurring === null ? { recurringDropped: true } : {}),
     ...(droppedAhead ? { droppedAhead: priorDate, droppedRemind: priorMode } : {}),
     ...(retire.length > 0 ? { retire } : {}),
+    ...(backTo.length > 0 && sentDay !== null ? { reopen: sentDay } : {}),
   };
 }
 

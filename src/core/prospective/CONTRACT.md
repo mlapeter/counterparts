@@ -102,7 +102,8 @@ clothes. **Hold debts, lose deadlines.**
   any day it comes round on) is an ordinary revision. The one-off carries
   `meta.occurrenceOf` (the reminder and the occurrence), so a later write at the reminder's
   id reaches it: a second move of that time replaces it, a `done` closes it, and a series
-  moved or ended takes the ones still ahead with it. That occurrence is closed as a done one is
+  moved or ended takes the ones still ahead with it; the occurrence's own day sent back reopens
+  it and retires the one-off; a revision of the one-off keeps the tie. That occurrence is closed as a done one is
   (`closeMovedOccurrence`, the window referenced with `why: moved`); the written memory is
   a one-off on the new day, under a one-off's brakes; the reminder keeps its anchor, its
   repeat and its standing. **The series still moves** when `recurring` is restated beside

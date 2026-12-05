@@ -9,6 +9,7 @@
   once, and the next occurrence stays on schedule. The occurrence moved is the one nearest the new
   day ("the Nov 3 one moves to Nov 4" moves Nov 3). A day the reminder already comes round on is an
   ordinary edit, not a move. Later writes at the reminder's id reach the moved time: moving it again
-  replaces it, marking it done closes it, and moving or ending the series takes it along. To move
+  replaces it, marking it done closes it, moving or ending the series takes it along, and sending
+  its usual day back puts it on that day again. To move
   every occurrence, send `recurring` beside the new date, as before. The reply says which it did,
   and the dashboard's waiting list skips a moved-away occurrence.

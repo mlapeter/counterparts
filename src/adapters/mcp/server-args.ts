@@ -351,7 +351,12 @@ export function reminderEcho(deposit: DepositResult, dated: ReminderRead, today:
     const ruleDropped = carried.recurringDropped === true;
     // Notes are JOINED, never one over another (review of #855).
     const dated = dateNote(carried.eventDate, today, carried.recurring);
-    const notes = [...(typeof dated["note"] === "string" ? [dated["note"]] : []), ...(ruleDropped ? [RECURRING_DROPPED_NOTE] : [])];
+    // Back to its own day (fix round 2 of #949): said, with the one-off it retired.
+    const back =
+      carried.reopened === undefined
+        ? []
+        : [`${readableDate(carried.reopened)} comes up again on its own day${carried.alsoClosed === undefined ? "" : `; the one-time move (${carried.alsoClosed.join(", ")}) no longer does`}.`];
+    const notes = [...(typeof dated["note"] === "string" ? [dated["note"]] : []), ...(ruleDropped ? [RECURRING_DROPPED_NOTE] : []), ...back];
     const { note: _dn, ...datedRest } = dated;
     void _dn;
     return {
@@ -361,6 +366,8 @@ export function reminderEcho(deposit: DepositResult, dated: ReminderRead, today:
         ...(carried.recurring === null ? {} : { recurring: carried.recurring }),
         from: carried.from,
         ...(carried.inherited.length > 0 ? { carriedOver: [...carried.inherited] } : {}),
+        ...(carried.reopened === undefined ? {} : { reopened: carried.reopened }),
+        ...(carried.alsoClosed === undefined ? {} : { alsoClosed: [...carried.alsoClosed] }),
         ...unmoved,
         ...datedRest,
         ...(notes.length === 0 ? {} : { note: notes.join(" ") }),
