@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.4.7 — 2026-12-05
+
+Moving one occurrence of a repeating reminder now moves only that one: the old day stays quiet, the new day comes up once, and the series stays on schedule (send `recurring` beside the new date to move them all, as before). Reading a memory by an old id credits the memory that replaced it. The wake no longer says a moment twice when yesterday's summary repeats the page, and a shortened Coming up keeps other folders' overdue count. The Claude Code plugin ships its dashboard as a few bundled files, which gives it room to grow again; the dashboard looks and works the same. On the hosted side, the account page's ChatGPT steps give a block to paste into ChatGPT's custom instructions; that change is live there already. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.6 is a reinstall with no store restore: `counterparts disconnect`, 0.4.6's install, then `counterparts connect`.
+
+- **Reading an old id credits the memory standing for it now.** `recall {ids: [...]}` with an id
+  that has since been superseded showed the old memory, but the session's boundary credited nobody:
+  it saw only the archived id. Each id's use now lands on the memory that replaced it, as a title
+  passed as `handle` already did; an old id passed as `handle` does the same.
+- **Moving one occurrence of a repeating reminder moves only that one.** `remember {updates: <id>,
+  eventDate: <new day>}` at a weekly (or daily, monthly, yearly) reminder re-anchored the whole
+  series, so every later occurrence shifted. Now it moves the occurrence it is about (the one open,
+  or the next, whichever is nearer the new day): the old day stays silent, the new day comes up
+  once, and the next occurrence stays on schedule. The occurrence moved is the one nearest the new
+  day ("the Nov 3 one moves to Nov 4" moves Nov 3). A day the reminder already comes round on is an
+  ordinary edit, not a move. Later writes at the reminder's id reach the moved time: moving it again
+  replaces it, marking it done closes it, moving or ending the series takes it along, and sending
+  its usual day back puts it on that day again. To move
+  every occurrence, send `recurring` beside the new date, as before. The reply says which it did,
+  and the dashboard's waiting list skips a moved-away occurrence.
+- **The wake says a moment once, and keeps other folders' overdue count when it's short of room.** When
+  yesterday's day's-end summary told something your counterpart's page already says, the wake told it twice;
+  now that sentence is left out of the summary (the page stays as it is). And when the "Coming up" section
+  had to shorten itself, it used to drop how many items in other folders are overdue; it now keeps the count
+  ("3 in other folders (3 overdue)"), leaving out only the dates.
+- **The plugin has room to grow again.** The Claude Code plugin was at 508 of the 512 files
+  a plugin may hold. Its dashboard page now ships as a handful of bundled files and one
+  stylesheet instead of about 125 separate ones, which takes the plugin to 387 files. The
+  dashboard looks and works the same.
+- **Hosted: ChatGPT uses your memory without being asked.** The account page's ChatGPT steps now give a short block
+  to paste into ChatGPT's custom instructions, with a Copy button, as the claude.ai steps do. With it, ChatGPT wakes
+  Counterparts at the start of a chat, saves what's worth keeping, and says whether an answer came from Counterparts
+  or its own memory; without it, it still uses Counterparts only when you name it. The day-two reminder email names
+  Gemini (beta) beside claude.ai and ChatGPT.
+- **The manual's line on plain reminders matches how they're labelled now.** A reminder marked
+  `remind: "plain"` is said plainly on the day, as their reminder: something to do, or something they asked
+  to be reminded of.
+
 ## 0.4.6 — 2026-12-04
 
 A folder's handoff now stays in that folder: from another folder, recalling its id or exact title answers as if there were no such handoff. Exports and imports go further: `counterparts import` reads an encrypted export back, `counterparts export` asks for its passphrase at a terminal, a readable export never writes outside its folder, and `counterparts export --move-up <file>` writes your memory as one file for Counterparts Online (whose upload is not switched on yet). "Between" questions read the whole range, the wake's Coming up reads closer to what's ahead, the tool schemas are plain enough for Gemini, and a first meeting put off gets one more brief offer before the folder question takes its turn. Two things are off by default: the night's look back (`"lookBack": true`) and, on the hosted side, the Claude cloud plugin and its keys. The hosted changes in this entry are live there already. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.5 is a reinstall with no store restore: `counterparts disconnect`, 0.4.5's install, then `counterparts connect`.
