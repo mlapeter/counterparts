@@ -722,7 +722,7 @@ describe("telling your Claude to stop is enough", () => {
  * with each release, from the released `package.json`). Floors only ever move
  * up, so a later normal release never un-tells a store-format change.
  */
-const PREVIOUS_FLOORS: { tellBelow: string | null; urgentBelow: string | null } = { tellBelow: "0.4.1", urgentBelow: null };
+const PREVIOUS_FLOORS: { tellBelow: string | null; urgentBelow: string | null } = { tellBelow: "0.4.6", urgentBelow: null };
 
 describe("the release flags publishing sets", () => {
   const pkgText = readFileSync(join(REPO, "package.json"), "utf8");
