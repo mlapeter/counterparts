@@ -279,7 +279,7 @@ export function nudgeMail(origin: string, unsubscribe: string): { subject: strin
     label: "Your Counterparts memory is still empty",
     body: [
       ["Hi,"],
-      ["You signed up for Counterparts two days ago, and nothing has connected to it yet, so your AI has no memory to read. Your account page has the steps for claude.ai and ChatGPT:"],
+      ["You signed up for Counterparts two days ago, and nothing has connected to it yet, so your AI has no memory to read. Your account page has the steps for claude.ai, ChatGPT and Gemini (beta):"],
       [{ link: accountOf(origin), button: "Connect your AI" }],
       ["Stuck? Just reply and tell me where. This is the only reminder I'll send."],
     ],

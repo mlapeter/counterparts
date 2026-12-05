@@ -2,15 +2,15 @@
  * SU2 + NX1 (the 12-02 stranger walk: 8 of 16 hosted accounts never connected an AI), as WARM2 (Mike 12-03:
  * "most people can't or won't read much") left them, through the real doors:
  *   - GET /account with nothing connected is the setup wizard: the claude.ai steps on the Plugins path (all tools
- *     Always allow except Delete a memory; the older menu in Details), the ChatGPT steps (which say it needs
- *     @Counterparts); connected, sign-in lands on the dashboard and /account is its settings page;
+ *     Always allow except Delete a memory; the older menu in Details), the ChatGPT steps (CG3: its instructions
+ *     block, with @Counterparts only as the fold's fallback); connected, sign-in lands on the dashboard and /account is its settings page;
  *   - NX1's "Next: connect…" line is gone from the sign-up page, "Check your email" and the sign-up email (the setup
  *     steps are the page after the sign-in); the sign-up page still links the privacy page.
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { SETUP_INSTRUCTIONS } from "../src/pages.js";
+import { CHATGPT_INSTRUCTIONS, SETUP_INSTRUCTIONS } from "../src/pages.js";
 import { tempRoot } from "./helpers.js";
 import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -49,7 +49,7 @@ const at = (html: string, s: string): number => {
 };
 
 describe("SU2: the account page with nothing connected", () => {
-  test("the wizard's facts (Plugins path, Always allow but Delete, ChatGPT's @Counterparts); connected, sign-in lands on the dashboard and /account is its settings", async () => {
+  test("the wizard's facts (Plugins path, Always allow but Delete, ChatGPT's instructions block); connected, sign-in lands on the dashboard and /account is its settings", async () => {
     const r = await open();
     const browser = new Browser(r.origin);
     await signInByLink(r, browser, "new@example.com", r.app.accounts.createInvite().code, "/account");
@@ -77,14 +77,24 @@ describe("SU2: the account page with nothing connected", () => {
     // The paste-in block is the current one, unchanged.
     assert.ok(html.includes(`id="cp-instructions" tabindex="0" aria-label="instructions for Claude">${SETUP_INSTRUCTIONS.replace(/'/g, "&#39;")}</pre>`));
     assert.match(SETUP_INSTRUCTIONS, /^Always, in every conversation: I use Counterparts/);
-    // ChatGPT: the same address, Add custom MCP server, and plainly that it needs @Counterparts.
+    // ChatGPT: the same address, Add custom MCP server, its instructions block (CG3), and @Counterparts as the fallback.
     const gpt = html.slice(at(html, '<section class="cp-wiz" id="chatgpt">'), at(html, '<details id="your-account">'));
     assert.ok(gpt.includes(`<pre class="cp-paste cp-addr" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
     assert.ok(gpt.includes("It works on ChatGPT&rsquo;s free plan."));
     assert.doesNotMatch(gpt, /\bPro\b|Plus|developer mode/i);
     assert.ok(gpt.includes('On <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>Counterparts</strong> and paste this address:'));
     assert.ok(gpt.includes("Choose <strong>OAuth</strong> if it asks, accept the warning, click <strong>Create as a plugin</strong>, then <strong>Allow</strong>."));
-    assert.ok(gpt.includes("ChatGPT uses your memory only when you name it.") && gpt.includes("Start a message with <strong>@Counterparts</strong>"));
+    // CG3 (board #87): the block tested 12-05, word for word (escaped), in its own scrolling box, after the connector.
+    const esc = CHATGPT_INSTRUCTIONS.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    assert.ok(gpt.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions-chatgpt" tabindex="0" aria-label="instructions for ChatGPT">${esc}</pre>`));
+    assert.match(CHATGPT_INSTRUCTIONS, /^I use Counterparts \(the Counterparts connector\)/);
+    assert.match(CHATGPT_INSTRUCTIONS, /\n5\. When I say "my memory" or ask what you remember, check Counterparts \(recall\) as well as ChatGPT's memory, and say which one an answer came from\.$/);
+    assert.equal(html.split('id="cp-instructions-chatgpt"').length, 2, "one box with that id on the page");
+    assert.equal(html.split('data-copy="cp-instructions-chatgpt"').length, 2, "one Copy button for it");
+    assert.ok(at(gpt, "<strong>Settings &gt; Personalization</strong>, paste this into <strong>Custom instructions</strong>") > at(gpt, 'id="cp-mcp-chatgpt"'));
+    assert.ok(at(gpt, '<span class="cp-num">2</span> Tell ChatGPT to use it</h3>') < at(gpt, '<span class="cp-num">3</span> Say hi</h3>'));
+    assert.ok(gpt.includes("Without these instructions, ChatGPT uses Counterparts only when you name it"));
+    assert.doesNotMatch(gpt, /Name it when you want it|Start a message with <strong>@Counterparts<\/strong>/);
     // ACC1: Gemini is a third tab, labelled beta, after ChatGPT (walk4.test.ts reads its steps).
     assert.ok(at(html, '<section class="cp-wiz" id="gemini">') > at(html, '<section class="cp-wiz" id="chatgpt">'));
 

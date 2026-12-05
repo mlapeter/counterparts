@@ -848,6 +848,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     roadmap's call: delete never sits right under the steps; a link to an id inside the fold opens it), and last
     who's signed in with Sign out. The contact line is support@counterparts.ai. The sign-up page names no
     single AI. A connected account's page is unchanged.
+    **CG3 (12-05, board #87):** the ChatGPT steps give their own instructions block (`pages.ts#CHATGPT_INSTRUCTIONS`,
+    the text tested 12-05: a new chat called wake unprompted), pasted into ChatGPT's Settings > Personalization >
+    Custom instructions, in a scrolling Copy box like claude.ai's; naming it with @Counterparts is only the fold's
+    fallback now. Gemini's steps carry no block yet (untested there).
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
     as" with Sign out beside it; the dashboard as a primary button-styled link (`a.cp-button`); the steps or the
     connected AIs; the time zone; download; delete; and last, under its own heading "What we keep, and your
@@ -886,8 +890,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `/account#setup`, `/account#chatgpt`) and the site's setup and support pages. Text and HTML are built from one
       list of paragraphs. No plan claim for claude.ai; ChatGPT "works on the free plan, on the web" (SU2's run).
     - A tombstone never keeps `onboard_mail` (`markDeleted`, and the open's clean-up, as `last_seen_on`).
-    - Steps are numbered 2 to 5, as on /account (step 1, the account, is done); "the same steps on counterparts.ai"
-      links the site's `#connect` (EM1 deploys after SITE1). The ChatGPT line says to start with @Counterparts.
+    - The welcome carries no steps (WARM1): one link to /account. (Before WARM1 it listed steps 2 to 5 and told
+      ChatGPT users to start with @Counterparts; CG3 retired that.)
     - `/account#setup` and `/account#chatgpt` survive a sign-in: the login page's script puts a short lowercase
       fragment on `next`, `safeNext` keeps it for `/account` only; `/account#chatgpt` opens the folded ChatGPT steps.
 46. **"Stop these emails"** (EM2, 2026-12-02; `src/unsubscribe.ts`). The welcome and the nudge each end with "Don't

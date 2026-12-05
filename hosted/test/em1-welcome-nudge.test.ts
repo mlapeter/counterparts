@@ -174,7 +174,7 @@ describe("EM1: the day-two nudge", () => {
     // WARM1: the same treatment as the welcome: a note, the account page its one link.
     assert.ok(nudge[0]!.text.startsWith("Hi,\n\nYou signed up for Counterparts two days ago"));
     assert.ok(nudge[0]!.text.includes("This is the only reminder I'll send."));
-    assert.ok(nudge[0]!.text.includes("the steps for claude.ai and ChatGPT"));
+    assert.ok(nudge[0]!.text.includes("the steps for claude.ai, ChatGPT and Gemini (beta):"));
     assert.ok(nudge[0]!.text.includes("\n\nMike, Counterparts founder\n\n"));
     assert.doesNotMatch(nudge[0]!.text, /about five minutes/);
     assert.deepEqual(oneLinkAndStop(nudge[0]!.text), [`${r.origin}/account`]);

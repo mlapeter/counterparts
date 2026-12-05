@@ -361,12 +361,22 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
  * ChatGPT (SU2, 2026-12-02), its own steps beside the claude.ai ones (SU3, the second 12-02 walk, B; WARM2: its own
  * tab, the same wizard): hosted connects from ChatGPT since CG1/CG2 (0.4.3, 12-01). From the roadmap seat's first
  * test (~/counterparts-notes/2026-12-01-other-vendors/CHATGPT-STEPS.md, run 3: connected, and a save from ChatGPT
- * read back in claude.ai). That test saw ChatGPT use Counterparts only when a chat names it with @Counterparts, so
- * the steps say so plainly. No instructions block: untested there. The clicks follow OpenAI's help article
- * "Connecting custom MCP servers in ChatGPT" (12584461, updated 12-01, read by the roadmap seat): +, Add custom MCP
- * server, the risk warning, Create as a plugin; on the web; no developer mode. Plans: the 12-01 run was on the Free
- * plan (Mike), so that one is named; no claim about others.
+ * read back in claude.ai). That test saw ChatGPT use Counterparts only when a chat names it with @Counterparts.
+ * CG3 (board #87): the instructions block below, pasted into ChatGPT's Custom instructions, was tested 12-05 (a new
+ * chat, "what's on for this week?", called wake unprompted), so the steps give the block and keep "name it" only
+ * as the fold's fallback. The clicks follow OpenAI's help article "Connecting custom MCP servers in ChatGPT"
+ * (12584461, updated 12-01, read by the roadmap seat): +, Add custom MCP server, the risk warning, Create as a
+ * plugin; on the web; no developer mode. Plans: the 12-01 run was on the Free plan (Mike), so that one is named; no
+ * claim about others.
  */
+/** ChatGPT's instructions block (CG3, tested 12-05), word for word; for Settings > Personalization > Custom instructions. */
+export const CHATGPT_INSTRUCTIONS = `I use Counterparts (the Counterparts connector) as my long-term memory, and as yours: it carries who you are and what we've done from one chat to the next.
+1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.
+2. If wake brings something for me (something due today, something left open between us), tell me briefly early on.
+3. When something worth keeping comes up (about me, a decision, how I like to work, a plan with its date), save it with remember. You don't need to ask me each time.
+4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
+5. When I say "my memory" or ask what you remember, check Counterparts (recall) as well as ChatGPT's memory, and say which one an answer came from.`;
+
 function chatgptStepsHtml(mcp: string): string {
   return wizardHtml("chatgpt", "In ChatGPT", [
     {
@@ -381,9 +391,16 @@ ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
       ),
     },
     {
-      title: "Name it when you want it",
-      body: `<p>Start a message with <strong>@Counterparts</strong>, such as &ldquo;@Counterparts what do you remember about me?&rdquo;</p>`,
-      fold: why(`<p class="muted">ChatGPT uses your memory only when you name it. Without it, ChatGPT answers from its own memory.</p>`),
+      title: "Tell ChatGPT to use it",
+      body: `<p>In ChatGPT&rsquo;s <strong>Settings &gt; Personalization</strong>, paste this into <strong>Custom instructions</strong>:</p>
+${copyBox("cp-instructions-chatgpt", CHATGPT_INSTRUCTIONS, "instructions for ChatGPT", true)}`,
+      fold: why(
+        `<p class="muted">Without these instructions, ChatGPT uses Counterparts only when you name it (start a message with <strong>@${CONNECTOR_NAME}</strong>). ChatGPT&rsquo;s own memory stays on; the two work side by side, and it says which one an answer came from.</p>`,
+      ),
+    },
+    {
+      title: "Say hi",
+      body: `<p>Start a new chat and say hi.</p>`,
       finish: `<a class="cp-button" href="${CHATGPT_NEW_CHAT}">Open ChatGPT and say hi</a>`,
     },
   ]);

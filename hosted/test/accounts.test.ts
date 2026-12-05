@@ -332,7 +332,7 @@ describe("signing up and signing in", () => {
       assert.ok(i >= 0, `the page has ${s}`);
       return i;
     };
-    // One heading, one line, the choice, claude.ai's four steps, ChatGPT's two, then the fold with the settings and the note.
+    // One heading, one line, the choice, claude.ai's four steps, ChatGPT's three, then the fold with the settings and the note.
     const order = [
       at("<h1>Connect your AI</h1>"),
       at("<p><strong>No AI is connected right now.</strong> Your memory is ready. Which AI do you use?</p>"),
@@ -367,7 +367,7 @@ describe("signing up and signing in", () => {
     assert.ok(at('<details class="cp-why"><summary>Why?</summary><p class="muted">It&rsquo;s written in your voice on purpose') > at("cp-instructions"));
     assert.ok(html.includes("<strong>Customize &gt; Connectors</strong>"), "the older menu, in Details");
     // "Done, next" between steps; the last step's button instead.
-    assert.equal(html.match(/<button type="button" class="cp-next">Done, next<\/button>/g)?.length, 8, "claude.ai 3, ChatGPT 1, Gemini 4");
+    assert.equal(html.match(/<button type="button" class="cp-next">Done, next<\/button>/g)?.length, 9, "claude.ai 3, ChatGPT 2, Gemini 4");
     // The scripts run under the page's nonce; the CSP is unchanged otherwise.
     const nonce = /script-src 'nonce-([^']+)'/.exec(res.headers.get("content-security-policy") ?? "")![1]!;
     assert.ok(html.includes(`<script nonce="${nonce}">`));
