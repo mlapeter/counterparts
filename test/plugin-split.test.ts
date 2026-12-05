@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 
 import {
   CORE_PLUGIN,
+  DASHBOARD_WEB,
   FIRST_SPLIT_RELEASE,
   REPO,
   SIDEBAR_DIR,
@@ -82,7 +83,10 @@ function floorProblem(floor: string, changelog: string): string | null {
 
 describe("core", () => {
   test("is the full flavor less the sidebar: same name, no module, no contract, nothing of hooks/sidebar/", () => {
-    expect(corePaths).toEqual(plans.fullPaths().filter((p) => !p.startsWith(`${SIDEBAR_DIR}/`)));
+    // But for the dashboard's page, which core carries bundled and joined
+    // (WEB_BUNDLE_FLAVORS, JOINED_SHEET_FLAVORS; test/plugin-core-web.test.ts).
+    const page = (p: string): boolean => p.startsWith(`${DASHBOARD_WEB}/`) && (/\.(js|css)$/.test(p) || p.endsWith("/app.html"));
+    expect(corePaths.filter((p) => !page(p))).toEqual(plans.fullPaths().filter((p) => !p.startsWith(`${SIDEBAR_DIR}/`) && !page(p)));
     const m = json(core, ".claude-plugin/plugin.json");
     expect(m["name"]).toBe(CORE_PLUGIN);
     expect(m["types"]).toBeUndefined();
