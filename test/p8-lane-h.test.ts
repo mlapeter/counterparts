@@ -35,7 +35,7 @@ import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 import { REMIND_QUIETED_META, unconfirmedOf } from "../src/core/prospective/index.js";
-import { addDays, localDate, localStamp } from "../src/core/time.js";
+import { addDays, localStamp } from "../src/core/time.js";
 
 const BUDGET = 9_000;
 const MIN = 60_000;
@@ -237,8 +237,8 @@ describe("H0: what a handoff's session did after it", () => {
     const stands = section(hook(), "Where this folder stands:");
     expect(stands).toContain("Older handoffs: 1");
     const older = stands.split("\n").find((l) => l.startsWith("- BENCH:")) ?? "";
-    const day = localDate(t0 + 50 * MIN, ZONE) === localDate(t0, ZONE) ? "" : `${localDate(t0 + 50 * MIN, ZONE).slice(5)} `;
-    expect(older).toContain(`; then 2 more turns, ended ${day}${clock(t0 + 50 * MIN)}; sch_`);
+    // The count alone on an older line; the lead's line carries the clock.
+    expect(older).toMatch(/\(\d\d-\d\d; then 2 more turns; sch_[0-9a-f]+\)$/);
   });
 });
 

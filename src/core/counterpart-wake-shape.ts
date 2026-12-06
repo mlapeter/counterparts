@@ -764,7 +764,8 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
         out.push(`Older handoffs: ${String(rest)}; recall "${HANDOFFS_HANDLE}"`);
         for (const o of olderPick.slice(0, n.older)) {
           const first = firstRealSentence(o.h.body);
-          const went = afterWords(o.h);
+          // An older line says the count alone (its date is beside it): the lead's clock is the one that matters.
+          const went = afters.has(o.h.id) ? `then ${plural(afters.get(o.h.id)?.turns ?? 0, "more turn")}` : "";
           out.push(`- ${o.seat}: ${first} (${monthDay(o.h.writtenOn)}; ${went === "" ? "" : `${went}; `}${o.h.id})`);
           named.push(...(first.match(MEMORY_ID) ?? []));
         }
