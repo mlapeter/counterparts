@@ -35,7 +35,7 @@ import { parseTranscript } from "../src/adapters/claude-code/transcript.js";
 import { listSessions, recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
-import { REMIND_QUIETED_META, unconfirmedOf } from "../src/core/prospective/index.js";
+import { QUIETED_SAID_BY_META, unconfirmedOf } from "../src/core/prospective/index.js";
 import { afterHandoffs } from "../src/core/handoff/after.js";
 import type { AfterHandoff } from "../src/core/handoff/after.js";
 import type { Handoff } from "../src/core/handoff/index.js";
@@ -272,7 +272,7 @@ describe("unconfirmed: a quiet dated item not in the owner's words", () => {
     const letter = await write({ title: "File the water rebate form", text: "A letter says the water rebate form must be filed.", eventDate: soon, remind: "plain", saidBy: "the council" });
     const owners = await write({ title: "Sow the winter beans", text: "Sow the winter beans this week.", eventDate: soon, saidBy: "owner" });
     // The mark is on the row for the unreadable speaker (its said_by is empty).
-    expect(JSON.parse(w.c.store.row(letter)?.meta ?? "{}")[REMIND_QUIETED_META]).toBe(true);
+    expect(JSON.parse(w.c.store.row(letter)?.meta ?? "{}")[QUIETED_SAID_BY_META]).toBe(true);
     expect(w.c.store.row(letter)?.said_by ?? null).toBeNull();
     settle(w);
     const coming = section(hook(), "Coming up:").split("\n");
@@ -292,7 +292,7 @@ describe("unconfirmed: a quiet dated item not in the owner's words", () => {
     open.push(reopened);
     const row = reopened.store.row(confirmed);
     expect(row?.said_by).toBe("owner");
-    expect(JSON.parse(row?.meta ?? "{}")[REMIND_QUIETED_META]).toBeUndefined();
+    expect(JSON.parse(row?.meta ?? "{}")[QUIETED_SAID_BY_META]).toBeUndefined();
     expect(unconfirmedOf(row as NonNullable<typeof row>)).toBe(false);
   });
 
@@ -305,7 +305,7 @@ describe("unconfirmed: a quiet dated item not in the owner's words", () => {
     const id = /mem_[0-9a-f]{12}/.exec(JSON.stringify(out))?.[0] ?? "";
     expect(id).not.toBe("");
     const row = w.c.store.row(id);
-    expect(JSON.parse(row?.meta ?? "{}")[REMIND_QUIETED_META]).toBe(true);
+    expect(JSON.parse(row?.meta ?? "{}")[QUIETED_SAID_BY_META]).toBe(true);
     expect(unconfirmedOf(row as NonNullable<typeof row>)).toBe(true);
     settle(w);
     const line = section(hook(), "Coming up:").split("\n").find((l) => l.includes(id)) ?? "";

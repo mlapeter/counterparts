@@ -165,12 +165,12 @@ export function owedOf(row: { readonly status: unknown; readonly meta: string | 
 }
 
 /** The meta key a write stored quiet by who said it carries (`counterpart-deposit.ts#speakerQuiets`, P8 lane H). */
-export const REMIND_QUIETED_META = "remindQuieted";
+export const QUIETED_SAID_BY_META = "remindQuieted";
 
 /**
  * NOT CONFIRMED BY THE OWNER (P8 lane H, 2026-12-06): a quiet dated item
  * whose speaker is `inferred`, or that a write sent plain and the core stored
- * quiet by who said it (`REMIND_QUIETED_META`). A label in Coming up and Still
+ * quiet by who said it (`QUIETED_SAID_BY_META`). A label in Coming up and Still
  * open, nothing more: it caps nothing and hides nothing. An owner's confirm
  * (`updates`, `remind: "plain"`, `saidBy: "owner"`) writes a plain head
  * without the mark. A row quieted before the mark existed shows only by its
@@ -188,7 +188,7 @@ export function unconfirmedOf(row: { readonly event_date: string | null; readonl
     }
   } else if (row.meta !== null && row.meta !== undefined) meta = row.meta;
   if (cueModeOf({ meta }) === "plain") return false;
-  return row.said_by === "inferred" || meta[REMIND_QUIETED_META] === true;
+  return row.said_by === "inferred" || meta[QUIETED_SAID_BY_META] === true;
 }
 
 /**
