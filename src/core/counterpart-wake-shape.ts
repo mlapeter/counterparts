@@ -434,19 +434,26 @@ function clockWords(at: number, today: string, zone: string): string {
 }
 
 /**
- * WHAT A SESSION DID AFTER A HANDOFF (P8 lane H0), in a few words:
- * "then 39 more turns, ended 21:58", "then 2 more turns, still open", or
- * "then 2 more turns, last 21:58" when neither is recorded. The clock is the
- * last turn-end's, with its date when it isn't `fromDay`'s.
+ * WHAT CAME AFTER A HANDOFF (P8 lane H0), in a few words, only with cause
+ * (`handoff/after.ts`): "then 39 more turns, ended 21:58", "then 6 more turns,
+ * still open", "then 6 more turns, last 21:58" when neither is recorded, and/or
+ * "1 later session here". The clock is the last turn-end's, with its date when
+ * it isn't `fromDay`'s.
  */
-function afterClause(a: AfterHandoff, fromDay: string, reg: WakeSession | undefined, zone: string): string {
-  const stamp = localStamp(a.lastAt, zone);
-  const time = stamp.split(" ")[1] ?? stamp;
-  const day = localDate(a.lastAt, zone);
-  const clock = day === fromDay ? time : `${monthDay(day)} ${time}`;
-  const ended = a.ended || (typeof reg?.endedAt === "number" && reg.endedAt >= a.lastAt);
-  const turns = `then ${plural(a.turns, "more turn")}`;
-  return ended ? `${turns}, ended ${clock}` : reg?.live === true ? `${turns}, still open` : `${turns}, last ${clock}`;
+function afterClause(a: AfterHandoff, fromDay: string, reg: WakeSession | undefined, zone: string, withLater = true): string {
+  const parts: string[] = [];
+  if (a.lastAt !== null && a.turns > 0) {
+    const stamp = localStamp(a.lastAt, zone);
+    const time = stamp.split(" ")[1] ?? stamp;
+    const day = localDate(a.lastAt, zone);
+    const clock = day === fromDay ? time : `${monthDay(day)} ${time}`;
+    const ended = a.ended || (typeof reg?.endedAt === "number" && reg.endedAt >= a.lastAt);
+    const turns = `then ${plural(a.turns, "more turn")}`;
+    parts.push(ended ? `${turns}, ended ${clock}` : reg?.live === true ? `${turns}, still open` : `${turns}, last ${clock}`);
+  }
+  // A later session captured here (the stepped-down pointer already counts its own "sessions here since").
+  if (withLater && a.later > 0) parts.push(`${plural(a.later, "later session")} here`);
+  return parts.join("; ");
 }
 
 /** The sessions nobody attended (`claude -p`, the SDK): never "Last said". */
@@ -542,10 +549,10 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   // one it was written in, and whether the session ended or is still open,
   // from boundaries and the registry only (`handoff/after.ts`). Read once
   // here, said by every handoff line below; nothing after it, no words.
-  const afters = safe(() => afterHandoffs(cp.spans, hs.map((h) => ({ id: h.id, scope: h.scope, session: h.session, at: safe(() => cp.handoffs.writtenAt(h), null) }))), new Map<string, never>());
-  const afterWords = (h: Handoff): string => {
+  const afters = safe(() => afterHandoffs(cp.spans, hs.map((h) => ({ id: h.id, scope: h.scope, session: h.session, at: safe(() => cp.handoffs.writtenAt(h), null) })), new Set([...headless, ...(reader === null ? [] : [reader])])), new Map<string, never>());
+  const afterWords = (h: Handoff, withLater = true): string => {
     const a = afters.get(h.id);
-    return a === undefined ? "" : afterClause(a, h.writtenOn, sessions.find((x) => x.session === h.session), zone);
+    return a === undefined ? "" : afterClause(a, h.writtenOn, sessions.find((x) => x.session === h.session), zone, withLater);
   };
   const amongWords = hs.length <= 1 ? "" : sunkNewer > 0 ? `; ${plural(sunkNewer, "newer one")} waiting on an answer, below` : `; newest of ${String(hs.length)}`;
   const cues = safe(() => readCues(cp, at, here), [] as Cue[]);
@@ -717,7 +724,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       }
       else if (stepDown) {
         const seat = seatOf(newest.body) ?? `session ${shortSession(newest.session)}`;
-        const went = afterWords(newest);
+        const went = afterWords(newest, false);
         stepped = `Last handoff, ${seat}, ${monthDay(newest.writtenOn)} (${ageOf(newestAt ?? startOfLocalDay(newest.writtenOn, zone))} old; ${went === "" ? "" : `${went}; `}${plural(sinceSessions, "session")} here since${amongWords}): recall ${newest.id}`;
         leadSize = byteLength(`${stepped}\n`);
       } else {
@@ -765,7 +772,8 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
         for (const o of olderPick.slice(0, n.older)) {
           const first = firstRealSentence(o.h.body);
           // An older line says the count alone (its date is beside it): the lead's clock is the one that matters.
-          const went = afters.has(o.h.id) ? `then ${plural(afters.get(o.h.id)?.turns ?? 0, "more turn")}` : "";
+          const ao = afters.get(o.h.id);
+          const went = ao === undefined ? "" : [...(ao.turns > 0 ? [`then ${plural(ao.turns, "more turn")}`] : []), ...(ao.later > 0 ? [`${plural(ao.later, "later session")} here`] : [])].join("; ");
           out.push(`- ${o.seat}: ${first} (${monthDay(o.h.writtenOn)}; ${went === "" ? "" : `${went}; `}${o.h.id})`);
           named.push(...(first.match(MEMORY_ID) ?? []));
         }

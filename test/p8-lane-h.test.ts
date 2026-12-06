@@ -192,16 +192,61 @@ describe("H0: what a handoff's session did after it", () => {
     expect(stands.split("\n").find((l) => l.startsWith("Last said ")) ?? "").toMatch(/\(recall "last exchange"\)$/);
   });
 
-  test("still open: said so, with the last turn's time", async () => {
+  test("silent: a couple of quick turns after the handoff, then the end, is no cause", async () => {
+    const w = brain();
+    const t0 = NOW - 3 * HOUR;
+    turn(w, OWN, "Write the handoff now please.", t0);
+    await handoff(w, OWN, "next: order the bean seeds\nThe beds are dug.", t0 + MIN);
+    turn(w, OWN, "Thanks.", t0 + 2 * MIN);
+    turn(w, OWN, "One more thing, the hose.", t0 + 5 * MIN);
+    turn(w, OWN, "And the tap.", t0 + 10 * MIN);
+    end(w, OWN, t0 + 11 * MIN);
+    settle(w);
+    const stands = section(hook(), "Where this folder stands:");
+    expect(stands).toContain("Handoff, session aaaa1111,");
+    expect(stands).not.toContain("more turn");
+    expect(stands).not.toContain("later session");
+  });
+
+  test("cause by turns: five quick turns after the handoff", async () => {
+    const w = brain();
+    const t0 = NOW - 3 * HOUR;
+    turn(w, OWN, "Write the handoff now please.", t0);
+    await handoff(w, OWN, "next: order the bean seeds\nThe beds are dug.", t0 + MIN);
+    turn(w, OWN, "Thanks.", t0 + 2 * MIN);
+    for (let k = 1; k <= 5; k++) turn(w, OWN, `Quick follow-up number ${String(k)}.`, t0 + (2 + k) * MIN);
+    end(w, OWN, t0 + 9 * MIN);
+    settle(w);
+    const head = section(hook(), "Where this folder stands:").split("\n").find((l) => l.startsWith("Handoff, ")) ?? "";
+    expect(head).toContain(`old; then 5 more turns, ended ${clockFrom(t0 + 7 * MIN, t0 + MIN)}`);
+  });
+
+  test("cause by a later session: another session captured here after the handoff", async () => {
+    const w = brain();
+    const t0 = NOW - 5 * HOUR;
+    turn(w, OWN, "Write the handoff now please.", t0);
+    await handoff(w, OWN, "next: order the bean seeds\nThe beds are dug.", t0 + MIN);
+    turn(w, OWN, "Thanks.", t0 + 2 * MIN);
+    end(w, OWN, t0 + 3 * MIN);
+    turn(w, OLDER, "Checking on the beds in a new session.", t0 + HOUR);
+    end(w, OLDER, t0 + HOUR + MIN);
+    settle(w);
+    const head = section(hook(), "Where this folder stands:").split("\n").find((l) => l.startsWith("Handoff, ")) ?? "";
+    expect(head).toContain("old; 1 later session here)");
+    expect(head).not.toContain("more turn");
+  });
+
+  test("still open: said so (cause: 30 minutes past the handoff)", async () => {
     const w = brain();
     const t0 = NOW - 2 * HOUR;
     turn(w, OWN, "Write the handoff now please.", t0);
     await handoff(w, OWN, "next: order the bean seeds\nThe beds are dug.", t0 + MIN);
     turn(w, OWN, "Carry on with the hedge.", t0 + 2 * MIN);
     turn(w, OWN, "And the shed.", t0 + 20 * MIN);
+    turn(w, OWN, "And the gate.", t0 + 45 * MIN);
     settle(w);
     const stands = section(hook(), "Where this folder stands:");
-    expect(stands).toContain("old; then 1 more turn, still open");
+    expect(stands).toContain("old; then 2 more turns, still open");
   });
 
   test("stepped down (past 12 hours, a session here since): the pointer line says it too", async () => {
@@ -245,7 +290,8 @@ describe("H0: what a handoff's session did after it", () => {
     expect(stands).toContain("Older handoffs: 1");
     const older = stands.split("\n").find((l) => l.startsWith("- BENCH:")) ?? "";
     // The count alone on an older line; the lead's line carries the clock.
-    expect(older).toMatch(/\(\d\d-\d\d; then 2 more turns; sch_[0-9a-f]+\)$/);
+    // GARDEN's session captured here after BENCH's handoff: a later session, said too.
+    expect(older).toMatch(/\(\d\d-\d\d; then 2 more turns; 1 later session here; sch_[0-9a-f]+\)$/);
   });
 });
 

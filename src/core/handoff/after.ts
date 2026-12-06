@@ -25,49 +25,68 @@ export interface HandoffWritten {
   readonly at: number | null;
 }
 
-/** What its session did after it: turns, the last turn-end, and whether it ended. */
+/** What its session did after it, and how many later sessions captured here. */
 export interface AfterHandoff {
-  /** Turn-ends after the one that closed the handoff's own turn. */
+  /** Turn-ends after the one that closed the handoff's own turn (0 when none). */
   readonly turns: number;
-  /** Epoch ms of the session's last turn-end after the write. */
-  readonly lastAt: number;
+  /** Epoch ms of the session's last turn-end after the write; null when none. */
+  readonly lastAt: number | null;
   /** A `session-end` boundary after the write. */
   readonly ended: boolean;
+  /** Other sessions with a turn-end in the handoff's folder after the write. */
+  readonly later: number;
 }
+
+/**
+ * **CAL.** CAUSE, NOT HEDGING (the Skeptic, via the coordinator, 2026-12-06): the
+ * clause is said only when the session ran on well past its handoff — at least
+ * this many turns after it, or this long between the write and its last
+ * turn-end — or a later session captured in the same folder. A handoff written
+ * at or near the session's last turn says nothing.
+ */
+export const AFTER_HANDOFF_MIN_TURNS = 5;
+export const AFTER_HANDOFF_MIN_MS = 30 * 60_000;
 
 const norm = (s: string): string => s.trim().replace(/\/+$/, "");
 
 /**
- * For each handoff (by id) with a session and a write time, what its session
- * did after: only those with at least one turn after the one it was written
- * in. One read of each scope's boundaries, whatever the number of handoffs.
+ * For each handoff (by id) with a session and a write time, what came after
+ * it — only those with cause (`AFTER_HANDOFF_MIN_TURNS`, `AFTER_HANDOFF_MIN_MS`,
+ * or a later session here). `skip`: sessions that are not "later" (the reader,
+ * the unattended). One read of each scope's boundaries, whatever the number of
+ * handoffs. Never throws.
  */
-export function afterHandoffs(buffer: SpanBuffer, written: readonly HandoffWritten[]): Map<string, AfterHandoff> {
+export function afterHandoffs(buffer: SpanBuffer, written: readonly HandoffWritten[], skip: ReadonlySet<string> = new Set()): Map<string, AfterHandoff> {
   const out = new Map<string, AfterHandoff>();
   const asked = written.filter((w): w is HandoffWritten & { session: string; at: number } => w.session !== null && w.session.length > 0 && w.at !== null && Number.isFinite(w.at));
   if (asked.length === 0) return out;
   try {
     const scopes = new Set(asked.map((w) => norm(w.scope)));
-    const sessions = new Set(asked.map((w) => w.session));
-    const stops = new Map<string, number[]>();
+    // Per folder: every session's turn-ends, and its session-ends.
+    const stops = new Map<string, Map<string, number[]>>();
     const ends = new Map<string, number[]>();
     for (const held of buffer.scopes()) {
-      if (!scopes.has(norm(held))) continue;
+      const key = norm(held);
+      if (!scopes.has(key)) continue;
+      const here = stops.get(key) ?? new Map<string, number[]>();
+      stops.set(key, here);
       for (const b of buffer.boundaries(held)) {
-        if (!sessions.has(b.session) || typeof b.at !== "number" || !Number.isFinite(b.at)) continue;
-        const into = b.kind === "stop" ? stops : b.kind === "session-end" ? ends : null;
-        if (into === null) continue;
-        const list = into.get(b.session) ?? [];
-        list.push(b.at);
-        into.set(b.session, list);
+        if (typeof b.session !== "string" || typeof b.at !== "number" || !Number.isFinite(b.at)) continue;
+        if (b.kind === "stop") here.set(b.session, [...(here.get(b.session) ?? []), b.at]);
+        else if (b.kind === "session-end") ends.set(b.session, [...(ends.get(b.session) ?? []), b.at]);
       }
     }
     for (const w of asked) {
-      const after = (stops.get(w.session) ?? []).filter((t) => t > w.at).sort((a, b) => a - b);
+      const here = stops.get(norm(w.scope)) ?? new Map<string, number[]>();
+      const after = (here.get(w.session) ?? []).filter((t) => t > w.at).sort((a, b) => a - b);
       // The first closes the handoff's own turn.
-      const turns = after.length - 1;
-      if (turns < 1) continue;
-      out.set(w.id, { turns, lastAt: after[after.length - 1] as number, ended: (ends.get(w.session) ?? []).some((t) => t > w.at) });
+      const turns = Math.max(0, after.length - 1);
+      const lastAt = turns > 0 ? (after[after.length - 1] as number) : null;
+      let later = 0;
+      for (const [session, ts] of here) if (session !== w.session && !skip.has(session) && ts.some((t) => t > w.at)) later += 1;
+      const ranOn = turns >= AFTER_HANDOFF_MIN_TURNS || (lastAt !== null && lastAt - w.at >= AFTER_HANDOFF_MIN_MS);
+      if (!ranOn && later === 0) continue;
+      out.set(w.id, { turns: ranOn ? turns : 0, lastAt: ranOn ? lastAt : null, ended: (ends.get(w.session) ?? []).some((t) => t > w.at), later });
     }
   } catch {
     return new Map();
