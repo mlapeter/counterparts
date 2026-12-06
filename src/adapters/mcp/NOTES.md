@@ -2614,6 +2614,17 @@ forwards through `Store#resolve`).
   recorded resolution; a title in `ids` records nothing; a live id records nothing and is credited
   once).
 
+## 2026-12-06 — `updated` in the still open and coming up handles, and in facts (P8 §4)
+
+- Each item of `still open` (and its `comingUp`) and of `coming up` carries `updated: "YYYY-MM-DD"`
+  when it is an open or state memory (`core/updated.ts`); each note says once what it means: the
+  day it was last written, not a check that it still holds.
+- A facts answer's learned line says `· updated MM-DD` on a current open or state memory, before
+  CURRENT; an earlier version shown on its own and a journal say nothing.
+- Review of #958: recall's description was tightened from 4,083 to 3,785 characters, no claim
+  dropped, so lanes S/N have about 300 for the transcripts mode and the check line.
+- Tests: `test/p8-updated.test.ts`.
+
 ## P8 lanes W and P0: dated obligations at the source (2026-12-06)
 
 - Step 0 found the miss was mostly at write time. About 10 real deadlines were held only as a

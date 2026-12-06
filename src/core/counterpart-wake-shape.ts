@@ -74,6 +74,7 @@ import type { NewsItem } from "./counterpart-wake-news.js";
 import { NO_TERMS, laneHeld, noteRaised, ownerParked, raiseRecord, raisesAt, sharedWeight, termsOf, touches, waitState, weighMany } from "./owner-waits.js";
 import type { TermWeights } from "./owner-waits.js";
 import { hashText } from "./store/prose.js";
+import { updatedDay } from "./updated.js";
 
 /** The meta key that sets the shape for one store (`self/tunables.ts#WAKE_SHAPE_KEY`, where a new install's state can read it too). */
 export { WAKE_SHAPE_KEY } from "./self/tunables.js";
@@ -328,6 +329,15 @@ function factClock(cp: Counterpart, zone: string): (id: string) => number {
   return (id) => clock(id, 0);
 }
 
+/**
+ * Each line's "updated" day said once per run of equal days (P8 §4, review of
+ * #958), as `aged` says ages: a line whose day is the line above's drops its
+ * ` · updated …` words. Every run still says its day on its first line.
+ */
+function updatedRuns(lines: readonly { line: string; upd: string }[]): string[] {
+  return lines.map((l, i) => (i > 0 && l.upd !== "" && lines[i - 1]?.upd === l.upd ? l.line.replace(l.upd, "") : l.line));
+}
+
 /** One age per run of lines: shown only where it differs from the line above. */
 function aged(lines: readonly { text: string; age: string; tail?: string }[]): string[] {
   return lines.map((l, i) => `${l.text}${i > 0 && lines[i - 1]?.age === l.age ? "" : ` (${l.age})`}${l.tail ?? ""}`);
@@ -436,6 +446,21 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const sinceY = startOfLocalDay(yest, zone);
   const factAt = factClock(cp, zone);
   const ageOf = (ms: number): string => ageWords(ms, now);
+  // "UPDATED", NOT "CONFIRMED" (P8 §4, 2026-12-06; `updated.ts`): an open or
+  // state item's last authored write, beside it in Still open and Coming up.
+  const updatedMemo = new Map<string, string | null>();
+  const updatedOn = (id: string): string | null => {
+    if (updatedMemo.has(id)) return updatedMemo.get(id) ?? null;
+    const d = updatedDay(store, id);
+    updatedMemo.set(id, d);
+    return d;
+  };
+  // Another year says its year (a 13-month-old item must not read as last month's).
+  const updatedSaid = (d: string): string => `updated ${d.slice(0, "YYYY".length) === at.slice(0, "YYYY".length) ? monthDay(d) : d}`;
+  const updatedWords = (id: string): string => {
+    const d = updatedOn(id);
+    return d === null ? "" : ` · ${updatedSaid(d)}`;
+  };
   const gate = cp["elsewhereGate"](here);
   const safe = <T>(read: () => T, fallback: T): T => {
     try {
@@ -803,20 +828,20 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       const s = spanOf(c);
       return s === null || s.first === s.last ? "" : ` (${spanWords(s)})`;
     };
-    const dueLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.plain ? c.body : c.title}${settlesWords(c)} [${c.id}]`;
+    const dueLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.plain ? c.body : c.title}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
     // Told in another session today: its title, not its whole body again (WK3).
-    const againLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.title}${settlesWords(c)} [${c.id}]`;
-    const overdueLine = (c: Cue): string => `- ${c.due === null ? "Overdue" : `${plural(Math.max(1, daysBetween(spanOf(c)?.last ?? c.due, at)), "day")} overdue`} · ${c.title} [${c.id}]`;
+    const againLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.title}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
+    const overdueLine = (c: Cue): string => `- ${c.due === null ? "Overdue" : `${plural(Math.max(1, daysBetween(spanOf(c)?.last ?? c.due, at)), "day")} overdue`} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
     const laterWhen = (c: Cue): string => {
       const s = spanOf(c);
       return c.due === null ? "Soon" : s === null ? monthDay(c.due) : spanWords(s);
     };
-    const laterLine = (c: Cue): string => `- ${laterWhen(c)}${c.every === null ? "" : ` (${c.every})`} · ${c.title} [${c.id}]`;
-    const passedLine = (c: Cue): string => `- ${c.due === null ? "Passed" : `Was ${laterWhen(c)}`} · ${c.title} [${c.id}]`;
+    const laterLine = (c: Cue): string => `- ${laterWhen(c)}${c.every === null ? "" : ` (${c.every})`} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
+    const passedLine = (c: Cue): string => `- ${c.due === null ? "Passed" : `Was ${laterWhen(c)}`} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
     // Owed: due by its last day. Nobody owes it (a trip, an event): it runs through it.
     const windowLine = (c: Cue): string => {
       const last = monthDay(spanOf(c)?.last ?? String(c.due));
-      return c.owed ? `- Due by ${last} (window open) · ${c.title}${settlesWords(c)} [${c.id}]` : `- Through ${last} · ${c.title} [${c.id}]`;
+      return c.owed ? `- Due by ${last} (window open) · ${c.title}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]` : `- Through ${last} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
     };
     const overdueShown = overdue.slice(0, SHAPE.OVERDUE_SHOWN);
     const order: { c: Cue; line: string }[] = [
@@ -871,7 +896,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       const passedHidden = passed.filter((c) => !ids.has(c.id)).length;
       const passedWords = passedHidden > 0 ? `${String(passedHidden)} passed` : "";
       const all = [words, passedWords].filter((x) => x.length > 0).join(", ");
-      const out = ["Coming up:", ...shown.map((s) => s.line)];
+      const out = ["Coming up:", ...updatedRuns(shown.map((s) => ({ line: s.line, upd: updatedWords(s.c.id) })))];
       if (all.length > 0) out.push(`(${all}; recall "${COMING_UP_HANDLE}")`);
       return out;
     };
@@ -918,10 +943,21 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     // A memory another section said is said; a sunk handoff's pointer line above isn't the ask, so it is still said here.
     const owe = owed !== null && (owed.kind === "handoff" || !claim.has(owed.id)) ? owed : null;
     const oweLines = owe === null ? [] : aged([{ text: owe.text, age: ageOf(owe.at), tail: owe.tail }]);
+    // NEVER REWRITTEN SINCE IT OPENED (review of #958): its age and its
+    // updated day are one date, said once, as the date: `(updated 11-01)` in
+    // place of `(5 days)`, so the stalest lines keep the label at no cost
+    // beyond the date's few bytes. A rewritten one keeps both.
+    const sameDay = (x: (typeof carried)[number]): boolean => {
+      const d = updatedOn(x.i.id);
+      return d !== null && d === localDate(x.at, zone);
+    };
+    // Written today and never since: its age in hours already says it, and nothing more is added.
+    const today = (x: (typeof carried)[number]): boolean => sameDay(x) && updatedOn(x.i.id) === at;
+    const updOf = (x: (typeof carried)[number]): string => (sameDay(x) ? "" : updatedWords(x.i.id));
     const lineOf = (x: (typeof carried)[number]): { text: string; age: string; tail: string } => ({
       text: `- ${x.r === undefined ? x.i.title : titleOfRow(x.r)}`,
-      age: ageOf(x.at),
-      tail: `${x.i.reconsidering === true ? " · a core memory being reconsidered" : ""}${x.i.settlesWhen === undefined ? "" : ` · settles when ${flatten(x.i.settlesWhen)}`} [${x.i.id}]`,
+      age: sameDay(x) && !today(x) ? updatedSaid(updatedOn(x.i.id) ?? "") : ageOf(x.at),
+      tail: `${updOf(x)}${x.i.reconsidering === true ? " · a core memory being reconsidered" : ""}${x.i.settlesWhen === undefined ? "" : ` · settles when ${flatten(x.i.settlesWhen)}`} [${x.i.id}]`,
     });
     const render = (k: number): string[] => {
       // THE DOOR IS ONE COUNT (B1, 2026-11-26): what else is open, and no parked
@@ -930,7 +966,9 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       const door = more > 0 ? `(${String(more)} more of mine; recall "still open")` : "";
       // Nothing else open: no section (WF1), not "Nothing open."
       if (k === 0 && door === "" && oweLines.length === 0) return [];
-      return ["Still open:", ...oweLines, ...aged(carried.slice(0, k).map(lineOf)), ...(door === "" ? [] : [door])];
+      const shownOpen = carried.slice(0, k);
+      const agedLines = aged(shownOpen.map(lineOf));
+      return ["Still open:", ...oweLines, ...updatedRuns(agedLines.map((line, i) => { const x = shownOpen[i]; return { line, upd: x === undefined ? "" : updOf(x) }; })), ...(door === "" ? [] : [door])];
     };
     let k = Math.min(cap, carried.length);
     while (k > 0 && byteLength(blockOf(render(k))) > b) k -= 1;
@@ -1027,7 +1065,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const left = room - byteLength(self.text);
 
   // A plain reminder's room: its whole body, or its title when told in another session (WK3).
-  const plainBytes = cues.filter((c) => c.plain && saysHere(c) && !shownEarlier.has(c.id)).reduce((n, c) => n + byteLength(`- Due today · ${retold.has(c.id) ? c.title : c.body}${c.settles === null ? "" : ` · settles when ${flatten(c.settles)}`} [${c.id}]\n`), byteLength("Coming up:\n\n"));
+  const plainBytes = cues.filter((c) => c.plain && saysHere(c) && !shownEarlier.has(c.id)).reduce((n, c) => n + byteLength(`- Due today · ${retold.has(c.id) ? c.title : c.body}${updatedWords(c.id)}${c.settles === null ? "" : ` · settles when ${flatten(c.settles)}`} [${c.id}]\n`), byteLength("Coming up:\n\n"));
   const summaryBytes = dayEnd === null ? 0 : byteLength(`Yesterday, in day's end's words: ${flatten(dayEnd)}\n\n`);
   const budgets: Budgets = { ...SHAPE.ROOM, coming: Math.max(SHAPE.ROOM.coming, plainBytes + SHAPE.COMING_PAST_PLAIN), yesterday: Math.max(SHAPE.ROOM.yesterday, summaryBytes) };
   let sec = compose(budgets);

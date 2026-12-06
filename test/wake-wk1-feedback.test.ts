@@ -168,7 +168,8 @@ describe("2 and 3. Coming up, through the session-start hook", () => {
     c.close();
     const block = section(hook(), "Coming up:");
     const lines = block.split("\n");
-    expect(lines[1]).toBe(`- 3 days overdue · Hear back about the hinge part [${open}]`);
+    // Open, so it says when it was last written (P8 §4).
+    expect(lines[1]).toMatch(new RegExp(`^- 3 days overdue · Hear back about the hinge part · updated \\d\\d-\\d\\d \\[${open}\\]$`));
     expect(lines[2]).toMatch(/^- Was \d\d-\d\d · Claim 2 can't fail, says the reviewer \[mem_/);
   });
 });

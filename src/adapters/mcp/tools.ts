@@ -737,32 +737,32 @@ const RECALL: ToolSpec = {
   // one a session should not have to search for first (`ToolSpec.alwaysLoad`).
   alwaysLoad: true,
   summary:
-    "Deliberate retrieval: a look you take on purpose, beyond the ambient reminding you already get. Three kinds of ask, one per call — a question with a mode (facts or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.",
+    "Deliberate retrieval: a look on purpose, beyond the ambient reminding you already get. Three kinds of ask, one per call — a question with a mode (facts or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.",
   admission:
-    "Call it when the ambient context did not bring something you have reason to believe is there, or when you need the whole of a memory you were shown only a line or an excerpt of. A question takes mode \"facts\" when you need what happened, who said it, when, and whether it still holds; mode \"meaning\" when you want how something went, how it felt, or what it adds up to — a person, a project, us.",
+    "Call it when ambient context didn't bring something you believe is there, or to read whole a memory you saw only a line or an excerpt of. Mode \"facts\" is for what happened, who said it, when, and whether it still holds; mode \"meaning\" for how something went or felt, or what it adds up to — a person, a project, us.",
   negativeExamples: [
-    "Do NOT call it to check whether a memory exists before writing one — a duplicate is refused at the write, so the check costs a round trip and buys nothing.",
-    "Do NOT call it with a handle you are guessing at: an unresolvable handle is answered as not-found, never as a fuzzy search over the store.",
-    "Do NOT pass a question and ids together, or ids you have not seen in a result: ids is the follow-up to a list, not a second way to search.",
-    "Do NOT send a question without a mode: there is no default, and the call is refused with the two modes named.",
+    "Do NOT call it to check a memory exists before writing one: a duplicate is refused at the write.",
+    "Do NOT call it with a handle you are guessing at: one that doesn't resolve is answered not-found, never with a fuzzy search.",
+    "Do NOT pass a question and ids together, or ids you haven't seen in a result: ids follow up a list; they are not a second search.",
+    "Do NOT send a question without a mode: there is no default; the call is refused, naming both.",
   ],
   // How to call it first — the three kinds of ask — inside the host's
   // 2,048-character cut (`renderDescription`).
   privileges: [
     {
       claim:
-        "A question needs mode: \"facts\" or \"meaning\", each its own path with its own ranking, answered as labeled lines in `answer`.",
+        "A question needs mode: \"facts\" or \"meaning\", each its own path and ranking, answered as labeled lines in `answer`.",
       mechanizedBy:
         "src/adapters/mcp/server.ts#recallTool (mode-required, mode-unknown) + src/adapters/mcp/facts.ts#factsRecall + src/adapters/mcp/meaning.ts#meaningRecall",
     },
     {
       claim:
-        "A handle expands exactly that memory, never a fuzzy search when it does not resolve.",
+        "A handle expands exactly that memory, never a fuzzy search.",
       mechanizedBy: "src/adapters/mcp/deliberate.ts#expandHandle (store.resolve; no search fallback)",
     },
     {
       claim:
-        `Pass ids to read those memories whole: up to ${RECALL_MAX_IDS}, each an exact address; a long body comes in parts, and ids past the result's room wait, named. Ids and a handle take no mode.`,
+        `Pass ids to read those memories whole: up to ${RECALL_MAX_IDS}, each an exact address; a long body comes in parts; ids past the result's room wait, named. Ids and a handle take no mode.`,
       mechanizedBy: "src/adapters/mcp/deliberate.ts#expandIds (RECALL_MAX_IDS, expandHandle per id) + src/adapters/mcp/deliberate.ts#boundById (RECALL_BODY_CHARS parts, RECALL_ID_RESULT_CHARS)",
     },
     {
@@ -777,23 +777,23 @@ const RECALL: ToolSpec = {
     },
     {
       claim:
-        "A search strengthens nothing — a memory you were only shown in a list is no stronger for having been listed. OPENING one (by id or title) or QUOTING an answer's words in your reply is using it, credited at the session boundary once per lived day.",
+        "A search strengthens nothing — a memory you were only shown in a list is no stronger for having been listed. OPENING one (by id or title) or QUOTING its words in your reply uses it, credited at the session boundary once per lived day.",
       mechanizedBy:
         "src/adapters/mcp/facts.ts#factsRecall (reads only) + src/adapters/expansions.ts#recordHandleResolution -> src/adapters/lifecycle.ts#creditAtBoundary -> src/core/recall/reference.ts (expansion and quote) + src/adapters/mcp/server.ts#noteAsked -> src/core/counterpart.ts#noteAsked / creditReferences (asked records) -> src/core/recall/index.ts#resolveUse (once per lived day)",
     },
     {
       claim:
-        "A time in the question filters (\"last week\", \"in September\", \"3 days ago\", a date, \"since 09-20\", \"this morning\", \"between 12 and 18 Oct\", \"tomorrow\", \"next week\", \"the next 5 days\"): only memories in the window are results, by when it happened, is due (today or a window ahead) or was learned; the header counts matches outside. Its best few from before it follow, labelled \"outside the window\". A past week or month stretches two days each side; a date, range or window ahead is exact; \"before\"/\"after\" a date leave that day out; \"until\"/\"by\"/\"as of\" a date take it in. A window ahead keeps undated matches; with topic words it lists what else is due. \"Around the cut-over\" takes the date of the memory best naming it (header: \"cut-over → 09-21\"); \"the last session\" or \"where did we leave off\" is the session \"Last here\" named, its rows first.",
+        "A time in the question filters (\"last week\", \"in September\", \"3 days ago\", a date, \"since 09-20\", \"this morning\", \"between 12 and 18 Oct\", \"tomorrow\", \"next week\", \"the next 5 days\"): only memories in the window are results, by when it happened, is due (today or a window ahead) or was learned; the header counts matches outside. Its best few from before it follow, labelled \"outside the window\". A past week or month stretches two days each side; a date, range or window ahead is exact; \"before\"/\"after\" a date leave that day out; \"until\"/\"by\"/\"as of\" a date take it in. A window ahead keeps undated matches; with topic words it lists what else is due. \"Around the cut-over\" takes the date of the memory best naming it (the header says it); \"the last session\" or \"where did we leave off\" is the session \"Last here\" named, its rows first.",
       mechanizedBy: "src/core/recall/time-ask.ts#readTimeAsk (rangeAsk, the forward words) + src/adapters/mcp/facts.ts#factsRecall (inWindow, dueIn, lookAhead, alsoDue, lastSession, beforeWindow, FACTS_FROM_BEFORE_SIZE)",
     },
     {
       claim:
-        "Each fact says who said it (\"you said\" is the owner, \"I said\" is you, or \"inferred\"), what kind of thing it is (done, planned, proposed, asked), when it happened or is due (else \"no event date\"), when and where it was learned, and whether it is CURRENT. A field the writer did not record says so (\"speaker unknown\"). Earlier versions are folded under the current one with their dates; a corrected one was wrong and is never a result, but is named under it as \"corrected (was wrong)\" with its id, to open by id.",
+        "Each fact says who said it (\"you said\" is the owner, \"I said\" is you, or \"inferred\"), its kind (done, planned, proposed, asked), when it happened or is due (else \"no event date\"), when and where it was learned, when an open item or state was last written (\"updated\"), and whether it is CURRENT. An unrecorded field says so (\"speaker unknown\"). Earlier versions fold under the current one, dated; a corrected one was wrong and is never a result, but is named under it, \"corrected (was wrong)\", with its id to open.",
       mechanizedBy: "src/adapters/mcp/facts.ts#factItem (occurred_on, said_by, status; versions rows + contradictions pairs) + src/adapters/mcp/deliberate.ts#provenanceParts",
     },
     {
       claim:
-        "Meaning mode answers with the arc of what the question names (a person, a project, \"us\", a feeling): its chapters in time order, each with what happened, its moments by id and the feelings in it, whose each is; then earlier readings (dreams, reflections) and what is still open. It arranges; you say what it adds up to. Naming several, it follows the one asked about (\"what has X been to Y\" is X's; named alike, the first, saying so) and lists the rest by name. In a feeling question \"I\" and \"me\" mean YOU, the counterpart, and \"you\" the owner: for the owner's feelings say \"the owner\" or their name, never the owner's own words unchanged.",
+        "Meaning mode answers with the arc of what the question names (a person, a project, \"us\", a feeling): its chapters in time order, each with what happened, its moments by id and their feelings, whose each is; then earlier readings (dreams, reflections) and what is still open. It arranges; you say what it adds up to. Naming several, it follows the one asked about (\"what has X been to Y\": X; named alike: the first, saying so), listing the rest by name. In a feeling question \"I\" and \"me\" mean YOU, the counterpart, and \"you\" the owner: for the owner's feelings say \"the owner\" or their name, never their own words unchanged.",
       mechanizedBy:
         "src/adapters/mcp/meaning.ts#meaningRecall + src/adapters/mcp/meaning.ts#subjectOf + src/adapters/mcp/meaning.ts#renderMeaning + src/core/recall/feeling-ask.ts#whoseAsked (asker: self, src/adapters/mcp/server.ts#askQuestion)",
     },

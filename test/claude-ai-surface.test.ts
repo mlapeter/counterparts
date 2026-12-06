@@ -264,14 +264,17 @@ const REVIEWED: Record<string, unknown> = {
   },
   "recall": {
     "claims": [
-      "174c2c7f2f",
-      "73cab9e6ba",
-      "10aa831937",
+      // P8 lane A review (2026-12-06): every recall claim but the faded one tightened for room (−298 characters, no
+      // claim dropped), and the facts claim says when an open item or state was last written ("updated"). Re-read
+      // against claude.ai's trim: it renders recall's fields only, not these claims, so its words still hold.
+      "de58f0a320",
+      "a23c7c01cc",
+      "64a5726c89",
       "056871d394",
-      "c914c85898",
-      "a0fe54dadc", // TW1 (2026-12-02): the time claim adds "as of" and the labelled matches from before the window; claude.ai's trimmed question words ("filters a facts answer to that window") still hold, read against it
-      "dab0653dc7",
-      "50182c13e0"
+      "48e3efba7f",
+      "15cfdd609e",
+      "b84c95ecb4",
+      "756d217645"
     ],
     "fields": {
       "question": "090112a6c7",
