@@ -165,7 +165,8 @@ describe("H0: what a handoff's session did after it", () => {
     settle(w);
     const stands = section(hook(), "Where this folder stands:");
     expect(stands).toContain("Handoff, session aaaa1111,");
-    expect(stands).not.toContain("its session ran");
+    const head = stands.split("\n").find((l) => l.startsWith("Handoff, ")) ?? "";
+    expect(head).toMatch(/\(\d+ hours old\)\. recall sch_/);
   });
 
   test("the session went on and ended: turns after and the last turn's time; no log words", async () => {
@@ -182,8 +183,15 @@ describe("H0: what a handoff's session did after it", () => {
     const wake = hook();
     const stands = section(wake, "Where this folder stands:");
     // Three turns after the one that wrote it; the last turn-end's time, not the close's.
-    expect(stands).toContain(`its session ran 3 more turns and ended ${clock(t0 + 90 * MIN)}`);
+    const head = stands.split("\n").find((l) => l.startsWith("Handoff, ")) ?? "";
+    expect(head).toContain(`old; then 3 more turns, ended ${clock(t0 + 90 * MIN)}`);
     expect(wake).not.toContain("zqlogwords");
+    // "Last said" quotes the same session's first turn (each Stop above hands
+    // the hook a fresh two-entry transcript, so only the first was new to the
+    // cursor): the handoff's line above already says how it went on, so not twice.
+    const said = stands.split("\n").find((l) => l.startsWith("Last said ")) ?? "";
+    expect(said).toContain("Let's write the handoff before the next part.");
+    expect(said).toMatch(/\(recall "last exchange"\)$/);
   });
 
   test("still open: said so, with the last turn's time", async () => {
@@ -195,7 +203,20 @@ describe("H0: what a handoff's session did after it", () => {
     turn(w, OWN, "And the shed.", t0 + 20 * MIN);
     settle(w);
     const stands = section(hook(), "Where this folder stands:");
-    expect(stands).toContain(`its session ran 1 more turn, last ${clock(t0 + 20 * MIN)}, still open`);
+    expect(stands).toContain("old; then 1 more turn, still open");
+  });
+
+  test("no handoff: \"Last said\" says how its session went on after the quote", () => {
+    const w = brain();
+    const t0 = NOW - 3 * HOUR;
+    turn(w, OWN, "Which bed should the beans go in this year?", t0);
+    // Turn-ends with nothing new to quote (the cursor already holds these two entries).
+    turn(w, OWN, "Which bed should the beans go in this year?", t0 + 10 * MIN);
+    turn(w, OWN, "Which bed should the beans go in this year?", t0 + 25 * MIN);
+    end(w, OWN, t0 + 30 * MIN);
+    settle(w);
+    const said = section(hook(), "Where this folder stands:").split("\n").find((l) => l.startsWith("Last said ")) ?? "";
+    expect(said).toContain(`(recall "last exchange"; then 2 more turns, ended ${clock(t0 + 25 * MIN)})`);
   });
 
   test("an older handoff's line says it too", async () => {
@@ -217,7 +238,7 @@ describe("H0: what a handoff's session did after it", () => {
     expect(stands).toContain("Older handoffs: 1");
     const older = stands.split("\n").find((l) => l.startsWith("- BENCH:")) ?? "";
     const day = localDate(t0 + 50 * MIN, ZONE) === localDate(t0, ZONE) ? "" : `${localDate(t0 + 50 * MIN, ZONE).slice(5)} `;
-    expect(older).toContain(`its session ran 2 more turns and ended ${day}${clock(t0 + 50 * MIN)}`);
+    expect(older).toContain(`; then 2 more turns, ended ${day}${clock(t0 + 50 * MIN)}; sch_`);
   });
 });
 

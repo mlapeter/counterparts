@@ -50,6 +50,7 @@ import { isNightRow, memoryClosedTo } from "./dream/slices.js";
 import { firstRealSentence, leadOf, modelWords, seatOf, shortSession, titleInLead, versionOlder } from "./handoff/index.js";
 import type { Handoff } from "./handoff/index.js";
 import { afterHandoffs } from "./handoff/after.js";
+import type { AfterHandoff } from "./handoff/after.js";
 import { lastExchange, quoteOf, LAST_EXCHANGE_HANDLE } from "./handoff/last-exchange.js";
 import { LAST_HERE_LIFE_DAYS, chaptersOn, placeWords } from "./handoff/last-here.js";
 import type { ChapterHere } from "./handoff/last-here.js";
@@ -432,6 +433,22 @@ function clockWords(at: number, today: string, zone: string): string {
   return localDate(at, zone) === today ? (stamp.split(" ")[1] ?? stamp) : stamp;
 }
 
+/**
+ * WHAT A SESSION DID AFTER A HANDOFF OR A QUOTE (P8 lane H0), in a few words:
+ * "then 39 more turns, ended 21:58", "then 2 more turns, still open", or
+ * "then 2 more turns, last 21:58" when neither is recorded. The clock is the
+ * last turn-end's, with its date when it isn't `fromDay`'s.
+ */
+function afterClause(a: AfterHandoff, fromDay: string, reg: WakeSession | undefined, zone: string): string {
+  const stamp = localStamp(a.lastAt, zone);
+  const time = stamp.split(" ")[1] ?? stamp;
+  const day = localDate(a.lastAt, zone);
+  const clock = day === fromDay ? time : `${monthDay(day)} ${time}`;
+  const ended = a.ended || (typeof reg?.endedAt === "number" && reg.endedAt >= a.lastAt);
+  const turns = `then ${plural(a.turns, "more turn")}`;
+  return ended ? `${turns}, ended ${clock}` : reg?.live === true ? `${turns}, still open` : `${turns}, last ${clock}`;
+}
+
 /** The sessions nobody attended (`claude -p`, the SDK): never "Last said". */
 export function headlessOf(sessions: readonly WakeSession[]): Set<string> {
   return new Set(sessions.filter((s) => s.headless === true).map((s) => s.session));
@@ -528,13 +545,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const afters = safe(() => afterHandoffs(cp.spans, hs.map((h) => ({ id: h.id, scope: h.scope, session: h.session, at: safe(() => cp.handoffs.writtenAt(h), null) }))), new Map<string, never>());
   const afterWords = (h: Handoff): string => {
     const a = afters.get(h.id);
-    if (a === undefined) return "";
-    const reg = sessions.find((x) => x.session === h.session);
-    const stamp = localStamp(a.lastAt, zone);
-    const clock = localDate(a.lastAt, zone) === h.writtenOn ? (stamp.split(" ")[1] ?? stamp) : `${monthDay(localDate(a.lastAt, zone))} ${stamp.split(" ")[1] ?? ""}`.trim();
-    const ended = a.ended || (typeof reg?.endedAt === "number" && reg.endedAt > a.lastAt - 1);
-    const turns = plural(a.turns, "more turn");
-    return ended ? `its session ran ${turns} and ended ${clock}` : reg?.live === true ? `its session ran ${turns}, last ${clock}, still open` : `its session ran ${turns}, last ${clock}`;
+    return a === undefined ? "" : afterClause(a, h.writtenOn, sessions.find((x) => x.session === h.session), zone);
   };
   const amongWords = hs.length <= 1 ? "" : sunkNewer > 0 ? `; ${plural(sunkNewer, "newer one")} waiting on an answer, below` : `; newest of ${String(hs.length)}`;
   const cues = safe(() => readCues(cp, at, here), [] as Cue[]);
@@ -619,7 +630,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const summary = cp.self.tunables.YESTERDAY_FROM_SUMMARY ? safe(() => cp["daySummaryShown"](yest, here), null) : null;
   const yestHere = scope.length === 0 ? [] : safe(() => chaptersOn(store, yest, { fromDay: Math.max(0, day - LAST_HERE_LIFE_DAYS) }).filter((c) => norm(c.scope ?? "") === scope), []);
   const elsewhere = safe(() => elsewhereFacts(cp, gate, sessions, sinceY, now, reader, factAt), { list: [] as ElsewhereRow[], quiet: [] as string[] });
-  const said = scope.length === 0 ? null : safe(() => saidHere(cp, scope, here, sessions, headless, chaptersHere, newest ?? null, reader, zone, now), null);
+  const said = scope.length === 0 ? null : safe(() => saidHere(cp, scope, here, sessions, headless, chaptersHere, newest ?? null, reader, zone, now, newest !== undefined && afters.has(newest.id)), null);
   const liveHere = sessions.filter((s) => s.live && s.session !== reader && hereFolders.includes(norm(s.scope)));
   // THE HANDOFF STEPS DOWN (WF1): past `HANDOFF_STEP_DOWN_MS` with a session
   // here since, it is one line with its age after what came since, not whole
@@ -1747,6 +1758,8 @@ function saidHere(
   reader: string | null,
   zone: string,
   now: number,
+  /** The newest handoff's line already says what its session did after (P8 lane H0). */
+  handoffSaysAfter = false,
 ): { line: string; bytes: number } | null {
   if (cp.observer) return null;
   const ex = lastExchange({
@@ -1763,7 +1776,12 @@ function saidHere(
   const openNow = others.some((s) => s.session === ex.session && s.live);
   if (lastSession !== null && ex.session !== lastSession && !openNow) return null;
   const when = localStamp(ex.said.at, zone);
-  const line = `Last said ${when}: "${quoteOf(ex.said.text)}" (recall "${LAST_EXCHANGE_HANDLE}")`;
+  // The session went on after the quote (P8 lane H0): said, from its turn-ends
+  // only. The quote is captured at its own turn's end, so every later one counts.
+  // Said once: not again when the handoff above is that session's and says it.
+  const a = handoffSaysAfter && ex.session === newest?.session ? undefined : afterHandoffs(cp.spans, [{ id: "said", scope: ex.scope, session: ex.session, at: ex.said.at, inTurn: false }]).get("said");
+  const went = a === undefined ? "" : `; ${afterClause(a, localDate(ex.said.at, zone), sessions.find((s) => s.session === ex.session), zone)}`;
+  const line = `Last said ${when}: "${quoteOf(ex.said.text)}" (recall "${LAST_EXCHANGE_HANDLE}"${went})`;
   return { line, bytes: byteLength(line) };
 }
 
