@@ -217,7 +217,7 @@ describe("tool descriptions, as a host that serves only the first 2,048 characte
       // season-one demo rerun. Back to 3,954.
       // +87 on 2026-12-02 (TW1): the time claim says a window's best few from
       // before it follow, labelled, and that "as of" a date takes the day in.
-      recall: { total: 4041, beforeList: 1200 },
+      recall: { total: 4083, beforeList: 1200 },
       status: { total: 240, beforeList: -1 },
       session_end: { total: 838, beforeList: -1 },
       chapter: { total: 531, beforeList: -1 },

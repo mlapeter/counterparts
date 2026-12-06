@@ -270,7 +270,7 @@ const REVIEWED: Record<string, unknown> = {
       "056871d394",
       "c914c85898",
       "a0fe54dadc", // TW1 (2026-12-02): the time claim adds "as of" and the labelled matches from before the window; claude.ai's trimmed question words ("filters a facts answer to that window") still hold, read against it
-      "dab0653dc7",
+      "ce1ca4b691", // P8 §4 (2026-12-06): the facts claim adds "when an open or state memory was updated"; claude.ai renders recall's fields only, not this claim, so its words still hold, read against it
       "50182c13e0"
     ],
     "fields": {
