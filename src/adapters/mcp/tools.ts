@@ -69,6 +69,7 @@ import { PAGE_ROOM_BYTES, STILL_OPEN_HANDLE } from "../../core/self/briefing.js"
 import { MANUAL_HANDLE } from "./manual.js";
 import { DELETED_HANDLE } from "../../core/removal-hold.js";
 import { MEET_STEPS } from "../../core/onboarding.js";
+import { DATED_RULE } from "../../core/date-hint.js";
 import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../hosts.js";
 
 export type ToolName =
@@ -480,7 +481,7 @@ const WRITE_FACTS_PRIVILEGE: Privilege = {
 const REMIND_PROPERTY = {
   type: "string",
   enum: ["plain", "quiet"],
-  description: "\"plain\": said on the day (something to do, or they asked). Default quiet.",
+  description: "\"plain\": said on the day (something they said they must do, or they asked). Default quiet; quiet when only you said it, until they confirm.",
 } as const;
 
 /**
@@ -977,7 +978,7 @@ const SESSION_END: ToolSpec = {
   annotations: annotate("End session", { readOnly: false }),
   summary:
     "Hand back what caught your attention since you last wrote, one memory per entry, in your own words: what you read and why it struck you, what they said about themselves or you, what happened or was decided, routine work events in a line each. With remember, the only road from conversation to memory; chapter is the ask's other half.",
-  admission: `When the end-of-session ask arrives. Err toward too many. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done.`,
+  admission: `When the end-of-session ask arrives. Err toward too many. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done. ${DATED_RULE}`,
   negativeExamples: [
     "Do NOT fold several things into one entry, or retell the session turn by turn.",
     "Do NOT pass any session id but the one the ask named.",
@@ -1953,7 +1954,7 @@ export const CLAUDE_AI_WORDS: Readonly<
     summary:
       "Save several memories at once: what caught your attention since you last wrote, one idea per entry, in your own words. A tool result asks for this once a conversation has gone on a while; `chapter` is the other half.",
     admission:
-      `When a tool result asks for a write-up. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done.`,
+      `When a tool result asks for a write-up. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done. ${DATED_RULE}`,
     // There is no end-of-session ask here: the chat's says where the id comes from.
     negativeExamples: SESSION_END.negativeExamples.map((n) =>
       n.includes("session id") ? "Do NOT pass another conversation's session id, or one you guessed at: pass this conversation's, from wake." : n,

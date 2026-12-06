@@ -1387,3 +1387,60 @@ export function datedSentence(text: unknown, eventDate: unknown, title?: unknown
   if (hit === null) return null;
   return capDated(hit.sentence, hit.at, hit.end);
 }
+
+// ── days still ahead that a text names (2026-12-06, P8 lane P0) ─────────────
+
+/** A day a text names, still ahead: as read, and the words that named it. */
+export interface DayAheadNamed {
+  /** `YYYY-MM-DD`. */
+  readonly day: string;
+  /** The words as written ("Dec 20", "2026-12-20"). */
+  readonly words: string;
+}
+
+/** A name without a year is read as its next one; past this many days ahead it more likely meant a day gone by. */
+export const YEARLESS_AHEAD_DAYS = 120;
+
+/**
+ * THE CALENDAR DAYS A TEXT NAMES THAT ARE STILL AHEAD of `today` (after it,
+ * never today itself), earliest first, each once. For a HINT only — the
+ * write-time date hint (`core/date-hint.ts`) — never a date stored from the
+ * text (the 2026-09-25/26 rule stands: `eventDate` is a field the writer fills).
+ *
+ * The same words `datedSentence` counts as naming a day (`namesSomeDay`'s
+ * shapes: a day's number beside a month, either way round, or an ISO date;
+ * a lowercase "may" or "march" is an ordinary word), each read by
+ * `readLooseDate` leaning ahead. A year in the words holds; with none, the
+ * next one, and only within `YEARLESS_AHEAD_DAYS` ("On 1 Dec" written on the
+ * 6th is not next December). A sentence that states only other years names
+ * none of its yearless days. Weekday words, "tomorrow" and ranges are not read
+ * here. Null-safe: anything that isn't text and a day is none.
+ */
+export function daysAheadNamed(text: unknown, today: string): DayAheadNamed[] {
+  if (typeof text !== "string" || !isDay(today) || text.length === 0) return [];
+  const out = new Map<string, string>();
+  const day = `${NUM_LEAD}0?\\d{1,2}${ORD}${NUM_TAIL}`;
+  const year = String.raw`(?:,?\s+(?<y>(?:19|20)\d{2})(?![\d-]))?`;
+  const shapes = [
+    new RegExp(`(?<!\\d)(?<iso>\\d{4}-\\d{2}-\\d{2})(?!\\d)`, "gu"),
+    new RegExp(`${day}\\s+(?:of\\s+)?(?<w>${ALL_MONTHS})\\.?(?!\\p{L})${year}`, "giu"),
+    new RegExp(`(?<!\\p{L})(?<w>${ALL_MONTHS})\\.?\\s+(?:the\\s+)?${day}${year}`, "giu"),
+  ];
+  const limit = addDays(today, YEARLESS_AHEAD_DAYS);
+  for (const sentence of sentencesOf(text, true)) {
+    const years = [...sentence.matchAll(YEAR_WORD)].map((m) => m[0]);
+    for (const re of shapes) {
+      for (const m of sentence.matchAll(re)) {
+        const iso = m.groups?.["iso"];
+        if (iso === undefined && !dateWord(m.groups?.["w"])) continue;
+        const words = m[0].trim();
+        const read = readLooseDate(iso ?? words, today, "ahead");
+        if (read === null || !isDay(read.text) || read.text <= today) continue;
+        const stated = iso !== undefined || m.groups?.["y"] !== undefined;
+        if (!stated && (read.text > limit || (years.length > 0 && !years.includes(read.text.slice(0, 4))))) continue;
+        if (!out.has(read.text)) out.set(read.text, words);
+      }
+    }
+  }
+  return [...out.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([d, words]) => ({ day: d, words }));
+}

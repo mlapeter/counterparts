@@ -56,6 +56,7 @@
  */
 import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, boundedIds } from "../../core/counterpart.js";
 import { closeHints, mayCloseSubject, noteCloseHintsShown } from "../../core/close-hint.js";
+import { dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
 import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, contentWords } from "../../core/reconsolidation.js";
 import type { Neighbour } from "../../core/reconsolidation.js";
@@ -2164,7 +2165,7 @@ export class McpServer {
       ...reminderEcho(deposit, dated, this.today()),
       ...noneEndedEcho(deposit, ended),
       ...titleEcho(deposit, TITLE_ASKED_NOTE),
-      ...undatedReminderWarning(deposit, dated, args["title"], text),
+      ...this.dateHintOf(deposit, dated, args["title"], text, facts.sent.status),
       ...factsEcho(deposit, facts),
       ...tagsEcho(deposit, tags),
       ...this.settledOf(deposit, args["how"] !== undefined),
@@ -2750,6 +2751,27 @@ export class McpServer {
       ...(h.asked === true && asked !== null ? { note: asked } : {}),
     }));
     return { mayClose, mayCloseHint: MAY_CLOSE_HINT };
+  }
+
+  /**
+   * A DAY AHEAD THE WRITE NAMES BUT DOES NOT CARRY (2026-12-06, P8 lane P0,
+   * `core/date-hint.ts`): an entry stored with no `eventDate` whose title or
+   * text names a calendar day still ahead comes back with `dateHint` naming
+   * it, and the writer decides — nothing is dated here. Said in place of the
+   * older `reminderHint` when both would be (one hint, the more exact one);
+   * that one still answers for weekday words ("remind me Friday"). Each entry
+   * shown one is counted. Empty when none.
+   */
+  private dateHintOf(deposit: DepositResult, dated: ReminderRead, title: unknown, text: unknown, sentStatus: unknown): Record<string, unknown> {
+    const older = undatedReminderWarning(deposit, dated, title, text);
+    if ("refused" in dated || !deposit.deposited || deposit.memoryId === null) return older;
+    if ("eventDate" in dated.fields || deposit.reminder !== undefined) return older;
+    const status = typeof sentStatus === "string" ? sentStatus : (deposit.facts?.status ?? null);
+    const days = dateHints({ title, text, status }, this.today());
+    if (days.length === 0) return older;
+    const id = deposit.memoryId;
+    if (!this.counterpart.observer) this.telemetry(() => void noteDateHintShown(this.counterpart.store, id, days));
+    return { dateHint: dateHintNote(id, days), dateHintDays: days.map((d) => d.day) };
   }
 
   /**
