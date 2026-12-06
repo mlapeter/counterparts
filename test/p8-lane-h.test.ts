@@ -1,17 +1,18 @@
 /**
- * P8 LANE H (2026-12-06): a handoff line says what its session did after it,
- * from metadata only; a quiet dated item not in the owner's words says
- * "unconfirmed"; Coming up's updated-day runs restart at each kind of line.
+ * P8 LANE H (2026-12-06): a quiet dated item not in the owner's words says
+ * "unconfirmed"; Coming up's updated-day runs restart at each kind of line; and
+ * `handoff/after.ts`, an internal helper (H0's wake clause was dropped the same
+ * day), says what a handoff's session did after it, for H1.
  *
- *   1. A handoff the session's last turn wrote says nothing more. One the
- *      session went on after says how many turns, and that it ended (or is
- *      still open), with the last turn's time. No word of the log is printed.
- *   2. Older handoff lines say it too.
- *   3. `remind: "plain"` with `saidBy: "inferred"` or an unreadable speaker is
+ *   1. The helper, by the board's rule (2 owner turns or 15 minutes after the
+ *      write, or a later session here): nothing for a last-turn handoff; cause
+ *      by owner turns, by time, by a later session; the prepper-box shape. The
+ *      wake renders none of it.
+ *   2. `remind: "plain"` with `saidBy: "inferred"` or an unreadable speaker is
  *      stored quiet and shows "unconfirmed" in Coming up; the owner's confirm
  *      takes it off; an owner's own quiet item never has it. A dated open item
  *      past the horizon shows it in Still open.
- *   4. Coming up: a due-today line and the overdue line under it with the same
+ *   3. Coming up: a due-today line and the overdue line under it with the same
  *      updated day each say it.
  *
  * Through the doors: MCP `session_end` and `remember`, the real Stop and
@@ -31,11 +32,15 @@ import type { ScopeVerdict } from "../src/adapters/scopes.js";
 import { ClaudeCodeAdapter } from "../src/adapters/claude-code/hooks.js";
 import type { HookInput } from "../src/adapters/claude-code/hooks.js";
 import { parseTranscript } from "../src/adapters/claude-code/transcript.js";
-import { recordSession } from "../src/adapters/sessions.js";
+import { listSessions, recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 import { REMIND_QUIETED_META, unconfirmedOf } from "../src/core/prospective/index.js";
-import { addDays, localDate, localStamp } from "../src/core/time.js";
+import { afterHandoffs } from "../src/core/handoff/after.js";
+import type { AfterHandoff } from "../src/core/handoff/after.js";
+import type { Handoff } from "../src/core/handoff/index.js";
+import { ownerWords } from "../src/core/handoff/last-exchange.js";
+import { addDays } from "../src/core/time.js";
 
 const BUDGET = 9_000;
 const MIN = 60_000;
@@ -61,6 +66,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  transcripts.clear();
   for (const c of open.splice(0)) {
     try {
       c.close();
@@ -94,19 +100,24 @@ function adapter(w: { c: Counterpart }, t: number): ClaudeCodeAdapter {
   });
 }
 
-function turnsOf(words: string, t: number): HookInput["turns"] {
-  const entries = [
+/** Each session's transcript as the host keeps it, growing turn by turn. */
+const transcripts = new Map<string, Record<string, unknown>[]>();
+
+function turnsOf(session: string, words: string, t: number): HookInput["turns"] {
+  const entries = transcripts.get(session) ?? [];
+  transcripts.set(session, entries);
+  entries.push(
     { type: "user", userType: "external", origin: { kind: "human" }, promptSource: "typed", message: { role: "user", content: words }, timestamp: new Date(t).toISOString() },
     { type: "assistant", message: { role: "assistant", model: "claude-test", content: [{ type: "text", text: "A reply, in a few plain words." }] }, timestamp: new Date(t + 1_000).toISOString() },
-  ];
+  );
   return parseTranscript(entries.map((e) => JSON.stringify(e)).join("\n")).turns;
 }
 
-/** A turn-end of `session` at `t`, through the real Stop hook. */
+/** A turn-end of `session` at `t`, through the real Stop hook: the owner's `words`, then a reply. */
 function turn(w: { c: Counterpart; at(t: number): void }, session: string, words: string, t: number): void {
   w.at(t);
   recordSession(storeDir, { sessionId: session, scope: HERE, phase: "start", at: t });
-  adapter(w, t).stop({ sessionId: session, scope: HERE, turns: turnsOf(words, t), at: w.c.store.today() } as HookInput);
+  adapter(w, t).stop({ sessionId: session, scope: HERE, turns: turnsOf(session, words, t), at: w.c.store.today() } as HookInput);
 }
 
 /** The host closing `session` at `t`, through the real SessionEnd hook. */
@@ -151,77 +162,66 @@ function section(wake: string, head: string): string {
   return wake.split("\n\n").find((p) => p.startsWith(head)) ?? "";
 }
 
-const clock = (t: number): string => localStamp(t, ZONE).split(" ")[1] ?? "";
-/** The clause's clock: its date too when the last turn-end isn't on the handoff's day. */
-const clockFrom = (t: number, from: number): string => (localDate(t, ZONE) === localDate(from, ZONE) ? clock(t) : localStamp(t, ZONE));
 
-describe("H0: what a handoff's session did after it", () => {
-  test("written in the session's last turn: nothing more is said", async () => {
+/** What the helper says of the one live handoff here, by the board's rule (2 owner turns, 15 minutes). */
+function afterOf(w: { c: Counterpart }, reader: string | null = READER): AfterHandoff | undefined {
+  const h = w.c.handoffs.readAll(HERE)[0];
+  expect(h).toBeDefined();
+  const reg = new Map(listSessions(storeDir).map((r) => [r.sessionId, { lastAt: Math.max(r.lastBoundaryAt, r.endedAt ?? 0), endedAt: r.endedAt }] as const));
+  return afterHandoffs(w.c.spans, [{ id: h?.id ?? "", scope: HERE, session: h?.session ?? null, at: w.c.handoffs.writtenAt(h as Handoff) }], {
+    rule: { ownerTurns: 2, activeMs: 15 * MIN },
+    registry: (s) => reg.get(s),
+    ownerWords,
+    skip: new Set(reader === null ? [] : [reader]),
+  }).get(h?.id ?? "");
+}
+
+describe("handoff/after.ts: what a handoff's session did after it (internal; H0's wake clause was dropped)", () => {
+  test("written in the session's last turn: nothing, and the wake says nothing more", async () => {
     const w = brain();
     const t0 = NOW - 3 * HOUR;
     turn(w, OWN, "Let's wrap up the seed order for today.", t0);
     await handoff(w, OWN, "next: order the bean seeds (waiting on the catalogue)\nThe beds are dug.", t0 + MIN);
     // The Stop that closes the turn the handoff was written in.
-    turn(w, OWN, "Thanks, that's all.", t0 + 2 * MIN);
+    turn(w, OWN, "Write the handoff, please.", t0 + 2 * MIN);
     end(w, OWN, t0 + 3 * MIN);
+    expect(afterOf(w)).toBeUndefined();
     settle(w);
     const stands = section(hook(), "Where this folder stands:");
-    expect(stands).toContain("Handoff, session aaaa1111,");
     expect(stands).toMatch(/\(\d+ hours old\)\. recall sch_/);
-    expect(stands).not.toContain("more turn");
   });
 
-  test("the session went on and ended: turns after and the last turn's time; no log words", async () => {
+  test("ran past it by owner turns: two after the turn that wrote it", async () => {
     const w = brain();
-    const t0 = NOW - 5 * HOUR;
+    const t0 = NOW - 3 * HOUR;
     turn(w, OWN, "Let's write the handoff before the next part.", t0);
-    await handoff(w, OWN, "next: order the bean seeds (waiting on the catalogue)\nThe beds are dug.", t0 + MIN);
-    turn(w, OWN, "Now the compost bins, zqlogwords one.", t0 + 2 * MIN);
-    turn(w, OWN, "And the hedge, zqlogwords two.", t0 + 30 * MIN);
-    turn(w, OWN, "Then the shed roof, zqlogwords three.", t0 + 60 * MIN);
-    turn(w, OWN, "Last, the water butt, zqlogwords four.", t0 + 90 * MIN);
-    end(w, OWN, t0 + 2 * HOUR);
-    settle(w);
-    const wake = hook();
-    const stands = section(wake, "Where this folder stands:");
-    // Three turns after the one that wrote it; the last turn-end's time, not the close's.
-    const head = stands.split("\n").find((l) => l.startsWith("Handoff, ")) ?? "";
-    expect(head).toContain(`old; then 3 more turns, ended ${clockFrom(t0 + 90 * MIN, t0 + MIN)}`);
-    expect(wake).not.toContain("zqlogwords");
-    // "Last said" carries no clause.
-    expect(stands.split("\n").find((l) => l.startsWith("Last said ")) ?? "").toMatch(/\(recall "last exchange"\)$/);
+    await handoff(w, OWN, "next: order the bean seeds\nThe beds are dug.", t0 + MIN);
+    turn(w, OWN, "Write the handoff, please.", t0 + 2 * MIN);
+    turn(w, OWN, "Now the compost bins.", t0 + 4 * MIN);
+    turn(w, OWN, "And the hedge.", t0 + 6 * MIN);
+    end(w, OWN, t0 + 7 * MIN);
+    const a = afterOf(w);
+    expect(a?.ranOn).toBe(true);
+    expect(a?.ownerTurns).toBe(2);
+    expect(a?.ended).toBe(true);
+    expect(a?.later).toBe(0);
   });
 
-  test("silent: a couple of quick turns after the handoff, then the end, is no cause", async () => {
+  test("ran past it by time: one owner turn, but active 20 minutes after it", async () => {
     const w = brain();
     const t0 = NOW - 3 * HOUR;
-    turn(w, OWN, "Write the handoff now please.", t0);
+    turn(w, OWN, "Let's write the handoff before the next part.", t0);
     await handoff(w, OWN, "next: order the bean seeds\nThe beds are dug.", t0 + MIN);
-    turn(w, OWN, "Thanks.", t0 + 2 * MIN);
-    turn(w, OWN, "One more thing, the hose.", t0 + 5 * MIN);
-    turn(w, OWN, "And the tap.", t0 + 10 * MIN);
-    end(w, OWN, t0 + 11 * MIN);
-    settle(w);
-    const stands = section(hook(), "Where this folder stands:");
-    expect(stands).toContain("Handoff, session aaaa1111,");
-    expect(stands).not.toContain("more turn");
-    expect(stands).not.toContain("later session");
+    turn(w, OWN, "Write the handoff, please.", t0 + 2 * MIN);
+    turn(w, OWN, "Now the compost bins.", t0 + 21 * MIN);
+    const a = afterOf(w);
+    expect(a?.ownerTurns).toBe(1);
+    expect(a?.ranOn).toBe(true);
+    expect(a?.lastAt).toBe(t0 + 21 * MIN);
+    expect(a?.ended).toBe(false);
   });
 
-  test("cause by turns: five quick turns after the handoff", async () => {
-    const w = brain();
-    const t0 = NOW - 3 * HOUR;
-    turn(w, OWN, "Write the handoff now please.", t0);
-    await handoff(w, OWN, "next: order the bean seeds\nThe beds are dug.", t0 + MIN);
-    turn(w, OWN, "Thanks.", t0 + 2 * MIN);
-    for (let k = 1; k <= 5; k++) turn(w, OWN, `Quick follow-up number ${String(k)}.`, t0 + (2 + k) * MIN);
-    end(w, OWN, t0 + 9 * MIN);
-    settle(w);
-    const head = section(hook(), "Where this folder stands:").split("\n").find((l) => l.startsWith("Handoff, ")) ?? "";
-    expect(head).toContain(`old; then 5 more turns, ended ${clockFrom(t0 + 7 * MIN, t0 + MIN)}`);
-  });
-
-  test("cause by a later session: another session captured here after the handoff", async () => {
+  test("a later session captured in the same folder; the reader isn't one", async () => {
     const w = brain();
     const t0 = NOW - 5 * HOUR;
     turn(w, OWN, "Write the handoff now please.", t0);
@@ -230,68 +230,30 @@ describe("H0: what a handoff's session did after it", () => {
     end(w, OWN, t0 + 3 * MIN);
     turn(w, OLDER, "Checking on the beds in a new session.", t0 + HOUR);
     end(w, OLDER, t0 + HOUR + MIN);
-    settle(w);
-    const head = section(hook(), "Where this folder stands:").split("\n").find((l) => l.startsWith("Handoff, ")) ?? "";
-    expect(head).toContain("old; 1 later session here)");
-    expect(head).not.toContain("more turn");
+    const a = afterOf(w);
+    expect(a?.ranOn).toBe(false);
+    expect(a?.later).toBe(1);
+    expect(afterOf(w, OLDER)).toBeUndefined();
   });
 
-  test("still open: said so (cause: 30 minutes past the handoff)", async () => {
+  test("the prepper-box shape: handoff 18:36, three owner turns after, ended 18:56; the wake renders none of it", async () => {
     const w = brain();
-    const t0 = NOW - 2 * HOUR;
-    turn(w, OWN, "Write the handoff now please.", t0);
-    await handoff(w, OWN, "next: order the bean seeds\nThe beds are dug.", t0 + MIN);
-    turn(w, OWN, "Carry on with the hedge.", t0 + 2 * MIN);
-    turn(w, OWN, "And the shed.", t0 + 20 * MIN);
-    turn(w, OWN, "And the gate.", t0 + 45 * MIN);
+    const t = NOW - 5 * HOUR;
+    turn(w, OWN, "Let's write the handoff for the prepper box.", t - 2 * MIN);
+    await handoff(w, OWN, "next: the launch is pending (waiting on the listing)\nThe box copy is done.", t);
+    turn(w, OWN, "Write the handoff, please.", t + MIN);
+    turn(w, OWN, "Actually, the launch went out, zqownerone.", t + 5 * MIN);
+    turn(w, OWN, "And the listing is live, zqownertwo.", t + 10 * MIN);
+    turn(w, OWN, "Close out the launch thread, zqownerthree.", t + 15 * MIN);
+    end(w, OWN, t + 20 * MIN);
+    const a = afterOf(w);
+    expect(a).toMatchObject({ ownerTurns: 3, ranOn: true, ended: true, lastAt: t + 20 * MIN, later: 0 });
     settle(w);
-    const stands = section(hook(), "Where this folder stands:");
-    expect(stands).toContain("old; then 2 more turns, still open");
-  });
-
-  test("stepped down (past 12 hours, a session here since): the pointer line says it too", async () => {
-    const w = brain();
-    const t0 = NOW - 30 * HOUR;
-    turn(w, OWN, "Write the handoff now please.", t0);
-    await handoff(w, OWN, "next: order the bean seeds\nThe beds are dug.", t0 + MIN);
-    turn(w, OWN, "Carry on with the hedge.", t0 + 2 * MIN);
-    turn(w, OWN, "And the shed.", t0 + 20 * MIN);
-    turn(w, OWN, "And the gate.", t0 + 40 * MIN);
-    end(w, OWN, t0 + HOUR);
-    // Another session worked here since, and left a memory.
-    const t1 = NOW - 3 * HOUR;
-    turn(w, OLDER, "The netting is up on the brassicas now.", t1);
-    w.at(t1 + MIN);
-    const out = (await new McpServer({ counterpart: w.c, session: OLDER, scope: HERE, now: () => w.now() }).call("remember", { title: "Netting up on the brassicas", text: "The netting went up on the brassica bed by the gate today." })).structuredContent;
-    expect(out["stored"]).toBe(true);
-    end(w, OLDER, t1 + 2 * MIN);
-    settle(w);
-    const stands = section(hook(), "Where this folder stands:");
-    const pointer = stands.split("\n").find((l) => l.startsWith("Last handoff, ")) ?? "";
-    expect(pointer).toContain(`old; then 2 more turns, ended ${clockFrom(t0 + 40 * MIN, t0 + MIN)}; 1 session here since): recall sch_`);
-  });
-
-  test("an older handoff's line says it too", async () => {
-    const w = brain();
-    const t0 = NOW - 20 * HOUR;
-    turn(w, OLDER, "BENCH: start.", t0);
-    await handoff(w, OLDER, "BENCH: the bench waits on the soil test.", t0 + MIN);
-    turn(w, OLDER, "More bench work.", t0 + 2 * MIN);
-    turn(w, OLDER, "Even more bench work.", t0 + 40 * MIN);
-    turn(w, OLDER, "Last bench work.", t0 + 50 * MIN);
-    end(w, OLDER, t0 + HOUR);
-    const t1 = NOW - 2 * HOUR;
-    turn(w, OWN, "GARDEN: start.", t1);
-    await handoff(w, OWN, "GARDEN: next is the bean order.", t1 + MIN);
-    turn(w, OWN, "Done.", t1 + 2 * MIN);
-    end(w, OWN, t1 + 3 * MIN);
-    settle(w);
-    const stands = section(hook(), "Where this folder stands:");
-    expect(stands).toContain("Older handoffs: 1");
-    const older = stands.split("\n").find((l) => l.startsWith("- BENCH:")) ?? "";
-    // The count alone on an older line; the lead's line carries the clock.
-    // Its own run-on only: GARDEN's later session goes without saying under GARDEN's newer handoff.
-    expect(older).toMatch(/\(\d\d-\d\d; then 2 more turns; sch_[0-9a-f]+\)$/);
+    const wake = hook();
+    const stands = section(wake, "Where this folder stands:");
+    expect(stands).toContain("Handoff, session aaaa1111,");
+    expect(stands).not.toMatch(/more turn|later session|ended \d/);
+    expect(wake).not.toContain("zqownerone");
   });
 });
 

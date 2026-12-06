@@ -3583,17 +3583,14 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   they last looked at it before trusting it.
 - Tests: `test/p8-updated.test.ts`, through MCP `remember` and the SessionStart hook.
 
-## 2026-12-06 — P8 lane H: handoff freshness, "unconfirmed", per-kind runs
+## 2026-12-06 — P8 lane H: "unconfirmed", per-kind runs (handoff freshness dropped)
 
-- **Handoff freshness, metadata only (H0), only with cause.** A handoff line says what came after it
-  when there is cause: its session ran on 5+ turns or 30+ minutes past it, or a later session captured
-  here. `Handoff, GARDEN, 12-06 19:17 (4 hours old; then 39 more turns, ended 22:00)`, or `(5 hours
-  old; 1 later session here)`. A handoff written at or near the session's last turn says nothing (the
-  Skeptic: hedging is what Mike corrects most). The stepped-down pointer says its own run-on; an older
-  line the turn count alone. "Last said" says nothing (tried: the write-up ritual's turn after a quote
-  read as the session going on). From `boundaries.jsonl` and the registry (`handoff/after.ts`, handoff
-  CONTRACT §5 G15); no log words, nothing from Claude Code's transcripts. The step-0 review's case: a
-  handoff written 19 minutes before the launch it calls pending.
+- **Handoff freshness (H0): built, then dropped.** A metadata clause on the handoff line ("then 39
+  more turns, ended 22:00", "1 later session here"), first always, then only with cause. Dropped by
+  the coordinator the same day: on the real registry 86% of sessions ran at least 15 minutes past
+  their handoff, so the clause would hedge nearly every wake. The reader stays as an internal helper
+  for H1 (`handoff/after.ts`, handoff CONTRACT §5 G15); nothing renders it. Also learned: a clause
+  on "Last said" misfires, since the write-up ritual's turn after a quote reads as the session going on.
 - **"Unconfirmed".** A quiet dated item whose speaker is `inferred`, or that a write sent plain and
   the core stored quiet by who said it (`meta.remindQuieted`, written at mint since this lane), says
   ` · unconfirmed` after its title in Coming up and Still open (`prospective#unconfirmedOf`). A
@@ -3603,16 +3600,10 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   days, restarts at each kind of line (due today, overdue, later, passed), so an overdue line under
   a due-today one keeps its label.
 - **Bytes.** Section line counts on one probe store (probe E's shape: 6 open, 3 overdue, 2 due
-  today, 3 later, 3 of the dated ones inferred; a newest handoff whose session ran 39 more turns
-  and an older one 3), the real SessionStart hook, base 9fa3b53f → this lane, as stands / Still
-  open / Coming up:
-  9,000: 7/6/6 → 7/6/6; 1,600: 7/3/6 → 7/2/6; 1,400: 7/1/6 → 7/1/5; 1,200: 7/0/4 → 7/0/4;
-  1,000: 7/0/2 → 7/0/1; 900: 7/0/1 → 6/1/1. One line fewer in total at 1,600, 1,400 and 1,000.
-  The same store with each handoff written in its session's last turn (no clause), so only the
-  labels and the per-kind restart: equal to base at every budget but 1,400 (Still open 1 → 0).
-  The folder gives room last, so its clause comes out of Still open and Coming up when room
-  binds; nothing goes silent (the doors count it).
-- Human-memory check: a person handed a note asks "was that before or after the rest of the
-  meeting?"; and a thing someone else said you must do is held as hearsay until you've checked it.
+  today, 3 later, 3 of the dated ones inferred, two handoffs), the real SessionStart hook, base
+  9fa3b53f → this lane, as stands / Still open / Coming up: equal at 9,000, 1,600, 1,200, 1,000 and
+  900; at 1,400, 7/1/6 → 7/0/6 (the labels and the per-kind restart cost one Still open line).
+  Nothing goes silent: the door counts it.
+- Human-memory check: a thing someone else said you must do is held as hearsay until you've checked it.
 - Tests: `test/p8-lane-h.test.ts`, through MCP `session_end`/`remember`, the real Stop and
-  SessionEnd hook methods, and the SessionStart hook.
+  SessionEnd hook methods, and the SessionStart hook; the helper on what those hooks recorded.
