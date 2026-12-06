@@ -374,7 +374,9 @@ export function reminderEcho(deposit: DepositResult, dated: ReminderRead, today:
       },
     };
   }
-  const { eventDate, remind, recurring } = dated.fields;
+  const { eventDate, recurring } = dated.fields;
+  // Stored quiet by who said it (P8 lane W): said back as stored, not as sent.
+  const remind = deposit.remindQuieted === true ? "quiet" : dated.fields.remind;
   if (typeof eventDate === "string") {
     const rule = isRecurrence(recurring) ? recurring : null;
     return {
@@ -622,26 +624,17 @@ export function doneDateAsOccurred(
   };
 }
 
-/**
- * WHO SAID IT DECIDES HOW IT SPEAKS (P8 lane W, 2026-12-06; the Skeptic's
- * block, held in code so it holds whatever the model does): `remind: "plain"`
- * beside a `saidBy` sent as `self` or `inferred` is stored quiet — only the
- * owner's own words are said outright on their day. A `saidBy` left out, or
- * `owner`, is untouched ("remind me Friday"). The owner's later confirming is
- * an `updates` with `remind: "plain"` and `saidBy: "owner"`.
- */
-export function quietUnlessOwner(dated: ReminderFields, facts: FactsRead): { dated: ReminderFields; quieted: boolean } {
-  const by = facts.sent.saidBy;
-  if (dated.fields.remind !== "plain" || (by !== "self" && by !== "inferred")) return { dated, quieted: false };
-  return { dated: { ...dated, fields: { ...dated.fields, remind: "quiet" } }, quieted: true };
+/** Said beside a write whose sent `remind: "plain"` the core stored quiet (`counterpart-deposit.ts#speakerQuiets`, P8 lane W). */
+export const REMIND_QUIETED_NOTE =
+  'remind "plain" was stored quiet: this was said by someone other than the owner or you (saidBy inferred, or one this could not read), so it shows in Coming up and is not said outright on its day.';
+
+export function quietedEcho(deposit: DepositResult): Record<string, unknown> {
+  return deposit.deposited && deposit.remindQuieted === true ? { remindQuieted: REMIND_QUIETED_NOTE } : {};
 }
 
-/** Said beside a write `quietUnlessOwner` quieted. */
-export const REMIND_QUIETED_NOTE =
-  'remind "plain" was stored quiet: saidBy is not owner, and only what they said themselves is said outright on its day. It shows in Coming up. When they confirm it, revise it with updates: its id, remind: "plain" and saidBy: "owner".';
-
-export function quietedEcho(deposit: DepositResult, quieted: boolean): Record<string, unknown> {
-  return quieted && deposit.deposited ? { remindQuieted: REMIND_QUIETED_NOTE } : {};
+/** A `saidBy` was sent and dropped as unreadable: for the core, not the owner (P8 lane W). */
+export function saidByUnread(facts: FactsRead): boolean {
+  return facts.dropped.some((d) => d.field === "saidBy");
 }
 
 /** The three fields' half of a deposit's answer (v12): what was RECORDED —

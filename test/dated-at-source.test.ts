@@ -16,7 +16,7 @@ import { desktopWriteUpAsk } from "../src/adapters/mcp/server-words.js";
 import { stopAsk } from "../src/adapters/claude-code/hooks.js";
 import { codexStopAsk } from "../src/adapters/codex/words.js";
 import { horizonFor } from "../src/core/briefing.js";
-import { DATED_ASK_CLAUSE, DATED_RULE, DATE_HINT_SHOWN_EVENT, DATE_HINT_TUNABLES, dateHints } from "../src/core/date-hint.js";
+import { DATED_ASK_CLAUSE, DATED_RULE, DATE_HINT_SHOWN_EVENT, DATE_HINT_TUNABLES, SAME_DATED_TUNABLES, dateHints } from "../src/core/date-hint.js";
 import { daysAheadNamed } from "../src/core/time.js";
 
 let dir: string;
@@ -45,18 +45,22 @@ describe("lane W: the asks say it once", () => {
       expect(ask).toContain(DATED_ASK_CLAUSE);
     }
     expect(DATED_ASK_CLAUSE).not.toContain("eventDate");
-    expect(DATED_ASK_CLAUSE).toContain("after today");
+    expect(DATED_ASK_CLAUSE).toContain("if after today and not done");
     expect(DATED_ASK_CLAUSE).toContain("3 at most");
   });
 
-  test("session_end's served description carries the whole rule inside the first 2,048 characters", () => {
-    const served = renderDescription(toolSpec("session_end")!).slice(0, 2_048);
-    expect(served).toContain(DATED_RULE);
-    // Who said it decides how it speaks, with the fields as they exist.
-    expect(DATED_RULE).toContain("saidBy owner: remind plain");
-    expect(DATED_RULE).toContain("quiet until they confirm");
-    expect(DATED_RULE).toContain("date it the day the prep should start");
+  test("session_end's entry eventDate carries the whole rule; the description itself is as short as before", () => {
+    const spec = toolSpec("session_end")!;
+    const entry = (spec.inputSchema as { properties: { memories: { items: { properties: Record<string, { description: string }> } } } }).properties.memories.items.properties;
+    expect(entry["eventDate"]?.description).toContain(DATED_RULE);
+    expect(renderDescription(spec)).not.toContain(DATED_RULE);
+    expect(DATED_RULE).toContain("the day the prep should start");
+    expect(DATED_RULE).toContain("remind quiet until they confirm");
     expect(DATED_RULE).not.toContain("range");
+    // The clause sits last in the Stop ask's list: nothing that was there moved.
+    const ask = stopAsk("SID", 2);
+    expect(ask.indexOf(DATED_ASK_CLAUSE)).toBeGreaterThan(ask.indexOf("`retireHandoff`"));
+    expect(ask.indexOf(DATED_ASK_CLAUSE)).toBeGreaterThan(ask.indexOf("`rated`"));
   });
 });
 
@@ -169,22 +173,6 @@ describe("lead time: how a range would come back (the record behind asking for a
   });
 });
 
-describe("who said it: quiet until the owner confirms, with the fields as they exist", () => {
-  test("an assistant-said dated entry, then the owner's confirming revision: the date carries over, now plain", async () => {
-    const srv = server();
-    const first = payload(await srv.call("remember", { text: "Told Mike the license renewal must be filed by Dec 20.", eventDate: "2026-12-20", saidBy: "self" }));
-    const firstMeta = JSON.parse(srv.counterpart.store.row(String(first["id"]))?.meta ?? "{}") as Record<string, unknown>;
-    expect(firstMeta["remind"]).toBe("quiet");
-    const confirmed = payload(
-      await srv.call("remember", { text: "Mike confirmed the license renewal must be filed by Dec 20.", updates: first["id"], remind: "plain", saidBy: "owner" }),
-    );
-    const row = srv.counterpart.store.row(String(confirmed["id"]));
-    expect(row?.event_date).toBe("2026-12-20");
-    expect((JSON.parse(row?.meta ?? "{}") as Record<string, unknown>)["remind"]).toBe("plain");
-    expect(row?.said_by).toBe("owner");
-  });
-});
-
 describe("lead time, quiet: what Coming up would show of a quiet range", () => {
   test("listed (not due) from its lead days, due each day inside, past after its last, never said outright", async () => {
     const srv = server();
@@ -203,18 +191,52 @@ describe("lead time, quiet: what Coming up would show of a quiet range", () => {
   });
 });
 
-describe("who said it, in code: plain beside saidBy self or inferred is stored quiet", () => {
+describe("who said it, in code (`speakerQuiets`): a plain sent with saidBy inferred or unreadable is stored quiet", () => {
   const remindOf = (srv: McpServer, id: unknown): unknown => (JSON.parse(srv.counterpart.store.row(String(id))?.meta ?? "{}") as Record<string, unknown>)["remind"];
-  test("remember: saidBy self + plain is stored quiet and said; saidBy owner + plain stays plain", async () => {
+  const write = async (srv: McpServer, args: Record<string, unknown>) => payload(await srv.call("remember", args));
+  test("inferred, or a saidBy it cannot read ('them', 'the bank'): quiet, and said without teaching a way round", async () => {
     const srv = server();
-    const self = payload(await srv.call("remember", { text: "A letter said the warranty claim must be filed by Dec 20.", eventDate: "2026-12-20", remind: "plain", saidBy: "self" }));
-    expect(remindOf(srv, self["id"])).toBe("quiet");
-    expect(String(self["remindQuieted"])).toContain('saidBy: "owner"');
-    const owner = payload(await srv.call("remember", { text: "Mike: remind me to call the county about the septic permit on Dec 18.", eventDate: "2026-12-18", remind: "plain", saidBy: "owner" }));
-    expect(remindOf(srv, owner["id"])).toBe("plain");
-    expect(owner["remindQuieted"]).toBeUndefined();
-    const unsaid = payload(await srv.call("remember", { text: "Remind me to renew the boat trailer registration on Dec 22.", eventDate: "2026-12-22", remind: "plain" }));
-    expect(remindOf(srv, unsaid["id"])).toBe("plain");
+    for (const saidBy of ["inferred", "them", "the bank"]) {
+      const out = await write(srv, { text: `A letter (${saidBy}) says the warranty claim for the dishwasher must be filed by Dec 20.`, eventDate: "2026-12-20", remind: "plain", saidBy });
+      expect(remindOf(srv, out["id"])).toBe("quiet");
+      expect(String(out["remindQuieted"])).toContain("stored quiet");
+      expect(String(out["remindQuieted"])).not.toContain("updates");
+      expect((out["reminder"] as Record<string, unknown>)["remind"]).toBe("quiet");
+    }
+  });
+  test("owner, self, or none sent: plain stays plain", async () => {
+    const srv = server();
+    for (const saidBy of ["owner", "self", undefined]) {
+      const out = await write(srv, { text: `Check the septic permit status with the county on Dec 18 (${String(saidBy)}).`, eventDate: "2026-12-18", remind: "plain", ...(saidBy === undefined ? {} : { saidBy }) });
+      expect(remindOf(srv, out["id"])).toBe("plain");
+      expect(out["remindQuieted"]).toBeUndefined();
+    }
+  });
+  test("no date: no remindQuieted note beside the remind that had nothing to shape", async () => {
+    const srv = server();
+    const out = await write(srv, { text: "The inspector's page says to keep the boiler logs handy.", remind: "plain", saidBy: "inferred" });
+    expect(out["remindQuieted"]).toBeUndefined();
+  });
+  test("a revision that leaves saidBy out is judged by the speaker it carries; the owner's word makes it plain", async () => {
+    const srv = server();
+    const first = await write(srv, { text: "A newsletter says the grant application for the shop closes Dec 20.", eventDate: "2026-12-20", remind: "plain", saidBy: "inferred" });
+    expect(remindOf(srv, first["id"])).toBe("quiet");
+    const slipped = await write(srv, { text: "The shop grant application closes Dec 20; the form is two pages.", updates: first["id"], remind: "plain" });
+    expect(srv.counterpart.store.row(String(slipped["id"]))?.said_by).toBe("inferred");
+    expect(remindOf(srv, slipped["id"])).toBe("quiet");
+    expect(slipped["remindQuieted"]).toBeDefined();
+    expect(srv.counterpart.plainReminders({ at: "2026-12-20" }).map((r) => r.memoryId)).not.toContain(String(slipped["id"]));
+    const confirmed = await write(srv, { text: "Mike confirmed he wants the shop grant application in by Dec 20.", updates: slipped["id"], remind: "plain", saidBy: "owner" });
+    const row = srv.counterpart.store.row(String(confirmed["id"]));
+    expect(row?.event_date).toBe("2026-12-20");
+    expect(remindOf(srv, confirmed["id"])).toBe("plain");
+  });
+  test("never a demotion: the owner's plain reminder revised with saidBy inferred stays plain", async () => {
+    const srv = server();
+    const owner = await write(srv, { text: "Mike: remind me to renew the business license by Dec 20.", eventDate: "2026-12-20", remind: "plain", saidBy: "owner" });
+    const revised = await write(srv, { text: "The county page says the business license renewal form changed; still due Dec 20.", updates: owner["id"], remind: "plain", saidBy: "inferred" });
+    expect(remindOf(srv, revised["id"])).toBe("plain");
+    expect(revised["remindQuieted"]).toBeUndefined();
   });
   test("session_end: an inferred plain entry is stored quiet, its owner sibling plain", async () => {
     const srv = server();
@@ -232,31 +254,47 @@ describe("who said it, in code: plain beside saidBy self or inferred is stored q
     expect(remindOf(srv, outcomes[1]?.["id"])).toBe("plain");
     expect(outcomes[1]?.["remindQuieted"]).toBeUndefined();
   });
-  test("the date hint's own words say quiet unless they said it", async () => {
+  test("the date hint's own words say quiet unless the owner said it", async () => {
     const srv = server();
-    const out = payload(await srv.call("remember", { text: "A newsletter says the grant application closes Dec 20." }));
-    expect(String(out["dateHint"])).toContain("remind quiet unless they said it themselves");
+    const out = await write(srv, { text: "A newsletter says the arts grant application closes Dec 20." });
+    expect(String(out["dateHint"])).toContain("remind quiet unless the owner said it");
   });
 });
 
 describe("one obligation, one dated memory: a new dated write is shown the dated copies near it", () => {
-  test("remember twice, as a second session would: the second lists the first; a revision and an unrelated date list none", async () => {
+  const text = "The business license renewal must be filed with the county by";
+  test("a near restatement lists the first; a revision, a far date, a past one and an unrelated one list none", async () => {
     const srv = server();
-    const first = payload(await srv.call("remember", { text: "The business license renewal must be filed with the county by Dec 20.", eventDate: "2026-12-20", saidBy: "owner", remind: "plain" }));
-    const again = payload(await srv.call("remember", { text: "Business license renewal: file it with the county by Dec 20.", eventDate: "2026-12-20", saidBy: "owner", remind: "plain" }));
+    const first = payload(await srv.call("remember", { text: `${text} Dec 20.`, eventDate: "2026-12-20", saidBy: "owner", remind: "plain" }));
+    const again = payload(await srv.call("remember", { text: "Business license renewal: file it with the county by Dec 19.", eventDate: "2026-12-19", saidBy: "owner", remind: "plain" }));
     expect((again["sameDated"] as { id: string }[] | undefined)?.map((d) => d.id)).toContain(String(first["id"]));
-    expect(String(again["sameDatedHint"])).toContain('eventDate: "none"');
+    expect(String(again["sameDatedHint"])).toContain("put what is new into that one");
     const revised = payload(await srv.call("remember", { text: "Business license renewal is due Dec 20; the forms are filled in.", updates: first["id"], eventDate: "2026-12-20" }));
     expect(revised["sameDated"]).toBeUndefined();
+    const far = payload(await srv.call("remember", { text: "Business license renewal with the county: the next one is filed by Mar 20.", eventDate: "2027-03-20" }));
+    expect(far["sameDated"]).toBeUndefined();
     const other = payload(await srv.call("remember", { text: "Pick up the new reading glasses from the optician.", eventDate: "2026-12-12" }));
     expect(other["sameDated"]).toBeUndefined();
+  });
+  test("a neighbour whose date is past is not a copy; the switch turns it off", async () => {
+    const srv = server();
+    payload(await srv.call("remember", { text: "Publish release 0.4.6 of the package to the registry.", eventDate: "2026-12-04" }));
+    const next = payload(await srv.call("remember", { text: "Publish release 0.4.7 of the package to the registry.", eventDate: "2026-12-07" }));
+    expect(next["sameDated"]).toBeUndefined();
+    payload(await srv.call("remember", { text: `${text} Dec 20.`, eventDate: "2026-12-20" }));
+    SAME_DATED_TUNABLES.ON = false;
+    try {
+      expect(payload(await srv.call("remember", { text: "Business license renewal: file it with the county by Dec 20.", eventDate: "2026-12-20" }))["sameDated"]).toBeUndefined();
+    } finally {
+      SAME_DATED_TUNABLES.ON = true;
+    }
   });
   test("session_end: an entry is not listed against its sibling in the same call", async () => {
     const srv = server();
     const out = payload(
       await srv.call("session_end", {
         memories: [
-          { content: "The business license renewal must be filed with the county by Dec 20.", eventDate: "2026-12-20" },
+          { content: `${text} Dec 20.`, eventDate: "2026-12-20" },
           { content: "Business license renewal: file it with the county by Dec 20.", eventDate: "2026-12-20" },
         ],
       }),
@@ -266,4 +304,3 @@ describe("one obligation, one dated memory: a new dated write is shown the dated
     expect(outcomes[1]?.["sameDated"]).toBeUndefined();
   });
 });
-

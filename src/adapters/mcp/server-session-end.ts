@@ -14,8 +14,8 @@ import {
   readTags,
   MEMORY_KINDS,
   reminderEcho,
-  quietUnlessOwner,
   quietedEcho,
+  saidByUnread,
   ownPlumbingEcho,
   titleEcho,
   factsEcho,
@@ -292,7 +292,6 @@ export async function depositEntries(
   const aboutOf: AboutRead[] = [];
   const traitsOf: TraitsRead[] = [];
   const factsOf: FactsRead[] = [];
-  const quietedOf: boolean[] = [];
   const tagsOf: TagsRead[] = [];
   // FAIL OPEN (2026-11-13): each entry is cleaned before any reader sees it
   // (`server-args.ts#normalizeMemoryFields`). An optional field that cannot be read is dropped
@@ -351,12 +350,9 @@ export async function depositEntries(
     const datedRead = readReminderLoose(rec, notes);
     const factsRead = readWriteFacts(rec, today);
     const doneAt = doneDateAsOccurred(rec, datedRead, factsRead, today);
-    // Who said it decides how it speaks (P8 lane W): plain beside saidBy self/inferred is stored quiet.
-    const spoken = quietUnlessOwner(doneAt.dated, doneAt.facts);
-    const dated = spoken.dated;
+    const dated = doneAt.dated;
     Object.assign(draft, dated.fields);
     datedOf.push(dated);
-    quietedOf.push(spoken.quieted);
     entries.push(draft);
     feelingsOf.push(readFeelingsLoose(rec["feelings"], notes));
     aboutOf.push(readAboutLoose(rec["about"], notes));
@@ -398,6 +394,8 @@ export async function depositEntries(
         // The day this server reads, for a done that closes one occurrence (2026-10-20).
         at: server["today"](),
         facts: reader.facts,
+        // Who said it decides how it speaks (P8 lane W): an unreadable saidBy is not the owner.
+        ...(saidByUnread(facts) ? { saidByUnread: true } : {}),
         ...(reader.readerMeta === undefined ? {} : { readerMeta: reader.readerMeta }),
         ...(tags.sent === undefined ? {} : { tags: tags.sent }),
         ...(reader.host === undefined ? {} : { host: reader.host }),
@@ -444,7 +442,7 @@ export async function depositEntries(
       ...(server["readerSelfAbout"](result) ?? server["recordAbout"](result, reader.about)),
       ...(traits.inputs.length > 0 && server["readerHost"]() ? server["readerKeeps"](result, "traits") : server["recordTraits"](result, traits.inputs, model)),
       ...reminderEcho(result, dated, server["today"]()),
-      ...quietedEcho(result, quietedOf[n] === true),
+      ...quietedEcho(result),
       ...noneEndedEcho(result, ended),
       ...titleEcho(result, TITLE_ASKED_NOTE),
       ...server["dateHintOf"](result, dated, draft["title"], draft["content"], facts.sent.status),

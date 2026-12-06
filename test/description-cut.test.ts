@@ -219,9 +219,7 @@ describe("tool descriptions, as a host that serves only the first 2,048 characte
       // before it follow, labelled, and that "as of" a date takes the day in.
       recall: { total: 4041, beforeList: 1200 },
       status: { total: 240, beforeList: -1 },
-      // +320 on 2026-12-06 (P8 lane W, `core/date-hint.ts#DATED_RULE`): a dated thing they
-      // must do is its own dated entry; who said it decides plain or quiet.
-      session_end: { total: 1158, beforeList: -1 },
+      session_end: { total: 838, beforeList: -1 },
       chapter: { total: 531, beforeList: -1 },
       scope: { total: 414, beforeList: -1 },
       self_page: { total: 720, beforeList: -1 },

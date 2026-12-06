@@ -89,18 +89,17 @@ export function noteDateHintShown(store: Store, entryId: string, days: readonly 
 // start. A single day, not a range: a range is listed in Coming up as due on
 // every day inside it (`briefing.ts#horizonFor`), a daily line for weeks; ranges
 // wait until the forward key shows lead time is wanted more than quiet. The
-// engine holds the speaker rule too: `remind: plain` beside an explicit
-// `saidBy` self or inferred is stored quiet (`server-args.ts#quietUnlessOwner`).
-// The owner's confirming is an `updates` with `remind: plain` and `saidBy:
-// owner`: the date carries over (`counterpart.ts#carryReminder`).
+// engine holds a narrower speaker rule (`counterpart-deposit.ts#speakerQuiets`):
+// a plain sent with `saidBy` inferred, or one it could not read, is stored
+// quiet; `self` stands as sent (the counterpart's own checks are plain on the
+// owner's standing rule), so "only you said it: quiet" stays an ask in words.
 
-/** The Stop ask's clause (and the other hosts' asks): whether, not how — no field names (`stop-ask-quiet.test.ts`). */
-export const DATED_ASK_CLAUSE =
-  "anything they must do by a date, or were told they must: its own dated entry if due after today and not done here (3 at most)";
+/** The Stop ask's clause (and the other hosts' asks): whether, not how — no field names (`stop-ask-quiet.test.ts`). Last in the ask's list, so it moves nothing above it. */
+export const DATED_ASK_CLAUSE = "a dated thing they must do: its own dated entry, if after today and not done (3 at most)";
 
-/** `session_end`'s admission: the whole rule, with its fields. */
+/** On `session_end`'s entry `eventDate` (not its admission, which stays as short as it was): the whole rule, with its fields. */
 export const DATED_RULE =
-  "Something they must do by a date, or were told they must: its own entry with eventDate, not a line inside another; only if due tomorrow or later and not done this session, 3 at most; if it needs preparing, date it the day the prep should start. saidBy owner: remind plain; said only by you: quiet until they confirm it.";
+  "Something they must do by a date, or were told they must, is its own entry with this: only if after today and not done this session, 3 at most; if it needs preparing, the day the prep should start. Something for them that only you said: remind quiet until they confirm.";
 
 /** The write-up's (next-session and night catch-up, `mcp/write-up.ts`): the same, read second-hand. */
 export const DATED_WRITE_UP_RULE =
@@ -109,7 +108,7 @@ export const DATED_WRITE_UP_RULE =
 /** Beside an entry `dateHints` found days in (`McpServer#dateHintOf`). */
 export function dateHintNote(id: string, days: readonly DayAheadNamed[]): string {
   const named = days.map((d) => (d.words === d.day ? d.day : `${d.day} ("${d.words}")`)).join(" and ");
-  return `This names ${named} but has no eventDate, so it will not come back then. If it is something to do or that happens then, revise it: updates: ${id} and eventDate (the day the prep should start, if it needs preparing), remind quiet unless they said it themselves. If not, leave it.`;
+  return `This names ${named} but has no eventDate, so it will not come back then. If it is something to do or that happens then, revise it: updates: ${id} and eventDate (the day the prep should start, if it needs preparing; remind quiet unless the owner said it). If not, leave it.`;
 }
 
 // ── one obligation, one dated memory (P8 lane W, 2026-12-06) ────────────────
@@ -117,18 +116,23 @@ export function dateHintNote(id: string, days: readonly DayAheadNamed[]): string
 // The Skeptic's second block: "3 at most" bounds one hand-back, not a day, and
 // one deadline in the step 0 key was restated in four sessions across three
 // folders. A write that carries a NEW `eventDate` (not a revision) is shown the
-// nearby memories that already hold a live date (`McpServer#sameDatedOf`, the
+// nearby memories whose date is not past and lies within a few days of its own (`McpServer#sameDatedOf`, the
 // write's own neighbours: words or meaning, any folder it may see), the way
 // `close-hint.ts` lists what a write looks like it settles. The writer folds a
 // copy in; nothing is merged here, since a nearby date can be another
 // obligation.
 
-/** At most this many already-dated neighbours listed beside one write. */
-export const SAME_DATED_SHOWN = 3;
-/** A dated neighbour whose date ended more than this many days ago is past, not a copy. */
-export const SAME_DATED_GRACE_DAYS = 7;
+/** Working defaults, held lightly (2026-12-06). Read at use. */
+export const SAME_DATED_TUNABLES = {
+  /** The switch. Off: no list, nothing counted. */
+  ON: true as boolean,
+  /** At most this many already-dated neighbours listed beside one write. */
+  SHOWN: 3 as number,
+  /** Listed only when the two dates lie within this many days of each other. */
+  NEAR_DAYS: 3 as number,
+};
 /** Each write that listed any (ref: the entry). */
 export const SAME_DATED_SHOWN_EVENT = "write.same-dated.shown";
 
 export const SAME_DATED_HINT =
-  "These nearby memories already hold a date. If one is the same obligation, keep one reminder: clear this one's date (updates: this id, eventDate: \"none\") and put anything new into that one with updates: its id. If it is something else, leave both.";
+  "These memories near this one already hold a date close to its date. If one is the same obligation, keep one reminder: put what is new into that one with updates: its id (with this eventDate if this date is the right one), then end this one's date (updates: this id, eventDate: \"none\"). If it is something else, leave both.";

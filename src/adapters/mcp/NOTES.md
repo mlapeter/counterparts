@@ -2629,17 +2629,29 @@ forwards through `Store#resolve`).
   window would be a daily line in every folder, so the words ask for a single day, the day the
   prep should start (Skeptic's review). Ranges can come back if the forward key shows lead time is
   wanted more than quiet.
-- The speaker rule is in code, not only words: plain beside `saidBy` self/inferred is stored quiet
-  (`quietUnlessOwner`). The model that restates a page fills both fields, so words alone would make
-  the guard depend on the thing it guards against.
+- The speaker rule in code is narrow (coordinator, 12-06, lightly held, Mike told). The first
+  version quieted `self` too, at the door and before the carry: a revision leaving `saidBy` out
+  slipped through, an owner's plain reminder revised by the assistant was demoted, and 33 of 84
+  plain dated rows in the owner's store were `self`/`inferred`, mostly the counterpart's own
+  checks that his standing rule wants plain. Now `speakerQuiets` runs at the core deposit after
+  the carry: only `inferred` or an unreadable `saidBy` quiets a sent plain, never a demotion.
+  "Only you said it: quiet until they confirm" for the owner's obligations stays an ask in words.
 - Duplicates: "3 at most" bounds one hand-back, not a day, and one deadline was restated in four
-  sessions. A new dated write lists its dated neighbours (`sameDated`); nothing merges on its own,
-  because a nearby date can be another obligation. Whether writers fold copies in is for the
-  forward key (`write.same-dated.shown` against later `eventDate: "none"` revisions).
+  sessions. A new dated write lists dated neighbours whose date is not past and within 3 days of
+  its own (`sameDated`); nothing merges on its own, since a nearby date can be another
+  obligation. It runs a second `writeNeighbours` per new dated write (about 18–31 ms on a 13k
+  store, lexical only); reusing the `neighbours` result is a possible saving. The same id may
+  also show in `neighbours`.
 - The hint reads calendar days only (a number beside a month, or ISO), not "Friday" or "tomorrow":
   those are common in memories about work already in hand. `reminderHint` still covers them when a
   reminder word is present.
 - A write-up entry's days are read against today, not `saidOn`. For calendar days that only
   matters for a yearless day said near a year's end; relative words are not read.
-- Lengths: the Stop ask grew 810 → 934 characters (pin 935), the chat tool list 30,727 → 31,179 B,
-  and `session_end`'s rendered description 838 → 1,158 (inside the 2,048 cut).
+- Lengths: the Stop ask 807 → 897 characters with a real id (pin 900), the clause last in its list;
+  `session_end`'s rendered description unchanged at 838 (the rule moved to the entry's `eventDate`,
+  schema 4,302 → 4,638 characters); the chat tool list 30,727 → 31,129 B. Lab's first fit check, on
+  the earlier version (ask 934, rule in the admission), saw `retireHandoff` in 0/6 new hand-backs
+  against 2/6 old and fewer entries in two cases, so the ask was cut back and the rule moved down.
+- Known, not fixed: the date hint misses tax-year wording ("File the 2026 taxes by April 15" on
+  12-20 names none, since the sentence states 2026 and the day reads 2027), and it hints an ISO
+  date inside a file path ("…/2026-12-08-handoff.md").
