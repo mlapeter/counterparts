@@ -35,7 +35,7 @@ import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 import { REMIND_QUIETED_META, unconfirmedOf } from "../src/core/prospective/index.js";
-import { addDays, localStamp } from "../src/core/time.js";
+import { addDays, localDate, localStamp } from "../src/core/time.js";
 
 const BUDGET = 9_000;
 const MIN = 60_000;
@@ -152,6 +152,8 @@ function section(wake: string, head: string): string {
 }
 
 const clock = (t: number): string => localStamp(t, ZONE).split(" ")[1] ?? "";
+/** The clause's clock: its date too when the last turn-end isn't on the handoff's day. */
+const clockFrom = (t: number, from: number): string => (localDate(t, ZONE) === localDate(from, ZONE) ? clock(t) : localStamp(t, ZONE));
 
 describe("H0: what a handoff's session did after it", () => {
   test("written in the session's last turn: nothing more is said", async () => {
@@ -165,8 +167,8 @@ describe("H0: what a handoff's session did after it", () => {
     settle(w);
     const stands = section(hook(), "Where this folder stands:");
     expect(stands).toContain("Handoff, session aaaa1111,");
-    const head = stands.split("\n").find((l) => l.startsWith("Handoff, ")) ?? "";
-    expect(head).toMatch(/\(\d+ hours old\)\. recall sch_/);
+    expect(stands).toMatch(/\(\d+ hours old\)\. recall sch_/);
+    expect(stands).not.toContain("more turn");
   });
 
   test("the session went on and ended: turns after and the last turn's time; no log words", async () => {
@@ -184,14 +186,10 @@ describe("H0: what a handoff's session did after it", () => {
     const stands = section(wake, "Where this folder stands:");
     // Three turns after the one that wrote it; the last turn-end's time, not the close's.
     const head = stands.split("\n").find((l) => l.startsWith("Handoff, ")) ?? "";
-    expect(head).toContain(`old; then 3 more turns, ended ${clock(t0 + 90 * MIN)}`);
+    expect(head).toContain(`old; then 3 more turns, ended ${clockFrom(t0 + 90 * MIN, t0 + MIN)}`);
     expect(wake).not.toContain("zqlogwords");
-    // "Last said" quotes the same session's first turn (each Stop above hands
-    // the hook a fresh two-entry transcript, so only the first was new to the
-    // cursor): the handoff's line above already says how it went on, so not twice.
-    const said = stands.split("\n").find((l) => l.startsWith("Last said ")) ?? "";
-    expect(said).toContain("Let's write the handoff before the next part.");
-    expect(said).toMatch(/\(recall "last exchange"\)$/);
+    // "Last said" carries no clause.
+    expect(stands.split("\n").find((l) => l.startsWith("Last said ")) ?? "").toMatch(/\(recall "last exchange"\)$/);
   });
 
   test("still open: said so, with the last turn's time", async () => {
@@ -206,17 +204,26 @@ describe("H0: what a handoff's session did after it", () => {
     expect(stands).toContain("old; then 1 more turn, still open");
   });
 
-  test("no handoff: \"Last said\" says how its session went on after the quote", () => {
+  test("stepped down (past 12 hours, a session here since): the pointer line says it too", async () => {
     const w = brain();
-    const t0 = NOW - 3 * HOUR;
-    turn(w, OWN, "Which bed should the beans go in this year?", t0);
-    // Turn-ends with nothing new to quote (the cursor already holds these two entries).
-    turn(w, OWN, "Which bed should the beans go in this year?", t0 + 10 * MIN);
-    turn(w, OWN, "Which bed should the beans go in this year?", t0 + 25 * MIN);
-    end(w, OWN, t0 + 30 * MIN);
+    const t0 = NOW - 30 * HOUR;
+    turn(w, OWN, "Write the handoff now please.", t0);
+    await handoff(w, OWN, "next: order the bean seeds\nThe beds are dug.", t0 + MIN);
+    turn(w, OWN, "Carry on with the hedge.", t0 + 2 * MIN);
+    turn(w, OWN, "And the shed.", t0 + 20 * MIN);
+    turn(w, OWN, "And the gate.", t0 + 40 * MIN);
+    end(w, OWN, t0 + HOUR);
+    // Another session worked here since, and left a memory.
+    const t1 = NOW - 3 * HOUR;
+    turn(w, OLDER, "The netting is up on the brassicas now.", t1);
+    w.at(t1 + MIN);
+    const out = (await new McpServer({ counterpart: w.c, session: OLDER, scope: HERE, now: () => w.now() }).call("remember", { title: "Netting up on the brassicas", text: "The netting went up on the brassica bed by the gate today." })).structuredContent;
+    expect(out["stored"]).toBe(true);
+    end(w, OLDER, t1 + 2 * MIN);
     settle(w);
-    const said = section(hook(), "Where this folder stands:").split("\n").find((l) => l.startsWith("Last said ")) ?? "";
-    expect(said).toContain(`(recall "last exchange"; then 2 more turns, ended ${clock(t0 + 25 * MIN)})`);
+    const stands = section(hook(), "Where this folder stands:");
+    const pointer = stands.split("\n").find((l) => l.startsWith("Last handoff, ")) ?? "";
+    expect(pointer).toContain(`old; then 2 more turns, ended ${clockFrom(t0 + 40 * MIN, t0 + MIN)}; 1 session here since): recall sch_`);
   });
 
   test("an older handoff's line says it too", async () => {
@@ -279,6 +286,22 @@ describe("unconfirmed: a quiet dated item not in the owner's words", () => {
     expect(row?.said_by).toBe("owner");
     expect(JSON.parse(row?.meta ?? "{}")[REMIND_QUIETED_META]).toBeUndefined();
     expect(unconfirmedOf(row as NonNullable<typeof row>)).toBe(false);
+  });
+
+  test("the hand-back path marks it too: session_end's memories", async () => {
+    const w = brain();
+    const s = new McpServer({ counterpart: w.c, session: OWN, scope: HERE, now: () => w.now() });
+    // Inside Coming up's horizon (a later date past it is "Since" news, not a dated line).
+    const soon = addDays(w.c.store.today(), 2);
+    const out = (await s.call("session_end", { session: OWN, memories: [{ title: "Book the rotavator hire", content: "The rotavator hire probably needs booking before the dig.", kind: "fact", eventDate: soon, remind: "plain", saidBy: "inferred" }] })).structuredContent;
+    const id = /mem_[0-9a-f]{12}/.exec(JSON.stringify(out))?.[0] ?? "";
+    expect(id).not.toBe("");
+    const row = w.c.store.row(id);
+    expect(JSON.parse(row?.meta ?? "{}")[REMIND_QUIETED_META]).toBe(true);
+    expect(unconfirmedOf(row as NonNullable<typeof row>)).toBe(true);
+    settle(w);
+    const line = section(hook(), "Coming up:").split("\n").find((l) => l.includes(id)) ?? "";
+    expect(line).toContain("Book the rotavator hire · unconfirmed");
   });
 
   test("a dated open item past the horizon says it in Still open", async () => {

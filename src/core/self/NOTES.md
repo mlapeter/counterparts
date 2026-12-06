@@ -3588,7 +3588,8 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
 - **Handoff freshness, metadata only (H0).** A handoff line now says what its session did after
   it was written: `Handoff, GARDEN, 12-06 19:17 (4 hours old; then 39 more turns, ended 22:00)`.
   The stepped-down pointer says the same; an older line says the count alone (`(12-05; then 3
-  more turns; sch_…)`); "Last said" says it when the handoff line doesn't already. From
+  more turns; sch_…)`). "Last said" doesn't: the write-up ritual's turn after its quote would read
+  as the session going on (tried, dropped). From
   `boundaries.jsonl` and the registry (`handoff/after.ts`, handoff CONTRACT §5 G15); no log words.
   The step-0 review's case: a handoff written 19 minutes before the launch it calls pending.
 - **"Unconfirmed".** A quiet dated item whose speaker is `inferred`, or that a write sent plain and

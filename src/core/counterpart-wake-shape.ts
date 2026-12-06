@@ -434,7 +434,7 @@ function clockWords(at: number, today: string, zone: string): string {
 }
 
 /**
- * WHAT A SESSION DID AFTER A HANDOFF OR A QUOTE (P8 lane H0), in a few words:
+ * WHAT A SESSION DID AFTER A HANDOFF (P8 lane H0), in a few words:
  * "then 39 more turns, ended 21:58", "then 2 more turns, still open", or
  * "then 2 more turns, last 21:58" when neither is recorded. The clock is the
  * last turn-end's, with its date when it isn't `fromDay`'s.
@@ -630,7 +630,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const summary = cp.self.tunables.YESTERDAY_FROM_SUMMARY ? safe(() => cp["daySummaryShown"](yest, here), null) : null;
   const yestHere = scope.length === 0 ? [] : safe(() => chaptersOn(store, yest, { fromDay: Math.max(0, day - LAST_HERE_LIFE_DAYS) }).filter((c) => norm(c.scope ?? "") === scope), []);
   const elsewhere = safe(() => elsewhereFacts(cp, gate, sessions, sinceY, now, reader, factAt), { list: [] as ElsewhereRow[], quiet: [] as string[] });
-  const said = scope.length === 0 ? null : safe(() => saidHere(cp, scope, here, sessions, headless, chaptersHere, newest ?? null, reader, zone, now, newest !== undefined && afters.has(newest.id)), null);
+  const said = scope.length === 0 ? null : safe(() => saidHere(cp, scope, here, sessions, headless, chaptersHere, newest ?? null, reader, zone, now), null);
   const liveHere = sessions.filter((s) => s.live && s.session !== reader && hereFolders.includes(norm(s.scope)));
   // THE HANDOFF STEPS DOWN (WF1): past `HANDOFF_STEP_DOWN_MS` with a session
   // here since, it is one line with its age after what came since, not whole
@@ -1759,8 +1759,6 @@ function saidHere(
   reader: string | null,
   zone: string,
   now: number,
-  /** The newest handoff's line already says what its session did after (P8 lane H0). */
-  handoffSaysAfter = false,
 ): { line: string; bytes: number } | null {
   if (cp.observer) return null;
   const ex = lastExchange({
@@ -1777,12 +1775,7 @@ function saidHere(
   const openNow = others.some((s) => s.session === ex.session && s.live);
   if (lastSession !== null && ex.session !== lastSession && !openNow) return null;
   const when = localStamp(ex.said.at, zone);
-  // The session went on after the quote (P8 lane H0): said, from its turn-ends
-  // only. The quote is captured at its own turn's end, so every later one counts.
-  // Said once: not again when the handoff above is that session's and says it.
-  const a = handoffSaysAfter && ex.session === newest?.session ? undefined : afterHandoffs(cp.spans, [{ id: "said", scope: ex.scope, session: ex.session, at: ex.said.at, inTurn: false }]).get("said");
-  const went = a === undefined ? "" : `; ${afterClause(a, localDate(ex.said.at, zone), sessions.find((s) => s.session === ex.session), zone)}`;
-  const line = `Last said ${when}: "${quoteOf(ex.said.text)}" (recall "${LAST_EXCHANGE_HANDLE}"${went})`;
+  const line = `Last said ${when}: "${quoteOf(ex.said.text)}" (recall "${LAST_EXCHANGE_HANDLE}")`;
   return { line, bytes: byteLength(line) };
 }
 

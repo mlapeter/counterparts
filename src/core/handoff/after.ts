@@ -23,12 +23,6 @@ export interface HandoffWritten {
   readonly scope: string;
   readonly session: string | null;
   readonly at: number | null;
-  /**
-   * The first turn-end after `at` closes the turn it was written in, so it is
-   * not counted (a handoff, written inside a turn). False for a moment that IS
-   * a turn-end's (a quote, captured at its turn's Stop): every later one counts.
-   */
-  readonly inTurn?: boolean;
 }
 
 /** What its session did after it: turns, the last turn-end, and whether it ended. */
@@ -71,7 +65,7 @@ export function afterHandoffs(buffer: SpanBuffer, written: readonly HandoffWritt
     for (const w of asked) {
       const after = (stops.get(w.session) ?? []).filter((t) => t > w.at).sort((a, b) => a - b);
       // The first closes the handoff's own turn.
-      const turns = after.length - (w.inTurn === false ? 0 : 1);
+      const turns = after.length - 1;
       if (turns < 1) continue;
       out.set(w.id, { turns, lastAt: after[after.length - 1] as number, ended: (ends.get(w.session) ?? []).some((t) => t > w.at) });
     }
