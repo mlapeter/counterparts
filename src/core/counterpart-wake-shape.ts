@@ -74,6 +74,7 @@ import type { NewsItem } from "./counterpart-wake-news.js";
 import { NO_TERMS, laneHeld, noteRaised, ownerParked, raiseRecord, raisesAt, sharedWeight, termsOf, touches, waitState, weighMany } from "./owner-waits.js";
 import type { TermWeights } from "./owner-waits.js";
 import { hashText } from "./store/prose.js";
+import { updatedDay } from "./updated.js";
 
 /** The meta key that sets the shape for one store (`self/tunables.ts#WAKE_SHAPE_KEY`, where a new install's state can read it too). */
 export { WAKE_SHAPE_KEY } from "./self/tunables.js";
@@ -436,6 +437,17 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const sinceY = startOfLocalDay(yest, zone);
   const factAt = factClock(cp, zone);
   const ageOf = (ms: number): string => ageWords(ms, now);
+  // "UPDATED", NOT "CONFIRMED" (P8 §4, 2026-12-06; `updated.ts`): an open or
+  // state item's last authored write, beside it in Still open and Coming up.
+  const updatedMemo = new Map<string, string>();
+  const updatedWords = (id: string): string => {
+    const had = updatedMemo.get(id);
+    if (had !== undefined) return had;
+    const d = updatedDay(store, id);
+    const words = d === null ? "" : ` · updated ${monthDay(d)}`;
+    updatedMemo.set(id, words);
+    return words;
+  };
   const gate = cp["elsewhereGate"](here);
   const safe = <T>(read: () => T, fallback: T): T => {
     try {
@@ -803,20 +815,20 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       const s = spanOf(c);
       return s === null || s.first === s.last ? "" : ` (${spanWords(s)})`;
     };
-    const dueLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.plain ? c.body : c.title}${settlesWords(c)} [${c.id}]`;
+    const dueLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.plain ? c.body : c.title}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
     // Told in another session today: its title, not its whole body again (WK3).
-    const againLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.title}${settlesWords(c)} [${c.id}]`;
-    const overdueLine = (c: Cue): string => `- ${c.due === null ? "Overdue" : `${plural(Math.max(1, daysBetween(spanOf(c)?.last ?? c.due, at)), "day")} overdue`} · ${c.title} [${c.id}]`;
+    const againLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.title}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
+    const overdueLine = (c: Cue): string => `- ${c.due === null ? "Overdue" : `${plural(Math.max(1, daysBetween(spanOf(c)?.last ?? c.due, at)), "day")} overdue`} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
     const laterWhen = (c: Cue): string => {
       const s = spanOf(c);
       return c.due === null ? "Soon" : s === null ? monthDay(c.due) : spanWords(s);
     };
-    const laterLine = (c: Cue): string => `- ${laterWhen(c)}${c.every === null ? "" : ` (${c.every})`} · ${c.title} [${c.id}]`;
-    const passedLine = (c: Cue): string => `- ${c.due === null ? "Passed" : `Was ${laterWhen(c)}`} · ${c.title} [${c.id}]`;
+    const laterLine = (c: Cue): string => `- ${laterWhen(c)}${c.every === null ? "" : ` (${c.every})`} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
+    const passedLine = (c: Cue): string => `- ${c.due === null ? "Passed" : `Was ${laterWhen(c)}`} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
     // Owed: due by its last day. Nobody owes it (a trip, an event): it runs through it.
     const windowLine = (c: Cue): string => {
       const last = monthDay(spanOf(c)?.last ?? String(c.due));
-      return c.owed ? `- Due by ${last} (window open) · ${c.title}${settlesWords(c)} [${c.id}]` : `- Through ${last} · ${c.title} [${c.id}]`;
+      return c.owed ? `- Due by ${last} (window open) · ${c.title}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]` : `- Through ${last} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
     };
     const overdueShown = overdue.slice(0, SHAPE.OVERDUE_SHOWN);
     const order: { c: Cue; line: string }[] = [
@@ -921,7 +933,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     const lineOf = (x: (typeof carried)[number]): { text: string; age: string; tail: string } => ({
       text: `- ${x.r === undefined ? x.i.title : titleOfRow(x.r)}`,
       age: ageOf(x.at),
-      tail: `${x.i.reconsidering === true ? " · a core memory being reconsidered" : ""}${x.i.settlesWhen === undefined ? "" : ` · settles when ${flatten(x.i.settlesWhen)}`} [${x.i.id}]`,
+      tail: `${updatedWords(x.i.id)}${x.i.reconsidering === true ? " · a core memory being reconsidered" : ""}${x.i.settlesWhen === undefined ? "" : ` · settles when ${flatten(x.i.settlesWhen)}`} [${x.i.id}]`,
     });
     const render = (k: number): string[] => {
       // THE DOOR IS ONE COUNT (B1, 2026-11-26): what else is open, and no parked

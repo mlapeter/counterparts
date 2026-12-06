@@ -60,6 +60,7 @@ import type { OpenItemHead } from "../../core/close-hint.js";
 import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, contentWords } from "../../core/reconsolidation.js";
 import type { Neighbour } from "../../core/reconsolidation.js";
 import { localDate, todayIn } from "../../core/time.js";
+import { updatedDay } from "../../core/updated.js";
 import type { Recurrence } from "../../core/time.js";
 import type { Counterpart, DepositResult, SentFacts } from "../../core/counterpart.js";
 import { LAST_EXCHANGE_HANDLE, lastExchangeAnswer } from "../../core/handoff/last-exchange.js";
@@ -223,6 +224,9 @@ const RECALL_ID_KEYS: ReadonlySet<string> = new Set(["ids", "handle"]);
 
 /** How many items the `still open` handle gives a page (2026-10-25). CAL. */
 export const STILL_OPEN_PAGE = 20;
+
+/** What `updated` on an open or state item means, said once in a handle's note (P8 §4). */
+const UPDATED_NOTE = "updated: the day it was last written, not a check that it still holds.";
 
 /**
  * The facts questions that ask for the list itself (2026-10-25, the O1
@@ -3203,6 +3207,7 @@ export class McpServer {
           ...(c.every === null ? {} : { every: c.every }),
           ...(c.settles === null ? {} : { settlesWhen: c.settles }),
           ...(c.folder === null ? {} : { folder: placeWords(c.folder, among) }),
+          ...this.updatedField(c.id),
         }));
     const today = shown(list.today);
     const overdue = shown(list.overdue);
@@ -3225,7 +3230,7 @@ export class McpServer {
         note:
           total === 0
             ? "Nothing dated is coming up here."
-            : "What's due: today, then overdue (what's owed, newest first), then passed (dated facts whose day went by, nobody owing them; newest first), then later (soonest first), this folder's and what's about you or the owner; then other folders'. Recall an id to read it whole.",
+            : `What's due: today, then overdue (what's owed, newest first), then passed (dated facts whose day went by, nobody owing them; newest first), then later (soonest first), this folder's and what's about you or the owner; then other folders'. Recall an id to read it whole. ${UPDATED_NOTE}`,
       },
       false,
     );
@@ -3304,6 +3309,15 @@ export class McpServer {
     );
   }
 
+  /**
+   * `updated: "YYYY-MM-DD"` for an open or state memory (P8 §4, `core/updated.ts`):
+   * the day of its last authored write, not a confirmation. {} for anything else.
+   */
+  private updatedField(id: string): { updated?: string } {
+    const d = updatedDay(this.counterpart.store, id);
+    return d === null ? {} : { updated: d };
+  }
+
   private stillOpenTool(page: number, routed: boolean, closed: ReadonlySet<string> = NOTHING_CLOSED): ToolResult {
     // For this folder, as its wake reads it (O2, 2026-10-26): its own first,
     // the personal ones after, another folder's work not listed or counted;
@@ -3345,6 +3359,7 @@ export class McpServer {
           id: i.id,
           title: i.title,
           touched: touched(i.livedDaysSinceTouched),
+          ...this.updatedField(i.id),
           ...(i.reconsidering === true ? { reconsidering: "a core memory being reconsidered: keep or retire it" } : {}),
           ...(i.date === undefined ? {} : { date: i.date }),
           ...(i.settlesWhen === undefined ? {} : { settlesWhen: i.settlesWhen }),
@@ -3367,12 +3382,13 @@ export class McpServer {
                 ...(c.every === undefined ? {} : { every: c.every }),
                 ...(c.overdue === true ? { overdue: true } : {}),
                 ...(c.passed === true ? { passed: true } : {}),
+                ...this.updatedField(c.id),
               })),
             }),
         note:
           (items.length === 0
             ? "Nothing is still open."
-            : `${carried === 0 ? `Nothing open is carried in the wake's "Still open" now.` : `What "Still open" carries, in the wake's order: what is live first, newest touched first.`}${at < pages ? ` More on page ${String(at + 1)} (page: ${String(at + 1)}).` : ""} Recall an id to read it whole. A lived day is a day the memory was in use.`) +
+            : `${carried === 0 ? `Nothing open is carried in the wake's "Still open" now.` : `What "Still open" carries, in the wake's order: what is live first, newest touched first.`}${at < pages ? ` More on page ${String(at + 1)} (page: ${String(at + 1)}).` : ""} Recall an id to read it whole. A lived day is a day the memory was in use. ${UPDATED_NOTE}`) +
           parkedNote +
           (maybeShown === 0
             ? ""

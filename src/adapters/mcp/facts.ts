@@ -174,6 +174,7 @@ import { statusOf, stemTerm, tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow } from "../../core/store/index.js";
 import { addDays, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
+import { updatedDay } from "../../core/updated.js";
 import { UNBOUND_SESSION } from "../../core/types.js";
 import {
   RECALL_EXCERPT_CHARS,
@@ -419,6 +420,12 @@ export interface FactItem {
   readonly learned: string | null;
   /** A chapter's latest write, when later than `learned`. */
   readonly lastWritten?: string | null;
+  /**
+   * For a current open or state memory (P8 §4, `core/updated.ts`): the day of
+   * its last authored write, `YYYY-MM-DD`, said `updated <date>`. Not a
+   * confirmation. Absent on anything else.
+   */
+  readonly updated?: string;
   /**
    * The time of day it was learned, `HH:MM` in the store's zone (its
    * `created_at`). Absent for a journal entry and for an old row with no
@@ -1625,6 +1632,10 @@ function factItem(
     ...(due === null || journal ? {} : { due: due.date, ...(due.every === undefined ? {} : { every: due.every }) }),
     learned,
     ...(lastWritten !== null && lastWritten !== learned ? { lastWritten } : {}),
+    ...((): { updated?: string } => {
+      const d = journal || now !== undefined ? null : safe(() => updatedDay(store, row.id), null);
+      return d === null ? {} : { updated: d };
+    })(),
     ...(learnedAt.length === 5 ? { learnedAt } : {}),
     where: parts?.where ?? null,
     who: parts?.who ?? null,
@@ -1813,11 +1824,12 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     if (m.reader !== undefined) out.push(`   ${m.reader}`);
     const where = m.where === null ? "" : ` in ${m.where}`;
     const who = m.who === null ? "" : ` · ${m.who}`;
+    const updated = m.updated === undefined ? "" : ` · updated ${shortDate(m.updated, today)}`;
     const standing = m.current ? "CURRENT" : m.folded === true ? `folded into ${m.now ?? "?"}` : `earlier — now ${m.now ?? "?"}`;
     const extra = m.standing.length === 0 ? "" : ` · ${m.standing.join(" · ")}`;
     const by = m.timeBy === "learned" && m.occurredOn === null ? " (in the window by this date)" : "";
     const at = time === undefined ? "" : ` ${time}`;
-    out.push(`   learned ${m.learned === null ? "date unknown" : `${shortDate(m.learned, today)}${at}`}${by}${where}${who} · ${standing}${extra}`);
+    out.push(`   learned ${m.learned === null ? "date unknown" : `${shortDate(m.learned, today)}${at}`}${by}${where}${who}${updated} · ${standing}${extra}`);
   }
   for (const e of m.earlier) {
     const learned = e.learned === null ? "" : ` (learned ${shortDate(e.learned, today)})`;
