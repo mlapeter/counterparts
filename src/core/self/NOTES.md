@@ -3558,3 +3558,18 @@ Test: `test/look-back.test.ts`.
   settled one); day's end keeps the rest of the day.
 
 Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionStart hook.
+
+## 2026-12-06 — "updated" on Still open and Coming up (P8 §4, `core/updated.ts`)
+
+- An open item, or a current state, now says `· updated MM-DD` in the shaped wake's Still open and
+  Coming up lines: the day of its head row's last authored write. A night-written head (a dream fold,
+  a reflection) is not an authored write; the label says the newest authored row under it.
+- Why: in P8's month replay a model kept a stale open-items list because each line looked complete.
+  The age `(5 days)` read as how long the item had been open, not how long since anyone wrote it.
+- Not "last confirmed": nothing records a check yet. Every listed open line carries it (about 16
+  bytes a line); the fit loops measure it like the rest of the line.
+- The shaped wake only. The old road (shape off) is unchanged: its date prefix is already the
+  head's learned date.
+- Human-memory check: a diary entry carries its date, and a person rereading a to-do list asks when
+  they last looked at it before trusting it.
+- Tests: `test/p8-updated.test.ts`, through MCP `remember` and the SessionStart hook.

@@ -2613,3 +2613,12 @@ forwards through `Store#resolve`).
   `ids` and as `handle`; a `corrected` settle made through MCP `remember`; the old refusal without a
   recorded resolution; a title in `ids` records nothing; a live id records nothing and is credited
   once).
+
+## 2026-12-06 — `updated` in the still open and coming up handles, and in facts (P8 §4)
+
+- Each item of `still open` (and its `comingUp`) and of `coming up` carries `updated: "YYYY-MM-DD"`
+  when it is an open or state memory (`core/updated.ts`); each note says once what it means: the
+  day it was last written, not a check that it still holds.
+- A facts answer's learned line says `· updated MM-DD` on a current open or state memory, before
+  CURRENT; an earlier version shown on its own and a journal say nothing.
+- Tests: `test/p8-updated.test.ts`.
