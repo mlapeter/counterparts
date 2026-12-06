@@ -29,6 +29,7 @@
  * needs the sweep to run.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { DATED_WRITE_UP_RULE } from "../src/core/date-hint.js";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -688,6 +689,10 @@ describe("the door: `session_end` with `writeUp`", () => {
     expect(next).toContain("YYYY-MM-DD");
     expect(fetched["saidBy"]).toBeUndefined();
     expect(next).toContain("not from today");
+    // P8 lane W (2026-12-06): a dated obligation is its own entry, after the day it was said,
+    // and second-hand speaker labels lean quiet.
+    expect(next).toContain(DATED_WRITE_UP_RULE);
+    expect(next).toContain("in doubt, quiet");
   });
 
   test("an empty or null `writeUp` is no write-up: the ordinary answer lands (m1)", async () => {

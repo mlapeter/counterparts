@@ -580,6 +580,23 @@ closed here: the writing model decides. Counted: `open.close-hint.shown` (ref th
 ids, ms) and, for a close of a listed id through `updates` within seven lived days,
 `open.close-hint.closed` (ref the item).
 
+**[M] A day ahead an undated write names is said** (P8 lane P0, 2026-12-06, lightly held;
+`core/date-hint.ts`, `McpServer#dateHintOf`). A stored `remember` or `session_end` entry that
+sent no `eventDate` (nor cleared one), carried none over by revision, and is not `done`, whose
+title or text names a calendar day still ahead (`time.ts#daysAheadNamed`: a day's number beside
+a month, or an ISO date; a yearless one within 120 days), comes back with `dateHint` (the day,
+the words that named it, the `updates` to send) and `dateHintDays`, at most two. It stands in for
+`reminderHint` when both would be said; that one still answers for weekday words. Nothing is
+dated here: the date stays a field the writer fills. Counted: `write.date-hint.shown` (ref the
+entry, the days).
+
+**[M] The asks say a dated obligation is its own memory** (P8 lane W, 2026-12-06, words only;
+`core/date-hint.ts`). `session_end`'s admission (Code and the chat surface) carries `DATED_RULE`;
+the Stop ask, the chat write-up ask and Codex's carry the shorter `DATED_ASK_CLAUSE` (no field
+names); the write-up door's `next` carries `DATED_WRITE_UP_RULE`, which treats who said it as
+uncertain. `remind`'s field text says plain is for what they said, quiet for what only the
+assistant said. Nothing in the engine ties `remind` to `saidBy`.
+
 ## 6c. Re-feeling while awake (2026-10-02, lane B)
 
 **[M]** `note` takes `feelingsNow`: how memories this session was shown feel now, recorded

@@ -582,8 +582,9 @@ describe("the person reads one line, the model reads two (decision 1)", () => {
     // The settlesWhen invitation since 2026-10-27 (F1, after S1).
     // The handoff/retire clause reworded 2026-12-01: a new `handoff` replaces
     // your own, so `retireHandoff` is for others' (or yours with no `handoff`).
+    // The dated-obligation clause since 2026-12-06 (P8 lane W, `core/date-hint.ts#DATED_ASK_CLAUSE`).
     expect(stopAsk("SID", 3)).toBe(
-      "Counterparts, before this session closes: 1) hand back what caught your attention since you last wrote, one idea each — what you read, what they said, what happened — with the counterparts session_end tool, session: SID. `handoff` only if work here is unfinished (replaces yours); `retireHandoff` others now done, or yours if no `handoff`; `updates` anything dated or open now done; `unresolved` only when something is blocked (a decision you need from them, a promise, a dated check), plus `settlesWhen` if you can name what closes it; `rated` 0–3 each footnote shown since you last wrote, and each `drewOn` id. Until they say their pronouns, use their name or \"they\".\n" +
+      "Counterparts, before this session closes: 1) hand back what caught your attention since you last wrote, one idea each — what you read, what they said, what happened — with the counterparts session_end tool, session: SID. `handoff` only if work here is unfinished (replaces yours); `retireHandoff` others now done, or yours if no `handoff`; `updates` anything dated or open now done; anything they must do by a date, or were told they must: its own dated entry if due after today and not done here (3 at most); `unresolved` only when something is blocked (a decision you need from them, a promise, a dated check), plus `settlesWhen` if you can name what closes it; `rated` 0–3 each footnote shown since you last wrote, and each `drewOn` id. Until they say their pronouns, use their name or \"they\".\n" +
         "2) Write chapter 3 with the counterparts chapter tool, session: SID.",
     );
   });
@@ -628,8 +629,9 @@ describe("the person reads one line, the model reads two (decision 1)", () => {
     // 720 since 2026-10-22: what open means (`OPEN_MEANS`, the open-threads brief).
     // 770 since 2026-10-27: the settlesWhen invitation (51 characters, F1).
     // 810 since 2026-12-01: a new handoff replaces your own; retire is for others'.
-    expect(text.length).toBeLessThanOrEqual(810);
-    expect(stopAsk(UUID, 1234).length).toBeLessThanOrEqual(810);
+    // 935 since 2026-12-06: the dated-obligation clause (P8 lane W, ~120 characters).
+    expect(text.length).toBeLessThanOrEqual(935);
+    expect(stopAsk(UUID, 1234).length).toBeLessThanOrEqual(935);
   });
 
   test("the chapter number is the store's, on every chapter including the first", () => {

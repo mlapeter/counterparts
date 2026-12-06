@@ -2613,3 +2613,23 @@ forwards through `Store#resolve`).
   `ids` and as `handle`; a `corrected` settle made through MCP `remember`; the old refusal without a
   recorded resolution; a title in `ids` records nothing; a live id records nothing and is credited
   once).
+
+## P8 lanes W and P0: dated obligations at the source (2026-12-06)
+
+- Step 0 found the miss was mostly at write time. About 10 real deadlines were held only as a
+  sentence inside another memory, and 5 were never saved, 4 of them by sessions that wrote
+  themselves up afterwards. So the asks now say it, and a write that names a day ahead without
+  `eventDate` is told so.
+- Precision over recall, as the Skeptic asked: due after today, not done here, at most 3. Who
+  makes it speak is decided by `saidBy`/`remind` as they exist. These are words only; whether
+  models follow them is the forward key's to measure.
+- Lead time (Lab's judging): a plain range is said on its first and last day, and Coming up lists
+  it as due on every day inside it (`test/dated-at-source.test.ts`, "lead time"). A long prep
+  window is a daily line, so the words say "opening when the prep should start", not weeks early.
+- The hint reads calendar days only (a number beside a month, or ISO), not "Friday" or "tomorrow":
+  those are common in memories about work already in hand. `reminderHint` still covers them when a
+  reminder word is present.
+- A write-up entry's days are read against today, not `saidOn`. For calendar days that only
+  matters for a yearless day said near a year's end; relative words are not read.
+- Lengths: the Stop ask grew 810 → 935, the chat tool list 30,727 → 31,184 B, and `session_end`'s
+  served description 838 → 1,163 (inside the 2,048 cut).

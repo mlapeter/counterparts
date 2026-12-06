@@ -92,7 +92,7 @@ export function noteDateHintShown(store: Store, entryId: string, days: readonly 
 
 /** The Stop ask's clause (and the other hosts' asks): whether, not how — no field names (`stop-ask-quiet.test.ts`). */
 export const DATED_ASK_CLAUSE =
-  "anything they must do by a date, or were told they must, as its own dated entry if due tomorrow or later and not done here (3 at most)";
+  "anything they must do by a date, or were told they must: its own dated entry if due after today and not done here (3 at most)";
 
 /** `session_end`'s admission: the whole rule, with its fields. */
 export const DATED_RULE =
