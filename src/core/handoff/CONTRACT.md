@@ -340,6 +340,20 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
     down with the rest of recall (review of #392). At delivery it sits at the foot of "Last
     here"'s blocks, each width tried with it first and then without; its room is
     reserved in "Work here"'s term (§6).
+15. **[M] A handoff line says what its session did after it, from metadata only** (P8
+    lane H0, 2026-12-06; `after.ts`). The shaped wake's handoff line, its stepped-down
+    pointer and each older line add one clause when the writing session went on: "then 39
+    more turns, ended 21:58" (or "still open", or "last 21:58" when neither is recorded);
+    an older line gives the count alone. Read from `boundaries.jsonl` (never struck): the
+    session's `stop` boundaries after the write, less the first, which closes the turn the
+    handoff was written in, and a `session-end` after it or the registry's `endedAt`; the
+    clock is the last turn-end's, not the close's. A handoff the session's last turn wrote
+    says nothing more, and neither does one with no session or no write time (an older
+    row). "Last said" says it too ("then 2 more turns, ended 21:58", every turn-end after
+    the quote counting), unless the handoff line above is the same session's and says it.
+    No log text, no search, no index. Bytes: the line counts it in the folder's own fit;
+    since the folder gives room last, a tight wake pays for it in Still open or Coming up
+    (`self/NOTES.md`, 2026-12-06 lane H).
 
 ## 6. Where it sits in the wake's order — who pays, when, and how much
 

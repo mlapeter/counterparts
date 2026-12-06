@@ -3582,3 +3582,33 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
 - Human-memory check: a diary entry carries its date, and a person rereading a to-do list asks when
   they last looked at it before trusting it.
 - Tests: `test/p8-updated.test.ts`, through MCP `remember` and the SessionStart hook.
+
+## 2026-12-06 — P8 lane H: handoff freshness, "unconfirmed", per-kind runs
+
+- **Handoff freshness, metadata only (H0).** A handoff line now says what its session did after
+  it was written: `Handoff, GARDEN, 12-06 19:17 (4 hours old; then 39 more turns, ended 22:00)`.
+  The stepped-down pointer says the same; an older line says the count alone (`(12-05; then 3
+  more turns; sch_…)`); "Last said" says it when the handoff line doesn't already. From
+  `boundaries.jsonl` and the registry (`handoff/after.ts`, handoff CONTRACT §5 G15); no log words.
+  The step-0 review's case: a handoff written 19 minutes before the launch it calls pending.
+- **"Unconfirmed".** A quiet dated item whose speaker is `inferred`, or that a write sent plain and
+  the core stored quiet by who said it (`meta.remindQuieted`, written at mint since this lane), says
+  ` · unconfirmed` after its title in Coming up and Still open (`prospective#unconfirmedOf`). A
+  label only. The owner's confirm writes a plain head without the mark. Rows quieted before this
+  lane show it only when their speaker is `inferred`: an unreadable speaker left no trace on them.
+- **Per-kind runs (review of #958, low).** Coming up's "updated" day, said once per run of equal
+  days, restarts at each kind of line (due today, overdue, later, passed), so an overdue line under
+  a due-today one keeps its label.
+- **Bytes.** Section line counts on one probe store (probe E's shape: 6 open, 3 overdue, 2 due
+  today, 3 later, 3 of the dated ones inferred; a newest handoff whose session ran 39 more turns
+  and an older one 3), the real SessionStart hook, base 9fa3b53f → this lane, as stands / Still
+  open / Coming up:
+  9,000: 7/6/6 → 7/6/6; 1,600: 7/3/6 → 7/2/6; 1,400: 7/1/6 → 7/1/5; 1,200: 7/0/4 → 7/0/4;
+  1,000: 7/0/2 → 7/0/1; 900: 7/0/1 → 6/1/1. One line fewer in total at 1,600, 1,400 and 1,000.
+  With handoffs the session ended right after (no clause), the labels and the per-kind restart
+  alone cost the line at 1,600 and 1,400. The folder gives room last, so its clause comes out of
+  Still open and Coming up when room binds; nothing goes silent (the doors count it).
+- Human-memory check: a person handed a note asks "was that before or after the rest of the
+  meeting?"; and a thing someone else said you must do is held as hearsay until you've checked it.
+- Tests: `test/p8-lane-h.test.ts`, through MCP `session_end`/`remember`, the real Stop and
+  SessionEnd hook methods, and the SessionStart hook.
