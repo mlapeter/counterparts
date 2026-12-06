@@ -340,19 +340,23 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
     down with the rest of recall (review of #392). At delivery it sits at the foot of "Last
     here"'s blocks, each width tried with it first and then without; its room is
     reserved in "Work here"'s term (§6).
-15. **[M] A handoff line says what its session did after it, from metadata only** (P8
-    lane H0, 2026-12-06; `after.ts`). The shaped wake's handoff line, its stepped-down
-    pointer and each older line add one clause when the writing session went on: "then 39
-    more turns, ended 21:58" (or "still open", or "last 21:58" when neither is recorded);
-    an older line gives the count alone. Read from `boundaries.jsonl` (never struck): the
-    session's `stop` boundaries after the write, less the first, which closes the turn the
-    handoff was written in, and a `session-end` after it or the registry's `endedAt`; the
-    clock is the last turn-end's, not the close's. A handoff the session's last turn wrote
-    says nothing more, and neither does one with no session or no write time (an older
-    row). "Last said" carries no clause: its quote is captured at a turn-end, and the
-    write-up ritual's own turn after it would read as the session going on.
-    No log text, no search, no index. Bytes: the line counts it in the folder's own fit;
-    since the folder gives room last, a tight wake pays for it in Still open or Coming up
+15. **[M] A handoff line says what came after it, from metadata only, and only with cause**
+    (P8 lane H0, 2026-12-06; `after.ts`). Cause: the writing session ran on well past it
+    (`AFTER_HANDOFF_MIN_TURNS` 5 turns after it, or `AFTER_HANDOFF_MIN_MS` 30 minutes from
+    the write to its last turn-end), or a later session captured in the same folder. A
+    handoff written at or near the session's last turn says nothing (no hedging). The
+    clause: "then 39 more turns, ended 21:58" (or "still open", or "last 21:58" when
+    neither is recorded) and/or "1 later session here". The stepped-down pointer leaves
+    the later-session part out (it already counts sessions since); an older line gives
+    its own turn count alone. Fields, all Counterparts' own: `boundaries.jsonl` in the
+    span buffer (never struck) — `stop` boundaries (`session`, `at`) after the handoff's
+    write, less the first (it closes the turn the handoff was written in), other
+    sessions' `stop` boundaries in the same folder (not the reader's, not unattended
+    ones), `session-end` boundaries; the handoff row's `writtenAt` / its `written` event;
+    the session registry's `endedAt` and `live`. Never Claude Code's transcripts, no log
+    text, no search, no index. No session or no write time (an older row): nothing.
+    "Last said" carries no clause. Bytes: counted in the folder's own fit; the folder
+    gives room last, so a tight wake pays in Still open or Coming up
     (`self/NOTES.md`, 2026-12-06 lane H).
 
 ## 6. Where it sits in the wake's order — who pays, when, and how much

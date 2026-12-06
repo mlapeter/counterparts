@@ -3585,13 +3585,15 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
 
 ## 2026-12-06 — P8 lane H: handoff freshness, "unconfirmed", per-kind runs
 
-- **Handoff freshness, metadata only (H0).** A handoff line now says what its session did after
-  it was written: `Handoff, GARDEN, 12-06 19:17 (4 hours old; then 39 more turns, ended 22:00)`.
-  The stepped-down pointer says the same; an older line says the count alone (`(12-05; then 3
-  more turns; sch_…)`). "Last said" doesn't: the write-up ritual's turn after its quote would read
-  as the session going on (tried, dropped). From
-  `boundaries.jsonl` and the registry (`handoff/after.ts`, handoff CONTRACT §5 G15); no log words.
-  The step-0 review's case: a handoff written 19 minutes before the launch it calls pending.
+- **Handoff freshness, metadata only (H0), only with cause.** A handoff line says what came after it
+  when there is cause: its session ran on 5+ turns or 30+ minutes past it, or a later session captured
+  here. `Handoff, GARDEN, 12-06 19:17 (4 hours old; then 39 more turns, ended 22:00)`, or `(5 hours
+  old; 1 later session here)`. A handoff written at or near the session's last turn says nothing (the
+  Skeptic: hedging is what Mike corrects most). The stepped-down pointer says its own run-on; an older
+  line the turn count alone. "Last said" says nothing (tried: the write-up ritual's turn after a quote
+  read as the session going on). From `boundaries.jsonl` and the registry (`handoff/after.ts`, handoff
+  CONTRACT §5 G15); no log words, nothing from Claude Code's transcripts. The step-0 review's case: a
+  handoff written 19 minutes before the launch it calls pending.
 - **"Unconfirmed".** A quiet dated item whose speaker is `inferred`, or that a write sent plain and
   the core stored quiet by who said it (`meta.remindQuieted`, written at mint since this lane), says
   ` · unconfirmed` after its title in Coming up and Still open (`prospective#unconfirmedOf`). A

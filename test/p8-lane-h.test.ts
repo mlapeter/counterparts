@@ -290,8 +290,8 @@ describe("H0: what a handoff's session did after it", () => {
     expect(stands).toContain("Older handoffs: 1");
     const older = stands.split("\n").find((l) => l.startsWith("- BENCH:")) ?? "";
     // The count alone on an older line; the lead's line carries the clock.
-    // GARDEN's session captured here after BENCH's handoff: a later session, said too.
-    expect(older).toMatch(/\(\d\d-\d\d; then 2 more turns; 1 later session here; sch_[0-9a-f]+\)$/);
+    // Its own run-on only: GARDEN's later session goes without saying under GARDEN's newer handoff.
+    expect(older).toMatch(/\(\d\d-\d\d; then 2 more turns; sch_[0-9a-f]+\)$/);
   });
 });
 

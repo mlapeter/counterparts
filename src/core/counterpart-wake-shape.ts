@@ -772,8 +772,9 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
         for (const o of olderPick.slice(0, n.older)) {
           const first = firstRealSentence(o.h.body);
           // An older line says the count alone (its date is beside it): the lead's clock is the one that matters.
+          // Its own run-on only: a later session here goes without saying under a newer handoff.
           const ao = afters.get(o.h.id);
-          const went = ao === undefined ? "" : [...(ao.turns > 0 ? [`then ${plural(ao.turns, "more turn")}`] : []), ...(ao.later > 0 ? [`${plural(ao.later, "later session")} here`] : [])].join("; ");
+          const went = ao === undefined || ao.turns === 0 ? "" : `then ${plural(ao.turns, "more turn")}`;
           out.push(`- ${o.seat}: ${first} (${monthDay(o.h.writtenOn)}; ${went === "" ? "" : `${went}; `}${o.h.id})`);
           named.push(...(first.match(MEMORY_ID) ?? []));
         }
