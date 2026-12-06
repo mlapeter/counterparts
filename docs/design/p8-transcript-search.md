@@ -9,10 +9,11 @@ We ran a month of our own work through three setups. Raw transcript search score
 Memory plus raw search ("hybrid") scored **10.5**, at about 60% of raw's cost. Memory alone scored
 **9**. Each result is one run, so treat it as direction, not proof.
 
-The failure we can fix showed up in this run and again in a second, personal test: **memory goes
+The failure we can fix showed up in this run and again in a real-days replay: **memory goes
 stale, and a model holding memory trusts it when it looks complete.** Hybrid searched the logs only
-when memory felt thin. So it kept a stale open-items list, and it missed a dated deadline that raw
-search found three times.
+when memory felt thin, so it kept a stale open-items list and stale plans. (A dated deadline that raw
+search found and memory missed came from a folder in observer mode, which P8 must not read; it is
+not a miss.)
 
 In a copy of the store, the stale items fell into two groups:
 
@@ -137,7 +138,7 @@ real door (MCP `recall` or the night run's entry) on a temp store.
 | Lane | Builds | Lab target |
 |---|---|---|
 | 1 | Step 0 measurement; then the sweep, "updated", and the close-hint keys | A night-by-night replay of 12-01..12-05 against Lab's hand key: **zero false closes**, dated-obligation recall **≥ 0.8** (list-only counts as found), with fixtures cut like spans |
-| 2 | The index over (a), the recall mode, the automatic second line, and a flag pointing the mode at any raw-verbatim corpus | Lab's workday w6/w8, and the fresh set. No score target over (a): there is no evidence for one yet |
+| 2 | The index over (a), the recall mode, the automatic second line, and a flag pointing the mode at any raw-verbatim corpus | The fresh set, with the raw side filtered to folders where Counterparts is on. No score target over (a): there is no evidence for one yet |
 | 3 | The Claude Code source, opt-in (waits on question 1) | The fresh set: hybrid at or above raw, at less than raw's cost |
 | 4 | The check line, and the weekly outside trace (only with (b): page claims against the log, flag only) | One known positive (a page claim the hand key marks as ahead of the record) and one known negative (no dated fact flagged) |
 
