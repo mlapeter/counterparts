@@ -932,7 +932,8 @@ describe("Coming up", () => {
     expect(lines[1]).toContain("Call the glazier about the kiln door");
     expect(lines[1]).toContain("Ask about the hinge.");
     expect(wake).toContain(made.plain.replace(/\s+/g, " ").trim());
-    expect(lines[2]).toContain("Cut the release · settles when the release is cut");
+    // Open, so it says when it was last written (P8 §4).
+    expect(lines[2]).toMatch(/Cut the release · updated \d\d-\d\d · settles when the release is cut/);
     expect(lines.filter((l) => l.startsWith("- Due today"))).toHaveLength(1 + SHAPE.DUE_TODAY_SHOWN);
     // The bakery's due thing is its folder's work (FS1): counted in other folders, not due here.
     expect(block).toContain(`(4 more due today, 1 in other folders; recall "coming up")`);
@@ -1071,7 +1072,8 @@ describe("Coming up", () => {
     const block = section(wake, "Coming up:");
     const lines = block.split("\n");
     expect(lines[1]).toBe(`- 3 days overdue · Ring the glazier [${plain}]`);
-    expect(lines[2]).toBe(`- 4 days overdue · Hear back about the kiln part [${loose}]`);
+    // Open, so it says when it was last written (P8 §4).
+    expect(lines[2]).toMatch(new RegExp(`^- 4 days overdue · Hear back about the kiln part · updated \\d\\d-\\d\\d \\[${loose}\\]$`));
     // WK1 (2026-12-03): what passed has its own slot after the later dates, so it is listed, last.
     expect(lines[3]).toBe(`- Was ${addDays(today, -1).slice(5)} · The ferry timetable changed [${fact}]`);
     expect(block).not.toContain(planned);
@@ -1099,8 +1101,8 @@ describe("Still open", () => {
     holds(wake);
     const block = section(wake, "Still open:");
     const lines = block.split("\n");
-    expect(lines[1]).toStartWith("- Newer open here (2 hours) · settles when the supplier answers [mem_");
-    expect(lines[2]).toStartWith("- Older open here (30 hours) [mem_");
+    expect(lines[1]).toMatch(/^- Newer open here \(2 hours\) · updated \d\d-\d\d · settles when the supplier answers \[mem_/);
+    expect(lines[2]).toMatch(/^- Older open here \(30 hours\) · updated \d\d-\d\d \[mem_/);
     expect(lines[3]).toContain("Personal thread");
     expect(block).not.toContain("Due and open");
     expect(section(wake, "Coming up:")).toContain("Due and open");
