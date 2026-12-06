@@ -693,6 +693,8 @@ describe("the door: `session_end` with `writeUp`", () => {
     // and second-hand speaker labels lean quiet.
     expect(next).toContain(DATED_WRITE_UP_RULE);
     expect(next).toContain("or in doubt, quiet");
+    expect(next).toContain("the real due day kept in the words");
+    expect(next).toContain('a bare "ok" or "yes"');
   });
 
   test("P8 lane W through the write-up door: an inferred plain date is stored quiet; an undated day ahead is hinted", async () => {

@@ -103,7 +103,7 @@ export const DATED_RULE =
 
 /** The write-up's (next-session and night catch-up, `mcp/write-up.ts`): the same, read second-hand. */
 export const DATED_WRITE_UP_RULE =
-  "Something they must do by a date, or were told they must, due after the day it was said and not done in it: its own entry with eventDate, not a line inside another, 3 at most per part; if it needs preparing, date it the day the prep should start. Who said it is less sure second-hand: remind plain when the owner's own words say it (saidBy owner) or for a check that session set itself; an obligation of theirs that only the assistant or someone else stated, or in doubt, quiet.";
+  "Something they must do by a date, or were told they must, due after the day it was said and not done in it: its own entry with eventDate, not a line inside another, 3 at most per part; if it needs preparing, date it the day the prep should start, the real due day kept in the words. Who said it is less sure second-hand: remind plain when the owner's own words say it (saidBy owner) or for a check that session set itself; an obligation of theirs that only the assistant or someone else stated, or in doubt, quiet; a bare \"ok\" or \"yes\" to what was read out or asked by someone else is not their words.";
 
 /** Beside an entry `dateHints` found days in (`McpServer#dateHintOf`). */
 export function dateHintNote(id: string, days: readonly DayAheadNamed[]): string {
