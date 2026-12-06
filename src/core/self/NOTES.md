@@ -3606,9 +3606,10 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   open / Coming up:
   9,000: 7/6/6 → 7/6/6; 1,600: 7/3/6 → 7/2/6; 1,400: 7/1/6 → 7/1/5; 1,200: 7/0/4 → 7/0/4;
   1,000: 7/0/2 → 7/0/1; 900: 7/0/1 → 6/1/1. One line fewer in total at 1,600, 1,400 and 1,000.
-  With handoffs the session ended right after (no clause), the labels and the per-kind restart
-  alone cost the line at 1,600 and 1,400. The folder gives room last, so its clause comes out of
-  Still open and Coming up when room binds; nothing goes silent (the doors count it).
+  The same store with each handoff written in its session's last turn (no clause), so only the
+  labels and the per-kind restart: equal to base at every budget but 1,400 (Still open 1 → 0).
+  The folder gives room last, so its clause comes out of Still open and Coming up when room
+  binds; nothing goes silent (the doors count it).
 - Human-memory check: a person handed a note asks "was that before or after the rest of the
   meeting?"; and a thing someone else said you must do is held as hearsay until you've checked it.
 - Tests: `test/p8-lane-h.test.ts`, through MCP `session_end`/`remember`, the real Stop and
