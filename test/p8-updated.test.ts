@@ -29,6 +29,11 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 import { startOfLocalDay } from "../src/core/time.js";
 import { carriesUpdated, updatedAt, updatedDay } from "../src/core/updated.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import { recordCoverage } from "../src/core/coverage/index.js";
+import { openServer } from "../src/adapters/mcp/index.js";
+import { recordSession } from "../src/adapters/sessions.js";
+import { localDate } from "../src/core/time.js";
 import { FOLD_SOURCE, supersede as settleThroughDoor } from "../src/core/reconsolidation.js";
 
 const ZONE = "UTC";
@@ -117,8 +122,9 @@ describe("updated, through the doors", () => {
     const open = section(await wake(a, "s-reader"), "Still open:");
     const kiln = open.find((l) => l.includes(head));
     const glaze = open.find((l) => l.includes(quiet));
-    expect(kiln).toContain("· updated 11-04");
-    expect(glaze).toContain("· updated 11-02");
+    // Never rewritten since it was written: the age is said as the date (review of #958).
+    expect(kiln).toMatch(/\(updated 11-04\) \[/);
+    expect(glaze).toMatch(/\(updated 11-02\) \[/);
 
     const items = ((await door(s, "still open"))["items"] ?? []) as Listed[];
     expect(items.find((i) => i.id === head)?.updated).toBe("2026-11-04");
@@ -216,6 +222,55 @@ describe("updated, through the doors", () => {
     const text = await wake(a, "s-reader");
     expect(text).toContain("Ship the kiln report");
     expect(text).not.toContain("updated 11-");
+  });
+});
+
+describe("a write-up written days after its words (review of #958)", () => {
+  test("session_end's writeUp: the item says the day its stretch was lived, not the day it was written", async () => {
+    const MIN = 60_000;
+    const DAY = 86_400_000;
+    const lived = Date.now() - 2 * DAY;
+    let at = lived;
+    const c = Counterpart.open({ dir, now: () => at, timeZone: ZONE });
+    closers.push(c);
+    recordSession(dir, { sessionId: "old-p8", scope: SCOPE, phase: "start", at: lived });
+    const turns: { role: "user" | "assistant"; text: string }[] = [];
+    for (let i = 0; i < 4; i++) {
+      at = lived + i * 10 * MIN;
+      turns.push({ role: "user", text: `Piece ${String(i)}: the kiln door seal needs replacing before the next firing. `.repeat(8) });
+      turns.push({ role: "assistant", text: `(piece ${String(i)}) understood.` });
+      c.captureSpans({ session: "old-p8", scope: SCOPE, turns: [...turns] });
+      c.boundary({ session: "old-p8", scope: SCOPE, kind: "stop" });
+    }
+    at = lived + 31 * MIN;
+    c.boundary({ session: "old-p8", scope: SCOPE, kind: "session-end" });
+    recordSession(dir, { sessionId: "old-p8", scope: SCOPE, phase: "end", at: lived + 31 * MIN });
+    at = lived + 32 * MIN;
+    recordCoverage(c.spans, c.store, { now: at, zone: ZONE, host: () => ({ endedAt: lived + 31 * MIN }) });
+    c.close();
+    closers.splice(closers.indexOf(c), 1);
+
+    // Two days later, a new session writes it up.
+    const starter = openAdapter({ dataDir: dir }, { command: "/bin/true", args: ["runner"], spawner: () => ({ pid: 4242 }), scope: { mode: "on", matched: SCOPE, entry: null } });
+    const started = starter.sessionStart({ sessionId: "new-p8", scope: SCOPE, at: new Date().toISOString().slice(0, 10) });
+    starter.counterpart.close();
+    expect(started.ask ?? "").toContain("writeUp: old-p8");
+    const s = openServer({ dir, scope: SCOPE });
+    closers.push(s.counterpart);
+    const fetched = (await s.call("session_end", { session: "new-p8", writeUp: "old-p8" })).structuredContent;
+    expect(fetched["reason"]).toBe("part");
+    const answered = (await s.call("session_end", { session: "new-p8", writeUp: "old-p8", part: 1, memories: [{ content: "Replace the kiln door seal before the next firing.", title: "Replace the kiln door seal", kind: "fact", unresolved: true }] })).structuredContent;
+    expect(answered).toMatchObject({ reason: "written-up" });
+    const items = ((await s.call("recall", { handle: "still open" })).structuredContent["items"] ?? []) as (Listed & { title: string })[];
+    const item = items.find((i) => i.title === "Replace the kiln door seal");
+    expect(item).toBeDefined();
+    const row = s.counterpart.store.row(item?.id ?? "");
+    // Written today, lived two days ago: the label says the lived day.
+    expect(localDate(row?.created_at ?? 0, ZONE)).toBe(localDate(Date.now(), ZONE));
+    // Not vacuous: the row's own dates are today's but for the day it was lived.
+    expect(row?.learned_on).toBe(localDate(Date.now(), ZONE));
+    expect(row?.happened_on).toBe(localDate(lived, ZONE));
+    expect(item?.updated).toBe(localDate(lived, ZONE));
   });
 });
 

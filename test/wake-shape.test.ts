@@ -1101,8 +1101,10 @@ describe("Still open", () => {
     holds(wake);
     const block = section(wake, "Still open:");
     const lines = block.split("\n");
-    expect(lines[1]).toMatch(/^- Newer open here \(2 hours\) · updated \d\d-\d\d · settles when the supplier answers \[mem_/);
-    expect(lines[2]).toMatch(/^- Older open here \(30 hours\) · updated \d\d-\d\d \[mem_/);
+    // Written today and never since: its age in hours says it (P8 §4, review of #958).
+    expect(lines[1]).toStartWith("- Newer open here (2 hours) · settles when the supplier answers [mem_");
+    // Written on an earlier day and never since: its age is said as that day.
+    expect(lines[2]).toMatch(/^- Older open here \(updated \d\d-\d\d\) \[mem_/);
     expect(lines[3]).toContain("Personal thread");
     expect(block).not.toContain("Due and open");
     expect(section(wake, "Coming up:")).toContain("Due and open");
