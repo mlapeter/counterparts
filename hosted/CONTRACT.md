@@ -855,6 +855,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     the text tested 12-05: a new chat called wake unprompted), pasted into ChatGPT's Settings > Personalization >
     Custom instructions, in a scrolling Copy box like claude.ai's; naming it with @Counterparts is only the fold's
     fallback now. Gemini's steps carry no block yet (untested there).
+    **EXP1 (12-06, Mike / ROADMAP 12-05):** the claude.ai block is the site's v2 block word for word
+    (`content.ts#INSTRUCTIONS` at site 101968c): point 5 checks Counterparts (recall) as well as the built-in
+    memory and says which one answered, and no line asks to keep tool notices back (it could swallow the night's
+    question). Gemini gets a permissions step before "Say hi": on gemini.google.com/customize/connectors, under
+    App actions, every tool on Always allow except Delete a memory; "Say hi" names @Counterparts. Still no Gemini
+    block (one tried 12-05 brought no wake).
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
     as" with Sign out beside it; the dashboard as a primary button-styled link (`a.cp-button`); the steps or the
     connected AIs; the time zone; download; delete; and last, under its own heading "What we keep, and your

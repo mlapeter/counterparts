@@ -74,9 +74,23 @@ describe("SU2: the account page with nothing connected", () => {
     // Signed in mid-connect in another browser (?from=elsewhere): the reason, then the same steps.
     const elsewhere = await (await browser.go("/account?from=elsewhere")).text();
     assert.ok(elsewhere.includes("go back to the browser where you started"));
-    // The paste-in block is the current one, unchanged.
-    assert.ok(html.includes(`id="cp-instructions" tabindex="0" aria-label="instructions for Claude">${SETUP_INSTRUCTIONS.replace(/'/g, "&#39;")}</pre>`));
-    assert.match(SETUP_INSTRUCTIONS, /^Always, in every conversation: I use Counterparts/);
+    // The paste-in block is the site's v2 claude.ai block, word for word (EXP1; counterparts-site
+    // features/claude-ai/content.ts INSTRUCTIONS at 101968c), escaped, in its scrolling box.
+    assert.equal(
+      SETUP_INSTRUCTIONS,
+      [
+      "I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.",
+      "1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.",
+      "2. If wake brings something for me (something due today, something left open between us, a question about last night), tell me briefly early on.",
+      "3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember. You don't need to ask me each time.",
+      "4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.",
+      "5. Use your built-in memory too. When I say \"my memory\" or ask what you remember, check Counterparts (recall) as well, and say which one an answer came from.",
+    ].join("\n"),
+    );
+    assert.ok(SETUP_INSTRUCTIONS.endsWith('\n5. Use your built-in memory too. When I say "my memory" or ask what you remember, check Counterparts (recall) as well, and say which one an answer came from.'));
+    assert.doesNotMatch(SETUP_INSTRUCTIONS, /tool notices/, "no line keeps tool notices back: it could swallow the night's question");
+    const escClaude = SETUP_INSTRUCTIONS.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    assert.ok(html.includes(`id="cp-instructions" tabindex="0" aria-label="instructions for Claude">${escClaude}</pre>`));
     // ChatGPT: the same address, Add custom MCP server, its instructions block (CG3), and @Counterparts as the fallback.
     const gpt = html.slice(at(html, '<section class="cp-wiz" id="chatgpt">'), at(html, '<details id="your-account">'));
     assert.ok(gpt.includes(`<pre class="cp-paste cp-addr" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));

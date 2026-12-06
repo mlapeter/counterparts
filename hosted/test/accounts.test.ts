@@ -357,7 +357,7 @@ describe("signing up and signing in", () => {
     assert.doesNotMatch(html, /About five minutes|One thing left|Make your account: done|<h2>Connected AIs<\/h2>/);
     // The address with its Copy button on it; the instructions in a short scroll box, the site's words exactly (escaped once).
     assert.ok(html.includes('<div class="cp-box cp-box-addr"><pre class="cp-paste cp-addr" id="cp-mcp">http://127.0.0.1/mcp</pre>'));
-    assert.ok(html.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions" tabindex="0" aria-label="instructions for Claude">${SETUP_INSTRUCTIONS.replace(/'/g, "&#39;")}</pre>`));
+    assert.ok(html.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions" tabindex="0" aria-label="instructions for Claude">${SETUP_INSTRUCTIONS.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")}</pre>`));
     assert.equal(html.match(/<button type="button" class="cp-copy" data-copy="cp-(mcp|instructions|mcp-chatgpt|mcp-gemini)">/g)?.length, 4);
     // The facts, each step's one or two lines; the reasons and edge cases in a fold beside it.
     assert.ok(html.includes('Open <a href="https://claude.ai/plugins">claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>.'));
@@ -367,7 +367,7 @@ describe("signing up and signing in", () => {
     assert.ok(at('<details class="cp-why"><summary>Why?</summary><p class="muted">It&rsquo;s written in your voice on purpose') > at("cp-instructions"));
     assert.ok(html.includes("<strong>Customize &gt; Connectors</strong>"), "the older menu, in Details");
     // "Done, next" between steps; the last step's button instead.
-    assert.equal(html.match(/<button type="button" class="cp-next">Done, next<\/button>/g)?.length, 9, "claude.ai 3, ChatGPT 2, Gemini 4");
+    assert.equal(html.match(/<button type="button" class="cp-next">Done, next<\/button>/g)?.length, 10, "claude.ai 3, ChatGPT 2, Gemini 5");
     // The scripts run under the page's nonce; the CSP is unchanged otherwise.
     const nonce = /script-src 'nonce-([^']+)'/.exec(res.headers.get("content-security-policy") ?? "")![1]!;
     assert.ok(html.includes(`<script nonce="${nonce}">`));
