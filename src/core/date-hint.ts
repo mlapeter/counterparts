@@ -99,16 +99,16 @@ export const DATED_ASK_CLAUSE = "a dated thing they must do: its own dated entry
 
 /** On `session_end`'s entry `eventDate` (not its admission, which stays as short as it was): the whole rule, with its fields. */
 export const DATED_RULE =
-  "Something they must do by a date, or were told they must, is its own entry with this: only if after today and not done this session, 3 at most; if it needs preparing, the day the prep should start. An obligation of theirs that only you stated, or their bare \"ok\" to what someone else asked: remind quiet until they confirm (your own follow-up checks stay as you set them).";
+  "Something they must do by a date, or were told they must, is its own entry with this: only if after today and not done this session, 3 at most; if it needs preparing, the day the prep should start, the real due day kept in the words (\"due 03-08; prep from 02-22\"). Remind plain for a check or follow-up you set yourself, and for what they asked; quiet for an obligation of theirs that only you stated, until they confirm. A bare \"ok\" or \"yes\" to something read out, or to someone else's ask, is not their words.";
 
 /** The write-up's (next-session and night catch-up, `mcp/write-up.ts`): the same, read second-hand. */
 export const DATED_WRITE_UP_RULE =
-  "Something they must do by a date, or were told they must, due after the day it was said and not done in it: its own entry with eventDate, not a line inside another, 3 at most per part; if it needs preparing, date it the day the prep should start. Who said it is less sure second-hand: remind plain only when the owner's own words say it (saidBy owner); otherwise, or in doubt, quiet.";
+  "Something they must do by a date, or were told they must, due after the day it was said and not done in it: its own entry with eventDate, not a line inside another, 3 at most per part; if it needs preparing, date it the day the prep should start. Who said it is less sure second-hand: remind plain when the owner's own words say it (saidBy owner) or for a check that session set itself; an obligation of theirs that only the assistant or someone else stated, or in doubt, quiet.";
 
 /** Beside an entry `dateHints` found days in (`McpServer#dateHintOf`). */
 export function dateHintNote(id: string, days: readonly DayAheadNamed[]): string {
   const named = days.map((d) => (d.words === d.day ? d.day : `${d.day} ("${d.words}")`)).join(" and ");
-  return `This names ${named} but has no eventDate, so it will not come back then. If it is something to do or that happens then, revise it: updates: ${id} and eventDate (the day the prep should start, if it needs preparing; remind quiet unless the owner said it). If not, leave it.`;
+  return `This names ${named} but has no eventDate, so it will not come back then. If it is something to do or that happens then, revise it: updates: ${id} and eventDate (the day the prep should start, if it needs preparing; remind quiet if it is theirs and they did not say it). If not, leave it.`;
 }
 
 // ── one obligation, one dated memory (P8 lane W, 2026-12-06) ────────────────

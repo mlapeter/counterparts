@@ -481,7 +481,7 @@ const WRITE_FACTS_PRIVILEGE: Privilege = {
 const REMIND_PROPERTY = {
   type: "string",
   enum: ["plain", "quiet"],
-  description: "\"plain\": said on the day (something they said they must do, or they asked). Default quiet; quiet when only you said it, until they confirm.",
+  description: "\"plain\": said on the day (something they said they must do, they asked, or a check you set yourself). Default quiet; quiet for an obligation of theirs only you stated, until they confirm.",
 } as const;
 
 /**

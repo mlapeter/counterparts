@@ -55,10 +55,11 @@ describe("lane W: the asks say it once", () => {
     expect(entry["eventDate"]?.description).toContain(DATED_RULE);
     expect(renderDescription(spec)).not.toContain(DATED_RULE);
     expect(DATED_RULE).toContain("the day the prep should start");
-    expect(DATED_RULE).toContain("remind quiet until they confirm");
-    // An owner's bare "ok" to someone else's ask is not the owner's ask; the counterpart's own checks are not quieted by it.
-    expect(DATED_RULE).toContain('their bare "ok" to what someone else asked');
-    expect(DATED_RULE).toContain("your own follow-up checks stay as you set them");
+    // Two cases kept apart (Lab round 2): the counterpart's own checks plain; the owner's obligation it alone stated quiet.
+    expect(DATED_RULE).toContain("Remind plain for a check or follow-up you set yourself");
+    expect(DATED_RULE).toContain("quiet for an obligation of theirs that only you stated, until they confirm");
+    expect(DATED_RULE).toContain('A bare \"ok\" or \"yes\" to something read out');
+    expect(DATED_RULE).toContain("the real due day kept in the words");
     expect(DATED_RULE).not.toContain("range");
     // The clause sits last in the Stop ask's list: nothing that was there moved.
     const ask = stopAsk("SID", 2);
@@ -257,10 +258,10 @@ describe("who said it, in code (`speakerQuiets`): a plain sent with saidBy infer
     expect(remindOf(srv, outcomes[1]?.["id"])).toBe("plain");
     expect(outcomes[1]?.["remindQuieted"]).toBeUndefined();
   });
-  test("the date hint's own words say quiet unless the owner said it", async () => {
+  test("the date hint's own words say quiet for theirs they did not say", async () => {
     const srv = server();
     const out = await write(srv, { text: "A newsletter says the arts grant application closes Dec 20." });
-    expect(String(out["dateHint"])).toContain("remind quiet unless the owner said it");
+    expect(String(out["dateHint"])).toContain("remind quiet if it is theirs and they did not say it");
   });
 });
 

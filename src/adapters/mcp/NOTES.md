@@ -2649,7 +2649,7 @@ forwards through `Store#resolve`).
   matters for a yearless day said near a year's end; relative words are not read.
 - Lengths: the Stop ask 807 → 897 characters with a real id (pin 900), the clause last in its list;
   `session_end`'s rendered description unchanged at 838 (the rule moved to the entry's `eventDate`,
-  schema 4,302 → 4,743 characters); the chat tool list 30,727 → 31,234 B. Lab's first fit check, on
+  schema 4,302 → 4934 characters); the chat tool list 30,727 → 31,473 B. Lab's first fit check, on
   the earlier version (ask 934, rule in the admission), saw `retireHandoff` in 0/6 new hand-backs
   against 2/6 old and fewer entries in two cases, so the ask was cut back and the rule moved down.
 - Known, not fixed: the date hint misses tax-year wording ("File the 2026 taxes by April 15" on

@@ -692,7 +692,7 @@ describe("the door: `session_end` with `writeUp`", () => {
     // P8 lane W (2026-12-06): a dated obligation is its own entry, after the day it was said,
     // and second-hand speaker labels lean quiet.
     expect(next).toContain(DATED_WRITE_UP_RULE);
-    expect(next).toContain("in doubt, quiet");
+    expect(next).toContain("or in doubt, quiet");
   });
 
   test("P8 lane W through the write-up door: an inferred plain date is stored quiet; an undated day ahead is hinted", async () => {

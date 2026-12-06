@@ -596,7 +596,7 @@ entry, the days).
 (its admission is unchanged); the write-up door's `next` carries `DATED_WRITE_UP_RULE`, which
 treats who said it as uncertain. One that needs preparing is dated the day the prep should start
 (a single day: a range is listed as due on every day inside it). That an obligation for the owner
-which only the assistant stated goes in quiet until they confirm is said in words only.
+which only the assistant stated goes in quiet until they confirm, while a check or follow-up the assistant set itself stays plain, and a bare "ok" to something read out is not the owner's words: all said in words only. A date set ahead for preparation keeps the real due day in the entry's words.
 
 **[M] Who said it decides how it speaks, narrowly** (P8 lane W, 2026-12-06, lightly held;
 `counterpart-deposit.ts#speakerQuiets`, at the core deposit after the carry, so every door and an
