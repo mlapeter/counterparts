@@ -2613,3 +2613,45 @@ forwards through `Store#resolve`).
   `ids` and as `handle`; a `corrected` settle made through MCP `remember`; the old refusal without a
   recorded resolution; a title in `ids` records nothing; a live id records nothing and is credited
   once).
+
+## P8 lanes W and P0: dated obligations at the source (2026-12-06)
+
+- Step 0 found the miss was mostly at write time. About 10 real deadlines were held only as a
+  sentence inside another memory, and 5 were never saved, 4 of them by sessions that wrote
+  themselves up afterwards. So the asks now say it, and a write that names a day ahead without
+  `eventDate` is told so.
+- Precision over recall, as the Skeptic asked: due after today, not done here, at most 3. Who
+  makes it speak is decided by `saidBy`/`remind` as they exist. These are words only; whether
+  models follow them is the forward key's to measure.
+- Lead time (Lab's judging): a plain range is said on its first and last day, and Coming up lists
+  it as due on every day inside it; a quiet one is in the horizon from 3 lead days before and is
+  listed "past" for about a week after (`test/dated-at-source.test.ts`, "lead time"). A long prep
+  window would be a daily line in every folder, so the words ask for a single day, the day the
+  prep should start (Skeptic's review). Ranges can come back if the forward key shows lead time is
+  wanted more than quiet.
+- The speaker rule in code is narrow (coordinator, 12-06, lightly held, Mike told). The first
+  version quieted `self` too, at the door and before the carry: a revision leaving `saidBy` out
+  slipped through, an owner's plain reminder revised by the assistant was demoted, and 33 of 84
+  plain dated rows in the owner's store were `self`/`inferred`, mostly the counterpart's own
+  checks that his standing rule wants plain. Now `speakerQuiets` runs at the core deposit after
+  the carry: only `inferred` or an unreadable `saidBy` quiets a sent plain, never a demotion.
+  "Only you said it: quiet until they confirm" for the owner's obligations stays an ask in words.
+- Duplicates: "3 at most" bounds one hand-back, not a day, and one deadline was restated in four
+  sessions. A new dated write lists dated neighbours whose date is not past and within 3 days of
+  its own (`sameDated`); nothing merges on its own, since a nearby date can be another
+  obligation. It runs a second `writeNeighbours` per new dated write (about 18–31 ms on a 13k
+  store, lexical only); reusing the `neighbours` result is a possible saving. The same id may
+  also show in `neighbours`.
+- The hint reads calendar days only (a number beside a month, or ISO), not "Friday" or "tomorrow":
+  those are common in memories about work already in hand. `reminderHint` still covers them when a
+  reminder word is present.
+- A write-up entry's days are read against today, not `saidOn`. For calendar days that only
+  matters for a yearless day said near a year's end; relative words are not read.
+- Lengths: the Stop ask 807 → 897 characters with a real id (pin 900), the clause last in its list;
+  `session_end`'s rendered description unchanged at 838 (the rule moved to the entry's `eventDate`,
+  schema 4,302 → 4934 characters); the chat tool list 30,727 → 31,473 B. Lab's first fit check, on
+  the earlier version (ask 934, rule in the admission), saw `retireHandoff` in 0/6 new hand-backs
+  against 2/6 old and fewer entries in two cases, so the ask was cut back and the rule moved down.
+- Known, not fixed: the date hint misses tax-year wording ("File the 2026 taxes by April 15" on
+  12-20 names none, since the sentence states 2026 and the day reads 2027), and it hints an ISO
+  date inside a file path ("…/2026-12-08-handoff.md").

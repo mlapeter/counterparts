@@ -8,6 +8,7 @@ import type { NewerStoreInput } from "../update-words.js";
 import { RECALL_MAX_IDS } from "./deliberate.js";
 import type { DreamBundle } from "../../core/dream/index.js";
 import { PRONOUN_RULE } from "../../core/onboarding.js";
+import { DATED_ASK_CLAUSE } from "../../core/date-hint.js";
 import { NO_PAGE_VERSION, pageRoomNote } from "../../core/self/index.js";
 import type { PageRevision } from "../../core/self/index.js";
 
@@ -193,7 +194,7 @@ export const RATE_ASK_CLAUSE = "`rated` 0–3 each footnote shown since you last
 
 /** The write-up ask a Desktop tool result carries once the session is due one. */
 export function desktopWriteUpAsk(session: string): string {
-  return `Counterparts: this chat has gone on a while since it was last written up. At a natural pause, hand back what caught your attention, one idea each, with session_end (session: ${session}; memories: [] only if nothing held your attention; \`updates\` anything dated or open now done; ${RATE_ASK_CLAUSE}), and add a chapter with the chapter tool (session: ${session}) if the chat was about something. ${PRONOUN_RULE}`;
+  return `Counterparts: this chat has gone on a while since it was last written up. At a natural pause, hand back what caught your attention, one idea each, with session_end (session: ${session}; memories: [] only if nothing held your attention; \`updates\` anything dated or open now done; ${RATE_ASK_CLAUSE}; ${DATED_ASK_CLAUSE}), and add a chapter with the chapter tool (session: ${session}) if the chat was about something. ${PRONOUN_RULE}`;
 }
 
 /** The kind enum, for a refusal that names it (session_end). Derived from

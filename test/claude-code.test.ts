@@ -3140,8 +3140,9 @@ describe("the one ask names the session and BOTH tools that take it", () => {
     // 610 since 2026-10-14 (the ratings clause); 720 since 2026-10-22 (what
     // open means, `OPEN_MEANS`); 770 since 2026-10-27 (its settlesWhen invitation);
     // 810 since 2026-12-01 (a new handoff replaces your own; retire is for others').
+    // 900 since 2026-12-06 (the dated-obligation clause, last in the list, P8 lane W).
     expect(text.split("\n").length).toBe(2);
-    expect(text.length).toBeLessThanOrEqual(810);
+    expect(text.length).toBeLessThanOrEqual(900);
   });
 
   test("the handoff is a FIELD on the call item 1 already names — not a third tool", () => {

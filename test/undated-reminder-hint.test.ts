@@ -23,7 +23,9 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 function server(): McpServer {
-  const s = openServer({ dir, session: "sess_undated", scope: "/scope/one" });
+  // A fixed clock past Oct 14 (2026-12-06, P8 lane P0): "Oct 14" in these texts is a day gone by,
+  // so the newer date hint (`core/date-hint.ts`) never stands in for the reminderHint measured here.
+  const s = openServer({ dir, session: "sess_undated", scope: "/scope/one", now: () => Date.UTC(2026, 10, 1, 18), timeZone: "UTC" });
   open.push(s.counterpart);
   for (const d of ["2026-09-01", "2026-09-02", "2026-09-03"]) s.counterpart.store.advanceClock(d);
   return s;

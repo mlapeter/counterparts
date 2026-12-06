@@ -584,6 +584,8 @@ export interface DepositContext {
   at?: string;
   /** v12: the writer's three fields, as sent (`SentFacts`). Absent: none sent. */
   facts?: SentFacts;
+  /** A `saidBy` was sent and could not be read as owner, self or inferred (P8 lane W): not the owner. */
+  saidByUnread?: boolean;
   /**
    * v14, lane B (2026-10-21): the memory's tags as the door read them
    * (normalized, screened). Absent: none sent — a revision carries its
@@ -723,6 +725,8 @@ export interface DepositResult {
   readonly thread?: { readonly from: string; readonly closed: boolean; readonly refused?: ThreadRefusal };
   /** v12: the writer's three fields as recorded — after a revision's carry-over. */
   readonly facts?: DepositFacts;
+  /** A `remind: "plain"` sent and stored quiet, by who said it (P8 lane W, `counterpart-deposit.ts#speakerQuiets`). */
+  readonly remindQuieted?: true;
   /** v14, lane B: the tags recorded, and the memory they were carried from when the writer sent none. */
   readonly tags?: DepositTags;
   /**

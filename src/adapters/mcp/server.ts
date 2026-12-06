@@ -56,10 +56,11 @@
  */
 import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, boundedIds } from "../../core/counterpart.js";
 import { closeHints, mayCloseSubject, noteCloseHintsShown } from "../../core/close-hint.js";
+import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
 import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, contentWords } from "../../core/reconsolidation.js";
 import type { Neighbour } from "../../core/reconsolidation.js";
-import { localDate, todayIn } from "../../core/time.js";
+import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
 import type { Counterpart, DepositResult, SentFacts } from "../../core/counterpart.js";
 import { LAST_EXCHANGE_HANDLE, lastExchangeAnswer } from "../../core/handoff/last-exchange.js";
@@ -319,6 +320,8 @@ import {
   doneDateAsOccurred,
   readTags,
   reminderEcho,
+  quietedEcho,
+  saidByUnread,
   ownPlumbingEcho,
   titleEcho,
   undatedReminderWarning,
@@ -2071,8 +2074,8 @@ export class McpServer {
     // here, beside the date, since a done with a passed date keeps it as
     // occurredOn instead (SO1 step 2).
     const doneAt = doneDateAsOccurred(args, datedRead, readWriteFacts(args, this.today()), this.today());
-    const dated = doneAt.dated;
     const facts = doneAt.facts;
+    const dated = doneAt.dated;
     // Unbound, the note is filed under the session this server's host is
     // running here, found by its process (2026-10-01, `hostSession`), and
     // under nobody only when that is not exact.
@@ -2126,6 +2129,8 @@ export class McpServer {
         at: this.today(),
         ownSpanHash,
         facts: reader.facts,
+        // Who said it decides how it speaks (P8 lane W): an unreadable saidBy is not the owner.
+        ...(saidByUnread(facts) ? { saidByUnread: true } : {}),
         ...(reader.readerMeta === undefined ? {} : { readerMeta: reader.readerMeta }),
         ...(tags.sent === undefined ? {} : { tags: tags.sent }),
         // What it is about sets an unclaimed memory's default floor (2026-10-10).
@@ -2162,9 +2167,11 @@ export class McpServer {
       ...(traits.inputs.length > 0 && this.readerHost() ? this.readerKeeps(deposit, "traits") : this.recordTraits(deposit, traits.inputs, model)),
       ...(args["story"] === true && this.readerHost() ? this.readerKeeps(deposit, "story") : this.recordStory(deposit, args["story"])),
       ...reminderEcho(deposit, dated, this.today()),
+      ...quietedEcho(deposit),
       ...noneEndedEcho(deposit, ended),
       ...titleEcho(deposit, TITLE_ASKED_NOTE),
-      ...undatedReminderWarning(deposit, dated, args["title"], text),
+      ...this.dateHintOf(deposit, dated, args["title"], text, facts.sent.status),
+      ...this.sameDatedOf(deposit, dated, [], session),
       ...factsEcho(deposit, facts),
       ...tagsEcho(deposit, tags),
       ...this.settledOf(deposit, args["how"] !== undefined),
@@ -2750,6 +2757,69 @@ export class McpServer {
       ...(h.asked === true && asked !== null ? { note: asked } : {}),
     }));
     return { mayClose, mayCloseHint: MAY_CLOSE_HINT };
+  }
+
+  /**
+   * ONE OBLIGATION, ONE DATED MEMORY (P8 lane W, 2026-12-06,
+   * `core/date-hint.ts`): a write that sets a NEW `eventDate` (not a revision)
+   * lists its nearby memories whose date is not past and within
+   * `SAME_DATED_TUNABLES.NEAR_DAYS` of its own, at most `SHOWN`, with
+   * `SAME_DATED_HINT`. Nothing is merged here. Each
+   * write that listed any is counted. Empty when none.
+   */
+  private sameDatedOf(deposit: DepositResult, dated: ReminderRead, siblings: readonly string[], session: string | null): Record<string, unknown> {
+    try {
+      if (!SAME_DATED_TUNABLES.ON || !deposit.deposited || deposit.memoryId === null || "refused" in dated) return {};
+      if (typeof dated.fields.eventDate !== "string") return {};
+      if ((deposit.proposal?.updates?.declared ?? null) !== null || deposit.reminder?.from !== undefined) return {};
+      const mine = daySpan(dated.fields.eventDate);
+      if (mine === null) return {};
+      const store = this.counterpart.store;
+      const today = this.today();
+      const near = SAME_DATED_TUNABLES.NEAR_DAYS;
+      const exclude = [deposit.memoryId, ...siblings];
+      const out: { id: string; title: string | null; eventDate: string }[] = [];
+      for (const n of this.counterpart.writeNeighbours(deposit.memoryId, { exclude, session, limit: CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL })) {
+        if (out.length >= SAME_DATED_TUNABLES.SHOWN) break;
+        const row = store.row(n.id);
+        if (row === undefined || row.archived === 1 || row.event_date === null) continue;
+        const theirs = daySpan(row.event_date);
+        // Not past, and within NEAR_DAYS of this write's date: another day is another obligation.
+        if (theirs === null || theirs.last < today) continue;
+        if (mine.first > addDays(theirs.last, near) || theirs.first > addDays(mine.last, near)) continue;
+        out.push({ id: n.id, title: n.title ?? lineOf({ body: row.body }), eventDate: row.event_date });
+      }
+      if (out.length === 0) return {};
+      const id = deposit.memoryId;
+      if (!this.counterpart.observer) {
+        this.telemetry(() => void store.appendEvent({ name: SAME_DATED_SHOWN_EVENT, day: store.livedDay(), ref: id, payload: { ids: out.map((o) => o.id) } }));
+      }
+      this.markSeen(out.map((o) => o.id));
+      return { sameDated: out, sameDatedHint: SAME_DATED_HINT };
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * A DAY AHEAD THE WRITE NAMES BUT DOES NOT CARRY (2026-12-06, P8 lane P0,
+   * `core/date-hint.ts`): an entry stored with no `eventDate` whose title or
+   * text names a calendar day still ahead comes back with `dateHint` naming
+   * it, and the writer decides — nothing is dated here. Said in place of the
+   * older `reminderHint` when both would be (one hint, the more exact one);
+   * that one still answers for weekday words ("remind me Friday"). Each entry
+   * shown one is counted. Empty when none.
+   */
+  private dateHintOf(deposit: DepositResult, dated: ReminderRead, title: unknown, text: unknown, sentStatus: unknown): Record<string, unknown> {
+    const older = undatedReminderWarning(deposit, dated, title, text);
+    if ("refused" in dated || !deposit.deposited || deposit.memoryId === null) return older;
+    if ("eventDate" in dated.fields || deposit.reminder !== undefined) return older;
+    const status = typeof sentStatus === "string" ? sentStatus : (deposit.facts?.status ?? null);
+    const days = dateHints({ title, text, status }, this.today());
+    if (days.length === 0) return older;
+    const id = deposit.memoryId;
+    if (!this.counterpart.observer) this.telemetry(() => void noteDateHintShown(this.counterpart.store, id, days));
+    return { dateHint: dateHintNote(id, days), dateHintDays: days.map((d) => d.day) };
   }
 
   /**
