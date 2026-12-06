@@ -265,12 +265,14 @@ describe("a write-up written days after its words (review of #958)", () => {
     const item = items.find((i) => i.title === "Replace the kiln door seal");
     expect(item).toBeDefined();
     const row = s.counterpart.store.row(item?.id ?? "");
-    // Written today, lived two days ago: the label says the lived day.
-    expect(localDate(row?.created_at ?? 0, ZONE)).toBe(localDate(Date.now(), ZONE));
+    // Written today, lived two days ago: the label says the lived day. Days in
+    // the store's own zone (the server opens it in the machine's: CI runs UTC+14).
+    const zone = s.counterpart.store.zone();
+    expect(localDate(row?.created_at ?? 0, zone)).toBe(localDate(Date.now(), zone));
     // Not vacuous: the row's own dates are today's but for the day it was lived.
-    expect(row?.learned_on).toBe(localDate(Date.now(), ZONE));
-    expect(row?.happened_on).toBe(localDate(lived, ZONE));
-    expect(item?.updated).toBe(localDate(lived, ZONE));
+    expect(row?.learned_on).toBe(localDate(Date.now(), zone));
+    expect(row?.happened_on).toBe(localDate(lived, zone));
+    expect(item?.updated).toBe(localDate(lived, zone));
   });
 });
 
