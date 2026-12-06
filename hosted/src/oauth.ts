@@ -186,16 +186,20 @@ export const KNOWN_CLIENTS: Readonly<Record<string, string>> = {
 
 /**
  * Gemini's web app (WARM2, 2026-12-03): it registers by DCR, so there is no CIMD URL to key it on. It is Gemini when
- * every place it returns to is Google's OAuth relay (GM1): one of the three relay hosts exactly, over https on the
- * default port, with no user or password, under `/r/` or `/a/`. Not any *.googleusercontent.com: a Compute Engine
- * VM's address is `<ip>.bc.googleusercontent.com` (review of #916). The same rule as counterparts-phone's
- * `isGoogleRelayClient` (its `lib/oauth.ts`, `GOOGLE_RELAY_HOSTS` and `GOOGLE_RELAY_PATHS`), matched here, not imported.
- * EXP1 (2026-12-06, closing ACC2's low finding): by where it returns ONLY, never by the name it gave itself, which
- * anyone can type (until then it also had to call itself "Google"). What stays: any app that returns through
- * Google's relay reads as Gemini; codes for it only ever go to Google. Otherwise it reads as `clientLabel` does.
+ * EVERY place it returns to is Google's OAuth relay (GM1) at the one path a real Gemini client has been seen to use:
+ * one of the three relay hosts exactly, over https on the default port, with no user or password, under
+ * `/r/user_bound_custom-mcp-` (GM1's sign-in, Phone's HANDOFF). Not any *.googleusercontent.com: a Compute Engine VM's
+ * address is `<ip>.bc.googleusercontent.com` (review of #916). The hosts are counterparts-phone's `GOOGLE_RELAY_HOSTS`
+ * (its `lib/oauth.ts`), matched here, not imported; Phone's rule also takes any `/r/` or `/a/` path, for refreshes.
+ * EXP1 (2026-12-06, closing ACC2's low finding, then narrowed in its review): by where it returns ONLY, never by the
+ * name it gave itself, which anyone can type (until then it also had to call itself "Google"); and only at the
+ * observed path, so another app on Google's relay (`/r/someone-elses-project`) reads as `clientLabel` does. OPEN: the
+ * coordinator's 12-02 notes and Phone's review say real Gemini clients also register `/a/` URIs on the three hosts
+ * (Phone's prod check: 60 relay URIs, all `/r/` or `/a/`); such a client does not match this rule until an observed
+ * `/a/` path is added to `GEMINI_RELAY_PATHS`.
  */
 export const GEMINI_RELAY_HOSTS: readonly string[] = ["oauth-redirect.googleusercontent.com", "oauth-redirect-sandbox.googleusercontent.com", "oauth-redirect-test.googleusercontent.com"];
-export const GEMINI_RELAY_PATHS: readonly string[] = ["/r/", "/a/"];
+export const GEMINI_RELAY_PATHS: readonly string[] = ["/r/user_bound_custom-mcp-"];
 export function isGeminiRelay(clientId: string, redirectUris: readonly string[]): boolean {
   if (/^https:\/\//i.test(clientId) || redirectUris.length === 0) return false;
   return redirectUris.every((u) => {
@@ -226,60 +230,16 @@ export function connectionName(clientId: string, redirectUris: readonly string[]
 /** The Allow page's name for Gemini, by Google's relay (EXP1). */
 export const GEMINI_ALLOW_NAME = "Gemini (Google)";
 
-/*
- * Hosts whose last two labels name a platform anyone can put an app on, not the app: such a host is shown whole
- * (EXP1). A short list, not the Public Suffix List (no dependency here): a host it misses shows its last two labels,
- * and the Allow page's muted line still shows the whole send-back host.
- */
-const SHARED_SUFFIXES: readonly string[] = [
-  "googleusercontent.com", "appspot.com", "web.app", "firebaseapp.com", "cloudfunctions.net", "run.app",
-  "vercel.app", "netlify.app", "github.io", "githubusercontent.com", "gitlab.io", "pages.dev", "workers.dev",
-  "herokuapp.com", "onrender.com", "fly.dev", "railway.app", "up.railway.app", "glitch.me", "replit.app", "repl.co",
-  "amazonaws.com", "cloudfront.net", "azurewebsites.net", "azurestaticapps.net", "blob.core.windows.net",
-  "ngrok.io", "ngrok-free.app", "ngrok.app", "trycloudflare.com", "loca.lt", "deno.dev", "surge.sh", "now.sh",
-  // Whole parents, where a platform hands out names under many sub-suffixes: listing too much only shows a whole host.
-  "azure.com", "windows.net", "cloudapp.net", "azureedge.net", "googleapis.com", "firebaseio.com", "r2.dev",
-  "ondigitalocean.app", "digitaloceanspaces.com", "supabase.co", "blogspot.com", "wordpress.com", "fastly.net",
-  "akamaized.net", "lovable.app", "bolt.new", "val.run", "codesandbox.io", "stackblitz.io",
-];
-/* Second-level suffixes under a country code (co.uk, com.au...): the registrable domain is the last THREE labels there. */
-const SECOND_LEVEL = new Set(["co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go", "gob", "mil", "nom", "ltd", "plc", "sch"]);
-
-/**
- * A host as its registrable domain (`api.claude.ai` → `claude.ai`, `x.co.uk` → `x.co.uk`), or the whole host when
- * that would say less than it should: an IP address, a single label, a port, or a shared platform (`SHARED_SUFFIXES`).
- */
-export function registrableDomain(host: string): string {
-  const h = host.toLowerCase().replace(/\.$/, "");
-  if (h.includes(":") || /^\d+(\.\d+){3}$/.test(h) || h.startsWith("[")) return h;
-  if (SHARED_SUFFIXES.some((s) => h === s || h.endsWith(`.${s}`))) return h;
-  const labels = h.split(".");
-  if (labels.length <= 2) return h;
-  const two = labels.slice(-2);
-  const n = two[1]!.length === 2 && SECOND_LEVEL.has(two[0]!) ? 3 : 2;
-  return labels.slice(-n).join(".");
-}
-
 /**
  * WHO IS ASKING, on the Allow page and the "Not you?" sign-in form (EXP1, 2026-12-06; Mike's screenshot 12-05 showed
- * Google's raw relay host). Gemini by Google's relay (`isGeminiRelay`): "Gemini (Google)". Else as `clientLabel`, by
- * where it really is, but each host as its registrable domain, each said once: a CIMD client by its document's site,
- * a registered one by where it returns to, its self-given name after as a quoted claim. The Allow page shows the
- * whole send-back host besides, in one muted line. No document is fetched.
+ * Google's raw relay host). Gemini by Google's relay (`isGeminiRelay`): "Gemini (Google)". Anyone else exactly as
+ * `clientLabel` says it: the whole host it returns to (a CIMD client: its document's host), each said once, its
+ * self-given name after as a quoted claim. Never shortened to a registrable domain: on a shared platform
+ * (`evil.myshopify.com`, `x.app.github.dev`) that would name the platform, not the tenant (EXP1 review). No document
+ * is fetched.
  */
 export function allowName(clientId: string, redirectUris: readonly string[], clientName?: string): string {
-  if (isGeminiRelay(clientId, redirectUris)) return GEMINI_ALLOW_NAME;
-  const site = (uri: string): string => {
-    try {
-      const u = new URL(uri);
-      if (u.protocol === "https:") return registrableDomain(u.host);
-    } catch {
-      /* as returnsTo says it */
-    }
-    return returnsTo(uri);
-  };
-  if (/^https:\/\//i.test(clientId)) return site(clientId);
-  return withClaim([...new Set(redirectUris.map(site))].join(", ") || "an app", clientName);
+  return isGeminiRelay(clientId, redirectUris) ? GEMINI_ALLOW_NAME : clientLabel(clientId, redirectUris, clientName);
 }
 
 /**

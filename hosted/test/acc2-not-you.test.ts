@@ -32,9 +32,10 @@ import type { Rig } from "./oauth-rig.js";
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
 const CLAUDE_AI_DOC = { client_id: CLAUDE_AI_ID, client_name: "Claude", redirect_uris: [CALLBACK], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] };
 const CHATGPT = JSON.parse(readFileSync(new URL("./fixtures/chatgpt-client.json", import.meta.url), "utf8")) as Record<string, unknown> & { client_id: string; redirect_uris: string[] };
-const RELAY_R = "https://oauth-redirect.googleusercontent.com/r/gemini-app";
-const RELAY_A = "https://oauth-redirect-sandbox.googleusercontent.com/a/gemini-app";
-const RELAY_TEST = "https://oauth-redirect-test.googleusercontent.com/r/gemini-app";
+/* EXP1 review: Gemini is named only at the observed path, `/r/user_bound_custom-mcp-…`, on any of the three hosts. */
+const RELAY_R = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-gemini-app";
+const RELAY_SANDBOX = "https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-gemini-app";
+const RELAY_TEST = "https://oauth-redirect-test.googleusercontent.com/r/user_bound_custom-mcp-gemini-app";
 
 let tmp: { root: string; remove: () => void };
 const closers: (() => unknown)[] = [];
@@ -310,8 +311,8 @@ describe("ACC2: Use a different email", () => {
 });
 
 describe("ACC2: names and words", () => {
-  test("Gemini by Google's relay, /r/ or /a/ on the three hosts (phone's rule, whatever it calls itself), named Gemini on /account; near misses are not", async () => {
-    for (const ok of [[RELAY_R], [RELAY_A], [RELAY_TEST], [RELAY_R, RELAY_A, RELAY_TEST], ["https://oauth-redirect.googleusercontent.com:443/a/x"]]) {
+  test("Gemini by Google's relay at /r/user_bound_custom-mcp- on the three hosts (whatever it calls itself), named Gemini on /account; near misses are not", async () => {
+    for (const ok of [[RELAY_R], [RELAY_SANDBOX], [RELAY_TEST], [RELAY_R, RELAY_SANDBOX, RELAY_TEST], ["https://oauth-redirect.googleusercontent.com:443/r/user_bound_custom-mcp-x"]]) {
       assert.ok(isGeminiRelay("abc", ok), ok.join(" "));
     }
     for (const bad of [
@@ -322,21 +323,25 @@ describe("ACC2: names and words", () => {
       ["https://oauth-redirect.googleusercontent.com/b/x"],
       ["https://1.2.3.4.bc.googleusercontent.com/r/x"],
       [RELAY_R, "https://evil.example/r/x"],
+      ["https://oauth-redirect.googleusercontent.com/r/someone-elses-project"],
+      // OPEN (EXP1 review): real Gemini clients are reported to register /a/ URIs too; not named Gemini until one is seen.
+      ["https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-x"],
+      [RELAY_R, "https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-gemini-app"],
       [],
     ]) {
       assert.equal(isGeminiRelay("abc", bad), false, bad.join(" "));
     }
     // EXP1: the name plays no part (anyone can type it); where the codes go is the whole rule.
-    assert.equal(connectionName("abc", [RELAY_A], "Gemini?"), "Gemini", "any name, or none, on the relay");
-    assert.equal(connectionName("abc", [RELAY_A]), "Gemini");
+    assert.equal(connectionName("abc", [RELAY_SANDBOX], "Gemini?"), "Gemini", "any name, or none, on the relay");
+    assert.equal(connectionName("abc", [RELAY_SANDBOX]), "Gemini");
     assert.equal(connectionName("abc", ["https://evil.example/r/x"], "Google"), "evil.example (calls itself “Google”)", "the name alone is nothing");
-    assert.equal(isGeminiRelay("https://x.example/doc", [RELAY_A]), false, "never a CIMD client");
+    assert.equal(isGeminiRelay("https://x.example/doc", [RELAY_SANDBOX]), false, "never a CIMD client");
 
     const r = await open();
     const { code } = r.app.accounts.createInvite();
     const b = new Browser(r.origin);
     await signInByLink(r, b, "gem@example.com", code, "/account");
-    const s = await begin(r, b, { redirectUri: RELAY_A, state: "g", register: { client_name: "Google", redirect_uris: [RELAY_A, RELAY_R, RELAY_TEST] } });
+    const s = await begin(r, b, { redirectUri: RELAY_SANDBOX, state: "g", register: { client_name: "Google", redirect_uris: [RELAY_SANDBOX, RELAY_R, RELAY_TEST] } });
     await allowAndExchange(r, b, s);
     const html = await (await b.go("/account")).text();
     const rows = [...html.matchAll(/<li><strong>([^<]+)<\/strong> <span class="muted">/g)].map((m) => m[1]);

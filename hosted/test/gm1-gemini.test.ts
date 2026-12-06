@@ -28,7 +28,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import * as oauth from "oauth4webapi";
 
 import { followRefresh, refreshTarget, rpc, tempRoot } from "./helpers.js";
-import { GEMINI_ALLOW_NAME, allowName, connectionName, isGeminiRelay, registrableDomain } from "../src/oauth.js";
+import { GEMINI_ALLOW_NAME, allowName, connectionName, isGeminiRelay } from "../src/oauth.js";
 import { Browser, bearer, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
@@ -585,7 +585,7 @@ describe("EXP1: the Allow page's name for an app", () => {
       const at = await toAllow(r, String(reg.body["client_id"]), `${name.length}x${back.length}@example.com`, "memory", back);
       const h1 = h1Of(at.allowHtml);
       assert.ok(!h1.startsWith(`Connect ${GEMINI_ALLOW_NAME}`), h1);
-      assert.match(h1, /^Connect evil\.example \(calls itself “/, h1);
+      assert.equal(h1, `Connect ${new URL(back).host} (calls itself “${name}”) to your memory?`, h1);
     }
     // Near misses of the relay rule, by the function the page uses.
     for (const uris of [
@@ -595,25 +595,42 @@ describe("EXP1: the Allow page's name for an app", () => {
       ["https://oauth-redirect.googleusercontent.com/b/x"],
       ["https://34.120.1.2.bc.googleusercontent.com/r/x"],
       [RELAY, "https://evil.example/r/x"],
+      ["https://oauth-redirect.googleusercontent.com/r/someone-elses-project"],
+      ["https://oauth-redirect.googleusercontent.com/r/x/user_bound_custom-mcp-x"],
+      // OPEN (EXP1 review): Phone's prod check and the 12-02 notes say real Gemini clients register /a/ URIs too.
+      // Until a real /a/ path is seen, a client with one is not named Gemini (add it to GEMINI_RELAY_PATHS then).
+      [...RELAYS, ...RELAYS.map((u) => u.replace("/r/", "/a/"))],
     ]) {
       assert.notEqual(allowName("dcr-1", uris, "Google"), GEMINI_ALLOW_NAME, uris.join(" "));
     }
     assert.notEqual(allowName("https://docs.example/client.json", [RELAY], "Google"), GEMINI_ALLOW_NAME, "never a CIMD client");
   });
 
-  test("anyone else: the registrable domain, once; a shared platform, an IP or a port shows the whole host", () => {
+  test("on the relay, only /r/user_bound_custom-mcp- is Gemini: another project there gets the whole host, like anyone", async () => {
+    assert.equal(allowName("dcr-1", ["https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-xyz"]), GEMINI_ALLOW_NAME);
+    assert.equal(allowName("dcr-1", ["https://oauth-redirect.googleusercontent.com/r/someone-elses-project"], "Google"), "oauth-redirect.googleusercontent.com (calls itself “Google”)");
+    const r = await open();
+    const other = "https://oauth-redirect.googleusercontent.com/r/someone-elses-project";
+    const reg = await register(r, { client_name: "Google", redirect_uris: [other], token_endpoint_auth_method: "none" });
+    assert.equal(reg.status, 201, JSON.stringify(reg.body));
+    const at = await toAllow(r, String(reg.body["client_id"]), "other-proj@example.com", "memory", other);
+    assert.equal(h1Of(at.allowHtml), "Connect oauth-redirect.googleusercontent.com (calls itself “Google”) to your memory?");
+  });
+
+  test("anyone else: the whole host, each said once, never the platform it sits on", async () => {
     assert.equal(allowName("https://claude.ai/oauth/mcp-oauth-client-metadata", []), "claude.ai");
     assert.equal(allowName("https://chatgpt.com/oauth/client.json", []), "chatgpt.com");
-    assert.equal(allowName("dcr-1", ["https://a.app.example.com/cb", "https://b.example.com/cb"], "App"), "example.com (calls itself “App”)");
-    assert.equal(allowName("dcr-1", ["https://x.example.co.uk/cb"]), "example.co.uk");
-    assert.equal(allowName("dcr-1", ["https://evil.vercel.app/cb"]), "evil.vercel.app");
-    assert.equal(allowName("dcr-1", ["https://x.eastus.cloudapp.azure.com/cb"]), "x.eastus.cloudapp.azure.com");
-    assert.equal(allowName("dcr-1", ["https://acct.z13.web.core.windows.net/cb"]), "acct.z13.web.core.windows.net");
-    assert.equal(allowName("https://storage.googleapis.com/bucket/client.json", []), "storage.googleapis.com");
-    assert.equal(allowName("dcr-1", ["https://1.2.3.4.bc.googleusercontent.com/cb"]), "1.2.3.4.bc.googleusercontent.com");
+    assert.equal(allowName("dcr-1", ["https://a.example.com/cb", "https://a.example.com/cb2", "https://b.example.com/cb"], "App"), "a.example.com, b.example.com (calls itself “App”)");
     assert.equal(allowName("dcr-1", ["http://127.0.0.1:5000/cb"]), "an app on this computer");
-    assert.equal(registrableDomain("10.0.0.1"), "10.0.0.1");
-    assert.equal(registrableDomain("api.example.com:8443"), "api.example.com:8443");
-    assert.equal(registrableDomain("localhost"), "localhost");
+    const r = await open();
+    for (const host of ["evil.myshopify.com", "evil.sharepoint.com"]) {
+      const back = `https://${host}/cb`;
+      const reg = await register(r, { redirect_uris: [back], token_endpoint_auth_method: "none" });
+      assert.equal(reg.status, 201, JSON.stringify(reg.body));
+      const at = await toAllow(r, String(reg.body["client_id"]), `${host.split(".")[1]!}@example.com`, "memory", back);
+      assert.equal(h1Of(at.allowHtml), `Connect ${host} to your memory?`);
+      assert.equal(at.allowHtml.split(host).length - 1, 3, "heading, account line, and the muted send-back line");
+    }
   });
+
 });

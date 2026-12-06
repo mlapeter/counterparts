@@ -25,6 +25,7 @@ import {
   HOSTED_NIGHTS_V2_AUTO_WORDS,
   LOCAL_V2_EARLIER_WORDS,
   TOLD_REVISE_REASON,
+  TOLD_REVISE_REASONS,
   TOLD_SET_KEY,
   TOLD_SET_V1,
   TOLD_SET_V2,
@@ -380,6 +381,12 @@ function plantedBeforeV3(surface: ToldSurface): void {
 const v2SetBody = (surface: ToldSurface, title: string): string => toldSetV2(surface).find((m) => m.title === title)!.body;
 
 describe("v2 → v3: local #10 no longer teaches the passphrase on the command line", () => {
+  test("every revision reason ever written is in TOLD_REVISE_REASONS, this build's included (move-in reads that list)", () => {
+    expect(TOLD_REVISE_REASONS).toContain(TOLD_REVISE_REASON);
+    expect(TOLD_REVISE_REASON).toBe(`told-${TOLD_SET_VERSION}`);
+    expect(TOLD_REVISE_REASONS).toContain("told-v2");
+  });
+
   test("the frozen old words are what 0.4.7 planted, and v3 changed local #10 only", () => {
     expect(LOCAL_V2_EARLIER_WORDS.get(TAKE)).toEqual([v2SetBody("local", TAKE)]);
     expect(v2SetBody("local", TAKE)).toContain("--passphrase <secret>");

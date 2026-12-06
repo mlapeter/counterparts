@@ -220,7 +220,7 @@ export function toldSet(surface: ToldSurface): readonly ToldMemory[] {
       [
         "the memory is theirs to keep or leave with.",
         pick(
-          "`counterparts export --out <dir>` makes an encrypted copy they can take anywhere, asking for its passphrase without showing it (a script passes `--passphrase-file <path>`); `counterparts backup --out <dir>` saves a snapshot; `counterparts uninstall` keeps the memories unless they say otherwise.",
+          "`counterparts export --out <dir>` makes an encrypted copy they can take anywhere, asking for its passphrase without showing it (a script, or a tool with no terminal, passes `--passphrase-file <path>`); `counterparts backup --out <dir>` saves a snapshot; `counterparts uninstall` keeps the memories unless they say otherwise.",
           "The account page downloads all of it, or deletes the account, which erases everything after a day (or at once if they choose).",
         ),
       ].join(" "),
@@ -282,7 +282,7 @@ export function plantTold(store: Store, surface: ToldSurface): string[] {
   return ids;
 }
 
-// ── v1 → v2: the one revision of an old set ─────────────────────────────────
+// ── v1 → v2 → v3: revising an older set ─────────────────────────────────────
 
 /** The set S1 shipped (0.3.46): what a store's meta says until `reviseTold` has run. */
 export const TOLD_SET_V1 = "v1";

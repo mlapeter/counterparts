@@ -122,7 +122,7 @@ export function livedMemories(dbPath: string): number {
     let n = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM memories WHERE source IS NOT 'told'")?.n ?? 0;
     const planted = plantedBodies();
     const told = db.all<{ body: string; changes: number }>(
-      "SELECT m.body AS body, (SELECT COUNT(*) FROM versions v WHERE v.memory_id = m.id AND v.reason IS NOT ? AND v.reason IS NOT ?) AS changes FROM memories m WHERE m.source = 'told'",
+      `SELECT m.body AS body, (SELECT COUNT(*) FROM versions v WHERE v.memory_id = m.id${TOLD_REVISE_REASONS.map(() => " AND v.reason IS NOT ?").join("")}) AS changes FROM memories m WHERE m.source = 'told'`,
       ...TOLD_REVISE_REASONS,
     );
     for (const r of told) if (r.changes > 0 || (!planted.has(r.body) && !r.body.startsWith(TOLD_BODY_PREFIX))) n += 1;
