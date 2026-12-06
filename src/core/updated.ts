@@ -11,8 +11,11 @@
  * `created_at` is the last write anyone made of it. A row the night wrote (a
  * dream fold, a reflection: `dream/slices.ts#isNightRow`) is not an authored
  * write: for one, the newest authored row it replaced or settled over, else
- * nothing. Meta-only revisions (a touch, a close mark, a reminder carried)
- * never move it; they don't change what the item says.
+ * nothing, so an open item the night wrote from scratch shows no label. A
+ * dream's fold carries no `unresolved`, so it never shows one either. Meta-only
+ * revisions (a touch, a close mark, a reminder carried) never move it; they
+ * don't change what the item says. The one in-place body rewrite today is a
+ * chapter's summary, never an open item, so `created_at` is the last write.
  *
  * **What it is not:** "last confirmed". Nothing here records that anyone
  * checked the item and found it still true; that waits for evidence-carrying

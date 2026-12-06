@@ -12,6 +12,7 @@
  *   3. A head the night wrote is not an authored write: the newest authored
  *      row under it is what the label says.
  *   4. The old wake road (shape off) is unchanged: the label rides the shaped wake only.
+ *   5. A current state (a schema `current-state` element) says it in a facts answer.
  *
  * Through the doors: MCP `remember` and `recall`, the SessionStart hook's wake.
  * Hermetic: a fresh temp data dir per test, removed after.
@@ -28,6 +29,7 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 import { startOfLocalDay } from "../src/core/time.js";
 import { carriesUpdated, updatedAt, updatedDay } from "../src/core/updated.js";
+import { FOLD_SOURCE, supersede as settleThroughDoor } from "../src/core/reconsolidation.js";
 
 const ZONE = "UTC";
 const SCOPE = "/work/studio";
@@ -169,6 +171,40 @@ describe("updated, through the doors", () => {
     expect(a.counterpart.store.row(folded)?.source).toBe("dreamed");
     expect(updatedAt(a.counterpart.store, folded)).toBe(row?.created_at ?? -1);
     expect(updatedDay(a.counterpart.store, folded)).toBe("2026-11-01");
+  });
+
+  test("a night row standing over two authored items through the door (a fold's pairs) says the newer one's day; a real fold is never open", async () => {
+    const a = adapter();
+    const s = server(a);
+    const store = a.counterpart.store;
+    dayOf(a, "2026-11-01");
+    const older = await remember(s, { title: "Fix the kiln door seal", text: "Fix the kiln door seal before the next firing.", unresolved: true });
+    dayOf(a, "2026-11-03");
+    const newer = await remember(s, { title: "Replace the kiln door hinge", text: "Replace the kiln door hinge too.", unresolved: true });
+    dayOf(a, "2026-11-05");
+    const night = store.put({ type: "memory", kind: "fact", title: "Kiln door repairs", body: "The kiln door needs its seal and hinge done.", source: "dreamed", meta: { unresolved: true } });
+    for (const over of [older, newer]) {
+      const out = settleThroughDoor(store, { holds: night, over, how: "changed", source: FOLD_SOURCE, actor: "dream", actorId: "drm_00000000b001", why: "folded", day: store.livedDay(), closeFlags: false });
+      expect(out.ok).toBe(true);
+    }
+    expect(updatedDay(store, night)).toBe("2026-11-03");
+    // A dream's own fold carries no `unresolved` (`dream/index.ts`, the fold's meta): it never shows the label.
+    const fold = store.put({ type: "memory", kind: "fact", title: "Kiln door, folded", body: "The kiln door work, gathered.", source: "dreamed", meta: { dreamed: true, fold: true } });
+    expect(updatedDay(store, fold)).toBeNull();
+  });
+
+  test("a current state says it in a facts answer", async () => {
+    const a = adapter();
+    const s = server(a);
+    dayOf(a, "2026-11-02");
+    const schemas = a.counterpart.schemas;
+    const entityId = schemas.mention({ name: "Kiln", kind: "entity", source: "The kiln in the studio", chunkRef: "c1", day: a.counterpart.store.livedDay() }).id as string;
+    const stateId = schemas.addCurrentState({ entityId, statement: "The kiln is waiting on a new door seal", day: a.counterpart.store.livedDay(), statedOn: "2026-11-02", dimensions: { relevance: 0.6, emotional: 0.6, predictive: 0.6 } }).id as string;
+    expect(updatedDay(a.counterpart.store, stateId)).toBe("2026-11-02");
+    dayOf(a, "2026-11-06");
+    const answer = String((await s.call("recall", { question: "kiln door seal", mode: "facts" })).structuredContent["answer"]);
+    const block = answer.split(/\n(?=\d+\. )/).find((b) => b.includes(stateId)) ?? "";
+    expect(block).toMatch(/ · updated 11-02 · CURRENT/);
   });
 
   test("the old wake road (shape off) is unchanged", async () => {
