@@ -186,20 +186,20 @@ export const KNOWN_CLIENTS: Readonly<Record<string, string>> = {
 
 /**
  * Gemini's web app (WARM2, 2026-12-03): it registers by DCR, so there is no CIMD URL to key it on. It is Gemini when
- * EVERY place it returns to is Google's OAuth relay (GM1) at the one path a real Gemini client has been seen to use:
- * one of the three relay hosts exactly, over https on the default port, with no user or password, under
- * `/r/user_bound_custom-mcp-` (GM1's sign-in, Phone's HANDOFF). Not any *.googleusercontent.com: a Compute Engine VM's
+ * EVERY place it returns to is Google's OAuth relay (GM1) at a Gemini path: one of the three relay hosts exactly, over
+ * https on the default port, with no user or password, under `/r/user_bound_custom-mcp-` (seen in GM1's sign-in and
+ * Phone's HANDOFF) or `/a/user_bound_custom-mcp-`. Not any *.googleusercontent.com: a Compute Engine VM's
  * address is `<ip>.bc.googleusercontent.com` (review of #916). The hosts are counterparts-phone's `GOOGLE_RELAY_HOSTS`
  * (its `lib/oauth.ts`), matched here, not imported; Phone's rule also takes any `/r/` or `/a/` path, for refreshes.
  * EXP1 (2026-12-06, closing ACC2's low finding, then narrowed in its review): by where it returns ONLY, never by the
  * name it gave itself, which anyone can type (until then it also had to call itself "Google"); and only at the
- * observed path, so another app on Google's relay (`/r/someone-elses-project`) reads as `clientLabel` does. OPEN: the
- * coordinator's 12-02 notes and Phone's review say real Gemini clients also register `/a/` URIs on the three hosts
- * (Phone's prod check: 60 relay URIs, all `/r/` or `/a/`); such a client does not match this rule until an observed
- * `/a/` path is added to `GEMINI_RELAY_PATHS`.
+ * Gemini paths, so another app on Google's relay (`/r/someone-elses-project`) reads as `clientLabel` does. Real Gemini
+ * clients register six URIs, `/r/` and `/a/` on all three hosts (the coordinator's 12-02 notes; Phone's prod check: 60
+ * relay URIs, all `/r/` or `/a/`). The `/a/user_bound_custom-mcp-` prefix is ASSUMED from the shape of Phone's
+ * `scripts/test-gemini-refresh.ts` (its ids made up): confirm it against a prod DCR row when someone has railway access.
  */
 export const GEMINI_RELAY_HOSTS: readonly string[] = ["oauth-redirect.googleusercontent.com", "oauth-redirect-sandbox.googleusercontent.com", "oauth-redirect-test.googleusercontent.com"];
-export const GEMINI_RELAY_PATHS: readonly string[] = ["/r/user_bound_custom-mcp-"];
+export const GEMINI_RELAY_PATHS: readonly string[] = ["/r/user_bound_custom-mcp-", "/a/user_bound_custom-mcp-"];
 export function isGeminiRelay(clientId: string, redirectUris: readonly string[]): boolean {
   if (/^https:\/\//i.test(clientId) || redirectUris.length === 0) return false;
   return redirectUris.every((u) => {

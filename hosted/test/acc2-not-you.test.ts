@@ -311,8 +311,8 @@ describe("ACC2: Use a different email", () => {
 });
 
 describe("ACC2: names and words", () => {
-  test("Gemini by Google's relay at /r/user_bound_custom-mcp- on the three hosts (whatever it calls itself), named Gemini on /account; near misses are not", async () => {
-    for (const ok of [[RELAY_R], [RELAY_SANDBOX], [RELAY_TEST], [RELAY_R, RELAY_SANDBOX, RELAY_TEST], ["https://oauth-redirect.googleusercontent.com:443/r/user_bound_custom-mcp-x"]]) {
+  test("Gemini by Google's relay at /r/ or /a/user_bound_custom-mcp- on the three hosts (whatever it calls itself), named Gemini on /account; near misses are not", async () => {
+    for (const ok of [[RELAY_R], [RELAY_SANDBOX], [RELAY_TEST], [RELAY_R, RELAY_SANDBOX, RELAY_TEST], ["https://oauth-redirect.googleusercontent.com:443/r/user_bound_custom-mcp-x"], ["https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-x"], [RELAY_R, "https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-gemini-app"]]) {
       assert.ok(isGeminiRelay("abc", ok), ok.join(" "));
     }
     for (const bad of [
@@ -324,9 +324,7 @@ describe("ACC2: names and words", () => {
       ["https://1.2.3.4.bc.googleusercontent.com/r/x"],
       [RELAY_R, "https://evil.example/r/x"],
       ["https://oauth-redirect.googleusercontent.com/r/someone-elses-project"],
-      // OPEN (EXP1 review): real Gemini clients are reported to register /a/ URIs too; not named Gemini until one is seen.
-      ["https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-x"],
-      [RELAY_R, "https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-gemini-app"],
+      ["https://oauth-redirect.googleusercontent.com/a/someone-elses-project"],
       [],
     ]) {
       assert.equal(isGeminiRelay("abc", bad), false, bad.join(" "));

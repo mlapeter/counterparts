@@ -212,7 +212,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       FIRST, with its self-declared name after as a quoted claim. Only a loopback http return is "an app on this
       computer". Each host is said once, whole (never cut to a registrable domain: on a shared platform that names
       the platform, not the tenant). **EXP1 (2026-12-06):** Gemini, known by Google's relay alone
-      (`oauth.ts#isGeminiRelay`: https, one of the three relay hosts, every return under `/r/user_bound_custom-mcp-`,
+      (`oauth.ts#isGeminiRelay`: https, one of the three relay hosts, every return under `/r/` or `/a/user_bound_custom-mcp-`, the `/a/` one assumed from Phone's test script,
       never by the name it gives itself), is "Gemini (Google)" (`allowName`); another app on the relay reads like
       any other. The name appears in the heading and the account line only; the whole send-back host is one muted
       line. The "Not you?" sign-in form names the app the same way.

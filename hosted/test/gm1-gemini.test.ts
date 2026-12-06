@@ -596,18 +596,23 @@ describe("EXP1: the Allow page's name for an app", () => {
       ["https://34.120.1.2.bc.googleusercontent.com/r/x"],
       [RELAY, "https://evil.example/r/x"],
       ["https://oauth-redirect.googleusercontent.com/r/someone-elses-project"],
+      ["https://oauth-redirect.googleusercontent.com/a/someone-elses-project"],
       ["https://oauth-redirect.googleusercontent.com/r/x/user_bound_custom-mcp-x"],
-      // OPEN (EXP1 review): Phone's prod check and the 12-02 notes say real Gemini clients register /a/ URIs too.
-      // Until a real /a/ path is seen, a client with one is not named Gemini (add it to GEMINI_RELAY_PATHS then).
-      [...RELAYS, ...RELAYS.map((u) => u.replace("/r/", "/a/"))],
+      [...RELAYS, "https://oauth-redirect.googleusercontent.com/a/someone-elses-project"],
     ]) {
       assert.notEqual(allowName("dcr-1", uris, "Google"), GEMINI_ALLOW_NAME, uris.join(" "));
     }
     assert.notEqual(allowName("https://docs.example/client.json", [RELAY], "Google"), GEMINI_ALLOW_NAME, "never a CIMD client");
   });
 
-  test("on the relay, only /r/user_bound_custom-mcp- is Gemini: another project there gets the whole host, like anyone", async () => {
+  test("on the relay, only /r/ or /a/user_bound_custom-mcp- is Gemini: another project there gets the whole host, like anyone", async () => {
     assert.equal(allowName("dcr-1", ["https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-xyz"]), GEMINI_ALLOW_NAME);
+    // What a real Gemini client registers: /r/ and /a/ on all three hosts (the /a/ prefix assumed from Phone's script).
+    const six = [...RELAYS, ...RELAYS.map((u) => u.replace("/r/", "/a/"))];
+    assert.equal(six.length, 6);
+    assert.equal(allowName("dcr-1", six, "Google"), GEMINI_ALLOW_NAME);
+    assert.equal(connectionName("dcr-1", six, "Google"), "Gemini");
+    assert.equal(allowName("dcr-1", ["https://oauth-redirect.googleusercontent.com/a/someone-elses-project"], "Google"), "oauth-redirect.googleusercontent.com (calls itself “Google”)");
     assert.equal(allowName("dcr-1", ["https://oauth-redirect.googleusercontent.com/r/someone-elses-project"], "Google"), "oauth-redirect.googleusercontent.com (calls itself “Google”)");
     const r = await open();
     const other = "https://oauth-redirect.googleusercontent.com/r/someone-elses-project";
