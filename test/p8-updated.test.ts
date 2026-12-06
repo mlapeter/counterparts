@@ -233,7 +233,12 @@ describe("a write-up written days after its words (review of #958)", () => {
   test("session_end's writeUp: the item says the day its stretch was lived, not the day it was written", async () => {
     const MIN = 60_000;
     const DAY = 86_400_000;
-    const lived = Date.now() - 2 * DAY;
+    // The stretch (about 40 minutes) never crosses a midnight, in the test's zone or the
+    // machine's (the server's store zone): across one, its words span two days and the
+    // day it was lived is either (it failed near 00:00 UTC).
+    const machine = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    let lived = Date.now() - 2 * DAY;
+    while ([ZONE, machine].some((z) => localDate(lived, z) !== localDate(lived + 40 * MIN, z))) lived -= 60 * MIN;
     let at = lived;
     const c = Counterpart.open({ dir, now: () => at, timeZone: ZONE });
     closers.push(c);
