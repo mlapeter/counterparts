@@ -134,7 +134,9 @@ describe("updated, through the doors", () => {
     const facts = (await s.call("recall", { question: "kiln report guild", mode: "facts" })).structuredContent;
     const answer = String(facts["answer"]);
     const block = answer.split(/\n(?=\d+\. )/).find((b) => b.includes(head)) ?? "";
-    expect(block).toMatch(/learned 11-04[^\n]* · updated 11-04 · CURRENT/);
+    // The same day as learned is said once (review of #958's low finding): no "updated" on the line.
+    expect(block).toMatch(/learned 11-04[^\n]* · CURRENT/);
+    expect(block).not.toContain(" · updated");
 
     // A plain fact carries no label anywhere.
     expect(updatedDay(a.counterpart.store, fact)).toBeNull();
@@ -210,7 +212,9 @@ describe("updated, through the doors", () => {
     dayOf(a, "2026-11-06");
     const answer = String((await s.call("recall", { question: "kiln door seal", mode: "facts" })).structuredContent["answer"]);
     const block = answer.split(/\n(?=\d+\. )/).find((b) => b.includes(stateId)) ?? "";
-    expect(block).toMatch(/ · updated 11-02 · CURRENT/);
+    // Learned the day it was stated: "updated" would say the same day again.
+    expect(block).toMatch(/learned 11-02[^\n]* · CURRENT/);
+    expect(block).not.toContain(" · updated");
   });
 
   test("the old wake road (shape off) is unchanged", async () => {
@@ -273,6 +277,10 @@ describe("a write-up written days after its words (review of #958)", () => {
     expect(row?.learned_on).toBe(localDate(Date.now(), zone));
     expect(row?.happened_on).toBe(localDate(lived, zone));
     expect(item?.updated).toBe(localDate(lived, zone));
+    // Learned today, updated the lived day: the facts line says both, as they differ.
+    const answer = String((await s.call("recall", { question: "kiln door seal firing", mode: "facts" })).structuredContent["answer"]);
+    const block = answer.split(/\n(?=\d+\. )/).find((b) => b.includes(item?.id ?? "?")) ?? "";
+    expect(block).toMatch(/learned [^\n]* · updated \d\d-\d\d/);
   });
 });
 

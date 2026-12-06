@@ -150,6 +150,8 @@ export interface Proposal {
   eventDate: string | null;
   /** Plain or quiet — null exactly when `eventDate` is. */
   remind: "plain" | "quiet" | null;
+  /** Stored quiet by who said it (`counterpart-deposit.ts#speakerQuiets`), set by the deposit only: minted as `meta.remindQuieted`. */
+  remindQuieted?: true;
   /** How often the date comes round (2026-10-09). Absent or null: once. Never
    *  set without a DAY `eventDate`. */
   recurring?: Recurrence | null;

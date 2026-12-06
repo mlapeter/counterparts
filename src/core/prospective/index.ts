@@ -164,6 +164,33 @@ export function owedOf(row: { readonly status: unknown; readonly meta: string | 
   return cueModeOf({ meta }) === "plain" || (meta[RECURRING_META] !== undefined && meta[RECURRING_META] !== null);
 }
 
+/** The meta key a write stored quiet by who said it carries (`counterpart-deposit.ts#speakerQuiets`, P8 lane H). */
+export const REMIND_QUIETED_META = "remindQuieted";
+
+/**
+ * NOT CONFIRMED BY THE OWNER (P8 lane H, 2026-12-06): a quiet dated item
+ * whose speaker is `inferred`, or that a write sent plain and the core stored
+ * quiet by who said it (`REMIND_QUIETED_META`). A label in Coming up and Still
+ * open, nothing more: it caps nothing and hides nothing. An owner's confirm
+ * (`updates`, `remind: "plain"`, `saidBy: "owner"`) writes a plain head
+ * without the mark. A row quieted before the mark existed shows only by its
+ * `inferred` speaker. Pure; a meta that will not parse reads as empty.
+ */
+export function unconfirmedOf(row: { readonly event_date: string | null; readonly said_by: string | null; readonly meta: string | Readonly<Record<string, unknown>> | null | undefined }): boolean {
+  if (row.event_date === null || row.event_date.length === 0) return false;
+  let meta: Readonly<Record<string, unknown>> = {};
+  if (typeof row.meta === "string") {
+    try {
+      const parsed = JSON.parse(row.meta) as unknown;
+      if (parsed !== null && typeof parsed === "object") meta = parsed as Record<string, unknown>;
+    } catch {
+      meta = {};
+    }
+  } else if (row.meta !== null && row.meta !== undefined) meta = row.meta;
+  if (cueModeOf({ meta }) === "plain") return false;
+  return row.said_by === "inferred" || meta[REMIND_QUIETED_META] === true;
+}
+
 /**
  * A PLAIN REMINDER DUE THE DAY A WAKE COMPOSED FOR `at` IS READ (2026-10-10):
  * plain, and dated `at` or the day after — the evening boundary's wake is

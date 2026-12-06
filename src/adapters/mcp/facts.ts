@@ -1824,7 +1824,8 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     if (m.reader !== undefined) out.push(`   ${m.reader}`);
     const where = m.where === null ? "" : ` in ${m.where}`;
     const who = m.who === null ? "" : ` · ${m.who}`;
-    const updated = m.updated === undefined ? "" : ` · updated ${shortDate(m.updated, today)}`;
+    // Said only when it isn't the learned day (review of #958): the same day twice says nothing.
+    const updated = m.updated === undefined || m.updated === m.learned ? "" : ` · updated ${shortDate(m.updated, today)}`;
     const standing = m.current ? "CURRENT" : m.folded === true ? `folded into ${m.now ?? "?"}` : `earlier — now ${m.now ?? "?"}`;
     const extra = m.standing.length === 0 ? "" : ` · ${m.standing.join(" · ")}`;
     const by = m.timeBy === "learned" && m.occurredOn === null ? " (in the window by this date)" : "";
