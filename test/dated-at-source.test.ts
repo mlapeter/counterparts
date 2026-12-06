@@ -31,7 +31,8 @@ afterEach(() => {
 
 const TODAY = "2026-12-06";
 function server(): McpServer {
-  const s = openServer({ dir, session: "sess_dated", scope: "/scope/one" });
+  // The clock pinned to TODAY: the hint reads days ahead of the server's own today.
+  const s = openServer({ dir, session: "sess_dated", scope: "/scope/one", now: () => Date.UTC(2026, 11, 6, 18), timeZone: "UTC" });
   open.push(s.counterpart);
   for (const d of ["2026-12-04", "2026-12-05", TODAY]) s.counterpart.store.advanceClock(d);
   return s;
@@ -54,7 +55,8 @@ describe("lane W: the asks say it once", () => {
     // Who said it decides how it speaks, with the fields as they exist.
     expect(DATED_RULE).toContain("saidBy owner: remind plain");
     expect(DATED_RULE).toContain("quiet until they confirm");
-    expect(DATED_RULE).toContain("a range opening when the prep should start");
+    expect(DATED_RULE).toContain("date it the day the prep should start");
+    expect(DATED_RULE).not.toContain("range");
   });
 });
 
@@ -143,7 +145,7 @@ describe("lane P0: the write-time date hint, through the doors", () => {
   });
 });
 
-describe("lead time: how a range comes back (the coordinator's question, 2026-12-06)", () => {
+describe("lead time: how a range would come back (the record behind asking for a single day, 2026-12-06)", () => {
   test("a plain range opening for prep: said on its first day and its last; Coming up lists it as due on each day inside", async () => {
     const srv = server();
     const c = srv.counterpart;
@@ -166,3 +168,102 @@ describe("lead time: how a range comes back (the coordinator's question, 2026-12
     expect(told("2026-12-20")).toEqual(["last-day"]);
   });
 });
+
+describe("who said it: quiet until the owner confirms, with the fields as they exist", () => {
+  test("an assistant-said dated entry, then the owner's confirming revision: the date carries over, now plain", async () => {
+    const srv = server();
+    const first = payload(await srv.call("remember", { text: "Told Mike the license renewal must be filed by Dec 20.", eventDate: "2026-12-20", saidBy: "self" }));
+    const firstMeta = JSON.parse(srv.counterpart.store.row(String(first["id"]))?.meta ?? "{}") as Record<string, unknown>;
+    expect(firstMeta["remind"]).toBe("quiet");
+    const confirmed = payload(
+      await srv.call("remember", { text: "Mike confirmed the license renewal must be filed by Dec 20.", updates: first["id"], remind: "plain", saidBy: "owner" }),
+    );
+    const row = srv.counterpart.store.row(String(confirmed["id"]));
+    expect(row?.event_date).toBe("2026-12-20");
+    expect((JSON.parse(row?.meta ?? "{}") as Record<string, unknown>)["remind"]).toBe("plain");
+    expect(row?.said_by).toBe("owner");
+  });
+});
+
+describe("lead time, quiet: what Coming up would show of a quiet range", () => {
+  test("listed (not due) from its lead days, due each day inside, past after its last, never said outright", async () => {
+    const srv = server();
+    const c = srv.counterpart;
+    const id = String(payload(await srv.call("remember", { text: "The county inspection window; prep the paperwork first.", eventDate: "2026-12-13..2026-12-20" }))["id"]);
+    const line = (at: string) => {
+      const h = horizonFor(c.prospective, at);
+      return [...h.items, ...h.moreItems].find((i) => i.id === id);
+    };
+    expect(line("2026-12-09")).toBeUndefined();
+    expect(line("2026-12-10")?.today).toBeUndefined(); // in the horizon 3 lead days before, not due
+    expect(line("2026-12-10")).toBeDefined();
+    for (const at of ["2026-12-13", "2026-12-16", "2026-12-20"]) expect(line(at)?.today).toBe(true);
+    expect(line("2026-12-21")?.past).toBe(true);
+    for (const at of ["2026-12-13", "2026-12-20"]) expect(c.plainReminders({ at }).some((r) => r.memoryId === id)).toBe(false);
+  });
+});
+
+describe("who said it, in code: plain beside saidBy self or inferred is stored quiet", () => {
+  const remindOf = (srv: McpServer, id: unknown): unknown => (JSON.parse(srv.counterpart.store.row(String(id))?.meta ?? "{}") as Record<string, unknown>)["remind"];
+  test("remember: saidBy self + plain is stored quiet and said; saidBy owner + plain stays plain", async () => {
+    const srv = server();
+    const self = payload(await srv.call("remember", { text: "A letter said the warranty claim must be filed by Dec 20.", eventDate: "2026-12-20", remind: "plain", saidBy: "self" }));
+    expect(remindOf(srv, self["id"])).toBe("quiet");
+    expect(String(self["remindQuieted"])).toContain('saidBy: "owner"');
+    const owner = payload(await srv.call("remember", { text: "Mike: remind me to call the county about the septic permit on Dec 18.", eventDate: "2026-12-18", remind: "plain", saidBy: "owner" }));
+    expect(remindOf(srv, owner["id"])).toBe("plain");
+    expect(owner["remindQuieted"]).toBeUndefined();
+    const unsaid = payload(await srv.call("remember", { text: "Remind me to renew the boat trailer registration on Dec 22.", eventDate: "2026-12-22", remind: "plain" }));
+    expect(remindOf(srv, unsaid["id"])).toBe("plain");
+  });
+  test("session_end: an inferred plain entry is stored quiet, its owner sibling plain", async () => {
+    const srv = server();
+    const out = payload(
+      await srv.call("session_end", {
+        memories: [
+          { content: "From the inspector's page: the boiler inspection report is due Dec 19.", eventDate: "2026-12-19", remind: "plain", saidBy: "inferred" },
+          { content: "Mike asked to be reminded to book the boiler inspector on Dec 15.", eventDate: "2026-12-15", remind: "plain", saidBy: "owner" },
+        ],
+      }),
+    );
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(remindOf(srv, outcomes[0]?.["id"])).toBe("quiet");
+    expect(outcomes[0]?.["remindQuieted"]).toBeDefined();
+    expect(remindOf(srv, outcomes[1]?.["id"])).toBe("plain");
+    expect(outcomes[1]?.["remindQuieted"]).toBeUndefined();
+  });
+  test("the date hint's own words say quiet unless they said it", async () => {
+    const srv = server();
+    const out = payload(await srv.call("remember", { text: "A newsletter says the grant application closes Dec 20." }));
+    expect(String(out["dateHint"])).toContain("remind quiet unless they said it themselves");
+  });
+});
+
+describe("one obligation, one dated memory: a new dated write is shown the dated copies near it", () => {
+  test("remember twice, as a second session would: the second lists the first; a revision and an unrelated date list none", async () => {
+    const srv = server();
+    const first = payload(await srv.call("remember", { text: "The business license renewal must be filed with the county by Dec 20.", eventDate: "2026-12-20", saidBy: "owner", remind: "plain" }));
+    const again = payload(await srv.call("remember", { text: "Business license renewal: file it with the county by Dec 20.", eventDate: "2026-12-20", saidBy: "owner", remind: "plain" }));
+    expect((again["sameDated"] as { id: string }[] | undefined)?.map((d) => d.id)).toContain(String(first["id"]));
+    expect(String(again["sameDatedHint"])).toContain('eventDate: "none"');
+    const revised = payload(await srv.call("remember", { text: "Business license renewal is due Dec 20; the forms are filled in.", updates: first["id"], eventDate: "2026-12-20" }));
+    expect(revised["sameDated"]).toBeUndefined();
+    const other = payload(await srv.call("remember", { text: "Pick up the new reading glasses from the optician.", eventDate: "2026-12-12" }));
+    expect(other["sameDated"]).toBeUndefined();
+  });
+  test("session_end: an entry is not listed against its sibling in the same call", async () => {
+    const srv = server();
+    const out = payload(
+      await srv.call("session_end", {
+        memories: [
+          { content: "The business license renewal must be filed with the county by Dec 20.", eventDate: "2026-12-20" },
+          { content: "Business license renewal: file it with the county by Dec 20.", eventDate: "2026-12-20" },
+        ],
+      }),
+    );
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes.map((o) => o["stored"])).toEqual([true, true]);
+    expect(outcomes[1]?.["sameDated"]).toBeUndefined();
+  });
+});
+

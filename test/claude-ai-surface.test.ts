@@ -479,10 +479,10 @@ describe("4. the tool words for chat", () => {
     // memory on `asked`: a misattributed quote nearly went public), 30,563 B on 2026-12-03 (GM3: no
     // `additionalProperties` on wake, recall, status, scope, meet or delete_memory; Gemini's `parameters`
     // refuses the keyword and the whole request with it), 30,727 B on 2026-12-04 (`eventDate`: at a repeat a date
-    // alone moves this occurrence, recurring with it the series), 31,184 B on 2026-12-06 (P8 lane W:
+    // alone moves this occurrence, recurring with it the series), 31,179 B on 2026-12-06 (P8 lane W:
     // session_end's dated-obligation rule; `remind` plain only for what they said).
     // A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(31_184);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(31_179);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));

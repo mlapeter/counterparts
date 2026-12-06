@@ -2624,12 +2624,22 @@ forwards through `Store#resolve`).
   makes it speak is decided by `saidBy`/`remind` as they exist. These are words only; whether
   models follow them is the forward key's to measure.
 - Lead time (Lab's judging): a plain range is said on its first and last day, and Coming up lists
-  it as due on every day inside it (`test/dated-at-source.test.ts`, "lead time"). A long prep
-  window is a daily line, so the words say "opening when the prep should start", not weeks early.
+  it as due on every day inside it; a quiet one is in the horizon from 3 lead days before and is
+  listed "past" for about a week after (`test/dated-at-source.test.ts`, "lead time"). A long prep
+  window would be a daily line in every folder, so the words ask for a single day, the day the
+  prep should start (Skeptic's review). Ranges can come back if the forward key shows lead time is
+  wanted more than quiet.
+- The speaker rule is in code, not only words: plain beside `saidBy` self/inferred is stored quiet
+  (`quietUnlessOwner`). The model that restates a page fills both fields, so words alone would make
+  the guard depend on the thing it guards against.
+- Duplicates: "3 at most" bounds one hand-back, not a day, and one deadline was restated in four
+  sessions. A new dated write lists its dated neighbours (`sameDated`); nothing merges on its own,
+  because a nearby date can be another obligation. Whether writers fold copies in is for the
+  forward key (`write.same-dated.shown` against later `eventDate: "none"` revisions).
 - The hint reads calendar days only (a number beside a month, or ISO), not "Friday" or "tomorrow":
   those are common in memories about work already in hand. `reminderHint` still covers them when a
   reminder word is present.
 - A write-up entry's days are read against today, not `saidOn`. For calendar days that only
   matters for a yearless day said near a year's end; relative words are not read.
-- Lengths: the Stop ask grew 810 → 935, the chat tool list 30,727 → 31,184 B, and `session_end`'s
-  served description 838 → 1,163 (inside the 2,048 cut).
+- Lengths: the Stop ask grew 810 → 934 characters (pin 935), the chat tool list 30,727 → 31,179 B,
+  and `session_end`'s rendered description 838 → 1,158 (inside the 2,048 cut).

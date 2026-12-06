@@ -585,7 +585,7 @@ ids, ms) and, for a close of a listed id through `updates` within seven lived da
 sent no `eventDate` (nor cleared one), carried none over by revision, and is not `done`, whose
 title or text names a calendar day still ahead (`time.ts#daysAheadNamed`: a day's number beside
 a month, or an ISO date; a yearless one within 120 days), comes back with `dateHint` (the day,
-the words that named it, the `updates` to send) and `dateHintDays`, at most two. It stands in for
+the words that named it, the `updates` to send, quiet unless they said it) and `dateHintDays`, at most two. It stands in for
 `reminderHint` when both would be said; that one still answers for weekday words. Nothing is
 dated here: the date stays a field the writer fills. Counted: `write.date-hint.shown` (ref the
 entry, the days).
@@ -595,7 +595,21 @@ entry, the days).
 the Stop ask, the chat write-up ask and Codex's carry the shorter `DATED_ASK_CLAUSE` (no field
 names); the write-up door's `next` carries `DATED_WRITE_UP_RULE`, which treats who said it as
 uncertain. `remind`'s field text says plain is for what they said, quiet for what only the
-assistant said. Nothing in the engine ties `remind` to `saidBy`.
+assistant said. One that needs preparing is dated the day the prep should start (a single day:
+ranges are not asked for, since a range is listed as due on every day inside it).
+
+**[M] Who said it decides how it speaks** (P8 lane W, 2026-12-06; `server-args.ts#quietUnlessOwner`).
+On `remember` and each `session_end` entry, `remind: "plain"` sent beside `saidBy` `self` or
+`inferred` is stored quiet, and the result carries `remindQuieted` saying so and how the owner's
+confirming makes it plain (`updates` with `remind: "plain"`, `saidBy: "owner"`; the date carries
+over). `saidBy` owner or left out is untouched.
+
+**[M] A new dated write is shown the dated copies near it** (P8 lane W, 2026-12-06;
+`McpServer#sameDatedOf`). A stored entry that sets a new `eventDate` (not a revision) comes back
+with `sameDated: [{id, title, eventDate}]` and `sameDatedHint` when its write neighbours (words or
+meaning, any folder it may see; not the same call's siblings) already hold a date that ended no
+more than 7 days ago; at most three. Nothing is merged: the writer clears the copy's date and folds
+it in. Counted: `write.same-dated.shown` (ref the entry, the ids).
 
 ## 6c. Re-feeling while awake (2026-10-02, lane B)
 

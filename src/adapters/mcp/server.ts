@@ -56,11 +56,11 @@
  */
 import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, boundedIds } from "../../core/counterpart.js";
 import { closeHints, mayCloseSubject, noteCloseHintsShown } from "../../core/close-hint.js";
-import { dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
+import { SAME_DATED_GRACE_DAYS, SAME_DATED_HINT, SAME_DATED_SHOWN, SAME_DATED_SHOWN_EVENT, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
 import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, contentWords } from "../../core/reconsolidation.js";
 import type { Neighbour } from "../../core/reconsolidation.js";
-import { localDate, todayIn } from "../../core/time.js";
+import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
 import type { Counterpart, DepositResult, SentFacts } from "../../core/counterpart.js";
 import { LAST_EXCHANGE_HANDLE, lastExchangeAnswer } from "../../core/handoff/last-exchange.js";
@@ -320,6 +320,8 @@ import {
   doneDateAsOccurred,
   readTags,
   reminderEcho,
+  quietUnlessOwner,
+  quietedEcho,
   ownPlumbingEcho,
   titleEcho,
   undatedReminderWarning,
@@ -2072,8 +2074,10 @@ export class McpServer {
     // here, beside the date, since a done with a passed date keeps it as
     // occurredOn instead (SO1 step 2).
     const doneAt = doneDateAsOccurred(args, datedRead, readWriteFacts(args, this.today()), this.today());
-    const dated = doneAt.dated;
     const facts = doneAt.facts;
+    // Who said it decides how it speaks (P8 lane W): plain beside saidBy self/inferred is stored quiet.
+    const spoken = quietUnlessOwner(doneAt.dated, facts);
+    const dated = spoken.dated;
     // Unbound, the note is filed under the session this server's host is
     // running here, found by its process (2026-10-01, `hostSession`), and
     // under nobody only when that is not exact.
@@ -2163,9 +2167,11 @@ export class McpServer {
       ...(traits.inputs.length > 0 && this.readerHost() ? this.readerKeeps(deposit, "traits") : this.recordTraits(deposit, traits.inputs, model)),
       ...(args["story"] === true && this.readerHost() ? this.readerKeeps(deposit, "story") : this.recordStory(deposit, args["story"])),
       ...reminderEcho(deposit, dated, this.today()),
+      ...quietedEcho(deposit, spoken.quieted),
       ...noneEndedEcho(deposit, ended),
       ...titleEcho(deposit, TITLE_ASKED_NOTE),
       ...this.dateHintOf(deposit, dated, args["title"], text, facts.sent.status),
+      ...this.sameDatedOf(deposit, dated, [], session),
       ...factsEcho(deposit, facts),
       ...tagsEcho(deposit, tags),
       ...this.settledOf(deposit, args["how"] !== undefined),
@@ -2751,6 +2757,42 @@ export class McpServer {
       ...(h.asked === true && asked !== null ? { note: asked } : {}),
     }));
     return { mayClose, mayCloseHint: MAY_CLOSE_HINT };
+  }
+
+  /**
+   * ONE OBLIGATION, ONE DATED MEMORY (P8 lane W, 2026-12-06,
+   * `core/date-hint.ts`): a write that sets a NEW `eventDate` (not a revision)
+   * lists its nearby memories that already hold a live date, at most
+   * `SAME_DATED_SHOWN`, with `SAME_DATED_HINT`. Nothing is merged here. Each
+   * write that listed any is counted. Empty when none.
+   */
+  private sameDatedOf(deposit: DepositResult, dated: ReminderRead, siblings: readonly string[], session: string | null): Record<string, unknown> {
+    try {
+      if (!deposit.deposited || deposit.memoryId === null || "refused" in dated) return {};
+      if (typeof dated.fields.eventDate !== "string") return {};
+      if ((deposit.proposal?.updates?.declared ?? null) !== null || deposit.reminder?.from !== undefined) return {};
+      const store = this.counterpart.store;
+      const floor = addDays(this.today(), -SAME_DATED_GRACE_DAYS);
+      const exclude = [deposit.memoryId, ...siblings];
+      const out: { id: string; title: string | null; eventDate: string }[] = [];
+      for (const n of this.counterpart.writeNeighbours(deposit.memoryId, { exclude, session, limit: CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL })) {
+        if (out.length >= SAME_DATED_SHOWN) break;
+        const row = store.row(n.id);
+        if (row === undefined || row.archived === 1 || row.event_date === null) continue;
+        const span = daySpan(row.event_date);
+        if (span !== null && span.last < floor) continue;
+        out.push({ id: n.id, title: n.title ?? lineOf({ body: row.body }), eventDate: row.event_date });
+      }
+      if (out.length === 0) return {};
+      const id = deposit.memoryId;
+      if (!this.counterpart.observer) {
+        this.telemetry(() => void store.appendEvent({ name: SAME_DATED_SHOWN_EVENT, day: store.livedDay(), ref: id, payload: { ids: out.map((o) => o.id) } }));
+      }
+      this.markSeen(out.map((o) => o.id));
+      return { sameDated: out, sameDatedHint: SAME_DATED_HINT };
+    } catch {
+      return {};
+    }
   }
 
   /**

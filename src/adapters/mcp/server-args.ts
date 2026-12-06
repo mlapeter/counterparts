@@ -622,6 +622,28 @@ export function doneDateAsOccurred(
   };
 }
 
+/**
+ * WHO SAID IT DECIDES HOW IT SPEAKS (P8 lane W, 2026-12-06; the Skeptic's
+ * block, held in code so it holds whatever the model does): `remind: "plain"`
+ * beside a `saidBy` sent as `self` or `inferred` is stored quiet — only the
+ * owner's own words are said outright on their day. A `saidBy` left out, or
+ * `owner`, is untouched ("remind me Friday"). The owner's later confirming is
+ * an `updates` with `remind: "plain"` and `saidBy: "owner"`.
+ */
+export function quietUnlessOwner(dated: ReminderFields, facts: FactsRead): { dated: ReminderFields; quieted: boolean } {
+  const by = facts.sent.saidBy;
+  if (dated.fields.remind !== "plain" || (by !== "self" && by !== "inferred")) return { dated, quieted: false };
+  return { dated: { ...dated, fields: { ...dated.fields, remind: "quiet" } }, quieted: true };
+}
+
+/** Said beside a write `quietUnlessOwner` quieted. */
+export const REMIND_QUIETED_NOTE =
+  'remind "plain" was stored quiet: saidBy is not owner, and only what they said themselves is said outright on its day. It shows in Coming up. When they confirm it, revise it with updates: its id, remind: "plain" and saidBy: "owner".';
+
+export function quietedEcho(deposit: DepositResult, quieted: boolean): Record<string, unknown> {
+  return quieted && deposit.deposited ? { remindQuieted: REMIND_QUIETED_NOTE } : {};
+}
+
 /** The three fields' half of a deposit's answer (v12): what was RECORDED —
  *  after a revision's carry-over — what was carried and from where, and what
  *  was dropped and why. Nothing when nothing was sent, dropped or carried. */
