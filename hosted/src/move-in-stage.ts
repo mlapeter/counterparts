@@ -51,7 +51,7 @@ import { MOVE_UP_VERSION_KEY } from "../../src/adapters/cli/move-up.js";
 import { AUTO_RESET_KEY, AUTO_RESET_NOTICE_KEY, DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
 import { BIRTH_ROUTES, DATABASE_FILE, PROSE_TYPES, SCHEMA_VERSION, SUBJECT_KINDS, Store } from "../../src/core/store/index.js";
 import { openDb, runtimeIsBun } from "../../src/core/store/db.js";
-import { HOSTED_NIGHTS_V2_AUTO_WORDS, TOLD_BODY_PREFIX, TOLD_REVISE_REASON, toldSet, toldV1Words } from "../../src/core/told.js";
+import { HOSTED_NIGHTS_V2_AUTO_WORDS, LOCAL_V2_EARLIER_WORDS, TOLD_BODY_PREFIX, TOLD_REVISE_REASONS, toldSet, toldV1Words } from "../../src/core/told.js";
 import { MEMORY_SOURCES } from "../../src/core/types.js";
 import type { Band, Kind } from "../../src/core/types.js";
 
@@ -101,6 +101,7 @@ function plantedBodies(): Set<string> {
     for (const w of toldV1Words(surface)) for (const b of w.bodies) out.add(b);
   }
   for (const bodies of HOSTED_NIGHTS_V2_AUTO_WORDS.values()) for (const b of bodies) out.add(b);
+  for (const bodies of LOCAL_V2_EARLIER_WORDS.values()) for (const b of bodies) out.add(b);
   return out;
 }
 
@@ -108,7 +109,7 @@ function plantedBodies(): Set<string> {
  * MEMORIES THAT AREN'T STARTERS AS PLANTED, in a database (the one place both
  * emptiness checks ask): every row that isn't `told`, and a `told` row whose
  * words were changed. The engine changes words only through a version, so a
- * version other than the v1-to-v2 revision is a change. So is a body that no
+ * version other than a set revision (v1 to v2, v2 to v3: `TOLD_REVISE_REASONS`) is a change. So is a body that no
  * set planted AND that has lost the starters' "Told, not lived: " opening: the
  * opening is the test rather than the exact words, because wordings planted
  * between releases (HN1's, 11-04) were never frozen here, and an empty account
@@ -121,8 +122,8 @@ export function livedMemories(dbPath: string): number {
     let n = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM memories WHERE source IS NOT 'told'")?.n ?? 0;
     const planted = plantedBodies();
     const told = db.all<{ body: string; changes: number }>(
-      "SELECT m.body AS body, (SELECT COUNT(*) FROM versions v WHERE v.memory_id = m.id AND v.reason IS NOT ?) AS changes FROM memories m WHERE m.source = 'told'",
-      TOLD_REVISE_REASON,
+      "SELECT m.body AS body, (SELECT COUNT(*) FROM versions v WHERE v.memory_id = m.id AND v.reason IS NOT ? AND v.reason IS NOT ?) AS changes FROM memories m WHERE m.source = 'told'",
+      ...TOLD_REVISE_REASONS,
     );
     for (const r of told) if (r.changes > 0 || (!planted.has(r.body) && !r.body.startsWith(TOLD_BODY_PREFIX))) n += 1;
     return n;

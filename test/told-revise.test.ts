@@ -22,9 +22,12 @@ import { join, resolve } from "node:path";
 import { Counterpart } from "../src/core/counterpart.js";
 import { Store } from "../src/core/store/index.js";
 import {
+  HOSTED_NIGHTS_V2_AUTO_WORDS,
+  LOCAL_V2_EARLIER_WORDS,
   TOLD_REVISE_REASON,
   TOLD_SET_KEY,
   TOLD_SET_V1,
+  TOLD_SET_V2,
   TOLD_SET_VERSION,
   TOLD_SOURCE,
   plantTold,
@@ -33,11 +36,13 @@ import {
 } from "../src/core/told.js";
 import type { ToldSurface } from "../src/core/told.js";
 import { plantTold as plantV1, toldSet as toldSetV1 } from "./fixtures/told-v1.js";
+import { plantTold as plantV2, toldSet as toldSetV2 } from "./fixtures/told-v2.js";
 
 const SERVE = resolve(import.meta.dir, "../src/adapters/mcp/bin/serve.ts");
 const TIPS = "Told: tips to offer once";
 const NINE = "Told: seeing and changing what I keep";
 const HOW = "Told: how my memory works";
+const TAKE = "Told: taking the memory with them";
 
 let root: string;
 let store: string;
@@ -180,12 +185,13 @@ describe("the frozen v1 words are the words 0.3.46 planted", () => {
       const expected = surface === "local" ? [TIPS, NINE] : [TIPS, HOW, NINE];
       expect(words.map((w) => w.title)).toEqual(expected);
       for (const w of words) expect(w.bodies).toContain(v1Body(surface, w.title));
-      // Every other starter is the same in both sets: nothing else needs a revision.
+      // Every other starter is the same in both sets but local #10, which v3 changed
+      // (EXP1): its v1 words are v2's, frozen as LOCAL_V2_EARLIER_WORDS.
       const v1 = toldSetV1(surface);
-      const v2 = toldSet(surface);
-      expect(v2.map((m) => m.title)).toEqual(v1.map((m) => m.title));
-      const changed = v2.filter((m, i) => m.body !== v1[i]!.body).map((m) => m.title);
-      expect(changed).toEqual(expected);
+      const now = toldSet(surface);
+      expect(now.map((m) => m.title)).toEqual(v1.map((m) => m.title));
+      const changed = now.filter((m, i) => m.body !== v1[i]!.body).map((m) => m.title);
+      expect(changed).toEqual(surface === "local" ? [TIPS, NINE, TAKE] : expected);
     }
   });
 });
@@ -206,7 +212,7 @@ describe("local: an existing store gets the new #1 and #9 once, on its next open
 
     const after = withStore((s) => {
       expect(s.getMeta(TOLD_SET_KEY)).toBe(TOLD_SET_VERSION);
-      expect(TOLD_SET_VERSION).toBe("v2");
+      expect(TOLD_SET_VERSION).toBe("v3");
       expect(s.toldIds()).toHaveLength(before.count);
       const nine = toldRow(s, NINE);
       const tips = toldRow(s, TIPS);
@@ -220,19 +226,20 @@ describe("local: an existing store gets the new #1 and #9 once, on its next open
         expect(r.source).toBe(TOLD_SOURCE);
         expect(r.archived).toBe(0);
         expect(r.superseded_by).toBeNull();
-        expect(JSON.parse(r.meta ?? "{}")).toMatchObject({ told: "v2" });
+        expect(JSON.parse(r.meta ?? "{}")).toMatchObject({ told: TOLD_SET_VERSION });
       }
       // The old words stay readable, filed under the revision's reason.
       const kept = s.versions(nine.id);
       expect(kept).toHaveLength(1);
       expect(kept[0]!.reason).toBe(TOLD_REVISE_REASON);
       expect(kept[0]!.body).toBe(v1Body("local", NINE));
-      // The other nine starters are untouched: still v1's row meta, no versions.
+      // The other starters are untouched: still v1's row meta, no versions. (#10, which v3
+      // changed, is brought to v3 in the same pass: the v2 → v3 tests below.)
       const others = s
         .toldIds()
         .map((id) => s.row(id)!)
-        .filter((r) => r.title !== NINE && r.title !== TIPS);
-      expect(others).toHaveLength(9);
+        .filter((r) => r.title !== NINE && r.title !== TIPS && r.title !== TAKE);
+      expect(others).toHaveLength(8);
       for (const r of others) {
         expect(JSON.parse(r.meta ?? "{}")).toMatchObject({ told: "v1" });
         expect(s.versions(r.id)).toHaveLength(0);
@@ -333,7 +340,7 @@ describe("local: an existing store gets the new #1 and #9 once, on its next open
     rmSync(store, { recursive: true, force: true });
     withStore((s) => {
       expect(plantTold(s, "local")).toHaveLength(11);
-      expect(s.getMeta(TOLD_SET_KEY)).toBe("v2");
+      expect(s.getMeta(TOLD_SET_KEY)).toBe(TOLD_SET_VERSION);
     });
     await openThroughMcp();
     withStore((s) => {
@@ -351,9 +358,126 @@ describe("local: an existing store gets the new #1 and #9 once, on its next open
       s.updateMeta("told.surface", () => null);
       expect(s.getMeta(TOLD_SET_KEY)).toBeUndefined();
       expect(plantTold(s, "local")).toEqual([]);
-      expect(s.getMeta(TOLD_SET_KEY)).toBe("v2");
+      expect(s.getMeta(TOLD_SET_KEY)).toBe(TOLD_SET_VERSION);
       expect(s.toldIds()).toHaveLength(11);
       expect(toldRow(s, NINE).body).toBe(v2Body("local", NINE));
+    });
+  });
+});
+
+/*
+ * v2 → v3 (EXP1, 2026-12-06): local #10 taught `counterparts export --passphrase <secret>`,
+ * the discouraged road since PX1. A store planted by 0.4.7's own told.ts
+ * (`fixtures/told-v2.ts`) gets the new words once, through the memory server's open.
+ */
+/** A store as 0.4.7 left it: its own plant, its meta saying `v2`. */
+function plantedBeforeV3(surface: ToldSurface): void {
+  withStore((s) => {
+    expect(plantV2(s, surface)).toHaveLength(11);
+    expect(s.getMeta(TOLD_SET_KEY)).toBe(TOLD_SET_V2);
+  });
+}
+const v2SetBody = (surface: ToldSurface, title: string): string => toldSetV2(surface).find((m) => m.title === title)!.body;
+
+describe("v2 → v3: local #10 no longer teaches the passphrase on the command line", () => {
+  test("the frozen old words are what 0.4.7 planted, and v3 changed local #10 only", () => {
+    expect(LOCAL_V2_EARLIER_WORDS.get(TAKE)).toEqual([v2SetBody("local", TAKE)]);
+    expect(v2SetBody("local", TAKE)).toContain("--passphrase <secret>");
+    for (const surface of ["local", "hosted"] as const) {
+      const was = toldSetV2(surface);
+      const now = toldSet(surface);
+      expect(now.map((m) => m.title)).toEqual(was.map((m) => m.title));
+      expect(now.filter((m, i) => m.body !== was[i]!.body).map((m) => m.title)).toEqual(surface === "local" ? [TAKE] : []);
+    }
+    const take = toldSet("local").find((m) => m.title === TAKE)!.body;
+    expect(take).not.toContain("--passphrase <");
+    expect(take).toContain("`counterparts export --out <dir>` makes an encrypted copy they can take anywhere, asking for its passphrase without showing it");
+  });
+
+  test("unchanged: the memory server's open rewrites #10 in place (same id, the old words kept as a told-v3 version), nothing else; the meta says v3; a second open writes nothing", async () => {
+    plantedBeforeV3("local");
+    const before = withStore((s) => ({ take: toldRow(s, TAKE).id, count: s.toldIds().length }));
+    await openThroughMcp();
+    withStore((s) => {
+      expect(s.getMeta(TOLD_SET_KEY)).toBe("v3");
+      expect(s.toldIds()).toHaveLength(before.count);
+      const take = toldRow(s, TAKE);
+      expect(take.id).toBe(before.take);
+      expect(take.source).toBe(TOLD_SOURCE);
+      expect(take.body).toBe(v2Body("local", TAKE));
+      expect(JSON.parse(take.meta ?? "{}")).toMatchObject({ told: "v3" });
+      const versions = s.versions(take.id);
+      expect(versions).toHaveLength(1);
+      expect(versions[0]!.reason).toBe("told-v3");
+      expect(versions[0]!.body).toBe(v2SetBody("local", TAKE));
+      // Every other starter: untouched, no version.
+      for (const m of toldSet("local")) {
+        if (m.title === TAKE) continue;
+        const r = toldRow(s, m.title);
+        expect(r.body).toBe(m.body);
+        expect(s.versions(r.id)).toHaveLength(0);
+      }
+    });
+    await openThroughMcp();
+    withStore((s) => expect(s.versions(toldRow(s, TAKE).id)).toHaveLength(1));
+  }, 60_000);
+
+  test("edited: a #10 the person rewrote stays theirs; the meta still moves to v3", async () => {
+    plantedBeforeV3("local");
+    const MINE = "Told, not lived: I export with a passphrase file I keep in my password manager.";
+    const id = withStore((s) => {
+      const take = toldRow(s, TAKE);
+      s.revise(take.id, { body: MINE });
+      return take.id;
+    });
+    await openThroughMcp();
+    withStore((s) => {
+      expect(s.getMeta(TOLD_SET_KEY)).toBe("v3");
+      expect(s.row(id)!.body).toBe(MINE);
+      expect(s.versions(id).map((v) => v.reason)).not.toContain("told-v3");
+    });
+  });
+
+  test("an observer open writes nothing: the store stays v2 until a writable one", async () => {
+    plantedBeforeV3("local");
+    Counterpart.open({ dir: store, observer: true }).close();
+    withStore((s) => {
+      expect(s.getMeta(TOLD_SET_KEY)).toBe(TOLD_SET_V2);
+      expect(toldRow(s, TAKE).body).toBe(v2SetBody("local", TAKE));
+    }, true);
+    await openThroughMcp();
+    withStore((s) => expect(toldRow(s, TAKE).body).toBe(v2Body("local", TAKE)));
+  });
+
+  test("a v1 store goes straight to v3: #1, #9 and #10 all get this set's words", async () => {
+    plantedBeforeHd1("local");
+    await openThroughMcp();
+    withStore((s) => {
+      expect(s.getMeta(TOLD_SET_KEY)).toBe("v3");
+      for (const title of [TIPS, NINE, TAKE]) expect(toldRow(s, title).body).toBe(v2Body("local", title));
+    });
+  });
+
+  test("hosted: a v2 account keeps #1 and #2 as planted before DIR2 (and everything else); only its meta moves to v3", () => {
+    withStore((s) => {
+      expect(plantV2(s, "hosted")).toHaveLength(11);
+      // An account from before DIR2: #1 and #2 in the "auto" nights words.
+      for (const [title, [body]] of HOSTED_NIGHTS_V2_AUTO_WORDS) {
+        const row = toldRow(s, title);
+        s.revise(row.id, { body: body!, meta: { told: "v2" } });
+      }
+    });
+    // The worker's open (no surface named): the v3 pass on the store's own surface.
+    Counterpart.open({ dir: store }).close();
+    withStore((s) => {
+      expect(s.getMeta(TOLD_SET_KEY)).toBe("v3");
+      expect(s.getMeta("told.surface")).toBe("hosted");
+      for (const [title, [body]] of HOSTED_NIGHTS_V2_AUTO_WORDS) {
+        const row = toldRow(s, title);
+        expect(row.body).toBe(body!);
+        expect(s.versions(row.id).map((v) => v.reason)).not.toContain("told-v3");
+      }
+      for (const m of toldSetV2("hosted")) if (!HOSTED_NIGHTS_V2_AUTO_WORDS.has(m.title)) expect(s.versions(toldRow(s, m.title).id)).toHaveLength(0);
     });
   });
 });
