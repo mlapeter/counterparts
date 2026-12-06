@@ -830,7 +830,7 @@ describe("export", () => {
 
   // TRUTH (11-03 reviews): help said "encrypted by default" while export has no
   // default and refuses without --passphrase or --plaintext. Through the real bin.
-  test("help says what export does: --passphrase encrypts, and it never claims a default", () => {
+  test("help says what export does: it asks for a passphrase (export --help names the flags), and it never claims a default", () => {
     const bin = join(import.meta.dir, "..", "src", "adapters", "cli", "bin", "counterparts.ts");
     const said = (args: string[]): string => {
       const r = Bun.spawnSync([process.execPath, "run", bin, ...args], {
@@ -844,10 +844,12 @@ describe("export", () => {
     const row = said(["--help"]).split("\n").find((l) => /^\s+export\s/.test(l)) ?? "";
     const page = said(["export", "--help"]);
     const head = page.split("\n")[0] ?? "";
-    for (const line of [row, head]) {
-      expect(line).toContain("--passphrase");
-      expect(line).not.toMatch(/encrypted (by default|unless)/);
-    }
+    // EXP1: the help page's row says it asks for a passphrase, never a secret on the command line;
+    // `export --help` still names the flags.
+    expect(row).toContain("it asks for a passphrase");
+    expect(row).not.toContain("--passphrase");
+    expect(head).toContain("--passphrase");
+    for (const line of [row, head]) expect(line).not.toMatch(/encrypted (by default|unless)/);
     expect(head).toContain("and nothing to ask, it refuses.");
   });
 
