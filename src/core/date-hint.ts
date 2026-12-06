@@ -99,7 +99,7 @@ export const DATED_ASK_CLAUSE = "a dated thing they must do: its own dated entry
 
 /** On `session_end`'s entry `eventDate` (not its admission, which stays as short as it was): the whole rule, with its fields. */
 export const DATED_RULE =
-  "Something they must do by a date, or were told they must, is its own entry with this: only if after today and not done this session, 3 at most; if it needs preparing, the day the prep should start. Something for them that only you said: remind quiet until they confirm.";
+  "Something they must do by a date, or were told they must, is its own entry with this: only if after today and not done this session, 3 at most; if it needs preparing, the day the prep should start. An obligation of theirs that only you stated, or their bare \"ok\" to what someone else asked: remind quiet until they confirm (your own follow-up checks stay as you set them).";
 
 /** The write-up's (next-session and night catch-up, `mcp/write-up.ts`): the same, read second-hand. */
 export const DATED_WRITE_UP_RULE =

@@ -56,6 +56,9 @@ describe("lane W: the asks say it once", () => {
     expect(renderDescription(spec)).not.toContain(DATED_RULE);
     expect(DATED_RULE).toContain("the day the prep should start");
     expect(DATED_RULE).toContain("remind quiet until they confirm");
+    // An owner's bare "ok" to someone else's ask is not the owner's ask; the counterpart's own checks are not quieted by it.
+    expect(DATED_RULE).toContain('their bare "ok" to what someone else asked');
+    expect(DATED_RULE).toContain("your own follow-up checks stay as you set them");
     expect(DATED_RULE).not.toContain("range");
     // The clause sits last in the Stop ask's list: nothing that was there moved.
     const ask = stopAsk("SID", 2);
