@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import * as oauth from "oauth4webapi";
 
 import { welcomeMail, nudgeMail } from "../src/email.js";
-import { isGeminiRelay } from "../src/oauth.js";
+import { connectionName, isGeminiRelay } from "../src/oauth.js";
 import { RECONNECT_CHATGPT_HTML, RECONNECT_CLAUDE_HTML, SWITCH_WORDS_ANY, switchWords } from "../src/pages.js";
 import { escapeHtml, safeNext } from "../src/web.js";
 import { followRefresh, pressLink, rpc, tempRoot } from "./helpers.js";
@@ -310,9 +310,9 @@ describe("ACC2: Use a different email", () => {
 });
 
 describe("ACC2: names and words", () => {
-  test("Gemini by Google's relay, /r/ or /a/ on the three hosts (phone's rule), named Gemini on /account; near misses are not", async () => {
+  test("Gemini by Google's relay, /r/ or /a/ on the three hosts (phone's rule, whatever it calls itself), named Gemini on /account; near misses are not", async () => {
     for (const ok of [[RELAY_R], [RELAY_A], [RELAY_TEST], [RELAY_R, RELAY_A, RELAY_TEST], ["https://oauth-redirect.googleusercontent.com:443/a/x"]]) {
-      assert.ok(isGeminiRelay("abc", ok, "Google"), ok.join(" "));
+      assert.ok(isGeminiRelay("abc", ok), ok.join(" "));
     }
     for (const bad of [
       ["https://oauth-redirect.googleusercontent.com:8443/r/x"],
@@ -324,10 +324,13 @@ describe("ACC2: names and words", () => {
       [RELAY_R, "https://evil.example/r/x"],
       [],
     ]) {
-      assert.equal(isGeminiRelay("abc", bad, "Google"), false, bad.join(" "));
+      assert.equal(isGeminiRelay("abc", bad), false, bad.join(" "));
     }
-    assert.equal(isGeminiRelay("abc", [RELAY_A], "Gemini?"), false, "the name is still part of it");
-    assert.equal(isGeminiRelay("https://x.example/doc", [RELAY_A], "Google"), false, "never a CIMD client");
+    // EXP1: the name plays no part (anyone can type it); where the codes go is the whole rule.
+    assert.equal(connectionName("abc", [RELAY_A], "Gemini?"), "Gemini", "any name, or none, on the relay");
+    assert.equal(connectionName("abc", [RELAY_A]), "Gemini");
+    assert.equal(connectionName("abc", ["https://evil.example/r/x"], "Google"), "evil.example (calls itself “Google”)", "the name alone is nothing");
+    assert.equal(isGeminiRelay("https://x.example/doc", [RELAY_A]), false, "never a CIMD client");
 
     const r = await open();
     const { code } = r.app.accounts.createInvite();

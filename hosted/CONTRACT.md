@@ -210,7 +210,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       redirect, so a redirect URI that bounces on to another origin (Google's relay, GM1 2026-12-02) isn't blocked;
     - names the app by where it really is: a CIMD client by its URL's host, a registered one by its return host
       FIRST, with its self-declared name after as a quoted claim. Only a loopback http return is "an app on this
-      computer".
+      computer". **EXP1 (2026-12-06):** each host as its registrable domain, said once (`oauth.ts#allowName`; an IP,
+      a port or a shared platform in `SHARED_SUFFIXES` keeps the whole host; a short list, not the Public Suffix
+      List), and Gemini, known by Google's relay alone (`isGeminiRelay`: https, one of the three relay hosts, under
+      `/r/` or `/a/`, never by the name it gives itself), as "Gemini (Google)". The name appears in the heading and
+      the account line only; the whole send-back host is one muted line. The "Not you?" sign-in form names the app
+      the same way.
     - A grant is reused without the page (the library's silent re-authorization) only while OUR web session is the
       same person as the library's own session. A sign-out of ours brings the page, and the login, back.
     - **Says whose memory, and offers another email** (ACC2, 2026-12-04): "You'll connect <app> to **x@y**'s

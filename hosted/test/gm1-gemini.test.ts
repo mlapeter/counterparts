@@ -28,7 +28,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import * as oauth from "oauth4webapi";
 
 import { followRefresh, refreshTarget, rpc, tempRoot } from "./helpers.js";
-import { connectionName, isGeminiRelay } from "../src/oauth.js";
+import { GEMINI_ALLOW_NAME, allowName, connectionName, isGeminiRelay, registrableDomain } from "../src/oauth.js";
 import { Browser, bearer, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
@@ -222,12 +222,14 @@ describe("WARM2: Gemini by its name", () => {
     assert.match(await (await at.browser.go("/dashboard/")).text(), /<meta name="counterparts-ai" content="gemini">\n<meta name="counterparts-welcome" content="hello">/);
   });
 
-  test("only 'Google' AND every return under googleusercontent.com over https; a CIMD document keeps its host", () => {
+  test("every return on Google's relay over https, whatever it calls itself (EXP1); a CIMD document keeps its host", () => {
     assert.equal(connectionName("dcr-1", RELAYS, "Google"), "Gemini");
     assert.equal(connectionName("dcr-1", RELAYS, " Google "), "Gemini");
+    // EXP1: the name plays no part, either way.
+    assert.equal(connectionName("dcr-1", RELAYS, "Gemini"), "Gemini");
+    assert.equal(connectionName("dcr-1", RELAYS), "Gemini");
     for (const [uris, name] of [
-      [RELAYS, "Gemini"], // the name it doesn't give
-      [RELAYS, undefined],
+      [["https://evil.example/r/x"], "Google Gemini"], // the name alone
       [[...RELAYS, "https://evil.example/cb"], "Google"], // one return elsewhere
       [["https://googleusercontent.com.evil.example/r/x"], "Google"],
       [["https://34.120.1.2.bc.googleusercontent.com/r/x"], "Google"], // anyone's Compute Engine VM (review of #916)
@@ -237,7 +239,7 @@ describe("WARM2: Gemini by its name", () => {
       [["http://oauth-redirect.googleusercontent.com/r/x"], "Google"],
       [[], "Google"],
     ] as const) {
-      assert.equal(isGeminiRelay("dcr-1", uris, name), false, `${String(name)} ${uris.join(" ")}`);
+      assert.equal(isGeminiRelay("dcr-1", uris), false, `${String(name)} ${uris.join(" ")}`);
       assert.notEqual(connectionName("dcr-1", uris, name), "Gemini");
     }
     assert.equal(connectionName("https://docs.example/client.json", [RELAY], "Google"), "docs.example");
@@ -544,5 +546,71 @@ describe("GM1 review of #906", () => {
       const personId = r.app.accounts.personByIdentity("email", email)!;
       assert.equal(r.app.oauth.store.grantsOf(personId).length, 0);
     }
+  });
+});
+
+/*
+ * EXP1 (2026-12-06; Mike's screenshot 12-05 showed Google's raw relay host): the Allow page names Gemini
+ * "Gemini (Google)" by the relay alone, says the name in the heading and the account line only, and shows the
+ * whole send-back host in one muted line. The name on this page is a trust signal: a client that only CALLS
+ * itself Google or Gemini, returning anywhere else, never gets it.
+ */
+describe("EXP1: the Allow page's name for an app", () => {
+  const h1Of = (html: string): string => /<h1>([^<]*)<\/h1>/.exec(html)![1]!;
+  const strip = (html: string): string => html.replace(/<[^>]+>/g, "");
+
+  test("Gemini through Google's relay: 'Gemini (Google)' in the heading and the account line, nowhere else; the relay host once, muted", async () => {
+    const r = await open();
+    const clientId = await registerGemini(r);
+    const at = await toAllow(r, clientId, "gem-allow@example.com", "memory");
+    assert.equal(h1Of(at.allowHtml), "Connect Gemini (Google) to your memory?");
+    assert.equal(at.allowHtml.split(GEMINI_ALLOW_NAME).length - 1, 2, "the heading and the account line");
+    assert.ok(strip(at.allowHtml).includes("You’ll connect Gemini (Google) to gem-allow@example.com’s memory.") || at.allowHtml.includes("You&rsquo;ll connect Gemini (Google) to <strong>gem-allow@example.com</strong>&rsquo;s memory."));
+    assert.ok(at.allowHtml.includes('<p class="muted">It will send you back to oauth-redirect.googleusercontent.com.'));
+    assert.equal(at.allowHtml.split("googleusercontent").length - 1, 1, "the relay host once, in the muted line");
+    assert.doesNotMatch(at.allowHtml, /calls itself/);
+    // The sign-in form after "Not you?" names it the same way (one function for both).
+    assert.equal(await r.app.oauth.pendingLabel(at.allowPath.split("/").at(-1)!), GEMINI_ALLOW_NAME);
+  });
+
+  test("a client NAMED 'Google Gemini' (or 'Gemini (Google)') returning anywhere else never shows as Gemini (Google)", async () => {
+    const r = await open();
+    for (const [name, back] of [
+      ["Google Gemini", "https://gemini-google.evil.example/cb"],
+      ["Gemini (Google)", "https://evil.example/r/x"],
+      ["Google", "https://oauth-redirect.googleusercontent.com.evil.example/r/x"],
+    ] as const) {
+      const reg = await register(r, { client_name: name, redirect_uris: [back], token_endpoint_auth_method: "none" });
+      assert.equal(reg.status, 201, JSON.stringify(reg.body));
+      const at = await toAllow(r, String(reg.body["client_id"]), `${name.length}x${back.length}@example.com`, "memory", back);
+      const h1 = h1Of(at.allowHtml);
+      assert.ok(!h1.startsWith(`Connect ${GEMINI_ALLOW_NAME}`), h1);
+      assert.match(h1, /^Connect evil\.example \(calls itself “/, h1);
+    }
+    // Near misses of the relay rule, by the function the page uses.
+    for (const uris of [
+      ["https://oauth-redirect.googleusercontent.com:8443/r/x"],
+      ["https://user@oauth-redirect.googleusercontent.com/r/x"],
+      ["http://oauth-redirect.googleusercontent.com/r/x"],
+      ["https://oauth-redirect.googleusercontent.com/b/x"],
+      ["https://34.120.1.2.bc.googleusercontent.com/r/x"],
+      [RELAY, "https://evil.example/r/x"],
+    ]) {
+      assert.notEqual(allowName("dcr-1", uris, "Google"), GEMINI_ALLOW_NAME, uris.join(" "));
+    }
+    assert.notEqual(allowName("https://docs.example/client.json", [RELAY], "Google"), GEMINI_ALLOW_NAME, "never a CIMD client");
+  });
+
+  test("anyone else: the registrable domain, once; a shared platform, an IP or a port shows the whole host", () => {
+    assert.equal(allowName("https://claude.ai/oauth/mcp-oauth-client-metadata", []), "claude.ai");
+    assert.equal(allowName("https://chatgpt.com/oauth/client.json", []), "chatgpt.com");
+    assert.equal(allowName("dcr-1", ["https://a.app.example.com/cb", "https://b.example.com/cb"], "App"), "example.com (calls itself “App”)");
+    assert.equal(allowName("dcr-1", ["https://x.example.co.uk/cb"]), "example.co.uk");
+    assert.equal(allowName("dcr-1", ["https://evil.vercel.app/cb"]), "evil.vercel.app");
+    assert.equal(allowName("dcr-1", ["https://1.2.3.4.bc.googleusercontent.com/cb"]), "1.2.3.4.bc.googleusercontent.com");
+    assert.equal(allowName("dcr-1", ["http://127.0.0.1:5000/cb"]), "an app on this computer");
+    assert.equal(registrableDomain("10.0.0.1"), "10.0.0.1");
+    assert.equal(registrableDomain("api.example.com:8443"), "api.example.com:8443");
+    assert.equal(registrableDomain("localhost"), "localhost");
   });
 });

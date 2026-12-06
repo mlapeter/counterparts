@@ -156,7 +156,7 @@ export function aiOf(clientId: string, client: { redirect_uris?: unknown; client
   }
   if (client !== undefined) {
     const uris = Array.isArray(client.redirect_uris) ? client.redirect_uris.filter((u): u is string => typeof u === "string") : [];
-    if (isGeminiRelay(clientId, uris, typeof client.client_name === "string" ? client.client_name : undefined)) return "Gemini";
+    if (isGeminiRelay(clientId, uris)) return "Gemini";
   }
   return "other";
 }

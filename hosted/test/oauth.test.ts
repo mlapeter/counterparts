@@ -626,7 +626,9 @@ describe("review of #646: the attacker's cases", () => {
     const started = await b.go(await authzUrl(as, String(reg.body["client_id"]), "https://claude-ai.evil.example/cb"));
     const html = await (await b.go(new URL(started.headers.get("location")!, r.origin).pathname)).text();
     const h1 = /<h1>([^<]*)<\/h1>/.exec(html)![1]!;
-    assert.match(h1, /^Connect claude-ai\.evil\.example \(calls itself/);
+    // EXP1: by its registrable domain, so the lookalike subdomain reads as the site it is on.
+    assert.match(h1, /^Connect evil\.example \(calls itself/);
+    assert.ok(html.includes("It will send you back to claude-ai.evil.example."), "the whole send-back host, in the muted line");
     assert.equal(clientLabel("abc", [CALLBACK], "Claude‮"), "claude.ai (calls itself “Claude”)");
   });
 
