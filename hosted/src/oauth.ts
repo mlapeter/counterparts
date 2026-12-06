@@ -237,6 +237,10 @@ const SHARED_SUFFIXES: readonly string[] = [
   "herokuapp.com", "onrender.com", "fly.dev", "railway.app", "up.railway.app", "glitch.me", "replit.app", "repl.co",
   "amazonaws.com", "cloudfront.net", "azurewebsites.net", "azurestaticapps.net", "blob.core.windows.net",
   "ngrok.io", "ngrok-free.app", "ngrok.app", "trycloudflare.com", "loca.lt", "deno.dev", "surge.sh", "now.sh",
+  // Whole parents, where a platform hands out names under many sub-suffixes: listing too much only shows a whole host.
+  "azure.com", "windows.net", "cloudapp.net", "azureedge.net", "googleapis.com", "firebaseio.com", "r2.dev",
+  "ondigitalocean.app", "digitaloceanspaces.com", "supabase.co", "blogspot.com", "wordpress.com", "fastly.net",
+  "akamaized.net", "lovable.app", "bolt.new", "val.run", "codesandbox.io", "stackblitz.io",
 ];
 /* Second-level suffixes under a country code (co.uk, com.au...): the registrable domain is the last THREE labels there. */
 const SECOND_LEVEL = new Set(["co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go", "gob", "mil", "nom", "ltd", "plc", "sch"]);

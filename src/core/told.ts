@@ -10,7 +10,7 @@
  * THE MARK is the row's `source`: `told` (`types.ts#MEMORY_SOURCES`), engine-set
  * here and nowhere else, like `dreamed`. No schema change: `source` is a
  * free-text column every store already has. The row's meta repeats the set's
- * version (`told: "v2"`), and the store's meta records it once
+ * version (`told: "v3"`), and the store's meta records it once
  * (`TOLD_SET_KEY`), with the surface whose words were chosen
  * (`TOLD_SURFACE_KEY`), so a later release can ship a revised set to new stores
  * and decide, row by row, what an old store gets.
@@ -23,15 +23,16 @@
  * that exists, `init`, and a store a hook opened never get them; and a store
  * that already has the set is never planted twice.
  *
- * ONE REVISION OF AN OLD SET (v1 → v2, HD1, 2026-11-04; Mike yes via ROADMAP
- * 10:50): `reviseTold` rewrites, once per store, the starter memories whose
- * words the new set changed (#1's "Delete that" tip, #9's chat delete, and on
- * hosted #2, whose nights line HN1 rewrote: coordinator 11-04 18:02), and
+ * A REVISION OF AN OLD SET, once per store (v1 → v2, HD1, 2026-11-04; Mike yes
+ * via ROADMAP 10:50; and v2 → v3, EXP1, 2026-12-06, local #10's export line):
+ * `reviseTold` rewrites the starter memories whose words a newer set changed
+ * (#1's "Delete that" tip, #9's chat delete, on hosted #2, whose nights line
+ * HN1 rewrote: coordinator 11-04 18:02; and on local #10), and
  * ONLY where the row is still the words it was planted with — still told,
- * live, title and body exactly v1's. One the person corrected, let go, or a
+ * live, title and body exactly an older set's. One the person corrected, let go, or a
  * night rewrote is theirs and stays. Run from every writable open
  * (`Counterpart`'s constructor), never under observer; once the store's meta
- * says `v2` it costs one meta read.
+ * says this set's version it costs one meta read.
  *
  * AND A CHANGE OF SURFACE (EX1, 2026-11-04): the same pass, the same
  * safeguard, when a door that names its surface (`Counterpart.open`'s

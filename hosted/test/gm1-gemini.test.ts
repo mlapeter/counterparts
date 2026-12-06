@@ -607,6 +607,9 @@ describe("EXP1: the Allow page's name for an app", () => {
     assert.equal(allowName("dcr-1", ["https://a.app.example.com/cb", "https://b.example.com/cb"], "App"), "example.com (calls itself “App”)");
     assert.equal(allowName("dcr-1", ["https://x.example.co.uk/cb"]), "example.co.uk");
     assert.equal(allowName("dcr-1", ["https://evil.vercel.app/cb"]), "evil.vercel.app");
+    assert.equal(allowName("dcr-1", ["https://x.eastus.cloudapp.azure.com/cb"]), "x.eastus.cloudapp.azure.com");
+    assert.equal(allowName("dcr-1", ["https://acct.z13.web.core.windows.net/cb"]), "acct.z13.web.core.windows.net");
+    assert.equal(allowName("https://storage.googleapis.com/bucket/client.json", []), "storage.googleapis.com");
     assert.equal(allowName("dcr-1", ["https://1.2.3.4.bc.googleusercontent.com/cb"]), "1.2.3.4.bc.googleusercontent.com");
     assert.equal(allowName("dcr-1", ["http://127.0.0.1:5000/cb"]), "an app on this computer");
     assert.equal(registrableDomain("10.0.0.1"), "10.0.0.1");
