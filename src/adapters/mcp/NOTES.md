@@ -2621,4 +2621,6 @@ forwards through `Store#resolve`).
   day it was last written, not a check that it still holds.
 - A facts answer's learned line says `· updated MM-DD` on a current open or state memory, before
   CURRENT; an earlier version shown on its own and a journal say nothing.
+- Review of #958: recall's description was tightened from 4,083 to 3,785 characters, no claim
+  dropped, so lanes S/N have about 300 for the transcripts mode and the check line.
 - Tests: `test/p8-updated.test.ts`.

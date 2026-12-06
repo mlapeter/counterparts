@@ -26,14 +26,22 @@ was read from (P8 §5).
 
 - **No host.** Nothing here imports an adapter or names a host's path or format. A turn
   arrives with its host text already stripped by its source.
-- **The fence, for every source** (`fenced`): a session whose folder the caller's `allow`
-  refuses is neither listed nor read. The rules behind `allow` (folder off, paused or
-  observer; observer stance; a folder this store never captured) are the caller's.
-- **Stable order.** `turns` come in `seq` order; `seq` is stable across reads, so a reader
-  can resume after the last `seq` it took. `sessions` come oldest first.
+- **The fence, for every source** (`fenced`): a session the caller's `allow` refuses is
+  neither listed, found nor read. `allow` sees the whole session (id, source, folder). The
+  rules behind it (folder off, paused or observer; observer stance; a session or folder this
+  store never captured) are the caller's. A read through the fence looks up one session
+  (`session(id)`), never lists them all.
+- **Stable order, seqs with gaps.** `turns` come in `seq` order; a turn's `seq` is stable
+  across reads but seqs **may have gaps** (a dropped turn, host text stripped away). So a
+  window is a seq range (`fromSeq`..`toSeq`, both inclusive), never a count: `log:s#a-b`
+  reads `{fromSeq: a, toSeq: b}`, and the index resumes at its last seq + 1. `limit` is
+  only a cap. `sessions` come oldest first.
 - **Reads only.** A source never writes, and holds no copy of its own.
 
 ## 4. Drops
 
 - No index, no search, no model: those are later lanes, and they read through this.
 - No async: the store and the worker read synchronously.
+- No opaque cursor yet. Source (b) resuming by seq may re-read a file from its start on
+  each refresh; if that costs too much, a per-session cursor the source hands back is the
+  likely change (review of #958). A working default, revisited when lane 3 builds (b).

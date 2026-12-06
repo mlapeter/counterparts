@@ -53,9 +53,15 @@ export interface TranscriptWindow {
   readonly until?: number;
 }
 
-/** Which turns of one session: after `afterSeq` (the index's resume point), in `[since, until)`, at most `limit`. */
+/**
+ * Which turns of one session: those whose `seq` is in `[fromSeq, toSeq]` (a
+ * `log:` window, or the index resuming at its last seq + 1), and whose `at` is
+ * in `[since, until)`; at most `limit`, a cap, not the window. Seqs may have
+ * gaps, so a window is a seq range, never a count.
+ */
 export interface TurnRead extends TranscriptWindow {
-  readonly afterSeq?: number;
+  readonly fromSeq?: number;
+  readonly toSeq?: number;
   readonly limit?: number;
 }
 
@@ -63,6 +69,8 @@ export interface TranscriptSource {
   readonly id: TranscriptSourceId;
   /** The sessions with a turn in the window, oldest first by `firstAt`, then by id. */
   sessions(window?: TranscriptWindow): TranscriptSession[];
+  /** One session by id, or undefined when this source doesn't hold it. Cheap: no listing. */
+  session(id: string): TranscriptSession | undefined;
   /** One session's turns in `seq` order; [] for a session it doesn't hold. */
   turns(session: string, read?: TurnRead): TranscriptTurn[];
 }
@@ -71,6 +79,7 @@ export interface TranscriptSource {
 export const NO_TRANSCRIPTS: TranscriptSource = {
   id: "none",
   sessions: () => [],
+  session: () => undefined,
   turns: () => [],
 };
 
@@ -78,8 +87,8 @@ const inWindow = (at: number, w: TranscriptWindow | undefined): boolean => (w?.s
 
 /**
  * A source over turns held in memory, for tests and fixtures. `folders` names
- * each session's folder (absent: null). Turns are copied, ordered by `seq`; a
- * turn whose `src` differs from `id` keeps its own. Pure.
+ * each session's folder (absent: null). Turns are copied, ordered by `seq`,
+ * and each is stamped with `id` as its `src`. Pure.
  */
 export function memoryTranscripts(id: TranscriptSourceId, turns: readonly Omit<TranscriptTurn, "src">[], folders: Readonly<Record<string, string | null>> = {}): TranscriptSource {
   const bySession = new Map<string, TranscriptTurn[]>();
@@ -89,43 +98,49 @@ export function memoryTranscripts(id: TranscriptSourceId, turns: readonly Omit<T
     bySession.set(t.session, list);
   }
   for (const list of bySession.values()) list.sort((a, b) => a.seq - b.seq);
+  const info = (session: string, list: readonly TranscriptTurn[]): TranscriptSession => {
+    const ats = list.map((t) => t.at);
+    return { session, src: id, folder: folders[session] ?? null, firstAt: Math.min(...ats), lastAt: Math.max(...ats), turns: list.length };
+  };
   return {
     id,
     sessions(window) {
       const out: TranscriptSession[] = [];
-      for (const [session, list] of bySession) {
-        if (!list.some((t) => inWindow(t.at, window))) continue;
-        const ats = list.map((t) => t.at);
-        out.push({ session, src: id, folder: folders[session] ?? null, firstAt: Math.min(...ats), lastAt: Math.max(...ats), turns: list.length });
-      }
+      for (const [session, list] of bySession) if (list.some((t) => inWindow(t.at, window))) out.push(info(session, list));
       return out.sort((a, b) => a.firstAt - b.firstAt || (a.session < b.session ? -1 : a.session > b.session ? 1 : 0));
+    },
+    session(session) {
+      const list = bySession.get(session);
+      return list === undefined ? undefined : info(session, list);
     },
     turns(session, read) {
       const list = bySession.get(session) ?? [];
-      const after = read?.afterSeq;
-      const picked = list.filter((t) => (after === undefined || t.seq > after) && inWindow(t.at, read));
+      const from = read?.fromSeq;
+      const to = read?.toSeq;
+      const picked = list.filter((t) => (from === undefined || t.seq >= from) && (to === undefined || t.seq <= to) && inWindow(t.at, read));
       return read?.limit === undefined ? picked : picked.slice(0, Math.max(0, read.limit));
     },
   };
 }
 
 /**
- * THE BOUNDARY, FOR EVERY SOURCE (P8 §1): a session whose folder `allow`
- * refuses is neither listed nor read. The caller's `allow` says no for a
+ * THE BOUNDARY, FOR EVERY SOURCE (P8 §1): a session `allow` refuses is
+ * neither listed, found nor read. `allow` sees the whole session (its id, its
+ * source and its folder, null when none), so the caller can say no for a
  * folder whose setting is off, paused or observer, one whose sessions run in
- * observer stance, and one this store has never captured a session in; this
- * module knows none of those, only the answer. A session with no folder is
- * asked as null.
+ * observer stance, and a session or folder this store never captured; this
+ * module knows none of those, only the answer. One `session(id)` lookup per
+ * read, never a listing.
  */
-export function fenced(source: TranscriptSource, allow: (folder: string | null) => boolean): TranscriptSource {
-  const folderOf = (session: string): string | null | undefined => source.sessions().find((s) => s.session === session)?.folder;
+export function fenced(source: TranscriptSource, allow: (session: TranscriptSession) => boolean): TranscriptSource {
+  const found = (id: string): TranscriptSession | undefined => {
+    const s = source.session(id);
+    return s !== undefined && allow(s) ? s : undefined;
+  };
   return {
     id: source.id,
-    sessions: (window) => source.sessions(window).filter((s) => allow(s.folder)),
-    turns(session, read) {
-      const folder = folderOf(session);
-      if (folder === undefined || !allow(folder)) return [];
-      return source.turns(session, read);
-    },
+    sessions: (window) => source.sessions(window).filter((s) => allow(s)),
+    session: found,
+    turns: (session, read) => (found(session) === undefined ? [] : source.turns(session, read)),
   };
 }

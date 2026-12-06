@@ -47,10 +47,21 @@ describe("memoryTranscripts", () => {
     expect(got[0]?.who).toBe("owner");
   });
 
-  test("turns resume after a seq, and a limit caps them (the index's incremental read)", () => {
-    expect(src.turns("s-a", { afterSeq: 0 }).map((t) => t.seq)).toEqual([1]);
+  test("turns resume from a seq, and a limit caps them (the index's incremental read)", () => {
+    expect(src.turns("s-a", { fromSeq: 1 }).map((t) => t.seq)).toEqual([1]);
     expect(src.turns("s-a", { limit: 1 }).map((t) => t.seq)).toEqual([0]);
     expect(src.turns("s-a", { since: T0 + 1 }).map((t) => t.seq)).toEqual([1]);
+  });
+
+  test("a window is a seq range, not a count: gaps in seq are kept as gaps (a log: window)", () => {
+    const gappy = memoryTranscripts("g", [0, 1, 4, 5, 9].map((n) => turn("s-g", n, T0 + n * 1_000, n % 2 === 0 ? "owner" : "me", `turn ${String(n)}`)));
+    expect(gappy.turns("s-g", { fromSeq: 1, toSeq: 5 }).map((t) => t.seq)).toEqual([1, 4, 5]);
+    expect(gappy.turns("s-g", { fromSeq: 6, toSeq: 8 })).toEqual([]);
+  });
+
+  test("session(id): one session without a listing; undefined for one it doesn't hold", () => {
+    expect(src.session("s-b")).toEqual({ session: "s-b", src: "test", folder: "/work/studio", firstAt: T0 + DAY, lastAt: T0 + DAY + 60_000, turns: 2 });
+    expect(src.session("s-none")).toBeUndefined();
   });
 
   test("a session it doesn't hold reads empty", () => {
@@ -66,21 +77,38 @@ describe("NO_TRANSCRIPTS", () => {
   test("holds nothing", () => {
     expect(NO_TRANSCRIPTS.sessions()).toEqual([]);
     expect(NO_TRANSCRIPTS.turns("s-a")).toEqual([]);
+    expect(NO_TRANSCRIPTS.session("s-a")).toBeUndefined();
   });
 });
 
 describe("fenced: the boundary for every source", () => {
-  const src = fenced(memoryTranscripts("test", TURNS, FOLDERS), (folder) => folder === "/work/studio");
+  const src = fenced(memoryTranscripts("test", TURNS, FOLDERS), (s) => s.folder === "/work/studio");
 
-  test("a refused folder's session is neither listed nor read", () => {
+  test("a refused folder's session is neither listed, found nor read", () => {
     expect(src.sessions().map((s) => s.session)).toEqual(["s-a", "s-b"]);
+    expect(src.session("s-c")).toBeUndefined();
     expect(src.turns("s-c")).toEqual([]);
     expect(src.turns("s-a").length).toBe(2);
   });
 
-  test("a session with no folder is asked as null, and refused when null is", () => {
-    const lone = fenced(memoryTranscripts("x", [turn("lone", 0, T0, "owner", "hi")]), (f) => f !== null);
+  test("allow sees the whole session: one session refused by id, its folder still open", () => {
+    const one = fenced(memoryTranscripts("test", TURNS, FOLDERS), (s) => s.session !== "s-b");
+    expect(one.sessions().map((s) => s.session)).toEqual(["s-a", "s-c"]);
+    expect(one.turns("s-b")).toEqual([]);
+  });
+
+  test("a session with no folder is seen with folder null, and refused when null is", () => {
+    const lone = fenced(memoryTranscripts("x", [turn("lone", 0, T0, "owner", "hi")]), (s) => s.folder !== null);
     expect(lone.sessions()).toEqual([]);
     expect(lone.turns("lone")).toEqual([]);
+  });
+
+  test("a read through the fence looks up its one session, never lists them all", () => {
+    const inner = memoryTranscripts("test", TURNS, FOLDERS);
+    let listed = 0;
+    const counted = { ...inner, sessions: (w?: Parameters<typeof inner.sessions>[0]) => (listed++, inner.sessions(w)) };
+    const f = fenced(counted, () => true);
+    for (let i = 0; i < 5; i++) f.turns("s-a");
+    expect(listed).toBe(0);
   });
 });
