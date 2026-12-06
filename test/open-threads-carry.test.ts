@@ -568,8 +568,9 @@ describe("review of #592 — F1/F2/F5: the Stop ask's own items", () => {
     expect(lines[2]?.length ?? 0).toBeLessThanOrEqual(OPEN_LINE_MAX_CHARS);
     expect(lines[2]?.match(/mem_[0-9a-f]+/g)?.length).toBe(5);
     // 1,250 until 2026-10-27; 1,300 since the ask invites settlesWhen (F1, 51 characters);
-    // 1,350 since 2026-12-01 (a new handoff replaces your own; retire is for others').
-    expect(ask.length).toBeLessThanOrEqual(1_350);
+    // 1,350 since 2026-12-01 (a new handoff replaces your own; retire is for others');
+    // 1,440 since 2026-12-06 (the dated-obligation clause, P8 lane W, 90 characters).
+    expect(ask.length).toBeLessThanOrEqual(1_440);
   });
 });
 

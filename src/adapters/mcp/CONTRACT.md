@@ -580,6 +580,42 @@ closed here: the writing model decides. Counted: `open.close-hint.shown` (ref th
 ids, ms) and, for a close of a listed id through `updates` within seven lived days,
 `open.close-hint.closed` (ref the item).
 
+**[M] A day ahead an undated write names is said** (P8 lane P0, 2026-12-06, lightly held;
+`core/date-hint.ts`, `McpServer#dateHintOf`). A stored `remember` or `session_end` entry that
+sent no `eventDate` (nor cleared one), carried none over by revision, and is not `done`, whose
+title or text names a calendar day still ahead (`time.ts#daysAheadNamed`: a day's number beside
+a month, or an ISO date; a yearless one within 120 days), comes back with `dateHint` (the day,
+the words that named it, the `updates` to send, quiet unless the owner said it) and `dateHintDays`, at most two. It stands in for
+`reminderHint` when both would be said; that one still answers for weekday words. Nothing is
+dated here: the date stays a field the writer fills. Counted: `write.date-hint.shown` (ref the
+entry, the days).
+
+**[M] The asks say a dated obligation is its own memory** (P8 lane W, 2026-12-06, words;
+`core/date-hint.ts`). The Stop ask, the chat write-up ask and Codex's carry `DATED_ASK_CLAUSE`
+(no field names, last in the ask's list); `session_end`'s entry `eventDate` carries `DATED_RULE`
+(its admission is unchanged); the write-up door's `next` carries `DATED_WRITE_UP_RULE`, which
+treats who said it as uncertain. One that needs preparing is dated the day the prep should start
+(a single day: a range is listed as due on every day inside it). That an obligation for the owner
+which only the assistant stated goes in quiet until they confirm, while a check or follow-up the assistant set itself stays plain, and a bare "ok" to something read out is not the owner's words: all said in words only. A date set ahead for preparation keeps the real due day in the entry's words.
+
+**[M] Who said it decides how it speaks, narrowly** (P8 lane W, 2026-12-06, lightly held;
+`counterpart-deposit.ts#speakerQuiets`, at the core deposit after the carry, so every door and an
+embedder are covered). A `remind: "plain"` SENT on a write that keeps a date is stored quiet when
+the memory's speaker (sent, or carried by a revision that left `saidBy` out) is `inferred`, or when a
+`saidBy` was sent that cannot be read as owner, self or inferred ("them", "the bank"). `self` stands
+as sent (the counterpart's own scheduled checks are plain; 33 of 84 plain dated rows in the
+owner's store were `self` or `inferred`). Never a demotion: revising a reminder that is already
+plain keeps it plain, and a plain carried over (not sent) is untouched. The result carries
+`remindQuieted`, and the `reminder` echo says quiet; no note when there is no date.
+
+**[M] A new dated write is shown the dated copies near it** (P8 lane W, 2026-12-06;
+`McpServer#sameDatedOf`, `SAME_DATED_TUNABLES`). A stored entry that sets a new `eventDate` (not a
+revision) comes back with `sameDated: [{id, title, eventDate}]` and `sameDatedHint` when its write
+neighbours (words or meaning, any folder it may see; not the same call's siblings) hold a date not
+yet past and within 3 days of its own; at most three. Nothing is merged: the hint says to put what
+is new into the existing one (moving its date if this one's is right), then end this one's date.
+Off with `SAME_DATED_TUNABLES.ON`. Counted: `write.same-dated.shown` (ref the entry, the ids).
+
 ## 6c. Re-feeling while awake (2026-10-02, lane B)
 
 **[M]** `note` takes `feelingsNow`: how memories this session was shown feel now, recorded

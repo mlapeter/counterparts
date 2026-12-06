@@ -69,6 +69,7 @@ import { PAGE_ROOM_BYTES, STILL_OPEN_HANDLE } from "../../core/self/briefing.js"
 import { MANUAL_HANDLE } from "./manual.js";
 import { DELETED_HANDLE } from "../../core/removal-hold.js";
 import { MEET_STEPS } from "../../core/onboarding.js";
+import { DATED_RULE } from "../../core/date-hint.js";
 import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../hosts.js";
 
 export type ToolName =
@@ -480,7 +481,7 @@ const WRITE_FACTS_PRIVILEGE: Privilege = {
 const REMIND_PROPERTY = {
   type: "string",
   enum: ["plain", "quiet"],
-  description: "\"plain\": said on the day (something to do, or they asked). Default quiet.",
+  description: "\"plain\": said on the day (something they said they must do, they asked, or a check you set yourself). Default quiet; quiet for an obligation of theirs only you stated, until they confirm.",
 } as const;
 
 /**
@@ -1088,7 +1089,7 @@ const SESSION_END: ToolSpec = {
             salience: { type: "number", minimum: 0, maximum: 1, description: "0-1: how much it caught you; unset for routine." },
             updates: { type: "string", description: UPDATES_TEXT },
             how: HOW_PROPERTY,
-            eventDate: EVENT_DATE_PROPERTY,
+            eventDate: { ...EVENT_DATE_PROPERTY, description: `${EVENT_DATE_PROPERTY.description} ${DATED_RULE}` },
             remind: REMIND_PROPERTY,
             recurring: RECURRING_PROPERTY,
             occurredOn: OCCURRED_ON_PROPERTY,

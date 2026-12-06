@@ -3,16 +3,49 @@
 Status: design, revised after the Skeptic review, 2026-12-06. Nothing is built, and every number is
 a working default. The details are in the appendices.
 
+
+## Re-plan after measurement (12-06, supersedes the lane order below)
+
+Step 0 measured the nightly sweep against two independent hand keys of real dated obligations
+(five days, folders where Counterparts is on). The sweep as specified caught 0.32 and 0.42 against a
+0.8 target, but the larger finding was where the gap is. Of 26 in-scope hard deadlines:
+- **9 surfaced** on their day or in Still open;
+- **about 10 were held but buried**: only a sentence inside another memory, never a dated item;
+- **2 were held without their date**;
+- **5 were never saved**: 4 of those 5 came from sessions that wrote themselves up after the item was said.
+
+A transcript sweep fixes none of the buried ones (the fact is already in memory), and the never-saved
+ones are caught more cheaply at the source. New order:
+
+1. **Ask at the source (lane W).** One line in the hand-back / write-up ask and the catch-up write-up:
+   any dated thing the person must do, or that you told them they must do, is saved as its own dated
+   memory (eventDate), not as a sentence inside another. No new reader, retention or injection path.
+2. **Promote buried dates (lane P).** A night pass over *memories* (not transcripts): find dated
+   obligations sitting inside other memories without an eventDate and propose them as dated items,
+   listed in the morning share for two weeks before writing on its own.
+3. **Handoff freshness (lane H), pending Lab's pinned replay.** First the no-index version: a metadata
+   line in the wake ("written 18:36; the session ran N more turns after it"). Log text only if that
+   is not enough: a few lines, same folder, dated, labelled as log text, never tool output.
+4. **News as "may be done" (lane N).** Top-down search per open item; list only, two-week hand count
+   (measured 13 of 20 right).
+5. **Transcript search on demand (lane S).** The recall mode over (a), and (b) if Mike says yes.
+   Fresh facts were raw's clearest win in run 1.
+
+Dropped: the nightly whole-day transcript reader as a writer (adds about one owner-worded item in five
+days; large injection surface), and the "middle path" acknowledgment (it admitted 33 of 87 soft asks
+and 47 of 213 traps). Kept items need the owner's own words, checked by code on the quote.
+
 ## Why, and what this note can claim
 
 We ran a month of our own work through three setups. Raw transcript search scored **11.5 of 12**.
 Memory plus raw search ("hybrid") scored **10.5**, at about 60% of raw's cost. Memory alone scored
 **9**. Each result is one run, so treat it as direction, not proof.
 
-The failure we can fix showed up in this run and again in a second, personal test: **memory goes
+The failure we can fix showed up in this run and again in a real-days replay: **memory goes
 stale, and a model holding memory trusts it when it looks complete.** Hybrid searched the logs only
-when memory felt thin. So it kept a stale open-items list, and it missed a dated deadline that raw
-search found three times.
+when memory felt thin, so it kept a stale open-items list and stale plans. (A dated deadline that raw
+search found and memory missed came from a folder in observer mode, which P8 must not read; it is
+not a miss.)
 
 In a copy of the store, the stale items fell into two groups:
 
@@ -137,7 +170,7 @@ real door (MCP `recall` or the night run's entry) on a temp store.
 | Lane | Builds | Lab target |
 |---|---|---|
 | 1 | Step 0 measurement; then the sweep, "updated", and the close-hint keys | A night-by-night replay of 12-01..12-05 against Lab's hand key: **zero false closes**, dated-obligation recall **≥ 0.8** (list-only counts as found), with fixtures cut like spans |
-| 2 | The index over (a), the recall mode, the automatic second line, and a flag pointing the mode at any raw-verbatim corpus | Lab's workday w6/w8, and the fresh set. No score target over (a): there is no evidence for one yet |
+| 2 | The index over (a), the recall mode, the automatic second line, and a flag pointing the mode at any raw-verbatim corpus | The fresh set, with the raw side filtered to folders where Counterparts is on. No score target over (a): there is no evidence for one yet |
 | 3 | The Claude Code source, opt-in (waits on question 1) | The fresh set: hybrid at or above raw, at less than raw's cost |
 | 4 | The check line, and the weekly outside trace (only with (b): page claims against the log, flag only) | One known positive (a page claim the hand key marks as ahead of the record) and one known negative (no dated fact flagged) |
 

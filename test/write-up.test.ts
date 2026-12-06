@@ -29,6 +29,7 @@
  * needs the sweep to run.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { DATED_WRITE_UP_RULE } from "../src/core/date-hint.js";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -688,6 +689,35 @@ describe("the door: `session_end` with `writeUp`", () => {
     expect(next).toContain("YYYY-MM-DD");
     expect(fetched["saidBy"]).toBeUndefined();
     expect(next).toContain("not from today");
+    // P8 lane W (2026-12-06): a dated obligation is its own entry, after the day it was said,
+    // and second-hand speaker labels lean quiet.
+    expect(next).toContain(DATED_WRITE_UP_RULE);
+    expect(next).toContain("or in doubt, quiet");
+    expect(next).toContain("the real due day kept in the words");
+    expect(next).toContain('a bare "ok" or "yes"');
+  });
+
+  test("P8 lane W through the write-up door: an inferred plain date is stored quiet; an undated day ahead is hinted", async () => {
+    seeded();
+    const { s, fetched } = await pointAndFetch("new-1");
+    const year = String(new Date().getUTCFullYear() + 1);
+    const out = payload(
+      await s.call("session_end", {
+        session: "new-1",
+        writeUp: "old-1",
+        part: fetched["part"],
+        memories: [
+          { content: "The supplier's notice said the pump warranty claim must be filed by mid June.", eventDate: `${year}-06-15`, remind: "plain", saidBy: "inferred" },
+          { content: `The pump service contract renews on 20 June ${year}; nothing decided about it yet.` },
+        ],
+      }),
+    );
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes.map((o) => o["stored"])).toEqual([true, true]);
+    const meta = JSON.parse(s.counterpart.store.row(String(outcomes[0]?.["id"]))?.meta ?? "{}") as Record<string, unknown>;
+    expect(meta["remind"]).toBe("quiet");
+    expect(outcomes[0]?.["remindQuieted"]).toBeDefined();
+    expect(outcomes[1]?.["dateHintDays"]).toEqual([`${year}-06-20`]);
   });
 
   test("an empty or null `writeUp` is no write-up: the ordinary answer lands (m1)", async () => {
