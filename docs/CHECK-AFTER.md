@@ -3891,3 +3891,19 @@ store):
 Keep if blocks mostly bear on the question and no harm shows. Candidate follow-up (unmeasured): inside an open-start
 window, rank memories nearer its end higher (the bench's "as of" breaks). **Revert:** set `FACTS_FROM_BEFORE_SIZE`
 to 0 and drop the "as of" bound in `time-ask.ts`.
+
+## A pause holds in capture (PC1)
+
+2026-12-07, lightly held (`src/adapters/lifecycle.ts#gatePrompts`, `#notePrompt`, `claude-code/transcript.ts#promptStartKey`).
+A turn is kept only if an on-marker written at its prompt vouches for it. The marker matches by `promptKey` of the
+words, and the hook's `prompt` against the host's entry was matched only on fixtures, never measured live. A
+systematic mismatch would quietly drop ordinary on turns.
+
+Check on the first live day after release, on a COPY of the store (`--dir`) and the process logs:
+
+- **`refusedPrompts` on `adapter.boundary` rows** in folders that were on the whole day. It should be about zero.
+  Any steady count is a key mismatch. Find the entry shape (shapes only, never text) and fix `promptKey` or
+  `promptStartKey`.
+- **Queued prompts** (`promptSource: "queued"`): were they kept when typed on? If not, UserPromptSubmit does not fire
+  for them, and they need another rule.
+- **Revert:** make `gatePrompts` return `none` (old rule). The markers are harmless left in place.

@@ -775,6 +775,17 @@ export class SpanBuffer {
     }
   }
 
+  /**
+   * Begin keeping on-markers, if this store has not yet (PC1): the cut, once.
+   * Called by a real hook entry on any event in an on folder, so a store's
+   * first session is held from its start, not from its first on prompt.
+   * Observer: refused by `mutate`, writes nothing.
+   */
+  beginPromptMarks(): void {
+    if (existsSync(join(this.root, "prompt-marks-since.json"))) return;
+    this.mutate("mark", () => this.ensurePromptMarksSince());
+  }
+
   private ensurePromptMarksSince(): void {
     const file = join(this.root, "prompt-marks-since.json");
     if (existsSync(file)) return;
@@ -1582,12 +1593,15 @@ function typedAfterReply(kept: readonly Turn[]): boolean {
 }
 
 /**
- * THE KEY AN ON-MARKER MATCHES A PROMPT BY (PC1): what was typed, whitespace
- * collapsed, hashed. Both sides — the prompt hook's `prompt` and the host's
+ * THE KEY AN ON-MARKER MATCHES A PROMPT BY (PC1): what was typed, host
+ * reminders dropped, whitespace collapsed, hashed. Both sides — the prompt hook's `prompt` and the host's
  * transcript entry — go through this one function.
  */
 export function promptKey(text: string): string {
-  return hashText(text.replace(/\s+/g, " ").trim()).slice(0, 16);
+  // A host reminder glued onto the typed words (a peer's mid-turn message,
+  // measured 2026-11-28) is the host's, not the prompt's: dropped on both sides.
+  const typed = text.replace(/<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder[^>]*>/g, " ");
+  return hashText(typed.replace(/\s+/g, " ").trim()).slice(0, 16);
 }
 
 /** A stable, path-safe directory key for an arbitrary scope or session string. */

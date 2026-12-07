@@ -24,6 +24,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalScopePath, scopesPath } from "../src/adapters/scopes.js";
+import { parseTranscript } from "../src/adapters/claude-code/transcript.js";
+import { promptKey } from "../src/core/remember/index.js";
+import { midTurnPeerReminder } from "./host-frames-fixture.js";
 
 setDefaultTimeout(120_000);
 
@@ -200,6 +203,18 @@ describe("a pause holds in capture (PC1)", () => {
     expect(grepStore("SECRET-TWO")).toBe(0);
   });
 
+  test("the brief's case 2 literally: on at start, paused before ANY prompt, resumed, session ends: nothing captured", () => {
+    runHook("SessionStart", "s2b");
+    expect(existsSync(join(store, "spans", "prompt-marks-since.json"))).toBe(true);
+    setMode(project, "paused");
+    type("s2b", "SECRET-FIRST typed before any on prompt", { replyText: "SECRET-FIRST-REPLY" });
+    runHook("Stop", "s2b");
+    setMode(project, "on");
+    runHook("SessionEnd", "s2b");
+    expect(grepStore("SECRET-FIRST")).toBe(0);
+    expect(grepStore('"refusedPrompts":1')).toBeGreaterThan(0);
+  });
+
   test("the straddle: typed while paused, its boundary after the resume, is refused (PreCompact)", () => {
     runHook("SessionStart", "s3");
     type("s3", "DELTA-ON an ordinary turn");
@@ -334,7 +349,7 @@ describe("tools/pc1-upper-bound.ts", () => {
   const runTool = (args: string[]): { code: number; out: string; err: string } => {
     const r = spawnSync(process.execPath, ["run", TOOL, ...args], {
       encoding: "utf8",
-      env: { PATH: emptyBin, HOME: home, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
+      env: { PATH: emptyBin, HOME: home, USERPROFILE: home, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
       timeout: 60_000,
     });
     return { code: r.status ?? -1, out: r.stdout ?? "", err: r.stderr ?? "" };
@@ -359,10 +374,12 @@ describe("tools/pc1-upper-bound.ts", () => {
     mkdirSync(projects, { recursive: true });
     transcript = join(projects, "s-ub.jsonl");
     runHook("SessionStart", "s-ub");
-    append(typed("UB-ONE an on turn"), reply("ok"));
+    // Stamped before the store's cut: pre-PC1 text, under the old rule.
+    const t0 = Date.now() - 3_600_000;
+    append(typed("UB-ONE an on turn", t0), reply("ok", t0 + 1000));
     runHook("Stop", "s-ub");
-    append(typed("UB-SECRET typed while paused, its Stop silent"), reply("UB-SECRET-REPLY"));
-    append(typed("UB-THREE back on"), reply("ok"));
+    append(typed("UB-SECRET typed while paused, its Stop silent", t0 + 2000), reply("UB-SECRET-REPLY", t0 + 3000));
+    append(typed("UB-THREE back on", t0 + 4000), reply("ok", t0 + 5000));
     runHook("Stop", "s-ub");
     expect(grepStore("UB-SECRET")).toBeGreaterThan(0);
     const before = readFileSync(transcript, "utf8");
@@ -373,5 +390,67 @@ describe("tools/pc1-upper-bound.ts", () => {
     expect(r.out).not.toContain("UB-");
     expect(r.out).not.toContain("s-ub");
     expect(readFileSync(transcript, "utf8")).toBe(before);
+  });
+});
+
+// ── the key: what the prompt hook is handed against what the reader tags ────
+
+describe("the prompt key agrees across the hook and the transcript (PC1)", () => {
+  const tagged = (entry: Record<string, unknown>): string | undefined =>
+    parseTranscript(JSON.stringify(entry)).turns.find((t) => t.prompt !== undefined)?.prompt?.key;
+  const human = (content: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    type: "user",
+    timestamp: new Date().toISOString(),
+    promptSource: "typed",
+    origin: { kind: "human" },
+    message: { role: "user", content },
+    ...extra,
+  });
+  const echo = (name: string, args = ""): Record<string, unknown> => ({
+    type: "user",
+    timestamp: new Date().toISOString(),
+    message: { role: "user", content: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>` },
+  });
+  const cases: [string, Record<string, unknown>, string][] = [
+    ["plain typed words", human("Lime the north bed  before\nthe rain."), "Lime the north bed before the rain."],
+    ["typed words with a peer's reminder glued on", human(`Lime the north bed before the rain.\n\n${midTurnPeerReminder("PEERWORDS do the south bed.")}`), "Lime the north bed before the rain."],
+    ["an image paste", human([{ type: "text", text: "what is this [Image #1]" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }], { imagePasteIds: [1] }), "what is this [Image #1]"],
+    ["several text blocks", human([{ type: "text", text: "first part" }, { type: "text", text: "second part" }]), "first part\nsecond part"],
+    ["an accepted suggestion", human("run the tests", { promptSource: "suggestion_accepted" }), "run the tests"],
+    ["a queued prompt sent as its own turn", human("and the docs too", { promptSource: "queued" }), "and the docs too"],
+    ["a slash command with args", echo("garden-plan", "north bed"), "/garden-plan north bed"],
+    ["a slash command without args", echo("plan-day"), "/plan-day"],
+  ];
+  for (const [name, entry, prompt] of cases) {
+    test(name, () => {
+      expect(tagged(entry)).toBe(promptKey(prompt));
+    });
+  }
+
+  test("what is not a typed prompt carries no start", () => {
+    const notStarts: Record<string, unknown>[] = [
+      { type: "user", isMeta: true, origin: { kind: "peer" }, promptSource: "system", message: { role: "user", content: "Another Claude session sent a message: hi" } },
+      { type: "user", origin: { kind: "task-notification" }, message: { role: "user", content: "<task-notification>x</task-notification>" } },
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } },
+      { type: "user", interruptedMessageId: "m", message: { role: "user", content: "[Request interrupted by user]" } },
+      { role: "user", content: "a legacy bare line" },
+    ];
+    for (const e of notStarts) expect(tagged(e)).toBeUndefined();
+  });
+
+  test("the prompt already in the file at the hook: the marker vouches for it, not for a later paused copy", () => {
+    runHook("SessionStart", "s12");
+    // The host wrote the prompt before its hook ran.
+    append(typed("TANGO-ON already written"));
+    runHook("UserPromptSubmit", "s12", { prompt: "TANGO-ON already written" });
+    append(reply("TANGO-REPLY"));
+    // The same words again, typed while paused.
+    setMode(project, "paused");
+    runHook("UserPromptSubmit", "s12", { prompt: "TANGO-ON already written" });
+    append(typed("TANGO-ON already written"), reply("SECRET-TANGO-REPLY"));
+    setMode(project, "on");
+    runHook("Stop", "s12");
+    expect(grepStore("TANGO-REPLY")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-TANGO-REPLY")).toBe(0);
   });
 });

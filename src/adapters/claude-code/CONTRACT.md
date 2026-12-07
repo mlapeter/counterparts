@@ -569,7 +569,7 @@ row, saying which source answered, existed until the keys were removed — §1a.
     (`queued_command`) and host-started entries are not starts: they ride with the
     stretch they land in. A stretch with no typed prompt (legacy lines with no
     metadata) and one typed before the store's first marker
-    (`spans/prompt-marks-since.json`, written with it) keep the old Stop-only rule. A
+    (`spans/prompt-marks-since.json`, written once by the hook entry on any on event) keep the old Stop-only rule. A
     gate that cannot read its markers captures nothing and leaves the cursor, like a
     failed seal. Codex runs the same rule (`codex/transcript.ts` tags provenance
     `user`). Held lightly: NOTES 2026-12-07.

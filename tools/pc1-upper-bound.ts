@@ -234,7 +234,7 @@ if (import.meta.main) {
   const r = upperBound(realpathSync(resolve(dir as string)), projects);
   const lines = [
     "PC1 upper bound (counts only; an UPPER bound: also counts interrupted turns, lost Stops and off-subfolder stretches)",
-    `boundary rows: ${String(r.boundaries)} (captured: ${String(r.captured)})`,
+    `boundary rows still held in this copy: ${String(r.boundaries)} (captured: ${String(r.captured)}); older boundaries the log let go are not counted`,
     `sessions named: ${String(r.sessionsSeen)} (transcript found: ${String(r.sessionsWithTranscript)})`,
     `prompt stretches in captured slices: ${String(r.stretchesInSlices)}`,
     `of them with no Stop of their own (upper bound): ${String(r.stretchesWithoutOwnStop)}, in ${String(r.sessionsAffected)} sessions`,

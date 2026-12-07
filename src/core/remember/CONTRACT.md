@@ -344,8 +344,8 @@ INTERFACE-GAPS §2a; this module still never gates and never reads them).
 typed while memory was on to `<key>/prompts.jsonl` — `{session, key, from, at}`, the key
 `promptKey` (whitespace collapsed, hashed), never the words — through the `mark` write
 site, so an observer writes none. The file prunes rows older than 14 days once it passes
-256 KB. The first marker a store ever writes also writes `spans/prompt-marks-since.json`
-(`{since}`, `wx`, once); `promptMarksSince()` is a read, null before it exists (every
+256 KB. `beginPromptMarks()` (called by the hook entries on any on event) and the first
+marker write `spans/prompt-marks-since.json` (`{since}`, `wx`, once); `promptMarksSince()` is a read, null before it exists (every
 stretch then keeps the old rule) and 0 when it will not parse (every stretch needs a
 marker). A sibling file rather than a new kind in `boundaries.jsonl`, whose readers
 (coverage, crash detection, the handoff and last-exchange reads) would take a prompt for

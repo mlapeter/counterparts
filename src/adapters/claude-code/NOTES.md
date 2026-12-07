@@ -3201,11 +3201,14 @@ typed prompt (CONTRACT G22a). Decisions, each held lightly:
   to land inside the turn the prompt waited on (otherwise it is sent while still
   paused), the same one-turn gap as above. If the hook does not fire for them at all,
   they are refused (counted), and this is the place to look.
-- **Pre-marker text (Q2b).** `spans/prompt-marks-since.json` is written with the store's
-  first marker; a prompt stamped before it keeps the old rule, and while it is absent
-  everything does (an in-process caller that never runs the prompt hook is unchanged).
-  The cost: a pause that spans the upgrade itself, resumed before any on prompt, is
-  captured the old way once. It ages out with the buffer.
+- **Pre-marker text (Q2b).** `spans/prompt-marks-since.json` is written once by the
+  real hook entry (both hosts) on any event in an on folder, and with any marker; a
+  prompt stamped before it keeps the old rule. While it is absent everything does, which
+  is what keeps in-process callers that never run a hook entry (most of the fixture
+  suites) unchanged — the one departure from the brief's "when this build first runs":
+  the build's first run IN AN ON FOLDER, because a paused or off folder's hook may write
+  nothing at all. The cost: a pause that spans the upgrade itself, with no on event of
+  this build before it, is captured the old way once. It ages out with the buffer.
 - **No marker without a timestamp is still refused** once the cut exists: the host always
   stamps its entries (census: 8,783 of 8,783), so a missing time is no reason to keep.
 - **A gate that cannot read its markers captures nothing** and leaves the cursor; the
@@ -3218,3 +3221,16 @@ because the hook there writes no marker. (2) After a resume, the Stop ask can st
 the model write memories about paused text it can see, through `session_end`/`remember`:
 authorship, not capture. (3) Pacing still counts paused turns toward the next ask.
 (4) `tools/pc1-upper-bound.ts` gives an upper bound for what already leaked, on a copy.
+(5) **Host-started turns ride the stretch before them**: a `!` command, a hand-back or
+task notification, an `auto-continuation`, a loop wakeup (`wakeupSource`, scheduled).
+None is a start, so one that starts a model turn while paused rides the on stretch
+before it and is captured (the reverse is held: no continuation makes a refused stretch
+kept). Making them starts needs to know whether UserPromptSubmit fires for each; if it
+does not, every hand-back turn in an on session would be lost. To measure, then decide.
+(6) The marker does not use `sentAtMs`: hash and position match without it. An absorbed
+`queued_command` attachment carries its own top-level `timestamp` (NOTES 2026-09-24) but
+is never matched to a marker; it rides with its turn.
+(7) Two wirings: the plugin's directory build stands down beside a live npm install
+(`npm-live.ts`). If an older build still won a prompt's claim, that prompt would get no
+marker and its turn would be refused (the safe direction); an older build winning a
+Stop captures the old way for that boundary.
