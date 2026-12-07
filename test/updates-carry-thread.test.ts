@@ -1,0 +1,209 @@
+/**
+ * WHAT AN `updates` WRITE CARRIES OVER (UR1, 2026-12-06).
+ *
+ *   1. A revision of an open item that does not restate `unresolved` keeps it
+ *      open: the thread moves to the new row (as a restated `unresolved: true`
+ *      moves it), with its `settlesWhen`. `unresolved: false` still closes, and
+ *      a `status: "done"` revision with no `unresolved` closes too.
+ *   2. A done close-out of a dated plain reminder is not a plain reminder: a
+ *      done write that sends a date does not inherit `remind: plain`, and the
+ *      mechanisms reading (`fired.ts#plainDueReading`) skips a done one-off as
+ *      the firing path does.
+ *
+ * Through the doors: MCP `remember` and `session_end`, recall's `still open`
+ * handle, the wake, `Prospective#plainDue`, `firedReport`.
+ *
+ * Hermetic: a fresh temp dir per test, removed in `afterEach`; every word is
+ * invented placeholder prose.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { McpServer } from "../src/adapters/mcp/index.js";
+import { firedReport } from "../src/adapters/fired.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
+
+const DAY = 24 * 3_600_000;
+const ZONE = "UTC";
+const BUDGET = 9_000;
+const S = "1f0e0000-0000-4000-8000-0000000000f1";
+
+let root: string;
+let HERE: string;
+const open: { close(): void }[] = [];
+
+beforeEach(() => {
+  process.env["COUNTERPARTS_REQUIRE_EXPLICIT_DIR"] = "1";
+  root = realpathSync(mkdtempSync(join(existsSync("/tmp") ? "/tmp" : tmpdir(), "cp-updates-carry-")));
+  HERE = join(root, "shop");
+  mkdirSync(HERE, { recursive: true });
+});
+
+afterEach(() => {
+  for (const c of open.splice(0)) {
+    try {
+      c.close();
+    } catch {
+      /* already closed */
+    }
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+function world() {
+  let now = Date.parse("2026-11-01T09:00:00Z");
+  const c = Counterpart.open({ dir: join(root, "store"), budgetBytes: BUDGET, now: () => now, timeZone: ZONE });
+  open.push(c);
+  const today = (): string => new Date(now).toISOString().slice(0, 10);
+  c.store.advanceClock(today());
+  c.store.setMeta(WAKE_SHAPE_KEY, "on");
+  return {
+    c,
+    today,
+    tools: () => new McpServer({ counterpart: c, session: S, scope: HERE, now: () => now }),
+    nextDay() {
+      now += DAY;
+      c.store.advanceClock(today());
+    },
+    wake(): string {
+      const w = c.wake(BUDGET, { date: today() }, { scope: HERE, session: "1f0e0000-0000-4000-8000-0000000000f2" });
+      expect(w.ok).toBe(true);
+      return w.text;
+    },
+  };
+}
+
+async function remember(s: McpServer, args: Record<string, unknown>): Promise<string> {
+  const r = await s.call("remember", { about: "work", ...args });
+  expect(r.isError ?? false).toBe(false);
+  return r.structuredContent["id"] as string;
+}
+
+async function sessionEnd(s: McpServer, entry: Record<string, unknown>): Promise<string> {
+  const r = await s.call("session_end", { session: S, memories: [{ about: "work", ...entry }] });
+  expect(r.isError ?? false).toBe(false);
+  const out = r.structuredContent;
+  expect(out["deposited"]).toBe(1);
+  const first = ((out["outcomes"] ?? []) as { id?: unknown }[])[0];
+  if (typeof first?.id === "string") return first.id;
+  throw new Error(`no id in session_end result: ${JSON.stringify(out).slice(0, 400)}`);
+}
+
+async function stillOpen(s: McpServer): Promise<string[]> {
+  const r = await s.call("recall", { handle: "still open" });
+  expect(r.isError ?? false).toBe(false);
+  return ((r.structuredContent["items"] ?? []) as { id: string }[]).map((x) => x.id);
+}
+
+const inStillOpen = (wake: string, id: string): boolean => {
+  const lines = wake.split("\n");
+  const at = lines.findIndex((l) => l.startsWith("Still open"));
+  if (at < 0) return false;
+  for (let i = at + 1; i < lines.length && lines[i] !== ""; i++) if ((lines[i] ?? "").includes(id)) return true;
+  return false;
+};
+
+type Door = "remember" | "session_end";
+const DOORS: readonly Door[] = ["remember", "session_end"];
+const write = (s: McpServer, door: Door, args: Record<string, unknown>): Promise<string> =>
+  door === "remember" ? remember(s, args) : sessionEnd(s, { content: args["text"], ...Object.fromEntries(Object.entries(args).filter(([k]) => k !== "text")) });
+
+describe("1. a revision of an open item keeps it open unless it closes it", () => {
+  for (const door of DOORS) {
+    test(`${door}: revised without unresolved, the thread moves to the new row with its settlesWhen`, async () => {
+      const w = world();
+      const s = w.tools();
+      const item = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true, settlesWhen: "the supplier answers" });
+      expect(await stillOpen(s)).toContain(item);
+      w.nextDay();
+      const rev = await write(s, door, { text: "Open: the kiln order may need a second supplier; the first one is slow to answer.", updates: item });
+      expect(rev).not.toBe(item);
+      const meta = w.c.store.readProse(rev).meta;
+      expect(meta["unresolved"]).toBe(true);
+      expect(meta["settlesWhen"]).toBe("the supplier answers");
+      // One thread, on the newest row.
+      expect(w.c.store.readProse(item).meta["unresolved"]).toBe(false);
+      const ids = await stillOpen(s);
+      expect(ids).toContain(rev);
+      expect(ids).not.toContain(item);
+      expect(inStillOpen(w.wake(), rev)).toBe(true);
+    });
+
+    test(`${door}: revised with unresolved: false, it is gone`, async () => {
+      const w = world();
+      const s = w.tools();
+      const item = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
+      w.nextDay();
+      const rev = await write(s, door, { text: "The kiln order is fine with one supplier; it answered today.", updates: item, unresolved: false });
+      expect(w.c.store.readProse(rev).meta["unresolved"]).not.toBe(true);
+      const ids = await stillOpen(s);
+      expect(ids).not.toContain(item);
+      expect(ids).not.toContain(rev);
+      expect(inStillOpen(w.wake(), rev)).toBe(false);
+    });
+
+    for (const how of [undefined, "open"] as const) {
+      test(`${door}: a done close-out with no unresolved${how === undefined ? "" : ` (how: ${how})`} closes it`, async () => {
+        const w = world();
+        const s = w.tools();
+        const item = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
+        w.nextDay();
+        const rev = await write(s, door, { text: "Kiln order placed with the second supplier today.", title: "Kiln order placed", updates: item, status: "done", ...(how === undefined ? {} : { how }) });
+        expect(w.c.store.readProse(rev).meta["unresolved"]).not.toBe(true);
+        expect(w.c.store.readProse(item).meta["unresolved"]).not.toBe(true);
+        const ids = await stillOpen(s);
+        expect(ids).not.toContain(item);
+        expect(ids).not.toContain(rev);
+      });
+    }
+  }
+
+  test("an item that was not open is not opened by a revision", async () => {
+    const w = world();
+    const s = w.tools();
+    const plain = await remember(s, { text: "The kiln order goes to the first supplier." });
+    const rev = await remember(s, { text: "The kiln order goes to the second supplier.", updates: plain });
+    expect(w.c.store.readProse(rev).meta["unresolved"]).toBeUndefined();
+    expect(await stillOpen(s)).not.toContain(rev);
+  });
+});
+
+describe("2. done close-outs of a plain reminder", () => {
+  test("a revision that is not done keeps the plain reminder, which still fires on its day", async () => {
+    const w = world();
+    const s = w.tools();
+    const due = "2026-11-04";
+    const plan = await remember(s, { text: "Follow up on the glaze supplier's quote.", status: "planned", eventDate: due, remind: "plain", unresolved: true });
+    w.nextDay();
+    const rev = await remember(s, { text: "Follow up on the glaze supplier's quote; they asked for a week.", updates: plan });
+    const row = w.c.store.row(rev);
+    expect(row?.event_date).toBe(due);
+    expect(w.c.store.readProse(rev).meta["remind"]).toBe("plain");
+    expect(w.c.store.readProse(rev).meta["unresolved"]).toBe(true);
+    expect(w.c.prospective.plainDue({ at: due }).map((d) => d.id)).toContain(rev);
+  });
+
+  for (const door of DOORS) {
+    test(`${door}: a done write that sends a date at a plain reminder does not inherit plain, and the reading does not count it`, async () => {
+      const w = world();
+      const s = w.tools();
+      const due = "2026-11-04";
+      const plan = await remember(s, { text: "Follow up on the glaze supplier's pull request.", status: "planned", eventDate: due, remind: "plain" });
+      expect(w.c.store.readProse(plan).meta["remind"]).toBe("plain");
+      w.nextDay();
+      const done = await write(s, door, { text: "Glaze supplier pull request opened today.", title: "Glaze PR opened", updates: plan, status: "done", eventDate: due });
+      expect(w.c.store.row(done)?.status).toBe("done");
+      expect(w.c.store.readProse(done).meta["remind"]).not.toBe("plain");
+      expect(w.c.prospective.plainDue({ at: due }).map((d) => d.id)).not.toContain(done);
+      // A session ran on its day; the week after, the reading counts no miss.
+      while (w.today() < due) w.nextDay();
+      w.c.store.appendEvent({ name: "recall.decision", day: w.c.store.livedDay(), payload: { date: due, reason: "rendered" } });
+      for (let i = 0; i < 3; i++) w.nextDay();
+      const plainRow = firedReport(w.c.store, w.today()).rows.find((r) => r.id === "prospective-plain");
+      expect(plainRow?.occasionMissed ?? 0).toBe(0);
+    });
+  }
+});
