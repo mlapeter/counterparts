@@ -33,6 +33,7 @@ import { redactSecrets } from "../encode/secrets.js";
 import { isLocked, openDb } from "../store/db.js";
 import type { Db } from "../store/db.js";
 import { excludedBy } from "./index.js";
+import { redactLogExtras } from "./strip.js";
 import type { Exclusion, HeadCache, TranscriptSaid, TranscriptSession, TranscriptSource, TranscriptTurn, TranscriptWho } from "./index.js";
 
 import { TRANSCRIPT_INDEX_FILE, ftsAvailable, transcriptIndexPath } from "./index.js";
@@ -458,7 +459,7 @@ export class TranscriptIndex {
       }
       for (const t of turns) {
         if (t.at < cutoff || excluded(s.session, t.at)) continue;
-        const text = redactSecrets(t.text).trim();
+        const text = redactLogExtras(redactSecrets(t.text)).trim();
         if (text.length === 0) continue;
         this.db.run(
           "INSERT OR IGNORE INTO turns (src, session, seq, at, who, said, span_hash, key, cwd, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

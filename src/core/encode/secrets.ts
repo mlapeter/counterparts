@@ -194,6 +194,22 @@ const PASSWORD_VALUE = "(\"[^\"\\n]{4,}\"|'[^'\\n]{4,}'|[^\\s\"'\\n]{4,})";
 const CREDENTIAL_VALUE = "(\"[^\"\\n]{4,}\"|'[^'\\n]{4,}'|[^\\s\"'\\n,;]{6,})";
 
 /**
+ * A KEY OR TOKEN BY NAME (P8 lane S review, widened in lane S2): the names, with
+ * `key` alone only because the value must also look like one.
+ */
+const NAMED_KEY_NAME =
+  "(?:api[ \\t_-]?key|api[ \\t_-]?token|access[ \\t_-]?(?:key|token)|auth[ \\t_-]?token|secret[ \\t_-]?key|private[ \\t_-]?key|client[ \\t_-]?secret|signing[ \\t_-]?(?:key|secret)|license[ \\t_-]?key|token|secret|key)";
+/** "for stripe", "of the prod account": up to three words between the name and its connector. */
+const NAMED_KEY_FOR = "[ \\t]+(?:for|of|to|on)[ \\t]+(?:[\\p{L}\\p{N}._-]{1,30}[ \\t]+){0,2}[\\p{L}\\p{N}._-]{1,30}";
+/**
+ * What a key looks like: twenty or more key characters holding a letter and a
+ * digit, or thirty-two or more with neither required (a long all-letter token),
+ * captured as group 1.
+ */
+const NAMED_KEY_VALUE =
+  "((?=[A-Za-z0-9_\\-+/=.]*\\d)(?=[A-Za-z0-9_\\-+/=.]*[A-Za-z])[A-Za-z0-9_\\-+/=.]{20,}|[A-Za-z0-9_\\-+/=]{32,})";
+
+/**
  * A PASSWORD NAMED IN A SENTENCE (SX1, 2026-11-09). "my password is <value>",
  * "the wifi password's <value>", "pw for the router is <value>", "passcode <digits>":
  * none has a `:` or `=` straight after the name, so the catch-all above never saw
@@ -922,12 +938,36 @@ export const SECRET_FAMILIES: readonly SecretPattern[] = [
   },
   {
     family: "named-credential",
-    // A KEY OR TOKEN NAMED IN A SENTENCE (P8 lane S review, 2026-12-06): "the api key is
-    // <value>", "my access token: <value>". Only a value that looks like one: twenty or
-    // more key characters with a letter and a digit, so "the api key is in the vault" stays.
-    re: /(?<![\p{L}\p{N}_])(?:api[ \t_-]?key|api[ \t_-]?token|access[ \t_-]?token|auth[ \t_-]?token|secret[ \t_-]?key|client[ \t_-]?secret|token|secret)(?:['’]s|[ \t]+(?:is|was)|[ \t]*[:=])[ \t]+["'`]?((?=[A-Za-z0-9_\-+/=.]*\d)(?=[A-Za-z0-9_\-+/=.]*[A-Za-z])[A-Za-z0-9_\-+/=.]{20,})/giu,
+    // A KEY OR TOKEN NAMED IN A SENTENCE (P8 lane S review, 2026-12-06; widened in lane
+    // S2, 12-07): "the api key is <value>", "my access token: <value>", "the secret for
+    // stripe is <value>", "the key is <value>", "key=<value>". Only a value that looks
+    // like one (`NAMED_KEY_VALUE`), so "the api key is in the vault" stays.
+    re: new RegExp(
+      `(?<![\\p{L}\\p{N}_])${NAMED_KEY_NAME}(?:${NAMED_KEY_FOR})?(?:['’]s|[ \\t]+(?:is|was)(?:[ \\t]*:)?|[ \\t]*[:=])[ \\t]*["'\`]?${NAMED_KEY_VALUE}`,
+      "giu",
+    ),
     value: 1,
     why: "A key or token named in a sentence and given after it.",
+  },
+  {
+    family: "named-credential",
+    // "here's the key <value>", "heres my stripe token: <value>" (lane S2).
+    re: new RegExp(
+      `(?<![\\p{L}\\p{N}_])(?:here(?:['’]s|[ \\t]+is|s)|this[ \\t]+is)[ \\t]+(?:the|my|our|your|an?)?[ \\t]*(?:[\\p{L}\\p{N}._-]{1,30}[ \\t]+){0,2}${NAMED_KEY_NAME}[ \\t]*[:=-]?[ \\t]*["'\`]?${NAMED_KEY_VALUE}`,
+      "giu",
+    ),
+    value: 1,
+    why: "A key or token handed over as 'here's the key …'.",
+  },
+  {
+    family: "named-credential",
+    // The value first: "use <value> as the API key", "<value> is the stripe token" (lane S2).
+    re: new RegExp(
+      `(?<![^\\s"'(])${NAMED_KEY_VALUE}["'\`]?(?=[ \\t]+(?:as|is|was)[ \\t]+(?:the|my|our|your|an?)[ \\t]+(?:[\\p{L}\\p{N}._-]{1,30}[ \\t]+){0,2}${NAMED_KEY_NAME}(?![\\p{L}\\p{N}_]))`,
+      "giu",
+    ),
+    value: 1,
+    why: "A key or token said before its name.",
   },
 ];
 

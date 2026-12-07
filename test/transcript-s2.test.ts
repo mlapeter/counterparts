@@ -347,3 +347,46 @@ describe("S2 item 3: who said it, from what the jsonl gives", () => {
     expect(owner).not.toContain("delivery is Friday");
   });
 });
+
+describe("S2 item 4: more phrasings redacted, from both sources", () => {
+  const K1 = "Zq8vN3kR7tYp2LmW9xHc4BfD6gJs1QaE5uTo0iXy";
+  const K2 = "abcdefghijklmnopqrstuvwxyzabcdefghijklmn";
+  const K3 = "Pz7Lm2Qx9Wv4Rt6Yu1Io3Kj5Hg8Fd0Sa";
+  const words = [
+    `The secret for stripe is ${K1} for the walnut shop.`,
+    `Here's the key ${K2} for the walnut shop.`,
+    `Use ${K3} as the API key for the walnut shop.`,
+    "The walnut shop card is 4111 1111 1111 1111 and my SSN is 123-45-6789.",
+  ];
+  const leaks = [K1, K2, K3, "4111 1111 1111 1111", "123-45-6789"];
+
+  for (const source of ["spans", "claude-code"] as const) {
+    test(`${source}: neither search nor a window shows the values`, async () => {
+      const now = { t: T0 };
+      const c = open(() => now.t);
+      recordSession(storeDir, { sessionId: `sess-${source}`, scope: A, phase: "start", at: T0 });
+      const entries = words.flatMap((w, i) => [typed(w, T0 + i * 2000), said("Noted for the walnut shop.", T0 + i * 2000 + 500)]);
+      if (source === "spans") {
+        now.t = T0 + 20_000;
+        stop(c, now, `sess-${source}`, A, entries);
+      } else {
+        for (let i = 0; i < words.length; i++) {
+          now.t = T0 + i * 2000 + 1000;
+          stop(c, now, `sess-${source}`, A, entries.slice(0, 2 * i + 2));
+        }
+      }
+      const s = server(c, () => now.t, A, { host: source === "claude-code" });
+      const hits = String((await recall(s, { mode: "transcripts", question: "walnut shop" }))["answer"]);
+      const window = String((await recall(s, { handle: `log:sess-${source}#0-40` }))["answer"]);
+      expect(window).toContain("walnut");
+      for (const leak of leaks) {
+        expect(hits).not.toContain(leak);
+        expect(window).not.toContain(leak);
+      }
+      expect(window).toContain("[REDACTED:named-credential]");
+      expect(window).toContain("[REDACTED:card-number]");
+      expect(window).toContain("[REDACTED:ssn]");
+      if (source === "claude-code") expect(window).toContain("you said");
+    });
+  }
+});

@@ -63,3 +63,36 @@ export function logText(text: string, opts: { readonly typed?: boolean } = {}): 
   if (carriesOurMarker(cut)) return null;
   return cut;
 }
+
+/**
+ * WHAT ELSE A LOG NEVER KEEPS (lane S2): a payment card number (13 to 19
+ * digits, spaces or dashes between, Luhn-checked) and a US Social Security
+ * number (`ddd-dd-dddd` with a valid area, group and serial, or nine digits
+ * right after "SSN" / "social security"). Applied by the index after
+ * `redactSecrets`, so the log's copy holds neither; memory's own gate is
+ * unchanged by this (a wider change for another lane). Pure.
+ */
+export function redactLogExtras(text: string): string {
+  return text.replace(CARD, (m) => (luhn(m.replace(/\D/g, "")) ? "[REDACTED:card-number]" : m)).replace(SSN, "[REDACTED:ssn]").replace(SSN_NAMED, (_m, head: string) => `${head}[REDACTED:ssn]`);
+}
+
+/** Thirteen to nineteen digits, each group split by at most one space or dash, not inside a longer number. */
+const CARD = /(?<![\d.-])\d(?:[ -]?\d){12,18}(?![\d-]|\.\d)/g;
+/** `ddd-dd-dddd` (or spaces): area not 000, 666 or 9xx; group not 00; serial not 0000. */
+const SSN = /(?<![\d-])(?!000|666|9\d\d)\d{3}([- ])(?!00)\d{2}\1(?!0000)\d{4}(?![\d-])/g;
+const SSN_NAMED = /((?:\bssn|\bsocial[ \t]+security(?:[ \t]+(?:number|no\.?|#))?)[ \t]*(?:is|was|:|#|=)?[ \t]*)\d{9}(?!\d)/gi;
+
+/** The Luhn check a card number passes. Pure. */
+function luhn(digits: string): boolean {
+  if (digits.length < 13 || digits.length > 19) return false;
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = digits.charCodeAt(digits.length - 1 - i) - 48;
+    if (i % 2 === 1) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
