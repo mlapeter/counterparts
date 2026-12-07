@@ -87,7 +87,8 @@ import type { TranscriptSource } from "../../../core/transcripts/index.js";
 import { claudeCodeHost } from "../transcripts-wiring.js";
 import type { MetaReader } from "../transcripts-wiring.js";
 import { claudeCodeProjectsDir } from "../host-transcripts.js";
-import { refreshTranscripts, transcriptMaxDays, transcriptSources } from "../../transcripts.js";
+import { refreshTranscripts, transcriptMaxDays } from "../../transcripts.js";
+import type { HostAid } from "../../transcripts.js";
 import { scopesPath } from "../../scopes.js";
 // THE ERASE AFTER A CHAT'S HOLD (HD1): the one import of the console's removal
 // outside `adapters/cli/` on local, pinned by `test/cli.test.ts`.
@@ -426,7 +427,7 @@ export async function runOnce(input: {
    */
   transcripts?: {
     readonly scopesFile?: string;
-    readonly host?: (captured: readonly string[], meta: MetaReader) => TranscriptSource | null;
+    readonly host?: (captured: readonly string[], meta: MetaReader, aid: HostAid) => TranscriptSource | null;
     readonly budgetMs?: number;
     readonly maxDays?: number;
   };
@@ -743,14 +744,14 @@ export async function runOnce(input: {
     if (input.transcripts !== undefined) {
       try {
         const t = input.transcripts;
-        const { sources } = transcriptSources({
-          buffer: counterpart.spans,
-          ...(t.scopesFile === undefined ? {} : { scopesFile: t.scopesFile }),
-          ...(t.host === undefined ? {} : { host: (captured: readonly string[]) => t.host?.(captured, counterpart.store) ?? null }),
-        });
         const refreshed = refreshTranscripts({
           dataDir: config.dataDir,
-          sources,
+          wiring: {
+            buffer: counterpart.spans,
+            meta: counterpart.store,
+            ...(t.scopesFile === undefined ? {} : { scopesFile: t.scopesFile }),
+            ...(t.host === undefined ? {} : { host: (captured: readonly string[], aid: HostAid) => t.host?.(captured, counterpart.store, aid) ?? null }),
+          },
           budgetMs: t.budgetMs ?? TRANSCRIPT_WORKER_BUDGET_MS,
           now: counterpart.store.now(),
           ...(t.maxDays === undefined ? {} : { maxDays: t.maxDays }),
@@ -1070,8 +1071,8 @@ async function main(): Promise<void> {
       // when the switch is on and the person was told (read per run).
       transcripts: {
         scopesFile: scopesPath(choice.path),
-        host: (captured, meta) =>
-          claudeCodeHost({ config, env: process.env, route: installRoute(process.env), store: meta, projectsDir: claudeCodeProjectsDir(process.env, homedir()) })(captured),
+        host: (captured, meta, aid) =>
+          claudeCodeHost({ config, env: process.env, route: installRoute(process.env), store: meta, projectsDir: claudeCodeProjectsDir(process.env, homedir()) })(captured, aid),
         maxDays: transcriptMaxDays(config),
       },
       onEvent: (name, data) => log.event({ name, data }),

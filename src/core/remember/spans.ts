@@ -751,6 +751,23 @@ export class SpanBuffer {
     return this.claimFiles(scope).flatMap((file) => this.readSpans(file));
   }
 
+  /**
+   * What the owner's strikes named in this scope (P8 lane S): each record's
+   * `windows`, the (session, previous capture, capture) stretches the struck
+   * spans held. Ids and moments only. Read by the transcript index, which
+   * excludes those stretches from every source.
+   */
+  struckWindows(scope: string): { session: string; from: number; to: number }[] {
+    const out: { session: string; from: number; to: number }[] = [];
+    for (const r of this.readLines<{ by?: unknown; windows?: unknown }>(this.path(scope, "strikes.jsonl"))) {
+      if (r.by !== "owner" || !Array.isArray(r.windows)) continue;
+      for (const w of r.windows as { session?: unknown; from?: unknown; to?: unknown }[]) {
+        if (typeof w?.session === "string" && typeof w.from === "number" && typeof w.to === "number") out.push({ session: w.session, from: w.from, to: w.to });
+      }
+    }
+    return out;
+  }
+
   /** Write-up marks recorded for this scope (`write-up-seam.ts` writes them). */
   writeUps(scope: string): WriteUpRecord[] {
     return this.readLines<WriteUpRecord>(this.path(scope, "writeups.jsonl")).filter(

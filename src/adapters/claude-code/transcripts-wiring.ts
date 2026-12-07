@@ -9,6 +9,7 @@
  */
 import { CLAUDE_CODE_SOURCE, claudeCodeTranscripts, projectSlug } from "./host-transcripts.js";
 import { TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY, hostTranscripts } from "../transcripts-switch.js";
+import type { HostAid } from "../transcripts.js";
 import type { AdapterConfig } from "../config.js";
 import type { InstallRoute } from "../plugin.js";
 import type { TranscriptSource } from "../../core/transcripts/index.js";
@@ -32,8 +33,8 @@ export function claudeCodeHost(opts: {
   readonly transpiled?: boolean;
   readonly store: MetaReader;
   readonly projectsDir: string;
-}): (captured: readonly string[]) => TranscriptSource | null {
-  return (captured) => {
+}): (captured: readonly string[], aid?: HostAid) => TranscriptSource | null {
+  return (captured, aid) => {
     try {
       const sw = hostTranscripts({
         config: opts.config,
@@ -45,7 +46,11 @@ export function claudeCodeHost(opts: {
       if (!sw.on) return null;
       if ((opts.store.getMeta(TRANSCRIPTS_NOTICE_KEY) ?? "").length === 0) return null;
       const slugs = new Set(captured.map(projectSlug));
-      return claudeCodeTranscripts({ projectsDir: opts.projectsDir, wantDir: (dir) => slugs.has(dir) });
+      return claudeCodeTranscripts({
+        projectsDir: opts.projectsDir,
+        wantDir: (dir) => slugs.has(dir),
+        ...(aid === undefined ? {} : { allowCwd: aid.allowCwd, ...(aid.heads === undefined ? {} : { heads: aid.heads }) }),
+      });
     } catch {
       return null;
     }

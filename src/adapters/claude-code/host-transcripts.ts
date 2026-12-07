@@ -33,8 +33,10 @@
 import { closeSync, fstatSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 
+import { pasteShaped } from "../../core/transcripts/index.js";
 import { logText } from "../../core/transcripts/strip.js";
-import type { ResumedRead, TranscriptSession, TranscriptSource, TranscriptTurn } from "../../core/transcripts/index.js";
+import type { HeadCache, ResumedRead, TranscriptSession, TranscriptSource, TranscriptTurn } from "../../core/transcripts/index.js";
+import { entryAuthor } from "./transcript.js";
 
 /** This source's id, on every turn and in the index. */
 export const CLAUDE_CODE_SOURCE = "claude-code";
@@ -84,7 +86,7 @@ function textOf(content: unknown): string {
  * One line of a transcript as a turn, or null when it is not one the index
  * keeps. `session` and `seq` are the file's. Pure; never throws.
  */
-export function entryTurn(line: string, session: string, seq: number): TranscriptTurn | null {
+export function entryTurn(line: string, session: string, seq: number, allowCwd?: (cwd: string) => boolean): TranscriptTurn | null {
   if (!line.includes('"user"') && !line.includes('"assistant"')) return null;
   // A tool result can be megabytes: known for what it is without parsing it.
   if (line.length > 256 * 1024 && line.includes('"tool_result"') && line.includes('"type":"user"')) return null;
@@ -99,13 +101,20 @@ export function entryTurn(line: string, session: string, seq: number): Transcrip
   const type = d["type"];
   if (type !== "user" && type !== "assistant") return null;
   if (d["isSidechain"] === true) return null;
+  // THE FENCE PER TURN where the line says where it ran (lane S review C): a
+  // turn typed after moving into an off or observer folder is not read.
+  const cwd = d["cwd"];
+  if (allowCwd !== undefined && typeof cwd === "string" && cwd.length > 0 && !allowCwd(cwd)) return null;
   const ts = typeof d["timestamp"] === "string" ? Date.parse(d["timestamp"]) : NaN;
   if (!Number.isFinite(ts)) return null;
   const msg = d["message"];
   const content = msg !== null && typeof msg === "object" ? (msg as { content?: unknown }).content : undefined;
   let raw: string;
+  // Whose words (lane S review): the host's metadata says a person typed it, or
+  // another program wrote it (dropped), or nothing says (kept, `unverified`).
+  const author = type === "user" ? entryAuthor(d, "user") : "unknown";
   if (type === "user") {
-    if (d["isMeta"] === true) return null;
+    if (d["isMeta"] === true || author === "host") return null;
     if (Array.isArray(content) && content.some((b) => b !== null && typeof b === "object" && (b as { type?: unknown }).type === "tool_result")) return null;
     raw = textOf(content);
   } else {
@@ -122,6 +131,7 @@ export function entryTurn(line: string, session: string, seq: number): Transcrip
     seq,
     at: ts,
     who: type === "assistant" ? "me" : "owner",
+    ...(type === "assistant" ? {} : { said: pasteShaped(text) ? ("pasted" as const) : author === "human" ? ("typed" as const) : ("unverified" as const) }),
     text,
     src: CLAUDE_CODE_SOURCE,
     ...(typeof uuid === "string" && uuid.length > 0 ? { key: uuid } : {}),
@@ -193,7 +203,14 @@ function readSlice(path: string, from: number, max: number): { text: string; end
  * folder's slug). Reads only; never throws to a caller (a file that will not
  * read is not listed).
  */
-export function claudeCodeTranscripts(opts: { readonly projectsDir: string; readonly wantDir: (dirName: string) => boolean }): TranscriptSource {
+export function claudeCodeTranscripts(opts: {
+  readonly projectsDir: string;
+  readonly wantDir: (dirName: string) => boolean;
+  /** The fence per turn, by the line's own `cwd` (absent: none). */
+  readonly allowCwd?: (cwd: string) => boolean;
+  /** Heads remembered across refreshes (the index's), so a thousand files aren't read again. */
+  readonly heads?: HeadCache;
+}): TranscriptSource {
   let files: Map<string, FileInfo> | null = null;
   const heads = new Map<string, Head>();
   const list = (): Map<string, FileInfo> => {
@@ -232,6 +249,12 @@ export function claudeCodeTranscripts(opts: { readonly projectsDir: string; read
   const head = (f: FileInfo): Head => {
     const known = heads.get(f.path);
     if (known !== undefined) return known;
+    const kept = opts.heads?.get(f.path);
+    if (kept !== undefined && kept.ino === f.ino && kept.size <= f.size && kept.folder !== null && kept.firstAt !== null) {
+      const h = { folder: kept.folder, firstAt: kept.firstAt };
+      heads.set(f.path, h);
+      return h;
+    }
     let folder: string | null = null;
     let firstAt: number | null = null;
     try {
@@ -258,6 +281,7 @@ export function claudeCodeTranscripts(opts: { readonly projectsDir: string; read
     }
     const h = { folder, firstAt };
     heads.set(f.path, h);
+    if (folder !== null && firstAt !== null) opts.heads?.set(f.path, { ino: f.ino, size: f.size, folder, firstAt });
     return h;
   };
   const info = (f: FileInfo): TranscriptSession => {
@@ -291,7 +315,7 @@ export function claudeCodeTranscripts(opts: { readonly projectsDir: string; read
       const lines = slice.text.split("\n");
       lines.pop(); // the piece after the last newline is empty: `slice.text` ends at one
       for (const l of lines) {
-        const t = entryTurn(l, session, line);
+        const t = entryTurn(l, session, line, opts.allowCwd);
         if (t !== null) turns.push(t);
         line += 1;
       }

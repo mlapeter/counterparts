@@ -666,7 +666,8 @@ describe("strikeSpans — the buffer's half of the destruction path", () => {
       .filter((l) => l.trim().length > 0)
       .map((l) => JSON.parse(l) as Record<string, unknown>);
     expect(lines.length).toBe(1);
-    expect(lines[0]).toEqual({ at: expect.any(Number), day: 3, by: "owner", files: 1, struck: 1, ledgered: 1 });
+    // The owner's record names the stretch struck (P8 lane S): an id and two moments, no word.
+    expect(lines[0]).toEqual({ at: expect.any(Number), day: 3, by: "owner", files: 1, struck: 1, ledgered: 1, windows: [{ session: "s1", from: 0, to: expect.any(Number) }] });
     const text = JSON.stringify(lines[0]);
     expect(text).not.toContain(doomed?.hash ?? "");
     expect(text).not.toContain("culvert");

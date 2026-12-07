@@ -95,6 +95,60 @@ export interface TranscriptTurn {
    * the id, and the index keeps the first copy only.
    */
   readonly key?: string;
+  /**
+   * For the person's turns (lane S review): `typed` when the host's metadata
+   * says a person typed it, `unverified` when nothing says (it may be another
+   * program's words), `pasted` when it reads as a paste (long, or many lines).
+   * Absent on my turns.
+   */
+  readonly said?: TranscriptSaid;
+}
+
+/** How sure a person's turn is theirs (`TranscriptTurn.said`). */
+export type TranscriptSaid = "typed" | "unverified" | "pasted";
+
+/** A person's turn longer than this, or with more lines, reads as pasted. */
+export const PASTE_CHARS = 2_000;
+export const PASTE_LINES = 30;
+
+/** Does a person's turn read as a paste (a letter, a page, a log)? Pure. */
+export function pasteShaped(text: string): boolean {
+  if (text.length > PASTE_CHARS) return true;
+  let lines = 1;
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10 && ++lines > PASTE_LINES) return true;
+  return false;
+}
+
+/**
+ * WHAT THE OWNER DELETED, FOR EVERY SOURCE (lane S review, blocking A): a span
+ * the owner struck names its session and the stretch of time it held (`from`
+ * exclusive, `to` inclusive, epoch ms), and `counterparts delete
+ * conversation-text` names a moment before which nothing is searched. A turn
+ * in either is neither indexed nor answered, from any source: Claude Code's
+ * own file holds the same words, and they must not come back from it.
+ */
+export interface Exclusion {
+  readonly before?: number;
+  readonly windows: readonly { readonly session: string; readonly from: number; readonly to: number }[];
+}
+
+/** A test over an exclusion: is this turn (session, moment) excluded? Pure. */
+export function excludedBy(ex: Exclusion | undefined): (session: string, at: number) => boolean {
+  if (ex === undefined || (ex.before === undefined && ex.windows.length === 0)) return () => false;
+  const bySession = new Map<string, { from: number; to: number }[]>();
+  for (const w of ex.windows) bySession.set(w.session, [...(bySession.get(w.session) ?? []), w]);
+  return (session, at) => (ex.before !== undefined && at <= ex.before) || (bySession.get(session) ?? []).some((w) => at > w.from && at <= w.to);
+}
+
+/**
+ * A FILE'S HEAD, REMEMBERED (lane S review: cold start): the folder and first
+ * moment a source read from a file's first lines, kept by the index so a
+ * refresh doesn't read a thousand heads again. Keyed by path; a source drops
+ * an entry whose file shrank or was replaced.
+ */
+export interface HeadCache {
+  get(path: string): { readonly ino: number; readonly size: number; readonly folder: string | null; readonly firstAt: number | null } | undefined;
+  set(path: string, head: { readonly ino: number; readonly size: number; readonly folder: string | null; readonly firstAt: number | null }): void;
 }
 
 /** A session a source holds turns for. */

@@ -24,7 +24,7 @@
  * - **The refresh**: the sources, fenced, put into the index under a deadline.
  */
 import { fenced } from "../core/transcripts/index.js";
-import type { TranscriptSource } from "../core/transcripts/index.js";
+import type { Exclusion, HeadCache, TranscriptSource } from "../core/transcripts/index.js";
 import { spanTranscripts } from "../core/transcripts/spans-source.js";
 import { TRANSCRIPT_MAX_DAYS, openTranscriptIndex, transcriptIndexPath } from "../core/transcripts/search.js";
 import type { IndexFence, RefreshReport, TranscriptHit, TranscriptIndex } from "../core/transcripts/search.js";
@@ -32,6 +32,7 @@ import type { SpanBuffer } from "../core/remember/spans.js";
 import type { AdapterConfig } from "./config.js";
 import { isPseudoScope } from "./hosts.js";
 import { canonicalScopePath, lookupScope, readScopes, stanceOfMode } from "./scopes.js";
+import { TRANSCRIPTS_DELETED_KEY } from "./transcripts-switch.js";
 
 // The switch, the keys and the words live in a light leaf of their own, so the
 // hook, doctor and the console reach them without the sources (bundle room).
@@ -119,18 +120,50 @@ export function folderRule(scope: string | null, everywhere: boolean): (folder: 
 export interface TranscriptWiring {
   readonly buffer: SpanBuffer;
   readonly scopesFile?: string;
-  /** Source (b), given the captured folders; null when it is off or not yet told. */
-  readonly host?: (captured: readonly string[]) => TranscriptSource | null;
+  /**
+   * Source (b), given the captured folders and the aids the index offers: the
+   * fence per turn by its own working directory, and remembered file heads.
+   * Null when it is off or the person was not told yet.
+   */
+  readonly host?: (captured: readonly string[], aid: HostAid) => TranscriptSource | null;
+  /** The store's meta, for the owner's delete-all moment (`TRANSCRIPTS_DELETED_KEY`). Absent: none. */
+  readonly meta?: { getMeta(key: string): string | undefined };
+}
+
+/** What a host source is handed beside the captured folders. */
+export interface HostAid {
+  /** A working directory whose scope is on (or unset), read now; anything else refuses. */
+  readonly allowCwd: (cwd: string) => boolean;
+  readonly heads?: HeadCache;
+}
+
+/** A directory's scope is on (or unset), by the registry read now; an unreadable registry refuses all. */
+function cwdRule(scopesFile: string | undefined): (cwd: string) => boolean {
+  const read = scopesFile === undefined ? null : readScopes(scopesFile);
+  if (read !== null && (read.error !== null || read.refused.length > 0)) return () => false;
+  const memo = new Map<string, boolean>();
+  return (cwd) => {
+    let ok = memo.get(cwd);
+    if (ok === undefined) {
+      try {
+        ok = !isPseudoScope(cwd) && stanceOfMode(lookupScope(read?.registry ?? null, cwd).mode) === "on";
+      } catch {
+        ok = false;
+      }
+      memo.set(cwd, ok);
+    }
+    return ok;
+  };
 }
 
 /** The sources, each behind the fence, Claude Code's first (it is fuller); and the fence itself. */
-export function transcriptSources(w: TranscriptWiring): { readonly sources: TranscriptSource[]; readonly fence: IndexFence } {
+export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { readonly sources: TranscriptSource[]; readonly fence: IndexFence } {
   const captured = capturedFolders(w.buffer);
   const fence = transcriptFence({ ...(w.scopesFile === undefined ? {} : { scopesFile: w.scopesFile }), captured });
   const sources: TranscriptSource[] = [];
   let host: TranscriptSource | null = null;
   try {
-    host = w.host?.(captured) ?? null;
+    host = w.host?.(captured, { allowCwd: cwdRule(w.scopesFile), ...(heads === undefined ? {} : { heads }) }) ?? null;
   } catch {
     host = null;
   }
@@ -146,6 +179,31 @@ export function transcriptSources(w: TranscriptWiring): { readonly sources: Tran
   }
   sources.push(fenced(spanTranscripts(w.buffer), fence));
   return { sources, fence };
+}
+
+/**
+ * WHAT THE OWNER DELETED (lane S review, blocking A), for every source: the
+ * stretches the owner's strikes named (`SpanBuffer#struckWindows`, in every
+ * scope) and the moment of `counterparts delete conversation-text`
+ * (`TRANSCRIPTS_DELETED_KEY`). Retention's strikes are not here: Claude Code's
+ * own copies age out on `transcripts.maxDays` instead. Never throws.
+ */
+export function transcriptExclusion(w: TranscriptWiring): Exclusion {
+  const windows: { session: string; from: number; to: number }[] = [];
+  try {
+    for (const scope of w.buffer.scopes()) windows.push(...w.buffer.struckWindows(scope));
+  } catch {
+    /* none read */
+  }
+  let before: number | undefined;
+  try {
+    const raw = w.meta?.getMeta(TRANSCRIPTS_DELETED_KEY);
+    const n = raw === undefined ? NaN : Number(raw);
+    if (Number.isFinite(n) && n > 0) before = n;
+  } catch {
+    /* none */
+  }
+  return { windows, ...(before === undefined ? {} : { before }) };
 }
 
 /** Every session id this store recorded a boundary for, in any scope. Never throws. */
@@ -165,37 +223,43 @@ export function transcriptMaxDays(config: AdapterConfig | undefined): number {
 }
 
 /**
- * Open the index and bring it up to date within `budgetMs`. The worker passes
- * seconds, a query a few hundred milliseconds. Returns the open index (the
- * caller closes it) or why there is none. Never throws.
+ * Open the index, build the sources over it (its remembered heads), and bring
+ * it up to date within `budgetMs`, the owner's deletes applied first. The
+ * worker passes seconds, a query a few hundred milliseconds. Returns the open
+ * index (the caller closes it), the fence and the exclusion to read it with,
+ * or why there is none. Never throws.
  */
 export function refreshTranscripts(input: {
   readonly dataDir: string;
-  readonly sources: readonly TranscriptSource[];
+  readonly wiring: TranscriptWiring;
   readonly budgetMs: number;
   readonly now: number;
   readonly maxDays?: number;
   readonly busyTimeoutMs?: number;
   readonly fts?: () => boolean;
-}): { readonly index: TranscriptIndex; readonly report: RefreshReport } | { readonly index: null; readonly reason: "fts5-unavailable" | "unreadable" | "absent"; readonly detail: string } {
+}):
+  | { readonly index: TranscriptIndex; readonly report: RefreshReport; readonly fence: IndexFence; readonly excluded: Exclusion }
+  | { readonly index: null; readonly reason: "fts5-unavailable" | "unreadable" | "absent"; readonly detail: string } {
   const opened = openTranscriptIndex(transcriptIndexPath(input.dataDir), {
     ...(input.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: input.busyTimeoutMs }),
     ...(input.fts === undefined ? {} : { fts: input.fts }),
   });
   if (!opened.ok) return { index: null, reason: opened.reason, detail: opened.detail };
   const started = Date.now();
-  let report: RefreshReport;
   try {
-    report = opened.index.refresh(input.sources, {
+    const { sources, fence } = transcriptSources(input.wiring, opened.index.headCache());
+    const excluded = transcriptExclusion(input.wiring);
+    const report = opened.index.refresh(sources, {
       now: input.now,
       deadline: started + Math.max(0, input.budgetMs),
       maxAgeMs: (input.maxDays ?? TRANSCRIPT_MAX_DAYS) * 86_400_000,
+      excluded,
     });
+    return { index: opened.index, report, fence, excluded };
   } catch (err) {
     opened.index.close();
     return { index: null, reason: "unreadable", detail: err instanceof Error ? err.message : String(err) };
   }
-  return { index: opened.index, report };
 }
 
 /**
@@ -235,10 +299,9 @@ export type LogSearchResult =
 export function searchLogs(q: LogSearch): LogSearchResult {
   let index: TranscriptIndex | null = null;
   try {
-    const { sources, fence } = transcriptSources(q.wiring);
     const refreshed = refreshTranscripts({
       dataDir: q.dataDir,
-      sources,
+      wiring: q.wiring,
       budgetMs: q.budgetMs,
       now: q.now,
       ...(q.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: q.busyTimeoutMs }),
@@ -248,12 +311,14 @@ export function searchLogs(q: LogSearch): LogSearchResult {
     if (refreshed.index === null) return { ok: false, reason: refreshed.reason, detail: refreshed.detail };
     index = refreshed.index;
     const here = folderRule(q.scope, q.everywhere === true);
+    const fence = refreshed.fence;
     const { hits, more } = index.search(q.question, (s) => fence(s) && here(s.folder), {
       ...(q.from === undefined ? {} : { from: q.from }),
       ...(q.to === undefined ? {} : { to: q.to }),
       ...(q.who === undefined ? {} : { who: q.who }),
       ...(q.limit === undefined ? {} : { limit: q.limit }),
       ...(q.offset === undefined ? {} : { offset: q.offset }),
+      excluded: refreshed.excluded,
     });
     return { ok: true, hits, more, pending: refreshed.report.pending, busy: refreshed.report.busy };
   } catch (err) {

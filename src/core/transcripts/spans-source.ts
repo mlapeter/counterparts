@@ -26,6 +26,7 @@ import { ownerWords } from "../handoff/last-exchange.js";
 import { stripBoilerplate } from "../recall/cues.js";
 import { hashText } from "../store/prose.js";
 import type { Span, SpanBuffer } from "../remember/spans.js";
+import { pasteShaped } from "./index.js";
 import type { TranscriptSession, TranscriptSource, TranscriptTurn } from "./index.js";
 import { logText } from "./strip.js";
 
@@ -51,6 +52,8 @@ export function spanTurn(span: Span): TranscriptTurn | null {
     seq: 2 * from + (span.kind === "assistant" ? 1 : 0),
     at: span.at,
     who: span.kind === "assistant" ? "me" : "owner",
+    // The person's slice with host text taken out; a paste still reads as one.
+    ...(span.kind === "assistant" ? {} : { said: pasteShaped(text) ? ("pasted" as const) : ("typed" as const) }),
     text,
     src: SPANS_SOURCE,
     spanHash: span.hash,

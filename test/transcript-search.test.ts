@@ -24,8 +24,9 @@ import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../src/adapters/hosts.js";
 import { toolDefinitions } from "../src/adapters/mcp/tools.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { setScope, writeScopes, readScopes } from "../src/adapters/scopes.js";
-import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, refreshTranscripts, searchLogs, transcriptIndexExists, transcriptSources } from "../src/adapters/transcripts.js";
+import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, refreshTranscripts, searchLogs, transcriptIndexExists } from "../src/adapters/transcripts.js";
 import { strikeSpans } from "../src/core/remember/owner-strike-seam.js";
+import { EXIT, run } from "../src/adapters/cli/index.js";
 import { parseTranscript } from "../src/adapters/claude-code/transcript.js";
 import { wireChars } from "../src/core/fit/index.js";
 
@@ -295,6 +296,92 @@ describe("the internal entry point (no surface)", () => {
   });
 });
 
+describe("owner deletes hold across both sources (review A)", () => {
+  test("a struck span's words are not a hit, though Claude Code's file still holds them", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(T0));
+    const first = [typed("The gate code for the boathouse is quartz-lantern.", T0, A), said("Noted the boathouse gate code.", T0 + 500, A)];
+    now.t = T0 + 1000; // the Stop comes after the turn it captures
+    live(c, now, "sess-del", A, first);
+    now.t = T0 + 60_000;
+    const both = [...first, typed("Unrelated: the heron left the marsh.", T0 + 30_000, A)];
+    live(c, now, "sess-del", A, both);
+    const s = server(c, () => now.t, A, { host: true });
+    expect((await recall(s, { mode: "transcripts", question: "boathouse gate quartz" }))["reason"]).toBe("found");
+    const doomed = c.spans.spans(A).filter((x) => x.session === "sess-del" && x.text.includes("quartz")).map((x) => x.hash);
+    expect(doomed.length).toBeGreaterThan(0);
+    strikeSpans(c.spans, { scope: A, hashes: doomed });
+    const after = await recall(s, { mode: "transcripts", question: "boathouse gate quartz" });
+    expect(after["reason"]).toBe("no-match");
+    expect((await recall(s, { mode: "transcripts", question: "heron marsh" }))["reason"]).toBe("found");
+  });
+
+  test("delete conversation-text: nothing said before it is searched again, from either source, and it says so", async () => {
+    const now = { t: Date.now() - 3_600_000 };
+    const c = open(() => now.t);
+    c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(now.t));
+    live(c, now, "sess-all", A, [typed("The pelican ledger closes Friday.", now.t, A)]);
+    const s = server(c, () => Date.now(), A, { host: true });
+    expect((await recall(s, { mode: "transcripts", question: "pelican ledger" }))["reason"]).toBe("found");
+    const out: string[] = [];
+    const io = { out: (l: string) => out.push(l), err: (l: string) => out.push(l) };
+    expect(await run(["delete", "--dir", storeDir, "--yes", "conversation-text"], { io })).toBe(EXIT.ok);
+    expect(out.join("\n")).toContain("Nothing said before now will be searched again");
+    expect(out.join("\n")).toContain("Claude Code keeps its own transcripts");
+    expect((await recall(s, { mode: "transcripts", question: "pelican ledger" }))["reason"]).toBe("no-match");
+  });
+});
+
+describe("this folder in the query (review B)", () => {
+  test("200 better-ranked sessions elsewhere don't crowd out this folder's one match, and more is right", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    live(c, now, "sess-here", A, [typed("A single zebra crossed here.", T0, A)]);
+    for (let i = 0; i < 200; i++) live(c, now, `sess-b-${String(i)}`, B, [typed("zebra zebra zebra zebra herd", T0 + i, B)]);
+    const r = await recall(server(c, () => now.t, A), { mode: "transcripts", question: "zebra" });
+    expect(r["reason"]).toBe("found");
+    const answer = String(r["answer"]);
+    expect(answer).toContain("log:sess-here#");
+    expect(answer).not.toContain("more →");
+  }, 120_000);
+});
+
+describe("the person's turns, labelled (review)", () => {
+  test("typed, unverified and pasted are said apart; a hook named in a sentence stays; a turn in an off subfolder is not read", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(T0));
+    const sub = join(A, "private");
+    mkdirSync(sub, { recursive: true });
+    const scopes = join(root, "scopes.json");
+    writeScopes(scopes, setScope(readScopes(scopes).registry, sub, "off", { at: "2026-12-04T00:00:00Z" }));
+    const human = (text: string, t: number, cwd = A): Entry => ({ ...typed(text, t, cwd), origin: { kind: "human" } });
+    live(c, now, "sess-lab", A, [human("Why did the SessionStart hook fail on the kiln machine yesterday?", T0)]);
+    const file = join(projects, projectSlug(A), "sess-lab.jsonl");
+    writeFileSync(
+      file,
+      jsonl([
+        human("Why did the SessionStart hook fail on the kiln machine yesterday?", T0),
+        typed("An untagged note about the kiln.", T0 + 1000, A),
+        human(`kiln log follows\n${"line of the kiln log\n".repeat(40)}`, T0 + 2000),
+        human("The kiln password reset is in the private folder.", T0 + 3000, sub),
+        human("Also the api key is Zq8vN3kR7tYp2LmW9xHc4BfD6gJs1QaE5uTo0iXy for the kiln.", T0 + 4000),
+      ]),
+    );
+    const s = server(c, () => now.t, A, { host: true, scopesFile: scopes });
+    const r = String((await recall(s, { mode: "transcripts", question: "kiln" }))["answer"]);
+    expect(r).toContain("you said");
+    expect(r).toContain("user turn (unverified)");
+    expect(r).toContain("pasted into a user turn");
+    expect(r).toContain("SessionStart hook");
+    expect(r).not.toContain("private folder");
+    const all = String((await recall(s, { handle: "log:sess-lab#0-10" }))["answer"]);
+    expect(all).not.toContain("Zq8vN3kR7tYp2LmW9xHc4BfD6gJs1QaE5uTo0iXy");
+    expect(all).toContain("[REDACTED:named-credential]");
+  });
+});
+
 describe("retention: rows from spans die with their span", () => {
   test("a struck session leaves the index at the next refresh, and recall no longer finds it", async () => {
     const now = { t: T0 };
@@ -305,8 +392,7 @@ describe("retention: rows from spans die with their span", () => {
     const report = strikeSpans(c.spans, { scope: A, sessions: ["sess-gone"], by: "retention" });
     expect(report).toBeDefined();
     // The worker's refresh (the same call `runner.ts` makes after retention).
-    const { sources } = transcriptSources({ buffer: c.spans });
-    const r = refreshTranscripts({ dataDir: storeDir, sources, budgetMs: 2000, now: now.t });
+    const r = refreshTranscripts({ dataDir: storeDir, wiring: { buffer: c.spans }, budgetMs: 2000, now: now.t });
     if (r.index !== null) {
       expect(r.report.dropped).toBe(1);
       r.index.close();
@@ -344,8 +430,7 @@ describe("the hooks", () => {
     };
     expect(transcriptIndexExists(storeDir)).toBe(false);
     expect(start("s-2")).not.toContain(CHECK_LOG_WAKE_LINE);
-    const { sources } = transcriptSources({ buffer: c.spans });
-    const r = refreshTranscripts({ dataDir: storeDir, sources, budgetMs: 2000, now: now.t });
+    const r = refreshTranscripts({ dataDir: storeDir, wiring: { buffer: c.spans }, budgetMs: 2000, now: now.t });
     if (r.index !== null) r.index.close();
     expect(start("s-3")).toContain(CHECK_LOG_WAKE_LINE);
   });

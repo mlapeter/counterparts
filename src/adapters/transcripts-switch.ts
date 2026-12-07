@@ -27,6 +27,9 @@ export const TRANSCRIPTS_OFF_KEY = "adapter.transcripts.claude-code";
 /** Store meta: the ISO time the one-time notice was shown. Until then nothing reads Claude Code's files. */
 export const TRANSCRIPTS_NOTICE_KEY = "adapter.transcripts.notice";
 
+/** Store meta: the epoch ms of `counterparts delete conversation-text`; nothing said before it is searched again, from any source. */
+export const TRANSCRIPTS_DELETED_KEY = "adapter.transcripts.deleted-before";
+
 /** The command that turns it off, as the notice and doctor say it. */
 export const TRANSCRIPTS_OFF_COMMAND = "counterparts transcripts --off";
 

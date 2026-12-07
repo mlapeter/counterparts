@@ -22,11 +22,12 @@ import { clipWire, wireChars } from "../../core/fit/index.js";
 import { localDate, localStamp, startOfLocalDay, addDays, isDay } from "../../core/time.js";
 import { TRANSCRIPT_HITS, TRANSCRIPT_HITS_MAX, TRANSCRIPT_WINDOW_TURNS, searchTerms } from "../../core/transcripts/search.js";
 import type { IndexedSession, TranscriptHit, TranscriptIndex } from "../../core/transcripts/search.js";
-import type { TranscriptSource } from "../../core/transcripts/index.js";
+import type { Exclusion, TranscriptSaid, TranscriptSource } from "../../core/transcripts/index.js";
 import type { SpanBuffer } from "../../core/remember/spans.js";
 import type { Store } from "../../core/store/index.js";
 import { updatedAt } from "../../core/updated.js";
-import { folderRule, refreshTranscripts, searchLogs, transcriptSources } from "../transcripts.js";
+import { folderRule, refreshTranscripts, searchLogs } from "../transcripts.js";
+import type { HostAid, TranscriptWiring } from "../transcripts.js";
 import type { Privilege, ToolSpec } from "./tools.js";
 
 /** The mode's name, and the listing handle's. */
@@ -53,7 +54,7 @@ export const CHECK_LOG_LINE = "Before reporting the state of open work or recomm
 /** What the entry point hands the server (Claude Code launches only). */
 export interface TranscriptsOption {
   /** Source (b) for the captured folders, or null (off, not yet told). Absent: spans only. */
-  readonly host?: (captured: readonly string[]) => TranscriptSource | null;
+  readonly host?: (captured: readonly string[], aid: HostAid) => TranscriptSource | null;
   /** The owner's setting: search every folder that is on (default: this folder only). */
   readonly everywhere?: boolean;
   readonly maxDays?: number;
@@ -212,8 +213,9 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
   const who = args["who"];
   if (who !== undefined && who !== "owner" && who !== "me") return { payload: { path: "transcripts", reason: "who-unknown", detail: "who is owner or me." }, bad: true };
   const scopeNote = ctx.option.everywhere === true ? "every folder that is on" : "this folder only";
-  const wiring = {
+  const wiring: TranscriptWiring = {
     buffer: ctx.buffer,
+    meta: ctx.store,
     ...(ctx.scopesFile === undefined ? {} : { scopesFile: ctx.scopesFile }),
     ...(ctx.option.host === undefined ? {} : { host: ctx.option.host }),
   };
@@ -247,14 +249,9 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
   }
   let index: TranscriptIndex | null = null;
   try {
-    const { sources, fence } = transcriptSources({
-      buffer: ctx.buffer,
-      ...(ctx.scopesFile === undefined ? {} : { scopesFile: ctx.scopesFile }),
-      ...(ctx.option.host === undefined ? {} : { host: ctx.option.host }),
-    });
     const refreshed = refreshTranscripts({
       dataDir: ctx.dataDir,
-      sources,
+      wiring,
       budgetMs: QUERY_REFRESH_MS,
       busyTimeoutMs: QUERY_BUSY_MS,
       now: ctx.now,
@@ -265,9 +262,10 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
     index = refreshed.index;
     const waiting = waitingLine(refreshed.report.pending, refreshed.report.busy);
     const here = folderRule(ctx.scope, ctx.option.everywhere === true);
+    const fence = refreshed.fence;
     const allowed = (s: { src: string; session: string; folder: string | null }): boolean => fence(s) && here(s.folder);
     if (ask === "list") return { payload: listAnswer(index, allowed, window, ctx, waiting, scopeNote), bad: false };
-    return logAnswer(index, allowed, String(args["handle"]).trim(), ctx, waiting);
+    return logAnswer(index, allowed, String(args["handle"]).trim(), ctx, waiting, refreshed.excluded);
   } catch (err) {
     return { payload: { path: "transcripts", reason: "search-unavailable", detail: `Search unavailable: ${err instanceof Error ? err.name : "an error"}.` }, bad: false };
   } finally {
@@ -278,6 +276,19 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
 /** What a text costs on the wire inside a JSON answer: escaped, and multi-byte characters counted as the ceiling counts them (`fit#wireChars`). */
 function wire(text: string): number {
   return wireChars(JSON.stringify(text)) - 2;
+}
+
+/**
+ * WHO SAID IT, as honestly as the log says (lane S review): mine; the person's,
+ * typed; a user turn nothing marks as typed (it may be another program's
+ * words); or a paste (a letter, a page, a log), which is not the person's own
+ * words even when they pasted it.
+ */
+export function whoSaid(t: { readonly who: "owner" | "me"; readonly said?: TranscriptSaid }): string {
+  if (t.who === "me") return "I said";
+  if (t.said === "pasted") return "pasted into a user turn";
+  if (t.said === "unverified") return "user turn (unverified)";
+  return "you said";
 }
 
 /** "Search unavailable", as an answer says it. */
@@ -320,7 +331,7 @@ function searchAnswer(
   let cut = 0;
   for (const [i, h] of hits.entries()) {
     const newer = newers[i] ?? null;
-    const line = `- ${when(h.at, ctx.zone)} · ${h.who === "me" ? "I said" : "you said"} · log:${h.session}#${String(h.seq)} · "${h.snippet}"${newer === null ? "" : ` · memory is newer: ${localDate(newer.at, ctx.zone)} (${newer.id})`}`;
+    const line = `- ${when(h.at, ctx.zone)} · ${whoSaid(h)} · log:${h.session}#${String(h.seq)} · "${h.snippet}"${newer === null ? "" : ` · memory is newer: ${localDate(newer.at, ctx.zone)} (${newer.id})`}`;
     const cost = wire(line) + 2;
     if (chars + cost > SEARCH_ANSWER_CHARS) {
       cut += 1;
@@ -369,6 +380,7 @@ function logAnswer(
   handle: string,
   ctx: TranscriptsContext,
   waiting: string,
+  excluded?: Exclusion,
 ): { payload: Record<string, unknown>; bad: boolean } {
   const m = LOG_HANDLE.exec(handle);
   if (m === null) return { payload: { path: "transcripts", reason: "log-handle-unreadable" }, bad: true };
@@ -387,12 +399,12 @@ function logAnswer(
     };
   }
   const s = found.found;
-  const turns = index.window(s.src, s.session, from, Math.min(to, from + 10_000), TRANSCRIPT_WINDOW_TURNS);
+  const turns = index.window(s.src, s.session, from, Math.min(to, from + 10_000), TRANSCRIPT_WINDOW_TURNS, excluded);
   const parts: string[] = [];
   let chars = 0;
   let last = from - 1;
   for (const t of turns) {
-    const block = `--- #${String(t.seq)} ${when(t.at, ctx.zone)} ${t.who === "me" ? "I said" : "you said"}\n${t.text}`;
+    const block = `--- #${String(t.seq)} ${when(t.at, ctx.zone)} ${whoSaid(t)}\n${t.text}`;
     const cost = wire(block) + 2;
     if (chars + cost > WINDOW_ANSWER_CHARS) {
       if (parts.length === 0) {
