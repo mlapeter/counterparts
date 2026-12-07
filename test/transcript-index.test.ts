@@ -71,14 +71,21 @@ describe("the index", () => {
     ix.close();
   });
 
-  test("rows past maxDays go; a deadline already passed leaves sessions pending and says how many", () => {
+  test("a session past the caller's age goes whole; with no age given nothing ages out; a deadline already passed leaves sessions pending and says how many", () => {
     const ix = index();
     const src = memoryTranscripts("t", [turn("old", 0, NOW - 100 * DAY, "owner", "ancient walrus"), turn("new", 0, NOW - DAY, "owner", "fresh walrus")], { old: "/w", new: "/w" });
-    const cold = ix.refresh([src], { now: NOW, deadline: 0 });
+    const cold = ix.refresh([src], { now: NOW, deadline: 0, maxAgeMs: 30 * DAY });
     expect(cold.pending).toBe(1);
     expect(cold.read).toBe(0);
-    ix.refresh([src], { now: NOW, deadline: Date.now() + 5000 });
+    ix.refresh([src], { now: NOW, deadline: Date.now() + 5000, maxAgeMs: 30 * DAY });
     expect(ix.search("walrus", all).hits.map((h) => h.session)).toEqual(["new"]);
+    // No age of the index's own: the old session is kept while its source holds it.
+    ix.refresh([src], { now: NOW, deadline: Date.now() + 5000 });
+    expect(ix.search("walrus", all).hits.map((h) => h.session).sort()).toEqual(["new", "old"]);
+    // A long session whose first turn is past the age but whose last is not stays whole.
+    const long = memoryTranscripts("t", [turn("long", 0, NOW - 40 * DAY, "owner", "early narwhal"), turn("long", 1, NOW - DAY, "owner", "late narwhal")], { long: "/w" });
+    ix.refresh([long], { now: NOW, deadline: Date.now() + 5000, maxAgeMs: 30 * DAY });
+    expect(ix.search("narwhal", all).hits.length).toBe(2);
     ix.close();
   });
 

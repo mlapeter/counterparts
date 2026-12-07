@@ -12,7 +12,7 @@
  * mode this adapter does not have (CONTRACT §5 G2). Everything in here is host
  * trivia and may change with the host without touching a core contract (G9).
  */
-import { claudeCodeProjectsDir } from "../host-transcripts.js";
+import { claudeCodeProjectsDir } from "../../transcripts-switch.js";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";

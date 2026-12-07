@@ -87,7 +87,7 @@ import type { TranscriptSource } from "../../../core/transcripts/index.js";
 import { claudeCodeHost } from "../transcripts-wiring.js";
 import type { MetaReader } from "../transcripts-wiring.js";
 import { claudeCodeProjectsDir } from "../host-transcripts.js";
-import { refreshTranscripts, transcriptMaxDays } from "../../transcripts.js";
+import { refreshTranscripts } from "../../transcripts.js";
 import type { HostAid } from "../../transcripts.js";
 import { scopesPath } from "../../scopes.js";
 // THE ERASE AFTER A CHAT'S HOLD (HD1): the one import of the console's removal
@@ -429,7 +429,6 @@ export async function runOnce(input: {
     readonly scopesFile?: string;
     readonly host?: (captured: readonly string[], meta: MetaReader, aid: HostAid) => TranscriptSource | null;
     readonly budgetMs?: number;
-    readonly maxDays?: number;
   };
   /** How long this process took to reach `main()`, for the `runner.steps` row. */
   bootMs?: number;
@@ -754,7 +753,6 @@ export async function runOnce(input: {
           },
           budgetMs: t.budgetMs ?? TRANSCRIPT_WORKER_BUDGET_MS,
           now: counterpart.store.now(),
-          ...(t.maxDays === undefined ? {} : { maxDays: t.maxDays }),
         });
         if (refreshed.index === null) {
           transcriptsReport = { unavailable: refreshed.reason };
@@ -1073,7 +1071,7 @@ async function main(): Promise<void> {
         scopesFile: scopesPath(choice.path),
         host: (captured, meta, aid) =>
           claudeCodeHost({ config, env: process.env, route: installRoute(process.env), store: meta, projectsDir: claudeCodeProjectsDir(process.env, homedir()) })(captured, aid),
-        maxDays: transcriptMaxDays(config),
+        // As long as Claude Code keeps a transcript (its cleanupPeriodDays, lane S2).
       },
       onEvent: (name, data) => log.event({ name, data }),
     });

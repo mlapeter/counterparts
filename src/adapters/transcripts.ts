@@ -23,10 +23,14 @@
  *   `"transcripts": {"everywhere": true}`.
  * - **The refresh**: the sources, fenced, put into the index under a deadline.
  */
+import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join } from "node:path";
+
 import { fenced } from "../core/transcripts/index.js";
 import type { Exclusion, HeadCache, TranscriptSource } from "../core/transcripts/index.js";
 import { spanTranscripts } from "../core/transcripts/spans-source.js";
-import { TRANSCRIPT_MAX_DAYS, openTranscriptIndex, transcriptIndexPath } from "../core/transcripts/search.js";
+import { openTranscriptIndex, transcriptIndexPath } from "../core/transcripts/search.js";
 import type { IndexFence, RefreshReport, TranscriptHit, TranscriptIndex } from "../core/transcripts/search.js";
 import type { SpanBuffer } from "../core/remember/spans.js";
 import type { AdapterConfig } from "./config.js";
@@ -93,28 +97,122 @@ export function transcriptFence(input: { readonly scopesFile?: string; readonly 
 }
 
 /**
- * A search's folder rule (§3, N3): only `scope`'s own folder, exactly, unless
- * the owner set `everywhere`. Not its subfolders (lane S review): a session
- * started in a home folder would otherwise search every project under it. A
- * session with no scope sees nothing.
+ * A search's folder rule (§3, N3; lane S2): only `scope`'s own PROJECT unless
+ * the owner set `everywhere`. A project is a git repository, found by plain
+ * file reads (`projectKey`): its root, every subfolder and every worktree of
+ * it (a sibling checkout or `.claude/worktrees/<name>`) see each other's
+ * sessions. A folder in no repository is its own project, exactly: not its
+ * subfolders. THE HOME FOLDER IS ONLY HOME: a session started there sees
+ * sessions started there, never the projects under it, even when home is
+ * itself a repository (dotfiles). A session with no scope sees nothing. Only
+ * this rule widens; the fence and the per-turn folder check still apply to
+ * every session it lets through.
  */
-export function folderRule(scope: string | null, everywhere: boolean): (folder: string | null) => boolean {
+export function folderRule(scope: string | null, everywhere: boolean, opts: { readonly home?: string } = {}): (folder: string | null) => boolean {
   if (everywhere) return () => true;
   if (scope === null || scope.length === 0 || isPseudoScope(scope)) return () => false;
+  let home: string;
   let here: string;
   try {
-    here = canonicalScopePath(scope);
+    home = canonicalScopePath(opts.home ?? homedir());
+    here = projectKey(scope, home);
   } catch {
     return () => false;
   }
+  const memo = new Map<string, boolean>();
   return (folder) => {
-    if (folder === null) return false;
-    try {
-      return canonicalScopePath(folder) === here;
-    } catch {
-      return false;
+    if (folder === null || isPseudoScope(folder)) return false;
+    let ok = memo.get(folder);
+    if (ok === undefined) {
+      try {
+        ok = projectKey(folder, home) === here;
+      } catch {
+        ok = false;
+      }
+      memo.set(folder, ok);
     }
+    return ok;
   };
+}
+
+/** Folder → repository key, remembered for the process (no git process, a few stats per new folder). */
+const PROJECT_KEYS = new Map<string, string>();
+const PROJECT_KEYS_MAX = 4096;
+
+/**
+ * WHICH PROJECT A FOLDER IS IN (lane S2), by plain file reads, never a git
+ * process: the nearest ancestor (the folder itself first) holding `.git`.
+ * A `.git` directory is a repository's own: its key is that directory. A
+ * `.git` file is a worktree's (`gitdir: <path>`): its key is the repository's
+ * common directory (`<gitdir>/commondir`, else the gitdir's `…/.git` ancestor).
+ * A worktree already removed leaves no `.git` file, so the `.claude/worktrees/`
+ * layout is read from the path as the fallback. No repository, or one whose
+ * root is the home folder: the folder itself, exactly. Keys are canonical
+ * paths prefixed by their kind, so a repo key never equals a folder key.
+ */
+export function projectKey(folder: string, home: string): string {
+  const canonical = canonicalScopePath(folder);
+  const memoKey = `${home}\u0000${canonical}`;
+  const known = PROJECT_KEYS.get(memoKey);
+  if (known !== undefined) return known;
+  const key = resolveProject(canonical, home);
+  // Only a repository is remembered: a plain folder may become a checkout later
+  // in a long-lived server's life (a worktree made at a reused path).
+  if (key.startsWith("git:")) {
+    if (PROJECT_KEYS.size >= PROJECT_KEYS_MAX) PROJECT_KEYS.clear();
+    PROJECT_KEYS.set(memoKey, key);
+  }
+  return key;
+}
+
+const WORKTREES_LAYOUT = /^(.*?)\/\.claude\/worktrees\/[^/]+(?:\/|$)/;
+
+function resolveProject(folder: string, home: string): string {
+  const exact = `dir:${folder}`;
+  if (folder === home) return exact;
+  let at = folder;
+  for (;;) {
+    if (at === home) break; // home's own repository never gathers the folders under it
+    const dotGit = join(at, ".git");
+    let st: ReturnType<typeof statSync> | null = null;
+    try {
+      st = statSync(dotGit);
+    } catch {
+      st = null;
+    }
+    if (st !== null && st.isDirectory()) return `git:${canonicalScopePath(dotGit)}`;
+    if (st !== null && st.isFile()) {
+      const common = worktreeCommonDir(dotGit, at);
+      if (common !== null) return `git:${common}`;
+    }
+    const parent = dirname(at);
+    if (parent === at) break;
+    at = parent;
+  }
+  // A worktree under `.claude/worktrees/` whose checkout is gone: the path says whose it was.
+  const layout = WORKTREES_LAYOUT.exec(folder);
+  if (layout !== null && layout[1] !== undefined && layout[1].length > 0 && layout[1] !== home) return `git:${canonicalScopePath(join(layout[1], ".git"))}`;
+  return exact;
+}
+
+/** A worktree's `.git` file → its repository's common git directory, canonical; null when it will not read. */
+function worktreeCommonDir(dotGitFile: string, at: string): string | null {
+  try {
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGitFile, "utf8"));
+    if (m === null || m[1] === undefined) return null;
+    const gitdir = isAbsolute(m[1]) ? m[1] : join(at, m[1]);
+    try {
+      const raw = readFileSync(join(gitdir, "commondir"), "utf8").trim();
+      if (raw.length > 0) return canonicalScopePath(isAbsolute(raw) ? raw : join(gitdir, raw));
+    } catch {
+      /* no commondir: read the layout `<common>/worktrees/<name>` */
+    }
+    const parent = dirname(gitdir);
+    if (basename(parent) === "worktrees") return canonicalScopePath(dirname(parent));
+    return canonicalScopePath(gitdir);
+  } catch {
+    return null;
+  }
 }
 
 /** What builds the sources: the span buffer always, and Claude Code's files when the caller has them on. */
@@ -136,10 +234,18 @@ export interface HostAid {
   /** A working directory whose scope is on (or unset), read now; anything else refuses. */
   readonly allowCwd: (cwd: string) => boolean;
   readonly heads?: HeadCache;
+  /**
+   * The moments this store recorded a turn-end for a session, sorted (lane
+   * S2): the span buffer's boundaries, which a hook writes only while the
+   * folder is on. A host source keeps a stretch of its file only when one
+   * falls inside it, so what was typed while paused, off or observer is never
+   * indexed, including after a resume.
+   */
+  readonly turnEnds: (session: string) => readonly number[];
 }
 
 /** A directory's scope is on (or unset), by the registry read now; an unreadable registry refuses all. */
-function cwdRule(scopesFile: string | undefined): (cwd: string) => boolean {
+export function cwdRule(scopesFile: string | undefined): (cwd: string) => boolean {
   const read = scopesFile === undefined ? null : readScopes(scopesFile);
   if (read !== null && (read.error !== null || read.refused.length > 0)) return () => false;
   const memo = new Map<string, boolean>();
@@ -157,14 +263,16 @@ function cwdRule(scopesFile: string | undefined): (cwd: string) => boolean {
   };
 }
 
-/** The sources, each behind the fence, Claude Code's first (it is fuller); and the fence itself. */
-export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { readonly sources: TranscriptSource[]; readonly fence: IndexFence } {
+/** The sources, each behind the fence, Claude Code's first (it is fuller); the fence; and the per-turn folder rule. */
+export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { readonly sources: TranscriptSource[]; readonly fence: IndexFence; readonly allowCwd: (cwd: string) => boolean; readonly hostOn: boolean } {
   const captured = capturedFolders(w.buffer);
   const fence = transcriptFence({ ...(w.scopesFile === undefined ? {} : { scopesFile: w.scopesFile }), captured });
+  const allowCwd = cwdRule(w.scopesFile);
   const sources: TranscriptSource[] = [];
+  const ends = turnEnds(w.buffer);
   let host: TranscriptSource | null = null;
   try {
-    host = w.host?.(captured, { allowCwd: cwdRule(w.scopesFile), ...(heads === undefined ? {} : { heads }) }) ?? null;
+    host = w.host?.(captured, { allowCwd, turnEnds: (session) => ends.get(session) ?? [], ...(heads === undefined ? {} : { heads }) }) ?? null;
   } catch {
     host = null;
   }
@@ -173,13 +281,41 @@ export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { rea
   // that left a boundary here. A session run under observer stance, or under a
   // project's own configuration (another store), leaves none; nor does history
   // from before Counterparts was here. Boundary records are not struck by
-  // retention, so this holds past the spans.
-  if (host !== null) {
-    const lived = livedSessions(w.buffer);
-    sources.push(fenced(host, (s) => lived.has(s.session) && fence(s)));
+  // retention, so this holds past the spans. Since lane S2 the same records
+  // decide per turn (`HostAid.turnEnds`).
+  if (host !== null) sources.push(fenced(host, (s) => ends.has(s.session) && fence(s)));
+  // A SESSION CLAUDE CODE'S FILE HOLDS IS ANSWERED FROM THAT FILE ALONE (the
+  // review of #965, B3): its spans may hold turns typed while paused (capture
+  // deposits them at the first boundary after a resume), so the per-turn rule
+  // decides alone, and a session it refuses is not answered from the spans.
+  const hostSees = host;
+  sources.push(fenced(spanTranscripts(w.buffer), (s) => fence(s) && (hostSees === null || hostSees.session(s.session) === undefined)));
+  return { sources, fence, allowCwd, hostOn: host !== null };
+}
+
+/**
+ * Every session's turn-ends this store recorded, in any scope, sorted: the
+ * `stop` boundaries a hook wrote while the folder was on (an observer's, should one
+ * ever be written, says `askRaised: false` and is not counted). Never throws.
+ */
+export function turnEnds(buffer: SpanBuffer): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  try {
+    for (const scope of buffer.scopes()) {
+      for (const b of buffer.boundaries(scope)) {
+        // A Stop only: the one boundary that ends an answered prompt. A session's
+        // end or a compaction may land after a stretch typed while paused.
+        if (typeof b.session !== "string" || typeof b.at !== "number" || b.askRaised === false || b.kind !== "stop") continue;
+        const list = out.get(b.session) ?? [];
+        list.push(b.at);
+        out.set(b.session, list);
+      }
+    }
+  } catch {
+    /* none read: none lived */
   }
-  sources.push(fenced(spanTranscripts(w.buffer), fence));
-  return { sources, fence };
+  for (const list of out.values()) list.sort((a, b) => a - b);
+  return out;
 }
 
 /**
@@ -187,7 +323,7 @@ export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { rea
  * stretches the owner's strikes named (`SpanBuffer#struckWindows`, in every
  * scope) and the moment of `counterparts delete conversation-text`
  * (`TRANSCRIPTS_DELETED_KEY`). Retention's strikes are not here: Claude Code's
- * own copies age out on `transcripts.maxDays` instead. Never throws.
+ * own copies go when Claude Code's cleanup period passes. Never throws.
  */
 export function transcriptExclusion(w: TranscriptWiring): Exclusion {
   const windows: { session: string; from: number; to: number }[] = [];
@@ -218,10 +354,6 @@ export function livedSessions(buffer: SpanBuffer): Set<string> {
   return out;
 }
 
-/** Days the index keeps a turn, from the configuration (90). */
-export function transcriptMaxDays(config: AdapterConfig | undefined): number {
-  return config?.transcripts?.maxDays ?? TRANSCRIPT_MAX_DAYS;
-}
 
 /**
  * Open the index, build the sources over it (its remembered heads), and bring
@@ -235,11 +367,10 @@ export function refreshTranscripts(input: {
   readonly wiring: TranscriptWiring;
   readonly budgetMs: number;
   readonly now: number;
-  readonly maxDays?: number;
   readonly busyTimeoutMs?: number;
   readonly fts?: () => boolean;
 }):
-  | { readonly index: TranscriptIndex; readonly report: RefreshReport; readonly fence: IndexFence; readonly excluded: Exclusion }
+  | { readonly index: TranscriptIndex; readonly report: RefreshReport; readonly fence: IndexFence; readonly excluded: Exclusion; readonly allowCwd: (cwd: string) => boolean }
   | { readonly index: null; readonly reason: "fts5-unavailable" | "unreadable" | "absent"; readonly detail: string } {
   const opened = openTranscriptIndex(transcriptIndexPath(input.dataDir), {
     ...(input.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: input.busyTimeoutMs }),
@@ -248,15 +379,14 @@ export function refreshTranscripts(input: {
   if (!opened.ok) return { index: null, reason: opened.reason, detail: opened.detail };
   const started = Date.now();
   try {
-    const { sources, fence } = transcriptSources(input.wiring, opened.index.headCache());
+    const { sources, fence, allowCwd } = transcriptSources(input.wiring, opened.index.headCache());
     const excluded = transcriptExclusion(input.wiring);
     const report = opened.index.refresh(sources, {
       now: input.now,
       deadline: started + Math.max(0, input.budgetMs),
-      maxAgeMs: (input.maxDays ?? TRANSCRIPT_MAX_DAYS) * 86_400_000,
       excluded,
     });
-    return { index: opened.index, report, fence, excluded };
+    return { index: opened.index, report, fence, excluded, allowCwd };
   } catch (err) {
     opened.index.close();
     return { index: null, reason: "unreadable", detail: err instanceof Error ? err.message : String(err) };
@@ -289,8 +419,9 @@ export interface LogSearch {
   readonly budgetMs: number;
   readonly busyTimeoutMs?: number;
   readonly now: number;
-  readonly maxDays?: number;
   readonly fts?: () => boolean;
+  /** The home folder for the project rule; absent: this machine's. */
+  readonly home?: string;
 }
 
 export type LogSearchResult =
@@ -306,12 +437,11 @@ export function searchLogs(q: LogSearch): LogSearchResult {
       budgetMs: q.budgetMs,
       now: q.now,
       ...(q.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: q.busyTimeoutMs }),
-      ...(q.maxDays === undefined ? {} : { maxDays: q.maxDays }),
       ...(q.fts === undefined ? {} : { fts: q.fts }),
     });
     if (refreshed.index === null) return { ok: false, reason: refreshed.reason, detail: refreshed.detail };
     index = refreshed.index;
-    const here = folderRule(q.scope, q.everywhere === true);
+    const here = folderRule(q.scope, q.everywhere === true, q.home === undefined ? {} : { home: q.home });
     const fence = refreshed.fence;
     const { hits, more } = index.search(q.question, (s) => fence(s) && here(s.folder), {
       ...(q.from === undefined ? {} : { from: q.from }),
@@ -320,6 +450,7 @@ export function searchLogs(q: LogSearch): LogSearchResult {
       ...(q.limit === undefined ? {} : { limit: q.limit }),
       ...(q.offset === undefined ? {} : { offset: q.offset }),
       excluded: refreshed.excluded,
+      allowCwd: refreshed.allowCwd,
     });
     return { ok: true, hits, more, pending: refreshed.report.pending, busy: refreshed.report.busy };
   } catch (err) {

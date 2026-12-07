@@ -1174,19 +1174,47 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
 - **Only folders this store captured.** A folder directory is opened only when its name is the slug
   of a folder the span buffer's legend holds; then each file's own `cwd` passes the fence (captured,
   scope on or unset, a registry read whole), and the session must have left a boundary in this store
-  (`transcripts.ts#livedSessions`: a session run under observer stance or another configuration, or
-  from before the install, left none). Each line is fenced again by its own `cwd` (a turn typed
-  after moving into an off or observer folder is not read). Off, paused, observer, never captured,
-  no folder: never indexed or answered (a file in a captured folder's directory has its first lines
-  read to learn its folder, remembered in the index).
-- **Whose words.** A user line the host marks as typed is "you said"; one nothing marks is "user
-  turn (unverified)"; a long or many-line one is "pasted into a user turn"; one the host marks as
-  another program's is dropped.
+  (a session run under observer stance or another configuration, or from before the install, left
+  none). Each line is fenced again by its own `cwd` (a turn typed after moving into an off or
+  observer folder is not indexed), and the `cwd` is kept so the same check runs at every answer (a
+  subfolder set to observer later is refused). Off, paused, observer, never captured, no folder:
+  never indexed or answered (a file in a captured folder's directory has its first lines read to
+  learn its folder, remembered in the index; that is the only reading of such a file).
+- **Per turn, by the Stops this store recorded** (lane S2, 2026-12-07; fix round of #965). The
+  file is cut into stretches, each starting at a user entry that makes the model answer: the
+  person's prompt, another session's or agent's message, a task notification
+  (`host-transcripts.ts#turnStart`). A stretch's entries are indexed only up to the last `stop`
+  boundary this store recorded for the session inside it (`boundaries.jsonl`, written by the Stop
+  hook only while the folder is on, never struck; a session end or a compaction does not count).
+  A slice's last stretch keeps nothing until the read reaches the end of the file, and a stretch
+  held for its Stop is read again when one lands. A prompt typed mid-turn (only a `queued_command`
+  attachment) is read through capture's own `transcript.ts#queuedPromptOf` inside its stretch.
+  An interrupted stretch has no Stop and is not indexed. A session Claude Code's file holds is never
+  answered from its spans, so this rule decides alone (capture deposits paused turns into spans at
+  the first boundary after a resume: a capture gap that PC1 closes).
+  **What it does not yet catch:** a stretch whose prompt was typed while paused but whose Stop landed
+  after a resume is kept (Stop-only evidence can't tell). Mike decided 12-07 that such a prompt is
+  refused; that rule lands with PC1's prompt-time marker, and this reader adopts it then. Until
+  then the Stop-only rule is a stopgap. A message arriving mid-turn starts a stretch with no Stop of
+  its own (fails closed). A session that crashed before its last Stop never has its last stretch
+  indexed.
+- **Whose words** (lane S2; census of 12-07). "From you" only where the host says a person sent it
+  (`origin.kind: "human"`, and a mid-turn `queued_command` prompt), never "you typed this": pastes
+  are mostly plain text inside the person's own turn and nothing marks them. A long or many-line
+  turn, or one inside a host paste tag (`<pasted_content id=…>`, unclosed; the census found it twice
+  in 504,669 lines, so this rarely fires), reads "pasted, or long enough to be". Anything with no
+  origin (a `promptSource` alone, `sdk`, scheduled) is "user turn (unverified)". Another session's or
+  agent's message (`origin.kind` `peer` or `coordinator`) is kept and labelled "another session's or
+  agent's message (not the person)"; one inside the person's own turn is its own part with that
+  label (index `part`). Task notifications, command output, hook output and the host's other own
+  lines are dropped. `who: "owner"` returns only "from you" and unverified parts. A typed line keeps
+  its words when it names a hook or one of our markers: only the injected text is cut.
 - **The owner's deletes hold here too.** A span the owner strikes names its stretch of time
   (`owner-strike-seam.ts`, `windows`), and `counterparts delete conversation-text` records its
   moment: the index excludes those turns from this source as well, and never reads them again.
-  Retention's strikes don't: these copies age out on `transcripts.maxDays` (90, a tunable; a
-  change to the 09-23 three-day ruling for this source, taken to Mike). Subagent files and `isSidechain` entries are not read.
+  Retention's strikes don't: a session stays searchable exactly as long as Claude Code keeps its
+  file (Mike, 12-07). When the file is gone its rows go at the next refresh. None of Claude Code's
+  settings are read, and there is no day count of ours. Subagent files and `isSidechain` entries are not read.
 - **What is kept** is what `build_corpus.py` kept: typed user text and assistant prose; tool calls
   and results, thinking, attachments, hook context, `isMeta`, machine-written user text, reminders
   and any turn with our markers are dropped (`entryTurn`).

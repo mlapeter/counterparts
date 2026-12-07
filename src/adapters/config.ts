@@ -490,10 +490,11 @@ export interface AdapterConfig {
    * `transcripts-switch.ts#PLUGIN_READS_HOST_TRANSCRIPTS`). `everywhere: true` lets a
    * search reach every folder that is on, not only the session's own: off by
    * default, because log text is verbatim and a work session should not be
-   * handed another folder's words unasked (design note §3, N3). `maxDays`:
-   * how long the index keeps a turn (90).
+   * handed another folder's words unasked (design note §3, N3). How long a
+   * session stays searchable is not set here (lane S2, Mike 12-07): as long as
+   * Claude Code keeps its transcript (its own `cleanupPeriodDays`).
    */
-  readonly transcripts?: { readonly claudeCode?: boolean; readonly everywhere?: boolean; readonly maxDays?: number };
+  readonly transcripts?: { readonly claudeCode?: boolean; readonly everywhere?: boolean };
   /**
    * SETTINGS THIS BUILD NO LONGER READS, phrased for a person — e.g.
    * `"credentialsFile" is no longer used …`. Present only when the file named
@@ -566,7 +567,7 @@ export function loadConfig(raw: unknown): LoadedConfig {
     sharesPerWeek?: number;
     sessionArms?: true;
     lookBack?: true;
-    transcripts?: { claudeCode?: boolean; everywhere?: boolean; maxDays?: number };
+    transcripts?: { claudeCode?: boolean; everywhere?: boolean };
     retired?: string[];
     timeZone?: string;
     timeZoneUnknown?: string;
@@ -778,10 +779,9 @@ export function loadConfig(raw: unknown): LoadedConfig {
   const transcripts = rec["transcripts"];
   if (transcripts !== null && typeof transcripts === "object" && !Array.isArray(transcripts)) {
     const t = transcripts as Record<string, unknown>;
-    const read: { claudeCode?: boolean; everywhere?: boolean; maxDays?: number } = {};
+    const read: { claudeCode?: boolean; everywhere?: boolean } = {};
     if (typeof t["claudeCode"] === "boolean") read.claudeCode = t["claudeCode"];
     if (typeof t["everywhere"] === "boolean") read.everywhere = t["everywhere"];
-    if (typeof t["maxDays"] === "number" && Number.isFinite(t["maxDays"]) && t["maxDays"] >= 1) read.maxDays = Math.floor(t["maxDays"]);
     out.transcripts = read;
   }
   const identity = rec["identity"];

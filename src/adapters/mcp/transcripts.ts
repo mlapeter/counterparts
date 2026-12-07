@@ -55,11 +55,12 @@ export const CHECK_LOG_LINE = "Before reporting the state of open work or recomm
 export interface TranscriptsOption {
   /** Source (b) for the captured folders, or null (off, not yet told). Absent: spans only. */
   readonly host?: (captured: readonly string[], aid: HostAid) => TranscriptSource | null;
-  /** The owner's setting: search every folder that is on (default: this folder only). */
+  /** The owner's setting: search every folder that is on (default: this project only, `transcripts.ts#folderRule`). */
   readonly everywhere?: boolean;
-  readonly maxDays?: number;
   /** A test's seam for FTS5's absence. */
   readonly fts?: () => boolean;
+  /** The home folder the project rule reads (`transcripts.ts#folderRule`); absent: this machine's. A test's seam. */
+  readonly home?: string;
 }
 
 /** What one call needs from the server. */
@@ -79,7 +80,7 @@ export interface TranscriptsContext {
 /** The one claim the transcripts variant adds (≤ 250 characters; the cut is 4,096). */
 export const TRANSCRIPTS_CLAIM: Privilege = {
   claim:
-    "Mode \"transcripts\": past sessions' words in this folder, dated, as log text (from/to, who). Handle \"transcripts\" lists them; \"log:<id>#a-b\" reads turns a-b. The newer statement wins. Check the log before advising on open work.",
+    "Mode \"transcripts\": past sessions' words in this project, dated, as log text (from/to, who). Handle \"transcripts\" lists them; \"log:<id>#a-b\" reads turns a-b. The newer statement wins. Check the log before advising on open work.",
   mechanizedBy: "src/adapters/mcp/transcripts.ts#transcriptsRecall + src/adapters/transcripts.ts#transcriptFence + src/adapters/transcripts.ts#folderRule",
 };
 
@@ -104,11 +105,11 @@ export function withTranscripts(spec: ToolSpec): ToolSpec {
         mode: {
           ...mode,
           enum: [...((mode["enum"] as string[] | undefined) ?? []), TRANSCRIPTS_MODE],
-          description: `${String(mode["description"] ?? "")} transcripts: what past sessions in this folder said, word for word, searched (log text, dated).`,
+          description: `${String(mode["description"] ?? "")} transcripts: what past sessions in this project said, word for word, searched (log text, dated).`,
         },
         handle: {
           ...handle,
-          description: `${String(handle["description"] ?? "")} Or "${TRANSCRIPTS_HANDLE}": this folder's past sessions, newest first, by id; "log:<session>#<from>-<to>" reads those turns of one (at most ${String(TRANSCRIPT_WINDOW_TURNS)}).`,
+          description: `${String(handle["description"] ?? "")} Or "${TRANSCRIPTS_HANDLE}": this project's past sessions, newest first, by id; "log:<session>#<from>-<to>" reads those turns of one (at most ${String(TRANSCRIPT_WINDOW_TURNS)}).`,
         },
         from: { type: "string", description: "With mode or handle \"transcripts\": the first local day, YYYY-MM-DD." },
         to: { type: "string", description: "With mode or handle \"transcripts\": the last local day, YYYY-MM-DD, inclusive." },
@@ -212,7 +213,7 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
   if ("refused" in window) return { payload: { path: "transcripts", reason: window.refused, detail: "from and to are local days, YYYY-MM-DD." }, bad: true };
   const who = args["who"];
   if (who !== undefined && who !== "owner" && who !== "me") return { payload: { path: "transcripts", reason: "who-unknown", detail: "who is owner or me." }, bad: true };
-  const scopeNote = ctx.option.everywhere === true ? "every folder that is on" : "this folder only";
+  const scopeNote = ctx.option.everywhere === true ? "every folder that is on" : "this project only";
   const wiring: TranscriptWiring = {
     buffer: ctx.buffer,
     meta: ctx.store,
@@ -240,8 +241,8 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
       budgetMs: QUERY_REFRESH_MS,
       busyTimeoutMs: QUERY_BUSY_MS,
       now: ctx.now,
-      ...(ctx.option.maxDays === undefined ? {} : { maxDays: ctx.option.maxDays }),
       ...(ctx.option.fts === undefined ? {} : { fts: ctx.option.fts }),
+      ...(ctx.option.home === undefined ? {} : { home: ctx.option.home }),
     });
     if (!found.ok) return { payload: unavailable(found.reason), bad: false };
     const hits = limit === 0 ? [] : found.hits;
@@ -255,17 +256,16 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
       budgetMs: QUERY_REFRESH_MS,
       busyTimeoutMs: QUERY_BUSY_MS,
       now: ctx.now,
-      ...(ctx.option.maxDays === undefined ? {} : { maxDays: ctx.option.maxDays }),
       ...(ctx.option.fts === undefined ? {} : { fts: ctx.option.fts }),
     });
     if (refreshed.index === null) return { payload: unavailable(refreshed.reason), bad: false };
     index = refreshed.index;
     const waiting = waitingLine(refreshed.report.pending, refreshed.report.busy);
-    const here = folderRule(ctx.scope, ctx.option.everywhere === true);
+    const here = folderRule(ctx.scope, ctx.option.everywhere === true, ctx.option.home === undefined ? {} : { home: ctx.option.home });
     const fence = refreshed.fence;
     const allowed = (s: { src: string; session: string; folder: string | null }): boolean => fence(s) && here(s.folder);
-    if (ask === "list") return { payload: listAnswer(index, allowed, window, ctx, waiting, scopeNote), bad: false };
-    return logAnswer(index, allowed, String(args["handle"]).trim(), ctx, waiting, refreshed.excluded);
+    if (ask === "list") return { payload: listAnswer(index, allowed, window, ctx, waiting, scopeNote, refreshed.allowCwd), bad: false };
+    return logAnswer(index, allowed, String(args["handle"]).trim(), ctx, waiting, refreshed.excluded, refreshed.allowCwd);
   } catch (err) {
     return { payload: { path: "transcripts", reason: "search-unavailable", detail: `Search unavailable: ${err instanceof Error ? err.name : "an error"}.` }, bad: false };
   } finally {
@@ -286,9 +286,12 @@ function wire(text: string): number {
  */
 export function whoSaid(t: { readonly who: "owner" | "me"; readonly said?: TranscriptSaid }): string {
   if (t.who === "me") return "I said";
-  if (t.said === "pasted") return "pasted into a user turn";
+  if (t.said === "agent") return "another session's or agent's message (not the person)";
+  if (t.said === "pasted") return "pasted, or long enough to be (a user turn)";
   if (t.said === "unverified") return "user turn (unverified)";
-  return "you said";
+  // "From you", never "you typed this" (census of 12-07): a paste is mostly
+  // plain text inside the person's own turn, and nothing marks it.
+  return "from you";
 }
 
 /** "Search unavailable", as an answer says it. */
@@ -302,7 +305,7 @@ function unavailable(reason: "fts5-unavailable" | "unreadable" | "absent"): Reco
 
 /**
  * For each hit, the newest live memory on its subject written after it, or
- * null ("memory is newer"). No rendering: the mode's answer says it, and an
+ * null ("a newer memory mentions this": a word-overlap guess, not a ruling). No rendering: the mode's answer says it, and an
  * unasked caller (the wake, `still open`) may later. Never throws.
  */
 export function memoryNewer(store: Store, question: string, hits: readonly TranscriptHit[]): ({ id: string; at: number } | null)[] {
@@ -331,7 +334,7 @@ function searchAnswer(
   let cut = 0;
   for (const [i, h] of hits.entries()) {
     const newer = newers[i] ?? null;
-    const line = `- ${when(h.at, ctx.zone)} · ${whoSaid(h)} · log:${h.session}#${String(h.seq)} · "${h.snippet}"${newer === null ? "" : ` · memory is newer: ${localDate(newer.at, ctx.zone)} (${newer.id})`}`;
+    const line = `- ${when(h.at, ctx.zone)} · ${whoSaid(h)} · log:${h.session}#${String(h.seq)} · "${h.snippet}"${newer === null ? "" : ` · a newer memory mentions this: ${localDate(newer.at, ctx.zone)} (${newer.id})`}`;
     const cost = wire(line) + 2;
     if (chars + cost > SEARCH_ANSWER_CHARS) {
       cut += 1;
@@ -359,11 +362,12 @@ function listAnswer(
   ctx: TranscriptsContext,
   waiting: string,
   scopeNote: string,
+  allowCwd?: (cwd: string) => boolean,
 ): Record<string, unknown> {
   const sessions: IndexedSession[] = index.sessions(allowed, { ...(window.from === undefined ? {} : { since: window.from }), ...(window.to === undefined ? {} : { until: window.to }) });
   const shown = sessions.slice(0, LIST_SESSIONS);
   const lines = shown.map((s) => {
-    const first = index.firstWords(s.src, s.session, "owner");
+    const first = index.firstWords(s.src, s.session, "owner", allowCwd);
     const opening = first === null ? "" : ` · "${first.replace(/\s+/g, " ").slice(0, 100)}${first.length > 100 ? "…" : ""}"`;
     return `- ${s.session} · ${when(s.firstAt, ctx.zone)} to ${when(s.lastAt, ctx.zone)} · ${String(s.turns)} turns${opening}`;
   });
@@ -381,6 +385,7 @@ function logAnswer(
   ctx: TranscriptsContext,
   waiting: string,
   excluded?: Exclusion,
+  allowCwd?: (cwd: string) => boolean,
 ): { payload: Record<string, unknown>; bad: boolean } {
   const m = LOG_HANDLE.exec(handle);
   if (m === null) return { payload: { path: "transcripts", reason: "log-handle-unreadable" }, bad: true };
@@ -393,13 +398,13 @@ function logAnswer(
       payload: {
         path: "transcripts",
         reason: found.reason === "ambiguous" ? "log-session-ambiguous" : "log-session-unknown",
-        detail: found.reason === "ambiguous" ? "More than one session starts that way; give more of its id." : "No session by that id in this folder's log.",
+        detail: found.reason === "ambiguous" ? "More than one session starts that way; give more of its id." : "No session by that id in this project's log.",
       },
       bad: true,
     };
   }
   const s = found.found;
-  const turns = index.window(s.src, s.session, from, Math.min(to, from + 10_000), TRANSCRIPT_WINDOW_TURNS, excluded);
+  const turns = index.window(s.src, s.session, from, Math.min(to, from + 10_000), TRANSCRIPT_WINDOW_TURNS, excluded, allowCwd);
   const parts: string[] = [];
   let chars = 0;
   let last = from - 1;

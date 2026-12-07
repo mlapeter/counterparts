@@ -17,6 +17,13 @@
  */
 export const OUR_MARKERS: readonly string[] = ["<!-- counterparts:", "counterparts:wake", "counterparts:recall", "Quietly available (ignorable"];
 
+/**
+ * In a typed turn, a line holding one of these is our injected text (an
+ * unclosed block opener, the recall block's head) and goes; a line that only
+ * names `counterparts:wake` or a hook is the person's and stays.
+ */
+const INJECTED_LINE: readonly string[] = ["<!-- counterparts:", "Quietly available (ignorable"];
+
 /** A turn the host wrote out of a hook's output opens with one of these. */
 const HOOK_OUTPUT = /^(?:SessionStart|UserPromptSubmit|Stop|PreCompact|SessionEnd)(?::\w+)? hook (?:feedback|additional context|said|error|output)\b/i;
 
@@ -34,10 +41,58 @@ export function carriesOurMarker(text: string): boolean {
 /**
  * One turn's text as the index may hold it: `<system-reminder>` blocks, our
  * own whole blocks and footnote lines cut out, trimmed; null when nothing is
- * left or what is left still carries our marker (dropped whole). Pure.
+ * left or what is left still carries our marker (dropped whole).
+ *
+ * `typed` (lane S2): the host's metadata says a person typed this turn. Our
+ * hooks never write into a typed entry (their output is the host's own
+ * attachment), so a marker or a hook's name in it is the person talking about
+ * the mechanism: only the injected text is cut (the blocks above, and any line
+ * holding an injected opener), never the whole turn. Pure.
  */
-export function logText(text: string): string | null {
+export function logText(text: string, opts: { readonly typed?: boolean } = {}): string | null {
   const cut = text.replace(SYSTEM_REMINDER, "").replace(OUR_BLOCK, "").replace(FOOTNOTE, "").trim();
-  if (cut.length === 0 || carriesOurMarker(cut)) return null;
+  if (cut.length === 0) return null;
+  if (opts.typed === true) {
+    const kept = cut
+      .split("\n")
+      .filter((line) => !INJECTED_LINE.some((m) => line.includes(m)))
+      .join("\n")
+      .trim();
+    return kept.length === 0 ? null : kept;
+  }
+  if (carriesOurMarker(cut)) return null;
   return cut;
+}
+
+/**
+ * WHAT ELSE A LOG NEVER KEEPS (lane S2): a payment card number (13 to 19
+ * digits, spaces or dashes between, Luhn-checked) and a US Social Security
+ * number (`ddd-dd-dddd` with a valid area, group and serial, or nine digits
+ * right after "SSN" / "social security"). Applied by the index after
+ * `redactSecrets`, so the log's copy holds neither; memory's own gate is
+ * unchanged by this (a wider change for another lane). Pure.
+ */
+export function redactLogExtras(text: string): string {
+  return text.replace(CARD, (m) => (luhn(m.replace(/\D/g, "")) ? "[REDACTED:card-number]" : m)).replace(SSN, "[REDACTED:ssn]").replace(SSN_NAMED, (_m, head: string) => `${head}[REDACTED:ssn]`);
+}
+
+/** Thirteen to nineteen digits, each group split by at most one space or dash, not inside a longer number. */
+const CARD = /(?<![\d.-])\d(?:[ -]?\d){12,18}(?![\d-]|\.\d)/g;
+/** `ddd-dd-dddd` (or spaces): area not 000, 666 or 9xx; group not 00; serial not 0000. */
+const SSN = /(?<![\d-])(?!000|666|9\d\d)\d{3}([- ])(?!00)\d{2}\1(?!0000)\d{4}(?![\d-])/g;
+const SSN_NAMED = /((?:\bssn|\bsocial[ \t]+security(?:[ \t]+(?:number|no\.?|#))?)[ \t]*(?:is|was|:|#|=)?[ \t]*)\d{9}(?!\d)/gi;
+
+/** The Luhn check a card number passes. Pure. */
+function luhn(digits: string): boolean {
+  if (digits.length < 13 || digits.length > 19) return false;
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = digits.charCodeAt(digits.length - 1 - i) - 48;
+    if (i % 2 === 1) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return sum % 10 === 0;
 }

@@ -10,16 +10,17 @@ beside its host (`adapters/claude-code/host-transcripts.ts`). The design is
 
 ## 1. Purpose
 
-Hand a host's raw conversation to the readers P8 plans, without knowing the host: the
-nightly sweep (a day's turns), the search index (incremental reads from a resume point) and
-the `log:` window (a stretch of one session). A source is Counterparts' own spans (a) or
-Claude Code's `.jsonl` files (b, opt-in, waiting on the owner), each an implementation
-written beside its host.
+Hand a host's raw conversation to its readers, without knowing the host: the search index
+(incremental reads from a resume point) and the `log:` window (a stretch of one session). A
+source is Counterparts' own spans (a) or Claude Code's `.jsonl` files (b: on by default on the
+npm install after a one-time notice, off in the plugin builds; Mike, 12-06 16:39), each an
+implementation written beside its host. A nightly sweep over the same interface was measured
+and dropped (`docs/design/p8-transcript-search.md`, "Tried and dropped").
 
 ## 2. Brain analog
 
 **The raw trace before consolidation.** What was lived, word for word, while it lasts. The
-sweep is sleep's replay of it into lasting memory; the index is a diary checked on purpose.
+index is a diary checked on purpose.
 **Named deviation** (constitution 12): a person can't search their own day word for word.
 The trace here is searchable while it lives, and is never memory: it outlives nothing it
 was read from (P8 §5).
@@ -46,25 +47,40 @@ was read from (P8 §5).
   when it changes (a span-backed session is small, and a struck span must leave).
 - **The index never outlives its source** (`search.ts`, §5, review B4). Each refresh
   lists what the sources hold now; a session no longer listed (struck, deleted, fenced
-  out, older than `maxDays`) loses its rows in that refresh. Rows older than 90 days go
-  whatever the source holds; the file is capped at 200 MB, oldest sessions first. It
+  out) loses its rows in that refresh. The index has no age of its own (lane S2): a caller
+  may pass `maxAgeMs` (none does today), and source (b)'s rows go when its file does; the
+  file is capped at 200 MB, oldest sessions first. It
   lives in `<dataDir>/cache/transcripts.sqlite`, which is never backed up or exported.
+- **Retention of Claude Code's own text follows the host's setting, not the 09-23
+  three-day rule** (Mike, 12-06 16:39 and 12-07 06:48): a session from source (b) stays
+  searchable exactly as long as Claude Code keeps its file, and goes when the file does
+  (no setting is read). Source (a) rows go with their spans, on the three-day clock; a
+  session Claude Code's file holds is not answered from its spans at all.
 - **The owner's deletes, for every source** (lane S review): `Exclusion`, the stretches the
   owner's strikes named and the delete-all moment; a turn in either is neither indexed nor
   answered, from any source, and rows already there go at the next refresh whatever the clock.
-- **Whose words** (`said`): typed, unverified or pasted, on every person's turn.
+- **Whose words** (`said`): typed, unverified, pasted, or `agent` (another session's or
+  agent's message the host delivered as a user turn), on every person's turn. A search
+  for the person's words (`who: "owner"`) returns typed and unverified turns only.
+- **Per turn, at every read** (lane S2): a turn may carry the working directory it was
+  said in (`cwd`); the index keeps it and the caller's folder rule (`allowCwd`) refuses a
+  turn per row at every search, window and listing, not only at index time. A source may
+  keep back the last stretch of a session (`ResumedRead.held`): it is read again at the
+  next refresh and not counted as waiting.
 - **The fence twice** (lane S): the index is handed the caller's fence again at every
   read, so a folder switched off after it was indexed is not answered.
 - **One engine.** SQLite FTS5 with porter; a runtime without FTS5 gets
   `fts5-unavailable` and the surface says "search unavailable". Every text crosses
-  `redactSecrets` before it is written.
+  `redactSecrets`, then `strip.ts#redactLogExtras` (card numbers by Luhn, US SSNs; lane
+  S2), before it is written.
 - **Our words never enter** (`strip.ts`): a turn carrying one of this memory's markers
-  is dropped whole, `<system-reminder>` blocks and footnote lines are cut, as the
+  is dropped whole (unless its source says a person typed it: then only the injected text
+  is cut, lane S2), `<system-reminder>` blocks and footnote lines are cut, as the
   raw-vs-memory harness's `build_corpus.py` did.
 
 ## 4. Drops
 
-- No model, and no nightly sweep here: those are other lanes, and they read through this.
+- No model, and no nightly sweep (measured and dropped, 12-06).
 - No async: the store and the worker read synchronously.
 - The opaque cursor the review of #958 anticipated is `readFrom` (lane S): source (b)
   resumes at a byte offset and never passes a partial last line.

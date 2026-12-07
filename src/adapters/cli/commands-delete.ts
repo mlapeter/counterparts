@@ -24,7 +24,8 @@
  * word, a hash or a path. Under observer it refuses (`OWNER_OPS`).
  */
 import { transcriptIndexPath } from "../../core/transcripts/index.js";
-import { TRANSCRIPTS_DELETED_KEY } from "../transcripts-switch.js";
+import { TRANSCRIPTS_DELETED_KEY, claudeCodeHome } from "../transcripts-switch.js";
+import { homedir } from "node:os";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -180,7 +181,7 @@ function describe(kind: DeleteKind, dir: string): { lines: string[]; question: s
 }
 
 /** Do it, and say what happened. Returns the counts for the row. */
-function act(kind: DeleteKind, dir: string, store: Store): { ok: boolean; said: string[]; counts: Record<string, number> } {
+function act(kind: DeleteKind, dir: string, store: Store, env: UiEnv = {}): { ok: boolean; said: string[]; counts: Record<string, number> } {
   if (kind === "conversation-text") {
     const before = planConversationText(store);
     const r = deleteConversationText(store);
@@ -211,9 +212,8 @@ function act(kind: DeleteKind, dir: string, store: Store): { ok: boolean; said: 
       said: r.ok
         ? [
             "Deleted " + plural(r.lines, "line") + " of conversation text from " + plural(before.sessions, "session") + (index > 0 ? ", and the transcript search index" : "") + ".",
-            marked
-              ? "Nothing said before now will be searched again. Claude Code keeps its own transcripts (in ~/.claude/projects); those files are its own, and this did not touch them."
-              : "The transcript search could not record the moment: run it again.",
+            marked ? "Nothing said before now will be searched again." : "The transcript search could not record the moment: run it again.",
+            claudeCodeLeft(env),
           ]
         : ["The delete did not finish (" + r.reason + "); " + plural(r.lines, "line") + " went. Run it again."],
       counts: { sessions: before.sessions, owed: before.owed, lines: r.lines },
@@ -244,6 +244,20 @@ function act(kind: DeleteKind, dir: string, store: Store): { ok: boolean; said: 
     said: [`Deleted ${plural(r.removed, "day")} of activity log.${r.failed > 0 ? ` ${plural(r.failed, "file")} would not go.` : ""}`],
     counts: { files: r.removed, failed: r.failed },
   };
+}
+
+/**
+ * WHAT STAYS IN CLAUDE CODE'S OWN FILES (lane S2), said truthfully and with
+ * no number: its transcripts still hold the conversation word for word,
+ * Counterparts never changes them, and they stay until Claude Code's own
+ * cleanup deletes them. Reads nothing of Claude Code's.
+ */
+function claudeCodeLeft(env: UiEnv): string {
+  const where = env["CLAUDE_CONFIG_DIR"] !== undefined && env["CLAUDE_CONFIG_DIR"].trim().length > 0 ? ` (in ${join(claudeCodeHome(env, env["HOME"] ?? homedir()), "projects")})` : " (in ~/.claude/projects)";
+  return (
+    `Claude Code's own transcripts${where} still hold these conversations word for word: Counterparts never changes or deletes them. ` +
+    "They stay until Claude Code's own cleanup deletes them (its cleanupPeriodDays setting). To remove them sooner, delete them there yourself."
+  );
 }
 
 export async function deleteCommand(
@@ -284,7 +298,7 @@ export async function deleteCommand(
   }
   const store = openStoreAt({ dir });
   try {
-    const done = act(k, dir, store);
+    const done = act(k, dir, store, env);
     for (const line of done.said) io.out(line);
     try {
       store.appendEvent({

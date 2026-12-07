@@ -12,7 +12,8 @@
  * sources hold now; a session they no longer list (a span retention struck, a
  * file the host deleted, a folder fenced out) loses its rows in that refresh.
  * A span-backed session whose spans changed is read again whole, so a struck
- * span's words go with it. Rows older than `maxAgeMs` (90 days) go whatever
+ * span's words go with it. A session whose last turn is older than `maxAgeMs`
+ * (the caller's: Claude Code's own cleanup period, lane S2) goes whatever
  * the source holds. The whole file is capped (200 MB), oldest sessions first.
  *
  * **One engine.** A runtime whose SQLite has no FTS5 gets `fts5-unavailable`
@@ -33,14 +34,13 @@ import { redactSecrets } from "../encode/secrets.js";
 import { isLocked, openDb } from "../store/db.js";
 import type { Db } from "../store/db.js";
 import { excludedBy } from "./index.js";
+import { redactLogExtras } from "./strip.js";
 import type { Exclusion, HeadCache, TranscriptSaid, TranscriptSession, TranscriptSource, TranscriptTurn, TranscriptWho } from "./index.js";
 
 import { TRANSCRIPT_INDEX_FILE, ftsAvailable, transcriptIndexPath } from "./index.js";
 
 export { TRANSCRIPT_INDEX_FILE, ftsAvailable, transcriptIndexPath };
 
-/** Rows older than this go, whatever the source still holds (§5, `transcripts.maxDays`). */
-export const TRANSCRIPT_MAX_DAYS = 90;
 /** The whole file's cap; the oldest sessions go first (Appendix B). */
 export const TRANSCRIPT_MAX_BYTES = 200 * 1024 * 1024;
 /** One read of a long host file takes at most this much of it, so one session cannot hold a refresh. */
@@ -51,8 +51,14 @@ export const TRANSCRIPT_HITS_MAX = 50;
 /** A `log:` window: at most this many turns (Appendix B). */
 export const TRANSCRIPT_WINDOW_TURNS = 40;
 
-/** v2 (lane S review): `said` on a turn, and remembered file heads. An older file is rebuilt. */
-const SCHEMA_VERSION = "2";
+/**
+ * v2 (lane S review): `said` on a turn, and remembered file heads. v3 (lane
+ * S2): `cwd` on a turn, read against the folder rule at every answer, and the
+ * rules of S2 (turns kept per turn-end, labels, redactions) applied to what
+ * is already there by rebuilding it. v4 (fix round of #965): `part`, a person's
+ * turn kept as labelled parts. An older file is rebuilt.
+ */
+const SCHEMA_VERSION = "4";
 const DAY_MS = 86_400_000;
 
 const DDL: readonly string[] = [
@@ -63,8 +69,9 @@ const DDL: readonly string[] = [
      PRIMARY KEY (src, session))`,
   `CREATE TABLE IF NOT EXISTS turns (
      id INTEGER PRIMARY KEY, src TEXT NOT NULL, session TEXT NOT NULL, seq INTEGER NOT NULL,
-     at INTEGER NOT NULL, who TEXT NOT NULL, said TEXT, span_hash TEXT, key TEXT, text TEXT NOT NULL,
-     UNIQUE (src, session, seq))`,
+     part INTEGER NOT NULL DEFAULT 0,
+     at INTEGER NOT NULL, who TEXT NOT NULL, said TEXT, span_hash TEXT, key TEXT, cwd TEXT, text TEXT NOT NULL,
+     UNIQUE (src, session, seq, part))`,
   "CREATE INDEX IF NOT EXISTS turns_at ON turns (at)",
   "CREATE INDEX IF NOT EXISTS turns_session ON turns (session, at)",
   "CREATE TABLE IF NOT EXISTS heads (path TEXT PRIMARY KEY, ino INTEGER, size INTEGER, folder TEXT, first_at INTEGER)",
@@ -96,10 +103,12 @@ export interface RefreshReport {
   readonly dropped: number;
   /** Sessions the sources hold that this refresh did not bring up to date. */
   readonly pending: number;
-  /** Rows aged out past `maxAgeMs`. */
+  /** Rows aged out with their session, its last turn past `maxAgeMs`. */
   readonly aged: number;
   /** Older sessions left unread because the file is at its size cap (newest are kept). */
   readonly capped: number;
+  /** Sessions the size cap dropped this refresh, oldest first. */
+  readonly trimmed: number;
   readonly ms: number;
   /** Another process held the file and this refresh gave up. */
   readonly busy: boolean;
@@ -114,7 +123,7 @@ export interface TranscriptHit {
   readonly said?: TranscriptSaid;
   readonly folder: string | null;
   readonly snippet: string;
-  /** The turn's text, for the subject check ("memory is newer"); not for the wire. */
+  /** The turn's text, for the subject check ("a newer memory mentions this"); not for the wire. */
   readonly text: string;
 }
 
@@ -188,8 +197,54 @@ export function searchTerms(q: string): string[] {
 
 /** A stored `said`, read back; anything unknown is unverified. */
 function saidOf(v: string | null): TranscriptSaid {
-  return v === "typed" || v === "pasted" ? v : "unverified";
+  return v === "typed" || v === "pasted" || v === "agent" ? v : "unverified";
 }
+
+/**
+ * THE FOLDER RULE PER TURN, AT READ TIME (lane S2): the working directories
+ * the allowed sessions' turns were said in, and which of them `allowCwd`
+ * refuses now, so a subfolder set to off or observer after its turns were
+ * indexed is not answered. Into `temp.blocked`, which every read joins.
+ */
+function blockCwds(db: Db, allowCwd: ((cwd: string) => boolean) | undefined): void {
+  db.exec("CREATE TEMP TABLE IF NOT EXISTS blocked (cwd TEXT PRIMARY KEY)");
+  db.run("DELETE FROM temp.blocked");
+  if (allowCwd === undefined) return;
+  // Every directory the index holds (a refused one outside the allowed sessions
+  // is harmless in the list).
+  const cwds = db.all<{ cwd: string }>("SELECT DISTINCT cwd FROM turns WHERE cwd IS NOT NULL").map((r) => r.cwd);
+  for (const cwd of cwds) {
+    let ok = false;
+    try {
+      ok = allowCwd(cwd);
+    } catch {
+      ok = false;
+    }
+    if (!ok) db.run("INSERT OR IGNORE INTO temp.blocked (cwd) VALUES (?)", cwd);
+  }
+}
+
+/** A row's working directory against the folder rule now: none said is allowed (the session's fence decides). */
+function cwdTest(allowCwd: ((cwd: string) => boolean) | undefined): (cwd: string | null) => boolean {
+  if (allowCwd === undefined) return () => true;
+  const memo = new Map<string, boolean>();
+  return (cwd) => {
+    if (cwd === null) return true;
+    let ok = memo.get(cwd);
+    if (ok === undefined) {
+      try {
+        ok = allowCwd(cwd);
+      } catch {
+        ok = false;
+      }
+      memo.set(cwd, ok);
+    }
+    return ok;
+  };
+}
+
+/** "Only the person's words" (`who: owner`): a turn they typed, or one nothing labels; never a paste or another agent's message. */
+const OWNER_SAID = "(t.said IS NULL OR t.said IN ('typed', 'unverified'))";
 
 /** Words as an FTS5 OR of quoted terms (ranked by bm25, so more matched words rank higher). Pure. */
 function orQuery(terms: readonly string[]): string {
@@ -228,8 +283,10 @@ export class TranscriptIndex {
     const out = excludedBy(opts.excluded);
     const clock = opts.clock ?? Date.now;
     const started = clock();
-    const maxAgeMs = opts.maxAgeMs ?? TRANSCRIPT_MAX_DAYS * DAY_MS;
-    const cutoff = opts.now - maxAgeMs;
+    // No age of the index's own (lane S2): the caller says how long its source
+    // keeps a session (Claude Code's cleanup period); absent, rows go only when
+    // their source drops them.
+    const cutoff = opts.maxAgeMs === undefined ? Number.NEGATIVE_INFINITY : opts.now - opts.maxAgeMs;
     let read = 0;
     let added = 0;
     let dropped = 0;
@@ -244,7 +301,7 @@ export class TranscriptIndex {
         this.dropSession(row.src, row.session);
         dropped += 1;
       }
-      const listed = sources.map((source) => ({ source, all: source.sessions({ since: cutoff }) }));
+      const listed = sources.map((source) => ({ source, all: source.sessions(Number.isFinite(cutoff) ? { since: cutoff } : {}) }));
       const marks = (id: string): Map<string, { mark: string | null; cursor: string | null }> =>
         new Map(this.db.all<{ session: string; mark: string | null; cursor: string | null }>("SELECT session, mark, cursor FROM sessions WHERE src = ?", id).map((r) => [r.session, { mark: r.mark, cursor: r.cursor }]));
       const current = (had: { mark: string | null } | undefined, s: TranscriptSession): boolean => had !== undefined && s.mark !== undefined && had.mark === s.mark;
@@ -314,7 +371,7 @@ export class TranscriptIndex {
             continue;
           }
           read += 1;
-          const r = this.readSession(source, s, had?.cursor ?? null, cutoff, had !== undefined, out);
+          const r = this.readSession(source, s, had?.cursor ?? null, had !== undefined, out);
           added += r.added;
           full = this.liveBytes() > fullAt;
           if (r.done) state[i]!.ok.add(s.session);
@@ -332,21 +389,21 @@ export class TranscriptIndex {
       // 4. WHAT THE OWNER DELETED, from every source, whatever the clock.
       this.applyExclusion(opts.excluded);
       aged = this.ageOut(cutoff);
-      this.cap(opts.maxBytes ?? TRANSCRIPT_MAX_BYTES);
-      return { read, added, dropped, pending, aged, capped, ms: clock() - started, busy: false };
+      const trimmed = this.cap(opts.maxBytes ?? TRANSCRIPT_MAX_BYTES);
+      return { read, added, dropped, pending, aged, capped, trimmed, ms: clock() - started, busy: false };
     } catch (err) {
       if (!isLocked(err)) throw err;
-      return { read, added, dropped, pending: pending + 1, aged, capped, ms: clock() - started, busy: true };
+      return { read, added, dropped, pending: pending + 1, aged, capped, trimmed: 0, ms: clock() - started, busy: true };
     }
   }
 
   /** How many sessions `sources` hold that this index has not brought up to date. Reads only. */
-  pending(sources: readonly TranscriptSource[], now: number, maxAgeMs = TRANSCRIPT_MAX_DAYS * DAY_MS): number {
+  pending(sources: readonly TranscriptSource[], now: number, maxAgeMs?: number): number {
     let n = 0;
     const claimed = new Set<string>();
     for (const source of sources) {
       const known = new Map(this.db.all<{ session: string; mark: string | null }>("SELECT session, mark FROM sessions WHERE src = ?", source.id).map((r) => [r.session, r.mark]));
-      for (const s of source.sessions({ since: now - maxAgeMs })) {
+      for (const s of source.sessions(maxAgeMs === undefined ? {} : { since: now - maxAgeMs })) {
         if (claimed.has(s.session)) continue;
         claimed.add(s.session);
         const mark = known.get(s.session);
@@ -385,7 +442,7 @@ export class TranscriptIndex {
     };
   }
 
-  private readSession(source: TranscriptSource, s: TranscriptSession, cursor: string | null, cutoff: number, had: boolean, excluded: (session: string, at: number) => boolean = () => false): { added: number; done: boolean } {
+  private readSession(source: TranscriptSource, s: TranscriptSession, cursor: string | null, had: boolean, excluded: (session: string, at: number) => boolean = () => false): { added: number; done: boolean } {
     let added = 0;
     let done = true;
     this.db.transaction(() => {
@@ -404,19 +461,21 @@ export class TranscriptIndex {
         turns = source.turns(s.session);
       }
       for (const t of turns) {
-        if (t.at < cutoff || excluded(s.session, t.at)) continue;
-        const text = redactSecrets(t.text).trim();
+        if (excluded(s.session, t.at)) continue;
+        const text = redactLogExtras(redactSecrets(t.text)).trim();
         if (text.length === 0) continue;
         this.db.run(
-          "INSERT OR IGNORE INTO turns (src, session, seq, at, who, said, span_hash, key, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT OR IGNORE INTO turns (src, session, seq, part, at, who, said, span_hash, key, cwd, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           source.id,
           s.session,
           t.seq,
+          t.part ?? 0,
           t.at,
           t.who,
           t.who === "owner" ? (t.said ?? "unverified") : null,
           t.spanHash ?? null,
           t.key ?? null,
+          t.cwd ?? null,
           text,
         );
         added += 1;
@@ -442,14 +501,20 @@ export class TranscriptIndex {
     });
   }
 
-  /** Rows past the age limit go, and a session left with none goes with them. */
+  /**
+   * A session past the age limit goes whole, as its source would let it go
+   * (Claude Code deletes a transcript file, not the turns in it): its last
+   * turn older than `cutoff`. Returns the turns that went.
+   */
   private ageOut(cutoff: number): number {
-    const n = this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM turns WHERE at < ?", cutoff)?.n ?? 0;
-    if (n === 0) return 0;
-    this.db.transaction(() => {
-      this.db.run("DELETE FROM turns WHERE at < ?", cutoff);
-      this.db.run("DELETE FROM sessions WHERE last_at < ? AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.src = sessions.src AND t.session = sessions.session)", cutoff);
-    });
+    if (!Number.isFinite(cutoff)) return 0;
+    const old = this.db.all<{ src: string; session: string }>("SELECT src, session FROM sessions WHERE last_at < ?", cutoff);
+    if (old.length === 0) return 0;
+    let n = 0;
+    for (const s of old) {
+      n += this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM turns WHERE src = ? AND session = ?", s.src, s.session)?.n ?? 0;
+      this.dropSession(s.src, s.session);
+    }
     return n;
   }
 
@@ -467,13 +532,18 @@ export class TranscriptIndex {
   }
 
   /** Over the cap: the oldest sessions go, a tenth at a time, until it is under 80% of it. */
-  private cap(maxBytes: number): void {
-    if (this.liveBytes() <= maxBytes) return;
+  private cap(maxBytes: number): number {
+    if (this.liveBytes() <= maxBytes) return 0;
+    let n = 0;
     for (let i = 0; i < 20 && this.liveBytes() > maxBytes * 0.8; i++) {
       const all = this.db.all<{ src: string; session: string }>("SELECT src, session FROM sessions ORDER BY last_at ASC");
-      if (all.length === 0) return;
-      for (const s of all.slice(0, Math.max(1, Math.ceil(all.length / 10)))) this.dropSession(s.src, s.session);
+      if (all.length === 0) return n;
+      for (const s of all.slice(0, Math.max(1, Math.ceil(all.length / 10)))) {
+        this.dropSession(s.src, s.session);
+        n += 1;
+      }
     }
+    return n;
   }
 
   /** Every indexed session the fence allows, newest first; within `[since, until)` when given. */
@@ -490,8 +560,13 @@ export class TranscriptIndex {
   }
 
   /** The first turn of a session by `who`, for a listing's line. */
-  firstWords(src: string, session: string, who: TranscriptWho): string | null {
-    return this.db.get<{ text: string }>("SELECT text FROM turns WHERE src = ? AND session = ? AND who = ? ORDER BY seq LIMIT 1", src, session, who)?.text ?? null;
+  firstWords(src: string, session: string, who: TranscriptWho, allowCwd?: (cwd: string) => boolean): string | null {
+    const here = cwdTest(allowCwd);
+    const owner = who === "owner" ? ` AND ${OWNER_SAID.replace(/t\./g, "")}` : "";
+    for (const r of this.db.all<{ text: string; cwd: string | null }>(`SELECT text, cwd FROM turns WHERE src = ? AND session = ? AND who = ?${owner} ORDER BY seq, part LIMIT 50`, src, session, who)) {
+      if (here(r.cwd)) return r.text;
+    }
+    return null;
   }
 
   /**
@@ -500,7 +575,11 @@ export class TranscriptIndex {
    * FTS5 syntax is tried as written first. `from`/`to` are epoch ms, `[from, to)`.
    * The fence is applied to every hit. Never throws on a query: `[]`.
    */
-  search(query: string, fence: IndexFence, opts: { readonly from?: number; readonly to?: number; readonly who?: TranscriptWho; readonly limit?: number; readonly offset?: number; readonly excluded?: Exclusion } = {}): { hits: TranscriptHit[]; more: boolean } {
+  search(
+    query: string,
+    fence: IndexFence,
+    opts: { readonly from?: number; readonly to?: number; readonly who?: TranscriptWho; readonly limit?: number; readonly offset?: number; readonly excluded?: Exclusion; readonly allowCwd?: (cwd: string) => boolean } = {},
+  ): { hits: TranscriptHit[]; more: boolean } {
     const limit = Math.min(Math.max(1, opts.limit ?? TRANSCRIPT_HITS), TRANSCRIPT_HITS_MAX);
     const offset = Math.max(0, opts.offset ?? 0);
     const terms = searchTerms(query);
@@ -517,6 +596,7 @@ export class TranscriptIndex {
     this.db.transaction(() => {
       this.db.run("DELETE FROM temp.allowed");
       for (const a of allowed) this.db.run("INSERT OR IGNORE INTO temp.allowed (src, session) VALUES (?, ?)", a.src, a.session);
+      blockCwds(this.db, opts.allowCwd);
     });
     const folderOf = new Map(allowed.map((a) => [`${a.src}\u0000${a.session}`, a.folder]));
     for (const q of tries) {
@@ -527,7 +607,8 @@ export class TranscriptIndex {
           `SELECT t.src, t.session, t.seq, t.at, t.who, t.said, snippet(turns_fts, 0, '[', ']', '…', 24) AS snip, t.text
              FROM turns_fts JOIN turns t ON t.id = turns_fts.rowid
              JOIN temp.allowed a ON a.src = t.src AND a.session = t.session
-            WHERE turns_fts MATCH ? AND t.at >= ? AND t.at < ?${opts.who === undefined ? "" : " AND t.who = ?"}
+            WHERE turns_fts MATCH ? AND t.at >= ? AND t.at < ?
+              AND (t.cwd IS NULL OR t.cwd NOT IN (SELECT cwd FROM temp.blocked))${opts.who === undefined ? "" : ` AND t.who = ?${opts.who === "owner" ? ` AND ${OWNER_SAID}` : ""}`}
             ORDER BY rank LIMIT ?`,
           q,
           opts.from ?? 0,
@@ -578,18 +659,19 @@ export class TranscriptIndex {
   }
 
   /** A session's turns with `seq` in `[fromSeq, toSeq]`, at most `limit`, in order. */
-  window(src: string, session: string, fromSeq: number, toSeq: number, limit = TRANSCRIPT_WINDOW_TURNS, excluded?: Exclusion): TranscriptTurnRow[] {
+  window(src: string, session: string, fromSeq: number, toSeq: number, limit = TRANSCRIPT_WINDOW_TURNS, excluded?: Exclusion, allowCwd?: (cwd: string) => boolean): TranscriptTurnRow[] {
     const out = excludedBy(excluded);
+    const here = cwdTest(allowCwd);
     return this.db
-      .all<{ src: string; session: string; seq: number; at: number; who: string; said: string | null; text: string }>(
-        "SELECT src, session, seq, at, who, said, text FROM turns WHERE src = ? AND session = ? AND seq >= ? AND seq <= ? ORDER BY seq LIMIT ?",
+      .all<{ src: string; session: string; seq: number; at: number; who: string; said: string | null; cwd: string | null; text: string }>(
+        "SELECT src, session, seq, at, who, said, cwd, text FROM turns WHERE src = ? AND session = ? AND seq >= ? AND seq <= ? ORDER BY seq, part",
         src,
         session,
         fromSeq,
         toSeq,
-        limit,
       )
-      .filter((r) => !out(r.session, r.at))
+      .filter((r) => !out(r.session, r.at) && here(r.cwd))
+      .slice(0, limit)
       .map((r) => ({ src: r.src, session: r.session, seq: r.seq, at: r.at, text: r.text, who: r.who === "me" ? "me" : "owner", ...(r.who === "me" ? {} : { said: saidOf(r.said) }) }));
   }
 

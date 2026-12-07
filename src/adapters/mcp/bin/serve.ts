@@ -56,7 +56,6 @@ import { SESSION_NOTICE_BUDGET_MS, doctorFindings, noticeMessage, wakeMeaningLin
 import { staleWindowsLine } from "../../claude-code/stale-windows.js";
 import { claudeCodeHost } from "../../claude-code/transcripts-wiring.js";
 import { claudeCodeProjectsDir } from "../../claude-code/host-transcripts.js";
-import { transcriptMaxDays } from "../../transcripts.js";
 import { updateLineInputHere, updateNoticeLine, urgentUpdateLine } from "../../update-check.js";
 import { SPAWN_REFUSAL_PREFIX, SPAWN_START_COUNT_KEY, SPAWN_START_DATE_KEY } from "../../lifecycle.js";
 import { WORKER_RUNNER_PATH } from "../../spawn.js";
@@ -540,7 +539,6 @@ async function main(): Promise<void> {
               projectsDir: claudeCodeProjectsDir(process.env, homedir()),
             }),
             everywhere: config.transcripts?.everywhere === true,
-            maxDays: transcriptMaxDays(config),
           },
         }),
     embedder,

@@ -102,10 +102,28 @@ export interface TranscriptTurn {
    * Absent on my turns.
    */
   readonly said?: TranscriptSaid;
+  /**
+   * The working directory the host says this turn was said in (lane S2), when
+   * it says one. The index keeps it so a folder set to off or observer later
+   * is refused per turn at every read, not only at index time.
+   */
+  readonly cwd?: string;
+  /**
+   * The part of one host entry this is (L1): a person's turn holding another
+   * session's message or a paste is kept as parts, in order, each with its own
+   * `said`. Absent: 0, the whole entry. A window reads by `seq`, then `part`.
+   */
+  readonly part?: number;
 }
 
-/** How sure a person's turn is theirs (`TranscriptTurn.said`). */
-export type TranscriptSaid = "typed" | "unverified" | "pasted";
+/**
+ * How sure a person's turn is theirs (`TranscriptTurn.said`): `typed` (the
+ * host's metadata says a person typed it), `unverified` (nothing says), `pasted`
+ * (a paste: long, many lines, or nothing but a host's paste wrapper), `agent`
+ * (another Claude session's or agent's message the host delivered as a user
+ * turn: never the person's words).
+ */
+export type TranscriptSaid = "typed" | "unverified" | "pasted" | "agent";
 
 /** A person's turn longer than this, or with more lines, reads as pasted. */
 export const PASTE_CHARS = 2_000;
@@ -182,6 +200,13 @@ export interface ResumedRead {
   readonly cursor: string;
   readonly restart: boolean;
   readonly done: boolean;
+  /**
+   * Lane S2: the read reached the end of what the session holds but kept back
+   * its last stretch (an exchange whose turn-end this store has not yet seen),
+   * so `cursor` stops before it. Not waiting (`done` is true), but a reader
+   * reads the session again next time even when nothing in it changed.
+   */
+  readonly held?: boolean;
 }
 
 /** Which sessions: any turn in `[since, until)`, UTC ms; either end open when absent. */

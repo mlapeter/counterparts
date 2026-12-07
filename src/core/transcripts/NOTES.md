@@ -47,7 +47,8 @@ What the build learned. Newest last.
   capture, this capture]; a span covers the turns since its session's previous capture, and the
   Stop comes after them, so the stretch holds the struck words in Claude Code's file too. The
   delete-all moment is a store meta key. Both are applied at every refresh before any read and
-  again at every answer. Retention strikes name no windows: those copies age on `maxDays`.
+  again at every answer. Retention strikes name no windows: those copies go when Claude Code deletes the file
+  (lane S2; `maxDays` was removed).
 - **The fence in the query.** Fetching the top N across all folders and filtering after gave a
   false "no match" in a small folder beside a busy one (200 better-ranked sessions elsewhere).
   The allowed sessions now go into a temporary table the search joins.
@@ -67,3 +68,46 @@ What the build learned. Newest last.
   words every synthetic turn holds). The synthetic text is far denser than real use (a real
   month of one folder indexed to 7 MB), but on a store this size the cap binds at roughly the
   newest ten days.
+
+## 2026-12-07 — lane S2: safety
+
+- **There is no pause record to reuse.** The scope registry keeps each folder's current mode and
+  `since` only; `setScope` overwrites it, so a pause that ended leaves no trace there. The record
+  that memory was on for a turn is the span buffer's turn-end boundaries: the Stop hook writes one
+  per answered prompt only while the folder is on (off and paused return before a store opens;
+  observer stands down before the boundary), they are never struck, and they outlive any cleanup
+  period. Per-prompt store events were the other candidate; they are pruned on a short window.
+- **Capture has the same gap, and this lane does not fix it.** A session paused mid-way and resumed
+  captures the paused turns into its spans at the first Stop after the resume (the cursor never
+  moved while paused; `sealJoinedLate` only seals a session with no record). Reproduced on a temp
+  store through the adapter's Stop hook: spans-only search finds the paused words. With Claude
+  Code's files on, a session the file source can see is never answered from its spans (fix round
+  of #965, B3), so the per-turn rule decides alone. On a spans-only install (the plugin build, or transcripts off) they are, and they reach the
+  night's write-up as well. A capture-side fix (seal the cursor at the first boundary after a pause)
+  belongs to `remember/` and the hook, not here.
+- **Cost of the per-turn check**, `tools/bench/transcript-index.ts` with turn-ends ten seconds after
+  each prompt (bun, M-series laptop, 12-07). 300 sessions, 443 MB: the cold fill took 27.3 s of
+  worker time (22.3-22.9 s before), a search 80-117 ms (the per-row folder check adds about 30 ms
+  of `SELECT DISTINCT cwd`). 1,500 files, 3.7 GB: the first query 489 ms (476 before), the worker
+  filled to the cap in 25 runs, 77.7 s (21 runs, 62.5 s before), nothing new 31 ms, three sessions
+  grown 48 ms, a search 341 ms (worst case). An index on `cwd` saved 20 ms a search for 10% more
+  file; not taken.
+- **The bundle's split line again.** Item 1 took the plugin's doctor chunk 481 bytes over 240 KB,
+  which promoted `host-transcripts.ts` to an entry (directory flavor 439 → 444). The hook and the
+  console reached that reader only for `projectSlug` and `claudeCodeProjectsDir`; both moved to the
+  light leaf (`adapters/transcripts-switch.ts`) and the reader re-exports them: 439 again.
+- **Against Lab's shape census of 12-07** (`TRANSCRIPT-SHAPE-CENSUS-1207.md`, 42 real files, shapes
+  only): every typed prompt carries `origin.kind: "human"`, so "from you" now needs it (a
+  `promptSource` alone is unverified); peer messages (383) outnumber typed prompts (320) and start
+  stretches; the paste tag has an `id` and no closing tag and appeared twice in 504,669 lines, so
+  paste labels rarely fire; a prompt typed mid-turn exists only as a `queued_command` attachment
+  (28) and is read through capture's `queuedPromptOf`; hooks are attachments, never user entries.
+  A queued prompt's user entry is stamped after the previous turn's end (299 of 300), so it does
+  not cut that turn's Stop out of its stretch; this is reasoned from the census, not measured
+  against Stop boundaries. My earlier fixtures that did not match: a `promptSource: "typed"`
+  entry with no origin read as typed; a closed `</pasted_content>` tag; a `<cross-session-message>`
+  wrapper inside a typed turn (the census saw none; peers came as their own entries).
+  Not indexed: a peer message absorbed mid-turn (a `queued_command` with a peer origin, 106).
+- **The 200 MB cap is global and oldest-first**, across every folder: a busy folder's new sessions
+  can evict a quiet folder's whole history from the index (its files are untouched and come back
+  if the busy folder's rows go). Noted, not fixed; a per-folder floor if someone hits it.

@@ -6,6 +6,7 @@
  * chunks). No reads of its own but one `existsSync`.
  */
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 import { transcriptIndexPath } from "../core/transcripts/index.js";
 import type { AdapterConfig } from "./config.js";
@@ -39,7 +40,7 @@ export const TRANSCRIPTS_OFF_COMMAND = "counterparts transcripts --off";
  * it stays here, the this-folder rule and its setting, and the way off.
  */
 export const TRANSCRIPTS_NOTICE =
-  "Counterparts now also searches this computer's Claude Code transcripts (~/.claude/projects) when your Claude looks something up, for folders it already remembers. It reads them here and keeps a search copy beside your memory; Counterparts sends them nowhere, though what a search finds is read by your Claude like anything else it looks up. A search sees only the folder it runs in (to search every folder, set \"transcripts\": {\"everywhere\": true} in claude-code.json). To turn it off: " +
+  "Counterparts now also searches this computer's Claude Code transcripts (~/.claude/projects) when your Claude looks something up, for folders it already remembers. It reads them here and keeps a search copy beside your memory, for as long as Claude Code keeps the transcript file. Counterparts sends them nowhere itself, but what a search finds goes into your Claude's context, which is sent to the model provider like the rest of the conversation. A search sees only the project it runs in: its git repository with its worktrees, or else that folder alone (to search every folder, set \"transcripts\": {\"everywhere\": true} in claude-code.json). To turn it off: " +
   `\`${TRANSCRIPTS_OFF_COMMAND}\`.`;
 
 /** The check-before-advising line (§4) as the wake says it, above Still open, where a source has been read. */
@@ -79,4 +80,20 @@ export function transcriptIndexExists(dataDir: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Where Claude Code keeps its user settings and transcripts: `$CLAUDE_CONFIG_DIR`, else `~/.claude`. */
+export function claudeCodeHome(env: Readonly<Record<string, string | undefined>>, home: string): string {
+  const configured = (env["CLAUDE_CONFIG_DIR"] ?? "").trim();
+  return configured.length > 0 ? configured : join(home, ".claude");
+}
+
+/** Where Claude Code keeps its transcripts: `$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`. Entry points only. */
+export function claudeCodeProjectsDir(env: Readonly<Record<string, string | undefined>>, home: string): string {
+  return join(claudeCodeHome(env, home), "projects");
+}
+
+/** Claude Code's directory name for a folder: every character but a letter or digit becomes `-`. Pure. */
+export function projectSlug(folder: string): string {
+  return folder.replace(/[^a-zA-Z0-9]/g, "-");
 }
