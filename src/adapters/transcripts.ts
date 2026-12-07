@@ -14,7 +14,7 @@
  *   on by default on the npm install (Mike, 12-06 16:39), off in every plugin
  *   build behind ONE constant, `PLUGIN_READS_HOST_TRANSCRIPTS` (the plugin
  *   directory's rule 1F is still open with him). The person turns it off with
- *   `counterparts transcripts off` (a store meta key every process reads),
+ *   `counterparts transcripts --off` (a store meta key every process reads),
  *   `"transcripts": {"claudeCode": false}`, or `COUNTERPARTS_TRANSCRIPTS=off`.
  * - **Cold until told**: nothing reads Claude Code's files until the one-time
  *   notice has been shown to the person (`TRANSCRIPTS_NOTICE_KEY`).
@@ -47,13 +47,13 @@ export const PLUGIN_READS_HOST_TRANSCRIPTS = false;
 
 /** `COUNTERPARTS_TRANSCRIPTS=off` (or 0, false, no) where Counterparts runs: Claude Code's transcripts are not read. */
 export const TRANSCRIPTS_ENV = "COUNTERPARTS_TRANSCRIPTS";
-/** Store meta: `off` when the person said so (`counterparts transcripts off`). */
+/** Store meta: `off` when the person said so (`counterparts transcripts --off`). */
 export const TRANSCRIPTS_OFF_KEY = "adapter.transcripts.claude-code";
 /** Store meta: the ISO time the one-time notice was shown. Until then nothing reads Claude Code's files. */
 export const TRANSCRIPTS_NOTICE_KEY = "adapter.transcripts.notice";
 
 /** The command that turns it off, as the notice and doctor say it. */
-export const TRANSCRIPTS_OFF_COMMAND = "counterparts transcripts off";
+export const TRANSCRIPTS_OFF_COMMAND = "counterparts transcripts --off";
 
 /**
  * THE ONE-TIME NOTICE, for the person (the hook's `systemMessage`, at the

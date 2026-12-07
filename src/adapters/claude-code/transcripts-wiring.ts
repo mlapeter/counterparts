@@ -21,7 +21,7 @@ export interface MetaReader {
 
 /**
  * Source (b) for these captured folders, or null: off, or the person has not
- * been told yet. Read at each call, so `counterparts transcripts off` in
+ * been told yet. Read at each call, so `counterparts transcripts --off` in
  * another terminal takes effect at the next search. Never throws.
  */
 export function claudeCodeHost(opts: {
