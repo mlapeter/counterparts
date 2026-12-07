@@ -274,7 +274,9 @@ physics.
     time, never swept. What reaches a person is counted where they look: the dashboard
     counts reminders said plainly and quiet footnotes (and lists what is waiting), and
     doctor's plain-due reading counts a plain reminder due on a day a session ran and never
-    said (scar §2.17). `exitReport()`, which classified every window and had no caller, was
+    said (scar §2.17); a done one-off is not owed there either, as `plainDue` tells it
+    nothing (UR1, 2026-12-06, `fired.ts#plainDueReading`). A `done` that sends a date at a
+    plain one-off is dated quietly, not plain (`carryReminder`); a sent `remind` wins. `exitReport()`, which classified every window and had no caller, was
     removed 2026-10-11 (decided by the group-5 builder, lightly held): nothing read it, its
     `superseded-by-reschedule` exit rested on `reschedule()`, which a revision's
     `carryReminder` replaced, and its `faded` exit cannot happen before a date now that the

@@ -879,17 +879,27 @@ export function carrySettles(cp: Counterpart, p: Proposal): string | null {
  *   - anything else carries it on, read as `unresolved: true`, so the thread
  *     moves to the new row with its `settlesWhen` (`carrySettles`, `closeThread`).
  *
- * Not carried: a sent `unresolved` (it wins); a target the night or a close
- * left with its flag off (only a sent `true` reopens one); a protected or
+ * The open item is the target, or — when a revision already carried the thread
+ * on and this write names the first id — the open head it moved to
+ * (`threadHeadOf`). Not carried: a sent `unresolved` (it wins); `how: open`
+ * without a done (both stay live, so the old one keeps its own flag and
+ * nothing is lost); a target the night or a close left with its flag off and
+ * no open head (only a sent `true` reopens one); a protected or
  * archived target (`closeThread` would refuse, leaving two open rows); a
  * repeat's occurrence closed or moved (the declared revision does not run, the
  * reminder keeps its standing). Null: nothing to carry.
  */
 export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStatus | null, occurrence: boolean): { proposal: Proposal; inherited: "open" | "done" } | null {
   if (p.threadSaid === true || occurrence) return null;
-  const target = p.updates?.method === "declared" ? p.updates.resolved : null;
-  if (target === null) return null;
+  // `how: open` keeps both memories live, so the old one is still in Still
+  // open on its own flag: nothing is lost, and nothing moves unless sent. A
+  // `done` there still closes it.
+  if (p.how === "open" && sentStatus !== "done") return null;
+  const named = p.updates?.method === "declared" ? p.updates.resolved : null;
+  if (named === null) return null;
   try {
+    const target = cp.store.readProse(named).meta[UNRESOLVED_META_KEY] === true ? named : threadHeadOf(cp, named);
+    if (target === null) return null;
     const row = cp.store.row(target);
     if (row === undefined || row.protected === 1 || row.archived === 1) return null;
     if (cp.store.readProse(target).meta[UNRESOLVED_META_KEY] !== true) return null;
@@ -899,6 +909,25 @@ export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStat
   return sentStatus === "done"
     ? { proposal: { ...p, unresolved: false, threadSaid: true }, inherited: "done" }
     : { proposal: { ...p, unresolved: true, threadSaid: true }, inherited: "open" };
+}
+
+/**
+ * THE OPEN ROW A THREAD MOVED ON TO (UR1, 2026-12-06), the chain `carrySettles`
+ * reads (review of #665): `id` is no longer flagged and was not closed by the
+ * night, and the memory that holds over it (`recall/standing.ts#headOf`) is
+ * open — a revision carried the thread on, and a later write still names the
+ * first id. Null otherwise, or when `id` itself is open.
+ */
+export function threadHeadOf(cp: Counterpart, id: string): string | null {
+  try {
+    const meta = cp.store.readProse(id).meta;
+    if (meta[UNRESOLVED_META_KEY] === true || nightClosedOf(meta) !== null) return null;
+    const head = headOf(cp.store, id);
+    if (head === null || head === id) return null;
+    return cp.store.readProse(head).meta[UNRESOLVED_META_KEY] === true ? head : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -919,8 +948,12 @@ export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStat
  */
 export function closeThread(cp: Counterpart, p: Proposal, successor: string): { from: string; closed: boolean; refused?: ThreadRefusal } | null {
   if (p.threadSaid !== true) return null;
-  const target = p.updates?.method === "declared" ? p.updates.resolved : null;
-  if (target === null || target === successor) return null;
+  const named = p.updates?.method === "declared" ? p.updates.resolved : null;
+  if (named === null || named === successor) return null;
+  // WHERE THE THREAD NOW LIVES (UR1): a revision carried it on from the id
+  // named (`carryThread`), so a close sent at that id reaches the head.
+  const moved = threadHeadOf(cp, named);
+  const target = moved !== null && moved !== successor ? moved : named;
   let refused: ThreadRefusal | null = null;
   try {
     const row = cp.store.row(target);

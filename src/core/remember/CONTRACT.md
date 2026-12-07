@@ -181,6 +181,11 @@ is that the ask is ambient (constitution line 8) and its coverage is measured, n
   forgetting-is-a-feature system that never forgets — and its exception tax was a whole bug
   family." Since 2026-10-27 it may also name what would settle it (`settlesWhen`, a short
   phrase in the same meta), which "Still open" shows and the nightly reflection may close it on.
+  Since 2026-12-06 (UR1) a revision that leaves `unresolved` out carries it over from the open
+  item it `updates` (`counterpart-deposit.ts#carryThread`): the thread and its `settlesWhen`
+  move to the new memory, and a `status: done` with no `unresolved` closes it. `how: open`
+  keeps both live and moves nothing; a write naming an id the thread already moved on from
+  reaches the open head (`threadHeadOf`).
 - **Per-session gate state is persisted** rather than reconstructed per turn — see
   `recall/`, where the decision belongs. Named here because span capture and gate state
   share the session lifetime.

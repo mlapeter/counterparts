@@ -161,6 +161,53 @@ describe("1. a revision of an open item keeps it open unless it closes it", () =
     }
   }
 
+  for (const door of DOORS) {
+    test(`${door}: after a carried revision, a write that still names the first id reaches the thread`, async () => {
+      const w = world();
+      const s = w.tools();
+      const item = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
+      const rev = await write(s, door, { text: "Open: the kiln order may need a second supplier; the first one is slow.", updates: item });
+      // Revised again by the first id: still exactly one open row, the newest.
+      const rev2 = await write(s, door, { text: "Open: the kiln order may need a second supplier; asked the first one again.", updates: item });
+      let ids = await stillOpen(s);
+      expect(ids.filter((id) => [item, rev, rev2].includes(id))).toEqual([rev2]);
+      // Closed by the first id: gone.
+      await write(s, door, { text: "The kiln order stays with the first supplier; it answered.", updates: item, unresolved: false });
+      ids = await stillOpen(s);
+      expect(ids.filter((id) => [item, rev, rev2].includes(id))).toEqual([]);
+    });
+
+    test(`${door}: after a carried revision, a done close-out naming the first id closes it`, async () => {
+      const w = world();
+      const s = w.tools();
+      const item = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
+      const rev = await write(s, door, { text: "Open: the kiln order may need a second supplier; the first one is slow.", updates: item });
+      expect(await stillOpen(s)).toContain(rev);
+      await write(s, door, { text: "Kiln order placed with the second supplier.", title: "Kiln order placed", updates: item, status: "done" });
+      const ids = await stillOpen(s);
+      expect(ids).not.toContain(rev);
+      expect(ids).not.toContain(item);
+    });
+  }
+
+  test("how: open keeps both live, so the old one stays open on its own flag and nothing moves", async () => {
+    const w = world();
+    const s = w.tools();
+    const item = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
+    const rev = await remember(s, { text: "One view: a second supplier would cost more.", updates: item, how: "open" });
+    expect(w.c.store.readProse(item).meta["unresolved"]).toBe(true);
+    expect(w.c.store.readProse(rev).meta["unresolved"]).toBeUndefined();
+    expect(await stillOpen(s)).toContain(item);
+  });
+
+  test("the reply says the item stayed open when unresolved was not sent", async () => {
+    const w = world();
+    const s = w.tools();
+    const item = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
+    const r = await s.call("remember", { about: "work", text: "Open: the kiln order may need a second supplier.", updates: item });
+    expect(r.structuredContent["thread"]).toMatchObject({ closed: item, carriedOn: true });
+  });
+
   test("an item that was not open is not opened by a revision", async () => {
     const w = world();
     const s = w.tools();
@@ -172,13 +219,13 @@ describe("1. a revision of an open item keeps it open unless it closes it", () =
 });
 
 describe("2. done close-outs of a plain reminder", () => {
-  test("a revision that is not done keeps the plain reminder, which still fires on its day", async () => {
+  for (const door of DOORS) test(`${door}: a revision that is not done keeps the plain reminder, which still fires on its day`, async () => {
     const w = world();
     const s = w.tools();
     const due = "2026-11-04";
     const plan = await remember(s, { text: "Follow up on the glaze supplier's quote.", status: "planned", eventDate: due, remind: "plain", unresolved: true });
     w.nextDay();
-    const rev = await remember(s, { text: "Follow up on the glaze supplier's quote; they asked for a week.", updates: plan });
+    const rev = await write(s, door, { text: "Follow up on the glaze supplier's quote; they asked for a week.", updates: plan });
     const row = w.c.store.row(rev);
     expect(row?.event_date).toBe(due);
     expect(w.c.store.readProse(rev).meta["remind"]).toBe("plain");
