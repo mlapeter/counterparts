@@ -1205,24 +1205,24 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
   subfolder set to observer later is refused). Off, paused, observer, never captured, no folder:
   never indexed or answered (a file in a captured folder's directory has its first lines read to
   learn its folder, remembered in the index; that is the only reading of such a file).
-- **Per turn, by the Stops this store recorded** (lane S2, 2026-12-07; fix round of #965). The
-  file is cut into stretches, each starting at a user entry that makes the model answer: the
-  person's prompt, another session's or agent's message, a task notification
-  (`host-transcripts.ts#turnStart`). A stretch's entries are indexed only up to the last `stop`
-  boundary this store recorded for the session inside it (`boundaries.jsonl`, written by the Stop
-  hook only while the folder is on, never struck; a session end or a compaction does not count).
-  A slice's last stretch keeps nothing until the read reaches the end of the file, and a stretch
-  held for its Stop is read again when one lands. A prompt typed mid-turn (only a `queued_command`
-  attachment) is read through capture's own `transcript.ts#queuedPromptOf` inside its stretch.
-  An interrupted stretch has no Stop and is not indexed. A session Claude Code's file holds is never
-  answered from its spans, so this rule decides alone (capture deposits paused turns into spans at
-  the first boundary after a resume: a capture gap that PC1 closes).
-  **What it does not yet catch:** a stretch whose prompt was typed while paused but whose Stop landed
-  after a resume is kept (Stop-only evidence can't tell). Mike decided 12-07 that such a prompt is
-  refused; that rule lands with PC1's prompt-time marker, and this reader adopts it then. Until
-  then the Stop-only rule is a stopgap. A message arriving mid-turn starts a stretch with no Stop of
-  its own (fails closed). A session that crashed before its last Stop never has its last stretch
-  indexed.
+- **Per prompt, by PC1's on-markers** (lane S3, 2026-12-07; ROADMAP 12-07). The file is cut into
+  prompt stretches exactly as capture cuts it (`transcript.ts#parseTranscript` tags each typed
+  prompt's start, G22a; `promptLines` places it in the file), and a stretch is indexed only when an
+  on-marker vouches for its prompt, by capture's own matcher (`lifecycle.ts#vouchedStarts`).
+  UserPromptSubmit writes a marker only while the folder is on, so a prompt typed while paused, off
+  or observer is refused whenever its Stop lands (the straddle, Mike 12-07); a `!` line is a start
+  no marker vouches for (`NEVER_VOUCHED`), refused with what rides with it; a prompt absorbed
+  mid-turn rides with its turn. Host-started turns (a hand-back, a task notification, a peer's
+  message, a continuation) are no start and ride the stretch before them, as in capture (PC2 will
+  revisit). What no typed prompt governs, and every session from before the store's first marker
+  (`spans/prompt-marks-since.json`), has no marker and is refused: search covers sessions from the
+  release that writes markers on, which the notice and doctor say. No Stop is needed: a marked turn
+  is answered while it runs. A refused last stretch is held (the host may write a prompt's line
+  before its hook writes the marker) and read again when the session's markers change. A session's
+  markers are read from every scope (a marker in any on folder says "on when typed"); markers that
+  will not read index nothing and move no cursor. A session Claude Code's file holds is never
+  answered from its spans. Spans keep their own rule (a span exists only where capture's gate
+  passed it, PC1; text captured before the cut ages out with the buffer).
 - **Whose words** (lane S2; census of 12-07). "From you" only where the host says a person sent it
   (`origin.kind: "human"`, and a mid-turn `queued_command` prompt), never "you typed this": pastes
   are mostly plain text inside the person's own turn and nothing marks them. A long or many-line
