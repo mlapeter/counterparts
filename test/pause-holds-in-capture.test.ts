@@ -1,0 +1,312 @@
+/**
+ * PC1 (2026-12-07): A PAUSE HOLDS IN CAPTURE.
+ *
+ * The rule: a turn is captured only if memory was on when the person TYPED it
+ * (an on-marker written by UserPromptSubmit in an on folder), and an
+ * on-boundary follows. Everything else is sealed: the cursor passes it, and no
+ * byte of it reaches the store.
+ *
+ * Every test here runs REAL hook processes (`bin/hook.ts`) against a temp
+ * store, with a temp registry and temp transcripts shaped like the host's
+ * (`type`, `origin.kind`, `promptSource`, `timestamp`). The negatives read the
+ * store's bytes (`grepStore`); every negative has a positive beside it, so a
+ * build that refused everything fails too.
+ *
+ * Stop spawns the detached worker, whose open store races the next hook
+ * process (`scopes.test.ts`, F1). The configuration's `watchdogMs` is set past
+ * the claim staleness, which `planSpawn` refuses — no worker, no race, and the
+ * boundary itself is the real Stop path.
+ */
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { canonicalScopePath, scopesPath } from "../src/adapters/scopes.js";
+
+setDefaultTimeout(120_000);
+
+const HOOK_SCRIPT = resolve(import.meta.dir, "../src/adapters/claude-code/bin/hook.ts");
+
+let work: string;
+let store: string;
+let configPath: string;
+let home: string;
+let emptyBin: string;
+let project: string;
+let transcript: string;
+
+beforeEach(() => {
+  work = mkdtempSync(join(tmpdir(), "counterparts-pc1-"));
+  home = join(work, "home");
+  mkdirSync(home, { recursive: true });
+  emptyBin = join(work, "bin");
+  mkdirSync(emptyBin, { recursive: true });
+  store = join(work, "store");
+  configPath = join(work, "claude-code.json");
+  // `watchdogMs` past the claim staleness: the worker is refused (see header).
+  writeFileSync(configPath, JSON.stringify({ dataDir: store, injectionBudgetBytes: 9000, watchdogMs: 1e12 }), "utf8");
+  project = join(work, "project");
+  mkdirSync(project, { recursive: true });
+  transcript = join(work, "transcript.jsonl");
+  setMode(project, "on");
+});
+
+afterEach(() => {
+  rmSync(work, { recursive: true, force: true });
+});
+
+// ── the registry ─────────────────────────────────────────────────────────────
+
+const modes = new Map<string, string>();
+
+function setMode(dir: string, mode: "on" | "off" | "paused" | "observer"): void {
+  modes.set(canonicalScopePath(dir), mode);
+  const scopes: Record<string, unknown> = {};
+  for (const [k, m] of modes) {
+    scopes[k] = { mode: m, since: new Date().toISOString(), ...(m === "paused" ? { resumeTo: "on" } : {}) };
+  }
+  writeFileSync(scopesPath(configPath), `${JSON.stringify({ version: 1, scopes }, null, 2)}\n`, "utf8");
+}
+
+beforeEach(() => modes.clear());
+
+// ── the transcript, shaped like the host's ──────────────────────────────────
+
+let clock = Date.now();
+const stamp = (at?: number): string => new Date(at ?? (clock += 1000)).toISOString();
+
+function typed(text: string, at?: number): Record<string, unknown> {
+  return {
+    type: "user",
+    uuid: randomUUID(),
+    timestamp: stamp(at),
+    promptSource: "typed",
+    origin: { kind: "human" },
+    message: { role: "user", content: text },
+  };
+}
+
+function reply(text: string, at?: number): Record<string, unknown> {
+  return {
+    type: "assistant",
+    uuid: randomUUID(),
+    timestamp: stamp(at),
+    message: { role: "assistant", model: "claude-test", content: [{ type: "text", text }] },
+  };
+}
+
+/** A prompt typed while the model worked, absorbed into the running turn. */
+function absorbed(text: string): Record<string, unknown> {
+  return {
+    type: "attachment",
+    uuid: randomUUID(),
+    timestamp: stamp(),
+    attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt: text },
+  };
+}
+
+function append(...entries: Record<string, unknown>[]): void {
+  appendFileSync(transcript, entries.map((e) => `${JSON.stringify(e)}\n`).join(""), "utf8");
+}
+
+// ── the hooks ────────────────────────────────────────────────────────────────
+
+function runHook(
+  event: string,
+  session: string,
+  opts: { cwd?: string; prompt?: string } = {},
+): { code: number; stdout: string; stderr: string } {
+  const payload = {
+    hook_event_name: event,
+    session_id: session,
+    cwd: opts.cwd ?? project,
+    transcript_path: transcript,
+    ...(opts.prompt === undefined ? {} : { prompt: opts.prompt }),
+    ...(event === "Stop" ? { stop_hook_active: false } : {}),
+  };
+  const r = spawnSync(process.execPath, ["run", HOOK_SCRIPT, "--config", configPath], {
+    input: JSON.stringify(payload),
+    encoding: "utf8",
+    env: {
+      PATH: emptyBin,
+      HOME: home,
+      USERPROFILE: home,
+      BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
+      CLAUDE_PROJECT_DIR: project,
+    },
+    timeout: 60_000,
+  });
+  const out = { code: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  expect(out.code).toBe(0);
+  return out;
+}
+
+/** The person types `text`: UserPromptSubmit fires, then the host writes the entry. */
+function type(session: string, text: string, opts: { cwd?: string; replyText?: string } = {}): void {
+  runHook("UserPromptSubmit", session, { prompt: text, ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }) });
+  append(typed(text), reply(opts.replyText ?? `reply to: ${text.slice(0, 40)}`));
+}
+
+/** How many times `needle` appears anywhere under the store, as bytes. */
+function grepStore(needle: string): number {
+  let hits = 0;
+  const walk = (d: string): void => {
+    if (!existsSync(d)) return;
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, entry.name);
+      if (entry.isDirectory()) walk(p);
+      else hits += readFileSync(p).toString("latin1").split(needle).length - 1;
+    }
+  };
+  walk(store);
+  return hits;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+
+describe("a pause holds in capture (PC1)", () => {
+  test("pause, type, resume, Stop: nothing typed while paused reaches the store; on turns do", () => {
+    runHook("SessionStart", "s1");
+    type("s1", "ALPHA-ON the first thing said while memory is on");
+    runHook("Stop", "s1");
+    expect(grepStore("ALPHA-ON")).toBeGreaterThan(0);
+
+    setMode(project, "paused");
+    type("s1", "SECRET-PAUSED the contract number is 4471", { replyText: "SECRET-REPLY noted, 4471" });
+    runHook("Stop", "s1");
+
+    setMode(project, "on");
+    type("s1", "BRAVO-ON back on now");
+    runHook("Stop", "s1");
+
+    expect(grepStore("BRAVO-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-PAUSED")).toBe(0);
+    expect(grepStore("SECRET-REPLY")).toBe(0);
+  });
+
+  test("starts on, paused before its first Stop, resumed, session ends with no new prompt: only the on turn is captured", () => {
+    runHook("SessionStart", "s2");
+    type("s2", "CHARLIE-ON typed while on");
+    setMode(project, "paused");
+    runHook("Stop", "s2");
+    type("s2", "SECRET-TWO typed while paused", { replyText: "SECRET-TWO-REPLY" });
+    runHook("Stop", "s2");
+    setMode(project, "on");
+    runHook("SessionEnd", "s2");
+
+    expect(grepStore("CHARLIE-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-TWO")).toBe(0);
+  });
+
+  test("the straddle: typed while paused, its boundary after the resume, is refused (PreCompact)", () => {
+    runHook("SessionStart", "s3");
+    type("s3", "DELTA-ON an ordinary turn");
+    runHook("PreCompact", "s3");
+    expect(grepStore("DELTA-ON")).toBeGreaterThan(0);
+
+    setMode(project, "paused");
+    runHook("UserPromptSubmit", "s3", { prompt: "SECRET-STRADDLE do not keep this" });
+    setMode(project, "on");
+    append(typed("SECRET-STRADDLE do not keep this"), reply("SECRET-STRADDLE-REPLY"));
+    runHook("PreCompact", "s3");
+    expect(grepStore("SECRET-STRADDLE")).toBe(0);
+
+    type("s3", "ECHO-ON after the straddle");
+    runHook("PreCompact", "s3");
+    expect(grepStore("ECHO-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-STRADDLE")).toBe(0);
+  });
+
+  test("cd into an off subfolder, type, cd back, Stop: nothing typed in the off folder is captured", () => {
+    const sub = join(project, "private");
+    mkdirSync(sub, { recursive: true });
+    setMode(sub, "off");
+    runHook("SessionStart", "s4");
+    type("s4", "FOXTROT-ON in the project");
+    type("s4", "SECRET-OFF typed in the off subfolder", { cwd: sub, replyText: "SECRET-OFF-REPLY" });
+    type("s4", "GOLF-ON back in the project");
+    runHook("Stop", "s4");
+
+    expect(grepStore("FOXTROT-ON")).toBeGreaterThan(0);
+    expect(grepStore("GOLF-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-OFF")).toBe(0);
+  });
+
+  test("a prompt absorbed mid-turn rides with its turn: kept in an on turn, refused in a paused one", () => {
+    runHook("SessionStart", "s5");
+    runHook("UserPromptSubmit", "s5", { prompt: "HOTEL-ON start a long task" });
+    append(typed("HOTEL-ON start a long task"), absorbed("HOTEL-ABSORBED also check the tests"), reply("done"));
+    runHook("Stop", "s5");
+    expect(grepStore("HOTEL-ABSORBED")).toBeGreaterThan(0);
+
+    setMode(project, "paused");
+    runHook("UserPromptSubmit", "s5", { prompt: "SECRET-TURN paused task" });
+    append(typed("SECRET-TURN paused task"), absorbed("SECRET-ABSORBED and this"), reply("SECRET-TURN-REPLY"));
+    runHook("Stop", "s5");
+    setMode(project, "on");
+    type("s5", "INDIA-ON back");
+    runHook("Stop", "s5");
+    expect(grepStore("INDIA-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-ABSORBED")).toBe(0);
+    expect(grepStore("SECRET-TURN")).toBe(0);
+  });
+
+  test("the same words typed on and then paused: the paused copy cannot borrow the on marker", () => {
+    runHook("SessionStart", "s6");
+    type("s6", "yes", { replyText: "JULIET-ON-REPLY" });
+    runHook("Stop", "s6");
+    setMode(project, "paused");
+    type("s6", "yes", { replyText: "SECRET-YES-REPLY" });
+    setMode(project, "on");
+    type("s6", "KILO-ON");
+    runHook("Stop", "s6");
+    expect(grepStore("JULIET-ON-REPLY")).toBeGreaterThan(0);
+    expect(grepStore("KILO-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-YES-REPLY")).toBe(0);
+  });
+
+  test("joined late (paused from the start, resumed mid-session): the paused stretch is still sealed", () => {
+    setMode(project, "paused");
+    runHook("SessionStart", "s7");
+    type("s7", "SECRET-EARLY before anything was on");
+    runHook("Stop", "s7");
+    expect(existsSync(store)).toBe(false);
+    setMode(project, "on");
+    runHook("PreCompact", "s7");
+    expect(grepStore("SECRET-EARLY")).toBe(0);
+    type("s7", "LIMA-ON now on");
+    runHook("PreCompact", "s7");
+    expect(grepStore("LIMA-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-EARLY")).toBe(0);
+  });
+
+  test("text from before this build keeps the old rule: captured at the Stop with no marker", () => {
+    const hourAgo = Date.now() - 3_600_000;
+    runHook("SessionStart", "s8");
+    append(typed("MIKE-PRE-MARKER typed before the upgrade", hourAgo), reply("MIKE-PRE-REPLY", hourAgo + 1000));
+    runHook("Stop", "s8");
+    expect(grepStore("MIKE-PRE-MARKER")).toBeGreaterThan(0);
+    expect(grepStore("MIKE-PRE-REPLY")).toBeGreaterThan(0);
+  });
+
+  test("a legacy bare transcript line (no metadata) keeps the old rule", () => {
+    runHook("SessionStart", "s9");
+    append({ role: "user", content: "NOVEMBER-BARE an old-shaped line" }, { role: "assistant", content: "NOVEMBER-BARE-REPLY" });
+    runHook("Stop", "s9");
+    expect(grepStore("NOVEMBER-BARE")).toBeGreaterThan(0);
+  });
+
+  test("the boundary row counts what it refused", () => {
+    runHook("SessionStart", "s10");
+    type("s10", "OSCAR-ON");
+    setMode(project, "paused");
+    type("s10", "SECRET-COUNTED");
+    setMode(project, "on");
+    runHook("Stop", "s10");
+    expect(grepStore("SECRET-COUNTED")).toBe(0);
+    expect(grepStore("OSCAR-ON")).toBeGreaterThan(0);
+    expect(grepStore('"refusedPrompts":1')).toBeGreaterThan(0);
+  });
+});
