@@ -1044,6 +1044,13 @@ no memory, credit, seen set or row with the question's words (one ring event,
 refused; a server without a wiring answers `not-offered`; no FTS5 answers "search unavailable".
 The `still open` handle carries the check-before-advising line when it is offered.
 
+**The trigger stays pluggable** (the coordinator's ask, 12-06, from the n=51 replay: with memory in
+hand the model rarely searches, so when a search fires may matter more than the index). The mode's
+search goes through one entry point with no surface, `adapters/transcripts.ts#searchLogs` (fence,
+folder rule, bounded refresh, dated hits), and `transcripts.ts#memoryNewer` (which hits a memory
+overtook). The wake, `still open` or `coming up` may call them unasked later; nothing renders
+differently today, and the design waits on Lab's count of searches per arm.
+
 ## 7. Open questions
 
 1. **Does `note` still need to exist** once the experiencer writes at every session end?

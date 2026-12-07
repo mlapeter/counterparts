@@ -19,12 +19,12 @@ import { claudeCodeTranscripts, projectSlug } from "../src/adapters/claude-code/
 import { claudeCodeHost } from "../src/adapters/claude-code/transcripts-wiring.js";
 import { transcriptsFindings } from "../src/adapters/claude-code/doctor-transcripts.js";
 import { McpServer } from "../src/adapters/mcp/server.js";
-import { TRANSCRIPTS_CLAIM } from "../src/adapters/mcp/transcripts.js";
+import { TRANSCRIPTS_CLAIM, memoryNewer } from "../src/adapters/mcp/transcripts.js";
 import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../src/adapters/hosts.js";
 import { toolDefinitions } from "../src/adapters/mcp/tools.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { setScope, writeScopes, readScopes } from "../src/adapters/scopes.js";
-import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, refreshTranscripts, transcriptIndexExists, transcriptSources } from "../src/adapters/transcripts.js";
+import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, refreshTranscripts, searchLogs, transcriptIndexExists, transcriptSources } from "../src/adapters/transcripts.js";
 import { strikeSpans } from "../src/core/remember/owner-strike-seam.js";
 import { parseTranscript } from "../src/adapters/claude-code/transcript.js";
 
@@ -251,6 +251,23 @@ describe("recall transcripts, through MCP", () => {
     expect(r.inputSchema.properties["mode"]?.enum).toContain("transcripts");
     expect(TRANSCRIPTS_CLAIM.claim.length).toBeLessThanOrEqual(250);
     for (const host of [DESKTOP_HOST, CLAUDE_AI_HOST]) expect(JSON.stringify(toolDefinitions(host))).not.toContain("transcripts\"");
+  });
+});
+
+describe("the internal entry point (no surface)", () => {
+  test("searchLogs answers with dated hits under the same fence and folder rule, and memoryNewer says which a memory overtook", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    live(c, now, "sess-a", A, [typed("The lighthouse lens is cracked.", T0, A)]);
+    live(c, now, "sess-b", B, [typed("The lighthouse keeper retires in May.", T0, B)]);
+    const asked = (scope: string, everywhere = false) =>
+      searchLogs({ wiring: { buffer: c.spans }, dataDir: storeDir, scope, everywhere, question: "lighthouse", budgetMs: 2000, now: now.t });
+    const here = asked(A);
+    expect(here.ok).toBe(true);
+    if (here.ok) expect(here.hits.map((h) => h.session)).toEqual(["sess-a"]);
+    const all = asked(A, true);
+    if (all.ok) expect(all.hits.length).toBe(2);
+    if (here.ok) expect(memoryNewer(c.store, "lighthouse lens", here.hits)).toEqual([null]);
   });
 });
 

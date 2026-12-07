@@ -27,7 +27,7 @@ import { fenced } from "../core/transcripts/index.js";
 import type { TranscriptSource } from "../core/transcripts/index.js";
 import { spanTranscripts } from "../core/transcripts/spans-source.js";
 import { TRANSCRIPT_MAX_DAYS, openTranscriptIndex, transcriptIndexPath } from "../core/transcripts/search.js";
-import type { IndexFence, RefreshReport, TranscriptIndex } from "../core/transcripts/search.js";
+import type { IndexFence, RefreshReport, TranscriptHit, TranscriptIndex } from "../core/transcripts/search.js";
 import type { SpanBuffer } from "../core/remember/spans.js";
 import type { AdapterConfig } from "./config.js";
 import { isPseudoScope } from "./hosts.js";
@@ -176,4 +176,69 @@ export function refreshTranscripts(input: {
     return { index: null, reason: "unreadable", detail: err instanceof Error ? err.message : String(err) };
   }
   return { index: opened.index, report };
+}
+
+/**
+ * THE SEARCH, WITHOUT A SURFACE (P8 lane S, 2026-12-06; the coordinator's ask
+ * from the n=51 replay): when a search fires may matter more than the index,
+ * so the trigger stays pluggable. `recall`'s `transcripts` mode is one caller
+ * (on demand); the wake, `still open` or `coming up` may call this unasked
+ * later, and nothing renders differently today. Everything the mode
+ * guarantees holds here: the fence read now, this folder only unless
+ * `everywhere`, a refresh bounded by `budgetMs` first, dated hits, reads only.
+ * Never throws.
+ */
+export interface LogSearch {
+  readonly wiring: TranscriptWiring;
+  readonly dataDir: string;
+  /** The asking session's folder; null sees nothing unless `everywhere`. */
+  readonly scope: string | null;
+  readonly everywhere?: boolean;
+  readonly question: string;
+  /** Epoch ms, `[from, to)`. */
+  readonly from?: number;
+  readonly to?: number;
+  readonly who?: "owner" | "me";
+  readonly limit?: number;
+  readonly offset?: number;
+  readonly budgetMs: number;
+  readonly busyTimeoutMs?: number;
+  readonly now: number;
+  readonly maxDays?: number;
+  readonly fts?: () => boolean;
+}
+
+export type LogSearchResult =
+  | { readonly ok: true; readonly hits: readonly TranscriptHit[]; readonly more: boolean; readonly pending: number; readonly busy: boolean }
+  | { readonly ok: false; readonly reason: "fts5-unavailable" | "unreadable" | "absent"; readonly detail: string };
+
+export function searchLogs(q: LogSearch): LogSearchResult {
+  let index: TranscriptIndex | null = null;
+  try {
+    const { sources, fence } = transcriptSources(q.wiring);
+    const refreshed = refreshTranscripts({
+      dataDir: q.dataDir,
+      sources,
+      budgetMs: q.budgetMs,
+      now: q.now,
+      ...(q.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: q.busyTimeoutMs }),
+      ...(q.maxDays === undefined ? {} : { maxDays: q.maxDays }),
+      ...(q.fts === undefined ? {} : { fts: q.fts }),
+    });
+    if (refreshed.index === null) return { ok: false, reason: refreshed.reason, detail: refreshed.detail };
+    index = refreshed.index;
+    const here = folderRule(q.scope, q.everywhere === true);
+    const { hits, more } = index.search(q.question, (s) => fence(s) && here(s.folder), {
+      ...(q.from === undefined ? {} : { from: q.from }),
+      ...(q.to === undefined ? {} : { to: q.to }),
+      ...(q.who === undefined ? {} : { who: q.who }),
+      ...(q.limit === undefined ? {} : { limit: q.limit }),
+      ...(q.offset === undefined ? {} : { offset: q.offset }),
+    });
+    return { ok: true, hits, more, pending: refreshed.report.pending, busy: refreshed.report.busy };
+  } catch (err) {
+    return { ok: false, reason: "unreadable", detail: err instanceof Error ? err.name : "error" };
+  } finally {
+    index?.close();
+  }
 }

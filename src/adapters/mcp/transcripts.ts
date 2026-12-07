@@ -25,7 +25,7 @@ import type { TranscriptSource } from "../../core/transcripts/index.js";
 import type { SpanBuffer } from "../../core/remember/spans.js";
 import type { Store } from "../../core/store/index.js";
 import { updatedAt } from "../../core/updated.js";
-import { folderRule, refreshTranscripts, transcriptSources } from "../transcripts.js";
+import { folderRule, refreshTranscripts, searchLogs, transcriptSources } from "../transcripts.js";
 import type { Privilege, ToolSpec } from "./tools.js";
 
 /** The mode's name, and the listing handle's. */
@@ -210,6 +210,40 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
   if ("refused" in window) return { payload: { path: "transcripts", reason: window.refused, detail: "from and to are local days, YYYY-MM-DD." }, bad: true };
   const who = args["who"];
   if (who !== undefined && who !== "owner" && who !== "me") return { payload: { path: "transcripts", reason: "who-unknown", detail: "who is owner or me." }, bad: true };
+  const scopeNote = ctx.option.everywhere === true ? "every folder that is on" : "this folder only";
+  const wiring = {
+    buffer: ctx.buffer,
+    ...(ctx.scopesFile === undefined ? {} : { scopesFile: ctx.scopesFile }),
+    ...(ctx.option.host === undefined ? {} : { host: ctx.option.host }),
+  };
+  if (ask === "search") {
+    // The one search path (`transcripts.ts#searchLogs`), which an unasked caller may use later.
+    const question = typeof args["question"] === "string" ? args["question"] : typeof args["query"] === "string" ? args["query"] : "";
+    if (question.trim().length === 0) return { payload: { path: "transcripts", reason: "question-required", detail: "Mode transcripts searches for a question's words." }, bad: true };
+    const pageArg = args["page"];
+    const page = typeof pageArg === "number" && Number.isInteger(pageArg) && pageArg >= 1 ? pageArg : 1;
+    const offset = (page - 1) * TRANSCRIPT_HITS;
+    const limit = Math.max(0, Math.min(TRANSCRIPT_HITS, TRANSCRIPT_HITS_MAX - offset));
+    const found = searchLogs({
+      wiring,
+      dataDir: ctx.dataDir,
+      scope: ctx.scope,
+      everywhere: ctx.option.everywhere === true,
+      question,
+      ...window,
+      ...(who === undefined ? {} : { who: who as "owner" | "me" }),
+      limit: Math.max(1, limit),
+      offset,
+      budgetMs: QUERY_REFRESH_MS,
+      busyTimeoutMs: QUERY_BUSY_MS,
+      now: ctx.now,
+      ...(ctx.option.maxDays === undefined ? {} : { maxDays: ctx.option.maxDays }),
+      ...(ctx.option.fts === undefined ? {} : { fts: ctx.option.fts }),
+    });
+    if (!found.ok) return { payload: unavailable(found.reason), bad: false };
+    const hits = limit === 0 ? [] : found.hits;
+    return { payload: searchAnswer(hits, found.more, question, page, offset, limit, ctx, waitingLine(found.pending, found.busy), scopeNote), bad: false };
+  }
   let index: TranscriptIndex | null = null;
   try {
     const { sources, fence } = transcriptSources({
@@ -226,26 +260,13 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
       ...(ctx.option.maxDays === undefined ? {} : { maxDays: ctx.option.maxDays }),
       ...(ctx.option.fts === undefined ? {} : { fts: ctx.option.fts }),
     });
-    if (refreshed.index === null) {
-      return {
-        payload: {
-          path: "transcripts",
-          reason: "search-unavailable",
-          detail: refreshed.reason === "fts5-unavailable" ? "Search unavailable: this runtime's SQLite has no full-text search (FTS5)." : "Search unavailable: the transcript index could not be opened.",
-        },
-        bad: false,
-      };
-    }
+    if (refreshed.index === null) return { payload: unavailable(refreshed.reason), bad: false };
     index = refreshed.index;
     const waiting = waitingLine(refreshed.report.pending, refreshed.report.busy);
     const here = folderRule(ctx.scope, ctx.option.everywhere === true);
     const allowed = (s: { src: string; session: string; folder: string | null }): boolean => fence(s) && here(s.folder);
-    const scopeNote = ctx.option.everywhere === true ? "every folder that is on" : "this folder only";
     if (ask === "list") return { payload: listAnswer(index, allowed, window, ctx, waiting, scopeNote), bad: false };
-    if (ask === "log") return logAnswer(index, allowed, String(args["handle"]).trim(), ctx, waiting);
-    const question = typeof args["question"] === "string" ? args["question"] : typeof args["query"] === "string" ? args["query"] : "";
-    if (question.trim().length === 0) return { payload: { path: "transcripts", reason: "question-required", detail: "Mode transcripts searches for a question's words." }, bad: true };
-    return { payload: searchAnswer(index, allowed, question, window, who as "owner" | "me" | undefined, args["page"], ctx, waiting, scopeNote), bad: false };
+    return logAnswer(index, allowed, String(args["handle"]).trim(), ctx, waiting);
   } catch (err) {
     return { payload: { path: "transcripts", reason: "search-unavailable", detail: `Search unavailable: ${err instanceof Error ? err.name : "an error"}.` }, bad: false };
   } finally {
@@ -253,31 +274,46 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
   }
 }
 
+/** "Search unavailable", as an answer says it. */
+function unavailable(reason: "fts5-unavailable" | "unreadable" | "absent"): Record<string, unknown> {
+  return {
+    path: "transcripts",
+    reason: "search-unavailable",
+    detail: reason === "fts5-unavailable" ? "Search unavailable: this runtime's SQLite has no full-text search (FTS5)." : "Search unavailable: the transcript index could not be opened.",
+  };
+}
+
+/**
+ * For each hit, the newest live memory on its subject written after it, or
+ * null ("memory is newer"). No rendering: the mode's answer says it, and an
+ * unasked caller (the wake, `still open`) may later. Never throws.
+ */
+export function memoryNewer(store: Store, question: string, hits: readonly TranscriptHit[]): ({ id: string; at: number } | null)[] {
+  const asked = searchTerms(question).map(crude);
+  const memories = hits.length === 0 ? [] : memoriesOn(store, question);
+  return hits.map((h) => {
+    const m = newerMemory(h, asked, memories);
+    return m === null ? null : { id: m.id, at: m.at };
+  });
+}
+
 function searchAnswer(
-  index: TranscriptIndex,
-  allowed: (s: { src: string; session: string; folder: string | null }) => boolean,
+  hits: readonly TranscriptHit[],
+  more: boolean,
   question: string,
-  window: { from?: number; to?: number },
-  who: "owner" | "me" | undefined,
-  pageArg: unknown,
+  page: number,
+  offset: number,
+  limit: number,
   ctx: TranscriptsContext,
   waiting: string,
   scopeNote: string,
 ): Record<string, unknown> {
-  const page = typeof pageArg === "number" && Number.isInteger(pageArg) && pageArg >= 1 ? pageArg : 1;
-  const offset = (page - 1) * TRANSCRIPT_HITS;
-  const limit = Math.max(0, Math.min(TRANSCRIPT_HITS, TRANSCRIPT_HITS_MAX - offset));
-  const { hits, more } =
-    limit === 0
-      ? { hits: [] as TranscriptHit[], more: false }
-      : index.search(question, allowed, { ...window, ...(who === undefined ? {} : { who }), limit, offset });
-  const asked = searchTerms(question).map(crude);
-  const memories = hits.length === 0 ? [] : memoriesOn(ctx.store, question);
+  const newers = memoryNewer(ctx.store, question, hits);
   const lines: string[] = [];
   let chars = 0;
   let cut = 0;
-  for (const h of hits) {
-    const newer = newerMemory(h, asked, memories);
+  for (const [i, h] of hits.entries()) {
+    const newer = newers[i] ?? null;
     const line = `- ${when(h.at, ctx.zone)} · ${h.who === "me" ? "I said" : "you said"} · log:${h.session}#${String(h.seq)} · "${h.snippet}"${newer === null ? "" : ` · memory is newer: ${localDate(newer.at, ctx.zone)} (${newer.id})`}`;
     if (chars + line.length > SEARCH_ANSWER_CHARS) {
       cut += 1;
