@@ -37,7 +37,7 @@ import { pasteShaped } from "../../core/transcripts/index.js";
 import { logText } from "../../core/transcripts/strip.js";
 import type { HeadCache, ResumedRead, TranscriptSaid, TranscriptSession, TranscriptSource, TranscriptTurn } from "../../core/transcripts/index.js";
 import { carriesDreamMark } from "../../core/dream/mark.js";
-import { attributePeers, classifyBlock, entryAuthor } from "./transcript.js";
+import { attributePeers, classifyBlock, entryAuthor, queuedPromptOf } from "./transcript.js";
 
 /** This source's id, on every turn and in the index. */
 export const CLAUDE_CODE_SOURCE = "claude-code";
@@ -77,9 +77,6 @@ function textOf(content: unknown): string {
     .join("\n");
 }
 
-/** The `promptSource` values the host writes on a prompt a person sent (`NOTES.md`, "What the host writes user-role"). */
-const TYPED_SOURCES: ReadonlySet<string> = new Set(["typed", "queued", "suggestion_accepted"]);
-
 /** `origin.kind` values that mean another Claude session or agent wrote the entry. */
 const AGENT_ORIGINS: ReadonlySet<string> = new Set(["peer", "coordinator"]);
 
@@ -96,14 +93,14 @@ function originKind(d: Record<string, unknown>): string | undefined {
 
 /** One line parsed as an entry the reader may look at, or null. Never throws. */
 function entryOf(line: string): Record<string, unknown> | null {
-  if (!line.includes('"user"') && !line.includes('"assistant"')) return null;
+  if (!line.includes('"user"') && !line.includes('"assistant"') && !line.includes('"queued_command"')) return null;
   // A tool result can be megabytes: known for what it is without parsing it.
   if (line.length > 256 * 1024 && line.includes('"tool_result"') && line.includes('"type":"user"')) return null;
   try {
     const parsed: unknown = JSON.parse(line);
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const d = parsed as Record<string, unknown>;
-    return d["type"] === "user" || d["type"] === "assistant" ? d : null;
+    return d["type"] === "user" || d["type"] === "assistant" || d["type"] === "attachment" ? d : null;
   } catch {
     return null;
   }
@@ -149,7 +146,16 @@ function interrupt(d: Record<string, unknown>): boolean {
  * Pure; never throws.
  */
 function turnOf(d: Record<string, unknown>, session: string, seq: number, allowCwd?: (cwd: string) => boolean): TranscriptTurn[] {
-  const type = d["type"];
+  // A PROMPT THE PERSON TYPED WHILE THE MODEL WORKED (census 12-07: 28 exist
+  // only as this attachment): read through capture's own reader
+  // (`transcript.ts#queuedPromptOf`, human-origin prompts only) as the person's
+  // turn, inside the running stretch, so it is kept only under that turn's Stop.
+  let queued: unknown;
+  if (d["type"] === "attachment") {
+    queued = queuedPromptOf(d);
+    if (queued === undefined) return [];
+  }
+  const type = queued === undefined ? d["type"] : "user";
   if (type !== "user" && type !== "assistant") return [];
   if (d["isSidechain"] === true) return [];
   // THE FENCE PER TURN where the line says where it ran (lane S review C): a
@@ -158,18 +164,19 @@ function turnOf(d: Record<string, unknown>, session: string, seq: number, allowC
   if (allowCwd !== undefined && typeof cwd === "string" && cwd.length > 0 && !allowCwd(cwd)) return [];
   const ts = typeof d["timestamp"] === "string" ? Date.parse(d["timestamp"]) : NaN;
   if (!Number.isFinite(ts)) return [];
-  const content = contentOf(d);
+  const content = queued ?? contentOf(d);
   let raw: string;
-  // WHOSE WORDS (lane S review, lane S2): the host's metadata says a person
-  // typed it (`origin.kind: "human"`, or a person's `promptSource`), or another
-  // session or agent sent it (kept, labelled `agent`), or the host wrote it
-  // for itself (dropped), or nothing says (kept, `unverified`).
-  const author = type === "user" ? entryAuthor(d, "user") : "unknown";
+  // WHOSE WORDS (lane S review, lane S2; the census of 12-07): "from you" only
+  // where the host says a person sent it (`origin.kind: "human"`); another
+  // session or agent (kept, labelled `agent`); the host's own (dropped);
+  // anything else, a `promptSource` with no origin included (kept, `unverified`).
+  const author = queued !== undefined ? "human" : type === "user" ? entryAuthor(d, "user") : "unknown";
   const kind = originKind(d);
-  const agent = type === "user" && kind !== undefined && AGENT_ORIGINS.has(kind);
-  const promptSource = d["promptSource"];
-  const typed = type === "user" && !agent && (author === "human" || (kind === undefined && typeof promptSource === "string" && TYPED_SOURCES.has(promptSource)));
-  if (type === "user") {
+  const agent = queued === undefined && type === "user" && kind !== undefined && AGENT_ORIGINS.has(kind);
+  const typed = type === "user" && !agent && author === "human";
+  if (queued !== undefined) {
+    raw = textOf(content);
+  } else if (type === "user") {
     if (d["isCompactSummary"] === true) return [];
     if (!agent && (d["isMeta"] === true || author === "host")) return [];
     if (hasToolResult(content)) return [];
@@ -233,10 +240,11 @@ function turnOf(d: Record<string, unknown>, session: string, seq: number, allowC
 
 /**
  * A peer message or a host paste wrapper, in order (group 3 is a paste's
- * body). The paste wrapper (`<pasted_content>`, either spelling) is written to
- * the brief's naming and not measured in this repo's transcripts.
+ * body). The census of 12-07 found the paste tag twice in 504,669 lines, with
+ * an `id` attribute and NO closing tag: an unclosed tag runs to the end of the
+ * turn. Most pastes are inline plain text no reader can tell apart.
  */
-const WRAPPED = /<cross-session-message\b([^>]*)>([\s\S]*?)<\/cross-session-message>|<pasted[_-]content\b[^>]*>([\s\S]*?)<\/pasted[_-]content>/gi;
+const WRAPPED = /<cross-session-message\b([^>]*)>([\s\S]*?)<\/cross-session-message>|<pasted[_-]content\b[^>]*>([\s\S]*?)(?:<\/pasted[_-]content>|$)/gi;
 
 /**
  * One line of a transcript as a turn, or null when it is not one the index

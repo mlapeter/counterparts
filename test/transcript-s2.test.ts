@@ -350,7 +350,8 @@ describe("S2 item 3: who said it, from what the jsonl gives", () => {
       u({}, "No metadata: a kayak rack note.", T0 + 2000),
       u({ promptSource: "sdk" }, "Headless: kayak rack inventory script ran.", T0 + 3000),
       u({ isMeta: true, origin: { kind: "peer" } }, 'Another Claude session sent a message:\n<agent-message from="a1">\n[Subagent hand-back] The kayak rack review found two loose bolts.\n</agent-message>', T0 + 4000),
-      u({ origin: { kind: "human" } }, "<pasted_content>kayak rack invoice line 1\nkayak rack invoice line 2</pasted_content>", T0 + 5000),
+      // As the census found it: an `id` attribute and no closing tag.
+      u({ origin: { kind: "human" } }, '<pasted_content id="1">kayak rack invoice line 1\nkayak rack invoice line 2', T0 + 5000),
       u({ origin: { kind: "human" } }, "Look at this kayak rack quote: <pasted_content>quote: 400 dollars</pasted_content> too high?", T0 + 6000),
       u({}, '<cross-session-message from-name="planner">The kayak rack delivery is Friday.</cross-session-message>', T0 + 7000),
       u({ origin: { kind: "task-notification" } }, "<task-notification>kayak rack task done</task-notification>", T0 + 8000),
@@ -366,23 +367,24 @@ describe("S2 item 3: who said it, from what the jsonl gives", () => {
     const s = server(c, () => now.t, A);
     const log = String((await recall(s, { handle: "log:sess-who#0-20" }))["answer"]);
     const block = (needle: string): string => log.split("\n--- ").find((b) => b.includes(needle)) ?? `(missing: ${needle})`;
-    expect(block("SessionStart hook error")).toContain("you said");
-    expect(block("needs a padlock")).toContain("you said");
+    expect(block("SessionStart hook error")).toContain("from you");
+    // A promptSource with no origin is not enough for "from you" (census of 12-07: every typed prompt carries origin human).
+    expect(block("needs a padlock")).toContain("user turn (unverified)");
     expect(block("No metadata")).toContain("user turn (unverified)");
     expect(block("Headless")).toContain("user turn (unverified)");
     expect(block("two loose bolts")).toContain("not the person");
     expect(block("two loose bolts")).not.toContain("agent-message");
-    expect(block("invoice line 1")).toContain("pasted into a user turn");
+    expect(block("invoice line 1")).toContain("pasted, or long enough to be");
     // A paste inside the person's turn is its own part (L1): labelled pasted, the words around it theirs.
-    expect(block("400 dollars")).toContain("pasted into a user turn");
+    expect(block("400 dollars")).toContain("pasted, or long enough to be");
     expect(block("400 dollars")).toContain("[pasted] quote: 400 dollars");
-    expect(block("Look at this kayak rack quote")).toContain("you said");
-    expect(block("too high?")).toContain("you said");
+    expect(block("Look at this kayak rack quote")).toContain("from you");
+    expect(block("too high?")).toContain("from you");
     expect(block("delivery is Friday")).toContain("not the person");
     expect(block("delivery is Friday")).toContain("[message from another Claude session, planner]");
     expect(log).not.toContain("task done");
     expect(log).not.toContain("ls output");
-    expect(block("counterparts:wake block")).toContain("you said");
+    expect(block("counterparts:wake block")).toContain("from you");
     expect(log).not.toContain("injected kayak rack reminder");
     // "Only the person's words": never a paste or another agent's message.
     const owner = String((await recall(s, { mode: "transcripts", question: "kayak rack", who: "owner" }))["answer"]);
@@ -431,7 +433,7 @@ describe("S2 item 4: more phrasings redacted, from both sources", () => {
       expect(window).toContain("[REDACTED:named-credential]");
       expect(window).toContain("[REDACTED:card-number]");
       expect(window).toContain("[REDACTED:ssn]");
-      if (source === "claude-code") expect(window).toContain("you said");
+      if (source === "claude-code") expect(window).toContain("from you");
     });
   }
 });
@@ -607,12 +609,60 @@ describe("S2 fix round: the review of #965's repros, kept", () => {
     const s = server(c, () => now.t, A);
     const all = String((await recall(s, { mode: "transcripts", question: "mooring" }))["answer"]);
     const line = (needle: string): string => all.split("\n").find((l) => l.includes(needle)) ?? `(missing: ${needle})`;
-    expect(line("rises to")).toContain("pasted into a user turn");
+    expect(line("rises to")).toContain("pasted, or long enough to be");
     expect(line("buoy")).toContain("not the person");
-    expect(line("Thoughts on the")).toContain("you said");
+    expect(line("Thoughts on the")).toContain("from you");
     const owner = String((await recall(s, { mode: "transcripts", question: "mooring", who: "owner" }))["answer"]);
     expect(owner).toContain("Thoughts on the");
     expect(owner).not.toContain("rises to");
     expect(owner).not.toContain("buoy");
+  });
+
+  test("census: a prompt typed mid-turn (only a queued_command attachment) is read through capture's reader, kept under its turn's Stop, refused when that turn had none", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-q", scope: A, phase: "start", at: T0 });
+    const absorbed = (prompt: string, t: number): Entry => {
+      n += 1;
+      return { type: "attachment", uuid: `s2q${String(n)}`, cwd: A, timestamp: iso(t), attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt } };
+    };
+    const a = [typed("Plan the kiln firing.", T0), absorbed("Also: the glaze order is late.", T0 + 300), said("Kiln plan and the late glaze.", T0 + 600)];
+    now.t = T0 + 1000;
+    stop(c, now, "sess-q", A, a);
+    // Paused: a turn and a prompt absorbed into it, with no Stop recorded.
+    const b = [...a, typed("Paused: the kiln brick count.", T0 + 5000), absorbed("And the secret slip recipe.", T0 + 5300), said("Noted.", T0 + 5600)];
+    now.t = T0 + 6000;
+    stop(c, now, "sess-q", A, b, "paused");
+    const all = [...b, typed("Back on: the kiln is cool.", T0 + 9000), said("Cool kiln.", T0 + 9500)];
+    now.t = T0 + 10_000;
+    stop(c, now, "sess-q", A, all);
+    const s = server(c, () => now.t, A);
+    const glaze = await found(s, "glaze order late");
+    expect(glaze).toContain("glaze");
+    expect(glaze.split("\n").find((l) => l.includes("Also:")) ?? "(missing)").toContain("from you");
+    expect(await found(s, "slip recipe")).toBe("");
+  });
+
+  test("a stretch held for its Stop is not re-read every refresh; a Stop landing reads it", async () => {
+    const { refreshTranscripts } = await import("../src/adapters/transcripts.js");
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-m", scope: A, phase: "start", at: T0 });
+    const a = [typed("The mill wheel turns.", T0), said("Turning.", T0 + 300)];
+    now.t = T0 + 1000;
+    stop(c, now, "sess-m", A, a);
+    writeFileSync(join(projects, projectSlug(A), "sess-m.jsonl"), jsonl([...a, typed("Waiting on its Stop.", T0 + 2000)]));
+    const host = claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects });
+    const run = (): number => {
+      const r = refreshTranscripts({ dataDir: storeDir, wiring: { buffer: c.spans, meta: c.store, host }, budgetMs: 2000, now: T0 + 3000 });
+      if (r.index === null) throw new Error(r.reason);
+      r.index.close();
+      return r.report.read;
+    };
+    run();
+    expect(run()).toBe(0);
+    now.t = T0 + 3000;
+    c.boundary({ session: "sess-m", scope: A, kind: "stop" });
+    expect(run()).toBe(1);
   });
 });

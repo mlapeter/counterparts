@@ -755,7 +755,7 @@ export function parseTranscript(raw: string): TranscriptRead {
  * `isMeta`) and other modes (`bash`, …) are not the person speaking to the
  * model. `prompt` is a string, or content blocks when an image was pasted.
  */
-function queuedPromptOf(entry: Record<string, unknown>): unknown {
+export function queuedPromptOf(entry: Record<string, unknown>): unknown {
   const att = entry["attachment"];
   if (!isEntry(att) || att["type"] !== "queued_command" || att["commandMode"] !== "prompt") return undefined;
   if (att["isMeta"] === true || entry["isMeta"] === true) return undefined;

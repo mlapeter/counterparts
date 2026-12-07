@@ -390,9 +390,9 @@ describe("the person's turns, labelled (review)", () => {
     stops(c, now, "sess-lab", A, [T0 + 1500, T0 + 2500, T0 + 3500, T0 + 4500]);
     const s = server(c, () => now.t, A, { host: true, scopesFile: scopes });
     const r = String((await recall(s, { mode: "transcripts", question: "kiln" }))["answer"]);
-    expect(r).toContain("you said");
+    expect(r).toContain("from you");
     expect(r).toContain("user turn (unverified)");
-    expect(r).toContain("pasted into a user turn");
+    expect(r).toContain("pasted, or long enough to be");
     expect(r).toContain("SessionStart hook");
     expect(r).not.toContain("private folder");
     const all = String((await recall(s, { handle: "log:sess-lab#0-10" }))["answer"]);

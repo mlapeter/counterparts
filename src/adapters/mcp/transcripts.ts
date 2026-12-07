@@ -287,9 +287,11 @@ function wire(text: string): number {
 export function whoSaid(t: { readonly who: "owner" | "me"; readonly said?: TranscriptSaid }): string {
   if (t.who === "me") return "I said";
   if (t.said === "agent") return "another session's or agent's message (not the person)";
-  if (t.said === "pasted") return "pasted into a user turn";
+  if (t.said === "pasted") return "pasted, or long enough to be (a user turn)";
   if (t.said === "unverified") return "user turn (unverified)";
-  return "you said";
+  // "From you", never "you typed this" (census of 12-07): a paste is mostly
+  // plain text inside the person's own turn, and nothing marks it.
+  return "from you";
 }
 
 /** "Search unavailable", as an answer says it. */
