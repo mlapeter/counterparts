@@ -306,10 +306,9 @@ from the host configuration (stops every arm, OQ4's too). Either way, delete the
 fails 14 days past the end date until the entry is gone).
 
 **Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75), a first look before the week is out: holds so far.**
-Source: the owner's private notes, `2026-12-07-check-after-reads-B.md` §5. Decision rows with an arm, old / new: 0.4.3
-220 / 161, 0.4.4 1,316 / 999, 0.4.6 146 / 81, 0.4.7 295 / 312. `probe-oq4`, held rows: old 44 sessions, 1,977 turns,
-0.80 footnotes a turn, ratings 0/1/2/3 520/649/220/55 (19.0% useful), 0.59 rated 0-1 a turn, 66 held picks (65
-shown); new 38 sessions, 1,553 turns, 0.69, 331/444/185/29 (21.6%), 0.50, 46 held picks (0 shown). The hold can't
+Source: the owner's private notes, `2026-12-07-check-after-reads-B.md` §5. `probe-oq4`, held rows: old arm 1,977
+turns, 0.80 footnotes a turn, ratings 0/1/2/3 520/649/220/55 (19.0% useful), 0.59 rated 0-1 a turn, 66 held picks
+(65 shown); new arm 1,553 turns, 0.69, 331/444/185/29 (21.6%), 0.50, 46 held picks (0 shown). The hold can't
 make that gap: at most ~46–66 holds over 1,553 turns can't make 0.11 footnotes a turn, so the mix shift between arms
 is session-level variation, not attributable on a week's data. **The control arm's held picks:** the probe gives
 17/28/3/2 with 16 unrated, 5 of 50 rated = 10% useful; `mechanisms` (last 7 calendar days) gives 17/27/4/2, 6 of 50 =
@@ -621,10 +620,9 @@ baseline, so a rise can't be said. Keyword share over authored memories, 0.3.54�
 1,911): unverified-type 0.69% to 1.20%, paraphrase 0.48% to 0.47%, surprise 0.17% to 0.31%. Labels: 116 outside quotes
 checked, 0 invented, 2 inexact, 3 trivial slips; about 13 of 42 of Mike's own words lightly edited inside quotes;
 "unverified" or "reportedly" used well 7 or more times, never on an ordinary fact; two memories should have been
-marked unverified and weren't. Noise light: one letter split into four memories (two overlap), one feeling re-add
-duplicating a memory, one long but selective memory, one memory tagged `saidBy: owner` that is mostly the assistant's
-findings. Not read: about 100 images, web pages read through a fetch agent (only its report), readings before
-compaction summaries, and one session's last hours. The reader's reading: partly holds; no LOST reading in 46 (2 in
+marked unverified and weren't. Noise light (no near-copies beyond one split letter and one duplicated feeling). Not
+read: about 100 images, pages read through a fetch agent, readings before compaction summaries, and part of one
+session. The reader's reading: partly holds; no LOST reading in 46 (2 in
 the 12-01 window) and the quotes and labels are honest, but dropped single-source side claims, the shape the wording
 targets, still show in 6 of 46 (13%).
 
@@ -761,23 +759,21 @@ days 56–57 (414 and 463 turns). Two steps grow: `primePlan` 13.5 ms (day 49) �
 (no unnamed step). **Keep** the timing; **the read briefs the fix**: `primePlan` and `beliefs` first, then
 `semantic`'s slow minority. The typed/host split through `adapter.recall` goes with part 2's brief. Closed as a read.
 
-**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): #853, the recall plan pins this read briefed; partly
-holds.** Source: the owner's private notes, `2026-12-07-check-after-reads-A.md` §2. The bar: `primePlan` p50 from about
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): #853, the recall plan pins (`primePlan` and `beliefs`);
+partly holds.** Source: the owner's private notes, `2026-12-07-check-after-reads-A.md` §2. The bar: `primePlan` p50 from about
 75–80 ms to about 13–15, `beliefs` from about 100 to 25–50, the whole turn (`elapsedMs`) from about 353–387 to
 220–250, with the same primed and belief offers. #853 is first in 0.4.0 and can be judged only on 0.4.0–0.4.2 against
 0.3.54, since 0.4.3 on also carries L1 step 1, which cuts `beliefs` too (0.4.5 never ran on this store: 0.4.4 went to
 0.4.6 on day 75). p50 ms, all turns, `primePlan` / `beliefs` / `semantic` / turn: 0.3.54 (days 56–66, n 1,855) 74.4 /
 100.0 / 24.6 / 412 (days 56 and 57 reproduce the baseline, 387.5 and 353); 0.4.0 (n 330) 23.8 / 39.3 / 241.0 / 420.5;
 0.4.1 (n 119) 28.9 / 40.1 / 227.1 / 399; 0.4.2 (n 552) 13.7 / 33.1 / 23.6 / 148. Warm turns (under 60 s since the
-previous decision in any session): turn 366, 207, 198 and 141 on 0.3.54, 0.4.0, 0.4.1 and 0.4.2; idle turns on
-0.4.0 and 0.4.1, 571 and 556, with `semantic` at 343 and 337. Against the bar: `beliefs` met; `primePlan` missed on
+previous decision in any session): turn 366, 207, 198 and 141 on 0.3.54, 0.4.0, 0.4.1 and 0.4.2. Against the bar: `beliefs` met; `primePlan` missed on
 0.4.0 and 0.4.1 (24–29; warm 19–24) and reached 13.7 only on 0.4.2, which also carries #875, #878, #879 and #880 (not
 checked whether any touches it); the whole turn missed on all turns (420 and 399) and met it on warm turns (198–207).
 **The all-turn miss is `semantic`:** its p50 rose from 24.6 to 241 and 227 on 0.4.0 and 0.4.1, a cold-read cost
 #853 does not touch, which cleared during 0.4.2 (see L1 step 2's read); whether the build, machine load or cache
-layout raised it can't be separated from the store. Offers per turn held or rose on #853's builds (primed shown 0.147
-on 0.3.54, then 0.218, 0.269, 0.159; beliefs offered 0.871, then 0.885, 0.908, 0.884), counted as per-turn rates, not
-same-prompt replays. **Seen, outside #853:** beliefs shown per turn fell from 0.4.4 on (0.019 on 0.4.4, 0.004 on 0.4.6,
+layout raised it can't be separated from the store. Offers per turn (primed shown, beliefs offered) held or rose on
+#853's builds, as per-turn rates, not same-prompt replays. **Seen, outside #853:** beliefs shown per turn fell from 0.4.4 on (0.019 on 0.4.4, 0.004 on 0.4.6,
 1 turn of 227, and 0.012 on 0.4.7, against 0.03–0.05 before) while beliefs offered rose (1.277 a turn on 0.4.4). The
 reader's reading: partly holds; `beliefs` and warm-turn latency hold, `primePlan` and the whole-turn p50 missed on
 #853's own builds.
