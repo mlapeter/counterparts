@@ -83,6 +83,13 @@ import type { HostSessionEvidence, RetentionReport } from "../../../core/remembe
 // `remember/index.ts` does not re-export it, and `test/cli.test.ts` pins every
 // importer — nothing that holds a `Counterpart` can reach it.
 import { pruneRetention } from "../../../core/remember/retention.js";
+import type { TranscriptSource } from "../../../core/transcripts/index.js";
+import { claudeCodeHost } from "../transcripts-wiring.js";
+import type { MetaReader } from "../transcripts-wiring.js";
+import { claudeCodeProjectsDir } from "../host-transcripts.js";
+import { refreshTranscripts, transcriptMaxDays } from "../../transcripts.js";
+import type { HostAid } from "../../transcripts.js";
+import { scopesPath } from "../../scopes.js";
 // THE ERASE AFTER A CHAT'S HOLD (HD1): the one import of the console's removal
 // outside `adapters/cli/` on local, pinned by `test/cli.test.ts`.
 import { sweepHeldRemovals } from "../../cli/removal.js";
@@ -164,6 +171,8 @@ export interface RunReport {
   /** The word index's re-stem (v7 cache, 2026-10-19, an experiment), when this
    *  run did any: absent on an index that was already stemmed. */
   readonly terms?: { readonly ready: boolean; readonly examined: number; readonly changed: number; readonly ms: number };
+  /** The transcript index's refresh (P8 lane S), when this run had a wiring. */
+  readonly transcripts?: { readonly read: number; readonly added: number; readonly dropped: number; readonly pending: number; readonly ms: number; readonly busy: boolean } | { readonly unavailable: string };
   /** The covering index on the word index (LT1, 2026-10-30), when this run built
    *  it: absent on every run but the one. */
   readonly postings?: { readonly ms: number };
@@ -347,6 +356,9 @@ const STEP_CPU_FROM_MS = 5;
  * Wall alone can't tell work from waiting: a step whose wall is far above its
  * CPU was queued behind something else.
  */
+/** The worker's budget for the transcript index, per run (P8 lane S): a run follows every boundary, so the rest waits for the next. */
+export const TRANSCRIPT_WORKER_BUDGET_MS = 3_000;
+
 export function stepClock(): {
   lap: (step: string) => void;
   row: () => Record<string, number>;
@@ -406,6 +418,18 @@ export async function runOnce(input: {
     readonly env: Record<string, string | undefined>;
     /** Claude Code keeps this plugin updated itself: no request. */
     readonly autoUpdate?: boolean;
+  };
+  /**
+   * TRANSCRIPT SEARCH (P8 lane S): the index is refreshed after the day's
+   * retention, so a span it struck loses its rows in the same run. `host`:
+   * Claude Code's own transcripts (`transcripts-wiring.ts`), absent when off.
+   * Absent altogether: no refresh (a test, an embedder).
+   */
+  transcripts?: {
+    readonly scopesFile?: string;
+    readonly host?: (captured: readonly string[], meta: MetaReader, aid: HostAid) => TranscriptSource | null;
+    readonly budgetMs?: number;
+    readonly maxDays?: number;
   };
   /** How long this process took to reach `main()`, for the `runner.steps` row. */
   bootMs?: number;
@@ -568,6 +592,7 @@ export async function runOnce(input: {
   // arm because the copy must happen on BOTH paths and before `close()`.
   let snapshotReport: SnapshotRunReport | null = null;
   let vacuumReport: CacheVacuumReport | undefined;
+  let transcriptsReport: RunReport["transcripts"];
   let retentionReport: RetentionJobReport | null = null;
   let result: RunReport;
   try {
@@ -712,6 +737,39 @@ export async function runOnce(input: {
       emit("holds.threw", { code: err instanceof Error ? err.name : "UNKNOWN" });
     }
     steps.lap("removals");
+    // 3f. THE TRANSCRIPT INDEX (P8 lane S, 2026-12-06), after retention: a
+    // span the strike took leaves the index in this same run (§5, B4), and
+    // what the sources hold now is brought in, within a budget. Its own try,
+    // like the steps above; it never writes the store.
+    if (input.transcripts !== undefined) {
+      try {
+        const t = input.transcripts;
+        const refreshed = refreshTranscripts({
+          dataDir: config.dataDir,
+          wiring: {
+            buffer: counterpart.spans,
+            meta: counterpart.store,
+            ...(t.scopesFile === undefined ? {} : { scopesFile: t.scopesFile }),
+            ...(t.host === undefined ? {} : { host: (captured: readonly string[], aid: HostAid) => t.host?.(captured, counterpart.store, aid) ?? null }),
+          },
+          budgetMs: t.budgetMs ?? TRANSCRIPT_WORKER_BUDGET_MS,
+          now: counterpart.store.now(),
+          ...(t.maxDays === undefined ? {} : { maxDays: t.maxDays }),
+        });
+        if (refreshed.index === null) {
+          transcriptsReport = { unavailable: refreshed.reason };
+          emit("runner.transcripts", { unavailable: refreshed.reason });
+        } else {
+          refreshed.index.close();
+          const r = refreshed.report;
+          transcriptsReport = { read: r.read, added: r.added, dropped: r.dropped, pending: r.pending, ms: r.ms, busy: r.busy };
+          emit("runner.transcripts", { read: r.read, added: r.added, dropped: r.dropped, pending: r.pending, aged: r.aged, ms: r.ms, busy: r.busy });
+        }
+      } catch (err) {
+        emit("transcripts.threw", { code: err instanceof Error ? err.name : "UNKNOWN" });
+      }
+    }
+    steps.lap("transcripts");
     // 4. THE DAY'S COPY OF THE STORE — after everything above has written, on
     // the failed path as well as the good one, and before the store is closed.
     // It never throws by construction (`adapters/snapshots.ts`); the try is
@@ -801,6 +859,7 @@ export async function runOnce(input: {
     snapshot: snapshotReport,
     retention: retentionReport,
     ...(vacuumReport === undefined ? {} : { vacuum: vacuumReport }),
+    ...(transcriptsReport === undefined ? {} : { transcripts: transcriptsReport }),
     ...(sidebar === undefined ? {} : { sidebar }),
     ...(updates === undefined ? {} : { updates }),
   };
@@ -1008,6 +1067,14 @@ async function main(): Promise<void> {
       // The update check: never in the directory flavor, which reads nothing
       // of Claude Code's and sends nothing anywhere (`runtime.ts#TRANSPILED`).
       ...(TRANSPILED ? {} : { updateCheck: workerUpdateCheck(choice.path) }),
+      // Transcript search (P8 lane S): the spans always; Claude Code's own files
+      // when the switch is on and the person was told (read per run).
+      transcripts: {
+        scopesFile: scopesPath(choice.path),
+        host: (captured, meta, aid) =>
+          claudeCodeHost({ config, env: process.env, route: installRoute(process.env), store: meta, projectsDir: claudeCodeProjectsDir(process.env, homedir()) })(captured, aid),
+        maxDays: transcriptMaxDays(config),
+      },
       onEvent: (name, data) => log.event({ name, data }),
     });
     log.end(report.reason, { swept: report.swept, minted: report.minted, code: report.code });

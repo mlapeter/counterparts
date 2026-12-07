@@ -1,0 +1,82 @@
+/**
+ * TRANSCRIPT SEARCH'S SWITCH, KEYS AND WORDS (P8 lane S, 2026-12-06): the light
+ * half of `transcripts.ts`, which re-exports it. Here so the hook, doctor and
+ * the console read the switch without importing the sources and the fence
+ * (each import edge to those moves modules between the plugin bundle's shared
+ * chunks). No reads of its own but one `existsSync`.
+ */
+import { existsSync } from "node:fs";
+
+import { transcriptIndexPath } from "../core/transcripts/index.js";
+import type { AdapterConfig } from "./config.js";
+import type { InstallRoute } from "./plugin.js";
+import { TRANSPILED } from "./runtime.js";
+
+/**
+ * THE ONE SWITCH for the plugin builds (the directory's transpiled tree, the
+ * marketplace's core flavor, the single binary run as the plugin): false, so
+ * no plugin copy reads `~/.claude/projects` whatever its configuration says,
+ * until rule 1F is settled with Mike. Flip it here and nowhere else.
+ */
+export const PLUGIN_READS_HOST_TRANSCRIPTS = false;
+
+/** `COUNTERPARTS_TRANSCRIPTS=off` (or 0, false, no) where Counterparts runs: Claude Code's transcripts are not read. */
+export const TRANSCRIPTS_ENV = "COUNTERPARTS_TRANSCRIPTS";
+/** Store meta: `off` when the person said so (`counterparts transcripts --off`). */
+export const TRANSCRIPTS_OFF_KEY = "adapter.transcripts.claude-code";
+/** Store meta: the ISO time the one-time notice was shown. Until then nothing reads Claude Code's files. */
+export const TRANSCRIPTS_NOTICE_KEY = "adapter.transcripts.notice";
+
+/** Store meta: the epoch ms of `counterparts delete conversation-text`; nothing said before it is searched again, from any source. */
+export const TRANSCRIPTS_DELETED_KEY = "adapter.transcripts.deleted-before";
+
+/** The command that turns it off, as the notice and doctor say it. */
+export const TRANSCRIPTS_OFF_COMMAND = "counterparts transcripts --off";
+
+/**
+ * THE ONE-TIME NOTICE, for the person (the hook's `systemMessage`, at the
+ * first prompt a person types after this version). Says what is read, that
+ * it stays here, the this-folder rule and its setting, and the way off.
+ */
+export const TRANSCRIPTS_NOTICE =
+  "Counterparts now also searches this computer's Claude Code transcripts (~/.claude/projects) when your Claude looks something up, for folders it already remembers. It reads them here and keeps a search copy beside your memory; Counterparts sends them nowhere, though what a search finds is read by your Claude like anything else it looks up. A search sees only the folder it runs in (to search every folder, set \"transcripts\": {\"everywhere\": true} in claude-code.json). To turn it off: " +
+  `\`${TRANSCRIPTS_OFF_COMMAND}\`.`;
+
+/** The check-before-advising line (§4) as the wake says it, above Still open, where a source has been read. */
+export const CHECK_LOG_WAKE_LINE =
+  "Before reporting the state of open work or recommending a step, check the log since it was last updated: recall mode \"transcripts\" searches past sessions' words here.";
+
+/** Why Claude Code's transcripts are, or are not, read here. */
+export type HostTranscriptsWhy = "on" | "plugin-build" | "observer" | "env-off" | "config-off" | "asked-off";
+
+/**
+ * Whether this copy reads Claude Code's own transcripts. Reads no file: the
+ * caller hands what it has (`asked`: the store's `TRANSCRIPTS_OFF_KEY`, when a
+ * store is open). Pure.
+ */
+export function hostTranscripts(input: {
+  readonly config: AdapterConfig;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly route?: InstallRoute;
+  readonly transpiled?: boolean;
+  readonly asked?: string | undefined;
+}): { readonly on: boolean; readonly why: HostTranscriptsWhy } {
+  const plugin = (input.transpiled ?? TRANSPILED) || input.route === "plugin" || input.route === "either";
+  if (plugin && !PLUGIN_READS_HOST_TRANSCRIPTS) return { on: false, why: "plugin-build" };
+  if (input.config.observer === true) return { on: false, why: "observer" };
+  const env = (input.env[TRANSCRIPTS_ENV] ?? "").trim().toLowerCase();
+  if (env === "off" || env === "0" || env === "false" || env === "no") return { on: false, why: "env-off" };
+  if (input.config.transcripts?.claudeCode === false) return { on: false, why: "config-off" };
+  if (input.asked === "off") return { on: false, why: "asked-off" };
+  return { on: true, why: "on" };
+}
+
+
+/** Is there an index file at all (a source has been read here)? One stat. */
+export function transcriptIndexExists(dataDir: string): boolean {
+  try {
+    return existsSync(transcriptIndexPath(dataDir));
+  } catch {
+    return false;
+  }
+}

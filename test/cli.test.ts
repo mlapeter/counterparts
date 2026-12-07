@@ -2503,9 +2503,12 @@ describe("remove — the span buffer is CHASED, and what it cannot reach it name
     expect(strikes[0]?.["struck"]).toBe(1);
     expect(strikes[0]?.["by"]).toBe("owner");
     // §16 G9: a record of a destruction carries no hash of what it destroyed.
+    // Since P8 lane S an owner's record also names the stretches struck (session
+    // ids and moments, never a hash or a word), for the transcript index.
     expect(Object.keys(strikes[0] ?? {}).sort()).toEqual(
-      ["at", "by", "day", "files", "ledgered", "struck"],
+      ["at", "by", "day", "files", "ledgered", "struck", "windows"],
     );
+    for (const w of strikes[0]?.["windows"] as Record<string, unknown>[]) expect(Object.keys(w).sort()).toEqual(["from", "session", "to"]);
 
     // The terminal ledger holds the hash, which is what stops the words being
     // re-admitted by a re-capture, a restore, or a crashed run's orphan merge.

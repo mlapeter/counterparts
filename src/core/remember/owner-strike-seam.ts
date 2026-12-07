@@ -59,7 +59,12 @@
  * **What it writes.** `strikes.jsonl` beside the streams: counts, file names and
  * a lived day — never a hash, never a word. §16 G9's rule about the removal
  * record is the rule here too: a hash of low-entropy content is brute-forceable,
- * so the durable trace of a destruction must not carry one.
+ * so the durable trace of a destruction must not carry one. Since P8 lane S
+ * (2026-12-06) an OWNER's record also names `windows`: for each struck span,
+ * its session id and the stretch of time it held (the session's previous
+ * capture, exclusive, to this one) — ids and moments, never a word — so the
+ * transcript index excludes that stretch from every source, Claude Code's own
+ * file included (`SpanBuffer#struckWindows`). Retention's records name none.
  */
 import {
   appendFileSync,
@@ -258,15 +263,38 @@ export function strikeSpans(buffer: object, request: StrikeRequest): StrikeRepor
     // asides are gone by now — folded into their streams above — so this one
     // walk sees everything.
     const doomed = new Set<string>();
+    // THE STRETCH OF TIME EACH STRUCK SPAN HELD (P8 lane S review, 2026-12-06):
+    // a span covers the turns since its session's previous capture, so the
+    // owner's strike names (session, previous capture, this capture) — ids and
+    // moments, never a word — and the transcript index excludes that stretch
+    // from every source, Claude Code's own file included.
+    const capturesOf = new Map<string, Set<number>>();
+    const doomedSpans: { session: string; at: number }[] = [];
     for (const file of targets) {
-      for (const span of access.readLines<Span>(file)) {
-        if (typeof span.hash === "string" && matches(span)) doomed.add(span.hash);
-      }
-      for (const span of access.readLines<Span>(`${file}.striking`)) {
-        if (typeof span.hash === "string" && matches(span)) doomed.add(span.hash);
+      for (const span of [...access.readLines<Span>(file), ...access.readLines<Span>(`${file}.striking`)]) {
+        if (typeof span.session === "string" && typeof span.at === "number") {
+          const set = capturesOf.get(span.session) ?? new Set<number>();
+          set.add(span.at);
+          capturesOf.set(span.session, set);
+        }
+        if (typeof span.hash === "string" && matches(span)) {
+          doomed.add(span.hash);
+          if (typeof span.session === "string" && typeof span.at === "number") doomedSpans.push({ session: span.session, at: span.at });
+        }
       }
     }
     if (doomed.size === 0) continue;
+    const windows: { session: string; from: number; to: number }[] = [];
+    if (by === "owner") {
+      const seen = new Set<string>();
+      for (const d of doomedSpans) {
+        const k = `${d.session}\u0000${String(d.at)}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const earlier = [...(capturesOf.get(d.session) ?? [])].filter((t) => t < d.at);
+        windows.push({ session: d.session, from: earlier.length === 0 ? 0 : Math.max(...earlier), to: d.at });
+      }
+    }
 
     // 1. THE LEDGER, first and on its own. If this fails, nothing is rewritten:
     //    a struck span whose hash never reached the ledger is one a restore or
@@ -330,6 +358,7 @@ export function strikeSpans(buffer: object, request: StrikeRequest): StrikeRepor
           files: scopeFiles,
           struck: scopeStruck,
           ledgered: ledger.value,
+          ...(windows.length === 0 ? {} : { windows }),
         })}\n`,
         "utf8",
       );

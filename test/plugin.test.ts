@@ -1291,7 +1291,9 @@ describe("the npm install's hook and server never take themselves for the plugin
       // Stop spawns would otherwise publish one between the two arms, and the
       // second would wake on it while the first woke on the bootstrap line.
       // Re-renders the same day, with nothing new, are byte for byte.
-      expect((await runOnce({ config: runnerConfig(defaultChoice().path, {}).config, embedder: null })).ran).toBe(true);
+      // The transcript index too (P8 lane S): the worker that first arm's Stop
+      // starts makes it, and the wake's check line shows once it exists.
+      expect((await runOnce({ config: runnerConfig(defaultChoice().path, {}).config, embedder: null, transcripts: {} })).ran).toBe(true);
       const plain: string[] = [];
       for (const event of HOST_EVENTS) {
         const r = npmHook(event, npmEnv(), "npm-test-plain");

@@ -1162,6 +1162,45 @@ appended to the ask's block, one output; the re-fire scans, moves the watermark 
 speaks; a failure is a silent Stop. State is one meta row per session (`adapter.noticing.<session>`). Calibration and
 what the build learned: NOTES, 2026-11-26.
 
+### Claude Code's own transcripts, read for search (P8 lane S, 2026-12-06 — Mike's decision that day)
+
+`host-transcripts.ts`, `transcripts-wiring.ts`, `doctor-transcripts.ts`; the shared half is
+`adapters/transcripts.ts` and `transcripts-switch.ts`. This reverses the 10-12 rule that nothing
+opens `~/.claude/projects`, for the npm install only. Guarantees:
+
+- **Read-only.** Files under the projects directory are opened for reading and nothing else; the
+  directory is the caller's (entry points resolve `$CLAUDE_CONFIG_DIR/projects`, else
+  `~/.claude/projects`; a test hands a temp one).
+- **Only folders this store captured.** A folder directory is opened only when its name is the slug
+  of a folder the span buffer's legend holds; then each file's own `cwd` passes the fence (captured,
+  scope on or unset, a registry read whole), and the session must have left a boundary in this store
+  (`transcripts.ts#livedSessions`: a session run under observer stance or another configuration, or
+  from before the install, left none). Each line is fenced again by its own `cwd` (a turn typed
+  after moving into an off or observer folder is not read). Off, paused, observer, never captured,
+  no folder: never indexed or answered (a file in a captured folder's directory has its first lines
+  read to learn its folder, remembered in the index).
+- **Whose words.** A user line the host marks as typed is "you said"; one nothing marks is "user
+  turn (unverified)"; a long or many-line one is "pasted into a user turn"; one the host marks as
+  another program's is dropped.
+- **The owner's deletes hold here too.** A span the owner strikes names its stretch of time
+  (`owner-strike-seam.ts`, `windows`), and `counterparts delete conversation-text` records its
+  moment: the index excludes those turns from this source as well, and never reads them again.
+  Retention's strikes don't: these copies age out on `transcripts.maxDays` (90, a tunable; a
+  change to the 09-23 three-day ruling for this source, taken to Mike). Subagent files and `isSidechain` entries are not read.
+- **What is kept** is what `build_corpus.py` kept: typed user text and assistant prose; tool calls
+  and results, thinking, attachments, hook context, `isMeta`, machine-written user text, reminders
+  and any turn with our markers are dropped (`entryTurn`).
+- **The switch.** On by default on the npm install; off in every plugin build behind
+  `transcripts-switch.ts#PLUGIN_READS_HOST_TRANSCRIPTS` (rule 1F is open with Mike). Off by
+  `counterparts transcripts --off`, `"transcripts": {"claudeCode": false}` or
+  `COUNTERPARTS_TRANSCRIPTS=off`.
+- **Told first.** Nothing reads these files until the one-time notice has been shown to the person:
+  the `systemMessage` of the first prompt they type in a folder Claude Code keeps transcripts for
+  (its directory under the projects dir exists), claimed once per store
+  (`hooks.ts#transcriptsNotice`, `envelope.ts#deliverTurn`).
+- **The worker** refreshes the index after retention (`bin/runner.ts`, step 3f, 3 s a run); the
+  wake's check line appears above it only once an index exists.
+
 ## 6. Scars honored
 
 **E3** (streaming, with the host's socket ceiling proven here rather than assumed by the

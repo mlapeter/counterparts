@@ -920,6 +920,15 @@ export const SECRET_FAMILIES: readonly SecretPattern[] = [
     propagateIf: secretShaped,
     why: "A password said before its name.",
   },
+  {
+    family: "named-credential",
+    // A KEY OR TOKEN NAMED IN A SENTENCE (P8 lane S review, 2026-12-06): "the api key is
+    // <value>", "my access token: <value>". Only a value that looks like one: twenty or
+    // more key characters with a letter and a digit, so "the api key is in the vault" stays.
+    re: /(?<![\p{L}\p{N}_])(?:api[ \t_-]?key|api[ \t_-]?token|access[ \t_-]?token|auth[ \t_-]?token|secret[ \t_-]?key|client[ \t_-]?secret|token|secret)(?:['’]s|[ \t]+(?:is|was)|[ \t]*[:=])[ \t]+["'`]?((?=[A-Za-z0-9_\-+/=.]*\d)(?=[A-Za-z0-9_\-+/=.]*[A-Za-z])[A-Za-z0-9_\-+/=.]{20,})/giu,
+    value: 1,
+    why: "A key or token named in a sentence and given after it.",
+  },
 ];
 
 export interface SecretsScan {

@@ -23,7 +23,9 @@
  * delete that ran leaves one `owner.deleted` row — the kind and counts, never a
  * word, a hash or a path. Under observer it refuses (`OWNER_OPS`).
  */
-import { existsSync, readFileSync } from "node:fs";
+import { transcriptIndexPath } from "../../core/transcripts/index.js";
+import { TRANSCRIPTS_DELETED_KEY } from "../transcripts-switch.js";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { SpanBuffer } from "../../core/remember/index.js";
@@ -182,11 +184,38 @@ function act(kind: DeleteKind, dir: string, store: Store): { ok: boolean; said: 
   if (kind === "conversation-text") {
     const before = planConversationText(store);
     const r = deleteConversationText(store);
+    // THE TRANSCRIPT SEARCH INDEX (P8 lane S): a copy of conversation text. Its
+    // file goes, and the moment is recorded so nothing said before now is
+    // searched again from ANY source: Claude Code keeps its own transcripts,
+    // and without this the index would rebuild from them (lane S review A).
+    let index = 0;
+    for (const suffix of ["", "-wal", "-shm"]) {
+      const f = transcriptIndexPath(dir) + suffix;
+      try {
+        if (existsSync(f)) {
+          rmSync(f, { force: true });
+          index += 1;
+        }
+      } catch {
+        /* a cache file left is emptied at its next refresh: the moment below rules it */
+      }
+    }
+    let marked = true;
+    try {
+      store.setMeta(TRANSCRIPTS_DELETED_KEY, String(Date.now()));
+    } catch {
+      marked = false;
+    }
     return {
       ok: r.ok,
       said: r.ok
-        ? [`Deleted ${plural(r.lines, "line")} of conversation text from ${plural(before.sessions, "session")}.`]
-        : [`The delete did not finish (${r.reason}); ${plural(r.lines, "line")} went. Run it again.`],
+        ? [
+            "Deleted " + plural(r.lines, "line") + " of conversation text from " + plural(before.sessions, "session") + (index > 0 ? ", and the transcript search index" : "") + ".",
+            marked
+              ? "Nothing said before now will be searched again. Claude Code keeps its own transcripts (in ~/.claude/projects); those files are its own, and this did not touch them."
+              : "The transcript search could not record the moment: run it again.",
+          ]
+        : ["The delete did not finish (" + r.reason + "); " + plural(r.lines, "line") + " went. Run it again."],
       counts: { sessions: before.sessions, owed: before.owed, lines: r.lines },
     };
   }

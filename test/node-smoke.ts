@@ -53,6 +53,8 @@ import { memoryWhere, notSourceCountSql } from "../src/core/store/shapes.js";
 import type { MemoryFilter } from "../src/core/store/shapes.js";
 import { SCHEMA_ROWS_SQL, schemaRowsWalking } from "../src/core/store/walk-seam.js";
 import { Schemas } from "../src/core/schemas/index.js";
+import { memoryTranscripts } from "../src/core/transcripts/index.js";
+import { ftsAvailable, openTranscriptIndex } from "../src/core/transcripts/search.js";
 
 // THE GUARD, ARMED HERE rather than trusted to the caller's shell: Node has no
 // `test/preload.ts`, so this is what keeps a forgotten path from reaching a real
@@ -466,6 +468,25 @@ describe("under Node", () => {
     dropTriggersAndViews(file);
     const again = checkDatabase(file, file, {});
     assert.ok(again.ok, again.ok ? "" : again.why);
+  });
+
+  // P8 lane S: the transcript index needs FTS5. Where this runtime's SQLite has
+  // it, the index answers; where it has none, the open says so (no second
+  // engine). The line printed is the measurement for the runtimes we can't run here.
+  test("the transcript index: FTS5 present answers a search, absent says unavailable", () => {
+    const has = ftsAvailable();
+    process.stdout.write(`# transcript index: FTS5 ${has ? "available" : "UNAVAILABLE"} on ${process.version} ${process.platform}\n`);
+    const o = openTranscriptIndex(join(work, "cache", "transcripts.sqlite"));
+    if (!has) {
+      assert.equal(o.ok, false);
+      return;
+    }
+    assert.ok(o.ok);
+    if (!o.ok) return;
+    const at = Date.now() - 60_000;
+    o.index.refresh([memoryTranscripts("t", [{ session: "s", seq: 0, at, who: "owner", text: "the heron deployments shipped" }], { s: "/w" })], { now: Date.now(), deadline: Date.now() + 5000 });
+    assert.equal(o.index.search("heron", () => true).hits.length, 1);
+    o.index.close();
   });
 
   test("meaning mode arranges a card's arc in this process", () => {
