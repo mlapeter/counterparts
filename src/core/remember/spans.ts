@@ -738,6 +738,11 @@ export class SpanBuffer {
       // a fresh one starts. A rename is atomic and never rewrites a line, so a
       // concurrent append from another session lands in one file or the other
       // and is read either way; only rows two generations old are dropped.
+      // Residual race (delta review of #969, low): two sessions that both stat
+      // the file over the bound in the same instant can rotate twice, the second
+      // rename putting a fresh, small file over the generation the first moved;
+      // the window is the stat-to-rename gap (microseconds, about once per 10k
+      // prompts a folder). The cost is a few of that moment's on turns refused.
       if (existsSync(file) && statSync(file).size > PROMPT_MARK_ROTATE_BYTES) {
         renameSync(file, this.path(input.scope, "prompts.old.jsonl"));
       }
@@ -755,7 +760,11 @@ export class SpanBuffer {
    */
   promptMarks(scope: string, session: string): PromptMark[] {
     const out: PromptMark[] = [];
-    for (const name of ["prompts.old.jsonl", "prompts.jsonl"]) {
+    // CURRENT FIRST, then old (delta review of #969): a rotation between the two
+    // reads then only repeats rows (old now holds what was just read as current),
+    // where old-then-current would miss the whole current generation. Rows are
+    // put back in written order and repeats dropped below.
+    for (const name of ["prompts.jsonl", "prompts.old.jsonl"]) {
       let raw: string;
       try {
         raw = readFileSync(this.path(scope, name), "utf8");
@@ -773,7 +782,15 @@ export class SpanBuffer {
         }
       }
     }
-    return out;
+    const seen = new Set<string>();
+    return out
+      .filter((m) => {
+        const k = `${m.at}|${m.from}|${m.key}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .sort((a, b) => a.at - b.at || a.from - b.from);
   }
 
   /**
