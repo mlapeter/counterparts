@@ -373,8 +373,11 @@ describe("S2 item 3: who said it, from what the jsonl gives", () => {
     expect(block("two loose bolts")).toContain("not the person");
     expect(block("two loose bolts")).not.toContain("agent-message");
     expect(block("invoice line 1")).toContain("pasted into a user turn");
-    expect(block("400 dollars")).toContain("you said");
-    expect(block("400 dollars")).toContain("[pasted: quote: 400 dollars]");
+    // A paste inside the person's turn is its own part (L1): labelled pasted, the words around it theirs.
+    expect(block("400 dollars")).toContain("pasted into a user turn");
+    expect(block("400 dollars")).toContain("[pasted] quote: 400 dollars");
+    expect(block("Look at this kayak rack quote")).toContain("you said");
+    expect(block("too high?")).toContain("you said");
     expect(block("delivery is Friday")).toContain("not the person");
     expect(block("delivery is Friday")).toContain("[message from another Claude session, planner]");
     expect(log).not.toContain("task done");
@@ -589,5 +592,27 @@ describe("S2 fix round: the review of #965's repros, kept", () => {
     hooks(c, () => now.t, A).sessionEnd({ sessionId: "sess-b3", scope: A, turns: parseTranscript(jsonl(p)).turns, at: "2026-12-03" } as HookInput);
     const s = server(c, () => now.t, A);
     expect(await found(s, "lighthouse mat")).toBe("");
+  });
+
+  test("L1: a hit inside a paste or another session's message within a typed turn is labelled as such, and who:owner leaves it out", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-l1", scope: A, phase: "start", at: T0 });
+    const turn = typed(
+      'Thoughts on the mooring fee? <pasted_content>Harbour notice: the mooring fee rises to 900 in spring.</pasted_content> And <cross-session-message from-name="scout">the mooring buoy is cracked</cross-session-message> what now?',
+      T0,
+    );
+    now.t = T0 + 1000;
+    stop(c, now, "sess-l1", A, [turn, said("Let us budget for it.", T0 + 500)]);
+    const s = server(c, () => now.t, A);
+    const all = String((await recall(s, { mode: "transcripts", question: "mooring" }))["answer"]);
+    const line = (needle: string): string => all.split("\n").find((l) => l.includes(needle)) ?? `(missing: ${needle})`;
+    expect(line("rises to")).toContain("pasted into a user turn");
+    expect(line("buoy")).toContain("not the person");
+    expect(line("Thoughts on the")).toContain("you said");
+    const owner = String((await recall(s, { mode: "transcripts", question: "mooring", who: "owner" }))["answer"]);
+    expect(owner).toContain("Thoughts on the");
+    expect(owner).not.toContain("rises to");
+    expect(owner).not.toContain("buoy");
   });
 });

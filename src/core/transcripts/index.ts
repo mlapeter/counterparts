@@ -108,6 +108,12 @@ export interface TranscriptTurn {
    * is refused per turn at every read, not only at index time.
    */
   readonly cwd?: string;
+  /**
+   * The part of one host entry this is (L1): a person's turn holding another
+   * session's message or a paste is kept as parts, in order, each with its own
+   * `said`. Absent: 0, the whole entry. A window reads by `seq`, then `part`.
+   */
+  readonly part?: number;
 }
 
 /**

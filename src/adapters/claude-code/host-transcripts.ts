@@ -83,15 +83,6 @@ const TYPED_SOURCES: ReadonlySet<string> = new Set(["typed", "queued", "suggesti
 /** `origin.kind` values that mean another Claude session or agent wrote the entry. */
 const AGENT_ORIGINS: ReadonlySet<string> = new Set(["peer", "coordinator"]);
 
-/**
- * A PASTE THE HOST WRAPPED (lane S2, the brief's `pasted_content` tags). Not
- * measured in this repo's transcripts: written to the shape the brief names,
- * either spelling, attributes allowed, the closing tag required. A turn that
- * is nothing but such blocks is `pasted`; one with the person's own words
- * around them keeps its label, and each block reads `[pasted: …]` in place.
- */
-const PASTE_WRAPPER = /<pasted[_-]content\b[^>]*>([\s\S]*?)<\/pasted[_-]content>/gi;
-
 /** The opener a subagent's hand-back arrives with (`transcript.ts#HOST_FRAMES`). */
 const HANDBACK_OPENER = /^Another Claude session sent a message:\s*/;
 const AGENT_TAG = /<\/?agent-message\b[^>]*>/gi;
@@ -157,16 +148,16 @@ function interrupt(d: Record<string, unknown>): boolean {
  * One parsed entry as a turn, or null when it is not one the index keeps.
  * Pure; never throws.
  */
-function turnOf(d: Record<string, unknown>, session: string, seq: number, allowCwd?: (cwd: string) => boolean): TranscriptTurn | null {
+function turnOf(d: Record<string, unknown>, session: string, seq: number, allowCwd?: (cwd: string) => boolean): TranscriptTurn[] {
   const type = d["type"];
-  if (type !== "user" && type !== "assistant") return null;
-  if (d["isSidechain"] === true) return null;
+  if (type !== "user" && type !== "assistant") return [];
+  if (d["isSidechain"] === true) return [];
   // THE FENCE PER TURN where the line says where it ran (lane S review C): a
   // turn typed after moving into an off or observer folder is not read.
   const cwd = d["cwd"];
-  if (allowCwd !== undefined && typeof cwd === "string" && cwd.length > 0 && !allowCwd(cwd)) return null;
+  if (allowCwd !== undefined && typeof cwd === "string" && cwd.length > 0 && !allowCwd(cwd)) return [];
   const ts = typeof d["timestamp"] === "string" ? Date.parse(d["timestamp"]) : NaN;
-  if (!Number.isFinite(ts)) return null;
+  if (!Number.isFinite(ts)) return [];
   const content = contentOf(d);
   let raw: string;
   // WHOSE WORDS (lane S review, lane S2): the host's metadata says a person
@@ -179,70 +170,86 @@ function turnOf(d: Record<string, unknown>, session: string, seq: number, allowC
   const promptSource = d["promptSource"];
   const typed = type === "user" && !agent && (author === "human" || (kind === undefined && typeof promptSource === "string" && TYPED_SOURCES.has(promptSource)));
   if (type === "user") {
-    if (d["isCompactSummary"] === true) return null;
-    if (!agent && (d["isMeta"] === true || author === "host")) return null;
-    if (hasToolResult(content)) return null;
+    if (d["isCompactSummary"] === true) return [];
+    if (!agent && (d["isMeta"] === true || author === "host")) return [];
+    if (hasToolResult(content)) return [];
     raw = textOf(content);
   } else {
-    if (!Array.isArray(content) || !content.some((b) => b !== null && typeof b === "object" && (b as { type?: unknown }).type === "text")) return null;
+    if (!Array.isArray(content) || !content.some((b) => b !== null && typeof b === "object" && (b as { type?: unknown }).type === "text")) return [];
     raw = textOf(content);
   }
   // The capture side's refusals hold here too (`transcript.ts#classifyBlock`):
   // another memory system's injection (foreign), this adapter's own ask coming
   // home (ritual), and a dream's bundle or hand-back. Never on the person's own
   // typed words, where a quoted marker is something they said.
-  if (type === "user" && !typed && (carriesDreamMark(raw) || ["foreign", "ritual"].includes(classifyBlock(raw)))) return null;
-  let text = logText(raw, { typed });
-  if (text === null) return null;
+  if (type === "user" && !typed && (carriesDreamMark(raw) || ["foreign", "ritual"].includes(classifyBlock(raw)))) return [];
+  const text = logText(raw, { typed });
+  if (text === null) return [];
   // The host's own user text, by its opener: never on an entry the metadata
   // says a person typed (a person may start a sentence with "Caveat:").
-  if (type === "user" && !typed && !agent && USER_DROP_PREFIX.some((p) => text!.startsWith(p))) return null;
-  if (type === "assistant" && text === "No response requested.") return null;
-  let said: TranscriptSaid | undefined;
-  if (type === "user") {
-    if (agent) {
-      text = text.replace(HANDBACK_OPENER, "").replace(AGENT_TAG, "").trim();
-      said = "agent";
-    } else {
-      // Another session's message inside the person's turn: labelled in place
-      // (`transcript.ts#attributePeers`, the capture side's rule); a turn that
-      // is nothing but such messages is the agent's, not the person's.
-      const peers = attributePeers(text);
-      text = peers.text;
-      let pastes = 0;
-      const outside = text.replace(PASTE_WRAPPER, () => {
-        pastes += 1;
-        return "";
-      });
-      if (pastes > 0) text = text.replace(PASTE_WRAPPER, (_m, body: string) => `[pasted: ${body.trim()}]`).trim();
-      if (peers.peers > 0 && !peers.ownerText) said = "agent";
-      else if (pastes > 0 && outside.trim().length === 0) said = "pasted";
-      else if (pasteShaped(peers.peers > 0 || pastes > 0 ? outside : text)) said = "pasted";
-      else said = typed ? "typed" : "unverified";
-    }
-    if (text.length === 0) return null;
-  }
+  if (type === "user" && !typed && !agent && USER_DROP_PREFIX.some((p) => text.startsWith(p))) return [];
+  if (type === "assistant" && text === "No response requested.") return [];
   const uuid = d["uuid"];
-  return {
+  const base = {
     session,
     seq,
     at: ts,
-    who: type === "assistant" ? "me" : "owner",
-    ...(said === undefined ? {} : { said }),
-    text,
     src: CLAUDE_CODE_SOURCE,
-    ...(typeof uuid === "string" && uuid.length > 0 ? { key: uuid } : {}),
     ...(typeof cwd === "string" && cwd.length > 0 ? { cwd } : {}),
   };
+  const withKey = (i: number): { key?: string } => (i === 0 && typeof uuid === "string" && uuid.length > 0 ? { key: uuid } : {});
+  if (type === "assistant") return [{ ...base, who: "me", text, ...withKey(0) }];
+  if (agent) {
+    const body = text.replace(HANDBACK_OPENER, "").replace(AGENT_TAG, "").trim();
+    return body.length === 0 ? [] : [{ ...base, who: "owner", said: "agent", text: body, ...withKey(0) }];
+  }
+  // WHOSE WORDS, PIECE BY PIECE (the review of #965, L1): another session's
+  // message or a host paste inside the person's turn is its own part, labelled
+  // as what it is (`agent`, `pasted`), so a hit inside it never reads "you
+  // said" and `who: owner` leaves it out. The person's own words around them
+  // keep the turn's label.
+  const own: TranscriptSaid = typed ? "typed" : "unverified";
+  const pieces: { said: TranscriptSaid; text: string }[] = [];
+  const ownPiece = (t: string): void => {
+    const trimmed = t.trim();
+    if (trimmed.length > 0) pieces.push({ said: pasteShaped(trimmed) ? "pasted" : own, text: trimmed });
+  };
+  let at = 0;
+  WRAPPED.lastIndex = 0;
+  for (let m = WRAPPED.exec(text); m !== null; m = WRAPPED.exec(text)) {
+    ownPiece(text.slice(at, m.index));
+    if (m[3] !== undefined) {
+      const body = m[3].trim();
+      if (body.length > 0) pieces.push({ said: "pasted", text: `[pasted] ${body}` });
+    } else {
+      const labelled = attributePeers(m[0]).text.trim();
+      if (labelled.length > 0) pieces.push({ said: "agent", text: labelled });
+    }
+    at = m.index + m[0].length;
+  }
+  ownPiece(text.slice(at));
+  return pieces.map((p, i) => ({ ...base, who: "owner" as const, said: p.said, text: p.text, ...(i === 0 ? {} : { part: i }), ...withKey(i) }));
 }
+
+/**
+ * A peer message or a host paste wrapper, in order (group 3 is a paste's
+ * body). The paste wrapper (`<pasted_content>`, either spelling) is written to
+ * the brief's naming and not measured in this repo's transcripts.
+ */
+const WRAPPED = /<cross-session-message\b([^>]*)>([\s\S]*?)<\/cross-session-message>|<pasted[_-]content\b[^>]*>([\s\S]*?)<\/pasted[_-]content>/gi;
 
 /**
  * One line of a transcript as a turn, or null when it is not one the index
  * keeps. `session` and `seq` are the file's. Pure; never throws.
  */
 export function entryTurn(line: string, session: string, seq: number, allowCwd?: (cwd: string) => boolean): TranscriptTurn | null {
+  return entryTurns(line, session, seq, allowCwd)[0] ?? null;
+}
+
+/** One line as the index keeps it: its parts in order (L1), or none. Pure; never throws. */
+export function entryTurns(line: string, session: string, seq: number, allowCwd?: (cwd: string) => boolean): TranscriptTurn[] {
   const d = entryOf(line);
-  return d === null ? null : turnOf(d, session, seq, allowCwd);
+  return d === null ? [] : turnOf(d, session, seq, allowCwd);
 }
 
 /** The last turn-end in `[from, to)`, or null: a binary search over sorted moments. */
@@ -477,8 +484,7 @@ export function claudeCodeTranscripts(opts: {
     const lines = text.split("\n");
     lines.pop(); // the piece after the last newline is empty: `text` ends at one
     for (const l of lines) {
-      const t = entryTurn(l, session, line, opts.allowCwd);
-      if (t !== null) turns.push(t);
+      turns.push(...entryTurns(l, session, line, opts.allowCwd));
       line += 1;
       bytes += Buffer.byteLength(l, "utf8") + 1;
     }
@@ -519,8 +525,7 @@ export function claudeCodeTranscripts(opts: {
           cur = { startAt: at, startLine: line, startByte: bytes, turns: [] };
         }
       }
-      const t = d === null ? null : turnOf(d, session, line, opts.allowCwd);
-      if (t !== null) cur.turns.push(t);
+      if (d !== null) cur.turns.push(...turnOf(d, session, line, opts.allowCwd));
       line += 1;
       bytes += Buffer.byteLength(l, "utf8") + 1;
     }

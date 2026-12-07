@@ -55,9 +55,10 @@ export const TRANSCRIPT_WINDOW_TURNS = 40;
  * v2 (lane S review): `said` on a turn, and remembered file heads. v3 (lane
  * S2): `cwd` on a turn, read against the folder rule at every answer, and the
  * rules of S2 (turns kept per turn-end, labels, redactions) applied to what
- * is already there by rebuilding it. An older file is rebuilt.
+ * is already there by rebuilding it. v4 (fix round of #965): `part`, a person's
+ * turn kept as labelled parts. An older file is rebuilt.
  */
-const SCHEMA_VERSION = "3";
+const SCHEMA_VERSION = "4";
 const DAY_MS = 86_400_000;
 
 const DDL: readonly string[] = [
@@ -68,8 +69,9 @@ const DDL: readonly string[] = [
      PRIMARY KEY (src, session))`,
   `CREATE TABLE IF NOT EXISTS turns (
      id INTEGER PRIMARY KEY, src TEXT NOT NULL, session TEXT NOT NULL, seq INTEGER NOT NULL,
+     part INTEGER NOT NULL DEFAULT 0,
      at INTEGER NOT NULL, who TEXT NOT NULL, said TEXT, span_hash TEXT, key TEXT, cwd TEXT, text TEXT NOT NULL,
-     UNIQUE (src, session, seq))`,
+     UNIQUE (src, session, seq, part))`,
   "CREATE INDEX IF NOT EXISTS turns_at ON turns (at)",
   "CREATE INDEX IF NOT EXISTS turns_session ON turns (session, at)",
   "CREATE TABLE IF NOT EXISTS heads (path TEXT PRIMARY KEY, ino INTEGER, size INTEGER, folder TEXT, first_at INTEGER)",
@@ -465,10 +467,11 @@ export class TranscriptIndex {
         const text = redactLogExtras(redactSecrets(t.text)).trim();
         if (text.length === 0) continue;
         this.db.run(
-          "INSERT OR IGNORE INTO turns (src, session, seq, at, who, said, span_hash, key, cwd, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT OR IGNORE INTO turns (src, session, seq, part, at, who, said, span_hash, key, cwd, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           source.id,
           s.session,
           t.seq,
+          t.part ?? 0,
           t.at,
           t.who,
           t.who === "owner" ? (t.said ?? "unverified") : null,
@@ -557,7 +560,7 @@ export class TranscriptIndex {
   firstWords(src: string, session: string, who: TranscriptWho, allowCwd?: (cwd: string) => boolean): string | null {
     const here = cwdTest(allowCwd);
     const owner = who === "owner" ? ` AND ${OWNER_SAID.replace(/t\./g, "")}` : "";
-    for (const r of this.db.all<{ text: string; cwd: string | null }>(`SELECT text, cwd FROM turns WHERE src = ? AND session = ? AND who = ?${owner} ORDER BY seq LIMIT 50`, src, session, who)) {
+    for (const r of this.db.all<{ text: string; cwd: string | null }>(`SELECT text, cwd FROM turns WHERE src = ? AND session = ? AND who = ?${owner} ORDER BY seq, part LIMIT 50`, src, session, who)) {
       if (here(r.cwd)) return r.text;
     }
     return null;
@@ -658,7 +661,7 @@ export class TranscriptIndex {
     const here = cwdTest(allowCwd);
     return this.db
       .all<{ src: string; session: string; seq: number; at: number; who: string; said: string | null; cwd: string | null; text: string }>(
-        "SELECT src, session, seq, at, who, said, cwd, text FROM turns WHERE src = ? AND session = ? AND seq >= ? AND seq <= ? ORDER BY seq",
+        "SELECT src, session, seq, at, who, said, cwd, text FROM turns WHERE src = ? AND session = ? AND seq >= ? AND seq <= ? ORDER BY seq, part",
         src,
         session,
         fromSeq,
