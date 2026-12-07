@@ -47,15 +47,15 @@ was read from (P8 §5).
   when it changes (a span-backed session is small, and a struck span must leave).
 - **The index never outlives its source** (`search.ts`, §5, review B4). Each refresh
   lists what the sources hold now; a session no longer listed (struck, deleted, fenced
-  out, older than the caller's age) loses its rows in that refresh. The index has no age of
-  its own (lane S2): the caller passes how long its source keeps a session (`maxAgeMs`;
-  Claude Code's own `cleanupPeriodDays` for source b), and a session whose last turn is
-  older goes whole, as the host's file would; the file is capped at 200 MB, oldest sessions first. It
+  out) loses its rows in that refresh. The index has no age of its own (lane S2): a caller
+  may pass `maxAgeMs` (none does today), and source (b)'s rows go when its file does; the
+  file is capped at 200 MB, oldest sessions first. It
   lives in `<dataDir>/cache/transcripts.sqlite`, which is never backed up or exported.
 - **Retention of Claude Code's own text follows the host's setting, not the 09-23
   three-day rule** (Mike, 12-06 16:39 and 12-07 06:48): a session from source (b) stays
-  searchable as long as Claude Code keeps its file (its `cleanupPeriodDays`, read by the
-  adapter). Source (a) rows go with their spans, on the three-day clock.
+  searchable exactly as long as Claude Code keeps its file, and goes when the file does
+  (no setting is read). Source (a) rows go with their spans, on the three-day clock; a
+  session Claude Code's file holds is not answered from its spans at all.
 - **The owner's deletes, for every source** (lane S review): `Exclusion`, the stretches the
   owner's strikes named and the delete-all moment; a turn in either is neither indexed nor
   answered, from any source, and rows already there go at the next refresh whatever the clock.

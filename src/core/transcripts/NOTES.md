@@ -47,7 +47,8 @@ What the build learned. Newest last.
   capture, this capture]; a span covers the turns since its session's previous capture, and the
   Stop comes after them, so the stretch holds the struck words in Claude Code's file too. The
   delete-all moment is a store meta key. Both are applied at every refresh before any read and
-  again at every answer. Retention strikes name no windows: those copies age on `maxDays`.
+  again at every answer. Retention strikes name no windows: those copies go when Claude Code deletes the file
+  (lane S2; `maxDays` was removed).
 - **The fence in the query.** Fetching the top N across all folders and filtering after gave a
   false "no match" in a small folder beside a busy one (200 better-ranked sessions elsewhere).
   The allowed sessions now go into a temporary table the search joins.
@@ -80,9 +81,8 @@ What the build learned. Newest last.
   captures the paused turns into its spans at the first Stop after the resume (the cursor never
   moved while paused; `sealJoinedLate` only seals a session with no record). Reproduced on a temp
   store through the adapter's Stop hook: spans-only search finds the paused words. With Claude
-  Code's files on, the session is answered from the file, per turn, once the file source has it
-  up to date; until then (a cold index, a refresh out of time) the span rows stand in and can
-  answer the paused words. On a spans-only install (the plugin build, or transcripts off) they are, and they reach the
+  Code's files on, a session the file source can see is never answered from its spans (fix round
+  of #965, B3), so the per-turn rule decides alone. On a spans-only install (the plugin build, or transcripts off) they are, and they reach the
   night's write-up as well. A capture-side fix (seal the cursor at the first boundary after a pause)
   belongs to `remember/` and the hook, not here.
 - **Cost of the per-turn check**, `tools/bench/transcript-index.ts` with turn-ends ten seconds after
@@ -96,11 +96,18 @@ What the build learned. Newest last.
   which promoted `host-transcripts.ts` to an entry (directory flavor 439 → 444). The hook and the
   console reached that reader only for `projectSlug` and `claudeCodeProjectsDir`; both moved to the
   light leaf (`adapters/transcripts-switch.ts`) and the reader re-exports them: 439 again.
-- **Unmeasured, on purpose** (the real `~/.claude/projects` is not read by this lane): how often a
-  typed entry carries `promptSource` with no `origin`; the shape of a host paste wrapper
-  (`<pasted_content>` is written to the brief's naming); whether a prompt queued at a turn's end is
-  timestamped before that turn's Stop (if so, the turn before it would read as having none and be
-  dropped); and project-level `cleanupPeriodDays` (not read).
+- **Against Lab's shape census of 12-07** (`TRANSCRIPT-SHAPE-CENSUS-1207.md`, 42 real files, shapes
+  only): every typed prompt carries `origin.kind: "human"`, so "from you" now needs it (a
+  `promptSource` alone is unverified); peer messages (383) outnumber typed prompts (320) and start
+  stretches; the paste tag has an `id` and no closing tag and appeared twice in 504,669 lines, so
+  paste labels rarely fire; a prompt typed mid-turn exists only as a `queued_command` attachment
+  (28) and is read through capture's `queuedPromptOf`; hooks are attachments, never user entries.
+  A queued prompt's user entry is stamped after the previous turn's end (299 of 300), so it does
+  not cut that turn's Stop out of its stretch; this is reasoned from the census, not measured
+  against Stop boundaries. My earlier fixtures that did not match: a `promptSource: "typed"`
+  entry with no origin read as typed; a closed `</pasted_content>` tag; a `<cross-session-message>`
+  wrapper inside a typed turn (the census saw none; peers came as their own entries).
+  Not indexed: a peer message absorbed mid-turn (a `queued_command` with a peer origin, 106).
 - **The 200 MB cap is global and oldest-first**, across every folder: a busy folder's new sessions
   can evict a quiet folder's whole history from the index (its files are untouched and come back
   if the busy folder's rows go). Noted, not fixed; a per-folder floor if someone hits it.

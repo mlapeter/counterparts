@@ -37,25 +37,34 @@ makes the age of what memory holds visible.
 6. **The boundary (lanes S, S2).**
    - A folder is searched only if it is captured, on, and not paused or observer. A session is searched only
      if it left a boundary in this store.
-   - Per turn: a stretch of Claude Code's file is indexed only up to the last Stop this store recorded inside
-     it. The Stop hook writes those only while the folder is on, so turns typed while paused, off or observer
-     are never indexed, even after a resume.
+   - Per turn: a stretch of Claude Code's file (from one entry that makes the model answer to the next) is
+     indexed only up to the last Stop this store recorded inside it. The Stop hook writes those only while the
+     folder is on. A session Claude Code's file holds is never answered from its spans.
+   - **What this does not yet catch, plainly.** A prompt typed while paused whose Stop lands after a resume
+     (the straddle) is still indexed: Stop-only evidence can't tell it apart. Mike decided 12-07 it is
+     refused. That needs a prompt-time "memory was on" marker, which capture adds in PC1; this reader adopts
+     it then, and until then the Stop rule is a stopgap. Capture itself also deposits paused turns into
+     spans at the first boundary after a resume (the capture gap PC1 closes); on a spans-only install (the
+     plugin, or Claude Code's files off) search can answer those turns.
    - Each turn's working directory is checked again at every answer.
    - A search sees its own project: a git repository with its worktrees, or else the folder exactly. The
      home folder sees only itself. Every folder is searched only with the owner's `"everywhere": true`.
-7. **Who said it.** Each hit is labelled "you said", "user turn (unverified)", "pasted", or "another
-   session's or agent's message (not the person)".
+7. **Who said it.** Each hit is labelled "from you" (only where Claude Code says a person sent it,
+   `origin.kind: "human"`), "user turn (unverified)", "pasted, or long enough to be", or "another session's or
+   agent's message (not the person)". Never "you typed this": a census of real transcripts (12-07) found
+   pastes are mostly plain text inside the person's own turn, and the paste tag appeared twice in 504,669
+   lines, so paste labelling rarely fires; only length marks a turn as possibly pasted.
 8. **What never enters the index.** Our own injected text, tool output and thinking stay out. Secrets are
    redacted (`redactSecrets`, plus card numbers and US SSNs in the log index).
 9. **Retention.**
    - The index (`<dataDir>/cache/transcripts.sqlite`, SQLite FTS5) is a rebuildable copy that never
      outlives its source: span rows go with their span, and a file's rows go when Claude Code deletes it.
-   - **For Claude Code's own text, retention follows the host's setting, not the 09-23 three-day rule**
-     (Mike, 12-06 16:39 and 12-07 06:48). A session stays searchable as long as Claude Code keeps its
-     transcript, which is its own `cleanupPeriodDays` (Claude Code's default is 30 days). Counterparts has
-     no day count of its own.
+   - **For Claude Code's own text, retention follows the host, not the 09-23 three-day rule** (Mike, 12-06
+     16:39 and 12-07 06:48). A session stays searchable exactly as long as Claude Code keeps its transcript
+     file; when Claude Code's own cleanup deletes it, its rows go. None of Claude Code's settings are read,
+     and Counterparts has no day count of its own.
    - The owner's strikes and `counterparts delete conversation-text` still win, from both sources. The
-     delete command says that Claude Code's own files still hold the words, and for how long.
+     delete command says the words stay in Claude Code's own files until its cleanup deletes them.
    - The whole file is capped at 200 MB, newest sessions kept. Nothing in the index is backed up, exported,
      synced or served by the remote or hosted connector.
 10. **No FTS5, no search.** A runtime without FTS5 (Node 22.15 on Linux) answers "search unavailable", and

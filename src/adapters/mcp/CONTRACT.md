@@ -1044,8 +1044,8 @@ the fence is read at every call; a short refresh (150 ms, 100 ms busy wait) runs
 left is counted; caps: 20 hits a page, 50 in all, 12 KB; a window 40 turns, 24 KB. Reads only:
 no memory, credit, seen set or row with the question's words (one ring event,
 `mcp.recall.transcripts`, with the kind of ask and the outcome). A person's turn says how sure it
-is theirs (`whoSaid`: you said, user turn (unverified), pasted into a user turn, another session's or agent's message
-(not the person)); `who: "owner"` returns only the first two. The fence is in
+is theirs (`whoSaid`: from you, user turn (unverified), pasted or long enough to be, another session's or agent's
+message (not the person)); `who: "owner"` returns only the first two. The fence is in
 the search query (a temporary table of allowed sessions), so a busier folder can't crowd this one out. A night run's session is
 refused. Where it is not offered (no wiring, another host) these calls answer exactly as before the
 lane (`mode-unknown`; a memory titled "transcripts" opens by its handle); no FTS5 answers "search
