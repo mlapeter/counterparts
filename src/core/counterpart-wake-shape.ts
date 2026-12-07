@@ -61,7 +61,7 @@ import { craftSince, isWorkMemory, projectFolder, threadPlace, type WorkRule } f
 import { addDays, ageWords, daySpan, daysBetween, isDay, localDate, localStamp, monthDay, stampDay, startOfLocalDay } from "./time.js";
 import { settlesWhenOf } from "./types.js";
 import { lastNightCloses, OPEN_CLOSE_TUNABLES } from "./open-close.js";
-import { PLAIN_OTHER_NAMED, PLAIN_OTHER_TITLE_CHARS, owedOf } from "./prospective/index.js";
+import { PLAIN_OTHER_NAMED, PLAIN_OTHER_TITLE_CHARS, owedOf, unconfirmedOf } from "./prospective/index.js";
 import type { Kind } from "./types.js";
 import type { MemoryRow } from "./store/index.js";
 import { TOLD_SOURCE, isTold } from "./told.js";
@@ -134,6 +134,8 @@ import { datedSentence, firstSentence } from "./time.js";
 export { firstSentence };
 
 const plural = (n: number, w: string): string => `${String(n)} ${w}${n === 1 ? "" : "s"}`;
+/** A quiet dated item not in the owner's words (`prospective#unconfirmedOf`, P8 lane H). */
+const UNCONFIRMED_WORDS = " · unconfirmed";
 const norm = (s: string): string => s.trim().replace(/\/+$/, "");
 
 /** A row's title whole, or its first sentence: never a title cut. */
@@ -194,6 +196,8 @@ export interface Cue {
   readonly folder: string | null;
   /** Personal (me, us, owner, or no folder), whoever reads it: it may be told in any folder (SO1 step 3). */
   readonly personal: boolean;
+  /** Quiet, dated, and not the owner's word (`prospective#unconfirmedOf`, P8 lane H): said "unconfirmed". */
+  readonly unconfirmed?: boolean;
 }
 
 const NO_FOLDERS: ReadonlySet<string> = new Set();
@@ -265,6 +269,7 @@ export function readCues(cp: Counterpart, at: string, here: WakeHere | undefined
       folder: place === "out" ? folder : null,
       // Whoever reads it: what crosses to a reader with no folder crosses to every one.
       personal: threadPlace(facts, NO_FOLDERS, rule) !== "out",
+      ...(unconfirmedOf(row) ? { unconfirmed: true } : {}),
     });
   }
   return out;
@@ -332,10 +337,12 @@ function factClock(cp: Counterpart, zone: string): (id: string) => number {
 /**
  * Each line's "updated" day said once per run of equal days (P8 §4, review of
  * #958), as `aged` says ages: a line whose day is the line above's drops its
- * ` · updated …` words. Every run still says its day on its first line.
+ * ` · updated …` words. Every run still says its day on its first line, and a
+ * new kind of line (`run`: Coming up's due today, overdue, later, passed)
+ * starts a new run (lane H, the review's low finding).
  */
-function updatedRuns(lines: readonly { line: string; upd: string }[]): string[] {
-  return lines.map((l, i) => (i > 0 && l.upd !== "" && lines[i - 1]?.upd === l.upd ? l.line.replace(l.upd, "") : l.line));
+function updatedRuns(lines: readonly { line: string; upd: string; run?: string }[]): string[] {
+  return lines.map((l, i) => (i > 0 && l.upd !== "" && lines[i - 1]?.upd === l.upd && lines[i - 1]?.run === l.run ? l.line.replace(l.upd, "") : l.line));
 }
 
 /** One age per run of lines: shown only where it differs from the line above. */
@@ -819,6 +826,9 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     const other = live.filter((c) => !saysHere(c));
     const laterCap = spareOn.has("coming") ? SHAPE.LATER_SHOWN_SPARE : SHAPE.LATER_SHOWN;
     const settlesWords = (c: Cue): string => (c.settles === null ? "" : ` · settles when ${flatten(c.settles)}`);
+    // NOT THE OWNER'S WORD (P8 lane H): a quiet dated item an inference or a
+    // quieted write left says so after its title; a label, never a cap.
+    const unconf = (c: Cue): string => (c.unconfirmed === true ? UNCONFIRMED_WORDS : "");
     // A RANGE (2026-11-16) says its span: due today on each of its days,
     // overdue counted from its last, and later by both ends.
     // A day is its own one-day span, and only a span of two days or more says both ends.
@@ -828,33 +838,36 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       const s = spanOf(c);
       return s === null || s.first === s.last ? "" : ` (${spanWords(s)})`;
     };
-    const dueLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.plain ? c.body : c.title}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
+    const dueLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.plain ? c.body : c.title}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
     // Told in another session today: its title, not its whole body again (WK3).
-    const againLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.title}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
-    const overdueLine = (c: Cue): string => `- ${c.due === null ? "Overdue" : `${plural(Math.max(1, daysBetween(spanOf(c)?.last ?? c.due, at)), "day")} overdue`} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
+    const againLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.title}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
+    const overdueLine = (c: Cue): string => `- ${c.due === null ? "Overdue" : `${plural(Math.max(1, daysBetween(spanOf(c)?.last ?? c.due, at)), "day")} overdue`} · ${c.title}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
     const laterWhen = (c: Cue): string => {
       const s = spanOf(c);
       return c.due === null ? "Soon" : s === null ? monthDay(c.due) : spanWords(s);
     };
-    const laterLine = (c: Cue): string => `- ${laterWhen(c)}${c.every === null ? "" : ` (${c.every})`} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
-    const passedLine = (c: Cue): string => `- ${c.due === null ? "Passed" : `Was ${laterWhen(c)}`} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
+    const laterLine = (c: Cue): string => `- ${laterWhen(c)}${c.every === null ? "" : ` (${c.every})`} · ${c.title}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
+    const passedLine = (c: Cue): string => `- ${c.due === null ? "Passed" : `Was ${laterWhen(c)}`} · ${c.title}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
     // Owed: due by its last day. Nobody owes it (a trip, an event): it runs through it.
     const windowLine = (c: Cue): string => {
       const last = monthDay(spanOf(c)?.last ?? String(c.due));
-      return c.owed ? `- Due by ${last} (window open) · ${c.title}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]` : `- Through ${last} · ${c.title}${updatedWords(c.id)} [${c.id}]`;
+      return c.owed ? `- Due by ${last} (window open) · ${c.title}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]` : `- Through ${last} · ${c.title}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
     };
     const overdueShown = overdue.slice(0, SHAPE.OVERDUE_SHOWN);
-    const order: { c: Cue; line: string }[] = [
-      ...plain.map((c) => ({ c, line: dueLine(c) })),
-      ...again.slice(0, SHAPE.RETOLD_SHOWN).map((c) => ({ c, line: againLine(c) })),
-      ...rest.slice(0, SHAPE.DUE_TODAY_SHOWN).map((c) => ({ c, line: dueLine(c) })),
-      ...overdueShown.map((c) => ({ c, line: overdueLine(c) })),
+    // Each line's kind (review of #958): an updated day said once per run of
+    // equal days restarts at a new kind, so an overdue line under a due-today
+    // one keeps its own label.
+    const order: { c: Cue; line: string; kind: string }[] = [
+      ...plain.map((c) => ({ c, line: dueLine(c), kind: "today" })),
+      ...again.slice(0, SHAPE.RETOLD_SHOWN).map((c) => ({ c, line: againLine(c), kind: "today" })),
+      ...rest.slice(0, SHAPE.DUE_TODAY_SHOWN).map((c) => ({ c, line: dueLine(c), kind: "today" })),
+      ...overdueShown.map((c) => ({ c, line: overdueLine(c), kind: "overdue" })),
       // An open window is one of the later dates, by its last day, under their cap (WK1).
       ...[...windows.map((c) => ({ c, key: spanOf(c)?.last ?? String(c.due), line: windowLine(c) })), ...laterAll.map((c) => ({ c, key: String(c.due ?? UNDATED_LAST), line: laterLine(c) }))]
         .sort((x, y) => x.key.localeCompare(y.key))
         .slice(0, laterCap)
-        .map(({ c, line }) => ({ c, line })),
-      ...passed.slice(0, SHAPE.PASSED_SHOWN).map((c) => ({ c, line: passedLine(c) })),
+        .map(({ c, line }) => ({ c, line, kind: "later" })),
+      ...passed.slice(0, SHAPE.PASSED_SHOWN).map((c) => ({ c, line: passedLine(c), kind: "passed" })),
     ];
     // OTHER FOLDERS' PLAIN REMINDERS DUE TODAY BY NAME (SO1 step 3 fix round): at
     // most two, "folder: title", then "and N more", only when the line still fits.
@@ -879,7 +892,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       const inside = [late, ...(named ? namedParts : [])].filter((x) => x.length > 0);
       return `${String(other.length)} in other folders${inside.length === 0 ? "" : ` (${inside.join("; ")})`}`;
     };
-    const render = (shown: readonly { c: Cue; line: string }[], named = false, terse = false): string[] => {
+    const render = (shown: readonly { c: Cue; line: string; kind: string }[], named = false, terse = false): string[] => {
       const ids = new Set(shown.map((s) => s.c.id));
       const hiddenToday = todayAll.filter((c) => !ids.has(c.id) && !shownEarlier.has(c.id) && !windows.includes(c)).length;
       // OVERDUE IS SAID, NEVER FOLDED INTO "MORE HERE" (WK3): its own count, with
@@ -896,7 +909,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       const passedHidden = passed.filter((c) => !ids.has(c.id)).length;
       const passedWords = passedHidden > 0 ? `${String(passedHidden)} passed` : "";
       const all = [words, passedWords].filter((x) => x.length > 0).join(", ");
-      const out = ["Coming up:", ...updatedRuns(shown.map((s) => ({ line: s.line, upd: updatedWords(s.c.id) })))];
+      const out = ["Coming up:", ...updatedRuns(shown.map((s) => ({ line: s.line, upd: updatedWords(s.c.id), run: s.kind })))];
       if (all.length > 0) out.push(`(${all}; recall "${COMING_UP_HANDLE}")`);
       return out;
     };
@@ -906,7 +919,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     // room, the door drops its dates and other folders' names to keep it; other
     // folders' overdue count stays, without its oldest date (2026-12-04).
     const dueToday = new Set([...plain, ...again, ...rest].map((c) => c.id));
-    const shown: { c: Cue; line: string }[] = [];
+    const shown: { c: Cue; line: string; kind: string }[] = [];
     let terse = false;
     for (const o of order) {
       if (byteLength(blockOf(render([...shown, o], false, terse))) <= b) shown.push(o);
@@ -957,7 +970,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     const lineOf = (x: (typeof carried)[number]): { text: string; age: string; tail: string } => ({
       text: `- ${x.r === undefined ? x.i.title : titleOfRow(x.r)}`,
       age: sameDay(x) && !today(x) ? updatedSaid(updatedOn(x.i.id) ?? "") : ageOf(x.at),
-      tail: `${updOf(x)}${x.i.reconsidering === true ? " · a core memory being reconsidered" : ""}${x.i.settlesWhen === undefined ? "" : ` · settles when ${flatten(x.i.settlesWhen)}`} [${x.i.id}]`,
+      tail: `${x.r !== undefined && unconfirmedOf(x.r) ? UNCONFIRMED_WORDS : ""}${updOf(x)}${x.i.reconsidering === true ? " · a core memory being reconsidered" : ""}${x.i.settlesWhen === undefined ? "" : ` · settles when ${flatten(x.i.settlesWhen)}`} [${x.i.id}]`,
     });
     const render = (k: number): string[] => {
       // THE DOOR IS ONE COUNT (B1, 2026-11-26): what else is open, and no parked

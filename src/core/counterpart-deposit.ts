@@ -237,7 +237,7 @@ export async function deposit(
   // WHO SAID IT DECIDES HOW IT SPEAKS (P8 lane W): after the carry, so a
   // revision that leaves `saidBy` out is judged by the speaker it carries.
   const quieted = speakerQuiets(cp, carry, facts?.saidBy ?? null, ctx.saidByUnread === true);
-  if (quieted) carry = { ...carry, proposal: { ...carry.proposal, remind: "quiet" } };
+  if (quieted) carry = { ...carry, proposal: { ...carry.proposal, remind: "quiet", remindQuieted: true } };
   const withFacts: Proposal = facts === null ? carry.proposal : { ...carry.proposal, facts: { ...(facts.occurredOn === null ? {} : { occurredOn: facts.occurredOn }), ...(facts.saidBy === null ? {} : { saidBy: facts.saidBy }), ...(facts.status === null ? {} : { status: facts.status }) } };
   // Its title, a revision's carried over when none was sent — unless this
   // write closes a dated memory (2026-10-14).

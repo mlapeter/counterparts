@@ -1101,8 +1101,10 @@ describe("Still open", () => {
     holds(wake);
     const block = section(wake, "Still open:");
     const lines = block.split("\n");
-    // Written today and never since: its age in hours says it (P8 §4, review of #958).
-    expect(lines[1]).toStartWith("- Newer open here (2 hours) · settles when the supplier answers [mem_");
+    // Written today and never since: its age in hours says it (P8 §4, review of #958);
+    // two hours ago was yesterday (UTC) in the first two hours of a day: its date then.
+    const newer = localDate(NOW - 2 * HOUR, "UTC") === localDate(NOW, "UTC") ? "(2 hours)" : `(updated ${localDate(NOW - 2 * HOUR, "UTC").slice(5)})`;
+    expect(lines[1]).toStartWith(`- Newer open here ${newer} · settles when the supplier answers [mem_`);
     // Written on an earlier day and never since: its age is said as that day.
     expect(lines[2]).toMatch(/^- Older open here \(updated \d\d-\d\d\) \[mem_/);
     expect(lines[3]).toContain("Personal thread");

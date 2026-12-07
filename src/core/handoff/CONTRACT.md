@@ -340,6 +340,18 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
     down with the rest of recall (review of #392). At delivery it sits at the foot of "Last
     here"'s blocks, each width tried with it first and then without; its room is
     reserved in "Work here"'s term (§6).
+15. **[A] What a handoff's session did after it: an internal helper, rendered nowhere** (P8
+    lane H, 2026-12-06; `after.ts`, for H1). Per handoff: the owner turns its session
+    captured after the write (conversation spans with owner words, past the turn-end that
+    closed the turn it was written in), its last activity and end (the registry's
+    `lastBoundaryAt`/`endedAt`, `stop`/`session-end` boundaries), whether it ran past the
+    handoff by a rule the caller passes (owner turns, active time), and how many later
+    sessions captured in the same folder; only handoffs with cause are returned. Fields
+    are Counterparts' own only (span buffer, registry), never Claude Code's transcripts.
+    H0 printed it in the wake as a metadata clause; dropped the same day: on the real
+    registry 86% of sessions ran at least 15 minutes past their handoff, so it would
+    hedge nearly every wake. H1 (the owner's own words after a handoff, quoted from spans)
+    waits on Lab's judging.
 
 ## 6. Where it sits in the wake's order — who pays, when, and how much
 

@@ -928,3 +928,11 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
   after a move, the dashboard's waiting list; fix round 2: moved back to its own day, the one-off
   edited by its own id then "none" at the reminder). `test/none-ended-after-move.test.ts`'s
   fixture now restates `recurring` for its series move.
+
+## 2026-12-06 — `unconfirmedOf` and `meta.remindQuieted` (P8 lane H)
+
+- `unconfirmedOf(row)`: a quiet dated row whose `said_by` is `inferred`, or whose meta carries
+  `remindQuieted: true` (minted when `counterpart-deposit.ts#speakerQuiets` stored a sent plain quiet).
+  Read by the shaped wake's Coming up and Still open for the ` · unconfirmed` label, nothing else.
+- The mark is not carried by a revision: an owner's confirm writes a plain head without it, and a
+  revision that stays quiet keeps the label only by an `inferred` speaker it carries.

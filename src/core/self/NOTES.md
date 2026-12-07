@@ -3582,3 +3582,28 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
 - Human-memory check: a diary entry carries its date, and a person rereading a to-do list asks when
   they last looked at it before trusting it.
 - Tests: `test/p8-updated.test.ts`, through MCP `remember` and the SessionStart hook.
+
+## 2026-12-06 — P8 lane H: "unconfirmed", per-kind runs (handoff freshness dropped)
+
+- **Handoff freshness (H0): built, then dropped.** A metadata clause on the handoff line ("then 39
+  more turns, ended 22:00", "1 later session here"), first always, then only with cause. Dropped by
+  the coordinator the same day: on the real registry 86% of sessions ran at least 15 minutes past
+  their handoff, so the clause would hedge nearly every wake. The reader stays as an internal helper
+  for H1 (`handoff/after.ts`, handoff CONTRACT §5 G15); nothing renders it. Also learned: a clause
+  on "Last said" misfires, since the write-up ritual's turn after a quote reads as the session going on.
+- **"Unconfirmed".** A quiet dated item whose speaker is `inferred`, or that a write sent plain and
+  the core stored quiet by who said it (`meta.remindQuieted`, written at mint since this lane), says
+  ` · unconfirmed` after its title in Coming up and Still open (`prospective#unconfirmedOf`). A
+  label only. The owner's confirm writes a plain head without the mark. Rows quieted before this
+  lane show it only when their speaker is `inferred`: an unreadable speaker left no trace on them.
+- **Per-kind runs (review of #958, low).** Coming up's "updated" day, said once per run of equal
+  days, restarts at each kind of line (due today, overdue, later, passed), so an overdue line under
+  a due-today one keeps its label.
+- **Bytes.** Section line counts on one probe store (probe E's shape: 6 open, 3 overdue, 2 due
+  today, 3 later, 3 of the dated ones inferred, two handoffs), the real SessionStart hook, base
+  9fa3b53f → this lane, as stands / Still open / Coming up: equal at 9,000, 1,600, 1,200, 1,000 and
+  900; at 1,400, 7/1/6 → 7/0/6 (the labels and the per-kind restart cost one Still open line).
+  Nothing goes silent: the door counts it.
+- Human-memory check: a thing someone else said you must do is held as hearsay until you've checked it.
+- Tests: `test/p8-lane-h.test.ts`, through MCP `session_end`/`remember`, the real Stop and
+  SessionEnd hook methods, and the SessionStart hook; the helper on what those hooks recorded.
