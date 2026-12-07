@@ -2,9 +2,11 @@
 
 *This contract guides the work; it doesn't limit it. Anything here can be raised for discussion at any time and revised when there's a better way (constitution line 13).*
 
-Status: the interface only (P8 lane A, 2026-12-06). No source reads anything real yet; the
-design is `docs/design/p8-transcript-search.md`, and every signature here is a working
-default the readers that come next may change.
+Status: the interface (P8 lane A, 2026-12-06), and since lane S the same day the search
+index (`search.ts`), source (a) over the span buffer (`spans-source.ts`) and the rule for
+what never enters a log (`strip.ts`). Source (b), Claude Code's `.jsonl` files, is written
+beside its host (`adapters/claude-code/host-transcripts.ts`). The design is
+`docs/design/p8-transcript-search.md`; every signature here is a working default.
 
 ## 1. Purpose
 
@@ -37,11 +39,28 @@ was read from (P8 §5).
   reads `{fromSeq: a, toSeq: b}`, and the index resumes at its last seq + 1. `limit` is
   only a cap. `sessions` come oldest first.
 - **Reads only.** A source never writes, and holds no copy of its own.
+- **A change token and a cursor, optional** (lane S): a session may carry `mark` (the
+  same mark means nothing changed, so an index skips it) and a source may offer
+  `readFrom(session, cursor)` (the turns after an opaque cursor it handed back, and
+  whether to start over). Source (b) has both; source (a) has a mark and is read whole
+  when it changes (a span-backed session is small, and a struck span must leave).
+- **The index never outlives its source** (`search.ts`, §5, review B4). Each refresh
+  lists what the sources hold now; a session no longer listed (struck, deleted, fenced
+  out, older than `maxDays`) loses its rows in that refresh. Rows older than 90 days go
+  whatever the source holds; the file is capped at 200 MB, oldest sessions first. It
+  lives in `<dataDir>/cache/transcripts.sqlite`, which is never backed up or exported.
+- **The fence twice** (lane S): the index is handed the caller's fence again at every
+  read, so a folder switched off after it was indexed is not answered.
+- **One engine.** SQLite FTS5 with porter; a runtime without FTS5 gets
+  `fts5-unavailable` and the surface says "search unavailable". Every text crosses
+  `redactSecrets` before it is written.
+- **Our words never enter** (`strip.ts`): a turn carrying one of this memory's markers
+  is dropped whole, `<system-reminder>` blocks and footnote lines are cut, as the
+  raw-vs-memory harness's `build_corpus.py` did.
 
 ## 4. Drops
 
-- No index, no search, no model: those are later lanes, and they read through this.
+- No model, and no nightly sweep here: those are other lanes, and they read through this.
 - No async: the store and the worker read synchronously.
-- No opaque cursor yet. Source (b) resuming by seq may re-read a file from its start on
-  each refresh; if that costs too much, a per-session cursor the source hands back is the
-  likely change (review of #958). A working default, revisited when lane 3 builds (b).
+- The opaque cursor the review of #958 anticipated is `readFrom` (lane S): source (b)
+  resumes at a byte offset and never passes a partial last line.

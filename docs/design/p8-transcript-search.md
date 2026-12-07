@@ -29,6 +29,7 @@ ones are caught more cheaply at the source. New order:
 4. **News as "may be done" (lane N).** Top-down search per open item; list only, two-week hand count
    (measured 13 of 20 right).
 5. **Transcript search on demand (lane S).** The recall mode over (a), and (b) if Mike says yes.
+   Built 12-06 (PR #961): Mike said yes to (b) that day, on by default with a notice (below).
    Fresh facts were raw's clearest win in run 1.
 
 Dropped: the nightly whole-day transcript reader as a writer (adds about one owner-worded item in five
@@ -69,8 +70,10 @@ A core interface, `TranscriptSource` (`core/transcripts/`), knows no host.
   after the write-up (never more than 14). That is enough for the nightly sweep and for "what changed
   this week", but not for a month.
 - **(b) Claude Code's own `.jsonl` transcripts, read-only.** This reverses a standing choice: since
-  10-12 nothing opens `~/.claude/projects`, because of the plugin directory's rule 1F. So (b) is off
-  by default, is an owner opt-in, and stays out of the plugin build (question 1).
+  10-12 nothing opens `~/.claude/projects`, because of the plugin directory's rule 1F. **Decided by
+  Mike 12-06 16:39: on by default for the npm install, with a one-time notice to the person**, and
+  read only after that notice has been shown. Off in every plugin build for now, behind one switch
+  (`transcripts-switch.ts#PLUGIN_READS_HOST_TRANSCRIPTS`), while rule 1F is open with him.
 
 **Boundary, for every source.** No folder is ever swept or indexed if:
 
@@ -194,6 +197,8 @@ Settling on news is reconsolidation. A kept obligation is a prospective cue for 
 ## 8. Open questions for Mike
 
 1. Read Claude Code's transcripts (b), opt-in, npm install only, kept out of the plugin (rule 1F)?
+   **Answered 12-06 16:39: on by default, with a notice.** Still open: whether the plugin build may
+   read them (rule 1F); off there until he says.
 2. Two weeks of "may be done" with a hand count before any automatic close? (This is the
    recommendation.)
 3. Keep a session's spans until the night has swept them, inside the 14-day ceiling?

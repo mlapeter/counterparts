@@ -1028,6 +1028,22 @@ tool answers a held night with `share: {offered: false, reason: "host-off" | "we
 and with shares off the wake carries no share offered earlier (`Reflections#carryLine`).
 The rule is `core/dream`'s (its CONTRACT, the share). Absent: on, no cap.
 
+## 6h. Past sessions' words: recall's `transcripts` mode (P8 lane S, 2026-12-06)
+
+`transcripts.ts`. Offered only when the entry point hands the server a wiring
+(`McpServerOptions.transcripts`, `bin/serve.ts`, never for Codex) and the client is Claude
+Code's (never Desktop's, claude.ai's or hosted's: their lists are byte-identical to before).
+`mode: "transcripts"` with a question searches; `handle: "transcripts"` lists; `handle:
+"log:<session>#a-b"` reads a window. Guarantees: every hit is dated, labelled log text, and says
+"memory is newer: <date> (<id>)" when a live memory on its subject was written after it; a search
+sees only the session's own folder unless the owner set `"transcripts": {"everywhere": true}`;
+the fence is read at every call; a short refresh (150 ms, 100 ms busy wait) runs first and what it
+left is counted; caps: 20 hits a page, 50 in all, 12 KB; a window 40 turns, 24 KB. Reads only:
+no memory, credit, seen set or row with the question's words (one ring event,
+`mcp.recall.transcripts`, with the kind of ask and the outcome). A night run's session is
+refused; a server without a wiring answers `not-offered`; no FTS5 answers "search unavailable".
+The `still open` handle carries the check-before-advising line when it is offered.
+
 ## 7. Open questions
 
 1. **Does `note` still need to exist** once the experiencer writes at every session end?

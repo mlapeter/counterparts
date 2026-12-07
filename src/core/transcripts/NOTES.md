@@ -1,0 +1,30 @@
+# `transcripts/` — NOTES
+
+What the build learned. Newest last.
+
+## 2026-12-06 — lane S: the index, source (a), the measurements
+
+- **Porter is porter.** FTS5's porter stems `deployments` to `deploy` and `deploy` to
+  `deploi`, so a one-word search can miss its own plural. Questions are searched as an
+  OR of their words (bm25 ranks more matched words higher); a model that writes FTS5
+  syntax (`"exact phrase"`, `deploy*`) has it tried as written first.
+- **A session two sources hold is indexed once**, from the first source in the list
+  (Claude Code's file is fuller than its spans: it holds what was said after the last
+  Stop). The spans' rows for it go.
+- **Source (a)'s turns** are one span each: the person's slice read through
+  `handoff/last-exchange.ts#ownerWords`, the reply through `stripBoilerplate` and
+  `redactSecrets`. `seq` is `2 × from` (+1 for the reply), so a window reads in order.
+  A session id under two scopes is read under the first only.
+- **A synthetic month** (`tools/bench/transcript-index.ts`, bun, M-series laptop,
+  12-06): 30 days, 10 folders, 300 sessions, 443 MB of `.jsonl` (tool results and
+  thinking included) → 70,062 kept turns, a 62.3 MB index. A cold full refresh took
+  22.9 s; with nothing new, a refresh took 45 ms (it lists the files and reads each
+  head for its folder); after three sessions grew, 36 ms; a query-time refresh on an
+  empty index stopped at its 150 ms budget with 2 sessions read and 298 counted
+  pending; a search over common words took 91 ms. The worker's 3 s budget a run
+  means a first month comes in over about ten turn-ends.
+- **The plugin bundle's file count moves with import edges.** An import from a module
+  the hook, doctor and the console all reach to the sources and the fence promoted a
+  doctor module to an entry and split six shared chunks (directory flavor 438 → 445,
+  over its 440 margin). The switch, keys and words moved to a light leaf
+  (`adapters/transcripts-switch.ts`): 439.

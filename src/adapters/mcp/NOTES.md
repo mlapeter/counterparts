@@ -2666,3 +2666,16 @@ forwards through `Store#resolve`).
 - Known, not fixed: the date hint misses tax-year wording ("File the 2026 taxes by April 15" on
   12-20 names none, since the sentence states 2026 and the day reads 2027), and it hints an ISO
   date inside a file path ("…/2026-12-08-handoff.md").
+
+## 2026-12-06 — P8 lane S: the `transcripts` mode
+
+- The tool list takes a `shape` (`toolDefinitions(host, withTranscripts)`), so the registry's
+  `RECALL` and every other host's copy stay exactly as they were; only a wired Claude Code server
+  serves the extra claim (226 characters), the `transcripts` enum value and `from`/`to`/`who`.
+- In an `off` folder the server's own scope refusal answers first (`scope-off`), as for every
+  recall; the fence is what keeps that folder's words out of a search run from another folder with
+  `everywhere` on.
+- "Memory is newer" is a subject check, not a contradiction check: the live memories the question's
+  words reach (12), a memory counting as on a hit's subject when it shares two of the question's
+  words that the hit also holds (one when the question has one), its date the last authored write
+  (`updated.ts#updatedAt`). Crude stems meet porter halfway.
