@@ -191,6 +191,21 @@ copy and read its `self_page` arguments. Settles when read.
 **How to revert:** in `src/adapters/mcp/tools.ts`, take fields out of `NIGHT_FIELDS_SHAPED` (the guard test then
 asks for their keys in the prompts). Not advised: the reason would be bytes (about 2.3 KB on every host's list).
 
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): holds; the skill move is untested.** Source: the owner's
+private notes, `2026-12-07-check-after-reads-B.md` §4. `night.lists`: 27 rows, days 71–77, seven nights (0.4.2 day 71,
+0.4.3 day 72, 0.4.4 days 73–75, 0.4.7 days 76–77). The `self_page` writer, 9 rows: `setDown` received = accepted on
+9 of 9 (1 to 6 each), `claims` received = accepted on 9 of 9 (1 to 4). Reflect `page.setDown` and `page.claims`:
+received = accepted on every finish row. Oddities, as read: reflect `page` received 1, accepted 0 on the first finish
+of days 71, 75 and 77, matching the reflection's `self.page.refused` past-room rows those days (4, 32 and 39 B over),
+so the room gate, not the shape; reflect `share` received 0, accepted 1 on the second finish rows of the same days (not
+traced; it looks like the first finish's share carried forward); day 76 `feelings` received 2, accepted 1, `notRead`
+empty; `beliefs: 1` received but never a key on the accepted side, only `beliefs.filings` and `beliefs.adopt`.
+`self.page.set_down`: `sentNamed` > 0 on 13 of 13 rows from day 71 (0.4.0's day-70 row: 0), `unnamed` and `unsure` 0
+throughout. The writer's `claimsCited`: 0, 0, 0 on 0.4.0 (days 67–69), then 2, 0, 1, 3, 1, 1, 4 from day 71, non-zero
+on 6 of 7. Skill move: not exercised; no writer or reflection reason since day 71 mentions a skill. The reader's
+reading: holds; `setDown` reaches the engine on 13 of 13 page writes against 1 of 6 on 0.4.0, so the `readOutput` run
+under "What would change it" isn't needed.
+
 ## The footnote header, OQ4 step 2
 
 2026-11-30, Mike's go, a two-week measured experiment. The footnote header (`recall/render.ts#FRAMING.footnoteHeader`)
@@ -290,6 +305,26 @@ from the host configuration (stops every arm, OQ4's too). Either way, delete the
 `recall/arms.ts#ARMS` with its branch in `recall/index.ts` and the `demote.ts` module if it stops (the arms test
 fails 14 days past the end date until the entry is gone).
 
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75), a first look before the week is out: holds so far.**
+Source: the owner's private notes, `2026-12-07-check-after-reads-B.md` §5. Decision rows with an arm, old / new: 0.4.3
+220 / 161, 0.4.4 1,316 / 999, 0.4.6 146 / 81, 0.4.7 295 / 312. `probe-oq4`, held rows: old 44 sessions, 1,977 turns,
+0.80 footnotes a turn, ratings 0/1/2/3 520/649/220/55 (19.0% useful), 0.59 rated 0-1 a turn, 66 held picks (65
+shown); new 38 sessions, 1,553 turns, 0.69, 331/444/185/29 (21.6%), 0.50, 46 held picks (0 shown). The hold can't
+make that gap: at most ~46–66 holds over 1,553 turns can't make 0.11 footnotes a turn, so the mix shift between arms
+is session-level variation, not attributable on a week's data. **The control arm's held picks:** the probe gives
+17/28/3/2 with 16 unrated, 5 of 50 rated = 10% useful; `mechanisms` (last 7 calendar days) gives 17/27/4/2, 6 of 50 =
+12%. The two disagree by one rating; either way it is inside the 8–16% band, well under the overall ~19–24%. Of the
+two rated 3, one is a real useful hold (held and rated 3 at the same turn); the other was held at one turn and rated 3
+at a later turn of the same session, so whether that rating covers the held showing is ambiguous. **No owner
+preference held** by the markers: none of the distinct held ids (31 new, 41 old) is about owner or us, said by the
+owner, protected, in the core, or tagged a ruling, preference or feedback; 140 owner preferences were exempt. From the
+titles, one held work note could restate an owner rule, the miss this section names; worth a human look. Seen, not
+traced: the probe shows one rating of 1 on the new arm's held picks, which shouldn't be shown there (possibly from an
+earlier showing in the same session). Not determined: whether a held memory was missed later (7-day lapse, 6–7 days of
+arms), and anything after the 30-day roll-up; n = 50 rated is a check, not a measurement. The reader's reading: holds
+so far, enough for a first call; the "fewer 0-1 per turn" half can't be attributed (0.50 against 0.59). **Re-read
+12-08** for the full week.
+
 ## LT3-P: Mike's standing preferences in full when a turn cues them
 
 2026-12-01, Mike 05:44 ("yes build the preferences experiment"; the LT3 brief, 05:44 section), an experiment on his
@@ -371,6 +406,20 @@ the Claude Code adapter's NOTES under the same date.
 
 Revert: `"noticing": {"enabled": false}` in the configuration, or `NOTICING_ON: false` in `adapters/config.ts`.
 
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): holds for the noise bar.** Source: the owner's private
+notes, `2026-12-07-check-after-reads-B.md` §1. `counterparts mechanisms` (12-01 to 12-07): over 24 sessions would 48,
+nudged 46, taken 33, quiet 23; since install (96 session rows, 11-27 to 12-07) would 55, nudged 53, taken 37, quiet
+24. Taken / nudged is 72% this week (70% since install), a floor, since a nudge answered through `session_end` isn't
+counted; 13 nudges this week had no `remember` after them. Per active hour (transcript timestamps, gaps capped at 10
+min, over sessions with a noticing row): the coding folder 11 nudges in 194 h (0.06/h, 10 taken); a personal-reading
+folder 24 in 36.5 h (0.66/h, 16 taken); two other folders 3 in 35.6 h and 0 in 35.8 h; all scoped-on folders about
+0.13/h (46 in ~359 h; 53 in 401 h with four folders not listed in `scopes.json`, which resolve to on). About 5 nudges a
+day, on 10 days with sessions. One personal-reading session ran over the bar, 11 nudges in 7.6 active hours (1.45/h),
+5 taken; no coding session came near one an hour. Not determinable: which nudges were attended, nudges by build (the
+meta rows carry no `build`), and an exact per-day split (a row is dated by its last change). The reader's reading:
+holds; coding runs at 0.06 nudges per active hour against the ~1/h bar, and the line fires and is taken. Whether the
+one reading-heavy session at 1.45/h is noise or the line doing its job is a judgment call.
+
 ## The night's page writers (PR #824)
 
 2026-11-13, Mike's go, lightly held; the reasons are in self NOTES under the same date.
@@ -411,7 +460,27 @@ no past tense without a memory behind it was seen, and no ahead line is left on 
 memories.** Watch item, not #824's: page rewording ran 0–7 a night (3, 2, 7, 0, 5, 1, 6; was 1–3 on
 0.3.54), the writers mostly giving room or shortening as the reason; the page sat at 4,579–4,600 B against the
 4,600 room, so this is likely room pressure. Read again after 0.4.7, with the over-dropped-lines check. Full read:
-the owner's private notes, `2026-12-05-briefs/CHECK-824-read.md`.
+the owner's private notes, `2026-12-05-briefs/CHECK-824-read.md`. Also in that read: on 4 of the 7 nights the first
+page write was refused for being 7–29 B over (`past-room`); and on the 11-28 audit-trail question, from day 69 on
+(0.4.0, then 0.4.2–0.4.4) `writerClaims` and named set-downs are back on every page write that reworded or let lines
+go, with one exception: the reflection on the night of 11-30 (day 70, 0.4.0) had 2 `engineReworded` and no claims. On
+0.4.2 and later every write that had something to claim carried claims, so the empty trail of days 67–68 looks like
+0.4.0's, not lasting.
+
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): unchanged; the skipped-day check still has no data.**
+Source: the owner's private notes, `2026-12-07-check-after-reads-B.md` §2; adds the two 0.4.7 nights (about 12-05, run
+12-06 07:24; about 12-06, run 12-07 06:28) to the 12-05 read. Ahead lines: no new case. Since page version 112 the
+only forward-looking line is months away, and no ahead line came due on the 0.4.7 nights; the 12-05 read's two cases
+are the only ones handled so far, and both held. Skipped day: still no data; every day from 11-27 to 12-07 has
+memories (56 to 680 a day), and each night's `about` is the day before, none closed twice. Rewording after 0.4.7 (the
+watch item, not #824's): 0 on the 12-06 night (the reflection sent no page; 1 named set-down) and 6 on the 12-07
+night (writer 2, reflection 4, the reflection's reasons mostly "for room"), against 0–7 a night on 0.4.0–0.4.4.
+Past-room refusals: 1 of the 3 page sends on 0.4.7 (the reflection on 12-07, 39 B over), against 4 of 6 on 0.4.4
+nights 73–75; the page sat at 4,543–4,601 B. **Could not determine:** the over-dropped-lines check named above isn't
+defined where it is named (the 12-05 briefs and the 12-02 handoff only name it), so it is undetermined; `unnamed` and
+`unsure` are 0 on every set-down row since day 71. The 12-07 writer set down a story line and two reading lines "for
+room"; whether that is over-dropping is the owner's judgment. The reader's reading: too early / unchanged; 0 and 6
+rewords over two nights are too few to call. **#824 stays open; re-read after the first day with no memories.**
 
 ## The first real Windows user's install (W1)
 
@@ -536,6 +605,28 @@ is kept, marked unverified.
 
 Revert: text only. Remove the two constants' uses in `src/adapters/mcp/tools.ts` (back to the old Reading sentence
 in `remember`), the noticing clause in `src/adapters/claude-code/noticing.ts`, and the manual bullet.
+
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): partly holds.** Source: the owner's private notes,
+`2026-12-07-check-after-reads-B.md` §3. The wording is first in 0.4.3; a session keeps the tool text it started with,
+so each session's build was taken from its memories' `meta.build`, and two early 12-01 sessions that wrote on 0.4.2
+were left out. Scope: personal-reading sessions on 0.4.4–0.4.7 (eight, in two folders); work folders were not
+re-scored, since 12-01 found nothing lost there. Two scoring agents judged each notable reading episode with the 12-01
+verdicts, quotes checked against the source text. **46 episodes: 39 SURVIVED, 6 PARTIAL, 1 FILE-ONLY, 0 LOST, 0
+NEAR-MISS.** The 12-01 baseline over ~98 readings, work included, was 94 SURVIVED, 2 LOST, 1 PARTIAL, 1 FILE-ONLY, 1
+NEAR-MISS; its personal-reading losses 2 LOST, 1 PARTIAL, 1 NEAR-MISS. Not like for like: this sample is personal
+reading only, and the scorers were strict on side facts (one said a stricter call would make one more SURVIVED a
+PARTIAL). The 6 PARTIALs have the 12-01 shape: main point kept, single-source side claims dropped; one account's
+claims were dropped in two separate sessions. Memories per notable episode about 1.2 (range 0–4), with no per-episode
+baseline, so a rise can't be said. Keyword share over authored memories, 0.3.54–0.4.2 (n 2,307) against 0.4.3+ (n
+1,911): unverified-type 0.69% to 1.20%, paraphrase 0.48% to 0.47%, surprise 0.17% to 0.31%. Labels: 116 outside quotes
+checked, 0 invented, 2 inexact, 3 trivial slips; about 13 of 42 of Mike's own words lightly edited inside quotes;
+"unverified" or "reportedly" used well 7 or more times, never on an ordinary fact; two memories should have been
+marked unverified and weren't. Noise light: one letter split into four memories (two overlap), one feeling re-add
+duplicating a memory, one long but selective memory, one memory tagged `saidBy: owner` that is mostly the assistant's
+findings. Not read: about 100 images, web pages read through a fetch agent (only its report), readings before
+compaction summaries, and one session's last hours. The reader's reading: partly holds; no LOST reading in 46 (2 in
+the 12-01 window) and the quotes and labels are honest, but dropped single-source side claims, the shape the wording
+targets, still show in 6 of 46 (13%).
 
 ## The cache VACUUM and the read indexes (L1 step 2)
 
