@@ -30,7 +30,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { fenced } from "../core/transcripts/index.js";
 import type { Exclusion, HeadCache, TranscriptSource } from "../core/transcripts/index.js";
 import { spanTranscripts } from "../core/transcripts/spans-source.js";
-import { TRANSCRIPT_MAX_DAYS, openTranscriptIndex, transcriptIndexPath } from "../core/transcripts/search.js";
+import { openTranscriptIndex, transcriptIndexPath } from "../core/transcripts/search.js";
 import type { IndexFence, RefreshReport, TranscriptHit, TranscriptIndex } from "../core/transcripts/search.js";
 import type { SpanBuffer } from "../core/remember/spans.js";
 import type { AdapterConfig } from "./config.js";
@@ -306,7 +306,7 @@ export function turnEnds(buffer: SpanBuffer): Map<string, number[]> {
  * stretches the owner's strikes named (`SpanBuffer#struckWindows`, in every
  * scope) and the moment of `counterparts delete conversation-text`
  * (`TRANSCRIPTS_DELETED_KEY`). Retention's strikes are not here: Claude Code's
- * own copies age out on `transcripts.maxDays` instead. Never throws.
+ * own copies go when Claude Code's cleanup period passes. Never throws.
  */
 export function transcriptExclusion(w: TranscriptWiring): Exclusion {
   const windows: { session: string; from: number; to: number }[] = [];
@@ -337,10 +337,6 @@ export function livedSessions(buffer: SpanBuffer): Set<string> {
   return out;
 }
 
-/** Days the index keeps a turn, from the configuration (90). */
-export function transcriptMaxDays(config: AdapterConfig | undefined): number {
-  return config?.transcripts?.maxDays ?? TRANSCRIPT_MAX_DAYS;
-}
 
 /**
  * Open the index, build the sources over it (its remembered heads), and bring
@@ -372,7 +368,9 @@ export function refreshTranscripts(input: {
     const report = opened.index.refresh(sources, {
       now: input.now,
       deadline: started + Math.max(0, input.budgetMs),
-      maxAgeMs: (input.maxDays ?? TRANSCRIPT_MAX_DAYS) * 86_400_000,
+      // How long Claude Code keeps a transcript (its `cleanupPeriodDays`, read by
+      // the entry point, lane S2): no number of the index's own.
+      ...(input.maxDays === undefined ? {} : { maxAgeMs: input.maxDays * 86_400_000 }),
       excluded,
     });
     return { index: opened.index, report, fence, excluded, allowCwd };

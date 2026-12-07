@@ -87,7 +87,7 @@ import type { TranscriptSource } from "../../../core/transcripts/index.js";
 import { claudeCodeHost } from "../transcripts-wiring.js";
 import type { MetaReader } from "../transcripts-wiring.js";
 import { claudeCodeProjectsDir } from "../host-transcripts.js";
-import { refreshTranscripts, transcriptMaxDays } from "../../transcripts.js";
+import { claudeCodeCleanupDays, refreshTranscripts } from "../../transcripts.js";
 import type { HostAid } from "../../transcripts.js";
 import { scopesPath } from "../../scopes.js";
 // THE ERASE AFTER A CHAT'S HOLD (HD1): the one import of the console's removal
@@ -1073,7 +1073,8 @@ async function main(): Promise<void> {
         scopesFile: scopesPath(choice.path),
         host: (captured, meta, aid) =>
           claudeCodeHost({ config, env: process.env, route: installRoute(process.env), store: meta, projectsDir: claudeCodeProjectsDir(process.env, homedir()) })(captured, aid),
-        maxDays: transcriptMaxDays(config),
+        // As long as Claude Code keeps a transcript (its cleanupPeriodDays, lane S2).
+        maxDays: claudeCodeCleanupDays(process.env, homedir()).days,
       },
       onEvent: (name, data) => log.event({ name, data }),
     });

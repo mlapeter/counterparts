@@ -390,3 +390,56 @@ describe("S2 item 4: more phrasings redacted, from both sources", () => {
     });
   }
 });
+
+describe("S2 item 5: kept as long as Claude Code keeps it", () => {
+  test("cleanupPeriodDays: managed settings first, then the user's (CLAUDE_CONFIG_DIR honoured), a value Claude Code refuses skipped, else its default of 30", async () => {
+    const { claudeCodeCleanupDays } = await import("../src/adapters/transcripts-switch.js");
+    const home = join(root, "h");
+    const cfg = join(root, "cfgdir");
+    const managed = join(root, "managed.json");
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    mkdirSync(cfg, { recursive: true });
+    const none = { managed: [join(root, "absent.json")] };
+    expect(claudeCodeCleanupDays({}, home, none)).toEqual({ days: 30, where: "default" });
+    writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ cleanupPeriodDays: 36500 }));
+    expect(claudeCodeCleanupDays({}, home, none).days).toBe(36500);
+    expect(claudeCodeCleanupDays({ CLAUDE_CONFIG_DIR: cfg }, home, none).days).toBe(30);
+    writeFileSync(join(cfg, "settings.json"), JSON.stringify({ cleanupPeriodDays: 7 }));
+    expect(claudeCodeCleanupDays({ CLAUDE_CONFIG_DIR: cfg }, home, none).days).toBe(7);
+    writeFileSync(managed, JSON.stringify({ cleanupPeriodDays: 14 }));
+    expect(claudeCodeCleanupDays({ CLAUDE_CONFIG_DIR: cfg }, home, { managed: [managed] })).toEqual({ days: 14, where: managed });
+    for (const bad of [0, -3, 2.5, "40", null]) {
+      writeFileSync(managed, JSON.stringify({ cleanupPeriodDays: bad }));
+      expect(claudeCodeCleanupDays({ CLAUDE_CONFIG_DIR: cfg }, home, { managed: [managed] }).days).toBe(7);
+    }
+    writeFileSync(join(cfg, "settings.json"), "{ not json");
+    expect(claudeCodeCleanupDays({ CLAUDE_CONFIG_DIR: cfg }, home, none).days).toBe(30);
+  });
+
+  test("through recall: a session older than Claude Code's period is not answered, a younger one is; a long period keeps it; strikes and delete-all still win", async () => {
+    const DAY = 86_400_000;
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-old", scope: A, phase: "start", at: T0 });
+    stop(c, now, "sess-old", A, [typed("The albatross banding permit is filed.", T0 - 500)]);
+    const later = T0 + 10 * DAY;
+    const mk = (days: number): McpServer =>
+      new McpServer({
+        counterpart: c,
+        session: "reader-session",
+        scope: A,
+        now: () => later,
+        transcripts: { host: claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects }), maxDays: () => days },
+      });
+    // The file's last write is now (the test wrote it): age it to the session's own day.
+    const { utimesSync } = await import("node:fs");
+    const file = join(projects, projectSlug(A), "sess-old.jsonl");
+    utimesSync(file, new Date(T0), new Date(T0));
+    expect(await found(mk(36500), "albatross banding permit")).toContain("albatross");
+    expect(await found(mk(7), "albatross banding permit")).toBe("");
+    expect(await found(mk(36500), "albatross banding permit")).toContain("albatross");
+    // Delete-all wins over a period of a hundred years.
+    c.store.setMeta("adapter.transcripts.deleted-before", String(T0 + DAY));
+    expect(await found(mk(36500), "albatross banding permit")).toBe("");
+  });
+});

@@ -12,7 +12,8 @@
  * sources hold now; a session they no longer list (a span retention struck, a
  * file the host deleted, a folder fenced out) loses its rows in that refresh.
  * A span-backed session whose spans changed is read again whole, so a struck
- * span's words go with it. Rows older than `maxAgeMs` (90 days) go whatever
+ * span's words go with it. A session whose last turn is older than `maxAgeMs`
+ * (the caller's: Claude Code's own cleanup period, lane S2) goes whatever
  * the source holds. The whole file is capped (200 MB), oldest sessions first.
  *
  * **One engine.** A runtime whose SQLite has no FTS5 gets `fts5-unavailable`
@@ -40,8 +41,6 @@ import { TRANSCRIPT_INDEX_FILE, ftsAvailable, transcriptIndexPath } from "./inde
 
 export { TRANSCRIPT_INDEX_FILE, ftsAvailable, transcriptIndexPath };
 
-/** Rows older than this go, whatever the source still holds (§5, `transcripts.maxDays`). */
-export const TRANSCRIPT_MAX_DAYS = 90;
 /** The whole file's cap; the oldest sessions go first (Appendix B). */
 export const TRANSCRIPT_MAX_BYTES = 200 * 1024 * 1024;
 /** One read of a long host file takes at most this much of it, so one session cannot hold a refresh. */
@@ -102,7 +101,7 @@ export interface RefreshReport {
   readonly dropped: number;
   /** Sessions the sources hold that this refresh did not bring up to date. */
   readonly pending: number;
-  /** Rows aged out past `maxAgeMs`. */
+  /** Rows aged out with their session, its last turn past `maxAgeMs`. */
   readonly aged: number;
   /** Older sessions left unread because the file is at its size cap (newest are kept). */
   readonly capped: number;
@@ -278,8 +277,10 @@ export class TranscriptIndex {
     const out = excludedBy(opts.excluded);
     const clock = opts.clock ?? Date.now;
     const started = clock();
-    const maxAgeMs = opts.maxAgeMs ?? TRANSCRIPT_MAX_DAYS * DAY_MS;
-    const cutoff = opts.now - maxAgeMs;
+    // No age of the index's own (lane S2): the caller says how long its source
+    // keeps a session (Claude Code's cleanup period); absent, rows go only when
+    // their source drops them.
+    const cutoff = opts.maxAgeMs === undefined ? Number.NEGATIVE_INFINITY : opts.now - opts.maxAgeMs;
     let read = 0;
     let added = 0;
     let dropped = 0;
@@ -294,7 +295,7 @@ export class TranscriptIndex {
         this.dropSession(row.src, row.session);
         dropped += 1;
       }
-      const listed = sources.map((source) => ({ source, all: source.sessions({ since: cutoff }) }));
+      const listed = sources.map((source) => ({ source, all: source.sessions(Number.isFinite(cutoff) ? { since: cutoff } : {}) }));
       const marks = (id: string): Map<string, { mark: string | null; cursor: string | null }> =>
         new Map(this.db.all<{ session: string; mark: string | null; cursor: string | null }>("SELECT session, mark, cursor FROM sessions WHERE src = ?", id).map((r) => [r.session, { mark: r.mark, cursor: r.cursor }]));
       const current = (had: { mark: string | null } | undefined, s: TranscriptSession): boolean => had !== undefined && s.mark !== undefined && had.mark === s.mark;
@@ -364,7 +365,7 @@ export class TranscriptIndex {
             continue;
           }
           read += 1;
-          const r = this.readSession(source, s, had?.cursor ?? null, cutoff, had !== undefined, out);
+          const r = this.readSession(source, s, had?.cursor ?? null, had !== undefined, out);
           added += r.added;
           full = this.liveBytes() > fullAt;
           if (r.done) state[i]!.ok.add(s.session);
@@ -391,12 +392,12 @@ export class TranscriptIndex {
   }
 
   /** How many sessions `sources` hold that this index has not brought up to date. Reads only. */
-  pending(sources: readonly TranscriptSource[], now: number, maxAgeMs = TRANSCRIPT_MAX_DAYS * DAY_MS): number {
+  pending(sources: readonly TranscriptSource[], now: number, maxAgeMs?: number): number {
     let n = 0;
     const claimed = new Set<string>();
     for (const source of sources) {
       const known = new Map(this.db.all<{ session: string; mark: string | null }>("SELECT session, mark FROM sessions WHERE src = ?", source.id).map((r) => [r.session, r.mark]));
-      for (const s of source.sessions({ since: now - maxAgeMs })) {
+      for (const s of source.sessions(maxAgeMs === undefined ? {} : { since: now - maxAgeMs })) {
         if (claimed.has(s.session)) continue;
         claimed.add(s.session);
         const mark = known.get(s.session);
@@ -435,7 +436,7 @@ export class TranscriptIndex {
     };
   }
 
-  private readSession(source: TranscriptSource, s: TranscriptSession, cursor: string | null, cutoff: number, had: boolean, excluded: (session: string, at: number) => boolean = () => false): { added: number; done: boolean } {
+  private readSession(source: TranscriptSource, s: TranscriptSession, cursor: string | null, had: boolean, excluded: (session: string, at: number) => boolean = () => false): { added: number; done: boolean } {
     let added = 0;
     let done = true;
     // A read that kept its last stretch back (lane S2) stores no mark, so the
@@ -458,7 +459,7 @@ export class TranscriptIndex {
         turns = source.turns(s.session);
       }
       for (const t of turns) {
-        if (t.at < cutoff || excluded(s.session, t.at)) continue;
+        if (excluded(s.session, t.at)) continue;
         const text = redactLogExtras(redactSecrets(t.text)).trim();
         if (text.length === 0) continue;
         this.db.run(
@@ -497,14 +498,20 @@ export class TranscriptIndex {
     });
   }
 
-  /** Rows past the age limit go, and a session left with none goes with them. */
+  /**
+   * A session past the age limit goes whole, as its source would let it go
+   * (Claude Code deletes a transcript file, not the turns in it): its last
+   * turn older than `cutoff`. Returns the turns that went.
+   */
   private ageOut(cutoff: number): number {
-    const n = this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM turns WHERE at < ?", cutoff)?.n ?? 0;
-    if (n === 0) return 0;
-    this.db.transaction(() => {
-      this.db.run("DELETE FROM turns WHERE at < ?", cutoff);
-      this.db.run("DELETE FROM sessions WHERE last_at < ? AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.src = sessions.src AND t.session = sessions.session)", cutoff);
-    });
+    if (!Number.isFinite(cutoff)) return 0;
+    const old = this.db.all<{ src: string; session: string }>("SELECT src, session FROM sessions WHERE last_at < ?", cutoff);
+    if (old.length === 0) return 0;
+    let n = 0;
+    for (const s of old) {
+      n += this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM turns WHERE src = ? AND session = ?", s.src, s.session)?.n ?? 0;
+      this.dropSession(s.src, s.session);
+    }
     return n;
   }
 
