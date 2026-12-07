@@ -139,6 +139,11 @@ What the build learned. Newest last.
   M-series laptop, 12-07): 300 sessions, 444 MB, the cold fill took 28.6 s of worker time in 10
   runs (27.3 s in S2), three sessions grown 25 ms, nothing new 4 ms, a search 112 ms; every one of
   the 70,062 turns was kept, so markers and the reader's lines agree on every synthetic prompt.
+- **Markers rotate; files may outlive them.** The prompts file keeps two generations (about
+  20,000 markers a folder, PC1). Rows already indexed stay, but a rebuild of the index (a schema
+  bump, a deleted cache) after an old session's markers rotated away refuses that session's
+  stretches even though Claude Code still keeps its file. The schema went to v5 here, so an
+  index built under S/S2's Stop rule is rebuilt once under the marker rule.
 - **A key mismatch capture already has.** A typed entry that carries another session's message
   inline (`<cross-session-message>` inside the person's turn) keys differently in the file
   (capture relabels the peer part) than the words the hook was handed, so capture refuses that

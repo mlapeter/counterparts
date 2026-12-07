@@ -151,6 +151,24 @@ function inSpans(needle: string): boolean {
 
 // ── the reader's door ───────────────────────────────────────────────────────
 
+/** A window of one session through recall's `log:` handle (the second door). */
+async function window(session: string): Promise<string> {
+  const c = Counterpart.open({ dir: store, budgetBytes: 9000, timeZone: ZONE });
+  try {
+    c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, new Date().toISOString());
+    const s = new McpServer({
+      counterpart: c,
+      session: "reader-session",
+      scope: project,
+      scopesFile: scopesPath(configPath),
+      transcripts: { host: claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects }) },
+    });
+    return String((await s.call("recall", { handle: `log:${session}#0-30` })).structuredContent["answer"]);
+  } finally {
+    c.close();
+  }
+}
+
 async function search(question: string): Promise<string> {
   const c = Counterpart.open({ dir: store, budgetBytes: 9000, timeZone: ZONE });
   try {
@@ -183,26 +201,31 @@ function stopsFor(session: string): number {
 
 describe("lane S3: search keeps a prompt's stretch only when PC1's on-marker vouches for it", () => {
   test("a marked on session is found; the straddle (typed paused, its Stop after resume) is refused in search as in capture", async () => {
-    runHook("SessionStart", "s1");
-    type("s1", "ALPHA the kayak permit renews in March");
-    runHook("Stop", "s1");
+    runHook("SessionStart", "sess-1");
+    type("sess-1", "ALPHA the kayak permit renews in March");
+    runHook("Stop", "sess-1");
     // Paused: the person types; the host writes the turn; no Stop lands while paused.
     setMode("paused");
-    runHook("UserPromptSubmit", "s1", "SECRETSTRADDLE the safe combination is 4471");
-    append("s1", typed("SECRETSTRADDLE the safe combination is 4471"), reply("SECRETREPLY noted the combination"));
+    runHook("UserPromptSubmit", "sess-1", "SECRETSTRADDLE the safe combination is 4471");
+    append("sess-1", typed("SECRETSTRADDLE the safe combination is 4471"), reply("SECRETREPLY noted the combination"));
     // Resumed before the turn's Stop: it lands while on.
     setMode("on");
-    const before = stopsFor("s1");
-    runHook("Stop", "s1");
-    expect(stopsFor("s1")).toBe(before + 1);
-    type("s1", "BRAVO the canoe rack goes up Friday");
-    runHook("Stop", "s1");
+    const before = stopsFor("sess-1");
+    runHook("Stop", "sess-1");
+    expect(stopsFor("sess-1")).toBe(before + 1);
+    type("sess-1", "BRAVO the canoe rack goes up Friday");
+    runHook("Stop", "sess-1");
 
     expect(await search("kayak permit")).toContain("ALPHA");
     expect(await search("canoe rack")).toContain("BRAVO");
     expect(await search("safe combination")).toBe("");
     expect(await search("SECRETREPLY")).toBe("");
     expect(inSpans("SECRETSTRADDLE")).toBe(false);
+    const log = await window("sess-1");
+    expect(log).toContain("ALPHA");
+    expect(log).toContain("BRAVO");
+    expect(log).not.toContain("SECRETSTRADDLE");
+    expect(log).not.toContain("SECRETREPLY");
   });
 
   test("a `!` line, its output and the reply riding with it are refused, in search as in capture; the marked turn before it is found", async () => {

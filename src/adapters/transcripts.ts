@@ -288,9 +288,10 @@ export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { rea
   // decide (`HostAid.promptMarks`, lane S3).
   if (host !== null) sources.push(fenced(host, (s) => ends.has(s.session) && fence(s)));
   // A SESSION CLAUDE CODE'S FILE HOLDS IS ANSWERED FROM THAT FILE ALONE (the
-  // review of #965, B3): its spans may hold turns typed while paused (capture
-  // deposits them at the first boundary after a resume), so the per-turn rule
-  // decides alone, and a session it refuses is not answered from the spans.
+  // review of #965, B3): spans captured before PC1's cut may hold turns typed
+  // while paused (capture deposited them at the first boundary after a
+  // resume), so the marker rule decides alone, and a session it refuses
+  // (a pre-cut one included) is not answered from the spans.
   const hostSees = host;
   sources.push(fenced(spanTranscripts(w.buffer), (s) => fence(s) && (hostSees === null || hostSees.session(s.session) === undefined)));
   return { sources, fence, allowCwd, hostOn: host !== null };

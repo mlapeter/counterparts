@@ -48,9 +48,10 @@ makes the age of what memory holds visible.
      names the day. Spans keep their own rule: a span exists only where capture's gate passed it, and the
      ones captured before the cut age out in three days. Lightly held: reversible, and three days of logs did
      as well as thirty in the harness (n=51).
-   - **Closed by PC1 and S3.** The straddle; capture depositing paused turns into spans at the first boundary
-     after a resume (the capture gap), and with it search answering those turns on a spans-only install (the
-     plugin, Claude Code's files off, or the npm install before its one-time notice).
+   - **Closed by PC1 and S3.** The straddle; capture depositing into spans, at the first boundary after, the
+     turns typed while paused or after `cd` into an off subfolder (the capture gap), and with it search
+     answering those turns on a spans-only install (the plugin, Claude Code's files off, or the npm install
+     before its one-time notice).
    - **What remains, plainly.**
      - Host-started turns (a hand-back, a task notification, another agent's message, a continuation, a
        scheduled wakeup) are no start and ride the stretch before them, in search as in capture. One that

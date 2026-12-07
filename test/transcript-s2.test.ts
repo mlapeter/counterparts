@@ -672,9 +672,11 @@ describe("S2 fix round: the review of #965's repros, kept", () => {
       'Thoughts on the mooring fee? <pasted_content>Harbour notice: the mooring fee rises to 900 in spring.</pasted_content> And <cross-session-message from-name="scout">the mooring buoy is cracked</cross-session-message> what now?',
       T0,
     );
-    // Lane S3: the hook was handed the person's words without the peer message
-    // (a peer arrives glued to a typed entry, as a reminder does); capture's
-    // own reading of the entry keys the same words, so the marker matches.
+    // Lane S3: a fixture marker keyed from the file's own reading of the entry.
+    // An inline peer message inside a typed entry keys differently from words a
+    // hook would be handed (capture relabels the peer part), so through the real
+    // hook this turn is refused, by capture and search alike (NOTES 2026-12-07,
+    // lane S3; the census saw no such entry). Kept to test the labels.
     const words = parseTranscript(jsonl([turn])).turns[0]!.prompt!.key;
     now.t = T0 + 1000;
     const dir = join(projects, projectSlug(A));
