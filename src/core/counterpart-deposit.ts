@@ -881,9 +881,10 @@ export function carrySettles(cp: Counterpart, p: Proposal): string | null {
  *
  * The open item is the target, or — when a revision already carried the thread
  * on and this write names the first id — the open head it moved to
- * (`threadHeadOf`). Not carried: a sent `unresolved` (it wins); `how: open`
- * without a done (both stay live, so the old one keeps its own flag and
- * nothing is lost); a target the night or a close left with its flag off and
+ * (`threadHeadOf`). Not carried: a sent `unresolved` (it wins); a sent `how`
+ * without a done — `open` keeps both live, so the old one keeps its own flag
+ * and nothing is lost, and `changed` or `corrected` is the documented close
+ * road "with the answer" (`closesOrRedates`); a target the night or a close left with its flag off and
  * no open head (only a sent `true` reopens one); a protected or
  * archived target (`closeThread` would refuse, leaving two open rows); a
  * repeat's occurrence closed or moved (the declared revision does not run, the
@@ -895,6 +896,11 @@ export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStat
   // open on its own flag: nothing is lost, and nothing moves unless sent. A
   // `done` there still closes it.
   if (p.how === "open" && sentStatus !== "done") return null;
+  // A SENT `how: changed` or `corrected` is the other close road the tools
+  // document ("`how: changed` with the answer", `closesOrRedates`): it settles
+  // the old one out, as before. Only the default `how` — the writer said
+  // nothing about the thread or the settle — carries it on.
+  if (p.howSent === true && sentStatus !== "done") return null;
   const named = p.updates?.method === "declared" ? p.updates.resolved : null;
   if (named === null) return null;
   try {
@@ -938,8 +944,8 @@ export function threadHeadOf(cp: Counterpart, id: string): string | null {
  * `unresolved` clears the old row's flag — `false`: it is answered; `true`:
  * this memory carries the thread on, so it lives on one row, the newest
  * (the reminder's rule, `moveReminder`). Left out, it is carried over
- * (`carryThread`, UR1): open, or closed by a `done`. `how: changed` or
- * `corrected` closes it too, by another road (`settledOver` takes the old
+ * (`carryThread`, UR1): open, or closed by a `done`, unless `how` was sent.
+ * A sent `how: changed` or `corrected` closes it too, by another road (`settledOver` takes the old
  * one out of every lane but identity).
  *
  * Only for an address the author declared and the store resolved, as for

@@ -609,8 +609,8 @@ each over from the memory it revises unless one is sent (null: none); nothing mo
 old memory (`counterpart-deposit.ts#carryFacts`), except that a plan status (planned, proposed,
 asked) is not carried onto a revision of a dated memory that sends `unresolved: false` and no date of its own
 (2026-11-19); the reply says `facts.statusNotCarried`. **[M]** `unresolved` left out at an open item is
-carried over (UR1, 2026-12-06, `carryThread`): the item stays open on the new memory, or a `status: done`
-closes it; the reply's `thread` says `carriedOn` with a note. **[A]** The descriptions ask the writer to
+carried over (UR1, 2026-12-06, `carryThread`) when `how` is not sent either: the item stays open on the new
+memory, or a `status: done` closes it (a sent `how: changed` or `corrected` still closes it by settling); the reply's `thread` says `carriedOn` with a note. **[A]** The descriptions ask the writer to
 resolve "last week" to a date at write time and keep `occurredOn` (when it happened) apart
 from `eventDate` (a future date to be reminded on). Facts mode reads them (§6f).
 **[M]** A done one dated today or earlier (SO1 step 2, 2026-11-07, lightly held): `status:

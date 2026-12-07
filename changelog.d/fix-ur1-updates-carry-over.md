@@ -1,5 +1,5 @@
 - **Updating an open item keeps it open.** A memory written with `updates` at an open item, without
-  saying `unresolved`, used to drop the item from Still open with nothing to close it. Now it stays
+  saying `unresolved` or `how`, used to drop the item from Still open with nothing to close it. Now it stays
   open on the new memory, with what would settle it; `unresolved: false` closes it, and so does a
   `status: done` close-out. A later close that names the first id still reaches it.
 - **A done close-out is not a plain reminder.** A "done" write that updates a dated plain reminder

@@ -190,6 +190,35 @@ describe("1. a revision of an open item keeps it open unless it closes it", () =
     });
   }
 
+  for (const door of DOORS) {
+    test(`${door}: a sent how: changed with the answer still closes it by settling, and nothing is carried`, async () => {
+      const w = world();
+      const s = w.tools();
+      const item = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
+      const rev = await write(s, door, { text: "The kiln order stays with the first supplier.", updates: item, how: "changed" });
+      expect(w.c.store.readProse(rev).meta["unresolved"]).toBeUndefined();
+      const ids = await stillOpen(s);
+      expect(ids).not.toContain(item);
+      expect(ids).not.toContain(rev);
+    });
+
+    test(`${door}: an open, dated plain reminder closed with done and no date: gone from Still open, undated, not due`, async () => {
+      const w = world();
+      const s = w.tools();
+      const due = "2026-11-04";
+      const plan = await remember(s, { text: "Send the glaze supplier the signed order.", status: "planned", eventDate: due, remind: "plain", unresolved: true });
+      w.nextDay();
+      const done = await write(s, door, { text: "Sent the glaze supplier the signed order.", title: "Glaze order sent", updates: plan, status: "done" });
+      expect(w.c.store.row(done)?.event_date ?? null).toBeNull();
+      const ids = await stillOpen(s);
+      expect(ids).not.toContain(plan);
+      expect(ids).not.toContain(done);
+      const dueIds = w.c.prospective.plainDue({ at: due }).map((d) => d.memoryId);
+      expect(dueIds).not.toContain(plan);
+      expect(dueIds).not.toContain(done);
+    });
+  }
+
   test("how: open keeps both live, so the old one stays open on its own flag and nothing moves", async () => {
     const w = world();
     const s = w.tools();

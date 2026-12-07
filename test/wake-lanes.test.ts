@@ -475,6 +475,8 @@ describe("the `unresolved` flag: set by note and session_end, closed by updates 
     const id = (r.structuredContent as Record<string, unknown>)["id"] as string;
     await mcp.call("remember", { text: "The shop lease renewed for two more years.", updates: id, how: "changed" });
     expect(stillOpen(c)).not.toContain("shop lease renews");
+    // A SENT `how: changed` is the close road, so the answer is not carried on as open (UR1).
+    expect(stillOpen(c)).not.toContain("shop lease renewed");
   });
 
   test("closing passes the revision step's checks first: protected, from any folder (review of #313; the folder check went with the yours/guest split, 2026-10-21)", async () => {
