@@ -3594,8 +3594,9 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
 - **"Unconfirmed".** A quiet dated item whose speaker is `inferred`, or that a write sent plain and
   the core stored quiet by who said it (`meta.remindQuieted`, written at mint since this lane), says
   ` · unconfirmed` after its title in Coming up and Still open (`prospective#unconfirmedOf`). A
-  label only. The owner's confirm writes a plain head without the mark. Rows quieted before this
-  lane show it only when their speaker is `inferred`: an unreadable speaker left no trace on them.
+  label only. A revision keeps it (a text-only or `self` edit too); only the owner's revision
+  clears it. Rows quieted before this lane show it only when their speaker is `inferred`: an
+  unreadable speaker left no trace on them.
 - **Per-kind runs (review of #958, low).** Coming up's "updated" day, said once per run of equal
   days, restarts at each kind of line (due today, overdue, later, passed), so an overdue line under
   a due-today one keeps its label.

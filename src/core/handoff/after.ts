@@ -47,7 +47,7 @@ export interface RegistryFacts {
   readonly endedAt?: number | null;
 }
 
-/** The thresholds (`WAKE_SHAPE_LIMITS.HANDOFF_AFTER_OWNER_TURNS`, `HANDOFF_AFTER_ACTIVE_MS`). */
+/** The caller's thresholds (the board's, 2026-12-06: 2 owner turns, 15 minutes). */
 export interface AfterRule {
   readonly ownerTurns: number;
   readonly activeMs: number;
