@@ -165,7 +165,7 @@ describe("TH1: a write naming the first id reaches the row holding the date and 
       const w = world();
       const s = w.tools();
       const { x, y } = await splitItem(w, s, door);
-      const later = addDays(w.today(), 6);
+      const later = addDays(w.today(), 2);
       const z = await write(s, door, { title: "Fix the kiln door seal", text: "Fix the kiln door seal before the next firing; the firing moved to next week.", updates: x, eventDate: later, remind: "plain", saidBy: "self" });
       expect(dateOf(w.c, z)).toBe(later);
       expect(dateOf(w.c, y)).toBeNull();
@@ -210,6 +210,58 @@ describe("TH1: a write naming the first id reaches the row holding the date and 
       expect(unconfirmedOf(w.c.store.row(done)!)).toBe(false);
       const coming = linesNaming(section(w.wake(), "Coming up"), [item, done]);
       for (const l of coming) expect(l).not.toContain("unconfirmed");
+    });
+  }
+
+  test("a re-date naming x after the thread was answered still reaches y's date", async () => {
+    const w = world();
+    const s = w.tools();
+    const { x, y } = await splitItem(w, s, "remember");
+    const answered = await remember(s, { title: "Kiln door seal plan", text: "The kiln door seal plan is settled: a new rope seal on Friday.", updates: y, unresolved: false, how: "open" });
+    expect(dateOf(w.c, y)).toBeNull();
+    const later = addDays(w.today(), 2);
+    const z = await remember(s, { title: "Fix the kiln door seal", text: "Fix the kiln door seal; the rope seal arrives later than planned.", updates: x, eventDate: later, saidBy: "owner" });
+    const dated = [x, y, answered, z].filter((id) => dateOf(w.c, id) !== null);
+    expect(dated).toEqual([z]);
+  });
+
+  test("two hops: x, then y dated, then a text-only revision of y; a confirm naming x reaches the head", async () => {
+    const w = world();
+    const s = w.tools();
+    const { x, y, soon } = await splitItem(w, s, "remember");
+    const y2 = await remember(s, { title: "Fix the kiln door seal", text: "Fix the kiln door seal before the next firing; rope seal ordered.", updates: y, saidBy: "self" });
+    expect(dateOf(w.c, y2)).toBe(soon);
+    expect(marked(w.c, y2)).toBe(true);
+    const z = await remember(s, { title: "Fix the kiln door seal", text: "I'll fix the kiln door seal on Friday, rope seal and all.", updates: x, saidBy: "owner" });
+    expect([x, y, y2, z].filter((id) => dateOf(w.c, id) !== null)).toEqual([z]);
+    expect(unconfirmedOf(w.c.store.row(z)!)).toBe(false);
+    expect(await stillOpen(s)).toContain(z);
+    const coming = linesNaming(section(w.wake(), "Coming up"), [x, y, y2, z]);
+    expect(coming.length).toBe(1);
+    expect(coming[0]).not.toContain("unconfirmed");
+  });
+
+  test("a done naming x is not held by the update guard", async () => {
+    const w = world();
+    const s = w.tools();
+    const { x } = await splitItem(w, s, "remember");
+    const r = await s.call("remember", { about: "work", title: "Glaze order sent", text: "Sent the glaze order to the supplier.", updates: x, status: "done", saidBy: "owner" });
+    expect(r.isError ?? false).toBe(false);
+    expect(r.structuredContent["held"]).toBeUndefined();
+  });
+
+  for (const variant of ["no saidBy", "remind plain"] as const) {
+    test(`a done restating the date of an inferred item (${variant}) reads not unconfirmed`, async () => {
+      const w = world();
+      const s = w.tools();
+      const soon = addDays(w.today(), 3);
+      const item = await remember(s, { title: "Book the rotavator", text: "The rotavator probably needs booking for the dig.", eventDate: soon, saidBy: "inferred", unresolved: true });
+      w.nextDay();
+      const extra = variant === "remind plain" ? { remind: "plain", saidBy: "self" } : {};
+      const done = await remember(s, { title: "Rotavator booked", text: "The rotavator is booked with the hire shop for the dig.", updates: item, status: "done", eventDate: soon, ...extra });
+      expect(marked(w.c, done)).toBe(false);
+      expect(unconfirmedOf(w.c.store.row(done)!)).toBe(false);
+      for (const l of linesNaming(section(w.wake(), "Coming up"), [item, done])) expect(l).not.toContain("unconfirmed");
     });
   }
 });
