@@ -1174,19 +1174,42 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
 - **Only folders this store captured.** A folder directory is opened only when its name is the slug
   of a folder the span buffer's legend holds; then each file's own `cwd` passes the fence (captured,
   scope on or unset, a registry read whole), and the session must have left a boundary in this store
-  (`transcripts.ts#livedSessions`: a session run under observer stance or another configuration, or
-  from before the install, left none). Each line is fenced again by its own `cwd` (a turn typed
-  after moving into an off or observer folder is not read). Off, paused, observer, never captured,
-  no folder: never indexed or answered (a file in a captured folder's directory has its first lines
-  read to learn its folder, remembered in the index).
-- **Whose words.** A user line the host marks as typed is "you said"; one nothing marks is "user
-  turn (unverified)"; a long or many-line one is "pasted into a user turn"; one the host marks as
-  another program's is dropped.
+  (a session run under observer stance or another configuration, or from before the install, left
+  none). Each line is fenced again by its own `cwd` (a turn typed after moving into an off or
+  observer folder is not indexed), and the `cwd` is kept so the same check runs at every answer (a
+  subfolder set to observer later is refused). Off, paused, observer, never captured, no folder:
+  never indexed or answered (a file in a captured folder's directory has its first lines read to
+  learn its folder, remembered in the index; that is the only reading of such a file).
+- **Per turn, by the turn-ends this store recorded** (lane S2, 2026-12-07). The file is cut into
+  turns (a prompt up to the next; `host-transcripts.ts#turnStart`), and a turn is indexed only when
+  a boundary this store recorded for the session (`boundaries.jsonl`, written by the Stop hook only
+  while the folder is on, never under off, paused or observer, never struck) falls inside it. So a
+  turn typed while paused, or after moving into an off or observer folder, is never indexed,
+  including after a resume. The last turn waits, its cursor held at its start, until its Stop lands
+  (the index reads that stretch again each refresh without counting it as waiting). An interrupted
+  turn (no Stop follows an interrupt) joins the next turn's. The one turn that straddles a resume
+  (its prompt typed while paused, the folder turned on before its Stop) is kept: it is the turn in
+  which the person turned memory back on. A session that crashed before its last Stop never has its
+  last turn indexed; nor a turn whose hook failed to record its Stop. Fail closed, every way.
+- **Whose words** (lane S2). A user line the host marks as a person's (`origin.kind: "human"`, or a
+  `promptSource` of `typed`, `queued` or `suggestion_accepted` with no origin) is "you said"; one
+  nothing marks (no metadata, or `promptSource: "sdk"`, which a script may send) is "user turn
+  (unverified)"; a long or many-line one, or one that is only a host paste wrapper
+  (`<pasted_content>`, unmeasured), is "pasted into a user turn"; another session's or agent's
+  message (`origin.kind` `peer` or `coordinator`, or a turn that is only `<cross-session-message>`s)
+  is kept and labelled "another session's or agent's message (not the person)", its wrapper removed;
+  a peer message or a paste inside the person's own words is labelled in place. Task notifications,
+  command output and the host's other own lines are dropped. `who: "owner"` returns typed and
+  unverified turns only. A typed line keeps its words when it names a hook or one of our markers:
+  only the injected text (system reminders, our blocks, a line opening one) is cut.
 - **The owner's deletes hold here too.** A span the owner strikes names its stretch of time
   (`owner-strike-seam.ts`, `windows`), and `counterparts delete conversation-text` records its
   moment: the index excludes those turns from this source as well, and never reads them again.
-  Retention's strikes don't: these copies age out on `transcripts.maxDays` (90, a tunable; a
-  change to the 09-23 three-day ruling for this source, taken to Mike). Subagent files and `isSidechain` entries are not read.
+  Retention's strikes don't: a session stays searchable as long as Claude Code keeps its file
+  (Mike, 12-07): its `cleanupPeriodDays`, from managed settings, then the user's `settings.json`
+  (`$CLAUDE_CONFIG_DIR` honoured), else Claude Code's own default of 30 days
+  (`transcripts-switch.ts#claudeCodeCleanupDays`), read at each search and worker run; a session
+  whose file was last written longer ago than that goes whole. There is no day count of ours. Subagent files and `isSidechain` entries are not read.
 - **What is kept** is what `build_corpus.py` kept: typed user text and assistant prose; tool calls
   and results, thinking, attachments, hook context, `isMeta`, machine-written user text, reminders
   and any turn with our markers are dropped (`entryTurn`).

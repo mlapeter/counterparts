@@ -213,7 +213,7 @@ describe("recall transcripts, through MCP", () => {
     expect(r["reason"]).toBe("no-match");
   });
 
-  test("memory is newer: a hit older than a memory on its subject says so", async () => {
+  test("a newer memory mentions this: a hit older than a memory on its subject says so", async () => {
     const now = { t: T0 };
     const c = open(() => now.t);
     live(c, now, "sess-a", A, [typed("We decided the marmalade release ships on Friday.", T0, A)]);
@@ -223,7 +223,7 @@ describe("recall transcripts, through MCP", () => {
     const wrote = await s.call("remember", { text: "The marmalade release moved: it ships next Tuesday, not Friday." });
     expect(wrote.isError).not.toBe(true);
     const r = await recall(s, { mode: "transcripts", question: "marmalade release ships" });
-    expect(String(r["answer"])).toContain("memory is newer: 2026-12-05");
+    expect(String(r["answer"])).toContain("a newer memory mentions this: 2026-12-05");
   });
 
   test("from/to are local days in the store's zone (UTC+14 here: the turn's UTC day is the day before)", async () => {

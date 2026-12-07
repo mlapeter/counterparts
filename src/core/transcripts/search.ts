@@ -119,7 +119,7 @@ export interface TranscriptHit {
   readonly said?: TranscriptSaid;
   readonly folder: string | null;
   readonly snippet: string;
-  /** The turn's text, for the subject check ("memory is newer"); not for the wire. */
+  /** The turn's text, for the subject check ("a newer memory mentions this"); not for the wire. */
   readonly text: string;
 }
 

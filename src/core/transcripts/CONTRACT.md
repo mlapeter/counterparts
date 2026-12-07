@@ -46,20 +46,31 @@ was read from (P8 §5).
   when it changes (a span-backed session is small, and a struck span must leave).
 - **The index never outlives its source** (`search.ts`, §5, review B4). Each refresh
   lists what the sources hold now; a session no longer listed (struck, deleted, fenced
-  out, older than `maxDays`) loses its rows in that refresh. Rows older than 90 days go
-  whatever the source holds; the file is capped at 200 MB, oldest sessions first. It
+  out, older than the caller's age) loses its rows in that refresh. The index has no age of
+  its own (lane S2): the caller passes how long its source keeps a session (`maxAgeMs`;
+  Claude Code's own `cleanupPeriodDays` for source b), and a session whose last turn is
+  older goes whole, as the host's file would; the file is capped at 200 MB, oldest sessions first. It
   lives in `<dataDir>/cache/transcripts.sqlite`, which is never backed up or exported.
 - **The owner's deletes, for every source** (lane S review): `Exclusion`, the stretches the
   owner's strikes named and the delete-all moment; a turn in either is neither indexed nor
   answered, from any source, and rows already there go at the next refresh whatever the clock.
-- **Whose words** (`said`): typed, unverified or pasted, on every person's turn.
+- **Whose words** (`said`): typed, unverified, pasted, or `agent` (another session's or
+  agent's message the host delivered as a user turn), on every person's turn. A search
+  for the person's words (`who: "owner"`) returns typed and unverified turns only.
+- **Per turn, at every read** (lane S2): a turn may carry the working directory it was
+  said in (`cwd`); the index keeps it and the caller's folder rule (`allowCwd`) refuses a
+  turn per row at every search, window and listing, not only at index time. A source may
+  keep back the last stretch of a session (`ResumedRead.held`): it is read again at the
+  next refresh and not counted as waiting.
 - **The fence twice** (lane S): the index is handed the caller's fence again at every
   read, so a folder switched off after it was indexed is not answered.
 - **One engine.** SQLite FTS5 with porter; a runtime without FTS5 gets
   `fts5-unavailable` and the surface says "search unavailable". Every text crosses
-  `redactSecrets` before it is written.
+  `redactSecrets`, then `strip.ts#redactLogExtras` (card numbers by Luhn, US SSNs; lane
+  S2), before it is written.
 - **Our words never enter** (`strip.ts`): a turn carrying one of this memory's markers
-  is dropped whole, `<system-reminder>` blocks and footnote lines are cut, as the
+  is dropped whole (unless its source says a person typed it: then only the injected text
+  is cut, lane S2), `<system-reminder>` blocks and footnote lines are cut, as the
   raw-vs-memory harness's `build_corpus.py` did.
 
 ## 4. Drops

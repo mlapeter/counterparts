@@ -124,7 +124,7 @@ survive, the ranking changes before anything else is built.
 
 - **The recall mode.** `recall {mode: "transcripts", question, from?, to?, who?}` gives ranked
   snippets. **Every hit carries its date**, and a hit that has a newer memory on the same subject says
-  so ("memory is newer: 12-03"). The guidance adds one line: the newer statement wins, whichever side
+  so ("a newer memory mentions this: 12-03"; a word-overlap guess, labelled as one). The guidance adds one line: the newer statement wins, whichever side
   holds it. `handle: "log:<session>#a-b"` reads a window. There is no SQL.
 - **Other folders.** Searching every `on` folder is an owner setting, off by default. A work session
   should not receive personal folders' verbatim text unasked.
@@ -155,7 +155,9 @@ survive, the ranking changes before anything else is built.
   **never allowed to outlive its source**.
   - Rows from (a) are deleted in the same worker run that strikes their span: retention's strike
     names the sessions, and the index drops them. A refresh backstop drops rows whose span hash is gone.
-  - Rows from (b) go when the host deletes the file, or when they pass `transcripts.maxDays` (90).
+  - Rows from (b) go when the host deletes the file, or when the session is older than Claude Code's own
+    cleanup period (`cleanupPeriodDays`, its default 30 days): kept exactly as long as Claude Code keeps it
+    (Mike, 12-07; lane S2). No day count of ours.
 - **Quotes do outlive spans.** Obligation, news and close records keep one quoted sentence as proof,
   which is raw text kept past the 09-23 clock, sentence-sized and on purpose.
 - **Never shared.** Nothing is backed up, exported, synced, or served over the remote or hosted
