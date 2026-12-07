@@ -433,56 +433,36 @@ describe("S2 item 4: more phrasings redacted, from both sources", () => {
   }
 });
 
-describe("S2 item 5: kept as long as Claude Code keeps it", () => {
-  test("cleanupPeriodDays: managed settings first, then the user's (CLAUDE_CONFIG_DIR honoured), a value Claude Code refuses skipped, else its default of 30", async () => {
-    const { claudeCodeCleanupDays } = await import("../src/adapters/transcripts-switch.js");
-    const home = join(root, "h");
-    const cfg = join(root, "cfgdir");
-    const managed = join(root, "managed.json");
-    mkdirSync(join(home, ".claude"), { recursive: true });
-    mkdirSync(cfg, { recursive: true });
-    const none = { managed: [join(root, "absent.json")] };
-    expect(claudeCodeCleanupDays({}, home, none)).toEqual({ days: 30, where: "default" });
-    writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ cleanupPeriodDays: 36500 }));
-    expect(claudeCodeCleanupDays({}, home, none).days).toBe(36500);
-    expect(claudeCodeCleanupDays({ CLAUDE_CONFIG_DIR: cfg }, home, none).days).toBe(30);
-    writeFileSync(join(cfg, "settings.json"), JSON.stringify({ cleanupPeriodDays: 7 }));
-    expect(claudeCodeCleanupDays({ CLAUDE_CONFIG_DIR: cfg }, home, none).days).toBe(7);
-    writeFileSync(managed, JSON.stringify({ cleanupPeriodDays: 14 }));
-    expect(claudeCodeCleanupDays({ CLAUDE_CONFIG_DIR: cfg }, home, { managed: [managed] })).toEqual({ days: 14, where: managed });
-    for (const bad of [0, -3, 2.5, "40", null]) {
-      writeFileSync(managed, JSON.stringify({ cleanupPeriodDays: bad }));
-      expect(claudeCodeCleanupDays({ CLAUDE_CONFIG_DIR: cfg }, home, { managed: [managed] }).days).toBe(7);
-    }
-    writeFileSync(join(cfg, "settings.json"), "{ not json");
-    expect(claudeCodeCleanupDays({ CLAUDE_CONFIG_DIR: cfg }, home, none).days).toBe(30);
-  });
-
-  test("through recall: a session older than Claude Code's period is not answered, a younger one is; a long period keeps it; strikes and delete-all still win", async () => {
+describe("S2 item 5: kept as long as Claude Code keeps the file", () => {
+  test("through recall: a session is answered while its Claude Code file exists, however old, and its copy goes once the file is gone", async () => {
     const DAY = 86_400_000;
     const now = { t: T0 };
     const c = open(() => now.t);
     recordSession(storeDir, { sessionId: "sess-old", scope: A, phase: "start", at: T0 });
     stop(c, now, "sess-old", A, [typed("The albatross banding permit is filed.", T0 - 500)]);
-    const later = T0 + 10 * DAY;
-    const mk = (days: number): McpServer =>
-      new McpServer({
-        counterpart: c,
-        session: "reader-session",
-        scope: A,
-        now: () => later,
-        transcripts: { host: claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects }), maxDays: () => days },
-      });
-    // The file's last write is now (the test wrote it): age it to the session's own day.
     const { utimesSync } = await import("node:fs");
     const file = join(projects, projectSlug(A), "sess-old.jsonl");
     utimesSync(file, new Date(T0), new Date(T0));
-    expect(await found(mk(36500), "albatross banding permit")).toContain("albatross");
-    expect(await found(mk(7), "albatross banding permit")).toBe("");
-    expect(await found(mk(36500), "albatross banding permit")).toContain("albatross");
-    // Delete-all wins over a period of a hundred years.
-    c.store.setMeta("adapter.transcripts.deleted-before", String(T0 + DAY));
-    expect(await found(mk(36500), "albatross banding permit")).toBe("");
+    // A year later the file is still there: no day count of ours ages it out.
+    const later = T0 + 365 * DAY;
+    expect(await found(server(c, () => later, A), "albatross banding permit")).toContain("albatross");
+    // Claude Code's cleanup deletes the file: the index lets its copy go at the next refresh. (The
+    // session's own spans then answer on their own three-day clock, which retention runs.)
+    const { transcriptIndexCounts, transcriptIndexPath } = await import("../src/core/transcripts/index.js");
+    expect(transcriptIndexCounts(transcriptIndexPath(storeDir))?.bySource["claude-code"]).toBe(1);
+    rmSync(file);
+    await recall(server(c, () => later, A), { mode: "transcripts", question: "albatross" });
+    expect(transcriptIndexCounts(transcriptIndexPath(storeDir))?.bySource["claude-code"]).toBeUndefined();
+  });
+
+  test("delete-all wins while the file is still there", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-da", scope: A, phase: "start", at: T0 });
+    stop(c, now, "sess-da", A, [typed("The heron rookery map is drafted.", T0 - 500)]);
+    expect(await found(server(c, () => now.t, A), "heron rookery")).toContain("heron");
+    c.store.setMeta("adapter.transcripts.deleted-before", String(T0 + 1000));
+    expect(await found(server(c, () => now.t, A), "heron rookery")).toBe("");
   });
 });
 
@@ -496,21 +476,6 @@ describe("S2 review round", () => {
     expect(entryTurn(peer("Another Claude session sent a message:\n<agent-message from=\"a\">\nordinary findings\n</agent-message>"), "s", 2)?.said).toBe("agent");
   });
 
-  test("a copy that doesn't read Claude Code's transcripts doesn't read its settings: the age is never asked for", async () => {
-    const { refreshTranscripts } = await import("../src/adapters/transcripts.js");
-    const now = { t: T0 };
-    const c = open(() => now.t);
-    let asked = 0;
-    const plugin = claudeCodeHost({ config: {}, env: {}, route: "plugin", transpiled: false, store: c.store, projectsDir: projects });
-    const r = refreshTranscripts({ dataDir: storeDir, wiring: { buffer: c.spans, meta: c.store, host: plugin }, budgetMs: 1000, now: T0, maxDays: () => ++asked });
-    if (r.index !== null) r.index.close();
-    expect(asked).toBe(0);
-    const npm = claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects });
-    const r2 = refreshTranscripts({ dataDir: storeDir, wiring: { buffer: c.spans, meta: c.store, host: npm }, budgetMs: 1000, now: T0, maxDays: () => ++asked });
-    if (r2.index !== null) r2.index.close();
-    expect(asked).toBe(1);
-  });
-
   test("bare 'key' redacts only a key-shaped value: a path, a branch or an identifier after it stays", async () => {
     const { redactSecrets } = await import("../src/core/encode/secrets.js");
     for (const plain of ["the key is docs/design/p8-transcript-search.md", "key=feat/su2-nx1-hosted-onboarding-copy", "sort key: created_at_desc_then_id_2026", "primary key is mem_0123456789ab_2026_v2xx"]) {
@@ -519,7 +484,7 @@ describe("S2 review round", () => {
     expect(redactSecrets("the key is Zq8vN3kR7tYp2LmW9xHc4BfD6gJs1QaE")).toContain("[REDACTED:named-credential]");
   });
 
-  test("delete in a plugin copy says what stays in Claude Code's files without reading its settings", async () => {
+  test("delete says what stays in Claude Code's files, with no number and without reading its settings", async () => {
     const { run, EXIT } = await import("../src/adapters/cli/index.js");
     const now = { t: Date.now() - 3_600_000 };
     const c = open(() => now.t);
@@ -533,9 +498,10 @@ describe("S2 review round", () => {
     const env = { HOME: root, CLAUDE_CONFIG_DIR: claudeDir, CLAUDE_PLUGIN_ROOT: join(root, "some-plugin") };
     expect(await run(["delete", "--dir", storeDir, "--yes", "conversation-text"], { io, env })).toBe(EXIT.ok);
     const said = out.join("\n");
-    expect(said).toContain("Claude Code's own transcripts still hold these conversations word for word");
-    expect(said).toContain("its cleanup period");
+    expect(said).toContain(`Claude Code's own transcripts (in ${join(claudeDir, "projects")}) still hold these conversations word for word`);
+    expect(said).toContain("until Claude Code's own cleanup deletes them (its cleanupPeriodDays setting)");
     expect(said).not.toContain("36500");
+    expect(said).not.toMatch(/\b30 days\b/);
   });
 });
 

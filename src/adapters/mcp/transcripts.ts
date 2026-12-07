@@ -57,12 +57,6 @@ export interface TranscriptsOption {
   readonly host?: (captured: readonly string[], aid: HostAid) => TranscriptSource | null;
   /** The owner's setting: search every folder that is on (default: this project only, `transcripts.ts#folderRule`). */
   readonly everywhere?: boolean;
-  /**
-   * How long a session stays searchable, in days: Claude Code's own cleanup
-   * period (lane S2), read at each ask when a function. Absent: until its
-   * source drops it.
-   */
-  readonly maxDays?: number | (() => number);
   /** A test's seam for FTS5's absence. */
   readonly fts?: () => boolean;
   /** The home folder the project rule reads (`transcripts.ts#folderRule`); absent: this machine's. A test's seam. */
@@ -219,8 +213,6 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
   if ("refused" in window) return { payload: { path: "transcripts", reason: window.refused, detail: "from and to are local days, YYYY-MM-DD." }, bad: true };
   const who = args["who"];
   if (who !== undefined && who !== "owner" && who !== "me") return { payload: { path: "transcripts", reason: "who-unknown", detail: "who is owner or me." }, bad: true };
-  // Read by the refresh only when Claude Code's own source is built (`refreshTranscripts`).
-  const maxDays = ctx.option.maxDays;
   const scopeNote = ctx.option.everywhere === true ? "every folder that is on" : "this project only";
   const wiring: TranscriptWiring = {
     buffer: ctx.buffer,
@@ -249,7 +241,6 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
       budgetMs: QUERY_REFRESH_MS,
       busyTimeoutMs: QUERY_BUSY_MS,
       now: ctx.now,
-      ...(maxDays === undefined ? {} : { maxDays }),
       ...(ctx.option.fts === undefined ? {} : { fts: ctx.option.fts }),
       ...(ctx.option.home === undefined ? {} : { home: ctx.option.home }),
     });
@@ -265,7 +256,6 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
       budgetMs: QUERY_REFRESH_MS,
       busyTimeoutMs: QUERY_BUSY_MS,
       now: ctx.now,
-      ...(maxDays === undefined ? {} : { maxDays }),
       ...(ctx.option.fts === undefined ? {} : { fts: ctx.option.fts }),
     });
     if (refreshed.index === null) return { payload: unavailable(refreshed.reason), bad: false };

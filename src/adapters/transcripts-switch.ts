@@ -3,10 +3,9 @@
  * half of `transcripts.ts`, which re-exports it. Here so the hook, doctor and
  * the console read the switch without importing the sources and the fence
  * (each import edge to those moves modules between the plugin bundle's shared
- * chunks). No reads of its own but one `existsSync` and, since lane S2, the
- * few small settings files Claude Code's cleanup period is read from.
+ * chunks). No reads of its own but one `existsSync`.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { transcriptIndexPath } from "../core/transcripts/index.js";
@@ -41,7 +40,7 @@ export const TRANSCRIPTS_OFF_COMMAND = "counterparts transcripts --off";
  * it stays here, the this-folder rule and its setting, and the way off.
  */
 export const TRANSCRIPTS_NOTICE =
-  "Counterparts now also searches this computer's Claude Code transcripts (~/.claude/projects) when your Claude looks something up, for folders it already remembers. It reads them here and keeps a search copy beside your memory, for as long as Claude Code keeps the transcript. Counterparts sends them nowhere itself, but what a search finds goes into your Claude's context, which is sent to the model provider like the rest of the conversation. A search sees only the project it runs in: its git repository with its worktrees, or else that folder alone (to search every folder, set \"transcripts\": {\"everywhere\": true} in claude-code.json). To turn it off: " +
+  "Counterparts now also searches this computer's Claude Code transcripts (~/.claude/projects) when your Claude looks something up, for folders it already remembers. It reads them here and keeps a search copy beside your memory, for as long as Claude Code keeps the transcript file. Counterparts sends them nowhere itself, but what a search finds goes into your Claude's context, which is sent to the model provider like the rest of the conversation. A search sees only the project it runs in: its git repository with its worktrees, or else that folder alone (to search every folder, set \"transcripts\": {\"everywhere\": true} in claude-code.json). To turn it off: " +
   `\`${TRANSCRIPTS_OFF_COMMAND}\`.`;
 
 /** The check-before-advising line (§4) as the wake says it, above Still open, where a source has been read. */
@@ -83,15 +82,6 @@ export function transcriptIndexExists(dataDir: string): boolean {
   }
 }
 
-/**
- * CLAUDE CODE'S OWN DEFAULT for `cleanupPeriodDays` when no settings file sets
- * it: 30 days (code.claude.com/docs/en/claude-directory, "Cleaned up
- * automatically", read 12-07: "The default is 30 days and the minimum is 1").
- * Claude Code's number, not ours: the index keeps a transcript exactly as long
- * as Claude Code keeps it (Mike, 12-07).
- */
-export const CLAUDE_CODE_CLEANUP_DEFAULT_DAYS = 30;
-
 /** Where Claude Code keeps its user settings and transcripts: `$CLAUDE_CONFIG_DIR`, else `~/.claude`. */
 export function claudeCodeHome(env: Readonly<Record<string, string | undefined>>, home: string): string {
   const configured = (env["CLAUDE_CONFIG_DIR"] ?? "").trim();
@@ -106,41 +96,4 @@ export function claudeCodeProjectsDir(env: Readonly<Record<string, string | unde
 /** Claude Code's directory name for a folder: every character but a letter or digit becomes `-`. Pure. */
 export function projectSlug(folder: string): string {
   return folder.replace(/[^a-zA-Z0-9]/g, "-");
-}
-
-/** The managed settings files, by platform (Claude Code's settings docs): the highest level. */
-export function managedSettingsPaths(platform: string = process.platform): string[] {
-  if (platform === "darwin") return ["/Library/Application Support/ClaudeCode/managed-settings.json"];
-  if (platform === "win32") return ["C:\\Program Files\\ClaudeCode\\managed-settings.json"];
-  return ["/etc/claude-code/managed-settings.json"];
-}
-
-/**
- * HOW LONG CLAUDE CODE KEEPS ITS TRANSCRIPTS (lane S2, Mike 12-07): its
- * `cleanupPeriodDays`, from the highest settings level that sets a valid one
- * (managed, then the user's `settings.json`), else Claude Code's own default.
- * A project's own settings are not read: the transcripts of every project sit
- * in one directory, and a project file says how that project's sessions run,
- * not how the user's machine cleans. A value Claude Code would refuse (not a
- * whole number of at least 1) is skipped, as it would be. `where` says which
- * file decided, or "default". Reads two small files; never throws.
- */
-export function claudeCodeCleanupDays(
-  env: Readonly<Record<string, string | undefined>>,
-  home: string,
-  opts: { readonly managed?: readonly string[] } = {},
-): { readonly days: number; readonly where: string } {
-  const files = [...(opts.managed ?? managedSettingsPaths()), join(claudeCodeHome(env, home), "settings.json")];
-  for (const file of files) {
-    try {
-      if (!existsSync(file)) continue;
-      const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) continue;
-      const v = (parsed as Record<string, unknown>)["cleanupPeriodDays"];
-      if (typeof v === "number" && Number.isInteger(v) && v >= 1) return { days: v, where: file };
-    } catch {
-      /* a file that will not read sets nothing */
-    }
-  }
-  return { days: CLAUDE_CODE_CLEANUP_DEFAULT_DAYS, where: "default" };
 }

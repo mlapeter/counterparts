@@ -367,13 +367,6 @@ export function refreshTranscripts(input: {
   readonly wiring: TranscriptWiring;
   readonly budgetMs: number;
   readonly now: number;
-  /**
-   * How long a session stays searchable (Claude Code's cleanup period), read
-   * only when Claude Code's own source was built this refresh: a copy that
-   * doesn't read its transcripts (the plugin, switched off, not yet told)
-   * doesn't read its settings either, and its span rows go with their spans.
-   */
-  readonly maxDays?: number | (() => number);
   readonly busyTimeoutMs?: number;
   readonly fts?: () => boolean;
 }):
@@ -386,15 +379,11 @@ export function refreshTranscripts(input: {
   if (!opened.ok) return { index: null, reason: opened.reason, detail: opened.detail };
   const started = Date.now();
   try {
-    const { sources, fence, allowCwd, hostOn } = transcriptSources(input.wiring, opened.index.headCache());
-    const maxDays = !hostOn ? undefined : typeof input.maxDays === "function" ? input.maxDays() : input.maxDays;
+    const { sources, fence, allowCwd } = transcriptSources(input.wiring, opened.index.headCache());
     const excluded = transcriptExclusion(input.wiring);
     const report = opened.index.refresh(sources, {
       now: input.now,
       deadline: started + Math.max(0, input.budgetMs),
-      // How long Claude Code keeps a transcript (its `cleanupPeriodDays`, read by
-      // the entry point, lane S2): no number of the index's own.
-      ...(maxDays === undefined ? {} : { maxAgeMs: maxDays * 86_400_000 }),
       excluded,
     });
     return { index: opened.index, report, fence, excluded, allowCwd };
@@ -430,7 +419,6 @@ export interface LogSearch {
   readonly budgetMs: number;
   readonly busyTimeoutMs?: number;
   readonly now: number;
-  readonly maxDays?: number | (() => number);
   readonly fts?: () => boolean;
   /** The home folder for the project rule; absent: this machine's. */
   readonly home?: string;
@@ -449,7 +437,6 @@ export function searchLogs(q: LogSearch): LogSearchResult {
       budgetMs: q.budgetMs,
       now: q.now,
       ...(q.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: q.busyTimeoutMs }),
-      ...(q.maxDays === undefined ? {} : { maxDays: q.maxDays }),
       ...(q.fts === undefined ? {} : { fts: q.fts }),
     });
     if (refreshed.index === null) return { ok: false, reason: refreshed.reason, detail: refreshed.detail };

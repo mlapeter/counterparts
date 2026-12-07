@@ -346,7 +346,7 @@ describe("owner deletes hold across both sources (review A)", () => {
     expect(await run(["delete", "--dir", storeDir, "--yes", "conversation-text"], { io, env: { HOME: root, CLAUDE_CONFIG_DIR: claudeDir } })).toBe(EXIT.ok);
     expect(out.join("\n")).toContain("Nothing said before now will be searched again");
     expect(out.join("\n")).toContain(`Claude Code's own transcripts (in ${join(claudeDir, "projects")}) still hold these conversations word for word`);
-    expect(out.join("\n")).toContain("older than 36500 days (cleanupPeriodDays in its settings)");
+    expect(out.join("\n")).toContain("until Claude Code's own cleanup deletes them");
     expect((await recall(s, { mode: "transcripts", question: "pelican ledger" }))["reason"]).toBe("no-match");
   });
 });

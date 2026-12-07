@@ -24,7 +24,7 @@
  * word, a hash or a path. Under observer it refuses (`OWNER_OPS`).
  */
 import { transcriptIndexPath } from "../../core/transcripts/index.js";
-import { TRANSCRIPTS_DELETED_KEY, claudeCodeCleanupDays, claudeCodeHome, hostTranscripts } from "../transcripts-switch.js";
+import { TRANSCRIPTS_DELETED_KEY, claudeCodeHome } from "../transcripts-switch.js";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -247,29 +247,16 @@ function act(kind: DeleteKind, dir: string, store: Store, env: UiEnv = {}): { ok
 }
 
 /**
- * WHAT STAYS IN CLAUDE CODE'S OWN FILES (lane S2), said truthfully: its
- * transcripts still hold the conversation word for word, Counterparts never
- * changes them, and Claude Code deletes each after its own cleanup period.
+ * WHAT STAYS IN CLAUDE CODE'S OWN FILES (lane S2), said truthfully and with
+ * no number: its transcripts still hold the conversation word for word,
+ * Counterparts never changes them, and they stay until Claude Code's own
+ * cleanup deletes them. Reads nothing of Claude Code's.
  */
 function claudeCodeLeft(env: UiEnv): string {
-  const home = env["HOME"] ?? homedir();
-  // A plugin copy reads nothing of Claude Code's, its settings included (rule 1F
-  // is open): it says the rule without looking the number up. A copy with
-  // `CLAUDE_PLUGIN_ROOT` set counts as one (`hostTranscripts`, route "either").
-  const plugin = hostTranscripts({ config: {}, env, route: (env["CLAUDE_PLUGIN_ROOT"] ?? "").trim().length > 0 ? "either" : "npm" }).why === "plugin-build";
-  if (plugin) {
-    return (
-      "Claude Code's own transcripts still hold these conversations word for word: Counterparts never changes or deletes them, " +
-      "and Claude Code deletes each one once it is older than its cleanup period (cleanupPeriodDays in its settings, 30 days unless changed). " +
-      "To remove them sooner, delete them there yourself."
-    );
-  }
-  const { days, where } = claudeCodeCleanupDays(env, home);
-  const why = where === "default" ? "its default; cleanupPeriodDays in its settings changes it" : "cleanupPeriodDays in its settings";
+  const where = env["CLAUDE_CONFIG_DIR"] !== undefined && env["CLAUDE_CONFIG_DIR"].trim().length > 0 ? ` (in ${join(claudeCodeHome(env, env["HOME"] ?? homedir()), "projects")})` : " (in ~/.claude/projects)";
   return (
-    `Claude Code's own transcripts (in ${join(claudeCodeHome(env, home), "projects")}) still hold these conversations word for word: ` +
-    `Counterparts never changes or deletes them. Claude Code deletes each one once it is older than ${plural(days, "day")} (${why}). ` +
-    "To remove them sooner, delete them there yourself."
+    `Claude Code's own transcripts${where} still hold these conversations word for word: Counterparts never changes or deletes them. ` +
+    "They stay until Claude Code's own cleanup deletes them (its cleanupPeriodDays setting). To remove them sooner, delete them there yourself."
   );
 }
 
