@@ -19,7 +19,7 @@
  */
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -160,7 +160,13 @@ function grepStore(needle: string): number {
     for (const entry of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, entry.name);
       if (entry.isDirectory()) walk(p);
-      else hits += readFileSync(p).toString("latin1").split(needle).length - 1;
+      else {
+        try {
+          hits += readFileSync(p).toString("latin1").split(needle).length - 1;
+        } catch {
+          /* a file made unreadable on purpose (item 7's test) */
+        }
+      }
     }
   };
   walk(store);
@@ -340,6 +346,93 @@ describe("a pause holds in capture (PC1)", () => {
     expect(grepStore("OSCAR-ON")).toBeGreaterThan(0);
     expect(grepStore('"refusedPrompts":1')).toBeGreaterThan(0);
   });
+});
+
+// ── review of #969: five holes, each pinned through the real hooks ──────────
+
+describe("review of #969 (PC1 fix round)", () => {
+  test("2. a bare /compact echo opens no stretch: host-started turns after it are kept in an on folder", () => {
+    runHook("SessionStart", "r2");
+    type("r2", "UNIFORM-ON before the compaction");
+    runHook("Stop", "r2");
+    // `/compact`: the host's bare echo (no metadata; the prompt hook never fires for it).
+    append({ type: "user", uuid: randomUUID(), timestamp: stamp(), message: { role: "user", content: "<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>" } });
+    runHook("PreCompact", "r2");
+    append(
+      { type: "user", uuid: randomUUID(), timestamp: stamp(), origin: { kind: "task-notification" }, message: { role: "user", content: "<task-notification><summary>VICTOR-TASK done</summary></task-notification>" } },
+      reply("VICTOR-REPLY the background task finished"),
+    );
+    runHook("Stop", "r2");
+    expect(grepStore("UNIFORM-ON")).toBeGreaterThan(0);
+    expect(grepStore("VICTOR-REPLY")).toBeGreaterThan(0);
+    expect(grepStore('"refusedPrompts"')).toBe(0);
+  });
+
+  test("3. a `!` shell line typed while paused never reaches the store, nor its output", () => {
+    runHook("SessionStart", "r3");
+    type("r3", "WHISKEY-ON an on turn");
+    setMode(project, "paused");
+    append(
+      { type: "user", uuid: randomUUID(), timestamp: stamp(), message: { role: "user", content: "<bash-input>echo SECRET-BANG</bash-input>" } },
+      { type: "user", uuid: randomUUID(), timestamp: stamp(), message: { role: "user", content: "<bash-stdout>SECRET-BANG</bash-stdout><bash-stderr></bash-stderr>" } },
+    );
+    setMode(project, "on");
+    type("r3", "YANKEE-ON back on");
+    runHook("Stop", "r3");
+    expect(grepStore("WHISKEY-ON")).toBeGreaterThan(0);
+    expect(grepStore("YANKEE-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-BANG")).toBe(0);
+  });
+
+  test("4. an absorbed prompt's marker cannot vouch for a later typed copy of its words", () => {
+    runHook("SessionStart", "r4");
+    runHook("UserPromptSubmit", "r4", { prompt: "ZULU-ON start the long task" });
+    append(typed("ZULU-ON start the long task"));
+    // Typed mid-turn while on: the hook fires (measured), the host absorbs it.
+    runHook("UserPromptSubmit", "r4", { prompt: "yes" });
+    append(absorbed("yes"), reply("ZULU-REPLY done"));
+    runHook("Stop", "r4");
+    // Paused out of band; "yes" typed again: no marker.
+    setMode(project, "paused");
+    append(typed("yes"), reply("SECRET-YES-AGAIN"));
+    setMode(project, "on");
+    type("r4", "ALFA-ON back");
+    runHook("Stop", "r4");
+    expect(grepStore("ZULU-REPLY")).toBeGreaterThan(0);
+    expect(grepStore("ALFA-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-YES-AGAIN")).toBe(0);
+  });
+
+  test("5. a typed prompt that mentions <command-name> mid-sentence is still typed words, and kept", () => {
+    runHook("SessionStart", "r5");
+    type("r5", "BRAVO-LITERAL why does the echo carry <command-name>/compact</command-name> in it?", { replyText: "BRAVO-LITERAL-REPLY" });
+    runHook("Stop", "r5");
+    expect(grepStore("BRAVO-LITERAL-REPLY")).toBeGreaterThan(0);
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "7. a marker file that will not read holds the cursor: nothing is lost, it is captured once it reads",
+    () => {
+      runHook("SessionStart", "r7");
+      type("r7", "CHARLIE-HELD typed on");
+      const spans = join(store, "spans");
+      const files = readdirSync(spans, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && e.name !== "cursors")
+        .map((e) => join(spans, e.name, "prompts.jsonl"))
+        .filter((f) => existsSync(f));
+      expect(files.length).toBe(1);
+      const file = files[0] as string;
+      chmodSync(file, 0o000);
+      try {
+        runHook("Stop", "r7");
+        expect(grepStore("CHARLIE-HELD")).toBe(0);
+      } finally {
+        chmodSync(file, 0o600);
+      }
+      runHook("Stop", "r7");
+      expect(grepStore("CHARLIE-HELD")).toBeGreaterThan(0);
+    },
+  );
 });
 
 // ── the read-only upper-bound tool, on fixtures only ────────────────────────
