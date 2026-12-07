@@ -958,5 +958,9 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
 - A done is never unconfirmed: `carriedQuietMark` skips it, `speakerQuiets` stores it quiet without
   the mark, and `unconfirmedOf` reads a `status: done` row as confirmed (a done that leaves `saidBy`
   out carries `inferred`, and needs the read-side check).
+- The update guard (`closesOrRedates`) exempts a write naming an id whose thread moved on to an
+  open row (`openThreadOf`), as it exempts one naming that row: an unrelated-looking done naming x
+  was held where the same done naming y was not.
 - Tests: `test/th1-date-follows-thread.test.ts` (both doors; owner confirm, self re-date, done,
-  the nit; an answered thread, two hops, the guard on a done, a done with no `saidBy` or a plain).
+  the nit on the day before its date; an answered thread, `eventDate: "none"`, two hops, the guard
+  on a done with a held control, a done with no `saidBy` or a plain).

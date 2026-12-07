@@ -751,6 +751,9 @@ export function closesOrRedates(cp: Counterpart, p: Proposal, target: string, ro
   } catch {
     // Unreadable prose: no thread this can see.
   }
+  // Or where its thread moved on to (TH1): a write naming the first id of an
+  // open item is read as one naming the row the thread lives on.
+  if (openThreadOf(cp, target) !== null) return true;
   const intent = p.dateIntent;
   if (intent !== undefined && (intent.eventDate !== "absent" || intent.remind !== null) && cp["reminderHolder"](target) !== null) return true;
   const now = sent?.status ?? null;
