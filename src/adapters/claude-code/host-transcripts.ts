@@ -124,7 +124,7 @@ function turnOf(d: Record<string, unknown>, session: string, seq: number, allowC
   // A PROMPT THE PERSON TYPED WHILE THE MODEL WORKED (census 12-07: 28 exist
   // only as this attachment): read through capture's own reader
   // (`transcript.ts#queuedPromptOf`, human-origin prompts only) as the person's
-  // turn, inside the running stretch, so it is kept only under that turn's Stop.
+  // turn, inside the running stretch, so it is kept only when that turn's prompt is (lane S3).
   let queued: unknown;
   if (d["type"] === "attachment") {
     queued = queuedPromptOf(d);
@@ -455,7 +455,7 @@ export function claudeCodeTranscripts(opts: {
       return { turns: [], cursor: cursor ?? "", restart: false, done: true };
     }
   };
-  /** Every turn in the slice: a source with no turn-ends to check (a test's, a direct caller's). */
+  /** Every turn in the slice: a source with no markers to check (a test's, a direct caller's). */
   const readAll = (text: string, session: string, line0: number, from: number): Lived => {
     const turns: TranscriptTurn[] = [];
     let line = line0;
