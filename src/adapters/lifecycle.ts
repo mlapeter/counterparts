@@ -146,6 +146,31 @@ export interface HostTurn extends CapturedTurn {
   readonly absorbed?: { readonly key: string };
 }
 
+/**
+ * THE MATCHER (PC1, 2026-12-07; shared with transcript search since P8 lane
+ * S3): which typed-prompt starts in `turns` an on-marker vouches for, by index.
+ * A marker binds to the FIRST typed-or-absorbed prompt at or after its `from`,
+ * and vouches for it only when that is a typed start with the same key (an
+ * absorbed prompt it binds to vouches for nothing later). Capture's policy
+ * around it (the cursor, the pre-marker cut) is `Lifecycle#gatePrompts`'s; a
+ * reader of the host's file applies its own. Pure.
+ */
+export function vouchedStarts(
+  turns: readonly Pick<HostTurn, "prompt" | "absorbed">[],
+  marks: readonly { readonly key: string; readonly from: number }[],
+): Set<number> {
+  const bindable: number[] = [];
+  turns.forEach((t, i) => {
+    if (t.prompt !== undefined || t.absorbed !== undefined) bindable.push(i);
+  });
+  const vouched = new Set<number>();
+  for (const mark of marks) {
+    const first = bindable.find((i) => i >= mark.from);
+    if (first !== undefined && turns[first]?.prompt?.key === mark.key) vouched.add(first);
+  }
+  return vouched;
+}
+
 /** A typed prompt's start, as a host reader tags it (`HostTurn.prompt`). */
 export interface PromptStart {
   readonly key: string;
@@ -1652,18 +1677,11 @@ export class Lifecycle implements HostLifecycle {
       const since = spans.promptMarksSince();
       if (since === null) return none;
       const starts: number[] = [];
-      // Typed starts AND absorbed prompts: a marker binds to the first of either.
-      const bindable: number[] = [];
       turns.forEach((t, i) => {
         if (t.prompt !== undefined) starts.push(i);
-        if (t.prompt !== undefined || t.absorbed !== undefined) bindable.push(i);
       });
-      const vouched = new Set<number>();
       // Throws on a marker file that will not read: the gate fails closed below.
-      for (const mark of spans.promptMarks(input.scope, input.sessionId)) {
-        const first = bindable.find((i) => i >= mark.from);
-        if (first !== undefined && turns[first]?.prompt?.key === mark.key) vouched.add(first);
-      }
+      const vouched = vouchedStarts(turns, spans.promptMarks(input.scope, input.sessionId));
       const refused = new Set<number>();
       const refusedStarts = new Set<number>();
       let governing = -1;

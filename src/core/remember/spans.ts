@@ -324,6 +324,24 @@ export const PROMPT_MARK_ROTATE_BYTES = 1024 * 1024;
 
 const EVENT_RING = 500;
 
+/**
+ * When the store at `dir` began keeping on-markers (`SpanBuffer#promptMarksSince`),
+ * without a buffer: doctor names it as the day transcript search covers
+ * sessions from (P8 lane S3). Null: never; 0: the file is there and will not
+ * read (markers were being kept, so every stretch needs one: the refusing
+ * direction). A read; writes nothing.
+ */
+export function promptMarksSinceIn(dir: string): number | null {
+  const file = join(dir, "spans", "prompt-marks-since.json");
+  if (!existsSync(file)) return null;
+  try {
+    const v = (JSON.parse(readFileSync(file, "utf8")) as { since?: unknown }).since;
+    return typeof v === "number" && Number.isFinite(v) ? v : 0;
+  } catch {
+    return 0;
+  }
+}
+
 // ── the buffer ───────────────────────────────────────────────────────────────
 
 export class SpanBuffer {
@@ -759,6 +777,24 @@ export class SpanBuffer {
    * them for good (review of #969); thrown, it fails closed and holds the cursor.
    */
   promptMarks(scope: string, session: string): PromptMark[] {
+    return this.readPromptMarks(scope, session);
+  }
+
+  /**
+   * Every session's on-markers in this scope, by session (P8 lane S3: transcript
+   * search reads them all at once). Throws as `promptMarks` does.
+   */
+  allPromptMarks(scope: string): Map<string, PromptMark[]> {
+    const out = new Map<string, PromptMark[]>();
+    for (const m of this.readPromptMarks(scope)) {
+      const list = out.get(m.session) ?? [];
+      list.push(m);
+      out.set(m.session, list);
+    }
+    return out;
+  }
+
+  private readPromptMarks(scope: string, session?: string): PromptMark[] {
     const out: PromptMark[] = [];
     // CURRENT FIRST, then old (delta review of #969): a rotation between the two
     // reads then only repeats rows (old now holds what was just read as current),
@@ -776,7 +812,7 @@ export class SpanBuffer {
         if (line.trim().length === 0) continue;
         try {
           const m = JSON.parse(line) as PromptMark;
-          if (m !== null && typeof m === "object" && m.session === session && typeof m.key === "string" && typeof m.from === "number") out.push(m);
+          if (m !== null && typeof m === "object" && typeof m.session === "string" && (session === undefined || m.session === session) && typeof m.key === "string" && typeof m.from === "number") out.push(m);
         } catch {
           /* a torn line: skipped */
         }
@@ -785,7 +821,7 @@ export class SpanBuffer {
     const seen = new Set<string>();
     return out
       .filter((m) => {
-        const k = `${m.at}|${m.from}|${m.key}`;
+        const k = `${m.session}|${m.at}|${m.from}|${m.key}`;
         if (seen.has(k)) return false;
         seen.add(k);
         return true;
@@ -801,16 +837,7 @@ export class SpanBuffer {
    * keeps the old rule, as it did before this build. A read; writes nothing.
    */
   promptMarksSince(): number | null {
-    const file = join(this.root, "prompt-marks-since.json");
-    if (!existsSync(file)) return null;
-    try {
-      const v = (JSON.parse(readFileSync(file, "utf8")) as { since?: unknown }).since;
-      return typeof v === "number" && Number.isFinite(v) ? v : 0;
-    } catch {
-      // A file that is there but will not read: markers were being kept, so
-      // every stretch needs one (the refusing direction).
-      return 0;
-    }
+    return promptMarksSinceIn(this.dir);
   }
 
   /**

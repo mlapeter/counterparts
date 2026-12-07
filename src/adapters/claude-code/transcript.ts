@@ -595,6 +595,14 @@ export interface TranscriptRead {
    * counts only, never text.
    */
   readonly held?: Readonly<Record<string, number>>;
+  /**
+   * WHERE EACH TYPED PROMPT STARTS IN THE FILE (P8 lane S3): the turn its start
+   * tags (`TranscriptTurn.prompt`) and the 0-based line of the prompt's own
+   * entry, counting every `\n`-separated line, blanks included. Transcript
+   * search reads the file by line; capture's markers count turns; this maps
+   * one to the other. Absent on a read that parsed nothing.
+   */
+  readonly promptLines?: readonly { readonly turn: number; readonly line: number }[];
 }
 
 /**
@@ -697,8 +705,14 @@ export function parseTranscript(raw: string): TranscriptRead {
   // PC1: a typed prompt whose entry emitted no turn hands its start to the
   // next turn emitted, so what follows it is still its stretch.
   let carried: { key: string; at?: number } | undefined;
+  // P8 lane S3: the file line of each typed prompt's start, by the turn it tags
+  // (a carried start tags a later entry's turn; its line is the prompt's own).
+  let carriedLine = -1;
+  const promptLines: { turn: number; line: number }[] = [];
   const held: Record<string, number> = Object.create(null) as Record<string, number>;
-  for (const line of raw.split("\n")) {
+  const lines = raw.split("\n");
+  for (let lineNo = 0; lineNo < lines.length; lineNo++) {
+    const line = lines[lineNo]!;
     if (line.trim().length === 0) continue;
     let entry: Record<string, unknown>;
     try {
@@ -796,12 +810,14 @@ export function parseTranscript(raw: string): TranscriptRead {
     }
     // PC1: a typed prompt's start tags the first turn this entry emits.
     let start: { key: string; at?: number } | undefined = carried;
+    let startLine = carriedLine;
     carried = undefined;
     if (role === "user") {
       const key = promptStartKey(entry, author, pieces);
       if (key !== null) {
         const when = typeof entry["timestamp"] === "string" ? Date.parse(entry["timestamp"]) : Number.NaN;
         start = Number.isFinite(when) ? { key, at: when } : { key };
+        startLine = lineNo;
       }
     }
     for (const piece of pieces) {
@@ -818,6 +834,7 @@ export function parseTranscript(raw: string): TranscriptRead {
       }
       if (piece.text.trim().length === 0) continue;
       if (start !== undefined) {
+        promptLines.push({ turn: turns.length, line: startLine });
         turns.push({ role, text: piece.text, source: piece.source, entry: ordinal, prompt: start });
         start = undefined;
         continue;
@@ -825,6 +842,7 @@ export function parseTranscript(raw: string): TranscriptRead {
       turns.push({ role, text: piece.text, source: piece.source, entry: ordinal });
     }
     carried = start;
+    carriedLine = start === undefined ? -1 : startLine;
   }
   return {
     turns,
@@ -836,6 +854,7 @@ export function parseTranscript(raw: string): TranscriptRead {
     ...(model === undefined ? {} : { model }),
     ...(compactedAt === undefined ? {} : { compactedAt }),
     ...(Object.keys(held).length === 0 ? {} : { held }),
+    promptLines,
   };
 }
 

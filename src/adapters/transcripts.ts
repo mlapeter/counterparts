@@ -32,7 +32,7 @@ import type { Exclusion, HeadCache, TranscriptSource } from "../core/transcripts
 import { spanTranscripts } from "../core/transcripts/spans-source.js";
 import { openTranscriptIndex, transcriptIndexPath } from "../core/transcripts/search.js";
 import type { IndexFence, RefreshReport, TranscriptHit, TranscriptIndex } from "../core/transcripts/search.js";
-import type { SpanBuffer } from "../core/remember/spans.js";
+import type { PromptMark, SpanBuffer } from "../core/remember/spans.js";
 import type { AdapterConfig } from "./config.js";
 import { isPseudoScope } from "./hosts.js";
 import { canonicalScopePath, lookupScope, readScopes, stanceOfMode } from "./scopes.js";
@@ -235,13 +235,15 @@ export interface HostAid {
   readonly allowCwd: (cwd: string) => boolean;
   readonly heads?: HeadCache;
   /**
-   * The moments this store recorded a turn-end for a session, sorted (lane
-   * S2): the span buffer's boundaries, which a hook writes only while the
-   * folder is on. A host source keeps a stretch of its file only when one
-   * falls inside it, so what was typed while paused, off or observer is never
-   * indexed, including after a resume.
+   * The on-markers this store wrote for a session, in every scope (P8 lane
+   * S3; PC1's `SpanBuffer#promptMarks`): UserPromptSubmit writes one only
+   * while the folder is on. A host source keeps a prompt's stretch of its file
+   * only when one vouches for that prompt (`lifecycle.ts#vouchedStarts`, the
+   * matcher capture uses), so what was typed while paused, off or observer is
+   * never indexed, whenever its Stop lands. Null: the markers would not read,
+   * and nothing is read this time (fail closed, the cursor stays).
    */
-  readonly turnEnds: (session: string) => readonly number[];
+  readonly promptMarks: (session: string) => readonly PromptMark[] | null;
 }
 
 /** A directory's scope is on (or unset), by the registry read now; an unreadable registry refuses all. */
@@ -270,9 +272,10 @@ export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { rea
   const allowCwd = cwdRule(w.scopesFile);
   const sources: TranscriptSource[] = [];
   const ends = turnEnds(w.buffer);
+  const marks = promptMarksBySession(w.buffer);
   let host: TranscriptSource | null = null;
   try {
-    host = w.host?.(captured, { allowCwd, turnEnds: (session) => ends.get(session) ?? [], ...(heads === undefined ? {} : { heads }) }) ?? null;
+    host = w.host?.(captured, { allowCwd, promptMarks: (session) => (marks === null ? null : (marks.get(session) ?? [])), ...(heads === undefined ? {} : { heads }) }) ?? null;
   } catch {
     host = null;
   }
@@ -281,8 +284,8 @@ export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { rea
   // that left a boundary here. A session run under observer stance, or under a
   // project's own configuration (another store), leaves none; nor does history
   // from before Counterparts was here. Boundary records are not struck by
-  // retention, so this holds past the spans. Since lane S2 the same records
-  // decide per turn (`HostAid.turnEnds`).
+  // retention, so this holds past the spans. Per prompt, PC1's on-markers
+  // decide (`HostAid.promptMarks`, lane S3).
   if (host !== null) sources.push(fenced(host, (s) => ends.has(s.session) && fence(s)));
   // A SESSION CLAUDE CODE'S FILE HOLDS IS ANSWERED FROM THAT FILE ALONE (the
   // review of #965, B3): its spans may hold turns typed while paused (capture
@@ -291,6 +294,26 @@ export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { rea
   const hostSees = host;
   sources.push(fenced(spanTranscripts(w.buffer), (s) => fence(s) && (hostSees === null || hostSees.session(s.session) === undefined)));
   return { sources, fence, allowCwd, hostOn: host !== null };
+}
+
+/**
+ * Every session's on-markers, in any scope (P8 lane S3): a marker says memory
+ * was on in the folder the prompt hook ran in, and its `from` counts turns of
+ * the session's one file, so a session that moved between captured folders
+ * has its markers read together (capture reads only the Stop's scope: a
+ * marker written in another on folder is still "on when typed"). Null when a
+ * markers file would not read.
+ */
+export function promptMarksBySession(buffer: SpanBuffer): Map<string, PromptMark[]> | null {
+  const out = new Map<string, PromptMark[]>();
+  try {
+    for (const scope of buffer.scopes()) {
+      for (const [session, list] of buffer.allPromptMarks(scope)) out.set(session, [...(out.get(session) ?? []), ...list]);
+    }
+  } catch {
+    return null;
+  }
+  return out;
 }
 
 /**
