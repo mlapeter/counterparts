@@ -98,6 +98,8 @@ export interface RefreshReport {
   readonly pending: number;
   /** Rows aged out past `maxAgeMs`. */
   readonly aged: number;
+  /** Older sessions left unread because the file is at its size cap (newest are kept). */
+  readonly capped: number;
   readonly ms: number;
   /** Another process held the file and this refresh gave up. */
   readonly busy: boolean;
@@ -233,6 +235,7 @@ export class TranscriptIndex {
     let dropped = 0;
     let pending = 0;
     let aged = 0;
+    let capped = 0;
     try {
       // A source not handed in at all (Claude Code's files turned off, or not
       // yet told) keeps nothing here.
@@ -286,6 +289,12 @@ export class TranscriptIndex {
       });
       // 2. READS: cursorless sources first (cheap), then the rest, newest first.
       const order = listed.map((_, i) => i).sort((a, b) => Number(listed[a]!.source.readFrom !== undefined) - Number(listed[b]!.source.readFrom !== undefined) || a - b);
+      const maxBytes = opts.maxBytes ?? TRANSCRIPT_MAX_BYTES;
+      // Hysteresis: older sessions stop being read at 90% of the cap, and the
+      // cap, once passed, trims to 80%, so a full index doesn't read and drop
+      // the same sessions every refresh.
+      const fullAt = maxBytes * 0.9;
+      let full = this.liveBytes() > fullAt;
       for (const i of order) {
         const { source, all } = listed[i]!;
         const known = marks(source.id);
@@ -293,6 +302,13 @@ export class TranscriptIndex {
           if (!keep(i, s.session, owner)) continue;
           const had = known.get(s.session);
           if (current(had, s)) continue;
+          // AT THE CAP: a session not yet held and older than everything held is
+          // not read (the cap would only drop it again), nor counted as waiting.
+          // A newer one is read, and the cap drops the oldest instead.
+          if (full && had === undefined && s.lastAt <= this.oldestHeld()) {
+            capped += 1;
+            continue;
+          }
           if (clock() >= opts.deadline) {
             pending += 1;
             continue;
@@ -300,6 +316,7 @@ export class TranscriptIndex {
           read += 1;
           const r = this.readSession(source, s, had?.cursor ?? null, cutoff, had !== undefined, out);
           added += r.added;
+          full = this.liveBytes() > fullAt;
           if (r.done) state[i]!.ok.add(s.session);
           else pending += 1;
         }
@@ -316,10 +333,10 @@ export class TranscriptIndex {
       this.applyExclusion(opts.excluded);
       aged = this.ageOut(cutoff);
       this.cap(opts.maxBytes ?? TRANSCRIPT_MAX_BYTES);
-      return { read, added, dropped, pending, aged, ms: clock() - started, busy: false };
+      return { read, added, dropped, pending, aged, capped, ms: clock() - started, busy: false };
     } catch (err) {
       if (!isLocked(err)) throw err;
-      return { read, added, dropped, pending: pending + 1, aged, ms: clock() - started, busy: true };
+      return { read, added, dropped, pending: pending + 1, aged, capped, ms: clock() - started, busy: true };
     }
   }
 
@@ -436,17 +453,23 @@ export class TranscriptIndex {
     return n;
   }
 
+  /** The last moment of the oldest session held (0 with none). */
+  private oldestHeld(): number {
+    return this.db.get<{ n: number | null }>("SELECT MIN(last_at) AS n FROM sessions")?.n ?? 0;
+  }
+
   /** The bytes the file's live pages hold. */
   liveBytes(): number {
-    const pages = this.db.get<{ n: number }>("PRAGMA page_count")?.n ?? 0;
-    const free = this.db.get<{ n: number }>("PRAGMA freelist_count")?.n ?? 0;
-    const size = this.db.get<{ n: number }>("PRAGMA page_size")?.n ?? 4096;
+    const pages = this.db.get<{ n: number }>("SELECT page_count AS n FROM pragma_page_count()")?.n ?? 0;
+    const free = this.db.get<{ n: number }>("SELECT freelist_count AS n FROM pragma_freelist_count()")?.n ?? 0;
+    const size = this.db.get<{ n: number }>("SELECT page_size AS n FROM pragma_page_size()")?.n ?? 4096;
     return (pages - free) * size;
   }
 
-  /** Over the cap: the oldest sessions go, a tenth at a time, until it fits. */
+  /** Over the cap: the oldest sessions go, a tenth at a time, until it is under 80% of it. */
   private cap(maxBytes: number): void {
-    for (let i = 0; i < 20 && this.liveBytes() > maxBytes; i++) {
+    if (this.liveBytes() <= maxBytes) return;
+    for (let i = 0; i < 20 && this.liveBytes() > maxBytes * 0.8; i++) {
       const all = this.db.all<{ src: string; session: string }>("SELECT src, session FROM sessions ORDER BY last_at ASC");
       if (all.length === 0) return;
       for (const s of all.slice(0, Math.max(1, Math.ceil(all.length / 10)))) this.dropSession(s.src, s.session);

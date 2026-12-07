@@ -91,6 +91,25 @@ describe("the index", () => {
     ix.close();
   });
 
+  test("the size cap keeps the newest sessions, and a full index doesn't re-read what it dropped", () => {
+    const ix = index();
+    const mk = (n: number): Omit<TranscriptTurn, "src">[] => {
+      const t: Omit<TranscriptTurn, "src">[] = [];
+      for (let s = 0; s < n; s++) for (let i = 0; i < 40; i++) t.push(turn(`s${String(s)}`, i, NOW - (60 - s) * 3_600_000 + i, "owner", `${"lorem ipsum dolor ".repeat(200)}${String(s)}`));
+      return t;
+    };
+    const marked = (src: TranscriptSource): TranscriptSource => ({ ...src, sessions: (w) => src.sessions(w).map((x) => ({ ...x, mark: "m" })), session: (id) => { const x = src.session(id); return x === undefined ? undefined : { ...x, mark: "m" }; } });
+    const cap = 2 * 1024 * 1024;
+    const first = ix.refresh([marked(memoryTranscripts("t", mk(50), {}))], { now: NOW, deadline: Date.now() + 60_000, maxBytes: cap });
+    expect(first.capped).toBeGreaterThan(0);
+    expect(ix.liveBytes()).toBeLessThanOrEqual(cap);
+    const again = ix.refresh([marked(memoryTranscripts("t", mk(50), {}))], { now: NOW, deadline: Date.now() + 60_000, maxBytes: cap });
+    expect(again.read).toBe(0);
+    ix.refresh([marked(memoryTranscripts("t", mk(52), {}))], { now: NOW, deadline: Date.now() + 60_000, maxBytes: cap });
+    expect(ix.sessions(all)[0]!.session).toBe("s51");
+    ix.close();
+  });
+
   test("no FTS5: unavailable, and no file is made", () => {
     const o = openTranscriptIndex(join(dir, "cache", "x.sqlite"), { fts: () => false });
     expect(o.ok).toBe(false);
