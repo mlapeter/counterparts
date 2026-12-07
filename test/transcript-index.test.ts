@@ -299,7 +299,7 @@ describe("the fence", () => {
 
   test("this folder only, unless everywhere", () => {
     const rule = folderRule("/w/a", false);
-    expect([rule("/w/a"), rule("/w/a/sub"), rule("/w/ab"), rule("/w/b"), rule(null)]).toEqual([true, true, false, false, false]);
+    expect([rule("/w/a"), rule("/w/a/sub"), rule("/w/ab"), rule("/w/b"), rule(null)]).toEqual([true, false, false, false, false]);
     expect(folderRule("/w/a", true)("/w/b")).toBe(true);
     expect(folderRule(null, false)("/w/a")).toBe(false);
   });

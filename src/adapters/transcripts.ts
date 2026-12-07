@@ -93,8 +93,10 @@ export function transcriptFence(input: { readonly scopesFile?: string; readonly 
 }
 
 /**
- * A search's folder rule (§3, N3): only `scope`'s own folder (or one under it),
- * unless the owner set `everywhere`. A session with no scope sees nothing.
+ * A search's folder rule (§3, N3): only `scope`'s own folder, exactly, unless
+ * the owner set `everywhere`. Not its subfolders (lane S review): a session
+ * started in a home folder would otherwise search every project under it. A
+ * session with no scope sees nothing.
  */
 export function folderRule(scope: string | null, everywhere: boolean): (folder: string | null) => boolean {
   if (everywhere) return () => true;
@@ -108,8 +110,7 @@ export function folderRule(scope: string | null, everywhere: boolean): (folder: 
   return (folder) => {
     if (folder === null) return false;
     try {
-      const f = canonicalScopePath(folder);
-      return f === here || f.startsWith(here.endsWith("/") ? here : `${here}/`);
+      return canonicalScopePath(folder) === here;
     } catch {
       return false;
     }

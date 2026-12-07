@@ -49,6 +49,10 @@ was read from (P8 §5).
   out, older than `maxDays`) loses its rows in that refresh. Rows older than 90 days go
   whatever the source holds; the file is capped at 200 MB, oldest sessions first. It
   lives in `<dataDir>/cache/transcripts.sqlite`, which is never backed up or exported.
+- **The owner's deletes, for every source** (lane S review): `Exclusion`, the stretches the
+  owner's strikes named and the delete-all moment; a turn in either is neither indexed nor
+  answered, from any source, and rows already there go at the next refresh whatever the clock.
+- **Whose words** (`said`): typed, unverified or pasted, on every person's turn.
 - **The fence twice** (lane S): the index is handed the caller's fence again at every
   read, so a folder switched off after it was indexed is not answered.
 - **One engine.** SQLite FTS5 with porter; a runtime without FTS5 gets

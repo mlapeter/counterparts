@@ -40,3 +40,17 @@ What the build learned. Newest last.
   captured folder under observer stance or a project's own configuration leaves none, nor
   does history from before Counterparts was there. Boundary records are not struck by
   retention.
+
+## 2026-12-06 — the review of #961
+
+- **Owner deletes, both sources.** An owner's strike record names `windows` (session, previous
+  capture, this capture]; a span covers the turns since its session's previous capture, and the
+  Stop comes after them, so the stretch holds the struck words in Claude Code's file too. The
+  delete-all moment is a store meta key. Both are applied at every refresh before any read and
+  again at every answer. Retention strikes name no windows: those copies age on `maxDays`.
+- **The fence in the query.** Fetching the top N across all folders and filtering after gave a
+  false "no match" in a small folder beside a busy one (200 better-ranked sessions elsewhere).
+  The allowed sessions now go into a temporary table the search joins.
+- **Heads remembered.** A refresh read the first 64 KB of every file to learn its folder; the
+  index now keeps (path, inode, size, folder, first moment) and a source reuses it.
+- **"This folder" is exact**: a session started in a home folder no longer searches every project.

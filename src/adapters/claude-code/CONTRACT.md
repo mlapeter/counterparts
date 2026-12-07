@@ -1175,8 +1175,18 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
   of a folder the span buffer's legend holds; then each file's own `cwd` passes the fence (captured,
   scope on or unset, a registry read whole), and the session must have left a boundary in this store
   (`transcripts.ts#livedSessions`: a session run under observer stance or another configuration, or
-  from before the install, left none). Off, paused, observer, never captured, no folder: never
-  listed, indexed or read. Subagent files and `isSidechain` entries are not read.
+  from before the install, left none). Each line is fenced again by its own `cwd` (a turn typed
+  after moving into an off or observer folder is not read). Off, paused, observer, never captured,
+  no folder: never indexed or answered (a file in a captured folder's directory has its first lines
+  read to learn its folder, remembered in the index).
+- **Whose words.** A user line the host marks as typed is "you said"; one nothing marks is "user
+  turn (unverified)"; a long or many-line one is "pasted into a user turn"; one the host marks as
+  another program's is dropped.
+- **The owner's deletes hold here too.** A span the owner strikes names its stretch of time
+  (`owner-strike-seam.ts`, `windows`), and `counterparts delete conversation-text` records its
+  moment: the index excludes those turns from this source as well, and never reads them again.
+  Retention's strikes don't: these copies age out on `transcripts.maxDays` (90, a tunable; a
+  change to the 09-23 three-day ruling for this source, taken to Mike). Subagent files and `isSidechain` entries are not read.
 - **What is kept** is what `build_corpus.py` kept: typed user text and assistant prose; tool calls
   and results, thinking, attachments, hook context, `isMeta`, machine-written user text, reminders
   and any turn with our markers are dropped (`entryTurn`).

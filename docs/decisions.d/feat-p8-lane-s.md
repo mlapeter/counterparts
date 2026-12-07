@@ -20,3 +20,10 @@
   records outlive retention. Cost: history from before the install is not searchable.
 - Decided by the P8 lane S builder, 2026-12-06, lightly held: the one-time notice is said only at a prompt
   in a folder Claude Code keeps transcripts for (its directory exists), and claimed once per store.
+- Decided by the P8 lane S builder after the review of #961, 2026-12-06, lightly held: an owner's strike excludes
+  the stretch of time each struck span held (its session's previous capture to it) from every source, and
+  `delete conversation-text` excludes everything said before it; retention's strikes exclude nothing from
+  Claude Code's copies, which age out on `transcripts.maxDays` (90). Why: the owner's word must hold where the
+  same words live twice; how long Claude Code's copies stay searchable is Mike's call (the 09-23 ruling).
+- Decided by the P8 lane S builder after the review of #961, 2026-12-06, lightly held: "this folder" is the
+  session's folder exactly, not its subfolders.

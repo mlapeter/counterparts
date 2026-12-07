@@ -1036,11 +1036,13 @@ Code's (never Desktop's, claude.ai's or hosted's: their lists are byte-identical
 `mode: "transcripts"` with a question searches; `handle: "transcripts"` lists; `handle:
 "log:<session>#a-b"` reads a window. Guarantees: every hit is dated, labelled log text, and says
 "memory is newer: <date> (<id>)" when a live memory on its subject was written after it; a search
-sees only the session's own folder unless the owner set `"transcripts": {"everywhere": true}`;
+sees only the session's own folder, exactly (not its subfolders), unless the owner set `"transcripts": {"everywhere": true}`;
 the fence is read at every call; a short refresh (150 ms, 100 ms busy wait) runs first and what it
 left is counted; caps: 20 hits a page, 50 in all, 12 KB; a window 40 turns, 24 KB. Reads only:
 no memory, credit, seen set or row with the question's words (one ring event,
-`mcp.recall.transcripts`, with the kind of ask and the outcome). A night run's session is
+`mcp.recall.transcripts`, with the kind of ask and the outcome). A person's turn says how sure it
+is theirs (`whoSaid`: you said, user turn (unverified), pasted into a user turn). The fence is in
+the search query (a temporary table of allowed sessions), so a busier folder can't crowd this one out. A night run's session is
 refused. Where it is not offered (no wiring, another host) these calls answer exactly as before the
 lane (`mode-unknown`; a memory titled "transcripts" opens by its handle); no FTS5 answers "search
 unavailable". Answer room is counted in wire characters (`fit#wireChars` of the escaped text).

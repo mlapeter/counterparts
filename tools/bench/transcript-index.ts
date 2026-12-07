@@ -81,28 +81,32 @@ try {
   }
   let rawBytes = 0;
   for (const dir of readdirSync(projects)) for (const n of readdirSync(join(projects, dir))) rawBytes += statSync(join(projects, dir, n)).size;
-  const src = (): ReturnType<typeof claudeCodeTranscripts> => claudeCodeTranscripts({ projectsDir: projects, wantDir: () => true });
   const opened = openTranscriptIndex(join(root, "cache", "transcripts.sqlite"));
   if (!opened.ok) throw new Error(opened.detail);
   const ix = opened.index;
+  const heads = ix.headCache();
+  const src = (): ReturnType<typeof claudeCodeTranscripts> => claudeCodeTranscripts({ projectsDir: projects, wantDir: () => true, heads });
   const mb = (b: number): string => (b / (1024 * 1024)).toFixed(1);
   const timed = <T>(f: () => T): { r: T; ms: number } => {
     const s = performance.now();
     const r = f();
     return { r, ms: Math.round(performance.now() - s) };
   };
-  const cold = timed(() => ix.refresh([src()], { now: NOW, deadline: Date.now() + 10 * 60_000 }));
+  // A query on an empty index: the listing and the heads are read, then 150 ms of reading.
+  const firstQuery = timed(() => ix.refresh([src()], { now: NOW, deadline: Date.now() + 150 }));
+  // The worker's runs, 3 s each, until nothing is pending.
+  let runs = 0;
+  let workerMs = 0;
+  for (;;) {
+    const r = timed(() => ix.refresh([src()], { now: NOW, deadline: Date.now() + 3000 }));
+    runs += 1;
+    workerMs += r.ms;
+    if (r.r.pending === 0 || runs > 2000) break;
+  }
   const stats = ix.stats();
   const quiet = timed(() => ix.refresh([src()], { now: NOW, deadline: Date.now() + 150 }));
   for (const f of files.slice(-3)) appendFileSync(f, sessionText(folders[0]!, NOW - 60_000, 5));
   const grew = timed(() => ix.refresh([src()], { now: NOW, deadline: Date.now() + 3000 }));
-  const queryCold = (() => {
-    const o2 = openTranscriptIndex(join(root, "cache", "cold.sqlite"));
-    if (!o2.ok) return null;
-    const r = timed(() => o2.index.refresh([src()], { now: NOW, deadline: Date.now() + 150 }));
-    o2.index.close();
-    return r;
-  })();
   const search = timed(() => ix.search("kiln glaze deadline", () => true, { limit: 20 }));
   ix.close();
   console.log(
@@ -110,10 +114,10 @@ try {
       {
         corpus: { days: DAYS, folders: FOLDERS, sessions: files.length, rawJsonlMB: mb(rawBytes), builtMs: Date.now() - builtAt },
         index: { sessions: stats.sessions, turns: stats.turns, fileMB: mb(stats.bytes) },
-        coldFullRefresh: { ms: cold.ms, read: cold.r.read, added: cold.r.added },
+        firstQueryOnEmptyIndex150ms: { ms: firstQuery.ms, read: firstQuery.r.read, pending: firstQuery.r.pending },
+        workerCatchUp3sRuns: { runs, totalMs: workerMs },
         queryRefreshNothingNew: { ms: quiet.ms, read: quiet.r.read, pending: quiet.r.pending },
         workerRefreshThreeSessionsGrew: { ms: grew.ms, read: grew.r.read, added: grew.r.added },
-        queryTimeRefreshOnEmptyIndex150ms: queryCold === null ? null : { ms: queryCold.ms, read: queryCold.r.read, pending: queryCold.r.pending },
         search: { ms: search.ms, hits: search.r.hits.length },
       },
       null,

@@ -39,7 +39,7 @@ export const TRANSCRIPTS_OFF_COMMAND = "counterparts transcripts --off";
  * it stays here, the this-folder rule and its setting, and the way off.
  */
 export const TRANSCRIPTS_NOTICE =
-  "Counterparts now also searches this computer's Claude Code transcripts (~/.claude/projects) when your Claude looks something up, for folders it already remembers. It reads them here and keeps a search copy beside your memory; nothing leaves this machine. A search sees only the folder it runs in (to search every folder, set \"transcripts\": {\"everywhere\": true} in claude-code.json). To turn it off: " +
+  "Counterparts now also searches this computer's Claude Code transcripts (~/.claude/projects) when your Claude looks something up, for folders it already remembers. It reads them here and keeps a search copy beside your memory; Counterparts sends them nowhere, though what a search finds is read by your Claude like anything else it looks up. A search sees only the folder it runs in (to search every folder, set \"transcripts\": {\"everywhere\": true} in claude-code.json). To turn it off: " +
   `\`${TRANSCRIPTS_OFF_COMMAND}\`.`;
 
 /** The check-before-advising line (§4) as the wake says it, above Still open, where a source has been read. */
