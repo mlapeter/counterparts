@@ -219,7 +219,8 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
   if ("refused" in window) return { payload: { path: "transcripts", reason: window.refused, detail: "from and to are local days, YYYY-MM-DD." }, bad: true };
   const who = args["who"];
   if (who !== undefined && who !== "owner" && who !== "me") return { payload: { path: "transcripts", reason: "who-unknown", detail: "who is owner or me." }, bad: true };
-  const maxDays = typeof ctx.option.maxDays === "function" ? ctx.option.maxDays() : ctx.option.maxDays;
+  // Read by the refresh only when Claude Code's own source is built (`refreshTranscripts`).
+  const maxDays = ctx.option.maxDays;
   const scopeNote = ctx.option.everywhere === true ? "every folder that is on" : "this project only";
   const wiring: TranscriptWiring = {
     buffer: ctx.buffer,

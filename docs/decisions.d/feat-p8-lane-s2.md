@@ -6,9 +6,17 @@
   never struck, and outlive any cleanup period (per-prompt store events are pruned on a short window). A stretch of
   Claude Code's file (one prompt to the next) is indexed only with a boundary inside it. Cost: a turn whose Stop never
   fired (a crash, a failed hook) is not indexed; the last turn waits for its Stop.
-- Decided by the P8 lane S2 builder, 2026-12-07, lightly held: the turn that straddles a resume (prompt typed while
-  paused, folder turned on before its Stop) is kept, and an interrupted turn joins the next. Why: per-turn evidence
-  can't split them, and that turn is the one in which the person turned memory back on.
+- Decided by the P8 lane S2 builder, 2026-12-07, lightly held: only `stop` boundaries count, and a stretch keeps only
+  what came at or before its last Stop; an interrupted stretch (no Stop) is not indexed. Why: "never" for paused turns;
+  a session end, a compaction or a merge into the next turn could each carry a paused stretch in. Cost: words of an
+  interrupted turn are not searchable.
+- Decided by the P8 lane S2 builder, 2026-12-07, lightly held: the stretch that straddles a resume (prompt typed while
+  paused, folder turned on before its Stop) is kept. Why: per-turn evidence can't split it, and it is the turn in
+  which the person turned memory back on.
+- Decided by the P8 lane S2 builder, 2026-12-07, lightly held: a copy that doesn't read Claude Code's transcripts (the
+  plugin, switched off, not yet told) doesn't read its settings either; the delete command in a plugin copy states
+  the cleanup rule without the number. A bare "key" redacts only a key-shaped value (no `/`, a long letter-and-digit
+  run), so paths and identifiers after the word stay in memory.
 - Decided by the P8 lane S2 builder, 2026-12-07, lightly held: "this folder" is the project: a git repository's root,
   subfolders and worktrees (by the `.git` file and `commondir`, plain file reads, cached per process; a removed
   `.claude/worktrees/<name>` by its path). A folder in no repository is matched exactly. The home folder is only

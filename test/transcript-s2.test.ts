@@ -169,22 +169,64 @@ describe("S2 item 1: pause and observer, per turn, at read time", () => {
     expect(await found(server(c, () => now.t, A), "kite parade route")).toContain("kite");
   });
 
-  test("an interrupted turn (no Stop of its own) joins the next turn's", async () => {
+  test("an interrupted turn has no Stop of its own and is not indexed (fail closed); the next one is", async () => {
     const now = { t: T0 };
     const c = open(() => now.t);
     recordSession(storeDir, { sessionId: "sess-i", scope: A, phase: "start", at: T0 });
     const entries = [
       typed("Draft the walrus sanctuary letter.", T0),
-      said("Starting the walrus letter", T0 + 500),
+      said("Starting the sanctuary draft", T0 + 500),
       { type: "user", uuid: "s2-int", cwd: A, timestamp: iso(T0 + 900), message: { role: "user", content: "[Request interrupted by user]" } },
       typed("Shorter, and mention the tide pools.", T0 + 2000),
-      said("Shorter walrus letter with the tide pools.", T0 + 3000),
+      said("Shorter letter with the tide pools.", T0 + 3000),
     ];
     now.t = T0 + 4000;
     stop(c, now, "sess-i", A, entries);
     const s = server(c, () => now.t, A);
-    expect(await found(s, "walrus sanctuary letter")).toContain("walrus");
+    expect(await found(s, "walrus sanctuary")).toBe("");
     expect(await found(s, "tide pools")).toContain("tide");
+  });
+
+  test("paused, then resumed and ended with no new prompt: the paused turn stays out (only a Stop counts, not the session's end)", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-e", scope: A, phase: "start", at: T0 });
+    const a = [typed("The pumpkin weigh-in is Saturday.", T0), said("Saturday weigh-in.", T0 + 500)];
+    now.t = T0 + 1000;
+    stop(c, now, "sess-e", A, a);
+    const b = [...a, typed("Paused: the blue ribbon judge is my cousin.", T0 + 5000), said("Understood about the judge.", T0 + 5500)];
+    now.t = T0 + 6000;
+    stop(c, now, "sess-e", A, b, "paused");
+    // Resumed, and the session ends: its end is recorded while on.
+    now.t = T0 + 9000;
+    hooks(c, () => now.t, A).sessionEnd({ sessionId: "sess-e", scope: A, turns: parseTranscript(jsonl(b)).turns, at: "2026-12-03" } as HookInput);
+    expect(c.spans.boundaries(A).some((x) => x.session === "sess-e" && x.kind === "session-end")).toBe(true);
+    const s = server(c, () => now.t, A);
+    expect(await found(s, "pumpkin weigh-in")).toContain("pumpkin");
+    expect(await found(s, "blue ribbon judge")).toBe("");
+  });
+
+  test("what arrives after a turn's last Stop with no new prompt (another agent's message while paused) stays out", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-h", scope: A, phase: "start", at: T0 });
+    const a = [typed("Review the beehive inspection notes.", T0), said("Inspection notes reviewed.", T0 + 500)];
+    now.t = T0 + 1000;
+    stop(c, now, "sess-h", A, a);
+    const all = [
+      ...a,
+      { type: "user", uuid: "s2-peer", cwd: A, timestamp: iso(T0 + 5000), isMeta: true, origin: { kind: "peer" }, message: { role: "user", content: "Another Claude session sent a message:\n<agent-message from=\"x\">\nThe queen cell count is twelve.\n</agent-message>" } },
+      said("Twelve queen cells, noted.", T0 + 5500),
+    ];
+    writeFileSync(join(projects, projectSlug(A), "sess-h.jsonl"), jsonl(all));
+    now.t = T0 + 6000;
+    const s = server(c, () => now.t, A);
+    expect(await found(s, "beehive inspection")).toContain("beehive");
+    expect(await found(s, "queen cell")).toBe("");
+    // Its own Stop lands (the folder on again): now it is answered, labelled as an agent's.
+    c.boundary({ session: "sess-h", scope: A, kind: "stop" });
+    const after = await found(server(c, () => now.t, A), "queen cell");
+    expect(after).toContain("not the person");
   });
 
   test("a subfolder set to observer after its turns were indexed is no longer answered; a turn said in an off subfolder never was", async () => {
@@ -441,5 +483,58 @@ describe("S2 item 5: kept as long as Claude Code keeps it", () => {
     // Delete-all wins over a period of a hundred years.
     c.store.setMeta("adapter.transcripts.deleted-before", String(T0 + DAY));
     expect(await found(mk(36500), "albatross banding permit")).toBe("");
+  });
+});
+
+describe("S2 review round", () => {
+  test("a dream's hand-back or another memory system's injection delivered as an agent's message is not indexed", async () => {
+    const { entryTurn } = await import("../src/adapters/claude-code/host-transcripts.js");
+    const { DREAM_MARK } = await import("../src/core/dream/mark.js");
+    const peer = (text: string): string => JSON.stringify({ type: "user", uuid: "p1", cwd: A, timestamp: iso(T0), isMeta: true, origin: { kind: "peer" }, message: { role: "user", content: text } });
+    expect(entryTurn(peer(`Another Claude session sent a message:\n${DREAM_MARK} night bundle⟧ the dream's words`), "s", 0)).toBeNull();
+    expect(entryTurn(peer("Stop hook feedback: Counterparts, before this session closes: write up"), "s", 1)).toBeNull();
+    expect(entryTurn(peer("Another Claude session sent a message:\n<agent-message from=\"a\">\nordinary findings\n</agent-message>"), "s", 2)?.said).toBe("agent");
+  });
+
+  test("a copy that doesn't read Claude Code's transcripts doesn't read its settings: the age is never asked for", async () => {
+    const { refreshTranscripts } = await import("../src/adapters/transcripts.js");
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    let asked = 0;
+    const plugin = claudeCodeHost({ config: {}, env: {}, route: "plugin", transpiled: false, store: c.store, projectsDir: projects });
+    const r = refreshTranscripts({ dataDir: storeDir, wiring: { buffer: c.spans, meta: c.store, host: plugin }, budgetMs: 1000, now: T0, maxDays: () => ++asked });
+    if (r.index !== null) r.index.close();
+    expect(asked).toBe(0);
+    const npm = claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects });
+    const r2 = refreshTranscripts({ dataDir: storeDir, wiring: { buffer: c.spans, meta: c.store, host: npm }, budgetMs: 1000, now: T0, maxDays: () => ++asked });
+    if (r2.index !== null) r2.index.close();
+    expect(asked).toBe(1);
+  });
+
+  test("bare 'key' redacts only a key-shaped value: a path, a branch or an identifier after it stays", async () => {
+    const { redactSecrets } = await import("../src/core/encode/secrets.js");
+    for (const plain of ["the key is docs/design/p8-transcript-search.md", "key=feat/su2-nx1-hosted-onboarding-copy", "sort key: created_at_desc_then_id_2026", "primary key is mem_0123456789ab_2026_v2xx"]) {
+      expect(redactSecrets(plain)).toBe(plain);
+    }
+    expect(redactSecrets("the key is Zq8vN3kR7tYp2LmW9xHc4BfD6gJs1QaE")).toContain("[REDACTED:named-credential]");
+  });
+
+  test("delete in a plugin copy says what stays in Claude Code's files without reading its settings", async () => {
+    const { run, EXIT } = await import("../src/adapters/cli/index.js");
+    const now = { t: Date.now() - 3_600_000 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-d", scope: A, phase: "start", at: now.t });
+    stop(c, now, "sess-d", A, [typed("The cider press needs a new gasket.", now.t - 500)]);
+    c.close();
+    const claudeDir = join(root, "claude");
+    writeFileSync(join(claudeDir, "settings.json"), JSON.stringify({ cleanupPeriodDays: 36500 }));
+    const out: string[] = [];
+    const io = { out: (l: string) => out.push(l), err: (l: string) => out.push(l) };
+    const env = { HOME: root, CLAUDE_CONFIG_DIR: claudeDir, CLAUDE_PLUGIN_ROOT: join(root, "some-plugin") };
+    expect(await run(["delete", "--dir", storeDir, "--yes", "conversation-text"], { io, env })).toBe(EXIT.ok);
+    const said = out.join("\n");
+    expect(said).toContain("Claude Code's own transcripts still hold these conversations word for word");
+    expect(said).toContain("its cleanup period");
+    expect(said).not.toContain("36500");
   });
 });

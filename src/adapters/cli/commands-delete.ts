@@ -24,7 +24,7 @@
  * word, a hash or a path. Under observer it refuses (`OWNER_OPS`).
  */
 import { transcriptIndexPath } from "../../core/transcripts/index.js";
-import { TRANSCRIPTS_DELETED_KEY, claudeCodeCleanupDays, claudeCodeHome } from "../transcripts-switch.js";
+import { TRANSCRIPTS_DELETED_KEY, claudeCodeCleanupDays, claudeCodeHome, hostTranscripts } from "../transcripts-switch.js";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -253,6 +253,17 @@ function act(kind: DeleteKind, dir: string, store: Store, env: UiEnv = {}): { ok
  */
 function claudeCodeLeft(env: UiEnv): string {
   const home = env["HOME"] ?? homedir();
+  // A plugin copy reads nothing of Claude Code's, its settings included (rule 1F
+  // is open): it says the rule without looking the number up. A copy with
+  // `CLAUDE_PLUGIN_ROOT` set counts as one (`hostTranscripts`, route "either").
+  const plugin = hostTranscripts({ config: {}, env, route: (env["CLAUDE_PLUGIN_ROOT"] ?? "").trim().length > 0 ? "either" : "npm" }).why === "plugin-build";
+  if (plugin) {
+    return (
+      "Claude Code's own transcripts still hold these conversations word for word: Counterparts never changes or deletes them, " +
+      "and Claude Code deletes each one once it is older than its cleanup period (cleanupPeriodDays in its settings, 30 days unless changed). " +
+      "To remove them sooner, delete them there yourself."
+    );
+  }
   const { days, where } = claudeCodeCleanupDays(env, home);
   const why = where === "default" ? "its default; cleanupPeriodDays in its settings changes it" : "cleanupPeriodDays in its settings";
   return (

@@ -36,7 +36,8 @@ import { basename, join } from "node:path";
 import { pasteShaped } from "../../core/transcripts/index.js";
 import { logText } from "../../core/transcripts/strip.js";
 import type { HeadCache, ResumedRead, TranscriptSaid, TranscriptSession, TranscriptSource, TranscriptTurn } from "../../core/transcripts/index.js";
-import { attributePeers, entryAuthor } from "./transcript.js";
+import { carriesDreamMark } from "../../core/dream/mark.js";
+import { attributePeers, classifyBlock, entryAuthor } from "./transcript.js";
 
 /** This source's id, on every turn and in the index. */
 export const CLAUDE_CODE_SOURCE = "claude-code";
@@ -180,6 +181,11 @@ function turnOf(d: Record<string, unknown>, session: string, seq: number, allowC
     if (!Array.isArray(content) || !content.some((b) => b !== null && typeof b === "object" && (b as { type?: unknown }).type === "text")) return null;
     raw = textOf(content);
   }
+  // The capture side's refusals hold here too (`transcript.ts#classifyBlock`):
+  // another memory system's injection (foreign), this adapter's own ask coming
+  // home (ritual), and a dream's bundle or hand-back. Never on the person's own
+  // typed words, where a quoted marker is something they said.
+  if (type === "user" && !typed && (carriesDreamMark(raw) || ["foreign", "ritual"].includes(classifyBlock(raw)))) return null;
   let text = logText(raw, { typed });
   if (text === null) return null;
   // The host's own user text, by its opener: never on an entry the metadata
@@ -233,16 +239,17 @@ export function entryTurn(line: string, session: string, seq: number, allowCwd?:
   return d === null ? null : turnOf(d, session, seq, allowCwd);
 }
 
-/** The first turn-end at or after `from`, below `to`: a binary search over sorted moments. */
-function endIn(ends: readonly number[], from: number, to: number): boolean {
+/** The last turn-end in `[from, to)`, or null: a binary search over sorted moments. */
+function lastEndIn(ends: readonly number[], from: number, to: number): number | null {
   let lo = 0;
   let hi = ends.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (ends[mid]! < from) lo = mid + 1;
+    if (ends[mid]! < to) lo = mid + 1;
     else hi = mid;
   }
-  return lo < ends.length && ends[lo]! < to;
+  const at = lo - 1;
+  return at >= 0 && ends[at]! >= from ? ends[at]! : null;
 }
 
 /** What one read of a slice keeps, and where the next read starts. */
@@ -472,14 +479,17 @@ export function claudeCodeTranscripts(opts: {
     return { turns, cursorByte: bytes, cursorLine: line, held: false };
   };
   /**
-   * PAUSE AND OBSERVER, PER TURN (lane S2). The slice cut into turns (a
-   * person's prompt up to the next, `turnStart`), and a turn's entries kept
-   * only when this store recorded a turn-end for the session inside it
-   * (`ends`, the span buffer's boundaries, which a hook writes only when the
-   * folder was on: never while it was off, paused or observer). The last
-   * turn, with no next prompt to close it, is kept only at the end of the file
-   * with a turn-end after its start; otherwise the cursor stops at its start
-   * and it is read again next time (its turn-end may not have landed yet).
+   * PAUSE AND OBSERVER, PER TURN (lane S2). The slice cut into stretches (a
+   * person's prompt up to the next, `turnStart`), and a stretch's entries kept
+   * only up to the last Stop this store recorded for the session inside it
+   * (`ends`: the span buffer's `stop` boundaries, which the hook writes only
+   * while the folder is on, never while it is off, paused or observer). What a
+   * stretch holds after its last Stop (another agent's message, its reply) has
+   * no Stop of its own yet. The last stretch is read again next time when it
+   * holds a turn past its last Stop (or has none) and the file may still grow:
+   * the cursor stops at its start, and rows already kept are not written twice.
+   * An interrupted stretch has no Stop of its own (the host runs none for an
+   * interrupt), so it is never kept: fail closed.
    */
   const readLived = (text: string, session: string, line0: number, from: number, ends: readonly number[], atEnd: boolean): Lived => {
     interface Stretch {
@@ -487,10 +497,9 @@ export function claudeCodeTranscripts(opts: {
       startLine: number;
       startByte: number;
       turns: TranscriptTurn[];
-      interrupted: boolean;
     }
     const stretches: Stretch[] = [];
-    let cur: Stretch = { startAt: Number.NEGATIVE_INFINITY, startLine: line0, startByte: from, turns: [], interrupted: false };
+    let cur: Stretch = { startAt: Number.NEGATIVE_INFINITY, startLine: line0, startByte: from, turns: [] };
     let line = line0;
     let bytes = from;
     const lines = text.split("\n");
@@ -499,13 +508,11 @@ export function claudeCodeTranscripts(opts: {
       const d = entryOf(l);
       if (d !== null && turnStart(d)) {
         const at = typeof d["timestamp"] === "string" ? Date.parse(d["timestamp"]) : NaN;
-        if (cur.interrupted) cur.interrupted = false;
-        else if (Number.isFinite(at)) {
+        if (Number.isFinite(at)) {
           stretches.push(cur);
-          cur = { startAt: at, startLine: line, startByte: bytes, turns: [], interrupted: false };
+          cur = { startAt: at, startLine: line, startByte: bytes, turns: [] };
         }
       }
-      if (d !== null && interrupt(d)) cur.interrupted = true;
       const t = d === null ? null : turnOf(d, session, line, opts.allowCwd);
       if (t !== null) cur.turns.push(t);
       line += 1;
@@ -515,16 +522,16 @@ export function claudeCodeTranscripts(opts: {
     const turns: TranscriptTurn[] = [];
     for (let k = 0; k < stretches.length - 1; k++) {
       const s = stretches[k]!;
-      if (endIn(ends, s.startAt, stretches[k + 1]!.startAt)) turns.push(...s.turns);
+      const last = lastEndIn(ends, s.startAt, stretches[k + 1]!.startAt);
+      if (last !== null) turns.push(...s.turns.filter((t) => t.at <= last));
     }
-    const last = stretches[stretches.length - 1]!;
-    if (atEnd && endIn(ends, last.startAt, Number.POSITIVE_INFINITY)) {
-      turns.push(...last.turns);
-      return { turns, cursorByte: bytes, cursorLine: line, held: false };
-    }
-    // Nothing after the last start but what the host wrote for itself: no turn to hold.
-    if (last.turns.length === 0 && last.startAt === Number.NEGATIVE_INFINITY) return { turns, cursorByte: bytes, cursorLine: line, held: false };
-    return { turns, cursorByte: last.startByte, cursorLine: last.startLine, held: true };
+    const tail = stretches[stretches.length - 1]!;
+    const last = lastEndIn(ends, tail.startAt, Number.POSITIVE_INFINITY);
+    const kept = last === null ? [] : tail.turns.filter((t) => t.at <= last);
+    turns.push(...kept);
+    // Nothing in the last stretch waits on a Stop: read past it.
+    if (atEnd && kept.length === tail.turns.length) return { turns, cursorByte: bytes, cursorLine: line, held: false };
+    return { turns, cursorByte: tail.startByte, cursorLine: tail.startLine, held: true };
   };
   return {
     id: CLAUDE_CODE_SOURCE,

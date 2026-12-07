@@ -1181,16 +1181,19 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
   never indexed or answered (a file in a captured folder's directory has its first lines read to
   learn its folder, remembered in the index; that is the only reading of such a file).
 - **Per turn, by the turn-ends this store recorded** (lane S2, 2026-12-07). The file is cut into
-  turns (a prompt up to the next; `host-transcripts.ts#turnStart`), and a turn is indexed only when
-  a boundary this store recorded for the session (`boundaries.jsonl`, written by the Stop hook only
-  while the folder is on, never under off, paused or observer, never struck) falls inside it. So a
-  turn typed while paused, or after moving into an off or observer folder, is never indexed,
-  including after a resume. The last turn waits, its cursor held at its start, until its Stop lands
-  (the index reads that stretch again each refresh without counting it as waiting). An interrupted
-  turn (no Stop follows an interrupt) joins the next turn's. The one turn that straddles a resume
-  (its prompt typed while paused, the folder turned on before its Stop) is kept: it is the turn in
-  which the person turned memory back on. A session that crashed before its last Stop never has its
-  last turn indexed; nor a turn whose hook failed to record its Stop. Fail closed, every way.
+  stretches (a prompt up to the next; `host-transcripts.ts#turnStart`), and a stretch's entries are
+  indexed only up to the last `stop` boundary this store recorded for the session inside it
+  (`boundaries.jsonl`, written by the Stop hook only while the folder is on, never under off, paused
+  or observer, never struck; a session's end or a compaction does not count). So a turn typed while
+  paused, or after moving into an off or observer folder, is never indexed, including after a resume
+  or a session end; nor is what arrived after a stretch's last Stop with no new prompt (another
+  agent's message while paused). The last stretch waits, its cursor held at its start, until its
+  Stop lands (the index reads that stretch again each refresh without counting it as waiting). An
+  interrupted stretch has no Stop of its own (none runs for an interrupt) and is not indexed. The
+  one stretch that straddles a resume (its prompt typed while paused, the folder turned on before
+  its Stop) is kept: it is the turn in which the person turned memory back on. A session that
+  crashed before its last Stop never has its last stretch indexed; nor one whose hook failed to
+  record its Stop. Fail closed, every way.
 - **Whose words** (lane S2). A user line the host marks as a person's (`origin.kind: "human"`, or a
   `promptSource` of `typed`, `queued` or `suggestion_accepted` with no origin) is "you said"; one
   nothing marks (no metadata, or `promptSource: "sdk"`, which a script may send) is "user turn

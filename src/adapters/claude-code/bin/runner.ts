@@ -429,7 +429,7 @@ export async function runOnce(input: {
     readonly scopesFile?: string;
     readonly host?: (captured: readonly string[], meta: MetaReader, aid: HostAid) => TranscriptSource | null;
     readonly budgetMs?: number;
-    readonly maxDays?: number;
+    readonly maxDays?: number | (() => number);
   };
   /** How long this process took to reach `main()`, for the `runner.steps` row. */
   bootMs?: number;
@@ -1074,7 +1074,8 @@ async function main(): Promise<void> {
         host: (captured, meta, aid) =>
           claudeCodeHost({ config, env: process.env, route: installRoute(process.env), store: meta, projectsDir: claudeCodeProjectsDir(process.env, homedir()) })(captured, aid),
         // As long as Claude Code keeps a transcript (its cleanupPeriodDays, lane S2).
-        maxDays: claudeCodeCleanupDays(process.env, homedir()).days,
+        // Read only when that source is built (never in a plugin copy).
+        maxDays: () => claudeCodeCleanupDays(process.env, homedir()).days,
       },
       onEvent: (name, data) => log.event({ name, data }),
     });

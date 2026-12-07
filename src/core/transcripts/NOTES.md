@@ -80,8 +80,9 @@ What the build learned. Newest last.
   captures the paused turns into its spans at the first Stop after the resume (the cursor never
   moved while paused; `sealJoinedLate` only seals a session with no record). Reproduced on a temp
   store through the adapter's Stop hook: spans-only search finds the paused words. With Claude
-  Code's files on, the session is answered from the file, per turn, and the paused words are not
-  found; on a spans-only install (the plugin build, or transcripts off) they are, and they reach the
+  Code's files on, the session is answered from the file, per turn, once the file source has it
+  up to date; until then (a cold index, a refresh out of time) the span rows stand in and can
+  answer the paused words. On a spans-only install (the plugin build, or transcripts off) they are, and they reach the
   night's write-up as well. A capture-side fix (seal the cursor at the first boundary after a pause)
   belongs to `remember/` and the hook, not here.
 - **Cost of the per-turn check**, `tools/bench/transcript-index.ts` with turn-ends ten seconds after
@@ -95,3 +96,8 @@ What the build learned. Newest last.
   which promoted `host-transcripts.ts` to an entry (directory flavor 439 → 444). The hook and the
   console reached that reader only for `projectSlug` and `claudeCodeProjectsDir`; both moved to the
   light leaf (`adapters/transcripts-switch.ts`) and the reader re-exports them: 439 again.
+- **Unmeasured, on purpose** (the real `~/.claude/projects` is not read by this lane): how often a
+  typed entry carries `promptSource` with no `origin`; the shape of a host paste wrapper
+  (`<pasted_content>` is written to the brief's naming); whether a prompt queued at a turn's end is
+  timestamped before that turn's Stop (if so, the turn before it would read as having none and be
+  dropped); and project-level `cleanupPeriodDays` (not read).

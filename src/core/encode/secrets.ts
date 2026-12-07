@@ -210,6 +210,29 @@ const NAMED_KEY_VALUE =
   "((?=[A-Za-z0-9_\\-+/=.]*\\d)(?=[A-Za-z0-9_\\-+/=.]*[A-Za-z])[A-Za-z0-9_\\-+/=.]{20,}|[A-Za-z0-9_\\-+/=]{32,})";
 
 /**
+ * DOES A VALUE NAMED ONLY "KEY" LOOK LIKE ONE (lane S2), not a path, a branch or an
+ * identifier after the word "key" ("the key is docs/x.md", "sort key:
+ * created_at_desc_2026")? No `/` (a path or a branch; AWS's secret keys have
+ * their own family), and a run of letters and digits with no separator in it:
+ * sixteen or more holding both, or thirty-two or more of either. Pure.
+ */
+/** The name before the value is only "key" (no api, access, token, secret …): then the value must be `keyShaped`. */
+function bareKey(match: string, value: string): boolean {
+  const at = match.lastIndexOf(value);
+  const head = at < 0 ? match : match.slice(0, at);
+  return !/(?:api|access|auth|secret|client|private|signing|license|token)/i.test(head);
+}
+
+function keyShaped(value: string): boolean {
+  if (value.includes("/")) return false;
+  for (const run of value.match(/[A-Za-z0-9]+/g) ?? []) {
+    if (run.length >= 32) return true;
+    if (run.length >= 16 && /\d/.test(run) && /[A-Za-z]/.test(run)) return true;
+  }
+  return false;
+}
+
+/**
  * A PASSWORD NAMED IN A SENTENCE (SX1, 2026-11-09). "my password is <value>",
  * "the wifi password's <value>", "pw for the router is <value>", "passcode <digits>":
  * none has a `:` or `=` straight after the name, so the catch-all above never saw
@@ -947,6 +970,7 @@ export const SECRET_FAMILIES: readonly SecretPattern[] = [
       "giu",
     ),
     value: 1,
+    skip: (v, match) => bareKey(match, v) && !keyShaped(v),
     why: "A key or token named in a sentence and given after it.",
   },
   {
@@ -957,6 +981,7 @@ export const SECRET_FAMILIES: readonly SecretPattern[] = [
       "giu",
     ),
     value: 1,
+    skip: (v, match) => bareKey(match, v) && !keyShaped(v),
     why: "A key or token handed over as 'here's the key …'.",
   },
   {
@@ -967,6 +992,7 @@ export const SECRET_FAMILIES: readonly SecretPattern[] = [
       "giu",
     ),
     value: 1,
+    skip: (v, match) => bareKey(match, v) && !keyShaped(v),
     why: "A key or token said before its name.",
   },
 ];
