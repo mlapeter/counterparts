@@ -1,6 +1,6 @@
 /** `Counterpart`'s deposit: the gate's record, the update guard, and carrying facts, reminders and threads onto what is written (bodies moved out of `counterpart.ts`, 2026-10-11; the class keeps a delegate for each). */
 import { batteryGate } from "./bridge.js";
-import { mintProposal, settlesWhenOf, THREAD_REOPENED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
+import { mintProposal, settlesWhenOf, THREAD_MOVED_TO_META_KEY, THREAD_REOPENED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { nightClosedOf, reopenNightClosed } from "./open-close.js";
 import type { MintResult } from "./mint.js";
 import { screenTags } from "./tag-screen.js";
@@ -263,9 +263,15 @@ export async function deposit(
     tags === null || tags.tags.length === 0
       ? titledProposal
       : { ...titledProposal, tags: tags.tags, tagsVia: tags.from === null ? "write" : "carried" };
+  // AN OPEN ITEM STAYS OPEN UNLESS THE WRITE CLOSES IT (UR1, 2026-12-06):
+  // `unresolved` left out at an open item is carried over, as `about`, the
+  // date and the title are; a `done` with no `unresolved` closes it. Read as
+  // if sent, so `carrySettles` and `closeThread` below move the thread whole.
+  const threadCarry = carryThread(cp, tagged, ctx.facts?.status ?? null, carry.occurrence !== undefined);
+  const threaded: Proposal = threadCarry === null ? tagged : threadCarry.proposal;
   // What would settle it, a carried-on thread's kept when none was sent (S1).
-  const settles = carrySettles(cp, tagged);
-  const minting: Proposal = settles === null ? tagged : { ...tagged, settlesWhen: settles };
+  const settles = carrySettles(cp, threaded);
+  const minting: Proposal = settles === null ? threaded : { ...threaded, settlesWhen: settles };
   // What it is about, a revision's carried over when none was sent (2026-10-11).
   const carriedAbout = cp["carryAbout"](carry.proposal, ctx.about);
   // THIS SYSTEM'S OWN PLUMBING (2026-11-04, TC1): a subject that is a refused
@@ -367,7 +373,8 @@ export async function deposit(
           ...(ended.skipped.length === 0 ? {} : { chainSkipped: ended.skipped }),
           ...(reopened === null ? {} : { reopened }),
         };
-  const thread = cp["closeThread"](proposal, mint.id);
+  const closedThread = cp["closeThread"](proposal, mint.id);
+  const thread = closedThread === null || threadCarry === null ? closedThread : { ...closedThread, inherited: threadCarry.inherited };
   cp["emit"]("counterpart.deposit", mint.id, {
     source,
     kind: proposal.kind,
@@ -457,8 +464,17 @@ export async function deposit(
  */
 function carriedQuietMark(cp: Counterpart, carry: ReminderCarryPlan, updated: string | null, saidBy: SaidBy | null): boolean {
   const p = carry.proposal;
+  // A done keeps the mark (TH1 fix round): the done is the action, the date is still a guess.
   if (p.eventDate === null || p.remind === "plain" || saidBy === "owner") return false;
-  return priorUnconfirmed(cp, carry.from ?? updated);
+  return priorUnconfirmed(cp, carry.from ?? priorOf(cp, updated));
+}
+
+/**
+ * The row a revision's speaker is judged against when no date was carried
+ * (TH1): where the thread named by `updated` now lives, else `updated`.
+ */
+function priorOf(cp: Counterpart, updated: string | null): string | null {
+  return updated === null ? null : (openThreadOf(cp, updated) ?? updated);
 }
 
 /**
@@ -498,7 +514,7 @@ export function speakerQuiets(cp: Counterpart, carry: ReminderCarryPlan, saidBy:
   // NOT CONFIRMED UNTIL THE OWNER SAYS IT (review of #963): a sent plain from
   // anyone but the owner, revising an item that isn't confirmed (quiet, so
   // this is no demotion), stays quiet and marked. A fresh `self` check is plain as before.
-  if (saidBy !== "owner" && priorUnconfirmed(cp, carry.from ?? revised)) return true;
+  if (saidBy !== "owner" && priorUnconfirmed(cp, carry.from ?? priorOf(cp, revised))) return true;
   if (saidBy !== "inferred" && !(saidByUnread && saidBy === null)) return false;
   if (carry.from !== null) {
     try {
@@ -709,8 +725,9 @@ export async function guardUpdate(cp: Counterpart, p: Proposal, ctx: DepositCont
  * the write acts on something the memory it names HOLDS, so it is that
  * memory the writer means.
  *
- *   - The memory is an OPEN THREAD. Both roads the tools document close one
- *     — `unresolved: false`, or `how: changed` with the answer — and an
+ *   - The memory is an OPEN THREAD. A write at one closes it (`unresolved:
+ *     false`, `status: "done"`, `eventDate: "none"`) or carries it on
+ *     (`carryThread`, UR1: a `how: changed` no longer closes it), and an
  *     answer rarely repeats its question ("which cache?" / "Redis").
  *   - The write sends a reminder field (`eventDate`, a date or null, or
  *     `remind`) and the memory holds a date: a reschedule or a "done".
@@ -732,7 +749,12 @@ export function closesOrRedates(cp: Counterpart, p: Proposal, target: string, ro
   } catch {
     // Unreadable prose: no thread this can see.
   }
+  // Or where its thread moved on to (TH1): a write naming the first id of an
+  // open item that closes it or sends a date is read as one naming the row
+  // the thread lives on. A text-only change at x is read as before.
   const intent = p.dateIntent;
+  const closesOrDates = (p.threadSaid === true && p.unresolved === false) || sent?.status === "done" || (intent !== undefined && (intent.eventDate !== "absent" || intent.remind !== null));
+  if (closesOrDates && openThreadOf(cp, target) !== null) return true;
   if (intent !== undefined && (intent.eventDate !== "absent" || intent.remind !== null) && cp["reminderHolder"](target) !== null) return true;
   const now = sent?.status ?? null;
   // A `done` at a memory holding a REPEATING date (2026-10-20): "backup ran"
@@ -932,16 +954,113 @@ export function carrySettles(cp: Counterpart, p: Proposal): string | null {
 }
 
 /**
+ * A REVISION OF AN OPEN ITEM THAT DOES NOT SAY `unresolved` (UR1, 2026-12-06).
+ * It made a head without the flag, and the default `how: changed` settled the
+ * old row out of every lane, so the item left Still open with nothing to close
+ * it (found by the #958 review). Now, like `about`, the date and the title, the
+ * flag is carried from the open item it revises (declared and resolved, as
+ * `carryFacts` reads it), whatever `how` is sent — the item stays open until a
+ * write closes it in one of the three ways the tools teach:
+ *
+ *   - `unresolved: false` (sent, so not carried at all);
+ *   - `status: "done"`, read as `unresolved: false` (`closes` reads done the
+ *     same way for the title, `carryReminder` spends a date on it, and the
+ *     firing path tells nothing for a done one-off);
+ *   - `eventDate: "none"` (null; `dateIntent` "cleared"), read the same way.
+ *
+ * Anything else carries it on, read as `unresolved: true`, so the thread moves
+ * to the new row with its `settlesWhen` (`carrySettles`, `closeThread`). A
+ * `how: changed` or `corrected` does not close it (coordinator's call on the
+ * review of #962): no model-facing text says it does, and a wrong "still open"
+ * stays visible where a silent drop does not.
+ *
+ * The open item (`openThreadOf`) is the row named, while it is live and
+ * flagged, or the row the thread moved on to from it (`threadHeadOf`). Not
+ * carried: a sent `unresolved` (it wins); `how: open` with no close (both rows
+ * stay live, so the old one keeps its own flag and nothing is lost); a row the
+ * night or a close left with its flag off; a row settled over while flagged
+ * (the shape revisions left before UR1 — a bare revision must not reopen it);
+ * a protected or archived item (`closeThread` would refuse, leaving two open
+ * rows); a repeat's occurrence closed or moved (the declared revision does not
+ * run, the reminder keeps its standing). Null: nothing to carry.
+ */
+export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStatus | null, occurrence: boolean): { proposal: Proposal; inherited: "open" | "done" | "dateless" } | null {
+  if (p.threadSaid === true || occurrence) return null;
+  const closes: "done" | "dateless" | null = sentStatus === "done" ? "done" : p.dateIntent?.eventDate === "cleared" ? "dateless" : null;
+  if (p.how === "open" && closes === null) return null;
+  const named = p.updates?.method === "declared" ? p.updates.resolved : null;
+  if (named === null) return null;
+  const target = openThreadOf(cp, named);
+  if (target === null) return null;
+  try {
+    const row = cp.store.row(target);
+    if (row === undefined || row.protected === 1 || row.archived === 1) return null;
+  } catch {
+    return null;
+  }
+  return closes !== null
+    ? { proposal: { ...p, unresolved: false, threadSaid: true }, inherited: closes }
+    : { proposal: { ...p, unresolved: true, threadSaid: true }, inherited: "open" };
+}
+
+/** Live: not archived, superseded or settled over (`recall/standing.ts#headOf` finds nothing past it). */
+function liveThreadRow(cp: Counterpart, id: string): boolean {
+  const row = cp.store.row(id);
+  return row !== undefined && row.archived !== 1 && row.superseded_by === null && headOf(cp.store, id) === null;
+}
+
+/**
+ * THE OPEN ROW A WRITE NAMING `id` REACHES (UR1): `id` itself while it is
+ * live and flagged, else where the thread moved on to (`threadHeadOf`). Null:
+ * no open thread there.
+ */
+export function openThreadOf(cp: Counterpart, id: string): string | null {
+  try {
+    if (cp.store.readProse(id).meta[UNRESOLVED_META_KEY] === true && liveThreadRow(cp, id)) return id;
+  } catch {
+    return null;
+  }
+  return threadHeadOf(cp, id);
+}
+
+/**
+ * THE OPEN ROW A THREAD MOVED ON TO (UR1 fix round, 2026-12-06): the
+ * `threadMovedTo` pointers `closeThread` writes when a thread is carried on,
+ * followed from `id`, and nothing else — not a settle and not a later write
+ * that raised a different question over a closed one. The first live, flagged
+ * row on the way; null when `id` never moved, or the chain ends closed.
+ */
+export function threadHeadOf(cp: Counterpart, id: string): string | null {
+  const seen = new Set<string>([id]);
+  let at = id;
+  try {
+    for (let hop = 0; hop < DATE_LINEAGE_MAX; hop++) {
+      const next: unknown = cp.store.readProse(at).meta[THREAD_MOVED_TO_META_KEY];
+      if (typeof next !== "string" || seen.has(next) || cp.store.row(next) === undefined) return null;
+      seen.add(next);
+      if (cp.store.readProse(next).meta[UNRESOLVED_META_KEY] === true && liveThreadRow(cp, next)) return next;
+      at = next;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
  * CLOSING AN OPEN THREAD (2026-10-01, lane 8). A memory flagged
  * `unresolved` is in the wake's "Still open:" lane until something closes
  * it, and nothing could: no write tool set the flag, so no tool cleared it.
  * Now a deposit that DECLARES `updates:` an unresolved memory and SAYS
  * `unresolved` clears the old row's flag — `false`: it is answered; `true`:
  * this memory carries the thread on, so it lives on one row, the newest
- * (the reminder's rule, `moveReminder`). Left out, nothing moves: a plain
- * revision of an open question does not answer it. `how: changed` or
- * `corrected` closes it too, by another road (`settledOver` takes the old
- * one out of every lane but identity).
+ * (the reminder's rule, `moveReminder`). Left out, it is carried over
+ * (`carryThread`, UR1): open, or closed by a `done` or a dropped date. A
+ * `how: changed` or `corrected` settles the old row (`settledOver` takes it
+ * out of every lane but identity) and closes nothing: the thread goes on, on
+ * the new row (coordinator's call on the review of #962). A thread carried on
+ * leaves `threadMovedTo` on the old row, so a later write naming it reaches
+ * the new one (`openThreadOf`).
  *
  * Only for an address the author declared and the store resolved, as for
  * the reminder. `Store#revise` keeps the old meta in the version it writes.
@@ -949,8 +1068,12 @@ export function carrySettles(cp: Counterpart, p: Proposal): string | null {
  */
 export function closeThread(cp: Counterpart, p: Proposal, successor: string): { from: string; closed: boolean; refused?: ThreadRefusal } | null {
   if (p.threadSaid !== true) return null;
-  const target = p.updates?.method === "declared" ? p.updates.resolved : null;
-  if (target === null || target === successor) return null;
+  const named = p.updates?.method === "declared" ? p.updates.resolved : null;
+  if (named === null || named === successor) return null;
+  // WHERE THE THREAD NOW LIVES (UR1): a revision carried it on from the id
+  // named (`carryThread`), so a close sent at that id reaches the head.
+  const moved = openThreadOf(cp, named);
+  const target = moved !== null && moved !== successor ? moved : named;
   let refused: ThreadRefusal | null = null;
   try {
     const row = cp.store.row(target);
@@ -988,7 +1111,9 @@ export function closeThread(cp: Counterpart, p: Proposal, successor: string): { 
   }
   let closed = false;
   try {
-    cp.store.revise(target, { meta: { [UNRESOLVED_META_KEY]: false }, reason: "thread-closed" });
+    // Carried on: the old row points at the new one, so a later write naming
+    // the old id finds the thread (`threadHeadOf`, UR1 fix round).
+    cp.store.revise(target, { meta: { [UNRESOLVED_META_KEY]: false, ...(p.unresolved === true ? { [THREAD_MOVED_TO_META_KEY]: successor } : {}) }, reason: "thread-closed" });
     closed = true;
   } catch (err) {
     cp["emit"]("counterpart.thread.close.failed", target, { successor, error: errCode(err) });
@@ -1032,7 +1157,9 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   const none: ReminderCarryPlan = { proposal: p, from: null, inherited: [] };
   if (intent === undefined || target === null) return none;
-  const from = cp["reminderHolder"](target);
+  // A `how: open` write keeps both rows live (TH1 fix round): it does not
+  // reach through a moved-on thread to take its date.
+  const from = cp["reminderHolder"](target, p.how !== "open");
   // Nothing dated to carry or to move: the author's own fields stand as sent.
   if (from === null) return none;
   const priorDate = cp.store.row(from)?.event_date ?? null;
@@ -1127,7 +1254,13 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   }
   const eventDate =
     intent.eventDate === "set" ? p.eventDate : intent.eventDate === "cleared" || spent ? null : priorDate;
-  const remind = eventDate === null ? null : intent.remind ?? priorMode;
+  // A DONE IS NOT A PLAIN REMINDER (UR1, 2026-12-06): a `done` that sends a
+  // date at a plain one-off ("PR opened", the follow-up's day restated) does
+  // not inherit `plain` — it would be told on that day, or read as due and
+  // not said. It is dated quietly; a `remind` sent with it still wins. A
+  // repeat keeps its mode: a done there re-anchors the series.
+  const doneQuiet = sentStatus === "done" && priorRule === null && intent.remind === null;
+  const remind = eventDate === null ? null : intent.remind ?? (doneQuiet ? "quiet" : priorMode);
   // HOW OFTEN, field by field like the rest (2026-10-09): what the author
   // sent, `null` for "no longer repeats", else the revised memory's. Only a
   // day repeats, so a revision that moves the date to a month or a range
@@ -1148,7 +1281,7 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   const retire = [...(seriesChanged ? offs.filter((o) => o.eventDate >= today) : []), ...backTo].map((o) => o.id).filter((id, i, all) => all.indexOf(id) === i);
   const inherited: ("eventDate" | "remind" | "recurring")[] = [];
   if (eventDate !== null && intent.eventDate === "absent") inherited.push("eventDate");
-  if (eventDate !== null && intent.remind === null) inherited.push("remind");
+  if (eventDate !== null && intent.remind === null && !doneQuiet) inherited.push("remind");
   if (recurring !== null && sentRule === null) inherited.push("recurring");
   return {
     proposal: {
@@ -1272,12 +1405,14 @@ export function closeOccurrenceFor(cp: Counterpart, occ: { holder: string; recur
 
 /**
  * The live memory holding the reminder `target` had: `target` itself when it
- * is dated, else the end of its `meta.reminderMovedTo` chain (each hop through
+ * is dated, else the end of its `meta.reminderMovedTo` chain — or, at a hop
+ * that never moved a date, its thread's open head (TH1; not when
+ * `followThread` is false) — (each hop through
  * `Store#resolve`, since a holder can itself be superseded). Null when there
  * is none, when the chain reaches an archived or removed row, or when it runs
  * past `DATE_LINEAGE_MAX`.
  */
-export function reminderHolder(cp: Counterpart, target: string): string | null {
+export function reminderHolder(cp: Counterpart, target: string, followThread = true): string | null {
   let current = target;
   const seen = new Set<string>();
   for (let hop = 0; hop <= DATE_LINEAGE_MAX; hop++) {
@@ -1288,7 +1423,13 @@ export function reminderHolder(cp: Counterpart, target: string): string | null {
     if (row.event_date !== null) return current;
     let next: unknown;
     try {
-      next = cp.store.readProse(current).meta[DATE_MOVED_TO_META];
+      // THE DATE FOLLOWS THE THREAD (TH1, 2026-12-07): a row that never held
+      // a date, whose thread a dated revision carried on (`closeThread`'s
+      // `threadMovedTo`), reaches the date on the thread's OPEN head
+      // (`threadHeadOf`, UR1's rule): never a later, different question raised
+      // over a closed one. Not for a `how: open` write (`followThread` false).
+      const m = cp.store.readProse(current).meta;
+      next = typeof m[DATE_MOVED_TO_META] === "string" ? m[DATE_MOVED_TO_META] : followThread ? threadHeadOf(cp, current) : null;
       if (typeof next !== "string") return null;
       current = cp.store.resolve(next);
     } catch {

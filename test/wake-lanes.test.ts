@@ -468,13 +468,15 @@ describe("the `unresolved` flag: set by note and session_end, closed by updates 
     expect(open).not.toContain("Which finish to use");
   });
 
-  test("how: changed with the answer closes it too, by settling", async () => {
+  test("how: changed with the answer settles the old one; the thread goes on until a close (UR1)", async () => {
     const c = counterpart();
     const mcp = server(c);
     const r = await mcp.call("remember", { text: "Whether the shop lease renews in spring is still an open question.", unresolved: true });
     const id = (r.structuredContent as Record<string, unknown>)["id"] as string;
     await mcp.call("remember", { text: "The shop lease renewed for two more years.", updates: id, how: "changed" });
     expect(stillOpen(c)).not.toContain("shop lease renews");
+    // A `how: changed` closes nothing (UR1, coordinator's call): the answer carries the thread on.
+    expect(stillOpen(c)).toContain("shop lease renewed");
   });
 
   test("closing passes the revision step's checks first: protected, from any folder (review of #313; the folder check went with the yours/guest split, 2026-10-21)", async () => {

@@ -22,7 +22,7 @@ import * as oauth from "oauth4webapi";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
-import { TOLD_REVISE_REASON, TOLD_SET_KEY, toldSet } from "../../src/core/told.js";
+import { TOLD_REVISE_REASON, TOLD_SET_KEY, TOLD_SET_VERSION, toldSet } from "../../src/core/told.js";
 import { followRefresh, freePort, pressLink, tempRoot, tool } from "./helpers.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -176,7 +176,7 @@ function asBeforeHd1(store: TenantStore, nine = V1_NINE): void {
 const v2 = (title: string): string => toldSet("hosted").find((m) => m.title === title)!.body;
 
 describe("hosted: a person's existing store gets the new #1 and #9 once, at its next open, where still the words it was given", () => {
-  test("an unchanged #9 gets the chat delete's words; an edited one stays; both stores say v2 after", async () => {
+  test("an unchanged #9 gets the chat delete's words; an edited one stays; both stores say this set (v3) after", async () => {
     const r = await rig();
     const url = `${r.origin}/mcp`;
     const plain = await connect(r, "plain@example.com");
@@ -185,7 +185,7 @@ describe("hosted: a person's existing store gets the new #1 and #9 once, at its 
     await tool(url, "wake", {}, bearer(plain.access));
     await tool(url, "wake", {}, bearer(edited.access));
     await inStore(r, plain.storeId, (s) => {
-      assert.equal(s.getMeta(TOLD_SET_KEY), "v2");
+      assert.equal(s.getMeta(TOLD_SET_KEY), TOLD_SET_VERSION);
       assert.equal(toldRow(s, NINE).body, v2(NINE));
     });
 
@@ -210,12 +210,12 @@ describe("hosted: a person's existing store gets the new #1 and #9 once, at its 
     await tool(url, "wake", {}, bearer(edited.access));
 
     await inStore(r, plain.storeId, (s) => {
-      assert.equal(s.getMeta(TOLD_SET_KEY), "v2");
+      assert.equal(s.getMeta(TOLD_SET_KEY), TOLD_SET_VERSION);
       const nine = toldRow(s, NINE);
       assert.equal(nine.body, v2(NINE));
       assert.equal(nine.body, "Told, not lived: They ask me. They can ask me to delete one memory, and undo it within a day.");
       assert.equal(nine.source, "told");
-      assert.equal(JSON.parse(nine.meta ?? "{}").told, "v2");
+      assert.equal(JSON.parse(nine.meta ?? "{}").told, TOLD_SET_VERSION);
       assert.equal(s.versions(nine.id).at(-1)?.reason, TOLD_REVISE_REASON);
       assert.equal(s.versions(nine.id).at(-1)?.body, V1_NINE);
       const tips = toldRow(s, TIPS);
@@ -223,7 +223,7 @@ describe("hosted: a person's existing store gets the new #1 and #9 once, at its 
       assert.match(tips.body, /"Delete that" removes one memory; "undo that" brings it back within a day\./);
     });
     await inStore(r, edited.storeId, (s) => {
-      assert.equal(s.getMeta(TOLD_SET_KEY), "v2");
+      assert.equal(s.getMeta(TOLD_SET_KEY), TOLD_SET_VERSION);
       assert.equal(toldRow(s, NINE).body, MINE);
       // Its #1 was still v1's words, so that one moved.
       assert.equal(toldRow(s, TIPS).body, v2(TIPS));
@@ -265,18 +265,18 @@ describe("hosted: an existing store's #2 gets HN1's nights words once, where sti
     await tool(url, "wake", {}, bearer(edited.access));
 
     await inStore(r, plain.storeId, (s) => {
-      assert.equal(s.getMeta(TOLD_SET_KEY), "v2");
+      assert.equal(s.getMeta(TOLD_SET_KEY), TOLD_SET_VERSION);
       const how = toldRow(s, HOW);
       assert.equal(how.body, v2(HOW));
       assert.match(how.body, /a night pass is due in the next day's first chat: I ask whether to run it/);
       assert.doesNotMatch(how.body, /When their nightly routine runs, or they say "dream"/);
       assert.equal(how.source, "told");
-      assert.equal(JSON.parse(how.meta ?? "{}").told, "v2");
+      assert.equal(JSON.parse(how.meta ?? "{}").told, TOLD_SET_VERSION);
       assert.equal(s.versions(how.id).at(-1)?.reason, TOLD_REVISE_REASON);
       assert.equal(s.versions(how.id).at(-1)?.body, V1_HOW);
     });
     await inStore(r, edited.storeId, (s) => {
-      assert.equal(s.getMeta(TOLD_SET_KEY), "v2");
+      assert.equal(s.getMeta(TOLD_SET_KEY), TOLD_SET_VERSION);
       assert.equal(toldRow(s, HOW).body, MINE);
       // Its #1 and #9 were still v1's words, so those moved.
       assert.equal(toldRow(s, NINE).body, v2(NINE));

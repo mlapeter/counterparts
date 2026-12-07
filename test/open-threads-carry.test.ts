@@ -131,6 +131,17 @@ const openTotal = (text: string): number => {
   return lines.filter((l) => l.startsWith("- ")).length + (countedLanes(lines.join("\n")).threads ?? 0);
 };
 
+/**
+ * A thread settled over while still flagged: the shape a revision that left
+ * `unresolved` out made before UR1 (2026-12-06), and that older stores keep.
+ * Now such a revision carries the thread on to itself (`carryThread`), so the
+ * shape is put back by hand for the tests that read it.
+ */
+function preUr1(c: Counterpart, old: string, rev: string): void {
+  c.store.revise(old, { meta: { unresolved: true, threadMovedTo: null }, reason: "test" });
+  c.store.revise(rev, { meta: { unresolved: null }, reason: "test" });
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 describe("1. open means someone owes an answer", () => {
   test("remember's and session_end's `unresolved` say so, and so does the Stop ask", () => {
@@ -333,7 +344,8 @@ describe("3b. the reflection: out of staleOpen, and the count told once", () => 
     toDay(s, 1);
     const dreamed = c.store.put({ type: "memory", kind: "fact", body: "Open: a dreamed thread about the ferry timetable.", source: "dreamed", meta: { unresolved: true } });
     const old = await remember(s, { text: "Open: which day does the store move to the new shelf?", title: "Store move day", unresolved: true });
-    await remember(s, { text: "The store moves to the new shelf on Tuesday.", updates: old, how: "changed" });
+    const rev = await remember(s, { text: "The store moves to the new shelf on Tuesday.", updates: old, how: "changed" });
+    preUr1(c, old, rev);
     expect(c.store.readProse(old).meta["unresolved"]).toBe(true);
     toDay(s, K + 4);
     const w = wakes(s);
@@ -530,7 +542,8 @@ describe("review of #592 — F1/F2/F5: the Stop ask's own items", () => {
     toDay(s, 1);
     const q = await remember(s, { text: "Open: will Mike approve the sidebar split before Friday?", title: "Sidebar split approval", unresolved: true });
     const old = await remember(s, { text: "Open: which day does the store move to the new shelf?", title: "Store move day", unresolved: true });
-    await remember(s, { text: "The store moves to the new shelf on Tuesday.", updates: old, how: "changed" });
+    const rev = await remember(s, { text: "The store moves to the new shelf on Tuesday.", updates: old, how: "changed" });
+    preUr1(s.counterpart, old, rev);
     expect(s.counterpart.store.readProse(old).meta["unresolved"]).toBe(true);
     shut(s.counterpart);
     const ask = stopAt("s-here");

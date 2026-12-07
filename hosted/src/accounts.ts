@@ -290,6 +290,8 @@ export interface Counts {
   readonly sources: Readonly<Record<string, number>>;
   /** Accounts per first referrer's origin; `(none)` likewise. Sums to `accounts`. */
   readonly referrers: Readonly<Record<string, number>>;
+  /** Accounts per sign-up landing page (a path); `(none)` for those that came straight to the app. Sums to `accounts`. */
+  readonly landings: Readonly<Record<string, number>>;
   /**
    * Sign-in links finished in a browser other than the one that asked, in the last 7 days (11-25): the
    * `login.link.other-browser` audit rows, sign-ups and sign-ins alike, of the people the spots count.
@@ -731,7 +733,7 @@ export class Accounts {
     const who = "FROM people WHERE state != 'deleted' AND kind IS NOT 'reviewer'";
     const spots = this.spots();
     const since = utcDay(this.now() - 6 * 24 * 60 * 60 * 1000);
-    const by = (col: "signup_source" | "signup_referrer"): Record<string, number> => {
+    const by = (col: (typeof ATTRIBUTION_COLUMNS)[number]): Record<string, number> => {
       const out: Record<string, number> = {};
       for (const r of this.db.all<{ k: string | null; n: number }>(`SELECT ${col} AS k, count(*) AS n ${who} GROUP BY ${col} ORDER BY n DESC, k`)) out[r.k ?? "(none)"] = r.n;
       return out;
@@ -743,6 +745,7 @@ export class Accounts {
       spots: { total: spots.total, left: spots.left },
       sources: by("signup_source"),
       referrers: by("signup_referrer"),
+      landings: by("signup_landing"),
       // Over the same people as the rest (the spots' people: no tombstone, no reviewer).
       otherBrowser7d:
         this.db.get<{ n: number }>(

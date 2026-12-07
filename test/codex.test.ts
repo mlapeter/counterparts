@@ -1447,3 +1447,55 @@ describe("adapters/codex is a sibling, not a fork", () => {
     }
   });
 });
+
+// ── PC1: a pause holds in capture, in Codex too ─────────────────────────────
+
+describe("PC1: a pause holds in Codex's capture", () => {
+  /** Every string under the store, as bytes. */
+  const grep = (needle: string): number => {
+    let hits = 0;
+    const walk = (d: string): void => {
+      if (!existsSync(d)) return;
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = join(d, e.name);
+        if (e.isDirectory()) walk(p);
+        else hits += readFileSync(p).toString("latin1").split(needle).length - 1;
+      }
+    };
+    walk(store);
+    return hits;
+  };
+  const setMode = (mode: "on" | "paused"): void => {
+    writeFileSync(
+      join(root, "cp", "scopes.json"),
+      JSON.stringify({ version: 1, scopes: { [project]: { mode, since: new Date().toISOString(), ...(mode === "paused" ? { resumeTo: "on" } : {}) } } }),
+    );
+  };
+
+  test("typed while paused, captured at the Stop after the resume: refused; on turns kept", async () => {
+    let n = 0;
+    const now = (): string => new Date(Date.now() + (n += 1) * 1000).toISOString();
+    const head = rolloutLines("cx-pc1", []).slice(0, -1).map((l) => ({ ...l, timestamp: now() }));
+    const turn = (said: string, answered: string): Line[] =>
+      [msg("user", said, ["user.text"], { type: "user" }, 0), msg("assistant", answered, ["unknown"], null, 0)].map((l) => ({ ...l, timestamp: now() }));
+    const path = writeRollout("cx-pc1", head);
+    const add = (lines: Line[]): void => {
+      writeFileSync(path, `${readFileSync(path, "utf8")}${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+    };
+    setMode("on");
+    await hook(base("SessionStart", "cx-pc1", path, { source: "startup" }));
+    await hook(base("UserPromptSubmit", "cx-pc1", path, { prompt: "ROMEO-ON rename the module", turn_id: "t1" }));
+    add(turn("ROMEO-ON rename the module", "renamed"));
+    await hook(base("Stop", "cx-pc1", path, { turn_id: "t1", stop_hook_active: false }));
+    setMode("paused");
+    expect((await hook(base("UserPromptSubmit", "cx-pc1", path, { prompt: "SECRET-CX keep this out", turn_id: "t2" }))).outcome).toBe("scope-off");
+    add(turn("SECRET-CX keep this out", "SECRET-CX-REPLY"));
+    setMode("on");
+    await hook(base("UserPromptSubmit", "cx-pc1", path, { prompt: "SIERRA-ON back on", turn_id: "t3" }));
+    add(turn("SIERRA-ON back on", "ok"));
+    await hook(base("Stop", "cx-pc1", path, { turn_id: "t3", stop_hook_active: false }));
+    expect(grep("ROMEO-ON")).toBeGreaterThan(0);
+    expect(grep("SIERRA-ON")).toBeGreaterThan(0);
+    expect(grep("SECRET-CX")).toBe(0);
+  });
+});

@@ -39,7 +39,8 @@ import { STORE_QUOTA_BYTES } from "../src/limits.js";
 import { TENANT_DATABASES_BASE, keyObject, replicaPrefix } from "../src/backup.js";
 import { memoryObjectStore } from "../src/egress.js";
 import { EnvKeyWrapper } from "../src/keys.js";
-import { MOVE_IN_WORDS } from "../src/move-in.js";
+import { MOVE_IN_WORDS, livedMemories } from "../src/move-in.js";
+import { LOCAL_V2_EARLIER_WORDS, plantTold, toldSet } from "../../src/core/told.js";
 import { stageFile } from "../src/move-in-stage.js";
 import { Accounts } from "../src/accounts.js";
 import { eventLine, importCommand } from "../src/main.js";
@@ -856,6 +857,22 @@ describe("UP1 review (#939): a hostile file", () => {
     } finally {
       db.close();
     }
+  });
+
+  test("EXP1: a starter revised by a set revision (told-v2, told-v3), or still in local #10's v2 words, is a starter as planted, not lived", () => {
+    const dir = join(tmp.root, "exp1-store");
+    const s = Store.open({ dir });
+    try {
+      plantTold(s, "local");
+      const take = s.toldIds().find((id) => s.row(id)?.title === "Told: taking the memory with them")!;
+      const [old] = LOCAL_V2_EARLIER_WORDS.get("Told: taking the memory with them")!;
+      s.revise(take, { body: old!, meta: { told: "v2" }, reason: "told-v2" });
+      s.revise(take, { body: toldSet("local").find((m) => m.title === "Told: taking the memory with them")!.body, reason: "told-v3" });
+      s.revise(take, { body: old!, reason: "told-v3" });
+    } finally {
+      s.close();
+    }
+    assert.equal(livedMemories(join(dir, "counterparts.sqlite")), 0);
   });
 
   test("L1: a starter whose words were changed, or that has a version of its own, counts as lived; one in an older starter wording doesn't", async () => {

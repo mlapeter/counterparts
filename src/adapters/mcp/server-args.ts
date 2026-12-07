@@ -523,7 +523,16 @@ export function ownPlumbingEcho(deposit: DepositResult): Record<string, unknown>
 export function threadOf(deposit: DepositResult): Record<string, unknown> {
   const t = deposit.thread;
   if (t === undefined) return {};
-  return { thread: t.closed ? { closed: t.from } : { closed: null, from: t.from, reason: t.refused ?? "not-recorded" } };
+  // UR1: `unresolved` not sent, read off the memory revised — said, so the writer knows it stayed open or closed.
+  const carried =
+    t.inherited === "open"
+      ? { carriedOn: true, note: 'unresolved was not sent, so the item stays open on this memory; to close it, update it with unresolved: false, status: "done" or eventDate: "none".' }
+      : t.inherited === "done"
+        ? { note: "status done closed the open item this updates." }
+        : t.inherited === "dateless"
+          ? { note: 'eventDate "none" closed the open item this updates.' }
+          : {};
+  return { thread: t.closed ? { closed: t.from, ...carried } : { closed: null, from: t.from, reason: t.refused ?? "not-recorded" } };
 }
 
 /**
