@@ -213,7 +213,7 @@ export function refreshTranscripts(input: {
   readonly maxDays?: number;
   readonly busyTimeoutMs?: number;
   readonly fts?: () => boolean;
-}): { readonly index: TranscriptIndex; readonly report: RefreshReport } | { readonly index: null; readonly reason: "fts5-unavailable" | "unreadable"; readonly detail: string } {
+}): { readonly index: TranscriptIndex; readonly report: RefreshReport } | { readonly index: null; readonly reason: "fts5-unavailable" | "unreadable" | "absent"; readonly detail: string } {
   const opened = openTranscriptIndex(transcriptIndexPath(input.dataDir), {
     ...(input.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: input.busyTimeoutMs }),
     ...(input.fts === undefined ? {} : { fts: input.fts }),

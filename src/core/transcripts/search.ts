@@ -26,7 +26,7 @@
  * Pattern matching; a key pasted in an odd shape can get through, and
  * deleting the file is the remedy (it is rebuilt).
  */
-import { mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { redactSecrets } from "../encode/secrets.js";
@@ -145,7 +145,7 @@ export interface TranscriptTurnRow {
   readonly text: string;
 }
 
-export type IndexOpen = { readonly ok: true; readonly index: TranscriptIndex } | { readonly ok: false; readonly reason: "fts5-unavailable" | "unreadable"; readonly detail: string };
+export type IndexOpen = { readonly ok: true; readonly index: TranscriptIndex } | { readonly ok: false; readonly reason: "fts5-unavailable" | "unreadable" | "absent"; readonly detail: string };
 
 /**
  * Open (creating when absent) the index at `path`. `fts5-unavailable` when
@@ -154,15 +154,17 @@ export type IndexOpen = { readonly ok: true; readonly index: TranscriptIndex } |
  * `busyTimeoutMs`: how long a write waits on another process (a query-time
  * refresh passes a short one and answers with what is there).
  */
-export function openTranscriptIndex(path: string, opts: { readonly busyTimeoutMs?: number; readonly fts?: () => boolean } = {}): IndexOpen {
+export function openTranscriptIndex(path: string, opts: { readonly busyTimeoutMs?: number; readonly fts?: () => boolean; readonly look?: boolean } = {}): IndexOpen {
   if (!(opts.fts ?? ftsAvailable)()) return { ok: false, reason: "fts5-unavailable", detail: "this runtime's SQLite has no FTS5" };
+  // A LOOK (doctor, the console's counts): never makes the file or its schema.
+  if (opts.look === true && !existsSync(path)) return { ok: false, reason: "absent", detail: "no index yet" };
   try {
-    mkdirSync(dirname(path), { recursive: true });
-    const db = openDb(path, { wal: true, ...(opts.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: opts.busyTimeoutMs }) });
+    if (opts.look !== true) mkdirSync(dirname(path), { recursive: true });
+    const db = openDb(path, { wal: opts.look !== true, ...(opts.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: opts.busyTimeoutMs }) });
     try {
       const hasMeta = db.get<{ one: number }>("SELECT 1 AS one FROM sqlite_master WHERE type = 'table' AND name = 'meta'") !== undefined;
       const v = hasMeta ? db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'schemaVersion'") : undefined;
-      if (v?.value !== SCHEMA_VERSION) {
+      if (v?.value !== SCHEMA_VERSION && opts.look !== true) {
         db.transaction(() => {
           for (const sql of DDL) db.exec(sql);
           db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('schemaVersion', ?)", SCHEMA_VERSION);

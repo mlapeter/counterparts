@@ -85,9 +85,15 @@ export function transcriptsCommand(dir: string, io: Io, parsed: Parsed, observer
             ? "on, not read yet (the notice is shown at the next prompt you type in Claude Code)"
             : `read, for folders this memory already holds, since the notice on ${localDate(Date.parse(told), store.zone())}`;
     io.out(`Claude Code transcripts: ${state}.`);
-    const opened = openTranscriptIndex(indexPath);
+    const opened = openTranscriptIndex(indexPath, { look: true });
     if (!opened.ok) {
-      io.out(opened.reason === "fts5-unavailable" ? "Search: unavailable (this runtime's SQLite has no FTS5)." : `Search index: could not be opened (${opened.detail}).`);
+      io.out(
+        opened.reason === "fts5-unavailable"
+          ? "Search: unavailable (this runtime's SQLite has no FTS5)."
+          : opened.reason === "absent"
+            ? "Search index: none yet (it is made after a session's turn)."
+            : `Search index: could not be opened (${opened.detail}).`,
+      );
       return EXIT.ok;
     }
     try {
