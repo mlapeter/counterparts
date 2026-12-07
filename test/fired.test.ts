@@ -926,6 +926,20 @@ describe("one-time and occasion-driven mechanisms", () => {
     expect(pick(unread, "prospective-plain").state).toBe("waiting");
   });
 
+  test("a DONE plain one-off due on a day a session ran is not owed: the firing path tells it nothing (UR1)", () => {
+    const { s, set } = clocked(at("2026-09-10"));
+    // The live shape: a done close-out that carried a plain reminder's date and mode.
+    const done = plainReminder(s, "2026-09-14");
+    s.revise(done, { status: "done", reason: "test" });
+    set(at("2026-09-14", "T15:00:00Z"));
+    aTurn(s, "2026-09-14");
+    expect(pick(report(s), "prospective-plain").occasionMissed ?? 0).toBe(0);
+    expect(report(s).missedOccasion).toEqual([]);
+    // Not vacuous: the same reminder planned is a miss.
+    s.revise(done, { status: "planned", reason: "test" });
+    expect(pick(report(s), "prospective-plain").occasionMissed).toBe(1);
+  });
+
   /** Plain reminders written in a folder the setting closes, due on a day a session ran. */
   function closedDue(abouts: readonly ("work" | "owner")[]): Store {
     const { s, set } = clocked(at("2026-09-10"));

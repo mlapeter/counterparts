@@ -67,11 +67,12 @@ import {
   DATE_LINEAGE_MAX,
   PROSPECTIVE_PLAIN_EVENT,
   cueModeOf,
+  recurrenceOf,
   windowKey,
 } from "../core/prospective/index.js";
 import { addDays, daysBetween as calendarDaysBetween, localDate, parseCalendarDate } from "../core/time.js";
 import type { EventRow, ReadOnlyStore } from "../core/store/index.js";
-import { SHORT_RETENTION_NAMES, rowToPhysics } from "../core/store/index.js";
+import { SHORT_RETENTION_NAMES, rowToPhysics, statusOf } from "../core/store/index.js";
 import type { NameSpan, RolledDay } from "../core/event-rollup.js";
 import { emotionalIntensity } from "../core/physics/index.js";
 import { reminderHeldBack } from "../core/dream/slices.js";
@@ -2201,9 +2202,15 @@ function plainDueReading(store: ReadOnlyStore, log: LogRead, w: Window, on?: Fol
     if (doc.type === "episode" || cueModeOf(doc) !== "plain") continue;
     const span = parseCalendarDate(dated.eventDate);
     if (span === null || span.text !== dated.eventDate || span.precision === "year") continue;
+    // DONE, ITS DATE TODAY OR BEHIND IT (UR1, 2026-12-06): the firing path tells
+    // a done one-off nothing on its day or its last day (`Prospective#plainDue`),
+    // so neither beat is owed here. A month's or range's opening beat still is,
+    // as there; a repeat's done closes one occurrence, so a repeat is read as before.
+    const doneOnce = statusOf(row.status ?? null) === "done" && recurrenceOf(doc) === null;
     present ??= presentDays(store, log);
     const beats = new Set<string>();
     for (let day = span.first > w.from ? span.first : w.from; day <= lastDay && day <= span.last; day = addDays(day, 1)) {
+      if (doneOnce && day >= span.last) continue;
       const seen = present.get(day);
       // An older row with no birth moment is read as existing all along.
       if (seen === undefined || seen <= (row.created_at ?? 0)) continue;

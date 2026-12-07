@@ -253,9 +253,15 @@ export async function deposit(
     tags === null || tags.tags.length === 0
       ? titledProposal
       : { ...titledProposal, tags: tags.tags, tagsVia: tags.from === null ? "write" : "carried" };
+  // AN OPEN ITEM STAYS OPEN UNLESS THE WRITE CLOSES IT (UR1, 2026-12-06):
+  // `unresolved` left out at an open item is carried over, as `about`, the
+  // date and the title are; a `done` with no `unresolved` closes it. Read as
+  // if sent, so `carrySettles` and `closeThread` below move the thread whole.
+  const threadCarry = carryThread(cp, tagged, ctx.facts?.status ?? null, carry.occurrence !== undefined);
+  const threaded: Proposal = threadCarry === null ? tagged : threadCarry.proposal;
   // What would settle it, a carried-on thread's kept when none was sent (S1).
-  const settles = carrySettles(cp, tagged);
-  const minting: Proposal = settles === null ? tagged : { ...tagged, settlesWhen: settles };
+  const settles = carrySettles(cp, threaded);
+  const minting: Proposal = settles === null ? threaded : { ...threaded, settlesWhen: settles };
   // What it is about, a revision's carried over when none was sent (2026-10-11).
   const carriedAbout = cp["carryAbout"](carry.proposal, ctx.about);
   // THIS SYSTEM'S OWN PLUMBING (2026-11-04, TC1): a subject that is a refused
@@ -357,7 +363,8 @@ export async function deposit(
           ...(ended.skipped.length === 0 ? {} : { chainSkipped: ended.skipped }),
           ...(reopened === null ? {} : { reopened }),
         };
-  const thread = cp["closeThread"](proposal, mint.id);
+  const closedThread = cp["closeThread"](proposal, mint.id);
+  const thread = closedThread === null || threadCarry === null ? closedThread : { ...closedThread, inherited: threadCarry.inherited };
   cp["emit"]("counterpart.deposit", mint.id, {
     source,
     kind: proposal.kind,
@@ -858,14 +865,51 @@ export function carrySettles(cp: Counterpart, p: Proposal): string | null {
 }
 
 /**
+ * A REVISION OF AN OPEN ITEM THAT DOES NOT SAY `unresolved` (UR1, 2026-12-06).
+ * It made a head without the flag, and the default `how: changed` settled the
+ * old row out of every lane, so the item left Still open with nothing to close
+ * it (found by the #958 review). Now, like `about`, the date and the title, the
+ * flag is carried from the memory it revises (declared and resolved, as
+ * `carryFacts` reads it) when that memory is open — its own flag `true`:
+ *
+ *   - a `status: "done"` sent with it closes it, read as `unresolved: false`
+ *     (the done close-out the tools teach; `closes` reads done the same way
+ *     for the title, `carryReminder` spends a date on it, and the firing path
+ *     tells nothing for a done one-off);
+ *   - anything else carries it on, read as `unresolved: true`, so the thread
+ *     moves to the new row with its `settlesWhen` (`carrySettles`, `closeThread`).
+ *
+ * Not carried: a sent `unresolved` (it wins); a target the night or a close
+ * left with its flag off (only a sent `true` reopens one); a protected or
+ * archived target (`closeThread` would refuse, leaving two open rows); a
+ * repeat's occurrence closed or moved (the declared revision does not run, the
+ * reminder keeps its standing). Null: nothing to carry.
+ */
+export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStatus | null, occurrence: boolean): { proposal: Proposal; inherited: "open" | "done" } | null {
+  if (p.threadSaid === true || occurrence) return null;
+  const target = p.updates?.method === "declared" ? p.updates.resolved : null;
+  if (target === null) return null;
+  try {
+    const row = cp.store.row(target);
+    if (row === undefined || row.protected === 1 || row.archived === 1) return null;
+    if (cp.store.readProse(target).meta[UNRESOLVED_META_KEY] !== true) return null;
+  } catch {
+    return null;
+  }
+  return sentStatus === "done"
+    ? { proposal: { ...p, unresolved: false, threadSaid: true }, inherited: "done" }
+    : { proposal: { ...p, unresolved: true, threadSaid: true }, inherited: "open" };
+}
+
+/**
  * CLOSING AN OPEN THREAD (2026-10-01, lane 8). A memory flagged
  * `unresolved` is in the wake's "Still open:" lane until something closes
  * it, and nothing could: no write tool set the flag, so no tool cleared it.
  * Now a deposit that DECLARES `updates:` an unresolved memory and SAYS
  * `unresolved` clears the old row's flag — `false`: it is answered; `true`:
  * this memory carries the thread on, so it lives on one row, the newest
- * (the reminder's rule, `moveReminder`). Left out, nothing moves: a plain
- * revision of an open question does not answer it. `how: changed` or
+ * (the reminder's rule, `moveReminder`). Left out, it is carried over
+ * (`carryThread`, UR1): open, or closed by a `done`. `how: changed` or
  * `corrected` closes it too, by another road (`settledOver` takes the old
  * one out of every lane but identity).
  *
@@ -1053,7 +1097,13 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   }
   const eventDate =
     intent.eventDate === "set" ? p.eventDate : intent.eventDate === "cleared" || spent ? null : priorDate;
-  const remind = eventDate === null ? null : intent.remind ?? priorMode;
+  // A DONE IS NOT A PLAIN REMINDER (UR1, 2026-12-06): a `done` that sends a
+  // date at a plain one-off ("PR opened", the follow-up's day restated) does
+  // not inherit `plain` — it would be told on that day, or read as due and
+  // not said. It is dated quietly; a `remind` sent with it still wins. A
+  // repeat keeps its mode: a done there re-anchors the series.
+  const doneQuiet = sentStatus === "done" && priorRule === null && intent.remind === null;
+  const remind = eventDate === null ? null : intent.remind ?? (doneQuiet ? "quiet" : priorMode);
   // HOW OFTEN, field by field like the rest (2026-10-09): what the author
   // sent, `null` for "no longer repeats", else the revised memory's. Only a
   // day repeats, so a revision that moves the date to a month or a range
@@ -1074,7 +1124,7 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   const retire = [...(seriesChanged ? offs.filter((o) => o.eventDate >= today) : []), ...backTo].map((o) => o.id).filter((id, i, all) => all.indexOf(id) === i);
   const inherited: ("eventDate" | "remind" | "recurring")[] = [];
   if (eventDate !== null && intent.eventDate === "absent") inherited.push("eventDate");
-  if (eventDate !== null && intent.remind === null) inherited.push("remind");
+  if (eventDate !== null && intent.remind === null && !doneQuiet) inherited.push("remind");
   if (recurring !== null && sentRule === null) inherited.push("recurring");
   return {
     proposal: {

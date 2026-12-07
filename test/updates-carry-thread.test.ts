@@ -183,7 +183,7 @@ describe("2. done close-outs of a plain reminder", () => {
     expect(row?.event_date).toBe(due);
     expect(w.c.store.readProse(rev).meta["remind"]).toBe("plain");
     expect(w.c.store.readProse(rev).meta["unresolved"]).toBe(true);
-    expect(w.c.prospective.plainDue({ at: due }).map((d) => d.id)).toContain(rev);
+    expect(w.c.prospective.plainDue({ at: due }).map((d) => d.memoryId)).toContain(rev);
   });
 
   for (const door of DOORS) {
@@ -197,7 +197,7 @@ describe("2. done close-outs of a plain reminder", () => {
       const done = await write(s, door, { text: "Glaze supplier pull request opened today.", title: "Glaze PR opened", updates: plan, status: "done", eventDate: due });
       expect(w.c.store.row(done)?.status).toBe("done");
       expect(w.c.store.readProse(done).meta["remind"]).not.toBe("plain");
-      expect(w.c.prospective.plainDue({ at: due }).map((d) => d.id)).not.toContain(done);
+      expect(w.c.prospective.plainDue({ at: due }).map((d) => d.memoryId)).not.toContain(done);
       // A session ran on its day; the week after, the reading counts no miss.
       while (w.today() < due) w.nextDay();
       w.c.store.appendEvent({ name: "recall.decision", day: w.c.store.livedDay(), payload: { date: due, reason: "rendered" } });
