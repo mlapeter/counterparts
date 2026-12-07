@@ -9,7 +9,7 @@ import type { Store } from "../../core/store/index.js";
 import { localDate } from "../../core/time.js";
 import type { AdapterConfig } from "../config.js";
 import type { InstallRoute } from "../plugin.js";
-import { TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_COMMAND, TRANSCRIPTS_OFF_KEY, hostTranscripts } from "../transcripts.js";
+import { TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_COMMAND, TRANSCRIPTS_OFF_KEY, hostTranscripts } from "../transcripts-switch.js";
 import { finding } from "./doctor-finding.js";
 import type { Finding } from "./doctor-finding.js";
 

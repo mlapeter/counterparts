@@ -7,7 +7,7 @@
  * never captured is never opened. The exact `cwd` check is the fence's.
  */
 import { CLAUDE_CODE_SOURCE, claudeCodeTranscripts, projectSlug } from "./host-transcripts.js";
-import { TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY, hostTranscripts } from "../transcripts.js";
+import { TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY, hostTranscripts } from "../transcripts-switch.js";
 import type { AdapterConfig } from "../config.js";
 import type { InstallRoute } from "../plugin.js";
 import type { TranscriptSource } from "../../core/transcripts/index.js";

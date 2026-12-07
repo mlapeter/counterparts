@@ -17,7 +17,7 @@ import { localDate } from "../../core/time.js";
 import { openTranscriptIndex, transcriptIndexPath } from "../../core/transcripts/search.js";
 import { installRoute } from "../plugin.js";
 import { TRANSPILED } from "../runtime.js";
-import { PLUGIN_READS_HOST_TRANSCRIPTS, TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY } from "../transcripts.js";
+import { PLUGIN_READS_HOST_TRANSCRIPTS, TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY } from "../transcripts-switch.js";
 import { EXIT, openCounterpart } from "./commands-shared.js";
 import type { Io, Parsed } from "./commands-shared.js";
 
