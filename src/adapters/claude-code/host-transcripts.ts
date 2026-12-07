@@ -436,7 +436,9 @@ export function claudeCodeTranscripts(opts: {
       lastAt: f.mtimeMs,
       // Not counted without reading the file; the index counts what it holds.
       turns: 0,
-      mark: `${String(f.size)}:${String(f.mtimeMs)}`,
+      // The turn-ends this store recorded join the mark (fix round of #965): a
+      // stretch held for its Stop is read again when one lands, not every refresh.
+      mark: `${String(f.size)}:${String(f.mtimeMs)}${opts.turnEnds === undefined ? "" : `:${String(opts.turnEnds(f.session).length)}`}`,
     };
   };
   const readFrom = (session: string, cursor: string | null, read?: { readonly maxBytes?: number }): ResumedRead => {

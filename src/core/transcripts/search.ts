@@ -107,6 +107,8 @@ export interface RefreshReport {
   readonly aged: number;
   /** Older sessions left unread because the file is at its size cap (newest are kept). */
   readonly capped: number;
+  /** Sessions the size cap dropped this refresh, oldest first. */
+  readonly trimmed: number;
   readonly ms: number;
   /** Another process held the file and this refresh gave up. */
   readonly busy: boolean;
@@ -387,11 +389,11 @@ export class TranscriptIndex {
       // 4. WHAT THE OWNER DELETED, from every source, whatever the clock.
       this.applyExclusion(opts.excluded);
       aged = this.ageOut(cutoff);
-      this.cap(opts.maxBytes ?? TRANSCRIPT_MAX_BYTES);
-      return { read, added, dropped, pending, aged, capped, ms: clock() - started, busy: false };
+      const trimmed = this.cap(opts.maxBytes ?? TRANSCRIPT_MAX_BYTES);
+      return { read, added, dropped, pending, aged, capped, trimmed, ms: clock() - started, busy: false };
     } catch (err) {
       if (!isLocked(err)) throw err;
-      return { read, added, dropped, pending: pending + 1, aged, capped, ms: clock() - started, busy: true };
+      return { read, added, dropped, pending: pending + 1, aged, capped, trimmed: 0, ms: clock() - started, busy: true };
     }
   }
 
@@ -443,9 +445,6 @@ export class TranscriptIndex {
   private readSession(source: TranscriptSource, s: TranscriptSession, cursor: string | null, had: boolean, excluded: (session: string, at: number) => boolean = () => false): { added: number; done: boolean } {
     let added = 0;
     let done = true;
-    // A read that kept its last stretch back (lane S2) stores no mark, so the
-    // next refresh reads that stretch again; it is not counted as waiting.
-    let held = false;
     this.db.transaction(() => {
       let turns: TranscriptTurn[];
       let next: string | null = null;
@@ -455,7 +454,6 @@ export class TranscriptIndex {
         turns = r.turns;
         next = r.cursor;
         done = r.done;
-        held = r.held === true;
       } else {
         // No cursor: the session is read again whole (a span-backed session is
         // small, and a struck span's words must go with it).
@@ -489,7 +487,7 @@ export class TranscriptIndex {
         s.folder,
         s.firstAt,
         s.lastAt,
-        done && !held ? (s.mark ?? null) : null,
+        done ? (s.mark ?? null) : null,
         next,
       );
     });
@@ -534,13 +532,18 @@ export class TranscriptIndex {
   }
 
   /** Over the cap: the oldest sessions go, a tenth at a time, until it is under 80% of it. */
-  private cap(maxBytes: number): void {
-    if (this.liveBytes() <= maxBytes) return;
+  private cap(maxBytes: number): number {
+    if (this.liveBytes() <= maxBytes) return 0;
+    let n = 0;
     for (let i = 0; i < 20 && this.liveBytes() > maxBytes * 0.8; i++) {
       const all = this.db.all<{ src: string; session: string }>("SELECT src, session FROM sessions ORDER BY last_at ASC");
-      if (all.length === 0) return;
-      for (const s of all.slice(0, Math.max(1, Math.ceil(all.length / 10)))) this.dropSession(s.src, s.session);
+      if (all.length === 0) return n;
+      for (const s of all.slice(0, Math.max(1, Math.ceil(all.length / 10)))) {
+        this.dropSession(s.src, s.session);
+        n += 1;
+      }
     }
+    return n;
   }
 
   /** Every indexed session the fence allows, newest first; within `[since, until)` when given. */
