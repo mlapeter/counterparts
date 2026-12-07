@@ -171,6 +171,11 @@ const SPECIMENS: { family: string; text: string; marker: string }[] = [
     text: "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
     marker: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
   },
+  {
+    family: "named-credential",
+    text: "the api key is " + "Zq8vN3kR7tYp2LmW9xHc" + "4BfD6gJs1QaE5uTo0iXy",
+    marker: "Zq8vN3kR7tYp2LmW9xHc" + "4BfD6gJs1QaE5uTo0iXy",
+  },
 ];
 
 const REAL_SPAN =
@@ -529,7 +534,7 @@ describe("gate totality — every ingestion path this module exposes", () => {
   });
 
   test("a schema BELIEF carrying a credential is redacted on its way to the prompt", () => {
-    const s = SPECIMENS[2]!;
+    const s = SPECIMENS.find((x) => x.family === "github-token")!;
     const schema: SchemaSlice = {
       id: "sch_1",
       name: "bun",
