@@ -319,17 +319,30 @@ describe("unconfirmed: a quiet dated item not in the owner's words", () => {
     expect(w.c.store.row(d2)?.said_by).toBe("self");
     expect(marked(d2)).toBe(true);
     // An inference re-asserted as self keeps it too.
-    const i0 = await write({ title: "Mend the shed door", text: "The shed door probably needs mending before the frost.", eventDate: soon, saidBy: "inferred" });
+    // Dated a day later, so Coming up's later-dates cap keeps the lines below in view.
+    const i0 = await write({ title: "Mend the shed door", text: "The shed door probably needs mending before the frost.", eventDate: addDays(soon, 1), saidBy: "inferred" });
     const i1 = await write({ updates: i0, title: "Mend the shed door", text: "The shed door needs mending before the frost.", saidBy: "self" });
     expect(marked(i1)).toBe(true);
+    // A self revision sending plain: still quiet, still marked (review of #963).
+    const p0 = await write({ title: "Order the seed potatoes", text: "The seed potatoes probably need ordering soon.", eventDate: soon, saidBy: "inferred" });
+    const p1 = await write({ updates: p0, title: "Order the seed potatoes", text: "Order the seed potatoes this week.", remind: "plain", saidBy: "self" });
+    const p2 = await write({ updates: d2, title: "Pay the allotment levy", text: "Pay the allotment levy by bank transfer this week.", remind: "plain", saidBy: "self" });
+    for (const id of [p1, p2]) {
+      expect(JSON.parse(w.c.store.row(id)?.meta ?? "{}")["remind"]).not.toBe("plain");
+      expect(marked(id)).toBe(true);
+    }
+    // A fresh self check, nothing revised: plain as before (lane W).
+    const own = await write({ title: "Check the frost cloth", text: "My own check: the frost cloth is still pegged down.", eventDate: addDays(soon, 1), remind: "plain", saidBy: "self" });
+    expect(JSON.parse(w.c.store.row(own)?.meta ?? "{}")["remind"]).toBe("plain");
+    expect(unconfirmedOf(w.c.store.row(i1) as NonNullable<ReturnType<typeof w.c.store.row>>)).toBe(true);
     settle(w);
     const coming = section(hook(), "Coming up:").split("\n");
-    expect(coming.find((l) => l.includes(d2))).toContain("Pay the allotment levy · unconfirmed");
-    expect(coming.find((l) => l.includes(i1))).toContain("Mend the shed door · unconfirmed");
+    expect(coming.find((l) => l.includes(p1))).toContain("Order the seed potatoes · unconfirmed");
+    expect(coming.find((l) => l.includes(p2))).toContain("Pay the allotment levy · unconfirmed");
     // The owner says it (quiet still): the mark is gone.
     const w2 = brain();
     const s2 = new McpServer({ counterpart: w2.c, session: OWN, scope: HERE, now: () => w2.now() });
-    const d3 = String((await s2.call("remember", { updates: d2, title: "Pay the allotment levy", text: "I'll pay the allotment levy by bank transfer.", saidBy: "owner" })).structuredContent["id"]);
+    const d3 = String((await s2.call("remember", { updates: p2, title: "Pay the allotment levy", text: "I'll pay the allotment levy by bank transfer.", saidBy: "owner" })).structuredContent["id"]);
     expect(JSON.parse(w2.c.store.row(d3)?.meta ?? "{}")[QUIETED_SAID_BY_META]).toBeUndefined();
     settle(w2);
     const after = section(hook(BUDGET, SECOND), "Coming up:").split("\n").find((l) => l.includes(d3)) ?? "";

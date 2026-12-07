@@ -236,12 +236,14 @@ export async function deposit(
   const facts = carried !== null && ctx.host !== undefined && carried.saidBy === "self" ? { ...carried, saidBy: null } : carried;
   // WHO SAID IT DECIDES HOW IT SPEAKS (P8 lane W): after the carry, so a
   // revision that leaves `saidBy` out is judged by the speaker it carries.
-  const quieted = speakerQuiets(cp, carry, facts?.saidBy ?? null, ctx.saidByUnread === true);
+  // The memory it revises, after the update guard (a held `updates` names none).
+  const revised = carry.proposal.updates?.resolved ?? null;
+  const quieted = speakerQuiets(cp, carry, facts?.saidBy ?? null, ctx.saidByUnread === true, revised);
   if (quieted) carry = { ...carry, proposal: { ...carry.proposal, remind: "quiet", remindQuieted: true } };
   // NOT CONFIRMED STAYS NOT CONFIRMED (review of #960): a revision of a quieted
   // item that stays quiet carries the mark, unless the owner said it. Only the
   // owner clears it: a `self` revision doesn't clear the assistant's own inference.
-  else if (carriedQuietMark(cp, carry, result.proposal.updates?.resolved ?? null, facts?.saidBy ?? null)) carry = { ...carry, proposal: { ...carry.proposal, remindQuieted: true } };
+  else if (carriedQuietMark(cp, carry, revised, facts?.saidBy ?? null)) carry = { ...carry, proposal: { ...carry.proposal, remindQuieted: true } };
   const withFacts: Proposal = facts === null ? carry.proposal : { ...carry.proposal, facts: { ...(facts.occurredOn === null ? {} : { occurredOn: facts.occurredOn }), ...(facts.saidBy === null ? {} : { saidBy: facts.saidBy }), ...(facts.status === null ? {} : { status: facts.status }) } };
   // Its title, a revision's carried over when none was sent — unless this
   // write closes a dated memory (2026-10-14).
@@ -456,11 +458,20 @@ export async function deposit(
 function carriedQuietMark(cp: Counterpart, carry: ReminderCarryPlan, updated: string | null, saidBy: SaidBy | null): boolean {
   const p = carry.proposal;
   if (p.eventDate === null || p.remind === "plain" || saidBy === "owner") return false;
-  const prior = carry.from ?? updated;
+  return priorUnconfirmed(cp, carry.from ?? updated);
+}
+
+/**
+ * THE ROW A REVISION REVISES IS NOT CONFIRMED (review of #963): quiet, and
+ * marked (`QUIETED_SAID_BY_META`) or the assistant's own inference (`said_by:
+ * inferred`). Never throws: an unreadable or absent prior is not.
+ */
+function priorUnconfirmed(cp: Counterpart, prior: string | null): boolean {
   if (prior === null) return false;
   try {
-    // Marked, or the assistant's own inference (`said_by: inferred`), which a `self` revision doesn't confirm.
-    return cp.store.readProse(prior).meta[QUIETED_SAID_BY_META] === true || cp.store.row(prior)?.said_by === "inferred";
+    const doc = cp.store.readProse(prior);
+    if (cueModeOf(doc) === "plain") return false;
+    return doc.meta[QUIETED_SAID_BY_META] === true || cp.store.row(prior)?.said_by === "inferred";
   } catch {
     return false;
   }
@@ -477,10 +488,17 @@ function carriedQuietMark(cp: Counterpart, carry: ReminderCarryPlan, updated: st
  * standing rule (33 of 84 plain dated rows in the store were `self`). Never a
  * demotion: a revision of a reminder that is already plain keeps it plain, and
  * a plain carried over (not sent) is not touched. Only a write with a date.
+ * And a sent plain that revises an item not yet confirmed (quiet, and marked
+ * or `inferred`) is stored quiet unless the owner said it (review of #963): the
+ * assistant re-asserting its own inference as `self` doesn't make it speak.
  */
-export function speakerQuiets(cp: Counterpart, carry: ReminderCarryPlan, saidBy: SaidBy | null, saidByUnread: boolean): boolean {
+export function speakerQuiets(cp: Counterpart, carry: ReminderCarryPlan, saidBy: SaidBy | null, saidByUnread: boolean, revised: string | null = null): boolean {
   const p = carry.proposal;
   if (p.eventDate === null || p.remind !== "plain" || p.dateIntent?.remind !== "plain") return false;
+  // NOT CONFIRMED UNTIL THE OWNER SAYS IT (review of #963): a sent plain from
+  // anyone but the owner, revising an item that isn't confirmed (quiet, so
+  // this is no demotion), stays quiet and marked. A fresh `self` check is plain as before.
+  if (saidBy !== "owner" && priorUnconfirmed(cp, carry.from ?? revised)) return true;
   if (saidBy !== "inferred" && !(saidByUnread && saidBy === null)) return false;
   if (carry.from !== null) {
     try {

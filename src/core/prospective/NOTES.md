@@ -938,4 +938,7 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
   revision that stays quiet and isn't said by the owner gets the mark when the row it revises has it
   or was said `inferred`. Only the owner clears it (the coordinator's call): a text-only edit keeps
   it, and so does a `saidBy: "self"` edit, since the assistant re-asserting its own inference isn't a
-  confirmation. An owner's revision, plain or quiet, writes a head without it.
+  confirmation. A revision that SENDS `remind: "plain"` from anyone but the owner is stored quiet
+  and marked too (`speakerQuiets`, review of #963; no demotion, since the prior was quiet); a fresh
+  `self` check with nothing revised stays plain, as lane W set. An owner's revision, plain or quiet,
+  writes a head without it.
