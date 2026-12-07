@@ -18,7 +18,7 @@
  * listed in INTERFACE-GAPS.md. Implementation choices the CONTRACT left open are in
  * NOTES.md.
  */
-export { SpanBuffer, BOUNDARY_KINDS, WRITE_SITES, enters, keyFor, errCode } from "./spans.js";
+export { SpanBuffer, BOUNDARY_KINDS, WRITE_SITES, enters, keyFor, errCode, promptKey, PROMPT_MARK_KEEP_MS } from "./spans.js";
 export type {
   BoundaryKind,
   BoundaryRecord,
@@ -39,6 +39,7 @@ export type {
   TurnSource,
   WriteSite,
   WriteUpRecord,
+  PromptMark,
 } from "./spans.js";
 
 export {

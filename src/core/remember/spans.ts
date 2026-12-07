@@ -12,6 +12,8 @@
  *     <key>/buffer.jsonl         the live conversational buffer (append-only)
  *     <key>/assistant.jsonl      the assistant's own turns, kept separately
  *     <key>/boundaries.jsonl     every session-ending boundary, and its ask
+ *     <key>/prompts.jsonl        on-markers: a prompt typed while memory was on (PC1)
+ *     prompt-marks-since.json    when this store began writing on-markers (PC1)
  *     <key>/coverage.jsonl       spanHash -> proposalId (the engine's claims)
  *     <key>/proposals.jsonl      minted proposals (also the content-idempotency ledger)
  *     <key>/consumed.jsonl       bounded hash ledger — dedup layer 2 after a claim dies
@@ -170,6 +172,10 @@ export const WRITE_SITES = [
   // fuse — so it is reachable only by importing `write-up-seam.ts`, never by
   // holding a `SpanBuffer` (PR #189 re-review, R1).
   "writeup",
+  // THE ON-MARKER (PC1, 2026-12-07): a prompt typed while memory was on. A
+  // paused or off folder never reaches it, which is the point: no marker, no
+  // capture of that prompt's stretch.
+  "mark",
 ] as const;
 export type WriteSite = (typeof WRITE_SITES)[number];
 
@@ -296,6 +302,27 @@ export interface BufferOptions extends Stance {
    */
   redact?: (text: string) => { redacted: string; findings: readonly { family: string; count: number }[] };
 }
+
+/**
+ * AN ON-MARKER (PC1, 2026-12-07): UserPromptSubmit, running in a folder whose
+ * memory is on, says "the person typed this prompt while memory was on". Keyed
+ * by `promptKey` of what was typed, never the text. `from` is the length of the
+ * session's turn list at the hook (or the index of the prompt itself, when the
+ * host had already written it): the marker can only ever vouch for the FIRST
+ * prompt at or after that index, so a later prompt with the same words, typed
+ * while paused, cannot borrow it.
+ */
+export interface PromptMark {
+  session: string;
+  key: string;
+  from: number;
+  at: number;
+}
+
+/** How long on-markers are kept: far past the span buffer's three days, for a long-lived session. */
+export const PROMPT_MARK_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+/** The prompts file is pruned when it grows past this many bytes. */
+const PROMPT_MARK_PRUNE_BYTES = 256 * 1024;
 
 const EVENT_RING = 500;
 
@@ -697,6 +724,72 @@ export class SpanBuffer {
       this.emit("remember.boundary", input.session, { kind: input.kind, ask: record.askRaised });
     }
     return record;
+  }
+
+  /**
+   * Write an on-marker (PC1). Observer and IO failures write nothing and say
+   * so through `mutate`; the caller never fails a hook on it.
+   */
+  markPrompt(input: { session: string; scope: string; key: string; from: number }): boolean {
+    const mark: PromptMark = { session: input.session, key: input.key, from: input.from, at: this.nowFn() };
+    const written = this.mutate("mark", () => {
+      this.ensureScope(input.scope);
+      const file = this.path(input.scope, "prompts.jsonl");
+      appendFileSync(file, `${JSON.stringify(mark)}\n`, "utf8");
+      // Bounded: one row per prompt, so prune the old ones once it grows.
+      if (statSync(file).size > PROMPT_MARK_PRUNE_BYTES) {
+        const keep = this.readLines<PromptMark>(file).filter((m) => typeof m.at === "number" && mark.at - m.at < PROMPT_MARK_KEEP_MS);
+        const tmp = `${file}.${process.pid}.tmp`;
+        writeFileSync(tmp, keep.map((m) => `${JSON.stringify(m)}\n`).join(""), "utf8");
+        renameSync(tmp, file);
+      }
+      this.ensurePromptMarksSince();
+    });
+    return written.ok;
+  }
+
+  /** This session's on-markers in this scope, in write order. */
+  promptMarks(scope: string, session: string): PromptMark[] {
+    return this.readLines<PromptMark>(this.path(scope, "prompts.jsonl")).filter(
+      (m) => m !== null && typeof m === "object" && m.session === session && typeof m.key === "string" && typeof m.from === "number",
+    );
+  }
+
+  /**
+   * WHEN THIS STORE BEGAN WRITING ON-MARKERS (PC1): written once, the first
+   * time a build that writes them touches the store in an on folder. A prompt
+   * typed before it keeps the old Stop-only rule (it has no marker and never
+   * could); one typed after it needs a marker. Null for an observer that found
+   * none, which captures nothing anyway.
+   */
+  promptMarksSince(): number | null {
+    const file = join(this.root, "prompt-marks-since.json");
+    const read = (): number | null => {
+      try {
+        const v = (JSON.parse(readFileSync(file, "utf8")) as { since?: unknown }).since;
+        return typeof v === "number" && Number.isFinite(v) ? v : null;
+      } catch {
+        return null;
+      }
+    };
+    if (existsSync(file)) {
+      const v = read();
+      if (v !== null) return v;
+    }
+    const wrote = this.mutate("mark", () => this.ensurePromptMarksSince());
+    return wrote.ok ? read() : null;
+  }
+
+  private ensurePromptMarksSince(): void {
+    const file = join(this.root, "prompt-marks-since.json");
+    if (existsSync(file)) return;
+    mkdirSync(this.root, { recursive: true });
+    try {
+      // `wx`: two first runs at once keep the earlier word.
+      writeFileSync(file, `${JSON.stringify({ since: this.nowFn() })}\n`, { encoding: "utf8", flag: "wx" });
+    } catch (err) {
+      if (errCode(err) !== "EEXIST") throw err;
+    }
   }
 
   // ── reads ──────────────────────────────────────────────────────────────────
@@ -1491,6 +1584,15 @@ function typedAfterReply(kept: readonly Turn[]): boolean {
     else if (replied && (t.source ?? "conversation") === "conversation") return true;
   }
   return false;
+}
+
+/**
+ * THE KEY AN ON-MARKER MATCHES A PROMPT BY (PC1): what was typed, whitespace
+ * collapsed, hashed. Both sides — the prompt hook's `prompt` and the host's
+ * transcript entry — go through this one function.
+ */
+export function promptKey(text: string): string {
+  return hashText(text.replace(/\s+/g, " ").trim()).slice(0, 16);
 }
 
 /** A stable, path-safe directory key for an arbitrary scope or session string. */

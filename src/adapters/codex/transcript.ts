@@ -40,6 +40,7 @@
 import { readFileSync } from "node:fs";
 
 import type { HostTurn, TurnExpansion } from "../lifecycle.js";
+import { promptKey } from "../../core/remember/index.js";
 
 /** What this host's Stop ask opens with — the same words as Claude Code's, so a reader of either recognises it. */
 export const CODEX_STOP_OPENER = "Counterparts, before this session closes:";
@@ -190,7 +191,14 @@ export function parseCodexTranscript(raw: string): Omit<CodexTranscriptRead, "ok
     }
     if (role !== "user") continue;
     const read = userTurn(payload, text);
-    if (read !== null) turns.push({ role: "user", text, ...read, entry: ordinal });
+    if (read === null) continue;
+    // PC1: what the person typed opens a stretch the on-marker must vouch for.
+    if (read.source === "conversation" && provenancesOf(payload).some((p) => p["type"] === "user")) {
+      const at = typeof rec["timestamp"] === "string" ? Date.parse(rec["timestamp"]) : NaN;
+      turns.push({ role: "user", text, ...read, entry: ordinal, prompt: Number.isFinite(at) ? { key: promptKey(text), at } : { key: promptKey(text) } });
+      continue;
+    }
+    turns.push({ role: "user", text, ...read, entry: ordinal });
   }
   return {
     turns,

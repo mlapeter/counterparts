@@ -132,6 +132,13 @@ export const SCOPE_EVENT = "adapter.scope";
 export const SCOPE_JOINED_LATE_EVENT = "adapter.scope.joined-late";
 
 /**
+ * The RING event a boundary raises when it refused typed prompts for want of
+ * an on-marker (PC1, 2026-12-07): how many prompts, how many turns. Its
+ * durable half is the boundary row's `refusedPrompts`, for the reason above.
+ */
+export const PROMPT_REFUSED_EVENT = "adapter.scope.prompt-refused";
+
+/**
  * The RING event naming the ENTRIES a read refused (#92 review, F2). Those
  * directories read as unset, which is ON — so this is the record that a setting
  * somebody wrote is not being kept. The durable half is the wake row's
