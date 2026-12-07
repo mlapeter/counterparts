@@ -448,6 +448,7 @@ describe("observer (G8)", () => {
     o.capture({ session: "s1", scope: SCOPE, turns: [u("x")] });
     o.jot({ session: "s1", scope: SCOPE, text: "x" });
     o.boundary({ session: "s1", scope: SCOPE, kind: "stop" });
+    o.markPrompt({ session: "s1", scope: SCOPE, key: "k", from: 0 });
     o.claim(SCOPE);
     o.claimCoverage({ scope: SCOPE, session: "s1", proposalId: "prp_x" });
     o.recordProposal(SCOPE, {});

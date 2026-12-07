@@ -756,28 +756,23 @@ export class SpanBuffer {
   }
 
   /**
-   * WHEN THIS STORE BEGAN WRITING ON-MARKERS (PC1): written once, the first
-   * time a build that writes them touches the store in an on folder. A prompt
-   * typed before it keeps the old Stop-only rule (it has no marker and never
-   * could); one typed after it needs a marker. Null for an observer that found
-   * none, which captures nothing anyway.
+   * WHEN THIS STORE BEGAN KEEPING ON-MARKERS (PC1): written with the store's
+   * first marker, never before. A prompt typed before it keeps the old
+   * Stop-only rule (it has no marker and never could); one typed after it
+   * needs a marker. Null while the store has never written one: every stretch
+   * keeps the old rule, as it did before this build. A read; writes nothing.
    */
   promptMarksSince(): number | null {
     const file = join(this.root, "prompt-marks-since.json");
-    const read = (): number | null => {
-      try {
-        const v = (JSON.parse(readFileSync(file, "utf8")) as { since?: unknown }).since;
-        return typeof v === "number" && Number.isFinite(v) ? v : null;
-      } catch {
-        return null;
-      }
-    };
-    if (existsSync(file)) {
-      const v = read();
-      if (v !== null) return v;
+    if (!existsSync(file)) return null;
+    try {
+      const v = (JSON.parse(readFileSync(file, "utf8")) as { since?: unknown }).since;
+      return typeof v === "number" && Number.isFinite(v) ? v : 0;
+    } catch {
+      // A file that is there but will not read: markers were being kept, so
+      // every stretch needs one (the refusing direction).
+      return 0;
     }
-    const wrote = this.mutate("mark", () => this.ensurePromptMarksSince());
-    return wrote.ok ? read() : null;
   }
 
   private ensurePromptMarksSince(): void {

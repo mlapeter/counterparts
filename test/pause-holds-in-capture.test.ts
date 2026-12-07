@@ -282,13 +282,29 @@ describe("a pause holds in capture (PC1)", () => {
     expect(grepStore("SECRET-EARLY")).toBe(0);
   });
 
-  test("text from before this build keeps the old rule: captured at the Stop with no marker", () => {
-    const hourAgo = Date.now() - 3_600_000;
+  test("text from before this build keeps the old rule: typed before the store's first marker, captured with none", () => {
     runHook("SessionStart", "s8");
+    const hourAgo = Date.now() - 3_600_000;
     append(typed("MIKE-PRE-MARKER typed before the upgrade", hourAgo), reply("MIKE-PRE-REPLY", hourAgo + 1000));
+    // The store's first marker, written now: everything typed before it keeps the Stop-only rule.
+    type("s8", "PAPA-ON the first prompt this build saw");
     runHook("Stop", "s8");
+    expect(existsSync(join(store, "spans", "prompt-marks-since.json"))).toBe(true);
     expect(grepStore("MIKE-PRE-MARKER")).toBeGreaterThan(0);
     expect(grepStore("MIKE-PRE-REPLY")).toBeGreaterThan(0);
+    expect(grepStore("PAPA-ON")).toBeGreaterThan(0);
+  });
+
+  test("after the store's first marker, a typed prompt with no marker is refused even with no timestamp", () => {
+    runHook("SessionStart", "s11");
+    type("s11", "QUEBEC-ON");
+    setMode(project, "paused");
+    const { timestamp: _t, ...bare } = typed("SECRET-NO-TIME typed while paused");
+    append(bare, reply("SECRET-NO-TIME-REPLY"));
+    setMode(project, "on");
+    runHook("Stop", "s11");
+    expect(grepStore("QUEBEC-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-NO-TIME")).toBe(0);
   });
 
   test("a legacy bare transcript line (no metadata) keeps the old rule", () => {
