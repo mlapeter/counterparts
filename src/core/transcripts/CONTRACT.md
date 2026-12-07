@@ -10,16 +10,17 @@ beside its host (`adapters/claude-code/host-transcripts.ts`). The design is
 
 ## 1. Purpose
 
-Hand a host's raw conversation to the readers P8 plans, without knowing the host: the
-nightly sweep (a day's turns), the search index (incremental reads from a resume point) and
-the `log:` window (a stretch of one session). A source is Counterparts' own spans (a) or
-Claude Code's `.jsonl` files (b, opt-in, waiting on the owner), each an implementation
-written beside its host.
+Hand a host's raw conversation to its readers, without knowing the host: the search index
+(incremental reads from a resume point) and the `log:` window (a stretch of one session). A
+source is Counterparts' own spans (a) or Claude Code's `.jsonl` files (b: on by default on the
+npm install after a one-time notice, off in the plugin builds; Mike, 12-06 16:39), each an
+implementation written beside its host. A nightly sweep over the same interface was measured
+and dropped (`docs/design/p8-transcript-search.md`, "Tried and dropped").
 
 ## 2. Brain analog
 
 **The raw trace before consolidation.** What was lived, word for word, while it lasts. The
-sweep is sleep's replay of it into lasting memory; the index is a diary checked on purpose.
+index is a diary checked on purpose.
 **Named deviation** (constitution 12): a person can't search their own day word for word.
 The trace here is searchable while it lives, and is never memory: it outlives nothing it
 was read from (P8 §5).
@@ -51,6 +52,10 @@ was read from (P8 §5).
   Claude Code's own `cleanupPeriodDays` for source b), and a session whose last turn is
   older goes whole, as the host's file would; the file is capped at 200 MB, oldest sessions first. It
   lives in `<dataDir>/cache/transcripts.sqlite`, which is never backed up or exported.
+- **Retention of Claude Code's own text follows the host's setting, not the 09-23
+  three-day rule** (Mike, 12-06 16:39 and 12-07 06:48): a session from source (b) stays
+  searchable as long as Claude Code keeps its file (its `cleanupPeriodDays`, read by the
+  adapter). Source (a) rows go with their spans, on the three-day clock.
 - **The owner's deletes, for every source** (lane S review): `Exclusion`, the stretches the
   owner's strikes named and the delete-all moment; a turn in either is neither indexed nor
   answered, from any source, and rows already there go at the next refresh whatever the clock.
@@ -75,7 +80,7 @@ was read from (P8 §5).
 
 ## 4. Drops
 
-- No model, and no nightly sweep here: those are other lanes, and they read through this.
+- No model, and no nightly sweep (measured and dropped, 12-06).
 - No async: the store and the worker read synchronously.
 - The opaque cursor the review of #958 anticipated is `readFrom` (lane S): source (b)
   resumes at a byte offset and never passes a partial last line.

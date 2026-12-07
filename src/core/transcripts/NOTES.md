@@ -101,3 +101,6 @@ What the build learned. Newest last.
   (`<pasted_content>` is written to the brief's naming); whether a prompt queued at a turn's end is
   timestamped before that turn's Stop (if so, the turn before it would read as having none and be
   dropped); and project-level `cleanupPeriodDays` (not read).
+- **The 200 MB cap is global and oldest-first**, across every folder: a busy folder's new sessions
+  can evict a quiet folder's whole history from the index (its files are untouched and come back
+  if the busy folder's rows go). Noted, not fixed; a per-folder floor if someone hits it.
