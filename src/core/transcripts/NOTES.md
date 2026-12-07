@@ -138,7 +138,12 @@ What the build learned. Newest last.
   same at every Stop). `tools/bench/transcript-index.ts` (now writing a marker per prompt; bun,
   M-series laptop, 12-07): 300 sessions, 444 MB, the cold fill took 28.6 s of worker time in 10
   runs (27.3 s in S2), three sessions grown 25 ms, nothing new 4 ms, a search 112 ms; every one of
-  the 70,062 turns was kept, so markers and the reader's lines agree on every synthetic prompt.
+  the 70,062 turns was kept, so markers and the reader's lines agree on every synthetic prompt. On
+  large files (`--days 2 --folders 2 --sessions-per-day 3 --turns 1200`: six sessions of about
+  17 MB, larger than the census's average file), three grown sessions took 86 ms to refresh (the
+  whole-file parse, about 29 ms each), and a first query on an empty index took 498 ms for one
+  session (a read is not cut inside its 150 ms budget). Not optimised; a cached parse per
+  (inode, size) is the next step if a refresh shows up slow.
 - **Markers rotate; files may outlive them.** The prompts file keeps two generations (about
   20,000 markers a folder, PC1). Rows already indexed stay, but a rebuild of the index (a schema
   bump, a deleted cache) after an old session's markers rotated away refuses that session's
