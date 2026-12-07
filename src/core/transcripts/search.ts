@@ -206,7 +206,9 @@ function blockCwds(db: Db, allowCwd: ((cwd: string) => boolean) | undefined): vo
   db.exec("CREATE TEMP TABLE IF NOT EXISTS blocked (cwd TEXT PRIMARY KEY)");
   db.run("DELETE FROM temp.blocked");
   if (allowCwd === undefined) return;
-  const cwds = db.all<{ cwd: string }>("SELECT DISTINCT t.cwd FROM turns t JOIN temp.allowed a ON a.src = t.src AND a.session = t.session WHERE t.cwd IS NOT NULL").map((r) => r.cwd);
+  // Every directory the index holds (a refused one outside the allowed sessions
+  // is harmless in the list).
+  const cwds = db.all<{ cwd: string }>("SELECT DISTINCT cwd FROM turns WHERE cwd IS NOT NULL").map((r) => r.cwd);
   for (const cwd of cwds) {
     let ok = false;
     try {

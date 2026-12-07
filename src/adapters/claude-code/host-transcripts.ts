@@ -41,16 +41,10 @@ import { attributePeers, entryAuthor } from "./transcript.js";
 /** This source's id, on every turn and in the index. */
 export const CLAUDE_CODE_SOURCE = "claude-code";
 
-/** Where Claude Code keeps its transcripts: `$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`. Entry points only. */
-export function claudeCodeProjectsDir(env: Readonly<Record<string, string | undefined>>, home: string): string {
-  const configured = (env["CLAUDE_CONFIG_DIR"] ?? "").trim();
-  return join(configured.length > 0 ? configured : join(home, ".claude"), "projects");
-}
-
-/** Claude Code's directory name for a folder: every character but a letter or digit becomes `-`. Pure. */
-export function projectSlug(folder: string): string {
-  return folder.replace(/[^a-zA-Z0-9]/g, "-");
-}
+// Where the transcripts live and a folder's directory name sit in the light
+// leaf (lane S2: the hook and the console reach them without this reader,
+// which keeps the plugin bundle's doctor chunk under its split line).
+export { claudeCodeProjectsDir, projectSlug } from "../transcripts-switch.js";
 
 /** User text the host wrote, not the person (build_corpus.py's list): the whole turn goes. */
 export const USER_DROP_PREFIX: readonly string[] = [

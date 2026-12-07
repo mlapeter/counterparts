@@ -98,6 +98,16 @@ export function claudeCodeHome(env: Readonly<Record<string, string | undefined>>
   return configured.length > 0 ? configured : join(home, ".claude");
 }
 
+/** Where Claude Code keeps its transcripts: `$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`. Entry points only. */
+export function claudeCodeProjectsDir(env: Readonly<Record<string, string | undefined>>, home: string): string {
+  return join(claudeCodeHome(env, home), "projects");
+}
+
+/** Claude Code's directory name for a folder: every character but a letter or digit becomes `-`. Pure. */
+export function projectSlug(folder: string): string {
+  return folder.replace(/[^a-zA-Z0-9]/g, "-");
+}
+
 /** The managed settings files, by platform (Claude Code's settings docs): the highest level. */
 export function managedSettingsPaths(platform: string = process.platform): string[] {
   if (platform === "darwin") return ["/Library/Application Support/ClaudeCode/managed-settings.json"];

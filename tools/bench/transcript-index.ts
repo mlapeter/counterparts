@@ -45,11 +45,17 @@ const words = (n: number): string => Array.from({ length: n }, () => WORDS[Math.
 let uuid = 0;
 const line = (o: Record<string, unknown>): string => `${JSON.stringify({ uuid: `u${String(++uuid)}`, ...o })}\n`;
 
-function sessionText(cwd: string, start: number, turns: number): string {
+/** Each session's turn-ends, as the Stop hook would have recorded them (lane S2): ten seconds after each prompt. */
+const ENDS = new Map<string, number[]>();
+
+function sessionText(cwd: string, start: number, turns: number, session: string): string {
   let out = "";
   let t = start;
+  const ends = ENDS.get(session) ?? [];
+  ENDS.set(session, ends);
   for (let i = 0; i < turns; i++) {
     t += 20_000;
+    ends.push(t + 10_000);
     const ts = new Date(t).toISOString();
     out += line({ type: "user", cwd, timestamp: ts, message: { role: "user", content: `${words(25)}?` } });
     out += line({ type: "attachment", cwd, timestamp: ts, attachment: { type: "hook_additional_context", content: words(80) } });
@@ -74,8 +80,9 @@ try {
   for (let d = DAYS - 1; d >= 0; d--) {
     for (let k = 0; k < PER_DAY; k++) {
       const f = folders[(d * PER_DAY + k) % FOLDERS]!;
-      const file = join(projects, projectSlug(f), `sess-${String(made++).padStart(5, "0")}.jsonl`);
-      writeFileSync(file, sessionText(f, NOW - (d + 1) * DAY + k * 3_600_000, Math.max(10, Math.round(TURNS * (0.3 + rnd() * 1.4)))));
+      const id = `sess-${String(made++).padStart(5, "0")}`;
+      const file = join(projects, projectSlug(f), `${id}.jsonl`);
+      writeFileSync(file, sessionText(f, NOW - (d + 1) * DAY + k * 3_600_000, Math.max(10, Math.round(TURNS * (0.3 + rnd() * 1.4))), id));
       files.push(file);
     }
   }
@@ -85,7 +92,13 @@ try {
   if (!opened.ok) throw new Error(opened.detail);
   const ix = opened.index;
   const heads = ix.headCache();
-  const src = (): ReturnType<typeof claudeCodeTranscripts> => claudeCodeTranscripts({ projectsDir: projects, wantDir: () => true, heads });
+  const src = (): ReturnType<typeof claudeCodeTranscripts> => claudeCodeTranscripts({
+      projectsDir: projects,
+      wantDir: () => true,
+      heads,
+      // Lane S2: every stretch checked against its turn-ends, as the wiring does.
+      turnEnds: (session) => (ENDS.get(session) ?? []).slice().sort((a, b) => a - b),
+    });
   const mb = (b: number): string => (b / (1024 * 1024)).toFixed(1);
   const timed = <T>(f: () => T): { r: T; ms: number } => {
     const s = performance.now();
@@ -105,9 +118,9 @@ try {
   }
   const stats = ix.stats();
   const quiet = timed(() => ix.refresh([src()], { now: NOW, deadline: Date.now() + 150 }));
-  for (const f of files.slice(-3)) appendFileSync(f, sessionText(folders[0]!, NOW - 60_000, 5));
+  for (const f of files.slice(-3)) appendFileSync(f, sessionText(folders[0]!, NOW - 60_000, 5, f.replace(/^.*\/(sess-\d+)\.jsonl$/, "$1")));
   const grew = timed(() => ix.refresh([src()], { now: NOW, deadline: Date.now() + 3000 }));
-  const search = timed(() => ix.search("kiln glaze deadline", () => true, { limit: 20 }));
+  const search = timed(() => ix.search("kiln glaze deadline", () => true, { limit: 20, allowCwd: () => true }));
   ix.close();
   console.log(
     JSON.stringify(
