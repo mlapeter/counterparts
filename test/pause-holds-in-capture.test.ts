@@ -477,6 +477,7 @@ describe("tools/pc1-upper-bound.ts", () => {
     expect(grepStore("UB-SECRET")).toBeGreaterThan(0);
     const before = readFileSync(transcript, "utf8");
     const r = runTool(["--dir", store, "--projects", join(work, "projects")]);
+    expect(r.err).toBe("");
     expect(r.code).toBe(0);
     expect(r.out).toContain("with no Stop of their own (upper bound): 1, in 1 sessions");
     expect(r.out).toContain("prompt stretches in captured slices: 3");
@@ -504,6 +505,7 @@ describe("tools/pc1-upper-bound.ts", () => {
       `${JSON.stringify({ at: new Date(t0 + 1500).toISOString(), proc: "mcp", pid: 1, session: "s-ub2", name: "mcp.scope.set", data: { mode: "paused" } })}\n`,
     );
     const r = runTool(["--dir", store, "--projects", join(work, "projects")]);
+    expect(r.err).toBe("");
     expect(r.code).toBe(0);
     expect(r.out).toContain("after a pause/off set through the scope tool (process logs, ~7 days): 1");
   });

@@ -31,7 +31,7 @@
  * that were lost, and stretches typed in an off subfolder. Step 4 sees only
  * pauses set through the `scope` tool, never through the console.
  */
-import { Database } from "bun:sqlite";
+import { Database, constants } from "bun:sqlite";
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -152,7 +152,10 @@ function scopeSets(dir: string): { reach: boolean; bySession: Map<string, [numbe
 export function upperBound(dir: string, projects: string): UpperBound {
   // IMMUTABLE: read-only with no sidecars needed or made, so a WAL-mode copy
   // taken without its -wal/-shm opens (what was committed before the copy).
-  const db = new Database(`file:${encodeURI(join(dir, DATABASE_FILE))}?immutable=1`, { readonly: true });
+  // `SQLITE_OPEN_URI` explicitly: macOS's system SQLite reads `file:` names as
+  // URIs by default, but the SQLite bun bundles on Linux does not, and there the
+  // name is taken as a literal file (CI, review of #969).
+  const db = new Database(`file:${encodeURI(join(dir, DATABASE_FILE))}?immutable=1`, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
   const rows = (() => {
     try {
       return db.query("SELECT at, payload FROM events WHERE name = 'adapter.boundary' ORDER BY seq").all() as { at: number; payload: string | null }[];
@@ -237,7 +240,14 @@ if (import.meta.main) {
     process.exit(2);
   }
   const projects = resolve(arg(argv, "--projects") ?? join(homedir(), ".claude", "projects"));
-  const r = upperBound(realpathSync(resolve(dir as string)), projects);
+  let r: UpperBound;
+  try {
+    r = upperBound(realpathSync(resolve(dir as string)), projects);
+  } catch (err) {
+    // Said, so a failure shows why (no transcript text can be in an error here).
+    process.stderr.write(`pc1-upper-bound: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exit(1);
+  }
   const lines = [
     "PC1 upper bound (counts only; an UPPER bound: also counts interrupted turns, lost Stops and off-subfolder stretches)",
     `boundary rows still held in this copy: ${String(r.boundaries)} (captured: ${String(r.captured)}); older boundaries the log let go are not counted`,
