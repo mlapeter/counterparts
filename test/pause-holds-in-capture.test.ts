@@ -483,6 +483,42 @@ describe("tools/pc1-upper-bound.ts", () => {
     expect(r.out).not.toContain("UB-");
     expect(r.out).not.toContain("s-ub");
     expect(readFileSync(transcript, "utf8")).toBe(before);
+    expect(r.out).toContain("process logs, ~7 days): 0");
+  });
+
+  test("it narrows by the scope tool's pause from the process log (sessions/log)", () => {
+    const projects = join(work, "projects", "-project");
+    mkdirSync(projects, { recursive: true });
+    transcript = join(projects, "s-ub2.jsonl");
+    runHook("SessionStart", "s-ub2");
+    const t0 = Date.now() - 3_600_000;
+    append(typed("UB2-ONE", t0), reply("ok", t0 + 1000));
+    runHook("Stop", "s-ub2");
+    append(typed("UB2-SECRET", t0 + 2000), reply("x", t0 + 3000));
+    append(typed("UB2-THREE", t0 + 4000), reply("ok", t0 + 5000));
+    runHook("Stop", "s-ub2");
+    const logs = join(store, "sessions", "log");
+    mkdirSync(logs, { recursive: true });
+    appendFileSync(
+      join(logs, "2026-01-01.log"),
+      `${JSON.stringify({ at: new Date(t0 + 1500).toISOString(), proc: "mcp", pid: 1, session: "s-ub2", name: "mcp.scope.set", data: { mode: "paused" } })}\n`,
+    );
+    const r = runTool(["--dir", store, "--projects", join(work, "projects")]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("after a pause/off set through the scope tool (process logs, ~7 days): 1");
+  });
+
+  test("a copy of the database taken without its -wal/-shm sidecars still opens, read-only", () => {
+    runHook("SessionStart", "s-ub3");
+    runHook("Stop", "s-ub3");
+    const copy = join(work, "copy");
+    mkdirSync(copy, { recursive: true });
+    writeFileSync(join(copy, "counterparts.sqlite"), readFileSync(join(store, "counterparts.sqlite")));
+    const r = runTool(["--dir", copy, "--projects", join(work, "projects")]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("boundary rows still held");
+    expect(existsSync(join(copy, "counterparts.sqlite-wal"))).toBe(false);
   });
 });
 
@@ -499,9 +535,13 @@ describe("the prompt key agrees across the hook and the transcript (PC1)", () =>
     message: { role: "user", content },
     ...extra,
   });
+  // A slash command the person typed: its echo carries who sent it (review of
+  // #969, measured on 2.1.337); a bare echo (`/compact`) carries neither.
   const echo = (name: string, args = ""): Record<string, unknown> => ({
     type: "user",
     timestamp: new Date().toISOString(),
+    turnOrigin: "human",
+    promptSource: "typed",
     message: { role: "user", content: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>` },
   });
   const cases: [string, Record<string, unknown>, string][] = [
@@ -513,6 +553,11 @@ describe("the prompt key agrees across the hook and the transcript (PC1)", () =>
     ["a queued prompt sent as its own turn", human("and the docs too", { promptSource: "queued" }), "and the docs too"],
     ["a slash command with args", echo("garden-plan", "north bed"), "/garden-plan north bed"],
     ["a slash command without args", echo("plan-day"), "/plan-day"],
+    [
+      "a headless prompt with a literal host tag",
+      { type: "user", timestamp: new Date().toISOString(), promptSource: "sdk", message: { role: "user", content: "why does <local-command-stdout>x</local-command-stdout> show up here?" } },
+      "why does <local-command-stdout>x</local-command-stdout> show up here?",
+    ],
   ];
   for (const [name, entry, prompt] of cases) {
     test(name, () => {
@@ -527,6 +572,7 @@ describe("the prompt key agrees across the hook and the transcript (PC1)", () =>
       { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } },
       { type: "user", interruptedMessageId: "m", message: { role: "user", content: "[Request interrupted by user]" } },
       { role: "user", content: "a legacy bare line" },
+      { type: "user", message: { role: "user", content: "<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>" } },
     ];
     for (const e of notStarts) expect(tagged(e)).toBeUndefined();
   });

@@ -3901,9 +3901,23 @@ systematic mismatch would quietly drop ordinary on turns.
 
 Check on the first live day after release, on a COPY of the store (`--dir`) and the process logs:
 
-- **`refusedPrompts` on `adapter.boundary` rows** in folders that were on the whole day. It should be about zero.
-  Any steady count is a key mismatch. Find the entry shape (shapes only, never text) and fix `promptKey` or
-  `promptStartKey`.
+- **`refusedPrompts` on `adapter.boundary` rows** in folders that were on the whole day: a count of DISTINCT refused
+  prompts (each counted once, at the boundary holding it). `!` shell lines are refused on purpose and count here, so
+  read them apart (their entries open with `<bash-input>`). A compaction should add nothing (a bare `/compact` echo
+  opens no stretch). Anything else steady is a key mismatch: find the entry shape (shapes only, never text) and fix
+  `promptKey` or `promptStartKey`.
 - **Queued prompts** (`promptSource: "queued"`): were they kept when typed on? If not, UserPromptSubmit does not fire
   for them, and they need another rule.
 - **Revert:** make `gatePrompts` return `none` (old rule). The markers are harmless left in place.
+
+## `!` shell lines are no longer captured (PC1)
+
+2026-12-07, lightly held (`src/adapters/claude-code/transcript.ts#promptStartKey`, the `<bash-input>` arm). A `!`
+line, its output and any reply riding with it are refused, paused or not: the prompt hook never fires for one, so a
+paused `!` line used to be captured with the on turn before it.
+
+Check about a week after release, on a COPY of the store and the transcripts (`--dir`; never the live store): did
+the memory lose anything worth having? Count sessions with `!` lines, and the share of them where the `!` output was
+the only place a fact appeared, with nothing said about it in a later turn. Hand-read a few of those (shapes and the
+facts, never secrets). Keep if almost nothing is lost. **Revert:** drop the `<bash-input>` arm (output then rides the
+turn before it, as it did).

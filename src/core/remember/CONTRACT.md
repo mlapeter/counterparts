@@ -343,8 +343,9 @@ INTERFACE-GAPS §2a; this module still never gates and never reads them).
 **On-markers (PC1, 2026-12-07).** `SpanBuffer#markPrompt` appends one row per prompt
 typed while memory was on to `<key>/prompts.jsonl` — `{session, key, from, at}`, the key
 `promptKey` (whitespace collapsed, hashed), never the words — through the `mark` write
-site, so an observer writes none. The file prunes rows older than 14 days once it passes
-256 KB. `beginPromptMarks()` (called by the hook entries on any on event) and the first
+site, so an observer writes none. Past 1 MB the file is renamed to `prompts.old.jsonl`
+(atomic; no line is ever rewritten) and both generations are read. `promptMarks` throws
+on a read error other than ENOENT, so the gate fails closed. `beginPromptMarks()` (called by the hook entries on any on event) and the first
 marker write `spans/prompt-marks-since.json` (`{since}`, `wx`, once); `promptMarksSince()` is a read, null before it exists (every
 stretch then keeps the old rule) and 0 when it will not parse (every stretch needs a
 marker). A sibling file rather than a new kind in `boundaries.jsonl`, whose readers

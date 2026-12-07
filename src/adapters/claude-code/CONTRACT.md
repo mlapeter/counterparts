@@ -567,7 +567,10 @@ row, saying which source answered, existed until the keys were removed — §1a.
     boundary row says `refusedPrompts: n`. Off and observer folders write no marker, so
     a prompt typed after `cd`-ing into one is refused too. Prompts absorbed mid-turn
     (`queued_command`) and host-started entries are not starts: they ride with the
-    stretch they land in. A stretch with no typed prompt (legacy lines with no
+    stretch they land in; a marker written for an absorbed prompt binds to it and
+    vouches for nothing later. A bare command echo (`/compact`) opens nothing. A `!`
+    shell line (`<bash-input>`) opens a stretch no marker vouches for: refused, paused
+    or not. A stretch with no typed prompt (legacy lines with no
     metadata) and one typed before the store's first marker
     (`spans/prompt-marks-since.json`, written once by the hook entry on any on event) keep the old Stop-only rule. A
     gate that cannot read its markers captures nothing and leaves the cursor, like a

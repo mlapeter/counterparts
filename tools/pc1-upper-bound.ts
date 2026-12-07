@@ -37,6 +37,9 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { parseTranscript } from "../src/adapters/claude-code/transcript.js";
+import { LOG_DIR } from "../src/adapters/log/index.js";
+import { SESSIONS_DIR } from "../src/adapters/sessions.js";
+import { DATABASE_FILE, DEFAULT_DATA_DIR_NAME, FORBIDDEN_ROOT_NAMES } from "../src/core/store/paths.js";
 
 export interface UpperBound {
   boundaries: number;
@@ -50,7 +53,8 @@ export interface UpperBound {
   narrowedByScopeTool: number;
 }
 
-const LIVE_ROOTS = [".counterparts", ".bansai", ".claude-engram"];
+/** The owner's default store and the roots no code here may touch. */
+const LIVE_ROOTS: readonly string[] = [DEFAULT_DATA_DIR_NAME, ...FORBIDDEN_ROOT_NAMES];
 
 /** The refusal for a `--dir`, or null when it may be read. */
 export function refuseDir(dir: string | undefined, home: string = homedir()): string | null {
@@ -74,7 +78,7 @@ export function refuseDir(dir: string | undefined, home: string = homedir()): st
       return `--dir is a live store (~/${root}); copy it and name the copy`;
     }
   }
-  if (!existsSync(join(real, "counterparts.sqlite"))) return "--dir holds no counterparts.sqlite";
+  if (!existsSync(join(real, DATABASE_FILE))) return `--dir holds no ${DATABASE_FILE}`;
   return null;
 }
 
@@ -120,7 +124,7 @@ function stopTimes(dir: string): Map<string, number[]> {
 
 /** `mcp.scope.set` rows from the process logs, per session: [at, mode]. */
 function scopeSets(dir: string): { reach: boolean; bySession: Map<string, [number, string][]> } {
-  const logs = join(dir, "sessions", "logs");
+  const logs = join(dir, SESSIONS_DIR, LOG_DIR);
   const bySession = new Map<string, [number, string][]>();
   if (!existsSync(logs)) return { reach: false, bySession };
   let any = false;
@@ -146,7 +150,9 @@ function scopeSets(dir: string): { reach: boolean; bySession: Map<string, [numbe
 
 /** The count, over a store copy and a projects root. Reads only. */
 export function upperBound(dir: string, projects: string): UpperBound {
-  const db = new Database(join(dir, "counterparts.sqlite"), { readonly: true });
+  // IMMUTABLE: read-only with no sidecars needed or made, so a WAL-mode copy
+  // taken without its -wal/-shm opens (what was committed before the copy).
+  const db = new Database(`file:${encodeURI(join(dir, DATABASE_FILE))}?immutable=1`, { readonly: true });
   const rows = (() => {
     try {
       return db.query("SELECT at, payload FROM events WHERE name = 'adapter.boundary' ORDER BY seq").all() as { at: number; payload: string | null }[];

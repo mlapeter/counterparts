@@ -319,10 +319,8 @@ export interface PromptMark {
   at: number;
 }
 
-/** How long on-markers are kept: far past the span buffer's three days, for a long-lived session. */
-export const PROMPT_MARK_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
-/** The prompts file is pruned when it grows past this many bytes. */
-const PROMPT_MARK_PRUNE_BYTES = 256 * 1024;
+/** The prompts file rotates past this many bytes (about 10,000 markers a generation). */
+export const PROMPT_MARK_ROTATE_BYTES = 1024 * 1024;
 
 const EVENT_RING = 500;
 
@@ -735,24 +733,47 @@ export class SpanBuffer {
     const written = this.mutate("mark", () => {
       this.ensureScope(input.scope);
       const file = this.path(input.scope, "prompts.jsonl");
-      appendFileSync(file, `${JSON.stringify(mark)}\n`, "utf8");
-      // Bounded: one row per prompt, so prune the old ones once it grows.
-      if (statSync(file).size > PROMPT_MARK_PRUNE_BYTES) {
-        const keep = this.readLines<PromptMark>(file).filter((m) => typeof m.at === "number" && mark.at - m.at < PROMPT_MARK_KEEP_MS);
-        const tmp = `${file}.${process.pid}.tmp`;
-        writeFileSync(tmp, keep.map((m) => `${JSON.stringify(m)}\n`).join(""), "utf8");
-        renameSync(tmp, file);
+      // BOUNDED WITHOUT A REWRITE (review of #969): past the size, the file is
+      // RENAMED to `prompts.old.jsonl` (replacing the generation before it) and
+      // a fresh one starts. A rename is atomic and never rewrites a line, so a
+      // concurrent append from another session lands in one file or the other
+      // and is read either way; only rows two generations old are dropped.
+      if (existsSync(file) && statSync(file).size > PROMPT_MARK_ROTATE_BYTES) {
+        renameSync(file, this.path(input.scope, "prompts.old.jsonl"));
       }
+      appendFileSync(file, `${JSON.stringify(mark)}\n`, "utf8");
       this.ensurePromptMarksSince();
     });
     return written.ok;
   }
 
-  /** This session's on-markers in this scope, in write order. */
+  /**
+   * This session's on-markers in this scope, oldest generation first. THROWS
+   * on a file that exists and will not read (anything but ENOENT): a gate that
+   * read "no markers" there would refuse every on turn and move the cursor past
+   * them for good (review of #969); thrown, it fails closed and holds the cursor.
+   */
   promptMarks(scope: string, session: string): PromptMark[] {
-    return this.readLines<PromptMark>(this.path(scope, "prompts.jsonl")).filter(
-      (m) => m !== null && typeof m === "object" && m.session === session && typeof m.key === "string" && typeof m.from === "number",
-    );
+    const out: PromptMark[] = [];
+    for (const name of ["prompts.old.jsonl", "prompts.jsonl"]) {
+      let raw: string;
+      try {
+        raw = readFileSync(this.path(scope, name), "utf8");
+      } catch (err) {
+        if (errCode(err) === "ENOENT") continue;
+        throw err;
+      }
+      for (const line of raw.split("\n")) {
+        if (line.trim().length === 0) continue;
+        try {
+          const m = JSON.parse(line) as PromptMark;
+          if (m !== null && typeof m === "object" && m.session === session && typeof m.key === "string" && typeof m.from === "number") out.push(m);
+        } catch {
+          /* a torn line: skipped */
+        }
+      }
+    }
+    return out;
   }
 
   /**

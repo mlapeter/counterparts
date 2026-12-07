@@ -137,6 +137,13 @@ export interface HostTurn extends CapturedTurn {
    * sets none keeps the Stop-only rule.
    */
   readonly prompt?: PromptStart;
+  /**
+   * PRESENT ON THE FIRST TURN OF A PROMPT ABSORBED MID-TURN (PC1): not a
+   * start, but the prompt hook fires for it, so a marker written for it binds
+   * here (the first typed-or-absorbed prompt at or after its `from`) and
+   * vouches for nothing later.
+   */
+  readonly absorbed?: { readonly key: string };
 }
 
 /** A typed prompt's start, as a host reader tags it (`HostTurn.prompt`). */
@@ -1595,13 +1602,15 @@ export class Lifecycle implements HostLifecycle {
       const key = promptKey(text);
       let from = turns.length;
       let last = -1;
+      // The newest typed OR absorbed prompt: if the host already wrote this one,
+      // the marker binds to it, not to a later prompt with the same words.
       for (let i = turns.length - 1; i >= 0; i--) {
-        if (turns[i]?.prompt !== undefined) {
+        if (turns[i]?.prompt !== undefined || turns[i]?.absorbed !== undefined) {
           last = i;
           break;
         }
       }
-      if (last >= 0 && turns[last]?.prompt?.key === key) {
+      if (last >= 0 && (turns[last]?.prompt?.key ?? turns[last]?.absorbed?.key) === key) {
         const entry = turns[last]?.entry;
         const tailIsIt = turns.slice(last + 1).every((t) => entry !== undefined && t.entry === entry);
         if (tailIsIt) from = last;
@@ -1643,12 +1652,16 @@ export class Lifecycle implements HostLifecycle {
       const since = spans.promptMarksSince();
       if (since === null) return none;
       const starts: number[] = [];
+      // Typed starts AND absorbed prompts: a marker binds to the first of either.
+      const bindable: number[] = [];
       turns.forEach((t, i) => {
         if (t.prompt !== undefined) starts.push(i);
+        if (t.prompt !== undefined || t.absorbed !== undefined) bindable.push(i);
       });
       const vouched = new Set<number>();
+      // Throws on a marker file that will not read: the gate fails closed below.
       for (const mark of spans.promptMarks(input.scope, input.sessionId)) {
-        const first = starts.find((i) => i >= mark.from);
+        const first = bindable.find((i) => i >= mark.from);
         if (first !== undefined && turns[first]?.prompt?.key === mark.key) vouched.add(first);
       }
       const refused = new Set<number>();
@@ -1667,7 +1680,8 @@ export class Lifecycle implements HostLifecycle {
         if (start.at !== undefined && start.at < since) continue;
         if (vouched.has(governing)) continue;
         refused.add(i);
-        refusedStarts.add(governing);
+        // Counted once: at the boundary whose slice holds the prompt itself.
+        if (governing >= cursor) refusedStarts.add(governing);
         out[i] = { role: "user", text: "", source: "tool" };
       }
       if (refused.size === 0) return none;

@@ -502,6 +502,8 @@ export interface TranscriptTurn extends Turn {
   entry?: number;
   /** The first turn of a prompt the person typed (PC1; `lifecycle.ts#HostTurn.prompt`). */
   prompt?: { key: string; at?: number };
+  /** The first turn of a prompt absorbed mid-turn (PC1; `lifecycle.ts#HostTurn.absorbed`). */
+  absorbed?: { key: string };
 }
 
 /**
@@ -525,16 +527,34 @@ export interface TranscriptTurn extends Turn {
 function promptStartKey(entry: Record<string, unknown>, author: EntryAuthor, pieces: readonly Piece[]): string | null {
   if (entry["isSidechain"] === true || hostRecord(entry)) return null;
   const raw = pieces.map((p) => p.text).join("\n");
-  const command = /<command-name>\s*([^<]*?)\s*<\/command-name>/.exec(raw);
+  const opening = raw.trimStart();
+  // An ECHO only when the text OPENS with the host's command frame: a typed
+  // prompt that mentions `<command-name>` mid-sentence is still typed words.
+  const echo = /^<command-(?:message|name)>/.test(opening) ? /<command-name>\s*([^<]*?)\s*<\/command-name>/.exec(raw) : null;
   if (author === "human") {
-    if (command !== null) return promptKey(slashKey(command[1] ?? "", raw));
+    if (echo !== null) return promptKey(slashKey(echo[1] ?? "", raw));
     return promptKey(typedText(pieces));
   }
   if (author !== "unknown") return null;
-  if (command !== null) return promptKey(slashKey(command[1] ?? "", raw));
-  if (typeof entry["promptSource"] === "string" && pieces.some((p) => p.source !== "tool")) return promptKey(typedText(pieces));
-  return null;
+  // A `!` SHELL LINE (2026-12-07, review of #969: UserPromptSubmit does not
+  // fire for one, measured on 2.1.337). A start no marker can ever vouch for,
+  // so the line, its output and anything riding with it are refused, paused
+  // or not. Lightly held: NOTES 2026-12-07.
+  if (/^<bash-input>/.test(opening)) return NEVER_VOUCHED;
+  // Who sent it, said by the entry: a bare echo (`/compact`, a local command)
+  // carries neither and never fired the prompt hook, so it opens nothing.
+  const sent = typeof entry["promptSource"] === "string" || typeof entry["turnOrigin"] === "string";
+  if (!sent) return null;
+  if (echo !== null) return promptKey(slashKey(echo[1] ?? "", raw));
+  // A headless prompt's words as the hook was handed them: every block but
+  // tool output and pictures, whatever the marker rules called it.
+  const words = pieces.filter((p) => p.source !== "tool" && p.source !== "image" && p.source !== "file").map((p) => p.text);
+  if (words.length === 0) return null;
+  return promptKey(words.join("\n"));
 }
+
+/** A start key no marker carries (`promptKey` is 16 hex characters). */
+export const NEVER_VOUCHED = "never-vouched";
 
 /** `/name args`, from a slash-command echo. */
 function slashKey(name: string, raw: string): string {
@@ -712,8 +732,17 @@ export function parseTranscript(raw: string): TranscriptRead {
       const pieces = blocksOf(queued, "user", "human");
       const said = typedText(pieces);
       if (said.length > 0) pending.push(said);
+      // PC1: the prompt hook DOES fire for an absorbed prompt (review of #969,
+      // measured). Tagged so the marker it wrote binds HERE and vouches for
+      // nothing later: never a start, it rides with its turn.
+      let absorbed: { key: string } | undefined = { key: promptKey(said) };
       for (const piece of pieces) {
         if (piece.text.trim().length === 0) continue;
+        if (absorbed !== undefined) {
+          turns.push({ role: "user", text: piece.text, source: piece.source, entry: ordinal, absorbed });
+          absorbed = undefined;
+          continue;
+        }
         turns.push({ role: "user", text: piece.text, source: piece.source, entry: ordinal });
       }
       continue;
