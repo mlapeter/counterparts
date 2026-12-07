@@ -374,7 +374,9 @@ export function reminderEcho(deposit: DepositResult, dated: ReminderRead, today:
       },
     };
   }
-  const { eventDate, remind, recurring } = dated.fields;
+  const { eventDate, recurring } = dated.fields;
+  // Stored quiet by who said it (P8 lane W): said back as stored, not as sent.
+  const remind = deposit.remindQuieted === true ? "quiet" : dated.fields.remind;
   if (typeof eventDate === "string") {
     const rule = isRecurrence(recurring) ? recurring : null;
     return {
@@ -629,6 +631,19 @@ export function doneDateAsOccurred(
       notes: facts.notes,
     },
   };
+}
+
+/** Said beside a write whose sent `remind: "plain"` the core stored quiet (`counterpart-deposit.ts#speakerQuiets`, P8 lane W). */
+export const REMIND_QUIETED_NOTE =
+  'remind "plain" was stored quiet: this was said by someone other than the owner or you (saidBy inferred, or one this could not read), so it shows in Coming up and is not said outright on its day.';
+
+export function quietedEcho(deposit: DepositResult): Record<string, unknown> {
+  return deposit.deposited && deposit.remindQuieted === true ? { remindQuieted: REMIND_QUIETED_NOTE } : {};
+}
+
+/** A `saidBy` was sent and dropped as unreadable: for the core, not the owner (P8 lane W). */
+export function saidByUnread(facts: FactsRead): boolean {
+  return facts.dropped.some((d) => d.field === "saidBy");
 }
 
 /** The three fields' half of a deposit's answer (v12): what was RECORDED —
