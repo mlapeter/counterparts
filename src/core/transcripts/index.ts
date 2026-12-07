@@ -32,6 +32,12 @@ export interface TranscriptTurn {
   readonly src: TranscriptSourceId;
   /** For a span-backed turn (a): the span it came from, so the index drops it when retention strikes the span. */
   readonly spanHash?: string;
+  /**
+   * The host's own id for this entry, when it has one (Claude Code's `uuid`,
+   * lane S): a host that copies entries into a second file on resume repeats
+   * the id, and the index keeps the first copy only.
+   */
+  readonly key?: string;
 }
 
 /** A session a source holds turns for. */
@@ -45,6 +51,26 @@ export interface TranscriptSession {
   readonly lastAt: number;
   /** How many turns it holds now. */
   readonly turns: number;
+  /**
+   * A cheap change token (lane S): when it is the same as at the last read,
+   * nothing in the session changed and a reader may skip it. Absent: unknown,
+   * read it.
+   */
+  readonly mark?: string;
+}
+
+/**
+ * What a resumable read hands back (lane S, the per-session cursor the review
+ * of #958 named): the turns past `cursor`, the cursor to pass next time, and
+ * whether the reader has to start the session over (the host rewrote it), in
+ * which case `turns` are the session from its start. `done`: the read reached
+ * what the session held when it was listed; false when a byte cap stopped it.
+ */
+export interface ResumedRead {
+  readonly turns: TranscriptTurn[];
+  readonly cursor: string;
+  readonly restart: boolean;
+  readonly done: boolean;
 }
 
 /** Which sessions: any turn in `[since, until)`, UTC ms; either end open when absent. */
@@ -73,6 +99,13 @@ export interface TranscriptSource {
   session(id: string): TranscriptSession | undefined;
   /** One session's turns in `seq` order; [] for a session it doesn't hold. */
   turns(session: string, read?: TurnRead): TranscriptTurn[];
+  /**
+   * Optional (lane S): the turns after an opaque `cursor` this source handed
+   * back before (null: from the start), at most about `maxBytes` of the host's
+   * file, so an index need not re-read a long session to add its last turns.
+   * Absent: the reader re-reads by `seq`.
+   */
+  readFrom?(session: string, cursor: string | null, opts?: { readonly maxBytes?: number }): ResumedRead;
 }
 
 /** A source that holds nothing: what a store with no source configured reads. */
@@ -137,10 +170,17 @@ export function fenced(source: TranscriptSource, allow: (session: TranscriptSess
     const s = source.session(id);
     return s !== undefined && allow(s) ? s : undefined;
   };
+  const readFrom = source.readFrom;
   return {
     id: source.id,
     sessions: (window) => source.sessions(window).filter((s) => allow(s)),
     session: found,
     turns: (session, read) => (found(session) === undefined ? [] : source.turns(session, read)),
+    ...(readFrom === undefined
+      ? {}
+      : {
+          readFrom: (session: string, cursor: string | null, opts?: { readonly maxBytes?: number }): ResumedRead =>
+            found(session) === undefined ? { turns: [], cursor: cursor ?? "", restart: false, done: true } : readFrom.call(source, session, cursor, opts),
+        }),
   };
 }
