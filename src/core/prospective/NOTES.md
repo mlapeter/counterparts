@@ -934,5 +934,8 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
 - `unconfirmedOf(row)`: a quiet dated row whose `said_by` is `inferred`, or whose meta carries
   `remindQuieted: true` (minted when `counterpart-deposit.ts#speakerQuiets` stored a sent plain quiet).
   Read by the shaped wake's Coming up and Still open for the ` · unconfirmed` label, nothing else.
-- The mark is not carried by a revision: an owner's confirm writes a plain head without it, and a
-  revision that stays quiet keeps the label only by an `inferred` speaker it carries.
+- Carried by a revision (review of #960, `counterpart-deposit.ts#carriedQuietMark`): a dated
+  revision that stays quiet and isn't said by the owner gets the mark when the row it revises has it
+  or was said `inferred`. Only the owner clears it (the coordinator's call): a text-only edit keeps
+  it, and so does a `saidBy: "self"` edit, since the assistant re-asserting its own inference isn't a
+  confirmation. An owner's revision, plain or quiet, writes a head without it.

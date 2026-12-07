@@ -48,6 +48,8 @@ const HOUR = 60 * MIN;
 const OWN = "aaaa1111-0000-4000-8000-000000000001";
 const OLDER = "dddd4444-0000-4000-8000-000000000004";
 const READER = "cccc3333-0000-4000-8000-000000000003";
+/** A second reader: the hook gives one session one wake. */
+const SECOND = "eeee5555-0000-4000-8000-000000000005";
 const ZONE = "UTC";
 
 let root: string;
@@ -280,20 +282,59 @@ describe("unconfirmed: a quiet dated item not in the owner's words", () => {
     expect(coming.find((l) => l.includes(letter))).toContain(" · unconfirmed");
     expect(coming.find((l) => l.includes(owners))).not.toContain("unconfirmed");
 
-    // The owner confirms: a plain head, no mark.
+    // The owner confirms, moving it to today: a plain head, no mark, said today without the label.
     const w2 = brain();
     const s2 = new McpServer({ counterpart: w2.c, session: OWN, scope: HERE, now: () => w2.now() });
-    const confirmed = String((await s2.call("remember", { updates: letter, title: "File the water rebate form", text: "The water rebate form must be filed; I checked the letter.", remind: "plain", saidBy: "owner" })).structuredContent["id"]);
+    const confirmed = String((await s2.call("remember", { updates: letter, title: "File the water rebate form", text: "The water rebate form must be filed today; I checked the letter.", eventDate: w2.c.store.today(), remind: "plain", saidBy: "owner" })).structuredContent["id"]);
     settle(w2);
-    // A plain reminder is said on its day; until then the row is what says it.
-    const wake = hook();
-    expect(wake).not.toContain("File the water rebate form · unconfirmed");
+    const line = section(hook(BUDGET, SECOND), "Coming up:").split("\n").find((l) => l.includes(confirmed)) ?? "";
+    expect(line).toStartWith("- Due today · ");
+    expect(line).toContain("water rebate form must be filed today");
+    expect(line).not.toContain("unconfirmed");
     const reopened = Counterpart.open({ dir: storeDir, timeZone: ZONE, budgetBytes: BUDGET });
     open.push(reopened);
     const row = reopened.store.row(confirmed);
     expect(row?.said_by).toBe("owner");
     expect(JSON.parse(row?.meta ?? "{}")[QUIETED_SAID_BY_META]).toBeUndefined();
     expect(unconfirmedOf(row as NonNullable<typeof row>)).toBe(false);
+  });
+
+  test("revisions keep it until the owner says it: a text-only edit and a self edit keep it; the owner's clears it", async () => {
+    const w = brain();
+    const s = new McpServer({ counterpart: w.c, session: OWN, scope: HERE, now: () => w.now() });
+    const soon = addDays(w.c.store.today(), 2);
+    const write = async (args: Record<string, unknown>): Promise<string> => {
+      const out = (await s.call("remember", args)).structuredContent;
+      expect(out["stored"]).toBe(true);
+      return String(out["id"]);
+    };
+    const marked = (id: string): boolean => JSON.parse(w.c.store.row(id)?.meta ?? "{}")[QUIETED_SAID_BY_META] === true;
+    const d0 = await write({ title: "Pay the allotment levy", text: "A notice says the allotment levy must be paid.", eventDate: soon, remind: "plain", saidBy: "the committee" });
+    expect(marked(d0)).toBe(true);
+    // A text-only revision: no saidBy, no remind.
+    const d1 = await write({ updates: d0, title: "Pay the allotment levy", text: "A notice says the allotment levy must be paid, by bank transfer." });
+    expect(marked(d1)).toBe(true);
+    // The assistant re-asserts it as its own: still not the owner's word.
+    const d2 = await write({ updates: d1, title: "Pay the allotment levy", text: "The allotment levy must be paid by bank transfer.", saidBy: "self" });
+    expect(w.c.store.row(d2)?.said_by).toBe("self");
+    expect(marked(d2)).toBe(true);
+    // An inference re-asserted as self keeps it too.
+    const i0 = await write({ title: "Mend the shed door", text: "The shed door probably needs mending before the frost.", eventDate: soon, saidBy: "inferred" });
+    const i1 = await write({ updates: i0, title: "Mend the shed door", text: "The shed door needs mending before the frost.", saidBy: "self" });
+    expect(marked(i1)).toBe(true);
+    settle(w);
+    const coming = section(hook(), "Coming up:").split("\n");
+    expect(coming.find((l) => l.includes(d2))).toContain("Pay the allotment levy · unconfirmed");
+    expect(coming.find((l) => l.includes(i1))).toContain("Mend the shed door · unconfirmed");
+    // The owner says it (quiet still): the mark is gone.
+    const w2 = brain();
+    const s2 = new McpServer({ counterpart: w2.c, session: OWN, scope: HERE, now: () => w2.now() });
+    const d3 = String((await s2.call("remember", { updates: d2, title: "Pay the allotment levy", text: "I'll pay the allotment levy by bank transfer.", saidBy: "owner" })).structuredContent["id"]);
+    expect(JSON.parse(w2.c.store.row(d3)?.meta ?? "{}")[QUIETED_SAID_BY_META]).toBeUndefined();
+    settle(w2);
+    const after = section(hook(BUDGET, SECOND), "Coming up:").split("\n").find((l) => l.includes(d3)) ?? "";
+    expect(after).toContain("Pay the allotment levy");
+    expect(after).not.toContain("unconfirmed");
   });
 
   test("the hand-back path marks it too: session_end's memories", async () => {

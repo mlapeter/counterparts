@@ -4,7 +4,7 @@ import { mintProposal, settlesWhenOf, THREAD_REOPENED_BY_META_KEY, UNRESOLVED_ME
 import { nightClosedOf, reopenNightClosed } from "./open-close.js";
 import type { MintResult } from "./mint.js";
 import { screenTags } from "./tag-screen.js";
-import { cueModeOf, recurrenceOf, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META } from "./prospective/index.js";
+import { cueModeOf, recurrenceOf, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
 import { errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
@@ -238,6 +238,10 @@ export async function deposit(
   // revision that leaves `saidBy` out is judged by the speaker it carries.
   const quieted = speakerQuiets(cp, carry, facts?.saidBy ?? null, ctx.saidByUnread === true);
   if (quieted) carry = { ...carry, proposal: { ...carry.proposal, remind: "quiet", remindQuieted: true } };
+  // NOT CONFIRMED STAYS NOT CONFIRMED (review of #960): a revision of a quieted
+  // item that stays quiet carries the mark, unless the owner said it. Only the
+  // owner clears it: a `self` revision doesn't clear the assistant's own inference.
+  else if (carriedQuietMark(cp, carry, result.proposal.updates?.resolved ?? null, facts?.saidBy ?? null)) carry = { ...carry, proposal: { ...carry.proposal, remindQuieted: true } };
   const withFacts: Proposal = facts === null ? carry.proposal : { ...carry.proposal, facts: { ...(facts.occurredOn === null ? {} : { occurredOn: facts.occurredOn }), ...(facts.saidBy === null ? {} : { saidBy: facts.saidBy }), ...(facts.status === null ? {} : { status: facts.status }) } };
   // Its title, a revision's carried over when none was sent — unless this
   // write closes a dated memory (2026-10-14).
@@ -439,6 +443,27 @@ export async function deposit(
     ...(readerHeld === null ? {} : { readerHeld }),
     ...(quieted ? { remindQuieted: true as const } : {}),
   };
+}
+
+/**
+ * THE QUIETED MARK, CARRIED (review of #960): a dated revision that stays quiet,
+ * whose speaker isn't the owner, of a row (the reminder's source, else the
+ * memory it updates) that carries `QUIETED_SAID_BY_META` or was said
+ * `inferred`. Only the owner clears it (the coordinator's call): a `self`
+ * revision doesn't confirm the assistant's own inference. Never throws: an
+ * unreadable prior carries nothing.
+ */
+function carriedQuietMark(cp: Counterpart, carry: ReminderCarryPlan, updated: string | null, saidBy: SaidBy | null): boolean {
+  const p = carry.proposal;
+  if (p.eventDate === null || p.remind === "plain" || saidBy === "owner") return false;
+  const prior = carry.from ?? updated;
+  if (prior === null) return false;
+  try {
+    // Marked, or the assistant's own inference (`said_by: inferred`), which a `self` revision doesn't confirm.
+    return cp.store.readProse(prior).meta[QUIETED_SAID_BY_META] === true || cp.store.row(prior)?.said_by === "inferred";
+  } catch {
+    return false;
+  }
 }
 
 /**
