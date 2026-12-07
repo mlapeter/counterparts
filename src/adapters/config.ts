@@ -484,6 +484,18 @@ export interface AdapterConfig {
    */
   readonly lookBack?: true;
   /**
+   * TRANSCRIPT SEARCH (P8 lane S, 2026-12-06), read leniently and quietly.
+   * `claudeCode: false` stops reading Claude Code's own transcripts (on by
+   * default on the npm install; the plugin build never reads them,
+   * `transcripts-switch.ts#PLUGIN_READS_HOST_TRANSCRIPTS`). `everywhere: true` lets a
+   * search reach every folder that is on, not only the session's own: off by
+   * default, because log text is verbatim and a work session should not be
+   * handed another folder's words unasked (design note §3, N3). How long a
+   * session stays searchable is not set here (lane S2, Mike 12-07): as long as
+   * Claude Code keeps its transcript (its own `cleanupPeriodDays`).
+   */
+  readonly transcripts?: { readonly claudeCode?: boolean; readonly everywhere?: boolean };
+  /**
    * SETTINGS THIS BUILD NO LONGER READS, phrased for a person — e.g.
    * `"credentialsFile" is no longer used …`. Present only when the file named
    * one. A REPORT, not a stance: the setting was ignored and nothing else
@@ -555,6 +567,7 @@ export function loadConfig(raw: unknown): LoadedConfig {
     sharesPerWeek?: number;
     sessionArms?: true;
     lookBack?: true;
+    transcripts?: { claudeCode?: boolean; everywhere?: boolean };
     retired?: string[];
     timeZone?: string;
     timeZoneUnknown?: string;
@@ -762,6 +775,15 @@ export function loadConfig(raw: unknown): LoadedConfig {
   if (rec["sessionArms"] === true) out.sessionArms = true;
   // THE LOOK-BACK (A, 2026-12-04): lenient and quiet; only `true` opts in.
   if (rec["lookBack"] === true) out.lookBack = true;
+  // TRANSCRIPT SEARCH (P8 lane S): lenient and quiet; a field of another type is not read.
+  const transcripts = rec["transcripts"];
+  if (transcripts !== null && typeof transcripts === "object" && !Array.isArray(transcripts)) {
+    const t = transcripts as Record<string, unknown>;
+    const read: { claudeCode?: boolean; everywhere?: boolean } = {};
+    if (typeof t["claudeCode"] === "boolean") read.claudeCode = t["claudeCode"];
+    if (typeof t["everywhere"] === "boolean") read.everywhere = t["everywhere"];
+    out.transcripts = read;
+  }
   const identity = rec["identity"];
   if (identity !== undefined) {
     const i = identity as Record<string, unknown>;

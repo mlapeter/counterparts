@@ -54,6 +54,8 @@ import { openEmbedder } from "../../claude-code/embed-client.js";
 import type { LiveEmbedder } from "../../claude-code/embed-client.js";
 import { SESSION_NOTICE_BUDGET_MS, doctorFindings, noticeMessage, wakeMeaningLine } from "../../claude-code/doctor.js";
 import { staleWindowsLine } from "../../claude-code/stale-windows.js";
+import { claudeCodeHost } from "../../claude-code/transcripts-wiring.js";
+import { claudeCodeProjectsDir } from "../../claude-code/host-transcripts.js";
 import { updateLineInputHere, updateNoticeLine, urgentUpdateLine } from "../../update-check.js";
 import { SPAWN_REFUSAL_PREFIX, SPAWN_START_COUNT_KEY, SPAWN_START_DATE_KEY } from "../../lifecycle.js";
 import { WORKER_RUNNER_PATH } from "../../spawn.js";
@@ -521,6 +523,24 @@ async function main(): Promise<void> {
     }),
     // How this copy came, for the first meeting's "how to remove it" (2026-10-11).
     install: installRoute(process.env),
+    // TRANSCRIPT SEARCH (P8 lane S): Claude Code launches only (never Codex's);
+    // the server offers it to a Claude Code client alone. Claude Code's own
+    // files join when the switch is on and the person has been told
+    // (`claude-code/transcripts-wiring.ts`), read at each search.
+    ...(launch.host === CODEX_HOST
+      ? {}
+      : {
+          transcripts: {
+            host: claudeCodeHost({
+              config,
+              env: process.env,
+              route: installRoute(process.env),
+              store: { getMeta: (key: string) => server.counterpart.store.getMeta(key) },
+              projectsDir: claudeCodeProjectsDir(process.env, homedir()),
+            }),
+            everywhere: config.transcripts?.everywhere === true,
+          },
+        }),
     embedder,
     ...(snapshotsDir === undefined ? {} : { snapshotsDir }),
     ...(timeZone === undefined ? {} : { timeZone }),

@@ -40,6 +40,7 @@ Offer a phrase when it fits: "Remember this", "That's wrong", "Remind me Thursda
 - A setting covers the folder and everything under it; the nearest setting wins. Nothing set means on.
 - From a terminal: `counterparts scope .` shows this folder's setting, and `counterparts scope . --off` (or `--pause`, `--resume`, `--on`) sets it. `counterparts scope --list` prints every setting.
 - The `scope` tool's `updates` turns the update reminder off when they say stop reminding them about updates.
+- [local] Past sessions' own words, where a Claude Code session offers it: `recall` with mode "transcripts" searches what was said in this project's past sessions (its git repository with its worktrees, or else this folder alone; the home folder sees only itself) (log text, dated; the newer statement wins over an older one, whichever side holds it), handle "transcripts" lists them, and a handle log:SESSION#FROM-TO reads a stretch. It sees this project only unless "everywhere" is set under "transcripts" in claude-code.json. On the npm install it also reads Claude Code's own transcripts on this computer, after a one-time notice; `counterparts transcripts --off` stops that, `counterparts transcripts --drop` deletes the search copy.
 
 [hosted] One account is one memory, with no folders. The `scope` tool pauses it or turns it off, for every claude.ai chat, and back on. Paused lasts until they say to resume (`mode: "resume"`).
 

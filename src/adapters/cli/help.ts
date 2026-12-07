@@ -150,6 +150,7 @@ export const SHORT: Record<string, string | readonly string[]> = {
   "repair-dates": "One-off repair: give imported memories their real dates",
   "repair-merged-beliefs": "One-off repair: put back beliefs a cleanup pass filed away",
   "claims-era": "Old claims read as defaults: on or off, and how many",
+  transcripts: "Claude Code's transcripts read for search: on, off, or drop the index",
   "probe-oq4": "A measurement: which footnotes were opened again later",
   // ── the ones that are on no page, and `UNLISTED` says why ──
   help: "What it does, and every flag it takes",
@@ -213,6 +214,7 @@ export const ADVANCED: readonly string[] = [
   "repair-dates",
   "repair-merged-beliefs",
   "claims-era",
+  "transcripts",
   "probe-oq4",
 ];
 

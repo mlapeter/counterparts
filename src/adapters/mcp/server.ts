@@ -273,6 +273,8 @@ export function asksStillOpen(question: string): boolean {
 import { openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
 import type { PageWriterMode } from "../../core/self/index.js";
 import { canonicalToolName, toolDefinitions, toolSpec } from "./tools.js";
+import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
+import type { TranscriptsOption } from "./transcripts.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
 import { SET_DOWN_HANDLE, lineOnPage, preparePage, readSetDowns } from "../../core/self/set-down.js";
@@ -439,6 +441,8 @@ export class McpServer {
   private readonly embedderGiven: QuestionEmbedder | null;
   private readonly registryDir: string;
   private readonly scopesFile: string | null;
+  /** P8 lane S: the entry point's transcript wiring (Claude Code launches only); null: none. */
+  private readonly transcripts: TranscriptsOption | null;
   private readonly scopeCommandCtx: ScopeCommandContext | undefined;
   private readonly install: InstallRoute;
   private readonly sessionTtlMs: number;
@@ -517,6 +521,7 @@ export class McpServer {
     this.sessionTtlMs = opts.sessionTtlMs ?? SESSION_TTL_MS;
     this.resultCeilingChars = opts.resultCeilingChars ?? TOOL_RESULT_CEILING.CHARS;
     this.host = opts.host ?? DEFAULT_HOST;
+    this.transcripts = opts.transcripts ?? null;
     this.lifecycleOpts = opts.lifecycle ?? {};
     this.wakeNotice = opts.wakeNotice;
     this.removalOpts = opts.removal ?? {};
@@ -755,7 +760,7 @@ export class McpServer {
         return id === undefined ? null : success(id, {});
       case "tools/list": {
         if (id === undefined) return null;
-        const tools = toolDefinitions(this.host);
+        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? withTranscripts : undefined);
         this.emit("mcp.tools.list", undefined, { tools: tools.length });
         return success(id, { tools });
       }
@@ -2937,6 +2942,12 @@ export class McpServer {
     const night = this.nightAliases();
     const args = night === null ? asSent : (night.resolveIn(asSent, RECALL_ID_KEYS) as Record<string, unknown>);
     const handle = args["handle"];
+    // PAST SESSIONS' WORDS (P8 lane S, 2026-12-06): the `transcripts` mode and
+    // its two handles, before any other handle or mode is read.
+    // Only where it is offered: anywhere else these calls answer exactly as
+    // before (a memory titled "transcripts" opens by its handle; the mode is unknown).
+    const logAsk = this.transcriptsOffered() ? transcriptsAsk(args) : null;
+    if (logAsk !== null) return this.transcriptsTool(args, logAsk);
     // THE LAST EXCHANGE (2026-10-11): a read of this directory's span buffer.
     // It stands down under observer like the rest of recall (G5, review of #392).
     if (typeof handle === "string" && handle.trim().toLowerCase() === LAST_EXCHANGE_HANDLE && args["question"] === undefined && args["ids"] === undefined) {
@@ -3101,6 +3112,45 @@ export class McpServer {
       result.reason === "closed-to-the-night" ||
       result.reason === "ids-too-many";
     return this.result(payload, bad);
+  }
+
+  /**
+   * Is `recall`'s `transcripts` mode offered here (P8 lane S)? Only when the
+   * entry point handed in a wiring, to a Claude Code client (never Desktop,
+   * claude.ai or Codex, whose host this server may become at `initialize`),
+   * and never under observer.
+   */
+  private transcriptsOffered(): boolean {
+    return this.transcripts !== null && this.host === DEFAULT_HOST && !this.observer;
+  }
+
+  /**
+   * `recall` asking past sessions' words (P8 lane S, `mcp/transcripts.ts`).
+   * Reads only, like `last exchange`: no memory, no credit, no seen set; one
+   * ring event with the kind of ask and the outcome, never the question. Reached
+   * only where it is offered; a night run's session is refused.
+   */
+  private transcriptsTool(args: Record<string, unknown>, ask: "search" | "list" | "log"): ToolResult {
+    if (this.nightReading()) {
+      this.emit("mcp.recall.transcripts", undefined, { ask, reason: "night" });
+      return this.result({ path: "transcripts", reason: "closed-to-the-night", detail: "A night run reads memories, not the log." }, true);
+    }
+    const out = transcriptsRecall(
+      {
+        option: this.transcripts as TranscriptsOption,
+        dataDir: this.counterpart.store.dir,
+        buffer: this.counterpart.spans,
+        store: this.counterpart.store,
+        ...(this.scopesFile === null ? {} : { scopesFile: this.scopesFile }),
+        scope: this.scope ?? null,
+        zone: this.counterpart.store.zone(),
+        now: this.nowFn(),
+        session: this.session ?? this.hostSession(),
+      },
+      args,
+    );
+    this.emit("mcp.recall.transcripts", undefined, { ask, reason: String(out.payload["reason"] ?? "") });
+    return this.result(out.payload, out.bad);
   }
 
   /**
@@ -3420,6 +3470,8 @@ export class McpServer {
         path: "handle",
         reason: "still-open",
         handle: STILL_OPEN_HANDLE,
+        // The check-before-advising line (P8 §4), where a transcript source exists.
+        ...(this.transcriptsOffered() ? { check: CHECK_LOG_LINE } : {}),
         ...(routed ? { routed: "a facts question asking what is still open is answered by this handle" } : {}),
         total: items.length,
         page: at,

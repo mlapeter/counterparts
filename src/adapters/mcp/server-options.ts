@@ -7,6 +7,8 @@ import type { Spawner } from "../spawn.js";
 import { canonicalScope } from "../sessions.js";
 
 /** What reading the two stamps said: fine, or one of the three refusals. */
+import type { TranscriptsOption } from "./transcripts.js";
+
 export type SchemaVerdict =
   | { readonly kind: "ok" }
   | { readonly kind: "busy" }
@@ -193,6 +195,15 @@ export interface McpServerOptions {
    * `claude-desktop:` and is read per call instead.
    */
   launchObserver?: boolean;
+  /**
+   * TRANSCRIPT SEARCH (P8 lane S, 2026-12-06): handed in by the Claude Code
+   * entry point (`bin/serve.ts`) only. Present, a Claude Code client is
+   * offered `recall`'s `transcripts` mode over this store's spans and, when
+   * the entry point built one, Claude Code's own transcripts
+   * (`mcp/transcripts.ts`). Absent (hosted, the remote connector, a test, an
+   * embedder), nothing about transcripts is offered or read.
+   */
+  transcripts?: TranscriptsOption;
   onEvent?: (e: McpEvent) => void;
   /**
    * Told after every tool call over the wire has its answer, before the answer

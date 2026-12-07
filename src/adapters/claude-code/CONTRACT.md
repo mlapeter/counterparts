@@ -1187,6 +1187,76 @@ appended to the ask's block, one output; the re-fire scans, moves the watermark 
 speaks; a failure is a silent Stop. State is one meta row per session (`adapter.noticing.<session>`). Calibration and
 what the build learned: NOTES, 2026-11-26.
 
+### Claude Code's own transcripts, read for search (P8 lane S, 2026-12-06 — Mike's decision that day)
+
+`host-transcripts.ts`, `transcripts-wiring.ts`, `doctor-transcripts.ts`; the shared half is
+`adapters/transcripts.ts` and `transcripts-switch.ts`. This reverses the 10-12 rule that nothing
+opens `~/.claude/projects`, for the npm install only. Guarantees:
+
+- **Read-only.** Files under the projects directory are opened for reading and nothing else; the
+  directory is the caller's (entry points resolve `$CLAUDE_CONFIG_DIR/projects`, else
+  `~/.claude/projects`; a test hands a temp one).
+- **Only folders this store captured.** A folder directory is opened only when its name is the slug
+  of a folder the span buffer's legend holds; then each file's own `cwd` passes the fence (captured,
+  scope on or unset, a registry read whole), and the session must have left a boundary in this store
+  (a session run under observer stance or another configuration, or from before the install, left
+  none). Each line is fenced again by its own `cwd` (a turn typed after moving into an off or
+  observer folder is not indexed), and the `cwd` is kept so the same check runs at every answer (a
+  subfolder set to observer later is refused). Off, paused, observer, never captured, no folder:
+  never indexed or answered (a file in a captured folder's directory has its first lines read to
+  learn its folder, remembered in the index; that is the only reading of such a file).
+- **Per prompt, by PC1's on-markers** (lane S3, 2026-12-07; ROADMAP 12-07). The file is cut into
+  prompt stretches exactly as capture cuts it (`transcript.ts#parseTranscript` tags each typed
+  prompt's start, G22a; `promptLines` places it in the file), and a stretch is indexed only when an
+  on-marker vouches for its prompt, by capture's own matcher (`lifecycle.ts#vouchedStarts`).
+  UserPromptSubmit writes a marker only while the folder is on, so a prompt typed while paused, off
+  or observer is refused whenever its Stop lands (the straddle, Mike 12-07); a `!` line is a start
+  no marker vouches for (`NEVER_VOUCHED`), refused with what rides with it; a prompt absorbed
+  mid-turn rides with its turn. Host-started turns (a hand-back, a task notification, a peer's
+  message, a continuation) are no start and ride the stretch before them, as in capture (PC2 will
+  revisit). What no typed prompt governs, and every session from before the store's first marker
+  (`spans/prompt-marks-since.json`), has no marker and is refused: search of Claude Code's files
+  covers sessions from the release that writes markers on, which the notice and doctor say. A
+  session with no marker at all is answered from its spans instead (ROADMAP Q2b: Stop-only, as
+  capture kept it before the cut; they age out in three days), and its file is not read. No Stop is needed: a marked turn
+  is answered while it runs. A refused last stretch is held (the host may write a prompt's line
+  before its hook writes the marker) and read again when the session's markers change. A session's
+  markers are read from every scope (a marker in any on folder says "on when typed"); markers that
+  will not read index nothing and move no cursor. A marked session Claude Code's file holds is
+  never answered from its spans. The asking session's own turns after its last Stop (its running
+  stretch, its question included) are not hits of its own search. Spans keep their own rule (a span exists only where capture's gate
+  passed it, PC1; text captured before the cut ages out with the buffer).
+- **Whose words** (lane S2; census of 12-07). "From you" only where the host says a person sent it
+  (`origin.kind: "human"`, and a mid-turn `queued_command` prompt), never "you typed this": pastes
+  are mostly plain text inside the person's own turn and nothing marks them. A long or many-line
+  turn, or one inside a host paste tag (`<pasted_content id=…>`, unclosed; the census found it twice
+  in 504,669 lines, so this rarely fires), reads "pasted, or long enough to be". Anything with no
+  origin (a `promptSource` alone, `sdk`, scheduled) is "user turn (unverified)". Another session's or
+  agent's message (`origin.kind` `peer` or `coordinator`) is kept and labelled "another session's or
+  agent's message (not the person)"; one inside the person's own turn is its own part with that
+  label (index `part`). Task notifications, command output, hook output and the host's other own
+  lines are dropped. `who: "owner"` returns only "from you" and unverified parts. A typed line keeps
+  its words when it names a hook or one of our markers: only the injected text is cut.
+- **The owner's deletes hold here too.** A span the owner strikes names its stretch of time
+  (`owner-strike-seam.ts`, `windows`), and `counterparts delete conversation-text` records its
+  moment: the index excludes those turns from this source as well, and never reads them again.
+  Retention's strikes don't: a session stays searchable exactly as long as Claude Code keeps its
+  file (Mike, 12-07). When the file is gone its rows go at the next refresh. None of Claude Code's
+  settings are read, and there is no day count of ours. Subagent files and `isSidechain` entries are not read.
+- **What is kept** is what `build_corpus.py` kept: typed user text and assistant prose; tool calls
+  and results, thinking, attachments, hook context, `isMeta`, machine-written user text, reminders
+  and any turn with our markers are dropped (`entryTurn`).
+- **The switch.** On by default on the npm install; off in every plugin build behind
+  `transcripts-switch.ts#PLUGIN_READS_HOST_TRANSCRIPTS` (rule 1F is open with Mike). Off by
+  `counterparts transcripts --off`, `"transcripts": {"claudeCode": false}` or
+  `COUNTERPARTS_TRANSCRIPTS=off`.
+- **Told first.** Nothing reads these files until the one-time notice has been shown to the person:
+  the `systemMessage` of the first prompt they type in a folder Claude Code keeps transcripts for
+  (its directory under the projects dir exists), claimed once per store
+  (`hooks.ts#transcriptsNotice`, `envelope.ts#deliverTurn`).
+- **The worker** refreshes the index after retention (`bin/runner.ts`, step 3f, 3 s a run); the
+  wake's check line appears above it only once an index exists.
+
 ## 6. Scars honored
 
 **E3** (streaming, with the host's socket ceiling proven here rather than assumed by the

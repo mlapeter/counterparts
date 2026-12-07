@@ -12,6 +12,7 @@
  * mode this adapter does not have (CONTRACT §5 G2). Everything in here is host
  * trivia and may change with the host without touching a core contract (G9).
  */
+import { claudeCodeProjectsDir } from "../../transcripts-switch.js";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -970,6 +971,8 @@ async function runHook(
     scopeCommand: hookScopeContext(choice.path),
     // How this copy came, for doctor's fix lines in the session notice.
     install: installRoute(process.env),
+    // Where Claude Code keeps its transcripts, for the one-time notice (P8 lane S).
+    projectsDir: claudeCodeProjectsDir(process.env, homedir()),
     // The verdict travels IN: it is a fact about this process's startup, decided before anything opened, and
     // the adapter's jobs with it are to record it and — when it is `unset` — to
     // ask the question once (G41).

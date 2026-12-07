@@ -1030,6 +1030,37 @@ tool answers a held night with `share: {offered: false, reason: "host-off" | "we
 and with shares off the wake carries no share offered earlier (`Reflections#carryLine`).
 The rule is `core/dream`'s (its CONTRACT, the share). Absent: on, no cap.
 
+## 6h. Past sessions' words: recall's `transcripts` mode (P8 lane S, 2026-12-06)
+
+`transcripts.ts`. Offered only when the entry point hands the server a wiring
+(`McpServerOptions.transcripts`, `bin/serve.ts`, never for Codex) and the client is Claude
+Code's (never Desktop's, claude.ai's or hosted's: their lists are byte-identical to before).
+`mode: "transcripts"` with a question searches; `handle: "transcripts"` lists; `handle:
+"log:<session>#a-b"` reads a window. Guarantees: every hit is dated, labelled log text, and says
+"a newer memory mentions this: <date> (<id>)" (lane S2: a word-overlap guess, labelled as one) when a live memory on its subject was written after it; a search
+sees only the session's own project (lane S2, `transcripts.ts#folderRule`: a git repository's root, subfolders and
+worktrees; a folder in no repository exactly; the home folder only itself, even as a dotfiles repository), unless the
+owner set `"transcripts": {"everywhere": true}`; each turn's own working directory is checked against the folder rule at
+every answer (a subfolder set to observer after it was indexed is refused);
+the fence is read at every call; a short refresh (150 ms, 100 ms busy wait) runs first and what it
+left is counted; caps: 20 hits a page, 50 in all, 12 KB; a window 40 turns, 24 KB. Reads only:
+no memory, credit, seen set or row with the question's words (one ring event,
+`mcp.recall.transcripts`, with the kind of ask and the outcome). A person's turn says how sure it
+is theirs (`whoSaid`: from you, user turn (unverified), pasted or long enough to be, another session's or agent's
+message (not the person)); `who: "owner"` returns only the first two. The fence is in
+the search query (a temporary table of allowed sessions), so a busier folder can't crowd this one out. A night run's session is
+refused. Where it is not offered (no wiring, another host) these calls answer exactly as before the
+lane (`mode-unknown`; a memory titled "transcripts" opens by its handle); no FTS5 answers "search
+unavailable". Answer room is counted in wire characters (`fit#wireChars` of the escaped text).
+The `still open` handle carries the check-before-advising line when it is offered.
+
+**The trigger stays pluggable** (the coordinator's ask, 12-06, from the n=51 replay: with memory in
+hand the model rarely searches, so when a search fires may matter more than the index). The mode's
+search goes through one entry point with no surface, `adapters/transcripts.ts#searchLogs` (fence,
+folder rule, bounded refresh, dated hits), and `transcripts.ts#memoryNewer` (which hits a memory
+overtook). The wake, `still open` or `coming up` may call them unasked later; nothing renders
+differently today, and the design waits on Lab's count of searches per arm.
+
 ## 7. Open questions
 
 1. **Does `note` still need to exist** once the experiencer writes at every session end?

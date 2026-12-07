@@ -3163,6 +3163,18 @@ host that began filing the person's prompts under a new type would otherwise cap
 space. The places stay until a cursor migration retires them, which is a store change. Spans already captured from
 blobs are left as they are.
 
+## 2026-12-06 — P8 lane S: Claude Code's transcripts, read for search
+
+- The folder test is two steps: the directory name (Claude Code's slug, every character but a
+  letter or digit made `-`) must be a captured folder's slug, before anything in it is opened; then
+  the file's own `cwd` passes the fence on its canonical path. The legend is matched in both its
+  spellings (`/tmp/x` and `/private/tmp/x`), since a host names a folder by the path it saw.
+- seq is the line number in the file, so a resumed read keeps every number; the cursor is a byte
+  offset, a line number and the inode, and a file that shrank or was replaced starts over.
+- A tool result line over 256 KB is known for what it is without parsing it.
+- (b) is cold until the notice: a store whose person never typed a prompt in Claude Code (a
+  `claude -p` only machine) never reads the files.
+
 ## 2026-12-07 — a pause holds in capture (PC1)
 
 **The bug.** Turns typed in a paused folder, or after `cd` into an off subfolder, were
