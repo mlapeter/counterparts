@@ -3162,3 +3162,59 @@ host that began filing the person's prompts under a new type would otherwise cap
 **Costs, held lightly.** A capture's `excluded` count (on the boundary row, beside `held`) includes the places. Span `from/to` stay in the old index
 space. The places stay until a cursor migration retires them, which is a store change. Spans already captured from
 blobs are left as they are.
+
+## 2026-12-07 — a pause holds in capture (PC1)
+
+**The bug.** Turns typed in a paused folder, or after `cd` into an off subfolder, were
+captured at the first on boundary after: the paused hook returned before the adapter and
+moved no cursor, and `sealJoinedLate` only seals a session with no record and a cursor at
+0. True since the pause itself (2677c6e9, 09-10) and the seal (85e5e832, 09-15), so in
+every published release from 0.1.0. Hosted is not affected: it captures no transcript.
+
+**The rule (ROADMAP 12-07).** A stretch is kept only if an on-marker vouches for its
+typed prompt (CONTRACT G22a). Decisions, each held lightly:
+
+- **The key is a hash of the words, bounded by position.** Not the entry's timestamp: a
+  queued prompt's user entry is stamped when it starts its turn, not when it was typed
+  (12-07 census), and when the host stamps an entry against when the prompt hook runs was
+  never measured. Not the turn index alone: the transcript does not exist at a session's
+  first prompt (10-08), and an entry the hook never saw (a local command's echo) would
+  shift every later index. So the marker carries `promptKey(prompt)` and `from`, the
+  turn count at the hook (or the prompt's own index if the host had already written it);
+  it vouches only for the first typed prompt at or after `from`, and only if the keys
+  agree. A paused prompt can borrow nothing. A prompt whose words the hook and the file
+  give differently is refused, and counted (`refusedPrompts` on the boundary row) so a
+  systematic mismatch shows. Slash commands are keyed `/name args` from the echo.
+- **What starts a stretch:** a user entry with `origin.kind: "human"`, or with no
+  metadata but a `promptSource` or a slash-command echo. Not a start, so it rides with
+  its stretch: a prompt absorbed mid-turn (`queued_command`), tool results, interrupts,
+  host entries (peers, task notifications, `isMeta`), legacy lines with no metadata.
+- **Absorbed prompts ride with their turn.** Whether UserPromptSubmit fires for one was
+  not measured (the census cannot pair hook attachments to them). If they needed their
+  own marker and the hook never fires, every one typed while on would be lost, about 8%
+  of what is typed. Riding with the turn keeps them when the turn was typed on and
+  refuses them when it was typed paused. The gap: a pause AND a resume both inside one
+  running turn lets an absorbed prompt typed between them through.
+- **Queued prompts that start their own turn** (`promptSource: "queued"`) are starts:
+  assumed to fire the hook when they are sent. Queued while on and sent after a pause:
+  no marker, refused. Queued while paused and sent after a resume: that needs the resume
+  to land inside the turn the prompt waited on (otherwise it is sent while still
+  paused), the same one-turn gap as above. If the hook does not fire for them at all,
+  they are refused (counted), and this is the place to look.
+- **Pre-marker text (Q2b).** `spans/prompt-marks-since.json` is written with the store's
+  first marker; a prompt stamped before it keeps the old rule, and while it is absent
+  everything does (an in-process caller that never runs the prompt hook is unchanged).
+  The cost: a pause that spans the upgrade itself, resumed before any on prompt, is
+  captured the old way once. It ages out with the buffer.
+- **No marker without a timestamp is still refused** once the cut exists: the host always
+  stamps its entries (census: 8,783 of 8,783), so a missing time is no reason to keep.
+- **A gate that cannot read its markers captures nothing** and leaves the cursor; the
+  next boundary decides again.
+
+**Left open.** (1) A folder set to observer AFTER its turns were captured, and a marked
+turn whose work wandered into an off subfolder, need a cwd on each span: a store-format
+change, not built (batched). Prompts typed in an off or observer subfolder are covered,
+because the hook there writes no marker. (2) After a resume, the Stop ask can still have
+the model write memories about paused text it can see, through `session_end`/`remember`:
+authorship, not capture. (3) Pacing still counts paused turns toward the next ask.
+(4) `tools/pc1-upper-bound.ts` gives an upper bound for what already leaked, on a copy.

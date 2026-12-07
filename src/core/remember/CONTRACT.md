@@ -340,6 +340,18 @@ INTERFACE-GAPS §2a; this module still never gates and never reads them).
     quarantine, which stays owed and is offered to the next session (PR #192 reviews,
     MAJOR 5 and MAJOR-A).
 
+**On-markers (PC1, 2026-12-07).** `SpanBuffer#markPrompt` appends one row per prompt
+typed while memory was on to `<key>/prompts.jsonl` — `{session, key, from, at}`, the key
+`promptKey` (whitespace collapsed, hashed), never the words — through the `mark` write
+site, so an observer writes none. The file prunes rows older than 14 days once it passes
+256 KB. The first marker a store ever writes also writes `spans/prompt-marks-since.json`
+(`{since}`, `wx`, once); `promptMarksSince()` is a read, null before it exists (every
+stretch then keeps the old rule) and 0 when it will not parse (every stretch needs a
+marker). A sibling file rather than a new kind in `boundaries.jsonl`, whose readers
+(coverage, crash detection, the handoff and last-exchange reads) would take a prompt for
+a boundary. The gate that reads them is the adapter's (`lifecycle.ts#gatePrompts`);
+capture itself is unchanged.
+
 ## 6. Scars honored
 
 **E1** (chunked fallback with per-chunk isolation) · **E2** (one client chokepoint; a
