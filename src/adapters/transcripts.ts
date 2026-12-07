@@ -23,6 +23,10 @@
  *   `"transcripts": {"everywhere": true}`.
  * - **The refresh**: the sources, fenced, put into the index under a deadline.
  */
+import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join } from "node:path";
+
 import { fenced } from "../core/transcripts/index.js";
 import type { Exclusion, HeadCache, TranscriptSource } from "../core/transcripts/index.js";
 import { spanTranscripts } from "../core/transcripts/spans-source.js";
@@ -93,28 +97,112 @@ export function transcriptFence(input: { readonly scopesFile?: string; readonly 
 }
 
 /**
- * A search's folder rule (§3, N3): only `scope`'s own folder, exactly, unless
- * the owner set `everywhere`. Not its subfolders (lane S review): a session
- * started in a home folder would otherwise search every project under it. A
- * session with no scope sees nothing.
+ * A search's folder rule (§3, N3; lane S2): only `scope`'s own PROJECT unless
+ * the owner set `everywhere`. A project is a git repository, found by plain
+ * file reads (`projectKey`): its root, every subfolder and every worktree of
+ * it (a sibling checkout or `.claude/worktrees/<name>`) see each other's
+ * sessions. A folder in no repository is its own project, exactly: not its
+ * subfolders. THE HOME FOLDER IS ONLY HOME: a session started there sees
+ * sessions started there, never the projects under it, even when home is
+ * itself a repository (dotfiles). A session with no scope sees nothing. Only
+ * this rule widens; the fence and the per-turn folder check still apply to
+ * every session it lets through.
  */
-export function folderRule(scope: string | null, everywhere: boolean): (folder: string | null) => boolean {
+export function folderRule(scope: string | null, everywhere: boolean, opts: { readonly home?: string } = {}): (folder: string | null) => boolean {
   if (everywhere) return () => true;
   if (scope === null || scope.length === 0 || isPseudoScope(scope)) return () => false;
+  let home: string;
   let here: string;
   try {
-    here = canonicalScopePath(scope);
+    home = canonicalScopePath(opts.home ?? homedir());
+    here = projectKey(scope, home);
   } catch {
     return () => false;
   }
   return (folder) => {
-    if (folder === null) return false;
+    if (folder === null || isPseudoScope(folder)) return false;
     try {
-      return canonicalScopePath(folder) === here;
+      return projectKey(folder, home) === here;
     } catch {
       return false;
     }
   };
+}
+
+/** Folder → project key, remembered for the process (no git process, a few stats per new folder). */
+const PROJECT_KEYS = new Map<string, string>();
+const PROJECT_KEYS_MAX = 4096;
+
+/**
+ * WHICH PROJECT A FOLDER IS IN (lane S2), by plain file reads, never a git
+ * process: the nearest ancestor (the folder itself first) holding `.git`.
+ * A `.git` directory is a repository's own: its key is that directory. A
+ * `.git` file is a worktree's (`gitdir: <path>`): its key is the repository's
+ * common directory (`<gitdir>/commondir`, else the gitdir's `…/.git` ancestor).
+ * A worktree already removed leaves no `.git` file, so the `.claude/worktrees/`
+ * layout is read from the path as the fallback. No repository, or one whose
+ * root is the home folder: the folder itself, exactly. Keys are canonical
+ * paths prefixed by their kind, so a repo key never equals a folder key.
+ */
+export function projectKey(folder: string, home: string): string {
+  const canonical = canonicalScopePath(folder);
+  const memoKey = `${home}\u0000${canonical}`;
+  const known = PROJECT_KEYS.get(memoKey);
+  if (known !== undefined) return known;
+  const key = resolveProject(canonical, home);
+  if (PROJECT_KEYS.size >= PROJECT_KEYS_MAX) PROJECT_KEYS.clear();
+  PROJECT_KEYS.set(memoKey, key);
+  return key;
+}
+
+const WORKTREES_LAYOUT = /^(.*?)\/\.claude\/worktrees\/[^/]+(?:\/|$)/;
+
+function resolveProject(folder: string, home: string): string {
+  const exact = `dir:${folder}`;
+  if (folder === home) return exact;
+  let at = folder;
+  for (;;) {
+    if (at === home) break; // home's own repository never gathers the folders under it
+    const dotGit = join(at, ".git");
+    let st: ReturnType<typeof statSync> | null = null;
+    try {
+      st = statSync(dotGit);
+    } catch {
+      st = null;
+    }
+    if (st !== null && st.isDirectory()) return `git:${canonicalScopePath(dotGit)}`;
+    if (st !== null && st.isFile()) {
+      const common = worktreeCommonDir(dotGit, at);
+      if (common !== null) return `git:${common}`;
+    }
+    const parent = dirname(at);
+    if (parent === at) break;
+    at = parent;
+  }
+  // A worktree under `.claude/worktrees/` whose checkout is gone: the path says whose it was.
+  const layout = WORKTREES_LAYOUT.exec(folder);
+  if (layout !== null && layout[1] !== undefined && layout[1].length > 0 && layout[1] !== home) return `git:${canonicalScopePath(join(layout[1], ".git"))}`;
+  return exact;
+}
+
+/** A worktree's `.git` file → its repository's common git directory, canonical; null when it will not read. */
+function worktreeCommonDir(dotGitFile: string, at: string): string | null {
+  try {
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGitFile, "utf8"));
+    if (m === null || m[1] === undefined) return null;
+    const gitdir = isAbsolute(m[1]) ? m[1] : join(at, m[1]);
+    try {
+      const raw = readFileSync(join(gitdir, "commondir"), "utf8").trim();
+      if (raw.length > 0) return canonicalScopePath(isAbsolute(raw) ? raw : join(gitdir, raw));
+    } catch {
+      /* no commondir: read the layout `<common>/worktrees/<name>` */
+    }
+    const parent = dirname(gitdir);
+    if (basename(parent) === "worktrees") return canonicalScopePath(dirname(parent));
+    return canonicalScopePath(gitdir);
+  } catch {
+    return null;
+  }
 }
 
 /** What builds the sources: the span buffer always, and Claude Code's files when the caller has them on. */
@@ -322,6 +410,8 @@ export interface LogSearch {
   readonly now: number;
   readonly maxDays?: number;
   readonly fts?: () => boolean;
+  /** The home folder for the project rule; absent: this machine's. */
+  readonly home?: string;
 }
 
 export type LogSearchResult =
@@ -342,7 +432,7 @@ export function searchLogs(q: LogSearch): LogSearchResult {
     });
     if (refreshed.index === null) return { ok: false, reason: refreshed.reason, detail: refreshed.detail };
     index = refreshed.index;
-    const here = folderRule(q.scope, q.everywhere === true);
+    const here = folderRule(q.scope, q.everywhere === true, q.home === undefined ? {} : { home: q.home });
     const fence = refreshed.fence;
     const { hits, more } = index.search(q.question, (s) => fence(s) && here(s.folder), {
       ...(q.from === undefined ? {} : { from: q.from }),

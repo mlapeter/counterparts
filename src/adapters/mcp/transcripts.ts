@@ -60,6 +60,8 @@ export interface TranscriptsOption {
   readonly maxDays?: number;
   /** A test's seam for FTS5's absence. */
   readonly fts?: () => boolean;
+  /** The home folder the project rule reads (`transcripts.ts#folderRule`); absent: this machine's. A test's seam. */
+  readonly home?: string;
 }
 
 /** What one call needs from the server. */
@@ -242,6 +244,7 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
       now: ctx.now,
       ...(ctx.option.maxDays === undefined ? {} : { maxDays: ctx.option.maxDays }),
       ...(ctx.option.fts === undefined ? {} : { fts: ctx.option.fts }),
+      ...(ctx.option.home === undefined ? {} : { home: ctx.option.home }),
     });
     if (!found.ok) return { payload: unavailable(found.reason), bad: false };
     const hits = limit === 0 ? [] : found.hits;
@@ -261,7 +264,7 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
     if (refreshed.index === null) return { payload: unavailable(refreshed.reason), bad: false };
     index = refreshed.index;
     const waiting = waitingLine(refreshed.report.pending, refreshed.report.busy);
-    const here = folderRule(ctx.scope, ctx.option.everywhere === true);
+    const here = folderRule(ctx.scope, ctx.option.everywhere === true, ctx.option.home === undefined ? {} : { home: ctx.option.home });
     const fence = refreshed.fence;
     const allowed = (s: { src: string; session: string; folder: string | null }): boolean => fence(s) && here(s.folder);
     if (ask === "list") return { payload: listAnswer(index, allowed, window, ctx, waiting, scopeNote, refreshed.allowCwd), bad: false };

@@ -19,7 +19,7 @@ import { McpServer } from "../src/adapters/mcp/server.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { readScopes, setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { ScopeMode } from "../src/adapters/scopes.js";
-import { TRANSCRIPTS_NOTICE_KEY } from "../src/adapters/transcripts.js";
+import { TRANSCRIPTS_NOTICE_KEY, folderRule, projectKey } from "../src/adapters/transcripts.js";
 import { parseTranscript } from "../src/adapters/claude-code/transcript.js";
 
 const ZONE = "America/Denver";
@@ -92,14 +92,17 @@ function stop(c: Counterpart, now: { t: number }, id: string, scope: string, ent
   hooks(c, () => now.t, scope, mode).stop({ sessionId: id, scope, turns: parseTranscript(jsonl(entries)).turns, at: "2026-12-03" } as HookInput);
 }
 
-function server(c: Counterpart, now: () => number, scope: string, opts: { host?: boolean; scopesFile?: string } = {}): McpServer {
+function server(c: Counterpart, now: () => number, scope: string, opts: { host?: boolean; scopesFile?: string; home?: string } = {}): McpServer {
   return new McpServer({
     counterpart: c,
     session: "reader-session",
     scope,
     now,
     ...(opts.scopesFile === undefined ? {} : { scopesFile: opts.scopesFile }),
-    transcripts: opts.host === false ? {} : { host: claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects }) },
+    transcripts: {
+      ...(opts.host === false ? {} : { host: claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects }) }),
+      ...(opts.home === undefined ? {} : { home: opts.home }),
+    },
   });
 }
 
@@ -217,5 +220,75 @@ describe("S2 item 1: pause and observer, per turn, at read time", () => {
     const window = String((await recall(later, { handle: "log:sess-o#0-20" }))["answer"]);
     expect(window).toContain("granary");
     expect(window).not.toContain("centrifuge");
+  });
+});
+
+/** A repository at `root` (a `.git` directory, as git lays it out) and a linked worktree of it at `wt`. */
+function repoWithWorktree(rootDir: string, wt: string, name: string): void {
+  mkdirSync(join(rootDir, ".git", "worktrees", name), { recursive: true });
+  writeFileSync(join(rootDir, ".git", "HEAD"), "ref: refs/heads/master\n");
+  writeFileSync(join(rootDir, ".git", "worktrees", name, "commondir"), "../..\n");
+  mkdirSync(wt, { recursive: true });
+  writeFileSync(join(wt, ".git"), `gitdir: ${join(rootDir, ".git", "worktrees", name)}\n`);
+}
+
+describe("S2 item 2: the project, not the exact folder; home is only home", () => {
+  test("a repo's root, its subfolders, a sibling worktree and a .claude/worktrees one are one project; a gone worktree by its path; plain folders are exact", () => {
+    const home = join(root, "home");
+    const repo = join(home, "code", "kestrel");
+    const sibling = join(home, "code", "kestrel-wt");
+    const nested = join(repo, ".claude", "worktrees", "agent-1");
+    mkdirSync(join(repo, "src"), { recursive: true });
+    repoWithWorktree(repo, sibling, "kestrel-wt");
+    repoWithWorktree(repo, nested, "agent-1");
+    const plain = join(home, "notes");
+    mkdirSync(join(plain, "sub"), { recursive: true });
+    const key = (f: string): string => projectKey(f, realpathSync(home));
+    expect(key(join(repo, "src"))).toBe(key(repo));
+    expect(key(sibling)).toBe(key(repo));
+    expect(key(nested)).toBe(key(repo));
+    expect(key(join(repo, ".claude", "worktrees", "agent-gone"))).toBe(key(repo));
+    expect(key(join(plain, "sub"))).not.toBe(key(plain));
+    const rule = folderRule(sibling, false, { home });
+    expect([rule(repo), rule(join(repo, "src")), rule(nested), rule(plain), rule(null)]).toEqual([true, true, true, false, false]);
+  });
+
+  test("home is only home, even when home is a dotfiles repo: a session there doesn't search the projects under it", () => {
+    const home = join(root, "home2");
+    mkdirSync(join(home, ".git"), { recursive: true });
+    const proj = join(home, "garden");
+    const repo = join(home, "code", "osprey");
+    mkdirSync(proj, { recursive: true });
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    const fromHome = folderRule(home, false, { home });
+    expect([fromHome(home), fromHome(proj), fromHome(repo)]).toEqual([true, false, false]);
+    // And a plain folder under a dotfiles home is its own project, not home's.
+    expect(folderRule(proj, false, { home })(home)).toBe(false);
+    expect(folderRule(proj, false, { home })(join(home, "other"))).toBe(false);
+  });
+
+  test("through recall: a session in a worktree finds what was said at the repo's root; one in home finds neither", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    const home = join(root, "home3");
+    const repo = join(home, "code", "kestrel");
+    const wt = join(home, "code", "kestrel-wt");
+    mkdirSync(repo, { recursive: true });
+    repoWithWorktree(repo, wt, "kestrel-wt");
+    recordSession(storeDir, { sessionId: "sess-root", scope: repo, phase: "start", at: T0 });
+    now.t = T0 + 1000;
+    stop(c, now, "sess-root", repo, [typed("At the root: the kestrel release waits on the map tiles.", T0, repo), said("Map tiles first.", T0 + 500, repo)]);
+    recordSession(storeDir, { sessionId: "sess-home", scope: home, phase: "start", at: T0 });
+    mkdirSync(home, { recursive: true });
+    now.t = T0 + 3000;
+    stop(c, now, "sess-home", home, [typed("Home chores: the furnace filter.", T0 + 2000, home)]);
+    recordSession(storeDir, { sessionId: "sess-wt", scope: wt, phase: "start", at: T0 });
+    now.t = T0 + 5000;
+    stop(c, now, "sess-wt", wt, [typed("In the worktree now.", T0 + 4000, wt)]);
+    expect(await found(server(c, () => now.t, wt, { home }), "kestrel map tiles")).toContain("kestrel");
+    expect(await found(server(c, () => now.t, repo, { home }), "worktree")).toContain("worktree");
+    expect(await found(server(c, () => now.t, home, { home }), "kestrel map tiles")).toBe("");
+    expect(await found(server(c, () => now.t, home, { home }), "furnace filter")).toContain("furnace");
+    expect(await found(server(c, () => now.t, wt, { home }), "furnace filter")).toBe("");
   });
 });
