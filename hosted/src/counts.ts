@@ -7,11 +7,13 @@
  *     "spots": { "total": 500, "left": 489 },
  *     "sources": { "reddit": 3, "(none)": 8 },
  *     "referrers": { "https://www.reddit.com": 2, "(none)": 9 },
+ *     "landings": { "/claude-ai/": 4, "(none)": 7 },
  *     "otherBrowser7d": 1 }
  *
  * COUNTS ONLY (`Accounts#counts`): no address, id, name or date of anyone. The
- * people counted are the ones the spots count, so `sources` and `referrers` each
- * sum to `accounts`.
+ * people counted are the ones the spots count, so `sources`, `referrers` and
+ * `landings` (the site page a sign-up started from; `(none)` = straight to the app)
+ * each sum to `accounts`.
  *
  * PRIVATE: `Authorization: Bearer <HOSTED_COUNTS_TOKEN>`, compared in constant
  * time (both sides hashed first, so their lengths don't show either). No token

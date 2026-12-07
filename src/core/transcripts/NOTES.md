@@ -111,3 +111,53 @@ What the build learned. Newest last.
 - **The 200 MB cap is global and oldest-first**, across every folder: a busy folder's new sessions
   can evict a quiet folder's whole history from the index (its files are untouched and come back
   if the busy folder's rows go). Noted, not fixed; a per-folder floor if someone hits it.
+
+## 2026-12-07 — lane S3: PC1's marker decides
+
+- **One matcher, one cut.** The Claude Code reader parses the file with capture's own
+  `parseTranscript` (so a stretch starts exactly where capture's does) and asks capture's
+  `vouchedStarts` which starts a marker vouches for. Markers count turns of that parse, and the
+  reader works in file lines, so `parseTranscript` now also gives each start's line
+  (`promptLines`; a start carried past an entry with no text keeps the prompt's own line). The
+  verdicts come from the file's bytes up to the slice's end, the bytes the slice was cut from.
+- **What it closes.** The straddle (typed paused, Stop after a resume), and with PC1 the capture
+  gap S2 found (paused turns deposited into spans at the first boundary after a resume), so a
+  spans-only install (the plugin, Claude Code's files off, or the npm install before its notice)
+  no longer answers them either.
+- **What changed for the better and the worse.** No Stop is needed: a marked turn is answered
+  while it runs, and an interrupted one is kept (S2 refused both). Another agent's message or a
+  task notification no longer starts a stretch of its own: it rides the stretch before it, as in
+  capture, so one that arrives while paused after an on turn is answered (PC2 will decide).
+- **A refused last stretch is held**, because the host may write the prompt's line before its
+  hook writes the marker; the marker count joins the session's change token. A session with no
+  marker at all is not parsed (the cursor stays): the whole of a pre-cut history costs nothing.
+- **Pre-marker text is refused, lightly held** (ROADMAP 12-07): reversible, the files are still
+  there, and three days of logs did as well as thirty in the harness (n=51). Search covers
+  sessions from the release that writes markers on; doctor names the day.
+- **Cost.** Each read of a changed session now parses the file from its start (capture does the
+  same at every Stop). `tools/bench/transcript-index.ts` (now writing a marker per prompt; bun,
+  M-series laptop, 12-07): 300 sessions, 444 MB, the cold fill took 28.6 s of worker time in 10
+  runs (27.3 s in S2), three sessions grown 25 ms, nothing new 4 ms, a search 112 ms; every one of
+  the 70,062 turns was kept, so markers and the reader's lines agree on every synthetic prompt. On
+  large files (`--days 2 --folders 2 --sessions-per-day 3 --turns 1200`: six sessions of about
+  17 MB, larger than the census's average file), three grown sessions took 86 ms to refresh (the
+  whole-file parse, about 29 ms each), and a first query on an empty index took 498 ms for one
+  session (a read is not cut inside its 150 ms budget). Not optimised; a cached parse per
+  (inode, size) is the next step if a refresh shows up slow.
+- **Fix round (coordinator, 12-07).** A session with no marker is answered from its spans
+  (Q2b), not refused outright: the host source lists only marked sessions, and the
+  file-answers-alone fence applies only to those. And the asking session's turns after its last
+  Stop are left out of its own search (`adapters/transcripts.ts#askerExclusion`), at answer
+  time only, so nothing is dropped from the index. The test stores now write the marker cut
+  when they open, as the real hook entry does on its first event: without it, capture in
+  process kept paused turns under the old rule, and the pre-cut fallback answered them.
+- **Markers rotate; files may outlive them.** The prompts file keeps two generations (about
+  20,000 markers a folder, PC1). Rows already indexed stay, but a rebuild of the index (a schema
+  bump, a deleted cache) after an old session's markers rotated away refuses that session's
+  stretches even though Claude Code still keeps its file. The schema went to v5 here, so an
+  index built under S/S2's Stop rule is rebuilt once under the marker rule.
+- **A key mismatch capture already has.** A typed entry that carries another session's message
+  inline (`<cross-session-message>` inside the person's turn) keys differently in the file
+  (capture relabels the peer part) than the words the hook was handed, so capture refuses that
+  turn, and now search does too. The census saw no such entry (peers came as their own entries);
+  the S2 L1 test marks it with the file's key to keep testing the labels.

@@ -982,6 +982,13 @@ async function runHook(
     onEvent: toLog,
     onCounterpartEvent: toLog,
   });
+  // PC1: a store this build runs on in an on folder keeps on-markers from
+  // now; everything typed before keeps the old rule. Once, a file check after.
+  try {
+    adapter.counterpart.spans.beginPromptMarks();
+  } catch {
+    /* never fails the hook */
+  }
   const opened = openLog({
     dataDir: adapter.counterpart.store.dir,
     proc: `hook:${name}`,

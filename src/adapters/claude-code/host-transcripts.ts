@@ -37,7 +37,8 @@ import { pasteShaped } from "../../core/transcripts/index.js";
 import { logText } from "../../core/transcripts/strip.js";
 import type { HeadCache, ResumedRead, TranscriptSaid, TranscriptSession, TranscriptSource, TranscriptTurn } from "../../core/transcripts/index.js";
 import { carriesDreamMark } from "../../core/dream/mark.js";
-import { attributePeers, classifyBlock, entryAuthor, queuedPromptOf } from "./transcript.js";
+import { attributePeers, classifyBlock, entryAuthor, parseTranscript, queuedPromptOf } from "./transcript.js";
+import { vouchedStarts } from "../lifecycle.js";
 
 /** This source's id, on every turn and in the index. */
 export const CLAUDE_CODE_SOURCE = "claude-code";
@@ -116,32 +117,6 @@ function hasToolResult(content: unknown): boolean {
 }
 
 /**
- * WHERE A TURN STARTS (lane S2; widened in the fix round of #965): every user
- * entry that makes the model answer, so a Stop follows it: the person's
- * prompt, and also another session's or agent's message (`isMeta` with a
- * peer or coordinator origin) and a task notification. Not a tool result,
- * not the host's other `isMeta` or compaction lines, not a sidechain, and not
- * the host's interrupt marker. A STOPGAP until capture marks "memory was on
- * for this turn" at prompt time (PC1): a message that arrives mid-turn starts
- * a stretch with no Stop of its own, and the turn before it can lose its
- * Stop, which fails closed.
- */
-function turnStart(d: Record<string, unknown>): boolean {
-  if (d["type"] !== "user" || d["isSidechain"] === true || d["isCompactSummary"] === true) return false;
-  const kind = originKind(d);
-  if (d["isMeta"] === true && (kind === undefined || !AGENT_ORIGINS.has(kind))) return false;
-  const content = contentOf(d);
-  if (hasToolResult(content)) return false;
-  return !interrupt(d);
-}
-
-/** The host's interrupt marker: `[Request interrupted by user…]`. */
-function interrupt(d: Record<string, unknown>): boolean {
-  if (d["type"] !== "user") return false;
-  return textOf(contentOf(d)).trimStart().startsWith("[Request interrupted by user");
-}
-
-/**
  * One parsed entry as a turn, or null when it is not one the index keeps.
  * Pure; never throws.
  */
@@ -149,7 +124,7 @@ function turnOf(d: Record<string, unknown>, session: string, seq: number, allowC
   // A PROMPT THE PERSON TYPED WHILE THE MODEL WORKED (census 12-07: 28 exist
   // only as this attachment): read through capture's own reader
   // (`transcript.ts#queuedPromptOf`, human-origin prompts only) as the person's
-  // turn, inside the running stretch, so it is kept only under that turn's Stop.
+  // turn, inside the running stretch, so it is kept only when that turn's prompt is (lane S3).
   let queued: unknown;
   if (d["type"] === "attachment") {
     queued = queuedPromptOf(d);
@@ -260,19 +235,6 @@ export function entryTurns(line: string, session: string, seq: number, allowCwd?
   return d === null ? [] : turnOf(d, session, seq, allowCwd);
 }
 
-/** The last turn-end in `[from, to)`, or null: a binary search over sorted moments. */
-function lastEndIn(ends: readonly number[], from: number, to: number): number | null {
-  let lo = 0;
-  let hi = ends.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (ends[mid]! < to) lo = mid + 1;
-    else hi = mid;
-  }
-  const at = lo - 1;
-  return at >= 0 && ends[at]! >= from ? ends[at]! : null;
-}
-
 /** What one read of a slice keeps, and where the next read starts. */
 interface Lived {
   readonly turns: TranscriptTurn[];
@@ -355,11 +317,12 @@ export function claudeCodeTranscripts(opts: {
   /** Heads remembered across refreshes (the index's), so a thousand files aren't read again. */
   readonly heads?: HeadCache;
   /**
-   * The moments this store recorded a turn-end for a session (lane S2), sorted
-   * ascending: a stretch of the file is kept only when one falls inside it.
-   * Absent: every turn is kept (a caller with no store).
+   * The on-markers this store wrote for a session (P8 lane S3, PC1): a prompt's
+   * stretch of the file is kept only when one vouches for it. Null: they would
+   * not read, so nothing is read (fail closed). Absent: every turn is kept (a
+   * caller with no store).
    */
-  readonly turnEnds?: (session: string) => readonly number[];
+  readonly promptMarks?: (session: string) => readonly { readonly key: string; readonly from: number }[] | null;
 }): TranscriptSource {
   let files: Map<string, FileInfo> | null = null;
   const heads = new Map<string, Head>();
@@ -444,9 +407,9 @@ export function claudeCodeTranscripts(opts: {
       lastAt: f.mtimeMs,
       // Not counted without reading the file; the index counts what it holds.
       turns: 0,
-      // The turn-ends this store recorded join the mark (fix round of #965): a
-      // stretch held for its Stop is read again when one lands, not every refresh.
-      mark: `${String(f.size)}:${String(f.mtimeMs)}${opts.turnEnds === undefined ? "" : `:${String(opts.turnEnds(f.session).length)}`}`,
+      // The session's on-markers join the mark (lane S3): a stretch held for
+      // its marker is read again when one lands, not every refresh.
+      mark: `${String(f.size)}:${String(f.mtimeMs)}${opts.promptMarks === undefined ? "" : `:${String(opts.promptMarks(f.session)?.length ?? "x")}`}`,
     };
   };
   const readFrom = (session: string, cursor: string | null, read?: { readonly maxBytes?: number }): ResumedRead => {
@@ -461,12 +424,18 @@ export function claudeCodeTranscripts(opts: {
         restart = true;
       }
       const from = c?.o ?? 0;
-      const ends = opts.turnEnds?.(session);
+      const marks = opts.promptMarks?.(session);
+      // NO MARKER, NOTHING KEPT (lane S3): a session with none (from before the
+      // cut, or typed only while paused) or markers that would not read. The
+      // cursor stays, so a marker landing later (the mark changes) reads it.
+      if (marks === null || (marks !== undefined && marks.length === 0)) {
+        return { turns: [], cursor: cursor ?? "", restart: false, done: true, held: true };
+      }
       let max = read?.maxBytes ?? Number.MAX_SAFE_INTEGER;
       for (;;) {
         const slice = readSlice(f.path, from, max);
         const atEnd = slice.end >= slice.size;
-        const r = ends === undefined ? readAll(slice.text, session, c?.l ?? 0, from) : readLived(slice.text, session, c?.l ?? 0, from, ends, atEnd);
+        const r = marks === undefined ? readAll(slice.text, session, c?.l ?? 0, from) : readMarked(f.path, slice, session, c?.l ?? 0, from, marks);
         // A held stretch that is the whole slice, with more file after it: read
         // further, or one long turn would hold the session still for good.
         if (r.held && r.cursorByte === from && !atEnd && max < slice.size - from) {
@@ -486,7 +455,7 @@ export function claudeCodeTranscripts(opts: {
       return { turns: [], cursor: cursor ?? "", restart: false, done: true };
     }
   };
-  /** Every turn in the slice: a source with no turn-ends to check (a test's, a direct caller's). */
+  /** Every turn in the slice: a source with no markers to check (a test's, a direct caller's). */
   const readAll = (text: string, session: string, line0: number, from: number): Lived => {
     const turns: TranscriptTurn[] = [];
     let line = line0;
@@ -501,61 +470,65 @@ export function claudeCodeTranscripts(opts: {
     return { turns, cursorByte: bytes, cursorLine: line, held: false };
   };
   /**
-   * PAUSE AND OBSERVER, PER TURN (lane S2). The slice cut into stretches (a
-   * person's prompt up to the next, `turnStart`), and a stretch's entries kept
-   * only up to the last Stop this store recorded for the session inside it
-   * (`ends`: the span buffer's `stop` boundaries, which the hook writes only
-   * while the folder is on, never while it is off, paused or observer). What a
-   * stretch holds after its last Stop (another agent's message, its reply) has
-   * no Stop of its own yet. The last stretch is read again next time when it
-   * holds a turn past its last Stop (or has none) and the file may still grow:
-   * the cursor stops at its start, and rows already kept are not written twice.
-   * An interrupted stretch has no Stop of its own (the host runs none for an
-   * interrupt), so it is never kept: fail closed.
+   * MEMORY WAS ON WHEN IT WAS TYPED (lane S3, PC1's rule). The file cut into
+   * prompt stretches exactly as capture cuts it (`transcript.ts#parseTranscript`
+   * tags each typed prompt's start; `promptLines` places it in the file), and a
+   * stretch kept only when an on-marker vouches for its prompt, by capture's
+   * own matcher (`lifecycle.ts#vouchedStarts`). UserPromptSubmit writes a
+   * marker only while the folder is on, so a prompt typed while paused, off or
+   * observer is refused whenever its Stop lands (the straddle), a `!` line is a
+   * start no marker vouches for (`NEVER_VOUCHED`), and what no typed prompt
+   * governs (before the first; host-started turns ride the stretch before
+   * them, as in capture) is kept only under a vouched one. Text from before
+   * the store's first marker has none: refused.
+   *
+   * The verdicts come from the file's bytes up to the slice's end, the same
+   * bytes the slice was cut from. The slice's last stretch, refused, is HELD
+   * (the cursor stops at its start) when it starts in this slice: the host may
+   * write a prompt's line before its hook writes the marker, and a refusal
+   * passed by the cursor is for good.
    */
-  const readLived = (text: string, session: string, line0: number, from: number, ends: readonly number[], atEnd: boolean): Lived => {
-    interface Stretch {
-      startAt: number;
-      startLine: number;
-      startByte: number;
-      turns: TranscriptTurn[];
-    }
-    const stretches: Stretch[] = [];
-    let cur: Stretch = { startAt: Number.NEGATIVE_INFINITY, startLine: line0, startByte: from, turns: [] };
+  const readMarked = (
+    path: string,
+    slice: { readonly text: string; readonly end: number },
+    session: string,
+    line0: number,
+    from: number,
+    marks: readonly { readonly key: string; readonly from: number }[],
+  ): Lived => {
+    const parsed = parseTranscript(from === 0 ? slice.text : readSlice(path, 0, slice.end).text);
+    const vouched = vouchedStarts(parsed.turns, marks);
+    const starts = (parsed.promptLines ?? []).map((p) => ({ line: p.line, ok: vouched.has(p.turn) }));
+    let k = -1;
+    // The start governing `line`: the last at or before it.
+    const governing = (line: number): { line: number; ok: boolean } | null => {
+      while (k + 1 < starts.length && starts[k + 1]!.line <= line) k += 1;
+      return k >= 0 ? starts[k]! : null;
+    };
+    const turns: TranscriptTurn[] = [];
     let line = line0;
     let bytes = from;
-    const lines = text.split("\n");
+    let tail: { line: number; byte: number } | null = null;
+    let tailOk = true;
+    const lines = slice.text.split("\n");
     lines.pop();
     for (const l of lines) {
-      const d = entryOf(l);
-      if (d !== null && turnStart(d)) {
-        const at = typeof d["timestamp"] === "string" ? Date.parse(d["timestamp"]) : NaN;
-        if (Number.isFinite(at)) {
-          stretches.push(cur);
-          cur = { startAt: at, startLine: line, startByte: bytes, turns: [] };
-        }
+      const g = governing(line);
+      if (g !== null && g.line === line) {
+        tail = { line, byte: bytes };
+        tailOk = g.ok;
+      } else if (g === null) {
+        tailOk = false;
       }
-      if (d !== null) cur.turns.push(...turnOf(d, session, line, opts.allowCwd));
+      if (g !== null && g.ok) {
+        const d = entryOf(l);
+        if (d !== null) turns.push(...turnOf(d, session, line, opts.allowCwd));
+      }
       line += 1;
       bytes += Buffer.byteLength(l, "utf8") + 1;
     }
-    stretches.push(cur);
-    const turns: TranscriptTurn[] = [];
-    for (let k = 0; k < stretches.length - 1; k++) {
-      const s = stretches[k]!;
-      const last = lastEndIn(ends, s.startAt, stretches[k + 1]!.startAt);
-      if (last !== null) turns.push(...s.turns.filter((t) => t.at <= last));
-    }
-    const tail = stretches[stretches.length - 1]!;
-    // The slice's last stretch may run on past it: only at the end of the file
-    // does a Stop after its start belong to it (review of #965, B1). Until
-    // then nothing of it is kept; rows once written are never taken back.
-    const last = atEnd ? lastEndIn(ends, tail.startAt, Number.POSITIVE_INFINITY) : null;
-    const kept = last === null ? [] : tail.turns.filter((t) => t.at <= last);
-    turns.push(...kept);
-    // Nothing in the last stretch waits on a Stop: read past it.
-    if (atEnd && kept.length === tail.turns.length) return { turns, cursorByte: bytes, cursorLine: line, held: false };
-    return { turns, cursorByte: tail.startByte, cursorLine: tail.startLine, held: true };
+    if (!tailOk && tail !== null) return { turns, cursorByte: tail.byte, cursorLine: tail.line, held: true };
+    return { turns, cursorByte: bytes, cursorLine: line, held: false };
   };
   return {
     id: CLAUDE_CODE_SOURCE,

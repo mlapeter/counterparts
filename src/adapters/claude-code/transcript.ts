@@ -106,6 +106,7 @@ import {
 import { carriesDreamMark } from "../../core/dream/mark.js";
 import type { NightTokens } from "../../core/dream/index.js";
 import type { Turn, TurnSource } from "../../core/remember/index.js";
+import { promptKey } from "../../core/remember/index.js";
 
 /**
  * The marker the host wraps around context it injected itself.
@@ -499,6 +500,67 @@ export function toolCallArg(name: string, input: unknown): string | undefined {
  */
 export interface TranscriptTurn extends Turn {
   entry?: number;
+  /** The first turn of a prompt the person typed (PC1; `lifecycle.ts#HostTurn.prompt`). */
+  prompt?: { key: string; at?: number };
+  /** The first turn of a prompt absorbed mid-turn (PC1; `lifecycle.ts#HostTurn.absorbed`). */
+  absorbed?: { key: string };
+}
+
+/**
+ * A TYPED PROMPT'S START (PC1, 2026-12-07): the user-role entry that opens a
+ * turn the person started by typing — the one UserPromptSubmit fired for. Its
+ * stretch runs to the next one, and is captured only if an on-marker vouches
+ * for it.
+ *
+ *   - `origin.kind: "human"` on a user entry: typed, queued, accepted
+ *     suggestion, pasted (measured 2026-09-23 and in the 12-07 census);
+ *   - no metadata but a `promptSource` (a headless `sdk` prompt);
+ *   - no metadata and a slash-command echo (`<command-name>`): a command the
+ *     person typed. Its key is `/name args`, what the prompt hook is handed.
+ *
+ * NOT a start, so it rides with the stretch it lands in: a prompt absorbed
+ * mid-turn (a `queued_command` attachment, which may never fire the prompt
+ * hook), tool results, interrupts, and everything the host wrote (`isMeta`,
+ * peers, task notifications, the compaction summary). A legacy line with no
+ * metadata at all is no start either: it keeps the old rule.
+ */
+function promptStartKey(entry: Record<string, unknown>, author: EntryAuthor, pieces: readonly Piece[]): string | null {
+  if (entry["isSidechain"] === true || hostRecord(entry)) return null;
+  const raw = pieces.map((p) => p.text).join("\n");
+  const opening = raw.trimStart();
+  // An ECHO only when the text OPENS with the host's command frame: a typed
+  // prompt that mentions `<command-name>` mid-sentence is still typed words.
+  const echo = /^<command-(?:message|name)>/.test(opening) ? /<command-name>\s*([^<]*?)\s*<\/command-name>/.exec(raw) : null;
+  if (author === "human") {
+    if (echo !== null) return promptKey(slashKey(echo[1] ?? "", raw));
+    return promptKey(typedText(pieces));
+  }
+  if (author !== "unknown") return null;
+  // A `!` SHELL LINE (2026-12-07, review of #969: UserPromptSubmit does not
+  // fire for one, measured on 2.1.337). A start no marker can ever vouch for,
+  // so the line, its output and anything riding with it are refused, paused
+  // or not. Lightly held: NOTES 2026-12-07.
+  if (/^<bash-input>/.test(opening)) return NEVER_VOUCHED;
+  // Who sent it, said by the entry: a bare echo (`/compact`, a local command)
+  // carries neither and never fired the prompt hook, so it opens nothing.
+  const sent = typeof entry["promptSource"] === "string" || typeof entry["turnOrigin"] === "string";
+  if (!sent) return null;
+  if (echo !== null) return promptKey(slashKey(echo[1] ?? "", raw));
+  // A headless prompt's words as the hook was handed them: every block but
+  // tool output and pictures, whatever the marker rules called it.
+  const words = pieces.filter((p) => p.source !== "tool" && p.source !== "image" && p.source !== "file").map((p) => p.text);
+  if (words.length === 0) return null;
+  return promptKey(words.join("\n"));
+}
+
+/** A start key no marker carries (`promptKey` is 16 hex characters). */
+export const NEVER_VOUCHED = "never-vouched";
+
+/** `/name args`, from a slash-command echo. */
+function slashKey(name: string, raw: string): string {
+  const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(raw)?.[1] ?? "";
+  const n = name.startsWith("/") ? name : `/${name}`;
+  return `${n} ${args}`;
 }
 
 export interface TranscriptRead {
@@ -533,6 +595,14 @@ export interface TranscriptRead {
    * counts only, never text.
    */
   readonly held?: Readonly<Record<string, number>>;
+  /**
+   * WHERE EACH TYPED PROMPT STARTS IN THE FILE (P8 lane S3): the turn its start
+   * tags (`TranscriptTurn.prompt`) and the 0-based line of the prompt's own
+   * entry, counting every `\n`-separated line, blanks included. Transcript
+   * search reads the file by line; capture's markers count turns; this maps
+   * one to the other. Absent on a read that parsed nothing.
+   */
+  readonly promptLines?: readonly { readonly turn: number; readonly line: number }[];
 }
 
 /**
@@ -632,8 +702,17 @@ export function parseTranscript(raw: string): TranscriptRead {
   let pending: string[] = [];
   let model: string | undefined;
   let compactedAt: number | undefined;
+  // PC1: a typed prompt whose entry emitted no turn hands its start to the
+  // next turn emitted, so what follows it is still its stretch.
+  let carried: { key: string; at?: number } | undefined;
+  // P8 lane S3: the file line of each typed prompt's start, by the turn it tags
+  // (a carried start tags a later entry's turn; its line is the prompt's own).
+  let carriedLine = -1;
+  const promptLines: { turn: number; line: number }[] = [];
   const held: Record<string, number> = Object.create(null) as Record<string, number>;
-  for (const line of raw.split("\n")) {
+  const lines = raw.split("\n");
+  for (let lineNo = 0; lineNo < lines.length; lineNo++) {
+    const line = lines[lineNo]!;
     if (line.trim().length === 0) continue;
     let entry: Record<string, unknown>;
     try {
@@ -667,8 +746,17 @@ export function parseTranscript(raw: string): TranscriptRead {
       const pieces = blocksOf(queued, "user", "human");
       const said = typedText(pieces);
       if (said.length > 0) pending.push(said);
+      // PC1: the prompt hook DOES fire for an absorbed prompt (review of #969,
+      // measured). Tagged so the marker it wrote binds HERE and vouches for
+      // nothing later: never a start, it rides with its turn.
+      let absorbed: { key: string } | undefined = { key: promptKey(said) };
       for (const piece of pieces) {
         if (piece.text.trim().length === 0) continue;
+        if (absorbed !== undefined) {
+          turns.push({ role: "user", text: piece.text, source: piece.source, entry: ordinal, absorbed });
+          absorbed = undefined;
+          continue;
+        }
         turns.push({ role: "user", text: piece.text, source: piece.source, entry: ordinal });
       }
       continue;
@@ -720,6 +808,18 @@ export function parseTranscript(raw: string): TranscriptRead {
       }
       continue;
     }
+    // PC1: a typed prompt's start tags the first turn this entry emits.
+    let start: { key: string; at?: number } | undefined = carried;
+    let startLine = carriedLine;
+    carried = undefined;
+    if (role === "user") {
+      const key = promptStartKey(entry, author, pieces);
+      if (key !== null) {
+        const when = typeof entry["timestamp"] === "string" ? Date.parse(entry["timestamp"]) : Number.NaN;
+        start = Number.isFinite(when) ? { key, at: when } : { key };
+        startLine = lineNo;
+      }
+    }
     for (const piece of pieces) {
       // A recall call is the assistant's turn, kept as EVIDENCE beside the
       // turn list rather than in it (see `Expansion`). Only the assistant
@@ -733,8 +833,16 @@ export function parseTranscript(raw: string): TranscriptRead {
         toolCalls.push({ ...piece.call, atTurn: turns.length });
       }
       if (piece.text.trim().length === 0) continue;
+      if (start !== undefined) {
+        promptLines.push({ turn: turns.length, line: startLine });
+        turns.push({ role, text: piece.text, source: piece.source, entry: ordinal, prompt: start });
+        start = undefined;
+        continue;
+      }
       turns.push({ role, text: piece.text, source: piece.source, entry: ordinal });
     }
+    carried = start;
+    carriedLine = start === undefined ? -1 : startLine;
   }
   return {
     turns,
@@ -746,6 +854,7 @@ export function parseTranscript(raw: string): TranscriptRead {
     ...(model === undefined ? {} : { model }),
     ...(compactedAt === undefined ? {} : { compactedAt }),
     ...(Object.keys(held).length === 0 ? {} : { held }),
+    promptLines,
   };
 }
 

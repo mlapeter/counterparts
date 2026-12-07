@@ -56,9 +56,11 @@ export const TRANSCRIPT_WINDOW_TURNS = 40;
  * S2): `cwd` on a turn, read against the folder rule at every answer, and the
  * rules of S2 (turns kept per turn-end, labels, redactions) applied to what
  * is already there by rebuilding it. v4 (fix round of #965): `part`, a person's
- * turn kept as labelled parts. An older file is rebuilt.
+ * turn kept as labelled parts. v5 (lane S3): Claude Code's rows kept per
+ * PC1's on-marker, not per turn-end, so rows an older rule kept (a straddle, a
+ * session from before the marker cut) go by rebuilding. An older file is rebuilt.
  */
-const SCHEMA_VERSION = "4";
+const SCHEMA_VERSION = "5";
 const DAY_MS = 86_400_000;
 
 const DDL: readonly string[] = [

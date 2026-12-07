@@ -1,6 +1,6 @@
 # P8: transcript search under memory (as built)
 
-Status: built, 2026-12-06/07. Lanes W, A, H and H2 are on master; lanes S (#961) and S2 (#965) are on
+Status: built, 2026-12-06/07. Lanes W, A, H and H2 are on master; lanes S (#961), S2 (#965) and S3 are on
 `feat/p8-transcript-search`. Every number here is a working default. The details live in the module
 CONTRACTs: `src/core/transcripts/`, `src/adapters/claude-code/` ("Claude Code's own transcripts, read for
 search") and `src/adapters/mcp/` (§6h).
@@ -34,18 +34,37 @@ makes the age of what memory holds visible.
    Mike decided 12-06 16:39 that (b) is on by default on the npm install, read only after a one-time notice,
    off in every plugin build (`PLUGIN_READS_HOST_TRANSCRIPTS`, rule 1F still open), and off on request
    (`counterparts transcripts --off`).
-6. **The boundary (lanes S, S2).**
+6. **The boundary (lanes S, S2, S3).**
    - A folder is searched only if it is captured, on, and not paused or observer. A session is searched only
      if it left a boundary in this store.
-   - Per turn: a stretch of Claude Code's file (from one entry that makes the model answer to the next) is
-     indexed only up to the last Stop this store recorded inside it. The Stop hook writes those only while the
-     folder is on. A session Claude Code's file holds is never answered from its spans.
-   - **What this does not yet catch, plainly.** A prompt typed while paused whose Stop lands after a resume
-     (the straddle) is still indexed: Stop-only evidence can't tell it apart. Mike decided 12-07 it is
-     refused. That needs a prompt-time "memory was on" marker, which capture adds in PC1; this reader adopts
-     it then, and until then the Stop rule is a stopgap. Capture itself also deposits paused turns into
-     spans at the first boundary after a resume (the capture gap PC1 closes); on a spans-only install (the
-     plugin, or Claude Code's files off) search can answer those turns.
+   - **Per prompt (lane S3, PC1's rule).** A stretch of Claude Code's file (one typed prompt to the next, cut
+     as capture cuts it) is indexed only when PC1's on-marker vouches for its prompt, by capture's own
+     matcher. UserPromptSubmit writes a marker only while the folder is on. So a prompt typed while paused is
+     refused whenever its Stop lands (the straddle, Mike 12-07), a `!` line is refused with what rides with
+     it, and a prompt absorbed mid-turn rides with its turn. No Stop is needed: a marked turn is answered
+     while it runs, though not to its own session: a session's running stretch (after its last Stop) is not
+     a hit of its own search, so a person's question doesn't find itself. A marked session Claude Code's file
+     holds is never answered from its spans.
+   - **From this version on.** A Claude Code file from before the store's first marker has none and is
+     refused; the one-time notice and doctor say search covers sessions "from this version on", and doctor
+     names the day. Such a session is answered from its spans instead, under the Stop-only rule capture kept
+     them by (ROADMAP Q2b); they age out in three days. A session that began before the cut and went on after
+     it is answered from its file, so its pre-cut part is in neither. Lightly held: reversible, and three days
+     of logs did as well as thirty in the harness (n=51).
+   - **Closed by PC1 and S3.** The straddle; capture depositing into spans, at the first boundary after, the
+     turns typed while paused or after `cd` into an off subfolder (the capture gap), and with it search
+     answering those turns on a spans-only install (the plugin, Claude Code's files off, or the npm install
+     before its one-time notice).
+   - **What remains, plainly.**
+     - Host-started turns (a hand-back, a task notification, another agent's message, a continuation, a
+       scheduled wakeup) are no start and ride the stretch before them, in search as in capture. One that
+       starts a model turn while paused rides the on stretch before it. PC2 revisits them.
+     - After a resume, the model can write about paused text it can still see (`remember`, `session_end`):
+       authorship, not capture.
+     - On the spans side, a folder set to observer after its turns were captured, and a marked turn whose
+       work wandered into an off subfolder, stay in spans (they need a cwd per span, a store change). With
+       Claude Code's files on, each turn's own working directory is checked again at every answer, so search
+       refuses both there.
    - Each turn's working directory is checked again at every answer.
    - A search sees its own project: a git repository with its worktrees, or else the folder exactly. The
      home folder sees only itself. Every folder is searched only with the owner's `"everywhere": true`.

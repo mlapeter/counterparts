@@ -168,7 +168,9 @@ export interface Proposal {
    * it out (2026-10-01, lane 8). Read only beside a declared `updates`: the
    * memory it revises stops being an open thread, because the thread is
    * closed (`false`) or carried on by this one (`true`)
-   * (`Counterpart#closeThread`). Absent on a proposal no author wrote.
+   * (`Counterpart#closeThread`). Absent on a proposal no author wrote. Also
+   * set by `counterpart-deposit.ts#carryThread` (UR1) when it is left out at
+   * an open item and carried over, as if sent.
    */
   threadSaid?: boolean;
   /**

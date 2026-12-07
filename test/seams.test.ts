@@ -512,6 +512,7 @@ describe("SEAMS A — the observer predicate is hoisted, and stand-down totality
     o.capture({ session: "s1", scope: "seams", turns: [{ role: "user", text: "x" }] });
     o.jot({ session: "s1", scope: "seams", text: "x" });
     o.boundary({ session: "s1", scope: "seams", kind: "stop" });
+    o.markPrompt({ session: "s1", scope: "seams", key: "k", from: 0 });
     o.claim("seams");
     o.claimCoverage({ scope: "seams", session: "s1", proposalId: "prp_x" });
     o.recordProposal("seams", {});

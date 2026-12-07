@@ -9,12 +9,13 @@
  *
  *   bun tools/bench/transcript-index.ts [--days 30] [--folders 10] [--sessions-per-day 10] [--turns 120]
  */
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync, readdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { claudeCodeTranscripts, projectSlug } from "../../src/adapters/claude-code/host-transcripts.js";
+import { parseTranscript } from "../../src/adapters/claude-code/transcript.js";
 import { openTranscriptIndex } from "../../src/core/transcripts/search.js";
 
 const { values } = parseArgs({
@@ -45,19 +46,21 @@ const words = (n: number): string => Array.from({ length: n }, () => WORDS[Math.
 let uuid = 0;
 const line = (o: Record<string, unknown>): string => `${JSON.stringify({ uuid: `u${String(++uuid)}`, ...o })}\n`;
 
-/** Each session's turn-ends, as the Stop hook would have recorded them (lane S2): ten seconds after each prompt. */
-const ENDS = new Map<string, number[]>();
+/** Each session's on-markers, as UserPromptSubmit would have written them in an on folder (lane S3): one per typed prompt. */
+const MARKS = new Map<string, { key: string; from: number }[]>();
+const markAll = (file: string, session: string): void => {
+  const turns = parseTranscript(readFileSync(file, "utf8")).turns;
+  MARKS.set(session, turns.flatMap((t, i) => (t.prompt === undefined ? [] : [{ key: t.prompt.key, from: i }])));
+};
 
 function sessionText(cwd: string, start: number, turns: number, session: string): string {
   let out = "";
   let t = start;
-  const ends = ENDS.get(session) ?? [];
-  ENDS.set(session, ends);
+  void session;
   for (let i = 0; i < turns; i++) {
     t += 20_000;
-    ends.push(t + 10_000);
     const ts = new Date(t).toISOString();
-    out += line({ type: "user", cwd, timestamp: ts, message: { role: "user", content: `${words(25)}?` } });
+    out += line({ type: "user", cwd, timestamp: ts, origin: { kind: "human" }, message: { role: "user", content: `${words(25)}?` } });
     out += line({ type: "attachment", cwd, timestamp: ts, attachment: { type: "hook_additional_context", content: words(80) } });
     out += line({ type: "assistant", cwd, timestamp: ts, message: { role: "assistant", content: [{ type: "thinking", thinking: words(60) }] } });
     for (let k = 0; k < 3; k++) {
@@ -84,6 +87,7 @@ try {
       const file = join(projects, projectSlug(f), `${id}.jsonl`);
       writeFileSync(file, sessionText(f, NOW - (d + 1) * DAY + k * 3_600_000, Math.max(10, Math.round(TURNS * (0.3 + rnd() * 1.4))), id));
       files.push(file);
+      markAll(file, id);
     }
   }
   let rawBytes = 0;
@@ -96,8 +100,8 @@ try {
       projectsDir: projects,
       wantDir: () => true,
       heads,
-      // Lane S2: every stretch checked against its turn-ends, as the wiring does.
-      turnEnds: (session) => (ENDS.get(session) ?? []).slice().sort((a, b) => a - b),
+      // Lane S3: every stretch checked against its on-marker, as the wiring does.
+      promptMarks: (session) => MARKS.get(session) ?? [],
     });
   const mb = (b: number): string => (b / (1024 * 1024)).toFixed(1);
   const timed = <T>(f: () => T): { r: T; ms: number } => {
@@ -118,7 +122,11 @@ try {
   }
   const stats = ix.stats();
   const quiet = timed(() => ix.refresh([src()], { now: NOW, deadline: Date.now() + 150 }));
-  for (const f of files.slice(-3)) appendFileSync(f, sessionText(folders[0]!, NOW - 60_000, 5, f.replace(/^.*\/(sess-\d+)\.jsonl$/, "$1")));
+  for (const f of files.slice(-3)) {
+    const id = f.replace(/^.*\/(sess-\d+)\.jsonl$/, "$1");
+    appendFileSync(f, sessionText(folders[0]!, NOW - 60_000, 5, id));
+    markAll(f, id);
+  }
   const grew = timed(() => ix.refresh([src()], { now: NOW, deadline: Date.now() + 3000 }));
   const search = timed(() => ix.search("kiln glaze deadline", () => true, { limit: 20, allowCwd: () => true }));
   ix.close();

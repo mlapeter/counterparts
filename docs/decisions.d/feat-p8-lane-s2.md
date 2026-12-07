@@ -5,18 +5,21 @@
   there is no pause-window record to reuse; boundaries are written by the Stop hook only while the folder is on, are
   never struck, and outlive any cleanup period (per-prompt store events are pruned on a short window). A stretch of
   Claude Code's file (one prompt to the next) is indexed only with a boundary inside it. Cost: a turn whose Stop never
-  fired (a crash, a failed hook) is not indexed; the last turn waits for its Stop.
+  fired (a crash, a failed hook) is not indexed; the last turn waits for its Stop. **Superseded by lane S3
+  (2026-12-07):** PC1's on-markers are the record; boundaries still fence which sessions are read.
 - Decided by the P8 lane S2 builder, 2026-12-07, lightly held: only `stop` boundaries count, and a stretch keeps only
   what came at or before its last Stop; an interrupted stretch (no Stop) is not indexed. Why: "never" for paused turns;
   a session end, a compaction or a merge into the next turn could each carry a paused stretch in. Cost: words of an
-  interrupted turn are not searchable.
-- Decided by Mike, 2026-12-07: a prompt typed while paused is refused whenever its Stop lands (the straddle). Refused
-  once PC1's prompt-time marker lands; the Stop-only reader can't tell yet, so for now such a stretch is still
-  indexed.
+  interrupted turn are not searchable. **Superseded by lane S3:** no Stop is needed; an interrupted turn typed while
+  on is kept, as capture keeps it.
+- Decided by Mike, 2026-12-07: a prompt typed while paused is refused whenever its Stop lands (the straddle). **Done
+  in lane S3:** the reader keeps a stretch only when PC1's on-marker vouches for its prompt.
 - Decided by the P8 lane S2 builder in the fix round of #965, 2026-12-07, lightly held: every user entry that makes the
   model answer starts a stretch (the person's prompt, another agent's message, a task notification), a slice's last
   stretch keeps nothing until the end of the file, and a session Claude Code's file holds is never answered from its
-  spans. A stopgap until PC1's marker.
+  spans. A stopgap until PC1's marker. **Superseded by lane S3:** stretches are capture's (typed prompt to typed
+  prompt); another agent's message or a task notification rides the stretch before it, as in capture. The
+  never-from-spans rule stands.
 - Decided by the P8 lane S2 builder in the fix round of #965, 2026-12-07, lightly held: a bare "key" redacts only one
   unbroken run of letters and digits that holds a long letter-and-digit run and is not a git hash, and the
   value-first form ("X is the key") only when the name ends its clause. Paths, branches, ids and commit hashes

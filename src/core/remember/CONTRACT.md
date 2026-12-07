@@ -181,6 +181,22 @@ is that the ask is ambient (constitution line 8) and its coverage is measured, n
   forgetting-is-a-feature system that never forgets — and its exception tax was a whole bug
   family." Since 2026-10-27 it may also name what would settle it (`settlesWhen`, a short
   phrase in the same meta), which "Still open" shows and the nightly reflection may close it on.
+  Since 2026-12-06 (UR1) a revision that leaves `unresolved` out carries it over from the open
+  item it `updates` (`counterpart-deposit.ts#carryThread`), whatever `how` is sent: the thread
+  and its `settlesWhen` move to the new memory. It closes only on `unresolved: false`,
+  `status: "done"` or `eventDate: "none"`; `how: changed` or `corrected` settles the old memory
+  and closes nothing (the review of #962). `how: open` with no close keeps both live and moves
+  nothing. A thread carried on leaves `threadMovedTo` on the old row, and only those pointers
+  are walked: a write naming an id the thread moved on from reaches the open row
+  (`threadHeadOf`), never a later, different question raised over a closed one. A row settled
+  over while still flagged (left by revisions before UR1) is not reopened by a bare revision.
+  Since 2026-12-07 (TH1) the date follows the same pointer: an undated item revised with a date
+  leaves `threadMovedTo` but no `reminderMovedTo`, so `reminderHolder` goes on to the thread's
+  open head from a row that never moved a date. A later write naming the first id moves,
+  re-dates or spends the date on the row that holds it, as it reaches the thread there: one
+  obligation, one live dated row (the old row is settled under the new one, `reminder-moved`).
+  A `how: open` write doesn't reach through, and a row still open is never settled away when
+  its date moves.
 - **Per-session gate state is persisted** rather than reconstructed per turn — see
   `recall/`, where the decision belongs. Named here because span capture and gate state
   share the session lifetime.
@@ -323,6 +339,19 @@ INTERFACE-GAPS §2a; this module still never gates and never reads them).
     project it left words in, was read and came back ok — never one with words left in
     quarantine, which stays owed and is offered to the next session (PR #192 reviews,
     MAJOR 5 and MAJOR-A).
+
+**On-markers (PC1, 2026-12-07).** `SpanBuffer#markPrompt` appends one row per prompt
+typed while memory was on to `<key>/prompts.jsonl` — `{session, key, from, at}`, the key
+`promptKey` (whitespace collapsed, hashed), never the words — through the `mark` write
+site, so an observer writes none. Past 1 MB the file is renamed to `prompts.old.jsonl`
+(atomic; no line is ever rewritten) and both generations are read. `promptMarks` throws
+on a read error other than ENOENT, so the gate fails closed. `beginPromptMarks()` (called by the hook entries on any on event) and the first
+marker write `spans/prompt-marks-since.json` (`{since}`, `wx`, once); `promptMarksSince()` is a read, null before it exists (every
+stretch then keeps the old rule) and 0 when it will not parse (every stretch needs a
+marker). A sibling file rather than a new kind in `boundaries.jsonl`, whose readers
+(coverage, crash detection, the handoff and last-exchange reads) would take a prompt for
+a boundary. The gate that reads them is the adapter's (`lifecycle.ts#gatePrompts`);
+capture itself is unchanged.
 
 ## 6. Scars honored
 

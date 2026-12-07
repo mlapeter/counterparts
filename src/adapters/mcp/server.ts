@@ -3145,6 +3145,7 @@ export class McpServer {
         scope: this.scope ?? null,
         zone: this.counterpart.store.zone(),
         now: this.nowFn(),
+        session: this.session ?? this.hostSession(),
       },
       args,
     );

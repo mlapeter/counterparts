@@ -67,6 +67,10 @@ was read from (P8 §5).
   turn per row at every search, window and listing, not only at index time. A source may
   keep back the last stretch of a session (`ResumedRead.held`): it is read again at the
   next refresh and not counted as waiting.
+- **Memory was on when it was typed** (lane S3): which of a host's turns a source hands
+  over is the source's rule, written beside its host. Claude Code's (b) hands over a prompt's
+  stretch only when PC1's on-marker vouches for it (`adapters/claude-code/CONTRACT.md`);
+  source (a) hands over spans, which exist only where capture's gate passed them.
 - **The fence twice** (lane S): the index is handed the caller's fence again at every
   read, so a folder switched off after it was indexed is not answered.
 - **One engine.** SQLite FTS5 with porter; a runtime without FTS5 gets

@@ -132,6 +132,8 @@ export class CodexAdapter extends Lifecycle {
   /** The turn's recall, under the clock line. Nothing else rides a Codex prompt. */
   userPromptSubmit(input: CodexHookInput): CodexHookResult {
     return this.guard("user-prompt-submit", input, (out) => {
+      // The on-marker (PC1): this folder is on, so this prompt's stretch may be captured.
+      this.notePrompt(input);
       // Liveness at the prompt: refresh a record, never create one.
       if (input.sessionId.length > 0 && readSession(this.counterpart.store.dir, input.sessionId) !== null) {
         this.noteSession("boundary", input);

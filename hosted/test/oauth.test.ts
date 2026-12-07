@@ -286,7 +286,7 @@ describe("connecting, as claude.ai does", () => {
         assert.ok(x.body.startsWith("Told, not lived: "), x.body);
         assert.equal(x.archived, 0);
       }
-      assert.equal(store.getMeta("told.set"), "v2");
+      assert.equal(store.getMeta("told.set"), "v3");
       assert.equal(store.getMeta("told.surface"), "hosted");
       const all = rows.map((x) => x.body).join("\n");
       assert.match(all, /account page/);
@@ -626,7 +626,9 @@ describe("review of #646: the attacker's cases", () => {
     const started = await b.go(await authzUrl(as, String(reg.body["client_id"]), "https://claude-ai.evil.example/cb"));
     const html = await (await b.go(new URL(started.headers.get("location")!, r.origin).pathname)).text();
     const h1 = /<h1>([^<]*)<\/h1>/.exec(html)![1]!;
+    // The whole host (EXP1 review: never cut to a registrable domain).
     assert.match(h1, /^Connect claude-ai\.evil\.example \(calls itself/);
+    assert.ok(html.includes("It will send you back to claude-ai.evil.example."), "the whole send-back host, in the muted line");
     assert.equal(clientLabel("abc", [CALLBACK], "Claude‮"), "claude.ai (calls itself “Claude”)");
   });
 

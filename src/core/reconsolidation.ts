@@ -83,6 +83,7 @@ import { randomBytes } from "node:crypto";
 
 import { Associate } from "./associate/index.js";
 import { lineOf } from "./fit/index.js";
+import { UNRESOLVED_META_KEY } from "./mint.js";
 import { band, changedFade, cosine, fadeOf, strength, unfade } from "./physics/index.js";
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
 import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
@@ -985,8 +986,9 @@ export const REMINDERS_MOVED_META = "reconsolidation.remindersMoved";
  * §4.3, C2): the newer memory that took the reminder holds over it `changed`,
  * source `reminder-moved`, through the settle (its guards: the core and a
  * protected memory are left alone). Only when the two are not already a pair
- * (the write's own `updates` settles it first, in the writer's words) and the
- * remnant holds no date of its own. Null when nothing was written.
+ * (the write's own `updates` settles it first, in the writer's words), the
+ * remnant holds no date of its own and no thread still open on it (TH1).
+ * Null when nothing was written.
  */
 export function settleMovedReminder(
   store: Store,
@@ -996,6 +998,15 @@ export function settleMovedReminder(
   if (store.observer || input.remnant === input.holder) return null;
   const r = store.row(input.remnant);
   if (r === undefined || r.event_date !== null || r.archived === 1 || r.superseded_by !== null) return null;
+  // STILL OPEN STAYS (TH1 fix round, 2026-12-07): a remnant whose thread is
+  // still open on it (a `how: open` write took the date and left the thread)
+  // is not settled under the new row, or it would leave Still open with
+  // nothing to carry it.
+  try {
+    if (store.readProse(input.remnant).meta[UNRESOLVED_META_KEY] === true) return null;
+  } catch {
+    return null;
+  }
   if (store.contradictionBetween(input.holder, input.remnant) !== undefined) return null;
   const out = settle(
     store,
