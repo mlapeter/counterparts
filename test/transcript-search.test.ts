@@ -233,7 +233,13 @@ describe("recall transcripts, through MCP", () => {
     const now = { t: T0 };
     const c = open(() => now.t);
     const bare = new McpServer({ counterpart: c, session: "x", scope: A, now: () => now.t });
-    expect((await recall(bare, { mode: "transcripts", question: "x" }))["reason"]).toBe("not-offered");
+    // Not offered: answered exactly as before this lane.
+    expect((await recall(bare, { mode: "transcripts", question: "x" }))["reason"]).toBe("mode-unknown");
+    expect((await recall(bare, { handle: "transcripts" }))["reason"]).toBe("handle-unknown");
+    // A claude.ai server handed a wiring still offers nothing (its host is not Claude Code's).
+    const chat = new McpServer({ counterpart: c, session: "x", scope: A, now: () => now.t, host: CLAUDE_AI_HOST, transcripts: {} });
+    expect((await recall(chat, { mode: "transcripts", question: "x" }))["reason"]).not.toBe("no-match");
+    expect((await recall(chat, { mode: "transcripts", question: "x" }))["path"]).not.toBe("transcripts");
     const listed = (await bare.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" } as never)) as unknown as { result: { tools: { name: string; description: string }[] } };
     const recallDef = listed.result.tools.find((t) => t.name === "recall")!;
     expect(recallDef.description).not.toContain("transcripts");

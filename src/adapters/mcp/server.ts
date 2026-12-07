@@ -2944,7 +2944,9 @@ export class McpServer {
     const handle = args["handle"];
     // PAST SESSIONS' WORDS (P8 lane S, 2026-12-06): the `transcripts` mode and
     // its two handles, before any other handle or mode is read.
-    const logAsk = transcriptsAsk(args);
+    // Only where it is offered: anywhere else these calls answer exactly as
+    // before (a memory titled "transcripts" opens by its handle; the mode is unknown).
+    const logAsk = this.transcriptsOffered() ? transcriptsAsk(args) : null;
     if (logAsk !== null) return this.transcriptsTool(args, logAsk);
     // THE LAST EXCHANGE (2026-10-11): a read of this directory's span buffer.
     // It stands down under observer like the rest of recall (G5, review of #392).
@@ -3125,14 +3127,10 @@ export class McpServer {
   /**
    * `recall` asking past sessions' words (P8 lane S, `mcp/transcripts.ts`).
    * Reads only, like `last exchange`: no memory, no credit, no seen set; one
-   * ring event with the kind of ask and the outcome, never the question. A
-   * server not offering it, or a night run's session, gets a plain answer.
+   * ring event with the kind of ask and the outcome, never the question. Reached
+   * only where it is offered; a night run's session is refused.
    */
   private transcriptsTool(args: Record<string, unknown>, ask: "search" | "list" | "log"): ToolResult {
-    if (!this.transcriptsOffered()) {
-      this.emit("mcp.recall.transcripts", undefined, { ask, reason: "not-offered" });
-      return this.result({ path: "transcripts", reason: "not-offered", detail: "Transcript search is not available here: only Claude Code sessions on this computer search past sessions' words." }, false);
-    }
     if (this.nightReading()) {
       this.emit("mcp.recall.transcripts", undefined, { ask, reason: "night" });
       return this.result({ path: "transcripts", reason: "closed-to-the-night", detail: "A night run reads memories, not the log." }, true);

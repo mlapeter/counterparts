@@ -221,11 +221,18 @@ export class TranscriptIndex {
   }
 
   /**
-   * Bring the index up to what `sources` hold now, in their order: a session
-   * an earlier source holds is not indexed from a later one (Claude Code's
-   * own file is fuller than its spans; the spans' rows for it go). Stops
-   * between sessions at `deadline` (epoch ms), newest sessions first, and
-   * counts what it left. Never throws: a busy file is `busy`.
+   * Bring the index up to what `sources` hold now. A session several sources
+   * hold is answered from the first of them (Claude Code's own file is fuller
+   * than its spans) once that source has it up to date; until then the later
+   * source's rows stand in, so a session is never missing while the first
+   * catches up.
+   *
+   * Order of work, so a deadline never leaves words that are gone: first every
+   * removal (a session no longer listed, held by an earlier source, or a
+   * cursorless session whose mark changed, i.e. a struck span), whatever the
+   * clock; then the cursorless (small, span-backed) sources are read, then the
+   * rest, newest sessions first, stopping between sessions at `deadline`
+   * (epoch ms) and counting what was left. Never throws: a busy file is `busy`.
    */
   refresh(sources: readonly TranscriptSource[], opts: { readonly now: number; readonly deadline: number; readonly maxAgeMs?: number; readonly maxBytes?: number; readonly clock?: () => number }): RefreshReport {
     const clock = opts.clock ?? Date.now;
@@ -238,24 +245,65 @@ export class TranscriptIndex {
     let pending = 0;
     let aged = 0;
     try {
-      const claimed = new Set<string>();
-      for (const source of sources) {
-        const all = source.sessions({ since: cutoff });
-        const listed = all.filter((s) => !claimed.has(s.session));
-        const live = new Set(listed.map((s) => s.session));
-        // Whatever this source no longer holds (or holds for an earlier source) goes now.
-        for (const row of this.db.all<{ session: string }>("SELECT session FROM sessions WHERE src = ?", source.id)) {
-          if (!live.has(row.session)) {
-            this.dropSession(source.id, row.session);
-            dropped += 1;
+      // A source not handed in at all (Claude Code's files turned off, or not
+      // yet told) keeps nothing here.
+      const ids = sources.map((x) => x.id);
+      for (const row of this.db.all<{ src: string; session: string }>(`SELECT src, session FROM sessions WHERE src NOT IN (${ids.map(() => "?").join(", ") || "''"})`, ...ids)) {
+        this.dropSession(row.src, row.session);
+        dropped += 1;
+      }
+      const listed = sources.map((source) => ({ source, all: source.sessions({ since: cutoff }) }));
+      const marks = (id: string): Map<string, { mark: string | null; cursor: string | null }> =>
+        new Map(this.db.all<{ session: string; mark: string | null; cursor: string | null }>("SELECT session, mark, cursor FROM sessions WHERE src = ?", id).map((r) => [r.session, { mark: r.mark, cursor: r.cursor }]));
+      const current = (had: { mark: string | null } | undefined, s: TranscriptSession): boolean => had !== undefined && s.mark !== undefined && had.mark === s.mark;
+      // Which source answers each session: the first that holds it up to date
+      // now; otherwise the first later one that holds it, while it catches up.
+      const answeredBy = (upToDate: (i: number, session: string) => boolean): Map<string, number> => {
+        const out = new Map<string, number>();
+        listed.forEach(({ all }, i) => {
+          for (const s of all) {
+            const prior = out.get(s.session);
+            if (prior === undefined || (!upToDate(prior, s.session) && upToDate(i, s.session))) out.set(s.session, i);
+          }
+        });
+        return out;
+      };
+      const state = listed.map(({ source, all }) => {
+        const known = marks(source.id);
+        return { known, ok: new Set(all.filter((s) => current(known.get(s.session), s)).map((s) => s.session)) };
+      });
+      // A session's rows in every source but the one that answers it, kept
+      // also in an earlier source still catching up, so nothing goes missing.
+      const keep = (i: number, session: string, owner: Map<string, number>): boolean => {
+        const o = owner.get(session);
+        if (o === undefined) return false;
+        if (o === i) return true;
+        return o > i; // an earlier source still reading it keeps what it has
+      };
+      let owner = answeredBy((i, session) => state[i]!.ok.has(session));
+      // 1. REMOVALS, whatever the clock.
+      listed.forEach(({ source, all }, i) => {
+        const byId = new Map(all.map((s) => [s.session, s]));
+        for (const [session, had] of state[i]!.known) {
+          const s = byId.get(session);
+          const gone = s === undefined || !keep(i, session, owner);
+          // A cursorless source reads a changed session again whole: its old rows go now.
+          const changed = s !== undefined && source.readFrom === undefined && !current(had, s);
+          if (gone || changed) {
+            this.dropSession(source.id, session);
+            if (gone) dropped += 1;
           }
         }
-        for (const s of all) claimed.add(s.session);
-        const known = new Map(this.db.all<{ session: string; mark: string | null; cursor: string | null }>("SELECT session, mark, cursor FROM sessions WHERE src = ?", source.id).map((r) => [r.session, r]));
-        const order = [...listed].sort((a, b) => b.lastAt - a.lastAt);
-        for (const s of order) {
+      });
+      // 2. READS: cursorless sources first (cheap), then the rest, newest first.
+      const order = listed.map((_, i) => i).sort((a, b) => Number(listed[a]!.source.readFrom !== undefined) - Number(listed[b]!.source.readFrom !== undefined) || a - b);
+      for (const i of order) {
+        const { source, all } = listed[i]!;
+        const known = marks(source.id);
+        for (const s of [...all].sort((a, b) => b.lastAt - a.lastAt)) {
+          if (!keep(i, s.session, owner)) continue;
           const had = known.get(s.session);
-          if (had !== undefined && s.mark !== undefined && had.mark === s.mark) continue;
+          if (current(had, s)) continue;
           if (clock() >= opts.deadline) {
             pending += 1;
             continue;
@@ -263,16 +311,18 @@ export class TranscriptIndex {
           read += 1;
           const r = this.readSession(source, s, had?.cursor ?? null, cutoff, had !== undefined);
           added += r.added;
-          if (!r.done) pending += 1;
+          if (r.done) state[i]!.ok.add(s.session);
+          else pending += 1;
         }
       }
-      // A source not handed in at all (Claude Code's files turned off, or not
-      // yet told) keeps nothing here: its sessions go too.
-      const ids = sources.map((x) => x.id);
-      for (const row of this.db.all<{ src: string; session: string }>(`SELECT src, session FROM sessions WHERE src NOT IN (${ids.map(() => "?").join(", ") || "''"})`, ...ids)) {
-        this.dropSession(row.src, row.session);
-        dropped += 1;
-      }
+      // 3. A session an earlier source brought up to date this run: the later rows go.
+      owner = answeredBy((i, session) => state[i]!.ok.has(session));
+      listed.forEach(({ source }, i) => {
+        for (const session of marks(source.id).keys()) {
+          const o = owner.get(session);
+          if (o !== undefined && o < i && state[o]!.ok.has(session)) this.dropSession(source.id, session);
+        }
+      });
       aged = this.ageOut(cutoff);
       this.cap(opts.maxBytes ?? TRANSCRIPT_MAX_BYTES);
       return { read, added, dropped, pending, aged, ms: clock() - started, busy: false };
@@ -441,6 +491,8 @@ export class TranscriptIndex {
         continue;
       }
       const kept = rows.filter((r) => fenceOk(r.src, r.session, r.folder));
+      // Written as FTS5 and found nothing: the words are tried as an OR next.
+      if (kept.length === 0 && q !== tries[tries.length - 1]) continue;
       const page = kept.slice(offset, offset + limit);
       return {
         hits: page.map((r) => ({ src: r.src, session: r.session, seq: r.seq, at: r.at, who: r.who === "me" ? "me" : "owner", folder: r.folder, snippet: r.snip.replace(/\s+/g, " ").trim(), text: r.text })),

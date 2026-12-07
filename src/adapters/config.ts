@@ -487,7 +487,7 @@ export interface AdapterConfig {
    * TRANSCRIPT SEARCH (P8 lane S, 2026-12-06), read leniently and quietly.
    * `claudeCode: false` stops reading Claude Code's own transcripts (on by
    * default on the npm install; the plugin build never reads them,
-   * `transcripts.ts#PLUGIN_READS_HOST_TRANSCRIPTS`). `everywhere: true` lets a
+   * `transcripts-switch.ts#PLUGIN_READS_HOST_TRANSCRIPTS`). `everywhere: true` lets a
    * search reach every folder that is on, not only the session's own: off by
    * default, because log text is verbatim and a work session should not be
    * handed another folder's words unasked (design note §3, N3). `maxDays`:

@@ -23,7 +23,8 @@
  * delete that ran leaves one `owner.deleted` row — the kind and counts, never a
  * word, a hash or a path. Under observer it refuses (`OWNER_OPS`).
  */
-import { existsSync, readFileSync } from "node:fs";
+import { transcriptIndexPath } from "../../core/transcripts/search.js";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { SpanBuffer } from "../../core/remember/index.js";
@@ -182,10 +183,24 @@ function act(kind: DeleteKind, dir: string, store: Store): { ok: boolean; said: 
   if (kind === "conversation-text") {
     const before = planConversationText(store);
     const r = deleteConversationText(store);
+    // The transcript search index (P8 lane S) is a copy of conversation text: it goes too.
+    // It is rebuilt only from what the sources still hold (Claude Code's own files, if read).
+    let index = 0;
+    for (const suffix of ["", "-wal", "-shm"]) {
+      const f = `${transcriptIndexPath(dir)}${suffix}`;
+      try {
+        if (existsSync(f)) {
+          rmSync(f, { force: true });
+          index += 1;
+        }
+      } catch {
+        /* said below as not finished only for the spans; a cache file left is rebuilt */
+      }
+    }
     return {
       ok: r.ok,
       said: r.ok
-        ? [`Deleted ${plural(r.lines, "line")} of conversation text from ${plural(before.sessions, "session")}.`]
+        ? [`Deleted ${plural(r.lines, "line")} of conversation text from ${plural(before.sessions, "session")}${index > 0 ? ", and the transcript search index" : ""}.`]
         : [`The delete did not finish (${r.reason}); ${plural(r.lines, "line")} went. Run it again.`],
       counts: { sessions: before.sessions, owed: before.owed, lines: r.lines },
     };

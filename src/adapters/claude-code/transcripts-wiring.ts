@@ -4,7 +4,8 @@
  * only when the switch is on (`transcripts.ts#hostTranscripts`) and the
  * one-time notice has been shown, and limited to the folder directories whose
  * names are the slugs of folders this store has captured, so a folder it
- * never captured is never opened. The exact `cwd` check is the fence's.
+ * never captured is never opened (a folder whose slug collides with a captured one has its
+ * files' heads read for their `cwd`, which the fence then refuses).
  */
 import { CLAUDE_CODE_SOURCE, claudeCodeTranscripts, projectSlug } from "./host-transcripts.js";
 import { TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY, hostTranscripts } from "../transcripts-switch.js";

@@ -10,12 +10,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { fenced, memoryTranscripts } from "../src/core/transcripts/index.js";
-import type { TranscriptTurn } from "../src/core/transcripts/index.js";
+import type { TranscriptSource, TranscriptTurn } from "../src/core/transcripts/index.js";
 import { openTranscriptIndex, searchTerms } from "../src/core/transcripts/search.js";
 import type { TranscriptIndex } from "../src/core/transcripts/search.js";
 import { spanTranscripts } from "../src/core/transcripts/spans-source.js";
 import { OUR_MARKERS } from "../src/core/transcripts/strip.js";
 import { SpanBuffer } from "../src/core/remember/spans.js";
+import { strikeSpans } from "../src/core/remember/owner-strike-seam.js";
 import { claudeCodeTranscripts, entryTurn, projectSlug } from "../src/adapters/claude-code/host-transcripts.js";
 import { capturedFolders, folderRule, hostTranscripts, transcriptFence, transcriptSources } from "../src/adapters/transcripts.js";
 
@@ -129,6 +130,40 @@ describe("source (a): the span buffer", () => {
     expect(turns.map((t) => t.seq)).toEqual([0, 1]);
     expect(src.sessions()[0]!.folder).toBe("/w/a");
     for (const t of turns) for (const m of OUR_MARKERS) expect(t.text.includes(m)).toBe(false);
+  });
+});
+
+describe("a span struck by hash leaves the index even when the refresh has no time", () => {
+  test("partial strike, deadline already passed: the struck words are not found; the rest are read again when there is time", () => {
+    let t = NOW - DAY;
+    const buffer = new SpanBuffer({ dir, now: () => t });
+    buffer.capture({ session: "s", scope: "/w/a", turns: [{ role: "user", text: "The heliotrope passcode is in the drawer." }] });
+    t += 1000;
+    buffer.capture({ session: "s", scope: "/w/a", turns: [{ role: "user", text: "The heliotrope passcode is in the drawer." }, { role: "user", text: "Water the ferns on Sunday." }] });
+    const ix = index();
+    ix.refresh([spanTranscripts(buffer)], { now: NOW, deadline: Date.now() + 5000 });
+    expect(ix.search("heliotrope", all).hits.length).toBe(1);
+    const doomed = buffer.spans("/w/a").find((x) => x.text.includes("heliotrope"))!;
+    strikeSpans(buffer, { scope: "/w/a", hashes: [doomed.hash] });
+    const r = ix.refresh([spanTranscripts(buffer)], { now: NOW, deadline: 0 });
+    expect(r.pending).toBe(1);
+    expect(ix.search("heliotrope", all).hits).toEqual([]);
+    ix.refresh([spanTranscripts(buffer)], { now: NOW, deadline: Date.now() + 5000 });
+    expect(ix.search("heliotrope", all).hits).toEqual([]);
+    expect(ix.search("ferns", all).hits.length).toBe(1);
+    ix.close();
+  });
+
+  test("a session the fuller source has not caught up on stays answered by the spans meanwhile", () => {
+    const ix = index();
+    const marked = (src: TranscriptSource): TranscriptSource => ({ ...src, sessions: (w) => src.sessions(w).map((x) => ({ ...x, mark: "m1" })), session: (id) => { const x = src.session(id); return x === undefined ? undefined : { ...x, mark: "m1" }; } });
+    const spans = marked(memoryTranscripts("spans", [turn("s", 0, NOW - DAY, "owner", "the gannet colony count")], { s: "/w" }));
+    const full = memoryTranscripts("claude-code", [turn("s", 0, NOW - DAY, "owner", "the gannet colony count")], { s: "/w" });
+    ix.refresh([spans], { now: NOW, deadline: Date.now() + 5000 });
+    // The fuller source arrives with no time to read: the spans still answer.
+    ix.refresh([full, spans], { now: NOW, deadline: 0 });
+    expect(ix.search("gannet", all).hits.map((h) => h.src)).toEqual(["spans"]);
+    ix.close();
   });
 });
 
