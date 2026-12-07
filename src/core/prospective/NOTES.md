@@ -942,3 +942,33 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
   and marked too (`speakerQuiets`, review of #963; no demotion, since the prior was quiet); a fresh
   `self` check with nothing revised stays plain, as lane W set. An owner's revision, plain or quiet,
   writes a head without it.
+
+## 2026-12-07 — the date follows the thread (TH1)
+
+- Found by the #964 combination review (UR1 x P8 W/H). An undated open item x, revised with
+  `updates: x` and an inferred date, gave y dated, quiet and marked; x got `threadMovedTo: y` but no
+  `reminderMovedTo` (it never had a date). A later write naming x reached the thread on y but read x
+  as undated: an owner's confirm left y dated and "unconfirmed" beside the new row, a self re-date
+  minted a second dated row, and a done closed y's thread but kept its date.
+- `counterpart-deposit.ts#reminderHolder` now goes on, at a hop with no date and no
+  `reminderMovedTo`, to the thread's OPEN head (`threadHeadOf`, UR1's rule; the coordinator's call
+  on the review of #967): once y is answered, a later date naming x is a different question and the
+  answer keeps its date. Its other readers (the update guard, both doors' `noneEndsOf`) agree with
+  the carry, so a done naming x of a repeating y closes one occurrence, as a done naming y does.
+- When the date moves, y steps back as any remnant does: it is settled under the new row
+  (`settleMovedReminder`, source `reminder-moved`), its thread already carried on by `closeThread`.
+- `how: open` keeps its promise that both rows stay live and nothing is lost: it doesn't follow
+  `threadMovedTo` (`followThread` false), and `reconsolidation.ts#settleMovedReminder` never settles
+  a remnant whose thread is still open on it. The second closes the same hole in a chain dated from
+  the start (x dated, y took date and thread, a `how: open` re-date naming x settled y away).
+- H2's prior read (`carriedQuietMark`, `speakerQuiets`) starts where the thread lives
+  (`openThreadOf`) when no date was carried.
+- The update guard (`closesOrRedates`) reads a named id's moved-on open thread only for a write
+  that closes it (`unresolved: false` sent, `status: done`, `eventDate: none`) or sends a date: an
+  unrelated text-only change naming x is held, as before.
+- A done keeps "unconfirmed" (the brief's nit, reversed on the review of #967): the done is the
+  action, a restated guessed date is still a guess. What TH1 guarantees is that a done naming x
+  DROPS the date, so nothing done lingers in Coming up from that path.
+- Tests: `test/th1-date-follows-thread.test.ts` (both doors: owner confirm, self re-date, done, a
+  done restating a guessed date, `how: open` split and dated from the start; an answered thread,
+  `eventDate: "none"`, two hops, the guard on a done with a held control and on a text-only change).

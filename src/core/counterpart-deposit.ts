@@ -464,8 +464,17 @@ export async function deposit(
  */
 function carriedQuietMark(cp: Counterpart, carry: ReminderCarryPlan, updated: string | null, saidBy: SaidBy | null): boolean {
   const p = carry.proposal;
+  // A done keeps the mark (TH1 fix round): the done is the action, the date is still a guess.
   if (p.eventDate === null || p.remind === "plain" || saidBy === "owner") return false;
-  return priorUnconfirmed(cp, carry.from ?? updated);
+  return priorUnconfirmed(cp, carry.from ?? priorOf(cp, updated));
+}
+
+/**
+ * The row a revision's speaker is judged against when no date was carried
+ * (TH1): where the thread named by `updated` now lives, else `updated`.
+ */
+function priorOf(cp: Counterpart, updated: string | null): string | null {
+  return updated === null ? null : (openThreadOf(cp, updated) ?? updated);
 }
 
 /**
@@ -505,7 +514,7 @@ export function speakerQuiets(cp: Counterpart, carry: ReminderCarryPlan, saidBy:
   // NOT CONFIRMED UNTIL THE OWNER SAYS IT (review of #963): a sent plain from
   // anyone but the owner, revising an item that isn't confirmed (quiet, so
   // this is no demotion), stays quiet and marked. A fresh `self` check is plain as before.
-  if (saidBy !== "owner" && priorUnconfirmed(cp, carry.from ?? revised)) return true;
+  if (saidBy !== "owner" && priorUnconfirmed(cp, carry.from ?? priorOf(cp, revised))) return true;
   if (saidBy !== "inferred" && !(saidByUnread && saidBy === null)) return false;
   if (carry.from !== null) {
     try {
@@ -740,7 +749,12 @@ export function closesOrRedates(cp: Counterpart, p: Proposal, target: string, ro
   } catch {
     // Unreadable prose: no thread this can see.
   }
+  // Or where its thread moved on to (TH1): a write naming the first id of an
+  // open item that closes it or sends a date is read as one naming the row
+  // the thread lives on. A text-only change at x is read as before.
   const intent = p.dateIntent;
+  const closesOrDates = (p.threadSaid === true && p.unresolved === false) || sent?.status === "done" || (intent !== undefined && (intent.eventDate !== "absent" || intent.remind !== null));
+  if (closesOrDates && openThreadOf(cp, target) !== null) return true;
   if (intent !== undefined && (intent.eventDate !== "absent" || intent.remind !== null) && cp["reminderHolder"](target) !== null) return true;
   const now = sent?.status ?? null;
   // A `done` at a memory holding a REPEATING date (2026-10-20): "backup ran"
@@ -1143,7 +1157,9 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   const none: ReminderCarryPlan = { proposal: p, from: null, inherited: [] };
   if (intent === undefined || target === null) return none;
-  const from = cp["reminderHolder"](target);
+  // A `how: open` write keeps both rows live (TH1 fix round): it does not
+  // reach through a moved-on thread to take its date.
+  const from = cp["reminderHolder"](target, p.how !== "open");
   // Nothing dated to carry or to move: the author's own fields stand as sent.
   if (from === null) return none;
   const priorDate = cp.store.row(from)?.event_date ?? null;
@@ -1389,12 +1405,14 @@ export function closeOccurrenceFor(cp: Counterpart, occ: { holder: string; recur
 
 /**
  * The live memory holding the reminder `target` had: `target` itself when it
- * is dated, else the end of its `meta.reminderMovedTo` chain (each hop through
+ * is dated, else the end of its `meta.reminderMovedTo` chain — or, at a hop
+ * that never moved a date, its thread's open head (TH1; not when
+ * `followThread` is false) — (each hop through
  * `Store#resolve`, since a holder can itself be superseded). Null when there
  * is none, when the chain reaches an archived or removed row, or when it runs
  * past `DATE_LINEAGE_MAX`.
  */
-export function reminderHolder(cp: Counterpart, target: string): string | null {
+export function reminderHolder(cp: Counterpart, target: string, followThread = true): string | null {
   let current = target;
   const seen = new Set<string>();
   for (let hop = 0; hop <= DATE_LINEAGE_MAX; hop++) {
@@ -1405,7 +1423,13 @@ export function reminderHolder(cp: Counterpart, target: string): string | null {
     if (row.event_date !== null) return current;
     let next: unknown;
     try {
-      next = cp.store.readProse(current).meta[DATE_MOVED_TO_META];
+      // THE DATE FOLLOWS THE THREAD (TH1, 2026-12-07): a row that never held
+      // a date, whose thread a dated revision carried on (`closeThread`'s
+      // `threadMovedTo`), reaches the date on the thread's OPEN head
+      // (`threadHeadOf`, UR1's rule): never a later, different question raised
+      // over a closed one. Not for a `how: open` write (`followThread` false).
+      const m = cp.store.readProse(current).meta;
+      next = typeof m[DATE_MOVED_TO_META] === "string" ? m[DATE_MOVED_TO_META] : followThread ? threadHeadOf(cp, current) : null;
       if (typeof next !== "string") return null;
       current = cp.store.resolve(next);
     } catch {
