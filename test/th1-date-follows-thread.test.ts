@@ -12,8 +12,10 @@
  *      row, still quiet and marked (only the owner confirms);
  *   3. a `done` naming x drops y's date as it closes y's thread.
  *
- * And (H2 nit): a self `done` that restates the date of a marked item is not
- * marked unconfirmed.
+ * A done that restates a guessed date keeps "unconfirmed" (the coordinator's
+ * call on the review of #967, reversing the brief's nit): the done is the
+ * action, the date is still a guess. A `how: open` write keeps both rows live
+ * and the item in Still open, split or dated from the start.
  *
  * Through the doors: MCP `remember` and `session_end`, recall's `still open`
  * handle, the wake. Hermetic: a fresh temp dir per test, removed in
@@ -198,7 +200,9 @@ describe("TH1: a write naming the first id reaches the row holding the date and 
       expect(linesNaming(section(wake, "Still open"), [x, y, z])).toEqual([]);
     });
 
-    test(`${door}: a self done that restates the date of a marked item is not marked unconfirmed`, async () => {
+    // The brief's nit asked for no mark here; reversed on the review of #967:
+    // the done is the action, the restated date is still the assistant's guess.
+    test(`${door}: a self done that restates the date of a marked item keeps "unconfirmed"`, async () => {
       const w = world();
       const s = w.tools();
       const soon = addDays(w.today(), 3);
@@ -206,19 +210,51 @@ describe("TH1: a write naming the first id reaches the row holding the date and 
       expect(unconfirmedOf(w.c.store.row(item)!)).toBe(true);
       w.nextDay();
       const done = await write(s, door, { title: "Rotavator booked", text: "The rotavator is booked with the hire shop for the dig.", updates: item, status: "done", eventDate: soon, saidBy: "self" });
-      expect(marked(w.c, done)).toBe(false);
-      expect(unconfirmedOf(w.c.store.row(done)!)).toBe(false);
+      expect(marked(w.c, done)).toBe(true);
+      expect(unconfirmedOf(w.c.store.row(done)!)).toBe(true);
       // The day before its date, as the review found it.
       w.nextDay();
       expect(addDays(w.today(), 1)).toBe(soon);
       const coming = linesNaming(section(w.wake(), "Coming up"), [item, done]);
       expect(coming.length).toBe(1);
       expect(coming[0]).toContain(done);
-      expect(coming[0]).not.toContain("unconfirmed");
+      expect(coming[0]).toContain("unconfirmed");
+    });
+
+    test(`${door}: a how-open write naming x keeps the open item in Still open (split)`, async () => {
+      const w = world();
+      const s = w.tools();
+      const { x, y, soon } = await splitItem(w, s, door);
+      const later = addDays(w.today(), 2);
+      const z = await write(s, door, { title: "Order rope seal", text: "Order the rope seal for the kiln door from the supplier.", updates: x, how: "open", eventDate: later, saidBy: "self" });
+      // `how: open` keeps both live: it doesn't reach through the thread to y's date.
+      expect(dateOf(w.c, y)).toBe(soon);
+      expect(dateOf(w.c, z)).toBe(later);
+      expect(await stillOpen(s)).toContain(y);
+    });
+
+    test(`${door}: a how-open write naming the first id of a chain dated from the start keeps the open item in Still open`, async () => {
+      const w = world();
+      const s = w.tools();
+      const soon = addDays(w.today(), 3);
+      const x = await write(s, door, { title: "Fix the kiln door seal", text: "Fix the kiln door seal before the next firing.", eventDate: soon, unresolved: true, saidBy: "owner" });
+      w.nextDay();
+      // y takes x's date and thread (both pointers).
+      const y = await write(s, door, { title: "Fix the kiln door seal", text: "Fix the kiln door seal before the next firing; rope seal it is.", updates: x, saidBy: "owner" });
+      expect(dateOf(w.c, y)).toBe(soon);
+      expect(meta(w.c, y)["unresolved"]).toBe(true);
+      w.nextDay();
+      const later = addDays(w.today(), 2);
+      const z = await write(s, door, { title: "Order rope seal", text: "Order the rope seal for the kiln door from the supplier.", updates: x, how: "open", eventDate: later, saidBy: "self" });
+      // The date moved from y (the carry's rule), but y, still open, isn't settled under z.
+      expect(dateOf(w.c, z)).toBe(later);
+      expect(await stillOpen(s)).toContain(y);
     });
   }
 
-  test("a re-date naming x after the thread was answered still reaches y's date", async () => {
+  // UR1's rule: a write naming x reaches only an OPEN thread's head. Once y is
+  // answered, a later date naming x is a different question over a closed one.
+  test("a re-date naming x after the thread was answered doesn't take the answer's date", async () => {
     const w = world();
     const s = w.tools();
     const { x, y } = await splitItem(w, s, "remember");
@@ -227,7 +263,7 @@ describe("TH1: a write naming the first id reaches the row holding the date and 
     const later = addDays(w.today(), 2);
     const z = await remember(s, { title: "Fix the kiln door seal", text: "Fix the kiln door seal; the rope seal arrives later than planned.", updates: x, eventDate: later, saidBy: "owner" });
     const dated = [x, y, answered, z].filter((id) => dateOf(w.c, id) !== null);
-    expect(dated).toEqual([z]);
+    expect(dated).toEqual([answered, z]);
   });
 
   test("a dropped date naming x (eventDate none) leaves no dated row and closes the thread", async () => {
@@ -274,8 +310,18 @@ describe("TH1: a write naming the first id reaches the row holding the date and 
     expect(meta(w.c, y)["unresolved"]).toBe(false);
   });
 
+  test("an unrelated text-only change naming x is held, as on master", async () => {
+    const w = world();
+    const s = w.tools();
+    const { x } = await splitItem(w, s, "remember");
+    const r = await s.call("remember", { about: "work", title: "Glaze order sent", text: "Sent the glaze order to the supplier.", updates: x, how: "changed", saidBy: "owner" });
+    expect(r.isError ?? false).toBe(false);
+    expect((r.structuredContent["settled"] as { held?: boolean } | undefined)?.held).toBe(true);
+  });
+
   for (const variant of ["no saidBy", "remind plain"] as const) {
-    test(`a done restating the date of an inferred item (${variant}) reads not unconfirmed`, async () => {
+    // Reversed on the review of #967: a guessed date stays a guess after a done.
+    test(`a done restating the date of an inferred item (${variant}) still reads unconfirmed`, async () => {
       const w = world();
       const s = w.tools();
       const soon = addDays(w.today(), 3);
@@ -283,14 +329,13 @@ describe("TH1: a write naming the first id reaches the row holding the date and 
       w.nextDay();
       const extra = variant === "remind plain" ? { remind: "plain", saidBy: "self" } : {};
       const done = await remember(s, { title: "Rotavator booked", text: "The rotavator is booked with the hire shop for the dig.", updates: item, status: "done", eventDate: soon, ...extra });
-      expect(marked(w.c, done)).toBe(false);
-      expect(unconfirmedOf(w.c.store.row(done)!)).toBe(false);
+      expect(unconfirmedOf(w.c.store.row(done)!)).toBe(true);
       w.nextDay();
       expect(addDays(w.today(), 1)).toBe(soon);
       const coming = linesNaming(section(w.wake(), "Coming up"), [item, done]);
       expect(coming.length).toBe(1);
       expect(coming[0]).toContain(done);
-      expect(coming[0]).not.toContain("unconfirmed");
+      expect(coming[0]).toContain("unconfirmed");
     });
   }
 });

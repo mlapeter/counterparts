@@ -3,5 +3,5 @@
   copy behind, still saying "unconfirmed"; a new date made a second dated copy; and "done" left
   the date in place. Now the date travels with the item, so a confirm clears "unconfirmed", a new
   date replaces the old one, and "done" drops it.
-- **A done thing isn't "unconfirmed".** Marking a guessed item done while restating its date no
-  longer labels it "unconfirmed" in Coming up.
+- **A side note doesn't close the item.** A memory written beside an open item (`how: open`) that
+  took its date no longer drops the item from Still open.

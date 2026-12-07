@@ -6378,8 +6378,8 @@ export class Counterpart {
     return depositPart.carryReminder(this, p, sentStatus, writerDay);
   }
 
-  private reminderHolder(target: string): string | null {
-    return depositPart.reminderHolder(this, target);
+  private reminderHolder(target: string, followThread = true): string | null {
+    return depositPart.reminderHolder(this, target, followThread);
   }
 
   private moveReminder(carry: ReminderCarryPlan, successor: string): DepositReminder {

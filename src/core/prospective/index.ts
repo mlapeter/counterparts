@@ -174,13 +174,10 @@ export const QUIETED_SAID_BY_META = "remindQuieted";
  * open, nothing more: it caps nothing and hides nothing. An owner's confirm
  * (`updates`, `remind: "plain"`, `saidBy: "owner"`) writes a plain head
  * without the mark. A row quieted before the mark existed shows only by its
- * `inferred` speaker. A `done` row never is (TH1). Pure; a meta that will
- * not parse reads as empty.
+ * `inferred` speaker. Pure; a meta that will not parse reads as empty.
  */
-export function unconfirmedOf(row: { readonly event_date: string | null; readonly said_by: string | null; readonly meta: string | Readonly<Record<string, unknown>> | null | undefined; readonly status?: string | null }): boolean {
+export function unconfirmedOf(row: { readonly event_date: string | null; readonly said_by: string | null; readonly meta: string | Readonly<Record<string, unknown>> | null | undefined }): boolean {
   if (row.event_date === null || row.event_date.length === 0) return false;
-  // A done thing isn't waiting on a confirm (TH1, 2026-12-07).
-  if (row.status === "done") return false;
   let meta: Readonly<Record<string, unknown>> = {};
   if (typeof row.meta === "string") {
     try {
