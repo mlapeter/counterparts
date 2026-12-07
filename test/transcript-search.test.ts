@@ -1,0 +1,297 @@
+/**
+ * TRANSCRIPT SEARCH THROUGH THE REAL DOORS (P8 lane S): recall's `transcripts`
+ * mode and handles over MCP, on a temp store whose spans come through the
+ * real Stop hook and whose Claude Code transcripts are synthetic `.jsonl`
+ * files in a temp projects directory. The worker's refresh after retention,
+ * the one-time notice at a prompt, the wake's check line, the tool list per
+ * host, and doctor's line. Every word is invented; every directory is temp.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Counterpart } from "../src/core/counterpart.js";
+import { ClaudeCodeAdapter } from "../src/adapters/claude-code/hooks.js";
+import type { HookInput } from "../src/adapters/claude-code/hooks.js";
+import { deliverTurn } from "../src/adapters/claude-code/envelope.js";
+import { claudeCodeTranscripts, projectSlug } from "../src/adapters/claude-code/host-transcripts.js";
+import { claudeCodeHost } from "../src/adapters/claude-code/transcripts-wiring.js";
+import { transcriptsFindings } from "../src/adapters/claude-code/doctor-transcripts.js";
+import { McpServer } from "../src/adapters/mcp/server.js";
+import { TRANSCRIPTS_CLAIM } from "../src/adapters/mcp/transcripts.js";
+import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../src/adapters/hosts.js";
+import { toolDefinitions } from "../src/adapters/mcp/tools.js";
+import { recordSession } from "../src/adapters/sessions.js";
+import { setScope, writeScopes, readScopes } from "../src/adapters/scopes.js";
+import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, refreshTranscripts, transcriptIndexExists, transcriptSources } from "../src/adapters/transcripts.js";
+import { strikeSpans } from "../src/core/remember/owner-strike-seam.js";
+import { parseTranscript } from "../src/adapters/claude-code/transcript.js";
+
+const DAY = 86_400_000;
+const ZONE = "America/Denver";
+const T0 = Date.parse("2026-12-03T17:00:00Z");
+
+let root: string;
+let storeDir: string;
+let projects: string;
+let A: string;
+let B: string;
+const opened: Counterpart[] = [];
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "cp-tsearch-")));
+  storeDir = join(root, "store");
+  projects = join(root, "claude", "projects");
+  A = join(root, "work", "alpha");
+  B = join(root, "work", "beta");
+  for (const d of [storeDir, projects, A, B]) mkdirSync(d, { recursive: true });
+});
+afterEach(() => {
+  for (const c of opened.splice(0)) {
+    try {
+      c.close();
+    } catch {
+      /* closed */
+    }
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+function open(now: () => number): Counterpart {
+  const c = Counterpart.open({ dir: storeDir, budgetBytes: 9000, now, timeZone: ZONE });
+  opened.push(c);
+  return c;
+}
+
+function hooks(c: Counterpart, now: () => number, scope: string): ClaudeCodeAdapter {
+  return new ClaudeCodeAdapter({
+    counterpart: c,
+    config: { dataDir: storeDir, injectionBudgetBytes: 9000, timeZone: ZONE },
+    configPath: join(root, "claude-code.json"),
+    now,
+    scope: { mode: "on", matched: scope, entry: null },
+    command: "/bin/true",
+    args: ["runner"],
+    spawner: () => ({ pid: 4242 }),
+    install: "npm",
+  });
+}
+
+type Entry = Record<string, unknown>;
+let n = 0;
+const iso = (t: number): string => new Date(t).toISOString();
+const typed = (text: string, t: number, cwd: string): Entry => {
+  n += 1;
+  return { type: "user", uuid: `u${String(n)}`, cwd, timestamp: iso(t), message: { role: "user", content: text } };
+};
+const said = (text: string, t: number, cwd: string): Entry => {
+  n += 1;
+  return { type: "assistant", uuid: `u${String(n)}`, cwd, timestamp: iso(t), message: { role: "assistant", content: [{ type: "text", text }] } };
+};
+const jsonl = (e: readonly Entry[]): string => `${e.map((x) => JSON.stringify(x)).join("\n")}\n`;
+
+/** A session that lived in `scope`: its turns through the real Stop hook (spans), and its file where Claude Code keeps it. */
+function live(c: Counterpart, now: { t: number }, id: string, scope: string, entries: Entry[]): void {
+  recordSession(storeDir, { sessionId: id, scope, phase: "start", at: now.t });
+  const dir = join(projects, projectSlug(scope));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${id}.jsonl`), jsonl(entries));
+  hooks(c, () => now.t, scope).stop({ sessionId: id, scope, turns: parseTranscript(jsonl(entries)).turns, at: "2026-12-03" } as HookInput);
+}
+
+function server(c: Counterpart, now: () => number, scope: string, opts: { host?: boolean; everywhere?: boolean; scopesFile?: string; fts?: () => boolean } = {}): McpServer {
+  return new McpServer({
+    counterpart: c,
+    session: "reader-session",
+    scope,
+    now,
+    ...(opts.scopesFile === undefined ? {} : { scopesFile: opts.scopesFile }),
+    transcripts: {
+      ...(opts.host === true ? { host: claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects }) } : {}),
+      ...(opts.everywhere === true ? { everywhere: true } : {}),
+      ...(opts.fts === undefined ? {} : { fts: opts.fts }),
+    },
+  });
+}
+
+async function recall(s: McpServer, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  return (await s.call("recall", args)).structuredContent;
+}
+
+describe("recall transcripts, through MCP", () => {
+  test("spans alone: search finds this folder's words, dated and labelled log text; log: reads a window; the list names the session", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    live(c, now, "sess-alpha-1", A, [typed("Let us repaint the boathouse in sage green before the regatta.", T0, A), said("Sage green it is; I will order the paint.", T0 + 1000, A)]);
+    const s = server(c, () => now.t, A);
+    const found = await recall(s, { mode: "transcripts", question: "boathouse paint colour" });
+    expect(found["reason"]).toBe("found");
+    expect(String(found["note"])).toContain("Log text");
+    const answer = String(found["answer"]);
+    expect(answer).toContain("2026-12-03 10:00");
+    expect(answer).toContain("log:sess-alpha-1#");
+    const list = await recall(s, { handle: "transcripts" });
+    expect(String(list["answer"])).toContain("sess-alpha-1");
+    const read = await recall(s, { handle: "log:sess-alpha#0-1" });
+    expect(read["reason"]).toBe("window");
+    expect(String(read["answer"])).toContain("Sage green it is");
+  });
+
+  test("this folder only by default: folder B's phrase is not found from A, and is with everywhere on", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    live(c, now, "sess-alpha", A, [typed("Ordinary alpha planning words.", T0, A)]);
+    live(c, now, "sess-beta", B, [typed("The quokka ledger reconciliation is due Thursday.", T0 + 2000, B)]);
+    const here = await recall(server(c, () => now.t, A), { mode: "transcripts", question: "quokka ledger" });
+    expect(here["reason"]).toBe("no-match");
+    expect(String(here["answer"])).not.toContain("quokka");
+    const fromB = await recall(server(c, () => now.t, B), { mode: "transcripts", question: "quokka ledger" });
+    expect(fromB["reason"]).toBe("found");
+    const everywhere = await recall(server(c, () => now.t, A, { everywhere: true }), { mode: "transcripts", question: "quokka ledger" });
+    expect(everywhere["reason"]).toBe("found");
+    expect(String(everywhere["answer"])).toContain("sess-beta");
+    // Nor is B's session readable by id from A.
+    const read = await recall(server(c, () => now.t, A), { handle: "log:sess-beta#0-5" });
+    expect(read["reason"]).toBe("log-session-unknown");
+  });
+
+  test("Claude Code's own file joins only after the notice; a folder switched off after indexing answers nothing", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    // The file holds a turn the spans never saw (said after the last Stop).
+    live(c, now, "sess-a", A, [typed("Plan the orchard pruning.", T0, A)]);
+    writeFileSync(join(projects, projectSlug(A), "sess-a.jsonl"), jsonl([typed("Plan the orchard pruning.", T0, A), typed("Also the pomegranate graft is late.", T0 + 5000, A)]));
+    const before = await recall(server(c, () => now.t, A, { host: true }), { mode: "transcripts", question: "pomegranate graft" });
+    expect(before["reason"]).toBe("no-match");
+    c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(T0));
+    const after = await recall(server(c, () => now.t, A, { host: true }), { mode: "transcripts", question: "pomegranate graft" });
+    expect(after["reason"]).toBe("found");
+    // Off after indexing: nothing answered, and the rows go at the refresh.
+    const scopes = join(root, "scopes.json");
+    writeScopes(scopes, setScope(readScopes(scopes).registry, A, "off", { at: "2026-12-04T00:00:00Z" }));
+    // In A itself recall stands down (the folder is off); from B, with everywhere on, A's words are gone too.
+    const off = await recall(server(c, () => now.t, A, { host: true, scopesFile: scopes }), { mode: "transcripts", question: "pomegranate graft" });
+    expect(off["reason"]).toBe("scope-off");
+    const elsewhere = await recall(server(c, () => now.t, B, { host: true, scopesFile: scopes, everywhere: true }), { mode: "transcripts", question: "pomegranate graft" });
+    expect(elsewhere["reason"]).toBe("no-match");
+  });
+
+  test("a folder never captured: its jsonl is not searched, even with everywhere", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(T0));
+    live(c, now, "sess-a", A, [typed("hello", T0, A)]);
+    const books = join(root, "books");
+    mkdirSync(join(projects, projectSlug(books)), { recursive: true });
+    writeFileSync(join(projects, projectSlug(books), "sess-books.jsonl"), jsonl([typed("The capybara tax figure is private.", T0, books)]));
+    const r = await recall(server(c, () => now.t, A, { host: true, everywhere: true }), { mode: "transcripts", question: "capybara tax" });
+    expect(r["reason"]).toBe("no-match");
+  });
+
+  test("memory is newer: a hit older than a memory on its subject says so", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    live(c, now, "sess-a", A, [typed("We decided the marmalade release ships on Friday.", T0, A)]);
+    now.t = T0 + 2 * DAY;
+    recordSession(storeDir, { sessionId: "reader-session", scope: A, phase: "start", at: now.t });
+    const s = server(c, () => now.t, A);
+    const wrote = await s.call("remember", { text: "The marmalade release moved: it ships next Tuesday, not Friday." });
+    expect(wrote.isError).not.toBe(true);
+    const r = await recall(s, { mode: "transcripts", question: "marmalade release ships" });
+    expect(String(r["answer"])).toContain("memory is newer: 2026-12-05");
+  });
+
+  test("no FTS5: search unavailable, plainly", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    const r = await recall(server(c, () => now.t, A, { fts: () => false }), { mode: "transcripts", question: "anything" });
+    expect(r["reason"]).toBe("search-unavailable");
+    expect(String(r["detail"])).toContain("Search unavailable");
+  });
+
+  test("a server with no wiring answers plainly and offers nothing; Desktop and claude.ai lists are unchanged", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    const bare = new McpServer({ counterpart: c, session: "x", scope: A, now: () => now.t });
+    expect((await recall(bare, { mode: "transcripts", question: "x" }))["reason"]).toBe("not-offered");
+    const listed = (await bare.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" } as never)) as unknown as { result: { tools: { name: string; description: string }[] } };
+    const recallDef = listed.result.tools.find((t) => t.name === "recall")!;
+    expect(recallDef.description).not.toContain("transcripts");
+    const wired = server(c, () => now.t, A);
+    const listedWired = (await wired.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" } as never)) as unknown as { result: { tools: { name: string; description: string; inputSchema: { properties: Record<string, { enum?: string[] }> } }[] } };
+    const r = listedWired.result.tools.find((t) => t.name === "recall")!;
+    expect(r.description).toContain(TRANSCRIPTS_CLAIM.claim);
+    expect(r.description.length).toBeLessThanOrEqual(4096);
+    expect(r.inputSchema.properties["mode"]?.enum).toContain("transcripts");
+    expect(TRANSCRIPTS_CLAIM.claim.length).toBeLessThanOrEqual(250);
+    for (const host of [DESKTOP_HOST, CLAUDE_AI_HOST]) expect(JSON.stringify(toolDefinitions(host))).not.toContain("transcripts\"");
+  });
+});
+
+describe("retention: rows from spans die with their span", () => {
+  test("a struck session leaves the index at the next refresh, and recall no longer finds it", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    live(c, now, "sess-gone", A, [typed("The walrus contract terms are confidential.", T0, A)]);
+    const s = server(c, () => now.t, A);
+    expect((await recall(s, { mode: "transcripts", question: "walrus contract" }))["reason"]).toBe("found");
+    const report = strikeSpans(c.spans, { scope: A, sessions: ["sess-gone"], by: "retention" });
+    expect(report).toBeDefined();
+    // The worker's refresh (the same call `runner.ts` makes after retention).
+    const { sources } = transcriptSources({ buffer: c.spans });
+    const r = refreshTranscripts({ dataDir: storeDir, sources, budgetMs: 2000, now: now.t });
+    if (r.index !== null) {
+      expect(r.report.dropped).toBe(1);
+      r.index.close();
+    }
+    expect((await recall(s, { mode: "transcripts", question: "walrus contract" }))["reason"]).toBe("no-match");
+  });
+});
+
+describe("the hooks", () => {
+  test("the one-time notice rides the first typed prompt's systemMessage and is claimed once", () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    const h = hooks(c, () => now.t, A);
+    recordSession(storeDir, { sessionId: "s-1", scope: A, phase: "start", at: now.t });
+    const input = { sessionId: "s-1", scope: A, prompt: "hello there", at: "2026-12-03", interactive: true, entrypoint: "cli" } as unknown as HookInput;
+    const first = h.userPromptSubmit(input);
+    const out = deliverTurn("user-prompt-submit", first, {}, null, h, input);
+    expect(JSON.stringify(out)).toContain("Claude Code transcripts");
+    expect(c.store.getMeta(TRANSCRIPTS_NOTICE_KEY)).toBeDefined();
+    const again = deliverTurn("user-prompt-submit", h.userPromptSubmit(input), {}, null, h, input);
+    expect(JSON.stringify(again)).not.toContain(TRANSCRIPTS_NOTICE.slice(0, 40));
+  });
+
+  test("the wake's check line appears only once an index exists", () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    live(c, now, "sess-a", A, [typed("hello", T0, A)]);
+    const start = (id: string): string => {
+      c.rebrief({ budgetBytes: 9000, at: "2026-12-03" });
+      return hooks(c, () => now.t, A).sessionStart({ sessionId: id, scope: A, at: "2026-12-03", source: "startup", interactive: true, entrypoint: "cli" } as unknown as HookInput).injection ?? "";
+    };
+    expect(transcriptIndexExists(storeDir)).toBe(false);
+    expect(start("s-2")).not.toContain(CHECK_LOG_WAKE_LINE);
+    const { sources } = transcriptSources({ buffer: c.spans });
+    const r = refreshTranscripts({ dataDir: storeDir, sources, budgetMs: 2000, now: now.t });
+    if (r.index !== null) r.index.close();
+    expect(start("s-3")).toContain(CHECK_LOG_WAKE_LINE);
+  });
+
+  test("doctor's line: counts, and the way off", () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    const [f] = transcriptsFindings({ config: {}, dir: storeDir, install: "npm", env: {} }, c.store);
+    expect(f!.title).toBe("Transcripts");
+    expect(f!.detail).toContain("not read yet");
+    expect(f!.fix).toContain("counterparts transcripts --off");
+    expect(transcriptIndexExists(storeDir)).toBe(false);
+    const [p] = transcriptsFindings({ config: {}, dir: storeDir, install: "plugin", env: {} }, c.store);
+    expect(p!.detail).toContain("plugin");
+  });
+});
+
+// The claude-code reader is exercised above through `claudeCodeHost`; this keeps its import honest.
+void claudeCodeTranscripts;
