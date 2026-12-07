@@ -35,3 +35,11 @@
   (271 files), so the fold's reason went away and it was reverted: same modules, same behaviour, the hook at the
   same path. Core went to 498 and its margin to 510 (`test/plugin-bundle.test.ts`): core ships through our
   marketplace, which has no file limit.
+
+## 2026-12-07 — a pause holds in capture (PC1)
+
+Same rule as Claude Code (claude-code CONTRACT G22a, NOTES 2026-12-07): the prompt hook
+writes an on-marker in an on folder, and the reader tags each `response_item` message
+with provenance `user` as a typed prompt's start, keyed by `promptKey` of its text. That
+the prompt hook's `prompt` equals the rollout's `input_text` was NOT measured; a
+mismatch refuses an on turn and is counted as `refusedPrompts` on the boundary row.

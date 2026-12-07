@@ -1101,6 +1101,10 @@ export class ClaudeCodeAdapter extends Lifecycle {
    */
   userPromptSubmit(input: HookInput): HookResult {
     return this.guard("user-prompt-submit", input, (out) => {
+      // THE ON-MARKER (PC1, 2026-12-07), first: reaching this line means the
+      // folder is on, so this prompt's stretch may be captured at the next
+      // boundary. A paused or off folder never gets here (`bin/hook.ts`).
+      this.notePrompt(input);
       // LIVENESS AT THE PROMPT TOO (2026-10-01, review of #309). Only a Stop
       // used to refresh the record, so a session idle past `SESSION_TTL_MS`
       // read as dead to the MCP side until its first answer ENDED — and in

@@ -3162,3 +3162,102 @@ host that began filing the person's prompts under a new type would otherwise cap
 **Costs, held lightly.** A capture's `excluded` count (on the boundary row, beside `held`) includes the places. Span `from/to` stay in the old index
 space. The places stay until a cursor migration retires them, which is a store change. Spans already captured from
 blobs are left as they are.
+
+## 2026-12-07 — a pause holds in capture (PC1)
+
+**The bug.** Turns typed in a paused folder, or after `cd` into an off subfolder, were
+captured at the first on boundary after: the paused hook returned before the adapter and
+moved no cursor, and `sealJoinedLate` only seals a session with no record and a cursor at
+0. True since the pause itself (2677c6e9, 09-10) and the seal (85e5e832, 09-15), so in
+every published release from 0.1.0. Hosted is not affected: it captures no transcript.
+
+**The rule (ROADMAP 12-07).** A stretch is kept only if an on-marker vouches for its
+typed prompt (CONTRACT G22a). Decisions, each held lightly:
+
+- **The key is a hash of the words, bounded by position.** Not the entry's timestamp: a
+  queued prompt's user entry is stamped when it starts its turn, not when it was typed
+  (12-07 census), and when the host stamps an entry against when the prompt hook runs was
+  never measured. Not the turn index alone: the transcript does not exist at a session's
+  first prompt (10-08), and an entry the hook never saw (a local command's echo) would
+  shift every later index. So the marker carries `promptKey(prompt)` and `from`, the
+  turn count at the hook (or the prompt's own index if the host had already written it);
+  it vouches only for the first typed prompt at or after `from`, and only if the keys
+  agree. A paused prompt can borrow nothing. A prompt whose words the hook and the file
+  give differently is refused, and counted (`refusedPrompts` on the boundary row) so a
+  systematic mismatch shows. Slash commands are keyed `/name args` from the echo.
+- **What starts a stretch:** a user entry with `origin.kind: "human"`; or one with no
+  origin that carries `promptSource` or `turnOrigin` (a headless prompt, a typed slash
+  command's echo). A command echo counts only when the text OPENS with
+  `<command-message>`/`<command-name>`: a typed prompt that mentions the tag mid-sentence
+  is typed words. A BARE echo (`/compact`, local commands: no `promptSource`, no
+  `turnOrigin`) opens nothing, because the prompt hook never fires for it and as a start
+  it refused every host-started turn after a compaction in an on folder (review of #969).
+  Not a start, so it rides with its stretch: a prompt absorbed mid-turn, tool results,
+  interrupts, host entries (peers, task notifications, `isMeta`), legacy lines.
+- **A `!` shell line is refused, paused or not (DECIDED 12-07, held lightly).**
+  UserPromptSubmit does not fire for `!`, and `<bash-input>`/`<bash-stdout>` carry no
+  metadata (measured on 2.1.337), so as a rider a paused `!` line was captured with the
+  on stretch before it. `<bash-input>` is now a start no marker can vouch for
+  (`NEVER_VOUCHED`): the line, its output and any reply riding with it are refused. The
+  cost: `!` output in on folders is no longer captured either — it is shell output, and
+  people run `! <login command>` that way. What mattered usually gets said in the next
+  turn, which is captured. Reversible: drop the `<bash-input>` arm in `promptStartKey`.
+- **Headless prompts** key on every non-tool, non-picture block, whatever the text
+  markers called it, so a prompt holding a literal host tag keys like its hook's
+  `prompt`.
+- **Absorbed prompts ride with their turn, and their markers bind to them.** Measured in
+  the review of #969 (2.1.337): UserPromptSubmit DOES fire for a prompt absorbed
+  mid-turn. Its marker has no start to vouch for, and left free it vouched for the next
+  typed prompt with the same words ("yes", typed later while paused). So the reader tags
+  absorbed turns (`absorbed`), and a marker binds to the FIRST typed-or-absorbed prompt at
+  or after `from`; if that is an absorbed one it vouches for nothing. The prompt itself
+  still rides with its turn: kept when the turn was typed on, refused when typed paused.
+  The gap: a pause AND a resume both inside one running turn lets an absorbed prompt
+  typed between them through.
+- **Queued prompts that start their own turn** (`promptSource: "queued"`) are starts:
+  assumed to fire the hook when they are sent. Queued while on and sent after a pause:
+  no marker, refused. Queued while paused and sent after a resume: that needs the resume
+  to land inside the turn the prompt waited on (otherwise it is sent while still
+  paused), the same one-turn gap as above. If the hook does not fire for them at all,
+  they are refused (counted), and this is the place to look.
+- **Pre-marker text (Q2b).** `spans/prompt-marks-since.json` is written once by the
+  real hook entry (both hosts) on any event in an on folder, and with any marker; a
+  prompt stamped before it keeps the old rule. While it is absent everything does, which
+  is what keeps in-process callers that never run a hook entry (most of the fixture
+  suites) unchanged — the one departure from the brief's "when this build first runs":
+  the build's first run IN AN ON FOLDER, because a paused or off folder's hook may write
+  nothing at all. The cost: a pause that spans the upgrade itself, with no on event of
+  this build before it, is captured the old way once. It ages out with the buffer.
+- **No marker without a timestamp is still refused** once the cut exists: the host always
+  stamps its entries (census: 8,783 of 8,783), so a missing time is no reason to keep.
+- **A gate that cannot read its markers captures nothing** and leaves the cursor; the
+  next boundary decides again. `promptMarks` THROWS on a read error other than ENOENT
+  (it went through `readLines`, which swallowed EACCES as "no markers" and refused
+  every on turn for good; review of #969).
+- **The prompts file rotates, never rewrites.** Past 1 MB it is renamed to
+  `prompts.old.jsonl` (replacing the one before) and a fresh file starts; both are read.
+  The first cut rewrote the file through tmp+rename on the append path, which could drop
+  another session's concurrent append. A rename cannot.
+- **`refusedPrompts` counts each refused prompt once**, at the boundary whose slice holds
+  the prompt itself; a later boundary refusing more of the same stretch adds nothing.
+
+**Left open.** (1) A folder set to observer AFTER its turns were captured, and a marked
+turn whose work wandered into an off subfolder, need a cwd on each span: a store-format
+change, not built (batched). Prompts typed in an off or observer subfolder are covered,
+because the hook there writes no marker. (2) After a resume, the Stop ask can still have
+the model write memories about paused text it can see, through `session_end`/`remember`:
+authorship, not capture. (3) Pacing still counts paused turns toward the next ask.
+(4) `tools/pc1-upper-bound.ts` gives an upper bound for what already leaked, on a copy.
+(5) **Host-started turns ride the stretch before them**: a hand-back or task
+notification, an `auto-continuation`, a loop wakeup (`wakeupSource`, scheduled).
+None is a start, so one that starts a model turn while paused rides the on stretch
+before it and is captured (the reverse is held: no continuation makes a refused stretch
+kept). Making them starts needs to know whether UserPromptSubmit fires for each; if it
+does not, every hand-back turn in an on session would be lost. To measure, then decide.
+(6) The marker does not use `sentAtMs`: hash and position match without it. An absorbed
+`queued_command` attachment carries its own top-level `timestamp` (NOTES 2026-09-24) but
+is never matched to a marker; it rides with its turn.
+(7) Two wirings: the plugin's directory build stands down beside a live npm install
+(`npm-live.ts`). If an older build still won a prompt's claim, that prompt would get no
+marker and its turn would be refused (the safe direction); an older build winning a
+Stop captures the old way for that boundary.

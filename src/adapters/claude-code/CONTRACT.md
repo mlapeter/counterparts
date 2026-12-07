@@ -552,6 +552,31 @@ row, saying which source answered, existed until the keys were removed — §1a.
     conversation so far at its first boundary. The privacy direction is the one the
     owner asked for; the completeness direction is the one it costs.
 
+22a. **[M] A PAUSE HOLDS IN CAPTURE (PC1, 2026-12-07).** G22 covers a session with no
+    record; this covers every other one. A turn is captured only if memory was on when the
+    person TYPED it. UserPromptSubmit, which reaches the adapter only in an on folder
+    (G19), writes an on-marker (`Lifecycle#notePrompt` → `spans/<key>/prompts.jsonl`:
+    session, `promptKey` of the prompt, the turn index it can vouch from, time — never the
+    text). The reader tags each typed prompt's first turn (`transcript.ts`,
+    `promptStartKey`), and at every boundary (Stop, SessionEnd, PreCompact) a stretch —
+    a typed prompt to the next — is kept only if a marker vouches for it: same key, and
+    it is the first typed prompt at or after the marker's index (so a paused "yes"
+    cannot borrow an on "yes"'s marker). Everything else is replaced by empty
+    placeholders, so the cursor passes it and it is never captured later; the straddle
+    (typed paused, ended on) is refused. Recall credit reads the same gated slice. The
+    boundary row says `refusedPrompts: n`. Off and observer folders write no marker, so
+    a prompt typed after `cd`-ing into one is refused too. Prompts absorbed mid-turn
+    (`queued_command`) and host-started entries are not starts: they ride with the
+    stretch they land in; a marker written for an absorbed prompt binds to it and
+    vouches for nothing later. A bare command echo (`/compact`) opens nothing. A `!`
+    shell line (`<bash-input>`) opens a stretch no marker vouches for: refused, paused
+    or not. A stretch with no typed prompt (legacy lines with no
+    metadata) and one typed before the store's first marker
+    (`spans/prompt-marks-since.json`, written once by the hook entry on any on event) keep the old Stop-only rule. A
+    gate that cannot read its markers captures nothing and leaves the cursor, like a
+    failed seal. Codex runs the same rule (`codex/transcript.ts` tags provenance
+    `user`). Held lightly: NOTES 2026-12-07.
+
 23. **[M] A REGISTRY IN TROUBLE IS NEVER SILENT, and that is a different exception
     from G19's.** `off` is silent because the owner said leave this alone. A
     registry file that could not be read has said nothing at all, and its fail
