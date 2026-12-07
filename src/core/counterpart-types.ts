@@ -718,9 +718,12 @@ export interface DepositResult {
    * revises was flagged `unresolved` and the author sent `unresolved` — false
    * (it is answered) or true (this memory carries it on). `closed` is false
    * when it was refused (`refused`: the revision step's own reasons — see
-   * `Counterpart#closeThread`) or the clear did not land. Absent otherwise.
+   * `Counterpart#closeThread`) or the clear did not land. `inherited` when the
+   * author did not send `unresolved` and it was read off the memory revised
+   * (UR1, `carryThread`): `open` carried on, `done` closed by a done,
+   * `dateless` closed by `eventDate: "none"`. Absent otherwise.
    */
-  readonly thread?: { readonly from: string; readonly closed: boolean; readonly refused?: ThreadRefusal };
+  readonly thread?: { readonly from: string; readonly closed: boolean; readonly refused?: ThreadRefusal; readonly inherited?: "open" | "done" | "dateless" };
   /** v12: the writer's three fields as recorded — after a revision's carry-over. */
   readonly facts?: DepositFacts;
   /** v14, lane B: the tags recorded, and the memory they were carried from when the writer sent none. */
