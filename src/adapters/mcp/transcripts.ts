@@ -264,8 +264,8 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
     const here = folderRule(ctx.scope, ctx.option.everywhere === true);
     const fence = refreshed.fence;
     const allowed = (s: { src: string; session: string; folder: string | null }): boolean => fence(s) && here(s.folder);
-    if (ask === "list") return { payload: listAnswer(index, allowed, window, ctx, waiting, scopeNote), bad: false };
-    return logAnswer(index, allowed, String(args["handle"]).trim(), ctx, waiting, refreshed.excluded);
+    if (ask === "list") return { payload: listAnswer(index, allowed, window, ctx, waiting, scopeNote, refreshed.allowCwd), bad: false };
+    return logAnswer(index, allowed, String(args["handle"]).trim(), ctx, waiting, refreshed.excluded, refreshed.allowCwd);
   } catch (err) {
     return { payload: { path: "transcripts", reason: "search-unavailable", detail: `Search unavailable: ${err instanceof Error ? err.name : "an error"}.` }, bad: false };
   } finally {
@@ -286,6 +286,7 @@ function wire(text: string): number {
  */
 export function whoSaid(t: { readonly who: "owner" | "me"; readonly said?: TranscriptSaid }): string {
   if (t.who === "me") return "I said";
+  if (t.said === "agent") return "another session's or agent's message (not the person)";
   if (t.said === "pasted") return "pasted into a user turn";
   if (t.said === "unverified") return "user turn (unverified)";
   return "you said";
@@ -359,11 +360,12 @@ function listAnswer(
   ctx: TranscriptsContext,
   waiting: string,
   scopeNote: string,
+  allowCwd?: (cwd: string) => boolean,
 ): Record<string, unknown> {
   const sessions: IndexedSession[] = index.sessions(allowed, { ...(window.from === undefined ? {} : { since: window.from }), ...(window.to === undefined ? {} : { until: window.to }) });
   const shown = sessions.slice(0, LIST_SESSIONS);
   const lines = shown.map((s) => {
-    const first = index.firstWords(s.src, s.session, "owner");
+    const first = index.firstWords(s.src, s.session, "owner", allowCwd);
     const opening = first === null ? "" : ` · "${first.replace(/\s+/g, " ").slice(0, 100)}${first.length > 100 ? "…" : ""}"`;
     return `- ${s.session} · ${when(s.firstAt, ctx.zone)} to ${when(s.lastAt, ctx.zone)} · ${String(s.turns)} turns${opening}`;
   });
@@ -381,6 +383,7 @@ function logAnswer(
   ctx: TranscriptsContext,
   waiting: string,
   excluded?: Exclusion,
+  allowCwd?: (cwd: string) => boolean,
 ): { payload: Record<string, unknown>; bad: boolean } {
   const m = LOG_HANDLE.exec(handle);
   if (m === null) return { payload: { path: "transcripts", reason: "log-handle-unreadable" }, bad: true };
@@ -399,7 +402,7 @@ function logAnswer(
     };
   }
   const s = found.found;
-  const turns = index.window(s.src, s.session, from, Math.min(to, from + 10_000), TRANSCRIPT_WINDOW_TURNS, excluded);
+  const turns = index.window(s.src, s.session, from, Math.min(to, from + 10_000), TRANSCRIPT_WINDOW_TURNS, excluded, allowCwd);
   const parts: string[] = [];
   let chars = 0;
   let last = from - 1;

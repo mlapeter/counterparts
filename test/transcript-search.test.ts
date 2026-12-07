@@ -103,6 +103,20 @@ function live(c: Counterpart, now: { t: number }, id: string, scope: string, ent
   hooks(c, () => now.t, scope).stop({ sessionId: id, scope, turns: parseTranscript(jsonl(entries)).turns, at: "2026-12-03" } as HookInput);
 }
 
+/**
+ * Turn-ends this store recorded for a session (lane S2): the Stop hook writes
+ * one per answered prompt while the folder is on. A stretch of Claude Code's
+ * file with none inside it is never indexed.
+ */
+function stops(c: Counterpart, now: { t: number }, id: string, scope: string, at: readonly number[]): void {
+  const was = now.t;
+  for (const t of at) {
+    now.t = t;
+    c.boundary({ session: id, scope, kind: "stop" });
+  }
+  now.t = was;
+}
+
 function server(c: Counterpart, now: () => number, scope: string, opts: { host?: boolean; everywhere?: boolean; scopesFile?: string; fts?: () => boolean } = {}): McpServer {
   return new McpServer({
     counterpart: c,
@@ -165,6 +179,7 @@ describe("recall transcripts, through MCP", () => {
     // The file holds a turn the spans never saw (said after the last Stop).
     live(c, now, "sess-a", A, [typed("Plan the orchard pruning.", T0, A)]);
     writeFileSync(join(projects, projectSlug(A), "sess-a.jsonl"), jsonl([typed("Plan the orchard pruning.", T0, A), typed("Also the pomegranate graft is late.", T0 + 5000, A)]));
+    stops(c, now, "sess-a", A, [T0 + 6000]);
     const before = await recall(server(c, () => now.t, A, { host: true }), { mode: "transcripts", question: "pomegranate graft" });
     expect(before["reason"]).toBe("no-match");
     c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(T0));
@@ -369,6 +384,7 @@ describe("the person's turns, labelled (review)", () => {
         human("Also the api key is Zq8vN3kR7tYp2LmW9xHc4BfD6gJs1QaE5uTo0iXy for the kiln.", T0 + 4000),
       ]),
     );
+    stops(c, now, "sess-lab", A, [T0 + 1500, T0 + 2500, T0 + 3500, T0 + 4500]);
     const s = server(c, () => now.t, A, { host: true, scopesFile: scopes });
     const r = String((await recall(s, { mode: "transcripts", question: "kiln" }))["answer"]);
     expect(r).toContain("you said");

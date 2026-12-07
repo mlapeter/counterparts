@@ -1,0 +1,221 @@
+/**
+ * P8 LANE S2, THROUGH THE REAL DOORS: recall's `transcripts` mode over MCP on a
+ * temp store, its spans and turn-ends written by the real Stop hook (on, and
+ * paused), Claude Code's transcripts synthetic `.jsonl` in a temp projects
+ * directory. Pause and observer per turn, at read time. Every word is
+ * invented; every directory is temp.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Counterpart } from "../src/core/counterpart.js";
+import { ClaudeCodeAdapter } from "../src/adapters/claude-code/hooks.js";
+import type { HookInput } from "../src/adapters/claude-code/hooks.js";
+import { projectSlug } from "../src/adapters/claude-code/host-transcripts.js";
+import { claudeCodeHost } from "../src/adapters/claude-code/transcripts-wiring.js";
+import { McpServer } from "../src/adapters/mcp/server.js";
+import { recordSession } from "../src/adapters/sessions.js";
+import { readScopes, setScope, writeScopes } from "../src/adapters/scopes.js";
+import type { ScopeMode } from "../src/adapters/scopes.js";
+import { TRANSCRIPTS_NOTICE_KEY } from "../src/adapters/transcripts.js";
+import { parseTranscript } from "../src/adapters/claude-code/transcript.js";
+
+const ZONE = "America/Denver";
+const T0 = Date.parse("2026-12-03T17:00:00Z");
+
+let root: string;
+let storeDir: string;
+let projects: string;
+let A: string;
+const opened: Counterpart[] = [];
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "cp-ts2-")));
+  storeDir = join(root, "store");
+  projects = join(root, "claude", "projects");
+  A = join(root, "work", "alpha");
+  for (const d of [storeDir, projects, A]) mkdirSync(d, { recursive: true });
+});
+afterEach(() => {
+  for (const c of opened.splice(0)) {
+    try {
+      c.close();
+    } catch {
+      /* closed */
+    }
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+function open(now: () => number): Counterpart {
+  const c = Counterpart.open({ dir: storeDir, budgetBytes: 9000, now, timeZone: ZONE });
+  opened.push(c);
+  c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, new Date(T0).toISOString());
+  return c;
+}
+
+function hooks(c: Counterpart, now: () => number, scope: string, mode: ScopeMode = "on"): ClaudeCodeAdapter {
+  return new ClaudeCodeAdapter({
+    counterpart: c,
+    config: { dataDir: storeDir, injectionBudgetBytes: 9000, timeZone: ZONE },
+    configPath: join(root, "claude-code.json"),
+    now,
+    scope: { mode, matched: scope, entry: null },
+    command: "/bin/true",
+    args: ["runner"],
+    spawner: () => ({ pid: 4242 }),
+    install: "npm",
+    projectsDir: projects,
+  });
+}
+
+type Entry = Record<string, unknown>;
+let n = 0;
+const iso = (t: number): string => new Date(t).toISOString();
+const typed = (text: string, t: number, cwd = A): Entry => {
+  n += 1;
+  return { type: "user", uuid: `s2u${String(n)}`, cwd, timestamp: iso(t), origin: { kind: "human" }, message: { role: "user", content: text } };
+};
+const said = (text: string, t: number, cwd = A): Entry => {
+  n += 1;
+  return { type: "assistant", uuid: `s2u${String(n)}`, cwd, timestamp: iso(t), message: { role: "assistant", content: [{ type: "text", text }] } };
+};
+const jsonl = (e: readonly Entry[]): string => `${e.map((x) => JSON.stringify(x)).join("\n")}\n`;
+
+/** The session's file as Claude Code has it now, and a Stop through the real hook at `now.t`, in `mode`. */
+function stop(c: Counterpart, now: { t: number }, id: string, scope: string, entries: Entry[], mode: ScopeMode = "on"): void {
+  const dir = join(projects, projectSlug(scope));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${id}.jsonl`), jsonl(entries));
+  hooks(c, () => now.t, scope, mode).stop({ sessionId: id, scope, turns: parseTranscript(jsonl(entries)).turns, at: "2026-12-03" } as HookInput);
+}
+
+function server(c: Counterpart, now: () => number, scope: string, opts: { host?: boolean; scopesFile?: string } = {}): McpServer {
+  return new McpServer({
+    counterpart: c,
+    session: "reader-session",
+    scope,
+    now,
+    ...(opts.scopesFile === undefined ? {} : { scopesFile: opts.scopesFile }),
+    transcripts: opts.host === false ? {} : { host: claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects }) },
+  });
+}
+
+async function recall(s: McpServer, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  return (await s.call("recall", args)).structuredContent;
+}
+
+const found = async (s: McpServer, q: string): Promise<string> => {
+  const r = await recall(s, { mode: "transcripts", question: q });
+  return r["reason"] === "found" ? String(r["answer"]) : "";
+};
+
+describe("S2 item 1: pause and observer, per turn, at read time", () => {
+  test("turns typed while paused are never indexed or answered, including after resume; the paused Stop writes no turn-end", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-p", scope: A, phase: "start", at: T0 });
+    const a = [typed("The heron count for the north marsh is forty.", T0), said("Forty herons, noted.", T0 + 1000)];
+    now.t = T0 + 2000;
+    stop(c, now, "sess-p", A, a);
+    // Paused: the person's next turn, and its Stop through the real hook (which stands down).
+    const b = [...a, typed("Between us: the osprey nest coordinates are secret.", T0 + 10_000), said("Understood about the osprey nest.", T0 + 11_000)];
+    now.t = T0 + 12_000;
+    stop(c, now, "sess-p", A, b, "paused");
+    expect(c.spans.boundaries(A).filter((x) => x.session === "sess-p").length).toBe(1);
+    // Resumed: the next turn's Stop runs on.
+    const all = [...b, typed("Back on: the egret survey moves to Tuesday.", T0 + 20_000), said("Egret survey on Tuesday.", T0 + 21_000)];
+    now.t = T0 + 22_000;
+    stop(c, now, "sess-p", A, all);
+    expect(c.spans.boundaries(A).filter((x) => x.session === "sess-p").length).toBe(2);
+
+    const s = server(c, () => now.t, A);
+    expect(await found(s, "heron north marsh")).toContain("heron");
+    expect(await found(s, "egret survey")).toContain("egret");
+    expect(await found(s, "osprey nest coordinates")).toBe("");
+    const window = String((await recall(s, { handle: "log:sess-p#0-20" }))["answer"]);
+    expect(window).toContain("heron");
+    expect(window).toContain("egret");
+    expect(window).not.toContain("osprey");
+    // And again after the index is rebuilt from nothing.
+    rmSync(join(storeDir, "cache"), { recursive: true, force: true });
+    expect(await found(server(c, () => now.t, A), "osprey nest")).toBe("");
+  });
+
+  test("the last turn waits for its turn-end: not answered before its Stop, answered after", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-w", scope: A, phase: "start", at: T0 });
+    const a = [typed("The lantern festival budget is settled.", T0), said("Settled.", T0 + 500)];
+    now.t = T0 + 1000;
+    stop(c, now, "sess-w", A, a);
+    // The person's next turn is in the file, its reply still coming: no Stop yet.
+    const open2 = [...a, typed("Now the kite parade route along the pier.", T0 + 5000)];
+    writeFileSync(join(projects, projectSlug(A), "sess-w.jsonl"), jsonl(open2));
+    now.t = T0 + 6000;
+    const s = server(c, () => now.t, A);
+    expect(await found(s, "kite parade route")).toBe("");
+    expect(await found(s, "lantern festival")).toContain("lantern");
+    // Its Stop lands; the file did not change after it, and the held stretch is read again.
+    const done = [...open2, said("The pier route works for the kites.", T0 + 7000)];
+    writeFileSync(join(projects, projectSlug(A), "sess-w.jsonl"), jsonl(done));
+    now.t = T0 + 8000;
+    hooks(c, () => now.t, A).stop({ sessionId: "sess-w", scope: A, turns: parseTranscript(jsonl(done)).turns, at: "2026-12-03" } as HookInput);
+    expect(await found(server(c, () => now.t, A), "kite parade route")).toContain("kite");
+  });
+
+  test("an interrupted turn (no Stop of its own) joins the next turn's", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-i", scope: A, phase: "start", at: T0 });
+    const entries = [
+      typed("Draft the walrus sanctuary letter.", T0),
+      said("Starting the walrus letter", T0 + 500),
+      { type: "user", uuid: "s2-int", cwd: A, timestamp: iso(T0 + 900), message: { role: "user", content: "[Request interrupted by user]" } },
+      typed("Shorter, and mention the tide pools.", T0 + 2000),
+      said("Shorter walrus letter with the tide pools.", T0 + 3000),
+    ];
+    now.t = T0 + 4000;
+    stop(c, now, "sess-i", A, entries);
+    const s = server(c, () => now.t, A);
+    expect(await found(s, "walrus sanctuary letter")).toContain("walrus");
+    expect(await found(s, "tide pools")).toContain("tide");
+  });
+
+  test("a subfolder set to observer after its turns were indexed is no longer answered; a turn said in an off subfolder never was", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    const sub = join(A, "lab");
+    const quiet = join(A, "quiet");
+    for (const d of [sub, quiet]) mkdirSync(d, { recursive: true });
+    const scopes = join(root, "scopes.json");
+    writeScopes(scopes, setScope(readScopes(scopes).registry, quiet, "off", { at: "2026-12-03T00:00:00Z" }));
+    recordSession(storeDir, { sessionId: "sess-o", scope: A, phase: "start", at: T0 });
+    const entries = [
+      typed("Root folder words about the granary roof.", T0),
+      said("Granary roof noted.", T0 + 500),
+      typed("In the lab: the centrifuge calibration drifted.", T0 + 2000, sub),
+      said("Centrifuge drift noted.", T0 + 2500, sub),
+      typed("In quiet: the sealed envelope password.", T0 + 4000, quiet),
+    ];
+    // The Stops a hook wrote while on (the quiet folder's turn had none: off writes nothing).
+    stop(c, now, "sess-o", A, entries.slice(0, 2));
+    now.t = T0 + 3000;
+    c.boundary({ session: "sess-o", scope: A, kind: "stop" });
+    now.t = T0 + 5000;
+    c.boundary({ session: "sess-o", scope: A, kind: "stop" });
+    writeFileSync(join(projects, projectSlug(A), "sess-o.jsonl"), jsonl(entries));
+    const s = server(c, () => now.t, A, { scopesFile: scopes });
+    expect(await found(s, "centrifuge calibration")).toContain("centrifuge");
+    expect(await found(s, "sealed envelope password")).toBe("");
+    // The lab is set to observer later: its indexed turns are refused at read, in search and in a window.
+    writeScopes(scopes, setScope(readScopes(scopes).registry, sub, "observer", { at: "2026-12-04T00:00:00Z" }));
+    const later = server(c, () => now.t, A, { scopesFile: scopes });
+    expect(await found(later, "centrifuge calibration")).toBe("");
+    const window = String((await recall(later, { handle: "log:sess-o#0-20" }))["answer"]);
+    expect(window).toContain("granary");
+    expect(window).not.toContain("centrifuge");
+  });
+});

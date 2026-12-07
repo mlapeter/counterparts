@@ -51,8 +51,13 @@ export const TRANSCRIPT_HITS_MAX = 50;
 /** A `log:` window: at most this many turns (Appendix B). */
 export const TRANSCRIPT_WINDOW_TURNS = 40;
 
-/** v2 (lane S review): `said` on a turn, and remembered file heads. An older file is rebuilt. */
-const SCHEMA_VERSION = "2";
+/**
+ * v2 (lane S review): `said` on a turn, and remembered file heads. v3 (lane
+ * S2): `cwd` on a turn, read against the folder rule at every answer, and the
+ * rules of S2 (turns kept per turn-end, labels, redactions) applied to what
+ * is already there by rebuilding it. An older file is rebuilt.
+ */
+const SCHEMA_VERSION = "3";
 const DAY_MS = 86_400_000;
 
 const DDL: readonly string[] = [
@@ -63,7 +68,7 @@ const DDL: readonly string[] = [
      PRIMARY KEY (src, session))`,
   `CREATE TABLE IF NOT EXISTS turns (
      id INTEGER PRIMARY KEY, src TEXT NOT NULL, session TEXT NOT NULL, seq INTEGER NOT NULL,
-     at INTEGER NOT NULL, who TEXT NOT NULL, said TEXT, span_hash TEXT, key TEXT, text TEXT NOT NULL,
+     at INTEGER NOT NULL, who TEXT NOT NULL, said TEXT, span_hash TEXT, key TEXT, cwd TEXT, text TEXT NOT NULL,
      UNIQUE (src, session, seq))`,
   "CREATE INDEX IF NOT EXISTS turns_at ON turns (at)",
   "CREATE INDEX IF NOT EXISTS turns_session ON turns (session, at)",
@@ -188,8 +193,52 @@ export function searchTerms(q: string): string[] {
 
 /** A stored `said`, read back; anything unknown is unverified. */
 function saidOf(v: string | null): TranscriptSaid {
-  return v === "typed" || v === "pasted" ? v : "unverified";
+  return v === "typed" || v === "pasted" || v === "agent" ? v : "unverified";
 }
+
+/**
+ * THE FOLDER RULE PER TURN, AT READ TIME (lane S2): the working directories
+ * the allowed sessions' turns were said in, and which of them `allowCwd`
+ * refuses now, so a subfolder set to off or observer after its turns were
+ * indexed is not answered. Into `temp.blocked`, which every read joins.
+ */
+function blockCwds(db: Db, allowCwd: ((cwd: string) => boolean) | undefined): void {
+  db.exec("CREATE TEMP TABLE IF NOT EXISTS blocked (cwd TEXT PRIMARY KEY)");
+  db.run("DELETE FROM temp.blocked");
+  if (allowCwd === undefined) return;
+  const cwds = db.all<{ cwd: string }>("SELECT DISTINCT t.cwd FROM turns t JOIN temp.allowed a ON a.src = t.src AND a.session = t.session WHERE t.cwd IS NOT NULL").map((r) => r.cwd);
+  for (const cwd of cwds) {
+    let ok = false;
+    try {
+      ok = allowCwd(cwd);
+    } catch {
+      ok = false;
+    }
+    if (!ok) db.run("INSERT OR IGNORE INTO temp.blocked (cwd) VALUES (?)", cwd);
+  }
+}
+
+/** A row's working directory against the folder rule now: none said is allowed (the session's fence decides). */
+function cwdTest(allowCwd: ((cwd: string) => boolean) | undefined): (cwd: string | null) => boolean {
+  if (allowCwd === undefined) return () => true;
+  const memo = new Map<string, boolean>();
+  return (cwd) => {
+    if (cwd === null) return true;
+    let ok = memo.get(cwd);
+    if (ok === undefined) {
+      try {
+        ok = allowCwd(cwd);
+      } catch {
+        ok = false;
+      }
+      memo.set(cwd, ok);
+    }
+    return ok;
+  };
+}
+
+/** "Only the person's words" (`who: owner`): a turn they typed, or one nothing labels; never a paste or another agent's message. */
+const OWNER_SAID = "(t.said IS NULL OR t.said IN ('typed', 'unverified'))";
 
 /** Words as an FTS5 OR of quoted terms (ranked by bm25, so more matched words rank higher). Pure. */
 function orQuery(terms: readonly string[]): string {
@@ -388,6 +437,9 @@ export class TranscriptIndex {
   private readSession(source: TranscriptSource, s: TranscriptSession, cursor: string | null, cutoff: number, had: boolean, excluded: (session: string, at: number) => boolean = () => false): { added: number; done: boolean } {
     let added = 0;
     let done = true;
+    // A read that kept its last stretch back (lane S2) stores no mark, so the
+    // next refresh reads that stretch again; it is not counted as waiting.
+    let held = false;
     this.db.transaction(() => {
       let turns: TranscriptTurn[];
       let next: string | null = null;
@@ -397,6 +449,7 @@ export class TranscriptIndex {
         turns = r.turns;
         next = r.cursor;
         done = r.done;
+        held = r.held === true;
       } else {
         // No cursor: the session is read again whole (a span-backed session is
         // small, and a struck span's words must go with it).
@@ -408,7 +461,7 @@ export class TranscriptIndex {
         const text = redactSecrets(t.text).trim();
         if (text.length === 0) continue;
         this.db.run(
-          "INSERT OR IGNORE INTO turns (src, session, seq, at, who, said, span_hash, key, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT OR IGNORE INTO turns (src, session, seq, at, who, said, span_hash, key, cwd, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           source.id,
           s.session,
           t.seq,
@@ -417,6 +470,7 @@ export class TranscriptIndex {
           t.who === "owner" ? (t.said ?? "unverified") : null,
           t.spanHash ?? null,
           t.key ?? null,
+          t.cwd ?? null,
           text,
         );
         added += 1;
@@ -428,7 +482,7 @@ export class TranscriptIndex {
         s.folder,
         s.firstAt,
         s.lastAt,
-        done ? (s.mark ?? null) : null,
+        done && !held ? (s.mark ?? null) : null,
         next,
       );
     });
@@ -490,8 +544,13 @@ export class TranscriptIndex {
   }
 
   /** The first turn of a session by `who`, for a listing's line. */
-  firstWords(src: string, session: string, who: TranscriptWho): string | null {
-    return this.db.get<{ text: string }>("SELECT text FROM turns WHERE src = ? AND session = ? AND who = ? ORDER BY seq LIMIT 1", src, session, who)?.text ?? null;
+  firstWords(src: string, session: string, who: TranscriptWho, allowCwd?: (cwd: string) => boolean): string | null {
+    const here = cwdTest(allowCwd);
+    const owner = who === "owner" ? ` AND ${OWNER_SAID.replace(/t\./g, "")}` : "";
+    for (const r of this.db.all<{ text: string; cwd: string | null }>(`SELECT text, cwd FROM turns WHERE src = ? AND session = ? AND who = ?${owner} ORDER BY seq LIMIT 50`, src, session, who)) {
+      if (here(r.cwd)) return r.text;
+    }
+    return null;
   }
 
   /**
@@ -500,7 +559,11 @@ export class TranscriptIndex {
    * FTS5 syntax is tried as written first. `from`/`to` are epoch ms, `[from, to)`.
    * The fence is applied to every hit. Never throws on a query: `[]`.
    */
-  search(query: string, fence: IndexFence, opts: { readonly from?: number; readonly to?: number; readonly who?: TranscriptWho; readonly limit?: number; readonly offset?: number; readonly excluded?: Exclusion } = {}): { hits: TranscriptHit[]; more: boolean } {
+  search(
+    query: string,
+    fence: IndexFence,
+    opts: { readonly from?: number; readonly to?: number; readonly who?: TranscriptWho; readonly limit?: number; readonly offset?: number; readonly excluded?: Exclusion; readonly allowCwd?: (cwd: string) => boolean } = {},
+  ): { hits: TranscriptHit[]; more: boolean } {
     const limit = Math.min(Math.max(1, opts.limit ?? TRANSCRIPT_HITS), TRANSCRIPT_HITS_MAX);
     const offset = Math.max(0, opts.offset ?? 0);
     const terms = searchTerms(query);
@@ -517,6 +580,7 @@ export class TranscriptIndex {
     this.db.transaction(() => {
       this.db.run("DELETE FROM temp.allowed");
       for (const a of allowed) this.db.run("INSERT OR IGNORE INTO temp.allowed (src, session) VALUES (?, ?)", a.src, a.session);
+      blockCwds(this.db, opts.allowCwd);
     });
     const folderOf = new Map(allowed.map((a) => [`${a.src}\u0000${a.session}`, a.folder]));
     for (const q of tries) {
@@ -527,7 +591,8 @@ export class TranscriptIndex {
           `SELECT t.src, t.session, t.seq, t.at, t.who, t.said, snippet(turns_fts, 0, '[', ']', '…', 24) AS snip, t.text
              FROM turns_fts JOIN turns t ON t.id = turns_fts.rowid
              JOIN temp.allowed a ON a.src = t.src AND a.session = t.session
-            WHERE turns_fts MATCH ? AND t.at >= ? AND t.at < ?${opts.who === undefined ? "" : " AND t.who = ?"}
+            WHERE turns_fts MATCH ? AND t.at >= ? AND t.at < ?
+              AND (t.cwd IS NULL OR t.cwd NOT IN (SELECT cwd FROM temp.blocked))${opts.who === undefined ? "" : ` AND t.who = ?${opts.who === "owner" ? ` AND ${OWNER_SAID}` : ""}`}
             ORDER BY rank LIMIT ?`,
           q,
           opts.from ?? 0,
@@ -578,18 +643,19 @@ export class TranscriptIndex {
   }
 
   /** A session's turns with `seq` in `[fromSeq, toSeq]`, at most `limit`, in order. */
-  window(src: string, session: string, fromSeq: number, toSeq: number, limit = TRANSCRIPT_WINDOW_TURNS, excluded?: Exclusion): TranscriptTurnRow[] {
+  window(src: string, session: string, fromSeq: number, toSeq: number, limit = TRANSCRIPT_WINDOW_TURNS, excluded?: Exclusion, allowCwd?: (cwd: string) => boolean): TranscriptTurnRow[] {
     const out = excludedBy(excluded);
+    const here = cwdTest(allowCwd);
     return this.db
-      .all<{ src: string; session: string; seq: number; at: number; who: string; said: string | null; text: string }>(
-        "SELECT src, session, seq, at, who, said, text FROM turns WHERE src = ? AND session = ? AND seq >= ? AND seq <= ? ORDER BY seq LIMIT ?",
+      .all<{ src: string; session: string; seq: number; at: number; who: string; said: string | null; cwd: string | null; text: string }>(
+        "SELECT src, session, seq, at, who, said, cwd, text FROM turns WHERE src = ? AND session = ? AND seq >= ? AND seq <= ? ORDER BY seq",
         src,
         session,
         fromSeq,
         toSeq,
-        limit,
       )
-      .filter((r) => !out(r.session, r.at))
+      .filter((r) => !out(r.session, r.at) && here(r.cwd))
+      .slice(0, limit)
       .map((r) => ({ src: r.src, session: r.session, seq: r.seq, at: r.at, text: r.text, who: r.who === "me" ? "me" : "owner", ...(r.who === "me" ? {} : { said: saidOf(r.said) }) }));
   }
 

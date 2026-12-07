@@ -136,10 +136,18 @@ export interface HostAid {
   /** A working directory whose scope is on (or unset), read now; anything else refuses. */
   readonly allowCwd: (cwd: string) => boolean;
   readonly heads?: HeadCache;
+  /**
+   * The moments this store recorded a turn-end for a session, sorted (lane
+   * S2): the span buffer's boundaries, which a hook writes only while the
+   * folder is on. A host source keeps a stretch of its file only when one
+   * falls inside it, so what was typed while paused, off or observer is never
+   * indexed, including after a resume.
+   */
+  readonly turnEnds: (session: string) => readonly number[];
 }
 
 /** A directory's scope is on (or unset), by the registry read now; an unreadable registry refuses all. */
-function cwdRule(scopesFile: string | undefined): (cwd: string) => boolean {
+export function cwdRule(scopesFile: string | undefined): (cwd: string) => boolean {
   const read = scopesFile === undefined ? null : readScopes(scopesFile);
   if (read !== null && (read.error !== null || read.refused.length > 0)) return () => false;
   const memo = new Map<string, boolean>();
@@ -157,14 +165,16 @@ function cwdRule(scopesFile: string | undefined): (cwd: string) => boolean {
   };
 }
 
-/** The sources, each behind the fence, Claude Code's first (it is fuller); and the fence itself. */
-export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { readonly sources: TranscriptSource[]; readonly fence: IndexFence } {
+/** The sources, each behind the fence, Claude Code's first (it is fuller); the fence; and the per-turn folder rule. */
+export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { readonly sources: TranscriptSource[]; readonly fence: IndexFence; readonly allowCwd: (cwd: string) => boolean } {
   const captured = capturedFolders(w.buffer);
   const fence = transcriptFence({ ...(w.scopesFile === undefined ? {} : { scopesFile: w.scopesFile }), captured });
+  const allowCwd = cwdRule(w.scopesFile);
   const sources: TranscriptSource[] = [];
+  const ends = turnEnds(w.buffer);
   let host: TranscriptSource | null = null;
   try {
-    host = w.host?.(captured, { allowCwd: cwdRule(w.scopesFile), ...(heads === undefined ? {} : { heads }) }) ?? null;
+    host = w.host?.(captured, { allowCwd, turnEnds: (session) => ends.get(session) ?? [], ...(heads === undefined ? {} : { heads }) }) ?? null;
   } catch {
     host = null;
   }
@@ -173,13 +183,34 @@ export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { rea
   // that left a boundary here. A session run under observer stance, or under a
   // project's own configuration (another store), leaves none; nor does history
   // from before Counterparts was here. Boundary records are not struck by
-  // retention, so this holds past the spans.
-  if (host !== null) {
-    const lived = livedSessions(w.buffer);
-    sources.push(fenced(host, (s) => lived.has(s.session) && fence(s)));
-  }
+  // retention, so this holds past the spans. Since lane S2 the same records
+  // decide per turn (`HostAid.turnEnds`).
+  if (host !== null) sources.push(fenced(host, (s) => ends.has(s.session) && fence(s)));
   sources.push(fenced(spanTranscripts(w.buffer), fence));
-  return { sources, fence };
+  return { sources, fence, allowCwd };
+}
+
+/**
+ * Every session's turn-ends this store recorded, in any scope, sorted: the
+ * boundaries a hook wrote while the folder was on (an observer's, should one
+ * ever be written, says `askRaised: false` and is not counted). Never throws.
+ */
+export function turnEnds(buffer: SpanBuffer): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  try {
+    for (const scope of buffer.scopes()) {
+      for (const b of buffer.boundaries(scope)) {
+        if (typeof b.session !== "string" || typeof b.at !== "number" || b.askRaised === false) continue;
+        const list = out.get(b.session) ?? [];
+        list.push(b.at);
+        out.set(b.session, list);
+      }
+    }
+  } catch {
+    /* none read: none lived */
+  }
+  for (const list of out.values()) list.sort((a, b) => a - b);
+  return out;
 }
 
 /**
@@ -239,7 +270,7 @@ export function refreshTranscripts(input: {
   readonly busyTimeoutMs?: number;
   readonly fts?: () => boolean;
 }):
-  | { readonly index: TranscriptIndex; readonly report: RefreshReport; readonly fence: IndexFence; readonly excluded: Exclusion }
+  | { readonly index: TranscriptIndex; readonly report: RefreshReport; readonly fence: IndexFence; readonly excluded: Exclusion; readonly allowCwd: (cwd: string) => boolean }
   | { readonly index: null; readonly reason: "fts5-unavailable" | "unreadable" | "absent"; readonly detail: string } {
   const opened = openTranscriptIndex(transcriptIndexPath(input.dataDir), {
     ...(input.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: input.busyTimeoutMs }),
@@ -248,7 +279,7 @@ export function refreshTranscripts(input: {
   if (!opened.ok) return { index: null, reason: opened.reason, detail: opened.detail };
   const started = Date.now();
   try {
-    const { sources, fence } = transcriptSources(input.wiring, opened.index.headCache());
+    const { sources, fence, allowCwd } = transcriptSources(input.wiring, opened.index.headCache());
     const excluded = transcriptExclusion(input.wiring);
     const report = opened.index.refresh(sources, {
       now: input.now,
@@ -256,7 +287,7 @@ export function refreshTranscripts(input: {
       maxAgeMs: (input.maxDays ?? TRANSCRIPT_MAX_DAYS) * 86_400_000,
       excluded,
     });
-    return { index: opened.index, report, fence, excluded };
+    return { index: opened.index, report, fence, excluded, allowCwd };
   } catch (err) {
     opened.index.close();
     return { index: null, reason: "unreadable", detail: err instanceof Error ? err.message : String(err) };
@@ -320,6 +351,7 @@ export function searchLogs(q: LogSearch): LogSearchResult {
       ...(q.limit === undefined ? {} : { limit: q.limit }),
       ...(q.offset === undefined ? {} : { offset: q.offset }),
       excluded: refreshed.excluded,
+      allowCwd: refreshed.allowCwd,
     });
     return { ok: true, hits, more, pending: refreshed.report.pending, busy: refreshed.report.busy };
   } catch (err) {

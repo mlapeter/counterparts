@@ -17,6 +17,13 @@
  */
 export const OUR_MARKERS: readonly string[] = ["<!-- counterparts:", "counterparts:wake", "counterparts:recall", "Quietly available (ignorable"];
 
+/**
+ * In a typed turn, a line holding one of these is our injected text (an
+ * unclosed block opener, the recall block's head) and goes; a line that only
+ * names `counterparts:wake` or a hook is the person's and stays.
+ */
+const INJECTED_LINE: readonly string[] = ["<!-- counterparts:", "Quietly available (ignorable"];
+
 /** A turn the host wrote out of a hook's output opens with one of these. */
 const HOOK_OUTPUT = /^(?:SessionStart|UserPromptSubmit|Stop|PreCompact|SessionEnd)(?::\w+)? hook (?:feedback|additional context|said|error|output)\b/i;
 
@@ -34,10 +41,25 @@ export function carriesOurMarker(text: string): boolean {
 /**
  * One turn's text as the index may hold it: `<system-reminder>` blocks, our
  * own whole blocks and footnote lines cut out, trimmed; null when nothing is
- * left or what is left still carries our marker (dropped whole). Pure.
+ * left or what is left still carries our marker (dropped whole).
+ *
+ * `typed` (lane S2): the host's metadata says a person typed this turn. Our
+ * hooks never write into a typed entry (their output is the host's own
+ * attachment), so a marker or a hook's name in it is the person talking about
+ * the mechanism: only the injected text is cut (the blocks above, and any line
+ * holding an injected opener), never the whole turn. Pure.
  */
-export function logText(text: string): string | null {
+export function logText(text: string, opts: { readonly typed?: boolean } = {}): string | null {
   const cut = text.replace(SYSTEM_REMINDER, "").replace(OUR_BLOCK, "").replace(FOOTNOTE, "").trim();
-  if (cut.length === 0 || carriesOurMarker(cut)) return null;
+  if (cut.length === 0) return null;
+  if (opts.typed === true) {
+    const kept = cut
+      .split("\n")
+      .filter((line) => !INJECTED_LINE.some((m) => line.includes(m)))
+      .join("\n")
+      .trim();
+    return kept.length === 0 ? null : kept;
+  }
+  if (carriesOurMarker(cut)) return null;
   return cut;
 }

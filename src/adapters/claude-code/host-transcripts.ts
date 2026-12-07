@@ -35,8 +35,8 @@ import { basename, join } from "node:path";
 
 import { pasteShaped } from "../../core/transcripts/index.js";
 import { logText } from "../../core/transcripts/strip.js";
-import type { HeadCache, ResumedRead, TranscriptSession, TranscriptSource, TranscriptTurn } from "../../core/transcripts/index.js";
-import { entryAuthor } from "./transcript.js";
+import type { HeadCache, ResumedRead, TranscriptSaid, TranscriptSession, TranscriptSource, TranscriptTurn } from "../../core/transcripts/index.js";
+import { attributePeers, entryAuthor } from "./transcript.js";
 
 /** This source's id, on every turn and in the index. */
 export const CLAUDE_CODE_SOURCE = "claude-code";
@@ -82,22 +82,81 @@ function textOf(content: unknown): string {
     .join("\n");
 }
 
+/** The `promptSource` values the host writes on a prompt a person sent (`NOTES.md`, "What the host writes user-role"). */
+const TYPED_SOURCES: ReadonlySet<string> = new Set(["typed", "queued", "suggestion_accepted"]);
+
+/** `origin.kind` values that mean another Claude session or agent wrote the entry. */
+const AGENT_ORIGINS: ReadonlySet<string> = new Set(["peer", "coordinator"]);
+
 /**
- * One line of a transcript as a turn, or null when it is not one the index
- * keeps. `session` and `seq` are the file's. Pure; never throws.
+ * A PASTE THE HOST WRAPPED (lane S2, the brief's `pasted_content` tags). Not
+ * measured in this repo's transcripts: written to the shape the brief names,
+ * either spelling, attributes allowed, the closing tag required. A turn that
+ * is nothing but such blocks is `pasted`; one with the person's own words
+ * around them keeps its label, and each block reads `[pasted: …]` in place.
  */
-export function entryTurn(line: string, session: string, seq: number, allowCwd?: (cwd: string) => boolean): TranscriptTurn | null {
+const PASTE_WRAPPER = /<pasted[_-]content\b[^>]*>([\s\S]*?)<\/pasted[_-]content>/gi;
+
+/** The opener a subagent's hand-back arrives with (`transcript.ts#HOST_FRAMES`). */
+const HANDBACK_OPENER = /^Another Claude session sent a message:\s*/;
+const AGENT_TAG = /<\/?agent-message\b[^>]*>/gi;
+
+function originKind(d: Record<string, unknown>): string | undefined {
+  const origin = d["origin"];
+  if (origin === null || typeof origin !== "object" || Array.isArray(origin)) return undefined;
+  const kind = (origin as Record<string, unknown>)["kind"];
+  return typeof kind === "string" ? kind : undefined;
+}
+
+/** One line parsed as an entry the reader may look at, or null. Never throws. */
+function entryOf(line: string): Record<string, unknown> | null {
   if (!line.includes('"user"') && !line.includes('"assistant"')) return null;
   // A tool result can be megabytes: known for what it is without parsing it.
   if (line.length > 256 * 1024 && line.includes('"tool_result"') && line.includes('"type":"user"')) return null;
-  let d: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(line);
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    d = parsed as Record<string, unknown>;
+    const d = parsed as Record<string, unknown>;
+    return d["type"] === "user" || d["type"] === "assistant" ? d : null;
   } catch {
     return null;
   }
+}
+
+function contentOf(d: Record<string, unknown>): unknown {
+  const msg = d["message"];
+  return msg !== null && typeof msg === "object" ? (msg as { content?: unknown }).content : undefined;
+}
+
+function hasToolResult(content: unknown): boolean {
+  return Array.isArray(content) && content.some((b) => b !== null && typeof b === "object" && (b as { type?: unknown }).type === "tool_result");
+}
+
+/**
+ * WHERE A TURN STARTS (lane S2): a user entry that makes the model answer, so
+ * the host's Stop (this store's turn-end boundary) follows it. Not a tool
+ * result, not the host's own `isMeta` or compaction lines, not a sidechain,
+ * and not the host's interrupt marker (no Stop follows an interrupt; the
+ * stretch it ends joins the next turn's).
+ */
+function turnStart(d: Record<string, unknown>): boolean {
+  if (d["type"] !== "user" || d["isSidechain"] === true || d["isMeta"] === true || d["isCompactSummary"] === true) return false;
+  const content = contentOf(d);
+  if (hasToolResult(content)) return false;
+  return !interrupt(d);
+}
+
+/** The host's interrupt marker: `[Request interrupted by user…]`. */
+function interrupt(d: Record<string, unknown>): boolean {
+  if (d["type"] !== "user") return false;
+  return textOf(contentOf(d)).trimStart().startsWith("[Request interrupted by user");
+}
+
+/**
+ * One parsed entry as a turn, or null when it is not one the index keeps.
+ * Pure; never throws.
+ */
+function turnOf(d: Record<string, unknown>, session: string, seq: number, allowCwd?: (cwd: string) => boolean): TranscriptTurn | null {
   const type = d["type"];
   if (type !== "user" && type !== "assistant") return null;
   if (d["isSidechain"] === true) return null;
@@ -107,35 +166,98 @@ export function entryTurn(line: string, session: string, seq: number, allowCwd?:
   if (allowCwd !== undefined && typeof cwd === "string" && cwd.length > 0 && !allowCwd(cwd)) return null;
   const ts = typeof d["timestamp"] === "string" ? Date.parse(d["timestamp"]) : NaN;
   if (!Number.isFinite(ts)) return null;
-  const msg = d["message"];
-  const content = msg !== null && typeof msg === "object" ? (msg as { content?: unknown }).content : undefined;
+  const content = contentOf(d);
   let raw: string;
-  // Whose words (lane S review): the host's metadata says a person typed it, or
-  // another program wrote it (dropped), or nothing says (kept, `unverified`).
+  // WHOSE WORDS (lane S review, lane S2): the host's metadata says a person
+  // typed it (`origin.kind: "human"`, or a person's `promptSource`), or another
+  // session or agent sent it (kept, labelled `agent`), or the host wrote it
+  // for itself (dropped), or nothing says (kept, `unverified`).
   const author = type === "user" ? entryAuthor(d, "user") : "unknown";
+  const kind = originKind(d);
+  const agent = type === "user" && kind !== undefined && AGENT_ORIGINS.has(kind);
+  const promptSource = d["promptSource"];
+  const typed = type === "user" && !agent && (author === "human" || (kind === undefined && typeof promptSource === "string" && TYPED_SOURCES.has(promptSource)));
   if (type === "user") {
-    if (d["isMeta"] === true || author === "host") return null;
-    if (Array.isArray(content) && content.some((b) => b !== null && typeof b === "object" && (b as { type?: unknown }).type === "tool_result")) return null;
+    if (d["isCompactSummary"] === true) return null;
+    if (!agent && (d["isMeta"] === true || author === "host")) return null;
+    if (hasToolResult(content)) return null;
     raw = textOf(content);
   } else {
     if (!Array.isArray(content) || !content.some((b) => b !== null && typeof b === "object" && (b as { type?: unknown }).type === "text")) return null;
     raw = textOf(content);
   }
-  const text = logText(raw);
+  let text = logText(raw, { typed });
   if (text === null) return null;
-  if (type === "user" && USER_DROP_PREFIX.some((p) => text.startsWith(p))) return null;
+  // The host's own user text, by its opener: never on an entry the metadata
+  // says a person typed (a person may start a sentence with "Caveat:").
+  if (type === "user" && !typed && !agent && USER_DROP_PREFIX.some((p) => text!.startsWith(p))) return null;
   if (type === "assistant" && text === "No response requested.") return null;
+  let said: TranscriptSaid | undefined;
+  if (type === "user") {
+    if (agent) {
+      text = text.replace(HANDBACK_OPENER, "").replace(AGENT_TAG, "").trim();
+      said = "agent";
+    } else {
+      // Another session's message inside the person's turn: labelled in place
+      // (`transcript.ts#attributePeers`, the capture side's rule); a turn that
+      // is nothing but such messages is the agent's, not the person's.
+      const peers = attributePeers(text);
+      text = peers.text;
+      let pastes = 0;
+      const outside = text.replace(PASTE_WRAPPER, () => {
+        pastes += 1;
+        return "";
+      });
+      if (pastes > 0) text = text.replace(PASTE_WRAPPER, (_m, body: string) => `[pasted: ${body.trim()}]`).trim();
+      if (peers.peers > 0 && !peers.ownerText) said = "agent";
+      else if (pastes > 0 && outside.trim().length === 0) said = "pasted";
+      else if (pasteShaped(peers.peers > 0 || pastes > 0 ? outside : text)) said = "pasted";
+      else said = typed ? "typed" : "unverified";
+    }
+    if (text.length === 0) return null;
+  }
   const uuid = d["uuid"];
   return {
     session,
     seq,
     at: ts,
     who: type === "assistant" ? "me" : "owner",
-    ...(type === "assistant" ? {} : { said: pasteShaped(text) ? ("pasted" as const) : author === "human" ? ("typed" as const) : ("unverified" as const) }),
+    ...(said === undefined ? {} : { said }),
     text,
     src: CLAUDE_CODE_SOURCE,
     ...(typeof uuid === "string" && uuid.length > 0 ? { key: uuid } : {}),
+    ...(typeof cwd === "string" && cwd.length > 0 ? { cwd } : {}),
   };
+}
+
+/**
+ * One line of a transcript as a turn, or null when it is not one the index
+ * keeps. `session` and `seq` are the file's. Pure; never throws.
+ */
+export function entryTurn(line: string, session: string, seq: number, allowCwd?: (cwd: string) => boolean): TranscriptTurn | null {
+  const d = entryOf(line);
+  return d === null ? null : turnOf(d, session, seq, allowCwd);
+}
+
+/** The first turn-end at or after `from`, below `to`: a binary search over sorted moments. */
+function endIn(ends: readonly number[], from: number, to: number): boolean {
+  let lo = 0;
+  let hi = ends.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ends[mid]! < from) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < ends.length && ends[lo]! < to;
+}
+
+/** What one read of a slice keeps, and where the next read starts. */
+interface Lived {
+  readonly turns: TranscriptTurn[];
+  readonly cursorByte: number;
+  readonly cursorLine: number;
+  /** The last stretch was kept back (the cursor stops at its start). */
+  readonly held: boolean;
 }
 
 interface FileInfo {
@@ -210,6 +332,12 @@ export function claudeCodeTranscripts(opts: {
   readonly allowCwd?: (cwd: string) => boolean;
   /** Heads remembered across refreshes (the index's), so a thousand files aren't read again. */
   readonly heads?: HeadCache;
+  /**
+   * The moments this store recorded a turn-end for a session (lane S2), sorted
+   * ascending: a stretch of the file is kept only when one falls inside it.
+   * Absent: every turn is kept (a caller with no store).
+   */
+  readonly turnEnds?: (session: string) => readonly number[];
 }): TranscriptSource {
   let files: Map<string, FileInfo> | null = null;
   const heads = new Map<string, Head>();
@@ -309,21 +437,100 @@ export function claudeCodeTranscripts(opts: {
         restart = true;
       }
       const from = c?.o ?? 0;
-      let line = c?.l ?? 0;
-      const slice = readSlice(f.path, from, read?.maxBytes ?? Number.MAX_SAFE_INTEGER);
-      const turns: TranscriptTurn[] = [];
-      const lines = slice.text.split("\n");
-      lines.pop(); // the piece after the last newline is empty: `slice.text` ends at one
-      for (const l of lines) {
-        const t = entryTurn(l, session, line, opts.allowCwd);
-        if (t !== null) turns.push(t);
-        line += 1;
+      const ends = opts.turnEnds?.(session);
+      let max = read?.maxBytes ?? Number.MAX_SAFE_INTEGER;
+      for (;;) {
+        const slice = readSlice(f.path, from, max);
+        const atEnd = slice.end >= slice.size;
+        const r = ends === undefined ? readAll(slice.text, session, c?.l ?? 0, from) : readLived(slice.text, session, c?.l ?? 0, from, ends, atEnd);
+        // A held stretch that is the whole slice, with more file after it: read
+        // further, or one long turn would hold the session still for good.
+        if (r.held && r.cursorByte === from && !atEnd && max < slice.size - from) {
+          max = Math.min(Number.MAX_SAFE_INTEGER, max * 2);
+          continue;
+        }
+        const next: Cursor = { o: r.cursorByte, l: r.cursorLine, i: slice.ino };
+        return {
+          turns: r.turns,
+          cursor: JSON.stringify(next),
+          restart: restart || c === null,
+          done: atEnd || r.cursorByte >= f.size,
+          ...(r.held && atEnd ? { held: true } : {}),
+        };
       }
-      const next: Cursor = { o: slice.end, l: line, i: slice.ino };
-      return { turns, cursor: JSON.stringify(next), restart: restart || c === null, done: slice.end >= f.size };
     } catch {
       return { turns: [], cursor: cursor ?? "", restart: false, done: true };
     }
+  };
+  /** Every turn in the slice: a source with no turn-ends to check (a test's, a direct caller's). */
+  const readAll = (text: string, session: string, line0: number, from: number): Lived => {
+    const turns: TranscriptTurn[] = [];
+    let line = line0;
+    let bytes = from;
+    const lines = text.split("\n");
+    lines.pop(); // the piece after the last newline is empty: `text` ends at one
+    for (const l of lines) {
+      const t = entryTurn(l, session, line, opts.allowCwd);
+      if (t !== null) turns.push(t);
+      line += 1;
+      bytes += Buffer.byteLength(l, "utf8") + 1;
+    }
+    return { turns, cursorByte: bytes, cursorLine: line, held: false };
+  };
+  /**
+   * PAUSE AND OBSERVER, PER TURN (lane S2). The slice cut into turns (a
+   * person's prompt up to the next, `turnStart`), and a turn's entries kept
+   * only when this store recorded a turn-end for the session inside it
+   * (`ends`, the span buffer's boundaries, which a hook writes only when the
+   * folder was on: never while it was off, paused or observer). The last
+   * turn, with no next prompt to close it, is kept only at the end of the file
+   * with a turn-end after its start; otherwise the cursor stops at its start
+   * and it is read again next time (its turn-end may not have landed yet).
+   */
+  const readLived = (text: string, session: string, line0: number, from: number, ends: readonly number[], atEnd: boolean): Lived => {
+    interface Stretch {
+      startAt: number;
+      startLine: number;
+      startByte: number;
+      turns: TranscriptTurn[];
+      interrupted: boolean;
+    }
+    const stretches: Stretch[] = [];
+    let cur: Stretch = { startAt: Number.NEGATIVE_INFINITY, startLine: line0, startByte: from, turns: [], interrupted: false };
+    let line = line0;
+    let bytes = from;
+    const lines = text.split("\n");
+    lines.pop();
+    for (const l of lines) {
+      const d = entryOf(l);
+      if (d !== null && turnStart(d)) {
+        const at = typeof d["timestamp"] === "string" ? Date.parse(d["timestamp"]) : NaN;
+        if (cur.interrupted) cur.interrupted = false;
+        else if (Number.isFinite(at)) {
+          stretches.push(cur);
+          cur = { startAt: at, startLine: line, startByte: bytes, turns: [], interrupted: false };
+        }
+      }
+      if (d !== null && interrupt(d)) cur.interrupted = true;
+      const t = d === null ? null : turnOf(d, session, line, opts.allowCwd);
+      if (t !== null) cur.turns.push(t);
+      line += 1;
+      bytes += Buffer.byteLength(l, "utf8") + 1;
+    }
+    stretches.push(cur);
+    const turns: TranscriptTurn[] = [];
+    for (let k = 0; k < stretches.length - 1; k++) {
+      const s = stretches[k]!;
+      if (endIn(ends, s.startAt, stretches[k + 1]!.startAt)) turns.push(...s.turns);
+    }
+    const last = stretches[stretches.length - 1]!;
+    if (atEnd && endIn(ends, last.startAt, Number.POSITIVE_INFINITY)) {
+      turns.push(...last.turns);
+      return { turns, cursorByte: bytes, cursorLine: line, held: false };
+    }
+    // Nothing after the last start but what the host wrote for itself: no turn to hold.
+    if (last.turns.length === 0 && last.startAt === Number.NEGATIVE_INFINITY) return { turns, cursorByte: bytes, cursorLine: line, held: false };
+    return { turns, cursorByte: last.startByte, cursorLine: last.startLine, held: true };
   };
   return {
     id: CLAUDE_CODE_SOURCE,
