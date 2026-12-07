@@ -786,8 +786,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 40. **The operator's counts** (CN1, Mike 2026-11-17; `src/counts.ts`, `Accounts#counts`). `GET /ops/counts`, with
     `Authorization: Bearer <HOSTED_COUNTS_TOKEN>` compared in constant time (both sides SHA-256'd first), answers
     `{at, accounts, used, active7d, spots: {total, left}, sources, referrers, landings, otherBrowser7d}`: counts only,
-    over the people the spots count (§11), so `sources`, `referrers` and `landings` (the sign-up's landing path, 12-07)
-    (`(none)` for those with none) each sum to `accounts`.
+    over the people the spots count (§11), so `sources`, `referrers` and `landings` (the sign-up's landing path, 12-07),
+    with `(none)` for those with none, each sum to `accounts`.
     `otherBrowser7d` (11-25) is the sign-in links finished in a browser other than the one that asked, sign-ups and
     sign-ins alike, in the last 7 days: the `login.link.other-browser` audit rows (§10) of the same people (no
     tombstone, no reviewer's account). A missing

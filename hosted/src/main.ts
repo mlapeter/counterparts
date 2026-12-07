@@ -56,7 +56,7 @@
  *                      stays), and only on a volume refused as "not the key that wrote the bucket's backups";
  *                      with RESTORE_ON_BOOT=1
  *   HOSTED_COUNTS_TOKEN   the bearer token for GET /ops/counts (counts.ts: accounts, used, active, spots,
- *                      sign-ups by source; counts only). Unset: that path is a 404
+ *                      sign-ups by source, referrer and landing page; counts only). Unset: that path is a 404
  *   HOSTED_ALERT_EMAIL the operator's address for alerts (alerts.ts): spots at 80%, 95%, 100% of the total, and the
  *                      data volume at 70% and 90% used. Unset: no alert is checked or sent
  *   HOSTED_STORAGE_ALERT_BYTES   optional: the first storage alert at this many used bytes, not 70% of the volume
