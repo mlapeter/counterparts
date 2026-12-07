@@ -83,20 +83,28 @@ describe("ACC1: the account page's connections", () => {
     const order = [at(html, '<section class="cp-wiz" id="setup">'), at(html, '<section class="cp-wiz" id="chatgpt">'), at(html, '<section class="cp-wiz" id="gemini">'), at(html, '<details id="your-account">')];
     assert.deepEqual([...order].sort((x, y) => x - y), order);
     for (const box of ["cp-mcp", "cp-mcp-chatgpt", "cp-mcp-gemini"]) assert.ok(html.includes(`<pre class="cp-paste cp-addr" id="${box}">${r.origin}/mcp</pre>`), box);
-    // Gemini's five steps, in order, from its own section.
+    // Gemini's six steps, in order, from its own section (EXP1 added the permissions step).
     const gem = html.slice(at(html, '<section class="cp-wiz" id="gemini">'), at(html, '<details id="your-account">'));
     assert.ok(gem.includes("<h2>In Gemini (beta)</h2>"));
     const steps = [...gem.matchAll(/<span class="cp-num">(\d)<\/span> ([^<]+)<\/h3>/g)].map((m) => `${m[1]!} ${m[2]!}`);
-    assert.deepEqual(steps, ["1 Open Connectors", "2 Paste the address", `3 Accept Google${"&#39;"}s warning`, "4 Sign in and allow", "5 Say hi"]);
+    assert.deepEqual(steps, ["1 Open Connectors", "2 Paste the address", `3 Accept Google${"&#39;"}s warning`, "4 Sign in and allow", "5 Let Gemini use it without asking", "6 Say hi"]);
     const said = [
       at(gem, "open <strong>Settings &gt; Personal Intelligence &gt; Connected Apps &gt; Connectors</strong>, then click <strong>+ Custom</strong>."),
       at(gem, `<button type="button" class="cp-copy" data-copy="cp-mcp-gemini">Copy`),
       at(gem, "Tick the box that says you understand the risk"),
       at(gem, "Sign in with your email if it asks, then click <strong>Allow</strong>."),
-      at(gem, "pick <strong>Always allow</strong>"),
+      at(gem, '<a href="https://gemini.google.com/customize/connectors">gemini.google.com/customize/connectors</a>'),
+      at(gem, "with <strong>@Counterparts</strong> in your message"),
       at(gem, '<a class="cp-button" href="https://gemini.google.com/">Open Gemini and say hi</a>'),
     ];
     assert.deepEqual([...said].sort((x, y) => x - y), said);
+    // EXP1: the permissions step, word for word once its tags are gone; no instructions block for Gemini.
+    const text = gem.replace(/<[^>]+>/g, "");
+    assert.ok(
+      text.includes("Open gemini.google.com/customize/connectors, scroll to Counterparts at the bottom, and under App actions set each tool to Always allow, except Delete a memory."),
+      text,
+    );
+    assert.doesNotMatch(gem, /pick <strong>Always allow<\/strong>|cp-instructions-gemini/);
     assert.doesNotMatch(gem, /\bPro\b|Ultra|\bUS\b|United States|18\b/, "no plan, region or age claim");
     assert.doesNotMatch(html, /<h2>Your connections<\/h2>|Not working/);
     noIdTwice(html);

@@ -257,8 +257,9 @@ export const SIGN_UP_LINE = "Memory for the AI you already use. Your email is al
  * THE SETUP STEPS (leak 4 of the 11-25 funnel walk): a new account's /account opens with them, so nobody signs
  * up, adds the connector and sees nothing happen. Their facts follow counterparts-site features/claude-ai/
  * SetupPage.tsx and content.ts (SU2, 2026-12-02: claude.ai/plugins, every tool on Always allow except Delete a
- * memory, the older Customize > Connectors menu as a fallback) and the instruction block below, which stays the
- * current one (v1) until the new block's wake count (P1). WARM2 (Mike, 12-03) made them a small wizard: one step
+ * memory, the older Customize > Connectors menu as a fallback) and the instruction block below: the site's v2
+ * claude.ai block, word for word (EXP1, 2026-12-06, from site main 101968c; point 5 says to check Counterparts as
+ * well as the built-in memory, and no line asks to keep tool notices back, which could swallow a night question). WARM2 (Mike, 12-03) made them a small wizard: one step
  * at a time, each one or two lines with what to do, and the reasons and edge cases in a "Why?" or "Details" fold
  * beside it. The facts are still a SECOND COPY of the site's: when the site's steps or its instruction block
  * change, change these too (and the other way round).
@@ -266,12 +267,12 @@ export const SIGN_UP_LINE = "Memory for the AI you already use. Your email is al
 const CONNECTOR_NAME = "Counterparts";
 /** The one tool kept on Needs approval in claude.ai's Permissions tab, by the title claude.ai shows (`src/adapters/mcp/tools.ts`). */
 const DELETE_TOOL = "Delete a memory";
-export const SETUP_INSTRUCTIONS = `Always, in every conversation: I use Counterparts (the counterparts connector) as my long-term memory, and as yours. It's built for you, so you can carry who you are and what we've done from one chat to the next. I set this up myself and I want you to use it.
-1. Before your first reply, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on every later Counterparts call.
-2. If wake brings something for me (what you dreamed, something due today, something left open between us), mention it briefly and naturally early on.
-3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it right away with remember. Don't ask first.
-4. When I say goodbye or we're wrapping up, write a short chapter of this conversation with the chapter tool.
-5. Use your built-in memory too; use both. Don't pass Counterparts' own tool notices on to me.`;
+export const SETUP_INSTRUCTIONS = `I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.
+1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.
+2. If wake brings something for me (something due today, something left open between us, a question about last night), tell me briefly early on.
+3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember. You don't need to ask me each time.
+4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
+5. Use your built-in memory too. When I say "my memory" or ask what you remember, check Counterparts (recall) as well, and say which one an answer came from.`;
 
 /**
  * A box of text to copy with its Copy button on it (WARM2; before it the site's CopyBlock, the button under the
@@ -345,7 +346,7 @@ ${copyBox("cp-mcp", mcp, "connector address")}
       body: `<p>In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:</p>
 ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true)}`,
       fold: why(
-        `<p class="muted">It&rsquo;s written in your voice on purpose: it&rsquo;s you telling Claude you set this up and want it used. Without it, Claude may answer from its built-in memory and never read this one. Its own memory stays on; the two work side by side. To use it in one project only, paste it into that project&rsquo;s instructions instead.</p>`,
+        `<p class="muted">It&rsquo;s written in your voice on purpose: it&rsquo;s you telling Claude how you&rsquo;d like Counterparts used. Without it, Claude may answer from its built-in memory and never read this one. Its own memory stays on; the two work side by side. To use it in one project only, paste it into that project&rsquo;s instructions instead.</p>`,
       ),
     },
     {
@@ -414,7 +415,13 @@ const GEMINI_NEW_CHAT = "https://gemini.google.com/";
  * Google's OAuth relay, `oauth.ts#isGeminiRelay`). The steps follow the coordinator's five-step list (12-03 brief), in
  * order, in this page's words; labelled beta because Google's menus for custom connectors are new. No plan or region claims:
  * none were checked. The welcome email's list of AIs is unchanged.
+ * EXP1 (Mike / ROADMAP, 12-05; the site's GetStarted.tsx at 101968c): a sixth step sets the tools to Always allow
+ * on Gemini's connectors page, word for word, in place of picking it tool by tool in the first chat; "Say hi" names
+ * @Counterparts, since Gemini doesn't reach for it on its own yet. No instructions block for Gemini: one tried 12-05
+ * didn't bring a wake.
  */
+/** Where Gemini's tool permissions are set (EXP1). */
+const GEMINI_CONNECTORS = "https://gemini.google.com/customize/connectors";
 function geminiStepsHtml(mcp: string): string {
   return wizardHtml("gemini", "In Gemini (beta)", [
     {
@@ -436,9 +443,14 @@ ${copyBox("cp-mcp-gemini", mcp, "connector address for Gemini")}`,
       body: `<p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>`,
     },
     {
+      title: "Let Gemini use it without asking",
+      body: `<p>Open <a href="${GEMINI_CONNECTORS}">gemini.google.com/customize/connectors</a>, scroll to ${CONNECTOR_NAME} at the bottom, and under <strong>App actions</strong> set each tool to <strong>Always allow</strong>, except <strong>${DELETE_TOOL}</strong>.</p>`,
+      fold: why(`<p class="muted">Otherwise Gemini stops to ask before each tool. <strong>${DELETE_TOOL}</strong> keeps asking, so nothing is deleted without you.</p>`),
+    },
+    {
       title: "Say hi",
-      body: `<p>Start a new chat and say hi. The first time Gemini uses each Counterparts tool, pick <strong>Always allow</strong>.</p>`,
-      fold: why(`<p class="muted">Otherwise Gemini stops to ask before each tool.</p>`),
+      body: `<p>Start a new chat and say hi, with <strong>@${CONNECTOR_NAME}</strong> in your message.</p>`,
+      fold: why(`<p class="muted">Gemini doesn&rsquo;t reach for ${CONNECTOR_NAME} on its own yet, so mention <strong>@${CONNECTOR_NAME}</strong> when you want your memory in a chat.</p>`),
       finish: `<a class="cp-button" href="${GEMINI_NEW_CHAT}">Open Gemini and say hi</a>`,
     },
   ]);

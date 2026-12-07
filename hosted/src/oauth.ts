@@ -92,7 +92,7 @@ export interface OAuth {
   /** Every connection of one person (account delete, suspension). */
   revokeAll(personId: string): void;
   /**
-   * ACC2: the app a pending sign-in is for, as its Allow page names it (`clientLabel`), for the sign-in form's
+   * ACC2: the app a pending sign-in is for, as its Allow page names it (`allowName`), for the sign-in form's
    * "Sign in as someone else to connect …" line; null when there is no such sign-in, or it has expired. Fetches nothing.
    */
   pendingLabel(uid: string): Promise<string | null>;
@@ -162,7 +162,11 @@ export function clientLabel(clientId: string, redirectUris: readonly string[], c
     }
   }
   const hosts = [...new Set(redirectUris.map(returnsTo))];
-  const where = hosts.join(", ") || "an app";
+  return withClaim(hosts.join(", ") || "an app", clientName);
+}
+
+/** Where an app is, then the name it gave itself as a quoted claim (controls and direction marks taken out), if any. */
+function withClaim(where: string, clientName?: string): string {
   const name = clientName?.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, "").trim().slice(0, 60);
   return name !== undefined && name.length > 0 ? `${where} (calls itself “${name}”)` : where;
 }
@@ -181,18 +185,23 @@ export const KNOWN_CLIENTS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Gemini's web app (WARM2, 2026-12-03): it registers by DCR, so there is no CIMD URL to key it on. It is named
- * "Gemini" only when it calls itself "Google" AND every place it returns to is Google's OAuth relay (GM1): one of
- * the three relay hosts exactly, over https on the default port, with no user or password, under `/r/` or `/a/`.
- * Not any *.googleusercontent.com: a Compute Engine VM's address is `<ip>.bc.googleusercontent.com` (review of #916).
- * ACC2 (12-04): the same URL rule as counterparts-phone's `GOOGLE_RELAY_HOSTS` and `GOOGLE_RELAY_PATHS` (its
- * `lib/oauth.ts`), which takes `/a/` too; matched here, not imported. The name alone could be anyone's; codes for
- * such a client only ever go to Google's relay. Otherwise it reads as `clientLabel` does, hosts first.
+ * Gemini's web app (WARM2, 2026-12-03): it registers by DCR, so there is no CIMD URL to key it on. It is Gemini when
+ * EVERY place it returns to is Google's OAuth relay (GM1) at a Gemini path: one of the three relay hosts exactly, over
+ * https on the default port, with no user or password, under `/r/user_bound_custom-mcp-` (seen in GM1's sign-in and
+ * Phone's HANDOFF) or `/a/user_bound_custom-mcp-`. Not any *.googleusercontent.com: a Compute Engine VM's
+ * address is `<ip>.bc.googleusercontent.com` (review of #916). The hosts are counterparts-phone's `GOOGLE_RELAY_HOSTS`
+ * (its `lib/oauth.ts`), matched here, not imported; Phone's rule also takes any `/r/` or `/a/` path, for refreshes.
+ * EXP1 (2026-12-06, closing ACC2's low finding, then narrowed in its review): by where it returns ONLY, never by the
+ * name it gave itself, which anyone can type (until then it also had to call itself "Google"); and only at the
+ * Gemini paths, so another app on Google's relay (`/r/someone-elses-project`) reads as `clientLabel` does. Real Gemini
+ * clients register six URIs, `/r/` and `/a/` on all three hosts (the coordinator's 12-02 notes; Phone's prod check: 60
+ * relay URIs, all `/r/` or `/a/`). The `/a/user_bound_custom-mcp-` prefix is ASSUMED from the shape of Phone's
+ * `scripts/test-gemini-refresh.ts` (its ids made up): confirm it against a prod DCR row when someone has railway access.
  */
 export const GEMINI_RELAY_HOSTS: readonly string[] = ["oauth-redirect.googleusercontent.com", "oauth-redirect-sandbox.googleusercontent.com", "oauth-redirect-test.googleusercontent.com"];
-export const GEMINI_RELAY_PATHS: readonly string[] = ["/r/", "/a/"];
-export function isGeminiRelay(clientId: string, redirectUris: readonly string[], clientName?: string): boolean {
-  if (/^https:\/\//i.test(clientId) || clientName?.trim() !== "Google" || redirectUris.length === 0) return false;
+export const GEMINI_RELAY_PATHS: readonly string[] = ["/r/user_bound_custom-mcp-", "/a/user_bound_custom-mcp-"];
+export function isGeminiRelay(clientId: string, redirectUris: readonly string[]): boolean {
+  if (/^https:\/\//i.test(clientId) || redirectUris.length === 0) return false;
   return redirectUris.every((u) => {
     try {
       const url = new URL(u);
@@ -205,17 +214,32 @@ export function isGeminiRelay(clientId: string, redirectUris: readonly string[],
 }
 
 /** Which AI a client is, when we know it for sure: by exact CIMD URL, or Gemini's relay (`isGeminiRelay`). */
-export function connectionKind(clientId: string, redirectUris: readonly string[], clientName?: string): "claude" | "chatgpt" | "gemini" | undefined {
+export function connectionKind(clientId: string, redirectUris: readonly string[]): "claude" | "chatgpt" | "gemini" | undefined {
   if (clientId === "https://chatgpt.com/oauth/client.json") return "chatgpt";
   if (Object.hasOwn(KNOWN_CLIENTS, clientId)) return "claude";
-  return isGeminiRelay(clientId, redirectUris, clientName) ? "gemini" : undefined;
+  return isGeminiRelay(clientId, redirectUris) ? "gemini" : undefined;
 }
 
-/** A connection's name on the account page: a known client by its product name, else `clientLabel`. The Allow page keeps `clientLabel` (the host). */
+/** A connection's name on the account page: a known client by its product name, else `clientLabel`. The Allow page has `allowName`. */
 export function connectionName(clientId: string, redirectUris: readonly string[], clientName?: string): string {
   if (Object.hasOwn(KNOWN_CLIENTS, clientId)) return KNOWN_CLIENTS[clientId]!;
-  if (isGeminiRelay(clientId, redirectUris, clientName)) return "Gemini";
+  if (isGeminiRelay(clientId, redirectUris)) return "Gemini";
   return clientLabel(clientId, redirectUris, clientName);
+}
+
+/** The Allow page's name for Gemini, by Google's relay (EXP1). */
+export const GEMINI_ALLOW_NAME = "Gemini (Google)";
+
+/**
+ * WHO IS ASKING, on the Allow page and the "Not you?" sign-in form (EXP1, 2026-12-06; Mike's screenshot 12-05 showed
+ * Google's raw relay host). Gemini by Google's relay (`isGeminiRelay`): "Gemini (Google)". Anyone else exactly as
+ * `clientLabel` says it: the whole host it returns to (a CIMD client: its document's host), each said once, its
+ * self-given name after as a quoted claim. Never shortened to a registrable domain: on a shared platform
+ * (`evil.myshopify.com`, `x.app.github.dev`) that would name the platform, not the tenant (EXP1 review). No document
+ * is fetched.
+ */
+export function allowName(clientId: string, redirectUris: readonly string[], clientName?: string): string {
+  return isGeminiRelay(clientId, redirectUris) ? GEMINI_ALLOW_NAME : clientLabel(clientId, redirectUris, clientName);
 }
 
 /**
@@ -598,15 +622,16 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       return;
     }
     const redirectUri = String(params["redirect_uri"] ?? "");
-    const label = clientLabel(client.clientId, client.redirectUris ?? [], client.clientName);
+    const label = allowName(client.clientId, client.redirectUris ?? [], client.clientName);
     if (req.method === "GET") {
       // `form-action 'self'` (page()'s default): the answer to the form is our own page (`handBack`), never a redirect to the app.
       // ACC2 (12-04): whose memory, in bold beside the buttons, and "Use a different email" as the form's third answer
       // (it signs out, so it is a POST with the form's CSRF token, never a link). Allow stays first, so Enter is Allow.
+      // EXP1 (12-06): the name twice only, in the heading and the account line; the whole send-back host in one muted line.
       page(res, 200, {
         title: "Allow access",
         body: `<h1>Connect ${escapeHtml(label)} to your memory?</h1>
-<p><strong>${escapeHtml(label)}</strong> is asking to <strong>read and add to your Counterparts memory</strong>, as you.</p>
+<p>It&rsquo;s asking to <strong>read and add to your Counterparts memory</strong>, as you.</p>
 <p class="muted">It will send you back to ${escapeHtml(returnsTo(redirectUri))}. You can disconnect it any time from your account page.</p>
 <form method="post" action="/oauth/allow/${escapeHtml(uid)}">
 <input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser))}">
@@ -953,7 +978,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         out.push({
           id: g.id,
           client: client === undefined ? connectionName(g.clientId, []) : connectionName(client.clientId, client.redirectUris ?? [], client.clientName),
-          ...((k) => (k === undefined ? {} : { kind: k }))(client === undefined ? connectionKind(g.clientId, []) : connectionKind(client.clientId, client.redirectUris ?? [], client.clientName)),
+          ...((k) => (k === undefined ? {} : { kind: k }))(client === undefined ? connectionKind(g.clientId, []) : connectionKind(client.clientId, client.redirectUris ?? [])),
           createdAt: g.createdAt,
           lastUsedAt: store.lastUsed(g.id),
           active: store.grantActive(g.id),
@@ -983,9 +1008,9 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         if (interaction === undefined || interaction.exp * 1000 <= Date.now()) return null;
         const clientId = String((interaction.params as Record<string, unknown>)["client_id"] ?? "");
         // A CIMD client by its host, with no lookup (as `connections.list`): this page must not fetch anyone's document.
-        if (/^https:\/\//i.test(clientId)) return clientLabel(clientId, []);
+        if (/^https:\/\//i.test(clientId)) return allowName(clientId, []);
         const client = await provider.Client.find(clientId);
-        return client === undefined ? null : clientLabel(client.clientId, client.redirectUris ?? [], client.clientName);
+        return client === undefined ? null : allowName(client.clientId, client.redirectUris ?? [], client.clientName);
       } catch {
         return null;
       }

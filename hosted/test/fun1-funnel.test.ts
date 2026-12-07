@@ -29,7 +29,7 @@ const midWeekAgo = (weeks: number): number => weekStart(Date.now()) - weeks * WE
 const CLAUDE_AI_URL = "https://claude.ai/oauth/mcp-oauth-client-metadata";
 const CLAUDE_AI_CIMD = { client_id: CLAUDE_AI_URL, client_name: "Claude", client_uri: "https://claude.ai", redirect_uris: [CALLBACK], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" };
 const CHATGPT = JSON.parse(readFileSync(new URL("./fixtures/chatgpt-client.json", import.meta.url), "utf8")) as Record<string, unknown> & { client_id: string; redirect_uris: string[] };
-const RELAYS = ["https://oauth-redirect.googleusercontent.com/r/fun1-project", "https://oauth-redirect-sandbox.googleusercontent.com/r/fun1-project"];
+const RELAYS = ["https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-fun1-project", "https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-fun1-project"];
 
 let tmp: { root: string; remove: () => void };
 let data: string;

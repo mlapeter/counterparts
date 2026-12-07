@@ -224,7 +224,7 @@ Setup
   uninstall     Remove Counterparts; keeps your memory unless you say otherwise
 
 Your data
-  export        A copy of your memory you can take anywhere, encrypted with --passphrase
+  export        An encrypted copy of your memory to take anywhere; it asks for a passphrase
   backup        Save a snapshot of your memory to a folder
   remove        Delete one memory for good
 

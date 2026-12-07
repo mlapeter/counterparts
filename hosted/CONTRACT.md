@@ -210,7 +210,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       redirect, so a redirect URI that bounces on to another origin (Google's relay, GM1 2026-12-02) isn't blocked;
     - names the app by where it really is: a CIMD client by its URL's host, a registered one by its return host
       FIRST, with its self-declared name after as a quoted claim. Only a loopback http return is "an app on this
-      computer".
+      computer". Each host is said once, whole (never cut to a registrable domain: on a shared platform that names
+      the platform, not the tenant). **EXP1 (2026-12-06):** Gemini, known by Google's relay alone
+      (`oauth.ts#isGeminiRelay`: https, one of the three relay hosts, every return under `/r/` or `/a/user_bound_custom-mcp-`, the `/a/` one assumed from Phone's test script,
+      never by the name it gives itself), is "Gemini (Google)" (`allowName`); another app on the relay reads like
+      any other. The name appears in the heading and the account line only; the whole send-back host is one muted
+      line. The "Not you?" sign-in form names the app the same way.
     - A grant is reused without the page (the library's silent re-authorization) only while OUR web session is the
       same person as the library's own session. A sign-out of ours brings the page, and the login, back.
     - **Says whose memory, and offers another email** (ACC2, 2026-12-04): "You'll connect <app> to **x@y**'s
@@ -855,6 +860,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     the text tested 12-05: a new chat called wake unprompted), pasted into ChatGPT's Settings > Personalization >
     Custom instructions, in a scrolling Copy box like claude.ai's; naming it with @Counterparts is only the fold's
     fallback now. Gemini's steps carry no block yet (untested there).
+    **EXP1 (12-06, Mike / ROADMAP 12-05):** the claude.ai block is the site's v2 block word for word
+    (`content.ts#INSTRUCTIONS` at site 101968c): point 5 checks Counterparts (recall) as well as the built-in
+    memory and says which one answered, and no line asks to keep tool notices back (it could swallow the night's
+    question). Gemini gets a permissions step before "Say hi": on gemini.google.com/customize/connectors, under
+    App actions, every tool on Always allow except Delete a memory; "Say hi" names @Counterparts. Still no Gemini
+    block (one tried 12-05 brought no wake).
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
     as" with Sign out beside it; the dashboard as a primary button-styled link (`a.cp-button`); the steps or the
     connected AIs; the time zone; download; delete; and last, under its own heading "What we keep, and your

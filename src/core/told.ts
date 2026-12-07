@@ -10,7 +10,7 @@
  * THE MARK is the row's `source`: `told` (`types.ts#MEMORY_SOURCES`), engine-set
  * here and nowhere else, like `dreamed`. No schema change: `source` is a
  * free-text column every store already has. The row's meta repeats the set's
- * version (`told: "v2"`), and the store's meta records it once
+ * version (`told: "v3"`), and the store's meta records it once
  * (`TOLD_SET_KEY`), with the surface whose words were chosen
  * (`TOLD_SURFACE_KEY`), so a later release can ship a revised set to new stores
  * and decide, row by row, what an old store gets.
@@ -23,15 +23,16 @@
  * that exists, `init`, and a store a hook opened never get them; and a store
  * that already has the set is never planted twice.
  *
- * ONE REVISION OF AN OLD SET (v1 → v2, HD1, 2026-11-04; Mike yes via ROADMAP
- * 10:50): `reviseTold` rewrites, once per store, the starter memories whose
- * words the new set changed (#1's "Delete that" tip, #9's chat delete, and on
- * hosted #2, whose nights line HN1 rewrote: coordinator 11-04 18:02), and
+ * A REVISION OF AN OLD SET, once per store (v1 → v2, HD1, 2026-11-04; Mike yes
+ * via ROADMAP 10:50; and v2 → v3, EXP1, 2026-12-06, local #10's export line):
+ * `reviseTold` rewrites the starter memories whose words a newer set changed
+ * (#1's "Delete that" tip, #9's chat delete, on hosted #2, whose nights line
+ * HN1 rewrote: coordinator 11-04 18:02; and on local #10), and
  * ONLY where the row is still the words it was planted with — still told,
- * live, title and body exactly v1's. One the person corrected, let go, or a
+ * live, title and body exactly an older set's. One the person corrected, let go, or a
  * night rewrote is theirs and stays. Run from every writable open
  * (`Counterpart`'s constructor), never under observer; once the store's meta
- * says `v2` it costs one meta read.
+ * says this set's version it costs one meta read.
  *
  * AND A CHANGE OF SURFACE (EX1, 2026-11-04): the same pass, the same
  * safeguard, when a door that names its surface (`Counterpart.open`'s
@@ -66,10 +67,11 @@ import type { Store } from "./store/index.js";
 export const TOLD_SOURCE = "told" as const;
 /**
  * This build's set. `v1` was S1's (0.3.46); `v2` (HD1) changed #1 and #9, and
- * on hosted #2 (HN1's nights line), and `reviseTold` brings a v1 store's
- * unchanged copies of those to it.
+ * on hosted #2 (HN1's nights line); `v3` (EXP1, 2026-12-06, 0.4.8) changed
+ * local #10, whose export line taught `--passphrase <secret>` on the command
+ * line. `reviseTold` brings an older store's unchanged copies of those to it.
  */
-export const TOLD_SET_VERSION = "v2";
+export const TOLD_SET_VERSION = "v3";
 /** Store meta: which set a store was planted with (absent: none, every store from before S1). */
 export const TOLD_SET_KEY = "told.set";
 /** Store meta: whose words were chosen, `local` or `hosted`. */
@@ -218,7 +220,7 @@ export function toldSet(surface: ToldSurface): readonly ToldMemory[] {
       [
         "the memory is theirs to keep or leave with.",
         pick(
-          "`counterparts export --out <dir> --passphrase <secret>` makes an encrypted copy they can take anywhere; `counterparts backup --out <dir>` saves a snapshot; `counterparts uninstall` keeps the memories unless they say otherwise.",
+          "`counterparts export --out <dir>` makes an encrypted copy they can take anywhere, asking for its passphrase without showing it (a script, or a tool with no terminal, passes `--passphrase-file <path>`); `counterparts backup --out <dir>` saves a snapshot; `counterparts uninstall` keeps the memories unless they say otherwise.",
           "The account page downloads all of it, or deletes the account, which erases everything after a day (or at once if they choose).",
         ),
       ].join(" "),
@@ -280,10 +282,12 @@ export function plantTold(store: Store, surface: ToldSurface): string[] {
   return ids;
 }
 
-// ── v1 → v2: the one revision of an old set ─────────────────────────────────
+// ── v1 → v2 → v3: revising an older set ─────────────────────────────────────
 
 /** The set S1 shipped (0.3.46): what a store's meta says until `reviseTold` has run. */
 export const TOLD_SET_V1 = "v1";
+/** The set HD1 shipped (0.3.47 to 0.4.7): a store's meta says it until this build's `reviseTold` has run. */
+export const TOLD_SET_V2 = "v2";
 
 /*
  * THE v1 WORDS, FROZEN (from `git show 7abd940e:src/core/told.ts`, the same
@@ -349,6 +353,20 @@ export const HOSTED_NIGHTS_V2_AUTO_WORDS: ReadonlyMap<string, readonly string[]>
   ["Told: how my memory works", [HOSTED_V2_AUTO_HOW]],
 ]);
 
+/*
+ * LOCAL #10 ("taking the memory with them") AS v1 AND v2 PLANTED IT (0.3.46 to
+ * 0.4.7), frozen the same way: it taught `--passphrase <secret>` on the command
+ * line, which PX1 (#931) made the discouraged road (a terminal asks without
+ * echo). v3 (EXP1) gives it the new words; a store still holding these counts
+ * as "as planted", for the v3 revision and for the surface switch alike.
+ * (POL1 tried this once without a set version and backed it out, faa9d6ab.)
+ */
+const LOCAL_V2_EXPORT_TAKE =
+  `${TOLD_BODY_PREFIX}the memory is theirs to keep or leave with. ` +
+  "`counterparts export --out <dir> --passphrase <secret>` makes an encrypted copy they can take anywhere; `counterparts backup --out <dir>` saves a snapshot; `counterparts uninstall` keeps the memories unless they say otherwise.";
+/** Earlier local bodies (v1's and v2's) that still count as "as planted", by title. */
+export const LOCAL_V2_EARLIER_WORDS: ReadonlyMap<string, readonly string[]> = new Map([["Told: taking the memory with them", [LOCAL_V2_EXPORT_TAKE]]]);
+
 /** The starter memories v2 changed on this surface, each by its title, with every body that counts as its v1 words. */
 export function toldV1Words(surface: ToldSurface): readonly { readonly title: string; readonly bodies: readonly string[] }[] {
   return [
@@ -368,11 +386,13 @@ export function toldV1Words(surface: ToldSurface): readonly { readonly title: st
   ];
 }
 
-/** The version row's reason for this revision: the old words stay readable under it. */
-export const TOLD_REVISE_REASON = "told-v2";
+/** The version row's reason for this build's revision of an older set: the old words stay readable under it. */
+export const TOLD_REVISE_REASON = `told-${TOLD_SET_VERSION}`;
+/** Every reason a set revision has written (`told-v2` from 0.3.47, `told-v3` from 0.4.8): none of them is a change the person made. */
+export const TOLD_REVISE_REASONS: readonly string[] = ["told-v2", "told-v3"];
 
 export interface ToldRevision {
-  /** Rows rewritten to v2's words. */
+  /** Rows rewritten to this set's words. */
   readonly revised: string[];
   /** Rows of a changed memory left as they were: corrected, let go, or not v1's words. */
   readonly kept: number;
@@ -389,8 +409,12 @@ export const TOLD_SURFACE_REASON = "told-surface";
 /**
  * BRING A STORE'S UNCHANGED STARTERS TO THE WORDS THEY SHOULD SAY NOW, once.
  *
- * Two cases, one pass, one safeguard. (a) A v1 store (HD1): the memories v2
- * changed get v2's words for the store's own surface. (b) A store opened on
+ * Two cases, one pass, one safeguard. (a) A store on an older set: a v1 store
+ * (HD1) gets the words v2 and v3 changed, a v2 store (EXP1, 2026-12-06) the
+ * words v3 changed (local #10), for the store's own surface. A hosted v2
+ * account keeps #1 and #2 as planted before DIR2: those count as "as planted"
+ * only for a surface switch, as before, so the v3 pass leaves them (an account
+ * that exists keeps its nights words, DIR2). (b) A store opened on
  * the OTHER surface (EX1, 2026-11-04): `opening` names the surface of the door
  * that opened it, and when it differs from the store's `told.surface` — a
  * hosted "Download my memory" file opened by a local install, say — every
@@ -403,11 +427,11 @@ export const TOLD_SURFACE_REASON = "told-surface";
  * writes nothing. Otherwise each memory of the set is looked for by its
  * recorded-surface title among the told rows; one that is live (not archived,
  * not superseded) and still exactly the words it was planted with (v2's for
- * the recorded surface, or v1's while the store says v1) is rewritten through
- * `Store#revise`, the door that keeps its id and its source, files the old
- * words as a version, and re-indexes the row; its meta says `told: "v2"`. A row
- * the person corrected, let go, or a night rewrote is theirs and stays. Then
- * the store's meta says v2 and the surface the words are now in, whether or
+ * the recorded surface, or an older set's while the store says it) is rewritten
+ * through `Store#revise`, the door that keeps its id and its source, files the
+ * old words as a version, and re-indexes the row; its meta says this set's
+ * version. A row the person corrected, let go, or a night rewrote is theirs and
+ * stays. Then the store's meta says this set and the surface the words are now in, whether or
  * not anything matched — unless a rewrite threw, when it stays as it was so
  * the next open tries again (a match is exact, so a second pass never
  * rewrites twice).
@@ -417,7 +441,9 @@ export function reviseTold(store: Store, opening?: ToldSurface): ToldRevision | 
   const surface = store.getMeta(TOLD_SURFACE_KEY);
   if (surface !== "local" && surface !== "hosted") return null;
   const switching = opening !== undefined && opening !== surface;
-  if (set !== TOLD_SET_V1 && !(set === TOLD_SET_VERSION && switching)) return null;
+  const older = set === TOLD_SET_V1 || set === TOLD_SET_V2;
+  // A set this build doesn't know (a later release's, opened by this one) is left alone.
+  if (!older && !(set === TOLD_SET_VERSION && switching)) return null;
   const target: ToldSurface = switching ? opening : surface;
   const from = toldSet(surface);
   const to = toldSet(target);
@@ -430,10 +456,19 @@ export function reviseTold(store: Store, opening?: ToldSurface): ToldRevision | 
   for (let i = 0; i < from.length; i += 1) {
     const was = from[i]!;
     const now = to[i]!;
-    // The words that count as "as planted": v2's for the recorded surface,
+    // The words that count as "as planted": this set's for the recorded surface,
     // and v1's while the store still says v1.
-    // And on hosted, #1 and #2 as planted before DIR2 changed their nights words.
-    const bodies = [was.body, ...(v1.get(was.title) ?? []), ...(surface === "hosted" ? (HOSTED_NIGHTS_V2_AUTO_WORDS.get(was.title) ?? []) : [])];
+    // On local, #10 as v1 and v2 planted it (EXP1).
+    // On hosted, #1 and #2 as planted before DIR2 changed their nights words, for a
+    // switch (or a v1 store, which never held them): never for the v3 pass, which
+    // would otherwise rewrite every older account's nights words (DIR2 keeps them).
+    const earlier =
+      surface === "local"
+        ? (LOCAL_V2_EARLIER_WORDS.get(was.title) ?? [])
+        : switching || set === TOLD_SET_V1
+          ? (HOSTED_NIGHTS_V2_AUTO_WORDS.get(was.title) ?? [])
+          : [];
+    const bodies = [was.body, ...(v1.get(was.title) ?? []), ...earlier];
     // ONE TEST, asked of the first read and again under the write lock: the
     // row already says the target words (nothing to do), or it is still as
     // planted (rewrite it). Without the first half under the lock, a second
