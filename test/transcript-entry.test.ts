@@ -16,6 +16,7 @@ import { Counterpart } from "../src/core/counterpart.js";
 import { projectSlug } from "../src/adapters/claude-code/host-transcripts.js";
 import { TRANSCRIPTS_NOTICE_KEY } from "../src/adapters/transcripts.js";
 import { openTranscriptIndex, transcriptIndexPath } from "../src/core/transcripts/search.js";
+import { promptKey } from "../src/core/remember/index.js";
 
 const HOOK = resolve(import.meta.dir, "../src/adapters/claude-code/bin/hook.ts");
 const SERVE = resolve(import.meta.dir, "../src/adapters/mcp/bin/serve.ts");
@@ -52,6 +53,9 @@ function seed(opts: { told: boolean }): void {
   try {
     c.spans.capture({ session: "sess-entry", scope: folder, turns: [{ role: "user", text: "We should tune the harpsichord before the recital." }] });
     c.spans.boundary({ session: "sess-entry", scope: folder, kind: "stop" });
+    // Both prompts typed while on (lane S3): PC1's on-markers, as UserPromptSubmit writes them.
+    c.spans.markPrompt({ session: "sess-entry", scope: folder, key: promptKey("We should tune the harpsichord before the recital."), from: 0 });
+    c.spans.markPrompt({ session: "sess-entry", scope: folder, key: promptKey("And the zither strings arrive on the ninth."), from: 1 });
     if (opts.told) c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, new Date().toISOString());
   } finally {
     c.close();
@@ -62,8 +66,8 @@ function seed(opts: { told: boolean }): void {
   writeFileSync(
     join(dir, "sess-entry.jsonl"),
     [
-      { type: "user", uuid: "e1", cwd: folder, timestamp: at, message: { role: "user", content: "We should tune the harpsichord before the recital." } },
-      { type: "user", uuid: "e2", cwd: folder, timestamp: at, message: { role: "user", content: "And the zither strings arrive on the ninth." } },
+      { type: "user", uuid: "e1", cwd: folder, timestamp: at, origin: { kind: "human" }, message: { role: "user", content: "We should tune the harpsichord before the recital." } },
+      { type: "user", uuid: "e2", cwd: folder, timestamp: at, origin: { kind: "human" }, message: { role: "user", content: "And the zither strings arrive on the ninth." } },
     ]
       .map((e) => JSON.stringify(e))
       .join("\n") + "\n",

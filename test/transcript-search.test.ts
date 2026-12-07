@@ -86,7 +86,8 @@ let n = 0;
 const iso = (t: number): string => new Date(t).toISOString();
 const typed = (text: string, t: number, cwd: string): Entry => {
   n += 1;
-  return { type: "user", uuid: `u${String(n)}`, cwd, timestamp: iso(t), message: { role: "user", content: text } };
+  // `promptSource` and no origin: a prompt start (PC1), labelled "user turn (unverified)".
+  return { type: "user", uuid: `u${String(n)}`, cwd, timestamp: iso(t), promptSource: "typed", message: { role: "user", content: text } };
 };
 const said = (text: string, t: number, cwd: string): Entry => {
   n += 1;
@@ -94,27 +95,34 @@ const said = (text: string, t: number, cwd: string): Entry => {
 };
 const jsonl = (e: readonly Entry[]): string => `${e.map((x) => JSON.stringify(x)).join("\n")}\n`;
 
-/** A session that lived in `scope`: its turns through the real Stop hook (spans), and its file where Claude Code keeps it. */
+/** Entries of each session whose prompts were already typed (their markers written). */
+const seen = new Map<string, number>();
+beforeEach(() => seen.clear());
+
+/**
+ * The prompts new in `entries` since the last call were typed while on (P8
+ * lane S3): the real UserPromptSubmit hook in process writes PC1's on-marker
+ * for each, with the session's turns before it. `typedHere` leaves out a
+ * prompt typed in an off folder (its hook writes none).
+ */
+function typedOn(c: Counterpart, now: { t: number }, id: string, scope: string, entries: readonly Entry[], typedHere: (e: Entry) => boolean = () => true): void {
+  for (let i = seen.get(id) ?? 0; i < entries.length; i++) {
+    const e = entries[i]!;
+    const content = (e["message"] as Entry | undefined)?.["content"];
+    if (e["type"] !== "user" || typeof content !== "string" || !typedHere(e)) continue;
+    hooks(c, () => now.t, scope).userPromptSubmit({ sessionId: id, scope, prompt: content, turns: parseTranscript(jsonl(entries.slice(0, i))).turns, at: "2026-12-03" } as HookInput);
+  }
+  seen.set(id, entries.length);
+}
+
+/** A session that lived in `scope`: its prompts typed while on, its turns through the real Stop hook (spans), and its file where Claude Code keeps it. */
 function live(c: Counterpart, now: { t: number }, id: string, scope: string, entries: Entry[]): void {
   recordSession(storeDir, { sessionId: id, scope, phase: "start", at: now.t });
+  typedOn(c, now, id, scope, entries);
   const dir = join(projects, projectSlug(scope));
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${id}.jsonl`), jsonl(entries));
   hooks(c, () => now.t, scope).stop({ sessionId: id, scope, turns: parseTranscript(jsonl(entries)).turns, at: "2026-12-03" } as HookInput);
-}
-
-/**
- * Turn-ends this store recorded for a session (lane S2): the Stop hook writes
- * one per answered prompt while the folder is on. A stretch of Claude Code's
- * file with none inside it is never indexed.
- */
-function stops(c: Counterpart, now: { t: number }, id: string, scope: string, at: readonly number[]): void {
-  const was = now.t;
-  for (const t of at) {
-    now.t = t;
-    c.boundary({ session: id, scope, kind: "stop" });
-  }
-  now.t = was;
 }
 
 function server(c: Counterpart, now: () => number, scope: string, opts: { host?: boolean; everywhere?: boolean; scopesFile?: string; fts?: () => boolean } = {}): McpServer {
@@ -178,8 +186,9 @@ describe("recall transcripts, through MCP", () => {
     const c = open(() => now.t);
     // The file holds a turn the spans never saw (said after the last Stop).
     live(c, now, "sess-a", A, [typed("Plan the orchard pruning.", T0, A)]);
-    writeFileSync(join(projects, projectSlug(A), "sess-a.jsonl"), jsonl([typed("Plan the orchard pruning.", T0, A), typed("Also the pomegranate graft is late.", T0 + 5000, A)]));
-    stops(c, now, "sess-a", A, [T0 + 6000]);
+    const grown = [typed("Plan the orchard pruning.", T0, A), typed("Also the pomegranate graft is late.", T0 + 5000, A)];
+    writeFileSync(join(projects, projectSlug(A), "sess-a.jsonl"), jsonl(grown));
+    typedOn(c, now, "sess-a", A, grown);
     const before = await recall(server(c, () => now.t, A, { host: true }), { mode: "transcripts", question: "pomegranate graft" });
     expect(before["reason"]).toBe("no-match");
     c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(T0));
@@ -245,11 +254,7 @@ describe("recall transcripts, through MCP", () => {
     const long = (i: number): string => `Turn ${String(i)}: "café" — ${"the soufflé \"rose\" twice\nand fell, ".repeat(14)}`;
     const entries: Entry[] = [];
     for (let i = 0; i < 40; i++) entries.push(i % 2 === 0 ? typed(long(i), T0 + i * 1000, A) : said(long(i), T0 + i * 1000, A));
-    recordSession(storeDir, { sessionId: "sess-long", scope: A, phase: "start", at: now.t });
-    const dir = join(projects, projectSlug(A));
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "sess-long.jsonl"), jsonl(entries));
-    hooks(c, () => now.t, A).stop({ sessionId: "sess-long", scope: A, turns: parseTranscript(jsonl(entries)).turns, at: "2026-12-03" } as HookInput);
+    live(c, now, "sess-long", A, entries);
     c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(T0));
     const s = server(c, () => now.t, A, { host: true });
     const res = await s.call("recall", { handle: "log:sess-long#0-39" });
@@ -377,17 +382,15 @@ describe("the person's turns, labelled (review)", () => {
     const human = (text: string, t: number, cwd = A): Entry => ({ ...typed(text, t, cwd), origin: { kind: "human" } });
     live(c, now, "sess-lab", A, [human("Why did the SessionStart hook fail on the kiln machine yesterday?", T0)]);
     const file = join(projects, projectSlug(A), "sess-lab.jsonl");
-    writeFileSync(
-      file,
-      jsonl([
-        human("Why did the SessionStart hook fail on the kiln machine yesterday?", T0),
-        typed("An untagged note about the kiln.", T0 + 1000, A),
-        human(`kiln log follows\n${"line of the kiln log\n".repeat(40)}`, T0 + 2000),
-        human("The kiln password reset is in the private folder.", T0 + 3000, sub),
-        human("Also the api key is Zq8vN3kR7tYp2LmW9xHc4BfD6gJs1QaE5uTo0iXy for the kiln.", T0 + 4000),
-      ]),
-    );
-    stops(c, now, "sess-lab", A, [T0 + 1500, T0 + 2500, T0 + 3500, T0 + 4500]);
+    const lab = [
+      human("Why did the SessionStart hook fail on the kiln machine yesterday?", T0),
+      typed("An untagged note about the kiln.", T0 + 1000, A),
+      human(`kiln log follows\n${"line of the kiln log\n".repeat(40)}`, T0 + 2000),
+      human("The kiln password reset is in the private folder.", T0 + 3000, sub),
+      human("Also the api key is Zq8vN3kR7tYp2LmW9xHc4BfD6gJs1QaE5uTo0iXy for the kiln.", T0 + 4000),
+    ];
+    writeFileSync(file, jsonl(lab));
+    typedOn(c, now, "sess-lab", A, lab, (e) => e["cwd"] !== sub);
     const s = server(c, () => now.t, A, { host: true, scopesFile: scopes });
     const r = String((await recall(s, { mode: "transcripts", question: "kiln" }))["answer"]);
     expect(r).toContain("from you");

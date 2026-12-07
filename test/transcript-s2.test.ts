@@ -6,7 +6,7 @@
  * invented; every directory is temp.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -84,8 +84,58 @@ const said = (text: string, t: number, cwd = A): Entry => {
 };
 const jsonl = (e: readonly Entry[]): string => `${e.map((x) => JSON.stringify(x)).join("\n")}\n`;
 
-/** The session's file as Claude Code has it now, and a Stop through the real hook at `now.t`, in `mode`. */
-function stop(c: Counterpart, now: { t: number }, id: string, scope: string, entries: Entry[], mode: ScopeMode = "on"): void {
+/** Whether `needle` is anywhere in the span buffer's bytes: what capture kept. */
+function inSpans(needle: string): boolean {
+  const walk = (d: string): boolean => {
+    let names: string[] = [];
+    try {
+      names = readdirSync(d);
+    } catch {
+      return false;
+    }
+    return names.some((name) => {
+      const p = join(d, name);
+      return statSync(p).isDirectory() ? walk(p) : readFileSync(p, "utf8").includes(needle);
+    });
+  };
+  return walk(join(storeDir, "spans"));
+}
+
+/** Entries of each session already handed to `stop` (their prompts were typed then). */
+const seen = new Map<string, number>();
+beforeEach(() => seen.clear());
+
+/** The words UserPromptSubmit is handed for an entry the person typed (or had absorbed mid-turn), else null. */
+function promptOf(e: Entry): string | null {
+  const origin = (e["origin"] ?? (e["attachment"] as Entry | undefined)?.["origin"]) as Entry | undefined;
+  if (origin?.["kind"] !== "human" && typeof e["promptSource"] !== "string") return null;
+  if (e["type"] === "attachment") return String((e["attachment"] as Entry)["prompt"]);
+  const content = (e["message"] as Entry)["content"];
+  return typeof content === "string" ? content : null;
+}
+
+/**
+ * The person types `entries[i]` while the folder is `mode` (P8 lane S3): the
+ * real UserPromptSubmit hook in process, with the session's turns before it,
+ * which writes PC1's on-marker only when on (a paused or off folder's hook
+ * returns before the adapter, `bin/hook.ts`).
+ */
+function prompt(c: Counterpart, now: { t: number }, id: string, scope: string, entries: readonly Entry[], i: number, mode: ScopeMode = "on"): void {
+  const text = promptOf(entries[i]!);
+  if (text === null || mode !== "on") return;
+  hooks(c, () => now.t, scope, mode).userPromptSubmit({ sessionId: id, scope, prompt: text, turns: parseTranscript(jsonl(entries.slice(0, i))).turns, at: "2026-12-03" } as HookInput);
+}
+
+/**
+ * The session's file as Claude Code has it now, and a Stop through the real
+ * hook at `now.t`, in `mode`. Every prompt new since the last call was typed in
+ * `mode` (its UserPromptSubmit runs first), except those in `pausedPrompts`.
+ */
+function stop(c: Counterpart, now: { t: number }, id: string, scope: string, entries: Entry[], mode: ScopeMode = "on", pausedPrompts: readonly string[] = []): void {
+  for (let i = seen.get(id) ?? 0; i < entries.length; i++) {
+    if (!pausedPrompts.includes(promptOf(entries[i]!) ?? "")) prompt(c, now, id, scope, entries, i, mode);
+  }
+  seen.set(id, entries.length);
   const dir = join(projects, projectSlug(scope));
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${id}.jsonl`), jsonl(entries));
@@ -147,29 +197,30 @@ describe("S2 item 1: pause and observer, per turn, at read time", () => {
     expect(await found(server(c, () => now.t, A), "osprey nest")).toBe("");
   });
 
-  test("the last turn waits for its turn-end: not answered before its Stop, answered after", async () => {
+  test("lane S3: the last turn is answered once its marker is there, before its Stop; a prompt line whose marker has not landed is held, then read", async () => {
     const now = { t: T0 };
     const c = open(() => now.t);
     recordSession(storeDir, { sessionId: "sess-w", scope: A, phase: "start", at: T0 });
     const a = [typed("The lantern festival budget is settled.", T0), said("Settled.", T0 + 500)];
     now.t = T0 + 1000;
     stop(c, now, "sess-w", A, a);
-    // The person's next turn is in the file, its reply still coming: no Stop yet.
+    // The host wrote the person's next prompt before its hook wrote the marker.
     const open2 = [...a, typed("Now the kite parade route along the pier.", T0 + 5000)];
     writeFileSync(join(projects, projectSlug(A), "sess-w.jsonl"), jsonl(open2));
     now.t = T0 + 6000;
     const s = server(c, () => now.t, A);
     expect(await found(s, "kite parade route")).toBe("");
     expect(await found(s, "lantern festival")).toContain("lantern");
-    // Its Stop lands; the file did not change after it, and the held stretch is read again.
-    const done = [...open2, said("The pier route works for the kites.", T0 + 7000)];
-    writeFileSync(join(projects, projectSlug(A), "sess-w.jsonl"), jsonl(done));
-    now.t = T0 + 8000;
-    hooks(c, () => now.t, A).stop({ sessionId: "sess-w", scope: A, turns: parseTranscript(jsonl(done)).turns, at: "2026-12-03" } as HookInput);
+    // The marker lands (the hook binds it to the prompt already in the file): answered with no Stop yet.
+    prompt(c, now, "sess-w", A, open2, open2.length - 1);
     expect(await found(server(c, () => now.t, A), "kite parade route")).toContain("kite");
+    // The reply comes; still no Stop.
+    writeFileSync(join(projects, projectSlug(A), "sess-w.jsonl"), jsonl([...open2, said("The pier route works for the kites.", T0 + 7000)]));
+    now.t = T0 + 8000;
+    expect(await found(server(c, () => now.t, A), "pier route works")).toContain("pier");
   });
 
-  test("an interrupted turn has no Stop of its own and is not indexed (fail closed); the next one is", async () => {
+  test("lane S3: an interrupted turn typed while on is kept, as capture keeps it (no Stop needed); the next one too", async () => {
     const now = { t: T0 };
     const c = open(() => now.t);
     recordSession(storeDir, { sessionId: "sess-i", scope: A, phase: "start", at: T0 });
@@ -183,7 +234,8 @@ describe("S2 item 1: pause and observer, per turn, at read time", () => {
     now.t = T0 + 4000;
     stop(c, now, "sess-i", A, entries);
     const s = server(c, () => now.t, A);
-    expect(await found(s, "walrus sanctuary")).toBe("");
+    expect(await found(s, "walrus sanctuary")).toContain("walrus");
+    expect(inSpans("walrus sanctuary")).toBe(true);
     expect(await found(s, "tide pools")).toContain("tide");
   });
 
@@ -206,7 +258,7 @@ describe("S2 item 1: pause and observer, per turn, at read time", () => {
     expect(await found(s, "blue ribbon judge")).toBe("");
   });
 
-  test("what arrives after a turn's last Stop with no new prompt (another agent's message while paused) stays out", async () => {
+  test("lane S3: another agent's message after a turn, with no new prompt, rides the stretch before it, as capture does (PC2 open); labelled not the person", async () => {
     const now = { t: T0 };
     const c = open(() => now.t);
     recordSession(storeDir, { sessionId: "sess-h", scope: A, phase: "start", at: T0 });
@@ -222,11 +274,11 @@ describe("S2 item 1: pause and observer, per turn, at read time", () => {
     now.t = T0 + 6000;
     const s = server(c, () => now.t, A);
     expect(await found(s, "beehive inspection")).toContain("beehive");
-    expect(await found(s, "queen cell")).toBe("");
-    // Its own Stop lands (the folder on again): now it is answered, labelled as an agent's.
-    c.boundary({ session: "sess-h", scope: A, kind: "stop" });
-    const after = await found(server(c, () => now.t, A), "queen cell");
+    // A host-started turn is no start: it rides the on stretch before it, in search as in capture.
+    const after = await found(s, "queen cell");
     expect(after).toContain("not the person");
+    stop(c, now, "sess-h", A, all);
+    expect(inSpans("queen cell")).toBe(true);
   });
 
   test("a subfolder set to observer after its turns were indexed is no longer answered; a turn said in an off subfolder never was", async () => {
@@ -247,6 +299,8 @@ describe("S2 item 1: pause and observer, per turn, at read time", () => {
     ];
     // The Stops a hook wrote while on (the quiet folder's turn had none: off writes nothing).
     stop(c, now, "sess-o", A, entries.slice(0, 2));
+    // The lab prompt was typed while on (its marker); the quiet folder's hook writes none.
+    prompt(c, now, "sess-o", sub, entries, 2);
     now.t = T0 + 3000;
     c.boundary({ session: "sess-o", scope: A, kind: "stop" });
     now.t = T0 + 5000;
@@ -362,6 +416,7 @@ describe("S2 item 3: who said it, from what the jsonl gives", () => {
     writeFileSync(join(projects, projectSlug(A), "sess-who.jsonl"), jsonl(entries));
     for (let i = 0; i < entries.length; i++) {
       now.t = T0 + i * 1000 + 500;
+      prompt(c, now, "sess-who", A, entries, i);
       c.boundary({ session: "sess-who", scope: A, kind: "stop" });
     }
     const s = server(c, () => now.t, A);
@@ -545,7 +600,7 @@ describe("S2 fix round: the review of #965's repros, kept", () => {
     return { type: "user", uuid: `s2ft${String(n)}`, cwd: A, timestamp: iso(t), message: { role: "user", content: [{ type: "tool_result", tool_use_id: `t${String(n)}`, content: "x".repeat(bytes) }] } };
   };
 
-  test("B1: a paused turn that a read's 8 MB slice cuts through is not indexed by a later Stop beyond the slice", async () => {
+  test("B1: a paused turn that a read's 8 MB slice cuts through is not indexed (no marker), whatever lands beyond the slice", async () => {
     const now = { t: T0 };
     const c = open(() => now.t);
     recordSession(storeDir, { sessionId: "sess-b1", scope: A, phase: "start", at: T0 });
@@ -557,7 +612,7 @@ describe("S2 fix round: the review of #965's repros, kept", () => {
     // Resumed: the next turn's Stop runs on.
     const all = [...a, ...b, typed("Back on: the cider tasting is Sunday.", T0 + 9000), said("Sunday tasting.", T0 + 9500)];
     now.t = T0 + 10_000;
-    stop(c, now, "sess-b1", A, all);
+    stop(c, now, "sess-b1", A, all, "on", ["Paused: the vault combination is under the sundial."]);
     const s = server(c, () => now.t, A);
     // Enough refreshes for every slice.
     for (let i = 0; i < 4; i++) await recall(s, { mode: "transcripts", question: "warm up" });
@@ -565,7 +620,7 @@ describe("S2 fix round: the review of #965's repros, kept", () => {
     expect(await found(s, "vault combination sundial")).toBe("");
   });
 
-  test("B2: another agent's message that arrived while paused is not indexed by a later agent turn's Stop after resume", async () => {
+  test("B2, lane S3: agents' messages with no typed prompt ride the on stretch before them in search exactly as in capture (PC2 open); a paused typed prompt's stretch does not", async () => {
     const now = { t: T0 };
     const c = open(() => now.t);
     recordSession(storeDir, { sessionId: "sess-b2", scope: A, phase: "start", at: T0 });
@@ -580,7 +635,20 @@ describe("S2 fix round: the review of #965's repros, kept", () => {
     stop(c, now, "sess-b2", A, resumed);
     const s = server(c, () => now.t, A);
     expect(await found(s, "census total")).toContain("census");
-    expect(await found(s, "drone count classified")).toBe("");
+    // The paused peer message has no typed prompt of its own: the same verdict both sides.
+    expect((await found(s, "drone count classified")).length > 0).toBe(inSpans("drone count is classified"));
+    // A prompt the person typed while paused, then an agent's message after resume: neither, both sides.
+    const typedPaused = [...resumed, typed("Paused: the hive scale password is wax.", T0 + 12_000), said("Wax.", T0 + 12_500)];
+    now.t = T0 + 13_000;
+    stop(c, now, "sess-b2", A, typedPaused, "paused");
+    const after = [...typedPaused, peerAt("After resume again: the frames are stacked.", T0 + 15_000), said("Stacked.", T0 + 15_500)];
+    now.t = T0 + 16_000;
+    stop(c, now, "sess-b2", A, after);
+    const s2 = server(c, () => now.t, A);
+    expect(await found(s2, "scale password wax")).toBe("");
+    expect(await found(s2, "frames stacked")).toBe("");
+    expect(inSpans("hive scale password")).toBe(false);
+    expect(inSpans("frames are stacked")).toBe(false);
   });
 
   test("B3: on at start, paused before its first Stop, resumed and ended with no new prompt: the paused turn is not answered from any source", async () => {
@@ -604,8 +672,16 @@ describe("S2 fix round: the review of #965's repros, kept", () => {
       'Thoughts on the mooring fee? <pasted_content>Harbour notice: the mooring fee rises to 900 in spring.</pasted_content> And <cross-session-message from-name="scout">the mooring buoy is cracked</cross-session-message> what now?',
       T0,
     );
+    // Lane S3: the hook was handed the person's words without the peer message
+    // (a peer arrives glued to a typed entry, as a reminder does); capture's
+    // own reading of the entry keys the same words, so the marker matches.
+    const words = parseTranscript(jsonl([turn])).turns[0]!.prompt!.key;
     now.t = T0 + 1000;
-    stop(c, now, "sess-l1", A, [turn, said("Let us budget for it.", T0 + 500)]);
+    const dir = join(projects, projectSlug(A));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "sess-l1.jsonl"), jsonl([turn, said("Let us budget for it.", T0 + 500)]));
+    c.spans.markPrompt({ session: "sess-l1", scope: A, key: words, from: 0 });
+    c.boundary({ session: "sess-l1", scope: A, kind: "stop" });
     const s = server(c, () => now.t, A);
     const all = String((await recall(s, { mode: "transcripts", question: "mooring" }))["answer"]);
     const line = (needle: string): string => all.split("\n").find((l) => l.includes(needle)) ?? `(missing: ${needle})`;
@@ -643,7 +719,7 @@ describe("S2 fix round: the review of #965's repros, kept", () => {
     expect(await found(s, "slip recipe")).toBe("");
   });
 
-  test("a stretch held for its Stop is not re-read every refresh; a Stop landing reads it", async () => {
+  test("lane S3: a stretch held for its marker is not re-read every refresh; the marker landing reads it", async () => {
     const { refreshTranscripts } = await import("../src/adapters/transcripts.js");
     const now = { t: T0 };
     const c = open(() => now.t);
@@ -651,7 +727,8 @@ describe("S2 fix round: the review of #965's repros, kept", () => {
     const a = [typed("The mill wheel turns.", T0), said("Turning.", T0 + 300)];
     now.t = T0 + 1000;
     stop(c, now, "sess-m", A, a);
-    writeFileSync(join(projects, projectSlug(A), "sess-m.jsonl"), jsonl([...a, typed("Waiting on its Stop.", T0 + 2000)]));
+    const waiting = [...a, typed("Waiting on its marker.", T0 + 2000)];
+    writeFileSync(join(projects, projectSlug(A), "sess-m.jsonl"), jsonl(waiting));
     const host = claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects });
     const run = (): number => {
       const r = refreshTranscripts({ dataDir: storeDir, wiring: { buffer: c.spans, meta: c.store, host }, budgetMs: 2000, now: T0 + 3000 });
@@ -662,7 +739,7 @@ describe("S2 fix round: the review of #965's repros, kept", () => {
     run();
     expect(run()).toBe(0);
     now.t = T0 + 3000;
-    c.boundary({ session: "sess-m", scope: A, kind: "stop" });
+    prompt(c, now, "sess-m", A, waiting, waiting.length - 1);
     expect(run()).toBe(1);
   });
 });
