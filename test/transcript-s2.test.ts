@@ -292,3 +292,58 @@ describe("S2 item 2: the project, not the exact folder; home is only home", () =
     expect(await found(server(c, () => now.t, wt, { home }), "furnace filter")).toBe("");
   });
 });
+
+describe("S2 item 3: who said it, from what the jsonl gives", () => {
+  test("typed by metadata, unverified, a paste, another agent's message and a peer inside a typed turn are told apart; host output is dropped; a typed mention of a hook or marker stays", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-who", scope: A, phase: "start", at: T0 });
+    const u = (extra: Entry, text: string, t: number): Entry => {
+      n += 1;
+      return { type: "user", uuid: `s2w${String(n)}`, cwd: A, timestamp: iso(t), message: { role: "user", content: text }, ...extra };
+    };
+    const entries: Entry[] = [
+      u({ origin: { kind: "human" } }, "Typed: why did the SessionStart hook error on the kayak rack machine?", T0),
+      u({ promptSource: "typed" }, "Typed by source: the kayak rack needs a padlock.", T0 + 1000),
+      u({}, "No metadata: a kayak rack note.", T0 + 2000),
+      u({ promptSource: "sdk" }, "Headless: kayak rack inventory script ran.", T0 + 3000),
+      u({ isMeta: true, origin: { kind: "peer" } }, 'Another Claude session sent a message:\n<agent-message from="a1">\n[Subagent hand-back] The kayak rack review found two loose bolts.\n</agent-message>', T0 + 4000),
+      u({ origin: { kind: "human" } }, "<pasted_content>kayak rack invoice line 1\nkayak rack invoice line 2</pasted_content>", T0 + 5000),
+      u({ origin: { kind: "human" } }, "Look at this kayak rack quote: <pasted_content>quote: 400 dollars</pasted_content> too high?", T0 + 6000),
+      u({}, '<cross-session-message from-name="planner">The kayak rack delivery is Friday.</cross-session-message>', T0 + 7000),
+      u({ origin: { kind: "task-notification" } }, "<task-notification>kayak rack task done</task-notification>", T0 + 8000),
+      u({}, "<local-command-stdout>kayak rack ls output</local-command-stdout>", T0 + 9000),
+      u({ origin: { kind: "human" } }, "Does the counterparts:wake block mention the kayak rack?<system-reminder>injected kayak rack reminder</system-reminder>", T0 + 10_000),
+    ];
+    mkdirSync(join(projects, projectSlug(A)), { recursive: true });
+    writeFileSync(join(projects, projectSlug(A), "sess-who.jsonl"), jsonl(entries));
+    for (let i = 0; i < entries.length; i++) {
+      now.t = T0 + i * 1000 + 500;
+      c.boundary({ session: "sess-who", scope: A, kind: "stop" });
+    }
+    const s = server(c, () => now.t, A);
+    const log = String((await recall(s, { handle: "log:sess-who#0-20" }))["answer"]);
+    const block = (needle: string): string => log.split("\n--- ").find((b) => b.includes(needle)) ?? `(missing: ${needle})`;
+    expect(block("SessionStart hook error")).toContain("you said");
+    expect(block("needs a padlock")).toContain("you said");
+    expect(block("No metadata")).toContain("user turn (unverified)");
+    expect(block("Headless")).toContain("user turn (unverified)");
+    expect(block("two loose bolts")).toContain("not the person");
+    expect(block("two loose bolts")).not.toContain("agent-message");
+    expect(block("invoice line 1")).toContain("pasted into a user turn");
+    expect(block("400 dollars")).toContain("you said");
+    expect(block("400 dollars")).toContain("[pasted: quote: 400 dollars]");
+    expect(block("delivery is Friday")).toContain("not the person");
+    expect(block("delivery is Friday")).toContain("[message from another Claude session, planner]");
+    expect(log).not.toContain("task done");
+    expect(log).not.toContain("ls output");
+    expect(block("counterparts:wake block")).toContain("you said");
+    expect(log).not.toContain("injected kayak rack reminder");
+    // "Only the person's words": never a paste or another agent's message.
+    const owner = String((await recall(s, { mode: "transcripts", question: "kayak rack", who: "owner" }))["answer"]);
+    expect(owner).toContain("padlock");
+    expect(owner).not.toContain("loose bolts");
+    expect(owner).not.toContain("invoice line");
+    expect(owner).not.toContain("delivery is Friday");
+  });
+});
