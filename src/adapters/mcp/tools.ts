@@ -2410,9 +2410,12 @@ export function servesAlwaysLoad(host: boolean | string): boolean {
  *  Claude Desktop client (`desktop`) is offered `wake` too, last. A tool
  *  flagged `alwaysLoad` carries Claude Code's `_meta` key only where
  *  `servesAlwaysLoad` says. */
-export function toolDefinitions(desktop: boolean | string = false): Record<string, unknown>[] {
+export function toolDefinitions(desktop: boolean | string = false, shape: (spec: ToolSpec) => ToolSpec = (spec) => spec): Record<string, unknown>[] {
   const alwaysLoad = servesAlwaysLoad(desktop);
-  return toolListFor(desktop).map((spec) => ({
+  // `shape` (P8 lane S): a server with a transcript source serves `recall` with
+  // its `transcripts` mode (`transcripts.ts#withTranscripts`); every other list
+  // is the registry's, unchanged.
+  return toolListFor(desktop).map(shape).map((spec) => ({
     name: spec.name,
     title: spec.annotations.title,
     description: renderDescription(spec),
