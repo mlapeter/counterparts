@@ -191,17 +191,54 @@ describe("1. a revision of an open item keeps it open unless it closes it", () =
   }
 
   for (const door of DOORS) {
-    test(`${door}: a sent how: changed with the answer still closes it by settling, and nothing is carried`, async () => {
+    test(`${door}: a sent how: changed does not close it: the thread goes on, on the new row, until a close`, async () => {
       const w = world();
       const s = w.tools();
       const item = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
       const rev = await write(s, door, { text: "The kiln order stays with the first supplier.", updates: item, how: "changed" });
-      expect(w.c.store.readProse(rev).meta["unresolved"]).toBeUndefined();
-      const ids = await stillOpen(s);
+      expect(w.c.store.readProse(rev).meta["unresolved"]).toBe(true);
+      let ids = await stillOpen(s);
       expect(ids).not.toContain(item);
+      expect(ids).toContain(rev);
+      await write(s, door, { text: "The kiln order is settled with the first supplier.", updates: rev, unresolved: false });
+      ids = await stillOpen(s);
       expect(ids).not.toContain(rev);
     });
 
+    for (const dated of [false, true]) {
+      test(`${door}: eventDate "none" closes an open ${dated ? "dated" : "undated"} item`, async () => {
+        const w = world();
+        const s = w.tools();
+        const item = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true, ...(dated ? { eventDate: "2026-11-20" } : {}) });
+        expect(await stillOpen(s)).toContain(item);
+        const rev = await write(s, door, { text: "No second supplier needed for the kiln order after all.", title: "Kiln order: one supplier", updates: item, eventDate: "none" });
+        expect(w.c.store.readProse(rev).meta["unresolved"]).not.toBe(true);
+        expect(w.c.store.readProse(item).meta["unresolved"]).not.toBe(true);
+        expect(w.c.store.row(rev)?.event_date ?? null).toBeNull();
+        const ids = await stillOpen(s);
+        expect(ids).not.toContain(item);
+        expect(ids).not.toContain(rev);
+      });
+    }
+
+    test(`${door}: a later, different question over a closed one is not reached by a write naming the first id`, async () => {
+      const w = world();
+      const s = w.tools();
+      const a = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
+      const b = await write(s, door, { text: "The kiln order stays with the first supplier; it answered.", updates: a, unresolved: false });
+      const c = await write(s, door, { text: "Open: will the first supplier deliver the kiln shelves before March?", updates: b, unresolved: true });
+      expect(await stillOpen(s)).toContain(c);
+      const d = await write(s, door, { text: "The kiln order paperwork is filed with the first supplier.", updates: a });
+      expect(w.c.store.readProse(d).meta["unresolved"]).toBeUndefined();
+      expect(w.c.store.readProse(c).meta["unresolved"]).toBe(true);
+      const e = await write(s, door, { text: "Kiln order invoice paid to the first supplier.", title: "Kiln invoice paid", updates: a, status: "done" });
+      expect(w.c.store.readProse(e).meta["unresolved"]).not.toBe(true);
+      expect(w.c.store.readProse(c).meta["unresolved"]).toBe(true);
+      const ids = await stillOpen(s);
+      expect(ids).toContain(c);
+      expect(ids).not.toContain(d);
+      expect(ids).not.toContain(e);
+    });
     test(`${door}: an open, dated plain reminder closed with done and no date: gone from Still open, undated, not due`, async () => {
       const w = world();
       const s = w.tools();
@@ -219,6 +256,33 @@ describe("1. a revision of an open item keeps it open unless it closes it", () =
     });
   }
 
+
+  test("a row settled over while still flagged (the pre-UR1 shape) is not reopened by a bare revision naming it", async () => {
+    const w = world();
+    const s = w.tools();
+    const a = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
+    const b = await remember(s, { text: "The kiln order stays with the first supplier.", updates: a, how: "changed" });
+    // The shape a how: changed revision left before UR1: A settled over and still flagged, B unflagged, no pointer.
+    w.c.store.revise(a, { meta: { unresolved: true, threadMovedTo: null }, reason: "test" });
+    w.c.store.revise(b, { meta: { unresolved: null }, reason: "test" });
+    expect(await stillOpen(s)).not.toContain(a);
+    const c = await remember(s, { text: "The kiln order paperwork is filed.", updates: a });
+    expect(w.c.store.readProse(c).meta["unresolved"]).toBeUndefined();
+    const ids = await stillOpen(s);
+    expect(ids).not.toContain(a);
+    expect(ids).not.toContain(c);
+  });
+
+  test("through the door today: A, B (how: changed) at A, then C bare at A — exactly one open row, the newest", async () => {
+    const w = world();
+    const s = w.tools();
+    const a = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
+    const b = await remember(s, { text: "The kiln order may stay with the first supplier.", updates: a, how: "changed" });
+    const c = await remember(s, { text: "The kiln order paperwork is filed.", updates: a });
+    const ids = (await stillOpen(s)).filter((id) => [a, b, c].includes(id));
+    expect(ids).toEqual([c]);
+  });
+
   test("how: open keeps both live, so the old one stays open on its own flag and nothing moves", async () => {
     const w = world();
     const s = w.tools();
@@ -235,6 +299,7 @@ describe("1. a revision of an open item keeps it open unless it closes it", () =
     const item = await remember(s, { text: "Open: does the kiln order need a second supplier before spring?", unresolved: true });
     const r = await s.call("remember", { about: "work", text: "Open: the kiln order may need a second supplier.", updates: item });
     expect(r.structuredContent["thread"]).toMatchObject({ closed: item, carriedOn: true });
+    expect(String((r.structuredContent["thread"] as { note?: unknown }).note)).toContain('unresolved: false, status: "done" or eventDate: "none"');
   });
 
   test("an item that was not open is not opened by a revision", async () => {

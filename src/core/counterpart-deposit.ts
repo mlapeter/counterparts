@@ -1,6 +1,6 @@
 /** `Counterpart`'s deposit: the gate's record, the update guard, and carrying facts, reminders and threads onto what is written (bodies moved out of `counterpart.ts`, 2026-10-11; the class keeps a delegate for each). */
 import { batteryGate } from "./bridge.js";
-import { mintProposal, settlesWhenOf, THREAD_REOPENED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
+import { mintProposal, settlesWhenOf, THREAD_MOVED_TO_META_KEY, THREAD_REOPENED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { nightClosedOf, reopenNightClosed } from "./open-close.js";
 import type { MintResult } from "./mint.js";
 import { screenTags } from "./tag-screen.js";
@@ -642,8 +642,9 @@ export async function guardUpdate(cp: Counterpart, p: Proposal, ctx: DepositCont
  * the write acts on something the memory it names HOLDS, so it is that
  * memory the writer means.
  *
- *   - The memory is an OPEN THREAD. Both roads the tools document close one
- *     — `unresolved: false`, or `how: changed` with the answer — and an
+ *   - The memory is an OPEN THREAD. A write at one closes it (`unresolved:
+ *     false`, `status: "done"`, `eventDate: "none"`) or carries it on
+ *     (`carryThread`, UR1: a `how: changed` no longer closes it), and an
  *     answer rarely repeats its question ("which cache?" / "Redis").
  *   - The write sends a reminder field (`eventDate`, a date or null, or
  *     `remind`) and the memory holds a date: a reschedule or a "done".
@@ -869,71 +870,93 @@ export function carrySettles(cp: Counterpart, p: Proposal): string | null {
  * It made a head without the flag, and the default `how: changed` settled the
  * old row out of every lane, so the item left Still open with nothing to close
  * it (found by the #958 review). Now, like `about`, the date and the title, the
- * flag is carried from the memory it revises (declared and resolved, as
- * `carryFacts` reads it) when that memory is open — its own flag `true`:
+ * flag is carried from the open item it revises (declared and resolved, as
+ * `carryFacts` reads it), whatever `how` is sent — the item stays open until a
+ * write closes it in one of the three ways the tools teach:
  *
- *   - a `status: "done"` sent with it closes it, read as `unresolved: false`
- *     (the done close-out the tools teach; `closes` reads done the same way
- *     for the title, `carryReminder` spends a date on it, and the firing path
- *     tells nothing for a done one-off);
- *   - anything else carries it on, read as `unresolved: true`, so the thread
- *     moves to the new row with its `settlesWhen` (`carrySettles`, `closeThread`).
+ *   - `unresolved: false` (sent, so not carried at all);
+ *   - `status: "done"`, read as `unresolved: false` (`closes` reads done the
+ *     same way for the title, `carryReminder` spends a date on it, and the
+ *     firing path tells nothing for a done one-off);
+ *   - `eventDate: "none"` (null; `dateIntent` "cleared"), read the same way.
  *
- * The open item is the target, or — when a revision already carried the thread
- * on and this write names the first id — the open head it moved to
- * (`threadHeadOf`). Not carried: a sent `unresolved` (it wins); a sent `how`
- * without a done — `open` keeps both live, so the old one keeps its own flag
- * and nothing is lost, and `changed` or `corrected` is the documented close
- * road "with the answer" (`closesOrRedates`); a target the night or a close left with its flag off and
- * no open head (only a sent `true` reopens one); a protected or
- * archived target (`closeThread` would refuse, leaving two open rows); a
- * repeat's occurrence closed or moved (the declared revision does not run, the
- * reminder keeps its standing). Null: nothing to carry.
+ * Anything else carries it on, read as `unresolved: true`, so the thread moves
+ * to the new row with its `settlesWhen` (`carrySettles`, `closeThread`). A
+ * `how: changed` or `corrected` does not close it (coordinator's call on the
+ * review of #962): no model-facing text says it does, and a wrong "still open"
+ * stays visible where a silent drop does not.
+ *
+ * The open item (`openThreadOf`) is the row named, while it is live and
+ * flagged, or the row the thread moved on to from it (`threadHeadOf`). Not
+ * carried: a sent `unresolved` (it wins); `how: open` with no close (both rows
+ * stay live, so the old one keeps its own flag and nothing is lost); a row the
+ * night or a close left with its flag off; a row settled over while flagged
+ * (the shape revisions left before UR1 — a bare revision must not reopen it);
+ * a protected or archived item (`closeThread` would refuse, leaving two open
+ * rows); a repeat's occurrence closed or moved (the declared revision does not
+ * run, the reminder keeps its standing). Null: nothing to carry.
  */
-export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStatus | null, occurrence: boolean): { proposal: Proposal; inherited: "open" | "done" } | null {
+export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStatus | null, occurrence: boolean): { proposal: Proposal; inherited: "open" | "done" | "dateless" } | null {
   if (p.threadSaid === true || occurrence) return null;
-  // `how: open` keeps both memories live, so the old one is still in Still
-  // open on its own flag: nothing is lost, and nothing moves unless sent. A
-  // `done` there still closes it.
-  if (p.how === "open" && sentStatus !== "done") return null;
-  // A SENT `how: changed` or `corrected` is the other close road the tools
-  // document ("`how: changed` with the answer", `closesOrRedates`): it settles
-  // the old one out, as before. Only the default `how` — the writer said
-  // nothing about the thread or the settle — carries it on.
-  if (p.howSent === true && sentStatus !== "done") return null;
+  const closes: "done" | "dateless" | null = sentStatus === "done" ? "done" : p.dateIntent?.eventDate === "cleared" ? "dateless" : null;
+  if (p.how === "open" && closes === null) return null;
   const named = p.updates?.method === "declared" ? p.updates.resolved : null;
   if (named === null) return null;
+  const target = openThreadOf(cp, named);
+  if (target === null) return null;
   try {
-    const target = cp.store.readProse(named).meta[UNRESOLVED_META_KEY] === true ? named : threadHeadOf(cp, named);
-    if (target === null) return null;
     const row = cp.store.row(target);
     if (row === undefined || row.protected === 1 || row.archived === 1) return null;
-    if (cp.store.readProse(target).meta[UNRESOLVED_META_KEY] !== true) return null;
   } catch {
     return null;
   }
-  return sentStatus === "done"
-    ? { proposal: { ...p, unresolved: false, threadSaid: true }, inherited: "done" }
+  return closes !== null
+    ? { proposal: { ...p, unresolved: false, threadSaid: true }, inherited: closes }
     : { proposal: { ...p, unresolved: true, threadSaid: true }, inherited: "open" };
 }
 
+/** Live: not archived, superseded or settled over (`recall/standing.ts#headOf` finds nothing past it). */
+function liveThreadRow(cp: Counterpart, id: string): boolean {
+  const row = cp.store.row(id);
+  return row !== undefined && row.archived !== 1 && row.superseded_by === null && headOf(cp.store, id) === null;
+}
+
 /**
- * THE OPEN ROW A THREAD MOVED ON TO (UR1, 2026-12-06), the chain `carrySettles`
- * reads (review of #665): `id` is no longer flagged and was not closed by the
- * night, and the memory that holds over it (`recall/standing.ts#headOf`) is
- * open — a revision carried the thread on, and a later write still names the
- * first id. Null otherwise, or when `id` itself is open.
+ * THE OPEN ROW A WRITE NAMING `id` REACHES (UR1): `id` itself while it is
+ * live and flagged, else where the thread moved on to (`threadHeadOf`). Null:
+ * no open thread there.
  */
-export function threadHeadOf(cp: Counterpart, id: string): string | null {
+export function openThreadOf(cp: Counterpart, id: string): string | null {
   try {
-    const meta = cp.store.readProse(id).meta;
-    if (meta[UNRESOLVED_META_KEY] === true || nightClosedOf(meta) !== null) return null;
-    const head = headOf(cp.store, id);
-    if (head === null || head === id) return null;
-    return cp.store.readProse(head).meta[UNRESOLVED_META_KEY] === true ? head : null;
+    if (cp.store.readProse(id).meta[UNRESOLVED_META_KEY] === true && liveThreadRow(cp, id)) return id;
   } catch {
     return null;
   }
+  return threadHeadOf(cp, id);
+}
+
+/**
+ * THE OPEN ROW A THREAD MOVED ON TO (UR1 fix round, 2026-12-06): the
+ * `threadMovedTo` pointers `closeThread` writes when a thread is carried on,
+ * followed from `id`, and nothing else — not a settle and not a later write
+ * that raised a different question over a closed one. The first live, flagged
+ * row on the way; null when `id` never moved, or the chain ends closed.
+ */
+export function threadHeadOf(cp: Counterpart, id: string): string | null {
+  const seen = new Set<string>([id]);
+  let at = id;
+  try {
+    for (let hop = 0; hop < DATE_LINEAGE_MAX; hop++) {
+      const next: unknown = cp.store.readProse(at).meta[THREAD_MOVED_TO_META_KEY];
+      if (typeof next !== "string" || seen.has(next) || cp.store.row(next) === undefined) return null;
+      seen.add(next);
+      if (cp.store.readProse(next).meta[UNRESOLVED_META_KEY] === true && liveThreadRow(cp, next)) return next;
+      at = next;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 /**
@@ -944,9 +967,12 @@ export function threadHeadOf(cp: Counterpart, id: string): string | null {
  * `unresolved` clears the old row's flag — `false`: it is answered; `true`:
  * this memory carries the thread on, so it lives on one row, the newest
  * (the reminder's rule, `moveReminder`). Left out, it is carried over
- * (`carryThread`, UR1): open, or closed by a `done`, unless `how` was sent.
- * A sent `how: changed` or `corrected` closes it too, by another road (`settledOver` takes the old
- * one out of every lane but identity).
+ * (`carryThread`, UR1): open, or closed by a `done` or a dropped date. A
+ * `how: changed` or `corrected` settles the old row (`settledOver` takes it
+ * out of every lane but identity) and closes nothing: the thread goes on, on
+ * the new row (coordinator's call on the review of #962). A thread carried on
+ * leaves `threadMovedTo` on the old row, so a later write naming it reaches
+ * the new one (`openThreadOf`).
  *
  * Only for an address the author declared and the store resolved, as for
  * the reminder. `Store#revise` keeps the old meta in the version it writes.
@@ -958,7 +984,7 @@ export function closeThread(cp: Counterpart, p: Proposal, successor: string): { 
   if (named === null || named === successor) return null;
   // WHERE THE THREAD NOW LIVES (UR1): a revision carried it on from the id
   // named (`carryThread`), so a close sent at that id reaches the head.
-  const moved = threadHeadOf(cp, named);
+  const moved = openThreadOf(cp, named);
   const target = moved !== null && moved !== successor ? moved : named;
   let refused: ThreadRefusal | null = null;
   try {
@@ -997,7 +1023,9 @@ export function closeThread(cp: Counterpart, p: Proposal, successor: string): { 
   }
   let closed = false;
   try {
-    cp.store.revise(target, { meta: { [UNRESOLVED_META_KEY]: false }, reason: "thread-closed" });
+    // Carried on: the old row points at the new one, so a later write naming
+    // the old id finds the thread (`threadHeadOf`, UR1 fix round).
+    cp.store.revise(target, { meta: { [UNRESOLVED_META_KEY]: false, ...(p.unresolved === true ? { [THREAD_MOVED_TO_META_KEY]: successor } : {}) }, reason: "thread-closed" });
     closed = true;
   } catch (err) {
     cp["emit"]("counterpart.thread.close.failed", target, { successor, error: errCode(err) });

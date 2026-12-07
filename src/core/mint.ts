@@ -81,6 +81,14 @@ export const THREAD_CLOSED_BY_META_KEY = "threadClosedBy";
  * reflection's id. The reflection may still ask about it, never close it again.
  */
 export const THREAD_REOPENED_BY_META_KEY = "threadReopenedBy";
+/**
+ * WHERE AN OPEN THREAD MOVED (UR1 fix round, 2026-12-06): the memory a write
+ * carried it on to (`counterpart-deposit.ts#closeThread`, `unresolved: true`
+ * sent or carried), set on the old row beside its cleared flag, as a reminder's
+ * `dateMovedTo`. Only these pointers are walked to find where a thread lives
+ * now (`threadHeadOf`): a settle or a later, different question is not one.
+ */
+export const THREAD_MOVED_TO_META_KEY = "threadMovedTo";
 
 /** Structurally `Self.noteSelfConfirmation` — this file imports no class. */
 export interface FreezeSeam {
