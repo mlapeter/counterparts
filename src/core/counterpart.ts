@@ -5283,6 +5283,7 @@ export class Counterpart {
       ...(ctx.ownSpanHash === undefined ? {} : { ownSpanHash: ctx.ownSpanHash }),
       ...(ctx.model === undefined ? {} : { model: ctx.model }),
       ...(ctx.facts === undefined ? {} : { facts: ctx.facts }),
+      ...(ctx.saidByUnread === true ? { saidByUnread: true } : {}),
       ...(ctx.tags === undefined ? {} : { tags: ctx.tags }),
       ...(ctx.about === undefined ? {} : { about: ctx.about }),
       ...(ctx.night === true ? { night: true } : {}),

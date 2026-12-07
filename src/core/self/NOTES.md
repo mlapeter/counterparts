@@ -3558,3 +3558,53 @@ Test: `test/look-back.test.ts`.
   settled one); day's end keeps the rest of the day.
 
 Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionStart hook.
+
+## 2026-12-06 — "updated" on Still open and Coming up (P8 §4, `core/updated.ts`)
+
+- An open item, or a current state, now says `· updated MM-DD` in the shaped wake's Still open and
+  Coming up lines: the day of its head row's last authored write. A night-written head (a dream fold,
+  a reflection) is not an authored write; the label says the newest authored row under it.
+- Why: in P8's month replay a model kept a stale open-items list because each line looked complete.
+  The age `(5 days)` read as how long the item had been open, not how long since anyone wrote it.
+- Not "last confirmed": nothing records a check yet.
+- Bytes (review of #958): the label first cost a line once room bound (Still open 5→4 at 1,400
+  bytes, 3→2 at 1,200; Coming up 4→3 at 900, on the review's probe). Now the day is said once per
+  run of equal days, as ages are; a line never rewritten since an earlier day says its age as that
+  day, `(updated 11-01)` in place of `(5 days)`; one written today keeps its age in hours and no
+  label. On the same probe the line counts match the base at 9,000, 1,600, 1,400, 1,200 and 900.
+  A run of different days still costs about 16 bytes a run, so a tight wake can still lose a line.
+- The day is the earlier of the write day, `learned_on` and, for a write-up, `happened_on`: a
+  write-up written days later says the day its stretch was lived. Another year's day prints whole.
+- The state half (`meta.role === "current-state"`) is wired but has no reach yet: nothing in
+  `src/` writes current-state elements today (a read-only count on the owner's store found 0).
+- The shaped wake only. The old road (shape off) is unchanged: its date prefix is already the
+  head's learned date.
+- Human-memory check: a diary entry carries its date, and a person rereading a to-do list asks when
+  they last looked at it before trusting it.
+- Tests: `test/p8-updated.test.ts`, through MCP `remember` and the SessionStart hook.
+
+## 2026-12-06 — P8 lane H: "unconfirmed", per-kind runs (handoff freshness dropped)
+
+- **Handoff freshness (H0): built, then dropped.** A metadata clause on the handoff line ("then 39
+  more turns, ended 22:00", "1 later session here"), first always, then only with cause. Dropped by
+  the coordinator the same day: on the real registry 86% of sessions ran at least 15 minutes past
+  their handoff, so the clause would hedge nearly every wake. The reader stays as an internal helper
+  for H1 (`handoff/after.ts`, handoff CONTRACT §5 G15); nothing renders it. Also learned: a clause
+  on "Last said" misfires, since the write-up ritual's turn after a quote reads as the session going on.
+- **"Unconfirmed".** A quiet dated item whose speaker is `inferred`, or that a write sent plain and
+  the core stored quiet by who said it (`meta.remindQuieted`, written at mint since this lane), says
+  ` · unconfirmed` after its title in Coming up and Still open (`prospective#unconfirmedOf`). A
+  label only. A revision keeps it (a text-only or `self` edit too); only the owner's revision
+  clears it. Rows quieted before this lane show it only when their speaker is `inferred`: an
+  unreadable speaker left no trace on them.
+- **Per-kind runs (review of #958, low).** Coming up's "updated" day, said once per run of equal
+  days, restarts at each kind of line (due today, overdue, later, passed), so an overdue line under
+  a due-today one keeps its label.
+- **Bytes.** Section line counts on one probe store (probe E's shape: 6 open, 3 overdue, 2 due
+  today, 3 later, 3 of the dated ones inferred, two handoffs), the real SessionStart hook, base
+  9fa3b53f → this lane, as stands / Still open / Coming up: equal at 9,000, 1,600, 1,200, 1,000 and
+  900; at 1,400, 7/1/6 → 7/0/6 (the labels and the per-kind restart cost one Still open line).
+  Nothing goes silent: the door counts it.
+- Human-memory check: a thing someone else said you must do is held as hearsay until you've checked it.
+- Tests: `test/p8-lane-h.test.ts`, through MCP `session_end`/`remember`, the real Stop and
+  SessionEnd hook methods, and the SessionStart hook; the helper on what those hooks recorded.

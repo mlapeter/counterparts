@@ -928,3 +928,17 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
   after a move, the dashboard's waiting list; fix round 2: moved back to its own day, the one-off
   edited by its own id then "none" at the reminder). `test/none-ended-after-move.test.ts`'s
   fixture now restates `recurring` for its series move.
+
+## 2026-12-06 — `unconfirmedOf` and `meta.remindQuieted` (P8 lane H)
+
+- `unconfirmedOf(row)`: a quiet dated row whose `said_by` is `inferred`, or whose meta carries
+  `remindQuieted: true` (minted when `counterpart-deposit.ts#speakerQuiets` stored a sent plain quiet).
+  Read by the shaped wake's Coming up and Still open for the ` · unconfirmed` label, nothing else.
+- Carried by a revision (review of #960, `counterpart-deposit.ts#carriedQuietMark`): a dated
+  revision that stays quiet and isn't said by the owner gets the mark when the row it revises has it
+  or was said `inferred`. Only the owner clears it (the coordinator's call): a text-only edit keeps
+  it, and so does a `saidBy: "self"` edit, since the assistant re-asserting its own inference isn't a
+  confirmation. A revision that SENDS `remind: "plain"` from anyone but the owner is stored quiet
+  and marked too (`speakerQuiets`, review of #963; no demotion, since the prior was quiet); a fresh
+  `self` check with nothing revised stays plain, as lane W set. An owner's revision, plain or quiet,
+  writes a head without it.
