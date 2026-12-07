@@ -572,6 +572,26 @@ store, whole prompt hook, APFS clone per run (DB files cold), n=10-12 interleave
   commits; nothing on disk changes.
 - **One release, one reading.** #884, #885 and #891 ship in one release; the in-process timers (recall `elapsedMs`, `steps.*`, `process.end`) absorb up to ~70 ms of cold page reads moved out of the open, so `hook_success.durationMs` decides; per-step numbers don't.
 
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): the cold share fell; `runner.vacuum` can't be read.**
+Source: the owner's private notes, `2026-12-07-check-after-reads-A.md` §4; the whole hook and its attribution are in
+[step 1's read](#per-prompt-reads-and-the-embedder-check-l1-step-1). `steps.semantic` after a store-wide gap (since
+the previous `recall.decision` in any session) of 60 s or more, p50 / p90 / share over 100 ms: before (0.3.54–0.4.1)
+242 / 378 / 61.7% (n 1,077); 0.4.2 before 12-01 03:00, 340 / 405 / 77.1% (n 70); 0.4.2 from 03:00, 22 / 342 / 28.2%
+(n 174); L1 (0.4.3–0.4.7) 27 / 87 / 4.4% (n 1,151). Warm (under 60 s), the share was 23.5%, 34.8%, 6.5% and 6.0%.
+After L1 an idle minute no longer costs more than a warm turn, the outcome step 2 aimed for; but the whole-hook p90
+didn't move against the 0.4.2 control (1,072 to 1,077), so the hook's tail is something other than `semantic`.
+**`runner.vacuum` is never recorded:** `src/adapters/claude-code/bin/runner.ts` emits it to the process log, but it
+is missing from the log's allowlist (`src/adapters/log/index.ts#LOGGED`, the same in the installed 0.4.7), so the
+row is dropped (confirmed by the coordinator 12-07); the store's own `cache.vacuum` doesn't reach `events` either,
+and `doctor` points at those rows. Until that is fixed this row's vacuum part (ms, drift, bytes, `busy`, `low-disk`)
+can't be read. Proxies: `cache_meta.vacuumDay` and `vacuumTriedDay` both 2026-12-07; one large `vacuum` lap a day in
+`runner.steps`, 12-01 to 12-07 (2,093, 1,415, 1,466, 2,188, 2,363, 1,443 and 1,320 ms), the first 3 min after 0.4.3
+arrived; no `vacuum.threw` or `cache.vacuum.failed` in 8 days of logs. `memories_schema`, `memories_told`,
+`memories_event_date`, `memories_created` and `memories_birth_route` all exist on the live store. Not determined: the
+cause of the 12-01 03:30 drop, and any recall difference after a VACUUM (no replay). The reader's reading: L1's own
+visible effect is the cold share after an idle minute, 28.2% to 4.4% against the 0.4.2 control; read that, not the
+hook p50, as the number that carries it.
+
 ## Per-prompt reads and the embedder check (L1 step 1)
 
 L1 step 1 (2026-12-01, Mike's go 04:15; plan `~/counterparts-notes/2026-12-01-l1-plan.md`, evidence
@@ -591,6 +611,24 @@ every prompt (`Schemas.load`'s schema list at open, and the `told` count), so th
   belief another process filed that a session did not see (the skip's correctness), or an embedder identity that
   changed without a re-hash (`embed.static.loaded` model name against the store's tag).
 - **Revert:** each change is one commit on the PR; the cache file can be deleted at any time (one re-hash).
+
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75), read with step 2 and the cold open (all first in
+0.4.3): the hook is faster, but most of it isn't L1's.** Source: the owner's private notes,
+`2026-12-07-check-after-reads-A.md` §4. UserPromptSubmit `hook_success.durationMs` from transcripts since 11-18 (the
+npm install's hook, n = 4,864; 4,854 matched to a `recall.decision` within 30 s). The 11-23..11-30 window reproduces
+the baseline: p50 1,034, p90 1,897 (n = 998). Gap since the session's previous prompt of 1 min or more, p50 / p90:
+before (0.3.54–0.4.1) 1,059 / 1,862 (n 1,029); 0.4.2 before 12-01 03:00, 742 / 1,559 (n 18); 0.4.2 from 12-01 03:00,
+no L1 yet, 502 / 1,072 (n 264); L1 (0.4.3–0.4.7) 502 / 1,077 (n 2,205); 0.4.7 alone, any gap, 345 / 553 (n 598).
+Under 1 min: 670 / 1,232 before, 449 / 784 on 0.4.2 from 03:00, 431 / 983 on L1. **The drop came before L1:**
+post-idle hook p50 and `semantic` fell at about 12-01 03:30 local, still on 0.4.2, about 11.5 hours before 0.4.3
+arrived (15:06). Nothing in the store or logs explains it; 03:30 is when day 71's night ran, and a reboot, a cache
+rebuild or a manual VACUUM during the 12-01 profiling would each fit, but none is shown. Against that 0.4.2 control,
+L1 changed hook p50 and p90 by about 0; against the 12-01 baseline the hook is about half (p50 490 since 12-02 09:00,
+n = 2,919; p90 1,091). `steps.beliefs` p50 fell from 33.1 on 0.4.2 to 13.4 on 0.4.3 (12–16 on every later build);
+recall `elapsedMs` p50 148, 122, 154, 161 and 99 on 0.4.2, 0.4.3, 0.4.4, 0.4.6 and 0.4.7. Not read: the embedder
+check against `embed.static.loaded` (`embedder-identity.json` is present). The reader's reading: holds against this
+section's bar (the hook is about 2x faster than the baseline live), but the attribution doesn't hold: L1 can't be
+credited with the speed-up yet. L1's own visible effect is in step 2's read below.
 
 ## Recall's steps are timed (LT2 part 1)
 
@@ -631,6 +669,44 @@ days 56–57 (414 and 463 turns). Two steps grow: `primePlan` 13.5 ms (day 49) �
 `cue` (~30), `rank` (~12), `settledOver`, `learned`, `competing`, `gateLoad`, `habituation` (each under 4), `rest` 0.1
 (no unnamed step). **Keep** the timing; **the read briefs the fix**: `primePlan` and `beliefs` first, then
 `semantic`'s slow minority. The typed/host split through `adapter.recall` goes with part 2's brief. Closed as a read.
+
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): #853, the recall plan pins this read briefed; partly
+holds.** Source: the owner's private notes, `2026-12-07-check-after-reads-A.md` §2. The bar: `primePlan` p50 from about
+75–80 ms to about 13–15, `beliefs` from about 100 to 25–50, the whole turn (`elapsedMs`) from about 353–387 to
+220–250, with the same primed and belief offers. #853 is first in 0.4.0 and can be judged only on 0.4.0–0.4.2 against
+0.3.54, since 0.4.3 on also carries L1 step 1, which cuts `beliefs` too (0.4.5 never ran on this store: 0.4.4 went to
+0.4.6 on day 75). p50 ms, all turns, `primePlan` / `beliefs` / `semantic` / turn: 0.3.54 (days 56–66, n 1,855) 74.4 /
+100.0 / 24.6 / 412 (days 56 and 57 reproduce the baseline, 387.5 and 353); 0.4.0 (n 330) 23.8 / 39.3 / 241.0 / 420.5;
+0.4.1 (n 119) 28.9 / 40.1 / 227.1 / 399; 0.4.2 (n 552) 13.7 / 33.1 / 23.6 / 148. Warm turns (under 60 s since the
+previous decision in any session): turn 366, 207, 198 and 141 on 0.3.54, 0.4.0, 0.4.1 and 0.4.2; idle turns on
+0.4.0 and 0.4.1, 571 and 556, with `semantic` at 343 and 337. Against the bar: `beliefs` met; `primePlan` missed on
+0.4.0 and 0.4.1 (24–29; warm 19–24) and reached 13.7 only on 0.4.2, which also carries #875, #878, #879 and #880 (not
+checked whether any touches it); the whole turn missed on all turns (420 and 399) and met it on warm turns (198–207).
+**The all-turn miss is `semantic`:** its p50 rose from 24.6 to 241 and 227 on 0.4.0 and 0.4.1, a cold-read cost
+#853 does not touch, which cleared during 0.4.2 (see L1 step 2's read); whether the build, machine load or cache
+layout raised it can't be separated from the store. Offers per turn held or rose on #853's builds (primed shown 0.147
+on 0.3.54, then 0.218, 0.269, 0.159; beliefs offered 0.871, then 0.885, 0.908, 0.884), counted as per-turn rates, not
+same-prompt replays. **Seen, outside #853:** beliefs shown per turn fell from 0.4.4 on (0.019 on 0.4.4, 0.004 on 0.4.6,
+1 turn of 227, and 0.012 on 0.4.7, against 0.03–0.05 before) while beliefs offered rose (1.277 a turn on 0.4.4). The
+reader's reading: partly holds; `beliefs` and warm-turn latency hold, `primePlan` and the whole-turn p50 missed on
+#853's own builds.
+
+## Recall's gate rows get a live sweep (#728, #852)
+
+#852 (first in 0.4.0) put #728's sweep result on the `sleep.cycle` row's versions entry: `gate.pruned` (0 included)
+and `gate.cutoffDay`, or `gate.error` when the sweep threw, beside `versionsPruned`. What to read and why is in the
+index row; `src/core/recall/NOTES.md` §6 has the rest.
+
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): holds; the real test is ~lived day 90.** Source: the
+owner's private notes, `2026-12-07-check-after-reads-A.md` §1. The versions phase ran (`ran-nothing-found`) once a
+night on 11 of 11 nights, days 67 to 77, all on 0.4.x; each of those rows carries `versionsPruned: 0` and `gate:
+{pruned: 0, cutoffDay: day - 90}`, from -23 on day 67 to -13 on day 77. The day's other `sleep.cycle` rows (13 to 905
+a day, `did-not-run / already-done-today`) carry no `gate`, as they should; day 66's night ran on 0.3.54 and has none,
+as expected before 0.4.0. `gate.error`: 0 rows. `sleep.gate.*`: 0 rows. `gate_session` holds 47,011 rows (32,819 on
+11-18), `last_day` 0 to 77: about 14k more in 19 days, roughly 750 a day. **Could not determine:** whether the sweep
+really deletes once the cutoff passes the oldest `last_day`. The cutoff reaches 0 on night 90 (about 12-20); rows
+with `last_day` 0 should start going on night 90 or 91, depending on whether the comparison is `<` or `<=` (not
+checked). **Re-read ~lived day 90**, the first real prune.
 
 ## The wake as its reader read it (WK3)
 
@@ -747,6 +823,24 @@ turn lane's turns really touched their item needs the host transcripts, not read
 and most raised items are now closed: about half through Mike's answers or the work in later sessions, half in
 one sort with him. **Mike's call:** whether a periodic sort like 11-18's is the road and the one-a-wake raise a reminder between
 them; the week floor and the per-item step can't be judged until chains reach parked. **Re-read** ~day 74 as planned.
+
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): too early; nothing parked yet.** Source: the owner's
+private notes, `2026-12-07-check-after-reads-A.md` §6. Raises per day: 1–21 on days 50–66, then 46, 38, 41, 61, 46 and
+36 on days 70–75, and 7 and 19 on days 76–77. The jump is the `via: lane` road (Still open's lines counted as raises,
+the 11-13 change): since day 67, lane 146, wake 137 (5 handoffs), turn 38 (1 handoff), so raises per day don't compare
+with the 11-20 read without this split. No item was raised twice on one day. Chains in meta: 132 (77 raised once, 45
+twice, 10 three times); from events, 392 items raised (316 once, 65 twice, 11 three times; one chain probably reset by
+a revision). **Parked: 0.** Every three-raise chain's last raise was day 64 or later; the first parks on day 78, three
+more on day 79, then days 86–91. The raises came 7–12 days apart rather than 3 then 7, so parking comes about 4 days
+after the planned day 74. Answered, items raised since day 67 by their last raise's `via`: wake 72 closed, 51 still
+`asked` and open; turn 27 closed, 9 asked and open; lane 55 closed, 3 archived, 54 open (15 `planned`, 26 no status, 7
+`proposed`, 6 `done` but still unresolved); none superseded. Of 297 distinct items raised on days 61–77: 171 closed,
+superseded or archived, 65 still asked and open, 55 open under another status, 6 handoffs. Asked and unresolved now
+86, 19 of them never raised. **Folder:** 296 of 321 raises since day 67 were in the item's own folder; the other 25
+are all about me, us or the owner, as allowed. **The `owed` step** (turns that built it): on 0.4.x p50 35.7 ms, p90
+192.6, max 3,886, 17 over 500 (1,319 of 4,531 turns); on 0.3.54 p50 16.1, p90 141.9, max 1,779 (721 of 1,855), so
+heavier on 0.4.x. Not done: whether a wake said an item twice (the wake event carries no ids), the relevance hand-read,
+and whether turn raises touched their item. **Re-read when the first parks land, due lived day 78–79** (about day 80).
 
 ## The page names what it sets down (PG1)
 
@@ -958,6 +1052,18 @@ it (verified in `core/open-close.ts`): a close needs a strictly higher patch in 
 enough data. Re-read after 0.4.1, the first same-series release since install. Question for the owner: should a minor
 or major bump close the earlier series' release steps? Today it can't.** Full read: the owner's private notes,
 `2026-11-28-check-after-reads.md`.
+
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): doesn't hold as a mechanism in practice; inert, not
+harmful.** Source: the owner's private notes, `2026-12-07-check-after-reads-A.md` §5. `close` was
+`ran-nothing-found` and `closed` 0 on all 12 nights, days 66–77; the nights after 0.4.1 take in six same-series
+releases (0.4.1, 0.4.2, 0.4.3, 0.4.4, 0.4.6, 0.4.7). `thread.night.closed` and `thread.night.reopened`: 0 rows ever.
+Night 77's skips: no-subject 179, not-open 74, asked 66, a-check 34, a-problem 8, not-a-release-step 3, conditional 2
+(`asked` was 34 on night 68). `open.mayBeDone` lists 3 items, one of them with status `done` but `unresolved` still
+true. Live open 377 (86 `asked`), against 283 (37) on 11-28. **Why nothing closes:** the 0.4.x release steps since
+day 66 are written with status `asked` (waiting on Mike's npm publish), 15 of 21 such rows, and the rule never closes
+an `asked` item, by design; the writers closed them by hand (`unresolved` false) or left `unresolved` unset. Whether
+any close would have been wrong can't be judged: there were none. The reader's reading: 0 closes over 12 nights and
+six same-series releases; nothing closed wrongly and nothing was reopened.
 
 ## A write lists the open items it may settle (SO1 step 1b)
 
@@ -3870,6 +3976,23 @@ real follow-ups reading "Was" and getting missed. The fix there is at write time
 wider rule. **Revert:** make `owedOf` return true. **Since WK1 (2026-12-03, #921):** a "Was" line ranks after the
 later dates, one at most (`SHAPE.PASSED_SHOWN`), the rest counted "N passed", because a recorded result led Coming up
 from the overdue slots. When reading the week, check that the one "Was" line shown is the right one (the newest).
+
+**Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75): holds, with one write-time miss.** Source: the owner's
+private notes, `2026-12-07-check-after-reads-A.md` §3. The store keeps no wake text, so wakes came from Claude Code
+transcripts: 264 wakes, 11-26 to 12-07, thin before 11-30 (1, 5 and 4 on 11-26, 11-28 and 11-29); for days 70–77,
+about 250 of the 390 logged `adapter.wake.injected` rows; headless runs and other hosts aren't in transcripts. 123
+"Was" lines covering 4 distinct items; 169 overdue lines covering 14 distinct items. All four "Was" items have no
+status, no `unresolved`, a quiet reminder and no `settlesWhen`; three are plainly facts. The fourth, a soft intention
+for a day written with no status, is borderline: whether it happened, or was wanted, can't be told from the store.
+That is the no-status trade-off above. Since WK1, at most one "Was" line a wake from 12-05 (2 in 53 wakes), after the
+later dates with "1 passed" in the tail; whether the newest was the one shown can't be said (a same-day tie). **Facts
+still called overdue:** one memory titled as done but saved with status `planned` (a date range, no `unresolved`)
+read overdue on 41 lines (1 to 7 days); `owedOf` counts it owed, so the engine follows the rule and the status was
+wrong at write time. A second `planned` memory that reads like a fact had 35 lines; the others look like real owed
+items. Two overdue items are now closed, and every overdue line for them came before the close. Not read: the
+`recall` handles (whether the wake, `coming up` and `still open` agree). The reader's reading: holds; 0 of 4 "Was"
+items is clearly a missed follow-up, 1 is borderline. The miss runs the other way: a "Done: ..." memory saved as
+planned read overdue, which this section says is fixed at write time.
 
 ## Time windows (TW1)
 
