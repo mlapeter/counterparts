@@ -18,13 +18,15 @@ What the build learned. Newest last.
 - **A synthetic month** (`tools/bench/transcript-index.ts`, bun, M-series laptop,
   12-06): 30 days, 10 folders, 300 sessions, 443 MB of `.jsonl` (tool results and
   thinking included) → 70,062 kept turns, a 62.3 MB index. A cold full refresh took
-  22.9 s; with nothing new, a refresh took 45 ms (it lists the files and reads each
+  22.3-22.9 s; with nothing new, a refresh took 17-45 ms (it lists the files and reads each
   head for its folder); after three sessions grew, 36 ms; a query-time refresh on an
   empty index stopped at its 150 ms budget with 2 sessions read and 298 counted
-  pending; a search over common words took 91 ms. The worker's 3 s budget a run
+  pending; a search took 91-178 ms (an OR of words every synthetic turn holds: the worst case). The worker's 3 s budget a run
   means a first month comes in over about ten turn-ends.
 - **The plugin bundle's file count moves with import edges.** An import from a module
   the hook, doctor and the console all reach to the sources and the fence promoted a
   doctor module to an entry and split six shared chunks (directory flavor 438 → 445,
   over its 440 margin). The switch, keys and words moved to a light leaf
-  (`adapters/transcripts-switch.ts`): 439.
+  (`adapters/transcripts-switch.ts`), and the FTS5 probe and the counts doctor reads to the
+  import-free `index.ts`: 439. It stays fragile: ten lines more in a chunk near the 240 KB
+  split line promoted a module and took it to 442 once.
