@@ -55,7 +55,9 @@ import { PRONOUN_RULE, coverFinish, meetingHold } from "../../core/onboarding.js
 import { DATED_ASK_CLAUSE } from "../../core/date-hint.js";
 import type { DreamOffer } from "../../core/dream/index.js";
 import type { BoundaryKind } from "../../core/remember/index.js";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 
 import { CODE_TAB_ENTRYPOINT, isDesktopScratchWorkspace } from "../hosts.js";
 import { scopeCommand, scopeCommandContext, stanceOfMode } from "../scopes.js";
@@ -86,6 +88,7 @@ import { staleWindowsLine as staleWindowsSaid } from "./stale-windows.js";
 import { upperFirst, windowStep } from "../update-words.js";
 import { heldWakeLine } from "../../core/removal-hold.js";
 import { UPDATE_ROOM_MARGIN, updateLineInputHere, updateNoticeLine, urgentUpdateLine } from "../update-check.js";
+import { projectSlug } from "./host-transcripts.js";
 import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY, hostTranscripts, transcriptIndexExists } from "../transcripts-switch.js";
 import { nightRowTimeoutMs, planNightRunner } from "./night-run.js";
 import { NOTHING_OWED_BEFORE_KEY, catchUpOf, catchUpWords, owedBefore } from "./night-catch-up.js";
@@ -381,6 +384,13 @@ export interface AdapterOptions extends LifecycleOptions {
    * test, an embedder): not known, and those lines name both.
    */
   readonly install?: InstallRoute;
+  /**
+   * Where Claude Code keeps its transcripts (`host-transcripts.ts#claudeCodeProjectsDir`),
+   * resolved by the entry point (P8 lane S). The one-time transcripts notice is
+   * said only where there is something it would read: this folder's directory
+   * there. Absent (a test, an embedder): never said.
+   */
+  readonly projectsDir?: string;
 }
 
 /**
@@ -675,6 +685,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
   private readonly nightArgs: readonly string[] | undefined;
   private readonly scopeCommandCtx: ScopeCommandContext | undefined;
   private readonly install: InstallRoute | undefined;
+  private readonly projectsDir: string | undefined;
   /** The anti-loop guard: one hook per session in flight at a time. */
   private readonly inFlight = new Set<string>();
 
@@ -683,6 +694,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
     this.nightArgs = opts.nightArgs;
     this.scopeCommandCtx = opts.scopeCommand;
     this.install = opts.install;
+    this.projectsDir = opts.projectsDir;
   }
 
   // ── session start: the wake ────────────────────────────────────────────────
@@ -1649,9 +1661,11 @@ export class ClaudeCodeAdapter extends Lifecycle {
    * nothing reads Claude Code's files. Never throws; any failure is null.
    */
   transcriptsNotice(input: HookInput): string | null {
-    if (this.observer || this.install !== "npm" || input.sessionId.length === 0 || !isInteractive(input) || input.nightRun === true) return null;
+    if (this.observer || this.install !== "npm" || this.projectsDir === undefined || input.sessionId.length === 0 || !isInteractive(input) || input.nightRun === true) return null;
     try {
       if (startedByHost(input.prompt ?? "")) return null;
+      // Only where something would be read: Claude Code keeps this folder's transcripts.
+      if (!existsSync(join(this.projectsDir, projectSlug(input.scope)))) return null;
       const store = this.counterpart.store;
       if ((store.getMeta(TRANSCRIPTS_NOTICE_KEY) ?? "").length > 0) return null;
       const sw = hostTranscripts({ config: this.config, env: process.env, route: this.install, asked: store.getMeta(TRANSCRIPTS_OFF_KEY) });

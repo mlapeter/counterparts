@@ -75,6 +75,7 @@ function hooks(c: Counterpart, now: () => number, scope: string): ClaudeCodeAdap
     args: ["runner"],
     spawner: () => ({ pid: 4242 }),
     install: "npm",
+    projectsDir: projects,
   });
 }
 
@@ -297,6 +298,10 @@ describe("the hooks", () => {
     const c = open(() => now.t);
     const h = hooks(c, () => now.t, A);
     recordSession(storeDir, { sessionId: "s-1", scope: A, phase: "start", at: now.t });
+    // Nothing of this folder's in Claude Code's directory yet: nothing to tell.
+    const input0 = { sessionId: "s-1", scope: A, prompt: "hello there", at: "2026-12-03", interactive: true, entrypoint: "cli" } as unknown as HookInput;
+    expect(JSON.stringify(deliverTurn("user-prompt-submit", h.userPromptSubmit(input0), {}, null, h, input0))).not.toContain("Claude Code transcripts");
+    mkdirSync(join(projects, projectSlug(A)), { recursive: true });
     const input = { sessionId: "s-1", scope: A, prompt: "hello there", at: "2026-12-03", interactive: true, entrypoint: "cli" } as unknown as HookInput;
     const first = h.userPromptSubmit(input);
     const out = deliverTurn("user-prompt-submit", first, {}, null, h, input);

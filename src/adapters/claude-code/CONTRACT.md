@@ -1183,7 +1183,8 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
   `counterparts transcripts --off`, `"transcripts": {"claudeCode": false}` or
   `COUNTERPARTS_TRANSCRIPTS=off`.
 - **Told first.** Nothing reads these files until the one-time notice has been shown to the person:
-  the `systemMessage` of the first prompt they type, claimed once per store
+  the `systemMessage` of the first prompt they type in a folder Claude Code keeps transcripts for
+  (its directory under the projects dir exists), claimed once per store
   (`hooks.ts#transcriptsNotice`, `envelope.ts#deliverTurn`).
 - **The worker** refreshes the index after retention (`bin/runner.ts`, step 3f, 3 s a run); the
   wake's check line appears above it only once an index exists.
