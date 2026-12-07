@@ -160,7 +160,8 @@ export function openTranscriptIndex(path: string, opts: { readonly busyTimeoutMs
     mkdirSync(dirname(path), { recursive: true });
     const db = openDb(path, { wal: true, ...(opts.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: opts.busyTimeoutMs }) });
     try {
-      const v = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'schemaVersion'");
+      const hasMeta = db.get<{ one: number }>("SELECT 1 AS one FROM sqlite_master WHERE type = 'table' AND name = 'meta'") !== undefined;
+      const v = hasMeta ? db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'schemaVersion'") : undefined;
       if (v?.value !== SCHEMA_VERSION) {
         db.transaction(() => {
           for (const sql of DDL) db.exec(sql);

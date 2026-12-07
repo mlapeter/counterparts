@@ -89,12 +89,18 @@ export function hostTranscripts(input: {
   return { on: true, why: "on" };
 }
 
-/** The folders this store has captured, canonical, real directories only. */
+/**
+ * The folders this store has captured, real directories only: each as the
+ * legend spells it and canonical (both, deduplicated), because a host names a
+ * folder by the path it saw (`/tmp/x` or `/private/tmp/x`). The fence compares
+ * canonical forms; the Claude Code reader matches either spelling's slug.
+ */
 export function capturedFolders(buffer: SpanBuffer): string[] {
   const out = new Set<string>();
   try {
     for (const scope of buffer.scopes()) {
       if (scope.length === 0 || isPseudoScope(scope)) continue;
+      out.add(scope);
       out.add(canonicalScopePath(scope));
     }
   } catch {
@@ -110,7 +116,13 @@ export function capturedFolders(buffer: SpanBuffer): string[] {
  * when the registry could not be read whole. Never throws.
  */
 export function transcriptFence(input: { readonly scopesFile?: string; readonly captured: readonly string[] }): IndexFence {
-  const captured = new Set(input.captured);
+  const captured = new Set(input.captured.map((f) => {
+    try {
+      return canonicalScopePath(f);
+    } catch {
+      return f;
+    }
+  }));
   const read = input.scopesFile === undefined ? null : readScopes(input.scopesFile);
   if (read !== null && (read.error !== null || read.refused.length > 0)) return () => false;
   const memo = new Map<string, boolean>();

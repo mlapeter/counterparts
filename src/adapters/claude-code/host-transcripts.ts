@@ -31,7 +31,6 @@
  * shrank or was replaced. `mark` is the file's size and mtime.
  */
 import { closeSync, fstatSync, openSync, readSync, readdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
 import { logText } from "../../core/transcripts/strip.js";
@@ -41,7 +40,7 @@ import type { ResumedRead, TranscriptSession, TranscriptSource, TranscriptTurn }
 export const CLAUDE_CODE_SOURCE = "claude-code";
 
 /** Where Claude Code keeps its transcripts: `$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`. Entry points only. */
-export function claudeCodeProjectsDir(env: Readonly<Record<string, string | undefined>> = process.env, home: string = homedir()): string {
+export function claudeCodeProjectsDir(env: Readonly<Record<string, string | undefined>>, home: string): string {
   const configured = (env["CLAUDE_CONFIG_DIR"] ?? "").trim();
   return join(configured.length > 0 ? configured : join(home, ".claude"), "projects");
 }
