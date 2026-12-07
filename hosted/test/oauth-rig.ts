@@ -79,31 +79,48 @@ export interface Rig {
 
 /** A listening app under `dataRoot`. `extra` reaches `createApp` as is. */
 export async function rig(dataRoot: string, extra: Partial<AppOptions> = {}): Promise<Rig> {
-  const port = await freePort();
-  const origin = `http://127.0.0.1:${String(port)}`;
   const mail = memoryMailer();
   const cimd = new Map<string, unknown>();
-  const app = createApp({
-    dataRoot: join(dataRoot, "data"),
-    publicOrigin: origin,
-    mailer: mail,
-    embedder: null,
-    spawner: () => ({ pid: 1 }),
-    cimdFetch: async (input) => {
-      const doc = cimd.get(String(input));
-      return doc === undefined ? new Response("no", { status: 404 }) : new Response(JSON.stringify(doc), { status: 200, headers: { "content-type": "application/json" } });
-    },
-    ...extra,
-  });
-  await new Promise<void>((r) => app.server.listen(port, "127.0.0.1", () => r()));
-  const close = async (): Promise<void> => {
-    await new Promise<void>((r) => {
-      app.server.close(() => r());
-      app.server.closeAllConnections?.();
+  // `createApp` bakes the public origin (so the port) in before the server can listen, so the port has to be picked
+  // first. A free-port probe races with other test files' listeners (Node's parallel runner): when the bind loses,
+  // drop that app and try a new port rather than fail the test.
+  for (let attempt = 1; ; attempt++) {
+    const port = await freePort();
+    const origin = `http://127.0.0.1:${String(port)}`;
+    const app = createApp({
+      dataRoot: join(dataRoot, "data"),
+      publicOrigin: origin,
+      mailer: mail,
+      embedder: null,
+      spawner: () => ({ pid: 1 }),
+      cimdFetch: async (input) => {
+        const doc = cimd.get(String(input));
+        return doc === undefined ? new Response("no", { status: 404 }) : new Response(JSON.stringify(doc), { status: 200, headers: { "content-type": "application/json" } });
+      },
+      ...extra,
     });
-    await app.close();
-  };
-  return { app, origin, mail, cimd, close };
+    try {
+      await new Promise<void>((done, fail) => {
+        app.server.once("error", fail);
+        app.server.listen(port, "127.0.0.1", () => {
+          app.server.off("error", fail);
+          done();
+        });
+      });
+    } catch (e) {
+      await app.close();
+      if ((e as NodeJS.ErrnoException).code === "EADDRINUSE" && attempt < 8) continue;
+      throw e;
+    }
+    const close = async (): Promise<void> => {
+      await new Promise<void>((r) => {
+        app.server.close(() => r());
+        app.server.closeAllConnections?.();
+      });
+      await app.close();
+    };
+    return { app, origin, mail, cimd, close };
+  }
 }
 
 /** Sign `browser` in by emailed link as `email` (a sign-up when `invite` is a code), landing on `next`. */
