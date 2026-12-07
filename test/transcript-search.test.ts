@@ -202,6 +202,19 @@ describe("recall transcripts, through MCP", () => {
     expect(String(r["answer"])).toContain("memory is newer: 2026-12-05");
   });
 
+  test("from/to are local days in the store's zone (UTC+14 here: the turn's UTC day is the day before)", async () => {
+    const now = { t: Date.parse("2026-12-03T11:00:00Z") };
+    const c = Counterpart.open({ dir: storeDir, budgetBytes: 9000, now: () => now.t, timeZone: "Pacific/Kiritimati" });
+    opened.push(c);
+    live(c, now, "sess-k", A, [typed("The narwhal survey starts at dawn.", now.t, A)]);
+    const s = server(c, () => now.t, A);
+    const on4 = await recall(s, { mode: "transcripts", question: "narwhal survey", from: "2026-12-04", to: "2026-12-04" });
+    expect(on4["reason"]).toBe("found");
+    expect(String(on4["answer"])).toContain("2026-12-04 01:00");
+    expect((await recall(s, { mode: "transcripts", question: "narwhal survey", to: "2026-12-03" }))["reason"]).toBe("no-match");
+    expect((await recall(s, { mode: "transcripts", question: "narwhal", from: "12/04" }))["reason"]).toBe("from-not-a-day");
+  });
+
   test("no FTS5: search unavailable, plainly", async () => {
     const now = { t: T0 };
     const c = open(() => now.t);
