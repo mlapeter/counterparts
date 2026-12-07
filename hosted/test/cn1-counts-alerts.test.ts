@@ -201,8 +201,8 @@ describe("CN1: /ops/counts, and AL1's spots alert, through the real door", () =>
     assert.equal(ok.status, 200);
     assert.equal(ok.headers.get("cache-control"), "no-store");
     const body = (await ok.json()) as Record<string, unknown>;
-    assert.deepEqual(Object.keys(body).sort(), ["accounts", "active7d", "at", "otherBrowser7d", "referrers", "sources", "spots", "used"]);
-    assert.deepEqual({ ...body, at: "" }, { at: "", accounts: 1, used: 1, active7d: 1, spots: { total: 5, left: 4 }, sources: { reddit: 1 }, referrers: { "https://www.reddit.com": 1 }, otherBrowser7d: 0 });
+    assert.deepEqual(Object.keys(body).sort(), ["accounts", "active7d", "at", "landings", "otherBrowser7d", "referrers", "sources", "spots", "used"]);
+    assert.deepEqual({ ...body, at: "" }, { at: "", accounts: 1, used: 1, active7d: 1, spots: { total: 5, left: 4 }, sources: { reddit: 1 }, referrers: { "https://www.reddit.com": 1 }, landings: { "(none)": 1 }, otherBrowser7d: 0 });
     assert.doesNotMatch(JSON.stringify(body), /@|[0-9a-f]{32}/);
     assert.equal(alertsTo(r).length, 0);
 
@@ -562,7 +562,7 @@ describe("the whole path as a process: main.ts serve, MAIL=log", () => {
     await tool(`${origin}/mcp`, "status", {}, bearer(c.access));
     assert.equal((await counts(origin)).status, 401);
     const body = (await (await counts(origin, TOKEN)).json()) as Record<string, unknown>;
-    assert.deepEqual({ ...body, at: "" }, { at: "", accounts: 1, used: 1, active7d: 1, spots: { total: 5, left: 4 }, sources: { reddit: 1 }, referrers: { "(none)": 1 }, otherBrowser7d: 0 });
+    assert.deepEqual({ ...body, at: "" }, { at: "", accounts: 1, used: 1, active7d: 1, spots: { total: 5, left: 4 }, sources: { reddit: 1 }, referrers: { "(none)": 1 }, landings: { "/claude-ai/": 1 }, otherBrowser7d: 0 });
     for (const n of ["two", "three", "four"]) await signUpFrom(logRig, new Browser(origin), `${n}@example.com`, "");
     await waitFor(/alert\.sent which=spots-80/, "the 80% alert");
     const alerts = (): number => err.split(`an email for ${OPS}`).length - 1;
