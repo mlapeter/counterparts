@@ -478,10 +478,35 @@ describe("S2 review round", () => {
 
   test("bare 'key' redacts only a key-shaped value: a path, a branch or an identifier after it stays", async () => {
     const { redactSecrets } = await import("../src/core/encode/secrets.js");
-    for (const plain of ["the key is docs/design/p8-transcript-search.md", "key=feat/su2-nx1-hosted-onboarding-copy", "sort key: created_at_desc_then_id_2026", "primary key is mem_0123456789ab_2026_v2xx"]) {
+    const sha = "3f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39";
+    for (const plain of [
+      "the key is docs/design/p8-transcript-search.md",
+      "key=feat/su2-nx1-hosted-onboarding-copy",
+      "sort key: created_at_desc_then_id_2026",
+      "primary key is mem_0123456789ab_2026_v2xx",
+      // The review of #965's examples: ordinary ids around the word "key".
+      `${sha} is the key commit`,
+      "3f2a9c1e was the key fix",
+      "1tnEzDBJn2MQNU5L1TXMLe is the key artifact",
+      "cache key: transcripts_v3_9f8e7d6c5b4a39f8e7d6c5b4a3",
+      "key: mem_01HQXABCDEF0123456789XYZ",
+      `the key is ${sha}`,
+    ]) {
       expect(redactSecrets(plain)).toBe(plain);
     }
-    expect(redactSecrets("the key is Zq8vN3kR7tYp2LmW9xHc4BfD6gJs1QaE")).toContain("[REDACTED:named-credential]");
+    const K = "Zq8vN3kR7tYp2LmW9xHc4BfD6gJs1QaE";
+    for (const secret of [
+      `the key is ${K}`,
+      `use ${K} as the API key.`,
+      `${K} is the key for prod`,
+      `${K} is the key`,
+      `here's the key ${K}`,
+      `key=${K}`,
+      // A session token is a secret: kept redacted.
+      "the token for this session is 123e4567-e89b-12d3-a456-426614174000",
+    ]) {
+      expect(redactSecrets(secret)).toContain("[REDACTED:named-credential]");
+    }
   });
 
   test("delete says what stays in Claude Code's files, with no number and without reading its settings", async () => {

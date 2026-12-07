@@ -210,7 +210,9 @@ const NAMED_KEY_VALUE =
   "((?=[A-Za-z0-9_\\-+/=.]*\\d)(?=[A-Za-z0-9_\\-+/=.]*[A-Za-z])[A-Za-z0-9_\\-+/=.]{20,}|[A-Za-z0-9_\\-+/=]{32,})";
 
 /**
- * DOES A VALUE NAMED ONLY "KEY" LOOK LIKE ONE (lane S2), not a path, a branch or an
+ * DOES A VALUE NAMED ONLY "KEY" LOOK LIKE ONE (lane S2; tightened in the fix round
+ * of #965): one unbroken run of letters and digits (`+` and `=` allowed), not a
+ * git hash, and not a path, a branch or an
  * identifier after the word "key" ("the key is docs/x.md", "sort key:
  * created_at_desc_2026")? No `/` (a path or a branch; AWS's secret keys have
  * their own family), and a run of letters and digits with no separator in it:
@@ -224,7 +226,10 @@ function bareKey(match: string, value: string): boolean {
 }
 
 function keyShaped(value: string): boolean {
-  if (value.includes("/")) return false;
+  // One unbroken run: an identifier with parts ("transcripts_v3_9f…", "mem_01HQX…")
+  // or a path is not a key under a bare name; nor is a git commit's hash.
+  if (!/^[A-Za-z0-9+=]+$/.test(value)) return false;
+  if (/^(?:[0-9a-f]{7,40}|[0-9a-f]{64})$/i.test(value)) return false;
   for (const run of value.match(/[A-Za-z0-9]+/g) ?? []) {
     if (run.length >= 32) return true;
     if (run.length >= 16 && /\d/.test(run) && /[A-Za-z]/.test(run)) return true;
@@ -987,8 +992,10 @@ export const SECRET_FAMILIES: readonly SecretPattern[] = [
   {
     family: "named-credential",
     // The value first: "use <value> as the API key", "<value> is the stripe token" (lane S2).
+    // The name must end its clause ("… as the API key.", "… is the key for prod"):
+    // "<sha> is the key commit" names a commit, not a key (review of #965).
     re: new RegExp(
-      `(?<![^\\s"'(])${NAMED_KEY_VALUE}["'\`]?(?=[ \\t]+(?:as|is|was)[ \\t]+(?:the|my|our|your|an?)[ \\t]+(?:[\\p{L}\\p{N}._-]{1,30}[ \\t]+){0,2}${NAMED_KEY_NAME}(?![\\p{L}\\p{N}_]))`,
+      `(?<![^\\s"'(])${NAMED_KEY_VALUE}["'\`]?(?=[ \\t]+(?:as|is|was)[ \\t]+(?:the|my|our|your|an?)[ \\t]+(?:[\\p{L}\\p{N}._-]{1,30}[ \\t]+){0,2}${NAMED_KEY_NAME}(?![\\p{L}\\p{N}_])[ \\t]*(?:[.,;:!?)]|\\r?\\n|$|for(?![\\p{L}\\p{N}_])))`,
       "giu",
     ),
     value: 1,
