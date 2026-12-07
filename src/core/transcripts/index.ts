@@ -13,6 +13,63 @@
  *
  * See `CONTRACT.md` beside this file.
  */
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+import { openDb } from "../store/db.js";
+
+/** The search index's file name, under `<dataDir>/cache/` (lane S; here, import-free, so a reader of the path needn't load the index). */
+export const TRANSCRIPT_INDEX_FILE = "transcripts.sqlite";
+
+/** Where a store's transcript index lives. Pure. */
+export function transcriptIndexPath(dataDir: string): string {
+  return join(dataDir, "cache", TRANSCRIPT_INDEX_FILE);
+}
+
+/** The FTS5 probe, once per process: does this runtime's SQLite have FTS5 with porter? */
+let probed: boolean | null = null;
+
+/** Whether this runtime's SQLite has FTS5 with the porter tokenizer. Cached; never throws. */
+export function ftsAvailable(): boolean {
+  if (probed !== null) return probed;
+  try {
+    const db = openDb(":memory:");
+    try {
+      db.exec("CREATE VIRTUAL TABLE p USING fts5(x, tokenize='porter unicode61')");
+      db.run("INSERT INTO p(x) VALUES (?)", "probing");
+      probed = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM p WHERE p MATCH 'probe'")?.n === 1;
+    } finally {
+      db.close();
+    }
+  } catch {
+    probed = false;
+  }
+  return probed;
+}
+
+/**
+ * THE INDEX'S COUNTS, LOOKED AT (doctor, the console): sessions by source,
+ * turns and the file's bytes, from plain tables, never making the file or its
+ * schema; null when there is none or it will not read. Here, beside the path,
+ * so a reader of counts doesn't load the index itself (lane S, bundle room).
+ */
+export function transcriptIndexCounts(path: string): { sessions: number; turns: number; bytes: number; bySource: Record<string, number> } | null {
+  if (!existsSync(path)) return null;
+  try {
+    const db = openDb(path, { busyTimeoutMs: 200 });
+    try {
+      const sessions = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sessions")?.n ?? 0;
+      const turns = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM turns")?.n ?? 0;
+      const bySource: Record<string, number> = {};
+      for (const r of db.all<{ src: string; n: number }>("SELECT src, COUNT(*) AS n FROM sessions GROUP BY src")) bySource[r.src] = r.n;
+      return { sessions, turns, bytes: statSync(path).size, bySource };
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
 
 /** Which source a turn came from: `spans` (a), `claude-code` (b), or another later. */
 export type TranscriptSourceId = string;

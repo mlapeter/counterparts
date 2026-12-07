@@ -23,7 +23,7 @@
  * delete that ran leaves one `owner.deleted` row — the kind and counts, never a
  * word, a hash or a path. Under observer it refuses (`OWNER_OPS`).
  */
-import { transcriptIndexPath } from "../../core/transcripts/search.js";
+import { transcriptIndexPath } from "../../core/transcripts/index.js";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 

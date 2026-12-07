@@ -7,7 +7,7 @@
  */
 import { existsSync } from "node:fs";
 
-import { transcriptIndexPath } from "../core/transcripts/search.js";
+import { transcriptIndexPath } from "../core/transcripts/index.js";
 import type { AdapterConfig } from "./config.js";
 import type { InstallRoute } from "./plugin.js";
 import { TRANSPILED } from "./runtime.js";

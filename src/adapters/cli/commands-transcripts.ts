@@ -10,11 +10,11 @@
  * - `--drop`: delete the search copy now (it is rebuilt from what the sources
  *   hold; the remedy for a secret the redaction missed).
  */
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 
 import { storeExists } from "../../core/store/index.js";
 import { localDate } from "../../core/time.js";
-import { openTranscriptIndex, transcriptIndexPath } from "../../core/transcripts/search.js";
+import { ftsAvailable, transcriptIndexCounts, transcriptIndexPath } from "../../core/transcripts/index.js";
 import { installRoute } from "../plugin.js";
 import { TRANSPILED } from "../runtime.js";
 import { PLUGIN_READS_HOST_TRANSCRIPTS, TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY } from "../transcripts-switch.js";
@@ -85,23 +85,12 @@ export function transcriptsCommand(dir: string, io: Io, parsed: Parsed, observer
             ? "on, not read yet (the notice is shown at the next prompt you type in Claude Code)"
             : `read, for folders this memory already holds, since the notice on ${localDate(Date.parse(told), store.zone())}`;
     io.out(`Claude Code transcripts: ${state}.`);
-    const opened = openTranscriptIndex(indexPath, { look: true });
-    if (!opened.ok) {
-      io.out(
-        opened.reason === "fts5-unavailable"
-          ? "Search: unavailable (this runtime's SQLite has no FTS5)."
-          : opened.reason === "absent"
-            ? "Search index: none yet (it is made after a session's turn)."
-            : `Search index: could not be opened (${opened.detail}).`,
-      );
-      return EXIT.ok;
-    }
-    try {
-      const s = opened.index.stats();
-      const by = Object.entries(s.bySource).map(([k, n]) => `${k} ${String(n)}`).join(", ");
-      io.out(`Search index: ${String(s.sessions)} sessions${by.length > 0 ? ` (${by})` : ""}, ${String(s.turns)} turns, ${(s.bytes / (1024 * 1024)).toFixed(1)} MB at ${indexPath}.`);
-    } finally {
-      opened.index.close();
+    const counts = transcriptIndexCounts(indexPath);
+    if (!ftsAvailable()) io.out("Search: unavailable (this runtime's SQLite has no FTS5).");
+    else if (counts === null) io.out(existsSync(indexPath) ? "Search index: could not be read now." : "Search index: none yet (it is made after a session's turn).");
+    else {
+      const by = Object.entries(counts.bySource).map(([k, n]) => `${k} ${String(n)}`).join(", ");
+      io.out(`Search index: ${String(counts.sessions)} sessions${by.length > 0 ? ` (${by})` : ""}, ${String(counts.turns)} turns, ${(counts.bytes / (1024 * 1024)).toFixed(1)} MB at ${indexPath}.`);
     }
     return EXIT.ok;
   } finally {

@@ -4,7 +4,9 @@
  * index holds, and the way off. Never red: an off switch is a choice, and a
  * runtime with no FTS5 is amber with the fact. Counts and paths only.
  */
-import { openTranscriptIndex, transcriptIndexPath } from "../../core/transcripts/search.js";
+import { existsSync } from "node:fs";
+
+import { ftsAvailable, transcriptIndexCounts, transcriptIndexPath } from "../../core/transcripts/index.js";
 import type { Store } from "../../core/store/index.js";
 import { localDate } from "../../core/time.js";
 import type { AdapterConfig } from "../config.js";
@@ -38,35 +40,34 @@ export function transcriptsFindings(
       : `Claude Code transcripts read here, for folders this memory holds, since ${localDate(Date.parse(told), store.zone())}`
     : `Claude Code transcripts ${WHY[sw.why] ?? "not read"}`;
   const where = input.config.transcripts?.everywhere === true ? "every folder that is on" : "each session's own folder";
-  const opened = openTranscriptIndex(transcriptIndexPath(input.dir), { look: true });
-  if (!opened.ok && opened.reason === "absent") {
-    return [finding("transcripts", "green", "Transcripts", `${host}; no search index yet (made after a session's turn); a search sees ${where}`, sw.on ? `To stop reading Claude Code's transcripts: ${TRANSCRIPTS_OFF_COMMAND}` : "", { on: sw.on, why: sw.why, told: told.length > 0, available: true, sessions: 0 })];
-  }
-  if (!opened.ok) {
+  const path = transcriptIndexPath(input.dir);
+  const counts = transcriptIndexCounts(path);
+  const fix = sw.on ? `To stop reading Claude Code's transcripts: ${TRANSCRIPTS_OFF_COMMAND}` : "";
+  if (!ftsAvailable()) {
     return [
-      finding(
-        "transcripts",
-        "amber",
-        "Transcripts",
-        `${host}; search unavailable (${opened.reason === "fts5-unavailable" ? "this runtime's SQLite has no FTS5" : opened.detail})`,
-        opened.reason === "fts5-unavailable" ? "Nothing to do: recall answers \"search unavailable\"; memory itself is unaffected" : "Delete the index with `counterparts transcripts --drop`; it is rebuilt",
-        { on: sw.on, why: sw.why, told: told.length > 0, available: false },
-      ),
+      finding("transcripts", "amber", "Transcripts", `${host}; search unavailable (this runtime's SQLite has no FTS5)`, "Nothing to do: recall answers \"search unavailable\"; memory itself is unaffected", { on: sw.on, why: sw.why, told: told.length > 0, available: false }),
     ];
   }
-  try {
-    const s = opened.index.stats();
+  if (counts === null) {
     return [
       finding(
         "transcripts",
         "green",
         "Transcripts",
-        `${host}; search index ${String(s.sessions)} sessions, ${String(s.turns)} turns, ${(s.bytes / (1024 * 1024)).toFixed(1)} MB, local only; a search sees ${where}`,
-        sw.on ? `To stop reading Claude Code's transcripts: ${TRANSCRIPTS_OFF_COMMAND}` : "",
-        { on: sw.on, why: sw.why, told: told.length > 0, available: true, sessions: s.sessions, turns: s.turns, bytes: s.bytes },
+        `${host}; ${existsSync(path) ? "the search index could not be read now" : "no search index yet (made after a session's turn)"}; a search sees ${where}`,
+        fix,
+        { on: sw.on, why: sw.why, told: told.length > 0, available: true, sessions: 0 },
       ),
     ];
-  } finally {
-    opened.index.close();
   }
+  return [
+    finding(
+      "transcripts",
+      "green",
+      "Transcripts",
+      `${host}; search index ${String(counts.sessions)} sessions, ${String(counts.turns)} turns, ${(counts.bytes / (1024 * 1024)).toFixed(1)} MB, local only; a search sees ${where}`,
+      fix,
+      { on: sw.on, why: sw.why, told: told.length > 0, available: true, sessions: counts.sessions, turns: counts.turns, bytes: counts.bytes },
+    ),
+  ];
 }

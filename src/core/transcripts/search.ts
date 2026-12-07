@@ -27,20 +27,16 @@
  * deleting the file is the remedy (it is rebuilt).
  */
 import { existsSync, mkdirSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 
 import { redactSecrets } from "../encode/secrets.js";
 import { isLocked, openDb } from "../store/db.js";
 import type { Db } from "../store/db.js";
 import type { TranscriptSession, TranscriptSource, TranscriptTurn, TranscriptWho } from "./index.js";
 
-/** The index's file name, under `<dataDir>/cache/`. */
-export const TRANSCRIPT_INDEX_FILE = "transcripts.sqlite";
+import { TRANSCRIPT_INDEX_FILE, ftsAvailable, transcriptIndexPath } from "./index.js";
 
-/** Where a store's transcript index lives. Pure. */
-export function transcriptIndexPath(dataDir: string): string {
-  return join(dataDir, "cache", TRANSCRIPT_INDEX_FILE);
-}
+export { TRANSCRIPT_INDEX_FILE, ftsAvailable, transcriptIndexPath };
 
 /** Rows older than this go, whatever the source still holds (§5, `transcripts.maxDays`). */
 export const TRANSCRIPT_MAX_DAYS = 90;
@@ -56,27 +52,6 @@ export const TRANSCRIPT_WINDOW_TURNS = 40;
 
 const SCHEMA_VERSION = "1";
 const DAY_MS = 86_400_000;
-
-/** The FTS5 probe, once per process: does this runtime's SQLite have FTS5 with porter? */
-let probed: boolean | null = null;
-
-/** Whether this runtime's SQLite has FTS5 with the porter tokenizer. Cached; never throws. */
-export function ftsAvailable(): boolean {
-  if (probed !== null) return probed;
-  try {
-    const db = openDb(":memory:");
-    try {
-      db.exec("CREATE VIRTUAL TABLE p USING fts5(x, tokenize='porter unicode61')");
-      db.run("INSERT INTO p(x) VALUES (?)", "probing");
-      probed = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM p WHERE p MATCH 'probe'")?.n === 1;
-    } finally {
-      db.close();
-    }
-  } catch {
-    probed = false;
-  }
-  return probed;
-}
 
 const DDL: readonly string[] = [
   "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
