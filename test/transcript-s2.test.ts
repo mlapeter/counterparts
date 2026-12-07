@@ -538,3 +538,65 @@ describe("S2 review round", () => {
     expect(said).not.toContain("36500");
   });
 });
+
+describe("S2 fix round: the review of #965's repros, kept", () => {
+  const peerAt = (text: string, t: number): Entry => {
+    n += 1;
+    return { type: "user", uuid: `s2fp${String(n)}`, cwd: A, timestamp: iso(t), isMeta: true, origin: { kind: "peer" }, message: { role: "user", content: `Another Claude session sent a message:\n<agent-message from="x">\n${text}\n</agent-message>` } };
+  };
+  const toolResult = (t: number, bytes: number): Entry => {
+    n += 1;
+    return { type: "user", uuid: `s2ft${String(n)}`, cwd: A, timestamp: iso(t), message: { role: "user", content: [{ type: "tool_result", tool_use_id: `t${String(n)}`, content: "x".repeat(bytes) }] } };
+  };
+
+  test("B1: a paused turn that a read's 8 MB slice cuts through is not indexed by a later Stop beyond the slice", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-b1", scope: A, phase: "start", at: T0 });
+    const a = [typed("The orchard ledger is balanced.", T0), said("Balanced.", T0 + 500)];
+    now.t = T0 + 1000;
+    stop(c, now, "sess-b1", A, a);
+    // Paused: a prompt, nine megabytes of tool output, a reply; no Stop recorded.
+    const b = [typed("Paused: the vault combination is under the sundial.", T0 + 5000), ...Array.from({ length: 9 }, (_, i) => toolResult(T0 + 5100 + i, 1024 * 1024)), said("Noted the sundial.", T0 + 6000)];
+    // Resumed: the next turn's Stop runs on.
+    const all = [...a, ...b, typed("Back on: the cider tasting is Sunday.", T0 + 9000), said("Sunday tasting.", T0 + 9500)];
+    now.t = T0 + 10_000;
+    stop(c, now, "sess-b1", A, all);
+    const s = server(c, () => now.t, A);
+    // Enough refreshes for every slice.
+    for (let i = 0; i < 4; i++) await recall(s, { mode: "transcripts", question: "warm up" });
+    expect(await found(s, "cider tasting")).toContain("cider");
+    expect(await found(s, "vault combination sundial")).toBe("");
+  });
+
+  test("B2: another agent's message that arrived while paused is not indexed by a later agent turn's Stop after resume", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-b2", scope: A, phase: "start", at: T0 });
+    const a = [typed("Start the hive census.", T0), said("Census started.", T0 + 500)];
+    now.t = T0 + 1000;
+    stop(c, now, "sess-b2", A, a);
+    const paused = [...a, peerAt("While paused: the drone count is classified.", T0 + 5000), said("Drone count noted.", T0 + 5500)];
+    now.t = T0 + 6000;
+    stop(c, now, "sess-b2", A, paused, "paused");
+    const resumed = [...paused, peerAt("After resume: the census total is 4,100.", T0 + 9000), said("Total 4,100.", T0 + 9500)];
+    now.t = T0 + 10_000;
+    stop(c, now, "sess-b2", A, resumed);
+    const s = server(c, () => now.t, A);
+    expect(await found(s, "census total")).toContain("census");
+    expect(await found(s, "drone count classified")).toBe("");
+  });
+
+  test("B3: on at start, paused before its first Stop, resumed and ended with no new prompt: the paused turn is not answered from any source", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    recordSession(storeDir, { sessionId: "sess-b3", scope: A, phase: "start", at: T0 });
+    const p = [typed("Paused before any Stop: the lighthouse key is under the mat.", T0), said("Under the mat.", T0 + 500)];
+    now.t = T0 + 1000;
+    stop(c, now, "sess-b3", A, p, "paused");
+    now.t = T0 + 5000;
+    hooks(c, () => now.t, A).sessionEnd({ sessionId: "sess-b3", scope: A, turns: parseTranscript(jsonl(p)).turns, at: "2026-12-03" } as HookInput);
+    const s = server(c, () => now.t, A);
+    expect(await found(s, "lighthouse mat")).toBe("");
+  });
+});

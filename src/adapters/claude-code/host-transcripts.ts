@@ -128,14 +128,20 @@ function hasToolResult(content: unknown): boolean {
 }
 
 /**
- * WHERE A TURN STARTS (lane S2): a user entry that makes the model answer, so
- * the host's Stop (this store's turn-end boundary) follows it. Not a tool
- * result, not the host's own `isMeta` or compaction lines, not a sidechain,
- * and not the host's interrupt marker (no Stop follows an interrupt; the
- * stretch it ends joins the next turn's).
+ * WHERE A TURN STARTS (lane S2; widened in the fix round of #965): every user
+ * entry that makes the model answer, so a Stop follows it: the person's
+ * prompt, and also another session's or agent's message (`isMeta` with a
+ * peer or coordinator origin) and a task notification. Not a tool result,
+ * not the host's other `isMeta` or compaction lines, not a sidechain, and not
+ * the host's interrupt marker. A STOPGAP until capture marks "memory was on
+ * for this turn" at prompt time (PC1): a message that arrives mid-turn starts
+ * a stretch with no Stop of its own, and the turn before it can lose its
+ * Stop, which fails closed.
  */
 function turnStart(d: Record<string, unknown>): boolean {
-  if (d["type"] !== "user" || d["isSidechain"] === true || d["isMeta"] === true || d["isCompactSummary"] === true) return false;
+  if (d["type"] !== "user" || d["isSidechain"] === true || d["isCompactSummary"] === true) return false;
+  const kind = originKind(d);
+  if (d["isMeta"] === true && (kind === undefined || !AGENT_ORIGINS.has(kind))) return false;
   const content = contentOf(d);
   if (hasToolResult(content)) return false;
   return !interrupt(d);
@@ -526,7 +532,10 @@ export function claudeCodeTranscripts(opts: {
       if (last !== null) turns.push(...s.turns.filter((t) => t.at <= last));
     }
     const tail = stretches[stretches.length - 1]!;
-    const last = lastEndIn(ends, tail.startAt, Number.POSITIVE_INFINITY);
+    // The slice's last stretch may run on past it: only at the end of the file
+    // does a Stop after its start belong to it (review of #965, B1). Until
+    // then nothing of it is kept; rows once written are never taken back.
+    const last = atEnd ? lastEndIn(ends, tail.startAt, Number.POSITIVE_INFINITY) : null;
     const kept = last === null ? [] : tail.turns.filter((t) => t.at <= last);
     turns.push(...kept);
     // Nothing in the last stretch waits on a Stop: read past it.
