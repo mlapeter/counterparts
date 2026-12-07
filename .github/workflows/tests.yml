@@ -65,7 +65,7 @@ jobs:
     name: suite (${{ matrix.os }}, ${{ matrix.tz }})
     runs-on: ${{ matrix.os }}
     # macOS runners take this suite anywhere from 9 to 23 minutes so far, and Linux up to
-    # 18 (12-07; 20 cancelled runs on master): 30 on both, so a slow runner doesn't read as
+    # 18 (12-07; the 20-minute cap cancelled runs on master): 30 on both, so a slow runner doesn't read as
     # a failed release.
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
