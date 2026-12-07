@@ -1,0 +1,295 @@
+/**
+ * P8 LANE S3: TRANSCRIPT SEARCH ADOPTS PC1'S ON-MARKER, THROUGH THE REAL DOORS.
+ *
+ * The prompts and Stops run as REAL hook processes (`bin/hook.ts`, as in
+ * `pause-holds-in-capture.test.ts`) against a temp store and a temp registry,
+ * on and paused; the session's file is a temp Claude Code `.jsonl` under a temp
+ * projects directory, shaped like the host's. Search is recall's
+ * `transcripts` mode over MCP on the same store. Every refusal has a marked
+ * turn beside it that IS found, so a build that refused everything fails.
+ * Every word is invented; every directory is temp.
+ */
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+
+import { Counterpart } from "../src/core/counterpart.js";
+import { canonicalScopePath, scopesPath } from "../src/adapters/scopes.js";
+import { projectSlug } from "../src/adapters/claude-code/host-transcripts.js";
+import { claudeCodeHost } from "../src/adapters/claude-code/transcripts-wiring.js";
+import { transcriptsFindings } from "../src/adapters/claude-code/doctor-transcripts.js";
+import { McpServer } from "../src/adapters/mcp/server.js";
+import { TRANSCRIPTS_NOTICE_KEY } from "../src/adapters/transcripts.js";
+import { localDate } from "../src/core/time.js";
+
+setDefaultTimeout(180_000);
+
+const HOOK_SCRIPT = resolve(import.meta.dir, "../src/adapters/claude-code/bin/hook.ts");
+const ZONE = "America/Denver";
+
+let work: string;
+let store: string;
+let configPath: string;
+let home: string;
+let emptyBin: string;
+let project: string;
+let projects: string;
+const modes = new Map<string, string>();
+
+beforeEach(() => {
+  work = realpathSync(mkdtempSync(join(tmpdir(), "counterparts-s3-")));
+  home = join(work, "home");
+  emptyBin = join(work, "bin");
+  store = join(work, "store");
+  project = join(work, "project");
+  projects = join(work, "claude", "projects");
+  for (const d of [home, emptyBin, project, projects]) mkdirSync(d, { recursive: true });
+  configPath = join(work, "claude-code.json");
+  // `watchdogMs` past the claim staleness: no worker races the next hook (PC1's test, header).
+  writeFileSync(configPath, JSON.stringify({ dataDir: store, injectionBudgetBytes: 9000, watchdogMs: 1e12, timeZone: ZONE }), "utf8");
+  modes.clear();
+  setMode("on");
+});
+
+afterEach(() => {
+  rmSync(work, { recursive: true, force: true });
+});
+
+function setMode(mode: "on" | "paused"): void {
+  modes.set(canonicalScopePath(project), mode);
+  const scopes: Record<string, unknown> = {};
+  for (const [k, m] of modes) scopes[k] = { mode: m, since: new Date().toISOString(), ...(m === "paused" ? { resumeTo: "on" } : {}) };
+  writeFileSync(scopesPath(configPath), `${JSON.stringify({ version: 1, scopes }, null, 2)}\n`, "utf8");
+}
+
+// ── the session's file, shaped like the host's ──────────────────────────────
+
+// Stamps run just ahead of the wall clock, so every entry here is after the
+// store's marker cut (written by the first hook); the pre-cut test stamps its own.
+let clock = Date.now();
+beforeEach(() => {
+  clock = Date.now() + 60_000;
+});
+const stamp = (at?: number): string => new Date(at ?? (clock += 1000)).toISOString();
+const file = (session: string): string => join(projects, projectSlug(project), `${session}.jsonl`);
+
+const typed = (text: string, at?: number): Record<string, unknown> => ({
+  type: "user",
+  uuid: randomUUID(),
+  cwd: project,
+  timestamp: stamp(at),
+  promptSource: "typed",
+  origin: { kind: "human" },
+  message: { role: "user", content: text },
+});
+const reply = (text: string): Record<string, unknown> => ({
+  type: "assistant",
+  uuid: randomUUID(),
+  cwd: project,
+  timestamp: stamp(),
+  message: { role: "assistant", model: "claude-test", content: [{ type: "text", text }] },
+});
+/** A prompt typed while the model worked, absorbed into the running turn. */
+const absorbed = (text: string): Record<string, unknown> => ({
+  type: "attachment",
+  uuid: randomUUID(),
+  cwd: project,
+  timestamp: stamp(),
+  attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt: text },
+});
+/** A `!` shell line and its output, as the host writes them (no metadata; measured 2.1.337). */
+const bang = (command: string, output: string): Record<string, unknown>[] => [
+  { type: "user", uuid: randomUUID(), cwd: project, timestamp: stamp(), message: { role: "user", content: `<bash-input>${command}</bash-input>` } },
+  { type: "user", uuid: randomUUID(), cwd: project, timestamp: stamp(), message: { role: "user", content: `<bash-stdout>${output}</bash-stdout><bash-stderr></bash-stderr>` } },
+];
+
+function append(session: string, ...entries: Record<string, unknown>[]): void {
+  mkdirSync(join(projects, projectSlug(project)), { recursive: true });
+  appendFileSync(file(session), entries.map((e) => `${JSON.stringify(e)}\n`).join(""), "utf8");
+}
+
+// ── the hooks, as real processes ────────────────────────────────────────────
+
+function runHook(event: string, session: string, prompt?: string): void {
+  const payload = {
+    hook_event_name: event,
+    session_id: session,
+    cwd: project,
+    transcript_path: file(session),
+    ...(prompt === undefined ? {} : { prompt }),
+    ...(event === "Stop" ? { stop_hook_active: false } : {}),
+  };
+  const r = spawnSync(process.execPath, ["run", HOOK_SCRIPT, "--config", configPath], {
+    input: JSON.stringify(payload),
+    encoding: "utf8",
+    env: { PATH: emptyBin, HOME: home, USERPROFILE: home, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", CLAUDE_PROJECT_DIR: project },
+    timeout: 60_000,
+  });
+  expect(r.status).toBe(0);
+}
+
+/** The person types `text`: UserPromptSubmit fires, then the host writes the entry and the reply. */
+function type(session: string, text: string, replyText = `reply to: ${text.slice(0, 40)}`): void {
+  runHook("UserPromptSubmit", session, text);
+  append(session, typed(text), reply(replyText));
+}
+
+/** Whether `needle` is anywhere in the span buffer's bytes: what capture kept. */
+function inSpans(needle: string): boolean {
+  const walk = (d: string): boolean => {
+    if (!existsSync(d)) return false;
+    return readdirSync(d).some((name) => {
+      const p = join(d, name);
+      return statSync(p).isDirectory() ? walk(p) : readFileSync(p, "latin1").includes(needle);
+    });
+  };
+  return walk(join(store, "spans"));
+}
+
+// ── the reader's door ───────────────────────────────────────────────────────
+
+async function search(question: string): Promise<string> {
+  const c = Counterpart.open({ dir: store, budgetBytes: 9000, timeZone: ZONE });
+  try {
+    c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, new Date().toISOString());
+    const s = new McpServer({
+      counterpart: c,
+      session: "reader-session",
+      scope: project,
+      scopesFile: scopesPath(configPath),
+      transcripts: { host: claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects }) },
+    });
+    const r = (await s.call("recall", { mode: "transcripts", question })).structuredContent;
+    return r["reason"] === "found" ? String(r["answer"]) : "";
+  } finally {
+    c.close();
+  }
+}
+
+/** The Stop boundaries this store recorded for a session (any scope). */
+function stopsFor(session: string): number {
+  const c = Counterpart.open({ dir: store, budgetBytes: 9000, timeZone: ZONE });
+  try {
+    return c.spans.scopes().reduce((n, scope) => n + c.spans.boundaries(scope).filter((b) => b.session === session && b.kind === "stop").length, 0);
+  } finally {
+    c.close();
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+
+describe("lane S3: search keeps a prompt's stretch only when PC1's on-marker vouches for it", () => {
+  test("a marked on session is found; the straddle (typed paused, its Stop after resume) is refused in search as in capture", async () => {
+    runHook("SessionStart", "s1");
+    type("s1", "ALPHA the kayak permit renews in March");
+    runHook("Stop", "s1");
+    // Paused: the person types; the host writes the turn; no Stop lands while paused.
+    setMode("paused");
+    runHook("UserPromptSubmit", "s1", "SECRETSTRADDLE the safe combination is 4471");
+    append("s1", typed("SECRETSTRADDLE the safe combination is 4471"), reply("SECRETREPLY noted the combination"));
+    // Resumed before the turn's Stop: it lands while on.
+    setMode("on");
+    const before = stopsFor("s1");
+    runHook("Stop", "s1");
+    expect(stopsFor("s1")).toBe(before + 1);
+    type("s1", "BRAVO the canoe rack goes up Friday");
+    runHook("Stop", "s1");
+
+    expect(await search("kayak permit")).toContain("ALPHA");
+    expect(await search("canoe rack")).toContain("BRAVO");
+    expect(await search("safe combination")).toBe("");
+    expect(await search("SECRETREPLY")).toBe("");
+    expect(inSpans("SECRETSTRADDLE")).toBe(false);
+  });
+
+  test("a `!` line, its output and the reply riding with it are refused, in search as in capture; the marked turn before it is found", async () => {
+    runHook("SessionStart", "s2");
+    type("s2", "CHARLIE the orchard ladder is cracked");
+    append("s2", ...bang("echo hello", "BANGOUTPUT tide gauge reads seven"), reply("BANGRIDER the tide gauge reads seven, noted"));
+    runHook("Stop", "s2");
+    type("s2", "DELTA the ladder is replaced");
+    runHook("Stop", "s2");
+
+    expect(await search("orchard ladder")).toContain("CHARLIE");
+    expect(await search("ladder replaced")).toContain("DELTA");
+    expect(await search("tide gauge")).toBe("");
+    expect(inSpans("BANGRIDER")).toBe(false);
+  });
+
+  test("an absorbed prompt is kept under its marked turn and refused under a paused one", async () => {
+    runHook("SessionStart", "s3");
+    runHook("UserPromptSubmit", "s3", "ECHO start the long migration");
+    append("s3", typed("ECHO start the long migration"));
+    // Typed mid-turn: the hook fires for it too (PC1, measured), and its marker binds to it.
+    runHook("UserPromptSubmit", "s3", "ABSORBEDON also check the walrus fixtures");
+    append("s3", absorbed("ABSORBEDON also check the walrus fixtures"), reply("migration done"));
+    runHook("Stop", "s3");
+
+    setMode("paused");
+    runHook("UserPromptSubmit", "s3", "SECRETTURN paused task");
+    append("s3", typed("SECRETTURN paused task"));
+    runHook("UserPromptSubmit", "s3", "ABSORBEDPAUSED and the narwhal fixtures");
+    append("s3", absorbed("ABSORBEDPAUSED and the narwhal fixtures"), reply("paused task done"));
+    runHook("Stop", "s3");
+    setMode("on");
+    type("s3", "FOXTROT back on");
+    runHook("Stop", "s3");
+
+    const hit = await search("walrus fixtures");
+    expect(hit).toContain("ABSORBEDON");
+    expect(hit).toContain("from you");
+    expect(await search("narwhal")).toBe("");
+    expect(await search("FOXTROT")).toContain("FOXTROT");
+    expect(inSpans("ABSORBEDON")).toBe(true);
+    expect(inSpans("ABSORBEDPAUSED")).toBe(false);
+  });
+
+  test("an unmarked session from before the cut is refused (capture keeps it the old way); a marked one beside it is found", async () => {
+    // A session typed before this build: its file and its prompt predate the cut.
+    const old = Date.now() - 3_600_000;
+    append("s4", typed("PRECUT the greenhouse vents stick", old), reply("PRECUTREPLY vents noted"));
+    // The first hook of this build in an on folder writes the cut; the Stop has no prompt hook before it.
+    runHook("SessionStart", "s4");
+    runHook("Stop", "s4");
+    expect(existsSync(join(store, "spans", "prompt-marks-since.json"))).toBe(true);
+    expect(inSpans("PRECUT")).toBe(true);
+    // A session from this version on.
+    runHook("SessionStart", "s5");
+    type("s5", "GOLF the greenhouse heater is fixed");
+    runHook("Stop", "s5");
+
+    expect(await search("greenhouse heater")).toContain("GOLF");
+    expect(await search("vents stick")).toBe("");
+  });
+
+  test("doctor says search covers sessions from this version on, and names the day the store's markers began", async () => {
+    const c0 = Counterpart.open({ dir: store, budgetBytes: 9000, timeZone: ZONE });
+    try {
+      c0.store.setMeta(TRANSCRIPTS_NOTICE_KEY, new Date().toISOString());
+      const [none] = transcriptsFindings({ config: {}, dir: store, install: "npm", env: {} }, c0.store);
+      expect(none!.detail).toContain("from this version on");
+      expect(none!.detail).not.toContain("1970");
+    } finally {
+      c0.close();
+    }
+    runHook("SessionStart", "s6");
+    type("s6", "HOTEL the first prompt of this version");
+    runHook("Stop", "s6");
+    const since = (JSON.parse(readFileSync(join(store, "spans", "prompt-marks-since.json"), "utf8")) as { since: number }).since;
+    const c = Counterpart.open({ dir: store, budgetBytes: 9000, timeZone: ZONE });
+    try {
+      const [f] = transcriptsFindings({ config: {}, dir: store, install: "npm", env: {} }, c.store);
+      expect(f!.detail).toContain(`search covers sessions from this version on (from ${localDate(since, ZONE)})`);
+      // Unreadable: said in words, never a 1970 date.
+      writeFileSync(join(store, "spans", "prompt-marks-since.json"), "{not json");
+      const [bad] = transcriptsFindings({ config: {}, dir: store, install: "npm", env: {} }, c.store);
+      expect(bad!.detail).toContain("could not be read");
+      expect(bad!.detail).not.toContain("1970");
+    } finally {
+      c.close();
+    }
+  });
+});

@@ -36,11 +36,12 @@ export const TRANSCRIPTS_OFF_COMMAND = "counterparts transcripts --off";
 
 /**
  * THE ONE-TIME NOTICE, for the person (the hook's `systemMessage`, at the
- * first prompt a person types after this version). Says what is read, that
- * it stays here, the this-folder rule and its setting, and the way off.
+ * first prompt a person types after this version). Says what is read (from
+ * this version on: a session needs PC1's on-markers, lane S3), that it stays
+ * here, the this-folder rule and its setting, and the way off.
  */
 export const TRANSCRIPTS_NOTICE =
-  "Counterparts now also searches this computer's Claude Code transcripts (~/.claude/projects) when your Claude looks something up, for folders it already remembers. It reads them here and keeps a search copy beside your memory, for as long as Claude Code keeps the transcript file. Counterparts sends them nowhere itself, but what a search finds goes into your Claude's context, which is sent to the model provider like the rest of the conversation. A search sees only the project it runs in: its git repository with its worktrees, or else that folder alone (to search every folder, set \"transcripts\": {\"everywhere\": true} in claude-code.json). To turn it off: " +
+  "Counterparts now also searches this computer's Claude Code transcripts (~/.claude/projects) when your Claude looks something up, for folders it already remembers, covering sessions from this version on. It reads them here and keeps a search copy beside your memory, for as long as Claude Code keeps the transcript file. Counterparts sends them nowhere itself, but what a search finds goes into your Claude's context, which is sent to the model provider like the rest of the conversation. A search sees only the project it runs in: its git repository with its worktrees, or else that folder alone (to search every folder, set \"transcripts\": {\"everywhere\": true} in claude-code.json). To turn it off: " +
   `\`${TRANSCRIPTS_OFF_COMMAND}\`.`;
 
 /** The check-before-advising line (§4) as the wake says it, above Still open, where a source has been read. */
