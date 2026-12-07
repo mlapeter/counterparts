@@ -1041,7 +1041,9 @@ the fence is read at every call; a short refresh (150 ms, 100 ms busy wait) runs
 left is counted; caps: 20 hits a page, 50 in all, 12 KB; a window 40 turns, 24 KB. Reads only:
 no memory, credit, seen set or row with the question's words (one ring event,
 `mcp.recall.transcripts`, with the kind of ask and the outcome). A night run's session is
-refused; a server without a wiring answers `not-offered`; no FTS5 answers "search unavailable".
+refused. Where it is not offered (no wiring, another host) these calls answer exactly as before the
+lane (`mode-unknown`; a memory titled "transcripts" opens by its handle); no FTS5 answers "search
+unavailable". Answer room is counted in wire characters (`fit#wireChars` of the escaped text).
 The `still open` handle carries the check-before-advising line when it is offered.
 
 **The trigger stays pluggable** (the coordinator's ask, 12-06, from the n=51 replay: with memory in

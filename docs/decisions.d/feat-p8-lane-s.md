@@ -14,3 +14,9 @@
 - Decided by the P8 lane S builder, 2026-12-06, lightly held: a session Claude Code's file holds is indexed from it
   only, not also from the spans (the file is fuller); a search question written as words is searched as an OR of
   its terms ranked by bm25, and FTS5 syntax is tried as written first.
+- Decided by the P8 lane S builder, 2026-12-06, lightly held: Claude Code's file is read only for a session
+  that left a boundary record in this store, as well as the folder rule. Why: a folder captured once and
+  later run under observer stance or a project's own configuration would otherwise be read; boundary
+  records outlive retention. Cost: history from before the install is not searchable.
+- Decided by the P8 lane S builder, 2026-12-06, lightly held: the one-time notice is said only at a prompt
+  in a folder Claude Code keeps transcripts for (its directory exists), and claimed once per store.

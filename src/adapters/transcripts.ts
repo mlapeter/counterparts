@@ -134,9 +134,29 @@ export function transcriptSources(w: TranscriptWiring): { readonly sources: Tran
   } catch {
     host = null;
   }
-  if (host !== null) sources.push(fenced(host, fence));
+  // A SESSION THIS STORE LIVED, not only a folder it captured (the review's
+  // "observer by config" gap): Claude Code's file is read only for a session
+  // that left a boundary here. A session run under observer stance, or under a
+  // project's own configuration (another store), leaves none; nor does history
+  // from before Counterparts was here. Boundary records are not struck by
+  // retention, so this holds past the spans.
+  if (host !== null) {
+    const lived = livedSessions(w.buffer);
+    sources.push(fenced(host, (s) => lived.has(s.session) && fence(s)));
+  }
   sources.push(fenced(spanTranscripts(w.buffer), fence));
   return { sources, fence };
+}
+
+/** Every session id this store recorded a boundary for, in any scope. Never throws. */
+export function livedSessions(buffer: SpanBuffer): Set<string> {
+  const out = new Set<string>();
+  try {
+    for (const scope of buffer.scopes()) for (const b of buffer.boundaries(scope)) if (typeof b.session === "string") out.add(b.session);
+  } catch {
+    /* none read: none lived */
+  }
+  return out;
 }
 
 /** Days the index keeps a turn, from the configuration (90). */

@@ -51,6 +51,7 @@ function seed(opts: { told: boolean }): void {
   const c = Counterpart.open({ dir: store, budgetBytes: 9000 });
   try {
     c.spans.capture({ session: "sess-entry", scope: folder, turns: [{ role: "user", text: "We should tune the harpsichord before the recital." }] });
+    c.spans.boundary({ session: "sess-entry", scope: folder, kind: "stop" });
     if (opts.told) c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, new Date().toISOString());
   } finally {
     c.close();

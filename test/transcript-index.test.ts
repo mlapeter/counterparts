@@ -117,7 +117,7 @@ describe("source (a): the span buffer", () => {
       scope: "/w/a",
       turns: [
         { role: "user", text: "Please book the ferry for the 14th <system-reminder>host words</system-reminder>" },
-        { role: "assistant", text: "Booked the ferry for the 14th. The key is sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+        { role: "assistant", text: "Booked the ferry for the 14th. The key is " + "sk-ant-api03-" + "A".repeat(92) },
       ],
     });
     buffer.capture({ session: "sess-a", scope: "/w/a", turns: [{ role: "user", text: "x" }, { role: "assistant", text: "y" }, { role: "user", text: "<!-- counterparts:wake --> injected" }] });
@@ -281,6 +281,10 @@ describe("the fence", () => {
     }
     const buffer = new SpanBuffer({ dir, now: () => NOW });
     buffer.capture({ session: "live", scope: a, turns: [{ role: "user", text: "hi" }] });
+    // "sa" lived here (a boundary); "sa-observer" ran in the same captured folder
+    // under another configuration and left none: never listed.
+    buffer.boundary({ session: "sa", scope: a, kind: "stop" });
+    writeFileSync(join(projects, projectSlug(a), "sa-observer.jsonl"), `${JSON.stringify({ type: "user", uuid: "obs", timestamp: iso(NOW - DAY), cwd: a, message: { content: "marmot in observer" } })}\n`);
     const opened: string[] = [];
     const { sources } = transcriptSources({
       buffer,
@@ -288,6 +292,7 @@ describe("the fence", () => {
     });
     expect(sources[0]!.sessions().map((s) => s.session)).toEqual(["sa"]);
     expect(sources[0]!.session("su")).toBeUndefined();
+    expect(sources[0]!.session("sa-observer")).toBeUndefined();
     expect(sources[0]!.turns("su")).toEqual([]);
     expect(opened.every((d) => d !== projectSlug(u))).toBe(true);
   });

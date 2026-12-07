@@ -8,9 +8,11 @@ What the build learned. Newest last.
   `deploi`, so a one-word search can miss its own plural. Questions are searched as an
   OR of their words (bm25 ranks more matched words higher); a model that writes FTS5
   syntax (`"exact phrase"`, `deploy*`) has it tried as written first.
-- **A session two sources hold is indexed once**, from the first source in the list
-  (Claude Code's file is fuller than its spans: it holds what was said after the last
-  Stop). The spans' rows for it go.
+- **A session two sources hold is answered by the first source in the list** (Claude
+  Code's file is fuller than its spans: it holds what was said after the last Stop) once
+  that source has it up to date; until then the later source's rows stand in, and they go
+  when the first catches up. Removals run before the clock: a cursorless session whose
+  mark changed (a struck span) loses its rows even when the refresh has no time left.
 - **Source (a)'s turns** are one span each: the person's slice read through
   `handoff/last-exchange.ts#ownerWords`, the reply through `stripBoilerplate` and
   `redactSecrets`. `seq` is `2 × from` (+1 for the reply), so a window reads in order.
@@ -30,3 +32,11 @@ What the build learned. Newest last.
   (`adapters/transcripts-switch.ts`), and the FTS5 probe and the counts doctor reads to the
   import-free `index.ts`: 439. It stays fragile: ten lines more in a chunk near the 240 KB
   split line promoted a module and took it to 442 once.
+- **FTS5 by runtime** (node smoke on CI and local, 12-06/07): present on bun (macOS and
+  Linux), Node 24.22 (Linux, macOS) and Node 22.23 (macOS); **absent on Node 22.15 Linux**,
+  where recall answers "search unavailable" and doctor's line is amber. Windows unmeasured.
+- **Claude Code's file is read only for a session that left a boundary in this store**
+  (`adapters/transcripts.ts#livedSessions`), on top of the folder rule: a session run in a
+  captured folder under observer stance or a project's own configuration leaves none, nor
+  does history from before Counterparts was there. Boundary records are not struck by
+  retention.

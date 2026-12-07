@@ -239,7 +239,8 @@ Settling on news is reconsolidation. A kept obligation is a prospective cue for 
 
 - **Engine.** SQLite FTS5 with porter. `store/cache.ts` avoids FTS5 because the runtimes don't
   promise it. Our probe found it working on bun and on Node 22.23 and 24.22 (macOS); Node 22.15 and
-  Linux are unchecked. Without FTS5, search reports itself unavailable and doctor says so. The sweep
+  Linux were unchecked; lane S measured them (12-07): bun on Linux has it, Node 24 on Linux has it,
+  **Node 22.15 on Linux does not** (search unavailable there). Windows is unmeasured. Without FTS5, search reports itself unavailable and doctor says so. The sweep
   needs no index.
 - **Tables.** `sessions`, `turns(session, seq, at, who, text, src, span_hash)`, an FTS table over
   `text`, and `files(path, size, mtime, offset)`.

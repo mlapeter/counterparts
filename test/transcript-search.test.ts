@@ -27,6 +27,7 @@ import { setScope, writeScopes, readScopes } from "../src/adapters/scopes.js";
 import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, refreshTranscripts, searchLogs, transcriptIndexExists, transcriptSources } from "../src/adapters/transcripts.js";
 import { strikeSpans } from "../src/core/remember/owner-strike-seam.js";
 import { parseTranscript } from "../src/adapters/claude-code/transcript.js";
+import { wireChars } from "../src/core/fit/index.js";
 
 const DAY = 86_400_000;
 const ZONE = "America/Denver";
@@ -220,6 +221,28 @@ describe("recall transcripts, through MCP", () => {
     expect(String(on4["answer"])).toContain("2026-12-04 01:00");
     expect((await recall(s, { mode: "transcripts", question: "narwhal survey", to: "2026-12-03" }))["reason"]).toBe("no-match");
     expect((await recall(s, { mode: "transcripts", question: "narwhal", from: "12/04" }))["reason"]).toBe("from-not-a-day");
+  });
+
+  test("a 40-turn window of long turns with quotes, newlines and accents stays inside the server's ceiling", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    const long = (i: number): string => `Turn ${String(i)}: "café" — ${"the soufflé \"rose\" twice\nand fell, ".repeat(14)}`;
+    const entries: Entry[] = [];
+    for (let i = 0; i < 40; i++) entries.push(i % 2 === 0 ? typed(long(i), T0 + i * 1000, A) : said(long(i), T0 + i * 1000, A));
+    recordSession(storeDir, { sessionId: "sess-long", scope: A, phase: "start", at: now.t });
+    const dir = join(projects, projectSlug(A));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "sess-long.jsonl"), jsonl(entries));
+    hooks(c, () => now.t, A).stop({ sessionId: "sess-long", scope: A, turns: parseTranscript(jsonl(entries)).turns, at: "2026-12-03" } as HookInput);
+    c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(T0));
+    const s = server(c, () => now.t, A, { host: true });
+    const res = await s.call("recall", { handle: "log:sess-long#0-39" });
+    expect(res.structuredContent["reason"]).toBe("window");
+    expect(wireChars(JSON.stringify(res.structuredContent))).toBeLessThanOrEqual(40_000);
+    expect(String(res.structuredContent["answer"])).toContain("More from turn");
+    const found = await s.call("recall", { mode: "transcripts", question: "soufflé rose fell" });
+    expect(found.structuredContent["reason"]).toBe("found");
+    expect(wireChars(JSON.stringify(found.structuredContent))).toBeLessThanOrEqual(40_000);
   });
 
   test("no FTS5: search unavailable, plainly", async () => {

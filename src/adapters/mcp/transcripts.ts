@@ -18,6 +18,7 @@
  * indexed"). Offered only to a Claude Code client whose entry point handed
  * the server a wiring; Desktop, claude.ai, Codex and hosted never see it.
  */
+import { clipWire, wireChars } from "../../core/fit/index.js";
 import { localDate, localStamp, startOfLocalDay, addDays, isDay } from "../../core/time.js";
 import { TRANSCRIPT_HITS, TRANSCRIPT_HITS_MAX, TRANSCRIPT_WINDOW_TURNS, searchTerms } from "../../core/transcripts/search.js";
 import type { IndexedSession, TranscriptHit, TranscriptIndex } from "../../core/transcripts/search.js";
@@ -37,7 +38,7 @@ export const LOG_HANDLE = /^log:([A-Za-z0-9._-]{4,})#(\d{1,9})(?:-(\d{1,9}))?$/;
 /** The query-time refresh's budget, and how long it waits on another writer (Appendix B). */
 export const QUERY_REFRESH_MS = 150;
 export const QUERY_BUSY_MS = 100;
-/** A search answer's room in characters, and a window's (Appendix B). */
+/** A search answer's room, and a window's, in wire characters (escaped JSON, `fit#wireChars`; Appendix B's 12 KB and 24 KB). */
 export const SEARCH_ANSWER_CHARS = 12 * 1024;
 export const WINDOW_ANSWER_CHARS = 24 * 1024;
 /** A listing shows this many sessions. */
@@ -274,6 +275,11 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
   }
 }
 
+/** What a text costs on the wire inside a JSON answer: escaped, and multi-byte characters counted as the ceiling counts them (`fit#wireChars`). */
+function wire(text: string): number {
+  return wireChars(JSON.stringify(text)) - 2;
+}
+
 /** "Search unavailable", as an answer says it. */
 function unavailable(reason: "fts5-unavailable" | "unreadable" | "absent"): Record<string, unknown> {
   return {
@@ -315,12 +321,13 @@ function searchAnswer(
   for (const [i, h] of hits.entries()) {
     const newer = newers[i] ?? null;
     const line = `- ${when(h.at, ctx.zone)} · ${h.who === "me" ? "I said" : "you said"} · log:${h.session}#${String(h.seq)} · "${h.snippet}"${newer === null ? "" : ` · memory is newer: ${localDate(newer.at, ctx.zone)} (${newer.id})`}`;
-    if (chars + line.length > SEARCH_ANSWER_CHARS) {
+    const cost = wire(line) + 2;
+    if (chars + cost > SEARCH_ANSWER_CHARS) {
       cut += 1;
       continue;
     }
     lines.push(line);
-    chars += line.length + 1;
+    chars += cost;
   }
   const head =
     hits.length === 0
@@ -386,15 +393,16 @@ function logAnswer(
   let last = from - 1;
   for (const t of turns) {
     const block = `--- #${String(t.seq)} ${when(t.at, ctx.zone)} ${t.who === "me" ? "I said" : "you said"}\n${t.text}`;
-    if (chars + block.length > WINDOW_ANSWER_CHARS) {
+    const cost = wire(block) + 2;
+    if (chars + cost > WINDOW_ANSWER_CHARS) {
       if (parts.length === 0) {
-        parts.push(`${block.slice(0, WINDOW_ANSWER_CHARS - 40)}\n…[cut for room]`);
+        parts.push(`${clipWire(block, WINDOW_ANSWER_CHARS / 2)}\n…[cut for room]`);
         last = t.seq;
       }
       break;
     }
     parts.push(block);
-    chars += block.length + 1;
+    chars += cost;
     last = t.seq;
   }
   const rest = turns.length > 0 && last < to ? ` More from turn ${String(last + 1)}: handle "log:${s.session}#${String(last + 1)}-${String(to)}".` : "";

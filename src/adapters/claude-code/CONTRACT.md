@@ -1173,7 +1173,9 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
   `~/.claude/projects`; a test hands a temp one).
 - **Only folders this store captured.** A folder directory is opened only when its name is the slug
   of a folder the span buffer's legend holds; then each file's own `cwd` passes the fence (captured,
-  scope on or unset, a registry read whole). Off, paused, observer, never captured, no folder: never
+  scope on or unset, a registry read whole), and the session must have left a boundary in this store
+  (`transcripts.ts#livedSessions`: a session run under observer stance or another configuration, or
+  from before the install, left none). Off, paused, observer, never captured, no folder: never
   listed, indexed or read. Subagent files and `isSidechain` entries are not read.
 - **What is kept** is what `build_corpus.py` kept: typed user text and assistant prose; tool calls
   and results, thinking, attachments, hook context, `isMeta`, machine-written user text, reminders
