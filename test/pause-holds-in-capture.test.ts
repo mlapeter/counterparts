@@ -326,3 +326,52 @@ describe("a pause holds in capture (PC1)", () => {
     expect(grepStore('"refusedPrompts":1')).toBeGreaterThan(0);
   });
 });
+
+// ── the read-only upper-bound tool, on fixtures only ────────────────────────
+
+describe("tools/pc1-upper-bound.ts", () => {
+  const TOOL = resolve(import.meta.dir, "../tools/pc1-upper-bound.ts");
+  const runTool = (args: string[]): { code: number; out: string; err: string } => {
+    const r = spawnSync(process.execPath, ["run", TOOL, ...args], {
+      encoding: "utf8",
+      env: { PATH: emptyBin, HOME: home, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
+      timeout: 60_000,
+    });
+    return { code: r.status ?? -1, out: r.stdout ?? "", err: r.stderr ?? "" };
+  };
+
+  test("it refuses to run without --dir, and refuses a live store's path", () => {
+    const none = runTool(["--projects", join(work, "projects")]);
+    expect(none.code).toBe(2);
+    expect(none.err).toContain("--dir is required");
+    const live = join(home, ".counterparts");
+    mkdirSync(live, { recursive: true });
+    writeFileSync(join(live, "counterparts.sqlite"), "");
+    const refused = runTool(["--dir", live, "--projects", join(work, "projects")]);
+    expect(refused.code).toBe(2);
+    expect(refused.err).toContain("live store");
+  });
+
+  test("it counts a stretch captured by somebody else's Stop, and prints counts only", () => {
+    // Shaped like a pre-PC1 store: no marker was ever written, so the old
+    // rule captures the stretch whose own Stop never ran inside memory.
+    const projects = join(work, "projects", "-project");
+    mkdirSync(projects, { recursive: true });
+    transcript = join(projects, "s-ub.jsonl");
+    runHook("SessionStart", "s-ub");
+    append(typed("UB-ONE an on turn"), reply("ok"));
+    runHook("Stop", "s-ub");
+    append(typed("UB-SECRET typed while paused, its Stop silent"), reply("UB-SECRET-REPLY"));
+    append(typed("UB-THREE back on"), reply("ok"));
+    runHook("Stop", "s-ub");
+    expect(grepStore("UB-SECRET")).toBeGreaterThan(0);
+    const before = readFileSync(transcript, "utf8");
+    const r = runTool(["--dir", store, "--projects", join(work, "projects")]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("with no Stop of their own (upper bound): 1, in 1 sessions");
+    expect(r.out).toContain("prompt stretches in captured slices: 3");
+    expect(r.out).not.toContain("UB-");
+    expect(r.out).not.toContain("s-ub");
+    expect(readFileSync(transcript, "utf8")).toBe(before);
+  });
+});
