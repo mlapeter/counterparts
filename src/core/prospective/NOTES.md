@@ -942,3 +942,21 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
   and marked too (`speakerQuiets`, review of #963; no demotion, since the prior was quiet); a fresh
   `self` check with nothing revised stays plain, as lane W set. An owner's revision, plain or quiet,
   writes a head without it.
+
+## 2026-12-07 — the date follows the thread (TH1)
+
+- Found by the #964 combination review (UR1 x P8 W/H). An undated open item x, revised with
+  `updates: x` and an inferred date, gave y dated, quiet and marked; x got `threadMovedTo: y` but no
+  `reminderMovedTo` (it never had a date). A later write naming x reached the thread on y but read x
+  as undated: an owner's confirm left y dated and "unconfirmed" beside the new row, a self re-date
+  minted a second dated row, and a done closed y's thread but kept its date.
+- `counterpart-deposit.ts#reminderHolder` now walks `threadMovedTo` at a hop with no date and no
+  `reminderMovedTo`: the RAW pointer (not `openThreadOf`), so a thread since answered still reaches
+  its date. Its other readers (the update guard, both doors' `noneEndsOf`) agree with the carry.
+- H2's prior read (`carriedQuietMark`, `speakerQuiets`) starts where the thread lives
+  (`openThreadOf`) when no date was carried.
+- A done is never unconfirmed: `carriedQuietMark` skips it, `speakerQuiets` stores it quiet without
+  the mark, and `unconfirmedOf` reads a `status: done` row as confirmed (a done that leaves `saidBy`
+  out carries `inferred`, and needs the read-side check).
+- Tests: `test/th1-date-follows-thread.test.ts` (both doors; owner confirm, self re-date, done,
+  the nit; an answered thread, two hops, the guard on a done, a done with no `saidBy` or a plain).

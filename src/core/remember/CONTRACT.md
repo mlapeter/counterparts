@@ -190,6 +190,11 @@ is that the ask is ambient (constitution line 8) and its coverage is measured, n
   are walked: a write naming an id the thread moved on from reaches the open row
   (`threadHeadOf`), never a later, different question raised over a closed one. A row settled
   over while still flagged (left by revisions before UR1) is not reopened by a bare revision.
+  Since 2026-12-07 (TH1) the date follows the same pointer: an undated item revised with a date
+  leaves `threadMovedTo` but no `reminderMovedTo`, so `reminderHolder` walks `threadMovedTo`
+  from a row that never moved a date. A later write naming the first id moves, re-dates or
+  spends the date on the row that holds it, as it reaches the thread there: one obligation,
+  one live dated row.
 - **Per-session gate state is persisted** rather than reconstructed per turn — see
   `recall/`, where the decision belongs. Named here because span capture and gate state
   share the session lifetime.
