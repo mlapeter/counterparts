@@ -73,6 +73,8 @@ export interface TranscriptsContext {
   readonly scope: string | null;
   readonly zone: string;
   readonly now: number;
+  /** The asking session, when known: its running stretch is not a hit of its own search (lane S3). */
+  readonly session?: string | null;
 }
 
 // ── the description ─────────────────────────────────────────────────────────
@@ -243,6 +245,7 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
       now: ctx.now,
       ...(ctx.option.fts === undefined ? {} : { fts: ctx.option.fts }),
       ...(ctx.option.home === undefined ? {} : { home: ctx.option.home }),
+      asker: ctx.session ?? null,
     });
     if (!found.ok) return { payload: unavailable(found.reason), bad: false };
     const hits = limit === 0 ? [] : found.hits;

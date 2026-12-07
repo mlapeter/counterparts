@@ -42,12 +42,15 @@ makes the age of what memory holds visible.
      matcher. UserPromptSubmit writes a marker only while the folder is on. So a prompt typed while paused is
      refused whenever its Stop lands (the straddle, Mike 12-07), a `!` line is refused with what rides with
      it, and a prompt absorbed mid-turn rides with its turn. No Stop is needed: a marked turn is answered
-     while it runs. A session Claude Code's file holds is never answered from its spans.
-   - **From this version on.** A Claude Code session from before the store's first marker has none and is
+     while it runs, though not to its own session: a session's running stretch (after its last Stop) is not
+     a hit of its own search, so a person's question doesn't find itself. A marked session Claude Code's file
+     holds is never answered from its spans.
+   - **From this version on.** A Claude Code file from before the store's first marker has none and is
      refused; the one-time notice and doctor say search covers sessions "from this version on", and doctor
-     names the day. Spans keep their own rule: a span exists only where capture's gate passed it, and the
-     ones captured before the cut age out in three days. Lightly held: reversible, and three days of logs did
-     as well as thirty in the harness (n=51).
+     names the day. Such a session is answered from its spans instead, under the Stop-only rule capture kept
+     them by (ROADMAP Q2b); they age out in three days. A session that began before the cut and went on after
+     it is answered from its file, so its pre-cut part is in neither. Lightly held: reversible, and three days
+     of logs did as well as thirty in the harness (n=51).
    - **Closed by PC1 and S3.** The straddle; capture depositing into spans, at the first boundary after, the
      turns typed while paused or after `cd` into an off subfolder (the capture gap), and with it search
      answering those turns on a spans-only install (the plugin, Claude Code's files off, or the npm install

@@ -1215,13 +1215,16 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
   mid-turn rides with its turn. Host-started turns (a hand-back, a task notification, a peer's
   message, a continuation) are no start and ride the stretch before them, as in capture (PC2 will
   revisit). What no typed prompt governs, and every session from before the store's first marker
-  (`spans/prompt-marks-since.json`), has no marker and is refused: search covers sessions from the
-  release that writes markers on, which the notice and doctor say. No Stop is needed: a marked turn
+  (`spans/prompt-marks-since.json`), has no marker and is refused: search of Claude Code's files
+  covers sessions from the release that writes markers on, which the notice and doctor say. A
+  session with no marker at all is answered from its spans instead (ROADMAP Q2b: Stop-only, as
+  capture kept it before the cut; they age out in three days), and its file is not read. No Stop is needed: a marked turn
   is answered while it runs. A refused last stretch is held (the host may write a prompt's line
   before its hook writes the marker) and read again when the session's markers change. A session's
   markers are read from every scope (a marker in any on folder says "on when typed"); markers that
-  will not read index nothing and move no cursor. A session Claude Code's file holds is never
-  answered from its spans. Spans keep their own rule (a span exists only where capture's gate
+  will not read index nothing and move no cursor. A marked session Claude Code's file holds is
+  never answered from its spans. The asking session's own turns after its last Stop (its running
+  stretch, its question included) are not hits of its own search. Spans keep their own rule (a span exists only where capture's gate
   passed it, PC1; text captured before the cut ages out with the buffer).
 - **Whose words** (lane S2; census of 12-07). "From you" only where the host says a person sent it
   (`origin.kind: "human"`, and a mid-turn `queued_command` prompt), never "you typed this": pastes

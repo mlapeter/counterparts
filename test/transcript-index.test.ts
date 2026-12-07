@@ -310,6 +310,8 @@ describe("the fence", () => {
     // "sa" lived here (a boundary); "sa-observer" ran in the same captured folder
     // under another configuration and left none: never listed.
     buffer.boundary({ session: "sa", scope: a, kind: "stop" });
+    // And it has an on-marker: Claude Code's file is read only for a marked session (lane S3).
+    buffer.markPrompt({ session: "sa", scope: a, key: "k", from: 0 });
     writeFileSync(join(projects, projectSlug(a), "sa-observer.jsonl"), `${JSON.stringify({ type: "user", uuid: "obs", timestamp: iso(NOW - DAY), cwd: a, message: { content: "marmot in observer" } })}\n`);
     const opened: string[] = [];
     const { sources } = transcriptSources({

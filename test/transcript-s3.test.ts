@@ -67,13 +67,11 @@ function setMode(mode: "on" | "paused"): void {
 
 // ── the session's file, shaped like the host's ──────────────────────────────
 
-// Stamps run just ahead of the wall clock, so every entry here is after the
-// store's marker cut (written by the first hook); the pre-cut test stamps its own.
-let clock = Date.now();
-beforeEach(() => {
-  clock = Date.now() + 60_000;
-});
-const stamp = (at?: number): string => new Date(at ?? (clock += 1000)).toISOString();
+// Stamps follow the wall clock (strictly increasing), as the host's do: after the
+// store's marker cut (written by the first hook) and before the next hook's Stop.
+// The pre-cut test stamps its own.
+let clock = 0;
+const stamp = (at?: number): string => new Date(at ?? (clock = Math.max(Date.now(), clock + 1))).toISOString();
 const file = (session: string): string => join(projects, projectSlug(project), `${session}.jsonl`);
 
 const typed = (text: string, at?: number): Record<string, unknown> => ({
@@ -169,13 +167,13 @@ async function window(session: string): Promise<string> {
   }
 }
 
-async function search(question: string): Promise<string> {
+async function search(question: string, asker = "reader-session"): Promise<string> {
   const c = Counterpart.open({ dir: store, budgetBytes: 9000, timeZone: ZONE });
   try {
     c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, new Date().toISOString());
     const s = new McpServer({
       counterpart: c,
-      session: "reader-session",
+      session: asker,
       scope: project,
       scopesFile: scopesPath(configPath),
       transcripts: { host: claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects }) },
@@ -270,22 +268,44 @@ describe("lane S3: search keeps a prompt's stretch only when PC1's on-marker vou
     expect(inSpans("ABSORBEDPAUSED")).toBe(false);
   });
 
-  test("an unmarked session from before the cut is refused (capture keeps it the old way); a marked one beside it is found", async () => {
+  test("a pre-cut session with no marker is answered from its spans (Stop-only, as capture kept it), never from its Claude Code file; a marked one beside it from its file", async () => {
     // A session typed before this build: its file and its prompt predate the cut.
     const old = Date.now() - 3_600_000;
-    append("s4", typed("PRECUT the greenhouse vents stick", old), reply("PRECUTREPLY vents noted"));
+    append("sess-4", typed("PRECUT the greenhouse vents stick", old), reply("PRECUTREPLY vents noted"));
     // The first hook of this build in an on folder writes the cut; the Stop has no prompt hook before it.
-    runHook("SessionStart", "s4");
-    runHook("Stop", "s4");
+    runHook("SessionStart", "sess-4");
+    runHook("Stop", "sess-4");
     expect(existsSync(join(store, "spans", "prompt-marks-since.json"))).toBe(true);
     expect(inSpans("PRECUT")).toBe(true);
+    // After that Stop the file holds a line no Stop covers: only a read of the file could find it.
+    append("sess-4", reply("FILEONLY the trellis wire is rusty"));
     // A session from this version on.
-    runHook("SessionStart", "s5");
-    type("s5", "GOLF the greenhouse heater is fixed");
-    runHook("Stop", "s5");
+    runHook("SessionStart", "sess-5");
+    type("sess-5", "GOLF the greenhouse heater is fixed");
+    runHook("Stop", "sess-5");
 
     expect(await search("greenhouse heater")).toContain("GOLF");
-    expect(await search("vents stick")).toBe("");
+    expect(await search("vents stick")).toContain("PRECUT");
+    expect(await search("trellis wire")).toBe("");
+  });
+
+  test("the asking session's own running stretch is not a hit of its own search; its earlier stretches are, and another session sees the running one", async () => {
+    runHook("SessionStart", "sess-7");
+    type("sess-7", "JULIET the marina gate code changes on Monday");
+    runHook("Stop", "sess-7");
+    // The person asks, from the same session; the model has not finished (no Stop yet).
+    runHook("UserPromptSubmit", "sess-7", "KILO what did I say about the marina gate code");
+    append("sess-7", typed("KILO what did I say about the marina gate code"));
+
+    const own = await search("marina gate code", "sess-7");
+    expect(own).toContain("JULIET");
+    expect(own).not.toContain("KILO");
+    // Not vacuous: the running stretch is indexed, and another session finds it.
+    expect(await search("marina gate code", "reader-session")).toContain("KILO");
+    // Once its Stop lands it is an earlier stretch, and the same session finds it.
+    append("sess-7", reply("You said the marina gate code changes on Monday."));
+    runHook("Stop", "sess-7");
+    expect(await search("marina gate code", "sess-7")).toContain("KILO");
   });
 
   test("doctor says search covers sessions from this version on, and names the day the store's markers began", async () => {

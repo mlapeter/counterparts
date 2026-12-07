@@ -63,6 +63,8 @@ afterEach(() => {
 function open(now: () => number): Counterpart {
   const c = Counterpart.open({ dir: storeDir, budgetBytes: 9000, now, timeZone: ZONE });
   opened.push(c);
+  // The store's marker cut, as the real hook entry writes it on its first event in an on folder (PC1).
+  c.spans.beginPromptMarks();
   return c;
 }
 

@@ -144,6 +144,13 @@ What the build learned. Newest last.
   whole-file parse, about 29 ms each), and a first query on an empty index took 498 ms for one
   session (a read is not cut inside its 150 ms budget). Not optimised; a cached parse per
   (inode, size) is the next step if a refresh shows up slow.
+- **Fix round (coordinator, 12-07).** A session with no marker is answered from its spans
+  (Q2b), not refused outright: the host source lists only marked sessions, and the
+  file-answers-alone fence applies only to those. And the asking session's turns after its last
+  Stop are left out of its own search (`adapters/transcripts.ts#askerExclusion`), at answer
+  time only, so nothing is dropped from the index. The test stores now write the marker cut
+  when they open, as the real hook entry does on its first event: without it, capture in
+  process kept paused turns under the old rule, and the pre-cut fallback answered them.
 - **Markers rotate; files may outlive them.** The prompts file keeps two generations (about
   20,000 markers a folder, PC1). Rows already indexed stay, but a rebuild of the index (a schema
   bump, a deleted cache) after an old session's markers rotated away refuses that session's

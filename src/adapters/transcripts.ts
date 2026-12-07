@@ -286,14 +286,18 @@ export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { rea
   // from before Counterparts was here. Boundary records are not struck by
   // retention, so this holds past the spans. Per prompt, PC1's on-markers
   // decide (`HostAid.promptMarks`, lane S3).
-  if (host !== null) sources.push(fenced(host, (s) => ends.has(s.session) && fence(s)));
-  // A SESSION CLAUDE CODE'S FILE HOLDS IS ANSWERED FROM THAT FILE ALONE (the
-  // review of #965, B3): spans captured before PC1's cut may hold turns typed
-  // while paused (capture deposited them at the first boundary after a
-  // resume), so the marker rule decides alone, and a session it refuses
-  // (a pre-cut one included) is not answered from the spans.
+  // PRE-CUT SESSIONS FROM THEIR SPANS (ROADMAP 12-07, Q2b; lane S3 fix round):
+  // Claude Code's file is read only for a session with an on-marker. One with
+  // none (from before the store's marker cut) is answered from its spans, under
+  // the Stop-only rule capture kept them by, which age out in three days.
+  const marked = (session: string): boolean => marks !== null && (marks.get(session)?.length ?? 0) > 0;
+  if (host !== null) sources.push(fenced(host, (s) => ends.has(s.session) && marked(s.session) && fence(s)));
+  // A MARKED SESSION CLAUDE CODE'S FILE HOLDS IS ANSWERED FROM THAT FILE ALONE
+  // (the review of #965, B3; since lane S3 only a marked one): its spans may
+  // hold text the marker rule refuses, so the file decides alone. An unmarked
+  // session falls back to its spans (above).
   const hostSees = host;
-  sources.push(fenced(spanTranscripts(w.buffer), (s) => fence(s) && (hostSees === null || hostSees.session(s.session) === undefined)));
+  sources.push(fenced(spanTranscripts(w.buffer), (s) => fence(s) && (hostSees === null || !marked(s.session) || hostSees.session(s.session) === undefined)));
   return { sources, fence, allowCwd, hostOn: host !== null };
 }
 
@@ -446,6 +450,29 @@ export interface LogSearch {
   readonly fts?: () => boolean;
   /** The home folder for the project rule; absent: this machine's. */
   readonly home?: string;
+  /**
+   * The asking session, when known (lane S3 fix round): its turns after its
+   * last recorded Stop (the stretch it is in now, its own question included)
+   * are not a hit. Its earlier stretches are.
+   */
+  readonly asker?: string | null;
+}
+
+/**
+ * THE ASKER'S OWN RUNNING STRETCH, LEFT OUT (lane S3 fix round): every turn of
+ * `asker` after its last Stop this store recorded, or all of it before its
+ * first. A marked turn is indexed while it runs, so without this a person's
+ * question would come back as the first hit of its own search. By the Stop and
+ * not by the prompt's line: both sources and the spans-only install have the
+ * Stops, no file is read at the answer, and the person types after a Stop
+ * lands. Cost: an earlier stretch of this session with no Stop (an
+ * interrupted turn) is hidden until the running turn's Stop lands.
+ */
+export function askerExclusion(buffer: SpanBuffer, base: Exclusion, asker: string | null | undefined): Exclusion {
+  if (asker === null || asker === undefined || asker.length === 0) return base;
+  const ends = turnEnds(buffer).get(asker) ?? [];
+  const from = ends.length === 0 ? Number.NEGATIVE_INFINITY : ends[ends.length - 1]!;
+  return { ...base, windows: [...base.windows, { session: asker, from, to: Number.POSITIVE_INFINITY }] };
 }
 
 export type LogSearchResult =
@@ -473,7 +500,7 @@ export function searchLogs(q: LogSearch): LogSearchResult {
       ...(q.who === undefined ? {} : { who: q.who }),
       ...(q.limit === undefined ? {} : { limit: q.limit }),
       ...(q.offset === undefined ? {} : { offset: q.offset }),
-      excluded: refreshed.excluded,
+      excluded: askerExclusion(q.wiring.buffer, refreshed.excluded, q.asker),
       allowCwd: refreshed.allowCwd,
     });
     return { ok: true, hits, more, pending: refreshed.report.pending, busy: refreshed.report.busy };
