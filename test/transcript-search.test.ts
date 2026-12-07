@@ -167,6 +167,12 @@ describe("recall transcripts, through MCP", () => {
     c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(T0));
     const after = await recall(server(c, () => now.t, A, { host: true }), { mode: "transcripts", question: "pomegranate graft" });
     expect(after["reason"]).toBe("found");
+    // Turned off by the person: Claude Code's rows leave at the next refresh (the spans stay).
+    c.store.setMeta("adapter.transcripts.claude-code", "off");
+    expect((await recall(server(c, () => now.t, A, { host: true }), { mode: "transcripts", question: "pomegranate graft" }))["reason"]).toBe("no-match");
+    expect((await recall(server(c, () => now.t, A, { host: true }), { mode: "transcripts", question: "orchard pruning" }))["reason"]).toBe("found");
+    c.store.updateMeta("adapter.transcripts.claude-code", () => null);
+    expect((await recall(server(c, () => now.t, A, { host: true }), { mode: "transcripts", question: "pomegranate graft" }))["reason"]).toBe("found");
     // Off after indexing: nothing answered, and the rows go at the refresh.
     const scopes = join(root, "scopes.json");
     writeScopes(scopes, setScope(readScopes(scopes).registry, A, "off", { at: "2026-12-04T00:00:00Z" }));

@@ -266,6 +266,13 @@ export class TranscriptIndex {
           if (!r.done) pending += 1;
         }
       }
+      // A source not handed in at all (Claude Code's files turned off, or not
+      // yet told) keeps nothing here: its sessions go too.
+      const ids = sources.map((x) => x.id);
+      for (const row of this.db.all<{ src: string; session: string }>(`SELECT src, session FROM sessions WHERE src NOT IN (${ids.map(() => "?").join(", ") || "''"})`, ...ids)) {
+        this.dropSession(row.src, row.session);
+        dropped += 1;
+      }
       aged = this.ageOut(cutoff);
       this.cap(opts.maxBytes ?? TRANSCRIPT_MAX_BYTES);
       return { read, added, dropped, pending, aged, ms: clock() - started, busy: false };
