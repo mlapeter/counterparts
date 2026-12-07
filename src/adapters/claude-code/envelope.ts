@@ -126,6 +126,13 @@ export interface UpdateNoticeDoors {
   /** Claim the one-time line about `auto` set back to `ask` (`ClaudeCodeAdapter#claimDreamNote`). */
   claimDreamNote?(input: HookInput): boolean;
   /**
+   * THE ONE-TIME TRANSCRIPTS NOTICE (P8 lane S): the line, or null
+   * (`ClaudeCodeAdapter#transcriptsNotice`), and its claim, made only once the
+   * line is certainly leaving (`markTranscriptsNotice`). Absent: never said.
+   */
+  transcriptsNotice?(input: HookInput): string | null;
+  markTranscriptsNotice?(input: HookInput): boolean;
+  /**
    * Record what this delivery left for later for want of ROOM — `plain`
    * reminders (how many), the `dream` offer, the `update-notice`
    * (`ClaudeCodeAdapter#noteGaveWay`). Absent: nothing is recorded.
@@ -257,17 +264,36 @@ export function deliverTurn(
   const shown = hostDelivery(name, r, payload, ordered);
   const base = shown.dropped === null && deferred !== null ? { ...shown, dropped: deferred } : shown;
   if (name !== "user-prompt-submit") return base;
+  let out = base;
   try {
     const update = doors.updateNotice(input);
-    if (update === null) return base;
-    const carried = hostDelivery(name, r, payload, [...(ordered ?? []), update]);
-    if (carried.dropped !== null) {
-      gaveWay(doors, input, "update-notice", 1);
-      return { ...base, dropped: base.dropped ?? carried.dropped };
+    if (update !== null) {
+      const carried = hostDelivery(name, r, payload, [...(ordered ?? []), update]);
+      if (carried.dropped !== null) {
+        gaveWay(doors, input, "update-notice", 1);
+        return { ...base, dropped: base.dropped ?? carried.dropped };
+      }
+      if (doors.markUpdateNotice(input)) {
+        out = carried;
+        ordered = [...(ordered ?? []), update];
+      }
     }
-    return doors.markUpdateNotice(input) ? carried : base;
   } catch {
     return base;
+  }
+  // THE ONE-TIME TRANSCRIPTS NOTICE (P8 lane S), last, under the same rule:
+  // claimed only once it is certainly leaving; without room it waits.
+  try {
+    const notice = doors.transcriptsNotice?.(input) ?? null;
+    if (notice === null) return out;
+    const carried = hostDelivery(name, r, payload, [...(ordered ?? []), notice]);
+    if (carried.dropped !== null) {
+      gaveWay(doors, input, "transcripts-notice", 1);
+      return out;
+    }
+    return doors.markTranscriptsNotice?.(input) === true ? carried : out;
+  } catch {
+    return out;
   }
 }
 

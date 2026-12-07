@@ -64,6 +64,10 @@ export const TRANSCRIPTS_NOTICE =
   "Counterparts now also searches this computer's Claude Code transcripts (~/.claude/projects) when your Claude looks something up, for folders it already remembers. It reads them here and keeps a search copy beside your memory; nothing leaves this machine. A search sees only the folder it runs in (to search every folder, set \"transcripts\": {\"everywhere\": true} in claude-code.json). To turn it off: " +
   `\`${TRANSCRIPTS_OFF_COMMAND}\`.`;
 
+/** The check-before-advising line (§4) as the wake says it, above Still open, where a source has been read. */
+export const CHECK_LOG_WAKE_LINE =
+  "Before reporting the state of open work or recommending a step, check the log since it was last updated: recall mode \"transcripts\" searches past sessions' words here.";
+
 /** Why Claude Code's transcripts are, or are not, read here. */
 export type HostTranscriptsWhy = "on" | "plugin-build" | "observer" | "env-off" | "config-off" | "asked-off";
 

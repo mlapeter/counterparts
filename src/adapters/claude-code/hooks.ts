@@ -86,6 +86,7 @@ import { staleWindowsLine as staleWindowsSaid } from "./stale-windows.js";
 import { upperFirst, windowStep } from "../update-words.js";
 import { heldWakeLine } from "../../core/removal-hold.js";
 import { UPDATE_ROOM_MARGIN, updateLineInputHere, updateNoticeLine, urgentUpdateLine } from "../update-check.js";
+import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY, hostTranscripts, transcriptIndexExists } from "../transcripts.js";
 import { nightRowTimeoutMs, planNightRunner } from "./night-run.js";
 import { NOTHING_OWED_BEFORE_KEY, catchUpOf, catchUpWords, owedBefore } from "./night-catch-up.js";
 import type { NightKind } from "./night-run.js";
@@ -830,7 +831,15 @@ export class ClaudeCodeAdapter extends Lifecycle {
       // ROADMAP 10:33): a delete the person didn't ask for must be in front
       // of them while its day runs, and a long chat resumed is where it hides.
       const held = !watched ? null : this.heldLine();
-      const leadLines = [codeTab, stale, urgent, meaning, update, held].filter((l): l is string => l !== null);
+      // CHECK THE LOG BEFORE ADVISING (P8 §4, lane S), above the wake and so
+      // above its Still open: only where a transcript source has been read
+      // here (the index file exists), where a person reads the reply, and only
+      // when it fits under the same room rule as the update lines.
+      const checkLog =
+        resumed || !watched || !transcriptIndexExists(this.counterpart.store.dir)
+          ? null
+          : ((line: string): string | null => (fitsUnder([stale, urgent, meaning, update, held])(line) ? line : null))(CHECK_LOG_WAKE_LINE);
+      const leadLines = [codeTab, stale, urgent, meaning, update, held, checkLog].filter((l): l is string => l !== null);
       // THE FIRST MEETING'S MARKER (2026-10-11), on every session-start wake:
       // the state word only, for the mod, which cannot reach the dashboard
       // before somebody starts it. The store marker beside it (2026-10-12)
@@ -1629,6 +1638,40 @@ export class ClaudeCodeAdapter extends Lifecycle {
       return decision.message;
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * THE ONE-TIME TRANSCRIPTS NOTICE (P8 lane S, 2026-12-06): Counterparts reads
+   * this host's transcripts here, and how to turn it off. At the first prompt
+   * a person types, on an npm install whose switch is on, until it is claimed
+   * (`transcripts.ts#TRANSCRIPTS_NOTICE_KEY`, once per store). Until then
+   * nothing reads Claude Code's files. Never throws; any failure is null.
+   */
+  transcriptsNotice(input: HookInput): string | null {
+    if (this.observer || this.install !== "npm" || input.sessionId.length === 0 || !isInteractive(input) || input.nightRun === true) return null;
+    try {
+      if (startedByHost(input.prompt ?? "")) return null;
+      const store = this.counterpart.store;
+      if ((store.getMeta(TRANSCRIPTS_NOTICE_KEY) ?? "").length > 0) return null;
+      const sw = hostTranscripts({ config: this.config, env: process.env, route: this.install, asked: store.getMeta(TRANSCRIPTS_OFF_KEY) });
+      return sw.on ? TRANSCRIPTS_NOTICE : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The transcripts notice went out: claimed once per store, first come. Never throws. */
+  markTranscriptsNotice(input: HookInput): boolean {
+    if (this.observer || input.sessionId.length === 0) return false;
+    try {
+      const at = new Date(this.counterpart.store.now()).toISOString();
+      const set = this.counterpart.store.updateMeta(TRANSCRIPTS_NOTICE_KEY, (current) => (current === undefined || current.length === 0 ? at : undefined));
+      const claimed = set === at;
+      this.emit("adapter.transcripts.notice", { reason: claimed ? "shown" : "already" });
+      return claimed;
+    } catch {
+      return false;
     }
   }
 
