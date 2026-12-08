@@ -3354,7 +3354,9 @@ the hook does not fire for it, it is refused in an on folder. To measure after r
 `refusedPrompts` on boundary rows of sessions with no pause. (2) Hosts older than 2.1.339
 were not measured: a host start there with no hook is refused and counted. (3) A row for a
 session whose note was never said (it ended before an ask was due) stays in `meta`; one
-small row per such session. (4) A folder on through a parent set on before the pause, or a
-pause of a parent while the session's own folder has its own on-entry, says nothing: the
-note needs the resume's own `since`. (5) The one-turn gap stands: a pause and a resume
+small row per such session. (4) A session whose folder is on through a parent's setting older than
+the pause (an off subfolder `cd`-ed into and out of) gets no note: the note needs a `since`
+later than the refused prompts. (6) A transcript-only notification (no turn, no hook) that
+lands while paused after an on turn is still captured into that turn's stretch (measured:
+its text enters capture as `injected`); host words, a task's summary, never the person's. (5) The one-turn gap stands: a pause and a resume
 inside one running turn.
