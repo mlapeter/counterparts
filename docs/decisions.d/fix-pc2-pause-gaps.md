@@ -14,8 +14,9 @@
   refuse what follows it in an on folder.
 - Decided by the PC2 builder, 2026-12-07, lightly held (revised in the fix round of #974): a marker binds to the first
   prompt at or after `from` with its own key, passing over prompts with other words only when they carry a send time
-  (one without ends the search, as in PC1), and vouches only if sent no later than 5 s after it
-  (`PROMPT_MARK_WINDOW_MS`). A send time is `sentAtMs`, else a typed prompt's own stamp. A slash command's echo is
+  (one without ends the search, as in PC1; one with is passed over however late, since a queue can wait longer than
+  the window), and vouches only if sent no later than 5 s after it (`PROMPT_MARK_WINDOW_MS`); after passing any
+  prompt over, a match with no send time vouches nothing. A send time is `sentAtMs`, else a typed prompt's own stamp. A slash command's echo is
   stamped after every prompt hook finishes (measured: +6.0 s behind a 6 s sibling hook), so it gets no send time
   rather than a wider window. Why: a queued prompt's hook fires when it is typed, so a host start can land between its
   marker and its entry and must not take the marker; and a stale marker must not reach a later copy of its words.
@@ -25,4 +26,6 @@
   refusal, and waits for one; it is not said on its own. Its evidence is a refused prompt sent before the folder's
   current on-setting began (the registry's `since`) with no marker of its own beside it, so a `!` line or a
   mismatched key typed while on says nothing, even after an explicit `--on`; a folder on through a parent set long
-  ago says nothing either. A second pause before any ask widens the note; SessionEnd drops it.
+  ago says nothing either. Paused is decided by send time against the resume, so a paused retype refused as late still
+  raises the note and counts as paused, not late. A second pause before any ask widens the note (over-asking is
+  intended); SessionEnd drops it.

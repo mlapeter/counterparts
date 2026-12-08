@@ -241,20 +241,24 @@ export function matchMarks(
   const vouched = new Set<number>();
   const late = new Set<number>();
   for (const mark of marks) {
+    let passed = false;
     for (const i of bindable) {
       if (i < mark.from) continue;
       const t = turns[i];
       const sent = t?.prompt?.sentAt;
       if ((t?.prompt?.key ?? t?.absorbed?.key) !== mark.key) {
         // Passed over only when it has a send time of its own (a host start
-        // landing before a queued prompt's entry); one with none ends the
-        // search as PC1's matcher did, so a stale marker cannot reach past
-        // it to a later copy of its words (fix round of #974, B1).
-        if (sent === undefined || (mark.at !== undefined && sent > mark.at + PROMPT_MARK_WINDOW_MS)) break;
+        // landing before a queued prompt's entry, however long the queue
+        // waited); one with none ends the search as PC1's matcher did, so a
+        // stale marker cannot reach past it (fix rounds of #974, B1 and 2).
+        if (sent === undefined) break;
+        passed = true;
         continue;
       }
       if (t?.prompt !== undefined) {
-        if (sent === undefined || mark.at === undefined || sent <= mark.at + PROMPT_MARK_WINDOW_MS) vouched.add(i);
+        // Having passed anything over, the match must prove itself by time.
+        const inWindow = sent === undefined ? !passed : mark.at === undefined || sent <= mark.at + PROMPT_MARK_WINDOW_MS;
+        if (inWindow) vouched.add(i);
         else late.add(i);
       }
       break;
@@ -1808,8 +1812,10 @@ export class Lifecycle implements HostLifecycle {
       }
       if (refused.size === 0) return none;
       this.emit(PROMPT_REFUSED_EVENT, { prompts: refusedStarts.size, turns: refused.size });
-      this.notePausedStretch(input.sessionId, [...refusedStarts].filter((i) => !late.has(i)).map((i) => ({ i, p: turns[i]?.prompt })), marks);
-      const refusedLate = [...refusedStarts].filter((i) => late.has(i)).length;
+      // Paused is decided by time against the resume, whatever the matcher said;
+      // a refusal both late and paused counts as paused (round 2 of #974).
+      const paused = this.notePausedStretch(input.sessionId, [...refusedStarts].map((i) => ({ i, p: turns[i]?.prompt })), marks);
+      const refusedLate = [...refusedStarts].filter((i) => late.has(i) && !paused.has(i)).length;
       return { turns: out, refused, refusedPrompts: refusedStarts.size, ...(refusedLate === 0 ? {} : { refusedLate }) };
     } catch {
       // A gate that could not decide captures NOTHING at this boundary and
@@ -1836,11 +1842,12 @@ export class Lifecycle implements HostLifecycle {
     session: string,
     starts: readonly { readonly i: number; readonly p: PromptStart | undefined }[],
     marks: readonly { readonly at?: number; readonly from: number }[] = [],
-  ): void {
+  ): Set<number> {
+    const out = new Set<number>();
     try {
-      if (session.length === 0 || stanceOfMode(this.scope.mode) !== "on") return;
+      if (session.length === 0 || stanceOfMode(this.scope.mode) !== "on") return out;
       const since = this.scope.entry === null ? Number.NaN : Date.parse(this.scope.entry.since);
-      if (!Number.isFinite(since)) return;
+      if (!Number.isFinite(since)) return out;
       // A prompt with a send time and SOME marker beside it was typed while on
       // (its words and the hook's differed): no pause. Then only an explicit
       // `--on` over an on folder can still look like a resume (NOTES, PC2).
@@ -1848,22 +1855,32 @@ export class Lifecycle implements HostLifecycle {
       // before it) close to when it was sent. A later prompt's has a later `from`.
       const markedNear = (i: number, sent: number): boolean =>
         marks.some((m) => m.from <= i && m.at !== undefined && Math.abs(m.at - sent) <= MARKED_NEAR_MS);
-      const paused = starts
-        .filter(({ i, p }) => p !== undefined && p.key !== NEVER_VOUCHED && (p.sentAt ?? p.at) !== undefined && (p.sentAt ?? p.at ?? since) < since && (p.sentAt === undefined || !markedNear(i, p.sentAt)))
-        .map(({ p }) => p as PromptStart);
-      if (paused.length === 0) return;
+      const hits = starts.filter(
+        ({ i, p }) =>
+          p !== undefined &&
+          p.key !== NEVER_VOUCHED &&
+          (p.sentAt ?? p.at) !== undefined &&
+          (p.sentAt ?? p.at ?? since) < since &&
+          (p.sentAt === undefined || !markedNear(i, p.sentAt)),
+      );
+      for (const { i } of hits) out.add(i);
+      const paused = hits.map(({ p }) => p as PromptStart);
+      if (paused.length === 0) return out;
       const from = Math.min(...paused.map((p) => p.sentAt ?? p.at ?? since));
       this.counterpart.store.updateMeta(`${PAUSE_NOTE_PREFIX}${session}`, (raw) => {
         const was = readPauseNote(raw);
         // A note still waiting is widened, never replaced: a second pause and
         // resume before any ask keeps the first range's start and runs to the
         // newest resume (fix round of #974, S3). A told note was deleted.
+        // Overlapping or separate pauses make one range: it may cover on turns
+        // between them, and asking the model to leave out a little too much is intended.
         const note: PauseNote = was === null ? { from, to: since } : { from: Math.min(was.from, from), to: Math.max(was.to, since) };
         return JSON.stringify(note);
       });
     } catch {
       /* a note that could not be written is a request not made; capture already held */
     }
+    return out;
   }
 
   /**

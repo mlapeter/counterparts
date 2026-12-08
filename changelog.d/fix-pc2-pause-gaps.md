@@ -13,4 +13,4 @@
   resume both inside one running turn don't hold for what was typed in between.
 - **A repeated "yes" typed while paused can no longer slip through.** A prompt's marker now
   vouches only for a prompt sent within a few seconds of it, so one whose own prompt never
-  reached the transcript can't vouch for the same words typed again later. In Claude Code.
+  reached the transcript can't vouch for the same words typed again later. In Claude Code, for typed prompts.

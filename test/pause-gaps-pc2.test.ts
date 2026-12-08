@@ -398,7 +398,7 @@ describe("PC2: the marker's binding", () => {
     expect(grepStore("SECRET-ACK-REPLY")).toBe(0);
   });
 
-  test("a queued prompt keeps its marker when a host start lands between its hook and its entry", () => {
+  test("a queued prompt keeps its marker when a host start lands between its hook and its entry, past the window", () => {
     runHook("SessionStart", "b2");
     runHook("UserPromptSubmit", "b2", { prompt: "KILO-ON write a long story" });
     append(typed("KILO-ON write a long story"));
@@ -406,6 +406,8 @@ describe("PC2: the marker's binding", () => {
     const typedAt = Date.now();
     runHook("UserPromptSubmit", "b2", { prompt: "LIMA-QUEUED and then this" });
     append(reply("the story"));
+    // The queue waits (8.6 s measured): the notification lands more than the window after the typing.
+    sleep(PROMPT_MARK_WINDOW_MS + 500);
     arrive("b2", notification("MIKE-TASK done"), "MIKE-REPLY");
     append(
       {
@@ -555,6 +557,24 @@ describe("PC2b: after a resume, the first Stop ask says memory was paused", () =
     expect(ask).toContain("before this session closes");
     expect(ask).not.toContain(PAUSE_LINE);
     expect(grepStore('"refusedPrompts":1')).toBeGreaterThan(0);
+  });
+
+  test("round 2: a paused retype a stale marker reaches past the window raises the note and counts as paused, not late", () => {
+    runHook("SessionStart", "n8");
+    type("n8", "INDIA-ON");
+    runHook("Stop", "n8");
+    // The hook fired for "yes" while on; its entry never reached the file.
+    runHook("UserPromptSubmit", "n8", { prompt: "yes" });
+    setMode(project, "paused");
+    sleep(PROMPT_MARK_WINDOW_MS + 500);
+    type("n8", "yes", { replyText: "SECRET-LATE-YES" });
+    sleep(5);
+    setMode(project, "on");
+    for (let i = 0; i < 5; i++) type("n8", `JULIET-ON ${String(i)}`);
+    const ask = stopContext("n8");
+    expect(ask).toContain(PAUSE_LINE);
+    expect(grepStore("SECRET-LATE-YES")).toBe(0);
+    expect(grepStore('"refusedLate"')).toBe(0);
   });
 
   test("through the real door: an unset folder paused and resumed with `counterparts scope`", () => {

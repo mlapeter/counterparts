@@ -564,7 +564,8 @@ row, saying which source answered, existed until the keys were removed — §1a.
     marker's index with the marker's key, passing over a prompt with other words only
     when that prompt has a send time (`sentAtMs`, or a typed prompt's stamp; a slash
     echo or Codex prompt has none and ends the search), and sent no later than
-    `PROMPT_MARK_WINDOW_MS` (5 s) after the marker (so a paused "yes" cannot borrow an
+    `PROMPT_MARK_WINDOW_MS` (5 s) after the marker (after passing any prompt over, a
+    match with no send time vouches nothing) (so a paused "yes" cannot borrow an
     on "yes"'s marker, nor a marker whose own prompt never reached the file; PC2). A
     window refusal is counted apart (`refusedLate`). Everything else is replaced by empty
     placeholders, so the cursor passes it and it is never captured later; the straddle

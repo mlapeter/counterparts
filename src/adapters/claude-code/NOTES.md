@@ -3356,8 +3356,12 @@ The Notification hook fired only for `idle_prompt`; SubagentStop fired after eve
 - **B1, the matcher.** Passing over a prompt with other words reopened PC1's stale-marker
   leak wherever a start has no send time (Codex always, a slash echo, a queued prompt with no
   `sentAtMs`): a "yes" marker whose prompt never landed reached past a paused "other" to a
-  paused "yes" a minute later. Now only a prompt WITH a send time inside the window is passed
-  over; one without, or one sent past the window, ends the search, as in PC1.
+  paused "yes" a minute later. Now a prompt with other words is passed over only when it has
+  a send time (however late: round 2 of the review found that ending the search at one sent
+  past the window refused a queued prompt whose queue waited longer than 5 s, a loss master
+  did not have); one without ends the search, as in PC1. Having passed anything over, the
+  match must have a send time inside the window. A refusal both late and sent before the
+  resume counts as paused (it raises the note), not as `refusedLate`.
 - **S1, census of the owner's transcripts** (shapes only, `~/.claude/projects/*/*.jsonl`,
   1,588 files, user entries with `promptSource: "system"`):
 
