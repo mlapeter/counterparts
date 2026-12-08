@@ -31,7 +31,7 @@ import {
 import type { BoundaryKind } from "../../core/remember/index.js";
 import { isDirectoryScope, projectFolder } from "../../core/self/work.js";
 import { CODEX_HOST } from "../hosts.js";
-import { Lifecycle, codeOf } from "../lifecycle.js";
+import { Lifecycle, codeOf, pauseNoteLine } from "../lifecycle.js";
 import type { LifecycleOptions, SessionInput } from "../lifecycle.js";
 import { stanceOfMode } from "../scopes.js";
 import { readSession } from "../sessions.js";
@@ -208,7 +208,11 @@ export class CodexAdapter extends Lifecycle {
   private askAtStop(input: CodexHookInput): string | null {
     if (input.reFired === true) return null;
     const chapter = this.paceAsk(input);
-    return chapter === null ? null : codexStopAsk(input.sessionId, chapter, input.model);
+    if (chapter === null) return null;
+    const ask = codexStopAsk(input.sessionId, chapter, input.model);
+    // PC2b: the first ask after a resume says memory was paused, once (`Lifecycle#takePauseNote`).
+    const paused = this.takePauseNote(input.sessionId);
+    return paused === null ? ask : `${ask}\n${pauseNoteLine(paused, this.counterpart.store.zone())}`;
   }
 
   private guard(hook: CodexHookName, input: CodexHookInput, body: (out: CodexHookResult) => CodexHookResult): CodexHookResult {

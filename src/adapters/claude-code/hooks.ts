@@ -74,7 +74,7 @@ import {
   stampSessionOpened,
 } from "../sessions.js";
 import type { SessionRecord } from "../sessions.js";
-import { Lifecycle, codeOf, plainContextLine, plainLine } from "../lifecycle.js";
+import { Lifecycle, codeOf, pauseNoteLine, plainContextLine, plainLine } from "../lifecycle.js";
 import type { LifecycleOptions, PlainLines, SessionInput } from "../lifecycle.js";
 
 import { localDate } from "../../core/time.js";
@@ -1892,7 +1892,12 @@ export class ClaudeCodeAdapter extends Lifecycle {
     // server binds itself with, so an ask that omitted it would be an
     // invitation the model has no way to accept on this host — and the
     // chapter number is the STORE's, one past what was written.
-    return chapter === null ? null : stopAsk(input.sessionId, chapter, this.openHere(input.sessionId));
+    if (chapter === null) return null;
+    const ask = stopAsk(input.sessionId, chapter, this.openHere(input.sessionId));
+    // PC2b: the first ask after a resume says memory was paused, once. Taken
+    // only when an ask goes out, so it waits for one and never moves the pacer.
+    const paused = this.takePauseNote(input.sessionId);
+    return paused === null ? ask : `${ask}\n${pauseNoteLine(paused, this.counterpart.store.zone())}`;
   }
 
   /**

@@ -77,8 +77,10 @@ beforeEach(() => modes.clear());
 
 // ── the transcript, shaped like the host's ──────────────────────────────────
 
-let clock = Date.now();
-const stamp = (at?: number): string => new Date(at ?? (clock += 1000)).toISOString();
+// Stamped as the host does, at the time of writing (PC2: a marker binds a
+// start sent no later than `PROMPT_MARK_WINDOW_MS` after it), and never twice alike.
+let clock = 0;
+const stamp = (at?: number): string => new Date(at ?? (clock = Math.max(clock + 1, Date.now()))).toISOString();
 
 function typed(text: string, at?: number): Record<string, unknown> {
   return {
@@ -148,8 +150,10 @@ function runHook(
 
 /** The person types `text`: UserPromptSubmit fires, then the host writes the entry. */
 function type(session: string, text: string, opts: { cwd?: string; replyText?: string } = {}): void {
+  // Stamped before the hook runs, as the host does (measured 12-07: ~170 ms before the marker).
+  const entry = typed(text);
   runHook("UserPromptSubmit", session, { prompt: text, ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }) });
-  append(typed(text), reply(opts.replyText ?? `reply to: ${text.slice(0, 40)}`));
+  append(entry, reply(opts.replyText ?? `reply to: ${text.slice(0, 40)}`));
 }
 
 /** How many times `needle` appears anywhere under the store, as bytes. */

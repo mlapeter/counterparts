@@ -559,16 +559,38 @@ row, saying which source answered, existed until the keys were removed — §1a.
     session, `promptKey` of the prompt, the turn index it can vouch from, time — never the
     text). The reader tags each typed prompt's first turn (`transcript.ts`,
     `promptStartKey`), and at every boundary (Stop, SessionEnd, PreCompact) a stretch —
-    a typed prompt to the next — is kept only if a marker vouches for it: same key, and
-    it is the first typed prompt at or after the marker's index (so a paused "yes"
-    cannot borrow an on "yes"'s marker). Everything else is replaced by empty
+    a typed prompt to the next — is kept only if a marker vouches for it
+    (`lifecycle.ts#vouchedStarts`): the first typed-or-absorbed prompt at or after the
+    marker's index with the marker's key, passing over a prompt with other words only
+    when that prompt has a send time (`sentAtMs`, or a typed prompt's stamp; a slash
+    echo or Codex prompt has none and ends the search), and sent no later than
+    `PROMPT_MARK_WINDOW_MS` (5 s) after the marker (after passing any prompt over, a
+    match with no send time vouches nothing) (so a paused "yes" cannot borrow an
+    on "yes"'s marker, nor a marker whose own prompt never reached the file; PC2). A
+    window refusal is counted apart (`refusedLate`). Everything else is replaced by empty
     placeholders, so the cursor passes it and it is never captured later; the straddle
     (typed paused, ended on) is refused. Recall credit reads the same gated slice. The
     boundary row says `refusedPrompts: n`. Off and observer folders write no marker, so
-    a prompt typed after `cd`-ing into one is refused too. Prompts absorbed mid-turn
-    (`queued_command`) and host-started entries are not starts: they ride with the
-    stretch they land in; a marker written for an absorbed prompt binds to it and
-    vouches for nothing later. A bare command echo (`/compact`) opens nothing. A `!`
+    a prompt typed after `cd`-ing into one is refused too. **A turn the host starts on
+    its own while idle is a start too (PC2, 2026-12-07)**: `promptSource: "system"` with
+    a `turnOrigin` other than `human` and a turn-start mark (`origin.kind`,
+    `wakeupSource` or `scheduledTaskId`; never a `turnCompanion` or a line with
+    `sourceToolUseID`) (a hand-back or another session's message, keyed
+    by the `<…-message>` element the hook is handed; a task notification; a cron fire).
+    UserPromptSubmit fires for each (measured, NOTES 2026-12-07 PC2), so one arriving
+    while paused is refused with its reply, and one arriving while on is kept. Prompts
+    and host messages absorbed mid-turn (`queued_command`) and a notification written to
+    the file only (no `turnOrigin`) are not starts: they ride with the stretch they land
+    in; a marker written for an absorbed prompt binds to it and vouches for nothing
+    later. **The pause is enforced in capture and asked of the model (PC2b):** a
+    boundary that refuses prompts sent before the folder's current on-setting began
+    (the registry's `since`), with no marker of their own beside them, leaves the session
+    one note (`adapter.pause-note.<session>` meta row, widened by a second pause before
+    any ask, deleted at SessionEnd); the next Stop ask carries one line saying memory was
+    paused, with the times (and the date when it crosses midnight), and asks the model
+    to leave out the turns from the pause until the resume. Never a refused prompt's
+    words. Once, deleted when said; never for a `!` line, a window refusal or a key
+    mismatch typed while on. A bare command echo (`/compact`) opens nothing. A `!`
     shell line (`<bash-input>`) opens a stretch no marker vouches for: refused, paused
     or not. A stretch with no typed prompt (legacy lines with no
     metadata) and one typed before the store's first marker
@@ -1212,9 +1234,8 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
   UserPromptSubmit writes a marker only while the folder is on, so a prompt typed while paused, off
   or observer is refused whenever its Stop lands (the straddle, Mike 12-07); a `!` line is a start
   no marker vouches for (`NEVER_VOUCHED`), refused with what rides with it; a prompt absorbed
-  mid-turn rides with its turn. Host-started turns (a hand-back, a task notification, a peer's
-  message, a continuation) are no start and ride the stretch before them, as in capture (PC2 will
-  revisit). What no typed prompt governs, and every session from before the store's first marker
+  mid-turn rides with its turn. A turn the host starts on its own while idle is a start that needs
+  its own marker, as in capture (PC2). What no typed prompt governs, and every session from before the store's first marker
   (`spans/prompt-marks-since.json`), has no marker and is refused: search of Claude Code's files
   covers sessions from the release that writes markers on, which the notice and doctor say. A
   session with no marker at all is answered from its spans instead (ROADMAP Q2b: Stop-only, as

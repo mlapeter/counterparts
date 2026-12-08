@@ -240,6 +240,45 @@ describe("lane S3: search keeps a prompt's stretch only when PC1's on-marker vou
     expect(inSpans("BANGRIDER")).toBe(false);
   });
 
+  test("PC2: a hand-back the host starts while on is found; one arriving while paused, and its reply, are not", async () => {
+    const handBack = (report: string): { hook: string; entry: Record<string, unknown> } => {
+      const hook = `<agent-message from="a0000000000000001">\n[Subagent hand-back] The report follows:\n  ${report}\n</agent-message>`;
+      return {
+        hook,
+        entry: {
+          type: "user",
+          uuid: randomUUID(),
+          timestamp: stamp(),
+          isMeta: true,
+          origin: { kind: "peer", handback: true, name: "general-purpose" },
+          promptSource: "system",
+          turnOrigin: "peer",
+          sentAtMs: Date.now(),
+          message: { role: "user", content: `Another Claude session sent a message:\n${hook}\n\nThat other Claude session is an agent.` },
+        },
+      };
+    };
+    runHook("SessionStart", "s-pc2");
+    type("s-pc2", "GOLFHB start the survey agents");
+    runHook("Stop", "s-pc2");
+    const on = handBack("first report");
+    runHook("UserPromptSubmit", "s-pc2", on.hook);
+    append("s-pc2", on.entry, reply("HOTELHB the lighthouse survey is finished"));
+    runHook("Stop", "s-pc2");
+    setMode("paused");
+    const paused = handBack("second report");
+    runHook("UserPromptSubmit", "s-pc2", paused.hook);
+    append("s-pc2", paused.entry, reply("SECRETHB the vault code is 9921"));
+    runHook("Stop", "s-pc2");
+    setMode("on");
+    type("s-pc2", "INDIAHB back on");
+    runHook("Stop", "s-pc2");
+
+    expect(await search("lighthouse survey")).toContain("HOTELHB");
+    expect(await search("vault code")).toBe("");
+    expect(inSpans("SECRETHB")).toBe(false);
+  });
+
   test("an absorbed prompt is kept under its marked turn and refused under a paused one", async () => {
     runHook("SessionStart", "s3");
     runHook("UserPromptSubmit", "s3", "ECHO start the long migration");

@@ -3231,7 +3231,10 @@ typed prompt (CONTRACT G22a). Decisions, each held lightly:
   no marker, refused. Queued while paused and sent after a resume: that needs the resume
   to land inside the turn the prompt waited on (otherwise it is sent while still
   paused), the same one-turn gap as above. If the hook does not fire for them at all,
-  they are refused (counted), and this is the place to look.
+  they are refused (counted), and this is the place to look. **Corrected by PC2
+  (measured 12-07):** the hook fires when the prompt is TYPED, mid-turn, not when it is
+  sent, so one queued while on and sent after a pause is kept (memory was on when it was
+  typed), and one queued while paused is refused wherever it is sent.
 - **Pre-marker text (Q2b).** `spans/prompt-marks-since.json` is written once by the
   real hook entry (both hosts) on any event in an on folder, and with any marker; a
   prompt stamped before it keeps the old rule. While it is absent everything does, which
@@ -3258,14 +3261,14 @@ turn whose work wandered into an off subfolder, need a cwd on each span: a store
 change, not built (batched). Prompts typed in an off or observer subfolder are covered,
 because the hook there writes no marker. (2) After a resume, the Stop ask can still have
 the model write memories about paused text it can see, through `session_end`/`remember`:
-authorship, not capture. (3) Pacing still counts paused turns toward the next ask.
+authorship, not capture (PC2: the first ask after a resume now asks it not to). (3) Pacing still counts paused turns toward the next ask.
 (4) `tools/pc1-upper-bound.ts` gives an upper bound for what already leaked, on a copy.
 (5) **Host-started turns ride the stretch before them**: a hand-back or task
 notification, an `auto-continuation`, a loop wakeup (`wakeupSource`, scheduled).
 None is a start, so one that starts a model turn while paused rides the on stretch
 before it and is captured (the reverse is held: no continuation makes a refused stretch
 kept). Making them starts needs to know whether UserPromptSubmit fires for each; if it
-does not, every hand-back turn in an on session would be lost. To measure, then decide.
+does not, every hand-back turn in an on session would be lost. To measure, then decide. (PC2, below: measured, and they are starts now.)
 (6) The marker does not use `sentAtMs`: hash and position match without it. An absorbed
 `queued_command` attachment carries its own top-level `timestamp` (NOTES 2026-09-24) but
 is never matched to a marker; it rides with its turn.
@@ -3273,3 +3276,135 @@ is never matched to a marker; it rides with its turn.
 (`npm-live.ts`). If an older build still won a prompt's claim, that prompt would get no
 marker and its turn would be refused (the safe direction); an older build winning a
 Stop captures the old way for that boundary.
+
+## 2026-12-07 — the pause gaps PC1 left (PC2)
+
+**Measured first, on a real host** (Claude Code 2.1.339, a sealed temp project and temp
+store, `--setting-sources project,local --strict-mcp-config --mcp-config <empty>`, every
+hook wired through a wrapper that logged the payload and then ran this branch's
+`bin/hook.ts --config <temp>`; only that session's own file was read, and its folder under
+the projects directory was deleted after). What fires UserPromptSubmit, and what the entry
+looks like:
+
+| Kind | Hook fires? | Entry |
+|---|---|---|
+| Typed prompt | yes | `origin.kind: human`, `promptSource: typed`, `turnOrigin: human` |
+| Task notification, session idle | **yes** (prompt = the entry's text) | `origin.kind: task-notification`, `promptSource: system`, `turnOrigin: task_notification`, `sentAtMs` |
+| Subagent hand-back, idle | **yes** (prompt = the `<agent-message …>` element only) | `isMeta`, `origin.kind: peer`, `handback: true`, `promptSource: system`, `turnOrigin: peer`, `sentAtMs`; text adds a first line "Another Claude session sent a message:" and a paragraph of guidance after the element |
+| Another session's message (SendMessage), idle | **yes** (prompt = the `<cross-session-message …>` element) | same shape as the hand-back, no `handback` |
+| Cron fire (`/loop 1m …`) | **yes** (prompt = the entry's text) | `isMeta`, `promptSource: system`, `turnOrigin: scheduled`, `wakeupSource: schedule_wakeup`, `scheduledTaskId`, `sentAtMs` |
+| Dynamic `/loop` wakeup | yes (prompt = `/loop …`) | slash-command echo, no origin, no `promptSource`, `turnOrigin: scheduled`, `wakeupSource: loop_wakeup`: already a start under PC1's echo rule |
+| Notification or hand-back arriving mid-turn | yes, once, at absorption, carrying the RUNNING turn's `prompt_id` | `attachment` `queued_command` (`commandMode` `task-notification`, or `prompt` with `origin.kind: peer`); a hand-back and its notification absorbed together fired one hook |
+| Task notification written to the file only | no | `promptSource: system`, `queueTranscriptOnly`, no `turnOrigin`, no turn started |
+| Prompt typed while the model writes (no tool call to absorb it) | yes, **when typed**, with the running turn's `prompt_id` | sent later as its own turn: `promptSource: queued`, stamped when sent (8.6 s after its hook), `sentAtMs` = when typed |
+| `!` line, `/compact` | no (PC1 review) | |
+| `auto-continuation` | not produced in a sealed session | census: 3 entries, `isMeta` |
+
+Timing, a start's send time (`sentAtMs`, else its stamp) against its marker's `at`, over 13
+starts: −246 ms to +22 ms (the entry is stamped before the hook runs; a slash command's echo
+22 ms after). The payload's `prompt_id` equals the entry's `promptId` for a fresh turn, but a
+queued or absorbed prompt's hook carries the running turn's id, so it is not used to bind.
+The Notification hook fired only for `idle_prompt`; SubagentStop fired after every Stop.
+
+**The rules (PC2), each held lightly** (CONTRACT G22a; decisions in
+`docs/decisions.d/fix-pc2-pause-gaps.md`):
+
+- **A turn the host starts on its own while idle is a start**: `promptSource: "system"`
+  with a `turnOrigin` other than `human` (`transcript.ts#hostStartKey`), decided before the
+  `isMeta` return because peers and cron fires carry `isMeta`. The hook fires for every
+  measured kind, so it needs its own marker, like a typed prompt: a hand-back arriving while
+  paused is refused with its reply, one arriving while on is kept (no on-folder hand-back is
+  lost). A peer's key is the element the hook is handed (`<agent-message …>…</agent-message>`
+  or `<cross-session-message …>…`): the entry adds a first line and a guidance paragraph,
+  cut. Unmeasured kinds (an `auto-continuation`; anything new with these two fields) are
+  starts too: refused unless a marker vouches, counted in `refusedPrompts`. Absorbed host
+  messages and transcript-only notifications are not starts (they ride, as before): the
+  first fires the hook with the running turn's prompt and is part of that turn; the second
+  starts no turn and fires nothing, and as a start would refuse what follows it in an on
+  folder. Its own text (a task notification's summary) still rides into an on stretch; a
+  transcript-only notification landing while paused after an on turn is the one host line
+  still captured, words of the host, not the person's.
+- **The marker binds by key, within a window.** First typed-or-absorbed prompt at or after
+  `from` WITH THE MARKER'S KEY, sent no later than `PROMPT_MARK_WINDOW_MS` (5 s) after the
+  marker. "Sent" is `sentAtMs`, else the entry's stamp, and nothing for a queued prompt
+  without `sentAtMs` (no window). Why by key: a queued prompt's hook fires mid-turn, so a
+  host start can land between its `from` and its entry and, under "first prompt of any
+  words", took the marker and refused an on-typed prompt. Why the window: a marker whose own
+  prompt never reached the file stayed free and vouched for the next prompt with the same
+  words, any time later. The window is 5 s against a measured −246 ms..+22 ms. The test
+  fixture now stamps entries at the time they are written, as the host does (it ran a
+  second ahead per entry before, which the window refused).
+- **`prompt_id` is not a binding.** The payload's `prompt_id` equals the entry's `promptId`
+  for a fresh turn, but a queued prompt's and an absorbed message's hook carry the RUNNING
+  turn's id, so binding on it would refuse queued prompts and let an absorbed one vouch for
+  the running turn.
+- **The pause note (PC2b).** `Lifecycle#notePausedStretch`: a boundary that refuses prompts
+  sent before the folder's current on-setting began (the registry entry's `since` for the
+  verdict this hook ran under: the resume) writes `adapter.pause-note.<session>` = first
+  refused send time, resume time. `ClaudeCodeAdapter#askAtStop` takes it (deleting the row)
+  only when an ask goes out, after the pacer, so it never moves the pacer, the re-fire never
+  sees it, and it waits for the next ask when none is due; one line appended to the ask
+  (`pauseNoteLine`), its opener left first so the ask is still recognised as ours. A `!` line
+  (`NEVER_VOUCHED`, now in `core/remember/spans.ts`) or a key mismatch typed while on is no
+  pause: sent after `since`. A later pause and resume in the same session writes a new note.
+  Codex's Stop ask takes it the same way (`codex/adapter.ts#askAtStop`). The brief's
+  "session_end ask" is read as the Stop ask: it is the ask that names `session_end`; there
+  is no other ask to the model before it writes.
+
+**Fix round of #974 (12-07).**
+
+- **B1, the matcher.** Passing over a prompt with other words reopened PC1's stale-marker
+  leak wherever a start has no send time (Codex always, a slash echo, a queued prompt with no
+  `sentAtMs`): a "yes" marker whose prompt never landed reached past a paused "other" to a
+  paused "yes" a minute later. Now a prompt with other words is passed over only when it has
+  a send time (however late: round 2 of the review found that ending the search at one sent
+  past the window refused a queued prompt whose queue waited longer than 5 s, a loss master
+  did not have); one without ends the search, as in PC1. Having passed anything over, the
+  match must have a send time inside the window. A refusal both late and sent before the
+  resume counts as paused (it raises the note), not as `refusedLate`.
+- **S1, census of the owner's transcripts** (shapes only, `~/.claude/projects/*/*.jsonl`,
+  1,588 files, user entries with `promptSource: "system"`):
+
+  | `turnOrigin` | `origin.kind` | `isMeta` | other marks | count |
+  |---|---|---|---|---|
+  | peer | peer | yes | | 3,519 |
+  | task_notification | task-notification | no | | 885 |
+  | (none) | task-notification | no | `queueTranscriptOnly` | 434 |
+  | scheduled | (none) | yes | `wakeupSource`, `scheduledTaskId` | 35 |
+  | system | (none) | yes | (none) | 11 |
+  | scheduled | task-notification | no | | 1 |
+  | scheduled | (none) | yes | `wakeupSource` | 1 |
+
+  No entry carried `turnCompanion` or `sourceToolUseID`. The 11 `turnOrigin: system` entries
+  open turns (after a `turn_duration` or `informational` line, an assistant reply next) with
+  no origin and no wakeup: unmeasured, so under the narrowed rule (an origin kind,
+  `wakeupSource` or `scheduledTaskId` required) they ride, as before PC2.
+- **S2, the window against a slow sibling hook** (sealed host, a second UserPromptSubmit hook
+  sleeping 6 s): a typed prompt's entry is still stamped before the hooks (−237 ms against our
+  marker), but a slash command's echo is stamped after EVERY prompt hook finishes (+5,998 ms
+  and +5,850 ms against our marker). So a slash echo's stamp is not a send time: only
+  `sentAtMs` and a typed prompt's stamp are, and an echo gets no window (simpler than timing
+  the window from our hook's end, and the a-minute-later retype is still refused by the
+  first-prompt rule). Window refusals are counted apart on the boundary row (`refusedLate`).
+- **S3.** A note not yet said is widened by a second pause, never replaced.
+- **The note** keeps its times, adds the date when the range crosses midnight, and points at
+  the turns "from when memory was paused until it resumed"; it never quotes a refused prompt
+  (it lands in the on stretch and is captured). A refused prompt with a send time and a marker
+  of its own beside it (`from` at or before it, within 1 s) was typed while on, so it raises
+  no note, even after an explicit `--on` writes a fresh `since`. SessionEnd drops the row.
+
+**Left open (PC2).** (1) `auto-continuation` was not produced in a sealed session (census:
+3 entries, `isMeta`); it carries an origin kind, so it is a start, and if the hook does not
+fire for it, it is refused in an on folder. (2) `turnOrigin` `host_synthetic`, `sdk` and
+`system` were not measured either; with no origin kind or wakeup they ride, as before PC2.
+To measure (1) and (2) after release: `refusedPrompts` on boundary rows of sessions with no
+pause. (3) Hosts older than 2.1.339 were not measured: a host start there with no hook is
+refused and counted. (4) A row for a session whose note was never said stays in `meta` only
+when the session ended without a SessionEnd. (5) A session whose folder is on through a
+parent's setting older than the pause (an off subfolder `cd`-ed into and out of) gets no
+note: the note needs a `since` later than the refused prompts. (6) An explicit `--on` over an
+on folder can still raise a false note for a refused prompt with no send time (a slash echo
+whose words and the hook's differed). (7) A transcript-only notification (no turn, no hook)
+that lands while paused after an on turn is still captured into that turn's stretch
+(measured: its text enters capture as `injected`); host words, a task's summary, never the
+person's. (8) The one-turn gap stands: a pause and a resume inside one running turn.

@@ -1675,6 +1675,13 @@ function typedAfterReply(kept: readonly Turn[]): boolean {
 }
 
 /**
+ * A prompt-start key no marker carries (`promptKey` is 16 hex characters): a
+ * start the prompt hook never fires for (a `!` shell line), refused with what
+ * rides with it (PC1). Here so capture's gate can tell it from a paused prompt (PC2).
+ */
+export const NEVER_VOUCHED = "never-vouched";
+
+/**
  * THE KEY AN ON-MARKER MATCHES A PROMPT BY (PC1): what was typed, host
  * reminders dropped, whitespace collapsed, hashed. Both sides — the prompt hook's `prompt` and the host's
  * transcript entry — go through this one function.
