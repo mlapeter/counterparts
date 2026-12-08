@@ -77,8 +77,10 @@ beforeEach(() => modes.clear());
 
 // ── the transcript, shaped like the host's ──────────────────────────────────
 
-let clock = Date.now();
-const stamp = (at?: number): string => new Date(at ?? (clock += 1000)).toISOString();
+// Stamped as the host does, at the time of writing (PC2: a marker binds a
+// start sent no later than `PROMPT_MARK_WINDOW_MS` after it), and never twice alike.
+let clock = 0;
+const stamp = (at?: number): string => new Date(at ?? (clock = Math.max(clock + 1, Date.now()))).toISOString();
 
 function typed(text: string, at?: number): Record<string, unknown> {
   return {

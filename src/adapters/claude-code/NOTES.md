@@ -3273,3 +3273,32 @@ is never matched to a marker; it rides with its turn.
 (`npm-live.ts`). If an older build still won a prompt's claim, that prompt would get no
 marker and its turn would be refused (the safe direction); an older build winning a
 Stop captures the old way for that boundary.
+
+## 2026-12-07 — the pause gaps PC1 left (PC2)
+
+**Measured first, on a real host** (Claude Code 2.1.339, a sealed temp project and temp
+store, `--setting-sources project,local --strict-mcp-config --mcp-config <empty>`, every
+hook wired through a wrapper that logged the payload and then ran this branch's
+`bin/hook.ts --config <temp>`; only that session's own file was read, and its folder under
+the projects directory was deleted after). What fires UserPromptSubmit, and what the entry
+looks like:
+
+| Kind | Hook fires? | Entry |
+|---|---|---|
+| Typed prompt | yes | `origin.kind: human`, `promptSource: typed`, `turnOrigin: human` |
+| Task notification, session idle | **yes** (prompt = the entry's text) | `origin.kind: task-notification`, `promptSource: system`, `turnOrigin: task_notification`, `sentAtMs` |
+| Subagent hand-back, idle | **yes** (prompt = the `<agent-message …>` element only) | `isMeta`, `origin.kind: peer`, `handback: true`, `promptSource: system`, `turnOrigin: peer`, `sentAtMs`; text adds a first line "Another Claude session sent a message:" and a paragraph of guidance after the element |
+| Another session's message (SendMessage), idle | **yes** (prompt = the `<cross-session-message …>` element) | same shape as the hand-back, no `handback` |
+| Cron fire (`/loop 1m …`) | **yes** (prompt = the entry's text) | `isMeta`, `promptSource: system`, `turnOrigin: scheduled`, `wakeupSource: schedule_wakeup`, `scheduledTaskId`, `sentAtMs` |
+| Dynamic `/loop` wakeup | yes (prompt = `/loop …`) | slash-command echo, no origin, no `promptSource`, `turnOrigin: scheduled`, `wakeupSource: loop_wakeup`: already a start under PC1's echo rule |
+| Notification or hand-back arriving mid-turn | yes, once, at absorption, carrying the RUNNING turn's `prompt_id` | `attachment` `queued_command` (`commandMode` `task-notification`, or `prompt` with `origin.kind: peer`); a hand-back and its notification absorbed together fired one hook |
+| Task notification written to the file only | no | `promptSource: system`, `queueTranscriptOnly`, no `turnOrigin`, no turn started |
+| Prompt typed while the model writes (no tool call to absorb it) | yes, **when typed**, with the running turn's `prompt_id` | sent later as its own turn: `promptSource: queued`, stamped when sent (8.6 s after its hook), `sentAtMs` = when typed |
+| `!` line, `/compact` | no (PC1 review) | |
+| `auto-continuation` | not produced in a sealed session | census: 3 entries, `isMeta` |
+
+Timing, a start's send time (`sentAtMs`, else its stamp) against its marker's `at`, over 13
+starts: −246 ms to +22 ms (the entry is stamped before the hook runs; a slash command's echo
+22 ms after). The payload's `prompt_id` equals the entry's `promptId` for a fresh turn, but a
+queued or absorbed prompt's hook carries the running turn's id, so it is not used to bind.
+The Notification hook fired only for `idle_prompt`; SubagentStop fired after every Stop.

@@ -106,7 +106,7 @@ import {
 import { carriesDreamMark } from "../../core/dream/mark.js";
 import type { NightTokens } from "../../core/dream/index.js";
 import type { Turn, TurnSource } from "../../core/remember/index.js";
-import { promptKey } from "../../core/remember/index.js";
+import { NEVER_VOUCHED, promptKey } from "../../core/remember/index.js";
 
 /**
  * The marker the host wraps around context it injected itself.
@@ -500,8 +500,8 @@ export function toolCallArg(name: string, input: unknown): string | undefined {
  */
 export interface TranscriptTurn extends Turn {
   entry?: number;
-  /** The first turn of a prompt the person typed (PC1; `lifecycle.ts#HostTurn.prompt`). */
-  prompt?: { key: string; at?: number };
+  /** The first turn of a prompt the person typed, or a turn the host started (PC1, PC2; `lifecycle.ts#HostTurn.prompt`). */
+  prompt?: { key: string; at?: number; sentAt?: number };
   /** The first turn of a prompt absorbed mid-turn (PC1; `lifecycle.ts#HostTurn.absorbed`). */
   absorbed?: { key: string };
 }
@@ -525,7 +525,13 @@ export interface TranscriptTurn extends Turn {
  * metadata at all is no start either: it keeps the old rule.
  */
 function promptStartKey(entry: Record<string, unknown>, author: EntryAuthor, pieces: readonly Piece[]): string | null {
-  if (entry["isSidechain"] === true || hostRecord(entry)) return null;
+  if (entry["isSidechain"] === true) return null;
+  // PC2: a turn the HOST started (a hand-back, another session's message, a
+  // task notification, a scheduled fire) is a start too, decided before the
+  // `isMeta` return below because peers and scheduled fires carry `isMeta`.
+  const hostStart = hostStartKey(entry);
+  if (hostStart !== null) return hostStart;
+  if (hostRecord(entry)) return null;
   const raw = pieces.map((p) => p.text).join("\n");
   const opening = raw.trimStart();
   // An ECHO only when the text OPENS with the host's command frame: a typed
@@ -553,8 +559,77 @@ function promptStartKey(entry: Record<string, unknown>, author: EntryAuthor, pie
   return promptKey(words.join("\n"));
 }
 
-/** A start key no marker carries (`promptKey` is 16 hex characters). */
-export const NEVER_VOUCHED = "never-vouched";
+/**
+ * A TURN THE HOST STARTED ON ITS OWN (PC2, 2026-12-07): a user entry with
+ * `promptSource: "system"` and a `turnOrigin` other than `human`. Measured on
+ * 2.1.339 (NOTES 2026-12-07, PC2): UserPromptSubmit FIRES for each kind that
+ * opens a turn while the session is idle — a subagent's hand-back and another
+ * session's message (`peer`), a task notification (`task_notification`), a
+ * cron fire (`scheduled`) — so each gets its own on-marker, and one that
+ * arrives while the folder is paused gets none and is refused with what rides
+ * with it. Kinds not measured (an `auto-continuation`, anything new) are
+ * starts too: refused unless a marker vouches, the safe direction.
+ *
+ * NOT a start: such a message absorbed into a running turn (a
+ * `queued_command` attachment; its hook fires with the running turn's
+ * prompt, so it rides with that turn), and a notification written to the
+ * transcript only (`queueTranscriptOnly`, no `turnOrigin`: no turn, no hook).
+ * A `/loop` wakeup is a slash-command echo with `turnOrigin: "scheduled"` and
+ * no `promptSource`, already a start by the echo rule below.
+ *
+ * The key is the words the hook is handed: the entry's text, except that a
+ * peer's entry wraps the hook's `<agent-message …>`/`<cross-session-message …>`
+ * element in a first line ("Another Claude session sent a message:") and a
+ * paragraph of host guidance after it, which are cut.
+ */
+function hostStartKey(entry: Record<string, unknown>): string | null {
+  if (entry["promptSource"] !== "system") return null;
+  const origin = entry["turnOrigin"];
+  if (typeof origin !== "string" || origin === "human") return null;
+  const text = entryText(entry);
+  if (text.length === 0) return NEVER_VOUCHED;
+  return promptKey(peerElement(text) ?? text);
+}
+
+/** The hook's form of a peer's message: the element alone, or null when the text is not one. */
+function peerElement(text: string): string | null {
+  const body = text.replace(/^\s*Another Claude session sent a message:\s*\n/, "");
+  const open = /^\s*<([A-Za-z][\w-]*-message)[\s>]/.exec(body);
+  if (open === null) return null;
+  const close = `</${open[1] ?? ""}>`;
+  const end = body.lastIndexOf(close);
+  if (end < 0) return null;
+  return body.slice(0, end + close.length).trim();
+}
+
+/** An entry's text blocks, joined: a string content as it stands. */
+function entryText(entry: Record<string, unknown>): string {
+  const message = entry["message"] as Record<string, unknown> | undefined;
+  const content = message?.["content"] ?? entry["content"];
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((b): b is Record<string, unknown> => isEntry(b) && b["type"] === "text" && typeof b["text"] === "string")
+    .map((b) => b["text"] as string)
+    .join("\n");
+}
+
+/**
+ * WHEN A START WAS SENT, for the marker's window (PC2): `sentAtMs` when the
+ * host wrote one (a queued prompt's entry is stamped when its turn starts,
+ * seconds after its hook fired; `sentAtMs` is when it was typed, measured
+ * 12-07), else the entry's own stamp — except a queued prompt with no
+ * `sentAtMs`, which has no send time this reader can trust.
+ */
+function sentAtOf(entry: Record<string, unknown>, stamped: number): number | undefined {
+  const sent = entry["sentAtMs"];
+  if (typeof sent === "number" && Number.isFinite(sent)) return sent;
+  if (entry["promptSource"] === "queued") return undefined;
+  return Number.isFinite(stamped) ? stamped : undefined;
+}
+
+/** A start key no marker carries (`core/remember/spans.ts#NEVER_VOUCHED`). */
+export { NEVER_VOUCHED };
 
 /** `/name args`, from a slash-command echo. */
 function slashKey(name: string, raw: string): string {
@@ -704,7 +779,7 @@ export function parseTranscript(raw: string): TranscriptRead {
   let compactedAt: number | undefined;
   // PC1: a typed prompt whose entry emitted no turn hands its start to the
   // next turn emitted, so what follows it is still its stretch.
-  let carried: { key: string; at?: number } | undefined;
+  let carried: { key: string; at?: number; sentAt?: number } | undefined;
   // P8 lane S3: the file line of each typed prompt's start, by the turn it tags
   // (a carried start tags a later entry's turn; its line is the prompt's own).
   let carriedLine = -1;
@@ -809,14 +884,19 @@ export function parseTranscript(raw: string): TranscriptRead {
       continue;
     }
     // PC1: a typed prompt's start tags the first turn this entry emits.
-    let start: { key: string; at?: number } | undefined = carried;
+    let start: { key: string; at?: number; sentAt?: number } | undefined = carried;
     let startLine = carriedLine;
     carried = undefined;
     if (role === "user") {
       const key = promptStartKey(entry, author, pieces);
       if (key !== null) {
         const when = typeof entry["timestamp"] === "string" ? Date.parse(entry["timestamp"]) : Number.NaN;
-        start = Number.isFinite(when) ? { key, at: when } : { key };
+        const sent = sentAtOf(entry, when);
+        start = {
+          key,
+          ...(Number.isFinite(when) ? { at: when } : {}),
+          ...(sent === undefined ? {} : { sentAt: sent }),
+        };
         startLine = lineNo;
       }
     }

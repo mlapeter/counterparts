@@ -75,9 +75,9 @@ import {
 } from "../sessions.js";
 import type { SessionRecord } from "../sessions.js";
 import { Lifecycle, codeOf, plainContextLine, plainLine } from "../lifecycle.js";
-import type { LifecycleOptions, PlainLines, SessionInput } from "../lifecycle.js";
+import type { LifecycleOptions, PauseNote, PlainLines, SessionInput } from "../lifecycle.js";
 
-import { localDate } from "../../core/time.js";
+import { localDate, localTime } from "../../core/time.js";
 import { openThread } from "../../core/self/identity.js";
 import { isDirectoryScope, projectFolder } from "../../core/self/work.js";
 import { TUNABLES } from "../config.js";
@@ -627,6 +627,17 @@ export function stopAsk(sessionId: string, chapter: number, open: readonly { rea
     `2) Write chapter ${String(chapter)} with the counterparts chapter tool, session: ${sessionId}.`,
     ...(here === null ? [] : [here]),
   ].join("\n");
+}
+
+/**
+ * THE LINE A STOP ASK CARRIES AFTER A RESUME (PC2b, 2026-12-07): capture
+ * already held the paused turns; this asks the model, which can still see
+ * them, to leave them out of what it writes. A request, not a guarantee.
+ * Short on purpose: it joins a block of many lines.
+ */
+export function pauseNoteLine(note: PauseNote, zone: string): string {
+  const hm = (at: number): string => localTime(at, zone).slice(0, 5);
+  return `Memory was paused for part of this session (${hm(note.from)} to ${hm(note.to)}): leave out of what you write anything said while it was paused.`;
 }
 
 /**
@@ -1892,7 +1903,12 @@ export class ClaudeCodeAdapter extends Lifecycle {
     // server binds itself with, so an ask that omitted it would be an
     // invitation the model has no way to accept on this host — and the
     // chapter number is the STORE's, one past what was written.
-    return chapter === null ? null : stopAsk(input.sessionId, chapter, this.openHere(input.sessionId));
+    if (chapter === null) return null;
+    const ask = stopAsk(input.sessionId, chapter, this.openHere(input.sessionId));
+    // PC2b: the first ask after a resume says memory was paused, once. Taken
+    // only when an ask goes out, so it waits for one and never moves the pacer.
+    const paused = this.takePauseNote(input.sessionId);
+    return paused === null ? ask : `${ask}\n${pauseNoteLine(paused, this.counterpart.store.zone())}`;
   }
 
   /**

@@ -65,7 +65,7 @@ import type {
   CaptureResult,
   Turn as CapturedTurn,
 } from "../core/remember/index.js";
-import { promptKey } from "../core/remember/index.js";
+import { NEVER_VOUCHED, promptKey } from "../core/remember/index.js";
 import { calendarDate } from "../core/self/index.js";
 import { ONE_TAG, markerFields, storeMarker } from "./store-id.js";
 import { ahaDue, ahaLine, markAha, meetPending, meetState, noteOffered, offerDue, offerLine, onboardingMarker, repeatOffer, settleOffer } from "../core/onboarding.js";
@@ -147,17 +147,55 @@ export interface HostTurn extends CapturedTurn {
 }
 
 /**
+ * HOW LONG AFTER A MARKER A START MAY HAVE BEEN SENT and still be the prompt
+ * it was written for (PC2, 2026-12-07). Measured on 2.1.339, a start's send
+ * time (`PromptStart.sentAt`) against its marker's `at`, over thirteen starts
+ * of every kind: −246 ms to +22 ms (the host stamps the entry before the hook
+ * runs, except a slash command's echo, 22 ms after). A marker's own prompt
+ * that never reached the file leaves the marker free; without this bound it
+ * vouched for the next prompt with the same words, typed any time later —
+ * "yes" or "continue" typed while paused. Five seconds is two hundred times
+ * the measured spread and far less than it takes to pause and type again.
+ */
+export const PROMPT_MARK_WINDOW_MS = 5_000;
+
+/** The session's pending pause note (`Lifecycle#notePausedStretch`): one meta row each, deleted once told. */
+export const PAUSE_NOTE_PREFIX = "adapter.pause-note.";
+
+/** A stretch typed while memory was paused: from the first refused prompt to the resume (epoch ms). */
+export interface PauseNote {
+  readonly from: number;
+  readonly to: number;
+}
+
+function readPauseNote(raw: string | undefined): PauseNote | null {
+  if (raw === undefined) return null;
+  try {
+    const v = JSON.parse(raw) as { from?: unknown; to?: unknown };
+    return typeof v.from === "number" && typeof v.to === "number" ? { from: v.from, to: v.to } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * THE MATCHER (PC1, 2026-12-07; shared with transcript search since P8 lane
- * S3): which typed-prompt starts in `turns` an on-marker vouches for, by index.
- * A marker binds to the FIRST typed-or-absorbed prompt at or after its `from`,
- * and vouches for it only when that is a typed start with the same key (an
- * absorbed prompt it binds to vouches for nothing later). Capture's policy
- * around it (the cursor, the pre-marker cut) is `Lifecycle#gatePrompts`'s; a
- * reader of the host's file applies its own. Pure.
+ * S3; PC2 the same day): which prompt starts in `turns` an on-marker vouches
+ * for, by index. A marker binds to the FIRST typed-or-absorbed prompt at or
+ * after its `from` WITH ITS KEY, sent no later than `PROMPT_MARK_WINDOW_MS`
+ * after the marker (when both times are known), and vouches for it only when
+ * that is a start (an absorbed prompt it binds to vouches for nothing later).
+ *
+ * PC2 matches by key rather than taking the first prompt of any words: a
+ * queued prompt's hook fires when it is TYPED, mid-turn (measured), so a host
+ * start can land between its marker's `from` and its entry, and must not take
+ * the marker from it. Capture's policy around it (the cursor, the pre-marker
+ * cut) is `Lifecycle#gatePrompts`'s; a reader of the host's file applies its
+ * own. Pure.
  */
 export function vouchedStarts(
   turns: readonly Pick<HostTurn, "prompt" | "absorbed">[],
-  marks: readonly { readonly key: string; readonly from: number }[],
+  marks: readonly { readonly key: string; readonly from: number; readonly at?: number }[],
 ): Set<number> {
   const bindable: number[] = [];
   turns.forEach((t, i) => {
@@ -165,16 +203,27 @@ export function vouchedStarts(
   });
   const vouched = new Set<number>();
   for (const mark of marks) {
-    const first = bindable.find((i) => i >= mark.from);
-    if (first !== undefined && turns[first]?.prompt?.key === mark.key) vouched.add(first);
+    const first = bindable.find((i) => {
+      if (i < mark.from) return false;
+      const t = turns[i];
+      if ((t?.prompt?.key ?? t?.absorbed?.key) !== mark.key) return false;
+      const sent = t?.prompt?.sentAt;
+      return sent === undefined || mark.at === undefined || sent <= mark.at + PROMPT_MARK_WINDOW_MS;
+    });
+    if (first !== undefined && turns[first]?.prompt !== undefined) vouched.add(first);
   }
   return vouched;
 }
 
-/** A typed prompt's start, as a host reader tags it (`HostTurn.prompt`). */
+/**
+ * A prompt's start, as a host reader tags it (`HostTurn.prompt`). `at` is the
+ * entry's own stamp (the pre-marker cut reads it); `sentAt` is when it was
+ * sent, for the marker's window, absent when the reader has no time it trusts.
+ */
 export interface PromptStart {
   readonly key: string;
   readonly at?: number;
+  readonly sentAt?: number;
 }
 
 /**
@@ -1704,12 +1753,66 @@ export class Lifecycle implements HostLifecycle {
       }
       if (refused.size === 0) return none;
       this.emit(PROMPT_REFUSED_EVENT, { prompts: refusedStarts.size, turns: refused.size });
+      this.notePausedStretch(input.sessionId, [...refusedStarts].map((i) => turns[i]?.prompt));
       return { turns: out, refused, refusedPrompts: refusedStarts.size };
     } catch {
       // A gate that could not decide captures NOTHING at this boundary and
       // leaves the cursor where it is, as a failed seal does: the next boundary
       // decides again. Refusing is the safe direction; losing is not.
       return { ...none, failed: true };
+    }
+  }
+
+  /**
+   * WHAT THE MODEL IS TOLD AFTER A RESUME (PC2b, 2026-12-07). The gate keeps
+   * paused text out of capture, but the model can still see it on screen and
+   * write it into memory through `session_end` or `remember`. So when this
+   * boundary refused prompts sent BEFORE the folder's current on-setting began
+   * (the registry entry's `since`: the resume), the session gets one pending
+   * note, from the first such prompt to the resume; the next Stop ask carries
+   * it once (`takePauseNote`). Only real evidence of a pause counts: a `!` line
+   * (`NEVER_VOUCHED`) or a prompt whose words the hook and the file gave
+   * differently, sent while on, is no pause. A folder whose on-setting is
+   * inherited from a parent set on long before says nothing (it cannot tell).
+   * Never throws.
+   */
+  protected notePausedStretch(session: string, starts: readonly (PromptStart | undefined)[]): void {
+    try {
+      if (session.length === 0 || stanceOfMode(this.scope.mode) !== "on") return;
+      const since = this.scope.entry === null ? Number.NaN : Date.parse(this.scope.entry.since);
+      if (!Number.isFinite(since)) return;
+      const paused = starts.filter(
+        (p): p is PromptStart => p !== undefined && p.key !== NEVER_VOUCHED && (p.sentAt ?? p.at) !== undefined && (p.sentAt ?? p.at ?? since) < since,
+      );
+      if (paused.length === 0) return;
+      const from = Math.min(...paused.map((p) => p.sentAt ?? p.at ?? since));
+      this.counterpart.store.updateMeta(`${PAUSE_NOTE_PREFIX}${session}`, (raw) => {
+        const was = readPauseNote(raw);
+        // One note per resume: a second boundary refusing more of the same
+        // stretch widens it; a later resume replaces a note already told.
+        const note: PauseNote = was !== null && was.to === since ? { from: Math.min(was.from, from), to: since } : { from, to: since };
+        return JSON.stringify(note);
+      });
+    } catch {
+      /* a note that could not be written is a request not made; capture already held */
+    }
+  }
+
+  /**
+   * The pending pause note for this session, taken: returned once and deleted
+   * (PC2b). Null when there is none. Never throws.
+   */
+  takePauseNote(session: string): PauseNote | null {
+    if (this.observer || session.length === 0) return null;
+    try {
+      let taken: PauseNote | null = null;
+      this.counterpart.store.updateMeta(`${PAUSE_NOTE_PREFIX}${session}`, (raw) => {
+        taken = readPauseNote(raw);
+        return taken === null ? raw : null;
+      });
+      return taken;
+    } catch {
+      return null;
     }
   }
 
