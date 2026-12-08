@@ -1,0 +1,483 @@
+/**
+ * PC2 (2026-12-07): THE PAUSE GAPS PC1 LEFT.
+ *
+ * - A turn the HOST starts while the session is idle (a subagent's hand-back,
+ *   another session's message, a task notification, a cron fire) is a start:
+ *   UserPromptSubmit fires for each (measured on Claude Code 2.1.339, NOTES
+ *   2026-12-07 PC2), so one that arrives while the folder is paused has no
+ *   on-marker and is refused with what rides with it; one that arrives while
+ *   on is kept.
+ * - A marker binds to a prompt with its own key, sent no later than
+ *   `PROMPT_MARK_WINDOW_MS` after it: a stale marker cannot vouch for a later
+ *   copy typed while paused, and a host start cannot take a queued prompt's
+ *   marker.
+ * - After a resume, the first Stop ask says memory was paused, once.
+ *
+ * Real hook processes against a temp store, a temp registry and temp
+ * transcripts shaped like the host's (the PC1 harness, copied).
+ */
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { canonicalScopePath, scopesPath } from "../src/adapters/scopes.js";
+import { AGENT_FOOTER, HANDBACK_PREAMBLE, PEER_FOOTER, PEER_LEAD_IN, taskNotification } from "./host-frames-fixture.js";
+
+setDefaultTimeout(120_000);
+
+const HOOK_SCRIPT = resolve(import.meta.dir, "../src/adapters/claude-code/bin/hook.ts");
+
+let work: string;
+let store: string;
+let configPath: string;
+let home: string;
+let emptyBin: string;
+let project: string;
+let transcript: string;
+
+beforeEach(() => {
+  work = mkdtempSync(join(tmpdir(), "counterparts-pc2-"));
+  home = join(work, "home");
+  mkdirSync(home, { recursive: true });
+  emptyBin = join(work, "bin");
+  mkdirSync(emptyBin, { recursive: true });
+  store = join(work, "store");
+  configPath = join(work, "claude-code.json");
+  // `watchdogMs` past the claim staleness: the worker is refused (see header).
+  writeFileSync(configPath, JSON.stringify({ dataDir: store, injectionBudgetBytes: 9000, watchdogMs: 1e12 }), "utf8");
+  project = join(work, "project");
+  mkdirSync(project, { recursive: true });
+  transcript = join(work, "transcript.jsonl");
+  setMode(project, "on");
+});
+
+afterEach(() => {
+  rmSync(work, { recursive: true, force: true });
+});
+
+// ── the registry ─────────────────────────────────────────────────────────────
+
+const modes = new Map<string, string>();
+
+function setMode(dir: string, mode: "on" | "off" | "paused" | "observer"): void {
+  modes.set(canonicalScopePath(dir), mode);
+  const scopes: Record<string, unknown> = {};
+  for (const [k, m] of modes) {
+    scopes[k] = { mode: m, since: new Date().toISOString(), ...(m === "paused" ? { resumeTo: "on" } : {}) };
+  }
+  writeFileSync(scopesPath(configPath), `${JSON.stringify({ version: 1, scopes }, null, 2)}\n`, "utf8");
+}
+
+beforeEach(() => modes.clear());
+
+// ── the transcript, shaped like the host's ──────────────────────────────────
+
+// Stamped as the host does, at the time of writing (PC2: a marker binds a
+// start sent no later than `PROMPT_MARK_WINDOW_MS` after it), and never twice alike.
+let clock = 0;
+const stamp = (at?: number): string => new Date(at ?? (clock = Math.max(clock + 1, Date.now()))).toISOString();
+
+function typed(text: string, at?: number): Record<string, unknown> {
+  return {
+    type: "user",
+    uuid: randomUUID(),
+    timestamp: stamp(at),
+    promptSource: "typed",
+    origin: { kind: "human" },
+    message: { role: "user", content: text },
+  };
+}
+
+function reply(text: string, at?: number): Record<string, unknown> {
+  return {
+    type: "assistant",
+    uuid: randomUUID(),
+    timestamp: stamp(at),
+    message: { role: "assistant", model: "claude-test", content: [{ type: "text", text }] },
+  };
+}
+
+/** A prompt typed while the model worked, absorbed into the running turn. */
+function absorbed(text: string): Record<string, unknown> {
+  return {
+    type: "attachment",
+    uuid: randomUUID(),
+    timestamp: stamp(),
+    attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt: text },
+  };
+}
+
+function append(...entries: Record<string, unknown>[]): void {
+  appendFileSync(transcript, entries.map((e) => `${JSON.stringify(e)}\n`).join(""), "utf8");
+}
+
+// ── the hooks ────────────────────────────────────────────────────────────────
+
+function runHook(
+  event: string,
+  session: string,
+  opts: { cwd?: string; prompt?: string } = {},
+): { code: number; stdout: string; stderr: string } {
+  const payload = {
+    hook_event_name: event,
+    session_id: session,
+    cwd: opts.cwd ?? project,
+    transcript_path: transcript,
+    ...(opts.prompt === undefined ? {} : { prompt: opts.prompt }),
+    ...(event === "Stop" ? { stop_hook_active: false } : {}),
+  };
+  const r = spawnSync(process.execPath, ["run", HOOK_SCRIPT, "--config", configPath], {
+    input: JSON.stringify(payload),
+    encoding: "utf8",
+    env: {
+      PATH: emptyBin,
+      HOME: home,
+      USERPROFILE: home,
+      BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
+      CLAUDE_PROJECT_DIR: project,
+    },
+    timeout: 60_000,
+  });
+  const out = { code: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  expect(out.code).toBe(0);
+  return out;
+}
+
+/** The person types `text`: UserPromptSubmit fires, then the host writes the entry. */
+function type(session: string, text: string, opts: { cwd?: string; replyText?: string } = {}): void {
+  runHook("UserPromptSubmit", session, { prompt: text, ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }) });
+  append(typed(text), reply(opts.replyText ?? `reply to: ${text.slice(0, 40)}`));
+}
+
+/** How many times `needle` appears anywhere under the store, as bytes. */
+function grepStore(needle: string): number {
+  let hits = 0;
+  const walk = (d: string): void => {
+    if (!existsSync(d)) return;
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, entry.name);
+      if (entry.isDirectory()) walk(p);
+      else {
+        try {
+          hits += readFileSync(p).toString("latin1").split(needle).length - 1;
+        } catch {
+          /* a file made unreadable on purpose (item 7's test) */
+        }
+      }
+    }
+  };
+  walk(store);
+  return hits;
+}
+
+// ── host-started turns, shaped as measured on 2.1.339 ────────────────────────
+
+const handBackElement = (report: string): string =>
+  `<agent-message from="a0000000000000001">\n${HANDBACK_PREAMBLE}\n  ${report}\n</agent-message>`;
+const crossSessionElement = (body: string): string =>
+  `<cross-session-message from="uds:/tmp/socks/1.sock" from-name="peer-one" from-mode="prompting">\n${body}\n</cross-session-message>`;
+
+interface HostMessage {
+  /** What the prompt hook is handed. */
+  readonly hook: string;
+  /** The entry the host writes. */
+  readonly entry: Record<string, unknown>;
+}
+
+function handBack(report: string, sentAt?: number): HostMessage {
+  const hook = handBackElement(report);
+  const sent = sentAt ?? Date.now();
+  return {
+    hook,
+    entry: {
+      type: "user",
+      uuid: randomUUID(),
+      timestamp: stamp(sentAt),
+      isMeta: true,
+      origin: { kind: "peer", from: "a0000000000000001", handback: true, name: "general-purpose" },
+      promptSource: "system",
+      turnOrigin: "peer",
+      sentAtMs: sent,
+      message: { role: "user", content: `${PEER_LEAD_IN}\n${hook}\n\n${AGENT_FOOTER}` },
+    },
+  };
+}
+
+function crossSession(body: string): HostMessage {
+  const hook = crossSessionElement(body);
+  return {
+    hook,
+    entry: {
+      type: "user",
+      uuid: randomUUID(),
+      timestamp: stamp(),
+      isMeta: true,
+      origin: { kind: "peer", name: "peer-one" },
+      promptSource: "system",
+      turnOrigin: "peer",
+      sentAtMs: Date.now(),
+      message: { role: "user", content: `${PEER_LEAD_IN}\n${hook}\n\n${PEER_FOOTER}` },
+    },
+  };
+}
+
+function notification(summary: string): HostMessage {
+  const hook = taskNotification(summary);
+  return {
+    hook,
+    entry: {
+      type: "user",
+      uuid: randomUUID(),
+      timestamp: stamp(),
+      origin: { kind: "task-notification", producer: "session-task" },
+      promptSource: "system",
+      turnOrigin: "task_notification",
+      sentAtMs: Date.now(),
+      message: { role: "user", content: hook },
+    },
+  };
+}
+
+function cronFire(text: string): HostMessage {
+  return {
+    hook: text,
+    entry: {
+      type: "user",
+      uuid: randomUUID(),
+      timestamp: stamp(),
+      isMeta: true,
+      promptSource: "system",
+      turnOrigin: "scheduled",
+      wakeupSource: "schedule_wakeup",
+      scheduledTaskId: "1532844c",
+      sentAtMs: Date.now(),
+      message: { role: "user", content: text },
+    },
+  };
+}
+
+/** The host starts a turn: the prompt hook fires (it writes a marker only while on), then the entry and the reply land. */
+function arrive(session: string, m: HostMessage, replyText: string): void {
+  runHook("UserPromptSubmit", session, { prompt: m.hook });
+  append(m.entry, reply(replyText));
+}
+
+const sleep = (ms: number): void => {
+  Bun.sleepSync(ms);
+};
+
+/** The model's context from a Stop: the hook's JSON `additionalContext`, or "". */
+function stopContext(session: string): string {
+  const out = runHook("Stop", session).stdout.trim();
+  if (out.length === 0) return "";
+  try {
+    const v = JSON.parse(out) as { hookSpecificOutput?: { additionalContext?: string }; reason?: string };
+    return v.hookSpecificOutput?.additionalContext ?? v.reason ?? out;
+  } catch {
+    return out;
+  }
+}
+
+const PAUSE_LINE = "Memory was paused for part of this session";
+
+// ═════════════════════════════════════════════════════════════════════════════
+
+describe("PC2a: a turn the host starts is a start", () => {
+  const kinds: [string, (tag: string) => HostMessage][] = [
+    ["a subagent's hand-back", (tag) => handBack(`${tag} the report`)],
+    ["another session's message", (tag) => crossSession(`${tag} a message from a peer`)],
+    ["a task notification", (tag) => notification(`${tag} finished`)],
+    ["a cron fire", (tag) => cronFire(`${tag} reply only with the word tick`)],
+  ];
+  for (const [name, make] of kinds) {
+    test(`${name}: arriving while on it is kept; arriving while paused, it and its reply are refused`, () => {
+      const s = `h-${name.length}`;
+      runHook("SessionStart", s);
+      type(s, "ALPHA-ON an on turn");
+      runHook("Stop", s);
+      arrive(s, make("BRAVO-HOSTON"), "BRAVO-REPLY to the on arrival");
+      runHook("Stop", s);
+      expect(grepStore("BRAVO-REPLY")).toBeGreaterThan(0);
+
+      // Paused out of band (another terminal); the host's arrival fires the hook, which writes nothing.
+      setMode(project, "paused");
+      arrive(s, make("SECRET-HOST"), "SECRET-HOST-REPLY to the paused arrival");
+      runHook("Stop", s);
+      setMode(project, "on");
+      type(s, "CHARLIE-ON after the resume");
+      runHook("Stop", s);
+
+      expect(grepStore("ALPHA-ON")).toBeGreaterThan(0);
+      expect(grepStore("CHARLIE-ON")).toBeGreaterThan(0);
+      expect(grepStore("SECRET-HOST")).toBe(0);
+      expect(grepStore('"refusedPrompts":1')).toBeGreaterThan(0);
+    });
+  }
+
+  test("an on folder keeps every hand-back: nothing is refused", () => {
+    runHook("SessionStart", "h-on");
+    type("h-on", "DELTA-ON start two agents");
+    runHook("Stop", "h-on");
+    arrive("h-on", handBack("ECHO-ONE first report"), "ECHO-ONE-REPLY");
+    arrive("h-on", notification("ECHO-TWO done"), "ECHO-TWO-REPLY");
+    arrive("h-on", crossSession("ECHO-THREE hello"), "ECHO-THREE-REPLY");
+    runHook("Stop", "h-on");
+    expect(grepStore("ECHO-ONE-REPLY")).toBeGreaterThan(0);
+    expect(grepStore("ECHO-TWO-REPLY")).toBeGreaterThan(0);
+    expect(grepStore("ECHO-THREE-REPLY")).toBeGreaterThan(0);
+    expect(grepStore('"refusedPrompts"')).toBe(0);
+  });
+
+  test("a notification written to the file only (no turn, no hook) rides: it refuses nothing in an on folder", () => {
+    runHook("SessionStart", "h-tonly");
+    type("h-tonly", "FOXTROT-ON a turn", { replyText: "FOXTROT-REPLY" });
+    append({
+      type: "user",
+      uuid: randomUUID(),
+      timestamp: stamp(),
+      origin: { kind: "task-notification", producer: "session-task" },
+      promptSource: "system",
+      queueTranscriptOnly: true,
+      sentAtMs: Date.now(),
+      message: { role: "user", content: taskNotification("GOLF-TONLY agent done") },
+    });
+    type("h-tonly", "HOTEL-ON next turn");
+    runHook("Stop", "h-tonly");
+    expect(grepStore("FOXTROT-REPLY")).toBeGreaterThan(0);
+    expect(grepStore("HOTEL-ON")).toBeGreaterThan(0);
+    expect(grepStore('"refusedPrompts"')).toBe(0);
+  });
+});
+
+describe("PC2: the marker's binding", () => {
+  test("a stale absorbed hand-back's marker cannot vouch for the same words arriving later while paused", () => {
+    runHook("SessionStart", "b1");
+    runHook("UserPromptSubmit", "b1", { prompt: "INDIA-ON a long task" });
+    append(typed("INDIA-ON a long task"));
+    // Absorbed mid-turn while on: the hook fires (its marker floats, measured), the host absorbs it.
+    const early = handBack("ack");
+    runHook("UserPromptSubmit", "b1", { prompt: early.hook });
+    append(
+      {
+        type: "attachment",
+        uuid: randomUUID(),
+        timestamp: stamp(),
+        attachment: { type: "queued_command", commandMode: "prompt", isMeta: true, origin: { kind: "peer", handback: true }, prompt: early.hook },
+      },
+      reply("INDIA-REPLY done"),
+    );
+    runHook("Stop", "b1");
+    // Paused from another terminal; the same "ack" hand-back arrives idle a minute later.
+    setMode(project, "paused");
+    const later = handBack("ack", Date.now() + 60_000);
+    runHook("UserPromptSubmit", "b1", { prompt: later.hook });
+    append(later.entry, reply("SECRET-ACK-REPLY"));
+    setMode(project, "on");
+    type("b1", "JULIET-ON back");
+    runHook("Stop", "b1");
+    expect(grepStore("INDIA-REPLY")).toBeGreaterThan(0);
+    expect(grepStore("JULIET-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-ACK-REPLY")).toBe(0);
+  });
+
+  test("a queued prompt keeps its marker when a host start lands between its hook and its entry", () => {
+    runHook("SessionStart", "b2");
+    runHook("UserPromptSubmit", "b2", { prompt: "KILO-ON write a long story" });
+    append(typed("KILO-ON write a long story"));
+    // Typed while the model writes: the hook fires NOW (measured), the entry lands later.
+    const typedAt = Date.now();
+    runHook("UserPromptSubmit", "b2", { prompt: "LIMA-QUEUED and then this" });
+    append(reply("the story"));
+    arrive("b2", notification("MIKE-TASK done"), "MIKE-REPLY");
+    append(
+      {
+        type: "user",
+        uuid: randomUUID(),
+        timestamp: stamp(),
+        promptSource: "queued",
+        turnOrigin: "human",
+        origin: { kind: "human" },
+        sentAtMs: typedAt,
+        message: { role: "user", content: "LIMA-QUEUED and then this" },
+      },
+      reply("LIMA-REPLY"),
+    );
+    runHook("Stop", "b2");
+    expect(grepStore("LIMA-REPLY")).toBeGreaterThan(0);
+    expect(grepStore("MIKE-REPLY")).toBeGreaterThan(0);
+    expect(grepStore('"refusedPrompts"')).toBe(0);
+  });
+
+  test("a stale marker (its prompt never reached the file) cannot vouch for the same words typed later while paused", () => {
+    runHook("SessionStart", "b3");
+    type("b3", "NOVEMBER-ON a turn");
+    runHook("Stop", "b3");
+    // The hook fired for "continue", but its entry never reached the file.
+    runHook("UserPromptSubmit", "b3", { prompt: "continue" });
+    setMode(project, "paused");
+    // Typed again while paused, past the window.
+    append(typed("continue", Date.now() + 30_000), reply("SECRET-CONTINUE-REPLY"));
+    setMode(project, "on");
+    type("b3", "OSCAR-ON back");
+    runHook("Stop", "b3");
+    expect(grepStore("NOVEMBER-ON")).toBeGreaterThan(0);
+    expect(grepStore("OSCAR-ON")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-CONTINUE-REPLY")).toBe(0);
+  });
+});
+
+describe("PC2b: after a resume, the first Stop ask says memory was paused", () => {
+  test("once, with the times, only after a resume", () => {
+    runHook("SessionStart", "n1");
+    type("n1", "PAPA-ON the first turn");
+    expect(stopContext("n1")).not.toContain(PAUSE_LINE);
+    setMode(project, "paused");
+    type("n1", "SECRET-NOTE one", { replyText: "SECRET-NOTE-REPLY" });
+    type("n1", "SECRET-NOTE two");
+    sleep(5);
+    setMode(project, "on");
+    for (let i = 0; i < 4; i++) type("n1", `QUEBEC-ON ${String(i)}`);
+    const first = stopContext("n1");
+    expect(first).toContain("before this session closes");
+    expect(first.split(PAUSE_LINE).length - 1).toBe(1);
+    expect(first).toMatch(/\(\d\d:\d\d to \d\d:\d\d\)/);
+    expect(grepStore("SECRET-NOTE")).toBe(0);
+    // The next ask, paced later, does not repeat it.
+    for (let i = 0; i < 10; i++) type("n1", `ROMEO-ON ${String(i)} ${"words ".repeat(400)}`);
+    const second = stopContext("n1");
+    expect(second).toContain("before this session closes");
+    expect(second).not.toContain(PAUSE_LINE);
+  });
+
+  test("waits for an ask: a Stop with no ask due neither says it nor spends it", () => {
+    runHook("SessionStart", "n2");
+    type("n2", "SIERRA-ON");
+    runHook("Stop", "n2");
+    setMode(project, "paused");
+    type("n2", "SECRET-WAIT");
+    sleep(5);
+    setMode(project, "on");
+    type("n2", "TANGO-ON");
+    const quiet = stopContext("n2");
+    expect(quiet).not.toContain("before this session closes");
+    expect(quiet).not.toContain(PAUSE_LINE);
+    for (let i = 0; i < 6; i++) type("n2", `UNIFORM-ON ${String(i)}`);
+    expect(stopContext("n2")).toContain(PAUSE_LINE);
+  });
+
+  test("never when nothing was refused, and not for a `!` line in an on folder", () => {
+    runHook("SessionStart", "n3");
+    type("n3", "VICTOR-ON");
+    append(
+      { type: "user", uuid: randomUUID(), timestamp: stamp(), message: { role: "user", content: "<bash-input>echo hi</bash-input>" } },
+      { type: "user", uuid: randomUUID(), timestamp: stamp(), message: { role: "user", content: "<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>" } },
+    );
+    for (let i = 0; i < 7; i++) type("n3", `WHISKEY-ON ${String(i)}`);
+    const ask = stopContext("n3");
+    expect(ask).toContain("before this session closes");
+    expect(ask).not.toContain(PAUSE_LINE);
+    expect(grepStore('"refusedPrompts":1')).toBeGreaterThan(0);
+  });
+});
