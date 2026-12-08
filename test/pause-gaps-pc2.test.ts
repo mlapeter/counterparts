@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalScopePath, scopesPath } from "../src/adapters/scopes.js";
-import { PROMPT_MARK_WINDOW_MS, vouchedStarts } from "../src/adapters/lifecycle.js";
+import { PROMPT_MARK_WINDOW_MS, matchMarks, vouchedStarts } from "../src/adapters/lifecycle.js";
 import { AGENT_FOOTER, HANDBACK_PREAMBLE, PEER_FOOTER, PEER_LEAD_IN, taskNotification } from "./host-frames-fixture.js";
 
 setDefaultTimeout(120_000);
@@ -441,6 +441,8 @@ describe("PC2: the marker's binding", () => {
     expect(grepStore("NOVEMBER-ON")).toBeGreaterThan(0);
     expect(grepStore("OSCAR-ON")).toBeGreaterThan(0);
     expect(grepStore("SECRET-CONTINUE-REPLY")).toBe(0);
+    // A window refusal, counted apart from a pause.
+    expect(grepStore('"refusedLate":1')).toBeGreaterThan(0);
   });
 });
 
@@ -450,6 +452,7 @@ describe("PC2b: after a resume, the first Stop ask says memory was paused", () =
     type("n1", "PAPA-ON the first turn");
     expect(stopContext("n1")).not.toContain(PAUSE_LINE);
     setMode(project, "paused");
+    sleep(1_100); // a pause takes a command: the paused prompt is not beside the last marker
     type("n1", "SECRET-NOTE one", { replyText: "SECRET-NOTE-REPLY" });
     type("n1", "SECRET-NOTE two");
     sleep(5);
@@ -472,6 +475,7 @@ describe("PC2b: after a resume, the first Stop ask says memory was paused", () =
     type("n2", "SIERRA-ON");
     runHook("Stop", "n2");
     setMode(project, "paused");
+    sleep(1_100);
     type("n2", "SECRET-WAIT");
     sleep(5);
     setMode(project, "on");
@@ -497,6 +501,62 @@ describe("PC2b: after a resume, the first Stop ask says memory was paused", () =
     expect(grepStore('"refusedPrompts":1')).toBeGreaterThan(0);
   });
 
+  test("S3: two pauses before any ask make one note spanning both", () => {
+    runHook("SessionStart", "n5");
+    type("n5", "ZULU-ON");
+    runHook("Stop", "n5");
+    sleep(1_100);
+    setMode(project, "paused");
+    type("n5", "SECRET-FIRST-PAUSE");
+    sleep(5);
+    setMode(project, "on");
+    type("n5", "ALFA-ON between");
+    runHook("Stop", "n5"); // no ask due yet: the note waits
+    sleep(1_100);
+    setMode(project, "paused");
+    type("n5", "SECRET-SECOND-PAUSE");
+    sleep(5);
+    setMode(project, "on");
+    for (let i = 0; i < 4; i++) type("n5", `BRAVO-ON ${String(i)}`);
+    const ask = stopContext("n5");
+    expect(ask.split(PAUSE_LINE).length - 1).toBe(1);
+    const range = /\((\d\d):(\d\d) to (\d\d):(\d\d)\)/.exec(ask);
+    expect(range).not.toBeNull();
+    expect(grepStore("SECRET-FIRST-PAUSE")).toBe(0);
+    expect(grepStore("SECRET-SECOND-PAUSE")).toBe(0);
+  });
+
+  test("S1: a host note inside a turn (a turn companion, a tool's line, no turn-start mark) is no start: on text is kept", () => {
+    runHook("SessionStart", "n6");
+    type("n6", "CHARLIE-ON a turn");
+    append(
+      { type: "user", uuid: randomUUID(), timestamp: stamp(), isMeta: true, promptSource: "system", turnOrigin: "peer", turnCompanion: true, message: { role: "user", content: "a skill body" } },
+      reply("DELTA-COMPANION-REPLY"),
+      { type: "user", uuid: randomUUID(), timestamp: stamp(), isMeta: true, promptSource: "system", turnOrigin: "system", sentAtMs: Date.now(), message: { role: "user", content: "a host turn with no origin" } },
+      reply("ECHO-SYSTEM-REPLY"),
+    );
+    runHook("Stop", "n6");
+    expect(grepStore("DELTA-COMPANION-REPLY")).toBeGreaterThan(0);
+    expect(grepStore("ECHO-SYSTEM-REPLY")).toBeGreaterThan(0);
+    expect(grepStore('"refusedPrompts"')).toBe(0);
+  });
+
+  test("no note for a prompt refused while on (its words and the hook's differed), even after an explicit --on", () => {
+    runHook("SessionStart", "n7");
+    type("n7", "FOXTROT-ON");
+    sleep(1_100);
+    const entry = typed("GOLF the words as the file has them");
+    runHook("UserPromptSubmit", "n7", { prompt: "GOLF the words as the hook had them" });
+    append(entry, reply("GOLF-REPLY"));
+    sleep(5);
+    setMode(project, "on"); // a fresh `since`, as `--on` over an on folder writes
+    for (let i = 0; i < 5; i++) type("n7", `HOTEL-ON ${String(i)}`);
+    const ask = stopContext("n7");
+    expect(ask).toContain("before this session closes");
+    expect(ask).not.toContain(PAUSE_LINE);
+    expect(grepStore('"refusedPrompts":1')).toBeGreaterThan(0);
+  });
+
   test("through the real door: an unset folder paused and resumed with `counterparts scope`", () => {
     // No registry entry for the folder: unset, which is on.
     rmSync(scopesPath(configPath), { force: true });
@@ -505,6 +565,7 @@ describe("PC2b: after a resume, the first Stop ask says memory was paused", () =
     type("n4", "XRAY-ON before the pause");
     runHook("Stop", "n4");
     scopeCli("--pause");
+    sleep(1_100);
     type("n4", "SECRET-DOOR typed while paused", { replyText: "SECRET-DOOR-REPLY" });
     sleep(5);
     scopeCli("--resume");
@@ -540,7 +601,25 @@ describe("PC2: the matcher, directly", () => {
     const turns = [{ prompt: { key: "yes", sentAt: 10_000 + PROMPT_MARK_WINDOW_MS + 1 } }];
     expect(vouchedStarts(turns, [{ key: "yes", from: 0, at: 10_000 }]).size).toBe(0);
     expect(vouchedStarts([{ prompt: { key: "yes", sentAt: 10_000 + PROMPT_MARK_WINDOW_MS } }], [{ key: "yes", from: 0, at: 10_000 }]).size).toBe(1);
-    // No send time (a queued prompt on a host without `sentAtMs`): no window.
+    // No send time (a slash echo, a queued prompt without `sentAtMs`, Codex): no window, but only as the
+    // FIRST prompt at or after the marker's `from`, as in PC1.
     expect(vouchedStarts([{ prompt: { key: "yes" } }], [{ key: "yes", from: 0, at: 10_000 }]).size).toBe(1);
+  });
+
+  test("B1: a stale marker cannot reach past a prompt with other words to a later copy of its own, in either shape", () => {
+    const marks = [
+      { key: "a", from: 0, at: 10_000 },
+      // "yes": its hook fired, its prompt never reached the file.
+      { key: "yes", from: 2, at: 20_000 },
+    ];
+    // Codex's shape (and Claude Code's with no send time): no `sentAt` anywhere.
+    const codex = [{ prompt: { key: "a", at: 9_900 } }, {}, { prompt: { key: "other", at: 30_000 } }, {}, { prompt: { key: "yes", at: 90_000 } }, {}];
+    expect([...vouchedStarts(codex, marks)]).toEqual([0]);
+    // Claude Code's shape: every typed prompt has a send time.
+    const claude = [{ prompt: { key: "a", sentAt: 9_900 } }, {}, { prompt: { key: "other", sentAt: 30_000 } }, {}, { prompt: { key: "yes", sentAt: 90_000 } }, {}];
+    expect([...vouchedStarts(claude, marks)]).toEqual([0]);
+    // And the window counts it apart: the same words, sent past it.
+    const late = matchMarks([{ prompt: { key: "yes", sentAt: 90_000 } }], [{ key: "yes", from: 0, at: 20_000 }]);
+    expect([...late.late]).toEqual([0]);
   });
 });

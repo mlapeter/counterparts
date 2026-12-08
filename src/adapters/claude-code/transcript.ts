@@ -561,14 +561,16 @@ function promptStartKey(entry: Record<string, unknown>, author: EntryAuthor, pie
 
 /**
  * A TURN THE HOST STARTED ON ITS OWN (PC2, 2026-12-07): a user entry with
- * `promptSource: "system"` and a `turnOrigin` other than `human`. Measured on
+ * `promptSource: "system"`, a `turnOrigin` other than `human`, and a mark that
+ * the host opened a turn (an `origin.kind`, a `wakeupSource` or a
+ * `scheduledTaskId`; never a `turnCompanion` or a tool's line). Measured on
  * 2.1.339 (NOTES 2026-12-07, PC2): UserPromptSubmit FIRES for each kind that
  * opens a turn while the session is idle — a subagent's hand-back and another
  * session's message (`peer`), a task notification (`task_notification`), a
  * cron fire (`scheduled`) — so each gets its own on-marker, and one that
  * arrives while the folder is paused gets none and is refused with what rides
- * with it. Kinds not measured (an `auto-continuation`, anything new) are
- * starts too: refused unless a marker vouches, the safe direction.
+ * with it. Kinds not measured that carry an origin kind (an
+ * `auto-continuation`) are starts too: refused unless a marker vouches.
  *
  * NOT a start: such a message absorbed into a running turn (a
  * `queued_command` attachment; its hook fires with the running turn's
@@ -586,6 +588,15 @@ function hostStartKey(entry: Record<string, unknown>): string | null {
   if (entry["promptSource"] !== "system") return null;
   const origin = entry["turnOrigin"];
   if (typeof origin !== "string" || origin === "human") return null;
+  // A note the host adds INSIDE a turn (a skill body, a turn companion, a
+  // tool's own line) can carry the turn's `promptSource`/`turnOrigin`; as a
+  // start it would refuse on text (fix round of #974, S1). So one more mark
+  // that the host opened a turn is required: an origin kind, a wakeup or a
+  // scheduled task. The owner's census of 12-07 found 11 `turnOrigin: system`
+  // turns with none of these: they ride, as before PC2 (NOTES, PC2).
+  if (entry["turnCompanion"] === true || "sourceToolUseID" in entry) return null;
+  const kind = isEntry(entry["origin"]) ? entry["origin"]["kind"] : undefined;
+  if (typeof kind !== "string" && !("wakeupSource" in entry) && !("scheduledTaskId" in entry)) return null;
   const text = entryText(entry);
   if (text.length === 0) return NEVER_VOUCHED;
   return promptKey(peerElement(text) ?? text);
@@ -618,13 +629,17 @@ function entryText(entry: Record<string, unknown>): string {
  * WHEN A START WAS SENT, for the marker's window (PC2): `sentAtMs` when the
  * host wrote one (a queued prompt's entry is stamped when its turn starts,
  * seconds after its hook fired; `sentAtMs` is when it was typed, measured
- * 12-07), else the entry's own stamp — except a queued prompt with no
- * `sentAtMs`, which has no send time this reader can trust.
+ * 12-07), else a typed prompt's own stamp, else nothing.
  */
 function sentAtOf(entry: Record<string, unknown>, stamped: number): number | undefined {
   const sent = entry["sentAtMs"];
   if (typeof sent === "number" && Number.isFinite(sent)) return sent;
-  if (entry["promptSource"] === "queued") return undefined;
+  // The entry's own stamp is a send time only for a typed prompt, stamped
+  // before the prompt hooks run (measured, even beside a 6 s sibling hook). A
+  // slash command's echo is stamped AFTER every prompt hook has finished
+  // (measured: +6.0 s behind a 6 s sibling), a queued prompt when it is sent:
+  // neither is, and they get no window (fix round of #974, S2).
+  if (entry["promptSource"] !== "typed") return undefined;
   return Number.isFinite(stamped) ? stamped : undefined;
 }
 
