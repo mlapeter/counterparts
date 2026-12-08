@@ -11,10 +11,10 @@
 - **It keeps to what you let memory have.** From this version on, a prompt you typed while memory was paused, or in a
   folder that is off or observer, is not found, even when its turn ends after you resume. (Counterparts' own buffer
   from before this version, about three days of it, is still searched the old way until it ages out.) A `!` shell line and what follows it are left
-  out, as memory leaves them out. Two gaps remain, to be closed in a coming release: a message Claude Code starts on
-  its own (another session's hand-back, a task notification) that arrives while memory is paused can still be found,
-  as it can still reach memory; and a folder set to observer after the fact can still be answered from Counterparts'
-  own buffer until that ages out (about three days).
+  out, as memory leaves them out, and so is a message Claude Code starts on its own (another session's hand-back, a
+  task notification) that arrives while memory is paused. One gap remains, to be closed in a coming release: a folder
+  set to observer after the fact can still be answered from Counterparts' own buffer until that ages out (about three
+  days).
 - **Who said it, more honestly.** Hits say "from you" only when Claude Code marks a prompt as a person's. Messages
   from other sessions or agents are labelled as such, never as your words; long turns are marked as possibly pasted;
   and a question of yours that names a hook is kept.
