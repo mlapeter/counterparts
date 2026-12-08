@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalScopePath, scopesPath } from "../src/adapters/scopes.js";
+import { PROMPT_MARK_WINDOW_MS, vouchedStarts } from "../src/adapters/lifecycle.js";
 import { AGENT_FOOTER, HANDBACK_PREAMBLE, PEER_FOOTER, PEER_LEAD_IN, taskNotification } from "./host-frames-fixture.js";
 
 setDefaultTimeout(120_000);
@@ -147,8 +148,10 @@ function runHook(
 
 /** The person types `text`: UserPromptSubmit fires, then the host writes the entry. */
 function type(session: string, text: string, opts: { cwd?: string; replyText?: string } = {}): void {
+  // Stamped before the hook runs, as the host does (measured 12-07: ~170 ms before the marker).
+  const entry = typed(text);
   runHook("UserPromptSubmit", session, { prompt: text, ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }) });
-  append(typed(text), reply(opts.replyText ?? `reply to: ${text.slice(0, 40)}`));
+  append(entry, reply(opts.replyText ?? `reply to: ${text.slice(0, 40)}`));
 }
 
 /** How many times `needle` appears anywhere under the store, as bytes. */
@@ -260,8 +263,21 @@ function cronFire(text: string): HostMessage {
 
 /** The host starts a turn: the prompt hook fires (it writes a marker only while on), then the entry and the reply land. */
 function arrive(session: string, m: HostMessage, replyText: string): void {
+  // `m.entry` was stamped when the message was made, before the hook runs, as the host does.
   runHook("UserPromptSubmit", session, { prompt: m.hook });
   append(m.entry, reply(replyText));
+}
+
+const CLI = resolve(import.meta.dir, "../src/adapters/cli/bin/counterparts.ts");
+
+/** The person's own door: `counterparts scope <project> --pause|--resume --config <temp>`. */
+function scopeCli(flag: "--pause" | "--resume"): void {
+  const r = spawnSync(process.execPath, ["run", CLI, "scope", project, flag, "--config", configPath], {
+    encoding: "utf8",
+    env: { PATH: emptyBin, HOME: home, USERPROFILE: home, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
+    timeout: 60_000,
+  });
+  expect(r.status).toBe(0);
 }
 
 const sleep = (ms: number): void => {
@@ -479,5 +495,52 @@ describe("PC2b: after a resume, the first Stop ask says memory was paused", () =
     expect(ask).toContain("before this session closes");
     expect(ask).not.toContain(PAUSE_LINE);
     expect(grepStore('"refusedPrompts":1')).toBeGreaterThan(0);
+  });
+
+  test("through the real door: an unset folder paused and resumed with `counterparts scope`", () => {
+    // No registry entry for the folder: unset, which is on.
+    rmSync(scopesPath(configPath), { force: true });
+    modes.clear();
+    runHook("SessionStart", "n4");
+    type("n4", "XRAY-ON before the pause");
+    runHook("Stop", "n4");
+    scopeCli("--pause");
+    type("n4", "SECRET-DOOR typed while paused", { replyText: "SECRET-DOOR-REPLY" });
+    sleep(5);
+    scopeCli("--resume");
+    for (let i = 0; i < 5; i++) type("n4", `YANKEE-ON ${String(i)}`);
+    const ask = stopContext("n4");
+    expect(ask).toContain("before this session closes");
+    expect(ask.split(PAUSE_LINE).length - 1).toBe(1);
+    expect(grepStore("SECRET-DOOR")).toBe(0);
+    expect(grepStore("XRAY-ON")).toBeGreaterThan(0);
+  });
+});
+
+describe("PC2: the matcher, directly", () => {
+  test("a host start between a queued prompt's marker and its entry does not take the marker", () => {
+    const t = 1_000_000;
+    const turns = [
+      { prompt: { key: "k-story", sentAt: t } },
+      {},
+      { prompt: { key: "k-task", sentAt: t + 3_000 } },
+      {},
+      { prompt: { key: "k-queued", sentAt: t + 1_000 } },
+      {},
+    ];
+    const marks = [
+      { key: "k-story", from: 0, at: t + 170 },
+      { key: "k-queued", from: 1, at: t + 1_170 },
+      { key: "k-task", from: 2, at: t + 3_170 },
+    ];
+    expect([...vouchedStarts(turns, marks)].sort()).toEqual([0, 2, 4]);
+  });
+
+  test("the window: a start sent more than PROMPT_MARK_WINDOW_MS after its marker is not vouched", () => {
+    const turns = [{ prompt: { key: "yes", sentAt: 10_000 + PROMPT_MARK_WINDOW_MS + 1 } }];
+    expect(vouchedStarts(turns, [{ key: "yes", from: 0, at: 10_000 }]).size).toBe(0);
+    expect(vouchedStarts([{ prompt: { key: "yes", sentAt: 10_000 + PROMPT_MARK_WINDOW_MS } }], [{ key: "yes", from: 0, at: 10_000 }]).size).toBe(1);
+    // No send time (a queued prompt on a host without `sentAtMs`): no window.
+    expect(vouchedStarts([{ prompt: { key: "yes" } }], [{ key: "yes", from: 0, at: 10_000 }]).size).toBe(1);
   });
 });

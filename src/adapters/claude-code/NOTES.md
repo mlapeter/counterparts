@@ -3347,6 +3347,9 @@ The Notification hook fired only for `idle_prompt`; SubagentStop fired after eve
   (`pauseNoteLine`), its opener left first so the ask is still recognised as ours. A `!` line
   (`NEVER_VOUCHED`, now in `core/remember/spans.ts`) or a key mismatch typed while on is no
   pause: sent after `since`. A later pause and resume in the same session writes a new note.
+  Codex's Stop ask takes it the same way (`codex/adapter.ts#askAtStop`). The brief's
+  "session_end ask" is read as the Stop ask: it is the ask that names `session_end`; there
+  is no other ask to the model before it writes.
 
 **Left open (PC2).** (1) `auto-continuation` was not produced in a sealed session (census:
 3 entries, `isMeta`); if its entry carries `promptSource: "system"` and a `turnOrigin` and

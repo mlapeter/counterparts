@@ -69,7 +69,7 @@ import { NEVER_VOUCHED, promptKey } from "../core/remember/index.js";
 import { calendarDate } from "../core/self/index.js";
 import { ONE_TAG, markerFields, storeMarker } from "./store-id.js";
 import { ahaDue, ahaLine, markAha, meetPending, meetState, noteOffered, offerDue, offerLine, onboardingMarker, repeatOffer, settleOffer } from "../core/onboarding.js";
-import { localClock, localDate, readableDate } from "../core/time.js";
+import { localClock, localDate, localTime, readableDate } from "../core/time.js";
 import { PLAIN_CROSS_LOOKBACK_DAYS } from "../core/prospective/index.js";
 import { crossingWindow, readPresence } from "./presence.js";
 import { isDirectoryScope } from "../core/self/work.js";
@@ -166,6 +166,17 @@ export const PAUSE_NOTE_PREFIX = "adapter.pause-note.";
 export interface PauseNote {
   readonly from: number;
   readonly to: number;
+}
+
+/**
+ * THE LINE A STOP ASK CARRIES AFTER A RESUME (PC2b, 2026-12-07): capture
+ * already held the paused turns; this asks the model, which can still see
+ * them, to leave them out of what it writes. A request, not a guarantee.
+ * Short on purpose: it joins a block of many lines.
+ */
+export function pauseNoteLine(note: PauseNote, zone: string): string {
+  const hm = (at: number): string => localTime(at, zone).slice(0, 5);
+  return `Memory was paused for part of this session (${hm(note.from)} to ${hm(note.to)}): leave out of what you write anything said while it was paused.`;
 }
 
 function readPauseNote(raw: string | undefined): PauseNote | null {

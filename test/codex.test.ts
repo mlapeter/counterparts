@@ -1498,4 +1498,33 @@ describe("PC1: a pause holds in Codex's capture", () => {
     expect(grep("SIERRA-ON")).toBeGreaterThan(0);
     expect(grep("SECRET-CX")).toBe(0);
   });
+
+  test("PC2b: the first Stop ask after a resume says memory was paused, once", async () => {
+    // Stamped when written, as the host does, so the paused prompt falls before the resume's `since`.
+    const head = rolloutLines("cx-pc2", []).slice(0, -1).map((l) => ({ ...l, timestamp: new Date().toISOString() }));
+    const turn = (said: string, answered: string): Line[] =>
+      [msg("user", said, ["user.text"], { type: "user" }, 0), msg("assistant", answered, ["unknown"], null, 0)].map((l) => ({ ...l, timestamp: new Date().toISOString() }));
+    const path = writeRollout("cx-pc2", head);
+    const add = (lines: Line[]): void => {
+      writeFileSync(path, `${readFileSync(path, "utf8")}${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+    };
+    const say = async (text: string, id: string): Promise<void> => {
+      await hook(base("UserPromptSubmit", "cx-pc2", path, { prompt: text, turn_id: id }));
+      add(turn(text, `ok ${id}`));
+    };
+    setMode("on");
+    await hook(base("SessionStart", "cx-pc2", path, { source: "startup" }));
+    await say("TANGO-ON first", "t1");
+    setMode("paused");
+    await say("SECRET-CX2 keep this out", "t2");
+    Bun.sleepSync(5);
+    setMode("on");
+    for (let i = 3; i < 9; i++) await say(`UNIFORM-ON ${String(i)}`, `t${String(i)}`);
+    const first = await hook(base("Stop", "cx-pc2", path, { turn_id: "t8", stop_hook_active: false }));
+    expect(first.stdout).toContain("Memory was paused for part of this session");
+    expect(grep("SECRET-CX2")).toBe(0);
+    for (let i = 9; i < 20; i++) await say(`VICTOR-ON ${String(i)} ${"words ".repeat(400)}`, `t${String(i)}`);
+    const second = await hook(base("Stop", "cx-pc2", path, { turn_id: "t19", stop_hook_active: false }));
+    expect(second.stdout).not.toContain("Memory was paused for part of this session");
+  });
 });

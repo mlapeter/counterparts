@@ -150,8 +150,10 @@ function runHook(
 
 /** The person types `text`: UserPromptSubmit fires, then the host writes the entry. */
 function type(session: string, text: string, opts: { cwd?: string; replyText?: string } = {}): void {
+  // Stamped before the hook runs, as the host does (measured 12-07: ~170 ms before the marker).
+  const entry = typed(text);
   runHook("UserPromptSubmit", session, { prompt: text, ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }) });
-  append(typed(text), reply(opts.replyText ?? `reply to: ${text.slice(0, 40)}`));
+  append(entry, reply(opts.replyText ?? `reply to: ${text.slice(0, 40)}`));
 }
 
 /** How many times `needle` appears anywhere under the store, as bytes. */
