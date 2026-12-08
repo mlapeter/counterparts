@@ -8,6 +8,9 @@
   with the times, and to leave out what was said then. Claude can still see those turns on
   screen, so this is a request, not a guarantee; what is saved automatically already leaves
   them out. In Claude Code and Codex.
+- **What a pause still lets through.** A background task's notice that Claude Code only writes
+  to the transcript (it starts no turn) is still saved with the turn before it, and a pause and
+  resume both inside one running turn don't hold for what was typed in between.
 - **A repeated "yes" typed while paused can no longer slip through.** A prompt's marker now
   vouches only for a prompt sent within a few seconds of it, so one whose own prompt never
-  reached the transcript can't vouch for the same words typed again later.
+  reached the transcript can't vouch for the same words typed again later. In Claude Code.

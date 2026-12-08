@@ -561,15 +561,20 @@ row, saying which source answered, existed until the keys were removed — §1a.
     `promptStartKey`), and at every boundary (Stop, SessionEnd, PreCompact) a stretch —
     a typed prompt to the next — is kept only if a marker vouches for it
     (`lifecycle.ts#vouchedStarts`): the first typed-or-absorbed prompt at or after the
-    marker's index with the marker's key, sent no later than `PROMPT_MARK_WINDOW_MS`
-    (5 s) after the marker (so a paused "yes" cannot borrow an on "yes"'s marker, nor a
-    marker whose own prompt never reached the file; PC2). Everything else is replaced by empty
+    marker's index with the marker's key, passing over a prompt with other words only
+    when that prompt has a send time (`sentAtMs`, or a typed prompt's stamp; a slash
+    echo or Codex prompt has none and ends the search), and sent no later than
+    `PROMPT_MARK_WINDOW_MS` (5 s) after the marker (so a paused "yes" cannot borrow an
+    on "yes"'s marker, nor a marker whose own prompt never reached the file; PC2). A
+    window refusal is counted apart (`refusedLate`). Everything else is replaced by empty
     placeholders, so the cursor passes it and it is never captured later; the straddle
     (typed paused, ended on) is refused. Recall credit reads the same gated slice. The
     boundary row says `refusedPrompts: n`. Off and observer folders write no marker, so
     a prompt typed after `cd`-ing into one is refused too. **A turn the host starts on
     its own while idle is a start too (PC2, 2026-12-07)**: `promptSource: "system"` with
-    a `turnOrigin` other than `human` (a hand-back or another session's message, keyed
+    a `turnOrigin` other than `human` and a turn-start mark (`origin.kind`,
+    `wakeupSource` or `scheduledTaskId`; never a `turnCompanion` or a line with
+    `sourceToolUseID`) (a hand-back or another session's message, keyed
     by the `<…-message>` element the hook is handed; a task notification; a cron fire).
     UserPromptSubmit fires for each (measured, NOTES 2026-12-07 PC2), so one arriving
     while paused is refused with its reply, and one arriving while on is kept. Prompts
@@ -578,10 +583,13 @@ row, saying which source answered, existed until the keys were removed — §1a.
     in; a marker written for an absorbed prompt binds to it and vouches for nothing
     later. **The pause is enforced in capture and asked of the model (PC2b):** a
     boundary that refuses prompts sent before the folder's current on-setting began
-    (the registry's `since`) leaves the session one note (`adapter.pause-note.<session>`
-    meta row); the next Stop ask carries one line saying memory was paused, with the
-    times, and asks the model to leave that part out of what it writes. Once, deleted
-    when said; never for a `!` line or a key mismatch in an on folder. A bare command echo (`/compact`) opens nothing. A `!`
+    (the registry's `since`), with no marker of their own beside them, leaves the session
+    one note (`adapter.pause-note.<session>` meta row, widened by a second pause before
+    any ask, deleted at SessionEnd); the next Stop ask carries one line saying memory was
+    paused, with the times (and the date when it crosses midnight), and asks the model
+    to leave out the turns from the pause until the resume. Never a refused prompt's
+    words. Once, deleted when said; never for a `!` line, a window refusal or a key
+    mismatch typed while on. A bare command echo (`/compact`) opens nothing. A `!`
     shell line (`<bash-input>`) opens a stretch no marker vouches for: refused, paused
     or not. A stretch with no typed prompt (legacy lines with no
     metadata) and one typed before the store's first marker

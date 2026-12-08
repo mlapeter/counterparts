@@ -322,7 +322,7 @@ export function claudeCodeTranscripts(opts: {
    * not read, so nothing is read (fail closed). Absent: every turn is kept (a
    * caller with no store).
    */
-  readonly promptMarks?: (session: string) => readonly { readonly key: string; readonly from: number }[] | null;
+  readonly promptMarks?: (session: string) => readonly { readonly key: string; readonly from: number; readonly at?: number }[] | null;
 }): TranscriptSource {
   let files: Map<string, FileInfo> | null = null;
   const heads = new Map<string, Head>();
@@ -477,9 +477,9 @@ export function claudeCodeTranscripts(opts: {
    * own matcher (`lifecycle.ts#vouchedStarts`). UserPromptSubmit writes a
    * marker only while the folder is on, so a prompt typed while paused, off or
    * observer is refused whenever its Stop lands (the straddle), a `!` line is a
-   * start no marker vouches for (`NEVER_VOUCHED`), and what no typed prompt
-   * governs (before the first; host-started turns ride the stretch before
-   * them, as in capture) is kept only under a vouched one. Text from before
+   * start no marker vouches for (`NEVER_VOUCHED`), a turn the host started
+   * while idle needs its own marker (PC2, as in capture), and what no prompt
+   * governs (before the first) is refused. Text from before
    * the store's first marker has none: refused.
    *
    * The verdicts come from the file's bytes up to the slice's end, the same

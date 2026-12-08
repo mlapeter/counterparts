@@ -3351,15 +3351,56 @@ The Notification hook fired only for `idle_prompt`; SubagentStop fired after eve
   "session_end ask" is read as the Stop ask: it is the ask that names `session_end`; there
   is no other ask to the model before it writes.
 
+**Fix round of #974 (12-07).**
+
+- **B1, the matcher.** Passing over a prompt with other words reopened PC1's stale-marker
+  leak wherever a start has no send time (Codex always, a slash echo, a queued prompt with no
+  `sentAtMs`): a "yes" marker whose prompt never landed reached past a paused "other" to a
+  paused "yes" a minute later. Now only a prompt WITH a send time inside the window is passed
+  over; one without, or one sent past the window, ends the search, as in PC1.
+- **S1, census of the owner's transcripts** (shapes only, `~/.claude/projects/*/*.jsonl`,
+  1,588 files, user entries with `promptSource: "system"`):
+
+  | `turnOrigin` | `origin.kind` | `isMeta` | other marks | count |
+  |---|---|---|---|---|
+  | peer | peer | yes | | 3,519 |
+  | task_notification | task-notification | no | | 885 |
+  | (none) | task-notification | no | `queueTranscriptOnly` | 434 |
+  | scheduled | (none) | yes | `wakeupSource`, `scheduledTaskId` | 35 |
+  | system | (none) | yes | (none) | 11 |
+  | scheduled | task-notification | no | | 1 |
+  | scheduled | (none) | yes | `wakeupSource` | 1 |
+
+  No entry carried `turnCompanion` or `sourceToolUseID`. The 11 `turnOrigin: system` entries
+  open turns (after a `turn_duration` or `informational` line, an assistant reply next) with
+  no origin and no wakeup: unmeasured, so under the narrowed rule (an origin kind,
+  `wakeupSource` or `scheduledTaskId` required) they ride, as before PC2.
+- **S2, the window against a slow sibling hook** (sealed host, a second UserPromptSubmit hook
+  sleeping 6 s): a typed prompt's entry is still stamped before the hooks (−237 ms against our
+  marker), but a slash command's echo is stamped after EVERY prompt hook finishes (+5,998 ms
+  and +5,850 ms against our marker). So a slash echo's stamp is not a send time: only
+  `sentAtMs` and a typed prompt's stamp are, and an echo gets no window (simpler than timing
+  the window from our hook's end, and the a-minute-later retype is still refused by the
+  first-prompt rule). Window refusals are counted apart on the boundary row (`refusedLate`).
+- **S3.** A note not yet said is widened by a second pause, never replaced.
+- **The note** keeps its times, adds the date when the range crosses midnight, and points at
+  the turns "from when memory was paused until it resumed"; it never quotes a refused prompt
+  (it lands in the on stretch and is captured). A refused prompt with a send time and a marker
+  of its own beside it (`from` at or before it, within 1 s) was typed while on, so it raises
+  no note, even after an explicit `--on` writes a fresh `since`. SessionEnd drops the row.
+
 **Left open (PC2).** (1) `auto-continuation` was not produced in a sealed session (census:
-3 entries, `isMeta`); if its entry carries `promptSource: "system"` and a `turnOrigin` and
-the hook does not fire for it, it is refused in an on folder. To measure after release:
-`refusedPrompts` on boundary rows of sessions with no pause. (2) Hosts older than 2.1.339
-were not measured: a host start there with no hook is refused and counted. (3) A row for a
-session whose note was never said (it ended before an ask was due) stays in `meta`; one
-small row per such session. (4) A session whose folder is on through a parent's setting older than
-the pause (an off subfolder `cd`-ed into and out of) gets no note: the note needs a `since`
-later than the refused prompts. (6) A transcript-only notification (no turn, no hook) that
-lands while paused after an on turn is still captured into that turn's stretch (measured:
-its text enters capture as `injected`); host words, a task's summary, never the person's. (5) The one-turn gap stands: a pause and a resume
-inside one running turn.
+3 entries, `isMeta`); it carries an origin kind, so it is a start, and if the hook does not
+fire for it, it is refused in an on folder. (2) `turnOrigin` `host_synthetic`, `sdk` and
+`system` were not measured either; with no origin kind or wakeup they ride, as before PC2.
+To measure (1) and (2) after release: `refusedPrompts` on boundary rows of sessions with no
+pause. (3) Hosts older than 2.1.339 were not measured: a host start there with no hook is
+refused and counted. (4) A row for a session whose note was never said stays in `meta` only
+when the session ended without a SessionEnd. (5) A session whose folder is on through a
+parent's setting older than the pause (an off subfolder `cd`-ed into and out of) gets no
+note: the note needs a `since` later than the refused prompts. (6) An explicit `--on` over an
+on folder can still raise a false note for a refused prompt with no send time (a slash echo
+whose words and the hook's differed). (7) A transcript-only notification (no turn, no hook)
+that lands while paused after an on turn is still captured into that turn's stretch
+(measured: its text enters capture as `injected`); host words, a task's summary, never the
+person's. (8) The one-turn gap stands: a pause and a resume inside one running turn.

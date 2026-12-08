@@ -4122,10 +4122,11 @@ Check on the first live day after release, on a COPY of the store (`--dir`) and 
 
 ## Host-started turns need their own marker; the pause note (PC2)
 
-2026-12-07, lightly held (`claude-code/transcript.ts#hostStartKey`, `lifecycle.ts#vouchedStarts`,
+2026-12-07, lightly held (`claude-code/transcript.ts#hostStartKey`, `lifecycle.ts#matchMarks`,
 `#notePausedStretch`). A turn Claude Code starts on its own (a hand-back, another session's message, a task
-notification, a cron fire) is kept only if its own on-marker vouches for it. Measured on 2.1.339 only, and
-`auto-continuation` never produced.
+notification, a cron fire) is kept only if its own on-marker vouches for it. Measured on 2.1.339 only. Not measured:
+`auto-continuation` (has an origin kind, so a start), and `turnOrigin` `host_synthetic`, `sdk` and `system` (no
+origin kind or wakeup: they ride, as before PC2).
 
 Check on the first live days after release, on a COPY of the store (`--dir`) and the process logs:
 
@@ -4133,10 +4134,14 @@ Check on the first live days after release, on a COPY of the store (`--dir`) and
   sessions that use agents, background tasks or `/loop` now show steady counts, a host start's key does not match its
   hook (peers are keyed by their `<…-message>` element) or a kind fires no hook. Find the entry's shape (shapes only):
   `promptSource`, `turnOrigin`, `origin.kind`.
+- **`refusedLate` on the same rows**: prompts refused only because they were sent more than 5 s after a marker with
+  their words (`PROMPT_MARK_WINDOW_MS`). Anything here outside a pause means the window is short for some host or
+  entry kind.
 - **The pause note:** after a real pause and resume, the next Stop ask carries "Memory was paused for part of this
   session (…)" once, and no ask without a pause does.
-- **Revert:** drop the `hostStartKey` call in `promptStartKey` (host starts ride again); set
-  `PROMPT_MARK_WINDOW_MS` to `Infinity` to drop the window.
+- **Revert, each lever alone:** drop the `hostStartKey` call in `promptStartKey` (host starts ride again); set
+  `PROMPT_MARK_WINDOW_MS` to `Infinity` (no window); in `matchMarks`, `break` instead of passing over a prompt with
+  other words and a send time (PC1's first-prompt binding; a host start can then take a queued prompt's marker).
 
 ## `!` shell lines are no longer captured (PC1)
 

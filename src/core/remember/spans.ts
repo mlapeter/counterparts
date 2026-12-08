@@ -1675,17 +1675,17 @@ function typedAfterReply(kept: readonly Turn[]): boolean {
 }
 
 /**
- * THE KEY AN ON-MARKER MATCHES A PROMPT BY (PC1): what was typed, host
- * reminders dropped, whitespace collapsed, hashed. Both sides — the prompt hook's `prompt` and the host's
- * transcript entry — go through this one function.
- */
-/**
  * A prompt-start key no marker carries (`promptKey` is 16 hex characters): a
  * start the prompt hook never fires for (a `!` shell line), refused with what
  * rides with it (PC1). Here so capture's gate can tell it from a paused prompt (PC2).
  */
 export const NEVER_VOUCHED = "never-vouched";
 
+/**
+ * THE KEY AN ON-MARKER MATCHES A PROMPT BY (PC1): what was typed, host
+ * reminders dropped, whitespace collapsed, hashed. Both sides — the prompt hook's `prompt` and the host's
+ * transcript entry — go through this one function.
+ */
 export function promptKey(text: string): string {
   // A host reminder glued onto the typed words (a peer's mid-turn message,
   // measured 2026-11-28) is the host's, not the prompt's: dropped on both sides.
