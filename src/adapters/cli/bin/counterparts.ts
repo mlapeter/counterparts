@@ -28,7 +28,7 @@
  * a stdin that closes under the question both reject with `PromptAborted`
  * rather than resolving as an answer nobody gave.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -37,8 +37,9 @@ import { fileURLToPath } from "node:url";
 import { BINARY, TRANSPILED } from "../../runtime.js";
 import { usePrivateUmask, withHostUmask } from "../../private-umask.js";
 import type { Binary } from "../../runtime.js";
-import { npmWiring } from "../../host-wiring.js";
-import { PACKAGE_ROOT, PLUGIN_ROOT_ENV, npmDoctorCommand, pluginDoctorLine, pluginOrigin, runningAsPlugin } from "../../plugin.js";
+import { resolveConfigPath } from "../../config-path.js";
+import { npmWiringForGate } from "../../npm-live.js";
+import { PACKAGE_ROOT, PLUGIN_ROOT_ENV, isStoodDownCommand, npmConsoleCommand, pluginDoctorLine, pluginOrigin, runningAsPlugin } from "../../plugin.js";
 
 import { run } from "../commands.js";
 import { echoPrompt, hiddenPrompt } from "../ui.js";
@@ -66,38 +67,82 @@ async function readStdin(): Promise<string> {
 const ask = echoPrompt(process.stdin, process.stdout);
 
 /**
- * `doctor` launched from the plugin (`plugin-run.sh cli doctor`, the plugin's
- * /counterparts:doctor) while the npm install's wiring is live: say so, then
- * run THAT install's own doctor, with the runtime and the install its live
- * hook names (`plugin.ts#npmDoctorCommand`); PATH's `counterparts` only when
- * the wiring can't be read that way. Null when this is not that case and the
- * ordinary console runs.
+ * `doctor` or `dashboard` launched from the plugin (`plugin-run.sh cli …`, the
+ * plugin's /counterparts:doctor and /counterparts:dashboard) while the npm
+ * install's wiring is live: say so, then run THAT install's own command, with
+ * the runtime and the install its live hook names
+ * (`plugin.ts#npmConsoleCommand`); PATH's `counterparts` only when the wiring
+ * can't be read that way. The wiring is read the way the plugin's own gates
+ * read it (`npm-live.ts#npmWiringForGate`: the real wiring, or the npm
+ * install's marker in the directory flavor), so the console hands off exactly
+ * where the hooks and the server stand down. Null when this is not that case
+ * and the ordinary console runs: the plugin's own build.
+ *
+ * DB1 (2026-12-09): until then only `doctor` was handed off, so
+ * /counterparts:dashboard beside a live npm install started the plugin's own
+ * bundled build (an older version), and its Health said a newer one was out
+ * while the person's real install was that newer one.
  */
-function doctorFromStoodDownPlugin(): number | null {
-  if (process.argv[2] !== "doctor" || !runningAsPlugin(process.env)) return null;
+async function consoleFromStoodDownPlugin(): Promise<number | null> {
+  const argv = process.argv.slice(2);
+  const command = argv[0];
+  if (!isStoodDownCommand(command) || !runningAsPlugin(process.env)) return null;
   const home = homedir();
   const cwd = process.env["CLAUDE_PROJECT_DIR"] ?? process.cwd();
-  const wiring = npmWiring({ home, env: process.env, cwd });
-  const line = pluginDoctorLine(wiring, home, pluginOrigin({ home, env: process.env, cwd }));
+  const configPath = resolve(resolveConfigPath(argv, process.env, home).path);
+  const wiring = npmWiringForGate({ home, env: process.env, cwd, configPath });
+  const line = pluginDoctorLine(wiring, home, pluginOrigin({ home, env: process.env, cwd }), command);
   if (line === null) return null;
   process.stdout.write(`${line}\n\n`);
-  // Not the plugin any more: the npm install's doctor must not take itself for it.
+  // Not the plugin any more: the npm install's console must not take itself for it.
   const env = { ...process.env };
   delete env["CLAUDE_PLUGIN_ROOT"];
-  const wired = npmDoctorCommand(wiring);
-  const r =
-    wired !== null
-      ? withHostUmask(() => spawnSync(wired.exe, [...wired.args], { stdio: "inherit", env }))
-      : withHostUmask(() => spawnSync("counterparts", process.argv.slice(2), { stdio: "inherit", env }));
-  if (r.error !== undefined) {
-    process.stdout.write("The npm install's `counterparts` is not on this PATH. Run `counterparts doctor` in a terminal.\n");
+  const wired = npmConsoleCommand(wiring, argv);
+  const exe = wired !== null ? wired.exe : "counterparts";
+  const args = wired !== null ? [...wired.args] : argv;
+  const code = command === "dashboard" ? await runLong(exe, args, env) : runOnce(exe, args, env);
+  if (code === null) {
+    process.stdout.write(`The npm install's \`counterparts\` is not on this PATH. Run \`counterparts ${command}\` in a terminal.\n`);
     return 0;
   }
+  return code;
+}
+
+/** A command that finishes (`doctor`): its exit code, or null when it could not be started. */
+function runOnce(exe: string, args: readonly string[], env: Record<string, string | undefined>): number | null {
+  const r = withHostUmask(() => spawnSync(exe, [...args], { stdio: "inherit", env }));
+  if (r.error !== undefined) return null;
   return r.status ?? 0;
 }
 
+/**
+ * A command that runs until stopped (`dashboard`, which the skill starts as a
+ * background task): not a blocking `spawnSync`, because stopping the task
+ * signals THIS process, and a child left behind would keep holding the port.
+ * The stop signals are passed on, and this process ends when the child does.
+ */
+function runLong(exe: string, args: readonly string[], env: Record<string, string | undefined>): Promise<number | null> {
+  return new Promise((done) => {
+    const child = withHostUmask(() => spawn(exe, [...args], { stdio: "inherit", env }));
+    const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
+    const pass = (sig: NodeJS.Signals): void => {
+      child.kill(sig);
+    };
+    for (const sig of signals) process.on(sig, pass);
+    let settled = false;
+    const finish = (code: number | null): void => {
+      if (settled) return;
+      settled = true;
+      for (const sig of signals) process.off(sig, pass);
+      done(code);
+    };
+    child.on("error", () => finish(null));
+    child.on("exit", (code) => finish(code ?? 0));
+  });
+}
+
 async function main(): Promise<number> {
-  const redirected = doctorFromStoodDownPlugin();
+  const redirected = await consoleFromStoodDownPlugin();
   if (redirected !== null) return redirected;
   return run(process.argv.slice(2), {
     io: {
