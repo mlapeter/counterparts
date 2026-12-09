@@ -12,15 +12,14 @@ import type { DashboardSource } from "../../source.js";
 import type { NarratedEvent } from "../narrate.js";
 import { displayName } from "../ask-voice.js";
 import { reveal } from "../reveal.js";
-import { activityView } from "./activity.js";
 import { feelingsView } from "./memories.js";
 import type { FeelingsView } from "./memories.js";
 import { lastActive } from "./meta.js";
-import { eventTouchesFence, fencedMemory, folderWords } from "./fence.js";
+import { fencedMemory, folderWords } from "./fence.js";
 import { coreCandidates } from "./mind.js";
 import { BAND_GLOSS, chapters, contestedRows, livedDays } from "./rows.js";
 import type { BarRow, ChapterRow, ContestedRow } from "./rows.js";
-import { FEED_LIMIT, LOG_CEILING, absenceFor, census, countMap } from "./shared.js";
+import { LOG_CEILING, absenceFor, census, countMap } from "./shared.js";
 import { selfMap } from "./self-map.js";
 import type { SelfMap } from "./self-map.js";
 import { NEWEST_LINES, addWritten, isWritten, newestWritten, todayView } from "./today.js";
@@ -130,6 +129,8 @@ export interface OverviewView {
   readonly tiles: Tile[];
   readonly bands: BarRow[];
   readonly bandNote: string;
+  /** Always empty since DB7: no page draws it (Home's live feed went in round 4; the Flow tab reads `/api/flow`),
+   *  and its narration quotes memories' words. Kept as a field so the shape doesn't move. */
   readonly feed: NarratedEvent[];
   /**
    * `promotedDay` is the lived day this element crossed into the band, read off
@@ -152,7 +153,7 @@ export interface OverviewView {
 }
 
 
-export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): OverviewView {
+export function overviewView(src: DashboardSource): OverviewView {
   const store = src.store;
   const day = store.livedDay();
   // THE STARTER MEMORIES ARE COUNTED APART (S1): told, not lived, so neither
@@ -176,7 +177,6 @@ export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): Over
   const e = src.self.enumerate(day);
   const wake = src.self.wake();
   const contested = contestedRows(src);
-  const fencedSeen = new Map<string, boolean>();
   const byBand = countMap<Band>(rows, "band");
   const peak = Math.max(1, ...BANDS.map((b) => byBand.get(b) ?? 0));
   const everLived = day > 0 || rows.length > 0 || journalCount > 0;
@@ -275,8 +275,9 @@ export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): Over
     }),
     bandNote:
       "Memories start episodic and climb only by being used on separate days. Most fade where they started — that is the design, not a shortfall.",
-    // Drawn by no page now; still in the body Home reads, so an event about another folder's memory is left out (DB7).
-    feed: activityView(src, { limit: feedLimit, lane: "home", fold: true, hide: (r) => eventTouchesFence(store, r, fencedSeen) }).events,
+    // Drawn by no page since Home's round 4 (the live feed went; the Flow tab reads `/api/flow`), and its
+    // narration quotes memories' words: empty, so another folder's words are not in the body Home reads (DB7).
+    feed: [],
     identity: e.identity.slice(0, 12).map((el) => {
       const r = reveal(store, el.id, 90);
       return {

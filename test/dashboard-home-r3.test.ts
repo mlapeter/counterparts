@@ -27,6 +27,7 @@ import type { DashboardSource } from "../src/adapters/dashboard/index.js";
 import { isSleepCheck, laneOf } from "../src/adapters/dashboard/web/lanes.js";
 import { NOMINATION_CAVEAT, narrate } from "../src/adapters/dashboard/web/narrate.js";
 import { router } from "../src/adapters/dashboard/web/server.js";
+import { activityView } from "../src/adapters/dashboard/web/views/activity.js";
 import { mergeRepeats, recallUse } from "../src/adapters/dashboard/web/views/mechanism-panel.js";
 import { lightOf, mechanismsView, returnWords } from "../src/adapters/dashboard/web/views/mechanisms.js";
 import { seedDemo } from "../tools/demo/seed.js";
@@ -181,6 +182,9 @@ function returnsOn(day: number): { awake: number; dream: number; legacy: number 
 
 // ── 0 ──────────────────────────────────────────────────────────────────────
 
+/** The home lane, folded, as the overview sent it until DB7 emptied its feed (no page draws it). */
+const homeFeed = (src: DashboardSource) => activityView(src, { limit: 40, lane: "home", fold: true }).events;
+
 describe("0. the consolidation panel tells the truth about returns and nominations", () => {
   test("the evidence line says returns by source, conversation first; the dream's are apart", () => {
     expect(returnWords({ awake: 2, dream: 31 })).toEqual(["2 came back in conversation", "31 replayed in a dream"]);
@@ -277,7 +281,7 @@ describe("1. live activity folds repeats, and a sleep check is not a sleep", () 
         const line = narrate(src.store, r);
         expect([line.lane, line.icon, line.text]).toEqual(["flow", null, "I checked whether it was time to sleep: nothing was due."]);
       }
-      const feed = get(src, "/api/overview")["feed"] as { seq: number; name: string; text: string }[];
+      const feed = homeFeed(src) as unknown as { seq: number; name: string; text: string }[];
       const checkSeqs = new Set(checks.map((r) => r.seq));
       expect(feed.some((e) => checkSeqs.has(e.seq))).toBe(false);
       expect(feed.some((e) => e.name === "sleep.cycle" && e.text.startsWith("I slept"))).toBe(true);
@@ -286,7 +290,7 @@ describe("1. live activity folds repeats, and a sleep check is not a sleep", () 
 
   test("the home feed folds neighbours that read the same, and counts lines, not rows", () => {
     withSource(dir, (src) => {
-      const feed = get(src, "/api/overview")["feed"] as { name: string; text: string; repeats: number; fromDay: number; day: number }[];
+      const feed = homeFeed(src) as unknown as { name: string; text: string; repeats: number; fromDay: number; day: number }[];
       expect(feed.length).toBe(40);
       for (let i = 1; i < feed.length; i++) {
         expect(`${feed[i]!.name}|${feed[i]!.text}` === `${feed[i - 1]!.name}|${feed[i - 1]!.text}`).toBe(false);

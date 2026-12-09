@@ -146,7 +146,7 @@ describe("1. Today: memory only, each line a way in", () => {
       expect(t.lines.find((l) => l.kind === "more")!.text).toBe(`and ${t.newToday - shownWritten} more`);
 
       const dream = t.lines.find((l) => l.kind === "dream")!;
-      expect(dream.text).toBe("Dreamed: The harbour at low tide");
+      expect(dream.text).toBe("Dreamed"); // its title stays on the Self tab (DB7)
       expect(dream.to).toEqual({ hash: "self/dreams" });
       const core = t.lines.find((l) => l.kind === "core")!;
       expect(core.text).toMatch(/^“.+” became part of who I am$/);
@@ -365,7 +365,7 @@ describe("7. another folder's words stay in its folder (DB7, 2026-12-09)", () =>
   const HIRING = "/Users/someone/work/hiring";
   let fenceDir: string;
   let confDir: string;
-  const ids = { general: "", desktop: "", owner: "", core: "", identity: "", note: "", folder: [] as string[] };
+  const ids = { general: "", desktop: "", owner: "", merge: "", core: "", identity: "", note: "", folder: [] as string[] };
 
   beforeAll(async () => {
     fenceDir = mkdtempSync(join(tmpdir(), "counterparts-db7-fence-"));
@@ -393,8 +393,15 @@ describe("7. another folder's words stay in its folder (DB7, 2026-12-09)", () =>
       ids.folder.push(put({ kind: "person", title: `Applicant ${NAME}`, body: `${NAME} applied from Portugal, eight years in logistics.`, about: "world", origin: { scope: HIRING } }));
       ids.folder.push(put({ body: `${NAME}'s references check out.`, origin: { scope: `${HIRING}/` } }));
       ids.folder.push(put({ body: `${NAME} starts on Monday.`, about: "work", origin: { scope: HIRING } }));
-      // About the owner, written in that folder: crosses folders, as in the wake (a choice, pinned here).
-      ids.owner = put({ body: "Mike would rather interview in the morning.", about: "owner", origin: { scope: HIRING } });
+      // About the owner, written in that folder, with a stranger in it: fenced too (by folder alone, whatever the mark).
+      ids.owner = put({ body: `Mike liked ${NAME} best of the three.`, about: "owner", origin: { scope: HIRING } });
+      // A night's merge with no folder of its own, made from one of the folder's: fenced by its source.
+      ids.merge = put({ body: `${NAME} and the ferry schedule, together.`, meta: { mergedFrom: [ids.folder[1]!, ids.general] } });
+      // That day's dream, its title carrying the name; and an entity card from the folder in the core.
+      c.store.openDream({ id: "drm_db7fence", scope: HIRING, day });
+      c.store.updateDream("drm_db7fence", { state: "journaled", title: `Weighing ${NAME}`, journal: "x" });
+      const sch = put({ type: "schema", kind: "person", title: NAME, body: `${NAME}, applicant from Portugal.`, band: "identity", origin: { scope: HIRING } });
+      c.store.appendEvent({ name: "band.promoted", day, ref: sch, payload: {} });
       // A folder memory that became core.
       ids.core = put({ body: `Hiring ${NAME} taught me to read references closely.`, origin: { scope: HIRING } });
       c.store.appendCoreEvent({ memoryId: ids.core, action: "promoted", day, lane: "fast", actor: "sleep" });
@@ -446,14 +453,16 @@ describe("7. another folder's words stay in its folder (DB7, 2026-12-09)", () =>
       const lines = d.today.lines;
       // The three plain folder memories, and the one that became core, are one line in words that name only the folder.
       const folderLine = lines.find((l) => l.kind === "folder");
-      expect(folderLine?.text).toBe("5 written in hiring");
-      expect(d.today.newToday).toBe(9);
+      expect(folderLine?.text).toBe("7 written in hiring"); // three, the owner's, the merge, the core one, the door's
+      expect(d.today.newToday).toBe(10);
+      expect(lines).toContainEqual({ kind: "dream", text: "Dreamed", to: { hash: "self/dreams" } });
+      expect(d.feed).toEqual([]);
       expect(folderLine?.to).toEqual({ hash: "memories?state=live" });
       expect(lines).toContainEqual({ kind: "core", text: "1 from hiring became part of who I am", to: { hash: "self/settling" } });
-      // Unchanged: the general memory, a host's name scope, and one about the owner keep their words and cards.
-      for (const id of [ids.general, ids.note, ids.desktop, ids.owner]) expect(lines.some((l) => (l.to as { memory?: string }).memory === id)).toBe(true);
+      // Unchanged: the general memory, the dashboard note and a host's name scope keep their words and cards.
+      for (const id of [ids.general, ids.note, ids.desktop]) expect(lines.some((l) => (l.to as { memory?: string }).memory === id)).toBe(true);
       // The newest few (the hosted home's list) pass over the folder's and fill from the rest.
-      expect(d.newest.map((n) => n.id)).toEqual([ids.note, ids.owner, ids.desktop]);
+      expect(d.newest.map((n) => n.id)).toEqual([ids.note, ids.desktop, ids.general]);
       // Home's map: a dot from the folder says only where it was written.
       const map = (JSON.parse(body) as { map: { nodes: { id: string; text: string }[] } }).map;
       expect(map.nodes.find((n) => n.id === ids.identity)?.text).toBe("Written in hiring");
@@ -508,14 +517,15 @@ describe("7. another folder's words stay in its folder (DB7, 2026-12-09)", () =>
         put("Ana Ruiz sent her portfolio.", "/Users/someone/a/hiring");
         put("Ben Ode asked about the salary.", "/Users/someone/b/hiring");
         put("Ben Ode has a second interview.", "/Users/someone/b/hiring");
+        put("Cleo Park's flight lands at noon.", "/Users/someone"); // a session started in the home directory
       } finally {
         c.close();
       }
       withSource(other, (src) => {
         const t = todayView(src);
-        expect(t.lines.map((l) => l.text).sort()).toEqual(["1 written in ~/a/hiring", "2 written in ~/b/hiring"]);
+        expect(t.lines.map((l) => l.text).sort()).toEqual(["1 written in ~", "1 written in ~/a/hiring", "2 written in ~/b/hiring"]);
         expect(t.lines.every((l) => l.kind === "folder")).toBe(true);
-        expect(JSON.stringify(t)).not.toMatch(/Ana|Ben/);
+        expect(JSON.stringify(t)).not.toMatch(/Ana|Ben|Cleo|someone/);
         expect(newestWritten(src)).toEqual([]);
       });
     } finally {

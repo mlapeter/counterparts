@@ -7,16 +7,16 @@
  * What a line can be, and where it goes:
  *   - a memory written that day → its words, opening its memory card;
  *   - a memory that became core → "“…” became part of who I am", the Self tab;
- *   - that day's dream → "Dreamed: <its title>", the Self tab's dream journal;
+ *   - that day's dream → "Dreamed" (its title stays on the Self tab: DB7), the Self tab's dream journal;
  *   - memories let go at the floor → the memories list's archived view.
  * More written than fit is one "and N more" line to the memories list.
  *
  * ANOTHER FOLDER'S WORDS STAY THERE (DB7, 2026-12-09; `fence.ts`): a memory
- * written in a folder and not about me, us or the owner is never a line in its
- * own words or title. Those of the day are one line per folder, "N written in
+ * written in a folder, whatever its mark, is never a line in its own words or
+ * title. Those of the day are one line per folder, "N written in
  * <folder>", to the memories list (it has no folder filter); one that became
  * core is "N from <folder> became part of who I am"; one let go alone is "Let
- * go of a memory that had faded". The dream line is as it was.
+ * go of a memory that had faded". The dream line is plain "Dreamed".
  *
  * Every line is read from the store's own tables (the rows' `birth_day`, the
  * `core_events` promotions, the dreams, the `memory.pruned` records); nothing
@@ -80,12 +80,12 @@ export function isWritten(row: MemoryRow | undefined, id: string, denied: Readon
 }
 
 /** Memories written by lived day, from a day on (`isWritten`). */
-export type WrittenByDay = Map<number, { id: string; at: number }[]>;
+export type WrittenByDay = Map<number, { id: string; at: number; row: MemoryRow }[]>;
 
 /** Add one written memory to its day. */
 export function addWritten(out: WrittenByDay, row: MemoryRow, id: string): void {
   const list = out.get(row.birth_day) ?? [];
-  list.push({ id, at: typeof row.created_at === "number" ? row.created_at : 0 });
+  list.push({ id, at: typeof row.created_at === "number" ? row.created_at : 0, row });
   out.set(row.birth_day, list);
 }
 
@@ -141,10 +141,12 @@ export function newestWritten(src: DashboardSource, n = NEWEST_LINES, written: W
   const denied = all.length === 0 ? new Set<string>() : new Set(src.store.deniedIds());
   for (const m of all) {
     if (out.length >= n) break;
+    // The row's own folder first (no walk), then its head's from the one reveal the line needs anyway.
+    if (fencedFolder(src.store, m.row) !== null) continue;
     if (heldOver(src, m.id, denied)) continue;
     const r = reveal(src.store, m.id, 90);
-    if (fencedMemory(src.store, m.id) !== null) continue;
     const head = r.present && r.headId !== null ? r.headId : m.id;
+    if (head !== m.id && fencedFolder(src.store, src.store.row(head)) !== null) continue;
     if (heads.has(head)) continue;
     heads.add(head);
     out.push({ id: head, text: words(src, m.id, r).text });
@@ -172,19 +174,15 @@ export function todayView(src: DashboardSource): TodayView {
   const promoted = store.coreEvents({ action: "promoted", limit: 200 }).filter((e) => e.day >= from);
   const dreams = store.dreams({ limit: 40 }).filter((d) => d.state === "journaled" && d.day >= from);
   const pruned = store.eventLog({ name: "memory.pruned", sinceDay: from, order: "desc", limit: 2000 });
-  // Which folder keeps each memory (DB7, `fence.ts`), read once; and the folders this view could name,
-  // so two of one name are told apart by their paths (`placeWords`).
+  // Which folder keeps each memory (DB7, `fence.ts`), read once, only for the days looked at (a polled read).
   const fences = new Map<string, string | null>();
   const fenceOf = (id: string): string | null => {
     if (!fences.has(id)) fences.set(id, fencedMemory(store, id));
     return fences.get(id) ?? null;
   };
-  // The names to tell apart are read off the rows alone (no head walk over the whole window: a polled read).
-  const among = new Set<string>();
-  for (const id of [...[...written.values()].flat().map((m) => m.id), ...promoted.map((e) => e.memory_id)]) {
-    const f = fencedFolder(store, store.row(id));
-    if (f !== null) among.add(f);
-  }
+  // The folders the shown day names, so two of one name are told apart by their paths (`placeWords`). Set
+  // once the day is chosen; the search for a day with something in it only counts lines.
+  let among = new Set<string>();
 
   const specialsOn = (day: number): Dated[] => {
     const out: Dated[] = [];
@@ -215,9 +213,10 @@ export function todayView(src: DashboardSource): TodayView {
     }
     const dream = dreams.find((d) => d.day === day);
     if (dream !== undefined) {
-      const title = (dream.title ?? "").trim();
+      // Plain "Dreamed" (DB7): a dream's title can carry another folder's names, and Home is the window people
+      // post. The title is one click away, in the Self tab's dream journal.
       out.push({
-        line: { kind: "dream", text: title ? `Dreamed: ${title}` : "Dreamed", to: { hash: "self/dreams" } },
+        line: { kind: "dream", text: "Dreamed", to: { hash: "self/dreams" } },
         at: dream.finished_at ?? dream.started_at,
       });
     }
@@ -258,6 +257,13 @@ export function todayView(src: DashboardSource): TodayView {
       }
     }
   }
+
+  among = new Set(
+    [...mine.map((m) => m.id), ...promoted.filter((e) => e.day === day).map((e) => e.memory_id)]
+      .map(fenceOf)
+      .filter((f): f is string => f !== null),
+  );
+  if (among.size > 1) specials = specialsOn(day);
 
   // The rare lines always stay; written memories fill what is left, newest first: one line each, or
   // for those another folder keeps (DB7), one line per folder at its newest, "N written in <folder>".

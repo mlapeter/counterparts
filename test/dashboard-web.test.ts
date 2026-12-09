@@ -228,7 +228,7 @@ describe("the router answers every endpoint over a store with a life in it", () 
     try {
       const overview = get(d.src, "/api/overview").json;
       expect(Number(overview["tiles"] && (overview["tiles"] as unknown[]).length)).toBeGreaterThan(6);
-      expect((overview["feed"] as unknown[]).length).toBeGreaterThan(5);
+      expect((overview["feed"] as unknown[]).length).toBe(0); // DB7: drawn by no page, and it quoted memories
       expect((overview["identity"] as unknown[]).length).toBeGreaterThan(0);
       expect((overview["contested"] as unknown[]).length).toBeGreaterThan(0);
       expect((overview["chapters"] as unknown[]).length).toBeGreaterThan(0);

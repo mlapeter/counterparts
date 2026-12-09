@@ -18,6 +18,7 @@ import { DURABLE_EVENT_NAMES } from "../src/adapters/dashboard/registries.js";
 import { LANES, laneOf } from "../src/adapters/dashboard/web/lanes.js";
 import { narrate } from "../src/adapters/dashboard/web/narrate.js";
 import { router, withBrainSwitch } from "../src/adapters/dashboard/web/server.js";
+import { activityView } from "../src/adapters/dashboard/web/views/activity.js";
 import { mergeRepeats } from "../src/adapters/dashboard/web/views/mechanism-panel.js";
 import { heroHeadline, ownerName } from "../src/adapters/dashboard/web/views/overview.js";
 import { memoriesHeld, memoriesLive } from "../src/adapters/dashboard/web/views/shared.js";
@@ -132,10 +133,10 @@ describe("the headline (round 4, 2026-09-28)", () => {
 });
 
 describe("the feeds (round 2)", () => {
-  test("the overview's feed is memory events only; the split is one table covering every durable event", () => {
+  test("the home lane is memory events only (the overview no longer sends it: DB7); the split is one table covering every durable event", () => {
     for (const name of DURABLE_EVENT_NAMES) expect(Object.keys(LANES)).toContain(name);
     withSource(richDir, (src) => {
-      const feed = get(src, "/api/overview").json["feed"] as { name: string; lane: string; icon: string | null }[];
+      const feed = activityView(src, { limit: 40, lane: "home", fold: true }).events as unknown as { name: string; lane: string; icon: string | null }[];
       expect(feed.length).toBeGreaterThan(0);
       for (const e of feed) {
         expect(`${e.name}: ${e.lane}`).toBe(`${e.name}: home`);
