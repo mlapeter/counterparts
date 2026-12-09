@@ -29,6 +29,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { run } from "../src/adapters/cli/index.js";
+import type { Io } from "../src/adapters/cli/index.js";
 import { CLAUDE_CODE_BUDGET_BYTES } from "../src/adapters/config.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
@@ -208,6 +210,28 @@ describe("WS2: the turn lane never names a deleted memory", () => {
     expect(JSON.stringify(owedItems(c, HERE))).toContain(control);
   });
 
+  test("the console's removal (`counterparts remove <id> --confirm`) lets the cached lists go too", async () => {
+    const w = filled();
+    const { c } = w;
+    w.at(NOW - 2 * 24 * HOUR);
+    const victim = put(c, VICTIM, `Kiln shelf ${SECRET} glaze: Wren to choose`, { status: "asked", unresolved: true });
+    w.at(NOW);
+    expect(prompt("Watered the tomatoes and tied up the beans along the fence.")).not.toContain(ASK);
+    expect(c.store.getMeta(OWNER_ITEMS_KEY) ?? "").toContain(SECRET);
+    const lines: string[] = [];
+    const io: Io = { out: (l: string) => void lines.push(l), err: (l: string) => void lines.push(l), prompt: async () => victim };
+    const prior = process.env["COUNTERPARTS_REQUIRE_EXPLICIT_DIR"];
+    process.env["COUNTERPARTS_REQUIRE_EXPLICIT_DIR"] = "1";
+    try {
+      expect(await run(["remove", victim, "--confirm"], { io, env: { COUNTERPARTS_DATA_DIR: storeDir } })).toBe(0);
+    } finally {
+      if (prior === undefined) delete process.env["COUNTERPARTS_REQUIRE_EXPLICIT_DIR"];
+      else process.env["COUNTERPARTS_REQUIRE_EXPLICIT_DIR"] = prior;
+    }
+    expect(lines.join("\n")).toContain("wake.owner.items");
+    expect(c.store.getMeta(OWNER_ITEMS_KEY) ?? "").not.toContain(STEM);
+  });
+
   test("a hold through the store alone (no door's scrub): the cache is built again, and another folder's entry with the words goes", () => {
     const w = filled();
     const { c } = w;
@@ -250,9 +274,10 @@ describe("WS2: the wake's other title readers", () => {
     const w = brain();
     const { c } = w;
     scopes({ [HERE]: "on", [THERE]: "on" });
-    w.at(NOW - 2 * HOUR);
+    // Seconds apart, not hours: "Today, elsewhere" reads from the start of today.
+    w.at(NOW - 2000);
     put(c, "The proofing shelf moved to the north wall.", "Proofing shelf on the north wall", { scope: THERE, session: OTHER });
-    w.at(NOW - HOUR);
+    w.at(NOW - 1000);
     const victim = put(c, `The ${SECRET} sourdough starter is in the blue crock.`, `Starter ${SECRET} in the blue crock`, { scope: THERE, session: OTHER });
     w.at(NOW);
     expect(c.rebrief({ budgetBytes: BUDGET, at: c.store.today() }).published).toBe(true);

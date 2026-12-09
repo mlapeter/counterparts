@@ -86,6 +86,27 @@ test("a bundle written after a republish by a process that doesn't stamp (an old
   expect(briefingStale(cp.store)).toBe(false);
 });
 
+test("an older build's bundle written between the verdict and the read is never served: the bundle judged is the bundle served", () => {
+  const { victim } = seed();
+  const old = cp.store.getMeta(BRIEFING_KEY) ?? "";
+  expect(holdForRemoval(cp.store, victim).ok).toBe(true);
+  expect(cp.refreshWake({ at: AT, trigger: "removal" }).reason).toBe("rendered");
+  const real = cp.store.getMeta.bind(cp.store);
+  let fired = false;
+  // The older process writes its bundle the moment this reader has read the current one.
+  cp.store.getMeta = (key: string): string | undefined => {
+    const v = real(key);
+    if (key === BRIEFING_KEY && !fired) {
+      fired = true;
+      cp.store.setMeta(BRIEFING_KEY, old);
+    }
+    return v;
+  };
+  const read = cp.self.wake().text;
+  expect(fired).toBe(true);
+  expect(read).not.toContain(SECRET);
+});
+
 test("WS1's bare-seq stamp counts as no stamp: stale when anything is denied, current when nothing is", () => {
   const { victim } = seed();
   cp.store.setMeta(BRIEFING_REMOVALS_KEY, String(cp.store.removalSeq()));
