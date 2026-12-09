@@ -16,6 +16,7 @@ import { activityView } from "./activity.js";
 import { feelingsView } from "./memories.js";
 import type { FeelingsView } from "./memories.js";
 import { lastActive } from "./meta.js";
+import { fencedFolder, folderWords } from "./fence.js";
 import { coreCandidates } from "./mind.js";
 import { BAND_GLOSS, chapters, contestedRows, livedDays } from "./rows.js";
 import type { BarRow, ChapterRow, ContestedRow } from "./rows.js";
@@ -89,7 +90,30 @@ function homeMap(src: DashboardSource, identity: readonly { id: string; strength
     const r = reveal(src.store, el.id, 120);
     return { id: el.id, text: r.text ?? r.label, strength: el.strength };
   });
-  return selfMap(src, core, coreCandidates(src, src.self.page()?.id ?? null).raw);
+  return fenceMap(src, selfMap(src, core, coreCandidates(src, src.self.page()?.id ?? null).raw));
+}
+
+/**
+ * ON HOME, A DOT ANOTHER FOLDER KEEPS SAYS ONLY ITS FOLDER (DB7, `fence.ts`): the map's dots carry their
+ * memory's words, and Home is the window people post. One written in a folder and not about me, us or the
+ * owner says "Written in <folder>" instead. The Self tab's own map is unchanged.
+ */
+/** "Written in <folder>" for a memory another folder keeps (`fence.ts`), else null: the overview's identity and
+ *  protected lists are in the body Home reads, though no page draws them now. */
+function fencedText(src: DashboardSource, id: string): string | null {
+  const f = fencedFolder(src.store, src.store.row(id));
+  return f === null ? null : `Written in ${folderWords(f)}`;
+}
+
+function fenceMap(src: DashboardSource, map: SelfMap): SelfMap {
+  const folders = new Map<string, string>();
+  for (const n of map.nodes) {
+    const f = fencedFolder(src.store, src.store.row(n.id));
+    if (f !== null) folders.set(n.id, f);
+  }
+  if (folders.size === 0) return map;
+  const among = [...folders.values()];
+  return { ...map, nodes: map.nodes.map((n) => (folders.has(n.id) ? { ...n, text: `Written in ${folderWords(folders.get(n.id)!, among)}` } : n)) };
 }
 
 export interface OverviewView {
@@ -255,7 +279,7 @@ export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): Over
       const r = reveal(store, el.id, 90);
       return {
         id: el.id,
-        text: r.text ?? r.label,
+        text: fencedText(src, el.id) ?? r.text ?? r.label,
         kind: el.kind,
         band: el.band,
         strength: el.strength,
@@ -268,7 +292,7 @@ export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): Over
       const r = reveal(store, el.id, 90);
       return {
         id: el.id,
-        text: r.text ?? r.label,
+        text: fencedText(src, el.id) ?? r.text ?? r.label,
         kind: el.kind,
         ...livedDays(src, el.id),
       };

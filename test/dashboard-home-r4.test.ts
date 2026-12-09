@@ -11,7 +11,9 @@
  *      panel that were Home's);
  *   4. the radar and the self map are the other tabs' own components;
  *   5. the health dot is doctor's reading in a few words;
- *   6. the header lost its store and day chips.
+ *   6. the header lost its store and day chips;
+ *   7. another folder's words stay in its folder (DB7): Home names the folder
+ *      and a count, never the words or title of what was written there.
  *
  * Hermetic: demo stores seeded into temp dirs, removed after.
  */
@@ -25,10 +27,10 @@ import { fileURLToPath } from "node:url";
 import { Counterpart } from "../src/core/counterpart.js";
 import { Dashboard } from "../src/adapters/dashboard/index.js";
 import type { DashboardSource } from "../src/adapters/dashboard/index.js";
-import { router } from "../src/adapters/dashboard/web/server.js";
-import { TODAY_LINES, todayView, wordEnd } from "../src/adapters/dashboard/web/views/today.js";
+import { router, startDashboard } from "../src/adapters/dashboard/web/server.js";
+import { TODAY_LINES, newestWritten, todayView, wordEnd } from "../src/adapters/dashboard/web/views/today.js";
 import type { TodayLine, TodayView } from "../src/adapters/dashboard/web/views/today.js";
-import { seedDemo } from "../tools/demo/seed.js";
+import { seedDemo, seedEmpty } from "../tools/demo/seed.js";
 
 const WEB = fileURLToPath(new URL("../src/adapters/dashboard/web/", import.meta.url));
 const HOST = "127.0.0.1:4747";
@@ -352,5 +354,139 @@ describe("looking still writes nothing", () => {
       todayView(src);
       expect(snapshot(dir)).toEqual(before);
     });
+  });
+});
+
+describe("7. another folder's words stay in its folder (DB7, 2026-12-09)", () => {
+  const NAME = "Zorblatt Quixley";
+  const HIRING = "/Users/someone/work/hiring";
+  let fenceDir: string;
+  const ids = { general: "", desktop: "", owner: "", core: "", identity: "", folder: [] as string[] };
+
+  beforeAll(() => {
+    fenceDir = mkdtempSync(join(tmpdir(), "counterparts-db7-fence-"));
+    seedEmpty({ dir: fenceDir });
+    const c = Counterpart.open({ dir: fenceDir });
+    try {
+      c.store.advanceClock(DATE);
+      const day = c.store.livedDay();
+      const put = (o: Partial<Parameters<typeof c.store.put>[0]>): string => {
+        const id = c.store.put({
+          type: "memory",
+          kind: "fact",
+          body: "",
+          salience: { relevance: 0.6, emotional: 0.2, predictive: 0.5 },
+          physics: { birthDay: day, lastUsedDay: day },
+          ...o,
+        } as Parameters<typeof c.store.put>[0]);
+        for (const t = Date.now(); Date.now() <= t; ); // each its own millisecond: newest-first is fixed
+        return id;
+      };
+      ids.general = put({ body: "The ferry to the island leaves at seven on market days." });
+      ids.desktop = put({ body: "The bakery opens late on Sundays.", origin: { scope: "claude-desktop:" } });
+      // Another folder's: a titled person marked world, an unmarked fact, a work row; the name in each.
+      ids.folder.push(put({ kind: "person", title: `Applicant ${NAME}`, body: `${NAME} applied from Portugal, eight years in logistics.`, about: "world", origin: { scope: HIRING } }));
+      ids.folder.push(put({ body: `${NAME}'s references check out.`, origin: { scope: `${HIRING}/` } }));
+      ids.folder.push(put({ body: `${NAME} starts on Monday.`, about: "work", origin: { scope: HIRING } }));
+      // About the owner, written in that folder: crosses folders, as in the wake (a choice, pinned here).
+      ids.owner = put({ body: "Mike would rather interview in the morning.", about: "owner", origin: { scope: HIRING } });
+      // A folder memory that became core.
+      ids.core = put({ body: `Hiring ${NAME} taught me to read references closely.`, origin: { scope: HIRING } });
+      c.store.appendCoreEvent({ memoryId: ids.core, action: "promoted", day, lane: "fast", actor: "sleep" });
+      // One already in the core, from the folder, held there by an old day: on the map, not in Today.
+      ids.identity = c.store.put({ type: "memory", kind: "fact", band: "identity", body: `I hired ${NAME} and it went well.`, origin: { scope: HIRING }, salience: { relevance: 0.9, emotional: 0.6, predictive: 0.5 }, physics: { birthDay: 0, lastUsedDay: day } });
+    } finally {
+      c.close();
+    }
+  });
+
+  afterAll(() => {
+    rmSync(fenceDir, { recursive: true, force: true });
+  });
+
+  test("through the HTTP door: the name is nowhere in /api/overview; the folder line and its count are", async () => {
+    const running = await startDashboard({ dir: fenceDir, port: 0 });
+    try {
+      const res = await fetch(`${running.url}/api/overview`);
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      expect(body).not.toContain("Zorblatt");
+      expect(body).not.toContain("Portugal");
+      const d = JSON.parse(body) as { today: TodayView; newest: { id: string; text: string }[] };
+      const lines = d.today.lines;
+      // The three plain folder memories, and the one that became core, are one line in words that name only the folder.
+      expect(lines).toContainEqual({ kind: "folder", text: "4 written in hiring", to: { hash: "memories?state=live" } });
+      expect(lines).toContainEqual({ kind: "core", text: "1 from hiring became part of who I am", to: { hash: "self/settling" } });
+      // Unchanged: the general memory, a host's name scope, and one about the owner keep their words and cards.
+      for (const id of [ids.general, ids.desktop, ids.owner]) expect(lines.some((l) => (l.to as { memory?: string }).memory === id)).toBe(true);
+      expect(d.today.newToday).toBe(7);
+      // The newest few (the hosted home's list) pass over the folder's and fill from the rest.
+      expect(d.newest.map((n) => n.id)).toEqual([ids.owner, ids.desktop, ids.general]);
+      // Home's map: a dot from the folder says only where it was written.
+      const map = (JSON.parse(body) as { map: { nodes: { id: string; text: string }[] } }).map;
+      expect(map.nodes.find((n) => n.id === ids.identity)?.text).toBe("Written in hiring");
+    } finally {
+      await running.stop();
+    }
+  });
+
+  test("line shapes: one line per folder; two folders of one name are told apart by their paths", () => {
+    const other = mkdtempSync(join(tmpdir(), "counterparts-db7-two-"));
+    try {
+      seedEmpty({ dir: other });
+      const c = Counterpart.open({ dir: other });
+      try {
+        c.store.advanceClock(DATE);
+        const day = c.store.livedDay();
+        const put = (body: string, scope: string): void => {
+          c.store.put({ type: "memory", kind: "fact", body, origin: { scope }, salience: { relevance: 0.6, emotional: 0.2, predictive: 0.5 }, physics: { birthDay: day, lastUsedDay: day } });
+        };
+        put("Ana Ruiz sent her portfolio.", "/Users/someone/a/hiring");
+        put("Ben Ode asked about the salary.", "/Users/someone/b/hiring");
+        put("Ben Ode has a second interview.", "/Users/someone/b/hiring");
+      } finally {
+        c.close();
+      }
+      withSource(other, (src) => {
+        const t = todayView(src);
+        expect(t.lines.map((l) => l.text).sort()).toEqual(["1 written in ~/a/hiring", "2 written in ~/b/hiring"]);
+        expect(t.lines.every((l) => l.kind === "folder")).toBe(true);
+        expect(JSON.stringify(t)).not.toMatch(/Ana|Ben/);
+        expect(newestWritten(src)).toEqual([]);
+      });
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
+  test("a folder line counts as one line; \"and N more\" counts memories", () => {
+    const many = mkdtempSync(join(tmpdir(), "counterparts-db7-many-"));
+    try {
+      seedEmpty({ dir: many });
+      const c = Counterpart.open({ dir: many });
+      try {
+        c.store.advanceClock(DATE);
+        const day = c.store.livedDay();
+        const put = (body: string, scope?: string): void => {
+          c.store.put({ type: "memory", kind: "fact", body, ...(scope === undefined ? {} : { origin: { scope } }), salience: { relevance: 0.6, emotional: 0.2, predictive: 0.5 }, physics: { birthDay: day, lastUsedDay: day } });
+          for (const t = Date.now(); Date.now() <= t; );
+        };
+        for (let i = 0; i < 8; i++) put(`The tide is low at ${i} o'clock.`);
+        for (let i = 0; i < 3; i++) put(`Candidate number ${i} wrote back.`, "/Users/someone/hiring");
+      } finally {
+        c.close();
+      }
+      withSource(many, (src) => {
+        const t = todayView(src);
+        expect(t.lines.length).toBe(TODAY_LINES);
+        // The folder's three are newest: one line for the three, four of the general eight, then "and 4 more".
+        expect(t.lines[0]).toEqual({ kind: "folder", text: "3 written in hiring", to: { hash: "memories?state=live" } });
+        expect(t.lines.filter((l) => l.kind === "written").length).toBe(TODAY_LINES - 2);
+        expect(t.lines[t.lines.length - 1]).toEqual({ kind: "more", text: "and 4 more", to: { hash: "memories?state=live" } });
+        expect(JSON.stringify(t)).not.toContain("Candidate");
+      });
+    } finally {
+      rmSync(many, { recursive: true, force: true });
+    }
   });
 });

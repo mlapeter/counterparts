@@ -11,6 +11,13 @@
  *   - memories let go at the floor → the memories list's archived view.
  * More written than fit is one "and N more" line to the memories list.
  *
+ * ANOTHER FOLDER'S WORDS STAY THERE (DB7, 2026-12-09; `fence.ts`): a memory
+ * written in a folder and not about me, us or the owner is never a line in its
+ * own words or title. Those of the day are one line per folder, "N written in
+ * <folder>", to the memories list (it has no folder filter); one that became
+ * core is "N from <folder> became part of who I am". The dream and the let-go
+ * lines are as they were.
+ *
  * Every line is read from the store's own tables (the rows' `birth_day`, the
  * `core_events` promotions, the dreams, the `memory.pruned` records); nothing
  * carries an event name, a byte count or a path, and no link opens a raw
@@ -26,6 +33,7 @@ import type { Revealed } from "../reveal.js";
 import type { MemoryRow } from "../../../../core/store/index.js";
 import { isChapterMemory } from "./memory-words.js";
 import { isTold } from "../../../../core/told.js";
+import { fencedFolder, folderWords } from "./fence.js";
 
 /** At most this many lines, the "and N more" line included. */
 export const TODAY_LINES = 6;
@@ -36,8 +44,9 @@ export const TODAY_LOOKBACK = 30;
 export type TodayLink = { readonly memory: string } | { readonly hash: string };
 
 export interface TodayLine {
-  readonly kind: "written" | "core" | "dream" | "let-go" | "more";
-  /** The words, ready to show. For "written" and "core", the memory's own words. */
+  readonly kind: "written" | "folder" | "core" | "dream" | "let-go" | "more";
+  /** The words, ready to show. For "written" and "core", the memory's own words, or for a memory
+   *  another folder keeps (`fence.ts`) only how many and the folder's name; "folder" is that count. */
   readonly text: string;
   readonly to: TodayLink;
 }
@@ -121,6 +130,9 @@ export const NEWEST_LINES = 3;
  * holds, so the one it holds over isn't listed. Two ids that resolve to one memory are listed once, by that
  * memory's id. The list fills to `n` from the rest, newest first. `written` is the caller's walk, when it has
  * made one (`overview.ts#homeView`).
+ *
+ * A memory another folder keeps (`fence.ts`, DB7) is passed over: this list is its words, and those stay in
+ * their folder. The list fills from the rest.
  */
 export function newestWritten(src: DashboardSource, n = NEWEST_LINES, written: WrittenByDay = writtenOn(src, 0)): { id: string; text: string }[] {
   const all = [...written.values()].flat().sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
@@ -131,6 +143,8 @@ export function newestWritten(src: DashboardSource, n = NEWEST_LINES, written: W
     if (out.length >= n) break;
     if (heldOver(src, m.id, denied)) continue;
     const r = reveal(src.store, m.id, 90);
+    if (fencedFolder(src.store, src.store.row(m.id)) !== null) continue;
+    if (r.present && r.headId !== null && r.headId !== m.id && fencedFolder(src.store, src.store.row(r.headId)) !== null) continue;
     const head = r.present && r.headId !== null ? r.headId : m.id;
     if (heads.has(head)) continue;
     heads.add(head);
@@ -159,11 +173,30 @@ export function todayView(src: DashboardSource): TodayView {
   const promoted = store.coreEvents({ action: "promoted", limit: 200 }).filter((e) => e.day >= from);
   const dreams = store.dreams({ limit: 40 }).filter((d) => d.state === "journaled" && d.day >= from);
   const pruned = store.eventLog({ name: "memory.pruned", sinceDay: from, order: "desc", limit: 2000 });
+  // Which folder keeps each memory (DB7, `fence.ts`), read once; and the folders this view could name,
+  // so two of one name are told apart by their paths (`placeWords`).
+  const fences = new Map<string, string | null>();
+  const fenceOf = (id: string): string | null => {
+    if (!fences.has(id)) fences.set(id, fencedFolder(store, store.row(id)));
+    return fences.get(id) ?? null;
+  };
+  const among = new Set<string>();
+  for (const id of [...[...written.values()].flat().map((m) => m.id), ...promoted.map((e) => e.memory_id)]) {
+    const f = fenceOf(id);
+    if (f !== null) among.add(f);
+  }
 
   const specialsOn = (day: number): Dated[] => {
     const out: Dated[] = [];
+    const coreBy = new Map<string, { n: number; at: number }>();
     for (const e of promoted) {
       if (e.day !== day) continue;
+      const folder = fenceOf(e.memory_id);
+      if (folder !== null) {
+        const g = coreBy.get(folder) ?? { n: 0, at: 0 };
+        coreBy.set(folder, { n: g.n + 1, at: Math.max(g.at, e.at) });
+        continue;
+      }
       const w = words(src, e.memory_id);
       out.push({
         line: {
@@ -172,6 +205,12 @@ export function todayView(src: DashboardSource): TodayView {
           to: { hash: "self/settling" },
         },
         at: e.at,
+      });
+    }
+    for (const [folder, g] of coreBy) {
+      out.push({
+        line: { kind: "core", text: `${g.n} from ${folderWords(folder, among)} became part of who I am`, to: { hash: "self/settling" } },
+        at: g.at,
       });
     }
     const dream = dreams.find((d) => d.day === day);
@@ -218,15 +257,28 @@ export function todayView(src: DashboardSource): TodayView {
     }
   }
 
-  // The rare lines always stay; written memories fill what is left, newest first.
-  const newestFirst = [...mine].sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
+  // The rare lines always stay; written memories fill what is left, newest first: one line each, or
+  // for those another folder keeps (DB7), one line per folder at its newest, "N written in <folder>".
+  const fills: { at: number; n: number; make: () => TodayLine; id: string }[] = [];
+  const byFolder = new Map<string, { n: number; at: number }>();
+  for (const m of mine) {
+    const folder = fenceOf(m.id);
+    if (folder === null) {
+      fills.push({ at: m.at, n: 1, id: m.id, make: () => ({ kind: "written", text: words(src, m.id).text, to: { memory: m.id } }) });
+      continue;
+    }
+    const g = byFolder.get(folder) ?? { n: 0, at: 0 };
+    byFolder.set(folder, { n: g.n + 1, at: Math.max(g.at, m.at) });
+  }
+  for (const [folder, g] of byFolder) {
+    fills.push({ at: g.at, n: g.n, id: folder, make: () => ({ kind: "folder", text: `${g.n} written in ${folderWords(folder, among)}`, to: { hash: "memories?state=live" } }) });
+  }
+  const newestFirst = fills.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
   const room = Math.max(0, TODAY_LINES - specials.length - (newestFirst.length > TODAY_LINES - specials.length ? 1 : 0));
-  const shown: Dated[] = newestFirst.slice(0, room).map((m) => {
-    const w = words(src, m.id);
-    return { line: { kind: "written", text: w.text, to: { memory: m.id } }, at: m.at };
-  });
+  const kept = newestFirst.slice(0, room);
+  const shown: Dated[] = kept.map((f) => ({ line: f.make(), at: f.at }));
   const lines = [...specials, ...shown].sort((a, b) => b.at - a.at).map((d) => d.line);
-  const rest = newestFirst.length - shown.length;
+  const rest = mine.length - kept.reduce((sum, f) => sum + f.n, 0);
   if (rest > 0) {
     lines.push({ kind: "more", text: `and ${rest} more`, to: { hash: "memories?state=live" } });
   }
