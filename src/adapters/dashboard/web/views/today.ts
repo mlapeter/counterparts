@@ -15,8 +15,8 @@
  * written in a folder and not about me, us or the owner is never a line in its
  * own words or title. Those of the day are one line per folder, "N written in
  * <folder>", to the memories list (it has no folder filter); one that became
- * core is "N from <folder> became part of who I am". The dream and the let-go
- * lines are as they were.
+ * core is "N from <folder> became part of who I am"; one let go alone is "Let
+ * go of a memory that had faded". The dream line is as it was.
  *
  * Every line is read from the store's own tables (the rows' `birth_day`, the
  * `core_events` promotions, the dreams, the `memory.pruned` records); nothing
@@ -33,7 +33,7 @@ import type { Revealed } from "../reveal.js";
 import type { MemoryRow } from "../../../../core/store/index.js";
 import { isChapterMemory } from "./memory-words.js";
 import { isTold } from "../../../../core/told.js";
-import { fencedMemory, folderWords } from "./fence.js";
+import { fencedFolder, fencedMemory, folderWords } from "./fence.js";
 
 /** At most this many lines, the "and N more" line included. */
 export const TODAY_LINES = 6;
@@ -179,9 +179,10 @@ export function todayView(src: DashboardSource): TodayView {
     if (!fences.has(id)) fences.set(id, fencedMemory(store, id));
     return fences.get(id) ?? null;
   };
+  // The names to tell apart are read off the rows alone (no head walk over the whole window: a polled read).
   const among = new Set<string>();
   for (const id of [...[...written.values()].flat().map((m) => m.id), ...promoted.map((e) => e.memory_id)]) {
-    const f = fenceOf(id);
+    const f = fencedFolder(store, store.row(id));
     if (f !== null) among.add(f);
   }
 
@@ -222,7 +223,9 @@ export function todayView(src: DashboardSource): TodayView {
     }
     const gone = pruned.filter((e) => e.day === day);
     if (gone.length > 0) {
-      const w = gone.length === 1 && gone[0]!.ref !== null ? words(src, gone[0]!.ref) : null;
+      // One from another folder is told without its words (DB7): "Let go of a memory that had faded".
+      const one = gone.length === 1 ? gone[0]!.ref : null;
+      const w = one !== null && fenceOf(one) === null ? words(src, one) : null;
       out.push({
         line: {
           kind: "let-go",
