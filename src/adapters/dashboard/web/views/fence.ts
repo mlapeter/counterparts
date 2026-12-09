@@ -29,10 +29,17 @@ import { memoryFolder } from "../../../../core/dream/slices.js";
 import { placeWords } from "../../../../core/handoff/last-here.js";
 import { isDirectoryScope } from "../../../../core/self/work.js";
 import { CORE_ABOUT_MARKS } from "../../../../core/store/index.js";
-import type { MemoryRow, Store } from "../../../../core/store/index.js";
+import type { EventRow, MemoryRow, ReadOnlyStore, Store } from "../../../../core/store/index.js";
+import { reveal } from "../reveal.js";
 
-/** The folder a fenced memory was written in, normalized (no trailing slash); null when its words may show. */
-export function fencedFolder(store: Pick<Store, "row">, row: MemoryRow | undefined): string | null {
+const norm = (scope: string): string => scope.trim().replace(/\/+$/, "");
+
+/**
+ * The folder a fenced row was written in, normalized (no trailing slash); null when its words may show. The
+ * store's own directory is no other folder (Elsewhere's gate refuses it too): a note from the dashboard is
+ * filed under it (`actions.ts`, `scope: ctx.dir`).
+ */
+export function fencedFolder(store: Pick<Store, "row" | "dir">, row: MemoryRow | undefined): string | null {
   if (row === undefined) return null;
   if (row.about !== null && row.about !== undefined && (CORE_ABOUT_MARKS as readonly string[]).includes(row.about)) return null;
   let folder: string | null;
@@ -42,10 +49,52 @@ export function fencedFolder(store: Pick<Store, "row">, row: MemoryRow | undefin
     return null;
   }
   if (folder === null || !isDirectoryScope(folder)) return null;
-  return folder.trim().replace(/\/+$/, "") || folder.trim();
+  const key = norm(folder);
+  if (key.length === 0 || key === norm(store.dir)) return null;
+  return key;
+}
+
+/**
+ * The folder that keeps a memory's words, by id: the row's own, else the row its words are read from (`reveal`'s
+ * head: a newer version, a merge), since a line shows the head's title or text. Null when neither is fenced.
+ */
+export function fencedMemory(store: Pick<Store, "row" | "dir"> & ReadOnlyStore, id: string): string | null {
+  const own = fencedFolder(store, store.row(id));
+  if (own !== null) return own;
+  let head: string | null = null;
+  try {
+    const r = reveal(store, id, 16);
+    head = r.present ? r.headId : null;
+  } catch {
+    return null;
+  }
+  return head === null || head === id ? null : fencedFolder(store, store.row(head));
 }
 
 /** A folder as Home names it: as Elsewhere does, its last part, its path only when another in `among` shares it. */
 export function folderWords(folder: string, among: Iterable<string> = []): string {
   return placeWords(folder, among);
+}
+
+/** A memory or chapter id as an event carries it, in its ref or anywhere in its payload. */
+const ROW_ID = /\b(?:mem|epi)_[0-9a-f]{6,}\b/g;
+
+/**
+ * Does this event name a memory another folder keeps (its ref, or any id in its payload)? Its narration would
+ * quote that memory's words (`narrate.ts`: the subject, the payload's ids resolved), so Home's feed leaves it out.
+ * `seen` memoizes the fence per id across one read.
+ */
+export function eventTouchesFence(store: Pick<Store, "row" | "dir"> & ReadOnlyStore, row: EventRow, seen: Map<string, boolean> = new Map()): boolean {
+  const ids = new Set<string>();
+  if (row.ref !== null) for (const m of row.ref.matchAll(ROW_ID)) ids.add(m[0]);
+  if (row.payload !== null) for (const m of row.payload.matchAll(ROW_ID)) ids.add(m[0]);
+  for (const id of ids) {
+    let fenced = seen.get(id);
+    if (fenced === undefined) {
+      fenced = fencedMemory(store, id) !== null;
+      seen.set(id, fenced);
+    }
+    if (fenced) return true;
+  }
+  return false;
 }

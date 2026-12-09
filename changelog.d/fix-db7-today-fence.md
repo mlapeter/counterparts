@@ -4,5 +4,6 @@
   Claude, the two of you or you, is one line per folder: "3 written in hiring", linking to
   the memories list, never its words or its title. One that became part of who Claude is reads
   "1 from hiring became part of who I am". The same goes for Home's map ("Written in hiring")
-  and the newest few on the hosted home, which pass over them. The memories list and the
-  memory card still show everything, as before.
+  and the newest few on the hosted home, which pass over them. A note you add from the
+  dashboard is not another folder's and shows as before. The memories list and the memory card
+  still show everything.

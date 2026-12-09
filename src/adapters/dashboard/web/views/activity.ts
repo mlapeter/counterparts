@@ -42,7 +42,15 @@ export interface ActivityView {
  */
 export function activityView(
   src: DashboardSource,
-  opts: { limit?: number; name?: string; sinceSeq?: number; lane?: Lane; fold?: boolean } = {},
+  opts: {
+    limit?: number;
+    name?: string;
+    sinceSeq?: number;
+    lane?: Lane;
+    fold?: boolean;
+    /** Rows left out of the events (DB7: Home's overview leaves out those touching another folder's memory, `fence.ts`). */
+    hide?: (row: EventRow) => boolean;
+  } = {},
 ): ActivityView {
   const store = src.store;
   const limit = opts.limit ?? FEED_LIMIT;
@@ -55,10 +63,11 @@ export function activityView(
   const all = store.eventLog(filter).reverse().filter((r) => r.name !== EVENTS_ROLLED_EVENT);
   const since = opts.sinceSeq;
   const lane = opts.lane;
-  const inLane = (r: EventRow): boolean => lane === undefined || laneOf(r.name, payloadOf(r)) === lane;
+  const hide = opts.hide;
+  const inLane = (r: EventRow): boolean => (lane === undefined || laneOf(r.name, payloadOf(r)) === lane) && (hide === undefined || !hide(r));
   const events =
     since !== undefined
-      ? all.filter((r) => r.seq > since).map((row) => narrate(store, row))
+      ? all.filter((r) => r.seq > since && (hide === undefined || !hide(r))).map((row) => narrate(store, row))
       : opts.fold === true
         ? foldedNewest(store, all, limit, inLane)
         : newestIn(all, limit, inLane).map((row) => narrate(store, row));

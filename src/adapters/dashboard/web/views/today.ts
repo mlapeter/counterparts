@@ -33,7 +33,7 @@ import type { Revealed } from "../reveal.js";
 import type { MemoryRow } from "../../../../core/store/index.js";
 import { isChapterMemory } from "./memory-words.js";
 import { isTold } from "../../../../core/told.js";
-import { fencedFolder, folderWords } from "./fence.js";
+import { fencedMemory, folderWords } from "./fence.js";
 
 /** At most this many lines, the "and N more" line included. */
 export const TODAY_LINES = 6;
@@ -143,8 +143,7 @@ export function newestWritten(src: DashboardSource, n = NEWEST_LINES, written: W
     if (out.length >= n) break;
     if (heldOver(src, m.id, denied)) continue;
     const r = reveal(src.store, m.id, 90);
-    if (fencedFolder(src.store, src.store.row(m.id)) !== null) continue;
-    if (r.present && r.headId !== null && r.headId !== m.id && fencedFolder(src.store, src.store.row(r.headId)) !== null) continue;
+    if (fencedMemory(src.store, m.id) !== null) continue;
     const head = r.present && r.headId !== null ? r.headId : m.id;
     if (heads.has(head)) continue;
     heads.add(head);
@@ -177,7 +176,7 @@ export function todayView(src: DashboardSource): TodayView {
   // so two of one name are told apart by their paths (`placeWords`).
   const fences = new Map<string, string | null>();
   const fenceOf = (id: string): string | null => {
-    if (!fences.has(id)) fences.set(id, fencedFolder(store, store.row(id)));
+    if (!fences.has(id)) fences.set(id, fencedMemory(store, id));
     return fences.get(id) ?? null;
   };
   const among = new Set<string>();

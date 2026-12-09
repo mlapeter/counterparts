@@ -16,7 +16,7 @@ import { activityView } from "./activity.js";
 import { feelingsView } from "./memories.js";
 import type { FeelingsView } from "./memories.js";
 import { lastActive } from "./meta.js";
-import { fencedFolder, folderWords } from "./fence.js";
+import { eventTouchesFence, fencedMemory, folderWords } from "./fence.js";
 import { coreCandidates } from "./mind.js";
 import { BAND_GLOSS, chapters, contestedRows, livedDays } from "./rows.js";
 import type { BarRow, ChapterRow, ContestedRow } from "./rows.js";
@@ -101,14 +101,14 @@ function homeMap(src: DashboardSource, identity: readonly { id: string; strength
 /** "Written in <folder>" for a memory another folder keeps (`fence.ts`), else null: the overview's identity and
  *  protected lists are in the body Home reads, though no page draws them now. */
 function fencedText(src: DashboardSource, id: string): string | null {
-  const f = fencedFolder(src.store, src.store.row(id));
+  const f = fencedMemory(src.store, id);
   return f === null ? null : `Written in ${folderWords(f)}`;
 }
 
 function fenceMap(src: DashboardSource, map: SelfMap): SelfMap {
   const folders = new Map<string, string>();
   for (const n of map.nodes) {
-    const f = fencedFolder(src.store, src.store.row(n.id));
+    const f = fencedMemory(src.store, n.id);
     if (f !== null) folders.set(n.id, f);
   }
   if (folders.size === 0) return map;
@@ -176,6 +176,7 @@ export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): Over
   const e = src.self.enumerate(day);
   const wake = src.self.wake();
   const contested = contestedRows(src);
+  const fencedSeen = new Map<string, boolean>();
   const byBand = countMap<Band>(rows, "band");
   const peak = Math.max(1, ...BANDS.map((b) => byBand.get(b) ?? 0));
   const everLived = day > 0 || rows.length > 0 || journalCount > 0;
@@ -274,7 +275,8 @@ export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): Over
     }),
     bandNote:
       "Memories start episodic and climb only by being used on separate days. Most fade where they started — that is the design, not a shortfall.",
-    feed: activityView(src, { limit: feedLimit, lane: "home", fold: true }).events,
+    // Drawn by no page now; still in the body Home reads, so an event about another folder's memory is left out (DB7).
+    feed: activityView(src, { limit: feedLimit, lane: "home", fold: true, hide: (r) => eventTouchesFence(store, r, fencedSeen) }).events,
     identity: e.identity.slice(0, 12).map((el) => {
       const r = reveal(store, el.id, 90);
       return {
@@ -298,9 +300,16 @@ export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): Over
       };
     }),
     guardedAbsent: e.protected.length === 0 ? (everLived ? NONE : NEVER) : null,
-    contested,
+    // Drawn by no page now; still in the body Home reads, so another folder's words stay there (DB7).
+    contested: contested.map((c) => {
+      const t = fencedText(src, c.id) ?? (c.headId === null ? null : fencedText(src, c.headId));
+      return t === null ? c : { ...c, about: t, began: t, now: t, beganFull: t, nowFull: t };
+    }),
     contestedAbsent: contested.length === 0 ? (everLived ? NONE : NEVER) : null,
-    chapters: journal,
+    chapters: journal.map((ch) => {
+      const t = fencedText(src, ch.id);
+      return t === null ? ch : { ...ch, title: t, opening: "" };
+    }),
     chaptersAbsent: journal.length === 0 ? (everLived ? NONE : NEVER) : null,
   };
 }
