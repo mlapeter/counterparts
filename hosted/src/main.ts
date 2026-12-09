@@ -1447,7 +1447,7 @@ async function main(): Promise<void> {
     version: serverVersion(env),
     // UP1: "Bring your local memory" on the account page, only when MOVE_IN=1 (Mike's word, after the security review and a drill).
     ...(env["MOVE_IN"] === "1" ? { moveIn: true } : {}),
-    // PLG1 (2026-12-03): the hooks keys and the hooks door, a test for the Claude plugin. Off unless set to 1.
+    // PLG1 (2026-12-03): the hooks keys and the hooks door, for the Claude plugin. Off unless set to 1.
     // PLG1-Q1 (2026-12-04): the cloud plugin's download with a key inside, for everyone or an allowlist, with the door only.
     ...hooks.options,
     // Uploads not landing in R2 while the sidecar runs (G3): every look while stale, and once when they land again.
