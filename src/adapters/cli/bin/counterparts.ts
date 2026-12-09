@@ -37,8 +37,7 @@ import { fileURLToPath } from "node:url";
 import { BINARY, TRANSPILED } from "../../runtime.js";
 import { usePrivateUmask, withHostUmask } from "../../private-umask.js";
 import type { Binary } from "../../runtime.js";
-import { resolveConfigPath } from "../../config-path.js";
-import { npmWiringForGate } from "../../npm-live.js";
+import { npmWiring } from "../../host-wiring.js";
 import { PACKAGE_ROOT, PLUGIN_ROOT_ENV, isStoodDownCommand, npmConsoleCommand, pluginDoctorLine, pluginOrigin, runningAsPlugin } from "../../plugin.js";
 
 import { run } from "../commands.js";
@@ -72,11 +71,10 @@ const ask = echoPrompt(process.stdin, process.stdout);
  * install's wiring is live: say so, then run THAT install's own command, with
  * the runtime and the install its live hook names
  * (`plugin.ts#npmConsoleCommand`); PATH's `counterparts` only when the wiring
- * can't be read that way. The wiring is read the way the plugin's own gates
- * read it (`npm-live.ts#npmWiringForGate`: the real wiring, or the npm
- * install's marker in the directory flavor), so the console hands off exactly
- * where the hooks and the server stand down. Null when this is not that case
- * and the ordinary console runs: the plugin's own build.
+ * can't be read that way. The wiring is the real one (`host-wiring.ts#npmWiring`,
+ * what the full flavor's gates read); the directory flavor reads none, so it
+ * never hands off (docs/plugin.md, "Not carried over"). Null when this is not
+ * that case and the ordinary console runs: the plugin's own build.
  *
  * DB1 (2026-12-09): until then only `doctor` was handed off, so
  * /counterparts:dashboard beside a live npm install started the plugin's own
@@ -89,8 +87,7 @@ async function consoleFromStoodDownPlugin(): Promise<number | null> {
   if (!isStoodDownCommand(command) || !runningAsPlugin(process.env)) return null;
   const home = homedir();
   const cwd = process.env["CLAUDE_PROJECT_DIR"] ?? process.cwd();
-  const configPath = resolve(resolveConfigPath(argv, process.env, home).path);
-  const wiring = npmWiringForGate({ home, env: process.env, cwd, configPath });
+  const wiring = npmWiring({ home, env: process.env, cwd });
   const line = pluginDoctorLine(wiring, home, pluginOrigin({ home, env: process.env, cwd }), command);
   if (line === null) return null;
   process.stdout.write(`${line}\n\n`);

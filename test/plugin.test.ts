@@ -51,6 +51,7 @@ import {
   keepOne,
   installRoute,
   mcpGate,
+  npmConsoleCommand,
   npmDoctorCommand,
   pluginDoctorLine,
   pluginOrigin,
@@ -976,6 +977,26 @@ describe("plugin-run.sh", () => {
     if (left) process.kill(child, "SIGKILL"); // never leave it behind, even on a failure
     expect(left).toBe(false);
   }, 60_000);
+
+  test("DB1 Health through the dashboard's own doctor action: a plugin-copy dashboard beside a live npm install names both builds", async () => {
+    const root = fakeInstall();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "counterparts", version: "9.9.9" }));
+    const dir = join(work, "store");
+    Store.open({ dir }).close();
+    const { runAction } = await import("../src/adapters/dashboard/web/actions.js");
+    const res = await runAction("doctor", {}, { dir, home, env: { HOME: home, PATH: emptyBin, CLAUDE_PLUGIN_ROOT: ROOT, CLAUDE_PROJECT_DIR: project } });
+    const report = JSON.parse((res.body.out ?? []).join("\n")) as { findings?: { key: string; detail: string }[] };
+    const updates = (report.findings ?? []).find((f) => f.key === "updates");
+    expect(updates?.detail).toContain("This reading is the Claude Code plugin's own copy, Counterparts ");
+    expect(updates?.detail).toContain("your npm install, Counterparts 9.9.9, is the live one");
+  });
+
+  test("DB1 a dashboard given --dir gets no --config from the wiring", () => {
+    const root = fakeInstall();
+    const w = { hooks: [{ file: "f", event: "Stop", command: `"${process.execPath}" run "${join(root, "src", "adapters", "claude-code", "bin", "hook.ts")}" --config "/c.json"`, live: true }], mcp: [] };
+    expect(npmConsoleCommand(w, ["dashboard"])?.args.slice(-3)).toEqual(["dashboard", "--config", "/c.json"]);
+    expect(npmConsoleCommand(w, ["dashboard", "--dir", "/s"])?.args.slice(-3)).toEqual(["dashboard", "--dir", "/s"]);
+  });
 
   test("npmDoctorCommand reads a node-wired entry too, and skips one it can't read", () => {
     const root = fakeInstall();

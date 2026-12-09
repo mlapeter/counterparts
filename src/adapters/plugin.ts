@@ -369,7 +369,7 @@ function liveInvocations(wiring: NpmWiring): { readonly tokens: readonly string[
  * The npm install's own console command (`counterparts <args>`), as the live
  * wiring names it: the runtime and the install of the live hook (else the live
  * server), with `cli/bin/counterparts.ts` beside that entry, and the `--config`
- * the wiring passes (unless `args` names one). Null when no live entry can be
+ * the wiring passes (unless `args` names one, or a `--dir`). Null when no live entry can be
  * read that way (then PATH's `counterparts` is the fallback). PATH alone could
  * find another install than the one actually wired (a second global, a stale
  * checkout).
@@ -378,7 +378,10 @@ export function npmConsoleCommand(
   wiring: NpmWiring,
   args: readonly string[],
 ): { readonly exe: string; readonly args: readonly string[] } | null {
-  const named = args.some((a) => a === "--config" || a.startsWith("--config="));
+  // The wiring's `--config` rides along unless the args name a configuration
+  // or a store themselves: a bare `dashboard --dir <path>` names a store and
+  // no configuration, on purpose (`commands-dashboard.ts`).
+  const named = args.some((a) => a === "--config" || a.startsWith("--config=") || a === "--dir" || a.startsWith("--dir="));
   for (const { tokens, call } of liveInvocations(wiring)) {
     const at = call.rest.indexOf("--config");
     const config = !named && at >= 0 && call.rest[at + 1] !== undefined ? ["--config", call.rest[at + 1] as string] : [];

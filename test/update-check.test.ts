@@ -365,6 +365,22 @@ describe("DB1: the plugin's copy beside a live npm install of another version", 
     expect(pluginDoctor(ahead(2), "2026-11-03").detail).toContain(`${ahead(3)} is out.`);
   });
 
+  test("a dashboard that outlived an npm update: Updates names the build serving and the one installed", async () => {
+    await worker(stub(() => json(manifest(ahead(1)))), { date: "2026-11-01" });
+    const s = Store.open({ dir, observer: true });
+    try {
+      const base: DoctorInput = { configPath, configReason: "loaded", config: { dataDir: dir }, dir, store: s, today: "2026-11-02", refusals: {}, install: "npm" };
+      const stale = doctorFindings({ ...base, builds: { serving: INSTALLED, onDisk: ahead(1) } }).find((x) => x.key === "updates");
+      expect(stale?.detail).toBe(`This is Counterparts ${INSTALLED}, still running since before ${ahead(1)} was installed; ${ahead(1)} is the installed one.`);
+      expect(stale?.fix).toContain("run `counterparts dashboard` again");
+      // The same build on disk: the ordinary "is out" line.
+      const same = doctorFindings({ ...base, builds: { serving: INSTALLED, onDisk: INSTALLED } }).find((x) => x.key === "updates");
+      expect(same?.detail).toContain(`${ahead(1)} is out (this is ${INSTALLED})`);
+    } finally {
+      s.close();
+    }
+  });
+
   test("no npm install, or the same build: the line is as before", async () => {
     await worker(stub(() => json(manifest(INSTALLED))), { date: "2026-11-01" });
     expect(pluginDoctor(null).detail).not.toContain("npm install");

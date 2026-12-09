@@ -477,8 +477,8 @@ compares the built dashboard with the source's and with an earlier bundle's, pix
 **The directory flavor never reads `~/.claude.json`** (owner's decision, 2026-10-14; the
 validator read the file's name as a credential). One helper, `runtime.ts#readsHostUserConfig`
 (false in the transpiled tree), gates every reader of it: `host-wiring.ts#npmWiring` (the
-whole stand-down detection: hooks and server alike find no npm wiring; they, and the
-console's hand-off of `doctor` and `dashboard`, read the npm install's marker instead), `cli/install.ts#readHost` (doctor has no MCP clause;
+whole stand-down detection: hooks and server alike find no npm wiring, and the console's
+stood-down hand-off of `doctor` and `dashboard` never fires), `cli/install.ts#readHost` (doctor has no MCP clause;
 `mcpRead: false`), `cli/desktop.ts#readDesktop` (no Code-tab clash) and `cli/wire.ts#readMcp`
 (`notRead`: an uninstall that deletes or moves the memory asks `claude mcp remove` and
 takes its answer, and with no `claude` says the line to run and counts the registration
@@ -526,10 +526,10 @@ and the directory flavor's hook and server read that file and nothing else:
 doctor's Claude Code line says which, from either side: npm's doctor tells the flavor by
 the files at the plugin's `installPath` (`npm-live.js` there: it reads the marker) and
 reads the marker itself; the bundle README says keeping one is simpler. The full flavor
-keeps reading the real wiring and never looks at the marker. Since DB1 (2026-12-09) the
-console's hand-off reads the wiring the way the gates do (`npm-live.ts#npmWiringForGate`),
-so the directory flavor's `/counterparts:doctor` and `/counterparts:dashboard` hand off to
-the npm install's own when the marker holds, as the full flavor's do.
+keeps reading the real wiring and never looks at the marker. Not carried over: the full
+flavor's `/counterparts:doctor` and `/counterparts:dashboard` hand-off to the npm install's
+own when standing down (the directory flavor runs its own doctor, whose Claude Code line
+names both installs, and its own dashboard).
 `build.ts --flavor directory --check <dir>`
 rebuilds and names every file that differs from `<dir>`, with the Bun version (the
 bundled bytes depend on it). `tools/plugin-loop/run.sh --bundle=directory` installs it

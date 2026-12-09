@@ -126,7 +126,7 @@ import { LOG_DAYS, logReading } from "../log/index.js";
 import { finding, tilde, payloadOf, str, num, off, newestRows, undetermined } from "./doctor-finding.js";
 import { PLUGIN_TABLE_UPDATE, PLUGIN_UPDATE, RELOAD_STEP, byRoute, npmTableCommand, npmUpdateCommand, tableOnDisk } from "./doctor-meaning.js";
 import { newerStoreWords } from "../update-words.js";
-import { installedVersion } from "../sessions.js";
+import { installedVersion, manifestVersionOnDisk } from "../sessions.js";
 import { TRANSPILED } from "../runtime.js";
 import {
   NONESSENTIAL_TRAFFIC_ENV,
@@ -353,6 +353,13 @@ export interface DoctorInput {
    * a newer one is out. Absent or null: no such install, or not known.
    */
   readonly npmBuild?: string | null;
+  /**
+   * The build this process loaded and the one on disk now (a test's seam;
+   * absent: `sessions.ts#installedVersion` and `#manifestVersionOnDisk`). They
+   * differ in a long-running process that outlived an update in place, the
+   * dashboard above all, whose Health runs this reading in-process (DB1).
+   */
+  readonly builds?: { readonly serving: string | null; readonly onDisk: string | null };
 }
 
 /**
@@ -3894,6 +3901,27 @@ export function updateFindings(input: DoctorInput, store: Store): Finding[] {
     // live npm install of another version. Its own version is not what the
     // person has installed, so "X is out (this is <plugin copy>)" would be
     // wrong; say which build this is and which one is live.
+    // A PROCESS THAT OUTLIVED AN UPDATE (DB1): the dashboard keeps serving the
+    // build it started with while npm replaces the package under it, and its
+    // Health then said "<new> is out (this is <old>)" with <new> installed.
+    // The plugin's copy lives in a folder per version, so this is npm's case.
+    if (route !== "plugin") {
+      const serving = input.builds !== undefined ? input.builds.serving : installedVersion();
+      const onDisk = input.builds !== undefined ? input.builds.onDisk : manifestVersionOnDisk();
+      if (serving !== null && onDisk !== null && serving !== onDisk) {
+        const newer = latest !== null && versionBelow(onDisk, latest) ? ` ${latest} is out.` : "";
+        return [
+          finding(
+            "updates",
+            "amber",
+            UPDATES_TITLE,
+            `This is Counterparts ${serving}, still running since before ${onDisk} was installed; ${onDisk} is the installed one.${newer}`,
+            `To use ${onDisk}, restart what is running this (the dashboard: stop it, then run \`counterparts dashboard\` again).`,
+            { switch: "none", latest, installed: onDisk, serving, checked: state?.checkedDate ?? null },
+          ),
+        ];
+      }
+    }
     const npmBuild = route === "plugin" ? (input.npmBuild ?? null) : null;
     if (npmBuild !== null && installed !== null && npmBuild !== installed) {
       const newer = latest !== null && versionBelow(npmBuild, latest) ? ` ${latest} is out.` : "";
