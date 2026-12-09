@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
-import { BRIEFING_KEY, BRIEFING_REMOVALS_KEY, WAKE_SHOWN_KEY, briefingStale } from "../src/core/self/index.js";
+import { BRIEFING_KEY, BRIEFING_REMOVALS_KEY, STALE_WAKE_LINE, WAKE_SHOWN_KEY, briefingStale, readSentinel } from "../src/core/self/index.js";
 
 const AT = "2026-12-09";
 let dir: string;
@@ -106,4 +106,48 @@ test("what stood in is said: an assembly while the published room is on record, 
   cp.store.setMeta(WAKE_SHOWN_KEY, "");
   cp.self.wake();
   expect(cp.self.events("self.wake.stale").map((e) => e.data?.["served"])).toEqual(["assembled", "minimal"]);
+});
+
+test("a hold and its republish landing between a reader's two reads never pair the old words with the new stamp", () => {
+  const { victim } = seed();
+  const other = Counterpart.open({ dir });
+  try {
+    const real = cp.store.getMeta.bind(cp.store);
+    let fired = false;
+    // The other process commits the hold and its republish at the moment this
+    // reader reads the stamp: before the bundle read on this build, between
+    // the two on one that read the bundle first.
+    cp.store.getMeta = (key: string): string | undefined => {
+      if (key === BRIEFING_REMOVALS_KEY && !fired) {
+        fired = true;
+        holdForRemoval(other.store, victim);
+        expect(other.refreshWake({ at: AT, trigger: "removal", budgetBytes: 9000 }).reason).toBe("rendered");
+      }
+      return real(key);
+    };
+    const read = cp.self.wake().text;
+    expect(fired).toBe(true);
+    expect(read).not.toContain("marmalade-quill");
+  } finally {
+    other.close();
+  }
+});
+
+test("the last stand-in, when not even the least wake composes: a whole bundle that says why — intact, ok, no memory", () => {
+  const { victim } = seed();
+  holdForRemoval(cp.store, victim);
+  cp.store.setMeta(WAKE_SHOWN_KEY, "");
+  cp.self.minimalWake = (): string => {
+    throw new Error("the page would not read");
+  };
+  const w = cp.self.wake();
+  expect(w.ok).toBe(true);
+  expect(readSentinel(w.text).intact).toBe(true);
+  expect(w.text).toContain(STALE_WAKE_LINE);
+  expect(w.text).not.toContain("marmalade-quill");
+  expect(cp.self.events("self.wake.stale").map((e) => e.data?.["served"])).toEqual(["line"]);
+  // A delivery too: the preface goes on, and it is still whole.
+  const d = cp.wake(12000, { date: AT });
+  expect(d.ok).toBe(true);
+  expect(d.text).not.toContain("marmalade-quill");
 });

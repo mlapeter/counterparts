@@ -118,7 +118,7 @@ import type {
   Resolved,
   SentinelReading,
 } from "./briefing.js";
-import { dayLineForReader, hintsForReader } from "./briefing.js";
+import { bareWake, dayLineForReader, hintsForReader } from "./briefing.js";
 import {
   PAGE_META_BY,
   PAGE_META_REASON,
@@ -263,7 +263,7 @@ export const BRIEFING_REMOVALS_KEY = "self.briefing.removals";
 
 /** The last resort when a stale bundle has nothing fresher to stand in for it (WS1). */
 export const STALE_WAKE_LINE =
-  "Counterparts: the wake is being composed again because a memory was deleted; recall still reaches everything else.";
+  "The wake is being composed again because a memory was deleted; recall still reaches everything else.";
 
 /**
  * IS THE PUBLISHED BUNDLE OLDER THAN A DENIAL (WS1)? True when an id is denied
@@ -1207,8 +1207,13 @@ export class Self {
    * apart. Writes nothing; a ring event says it was stale and what replaced it.
    */
   publishedText(): string | undefined {
+    // THE STAMP FIRST, THEN THE BUNDLE (review of WS1): read the other way
+    // round, a hold and its republish committing between the two reads would
+    // pair the old words with the new stamp and serve them as current. This
+    // way a republish in between only hands over the newer bundle.
+    const stale = briefingStale(this.store);
     const raw = this.store.getMeta(BRIEFING_KEY);
-    if (raw === undefined || raw.length === 0 || !briefingStale(this.store)) return raw;
+    if (raw === undefined || raw.length === 0 || !stale) return raw;
     let fresh: string | null = null;
     try {
       fresh = this.staleWake?.() ?? null;
@@ -1220,15 +1225,26 @@ export class Self {
       return fresh;
     }
     let minimal: string;
+    let line = false;
     try {
       minimal = this.minimalWake(raw);
     } catch {
       // Not even the frame composed: one plain line that says why, never the
       // stale words and never the bootstrap line over a full store.
-      minimal = STALE_WAKE_LINE;
+      minimal = bareWake(this.safeDay(), STALE_WAKE_LINE);
+      line = true;
     }
-    this.emit("self.wake.stale", undefined, { served: minimal === STALE_WAKE_LINE ? "line" : "minimal", bytes: byteLength(minimal) });
+    this.emit("self.wake.stale", undefined, { served: line ? "line" : "minimal", bytes: byteLength(minimal) });
     return minimal;
+  }
+
+  /** The lived day, or 0 when the store will not say (the last stand-in's sentinel only). */
+  private safeDay(): number {
+    try {
+      return this.store.livedDay();
+    } catch {
+      return 0;
+    }
   }
 
   /**
