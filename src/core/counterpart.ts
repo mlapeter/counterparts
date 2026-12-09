@@ -2557,7 +2557,8 @@ export class Counterpart {
       if (listed.length === 0) return none;
       if (listed.length < mine.length && newest !== null) this.yesterdayLeftOut = newest;
       const zone = this.store.zone();
-      const summaries = chapterSummaries(this.store, listed.map((c) => c.id));
+      // A summary held or removed is not told (WS2).
+      const summaries = chapterSummaries(this.store, listed.map((c) => c.id), { withoutDenied: true });
       const written = (c: ChaptersOnDate): number => walk.get(c.id)?.writtenAt ?? c.createdAt;
       const chapters: TodayChapter[] = [...listed]
         .sort((a, b) => written(a) - written(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))

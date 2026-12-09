@@ -38,8 +38,10 @@ import { sidebarStatusPath, writeSidebarStatus } from "../src/adapters/sidebar-s
 import { Counterpart } from "../src/core/counterpart.js";
 import { OWNER_ITEMS_KEY, WAKE_SHAPE_KEY, owedItems } from "../src/core/counterpart-wake-shape.js";
 import { holdForRemoval } from "../src/core/removal-hold.js";
+import { TODAY_SO_FAR_HEAD } from "../src/core/handoff/last-here.js";
 import { readSentinel } from "../src/core/self/index.js";
-import { WAKE_SHAPE_LIMITS } from "../src/core/self/tunables.js";
+import { SELF_TUNABLES, WAKE_SHAPE_LIMITS } from "../src/core/self/tunables.js";
+import { readableDate } from "../src/core/time.js";
 
 const BUDGET = CLAUDE_CODE_BUDGET_BYTES;
 const MIN = 60_000;
@@ -301,6 +303,59 @@ describe("WS2: the wake's other title readers", () => {
     const wake = hook();
     expect(wake).not.toContain(SECRET);
     expect(wake).toContain("Last night:");
+  });
+});
+
+describe("WS2: Today so far here", () => {
+  const S = SELF_TUNABLES as { TODAY_SO_FAR: boolean };
+  let was = S.TODAY_SO_FAR;
+  beforeEach(() => {
+    was = S.TODAY_SO_FAR;
+    S.TODAY_SO_FAR = true;
+  });
+  afterEach(() => {
+    S.TODAY_SO_FAR = was;
+  });
+
+  test("a chapter whose session-written summary was deleted is named by its title alone", () => {
+    const D = "2026-10-24";
+    const at = (h: number): number => Date.parse(`${D}T00:00:00Z`) + h * HOUR;
+    let now = at(7);
+    const c = Counterpart.open({ dir: storeDir, budgetBytes: BUDGET, now: () => now, timeZone: "UTC" });
+    open.push(c);
+    const chapter = (title: string, session: string, h: number): string => {
+      now = at(h);
+      return c.store.put({
+        type: "episode",
+        kind: "self",
+        title,
+        body: `## chapter 1 — ${readableDate(D)} · lived day 1\n\nWhat happened in ${title}.\n`,
+        meta: { sessionId: session, chapters: 1 },
+        source: "episode",
+        origin: { session, scope: HERE },
+      });
+    };
+    const morning = chapter("Potting on the tomatoes", sid(1), 9);
+    const summary = c.store.put({
+      type: "memory",
+      kind: "self",
+      body: `I potted on the tomatoes beside the ${SECRET} trellis and chose the deeper pots.`,
+      meta: { episodeId: morning, chapter: 1, chapterSummary: "written" },
+      source: "episode",
+      origin: { session: sid(1), scope: HERE, ref: morning },
+    });
+    chapter("Netting the brassicas", sid(2), 14);
+    now = at(15);
+    const wake = (): string => {
+      c.rebrief({ budgetBytes: BUDGET, at: D });
+      return c.wake(BUDGET, { date: D }, { scope: HERE, session: sid(9), exportsFrom: () => true }).text;
+    };
+    const before = wake().split("\n").find((l) => l.startsWith(`${TODAY_SO_FAR_HEAD} `)) ?? "";
+    expect(before).toContain(SECRET);
+    expect(holdForRemoval(c.store, summary).ok).toBe(true);
+    const text = wake();
+    expect(text).not.toContain(SECRET);
+    expect(text.split("\n").find((l) => l.startsWith(`${TODAY_SO_FAR_HEAD} `)) ?? "").toContain(`"Potting on the tomatoes" (${morning})`);
   });
 });
 

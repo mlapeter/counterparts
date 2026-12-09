@@ -80,22 +80,28 @@ export interface ChapterSummary {
 export function chapterSummaries(
   store: ReadOnlyStore,
   episodeIds: readonly string[],
-  opts: { archived?: boolean } = {},
+  opts: { archived?: boolean; withoutDenied?: boolean } = {},
 ): Map<string, Map<number, ChapterSummary>> {
   const out = new Map<string, Map<number, ChapterSummary>>();
   const ids = [...new Set(episodeIds)];
   if (ids.length === 0) return out;
   const candidates: string[] = [];
+  // `withoutDenied` (WS2, 2026-12-09): for a reader that tells the words — a
+  // summary held or removed is no summary of its chapter, and an older one may
+  // stand in. Off for the writers, which must still see it is there.
+  let denied: ReadonlySet<string> = new Set();
   try {
     if (opts.archived === true) {
       for (const e of ids) candidates.push(...store.list({ type: "memory", source: "episode", originRef: e }));
     } else {
       for (const held of store.copiesOf(ids).values()) for (const h of held) candidates.push(h.id);
     }
+    if (opts.withoutDenied === true && candidates.length > 0) denied = new Set(store.deniedIds());
   } catch {
     return out;
   }
   for (const id of candidates) {
+    if (denied.has(id)) continue;
     const s = summaryOf(store, id);
     if (s === null) continue;
     const byChapter = out.get(s.episodeId) ?? new Map<number, ChapterSummary>();
