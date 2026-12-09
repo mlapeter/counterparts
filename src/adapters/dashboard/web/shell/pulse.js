@@ -12,12 +12,21 @@ let polling = false;
 export async function poll() {
   if (polling) return;
   polling = true;
-  try { await pollOnce(); } finally { polling = false; }
+  try {
+    await pollOnce();
+    // Every poll ends here (DB3 review): a refresh that failed, or a browser tab hidden mid-poll, is retried on
+    // the next tick rather than at the next store move. A no-op unless the tab on screen is stale.
+    await refreshShown();
+  } finally { polling = false; }
 }
+
+/** The pulse's own fetches give up after this long, so one hung request cannot stall every later tick. */
+const PULSE_TIMEOUT_MS = 20_000;
+const pulseApi = (path) => api(path, { signal: AbortSignal.timeout(PULSE_TIMEOUT_MS) });
 
 async function pollOnce() {
   let d;
-  try { d = await api("/api/activity?limit=40&sinceSeq=" + live.lastSeq); } catch (e) { return; }
+  try { d = await pulseApi("/api/activity?limit=40&sinceSeq=" + live.lastSeq); } catch (e) { return; }
   // THE SECOND QUESTION, AND THE ONE THAT WAS MISSING.
   //
   // "Has anything happened" was asked of the event log alone, and the event log
@@ -34,7 +43,7 @@ async function pollOnce() {
   // leaves no row — because a freshness check that is only correct while one
   // particular writer happens to log is not a freshness check.
   let meta = null;
-  try { meta = await api("/api/meta"); } catch (e) { /* the next tick retries */ }
+  try { meta = await pulseApi("/api/meta"); } catch (e) { /* the next tick retries */ }
   const deposited = meta !== null && live.fingerprint !== null &&
     (meta.rows !== live.fingerprint.rows || meta.day !== live.fingerprint.day);
   if (meta !== null) live.fingerprint = { rows: meta.rows, day: meta.day };
@@ -73,7 +82,7 @@ async function pollOnce() {
  */
 export async function refreshCounters(meta) {
   try {
-    const m = meta ?? (await api("/api/meta"));
+    const m = meta ?? (await pulseApi("/api/meta"));
     live.fingerprint = { rows: m.rows, day: m.day };
   } catch (e) { /* the next poll retries */ }
   // ONLY THE TAB ON SCREEN IS RE-READ (DB3, 2026-12-09). Every tab is built at

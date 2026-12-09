@@ -15,6 +15,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -25,7 +26,8 @@ import { Dashboard } from "../src/adapters/dashboard/index.js";
 import type { DashboardSource } from "../src/adapters/dashboard/index.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { firedPanel } from "../src/adapters/dashboard/web/fired.js";
-import { memoCounts } from "../src/adapters/dashboard/web/memo.js";
+import { BODY_MAX_BYTES, IDLE_RELEASE_MS, memoCounts, memoHeld, releaseMemo } from "../src/adapters/dashboard/web/memo.js";
+import { sourceOf } from "../src/adapters/dashboard/index.js";
 import { router, startDashboard } from "../src/adapters/dashboard/web/server.js";
 import {
   dreamsView,
@@ -160,6 +162,111 @@ describe("the dashboard's per-version memo (DB3)", () => {
       expect(c.memories).toBe(a.memories + 1);
     } finally {
       await running.stop();
+    }
+  });
+
+  // DB3 review (1): the kept bodies are invalidated by ANOTHER process's commit, as a live session's would be.
+  test("a hold and an owner removal written by a second process: every kept view is the uncached one at once", async () => {
+    const fresh = mkdtempSync(join(tmpdir(), "counterparts-db3-writer-"));
+    try {
+      await seedDemo({ dir: fresh });
+      const running = await startDashboard({ dir: fresh, port: 0 });
+      try {
+        const paths = ["/api/memories", "/api/overview", "/api/mind", "/api/subjects", "/api/flow", "/api/health", "/api/mechanisms", "/api/fired", "/api/dreams"];
+        const read = async (p: string): Promise<string> => (await fetch(`${running.url}${p}`)).text();
+        const before: Record<string, string> = {};
+        for (const p of paths) before[p] = await read(p);
+        for (const p of paths) expect(await read(p)).toBe(before[p] as string);
+
+        // Two memories the home and the list both draw.
+        const listed = [...new Set([...(before["/api/memories"] as string).matchAll(/"id":"(mem_[^"]+)"/g)].map((m) => m[1] as string))];
+        const [heldId, goneId] = listed.filter((id) => (before["/api/overview"] as string).includes(id)) as [string, string];
+        expect(goneId).toBeDefined();
+        const words = (() => {
+          const c = Counterpart.open({ dir: fresh });
+          try {
+            return [heldId, goneId].map((id) => JSON.stringify(c.store.readProse(id).body).slice(1, 26));
+          } finally {
+            c.close();
+          }
+        })();
+
+        const child = spawnSync(process.execPath, [join(import.meta.dir, "fixtures", "db3-writer.ts"), fresh, heldId, goneId], { encoding: "utf8" });
+        expect(child.status).toBe(0);
+
+        const look = Dashboard.open({ dir: fresh });
+        try {
+          const raw = look.source;
+          const { removals: _removals, ...health } = healthView(raw);
+          const straight: Record<string, () => unknown> = {
+            "/api/overview": () => overviewView(raw),
+            "/api/mind": () => mindView(raw),
+            "/api/memories": () => memoriesView(raw, { limit: 4000 }),
+            "/api/flow": () => flowView(raw, 24),
+            "/api/health": () => health,
+            "/api/subjects": () => subjectsView(raw),
+            "/api/dreams": () => dreamsView(raw),
+            "/api/mechanisms": () => mechanismsView(raw),
+            "/api/fired": () => firedPanel(raw, raw.store.today()),
+          };
+          for (const p of paths) {
+            const after = await read(p);
+            expect(after).toBe(JSON.stringify((straight[p] as () => unknown)()));
+            // Neither memory's words, anywhere but the self tab's published wake: that copy is the wake text as it
+            // was last published, kept in `self.briefing`, and not scrubbed by a hold or a removal (pre-existing,
+            // equal to the uncached view; its own lane).
+            const parsed = JSON.parse(after) as Record<string, unknown>;
+            const checked = p === "/api/mind" ? JSON.stringify({ ...parsed, wake: null }) : after;
+            for (const w of words) expect(checked).not.toContain(w);
+          }
+        } finally {
+          look.close();
+        }
+      } finally {
+        await running.stop();
+      }
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  // DB3 review (1): the calendar day moving with no write is a new version too.
+  test("the day rolling over with no write is a new version: the kept body is recomputed", () => {
+    let now = Date.parse("2026-12-09T12:00:00Z");
+    const c = Counterpart.open({ dir, observer: true, now: () => now });
+    try {
+      const src = sourceOf(c);
+      const first = get(src, "/api/mechanisms");
+      expect(get(src, "/api/mechanisms")).toBe(first);
+      const kept = memoCounts(src);
+      now += 24 * 60 * 60 * 1000;
+      const next = get(src, "/api/mechanisms");
+      expect(memoCounts(src).computed).toBe(kept.computed + 1);
+      expect(next).toBe(JSON.stringify(mechanismsView(src)));
+    } finally {
+      c.close();
+    }
+  });
+
+  // DB3 review (3): a quiet dashboard lets go of what it kept, and the bodies are bounded by bytes.
+  test("released when idle; kept bodies stay under the byte cap", () => {
+    const dash = Dashboard.open({ dir });
+    try {
+      const src = dash.source;
+      get(src, "/api/overview");
+      get(src, "/api/memories");
+      const held = memoHeld(src);
+      expect(held.reads).toBeGreaterThan(0);
+      expect(held.bodies).toBe(2);
+      expect(held.bodyBytes).toBeLessThanOrEqual(BODY_MAX_BYTES);
+      expect(IDLE_RELEASE_MS).toBeGreaterThan(0);
+      releaseMemo(src);
+      expect(memoHeld(src)).toEqual({ reads: 0, bodies: 0, bodyBytes: 0 });
+      const computed = memoCounts(src).computed;
+      get(src, "/api/overview");
+      expect(memoCounts(src).computed).toBe(computed + 1);
+    } finally {
+      dash.close();
     }
   });
 });

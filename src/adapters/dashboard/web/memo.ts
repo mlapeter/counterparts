@@ -58,8 +58,16 @@ export const MEMOIZED_READS: ReadonlySet<string> = new Set([
 /** No kept body is older than this, whatever the version says (see the header). */
 export const BODY_TTL_MS = 60_000;
 
-/** Kept bodies per source; past it the oldest go first. */
+/** Kept bodies per source, by count and by bytes; past either the oldest go first. */
 const BODY_MAX = 64;
+export const BODY_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Released when idle (DB3 review): this long after a source's last view request, its reads and bodies are let
+ * go, so a dashboard left open on a quiet store does not hold a version's rows (on 13,000 memories, ~165 MB)
+ * forever. The timer is unref'd: it never keeps a process alive.
+ */
+export const IDLE_RELEASE_MS = 60_000;
 
 interface Kept<T> {
   readonly value?: T;
@@ -77,6 +85,9 @@ interface Memo {
   version: string | null;
   readonly reads: Map<string, Kept<unknown>>;
   readonly bodies: Map<string, KeptBody>;
+  /** The kept bodies' size, in UTF-16 units (`string.length`), against `BODY_MAX_BYTES`. */
+  bodyBytes: number;
+  idle: ReturnType<typeof setTimeout> | null;
   readonly source: DashboardSource;
   /** How many reads went to the store, and how many bodies were computed (for tests and the bench). */
   readonly counts: { reads: number; computed: number; kept: number };
@@ -175,6 +186,8 @@ function memoOf(src: DashboardSource): Memo {
       version: null,
       reads,
       bodies: new Map(),
+      bodyBytes: 0,
+      idle: null,
       counts,
       source: memoSource(src, { reads, counts }),
     };
@@ -192,11 +205,34 @@ export function freshSource(src: DashboardSource): { source: DashboardSource; ve
   const memo = memoOf(src);
   const version = versionOf(src.store);
   if (version === null || version !== memo.version) {
-    memo.reads.clear();
-    memo.bodies.clear();
+    clear(memo);
     memo.version = version;
   }
+  if (memo.idle !== null) clearTimeout(memo.idle);
+  const m = memo;
+  memo.idle = setTimeout(() => {
+    m.idle = null;
+    clear(m);
+    m.version = null;
+  }, IDLE_RELEASE_MS);
+  (memo.idle as { unref?: () => void }).unref?.();
   return { source: memo.source, version };
+}
+
+function clear(memo: Memo): void {
+  memo.reads.clear();
+  memo.bodies.clear();
+  memo.bodyBytes = 0;
+}
+
+/** Let go of a source's reads and bodies now, as the idle timer does (tests; a host closing a source). */
+export function releaseMemo(src: DashboardSource): void {
+  const memo = MEMOS.get(src);
+  if (memo === undefined) return;
+  if (memo.idle !== null) clearTimeout(memo.idle);
+  memo.idle = null;
+  clear(memo);
+  memo.version = null;
 }
 
 /**
@@ -222,15 +258,30 @@ export function keptReply<R extends { status: number; headers: Record<string, st
   }
   memo.counts.computed += 1;
   const reply = compute();
-  if (reply.status === 200) {
-    memo.bodies.delete(key);
-    if (memo.bodies.size >= BODY_MAX) {
+  if (reply.status === 200 && reply.body.length <= BODY_MAX_BYTES) {
+    drop(memo, key);
+    while (memo.bodies.size > 0 && (memo.bodies.size >= BODY_MAX || memo.bodyBytes + reply.body.length > BODY_MAX_BYTES)) {
       const oldest = memo.bodies.keys().next().value;
-      if (oldest !== undefined) memo.bodies.delete(oldest);
+      if (oldest === undefined) break;
+      drop(memo, oldest);
     }
     memo.bodies.set(key, { status: reply.status, headers: reply.headers, body: reply.body, at: now });
+    memo.bodyBytes += reply.body.length;
   }
   return reply;
+}
+
+function drop(memo: Memo, key: string): void {
+  const kept = memo.bodies.get(key);
+  if (kept === undefined) return;
+  memo.bodies.delete(key);
+  memo.bodyBytes -= kept.body.length;
+}
+
+/** How much this source's memo holds right now (tests). */
+export function memoHeld(src: DashboardSource): { reads: number; bodies: number; bodyBytes: number } {
+  const memo = MEMOS.get(src);
+  return memo === undefined ? { reads: 0, bodies: 0, bodyBytes: 0 } : { reads: memo.reads.size, bodies: memo.bodies.size, bodyBytes: memo.bodyBytes };
 }
 
 /** What the memos have done for this source so far (tests and the bench read it). */
