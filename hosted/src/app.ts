@@ -97,6 +97,11 @@ export interface AppBackupOptions {
   readonly serverDatabases?: readonly string[];
 }
 
+/** PL2: what `AppOptions.onHooks` is told: a hooks-door wake request's outcome, or a plugin zip made. */
+export type HooksLogEvent =
+  | { readonly what: "hooks.wake"; readonly status: number | "aborted"; readonly acct: string; readonly ms: number; readonly at: number }
+  | { readonly what: "plugin.zip"; readonly acct: string; readonly at: number };
+
 export interface AppOptions {
   /** HOSTED_DATA_ROOT: absolute, named, never a live store. */
   readonly dataRoot: string;
@@ -177,8 +182,7 @@ export interface AppOptions {
   readonly onboardingMail?: boolean;
   /**
    * PLG1 (2026-12-03): the hooks keys on the account page (`hooks-keys.ts`) and the hooks door
-   * (`hooks-door.ts`), for the Claude plugin. A test, not for people yet: the entry point turns it on only with
-   * `HOSTED_HOOKS_DOOR=1`. Absent: off, and a hooks key (there are none) opens nothing.
+   * (`hooks-door.ts`), for the Claude plugin. The entry point turns it on only with `HOSTED_HOOKS_DOOR=1`. Absent: off, and a hooks key (there are none) opens nothing.
    */
   readonly hooksDoor?: boolean;
   /** The hooks door's own rate budget (`hooks-door.ts`), apart from `/mcp`'s; each absent number is that file's default. */
@@ -198,6 +202,12 @@ export interface AppOptions {
    * button, and the form is a 404 that makes no key.
    */
   readonly hooksPluginOnly?: readonly string[];
+  /**
+   * PL2 (2026-12-09): one event per hooks-door wake request (every outcome: its status, or `aborted`) and per
+   * plugin zip made, each with the account's `storeTag` (`none` when no key named one) and the time (`now`).
+   * The entry point writes each as one stdout line (`main.ts#hooksLine`). Never a key, a body or a wake's text.
+   */
+  readonly onHooks?: (e: HooksLogEvent) => void;
   /**
    * UP1: the account page's "Bring your local memory" (`move-in.ts`): a file from `counterparts export --move-up`
    * replaces an EMPTY online store. Off unless set; the entry point sets it only from `MOVE_IN=1`, after the security
@@ -558,7 +568,15 @@ export function createApp(opts: AppOptions): App {
             const made = accounts.hooksKeys.issue(personId, "plugin download");
             if (!made.ok) return made;
             try {
-              return { ok: true as const, zip: cloudPluginZip({ key: made.key, url: publicOrigin, scratchRoot: join(opts.dataRoot, "scratch") }) };
+              const zip = cloudPluginZip({ key: made.key, url: publicOrigin, scratchRoot: join(opts.dataRoot, "scratch") });
+              // PL2: one line per zip made, by the account's store tag.
+              try {
+                const storeId = accounts.person(personId)?.storeId ?? null;
+                opts.onHooks?.({ what: "plugin.zip", acct: storeId === null ? "none" : storeTag(storeId), at: (opts.now ?? Date.now)() });
+              } catch {
+                /* a log, not a gate */
+              }
+              return { ok: true as const, zip };
             } catch (err) {
               // No zip, so no one holds this key: revoke it rather than leave a live key nobody has. A revoke
               // that fails too is told on its own; the zip's error is the one that answers (PLG1-F, review of 12-03).
@@ -1067,6 +1085,8 @@ export function createApp(opts: AppOptions): App {
           // A wake answered is a use of the memory, as `/mcp`'s tool call is (the onboarding nudge reads it).
           onAnswered: (personId) => void accounts.noteSeen(personId),
           onError,
+          // PL2: each wake request's one log line.
+          ...(opts.onHooks === undefined ? {} : { onWakeDone: (e) => opts.onHooks?.({ what: "hooks.wake", ...e, at: (opts.now ?? Date.now)() }) }),
         })
       : null;
   if (hooks !== null) hooksForget = hooks.forget;

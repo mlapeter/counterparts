@@ -134,17 +134,36 @@ export interface PagesOptions {
   readonly hooksPluginFor?: (personId: string) => boolean;
 }
 
-/** The hooks keys section's words (PLG1). A test, not for people yet: the section is behind a flag. */
+/**
+ * The account page's plugin section (PLG1; for people since PL2, 2026-12-09). The steps, the fallback and the limits
+ * show only beside the download button (`hooksPluginZip`, for this person); the keys and "Make a key" always, with
+ * the door on. Step 3 names this server's own host (`allowedSite`).
+ */
 export const HOOKS_KEYS_WORDS = {
-  heading: "Keys for the Claude plugin (test)",
-  lead: "A key lets the Counterparts plugin in a Claude cloud session bring your memory into a new conversation. It can only do that: it can't read or change anything else.",
+  heading: "Counterparts in claude.ai chats",
+  lead: "With the plugin, a new claude.ai chat starts already knowing you. No need to ask it to check your memory.",
+  step1: "Download the plugin with the button below. The file has your own key inside, so keep it to yourself.",
+  step2: "In claude.ai, go to Customize > Plugins > Add > Upload plugin, and choose the file.",
+  step3: (host: string): string => `In claude.ai, go to Settings > Capabilities > Allowed websites and add ${host}. Without it the plugin can't reach us.`,
+  button: "Download the plugin",
+  fallback: "Where the plugin isn't there (before you add it, or on a device that doesn't run it), the connector's wake works as before.",
+  limits: "Tested on claude.ai on the web. The phone apps and chats in a Project aren't tested yet.",
+  keysLead: "Each plugin has its own key. A key can only bring your memory into a new chat: it can't read or change anything else. Revoke one to turn that plugin off.",
   none: "No keys yet.",
   make: "Make a key",
   label: 'Name it (optional), like "claude.ai plugin"',
   limit: `You have ${String(HOOKS_KEYS_MAX)} keys, the most there can be. Revoke one first.`,
   shownOnce: "Copy this key now. It won't be shown again: we keep only a fingerprint of it.",
-  download: "Or download the plugin with a new key already inside, to upload to claude.ai (Customize > Plugins). Anyone with the file can bring your memory into their Claude, so keep it to yourself.",
 } as const;
+
+/** The host a person adds to claude.ai's Allowed websites: this server's, without scheme or port. */
+export function allowedSite(publicOrigin: string): string {
+  try {
+    return new URL(publicOrigin).hostname;
+  } catch {
+    return publicOrigin;
+  }
+}
 
 /** A deadline in the person's own zone, e.g. "Tuesday, October 28 at 2:05 PM MDT". */
 /**
@@ -1206,7 +1225,21 @@ ${switching}${form}`,
         opts.hooksKeys === undefined
           ? ""
           : `<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.heading)}</h2>
-<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.lead)}</p>
+<p>${escapeHtml(HOOKS_KEYS_WORDS.lead)}</p>
+${
+  opts.hooksPluginZip === undefined || opts.hooksPluginFor?.(person.id) === false
+    ? ""
+    : `<ol class="cp-plugin-steps">
+<li>${escapeHtml(HOOKS_KEYS_WORDS.step1)}</li>
+<li>${escapeHtml(HOOKS_KEYS_WORDS.step2)}</li>
+<li>${escapeHtml(HOOKS_KEYS_WORDS.step3(allowedSite(opts.publicOrigin)))}</li>
+</ol>
+<form method="post" action="/account/hooks-plugin"><input type="hidden" name="csrf" value="${token}">
+<button type="submit">${escapeHtml(HOOKS_KEYS_WORDS.button)}</button></form>
+<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.fallback)}</p>
+<p class="muted"><small>${escapeHtml(HOOKS_KEYS_WORDS.limits)}</small></p>
+`
+}<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.keysLead)}</p>
 ${
   hooksKeys.length === 0
     ? `<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.none)}</p>`
@@ -1221,14 +1254,7 @@ ${
 <form method="post" action="/account/hooks-key"><input type="hidden" name="csrf" value="${token}">
 <label>${escapeHtml(HOOKS_KEYS_WORDS.label)}<br><input type="text" name="label" maxlength="${String(HOOKS_KEY_LABEL_MAX)}" autocomplete="off"></label>
 <button type="submit">${escapeHtml(HOOKS_KEYS_WORDS.make)}</button></form>
-${
-  opts.hooksPluginZip === undefined || opts.hooksPluginFor?.(person.id) === false
-    ? ""
-    : `<form method="post" action="/account/hooks-plugin"><input type="hidden" name="csrf" value="${token}">
-<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.download)}</p>
-<button type="submit">Download the plugin</button></form>
-`
-}`;
+`;
       const settings = `${keysSection}<h2>Your day</h2>
 <form method="post" action="/account/timezone"><input type="hidden" name="csrf" value="${token}">
 <label>Time zone (your memory's day turns over at your midnight)<br><input type="text" name="tz" value="${escapeHtml(person.timeZone ?? "")}"></label>
