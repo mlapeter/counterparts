@@ -1,0 +1,145 @@
+/**
+ * DB3 (2026-12-09): the dashboard server pegged a core with a tab open on a
+ * 13,000-memory store. Two memos now sit under every view (`web/memo.ts`): the
+ * store's per-row reads, and each kept view's body, both for one store version.
+ *
+ * What this holds:
+ *   - the memo changes no page: every kept view's body through the router equals
+ *     the view computed straight from the observer source, unmemoized;
+ *   - through the real server (`startDashboard` + fetch): asking twice while
+ *     nothing moved gives the same body, and a memory written through the real
+ *     `remember` door (MCP) moves it;
+ *   - a repeated poll with no change computes nothing (the kept body answers).
+ *
+ * Hermetic: a fresh temp store seeded through `tools/demo`, removed after.
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Dashboard } from "../src/adapters/dashboard/index.js";
+import type { DashboardSource } from "../src/adapters/dashboard/index.js";
+import { openServer } from "../src/adapters/mcp/index.js";
+import { firedPanel } from "../src/adapters/dashboard/web/fired.js";
+import { memoCounts } from "../src/adapters/dashboard/web/memo.js";
+import { router, startDashboard } from "../src/adapters/dashboard/web/server.js";
+import {
+  dreamsView,
+  flowView,
+  healthView,
+  memoriesView,
+  mindView,
+  overviewView,
+  subjectsView,
+} from "../src/adapters/dashboard/web/views.js";
+import { mechanismsView } from "../src/adapters/dashboard/web/views/mechanisms.js";
+import { seedDemo } from "../tools/demo/seed.js";
+
+let dir: string;
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "counterparts-db3-memo-"));
+  await seedDemo({ dir });
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const HOST = "127.0.0.1:4747";
+const get = (src: DashboardSource, path: string): string => {
+  const r = router(new URL(`http://${HOST}${path}`), HOST, src);
+  expect(r.status).toBe(200);
+  return r.body;
+};
+
+describe("the dashboard's per-version memo (DB3)", () => {
+  test("changes no view: each kept body equals the view computed straight from the source", () => {
+    const dash = Dashboard.open({ dir });
+    try {
+      const raw = dash.source;
+      // The router's copy goes through the memo; these go straight to the real store, each on a fresh read.
+      const { removals: _removals, ...health } = healthView(raw);
+      const straight: [string, () => unknown][] = [
+        ["/api/overview", () => overviewView(raw)],
+        ["/api/mind", () => mindView(raw)],
+        ["/api/memories", () => memoriesView(raw, { limit: 4000 })],
+        ["/api/flow", () => flowView(raw, 24)],
+        ["/api/health", () => health],
+        ["/api/fired", () => firedPanel(raw, raw.store.today())],
+        ["/api/mechanisms", () => mechanismsView(raw)],
+        ["/api/subjects", () => subjectsView(raw)],
+        ["/api/dreams", () => dreamsView(raw)],
+      ];
+      // Twice through the router: the first computes on a cold memo, the second is the kept body.
+      for (const [path, view] of straight) {
+        const first = get(raw, path);
+        expect(get(raw, path)).toBe(first);
+        expect(first).toBe(JSON.stringify(view()));
+      }
+    } finally {
+      dash.close();
+    }
+  });
+
+  test("a repeated poll with no change computes nothing; a write moves it", async () => {
+    const dash = Dashboard.open({ dir });
+    try {
+      const src = dash.source;
+      const poll = "/api/activity?limit=40&sinceSeq=0";
+      const first = get(src, poll);
+      get(src, "/api/overview");
+      const before = memoCounts(src);
+      for (let i = 0; i < 5; i++) {
+        expect(get(src, poll)).toBe(first);
+        get(src, "/api/overview");
+      }
+      const after = memoCounts(src);
+      expect(after.computed).toBe(before.computed);
+      expect(after.kept).toBe(before.kept + 10);
+      expect(after.reads).toBe(before.reads);
+
+      const writer = openServer({ dir, session: "db3-memo", scope: "/scope/db3" });
+      try {
+        // The writer's door, as a session uses it.
+        await writer.call("remember", { text: "The pulse poll on a quiet store is a lookup now, not a walk of every memory." });
+      } finally {
+        writer.counterpart.close();
+      }
+      const moved = get(src, poll);
+      expect(moved).not.toBe(first);
+      expect(memoCounts(src).computed).toBe(after.computed + 1);
+    } finally {
+      dash.close();
+    }
+  });
+
+  test("through the real server: the same body while nothing moves, a new one after a remember", async () => {
+    const running = await startDashboard({ dir, port: 0 });
+    const read = async (path: string): Promise<{ memories: number; body: string }> => {
+      const res = await fetch(`${running.url}${path}`);
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      return { memories: (JSON.parse(body) as { hero: { memories: number } }).hero.memories, body };
+    };
+    try {
+      const a = await read("/api/overview");
+      const b = await read("/api/overview");
+      expect(b.body).toBe(a.body);
+
+      const writer = openServer({ dir, session: "db3-live", scope: "/scope/db3" });
+      try {
+        const result = await writer.call("remember", { text: "A memory written through the remember door while the dashboard was serving." });
+        expect(JSON.stringify(result)).toContain("stored");
+      } finally {
+        writer.counterpart.close();
+      }
+      const c = await read("/api/overview");
+      expect(c.body).not.toBe(a.body);
+      expect(c.memories).toBe(a.memories + 1);
+    } finally {
+      await running.stop();
+    }
+  });
+});

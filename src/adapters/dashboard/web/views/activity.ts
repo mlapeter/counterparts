@@ -58,9 +58,10 @@ export function activityView(
   const inLane = (r: EventRow): boolean => lane === undefined || laneOf(r.name, payloadOf(r)) === lane;
   const events =
     since !== undefined
-      // The newest `limit` past the cursor (DB3): a cursor far behind (0, or a page asleep for a day) was the whole
-      // kept log, 4.4 MB on a 13,000-memory store; the pulse prepends what it is given, so the newest are the ones.
-      ? all.filter((r) => r.seq > since).slice(-Math.max(0, limit)).map((row) => narrate(store, row))
+      // The newest `limit` past the cursor when a limit is asked for (DB3; the route always asks): a cursor far behind
+      // (0, or a page asleep for a day) was the whole kept log, 4.4 MB on a 13,000-memory store; the pulse prepends
+      // what it is given, so the newest are the ones.
+      ? all.filter((r) => r.seq > since).slice(opts.limit === undefined ? 0 : -Math.max(1, limit)).map((row) => narrate(store, row))
       : opts.fold === true
         ? foldedNewest(store, all, limit, inLane)
         : newestIn(all, limit, inLane).map((row) => narrate(store, row));
