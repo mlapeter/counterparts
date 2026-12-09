@@ -710,6 +710,7 @@ export const STORE_OWN_PLUMBING_META_KEY = "ownPlumbing";
  * and "Since you started". Never a row about our own plumbing (2026-11-04, TC1:
  * `remember/own-plumbing.ts#OWN_PLUMBING_META_KEY`, spelled here, as the store
  * imports no module above it): kept for recall, never another folder's news.
+ * Never a held or removed one (WS2, `Store#deniedIds`).
  */
 export function memoryTitlesByScopeSince(
   store: Store,
@@ -727,6 +728,10 @@ export function memoryTitlesByScopeSince(
   const status = store.hasColumn("memories", "status") ? "status" : "NULL";
   const personal = CORE_ABOUT_MARKS.map((m) => `'${m}'`).join(", ");
   const marked = STATUSES.map((m) => `'${m}'`).join(", ");
+  // HELD OR REMOVED (WS2, 2026-12-09): a hold leaves the row as it was, title
+  // and all, so the deny-list is asked here, before the rank: a held row is
+  // never a title, and never takes a folder's slot from the next one.
+  const denied = JSON.stringify(store.deniedIds());
   return store["ops"]
     .all<{ id: string; origin_scope: string; origin_session: string | null; head: string; created_at: number; tier: number; about: string | null; kind: string }>(
       `SELECT id, origin_scope, origin_session, head, created_at, tier, about, kind FROM (
@@ -745,12 +750,14 @@ export function memoryTitlesByScopeSince(
               AND meta NOT LIKE '%"episodeId"%' AND NOT ${NIGHTLY_SQL}
               AND meta NOT LIKE '%"unresolved":true%' AND meta NOT LIKE '%"secondHand":true%'
               AND meta NOT LIKE '%"${STORE_OWN_PLUMBING_META_KEY}"%'
+              AND id NOT IN (SELECT value FROM json_each(?))
          ) WHERE tier < 2
        ) WHERE rank <= ?
        ORDER BY origin_scope, rank`,
       at,
       opts.until ?? Number.MAX_SAFE_INTEGER,
       ...(sessions ?? []),
+      denied,
       per * 4,
     )
     .map((r) => ({ id: r.id, scope: r.origin_scope, session: r.origin_session, title: r.head, at: r.created_at, tier: r.tier, about: r.about, kind: r.kind }));
