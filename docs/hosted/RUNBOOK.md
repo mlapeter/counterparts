@@ -761,6 +761,21 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
   like `spots`; safe beside the running server, at once). It prints `done` or `already`, and whether an account
   has the address; an address with no account is kept, so a later sign-up gets no welcome either. It outlives a
   delete. Sign-in and delete emails still go: they are asked for.
+- **`hooks.wake status=<code> acct=<tag> ms=<n> at=<ISO time>`** (PL2, on stdout, not stderr; not a refusal): one
+  line per request to the hooks door's wake (`/hooks/wake`, the claude.ai plugin's first prompt), whatever its
+  outcome. `200` a wake given; `401` a key revoked, wrong or missing (`acct=none`), or an account set to be deleted;
+  `429` past the plugin's own rate budget (30 a minute, 300 an hour, 4 at once); `503` a deadline missed, the store
+  restoring or accounts down; `500` an error (its `[hosted] error` line beside it); `400`/`405`/`413`/`415` a request
+  the plugin wouldn't send; `aborted` a caller that hung up mid-body. The ack (`/hooks/wake/ack`) logs nothing.
+  Never a key or any text. Many 401s for one account: its plugin holds a revoked key (the person downloads it
+  again).
+- **`plugin.zip acct=<tag> at=<ISO time>`** (PL2, on stdout): a person downloaded the claude.ai plugin from their
+  account page, with a new key inside (counted against their five). A refused download logs nothing.
+- **Which person is `acct=<tag>`** (the `hooks.wake` and `plugin.zip` lines): it is `storeTag`, the first 16 hex of
+  the SHA-256 of the person's store id, the same tag as the `storeTag=` lines and `restore`/`start-over`, stable
+  across restarts (unlike `store=`). No command turns it into an email yet; this read-only line does, beside the
+  running server (`railway ssh`; the address it prints is a person's, so don't paste it anywhere public):
+  `node -e 'const{DatabaseSync}=require("node:sqlite"),{createHash}=require("node:crypto");const db=new DatabaseSync(process.argv[1],{readOnly:true});for(const r of db.prepare("SELECT s.id AS store, i.value AS email FROM stores s LEFT JOIN identities i ON i.person_id = s.person_id AND i.kind = '"'"'email'"'"'").all())if(createHash("sha256").update(r.store).digest("hex").slice(0,16)===process.argv[2])console.log(r.email??"(no email: deleted)")' /data/control/accounts.sqlite <tag>`
 - **`store.imported storeTag=<tag>`** (UP1, not a refusal): a local memory moved in from the account page's upload.
   Nothing to do; the audit has its counts (memories, bytes).
 - **`store.import.refused storeTag=<tag> <check>`** (UP1): an upload was turned away before anything moved, the
