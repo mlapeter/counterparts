@@ -18,6 +18,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Counterpart } from "../src/core/counterpart.js";
+import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
+import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import { Dashboard } from "../src/adapters/dashboard/index.js";
 import type { DashboardSource } from "../src/adapters/dashboard/index.js";
 import { openServer } from "../src/adapters/mcp/index.js";
@@ -41,6 +44,23 @@ let dir: string;
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "counterparts-db3-memo-"));
   await seedDemo({ dir });
+  // The deny-list's three cases, since the memo answers `isDenied` from `deniedIds()`: a memory removed by the
+  // owner (dark), one on a chat's hold, one whose hold was released (not denied).
+  const c = Counterpart.open({ dir });
+  try {
+    const ids = c.store.list({ type: "memory", archived: false });
+    const [removed, held, released] = ids.slice(-3) as [string, string, string];
+    ownerRemoval(c.store, { targetId: removed, actor: "owner", reason: "db3 memo test", requestedAt: 0 });
+    holdForRemoval(c.store, held);
+    holdForRemoval(c.store, released);
+    releaseHold(c.store, released);
+    const denied = new Set(c.store.deniedIds());
+    expect(denied.has(removed)).toBe(true);
+    expect(denied.has(held)).toBe(true);
+    expect(denied.has(released)).toBe(false);
+  } finally {
+    c.close();
+  }
 });
 
 afterAll(() => {

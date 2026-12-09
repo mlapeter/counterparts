@@ -18,6 +18,10 @@
  *     Counterpart that is not one, so a request cannot reach a writable brain
  *     even by mistake. SQLite readers see committed writes, so a long-lived
  *     handle is fresh without reopening the store on every request.
+ *   - **Kept for one store version (DB3, 2026-12-09).** The views read through
+ *     `memo.ts`, which keeps their per-row reads and their bodies until the
+ *     store's `changeMark()` or calendar day moves: still a function of the
+ *     store's state, computed once per version instead of once per request.
  *   - **`node:http`, not `Bun.serve`.** The core targets Node and Bun both; a
  *     dashboard that only starts under one runtime would foreclose the other for
  *     no gain (owner ruling, same date).

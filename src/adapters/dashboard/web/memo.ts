@@ -35,6 +35,7 @@
  * The memo lives beside the source it serves (a `WeakMap` keyed by it), never
  * module-wide across stores: the hosted server opens one source per person.
  */
+import { isStoreError } from "../../../core/store/index.js";
 import type { ReadOnlyStore } from "../../../core/store/index.js";
 import type { DashboardSource } from "../source.js";
 
@@ -122,6 +123,9 @@ function memoized<T extends object>(target: T, tag: string, names: ReadonlySet<s
             try {
               kept = { value: original.apply(this, args) };
             } catch (error) {
+              // A store's named refusal (a removed id, a missing body) is an answer and is kept; anything else
+              // (a busy file, a lock) is thrown uncached, so the next request asks again.
+              if (!isStoreError(error)) throw error;
               kept = { error };
             }
             memo.reads.set(key, kept);
