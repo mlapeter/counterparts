@@ -9,6 +9,7 @@ import type { RemovalPlan } from "./removal.js";
 // and say one marked line back.
 import { isInteractive, confirm, isPromptAborted, ask } from "./ui.js";
 import { EXIT, openCounterpart, openStoreAt, describeDirRefusal } from "./commands-shared.js";
+import { BRIEFING_KEY } from "../../core/self/index.js";
 import type { Io } from "./commands-shared.js";
 
 // ── remove ──────────────────────────────────────────────────────────────────
@@ -171,6 +172,8 @@ function republishWake(dir: string, io: Io): void {
   try {
     const counterpart = openCounterpart(dir);
     try {
+      // No bundle published yet: nothing carries its words, nothing to compose again.
+      if (counterpart.store.getMeta(BRIEFING_KEY) === undefined) return;
       const out = counterpart.refreshWake({ at: counterpart.store.today(), trigger: "removal" });
       if (out.reason === "no-budget") io.out("  wake: not composed again here (no ceiling known); every reader leaves the removed memory out until it is.");
     } finally {
