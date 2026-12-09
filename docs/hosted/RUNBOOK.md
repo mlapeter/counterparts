@@ -110,9 +110,9 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read only by `funnel`. Unset: only the built-in ones are left out, and `funnel` says so |
    | `HOSTED_ALERT_EMAIL` | optional: your address for the alerts ("Alerts to you" below). Unset: no alert is sent |
    | `HOSTED_STORAGE_ALERT_BYTES` | optional: the first storage alert at this many used bytes instead of 70% of the volume. Leave unset |
-   | `HOSTED_HOOKS_DOOR` | optional, a test: `1` turns on the hooks door (`/hooks/wake`) and the hooks keys on the account page, for the Claude plugin. Unset: both a 404 |
-   | `HOSTED_HOOKS_PLUGIN_DOWNLOAD` | optional, a test: `1` puts "Download the plugin" on every account page (the claude.ai cloud plugin, zipped with a new hooks key inside, counted against the five). **Does nothing without `HOSTED_HOOKS_DOOR=1`**; the start logs a warning if it's set without it |
-   | `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` | optional, a test: the same download for these accounts only, comma-separated emails (any case) or person ids, e.g. `you@example.com`. Set alone, or beside the one above (the list wins). Everyone else: no button, the form a 404. Also needs `HOSTED_HOOKS_DOOR=1`. A list naming no valid account offers it to nobody, with a warning |
+   | `HOSTED_HOOKS_DOOR` | optional: `1` turns on the hooks door (`/hooks/wake`) and the hooks keys on the account page, for the Claude plugin. Unset: both a 404 |
+   | `HOSTED_HOOKS_PLUGIN_DOWNLOAD` | optional (for everyone since PL2): `1` puts "Download the plugin" on every account page (the claude.ai cloud plugin, zipped with a new hooks key inside, counted against the five). **Does nothing without `HOSTED_HOOKS_DOOR=1`**; the start logs a warning if it's set without it |
+   | `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` | optional: the same download for these accounts only, comma-separated emails (any case) or person ids, e.g. `you@example.com`. Set alone, or beside the one above (the list wins). Everyone else: no button, the form a 404. Also needs `HOSTED_HOOKS_DOOR=1`. A list naming no valid account offers it to nobody, with a warning |
 
    A malformed value in `HOSTED_COUNTS_TOKEN`, `HOSTED_ALERT_EMAIL`, `HOSTED_STORAGE_ALERT_BYTES` or `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` never stops the server: the start logs `[hosted] warning: …` naming the
    variable, and that feature stays off. After setting them, look for that line in the deploy log.
@@ -763,12 +763,13 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
   delete. Sign-in and delete emails still go: they are asked for.
 - **`hooks.wake status=<code> acct=<tag> ms=<n> at=<ISO time>`** (PL2, on stdout, not stderr; not a refusal): one
   line per request to the hooks door's wake (`/hooks/wake`, the claude.ai plugin's first prompt), whatever its
-  outcome. `200` a wake given; `401` a key revoked, wrong or missing (`acct=none`), or an account set to be deleted;
-  `429` past the plugin's own rate budget (30 a minute, 300 an hour, 4 at once); `503` a deadline missed, the store
-  restoring or accounts down; `500` an error (its `[hosted] error` line beside it); `400`/`405`/`413`/`415` a request
-  the plugin wouldn't send; `aborted` a caller that hung up mid-body. The ack (`/hooks/wake/ack`) logs nothing.
-  Never a key or any text. Many 401s for one account: its plugin holds a revoked key (the person downloads it
-  again).
+  outcome. `200` a wake given; `401` with `acct=none` a key revoked, wrong or missing (no account is known then, so
+  these can't be tied to a person from this line), and `401` with a tag an account set to be deleted (or its key
+  revoked while the request waited); `429` past the plugin's own rate budget (30 a minute, 300 an hour, 4 at once);
+  `503` a deadline missed, the store restoring or accounts down; `500` an error (its `[hosted] error where=route`
+  line beside it, on stderr); `400`/`403`/`405`/`413`/`415` a request the plugin wouldn't send (`403`: a browser's
+  Origin); `aborted` a caller that hung up mid-body. The ack (`/hooks/wake/ack`) logs nothing. Never a key or any
+  text.
 - **`plugin.zip acct=<tag> at=<ISO time>`** (PL2, on stdout): a person downloaded the claude.ai plugin from their
   account page, with a new key inside (counted against their five). A refused download logs nothing.
 - **Which person is `acct=<tag>`** (the `hooks.wake` and `plugin.zip` lines): it is `storeTag`, the first 16 hex of

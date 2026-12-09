@@ -119,7 +119,7 @@ describe("PL2: the hooks door's and the download's log lines (stdout, by storeTa
   const wake = (r: Rig, key: string | null, path: string = HOOKS_WAKE_PATH): Promise<Response> =>
     fetch(`${r.origin}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(key === null ? {} : bearer(key)) }, body: JSON.stringify({ v: HOOKS_VERSION, event: "UserPromptSubmit", budgetMs: 5000 }) });
 
-  test("each wake request logs exactly one hooks.wake line with its status and account, never the key or the wake's text: 200, 401, 400, 429, 500", async () => {
+  test("each wake request logs exactly one hooks.wake line with its status and account, never the key or the wake's text: 200, 401, 400, 429, 500, and a revoked key's 401", async () => {
     const r = await fromEnv(EVERYONE, { onHooks: writeHooksLine, hooksLimits: { perMinute: 2 } });
     const p = await signUp(r, "logged@example.com");
     const made = r.app.accounts.hooksKeys.issue(p.personId, "test");
@@ -153,6 +153,9 @@ describe("PL2: the hooks door's and the download's log lines (stdout, by storeTa
     }
     // Two a minute (this rig): the 200 and the 500 took them, so the next is a 429, with its account.
     await one(() => wake(r, made.key), 429, acct);
+    // A revoked key names no account: a 401 with acct=none.
+    r.app.accounts.hooksKeys.revoke(p.personId, made.id);
+    await one(() => wake(r, made.key), 401, "none");
     assert.match(hooksLine({ what: "hooks.wake", status: "aborted", acct: "not-a-tag", ms: 3.4, at: 0 }), /^\[hosted\] hooks\.wake status=aborted acct=none ms=3 at=1970-01-01T00:00:00\.000Z\n$/);
   });
 
