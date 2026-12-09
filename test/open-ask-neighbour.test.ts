@@ -240,10 +240,10 @@ describe("AS1 fix round: what is not an answer, and what is not an open ask", ()
     expect(flagged).toEqual([]);
   });
 
-  test("a standing rule with \"ask … before\" in it is not offered beside a note that only says what happened", async () => {
+  test("a standing rule with \"ask … before\" in it is not an open ask, even beside an owner-said write", async () => {
     const { ids, out, flagged } = await after(
       { rule: { title: "Release rule", text: "Release rule: ask Mike before any npm publish; he runs the publish with his login.", saidBy: "owner" } },
-      { title: "Publish flow", text: "Mike ran npm publish for 0.4.4 himself with his login, as usual." },
+      { title: "Publish flow", text: "Mike ran npm publish for 0.4.4 himself with his login, as usual.", saidBy: "owner" },
     );
     expect(((out["neighbours"] as Record<string, unknown>[] | undefined) ?? []).map((n) => n["id"])).toContain(ids["rule"]);
     expect(flagged).toEqual([]);
@@ -294,7 +294,7 @@ describe("AS1 fix round: what is not an answer, and what is not an open ask", ()
     expect(listed[0]).toBe(flagged[0]);
   });
 
-  test("an ask that holds a date gets the dated line, and its updates close holds", async () => {
+  test("a one-off dated ask gets the dated line, and closed as it says, it is closed", async () => {
     const { ids, out } = await after(
       { dated: { title: "Miles first ski day", text: "Ask how Miles's first ski day went.", status: "asked", eventDate: "2026-12-08" } },
       ANSWER,
@@ -302,10 +302,42 @@ describe("AS1 fix round: what is not an answer, and what is not an open ask", ()
     const first = (out["neighbours"] as Record<string, unknown>[])[0];
     expect(first?.["id"]).toBe(ids["dated"]);
     expect(first?.["openAsk"]).toBe(OPEN_ASK_DATED_NOTE);
+    expect(OPEN_ASK_DATED_NOTE).not.toContain("eventDate");
     const s = server("sess_close");
-    await remember(s, { text: "Asked and answered: Miles loved his first ski day.", updates: ids["dated"], eventDate: "none", status: "done" });
+    await remember(s, { text: "Asked and answered: Miles loved his first ski day.", updates: ids["dated"], status: "done", saidBy: "owner" });
+    expect(s.counterpart.store.row(ids["dated"] as string)?.event_date ?? null).toBeNull();
     const later = await remember(s, { title: "Miles ski day photos", text: "Mike shared photos of Miles's first ski day on the green run.", saidBy: "owner" });
     expect(((later["neighbours"] as Record<string, unknown>[] | undefined) ?? []).some((n) => n["openAsk"] !== undefined)).toBe(false);
+  });
+
+  test("a repeating dated ask closed as the dated line says still comes round next week", async () => {
+    const { ids, out } = await after(
+      { weekly: { title: "Weekly backup check", text: "Ask Mike whether the weekly hosted backup ran.", status: "asked", eventDate: "2026-12-08", recurring: "weekly" } },
+      { title: "Backup ran", text: "Mike said the weekly hosted backup ran fine.", saidBy: "owner" },
+    );
+    const first = (out["neighbours"] as Record<string, unknown>[])[0];
+    expect(first?.["id"]).toBe(ids["weekly"]);
+    expect(first?.["openAsk"]).toBe(OPEN_ASK_DATED_NOTE);
+    const s = server("sess_close");
+    await remember(s, { text: "Answered: the weekly hosted backup ran fine.", updates: ids["weekly"], status: "done", saidBy: "owner" });
+    const next = s.counterpart.prospective.doneOccurrence(ids["weekly"] as string, "2026-12-15");
+    expect(next?.occurrence).toBe("2026-12-15");
+    expect(next?.closed).toBe(false);
+  });
+
+  test("a thread the night closed and then reopened is an open ask again", async () => {
+    const s = server("sess_earlier");
+    for (const d of ["2026-12-04", "2026-12-05"]) s.counterpart.store.advanceClock(d);
+    const id = (await remember(s, { title: "Ski day waiting", text: "Waiting to hear how Miles's first ski day went.", unresolved: true }))["id"] as string;
+    s.counterpart.store.revise(id, { meta: { unresolved: false, threadClosedBy: { by: "night", day: 1 } }, reason: "thread-closed" });
+    s.counterpart.store.revise(id, { meta: { unresolved: true, threadReopenedBy: { by: "night", day: 2 }, threadClosedBy: null }, reason: "thread-reopened" });
+    s.counterpart.close();
+    open.splice(0);
+    const later = server("sess_later");
+    later.counterpart.store.advanceClock("2026-12-09");
+    const neighbours = (await remember(later, ANSWER))["neighbours"] as Record<string, unknown>[];
+    expect(neighbours[0]?.["id"]).toBe(id);
+    expect(neighbours[0]?.["openAsk"]).toBe(OPEN_ASK_NOTE);
   });
 
   test("a 16-memory store, 16 writes (the review's probe): no wrong flags", async () => {

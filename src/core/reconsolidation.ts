@@ -262,10 +262,12 @@ export const OPEN_ASK_NOTE =
 
 /**
  * The same, for an ask that holds a reminder date (AS1): a settle alone leaves
- * the date due, so the close is a revision that drops it.
+ * the date due, so the close is a `done` revision, as `ANSWERS_HINT` says it —
+ * a one-off closes, a repeating one closes for this time and comes back on its
+ * next date (round 3: `eventDate: "none"` here ended a weekly series).
  */
 export const OPEN_ASK_DATED_NOTE =
-  "This looks like the answer to an open ask that still holds a reminder date. If this answers it, close it: remember with updates: this id, eventDate: \"none\", status: done, and a short text saying what the answer was; a settle alone would leave the date due. If not, leave it.";
+  "This looks like the answer to an open ask that holds a reminder date. If this answers it, close it: remember with updates: this id, status: done, and a short text saying what the answer was. A repeating one closes for this time only and comes back on its next date. If not, leave it.";
 
 /** The line a write's result carries beside a slot the detector proposed (2026-10-11). */
 export const SLOT_HINT =
@@ -1733,6 +1735,9 @@ export interface Neighbour {
  */
 const ASK_LINE = /(?:^|[.!?;:][ \t]+)[ \t]*(?:[-*\u2022][ \t]*)?(ask\b[^.!?\n]*[.!?]?)/im;
 
+/** An ask sentence that is a standing rule ("… before …", "whenever", "always", "… first."), not one waiting for its answer. */
+const STANDING_ASK = /\b(?:before|whenever|always)\b|\bfirst[.!?]?$/i;
+
 /** Statuses that say a thing is still to ask or do (`STATUSES`), not done. */
 const OPEN_STATUSES: ReadonlySet<string> = new Set(["asked", "planned"]);
 
@@ -1752,9 +1757,11 @@ function openAskOf(row: MemoryRow, meta: Readonly<Record<string, unknown>>): { l
   // "ask before …" is not a question waiting for its answer.
   if (row.protected === 1 || row.band === "identity" || row.promoted_identity === 1 || row.source === "dreamed") return null;
   if (statusOf(row.status) === "done" || meta[UNRESOLVED_META_KEY] === false) return null;
-  if (meta[THREAD_CLOSED_BY_META_KEY] !== undefined || meta[REMINDER_SPENT_BY_META] !== undefined || meta[DATE_MOVED_TO_META] !== undefined) return null;
+  // Set null by a reopen or an undone settle: then it is open again.
+  if (meta[THREAD_CLOSED_BY_META_KEY] != null || meta[REMINDER_SPENT_BY_META] != null || meta[DATE_MOVED_TO_META] != null) return null;
   const line = ASK_LINE.exec(row.body)?.[1]?.trim() ?? null;
-  if (line !== null) return { line };
+  // "Ask Mike before any publish", "always ask first": a standing rule, not a question waiting.
+  if (line !== null && !STANDING_ASK.test(line)) return { line };
   if (meta[UNRESOLVED_META_KEY] === true) return { line: null };
   const status = statusOf(row.status);
   return status !== null && OPEN_STATUSES.has(status) ? { line: null } : null;

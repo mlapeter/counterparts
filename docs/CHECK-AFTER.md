@@ -4270,15 +4270,18 @@ turn before it, as it did).
 memory that ended "Ask how Miles's first ski day went."; the ask stayed live and a sibling session asked again.
 
 - **An answer:** the write is `status: done` or `saidBy: owner` (`answersReminder`'s gate) and is not itself an ask.
-- **Open ask:** an "Ask …" sentence, `meta.unresolved`, or `status` asked/planned; not protected or core; not closed
-  (`status` done, `unresolved: false`, `threadClosedBy`, a spent or moved reminder) and not settled over.
+- **Open ask:** an "Ask …" sentence that is not a standing rule ("… before …", "whenever", "always", "… first."),
+  `meta.unresolved`, or `status` asked/planned; not protected or core; not closed (`status` done,
+  `unresolved: false`, a non-null `threadClosedBy`, `reminderSpentBy` or `reminderMovedTo`: a reopen sets them null)
+  and not settled over.
 - **Same subject:** the neighbour list's own bars (word overlap 0.4 or meaning 0.7). A row matched by its "Ask …"
   sentence also needs that sentence alone to clear the 0.4 word bar.
-- **Shown:** one flagged neighbour at most, moved to the front; the rest keep master's order.
+- **Shown:** one flagged neighbour at most, moved to the front; the rest keep master's order. The close it names is
+  a settle alone; for a dated ask, `updates` + `status: done` + a short sentence (as `ANSWERS_HINT`), so a repeating
+  one closes for this time only.
 
 On the review's 16-memory, 16-write probe the fix round flags 2 right, 0 wrong (the first build: 3 right, 9 wrong,
-on progress notes and standing rules). Known gap: an owner-said note close to a standing rule's "ask … before"
-sentence can still flag the rule. Nothing is counted at write time: the read is from rows.
+on progress notes and standing rules). Nothing is counted at write time: the read is from rows.
 
 Check about a week after the release carrying it, on a COPY of the store (`--dir`; never the live store):
 
