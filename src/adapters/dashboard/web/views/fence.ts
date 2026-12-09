@@ -16,8 +16,9 @@
  * (`self/work.ts#isDirectoryScope`; a host's name scope such as
  * `claude-desktop:` has no folder); and the store's own directory is no other
  * folder (Elsewhere's gate refuses it too; a dashboard note is filed under it).
- * A night's merge or gist written with no folder is fenced when any memory it
- * was made from is (`mergedFrom`, `sources` in its meta). The folder is named
+ * A night's merge, gist or reflection entry written with no folder (none, or a
+ * host's name scope) is fenced when any memory it was made from is
+ * (`mergedFrom`, `sources`, `cites` in its meta, as `folderLeaves` reads them). The folder is named
  * as Elsewhere names it (`handoff/last-here.ts#placeWords`), the home
  * directory itself as "~".
  *
@@ -49,8 +50,9 @@ export function fencedFolder(store: Pick<Store, "row" | "dir">, row: MemoryRow |
     const key = norm(folder);
     return key.length === 0 || key === norm(store.dir) ? null : key;
   }
-  // A night's merge or gist with no folder of its own: fenced as the first of its sources that is.
-  if (folder === null && depth < SOURCE_DEPTH) {
+  // A night's merge, gist or reflection entry with no folder of its own (none, or a host's name scope such as
+  // `claude-desktop:`): fenced as the first of its sources that is.
+  if (depth < SOURCE_DEPTH) {
     for (const id of madeFrom(row)) {
       if (id === row.id) continue;
       const f = fencedFolder(store, store.row(id), depth + 1);
@@ -63,14 +65,15 @@ export function fencedFolder(store: Pick<Store, "row" | "dir">, row: MemoryRow |
 /** How far back through merges of merges the sources are read. */
 const SOURCE_DEPTH = 3;
 
-/** The ids a night's merge (`mergedFrom`) or gist (`sources`) was made from, by its meta; none for any other row. */
+/** The ids a night's merge (`mergedFrom`), gist (`sources`) or reflection entry (`cites`) was made from, by its
+ *  meta, as `dream/slices.ts#folderLeaves` reads them; none for any other row. */
 function madeFrom(row: MemoryRow): string[] {
   const meta = row.meta;
-  if (typeof meta !== "string" || (!meta.includes("mergedFrom") && !meta.includes("sources"))) return [];
+  if (typeof meta !== "string" || (!meta.includes("mergedFrom") && !meta.includes("sources") && !meta.includes("cites"))) return [];
   try {
     const m = JSON.parse(meta) as Record<string, unknown>;
     const out: string[] = [];
-    for (const k of ["mergedFrom", "sources"]) {
+    for (const k of ["mergedFrom", "sources", "cites"]) {
       const v = m[k];
       if (Array.isArray(v)) for (const x of v) if (typeof x === "string") out.push(x);
     }
@@ -100,6 +103,6 @@ export function fencedMemory(store: Pick<Store, "row" | "dir"> & ReadOnlyStore, 
 /** A folder as Home names it: as Elsewhere does, its last part, its path only when another in `among` shares it;
  *  the home directory itself is "~", never the account's name. */
 export function folderWords(folder: string, among: Iterable<string> = []): string {
-  if (/^\/(?:Users|home)\/[^/]+\/*$/.test(folder.trim())) return "~";
+  if (/^(?:\/(?:Users|home)|[A-Za-z]:[\\/]Users)[\\/][^\\/]+[\\/]*$/.test(folder.trim())) return "~";
   return placeWords(folder, among);
 }

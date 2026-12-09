@@ -29,7 +29,7 @@ import { Dashboard } from "../src/adapters/dashboard/index.js";
 import type { DashboardSource } from "../src/adapters/dashboard/index.js";
 import { runAction } from "../src/adapters/dashboard/web/actions.js";
 import { router, startDashboard } from "../src/adapters/dashboard/web/server.js";
-import { fencedMemory } from "../src/adapters/dashboard/web/views/fence.js";
+import { fencedMemory, folderWords } from "../src/adapters/dashboard/web/views/fence.js";
 import { TODAY_LINES, newestWritten, todayView, wordEnd } from "../src/adapters/dashboard/web/views/today.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { TodayLine, TodayView } from "../src/adapters/dashboard/web/views/today.js";
@@ -397,6 +397,10 @@ describe("7. another folder's words stay in its folder (DB7, 2026-12-09)", () =>
       ids.owner = put({ body: `Mike liked ${NAME} best of the three.`, about: "owner", origin: { scope: HIRING } });
       // A night's merge with no folder of its own, made from one of the folder's: fenced by its source.
       ids.merge = put({ body: `${NAME} and the ferry schedule, together.`, meta: { mergedFrom: [ids.folder[1]!, ids.general] } });
+      // A night's reflection entries citing the folder's memory, one filed under a host's name scope, one under none.
+      for (const scope of ["claude-desktop:", null]) {
+        put({ kind: "self", title: `Reflected: what ${NAME} taught me`, body: `Reading ${NAME}'s references closely.`, source: "reflection", meta: { reflection: "rfl_db7", cites: [ids.folder[0]!] }, origin: { ...(scope === null ? {} : { scope }), ref: "reflection:rfl_db7" } });
+      }
       // That day's dream, its title carrying the name; and an entity card from the folder in the core.
       c.store.openDream({ id: "drm_db7fence", scope: HIRING, day });
       c.store.updateDream("drm_db7fence", { state: "journaled", title: `Weighing ${NAME}`, journal: "x" });
@@ -453,8 +457,8 @@ describe("7. another folder's words stay in its folder (DB7, 2026-12-09)", () =>
       const lines = d.today.lines;
       // The three plain folder memories, and the one that became core, are one line in words that name only the folder.
       const folderLine = lines.find((l) => l.kind === "folder");
-      expect(folderLine?.text).toBe("7 written in hiring"); // three, the owner's, the merge, the core one, the door's
-      expect(d.today.newToday).toBe(10);
+      expect(folderLine?.text).toBe("9 written in hiring"); // three, the owner's, the merge, two reflections, the core one, the door's
+      expect(d.today.newToday).toBe(12);
       expect(lines).toContainEqual({ kind: "dream", text: "Dreamed", to: { hash: "self/dreams" } });
       expect(d.feed).toEqual([]);
       expect(folderLine?.to).toEqual({ hash: "memories?state=live" });
@@ -501,6 +505,11 @@ describe("7. another folder's words stay in its folder (DB7, 2026-12-09)", () =>
     } finally {
       rmSync(other, { recursive: true, force: true });
     }
+  });
+
+  test("the home directory reads \"~\", on a Mac, Linux or Windows", () => {
+    for (const home of ["/Users/someone", "/home/someone/", "C:\\Users\\someone", "C:/Users/someone"]) expect(folderWords(home)).toBe("~");
+    expect(folderWords("C:\\Users\\someone\\hiring")).toBe("hiring");
   });
 
   test("line shapes: one line per folder; two folders of one name are told apart by their paths", () => {
