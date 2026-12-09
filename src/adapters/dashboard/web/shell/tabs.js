@@ -5,6 +5,7 @@ import { $ } from "../shared/dom.js";
 import { HOST } from "../shared/host.js";
 import { tabs } from "../shared/state.js";
 import { PAGE, TABS } from "./pages.js";
+import { refreshShown } from "./pulse.js";
 
 /* Old hashes still land: a bookmark to `#overview` or `#mind` (and the
    `/brain` page's links) open the tab under its new name, and the address bar
@@ -39,7 +40,11 @@ export function showTab(hash, push) {
   const page = PAGE[name];
   let drawn;
   if (!tabs.loaded[name]) { tabs.loaded[name] = true; drawn = page.render(); }
-  else if (page.show) drawn = page.show();
+  else {
+    if (page.show) drawn = page.show();
+    // The store moved while this tab was hidden: re-read it now (DB3, `shell/pulse.js`).
+    if (tabs.stale[name]) void refreshShown();
+  }
   if (page.route && (route.anchor || [...route.params].length)) {
     Promise.resolve(drawn).then(() => page.route({ anchor: route.anchor, params: route.params }));
   }

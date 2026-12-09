@@ -1,11 +1,21 @@
 /* The pulse: a four-second poll. Particles ride only on events that are
-   actually new, and every page that counts is re-read when the store moves. */
+   actually new, and the page on screen is re-read when the store moves (the
+   others when they are next shown). */
 import { api } from "../shared/api.js";
 import { live, tabs } from "../shared/state.js";
 import { prependToLiveFeeds } from "../shared/widgets/feed.js";
 import { PAGES } from "./pages.js";
 
+let polling = false;
+
+/** One poll at a time (DB3): a tick that finds the last one still re-reading a page waits for the next. */
 export async function poll() {
+  if (polling) return;
+  polling = true;
+  try { await pollOnce(); } finally { polling = false; }
+}
+
+async function pollOnce() {
   let d;
   try { d = await api("/api/activity?limit=40&sinceSeq=" + live.lastSeq); } catch (e) { return; }
   // THE SECOND QUESTION, AND THE ONE THAT WAS MISSING.
@@ -34,15 +44,17 @@ export async function poll() {
     // A new event means the store moved, so everything the pages count moved
     // with it: left open, the flow page silently reported yesterday's numbers
     // beside today's feed. Refresh the counters.
-    refreshCounters(meta);
+    const refreshed = refreshCounters(meta);
     const fresh = d.events.slice().reverse();
     for (const page of PAGES) if (page.onEvents) page.onEvents(fresh);
     prependToLiveFeeds(fresh);
+    await refreshed;
   } else if (deposited) {
     // A deposit with no event of its own: the counters moved, and the pages
     // that animate say so (the flow page's `onDeposit`).
-    refreshCounters(meta);
+    const refreshed = refreshCounters(meta);
     for (const page of PAGES) if (page.onDeposit) page.onDeposit();
+    await refreshed;
   }
 }
 
@@ -56,16 +68,31 @@ export async function poll() {
  * image — kept its boot-time tiles: `memories held`, `lived days`, the band
  * bars, the identity panel, all frozen at whatever they were when the tab was
  * opened, while the flow tab beside it moved. Same bug, one page over. Every
- * page with a `refresh` (home, then flow) is re-read here, in nav order,
- * from the one signal that catches a deposit with no durable event of its own.
+ * page with a `refresh` is marked here, from the one signal that catches a
+ * deposit with no durable event of its own, and the one on screen re-read.
  */
 export async function refreshCounters(meta) {
   try {
     const m = meta ?? (await api("/api/meta"));
     live.fingerprint = { rows: m.rows, day: m.day };
   } catch (e) { /* the next poll retries */ }
+  // ONLY THE TAB ON SCREEN IS RE-READ (DB3, 2026-12-09). Every tab is built at
+  // boot, and re-reading all six on every move was ~5 s of server work on a
+  // 13,000-memory store, on a 4 s poll: a core, pegged, while a session wrote.
+  // The others are marked stale and re-read when shown (`shell/tabs.js`); a
+  // page in a hidden browser tab waits for the tab to be looked at.
   for (const page of PAGES) {
     if (!page.refresh || !tabs.loaded[page.name]) continue;
-    try { await page.refresh(); } catch (e) { /* the next poll retries */ }
+    tabs.stale[page.name] = true;
   }
+  await refreshShown();
+}
+
+/** Re-read the tab on screen if the store moved under it; nothing while the browser tab is hidden. */
+export async function refreshShown() {
+  if (document.hidden) return;
+  const page = PAGES.find((p) => p.name === tabs.current);
+  if (!page || !page.refresh || !tabs.stale[page.name]) return;
+  tabs.stale[page.name] = false;
+  try { await page.refresh(); } catch (e) { tabs.stale[page.name] = true; /* the next poll retries */ }
 }

@@ -371,7 +371,12 @@ function view(url: URL, path: string, src: DashboardSource, host: DashboardHost)
     const detail = nodeDetail(src, nodeKey, intParam(url, "limit", 8));
     return detail.found ? json(detail) : json({ error: `no such node: ${nodeKey}` }, 404);
   }
-  if (path === "/api/health") return json(healthView(src));
+  if (path === "/api/health") {
+    // The removal record is no page's (the health and flow tabs draw the rest): off the wire (DB3), as it grows
+    // with every removal and hold. `healthView` still returns it.
+    const { removals: _removals, ...drawn } = healthView(src);
+    return json(drawn);
+  }
   if (path === "/api/fired") return json(firedPanel(src, src.store.today()));
   if (path === "/api/mechanisms") return json(mechanismsView(src));
   if (path === "/api/mechanism") {

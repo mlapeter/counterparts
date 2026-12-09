@@ -12,7 +12,7 @@ import { HOST, showsTab } from "./shared/host.js";
 import { mountModal } from "./shared/modal.js";
 import { live, tabs } from "./shared/state.js";
 import { PAGE, PAGES, TABS } from "./shell/pages.js";
-import { poll } from "./shell/pulse.js";
+import { poll, refreshShown } from "./shell/pulse.js";
 import { mountNav, showTab } from "./shell/tabs.js";
 import { aiTag, paintEmptyHome } from "./pages/home/index.js";
 
@@ -147,5 +147,7 @@ function noStoreYet() {
   // as soon as it is shown again (shared/host.js).
   setInterval(() => { if (HOST.pulseWhenHidden || !document.hidden) void poll(); }, HOST.pulseMs);
   if (!HOST.pulseWhenHidden) addEventListener("visibilitychange", () => { if (!document.hidden) void poll(); });
+  // A page in a hidden browser tab is not re-read while hidden (DB3): looked at again, the tab on screen catches up.
+  else addEventListener("visibilitychange", () => { if (!document.hidden) void refreshShown(); });
   document.documentElement.dataset.loaded = "1";
 })();

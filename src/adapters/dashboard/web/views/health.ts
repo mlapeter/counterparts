@@ -53,6 +53,7 @@ export interface HealthView {
     adapter: boolean;
     note: string | null;
   }[];
+  /** `cells` holds only the day × name pairs with a count; a pair not listed is 0 (DB3). */
   readonly heatmap: { days: number[]; names: string[]; cells: { day: number; name: string; count: number }[] };
   readonly removals: { id: string; label: string; stage: string; actor: string; reason: string | null; at: number }[];
   readonly removalsAbsent: string | null;
@@ -371,7 +372,12 @@ export function healthView(src: DashboardSource): HealthView {
     const rows = store.eventLog({ name, sinceDay: from, order: "desc", limit: LOG_CEILING });
     const per = new Map<number, number>();
     for (const row of rows) per.set(row.day, (per.get(row.day) ?? 0) + 1);
-    for (const d of days) cells.push({ day: d, name, count: per.get(d) ?? 0 });
+    // Only the cells with a count (DB3): the page draws a missing cell as 0, and the dense grid (85 names × 21
+    // days) was 86 KB of zeros on every read.
+    for (const d of days) {
+      const count = per.get(d) ?? 0;
+      if (count > 0) cells.push({ day: d, name, count });
+    }
   }
 
   const removals = store.removalRecord().map((x) => ({

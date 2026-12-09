@@ -41,7 +41,6 @@ import type { DashboardSource } from "../source.js";
 /** The store reads a view repeats per row or per pass, kept for one version. All are pure reads of box 2. */
 export const MEMOIZED_READS: ReadonlySet<string> = new Set([
   "row",
-  "isDenied",
   "read",
   "readProse",
   "physicsOf",
@@ -106,6 +105,9 @@ function memoized<T extends object>(target: T, tag: string, names: ReadonlySet<s
   return new Proxy(target, {
     get(t, prop, receiver) {
       if (store !== undefined && prop === "store") return store;
+      // One id's deny-list answer is the store's `deniedIds()` for that id (its comment says so: the same two
+      // clauses), so a walk of every row asks the deny-list once, not once a row.
+      if (store === undefined && prop === "isDenied") return (id: string) => deniedSet(receiver as ReadOnlyStore, memo).has(id);
       const member = Reflect.get(t, prop, receiver) as unknown;
       if (typeof prop !== "string" || !names.has(prop) || typeof member !== "function") return member;
       let fn = wrapped.get(prop);
@@ -132,6 +134,16 @@ function memoized<T extends object>(target: T, tag: string, names: ReadonlySet<s
       return fn;
     },
   });
+}
+
+function deniedSet(store: ReadOnlyStore, memo: Pick<Memo, "reads">): Set<string> {
+  const key = "deniedSet";
+  let kept = memo.reads.get(key) as Kept<Set<string>> | undefined;
+  if (kept === undefined) {
+    kept = { value: new Set(store.deniedIds()) };
+    memo.reads.set(key, kept);
+  }
+  return kept.value as Set<string>;
 }
 
 function memoSource(src: DashboardSource, memo: Pick<Memo, "reads" | "counts">): DashboardSource {
