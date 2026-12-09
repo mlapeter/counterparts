@@ -280,4 +280,47 @@ describe("the memories tab, live", () => {
       await ctx.close();
     }
   }, 60_000);
+
+  // DB3 (2026-12-09): every tab is built at boot, and re-reading all six on every store move pegged the server on a
+  // big store. Now the move re-reads the tab on screen; a hidden one is marked and re-read when it is shown.
+  test("a store move re-reads only the tab on screen; a hidden tab catches up when shown", async () => {
+    const b = browser as Browser;
+    const url = (running as RunningDashboard).url;
+    const ctx = await b.newContext({ viewport: { width: 1200, height: 700 } });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(5_000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    const asked: string[] = [];
+    page.on("request", (r) => { const p = new URL(r.url()).pathname; if (p.startsWith("/api/")) asked.push(p); });
+    const total = async (): Promise<number> => Number(/\d+–\d+ of (\d+)/.exec((await page.textContent("#mpager")) ?? "")?.[1] ?? "-1");
+    try {
+      await page.goto(`${url}/#memories`);
+      await page.waitForSelector("#mlist .mrow");
+      await page.waitForFunction(() => document.documentElement.dataset["loaded"] === "1");
+      const before = await total();
+      await page.click("#nav-home");
+      await page.waitForSelector("#tab-memories", { state: "hidden" });
+
+      write("A memory written while the memories tab was hidden.");
+      asked.length = 0;
+      await page.evaluate(async (path) => {
+        const m = await import(path);
+        await m.refreshCounters();
+      }, "/shell/pulse.js");
+      // Home, on screen, was re-read; the memories tab, the self tab and the flow tab were not.
+      expect(asked).toContain("/api/overview");
+      for (const p of ["/api/memories", "/api/memories/list", "/api/mind", "/api/flow", "/api/health"]) expect(asked).not.toContain(p);
+      expect(await total()).toBe(before);
+
+      // Shown again, it catches up.
+      await page.click("#nav-memories");
+      await page.waitForFunction((n) => new RegExp("\\d+–\\d+ of " + n + "(?!\\d)").test(document.getElementById("mpager")?.textContent ?? ""), before + 1);
+      expect(asked).toContain("/api/memories");
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
 });

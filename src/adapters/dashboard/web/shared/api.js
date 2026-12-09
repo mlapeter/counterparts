@@ -12,14 +12,16 @@ export function apiUrl(path) {
 
 /** Every fetch goes through here so one failure is a sentence, never a blank
  *  page and never an unhandled rejection in the console. */
-export async function api(path) {
-  let res = await fetch(apiUrl(path), { headers: { accept: "application/json" } });
+export async function api(path, opts) {
+  // `opts.signal`: a caller's deadline (the pulse's, DB3), carried by every retry.
+  const init = { headers: { accept: "application/json" }, ...(opts && opts.signal ? { signal: opts.signal } : {}) };
+  let res = await fetch(apiUrl(path), init);
   // A host that bounds how many views one person has in flight (hosted: two)
   // answers the rest 429; the page's boot asks for several at once, so a 429
   // waits a little and asks again. Locally there is no such answer.
   for (let wait = 200; res.status === 429 && wait <= 3200; wait *= 2) {
     await new Promise((r) => setTimeout(r, wait));
-    res = await fetch(apiUrl(path), { headers: { accept: "application/json" } });
+    res = await fetch(apiUrl(path), init);
   }
   const body = await res.json();
   if (!res.ok) {

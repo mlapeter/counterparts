@@ -1126,9 +1126,15 @@ describe("the shapes the page draws with", () => {
       expect(start).toBeGreaterThan(0);
       return src.slice(start, src.indexOf("\n}", start));
     };
-    const pulse = body(read("shell/pulse.js"), "export async function refreshCounters(");
+    // Every page with a refresh is marked when the store moves; the one on screen is re-read now, the others when
+    // shown (DB3, 2026-12-09: re-reading all six on every move pegged the server on a big store).
+    const pulseSrc = read("shell/pulse.js");
+    const pulse = body(pulseSrc, "export async function refreshCounters(");
     expect(pulse).toContain("for (const page of PAGES)");
-    expect(pulse).toContain("page.refresh()");
+    expect(pulse).toContain("tabs.stale[page.name] = true");
+    expect(pulse).toContain("refreshShown()");
+    expect(body(pulseSrc, "export async function refreshShown(")).toContain("page.refresh()");
+    expect(read("shell/tabs.js")).toContain("refreshShown()");
     const overview = read("pages/home/index.js");
     const overviewRefresh = body(overview, "async function refresh(");
     expect(overviewRefresh).toContain("/api/overview");
@@ -1452,6 +1458,10 @@ describe("the shapes the page draws with", () => {
       expect(activityView(d.src, { sinceSeq: all.lastSeq }).events).toEqual([]);
       // Everything is new since zero.
       expect(activityView(d.src, { sinceSeq: 0 }).events.length).toBe(all.total);
+      // ...and with a limit (the route always passes one), the newest that many (DB3).
+      const capped = activityView(d.src, { sinceSeq: 0, limit: 5 }).events;
+      expect(capped.length).toBe(5);
+      expect(capped[capped.length - 1]?.seq).toBe(all.lastSeq);
     } finally {
       d.close();
     }

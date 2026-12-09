@@ -57,6 +57,7 @@ import type { StatusOptions } from "./status.js";
 import { renderStories } from "./stories.js";
 import type { StoriesOptions } from "./stories.js";
 import { sourceOf } from "./source.js";
+import { releaseMemo } from "./web/memo.js";
 import type { DashboardSource } from "./source.js";
 
 export * from "./ansi.js";
@@ -142,6 +143,9 @@ export class Dashboard {
   }
 
   close(): void {
+    // The web views' per-version memo and its idle timer go with the source (DB3): a source opened per request
+    // (hosted) must not keep a version's rows alive after its store is closed.
+    releaseMemo(this.source);
     this.counterpart.close();
   }
 

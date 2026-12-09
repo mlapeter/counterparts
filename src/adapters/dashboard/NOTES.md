@@ -781,3 +781,15 @@ a "this is wrong" button on each belief.
 - **A new page module** needs nothing: it is reached from `app.js` or it would not load in
   the source tree either. A new `<script>` in `app.html` would be a second entry the build
   does not know; `test/plugin-core-web.test.ts` fetches everything core's page loads.
+
+## The server pegged a core with a tab open (DB3, 2026-12-09)
+
+- **Cause, measured.** On a 13,000-memory store with a writer every 5 s, the server used 89% of a core. Every tab is
+  built at boot, and every store move re-read all six (about 5 s of work). The views walk every row several times,
+  at about five statements per row per pass.
+- **Now.** Only the tab on screen is re-read, and the others when shown (`shell/pulse.js`, `shell/tabs.js`).
+  `web/memo.ts` keeps per-row reads and view bodies for one store version (`changeMark()` + `today()`, bodies at
+  most 60 s). Same setup: 6–9% of a core. A cold home is about 300 ms, at the edge of the target; a bulk row read
+  in the store would be the next step.
+- **The trade.** The local server now holds one version's rows in memory (13k rows, docs, physics) between
+  requests. Hosted opens a source per request, so its memo lives one request.
