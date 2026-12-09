@@ -6372,6 +6372,35 @@ describe("counterparts dashboard", () => {
     expect(quiet.opened).toEqual([]);
   });
 
+  test("DB1: the port taken by THIS store's dashboard of ANOTHER build: it says which build serves and which this is, and how to restart it", async () => {
+    configured();
+    const ours = storeId(dir, { mint: true }) as string;
+    const who = (version: string | null): { seam: DashboardSeam; opened: string[] } => {
+      const base = takenSeam(ours);
+      return {
+        opened: base.opened,
+        seam: { ...base.seam, whoAt: async () => ({ store: ours, version }), version: () => "0.4.7" },
+      };
+    };
+    const stale = who("0.3.54");
+    const c = consoleWith();
+    expect(await run(["dashboard"], { io: c.io, env: {}, home: outside, dashboard: stale.seam })).toBe(EXIT.ok);
+    expect(text(c.out)).toContain(
+      "Dashboard: http://127.0.0.1:4747  (already running for this store, but it is Counterparts 0.3.54 and this is 0.4.7; this command started nothing)",
+    );
+    expect(text(c.out)).toContain("To use 0.4.7: stop the dashboard that is running");
+    expect(stale.opened).toEqual(["http://127.0.0.1:4747"]);
+    // A dashboard that does not say its build is not taken for this one.
+    const silent = consoleWith();
+    expect(await run(["dashboard", "--no-open"], { io: silent.io, env: {}, home: outside, dashboard: who(null).seam })).toBe(EXIT.ok);
+    expect(text(silent.out)).toContain("but it is an older Counterparts and this is 0.4.7");
+    // The same build: the plain line, no restart advice.
+    const same = consoleWith();
+    expect(await run(["dashboard", "--no-open"], { io: same.io, env: {}, home: outside, dashboard: who("0.4.7").seam })).toBe(EXIT.ok);
+    expect(text(same.out)).toContain("(already running for this store; this command started nothing)");
+    expect(text(same.out)).not.toContain("To use");
+  });
+
   test("the port taken by another store's dashboard, or by something that does not say: it fails as before, and opens nothing", async () => {
     configured();
     storeId(dir, { mint: true });

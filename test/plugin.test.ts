@@ -51,6 +51,7 @@ import {
   keepOne,
   installRoute,
   mcpGate,
+  npmConsoleCommand,
   npmDoctorCommand,
   pluginDoctorLine,
   pluginOrigin,
@@ -907,6 +908,94 @@ describe("plugin-run.sh", () => {
     expect(none.status).toBe(0);
     expect(none.stdout).toContain("is standing down");
     expect(none.stdout).toContain("Run `counterparts doctor` in a terminal.");
+  });
+
+  /** `/counterparts:dashboard`'s one command, `sh plugin-run.sh cli dashboard`, as the Bash call runs it. */
+  function dashboard(env: Record<string, string>): { status: number | null; stdout: string; stderr: string } {
+    const e = { ...env };
+    delete e["CLAUDE_PLUGIN_ROOT"];
+    const r = spawnSync("/bin/sh", [LAUNCHER, "cli", "dashboard", "--no-open"], { encoding: "utf8", env: e, timeout: 60_000 });
+    return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  }
+
+  test("DB1 /counterparts:dashboard beside a live npm install: says the plugin stands down, then runs THAT install's dashboard, with its version", () => {
+    const root = fakeInstall();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "counterparts", version: "9.9.9" }));
+    const r = dashboard(pluginEnv({ PATH: `${pathCounterparts()}:${emptyBin}` }));
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("is standing down: the npm install is the live one here (its hooks in ~/.claude/settings.json)");
+    expect(r.stdout).toContain("the wired npm install's own dashboard (`counterparts dashboard`, 9.9.9), not this plugin's copy");
+    expect(r.stdout).toContain(`wired doctor ran: dashboard --no-open --config ${join(work, "claude-code.json")} (plugin root: none)`);
+    expect(r.stdout).not.toContain("PATH doctor");
+    // The bundled copy never ran: it would have refused for want of a configuration.
+    expect(r.stderr).not.toContain("refused");
+  });
+
+  test("DB1 /counterparts:dashboard: the wired install's console can't be found, so PATH's `counterparts`", () => {
+    fakeInstall(false);
+    const r = dashboard(pluginEnv({ PATH: `${pathCounterparts()}:${emptyBin}` }));
+    expect(r.stdout).toContain("is standing down");
+    expect(r.stdout).toContain("PATH doctor ran: dashboard --no-open");
+  });
+
+  test("DB1 /counterparts:dashboard with no npm install: the plugin's own build runs, unchanged (even with a `counterparts` on PATH)", () => {
+    const r = dashboard(pluginEnv({ PATH: `${pathCounterparts()}:${emptyBin}` }));
+    expect(r.stdout).not.toContain("standing down");
+    expect(r.stdout).not.toContain("PATH doctor");
+    // The bundled copy's own answer on a home with no install (binds no port, opens nothing).
+    expect(r.stderr).toContain("refused: there is no configuration at");
+  });
+
+  test("DB1 stopping the plugin's dashboard task stops the npm install's dashboard it started", async () => {
+    const root = fakeInstall();
+    const pidFile = join(work, "child.pid");
+    writeFileSync(
+      join(root, "src", "adapters", "cli", "bin", "counterparts.ts"),
+      `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
+    );
+    const e: Record<string, string> = pluginEnv();
+    delete e["CLAUDE_PLUGIN_ROOT"];
+    const p = spawn("/bin/sh", [LAUNCHER, "cli", "dashboard", "--no-open"], { env: e, stdio: "ignore" });
+    const deadline = Date.now() + 30_000;
+    while (!existsSync(pidFile) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    const child = Number(readFileSync(pidFile, "utf8"));
+    expect(child).toBeGreaterThan(0);
+    const exited = new Promise<void>((r) => p.on("exit", () => r()));
+    p.kill("SIGTERM");
+    await exited;
+    const gone = Date.now() + 5_000;
+    const alive = (): boolean => {
+      try {
+        process.kill(child, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    while (alive() && Date.now() < gone) await new Promise((r) => setTimeout(r, 50));
+    const left = alive();
+    if (left) process.kill(child, "SIGKILL"); // never leave it behind, even on a failure
+    expect(left).toBe(false);
+  }, 60_000);
+
+  test("DB1 Health through the dashboard's own doctor action: a plugin-copy dashboard beside a live npm install names both builds", async () => {
+    const root = fakeInstall();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "counterparts", version: "9.9.9" }));
+    const dir = join(work, "store");
+    Store.open({ dir }).close();
+    const { runAction } = await import("../src/adapters/dashboard/web/actions.js");
+    const res = await runAction("doctor", {}, { dir, home, env: { HOME: home, PATH: emptyBin, CLAUDE_PLUGIN_ROOT: ROOT, CLAUDE_PROJECT_DIR: project } });
+    const report = JSON.parse((res.body.out ?? []).join("\n")) as { findings?: { key: string; detail: string }[] };
+    const updates = (report.findings ?? []).find((f) => f.key === "updates");
+    expect(updates?.detail).toContain("This reading is the Claude Code plugin's own copy, Counterparts ");
+    expect(updates?.detail).toContain("your npm install, Counterparts 9.9.9, is the live one");
+  });
+
+  test("DB1 a dashboard given --dir gets no --config from the wiring", () => {
+    const root = fakeInstall();
+    const w = { hooks: [{ file: "f", event: "Stop", command: `"${process.execPath}" run "${join(root, "src", "adapters", "claude-code", "bin", "hook.ts")}" --config "/c.json"`, live: true }], mcp: [] };
+    expect(npmConsoleCommand(w, ["dashboard"])?.args.slice(-3)).toEqual(["dashboard", "--config", "/c.json"]);
+    expect(npmConsoleCommand(w, ["dashboard", "--dir", "/s"])?.args.slice(-3)).toEqual(["dashboard", "--dir", "/s"]);
   });
 
   test("npmDoctorCommand reads a node-wired entry too, and skips one it can't read", () => {

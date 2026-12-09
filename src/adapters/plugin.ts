@@ -48,7 +48,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -308,14 +308,35 @@ export function mcpGate(
 }
 
 /**
- * `/counterparts:doctor` run from the plugin while the npm wiring is live
- * here: the plugin is standing down, so its own copy's doctor would describe
- * an install that is not the one keeping the memory (a different version, a
- * development folder). The console then says so and runs the npm install's
- * `counterparts doctor` instead (`cli/bin/counterparts.ts`). Null when nothing
- * of the npm install's is live, and the plugin's doctor is the right one.
+ * The console commands the plugin hands to the live npm install while it
+ * stands down (DB1, 2026-12-09). `doctor` since 2026-10-11; `dashboard` since
+ * the plugin's /counterparts:dashboard started its own bundled build (0.3.54)
+ * beside a live 0.4.7 npm install, and Health then said "0.4.7 is out (this is
+ * 0.3.54)". Not `uninstall`: its plan and closing lines are the plugin route's
+ * own (`cli/uninstall.ts#installRoute`), which a hand-off would lose.
  */
-export function pluginDoctorLine(wiring: NpmWiring, home: string, origin: PluginOrigin = INSTALLED): string | null {
+export const STOOD_DOWN_COMMANDS = ["doctor", "dashboard"] as const;
+export type StoodDownCommand = (typeof STOOD_DOWN_COMMANDS)[number];
+
+export function isStoodDownCommand(word: string | undefined): word is StoodDownCommand {
+  return (STOOD_DOWN_COMMANDS as readonly string[]).includes(word ?? "");
+}
+
+/**
+ * `/counterparts:doctor` (or `/counterparts:dashboard`) run from the plugin
+ * while the npm wiring is live here: the plugin is standing down, so its own
+ * copy would describe (or serve) an install that is not the one keeping the
+ * memory (a different version, a development folder). The console then says
+ * so and runs the npm install's own command instead (`cli/bin/counterparts.ts`).
+ * Null when nothing of the npm install's is live, and the plugin's copy is the
+ * right one.
+ */
+export function pluginDoctorLine(
+  wiring: NpmWiring,
+  home: string,
+  origin: PluginOrigin = INSTALLED,
+  command: StoodDownCommand = "doctor",
+): string | null {
   const hook = wiring.hooks.find((h) => h.live);
   const mcp = wiring.mcp.find((m) => m.live);
   if (hook === undefined && mcp === undefined) return null;
@@ -324,30 +345,48 @@ export function pluginDoctorLine(wiring: NpmWiring, home: string, origin: Plugin
       ? `its hooks in ${tildeOf(hook.file, home)}`
       : `its "counterparts" server (${mcp?.scope ?? "user"} scope, ${tildeOf(mcp?.file ?? "", home)})`;
   const copy = origin.installed ? "This plugin" : `This plugin (running from ${tildeOf(origin.root, home)})`;
-  return (
-    `${copy} is standing down: the npm install is the live one here (${where}). ` +
-    "What follows is the wired npm install's own doctor (`counterparts doctor`), the one that knows your memory."
-  );
+  const version = npmInstallVersion(wiring);
+  const what =
+    command === "doctor"
+      ? "What follows is the wired npm install's own doctor (`counterparts doctor`), the one that knows your memory."
+      : `What follows is the wired npm install's own dashboard (\`counterparts dashboard\`${version === null ? "" : `, ${version}`}), not this plugin's copy.`;
+  return `${copy} is standing down: the npm install is the live one here (${where}). ${what}`;
 }
 
-/**
- * The npm install's own `counterparts doctor`, as the live wiring names it:
- * the runtime and the install of the live hook (else the live server), with
- * `cli/bin/counterparts.ts` beside that entry, and the `--config` the wiring
- * passes. Null when no live entry can be read that way (then PATH's
- * `counterparts` is the fallback). PATH alone could find another install than
- * the one actually wired (a second global, a stale checkout).
- */
-export function npmDoctorCommand(wiring: NpmWiring): { readonly exe: string; readonly args: readonly string[] } | null {
+/** Every live entry of the npm wiring (hooks first) that reads as a script invocation. */
+function liveInvocations(wiring: NpmWiring): { readonly tokens: readonly string[]; readonly call: NonNullable<ReturnType<typeof parseScriptInvocation>> }[] {
   const entries = [...wiring.hooks.filter((h) => h.live), ...wiring.mcp.filter((m) => m.live)];
+  const out: { tokens: readonly string[]; call: NonNullable<ReturnType<typeof parseScriptInvocation>> }[] = [];
   for (const entry of entries) {
     const tokens = shellTokens(entry.command);
     const call = parseScriptInvocation(tokens);
-    if (call === null) continue;
+    if (call !== null) out.push({ tokens, call });
+  }
+  return out;
+}
+
+/**
+ * The npm install's own console command (`counterparts <args>`), as the live
+ * wiring names it: the runtime and the install of the live hook (else the live
+ * server), with `cli/bin/counterparts.ts` beside that entry, and the `--config`
+ * the wiring passes (unless `args` names one, or a `--dir`). Null when no live entry can be
+ * read that way (then PATH's `counterparts` is the fallback). PATH alone could
+ * find another install than the one actually wired (a second global, a stale
+ * checkout).
+ */
+export function npmConsoleCommand(
+  wiring: NpmWiring,
+  args: readonly string[],
+): { readonly exe: string; readonly args: readonly string[] } | null {
+  // The wiring's `--config` rides along unless the args name a configuration
+  // or a store themselves: a bare `dashboard --dir <path>` names a store and
+  // no configuration, on purpose (`commands-dashboard.ts`).
+  const named = args.some((a) => a === "--config" || a.startsWith("--config=") || a === "--dir" || a.startsWith("--dir="));
+  for (const { tokens, call } of liveInvocations(wiring)) {
     const at = call.rest.indexOf("--config");
-    const config = at >= 0 && call.rest[at + 1] !== undefined ? ["--config", call.rest[at + 1] as string] : [];
-    // The single binary is its own install: `<binary> cli doctor`.
-    if (call.runtime === "binary") return { exe: call.exe, args: ["cli", "doctor", ...config] };
+    const config = !named && at >= 0 && call.rest[at + 1] !== undefined ? ["--config", call.rest[at + 1] as string] : [];
+    // The single binary is its own install: `<binary> cli <args>`.
+    if (call.runtime === "binary") return { exe: call.exe, args: ["cli", ...args, ...config] };
     // `<root>/src/adapters/claude-code/bin/hook.ts` or `<root>/src/adapters/mcp/bin/serve.ts`
     // (`.js`, both, in a transpiled tree: runtime.ts#entryScript).
     const cli = join(dirname(call.script), "..", "..", "cli", "bin", `counterparts${call.script.endsWith(".js") ? ".js" : ".ts"}`);
@@ -357,7 +396,33 @@ export function npmDoctorCommand(wiring: NpmWiring): { readonly exe: string; rea
     // `--import …/node-hooks.mjs`.
     const scriptAt = tokens.indexOf(call.script, 1);
     const prefix = scriptAt > 0 ? tokens.slice(1, scriptAt) : ["run"];
-    return { exe: call.exe, args: [...prefix, resolve(cli), "doctor", ...config] };
+    return { exe: call.exe, args: [...prefix, resolve(cli), ...args, ...config] };
+  }
+  return null;
+}
+
+/** `npmConsoleCommand(wiring, ["doctor"])`, its first caller's name. */
+export function npmDoctorCommand(wiring: NpmWiring): { readonly exe: string; readonly args: readonly string[] } | null {
+  return npmConsoleCommand(wiring, ["doctor"]);
+}
+
+/**
+ * The live npm install's version, read from the `package.json` at the root of
+ * the install its live hook (else server) runs — four directories above
+ * `src/adapters/<host>/bin/<entry>`. Null for the single binary, or when no
+ * live entry names a package that says its version. For the lines that say
+ * which build serves and which is installed (DB1).
+ */
+export function npmInstallVersion(wiring: NpmWiring): string | null {
+  for (const { call } of liveInvocations(wiring)) {
+    if (call.runtime === "binary") continue;
+    try {
+      const raw = readFileSync(join(dirname(call.script), "..", "..", "..", "..", "package.json"), "utf8");
+      const v = (JSON.parse(raw) as Record<string, unknown>)["version"];
+      if (typeof v === "string" && v.length > 0) return v;
+    } catch {
+      // not a package root we can read: the next entry, else unknown
+    }
   }
   return null;
 }

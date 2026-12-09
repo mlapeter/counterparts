@@ -13,7 +13,7 @@ import { BIN, DEFAULT_STORE_DIR } from "./install.js";
 // but the `Io` type, so this direction is one-way.
 import { tilde } from "./wire.js";
 import { upgradeWords } from "../hosts.js";
-import { hostsSeen } from "../sessions.js";
+import { hostsSeen, installedVersion } from "../sessions.js";
 import { EXIT, hostConfigFor } from "./commands-shared.js";
 import { storeId } from "../store-id.js";
 import type { Parsed, Io, RunOptions } from "./commands-shared.js";
@@ -78,6 +78,14 @@ export interface DashboardSeam {
    * the port is taken.
    */
   storeAt?(port: number): Promise<string | null>;
+  /**
+   * The same question with the build that answers it (`web/probe.ts#dashboardAt`):
+   * which store, and which Counterparts version is serving it (null when it does
+   * not say). Preferred over `storeAt` when present.
+   */
+  whoAt?(port: number): Promise<{ readonly store: string; readonly version: string | null } | null>;
+  /** This build's version, to compare with what the port says. `sessions.ts#installedVersion` by default. */
+  version?(): string | null;
 }
 
 /** The default port, restated rather than imported: naming it here costs one
@@ -170,12 +178,37 @@ export async function dashboardCommand(
       // browser on it and succeed; anything else fails as before, said plainly.
       const errPort = (err as { port?: unknown }).port;
       const taken = typeof errPort === "number" && errPort > 0 ? errPort : (port ?? DASHBOARD_DEFAULT_PORT);
-      const serving = (await seam.storeAt?.(taken)) ?? null;
+      const who =
+        seam.whoAt !== undefined
+          ? await seam.whoAt(taken)
+          : await (async () => {
+              const store = (await seam.storeAt?.(taken)) ?? null;
+              return store === null ? null : { store, version: undefined };
+            })();
+      const serving = who?.store ?? null;
       const ours = storeId(dir);
       if (serving !== null && ours !== null && serving === ours) {
         const url = `http://127.0.0.1:${String(taken)}`;
-        io.out(`Dashboard: ${url}  (already running for this store; this command started nothing)`);
-        io.out(`reading ${tilde(dir, home_)}`);
+        // ANOTHER BUILD ON THE PORT (DB1): the plugin's bundled copy, or a
+        // dashboard that outlived an update. Reusing it silently shows the
+        // person an older page (and its Health an older version); say so, and
+        // how to get this build instead. `undefined`: a seam that cannot say.
+        const mine = seam.version !== undefined ? seam.version() : installedVersion();
+        const theirs = who?.version;
+        if (theirs !== undefined && mine !== null && theirs !== mine) {
+          io.out(
+            `Dashboard: ${url}  (already running for this store, but it is ${theirs === null ? "an older Counterparts" : `Counterparts ${theirs}`} ` +
+              `and this is ${mine}; this command started nothing)`,
+          );
+          io.out(`reading ${tilde(dir, home_)}`);
+          io.out(
+            `To use ${mine}: stop the dashboard that is running (wherever it was started: its terminal's Ctrl-C, ` +
+              "or the Claude Code background task that runs it), then run this again.",
+          );
+        } else {
+          io.out(`Dashboard: ${url}  (already running for this store; this command started nothing)`);
+          io.out(`reading ${tilde(dir, home_)}`);
+        }
         if (parsed.flags["no-open"] !== true) seam.open?.(url);
         return EXIT.ok;
       }
@@ -236,6 +269,10 @@ function realDashboard(env: Record<string, string | undefined>): DashboardSeam {
       // LAZY for the same reason as the server: only a taken port pulls it in.
       const { dashboardStoreAt } = await import("../dashboard/web/probe.js");
       return dashboardStoreAt(port);
+    },
+    async whoAt(port: number): Promise<{ readonly store: string; readonly version: string | null } | null> {
+      const { dashboardAt } = await import("../dashboard/web/probe.js");
+      return dashboardAt(port);
     },
   };
 }

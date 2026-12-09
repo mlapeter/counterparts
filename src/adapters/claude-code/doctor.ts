@@ -126,7 +126,7 @@ import { LOG_DAYS, logReading } from "../log/index.js";
 import { finding, tilde, payloadOf, str, num, off, newestRows, undetermined } from "./doctor-finding.js";
 import { PLUGIN_TABLE_UPDATE, PLUGIN_UPDATE, RELOAD_STEP, byRoute, npmTableCommand, npmUpdateCommand, tableOnDisk } from "./doctor-meaning.js";
 import { newerStoreWords } from "../update-words.js";
-import { installedVersion } from "../sessions.js";
+import { installedVersion, manifestVersionOnDisk } from "../sessions.js";
 import { TRANSPILED } from "../runtime.js";
 import {
   NONESSENTIAL_TRAFFIC_ENV,
@@ -345,6 +345,21 @@ export interface DoctorInput {
    * absent, read from this process's home and environment.
    */
   readonly pluginRecorded?: () => string | null;
+  /**
+   * THE LIVE NPM INSTALL'S VERSION, when this reading is the plugin's own copy
+   * and the plugin stands down beside an npm install (`plugin.ts#npmInstallVersion`,
+   * DB1): the Updates line then says which build is reading and which is the
+   * live install, instead of telling a person on the newest npm install that
+   * a newer one is out. Absent or null: no such install, or not known.
+   */
+  readonly npmBuild?: string | null;
+  /**
+   * The build this process loaded and the one on disk now (a test's seam;
+   * absent: `sessions.ts#installedVersion` and `#manifestVersionOnDisk`). They
+   * differ in a long-running process that outlived an update in place, the
+   * dashboard above all, whose Health runs this reading in-process (DB1).
+   */
+  readonly builds?: { readonly serving: string | null; readonly onDisk: string | null };
 }
 
 /**
@@ -3882,6 +3897,46 @@ export function updateFindings(input: DoctorInput, store: Store): Finding[] {
       (input.pluginRecorded ?? (() => recordedForThisCopy({ home: homedir(), env: process.env, cwd: process.cwd() })))(),
     );
     const latest = state?.latest ?? null;
+    // TWO BUILDS, ONE MEMORY (DB1): the plugin's own copy reading beside a
+    // live npm install of another version. Its own version is not what the
+    // person has installed, so "X is out (this is <plugin copy>)" would be
+    // wrong; say which build this is and which one is live.
+    // A PROCESS THAT OUTLIVED AN UPDATE (DB1): the dashboard keeps serving the
+    // build it started with while npm replaces the package under it, and its
+    // Health then said "<new> is out (this is <old>)" with <new> installed.
+    // The plugin's copy lives in a folder per version, so this is npm's case.
+    if (route !== "plugin") {
+      const serving = input.builds !== undefined ? input.builds.serving : installedVersion();
+      const onDisk = input.builds !== undefined ? input.builds.onDisk : manifestVersionOnDisk();
+      if (serving !== null && onDisk !== null && serving !== onDisk) {
+        const newer = latest !== null && versionBelow(onDisk, latest) ? ` ${latest} is out.` : "";
+        return [
+          finding(
+            "updates",
+            "amber",
+            UPDATES_TITLE,
+            `This is Counterparts ${serving}, still running since before ${onDisk} was installed; ${onDisk} is the installed one.${newer}`,
+            `To use ${onDisk}, restart what is running this (the dashboard: stop it, then run \`counterparts dashboard\` again).`,
+            { switch: "none", latest, installed: onDisk, serving, checked: state?.checkedDate ?? null },
+          ),
+        ];
+      }
+    }
+    const npmBuild = route === "plugin" ? (input.npmBuild ?? null) : null;
+    if (npmBuild !== null && installed !== null && npmBuild !== installed) {
+      const newer = latest !== null && versionBelow(npmBuild, latest) ? ` ${latest} is out.` : "";
+      return [
+        finding(
+          "updates",
+          "amber",
+          UPDATES_TITLE,
+          `This reading is the Claude Code plugin's own copy, Counterparts ${installed}; your npm install, Counterparts ${npmBuild}, is the live one, and the plugin stands down beside it.${newer}`,
+          "The npm install's own `counterparts dashboard` and `counterparts doctor` (or /counterparts:dashboard and /counterparts:doctor, which hand off to it) show the live build. " +
+            `To bring the plugin's copy level: ${updateSteps({ route: "plugin", market: pluginMarket({ home: homedir(), env: process.env }) })}.`,
+          { switch: "none", latest, installed, npmBuild, checked: state?.checkedDate ?? null },
+        ),
+      ];
+    }
     // The wake's own gate (`knownLatestFor`): a plugin install is not told of a
     // version before the day after npm showed it, nor of a held plugin release.
     const known = knownLatestFor(route, state, input.today);
