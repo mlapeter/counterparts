@@ -103,5 +103,8 @@ export async function refreshShown() {
   const page = PAGES.find((p) => p.name === tabs.current);
   if (!page || !page.refresh || !tabs.stale[page.name]) return;
   tabs.stale[page.name] = false;
-  try { await page.refresh(); } catch (e) { tabs.stale[page.name] = true; /* the next poll retries */ }
+  // The same deadline as the pulse's fetches: a refresh that hangs gives the poll back, and stays stale to retry.
+  let timer;
+  const deadline = new Promise((_, fail) => { timer = setTimeout(() => fail(new Error("refresh timed out")), PULSE_TIMEOUT_MS); });
+  try { await Promise.race([page.refresh(), deadline]); } catch (e) { tabs.stale[page.name] = true; /* the next poll retries */ } finally { clearTimeout(timer); }
 }

@@ -269,4 +269,15 @@ describe("the dashboard's per-version memo (DB3)", () => {
       dash.close();
     }
   });
+
+  // DB3 round 3: hosted opens a source per request; closing it lets go of the memo and its idle timer at once.
+  test("closing the dashboard releases its memo", () => {
+    const dash = Dashboard.open({ dir });
+    const src = dash.source;
+    get(src, "/api/overview");
+    expect(memoHeld(src).reads).toBeGreaterThan(0);
+    expect(memoHeld(src).bodies).toBe(1);
+    dash.close();
+    expect(memoHeld(src)).toEqual({ reads: 0, bodies: 0, bodyBytes: 0 });
+  });
 });

@@ -210,11 +210,7 @@ export function freshSource(src: DashboardSource): { source: DashboardSource; ve
   }
   if (memo.idle !== null) clearTimeout(memo.idle);
   const m = memo;
-  memo.idle = setTimeout(() => {
-    m.idle = null;
-    clear(m);
-    m.version = null;
-  }, IDLE_RELEASE_MS);
+  memo.idle = setTimeout(() => release(m), IDLE_RELEASE_MS);
   (memo.idle as { unref?: () => void }).unref?.();
   return { source: memo.source, version };
 }
@@ -225,14 +221,21 @@ function clear(memo: Memo): void {
   memo.bodyBytes = 0;
 }
 
-/** Let go of a source's reads and bodies now, as the idle timer does (tests; a host closing a source). */
-export function releaseMemo(src: DashboardSource): void {
-  const memo = MEMOS.get(src);
-  if (memo === undefined) return;
+/** The one release: the idle timer's and `releaseMemo`'s. Cancels a pending timer, then lets go of everything. */
+function release(memo: Memo): void {
   if (memo.idle !== null) clearTimeout(memo.idle);
   memo.idle = null;
   clear(memo);
   memo.version = null;
+}
+
+/**
+ * Let go of a source's reads and bodies now, and cancel its idle timer. `Dashboard.close()` calls it, so a source
+ * opened for one request (hosted) holds nothing once it is closed, rather than for `IDLE_RELEASE_MS` more.
+ */
+export function releaseMemo(src: DashboardSource): void {
+  const memo = MEMOS.get(src);
+  if (memo !== undefined) release(memo);
 }
 
 /**
