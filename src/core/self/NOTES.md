@@ -3667,7 +3667,8 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
     (`memoryWords` reads through `readProse`).
   - The WS1 stamp is `<seq>:<hash>`: it speaks for the bundle it was written with, so a bundle
     an older build's process writes after a republish reads as stale. The bare-seq form counts as
-    no stamp. A stale bundle nothing assembled lists nothing as shown under Still open.
+    no stamp. `bundleAsRead` reads the stamp once, then the bundle once, and `publishedText`
+    serves the bundle it judged: read twice, a write between the reads was served as current. A stale bundle nothing assembled lists nothing as shown under Still open.
 - **Safe, and why.** `readCues` (prospective's `arrive` drops denied ids from items, more and
   told); Still open and the wake's own `owedOne` (`scanOne` reads prose); `nightClosedLine`
   (`lastNightCloses` reads prose); a handoff's "Planned here since" (`plansSince` reads prose);
