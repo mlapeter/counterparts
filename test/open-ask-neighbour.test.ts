@@ -130,6 +130,70 @@ describe("AS1: an answer is offered the open ask it answers", () => {
     expect(neighbours.some((n) => n["openAsk"] !== undefined)).toBe(false);
   });
 
+  test("followed by updates (with unresolved: false, or status: done), the close holds too", async () => {
+    for (const close of [{ unresolved: false }, { status: "done" }]) {
+      const { ask } = await seed();
+      const s = server("sess_later");
+      const out = await remember(s, { ...ANSWER, updates: ask, ...close });
+      expect(((out["neighbours"] as Record<string, unknown>[] | undefined) ?? []).some((n) => n["openAsk"] !== undefined)).toBe(false);
+      const later = await remember(s, { title: "Miles ski day photos", text: "Mike shared photos of Miles's first ski day on the green run." });
+      const neighbours = (later["neighbours"] as Record<string, unknown>[] | undefined) ?? [];
+      expect(neighbours.some((n) => n["openAsk"] !== undefined)).toBe(false);
+      s.counterpart.close();
+      open.splice(0);
+      rmSync(dir, { recursive: true, force: true });
+      dir = mkdtempSync(join(tmpdir(), "counterparts-open-ask-"));
+      process.env[ENV] = dir;
+    }
+  });
+
+  for (const [name, fields] of [
+    ["status: asked", { status: "asked" }],
+    ["status: planned", { status: "planned" }],
+    ["unresolved: true", { unresolved: true }],
+  ] as const) {
+    test(`an ask carried by ${name} alone (no "Ask" sentence) is offered first`, async () => {
+      const s = server("sess_earlier");
+      for (const d of ["2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07"]) s.counterpart.store.advanceClock(d);
+      const ask = (await remember(s, { title: "Miles first ski day: how it went", text: "Find out from Mike how Miles's first ski day went.", ...fields }))["id"] as string;
+      await remember(s, { title: "Miles first ski day nerves", text: "Miles was nervous about his first ski day and the ski lift." });
+      await remember(s, { title: "Miles first ski day gear", text: "Miles's first ski day gear: helmet, goggles, rental skis from the ski shop." });
+      await remember(s, { title: "Miles ski day friends", text: "Miles's friends Theo and Ana go on the ski day too, first ski day for all three." });
+      s.counterpart.close();
+      open.splice(0);
+      const later = server("sess_later");
+      const neighbours = (await remember(later, ANSWER))["neighbours"] as Record<string, unknown>[];
+      expect(neighbours[0]?.["id"]).toBe(ask);
+      expect(neighbours[0]?.["openAsk"]).toBe(OPEN_ASK_NOTE);
+    });
+  }
+
+  test("a long memory whose only tie to the answer is its \"Ask …\" sentence is still offered", async () => {
+    const s = server("sess_earlier");
+    for (const d of ["2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07"]) s.counterpart.store.advanceClock(d);
+    const ask = (
+      await remember(s, {
+        title: "Saturday errands and the week ahead",
+        text:
+          "Saturday: Mike picked up the dry cleaning, returned the library books, bought groceries for the week (oat milk, apples, rice, coffee beans), took the recycling to the depot, booked the car service for Tuesday morning, called the plumber about the kitchen tap, paid the electricity bill, and planned dinners through Wednesday. Ask how Miles's first ski day went.",
+      })
+    )["id"] as string;
+    s.counterpart.close();
+    open.splice(0);
+    const later = server("sess_later");
+    const neighbours = ((await remember(later, ANSWER))["neighbours"] as Record<string, unknown>[] | undefined) ?? [];
+    expect(neighbours[0]?.["id"]).toBe(ask);
+    expect(neighbours[0]?.["openAsk"]).toBe(OPEN_ASK_NOTE);
+  });
+
+  test("a protected memory is never offered as an open ask (its settle would be refused)", async () => {
+    const { ask } = await seed();
+    const s = server("sess_later");
+    s.counterpart.store.updatePhysics(ask, { protected: true });
+    const neighbours = ((await remember(s, ANSWER))["neighbours"] as Record<string, unknown>[] | undefined) ?? [];
+    expect(neighbours.some((n) => n["openAsk"] !== undefined)).toBe(false);
+  });
+
   test("a write that is itself an ask is not told it answers one", async () => {
     const { ask } = await seed();
     const s = server("sess_later");

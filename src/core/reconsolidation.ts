@@ -256,7 +256,7 @@ export const NEIGHBOURS_HINT =
  * settle alone (`closedFlags` says the open flag went with it).
  */
 export const OPEN_ASK_NOTE =
-  "this looks like the answer to an open ask: close it with updates. The answer is already stored, so: remember with only settle {holds: the new id, over: this id, how: changed, why: \"answered\"}. If it answers something else, leave it.";
+  "this looks like the answer to an open ask: close it with updates (the answer is already stored, so send the close alone: remember with only settle {holds: the new id, over: this id, how: changed, why: \"answered\"}). If it answers something else, leave it.";
 
 /** The line a write's result carries beside a slot the detector proposed (2026-10-11). */
 export const SLOT_HINT =
@@ -1735,6 +1735,10 @@ const OPEN_STATUSES: ReadonlySet<string> = new Set(["asked", "planned"]);
  * still open once settled over is `headOf`'s, read where it is listed.
  */
 function openAskOf(row: MemoryRow, meta: Readonly<Record<string, unknown>>): { line: string | null } | null {
+  // What a settle would refuse (`protected`, `core-takes-pressure`) or what is
+  // no open item (`self/identity.ts#openThread`): a standing rule that says
+  // "ask before …" is not a question waiting for its answer.
+  if (row.protected === 1 || row.band === "identity" || row.promoted_identity === 1 || row.source === "dreamed") return null;
   const line = ASK_LINE.exec(row.body)?.[1]?.trim() ?? null;
   if (line !== null) return { line };
   if (meta[UNRESOLVED_META_KEY] === true) return { line: null };
