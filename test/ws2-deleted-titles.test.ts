@@ -32,6 +32,7 @@ import { join } from "node:path";
 import { run } from "../src/adapters/cli/index.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import { CLAUDE_CODE_BUDGET_BYTES } from "../src/adapters/config.js";
+import { startDashboard } from "../src/adapters/dashboard/web/server.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import { setScope, writeScopes } from "../src/adapters/scopes.js";
@@ -381,6 +382,30 @@ describe("WS2: Today so far here", () => {
     const text = wake();
     expect(text).not.toContain(SECRET);
     expect(text.split("\n").find((l) => l.startsWith(`${TODAY_SO_FAR_HEAD} `)) ?? "").toContain(`"Potting on the tomatoes" (${morning})`);
+  });
+});
+
+describe("WS2: the dashboard's wake list", () => {
+  test("/api/mind after a hold: a nearby memory the published wake showed is not named by its title", async () => {
+    const { c } = brain();
+    const victim = put(c, `The ${SECRET} lantern hangs in the blue shed.`, `Lantern ${SECRET} in the shed`, { about: "owner" });
+    expect(c.rebrief({ budgetBytes: BUDGET, at: c.store.today() }).published).toBe(true);
+    // The hints lane's showing, as a publish records it (`recordHintDisplay`).
+    c.store.recordHintDisplay(c.store.livedDay(), [{ id: victim, load: 0 }]);
+    const mind = async (): Promise<string> => {
+      const running = await startDashboard({ dir: storeDir, port: 0 });
+      try {
+        const res = await fetch(`${running.url}/api/mind`);
+        expect(res.status).toBe(200);
+        return await res.text();
+      } finally {
+        await running.stop();
+      }
+    };
+    // NOT VACUOUS: the list names it by title.
+    expect(await mind()).toContain(`Lantern ${SECRET}`);
+    expect(holdForRemoval(c.store, victim).ok).toBe(true);
+    expect(await mind()).not.toContain(SECRET);
   });
 });
 

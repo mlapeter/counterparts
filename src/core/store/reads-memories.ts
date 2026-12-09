@@ -924,8 +924,11 @@ export function openItemHeads(
         WHERE m.archived = 0 AND m.meta LIKE '%"unresolved":true%'
           AND m.type = 'memory' AND m.superseded_by IS NULL AND m.band <> 'identity' AND m.protected = 0
           AND COALESCE(m.source, '') <> 'told' AND NOT ${NIGHTLY_SQL}
+          AND m.id NOT IN (SELECT value FROM json_each(?))
         ORDER BY COALESCE(m.created_at, 0) DESC, m.id DESC`,
       Math.max(1, Math.floor(bodyChars)),
+      // HELD OR REMOVED (WS2): never a close hint's candidate, so its title is never named to the model.
+      JSON.stringify(store.deniedIds()),
     )
     .map((r) => ({
       id: r.id,

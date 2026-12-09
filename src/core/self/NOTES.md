@@ -3665,6 +3665,9 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   - The chat's delete chases the sidebar's status file (`adapters/sidebar-chase.ts`, split out so
     the MCP server doesn't load the dashboard); the writer's next pass already leaves it out
     (`memoryWords` reads through `readProse`).
+  - Round 2: the dashboard's wake list (`mind.ts#wakeMemory`, nearby and arriving) gives a
+    title only for a memory present (`reveal`), as `memories.ts` does; `Store#openItemHeads`
+    (the close hint's candidates, its one caller) leaves out denied ids.
   - The WS1 stamp is `<seq>:<hash>`: it speaks for the bundle it was written with, so a bundle
     an older build's process writes after a republish reads as stale. The bare-seq form counts as
     no stamp. `bundleAsRead` reads the stamp once, then the bundle once, and `publishedText`
