@@ -83,7 +83,7 @@ import { randomBytes } from "node:crypto";
 
 import { Associate } from "./associate/index.js";
 import { lineOf } from "./fit/index.js";
-import { UNRESOLVED_META_KEY } from "./mint.js";
+import { THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { band, changedFade, cosine, fadeOf, strength, unfade } from "./physics/index.js";
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
 import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
@@ -250,13 +250,22 @@ export const NEIGHBOURS_HINT =
   "These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.";
 
 /**
- * The line on a neighbour that carries an open ask on the write's subject
- * (AS1, 2026-12-09): listed first, so an answer saved without `updates` is
- * shown the ask it answers. The answer is already stored, so the close is a
- * settle alone (`closedFlags` says the open flag went with it).
+ * The line on the one neighbour that carries an open ask on the write's
+ * subject (AS1, 2026-12-09): listed first, so an answer saved without
+ * `updates` is shown the ask it answers. The answer is already stored, so the
+ * close is a settle alone: it puts the ask under the answer (`headOf`), which
+ * ends it as an open item; its result's `closed` lists contradiction pairs,
+ * not flags.
  */
 export const OPEN_ASK_NOTE =
-  "this looks like the answer to an open ask: close it with updates (the answer is already stored, so send the close alone: remember with only settle {holds: the new id, over: this id, how: changed, why: \"answered\"}). If it answers something else, leave it.";
+  "This looks like the answer to an open ask. If this answers it, close it: remember with only settle {holds: the new id, over: this id, how: changed, why: \"answered\"}. If not, leave it.";
+
+/**
+ * The same, for an ask that holds a reminder date (AS1): a settle alone leaves
+ * the date due, so the close is a revision that drops it.
+ */
+export const OPEN_ASK_DATED_NOTE =
+  "This looks like the answer to an open ask that still holds a reminder date. If this answers it, close it: remember with updates: this id, eventDate: \"none\", status: done, and a short text saying what the answer was; a settle alone would leave the date due. If not, leave it.";
 
 /** The line a write's result carries beside a slot the detector proposed (2026-10-11). */
 export const SLOT_HINT =
@@ -1713,7 +1722,7 @@ export interface Neighbour {
   readonly excerpt: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`). Absent: an ordinary memory. */
   readonly reader?: string;
-  /** `OPEN_ASK_NOTE` (AS1): it carries an open ask on the write's subject, so it is listed first. Absent: it does not. */
+  /** `OPEN_ASK_NOTE` or `OPEN_ASK_DATED_NOTE` (AS1): it carries an open ask on the write's subject, so it is listed first; at most one per write. Absent: it does not. */
   readonly openAsk?: string;
 }
 
@@ -1728,17 +1737,22 @@ const ASK_LINE = /(?:^|[.!?;:][ \t]+)[ \t]*(?:[-*\u2022][ \t]*)?(ask\b[^.!?\n]*[
 const OPEN_STATUSES: ReadonlySet<string> = new Set(["asked", "planned"]);
 
 /**
- * WHAT OPEN ASK A ROW CARRIES (AS1, 2026-12-09): `status` asked or planned,
- * the open-thread flag (`meta.unresolved`), or a body line or sentence
- * starting "Ask …" (`ASK_LINE`).
- * `line` is that body line, when there is one. Null: none. Whether it is
- * still open once settled over is `headOf`'s, read where it is listed.
+ * WHAT OPEN ASK A ROW CARRIES (AS1, 2026-12-09): a body line or sentence
+ * starting "Ask …" (`ASK_LINE`), the open-thread flag (`meta.unresolved`), or
+ * `status` asked or planned. `line` is that sentence, when there is one: such
+ * a row counts only when the sentence itself is on the write's subject
+ * (`writeNeighbours`). Null: none, or the row is already closed — `status`
+ * done, `unresolved` set false, closed by the night (`threadClosedBy`), its
+ * reminder spent or moved on. Whether it is settled over is `headOf`'s, read
+ * where it is listed.
  */
 function openAskOf(row: MemoryRow, meta: Readonly<Record<string, unknown>>): { line: string | null } | null {
   // What a settle would refuse (`protected`, `core-takes-pressure`) or what is
   // no open item (`self/identity.ts#openThread`): a standing rule that says
   // "ask before …" is not a question waiting for its answer.
   if (row.protected === 1 || row.band === "identity" || row.promoted_identity === 1 || row.source === "dreamed") return null;
+  if (statusOf(row.status) === "done" || meta[UNRESOLVED_META_KEY] === false) return null;
+  if (meta[THREAD_CLOSED_BY_META_KEY] !== undefined || meta[REMINDER_SPENT_BY_META] !== undefined || meta[DATE_MOVED_TO_META] !== undefined) return null;
   const line = ASK_LINE.exec(row.body)?.[1]?.trim() ?? null;
   if (line !== null) return { line };
   if (meta[UNRESOLVED_META_KEY] === true) return { line: null };
@@ -1746,10 +1760,15 @@ function openAskOf(row: MemoryRow, meta: Readonly<Record<string, unknown>>): { l
   return status !== null && OPEN_STATUSES.has(status) ? { line: null } : null;
 }
 
-/** A write that is itself an ask, a plan or an open thread is not read as answering one. */
-function writeIsAsk(row: MemoryRow, meta: Readonly<Record<string, unknown>>): boolean {
-  if (openAskOf(row, meta) !== null) return true;
-  return statusOf(row.status) === "proposed";
+/**
+ * A write read as an ANSWER (AS1 fix round): it says something was done, or
+ * the owner said it — `answersReminder`'s gate — and it is not itself an ask,
+ * a plan or an open thread. A progress note on a plan is neither.
+ */
+function writeAnswers(row: MemoryRow, meta: Readonly<Record<string, unknown>>): boolean {
+  if (statusOf(row.status) !== "done" && row.said_by !== "owner") return false;
+  if (statusOf(row.status) === "proposed") return false;
+  return openAskOf(row, meta) === null;
 }
 
 function excerptOf(body: string, chars: number): string {
@@ -1770,12 +1789,16 @@ function excerptOf(body: string, chars: number): string {
  * journal chapter, a handoff, a schema row, or the memory it `updates`. No
  * model call; bounded.
  *
- * **An open ask first** (AS1, 2026-12-09): a candidate on the same subject —
- * the same two bars — that carries an open ask (`openAskOf`) and is not
- * settled over is listed ahead of the rest, with `OPEN_ASK_NOTE`, unless the
- * write is itself an ask. An "Ask …" line inside a longer body is read by
- * itself against the same lexical bar too, so a memory that is mostly about
- * something else still counts for the line that asks. Nothing is closed here.
+ * **An open ask first** (AS1, 2026-12-09; fix round): when the write reads
+ * as an answer (`writeAnswers`: done or owner-said, not itself an ask), the
+ * first neighbour, in the usual order, that carries an open ask
+ * (`openAskOf`) and is not settled over is moved to the front with
+ * `OPEN_ASK_NOTE` (`OPEN_ASK_DATED_NOTE` when it holds a date). One at most.
+ * A row whose ask is an "Ask …" sentence counts only when that sentence by
+ * itself clears the lexical bar (so "ask Mike before any publish" in a rule
+ * is not read as waiting on a publish note); the sentence also counts toward
+ * the row clearing the bar at all, so a long memory mostly about something
+ * else is still found. Nothing is closed here.
  */
 export function writeNeighbours(
   store: Store,
@@ -1799,7 +1822,7 @@ export function writeNeighbours(
   const skip = new Set<string>([input.id, ...(input.exclude ?? [])]);
   const answering = (() => {
     try {
-      return !writeIsAsk(row, store.readProse(input.id).meta);
+      return writeAnswers(row, store.readProse(input.id).meta);
     } catch {
       return false;
     }
@@ -1852,11 +1875,13 @@ export function writeNeighbours(
       if (other !== null && other.length === vec.length) cos = cosine(vec, other);
     }
     if (lex < T.NEIGHBOUR_LEXICAL && (cos === null || cos < T.NEIGHBOUR_COSINE)) continue;
-    scored.push({ id, score: Math.max(lex, cos ?? 0), row: c, ask: asks !== null && headOf(store, id) === null });
+    const onSubject = asks !== null && (asks.line === null || similarity(text, asks.line) >= T.NEIGHBOUR_LEXICAL);
+    scored.push({ id, score: Math.max(lex, cos ?? 0), row: c, ask: onSubject && headOf(store, id) === null });
   }
-  scored.sort(
-    (a, b) => Number(b.ask) - Number(a.ask) || Number(own.has(b.id)) - Number(own.has(a.id)) || b.score - a.score || (a.id < b.id ? -1 : 1),
-  );
+  scored.sort((a, b) => Number(own.has(b.id)) - Number(own.has(a.id)) || b.score - a.score || (a.id < b.id ? -1 : 1));
+  // One ask at most, moved to the front; the rest keep their order.
+  const askAt = scored.findIndex((x) => x.ask);
+  if (askAt > 0) scored.unshift(...scored.splice(askAt, 1));
   // SETTLED OVER (2026-10-11): a memory a later one changed is still live,
   // so it can be close — and on 10-11 its bare title was read as the rule.
   // It is listed marked with the memory that holds now; left out when that
@@ -1878,7 +1903,7 @@ export function writeNeighbours(
       title: s.row.title === null || s.row.title.trim().length === 0 ? lineOf({ body: s.row.body }) || null : s.row.title,
       excerpt: excerptOf(s.row.body, T.EXCERPT_CHARS),
       ...readerLabelOf(s.row),
-      ...(s.ask ? { openAsk: OPEN_ASK_NOTE } : {}),
+      ...(s.ask && s === scored[0] ? { openAsk: s.row.event_date === null ? OPEN_ASK_NOTE : OPEN_ASK_DATED_NOTE } : {}),
     });
   }
   return out;
