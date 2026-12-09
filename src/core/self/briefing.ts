@@ -1517,6 +1517,19 @@ export function compose(
   };
 }
 
+/**
+ * A WHOLE BUNDLE AROUND ONE LINE (WS1, 2026-12-09): the head tag, the line,
+ * and an end sentinel with every lane at 0, the byte counts solved as a
+ * composition solves them, so it reads intact (`readSentinel`). For the last
+ * stand-in of a stale bundle, when not even an empty composition renders: a
+ * reader gets a wake that says why, not a damaged one. Pure.
+ */
+export function bareWake(day: number, line: string): string {
+  const counts = Object.fromEntries(LANE_ORDER.map((l) => [l, 0])) as Record<LaneName, number>;
+  const build = (bytes: string): string => [headerLine(day, 0, bytes), line, "", sentinelLine(day, counts, 0, bytes)].join("\n");
+  return build(String(fixedPointTotal(byteLength(build("")), 2)));
+}
+
 /** What one element costs the composition: its own rendered line, exactly —
  *  the DATE included, so the share bounds what is actually written. */
 function elementBytes(item: Ranked, resolve: Resolve): number {

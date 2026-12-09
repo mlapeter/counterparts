@@ -118,7 +118,7 @@ import type {
   Resolved,
   SentinelReading,
 } from "./briefing.js";
-import { dayLineForReader, hintsForReader } from "./briefing.js";
+import { bareWake, dayLineForReader, hintsForReader } from "./briefing.js";
 import {
   PAGE_META_BY,
   PAGE_META_REASON,
@@ -247,6 +247,45 @@ export interface SelfEvent {
  * INTERFACE-GAPS #4 records the store-owned render file this should become.
  */
 export const BRIEFING_KEY = "self.briefing";
+
+/**
+ * WHAT THE REMOVAL RECORD SAID WHEN THE PUBLISHED BUNDLE WAS COMPOSED (WS1,
+ * 2026-12-09): `Store#removalSeq`, read before the compose and written in the
+ * publish's one transaction. A chat's delete (the hold), the owner's removal
+ * and the sweep's erase all write the removal record and nothing else, and the
+ * bundle is a frozen copy composed before them: without this a reader of the
+ * published bundle (the dashboard, a delivery that cannot assemble, the
+ * night's dream) got a held memory's words until the next publish, which no
+ * removal asked for. `briefingStale` compares; `Self#publishedText` is the
+ * one read of the bundle that honours it.
+ */
+export const BRIEFING_REMOVALS_KEY = "self.briefing.removals";
+
+/** The last resort when a stale bundle has nothing fresher to stand in for it (WS1). */
+export const STALE_WAKE_LINE =
+  "The wake is being composed again because a memory was deleted; recall still reaches everything else.";
+
+/**
+ * IS THE PUBLISHED BUNDLE OLDER THAN A DENIAL (WS1)? True when an id is denied
+ * now (`Store#deniedIds`: held or taken dark) that was not when the bundle was
+ * composed, so its words may be in the bundle. A bundle with no stamp (an older
+ * build's) is stale when anything at all is denied. A release is not a denial:
+ * a bundle that left a memory out while it was held stays good. Reads only;
+ * a store that will not answer is stale (fail closed).
+ */
+export function briefingStale(store: Pick<Store, "getMeta" | "removalSeq" | "deniedIds" | "deniedIdsAsOf">): boolean {
+  try {
+    const raw = store.getMeta(BRIEFING_REMOVALS_KEY);
+    const stamp = raw === undefined || !/^\d+$/.test(raw) ? null : Number(raw);
+    if (stamp !== null && stamp >= store.removalSeq()) return false;
+    const denied = store.deniedIds();
+    if (denied.length === 0) return false;
+    const before = new Set(stamp === null ? [] : store.deniedIdsAsOf(stamp));
+    return denied.some((id) => !before.has(id));
+  } catch {
+    return true;
+  }
+}
 
 /**
  * THE IDS THE PUBLISHED BUNDLE LISTS UNDER "Still open:" (review of #332,
@@ -1128,6 +1167,8 @@ export class Self {
   /** Observer-only state that may never be deposited (observer-mode G3/G6). */
   private readonly volatileState = new Map<string, EpisodeState>();
   private readonly volatileCounts = new Map<string, number>();
+  /** What a stale published bundle is read as (WS1, `onStaleWake`), or null. */
+  private staleWake: (() => string | null) | null = null;
 
   constructor(opts: SelfOptions) {
     this.store = opts.store;
@@ -1141,6 +1182,85 @@ export class Self {
     this.now = opts.now ?? (() => Date.now());
     this.zone = opts.zone;
     this.storyReserveOn = opts.storyReserve === true;
+  }
+
+  /**
+   * WHAT A STALE BUNDLE IS READ AS (WS1): the root's fresh assembly
+   * (`Counterpart#assembleWake`, relaxed, with the deny-list), installed by
+   * the one object that holds what an assembly reads. Null from it, or none
+   * installed, and the reader gets `minimalWake`.
+   */
+  onStaleWake(fn: (() => string | null) | null): void {
+    this.staleWake = fn;
+  }
+
+  /**
+   * THE PUBLISHED BUNDLE, AS A READER MAY HAVE IT (WS1, 2026-12-09) — the one
+   * read of `BRIEFING_KEY` every reader goes through: `wake` (the dashboard's
+   * views, a delivery that could not assemble) and the night's dream.
+   *
+   * A bundle composed before a memory was held or removed (`briefingStale`) is
+   * never handed out: in its place, a fresh assembly with the deny-list
+   * (`onStaleWake`); failing that, `minimalWake` — the frame and the page,
+   * a whole bundle with its sentinel, never a blank and never the bootstrap
+   * line. Absent or empty is returned as it is, so `wake` still tells those
+   * apart. Writes nothing; a ring event says it was stale and what replaced it.
+   */
+  publishedText(): string | undefined {
+    // THE STAMP FIRST, THEN THE BUNDLE (review of WS1): read the other way
+    // round, a hold and its republish committing between the two reads would
+    // pair the old words with the new stamp and serve them as current. This
+    // way a republish in between only hands over the newer bundle.
+    const stale = briefingStale(this.store);
+    const raw = this.store.getMeta(BRIEFING_KEY);
+    if (raw === undefined || raw.length === 0 || !stale) return raw;
+    let fresh: string | null = null;
+    try {
+      fresh = this.staleWake?.() ?? null;
+    } catch {
+      fresh = null;
+    }
+    if (fresh !== null && fresh.length > 0) {
+      this.emit("self.wake.stale", undefined, { served: "assembled", bytes: byteLength(fresh) });
+      return fresh;
+    }
+    let minimal: string;
+    let line = false;
+    try {
+      minimal = this.minimalWake(raw);
+    } catch {
+      // Not even the frame composed: one plain line that says why, never the
+      // stale words and never the bootstrap line over a full store.
+      minimal = bareWake(this.safeDay(), STALE_WAKE_LINE);
+      line = true;
+    }
+    this.emit("self.wake.stale", undefined, { served: line ? "line" : "minimal", bytes: byteLength(minimal) });
+    return minimal;
+  }
+
+  /** The lived day, or 0 when the store will not say (the last stand-in's sentinel only). */
+  private safeDay(): number {
+    try {
+      return this.store.livedDay();
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
+   * THE LEAST WAKE (WS1): the composition with every lane empty — the frame,
+   * the page on the rung its room allows, the sentinel — under the published
+   * room (`WakeShown.budget`, else the stale bundle's own size). What a reader
+   * gets when a bundle is stale and nothing fresher can be assembled: it names
+   * no memory, so it names no removed one. Reads only.
+   */
+  minimalWake(stale: string): string {
+    const shown = wakeShown(this.store);
+    const empty: Lanes = { identity: [], craft: [], threads: [], hints: [], horizon: [] };
+    return this.composeLanes(empty, new Map(), new Map(), {
+      day: this.store.livedDay(),
+      budgetBytes: shown?.budget ?? byteLength(stale),
+    }).text;
   }
 
   /**
@@ -3170,6 +3290,10 @@ export class Self {
    */
   boundary(req: BoundaryRequest): BoundaryResult {
     if (req.identityCore !== undefined) this.ensureIdentityCore(req.identityCore);
+    // THE REMOVAL RECORD AS THIS COMPOSE SAW IT (WS1), read BEFORE it: a hold
+    // that lands while the lanes are read is past the stamp, so the bundle
+    // that may still carry its words reads as stale (`briefingStale`).
+    const removals = this.store.removalSeq();
     const { briefing, lanes } = this.buildWithLanes(req);
     const schema = schemaBytes(this.store, req.day, this.tunables);
     const hash = hashText(briefing.text);
@@ -3271,6 +3395,7 @@ export class Self {
       [BRIEFING_KEY, briefing.text],
       [THREADS_SHOWN_KEY, JSON.stringify(briefing.kept.threads)],
       [WAKE_SHOWN_KEY, JSON.stringify(shownRecord(briefing, lanes, req, hash))],
+      [BRIEFING_REMOVALS_KEY, String(removals)],
     ]);
     // The rotation's memory: the identity ids this bundle KEPT, stamped with
     // the day. Kept, not ranked — an element the budget trimmed did not render
@@ -3376,7 +3501,7 @@ export class Self {
   wake(delivery?: WakeDelivery, assembled?: string, hintKeptOut?: (id: string) => boolean, dayForms?: () => readonly string[]): WakeResult {
     // A wake ASSEMBLED at session start (`assemble`, 2026-10-10) is delivered
     // in place of the published one, with the same preface and tense.
-    let raw = assembled ?? this.store.getMeta(BRIEFING_KEY);
+    let raw = assembled ?? this.publishedText();
     // THE PUBLISHED BUNDLE, FOR THIS READER (P1): its hints were chosen
     // store-wide; what this reader may not be shown is taken out before the
     // preface, matched to its lines by the record published beside it when

@@ -8,7 +8,8 @@ import type { RemovalPlan } from "./removal.js";
 // The console's shared manners (2026-09-21): is there a person here, ask them,
 // and say one marked line back.
 import { isInteractive, confirm, isPromptAborted, ask } from "./ui.js";
-import { EXIT, openStoreAt, describeDirRefusal } from "./commands-shared.js";
+import { EXIT, openCounterpart, openStoreAt, describeDirRefusal } from "./commands-shared.js";
+import { BRIEFING_KEY } from "../../core/self/index.js";
 import type { Io } from "./commands-shared.js";
 
 // ── remove ──────────────────────────────────────────────────────────────────
@@ -150,11 +151,36 @@ async function removeByIdCommand(
   // RELOAD AND RE-PLAN under the writing store: the human took time, and the
   // store may not be the store the plan was made against.
   const store = openStoreAt({ dir });
+  let outcome: ReturnType<typeof removeOne>;
   try {
-    const outcome = removeOne(store, io, targetId, flags, now, planOpts, "scripted");
-    return outcome === "removed" ? EXIT.ok : outcome === "refused" ? EXIT.refused : EXIT.failed;
+    outcome = removeOne(store, io, targetId, flags, now, planOpts, "scripted");
   } finally {
     store.close();
+  }
+  if (outcome === "removed") republishWake(dir, io);
+  return outcome === "removed" ? EXIT.ok : outcome === "refused" ? EXIT.refused : EXIT.failed;
+}
+
+/**
+ * THE WAKE COMPOSED AGAIN AT ONCE (WS1, 2026-12-09): the published bundle was
+ * composed before this removal and may carry the memory's words. Every reader
+ * already reads past it (`self/index.ts#briefingStale`); this republishes it,
+ * under the ceiling it was composed for, so they need not. A failure here is a
+ * line, never the removal's: the removal stands, and the next turn-end renders.
+ */
+function republishWake(dir: string, io: Io): void {
+  try {
+    const counterpart = openCounterpart(dir);
+    try {
+      // No bundle published yet: nothing carries its words, nothing to compose again.
+      if (counterpart.store.getMeta(BRIEFING_KEY) === undefined) return;
+      const out = counterpart.refreshWake({ at: counterpart.store.today(), trigger: "removal" });
+      if (out.reason === "no-budget") io.out("  wake: not composed again here (no ceiling known); every reader leaves the removed memory out until it is.");
+    } finally {
+      counterpart.close();
+    }
+  } catch (err) {
+    io.out(`  wake: not composed again here (${describeDirRefusal(err)}); every reader leaves the removed memory out until it is.`);
   }
 }
 
@@ -414,6 +440,7 @@ async function removeInteractively(
   } finally {
     store.close();
   }
+  if (removed > 0) republishWake(dir, io);
   if (refused + failed > 0) {
     // THE ONLY SENTENCE IN A POSITION TO BE TRUE ABOUT ALL OF IT, which is why
     // the per-memory refusal above claims nothing about the batch (review M1).

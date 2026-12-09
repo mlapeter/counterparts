@@ -3608,3 +3608,38 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
 - Human-memory check: a thing someone else said you must do is held as hearsay until you've checked it.
 - Tests: `test/p8-lane-h.test.ts`, through MCP `session_end`/`remember`, the real Stop and
   SessionEnd hook methods, and the SessionStart hook; the helper on what those hooks recorded.
+
+## WS1 (2026-12-09): a held or removed memory's words leave the published wake
+
+- **What was frozen.** `self.briefing` is a copy composed at the last publish. A hold, the owner's
+  removal and the sweep's erase write only the removal record, and nothing marked the wake behind.
+  So every reader of the bundle as published got the memory's words until something unrelated
+  republished: the dashboard's five views, the night's dream (`ctx.wake`), and a delivery the
+  assembly declined (no budget: a chat server with no `injectionBudgetBytes`, hosted without
+  `wakeBudgetBytes`; no date; another ceiling). Measured on master: six doors, all carried it.
+- **The rule.** A publish stamps `Store#removalSeq`, read before the compose
+  (`BRIEFING_REMOVALS_KEY`), so a hold that lands during the compose is past the stamp.
+  `briefingStale` means an id is denied now that was not at the stamp. A release is not a denial,
+  and neither is the erase of an id that was already held when the bundle was composed. A bundle
+  with no stamp is stale only when something is denied.
+- **One read.** `Self#publishedText` is the one read of the bundle, used by `wake` and the dream.
+  When the bundle is stale, it is served in this order:
+  1. the root's fresh assembly with the deny-list (`Counterpart#assembleWake` relaxed: the
+     published room from `WakeShown`, today's date when none was given, and for a delivery its own
+     reader);
+  2. failing that, `minimalWake`: every lane empty, so the frame, the page and the sentinel;
+  3. failing that, `STALE_WAKE_LINE`.
+
+  It is never the stale text and never the bootstrap line. Reads only. The ring's `self.wake.stale`
+  says which one was served.
+- **Republish as catch-up, not guarantee.** `delete_memory`/`remove` and `counterparts remove`
+  call `refreshWake` with trigger `removal` (under the published ceiling when no host told one).
+  The worker's `refreshWake` treats a stale bundle as that trigger, the way `version` compares
+  builds. An undo marks the wake behind.
+- **Not done: cutting the denied lines from the bundle.** An owner-removed memory's words are
+  blanked, so its lines can't be found by text. Finding them by record needs `WakeShown`, and that
+  record is exactly what the fresh assembly already uses.
+- Human-memory check: once you've decided to forget something, you stop telling it, not just stop
+  writing it down. The old wording isn't repeated from habit.
+- Tests: `test/ws1-held-wake.test.ts` (every door, each failing on master),
+  `test/ws1-stale-stamp.test.ts` (the stamp's precision), `hosted/test/ws1-held-wake.test.ts`.

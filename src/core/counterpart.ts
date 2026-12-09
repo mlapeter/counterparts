@@ -165,6 +165,8 @@ import { EPISODE_REGROWN_REASON, leftAs } from "./leaving.js";
 import type { LeftAs } from "./leaving.js";
 import {
   BRIEFING_KEY,
+  briefingStale,
+  wakeShown,
   NIGHT_WRITER_MEMORY_MAX,
   NIGHT_WRITER_TOOL,
   PREFACE_RESERVE_BYTES,
@@ -722,6 +724,10 @@ export class Counterpart {
     // them `content-too-short`). Text that was nothing but a credential is
     // refused. A merge hands its originals' links to the merged memory through
     // `associate/`'s retarget, which had no caller until now.
+    // WHAT A STALE BUNDLE IS READ AS (WS1, 2026-12-09): a fresh assembly
+    // with the deny-list, for a reader that names no folder (the dashboard,
+    // the dream), so every gate that fails closed for an unknown reader does.
+    this.self.onStaleWake(() => this.staleAssembly());
     this.dreams = new Dreams({
       store: this.store,
       observer: this.observer,
@@ -732,7 +738,8 @@ export class Counterpart {
           : { ok: true, text: redacted };
       },
       page: () => this.self.page()?.body ?? null,
-      wake: () => this.store.getMeta(BRIEFING_KEY) ?? null,
+      // Through the one read of the bundle (WS1): never the words of a memory held or removed since it was composed.
+      wake: () => this.self.publishedText() ?? null,
       today: () => this.store.today(),
       holds: (at) => meetingDay(this.store, at),
       retarget: (oldId, newId, day) => {
@@ -931,6 +938,13 @@ export class Counterpart {
       this.yesterdayLeftOut = null;
       this.yesterdayKeepsNewest = false;
       let assembled = delivery === undefined ? null : this.assembleWake(delivery, here);
+      // A BUNDLE OLDER THAN A HOLD OR A REMOVAL (WS1) is never delivered as it
+      // is: where the assembly declined (no budget, no date, another
+      // ceiling), it is assembled again under the published room, for this
+      // reader, with the deny-list. Null even so: `Self#wake` reads it
+      // through `publishedText`, which stands the least wake in for it.
+      const relaxed = delivery !== undefined && assembled === null && briefingStale(this.store);
+      if (relaxed) assembled = this.assembleWake(delivery, here, true);
       // THE PUBLISHED BUNDLE DELIVERED AS IT IS (P1, 2026-10-25) takes the
       // same "Might be relevant" read as the assembly: a chapter's summary
       // from a folder this reader may not be shown is taken out. A delivery
@@ -957,7 +971,7 @@ export class Counterpart {
         // The line's own no-room row, as the splice would have left it.
         this.noteLastHereNoRoom(this.yesterdayLeftOut, { budget: this.reportedBudget, was: result.bytes, besideHandoff: false });
         this.yesterdayKeepsNewest = true;
-        const again = this.assembleWake(delivery, here);
+        const again = this.assembleWake(delivery, here, relaxed);
         if (again !== null) {
           assembled = again;
           result = this.self.wake(delivery, again.text);
@@ -1074,9 +1088,14 @@ export class Counterpart {
    * published bundle, exactly as before. A damaged published bundle is
    * delivered as found, so its damage stays readable.
    */
-  private assembleWake(delivery: WakeDelivery, here?: WakeHere): BriefingResult | null {
-    const budget = this.reportedBudget;
-    const at = delivery.date;
+  private assembleWake(delivery: WakeDelivery, here?: WakeHere, relaxed = false): BriefingResult | null {
+    // RELAXED (WS1): for a published bundle older than a hold or a removal,
+    // which may not be delivered as it is. The room is the published one
+    // (`WakeShown`: its ceiling and budget), whatever the host reported or
+    // did not, and the date is today's when the delivery named none.
+    const shown = relaxed ? wakeShown(this.store) : null;
+    const budget = relaxed ? (shown?.ceiling ?? null) : this.reportedBudget;
+    const at = delivery.date ?? (relaxed ? this.store.today() : undefined);
     if (budget === null || at === undefined || !isDay(at)) return null;
     const started = performance.now();
     try {
@@ -1131,6 +1150,24 @@ export class Counterpart {
     } catch (err) {
       this.emit("counterpart.wake.assemble.failed", undefined, { code: errCode(err) });
       return null;
+    }
+  }
+
+  /**
+   * A STALE BUNDLE, ASSEMBLED FOR A READER THAT IS NOT A DELIVERY (WS1): the
+   * dashboard's views and the night's dream read the published bundle with no
+   * folder and no date. Today's date, the published room, no folder (so a
+   * gate that fails closed does). Reads only; the delivery state the assembly
+   * leaves is put back, so a read between deliveries changes none of it.
+   */
+  private staleAssembly(): string | null {
+    const left = this.yesterdayLeftOut;
+    const keeps = this.yesterdayKeepsNewest;
+    try {
+      return this.assembleWake({}, undefined, true)?.text ?? null;
+    } finally {
+      this.yesterdayLeftOut = left;
+      this.yesterdayKeepsNewest = keeps;
     }
   }
 
