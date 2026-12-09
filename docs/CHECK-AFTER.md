@@ -522,7 +522,7 @@ rewords over two nights are too few to call. **#824 stays open; re-read after th
 ## The tool text trim (#822)
 
 2026-11-13, lightly held; first shipped in 0.4.0 (first 0.4.0 event 11-26 13:48; 0.3.54 events continue to 11-28).
-The write-time wording was cut back. The simulated eval (D, n = 2, one week) warned of a lower `us` share (4 and 3
+The memory tools' definitions were cut from 90.7K to 26.8K characters on Claude Code (each field said in a line; no guarantees lists but recall's). The simulated eval (D, n = 2, one week) warned of a lower `us` share (4 and 3
 against 8 and 8 for the base) and a lower items-per-session count (2.55 and 2.36 against 2.91 and 3.18). The only
 method this had was one line: a dated read of the live store's memories per session and its `us` share. The row and
 this section were added at the 12-09 read.
