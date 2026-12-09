@@ -37,9 +37,9 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
-| Query-focused excerpt (QX1, variant B): a facts-mode excerpt keeps the head's first sentence and adds the window the question's rarer words reach past 300, " … " between; it moves only on a term the head lacks of at least half the heaviest weight | 2026-12-01 (#900) | 2026-12-09: sample facts answers from Mike's live use, count moved excerpts, check moved ones kept the date / main fact | [below](#query-focused-excerpt-qx1-variant-b) |
+| Query-focused excerpt (QX1, variant B): a facts-mode excerpt keeps the head's first sentence and adds the window the question's rarer words reach past 300, " … " between; it moves only on a term the head lacks of at least half the heaviest weight | 2026-12-01 (#900) | 2026-12-09: sample facts answers from Mike's live use, count moved excerpts, check moved ones kept the date / main fact **Read 12-09:** keep for memories, knobs unchanged: 75 of 299 long memory results moved (25%); of 34 moved ones with a date or number in the skipped part, 2 lost what was asked, 5 a minor detail, 27 nothing. **Open:** journal entries moved 63 of 109 (58%), which fails the "minority" bar, and their loss was not assessed; look at journals separately | [below](#query-focused-excerpt-qx1-variant-b) |
 | Time windows (TW1): "as of"/"as at" a date takes in every day up to it; a past window shows up to 3 earlier matches under "outside the window, from before it"; open-start windows never fold up to a later version | 2026-12-02 (#904) | 2026-12-10: sample time-phrased facts answers from Mike's live use; count before-blocks shown and whether they helped or crowded; check "as of" answers chose the right version | [below](#time-windows-tw1) |
-| Reading memories keep their surprises (wording only): `remember`, `session_end`, the noticing line and the manual say to keep, past a reading's main point, what surprised or would matter to the person as its own memory, a paraphrase labelled as one, and a striking unverified claim marked unverified | 2026-12-01 (reading-wording PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): re-run the transcript check on new sessions. **Read 12-07:** partly holds: 46 personal-reading episodes on 0.4.4–0.4.7, 39 survived, 6 partial, 1 file-only, 0 lost; single-source side claims still dropped in 6 of 46 (13%); quotes and labels honest | [below](#reading-memories-keep-their-surprises-wording-experiment) |
+| Reading memories keep their surprises (wording only): `remember`, `session_end`, the noticing line and the manual say to keep, past a reading's main point, what surprised or would matter to the person as its own memory, a paraphrase labelled as one, and a striking unverified claim marked unverified | 2026-12-01 (reading-wording PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): re-run the transcript check on new sessions. **Read 12-07:** partly holds: 46 personal-reading episodes on 0.4.4–0.4.7, 39 survived, 6 partial, 1 file-only, 0 lost; single-source side claims still dropped in 6 of 46 (13%); quotes and labels honest **Read 12-09:** keep: random 34 of 37 notable readings kept in full (13 of 16 where the source was visible); distribution 5 of 10; no measurable change in side-fact loss against 12-01 (not directly comparable); no noise; "unverified" 22 since 12-01, none on an ordinary fact, but missing in a few places it was due | [below](#reading-memories-keep-their-surprises-wording-experiment) |
 | The cache VACUUMed nightly and the last per-prompt full reads of `memories` indexed (L1 step 2), then the cold open's schema reads put on that index (L1 cold open: schema lists on `memories_schema`, `Schemas.load` in one select, ~70 ms off a cold prompt hook): a prompt after an idle gap should lose most of the vector scan's cold cost, no output change | 2026-12-01 (L1 step 2 PR; cold open PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge), and the morning after the first `runner.vacuum` row: live `recall.decision` `steps.semantic` p50/p90 split by gap since the previous prompt (<1 min, ≥1 min), before vs after; then the same for the whole hook (`hook_success.durationMs`); `runner.vacuum` rows (ms, drift, before/after bytes, `busy`). #884, #885 and #891 ship in one release; the in-process timers (recall `elapsedMs`, `steps.*`, `process.end`) absorb up to ~70 ms of cold page reads moved out of the open, so `hook_success.durationMs` decides; per-step numbers don't. **Read 12-07:** cold share (`semantic` over 100 ms after a 60 s+ gap) 28.2% on 0.4.2 from 12-01 03:00 to 4.4% on 0.4.3–0.4.7; whole-hook p90 unmoved; `runner.vacuum` is never recorded (missing from the log's `LOGGED`), so the vacuum rows can't be read until that is fixed | [below](#the-cache-vacuum-and-the-read-indexes-l1-step-2) |
 | Per-prompt reads through existing indexes, the embedder check remembered, `catchUp` skipped while nothing changed (L1 step 1): the prompt hook should be ~75 ms faster warm and ~60 ms on a cold store read, no output change | 2026-12-01 (L1 step 1 PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): live prompt-hook p50/p90 from transcripts' `hook_success.durationMs`, split by gap since the previous prompt (<1 min, ≥1 min), against the 12-01 baseline (p50 1,030 ms, p90 1,916 ms); recall `elapsedMs` p50 by build. #884, #885 and #891 ship in one release; the in-process timers (recall `elapsedMs`, `steps.*`, `process.end`) absorb up to ~70 ms of cold page reads moved out of the open, so `hook_success.durationMs` decides; per-step numbers don't. **Read 12-07:** hook about 2x faster than the baseline, but the drop came at 12-01 03:30 on 0.4.2, about 11.5 h before 0.4.3; against that control L1 moved hook p50/p90 by about 0, so L1 can't be credited with it yet; `steps.beliefs` 33.1 to 13.4 | [below](#per-prompt-reads-and-the-embedder-check-l1-step-1) |
 | The night writers' item shapes back (S1): `self_page.setDown`/`claims`, `reflect.page` and the night fields no prompt names the keys of publish each entry's shape again; every night list is counted (`night.lists`) and one the door can't read is said back | 2026-11-30 (#879) | about a week of nights after the release carrying it: `night.lists` received vs accepted per field, `setDown` reaching the engine on N of N page writes, writer `claimsCited` non-zero, a practice-to-skill move when the writer says so. **Read 12-07:** holds: `setDown` reaches the engine on 13 of 13 page writes from day 71, received = accepted on 9 of 9 writer rows, `claimsCited` non-zero on 6 of 7; skill move untested | [below](#the-night-writers-item-shapes-s1) |
@@ -47,6 +47,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | LT3-D, hold back what keeps not helping: on Mike's store, in about half the sessions (arm `lt3d-demote`), a memory rated 0-1 as a footnote in 2+ earlier sessions and never 2-3 is held back from the quiet tier for up to 7 lived days; owner rulings and preferences exempt; logged in both arms | 2026-12-01 (#886) | one week after the release carrying it: `probe-oq4`'s "LT3-D hold by arm" table (0/1/2/3 footnote mix by arm, footnotes per turn, the control arm's held picks and their ratings), the `counterparts mechanisms` LT3-D line. **Read 12-07 (first look):** control arm's held picks 10% (probe) or 12% (`mechanisms`) useful, n = 50 rated, inside 8–16%; no owner preference held by the markers, one title worth a human look; **re-read 12-08** for the full week | [below](#lt3-d-hold-back-what-keeps-not-helping) |
 | LT3-P, Mike's standing preferences in full: on Mike's store, in about half the sessions (arm `lt3p-prefs`), an owner preference about him or us the turn cues into the quiet tier is shown in full with its id, once per session, at most 3 a turn; bypasses the loud floor; shadow pick logged in control; arm 12-15 to 12-29 | 2026-12-01 (#887); Mike 08:11 "go with the lean", lightly held | ~2026-12-22 (a week of the arm; a first look after a few days): `probe-oq4`'s "LT3-P preferences by arm" table (picks' rating mix and unrated share by arm, opened-or-quoted, footnotes and bytes per turn, trims), a hand read of a few "new" sessions for whether replies followed the preference | [below](#lt3-p-mikes-standing-preferences-in-full-when-a-turn-cues-them) |
 | Noticing at a Stop (noticing v1, PR #864): after letters, pages or documents read, or a letter or post sent, with no `remember` after them, an attended Stop adds one counts-only line pointing at `remember` | 0.4.0, 11-26 (#864) | ~5 days of use after the install: the Noticing line in `counterparts mechanisms`. **Read 12-07:** holds: nudged 46, taken 33 (72%) over the week; coding 0.06 nudges per active hour against the ~1/h bar; one personal-reading session at 1.45/h | [below](#noticing-at-a-stop-noticing-v1) |
+| The trim of the night's memory writing (#822): the write-time wording was cut back; the risk named in the eval was a lower `us` share and fewer memories a session | 0.4.0, 11-26 (#822) | a dated read of the live store's memories per session and its `us` share by build era. **Read 12-09:** keep: memories per session did not fall (17.1 on 0.3.54, 16.9 on 0.4.0-0.4.2, 19.6 on 0.4.3-0.4.7); `us` share 5.9% to 2.8% to 7.1%; watch the counterparts folder's `us` share (2.4% vs 3.8% before) at the next read | [below](#the-trim-of-the-nights-memory-writing-822) |
 | The night's page writers (PR #824): a line still ahead whose day has come says what became of it where a memory tells, or is set down (`AHEAD_PASSED_RULE`); a host's `PAGE_ROOM_BYTES` is the room the writers are told; after an empty yesterday, day's end is about the last day lived that no night closed, at most 7 days back (`NIGHT_LOOKBACK_DAYS`) | 0.4.0, 11-26 (#824, merged 11-13) | ~2026-11-18 on the live store: "ahead" lines after the thing happened, past-tense story lines unchurned, and a night after a skipped day about the day before the gap. **Read 12-05:** ahead-line rule held; skipped-day lookback still no data (no empty days), stays open; watch page rewording 0–7 a night (room pressure?), re-read after 0.4.7. **Read 12-07:** no new ahead line; skipped-day check still no data (every day has memories), stays open; rewording 0 and 6 on the two 0.4.7 nights; the over-dropped-lines check is not defined anywhere it is named | [below](#the-nights-page-writers-pr-824) |
 | The wake as its reader read it (WK3): "shown earlier" only for a telling in this session's context, else the items by title and id (up to 5); the night's own line drops sentences the page or day's end already tell, and is a clause the second morning running; overdue is its own count with its oldest date; a handoff whose lead waits on the owner with nothing since sinks, and one past a week nothing refers to isn't listed; Elsewhere lines say when and what; "Last said" quotes a whole first sentence; "under way" never over a journaled dream; the head names the session | 0.3.53, 11-09 (WK3, #792) | ~7 lived days after install (dated reminder set at merge): a week of wakes read by a fresh session against the brief's six points (`~/counterparts-notes/2026-11-09-briefs/WK3-wake-feedback.md`), and the delivered size against ~8.6 KB | [below](#the-wake-as-its-reader-read-it-wk3) |
 | What waits on the owner is raised, backs off, then parks (SO1 step 4, revised): an `asked` item is no longer one of Still open's lines; one item waiting on the owner is said per attended wake ("Waiting on <owner>, ask when it fits"), the most relevant to the folder's week first, a sunk WK3 handoff included; a turn a person started that touches one raises it after the recall block, with what it needs and how long it has waited; one raise per item per lived day store-wide; then 3/7/14 lived days (at session start at least a week), then parked | 0.3.53, 11-09 (SO1 step 4, #796) | **~7 lived days after install** (dated reminder set at merge): raises per day (`open.owner.raised`) by `via` (turn vs wake), distinct items raised, the `owed` step's p50 ms on `recall.decision`, answered (revised, closed or no longer `asked` after a raise) vs unanswered, items parked by backoff (`wake.owner.raised` chains at the last step), sunk handoffs raised, and items seen in more than one session a day (should be 0); a hand-read of a week of mentions for ones plainly irrelevant to their folder; baseline: ~/counterparts-notes/2026-11-09-briefs/1105-read.md (290 live open, 99 of them `asked`, every one in its folder's Still open each wake). **Read 11-20:** 128 raises of 107 items, backoff steps as designed, none parked yet; 87 of 103 closed after a raise (45 by later answers or work, 42 in the 11-18 waiting-on-Mike sort; 11-18's "none" went by `status`, not `unresolved`); 22 asked items open; re-read ~day 74. **Read 12-07:** 0 parked; chains came 7–12 days apart, so the first parks are due lived day 78–79 (re-read then); raises tripled with the `via: lane` road (146 of 321 since day 67); `owed` step heavier on 0.4.x (p50 35.7, p90 192.6 ms) | [below](#what-waits-on-the-owner-so1-step-4) |
@@ -386,6 +387,43 @@ delete the `lt3p-prefs` entry, its branch in `recall/index.ts`, `prefs.ts`, `abo
 preference block (the arms test fails 14 days past the end date until the entry is gone). Nothing it writes needs
 undoing: the decision rows' `lt3p` field is read by nothing else.
 
+**Checked 2026-12-09 (lived day 79, on 0.4.7; the wording first shipped in 0.4.3, 12-01, 8 days live): keep.** Scored
+against memory writes only, since the row asks about memories, on a store copy and session transcripts read-only: the
+sessions on 0.4.3 or later from seven folders (42 with a reading or a write). Two model readers judged each notable
+reading, and the clearest misses were re-checked by hand in the full transcripts. Not judged: the counterparts folder
+(9 sessions), and three others (one writes no memories). Sample (M), 12-02 to 12-09: a personal folder, 7 sessions,
+154 reading events, 37 notable; a distribution folder, 7 sessions, 122 events, 10 notable (mostly own-site and
+sign-up walks).
+
+- **Side facts (M).** Personal folder, 37 notable: 34 kept in full, 2 headline only, 1 lost (a news thread, checked
+  absent from writes and text). For 21 of the 37 the source text is not in the transcript (letters show headers only,
+  fetch-agent reports, search titles), so "kept in full" there cannot be verified; where the source was visible, 13 of
+  16 were kept. Distribution folder, 10 notable: 5 kept in full, 1 headline only, 3 said but not kept (all in one
+  ChatGPT citation probe: its method, a competitor list and its 26-question result were said, and no memory holds
+  them), 1 lost (borderline).
+- **Against the 12-01 baseline (D)** of about 98 notable readings with 2 lost, 1 weak, 1 partial and 1 near-miss: no
+  measurable change in side-fact loss. Not directly comparable (different judges; memory-only scoring here against any
+  capture there), and the losses keep the old shape: a memory about the reading exists and the side facts drop.
+- **Noise (M).** About 1.5 memories per notable reading in the personal folder (about 57 for 37) and about 8 for 10 in
+  the distribution folder; no baseline. No near-copies and no whole pages retold; one retry duplicate.
+- **"Unverified" (M).** Authored memories containing it: 7.4 per 1,000 (17 of 2,298, 11-10 to 11-26), 8.7 (8 of 924,
+  11-26 to 12-01), 10.5 (22 of 2,104, 12-01 to 12-09). Of the 22, 19 were hand-read (the 3 in the bench folder were
+  not): 17 sit on a single-source claim, an open question or the assistant's own guess, 2 use the word in another
+  sense; none is on an ordinary fact. It was missing in a few places it was due: ban statistics from one article
+  title, a political-spending figure, revenue and valuation figures from research agents, another AI's sweeping claim
+  about a platform, and one memory stating as fact what the assistant had told Mike was "likely rather than certain".
+- **Labels (M).** Paraphrase labels appear on classic-text and essay readings. Keyword share by 1,000 memories:
+  2.2 (11-10 to 11-26), 10.8 (11-26 to 12-01, before the wording), 4.3 (since 12-01), so no rise from it. One mislabel:
+  a 12-09 essay entry calls two lines "verbatim" while saying it was read only through an agent's summary. The
+  distribution folder used no labels. Quotes: 18 spot-checked against visible sources, 16 exact or near-exact, 1
+  elided and marked, 1 partly cut off in the extract, no mismatches.
+- **Could not check.** Readings whose source never enters the transcript, screenshots of external pages, and the work
+  folders.
+
+Keep: text only, no measurable change in side-fact loss, but no noise or harm either, and "unverified" lands where it
+should and never on plain facts. **Polish, not urgent (wording follow-up):** "a number or claim from one source or an
+agent's report is marked unverified", and "results of a probe you ran are a memory, not only a file".
+
 ## Noticing at a Stop (noticing v1)
 
 2026-11-26, lightly held; the design is the noticing note's v2 part A, the build's learning and calibration are in
@@ -480,6 +518,49 @@ defined where it is named (the 12-05 briefs and the 12-02 handoff only name it),
 `unsure` are 0 on every set-down row since day 71. The 12-07 writer set down a story line and two reading lines "for
 room"; whether that is over-dropping is the owner's judgment. The reader's reading: too early / unchanged; 0 and 6
 rewords over two nights are too few to call. **#824 stays open; re-read after the first day with no memories.**
+
+## The trim of the night's memory writing (#822)
+
+2026-11-13, lightly held; first shipped in 0.4.0 (first 0.4.0 event 11-26 13:48; 0.3.54 events continue to 11-28).
+The write-time wording was cut back. The simulated eval (D, n = 2, one week) warned of a lower `us` share (4 and 3
+against 8 and 8 for the base) and a lower items-per-session count (2.55 and 2.36 against 2.91 and 3.18). The only
+method this had was one line: a dated read of the live store's memories per session and its `us` share. The row and
+this section were added at the 12-09 read.
+
+- **Memories per session.** Authored memories (type memory; bench folder and handoff titles excluded), sessions put in
+  an era by the build on their first `recall.decision`, sessions that wrote nothing included.
+- **The `us` share.** The share of those memories whose writer-set `about` is `us`.
+- Compare across the build eras; also within a folder, so a change in which folders were busy is not read as a change
+  in the trim.
+
+Revert: restore the previous write-time wording (the #822 diff).
+
+**Checked 2026-12-09 (lived day 79, on 0.4.7): keep.** Read on a store copy, read-only (M). Eras by build:
+
+| build era | sessions | memories | per session | per 100 prompts | us % (writer) |
+|---|---|---|---|---|---|
+| 0.3.54 (before) | 146 | 2,502 | 17.1 | 86 | 5.9 |
+| 0.4.0-0.4.2 (#822, about 5 days) | 49 | 830 | 16.9 | 80 | 2.8 |
+| 0.4.3-0.4.7 | 77 | 1,511 | 19.6 | 44 | 7.1 |
+
+The sessions include non-interactive ones. Interactive only (woken sessions, split by date, not build): 26.4, 29.9
+and 29.9 memories a session (91, 33 and 74 sessions).
+
+- **Within folders (M), writer-set `us` %, before / 0.4.0-2 / 0.4.3+.** Personal folder: 20.4 / 13.7 / 29.1 (29, 11
+  and 9 sessions, so one long session can swing it). Counterparts: 3.8 / 1.0 / 2.4. Distribution: 3.2 / 4.0 (one
+  session) / 2.8.
+- **Relabel caveat.** The reflection relabelled 47 of 830 memories in 0.4.0-2, against 44 of 2,502 before. All 47 now
+  read `work` and no record of their earlier value exists. If all 47 had been `us`, the share would be 8.4%; if few
+  were, the dip is real. This cannot be separated.
+- **Reading.** Memories per session did not fall. The `us` share did dip on 0.4.0-0.4.2, as the eval warned, and it
+  dipped within the personal and counterparts folders too, so folder mix does not explain it. It recovered on
+  0.4.3+, above the old share in the personal folder, but 0.4.3+ also carries #890 and the WK1 tool text, so it cannot
+  be said which change brought it back. Per 100 prompts halved on 0.4.3+; the likely cause is more automated prompts,
+  not fewer memories (not checked).
+- **Could not check.** Page rewrites, and a clean before/after for #822 alone: its era is 5 days and 49 sessions.
+
+Keep: no lasting drop in memories or `us`. **Watch the counterparts folder's `us` share (2.4% on 0.4.3+, still below
+3.8% before) at the next read.**
 
 ## The first real Windows user's install (W1)
 
@@ -582,6 +663,32 @@ live store):
 Keep if moves are a minority and no harm shows; tune `EXCERPT_MOVE_SHARE` (0.5) or `EXCERPT_LEAD_CHARS` (100) if
 moves land on the wrong part or the head part crowds the window. Revert: in `src/adapters/mcp/facts.ts#factItem` use
 `cutExcerpt(flat, RECALL_EXCERPT_CHARS)` again and `cutExcerpt` in `itemLines` (the `focus` field then never appears).
+
+**Checked 2026-12-09 (lived day 79, on 0.4.7; QX1 first shipped in 0.4.4, 12-02): keep for memories, knobs unchanged.**
+Read on session transcripts plus a copy of the store, opened read-only. Sample (M): 61 facts-mode `mcp.recall` calls
+since 0.4.4 in 26 sessions; 50 unique results read (the other 11 are presumably in subagent transcripts, not opened).
+For each shown item the body came from the copy, flattened as `factItem` does, and was compared with
+`cutExcerpt(body, 300)`; a " … " join or a leading "…" the head lacks counts as moved.
+
+- **How often (M).** Memories: 75 moved of 299 long-body results shown, 25%, a minority. Journal entries: 63 of 109,
+  58%, which fails the "minority" bar. The head comparison is not valid for journals (their old excerpt came from the
+  chosen chapter, the comparison used the whole body), so there is no loss figure for them.
+- **Did a moved one lose what mattered (M, hand-read).** 34 distinct moved memories had a date or number in the
+  skipped stretch (between the kept lead and the window, within the old 300). 2 lost what the question asked: a
+  measured result whose counts sat in the skipped part, and a post's date (its URL was also split across the " … ").
+  5 lost a minor related detail (example dates, a staging id, an applicant list). 27 lost nothing relevant. In a
+  separate read of 14 moved excerpts, the window held the question's rare term in all 14. Not checked: whether any
+  reader then answered wrongly.
+- **Shape (M).** 46 of 75 leads end mid-sentence, because the 100-character cap cuts a long first sentence; it reads
+  a little choppy but stays clear.
+
+**Open:** journals move most of the time and their loss was not assessed; look at them separately.
+
+**Backlog notes, not decisions.** (1) An untested tune, not one of the two knobs: do not move when the window starts
+inside the old head. That is 39 of 74 moved windows, since the move then only adds the stretch past 300 at the cost of
+the middle of the head. Of the two real losses, the date one's window starts at 225, so this would have prevented it;
+the other is unclear (it shows at 305 in one result and 162 in another). (2) A moved excerpt can split a URL across
+the " … " join.
 
 ## Reading memories keep their surprises (wording experiment)
 
