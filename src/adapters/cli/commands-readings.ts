@@ -91,8 +91,8 @@ import { readHost, mcpCommand } from "./install.js";
 import { coverageLines } from "./coverage.js";
 import { readDesktop } from "./desktop.js";
 import { runtimeLabel, whichOnPath } from "../runtime.js";
-import { npmMarkerReading } from "../npm-live.js";
-import { installRoute } from "../plugin.js";
+import { npmMarkerReading, npmWiringForGate } from "../npm-live.js";
+import { installRoute, npmInstallVersion } from "../plugin.js";
 // The terminal layouts for the two readings a person checks an install with.
 // Both fall back to today's exact bytes for a console that is not a terminal.
 import { printStatusReport, printDoctorReport } from "./report.js";
@@ -1156,6 +1156,12 @@ export function doctorCommand(
       // HOW THIS COPY CAME (2026-10-11): the plugin's /counterparts:doctor
       // runs through `plugin-run.sh cli`, which says so in the environment.
       install: installRoute(env),
+      // THE LIVE NPM INSTALL'S VERSION, read only for the plugin's own copy
+      // (DB1): the Updates line then names both builds when they differ. The
+      // wiring is read as the plugin's gates read it.
+      ...(installRoute(env) === "plugin"
+        ? { npmBuild: npmInstallVersion(npmWiringForGate({ home: home ?? homedir(), env, cwd: env["CLAUDE_PROJECT_DIR"] ?? process.cwd(), configPath })) }
+        : {}),
       ...(open === undefined ? {} : { open }),
     });
     // CODEX (CX2, 2026-11-09): its lines when anything of ours is in its

@@ -326,6 +326,52 @@ describe("the worker makes the request at most once a day", () => {
 
 // ── the wake ────────────────────────────────────────────────────────────────
 
+describe("DB1: the plugin's copy beside a live npm install of another version", () => {
+  function pluginDoctor(npmBuild: string | null, today = "2026-11-02") {
+    const s = Store.open({ dir, observer: true });
+    try {
+      const input: DoctorInput = {
+        configPath,
+        configReason: "loaded",
+        config: { dataDir: dir },
+        dir,
+        store: s,
+        today,
+        refusals: {},
+        install: "plugin",
+        pluginRecorded: () => null,
+        npmBuild,
+      };
+      const f = doctorFindings(input).find((x) => x.key === "updates");
+      if (f === undefined) throw new Error("no Updates finding");
+      return f;
+    } finally {
+      s.close();
+    }
+  }
+
+  test("Updates names the build reading and the live npm install, not 'X is out' against the plugin's copy", async () => {
+    // npm says ahead(2) is the newest; the npm install IS ahead(2); this copy is INSTALLED.
+    await worker(stub(() => json(manifest(ahead(2)))), { date: "2026-11-01" });
+    const f = pluginDoctor(ahead(2));
+    expect(f.severity).toBe("amber");
+    expect(f.detail).toBe(
+      `This reading is the Claude Code plugin's own copy, Counterparts ${INSTALLED}; your npm install, Counterparts ${ahead(2)}, is the live one, and the plugin stands down beside it.`,
+    );
+    expect(f.detail).not.toContain("is out");
+    expect(f.fix).toContain("/counterparts:dashboard");
+    // The npm install itself behind the newest: that is said too.
+    await worker(stub(() => json(manifest(ahead(3)))), { date: "2026-11-02" });
+    expect(pluginDoctor(ahead(2), "2026-11-03").detail).toContain(`${ahead(3)} is out.`);
+  });
+
+  test("no npm install, or the same build: the line is as before", async () => {
+    await worker(stub(() => json(manifest(INSTALLED))), { date: "2026-11-01" });
+    expect(pluginDoctor(null).detail).not.toContain("npm install");
+    expect(pluginDoctor(INSTALLED).detail).not.toContain("npm install");
+  });
+});
+
 describe("the wake says it once per version", () => {
   test("npm, 4 behind: one line with the npm step at @latest, and the next wake is silent", async () => {
     await worker(stub(() => json(manifest(ahead(4)))), { date: "2026-11-01" });

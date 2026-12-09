@@ -345,6 +345,14 @@ export interface DoctorInput {
    * absent, read from this process's home and environment.
    */
   readonly pluginRecorded?: () => string | null;
+  /**
+   * THE LIVE NPM INSTALL'S VERSION, when this reading is the plugin's own copy
+   * and the plugin stands down beside an npm install (`plugin.ts#npmInstallVersion`,
+   * DB1): the Updates line then says which build is reading and which is the
+   * live install, instead of telling a person on the newest npm install that
+   * a newer one is out. Absent or null: no such install, or not known.
+   */
+  readonly npmBuild?: string | null;
 }
 
 /**
@@ -3882,6 +3890,25 @@ export function updateFindings(input: DoctorInput, store: Store): Finding[] {
       (input.pluginRecorded ?? (() => recordedForThisCopy({ home: homedir(), env: process.env, cwd: process.cwd() })))(),
     );
     const latest = state?.latest ?? null;
+    // TWO BUILDS, ONE MEMORY (DB1): the plugin's own copy reading beside a
+    // live npm install of another version. Its own version is not what the
+    // person has installed, so "X is out (this is <plugin copy>)" would be
+    // wrong; say which build this is and which one is live.
+    const npmBuild = route === "plugin" ? (input.npmBuild ?? null) : null;
+    if (npmBuild !== null && installed !== null && npmBuild !== installed) {
+      const newer = latest !== null && versionBelow(npmBuild, latest) ? ` ${latest} is out.` : "";
+      return [
+        finding(
+          "updates",
+          "amber",
+          UPDATES_TITLE,
+          `This reading is the Claude Code plugin's own copy, Counterparts ${installed}; your npm install, Counterparts ${npmBuild}, is the live one, and the plugin stands down beside it.${newer}`,
+          "The npm install's own `counterparts dashboard` and `counterparts doctor` (or /counterparts:dashboard and /counterparts:doctor, which hand off to it) show the live build. " +
+            `To bring the plugin's copy level: ${updateSteps({ route: "plugin", market: pluginMarket({ home: homedir(), env: process.env }) })}.`,
+          { switch: "none", latest, installed, npmBuild, checked: state?.checkedDate ?? null },
+        ),
+      ];
+    }
     // The wake's own gate (`knownLatestFor`): a plugin install is not told of a
     // version before the day after npm showed it, nor of a held plugin release.
     const known = knownLatestFor(route, state, input.today);
