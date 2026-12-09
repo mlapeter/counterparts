@@ -93,6 +93,11 @@ describe("PL2: the account page's plugin section, for everyone", () => {
       assert.ok(page.includes(`action="/account/hooks-plugin"`));
       assert.ok(page.includes(`>${escapeHtml(HOOKS_KEYS_WORDS.button)}</button>`));
       assert.ok(page.includes(escapeHtml(HOOKS_KEYS_WORDS.fallback)));
+      // The words the review asked for (12-09): the key's reason, what the plugin does and doesn't send, the fallback, what a key can't do.
+      assert.ok(page.includes(escapeHtml("anyone with it can bring your memory into their own claude.ai, so keep it to yourself (revoke its key below if it gets out)")));
+      assert.ok(page.includes(escapeHtml("It sends none of your messages.")));
+      assert.ok(page.includes(escapeHtml("Without the plugin, the Counterparts connector still brings the wake when Claude calls it.")));
+      assert.ok(page.includes(escapeHtml("It can't search your memory or add to, change or delete anything in it.")));
       assert.ok(page.includes(escapeHtml(HOOKS_KEYS_WORDS.limits)));
       // The key-making form stays as it was.
       assert.ok(page.includes(`action="/account/hooks-key"`));

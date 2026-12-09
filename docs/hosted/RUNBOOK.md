@@ -763,9 +763,9 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
   delete. Sign-in and delete emails still go: they are asked for.
 - **`hooks.wake status=<code> acct=<tag> ms=<n> at=<ISO time>`** (PL2, on stdout, not stderr; not a refusal): one
   line per request to the hooks door's wake (`/hooks/wake`, the claude.ai plugin's first prompt), whatever its
-  outcome. `200` a wake given; `401` with `acct=none` a key revoked, wrong or missing (no account is known then, so
-  these can't be tied to a person from this line), and `401` with a tag an account set to be deleted (or its key
-  revoked while the request waited); `429` past the plugin's own rate budget (30 a minute, 300 an hour, 4 at once);
+  outcome. `200` a wake given; `401` with `acct=none` a key revoked, wrong or missing, or an account already pending
+  deletion (the key lookup needs an active account; no account is known then, so these can't be tied to a person
+  from this line), and `401` with a tag a delete scheduled, or the key revoked, while the request was in flight; `429` past the plugin's own rate budget (30 a minute, 300 an hour, 4 at once);
   `503` a deadline missed, the store restoring or accounts down; `500` an error (its `[hosted] error where=route`
   line beside it, on stderr); `400`/`403`/`405`/`413`/`415` a request the plugin wouldn't send (`403`: a browser's
   Origin); `aborted` a caller that hung up mid-body. The ack (`/hooks/wake/ack`) logs nothing. Never a key or any

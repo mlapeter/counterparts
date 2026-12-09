@@ -1438,12 +1438,14 @@ before EM1 deploys.
 
 - **The page's claude.ai words come from Mike's screenshots (12-09 11:04).** Plugins is its own item in claude.ai's
   left sidebar (claude.ai/plugins), not under Customize: Add (top right) > Upload plugin > drop the .zip > Upload.
-  claude.ai warns "Only upload plugins you trust, because Anthropic doesn't control what they do."; the page names
-  it as expected rather than letting it surprise anyone.
+  claude.ai warns "Only upload plugins you trust, because Anthropic doesn't control what they do."; the page quotes
+  it, then says what this plugin does (fetches the wake with the key; sends none of your messages, true of wake.sh,
+  which posts only v, event and budgetMs), so it reads as information rather than "click through".
 - **Allowed websites: unverified whether it is required.** Mike's account already listed app.counterparts.ai when
   the 12-09 check passed, so the step says to check it's listed and add it if not, and doesn't say the plugin
   fails without it. Walk a fresh account without it before saying more.
 - **The log lines go to stdout** (the brief), while every other `[hosted]` line goes to stderr. `acct=` is
-  `storeTag`, so a revoked or wrong key's 401 (no account known yet) is `acct=none`, and can't be tied to a person
+  `storeTag`, so a revoked or wrong key's 401, or one for an account already pending deletion (`caller()` needs an active
+  account), is `acct=none`, and can't be tied to a person
   from the line. No command maps a tag to an email yet; the RUNBOOK has a read-only one-liner, checked only
   against a synthetic table with control's column names.
