@@ -5936,6 +5936,33 @@ export class Store {
   }
 
   /**
+   * THE REMOVAL RECORD'S NEWEST ROW (WS1, 2026-12-09): its `seq`, 0 when the
+   * record is empty. The published wake is stamped with it, read before the
+   * compose (`self/index.ts#BRIEFING_REMOVALS_KEY`), so a reader can ask
+   * whether anything was denied since. A read: pure and emit-free.
+   */
+  removalSeq(): number {
+    return this.ops.get<{ n: number | null }>("SELECT MAX(seq) AS n FROM removal_record")?.n ?? 0;
+  }
+
+  /**
+   * `deniedIds()` AS THE RECORD STOOD AT `seq` (WS1): the same two clauses over
+   * the rows up to and including it. With `removalSeq()` read at a publish, the
+   * ids denied since that publish are `deniedIds()` less these. A read.
+   */
+  deniedIdsAsOf(seq: number): string[] {
+    return this.ops
+      .all<{ memory_id: string }>(
+        `SELECT DISTINCT memory_id FROM removal_record WHERE seq <= ? AND stage IN ('dark', 'chased', 'complete')
+         UNION
+         SELECT memory_id FROM removal_record WHERE seq <= ? GROUP BY memory_id HAVING ${HELD_HAVING}`,
+        seq,
+        seq,
+      )
+      .map((r) => r.memory_id);
+  }
+
+  /**
    * EVERY HOLD STILL ACTIVE (HD1): ids held and not released, that no removal
    * has taken dark yet, each with when its newest hold was written (epoch ms)
    * and the sweep's CLAIMS on it since (`erasing` rows after that hold: how

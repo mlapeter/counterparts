@@ -270,7 +270,7 @@ export function asksStillOpen(question: string): boolean {
   const folded = question.toLowerCase().replace(/[’']/g, "").replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
   return STILL_OPEN_QUESTIONS.has(folded);
 }
-import { openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
+import { markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
 import type { PageWriterMode } from "../../core/self/index.js";
 import { canonicalToolName, toolDefinitions, toolSpec } from "./tools.js";
 import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
@@ -2392,6 +2392,8 @@ export class McpServer {
           return { ok: false, reason: out.reason, detail: detail[out.reason] ?? out.reason };
         }
         this.dropHeldNotice(id);
+        // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
+        markWakeBehind(store, "removal");
         return { ok: true, reason: out.reason, id, title: out.title, note: `Back: "${out.title}" is a memory again, as it was.` };
       }
       // HOSTED'S NIGHTS RUN IN THE PERSON'S CHAT (HN1), so the env marks
@@ -2438,7 +2440,10 @@ export class McpServer {
           // The timer's index only: the local worker's sweep reads the store itself.
         }
       }
-      if (out.reason === "held") this.noteHeld(id, out.title);
+      if (out.reason === "held") {
+        this.noteHeld(id, out.title);
+        this.republishWake();
+      }
       const zone = store.zone();
       return {
         ok: true,
@@ -2451,6 +2456,23 @@ export class McpServer {
       };
     } catch (err) {
       return { ok: false, reason: "threw", detail: String((err as Error).message ?? err) };
+    }
+  }
+
+  /**
+   * THE WAKE COMPOSED AGAIN AT ONCE AFTER A DELETE (WS1, 2026-12-09): the
+   * published bundle was composed before the hold and may carry the memory's
+   * words. Every reader already reads past it (`self/index.ts#briefingStale`);
+   * this republishes it under the ceiling it was composed for, one render
+   * (no model), so they need not. Never fails the delete: what threw is a ring
+   * event, and the next turn-end renders.
+   */
+  private republishWake(): void {
+    try {
+      const store = this.counterpart.store;
+      this.counterpart.refreshWake({ at: localDate(this.nowFn(), store.zone()), trigger: "removal" });
+    } catch (err) {
+      this.emit("mcp.remember.remove.wake.failed", undefined, { code: err instanceof Error ? err.name : "UNKNOWN" });
     }
   }
 

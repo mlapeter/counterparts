@@ -17,6 +17,8 @@ import {
   BRIEFING_KEY,
   LANE_ORDER,
   BRIEFING_TRIM_LOG_CAP,
+  briefingStale,
+  wakeShown,
 } from "./self/index.js";
 import type { WakeTrigger } from "./self/index.js";
 import { runCycle, cyclePartial } from "./sleep/index.js";
@@ -648,6 +650,8 @@ export function rebrief(cp: Counterpart, input: { budgetBytes?: number; at?: str
 export function refreshWake(cp: Counterpart, input: { budgetBytes?: number; at?: string; trigger?: WakeTrigger } = {}): WakeRefreshReport {
   const pending = [...(wakeBehind(cp.store)?.triggers ?? [])];
   if (!pending.includes("version") && wakeFromOtherBuild(cp.store, BRIEFING_KEY, cp["build"])) pending.push("version");
+  // A memory held or removed since the bundle was composed (WS1): the comparison is the mark.
+  if (!pending.includes("removal") && cp.store.getMeta(BRIEFING_KEY) !== undefined && briefingStale(cp.store)) pending.push("removal");
   const triggers = input.trigger === undefined || pending.includes(input.trigger) ? [...pending] : [...pending, input.trigger];
   if (triggers.length === 0) return { reason: "current", triggers, day: cp.store.livedDay(), bytes: 0 };
   const report = cp["republish"](input, "refresh", triggers);
@@ -665,7 +669,10 @@ export function republish(
   input: { budgetBytes?: number; at?: string },
   why: "rebrief" | "refresh",
   triggers: readonly WakeTrigger[],): RebriefReport {
-  const budgetBytes = input.budgetBytes ?? cp["reportedBudget"];
+  // A REMOVAL'S REPUBLISH (WS1) may come from a process no host told a
+  // ceiling (the chat's delete, the console's removal): the ceiling the
+  // published bundle was composed under is the one it is republished to.
+  const budgetBytes = input.budgetBytes ?? cp["reportedBudget"] ?? (triggers.includes("removal") ? (wakeShown(cp.store)?.ceiling ?? null) : null);
   if (input.budgetBytes !== undefined) cp["reportedBudget"] = input.budgetBytes;
   const day = cp.store.livedDay();
   if (budgetBytes === null) {

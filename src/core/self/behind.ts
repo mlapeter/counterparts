@@ -44,9 +44,12 @@ export const WAKE_BUILD_KEY = "self.wake.build";
  *  note — whatever reaches `Counterpart.deposit` that is not a write-up)
  *  and a handoff written, retired or cleared (`handoff`). Before, a note
  *  left Still open, Nearby and Arriving stale for up to a day. */
-export type WakeTrigger = "page" | "write-up" | "run-end" | "version" | "told" | "memory" | "handoff";
+export type WakeTrigger = "page" | "write-up" | "run-end" | "version" | "told" | "memory" | "handoff" | "removal";
 
-export const WAKE_TRIGGERS: readonly WakeTrigger[] = ["page", "write-up", "run-end", "version", "told", "memory", "handoff"];
+/** `removal` (WS1, 2026-12-09): a memory was held or removed since the bundle
+ *  was composed (`self/index.ts#briefingStale`). Like `version`, the comparison
+ *  is the mark; a hold's door also republishes at once. */
+export const WAKE_TRIGGERS: readonly WakeTrigger[] = ["page", "write-up", "run-end", "version", "told", "memory", "handoff", "removal"];
 
 /** The mark as it stands, with its raw value — the thing a render records as caught. */
 export interface WakeBehind {
