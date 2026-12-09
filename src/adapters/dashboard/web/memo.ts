@@ -1,0 +1,223 @@
+/**
+ * ONE STORE VERSION, READ ONCE (DB3, 2026-12-09).
+ *
+ * With a tab open on a 13,000-memory store and a session writing, the dashboard
+ * server sat near a whole core. Measured, the cost was the views walking every
+ * memory row by row, several times over: `census`, identity's `enumerate`, the
+ * home map and Today each read `row`, `physicsOf` and `readProse` for all of
+ * them, and each of those asks the deny-list and the row again (about five
+ * statements per memory per pass). Home alone took ~1.9 s a call, and every tab
+ * was re-read on every store move.
+ *
+ * Two memos, both keyed by the store's VERSION, read once per request:
+ *
+ *   - **Reads.** The store the views see is the observer store behind a proxy
+ *     that remembers its per-row reads (`row`, the deny-list, `read`, physics,
+ *     prose, `list`, …) until the version moves. Within one version every view
+ *     and every pass shares one read of each row.
+ *   - **Bodies.** A view's JSON for one address (path and query) is kept for
+ *     the same version, so asking again while nothing moved is a map lookup —
+ *     the pulse's no-change poll, a tab coming back, two tabs asking for the
+ *     same view.
+ *
+ * The VERSION is `store.changeMark()` (SQLite's `data_version`: it moves when
+ * any other connection commits to the canonical file, where every memory, event
+ * and marker lives) and the store's calendar `today()` (it moves at midnight
+ * with no write). A view whose words also depend on something outside that
+ * (the word index's box, a clock-relative phrase) is bounded by `BODY_TTL_MS`:
+ * no kept body is older than that. A null mark (a closed handle) keeps nothing.
+ *
+ * What is NOT memoized: anything that is not a pure read of box 2. Write
+ * methods are not on a `ReadOnlyStore` at all, and the proxy forwards every
+ * other member untouched. Arrays come back as copies, so a caller that sorts
+ * what it was handed cannot reorder the next caller's.
+ *
+ * The memo lives beside the source it serves (a `WeakMap` keyed by it), never
+ * module-wide across stores: the hosted server opens one source per person.
+ */
+import type { ReadOnlyStore } from "../../../core/store/index.js";
+import type { DashboardSource } from "../source.js";
+
+/** The store reads a view repeats per row or per pass, kept for one version. All are pure reads of box 2. */
+export const MEMOIZED_READS: ReadonlySet<string> = new Set([
+  "row",
+  "isDenied",
+  "read",
+  "readProse",
+  "physicsOf",
+  "deniedIds",
+  "list",
+  "tombstones",
+  "livedDay",
+  "getMeta",
+  "feelingsFor",
+  "subjectsOf",
+  "tagsOf",
+]);
+
+/** No kept body is older than this, whatever the version says (see the header). */
+export const BODY_TTL_MS = 60_000;
+
+/** Kept bodies per source; past it the oldest go first. */
+const BODY_MAX = 64;
+
+interface Kept<T> {
+  readonly value?: T;
+  readonly error?: unknown;
+}
+
+export interface KeptBody {
+  readonly status: number;
+  readonly headers: Record<string, string>;
+  readonly body: string;
+  readonly at: number;
+}
+
+interface Memo {
+  version: string | null;
+  readonly reads: Map<string, Kept<unknown>>;
+  readonly bodies: Map<string, KeptBody>;
+  readonly source: DashboardSource;
+  /** How many reads went to the store, and how many bodies were computed (for tests and the bench). */
+  readonly counts: { reads: number; computed: number; kept: number };
+}
+
+const MEMOS = new WeakMap<DashboardSource, Memo>();
+
+function copyOut<T>(v: T): T {
+  return (Array.isArray(v) ? v.slice() : v) as T;
+}
+
+/** Self's reads that walk every row (`enumerate`: identity and the protected), kept for one version too. */
+export const MEMOIZED_SELF_READS: ReadonlySet<string> = new Set(["enumerate"]);
+
+/** Only plain values make a key: a call handed a function is never memoized. */
+function keyable(args: readonly unknown[]): boolean {
+  return args.every((a) => a === undefined || a === null || ["string", "number", "boolean"].includes(typeof a) || (typeof a === "object" && Object.values(a as object).every((v) => typeof v !== "function" && (typeof v !== "object" || v === null))));
+}
+
+/**
+ * `target` behind a proxy whose `names` methods remember their answers in
+ * `memo.reads` (prefixed `tag`), and whose `store` (when `store` is given) is
+ * the memo store: a method of `target` that reads `this.store` reads through it.
+ */
+function memoized<T extends object>(target: T, tag: string, names: ReadonlySet<string>, memo: Pick<Memo, "reads" | "counts">, store?: ReadOnlyStore): T {
+  const wrapped = new Map<PropertyKey, unknown>();
+  return new Proxy(target, {
+    get(t, prop, receiver) {
+      if (store !== undefined && prop === "store") return store;
+      const member = Reflect.get(t, prop, receiver) as unknown;
+      if (typeof prop !== "string" || !names.has(prop) || typeof member !== "function") return member;
+      let fn = wrapped.get(prop);
+      if (fn === undefined) {
+        const original = member as (...args: unknown[]) => unknown;
+        fn = function (this: unknown, ...args: unknown[]): unknown {
+          if (!keyable(args)) return original.apply(this, args);
+          const key = `${tag}${prop}\u0000${JSON.stringify(args)}`;
+          let kept = memo.reads.get(key);
+          if (kept === undefined) {
+            memo.counts.reads += 1;
+            try {
+              kept = { value: original.apply(this, args) };
+            } catch (error) {
+              kept = { error };
+            }
+            memo.reads.set(key, kept);
+          }
+          if ("error" in kept) throw kept.error;
+          return copyOut(kept.value);
+        };
+        wrapped.set(prop, fn);
+      }
+      return fn;
+    },
+  });
+}
+
+function memoSource(src: DashboardSource, memo: Pick<Memo, "reads" | "counts">): DashboardSource {
+  const store = memoized(src.store, "", MEMOIZED_READS, memo);
+  return { ...src, store, self: memoized(src.self, "self.", MEMOIZED_SELF_READS, memo, store) };
+}
+
+/** The store's version as this file keys it: null when it cannot be read (nothing is kept then). */
+export function versionOf(store: ReadOnlyStore): string | null {
+  const mark = store.changeMark();
+  if (mark === null) return null;
+  try {
+    return `${mark}|${store.today()}`;
+  } catch {
+    return null;
+  }
+}
+
+function memoOf(src: DashboardSource): Memo {
+  let memo = MEMOS.get(src);
+  if (memo === undefined) {
+    const reads = new Map<string, Kept<unknown>>();
+    const counts = { reads: 0, computed: 0, kept: 0 };
+    memo = {
+      version: null,
+      reads,
+      bodies: new Map(),
+      counts,
+      source: memoSource(src, { reads, counts }),
+    };
+    MEMOS.set(src, memo);
+  }
+  return memo;
+}
+
+/**
+ * The source to serve one request from, its memos brought up to the store's
+ * version first: a moved version (or an unreadable one) empties both. Called
+ * once per request, before any view.
+ */
+export function freshSource(src: DashboardSource): { source: DashboardSource; version: string | null } {
+  const memo = memoOf(src);
+  const version = versionOf(src.store);
+  if (version === null || version !== memo.version) {
+    memo.reads.clear();
+    memo.bodies.clear();
+    memo.version = version;
+  }
+  return { source: memo.source, version };
+}
+
+/**
+ * A view's reply for `key` at `version`: the kept one when there is one (same
+ * version, younger than `BODY_TTL_MS`), else `compute()`, kept when it is a 200.
+ */
+export function keptReply<R extends { status: number; headers: Record<string, string>; body: string }>(
+  src: DashboardSource,
+  version: string | null,
+  key: string,
+  compute: () => R,
+  now: number = Date.now(),
+): R | KeptBody {
+  const memo = memoOf(src);
+  if (version === null || version !== memo.version) {
+    memo.counts.computed += 1;
+    return compute();
+  }
+  const kept = memo.bodies.get(key);
+  if (kept !== undefined && now - kept.at < BODY_TTL_MS) {
+    memo.counts.kept += 1;
+    return kept;
+  }
+  memo.counts.computed += 1;
+  const reply = compute();
+  if (reply.status === 200) {
+    memo.bodies.delete(key);
+    if (memo.bodies.size >= BODY_MAX) {
+      const oldest = memo.bodies.keys().next().value;
+      if (oldest !== undefined) memo.bodies.delete(oldest);
+    }
+    memo.bodies.set(key, { status: reply.status, headers: reply.headers, body: reply.body, at: now });
+  }
+  return reply;
+}
+
+/** What the memos have done for this source so far (tests and the bench read it). */
+export function memoCounts(src: DashboardSource): { reads: number; computed: number; kept: number } {
+  return { ...memoOf(src).counts };
+}

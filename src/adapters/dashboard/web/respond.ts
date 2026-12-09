@@ -33,6 +33,7 @@ import { mechanismPanel } from "./views/mechanism-panel.js";
 import { mechanismsView } from "./views/mechanisms.js";
 import { DREAM_LIMIT, dreamsView } from "./views/dreams.js";
 import { resolveStatic } from "./static.js";
+import { freshSource, keptReply } from "./memo.js";
 import { packagePath } from "../../runtime.js";
 import {
   activityView,
@@ -255,7 +256,13 @@ export function viewReply(url: URL, src: DashboardSource, host: DashboardHost): 
   const path = url.pathname;
   if (!path.startsWith("/api/") || !servesView(host, path)) return null;
   try {
-    return view(url, path, src, host);
+    // DB3: every view reads through the store's per-version memo (`memo.ts`), and
+    // the views below keep their body for that version, so asking again while
+    // nothing moved computes nothing.
+    const { source, version } = freshSource(src);
+    if (!KEPT_VIEWS.has(path)) return view(url, path, source, host);
+    const reply = keptReply(src, version, `${host.name} ${path}${url.search}`, () => view(url, path, source, host) ?? NOT_A_VIEW);
+    return reply === NOT_A_VIEW ? null : reply;
   } catch (err) {
     if (!host.errorDetail) return json({ error: "this view could not be read just now" }, 500);
     // A store refusal reaches the page as its code and its detail — ids and
@@ -265,6 +272,33 @@ export function viewReply(url: URL, src: DashboardSource, host: DashboardHost): 
     return json({ error: err instanceof Error ? err.message : String(err) }, 500);
   }
 }
+
+/**
+ * The views whose body is kept for one store version (DB3, `memo.ts`). Left
+ * out: `/api/meta` (cheap, and it says when it was made), `/api/search` and
+ * `/api/memory` (they read the word index and the vectors, a box the version
+ * does not cover), `/api/event` (one row, cheap).
+ */
+export const KEPT_VIEWS: ReadonlySet<string> = new Set([
+  "/api/pulse",
+  "/api/overview",
+  "/api/memories",
+  "/api/memories/list",
+  "/api/mind",
+  "/api/subjects",
+  "/api/subject",
+  "/api/tag",
+  "/api/dreams",
+  "/api/flow",
+  "/api/node",
+  "/api/health",
+  "/api/fired",
+  "/api/mechanisms",
+  "/api/mechanism",
+  "/api/activity",
+]);
+
+const NOT_A_VIEW: Reply = { status: 404, headers: {}, body: "" };
 
 /** A `limit` a non-local host bounds (a huge one only makes a bigger reply on a shared server). */
 function cap(host: DashboardHost, n: number, max: number): number {
