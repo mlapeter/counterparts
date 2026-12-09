@@ -10,4 +10,5 @@
   it, instead of quietly reopening the older one.
 - **Health names both builds.** Where the plugin's own copy reads beside a live npm install of
   another version, the Updates line says which copy is reading and which install is live, instead of
-  "0.4.7 is out (this is 0.3.54)".
+  "0.4.7 is out (this is 0.3.54)". A dashboard still running from before an npm update says the same
+  way which version it is running and which is installed, and to restart it.
