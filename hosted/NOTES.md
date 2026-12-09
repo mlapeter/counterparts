@@ -1433,3 +1433,17 @@ before EM1 deploys.
 - **Gemini's rule is stricter than phone's on purpose, for ROADMAP to decide:** hosted also wants the name "Google".
 - **For ROADMAP:** ChatGPT's add step still says chatgpt.com/plugins and "+" (OpenAI's help article, 12-01); only the
   reconnect lines say Settings > Integrations > Plugins. Rewrite the add step after someone walks a fresh add.
+
+## PL2 (2026-12-09): the claude.ai plugin for every account
+
+- **The page's claude.ai words come from Mike's screenshots (12-09 11:04).** Plugins is its own item in claude.ai's
+  left sidebar (claude.ai/plugins), not under Customize: Add (top right) > Upload plugin > drop the .zip > Upload.
+  claude.ai warns "Only upload plugins you trust, because Anthropic doesn't control what they do."; the page names
+  it as expected rather than letting it surprise anyone.
+- **Allowed websites: unverified whether it is required.** Mike's account already listed app.counterparts.ai when
+  the 12-09 check passed, so the step says to check it's listed and add it if not, and doesn't say the plugin
+  fails without it. Walk a fresh account without it before saying more.
+- **The log lines go to stdout** (the brief), while every other `[hosted]` line goes to stderr. `acct=` is
+  `storeTag`, so a revoked or wrong key's 401 (no account known yet) is `acct=none`, and can't be tied to a person
+  from the line. No command maps a tag to an email yet; the RUNBOOK has a read-only one-liner, checked only
+  against a synthetic table with control's column names.

@@ -143,8 +143,10 @@ export const HOOKS_KEYS_WORDS = {
   heading: "Counterparts in claude.ai chats",
   lead: "With the plugin, a new claude.ai chat starts already knowing you. No need to ask it to check your memory.",
   step1: "Download the plugin with the button below. The file has your own key inside, so keep it to yourself.",
-  step2: "In claude.ai, go to Customize > Plugins > Add > Upload plugin, and choose the file.",
-  step3: (host: string): string => `In claude.ai, go to Settings > Capabilities > Allowed websites and add ${host}. Without it the plugin can't reach us.`,
+  step2: "Open Plugins in claude.ai's left sidebar (claude.ai/plugins), then Add (top right) > Upload plugin.",
+  trust: "claude.ai says \"Only upload plugins you trust, because Anthropic doesn't control what they do.\" That's expected here: the file is our plugin, with your key inside.",
+  step2Upload: "Drop the .zip in (or browse to it) and choose Upload.",
+  step3: (host: string): string => `In claude.ai, Settings > Capabilities > Allowed websites: check ${host} is listed, and add it if not.`,
   button: "Download the plugin",
   fallback: "Where the plugin isn't there (before you add it, or on a device that doesn't run it), the connector's wake works as before.",
   limits: "Tested on claude.ai on the web. The phone apps and chats in a Project aren't tested yet.",
@@ -1231,7 +1233,7 @@ ${
     ? ""
     : `<ol class="cp-plugin-steps">
 <li>${escapeHtml(HOOKS_KEYS_WORDS.step1)}</li>
-<li>${escapeHtml(HOOKS_KEYS_WORDS.step2)}</li>
+<li>${escapeHtml(HOOKS_KEYS_WORDS.step2)} ${escapeHtml(HOOKS_KEYS_WORDS.trust)} ${escapeHtml(HOOKS_KEYS_WORDS.step2Upload)}</li>
 <li>${escapeHtml(HOOKS_KEYS_WORDS.step3(allowedSite(opts.publicOrigin)))}</li>
 </ol>
 <form method="post" action="/account/hooks-plugin"><input type="hidden" name="csrf" value="${token}">

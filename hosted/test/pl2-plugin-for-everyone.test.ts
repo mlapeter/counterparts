@@ -81,12 +81,15 @@ describe("PL2: the account page's plugin section, for everyone", () => {
       assert.ok(!page.includes("(test)"));
       assert.ok(page.includes(`<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.heading)}</h2>`));
       assert.ok(page.includes(escapeHtml(HOOKS_KEYS_WORDS.lead)));
-      const steps = [HOOKS_KEYS_WORDS.step1, HOOKS_KEYS_WORDS.step2, HOOKS_KEYS_WORDS.step3(allowedSite(r.origin))].map((s) => `<li>${escapeHtml(s)}</li>`);
+      const steps = [HOOKS_KEYS_WORDS.step1, `${HOOKS_KEYS_WORDS.step2} ${HOOKS_KEYS_WORDS.trust} ${HOOKS_KEYS_WORDS.step2Upload}`, HOOKS_KEYS_WORDS.step3(allowedSite(r.origin))].map((s) => `<li>${escapeHtml(s)}</li>`);
       const ol = /<ol class="cp-plugin-steps">\n([\s\S]*?)\n<\/ol>/.exec(page);
       assert.ok(ol !== null, "the steps are a numbered list");
       assert.deepEqual(ol[1]!.split("\n"), steps, "three steps, in order");
-      assert.ok(page.includes("Customize &gt; Plugins &gt; Add &gt; Upload plugin"));
-      assert.ok(page.includes("Settings &gt; Capabilities &gt; Allowed websites and add 127.0.0.1."), "step 3 names this server's host");
+      assert.ok(page.includes("Open Plugins in claude.ai&#39;s left sidebar (claude.ai/plugins), then Add (top right) &gt; Upload plugin."), "Plugins is its own sidebar item, not under Customize");
+      assert.ok(!page.includes("Customize &gt; Plugins"));
+      assert.ok(page.includes(escapeHtml("\"Only upload plugins you trust, because Anthropic doesn't control what they do.\"")), "claude.ai's own warning, before the upload");
+      assert.ok(page.indexOf(escapeHtml(HOOKS_KEYS_WORDS.trust)) < page.indexOf(escapeHtml(HOOKS_KEYS_WORDS.step2Upload)));
+      assert.ok(page.includes("Settings &gt; Capabilities &gt; Allowed websites: check 127.0.0.1 is listed, and add it if not."), "step 3 names this server's host, and doesn't claim it's required");
       assert.ok(page.includes(`action="/account/hooks-plugin"`));
       assert.ok(page.includes(`>${escapeHtml(HOOKS_KEYS_WORDS.button)}</button>`));
       assert.ok(page.includes(escapeHtml(HOOKS_KEYS_WORDS.fallback)));
@@ -109,7 +112,7 @@ describe("PL2: the account page's plugin section, for everyone", () => {
     assert.ok(page.includes(escapeHtml(HOOKS_KEYS_WORDS.heading)));
     assert.ok(page.includes(escapeHtml(HOOKS_KEYS_WORDS.lead)));
     assert.ok(page.includes(`>${escapeHtml(HOOKS_KEYS_WORDS.make)}</button>`));
-    for (const gone of [HOOKS_KEYS_WORDS.step1, HOOKS_KEYS_WORDS.step2, HOOKS_KEYS_WORDS.fallback, HOOKS_KEYS_WORDS.limits]) assert.ok(!page.includes(escapeHtml(gone)), gone);
+    for (const gone of [HOOKS_KEYS_WORDS.step1, HOOKS_KEYS_WORDS.step2, HOOKS_KEYS_WORDS.trust, HOOKS_KEYS_WORDS.fallback, HOOKS_KEYS_WORDS.limits]) assert.ok(!page.includes(escapeHtml(gone)), gone);
     assert.ok(!page.includes("cp-plugin-steps"));
     assert.ok(!page.includes(`action="/account/hooks-plugin"`));
   });

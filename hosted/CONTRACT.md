@@ -1101,8 +1101,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       zip that fails to build revokes the key it made (a revoke that fails too is told to `onError` on its own,
       and the zip's error is the one that answers).
     - **The account page's words** (PL2, 2026-12-09; `pages.ts#HOOKS_KEYS_WORDS`): for people, not a test. Beside
-      the button only: three numbered steps (download; Customize > Plugins > Add > Upload plugin; Settings >
-      Capabilities > Allowed websites, adding this server's host), the fallback (the connector's wake, where the
+      the button only: three numbered steps (download; Plugins in claude.ai's left sidebar > Add > Upload plugin,
+      with claude.ai's own "Only upload plugins you trust" warning named as expected; Settings > Capabilities >
+      Allowed websites: check this server's host is listed, add it if not, not claimed as required, since whether
+      it is was unverified on 12-09), the fallback (the connector's wake, where the
       plugin isn't), and the limits (tested on claude.ai on the web; phone apps and Project chats not yet). The
       keys and "Make a key" stay for anyone with the door on.
 51. **A local memory moved in** (UP1 phase 1, 2026-12-03; `src/move-in.ts`, the CLI's `export --move-up`).
