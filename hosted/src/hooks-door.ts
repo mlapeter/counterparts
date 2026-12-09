@@ -203,6 +203,12 @@ export interface HooksDoorOptions {
   readonly onAnswered?: (personId: string) => void;
   /** Told each error that became a 500, by where and the hashed store; never its message. A throw is swallowed. */
   readonly onError?: (where: ErrorWhere, store: string | null, err: unknown) => void;
+  /**
+   * PL2: told once per request to the wake path, whatever its outcome: the status sent (`"aborted"` when the
+   * request was dropped with none), the account's `storeTag` (`"none"` before a key named one) and the time it
+   * took. Never a key, a body or a wake's text. A throw is swallowed.
+   */
+  readonly onWakeDone?: (e: { readonly status: number | "aborted"; readonly acct: string; readonly ms: number }) => void;
 }
 
 interface Pending {
@@ -265,6 +271,8 @@ export function hooksDoor(
   const flying = new Map<string, number>();
   const pending = new Map<string, Pending>();
   const estimates = new Map<string, number>();
+  /** PL2: the account a request's key named, for its one log line (`onWakeDone`). */
+  const acctOf = new WeakMap<IncomingMessage, string>();
 
   /** `taken`: an ack whose wake id was already taken, so no retry is offered (`HOOKS_ACK_WORDS`). */
   const refuse = (req: IncomingMessage, res: ServerResponse, code: HooksErrorCode, taken = false): void => {
@@ -400,6 +408,7 @@ export function hooksDoor(
       refuse(req, res, "key");
       return null;
     }
+    acctOf.set(req, storeTag(caller.storeId));
     const type = req.headers["content-type"];
     if (typeof type !== "string" || !/^application\/json\s*(;|$)/i.test(type)) {
       refuse(req, res, "content-type");
@@ -558,15 +567,33 @@ export function hooksDoor(
     }
   };
 
+  /** PL2: a wake request's one log line, after its answer (or its drop). */
+  const done = (req: IncomingMessage, res: ServerResponse, began: number): void => {
+    try {
+      opts.onWakeDone?.({ status: res.headersSent ? res.statusCode : "aborted", acct: acctOf.get(req) ?? "none", ms: Math.max(0, Math.round(mono() - began)) });
+    } catch {
+      /* a log, not a gate */
+    }
+  };
+
   const route = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> => {
     if (url.pathname !== HOOKS_WAKE_PATH && url.pathname !== HOOKS_ACK_PATH) return false;
     // Nothing rides in a URL here (a key there would land in logs): a query string is refused before the gate.
     if (url.search.length > 0) {
+      const began = mono();
       refuse(req, res, "query");
+      if (url.pathname === HOOKS_WAKE_PATH) done(req, res, began);
       return true;
     }
-    if (url.pathname === HOOKS_WAKE_PATH) await wake(req, res);
-    else await ack(req, res);
+    if (url.pathname === HOOKS_WAKE_PATH) {
+      const began = mono();
+      try {
+        await wake(req, res);
+      } finally {
+        // PL2: one line per wake request, every outcome (the query refusal above is a wake request too: below).
+        done(req, res, began);
+      }
+    } else await ack(req, res);
     return true;
   };
   /** A store's handle closed (`Tenants`' `tenant.close`): its held marks and its compose estimate go with it. */

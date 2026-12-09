@@ -1052,6 +1052,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - Every refusal is one plain sentence with a code in `Counterparts-Hooks-Error`; none carries anything the
       request sent. Nothing logs a key, a body or a wake's text; an error that became a 500 is told to `onError`
       by type and code location (§47).
+    - **One log line per wake request** (PL2, 2026-12-09; `AppOptions.onHooks`, `main.ts#hooksLine`), every
+      outcome, on stdout: `[hosted] hooks.wake status=<code> acct=<storeTag> ms=<n> at=<ISO>` (`status=aborted`
+      for a request dropped with no answer; `acct=none` before a key named an account). Unlike §6's per-process
+      `store=`, `acct=` is `storeTag`, stable across restarts, so the operator can name the person from control
+      (`docs/hosted/RUNBOOK.md`). The ack logs nothing. A plugin zip made logs `[hosted] plugin.zip acct=<storeTag>
+      at=<ISO>`.
 50. **The cloud plugin, wake only** (PLG1 adapter A, 2026-12-03; `hosted/plugin/counterparts-cloud/`, one `sh`
     script, `curl` only, no node).
     - **Only in a cloud session**: it does nothing unless `CLAUDE_CODE_REMOTE=true`, so it never fires beside a
@@ -1094,6 +1100,14 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       that makes no key (checked by the page and again before the key is issued). Each download makes a new key ("plugin download"), counted against the five; a
       zip that fails to build revokes the key it made (a revoke that fails too is told to `onError` on its own,
       and the zip's error is the one that answers).
+    - **The account page's words** (PL2, 2026-12-09; `pages.ts#HOOKS_KEYS_WORDS`): for people, not a test. Beside
+      the button only: three numbered steps (download; Plugins in claude.ai's left sidebar > Add > Upload plugin,
+      with claude.ai's own "Only upload plugins you trust" warning quoted, then what the plugin does: fetches the
+      wake with the key, sends none of the person's messages; Settings > Capabilities >
+      Allowed websites: check this server's host is listed, add it if not, not claimed as required, since whether
+      it is was unverified on 12-09), the fallback (the connector still brings the wake when Claude calls it, where the
+      plugin isn't), and the limits (tested on claude.ai on the web; phone apps and Project chats not yet). The
+      keys and "Make a key" stay for anyone with the door on.
 51. **A local memory moved in** (UP1 phase 1, 2026-12-03; `src/move-in.ts`, the CLI's `export --move-up`).
     **Behind a switch** (`AppOptions.moveIn`, `MOVE_IN=1`), off until the security review, a drill of the swap
     under a real sidecar, and Mike's word.

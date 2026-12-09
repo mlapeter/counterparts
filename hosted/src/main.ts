@@ -89,7 +89,7 @@ import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
 import { Accounts, MAX_EMAILS_PER_HOUR, MAX_SPOTS, PUBLIC_SPOTS_WINDOW, REVIEWER_DEFAULT_DAYS, normalizeEmail, publicSpots } from "./accounts.js";
 import { OidcStore } from "./oauth-adapter.js";
 import { controlVolume, createApp, foreignControlRefusal, restoreControl } from "./app.js";
-import type { AppBackupOptions, AppOptions, ControlVolume } from "./app.js";
+import type { AppBackupOptions, AppOptions, ControlVolume, HooksLogEvent } from "./app.js";
 import { allowlistEntries, cloudPluginPresent } from "./cloud-plugin.js";
 import { errorLine } from "./server.js";
 import type { HostedCallRecord } from "./server.js";
@@ -423,6 +423,28 @@ export function callLine(r: HostedCallRecord): string {
   if (r.clientVersion !== undefined && r.clientVersion !== null) parts.push(`clientVersion=${JSON.stringify(r.clientVersion)}`);
   if (r.protocolVersion !== undefined) parts.push(`protocol=${r.protocolVersion}`);
   return `[hosted] mcp ${parts.join(" ")}\n`;
+}
+
+/**
+ * PL2 (2026-12-09): the hooks door's and the plugin download's log line, on stdout:
+ *
+ *   [hosted] hooks.wake status=200 acct=3f9a0c1e2b4d5a67 ms=41 at=2026-12-09T17:02:11.123Z
+ *   [hosted] plugin.zip acct=3f9a0c1e2b4d5a67 at=2026-12-09T17:02:11.123Z
+ *
+ * `acct=` is `storeTag` (the first 16 hex of the store id's SHA-256, as `restore`, `start-over` and the
+ * `storeTag=` lines name a store), stable across restarts; `none` when no key named an account (a 401, a query
+ * string). `status=aborted`: a request dropped with no answer (a hang-up mid-body). Never a key, a body or text.
+ */
+export function hooksLine(e: HooksLogEvent): string {
+  const at = new Date(e.at).toISOString();
+  const acct = /^[0-9a-f]{16}$/.test(e.acct) ? e.acct : "none";
+  if (e.what === "plugin.zip") return `[hosted] plugin.zip acct=${acct} at=${at}\n`;
+  return `[hosted] hooks.wake status=${String(e.status)} acct=${acct} ms=${String(Math.round(e.ms))} at=${at}\n`;
+}
+
+/** `serve`'s writer for `hooksLine`: stdout, one line each. */
+export function writeHooksLine(e: HooksLogEvent): void {
+  process.stdout.write(hooksLine(e));
 }
 
 /**
@@ -1425,7 +1447,7 @@ async function main(): Promise<void> {
     version: serverVersion(env),
     // UP1: "Bring your local memory" on the account page, only when MOVE_IN=1 (Mike's word, after the security review and a drill).
     ...(env["MOVE_IN"] === "1" ? { moveIn: true } : {}),
-    // PLG1 (2026-12-03): the hooks keys and the hooks door, a test for the Claude plugin. Off unless set to 1.
+    // PLG1 (2026-12-03): the hooks keys and the hooks door, for the Claude plugin. Off unless set to 1.
     // PLG1-Q1 (2026-12-04): the cloud plugin's download with a key inside, for everyone or an allowlist, with the door only.
     ...hooks.options,
     // Uploads not landing in R2 while the sidecar runs (G3): every look while stale, and once when they land again.
@@ -1433,6 +1455,8 @@ async function main(): Promise<void> {
     // Every /mcp message, ids and codes only (CONTRACT §6), and every error that became a 500 or an
     // "internal error", by type and code location, never its message (11-02: claude.ai got a 500 nothing logged).
     onCall: (r) => process.stderr.write(callLine(r)),
+    // PL2: each hooks-door wake request and each plugin zip made, one stdout line each (`hooksLine`).
+    onHooks: writeHooksLine,
     onError: (where, store, err) => process.stderr.write(errorLine(where, store, err)),
     // First deploy only: the raw X-Forwarded-For of each /readyz request, to count the proxy's hops. Unset it after.
     ...(env["LOG_FORWARDED_FOR"] === "1" ? { logForwardedFor: (raw: string) => process.stderr.write(`[hosted] /readyz X-Forwarded-For: ${raw}\n`) } : {}),
