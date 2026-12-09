@@ -276,3 +276,21 @@ describe("7. the cost", () => {
     expect(ms[2]).toBeLessThan(50);
   }, 60_000);
 });
+
+describe("WS2: a deleted open item is never a close hint", () => {
+  test("held through remember's remove: a later 'published' write lists nothing of it", async () => {
+    const c = brain();
+    const a = as(c, "s-alpha", A);
+    const b = as(c, "s-beta", B);
+    const item = await open(a, "0.3.46 ready to publish (zephyr-turnip)", { settlesWhen: "0.3.46 published" });
+    // NOT VACUOUS: listed before the delete.
+    const first = await remember(b, { text: "0.3.46 published to npm this morning.", kind: "fact" });
+    expect(listed(first.result).map((h) => h.id)).toEqual([item]);
+    await a.call("recall", { ids: [item] });
+    const held = (await a.call("remember", { remove: { id: item } })).structuredContent["remove"] as Record<string, unknown>;
+    expect(held["reason"]).toBe("held");
+    const r = await remember(b, { text: "0.3.46 published; the plugin picked it up too.", kind: "fact" });
+    expect(JSON.stringify(r.result)).not.toContain("zephyr-turnip");
+    expect(JSON.stringify(r.result)).not.toContain(item);
+  });
+});

@@ -982,7 +982,8 @@ export class Counterpart {
       threads = assembled?.kept.threads ?? [];
       assembledHere = assembled !== null;
       // What this delivery listed under "Still open" (the putty): the published bundle's when it went as it was.
-      openShown = delivery === undefined || !result.ok ? [] : assembled !== null ? threads : [...threadsShown(this.store)];
+      // None when the bundle was stale and nothing assembled (WS2): `publishedText` stood the least wake in, which lists none.
+      openShown = delivery === undefined || !result.ok || (relaxed && assembled === null) ? [] : assembled !== null ? threads : [...threadsShown(this.store)];
       withPointer = delivery === undefined ? result : this.addHandoffPointer(result, here);
       // THE PROJECT LINE (lane E, an experiment): last, in what room is left.
       if (delivery !== undefined) withPointer = this.withProjectLine(withPointer, here);
@@ -2556,7 +2557,8 @@ export class Counterpart {
       if (listed.length === 0) return none;
       if (listed.length < mine.length && newest !== null) this.yesterdayLeftOut = newest;
       const zone = this.store.zone();
-      const summaries = chapterSummaries(this.store, listed.map((c) => c.id));
+      // A summary held or removed is not told (WS2).
+      const summaries = chapterSummaries(this.store, listed.map((c) => c.id), { withoutDenied: true });
       const written = (c: ChaptersOnDate): number => walk.get(c.id)?.writtenAt ?? c.createdAt;
       const chapters: TodayChapter[] = [...listed]
         .sort((a, b) => written(a) - written(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))

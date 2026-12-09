@@ -3643,3 +3643,44 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   writing it down. The old wording isn't repeated from habit.
 - Tests: `test/ws1-held-wake.test.ts` (every door, each failing on master),
   `test/ws1-stale-stamp.test.ts` (the stamp's precision), `hosted/test/ws1-held-wake.test.ts`.
+
+## WS2 (2026-12-09): a deleted memory's title leaves the roads beside the bundle
+
+- **What WS1 left.** `Store#row` answers for a held row as for any other (only `read`,
+  `readProse` and `physicsOf` refuse one, through `requireRow`), and a hold changes nothing on the
+  row. So every reader that took a title off `row()` or a column read, with no deny-list, kept
+  naming a deleted memory. The rule for an audit: a reader is safe when it takes `deniedIds()` or
+  its words pass through `readProse`.
+- **Fixed.**
+  - The turn lane (`owedItems`): an `asked` item, and the titles a sunk handoff's words add, are
+    deny-checked. Its per-folder cache (`OWNER_ITEMS_KEY`) is keyed on `Store#removalSeq` too
+    (a hold changed nothing the key read), keeps beside a new list only lists built at the same
+    seq, and is let go whole at the chat's delete and in the console removal's chase
+    (`forgetOwedItems`).
+  - `Store#memoryTitlesByScopeSince` asks the deny-list in its SQL, before the rank (a held row
+    took a folder's slot). That one read serves Elsewhere (the shape), Today, elsewhere and Since
+    you started / Here, also open.
+  - Last night names a reflection by its entry's title only when the entry isn't denied.
+  - Today so far reads chapter summaries `withoutDenied` (the writers still see a held one).
+  - The chat's delete chases the sidebar's status file (`adapters/sidebar-chase.ts`, split out so
+    the MCP server doesn't load the dashboard); the writer's next pass already leaves it out
+    (`memoryWords` reads through `readProse`).
+  - Round 2: the dashboard's wake list (`mind.ts#wakeMemory`, nearby and arriving) gives a
+    title only for a memory present (`reveal`), as `memories.ts` does; `Store#openItemHeads`
+    (the close hint's candidates, its one caller) leaves out denied ids.
+  - The WS1 stamp is `<seq>:<hash>`: it speaks for the bundle it was written with, so a bundle
+    an older build's process writes after a republish reads as stale. The bare-seq form counts as
+    no stamp. `bundleAsRead` reads the stamp once, then the bundle once, and `publishedText`
+    serves the bundle it judged: read twice, a write between the reads was served as current. A stale bundle nothing assembled lists nothing as shown under Still open.
+- **Safe, and why.** `readCues` (prospective's `arrive` drops denied ids from items, more and
+  told); Still open and the wake's own `owedOne` (`scanOne` reads prose); `nightClosedLine`
+  (`lastNightCloses` reads prose); a handoff's "Planned here since" (`plansSince` reads prose);
+  `sinceHere`, Last here, `laterHere`, the news, `chaptersOn`/`chaptersBySession` (each takes the
+  deny-list); `waitsOnOwner`, `handoffsTold`, `factClock`, `owner-waits`, `happenedAlready`
+  (status, dates and ids only: no words).
+- **Not changed (decision pending):** text that QUOTES a deleted memory — the self page, chapter
+  bodies and summaries, handoff bodies, Last here's excerpts, the day's-end summary (held back
+  when a cite is denied), a dream's title and journal, a reflection's own line, set-downs.
+- Human-memory check: a forgotten question isn't asked again because it was on yesterday's list.
+- Tests: `test/ws2-deleted-titles.test.ts` (every reader through its own door, each failing on
+  master), `test/ws2-stale-stamp.test.ts`.

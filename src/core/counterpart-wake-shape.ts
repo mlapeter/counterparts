@@ -1478,7 +1478,12 @@ export function owedItems(cp: Counterpart, scope: string, exportsFrom?: (scope: 
   const rule = { craftTravels: cp.self.tunables.PROJECTS_TRAVEL, craftSince: craftSince(store) };
   const size = store.countMemories({ archived: false });
   const { aside } = ownerAside(cp);
-  const asked = store.askedOpenStamps().map((r) => r.id);
+  // HELD OR REMOVED (WS2, 2026-12-09): `Store#row` answers for a denied row as
+  // for any other, and a hold changes nothing on it, so a deleted question kept
+  // its title in this line on every attended turn. Denied: not an item, and no
+  // handoff's words take its title.
+  const denied = new Set(store.deniedIds());
+  const asked = store.askedOpenStamps().map((r) => r.id).filter((id) => !denied.has(id));
   const found: (Omit<OwedItem, "terms"> & { readonly text: string })[] = [];
   for (const f of asked.length === 0 ? [] : store.openThreadTouches({ at: store.today(), ids: asked })) {
     if (!f.asked || f.dated) continue;
@@ -1500,7 +1505,7 @@ export function owedItems(cp: Counterpart, scope: string, exportsFrom?: (scope: 
   const handText = (h: Handoff): string => {
     const named = leadOf(h.body, SHAPE.LEAD_LINES, SHAPE.LEAD_BYTES).lines.join(" ").match(MEMORY_ID) ?? [];
     return [firstRealSentence(h.body), ...named.flatMap((id) => {
-      const r = store.row(id);
+      const r = denied.has(id) ? undefined : store.row(id);
       return r === undefined ? [] : [titleOfRow(r)];
     })].join(" ");
   };
@@ -1524,7 +1529,24 @@ export function owedItems(cp: Counterpart, scope: string, exportsFrom?: (scope: 
   return items;
 }
 
-type ItemsCache = Record<string, { readonly day: number; readonly fp: string; readonly at: number; readonly items: readonly OwedItem[] }>;
+type ItemsCache = Record<string, { readonly day: number; readonly fp: string; readonly at: number; readonly seq?: number; readonly items: readonly OwedItem[] }>;
+
+/**
+ * THE TURN LANE'S CACHE LET GO (WS2, 2026-12-09): a chat's delete and the
+ * console's removal drop every folder's list at once, so no word of the memory
+ * waits in meta for the next turn to build it again. The next turn builds it.
+ * Never throws; a store that won't write is caught up by the list's key
+ * (`owedItemsCached`, the removal record's newest row).
+ */
+export function forgetOwedItems(store: Pick<Counterpart["store"], "getMeta" | "setMeta">): boolean {
+  try {
+    if ((store.getMeta(OWNER_ITEMS_KEY) ?? "").length === 0) return false;
+    store.setMeta(OWNER_ITEMS_KEY, "");
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * `owedItems`, CACHED PER FOLDER PER LIVED DAY (round 3 of #796: the build
@@ -1532,14 +1554,19 @@ type ItemsCache = Record<string, { readonly day: number; readonly fp: string; re
  * session there reads the same list, so asked per session it would only be
  * built more often), with a
  * fingerprint of what would change the list: the `asked` open items' ids and
- * revisions, this folder's handoffs' ids and versions, and WK3's lead record
- * (what sinks one). A write that changes any of those, or a new lived day,
- * builds it again. The cache never decides: only how often the list is read.
+ * revisions, this folder's handoffs' ids and versions, WK3's lead record
+ * (what sinks one), and the removal record's newest row (WS2: a hold). A write
+ * that changes any of those, or a new lived day, builds it again. The cache
+ * never decides: only how often the list is read.
  */
 function owedItemsCached(cp: Counterpart, scope: string, exportsFrom?: (scope: string) => boolean): OwedItem[] {
   const store = cp.store;
   const day = store.livedDay();
-  const fp = hashText(JSON.stringify([OWNER_ITEMS_SHAPE, scope, store.askedOpenStamps(), cp.handoffs.readAll(scope).map((h) => [h.id, h.version]), store.getMeta(HANDOFF_LED_KEY) ?? ""]));
+  // The removal record's newest row (WS2), read before the build: a hold
+  // changes nothing the rest of the key reads, so without it a list built
+  // before a delete was served after it, title and all.
+  const seq = store.removalSeq();
+  const fp = hashText(JSON.stringify([OWNER_ITEMS_SHAPE, scope, seq, store.askedOpenStamps(), cp.handoffs.readAll(scope).map((h) => [h.id, h.version]), store.getMeta(HANDOFF_LED_KEY) ?? ""]));
   let was: ItemsCache = {};
   try {
     const v = JSON.parse(store.getMeta(OWNER_ITEMS_KEY) ?? "{}") as unknown;
@@ -1553,10 +1580,13 @@ function owedItemsCached(cp: Counterpart, scope: string, exportsFrom?: (scope: s
   if (!cp.observer) {
     try {
       const { [scope]: _old, ...rest } = was;
+      // Another folder's list built before a removal may hold the memory's
+      // words (WS2): only lists built since the record's newest row are kept beside this one.
       const kept = Object.entries(rest)
+        .filter((e) => e[1].seq === seq)
         .sort((a, b) => (a[1].at ?? 0) - (b[1].at ?? 0))
         .slice(-(SHAPE.OWNER_ITEMS_KEPT - 1));
-      store.setMeta(OWNER_ITEMS_KEY, JSON.stringify(Object.fromEntries([...kept, [scope, { day, fp, at: cp["nowFn"](), items }]])));
+      store.setMeta(OWNER_ITEMS_KEY, JSON.stringify(Object.fromEntries([...kept, [scope, { day, fp, at: cp["nowFn"](), seq, items }]])));
     } catch {
       /* uncached: the next turn builds it again */
     }
@@ -1924,7 +1954,8 @@ function nightWords(cp: Counterpart, at: string, here: WakeHere | undefined, sco
       const r = store.reflection(id);
       if (r === undefined || !readable(r.scope)) return "a reflection";
       reflectionId = id;
-      const entry = r.entry_id === null ? undefined : store.row(r.entry_id);
+      // An entry held or removed (WS2) names it "a reflection": its title is the memory's words.
+      const entry = r.entry_id === null || store.deniedIds().includes(r.entry_id) ? undefined : store.row(r.entry_id);
       const title = (entry?.title ?? "").trim().replace(/^Reflected:\s*/, "");
       return title.length === 0 ? "a reflection" : `reflection "${flatten(title)}"`;
     },

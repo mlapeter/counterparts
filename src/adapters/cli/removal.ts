@@ -81,7 +81,8 @@ import type {
 // destruction path. It is reachable by importing the seam on purpose, never by
 // holding a `Store` (INTERFACE-GAPS §1, closed 2026-08-25).
 import { chaseRemoved } from "../../core/store/owner-op-seam.js";
-import { chaseSidebarStatus } from "../sidebar-status.js";
+import { chaseSidebarStatus } from "../sidebar-chase.js";
+import { forgetOwedItems } from "../../core/counterpart-wake-shape.js";
 
 export interface RemovalPlan {
   readonly targetId: string;
@@ -1053,6 +1054,11 @@ export function ownerRemoval(
   } catch {
     unchased.push("cache");
   }
+
+  // THE TURN LANE'S CACHED LISTS (WS2, 2026-12-09): each folder's "waiting on
+  // the owner" items, titles and weighed words, kept in meta for the day. Let
+  // go whole, before the checkpoint below; the next turn builds them again.
+  if (forgetOwedItems(store)) chased.push("meta wake.owner.items (the turn lane's cached lists)");
 
   // THE WRITE-AHEAD LOG IS A SURFACE, and the floor is what made it one.
   //

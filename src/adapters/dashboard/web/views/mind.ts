@@ -1276,7 +1276,8 @@ function wakeMemory(store: DashboardSource["store"], id: string): WakeMemory | n
   const row = store.row(id);
   if (row === undefined || row.archived === 1) return null;
   const t = reveal(store, id, 110);
-  const title = row.title === null || row.title.trim() === "" ? null : row.title.trim();
+  // A memory held or removed (WS2) is its absence's label, never its title (as `memories.ts`).
+  const title = !t.present || row.title === null || row.title.trim() === "" ? null : row.title.trim();
   return { id, text: t.text ?? t.label, title };
 }
 

@@ -66,7 +66,7 @@ import type { Recurrence } from "../../core/time.js";
 import type { Counterpart, DepositResult, SentFacts } from "../../core/counterpart.js";
 import { LAST_EXCHANGE_HANDLE, lastExchangeAnswer } from "../../core/handoff/last-exchange.js";
 import { HANDOFFS_HERE_HANDLE } from "../../core/handoff/index.js";
-import { COMING_UP_HANDLE, ELSEWHERE_HANDLE, HANDOFFS_HANDLE } from "../../core/counterpart-wake-shape.js";
+import { COMING_UP_HANDLE, ELSEWHERE_HANDLE, HANDOFFS_HANDLE, forgetOwedItems } from "../../core/counterpart-wake-shape.js";
 import type { Cue } from "../../core/counterpart-wake-shape.js";
 import { placeWords } from "../../core/handoff/last-here.js";
 import { loadGateState } from "../../core/recall/index.js";
@@ -270,7 +270,8 @@ export function asksStillOpen(question: string): boolean {
   const folded = question.toLowerCase().replace(/[’']/g, "").replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
   return STILL_OPEN_QUESTIONS.has(folded);
 }
-import { markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
+import { BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
+import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
 import { canonicalToolName, toolDefinitions, toolSpec } from "./tools.js";
 import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
@@ -2443,6 +2444,14 @@ export class McpServer {
       if (out.reason === "held") {
         this.noteHeld(id, out.title);
         this.republishWake();
+        // WHAT ELSE HOLDS ITS WORDS BESIDE THE STORE (WS2, 2026-12-09), as the
+        // console's removal chases them: the turn lane's cached lists, and the
+        // sidebar's status file (local only: hosted writes none).
+        forgetOwedItems(store);
+        if (this.removalOpts.erasedBy !== "hosted") {
+          const sidebar = chaseSidebarStatus(store.dir, id);
+          if (sidebar !== null) this.emit("mcp.remember.remove.sidebar", id, { chased: sidebar.chased });
+        }
       }
       const zone = store.zone();
       return {
@@ -2470,6 +2479,8 @@ export class McpServer {
   private republishWake(): void {
     try {
       const store = this.counterpart.store;
+      // No bundle published yet (as the console's removal): nothing carries its words, nothing to compose again.
+      if (store.getMeta(BRIEFING_KEY) === undefined) return;
       this.counterpart.refreshWake({ at: localDate(this.nowFn(), store.zone()), trigger: "removal" });
     } catch (err) {
       this.emit("mcp.remember.remove.wake.failed", undefined, { code: err instanceof Error ? err.name : "UNKNOWN" });
