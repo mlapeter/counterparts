@@ -283,7 +283,7 @@ function view(url: URL, path: string, src: DashboardSource, host: DashboardHost)
   if (path === "/api/overview") {
     // The warm home draws four parts, so only those are computed (WARM3b: the whole view was ~1.5 s on 10,000 memories).
     if (host.home === "warm") return json(homeView(src));
-    const overview = overviewView(src, cap(host, intParam(url, "limit", 40), 100));
+    const overview = overviewView(src);
     if (host.machine) return json(overview);
     // Home no longer draws the feed (round 4); off the wire where nothing reads it.
     const { feed: _feed, ...rest } = overview;

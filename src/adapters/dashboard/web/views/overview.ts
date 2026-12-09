@@ -12,14 +12,14 @@ import type { DashboardSource } from "../../source.js";
 import type { NarratedEvent } from "../narrate.js";
 import { displayName } from "../ask-voice.js";
 import { reveal } from "../reveal.js";
-import { activityView } from "./activity.js";
 import { feelingsView } from "./memories.js";
 import type { FeelingsView } from "./memories.js";
 import { lastActive } from "./meta.js";
+import { fencedMemory, folderWords } from "./fence.js";
 import { coreCandidates } from "./mind.js";
 import { BAND_GLOSS, chapters, contestedRows, livedDays } from "./rows.js";
 import type { BarRow, ChapterRow, ContestedRow } from "./rows.js";
-import { FEED_LIMIT, LOG_CEILING, absenceFor, census, countMap } from "./shared.js";
+import { LOG_CEILING, absenceFor, census, countMap } from "./shared.js";
 import { selfMap } from "./self-map.js";
 import type { SelfMap } from "./self-map.js";
 import { NEWEST_LINES, addWritten, isWritten, newestWritten, todayView } from "./today.js";
@@ -89,7 +89,30 @@ function homeMap(src: DashboardSource, identity: readonly { id: string; strength
     const r = reveal(src.store, el.id, 120);
     return { id: el.id, text: r.text ?? r.label, strength: el.strength };
   });
-  return selfMap(src, core, coreCandidates(src, src.self.page()?.id ?? null).raw);
+  return fenceMap(src, selfMap(src, core, coreCandidates(src, src.self.page()?.id ?? null).raw));
+}
+
+/**
+ * ON HOME, A DOT ANOTHER FOLDER KEEPS SAYS ONLY ITS FOLDER (DB7, `fence.ts`): the map's dots carry their
+ * memory's words, and Home is the window people post. One written in a folder and not about me, us or the
+ * owner says "Written in <folder>" instead. The Self tab's own map is unchanged.
+ */
+/** "Written in <folder>" for a memory another folder keeps (`fence.ts`), else null: the overview's identity and
+ *  protected lists are in the body Home reads, though no page draws them now. */
+function fencedText(src: DashboardSource, id: string): string | null {
+  const f = fencedMemory(src.store, id);
+  return f === null ? null : `Written in ${folderWords(f)}`;
+}
+
+function fenceMap(src: DashboardSource, map: SelfMap): SelfMap {
+  const folders = new Map<string, string>();
+  for (const n of map.nodes) {
+    const f = fencedMemory(src.store, n.id);
+    if (f !== null) folders.set(n.id, f);
+  }
+  if (folders.size === 0) return map;
+  const among = [...folders.values()];
+  return { ...map, nodes: map.nodes.map((n) => (folders.has(n.id) ? { ...n, text: `Written in ${folderWords(folders.get(n.id)!, among)}` } : n)) };
 }
 
 export interface OverviewView {
@@ -106,6 +129,8 @@ export interface OverviewView {
   readonly tiles: Tile[];
   readonly bands: BarRow[];
   readonly bandNote: string;
+  /** Always empty since DB7: no page draws it (Home's live feed went in round 4; the Flow tab reads `/api/flow`),
+   *  and its narration quotes memories' words. Kept as a field so the shape doesn't move. */
   readonly feed: NarratedEvent[];
   /**
    * `promotedDay` is the lived day this element crossed into the band, read off
@@ -128,7 +153,7 @@ export interface OverviewView {
 }
 
 
-export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): OverviewView {
+export function overviewView(src: DashboardSource): OverviewView {
   const store = src.store;
   const day = store.livedDay();
   // THE STARTER MEMORIES ARE COUNTED APART (S1): told, not lived, so neither
@@ -250,12 +275,14 @@ export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): Over
     }),
     bandNote:
       "Memories start episodic and climb only by being used on separate days. Most fade where they started — that is the design, not a shortfall.",
-    feed: activityView(src, { limit: feedLimit, lane: "home", fold: true }).events,
+    // Drawn by no page since Home's round 4 (the live feed went; the Flow tab reads `/api/flow`), and its
+    // narration quotes memories' words: empty, so another folder's words are not in the body Home reads (DB7).
+    feed: [],
     identity: e.identity.slice(0, 12).map((el) => {
       const r = reveal(store, el.id, 90);
       return {
         id: el.id,
-        text: r.text ?? r.label,
+        text: fencedText(src, el.id) ?? r.text ?? r.label,
         kind: el.kind,
         band: el.band,
         strength: el.strength,
@@ -268,15 +295,22 @@ export function overviewView(src: DashboardSource, feedLimit = FEED_LIMIT): Over
       const r = reveal(store, el.id, 90);
       return {
         id: el.id,
-        text: r.text ?? r.label,
+        text: fencedText(src, el.id) ?? r.text ?? r.label,
         kind: el.kind,
         ...livedDays(src, el.id),
       };
     }),
     guardedAbsent: e.protected.length === 0 ? (everLived ? NONE : NEVER) : null,
-    contested,
+    // Drawn by no page now; still in the body Home reads, so another folder's words stay there (DB7).
+    contested: contested.map((c) => {
+      const t = fencedText(src, c.id) ?? (c.headId === null ? null : fencedText(src, c.headId));
+      return t === null ? c : { ...c, about: t, began: t, now: t, beganFull: t, nowFull: t };
+    }),
     contestedAbsent: contested.length === 0 ? (everLived ? NONE : NEVER) : null,
-    chapters: journal,
+    chapters: journal.map((ch) => {
+      const t = fencedText(src, ch.id);
+      return t === null ? ch : { ...ch, title: t, opening: "" };
+    }),
     chaptersAbsent: journal.length === 0 ? (everLived ? NONE : NEVER) : null,
   };
 }
