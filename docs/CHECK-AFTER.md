@@ -57,6 +57,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | Recall's steps are timed (LT2 part 1): `recall.decision` carries `steps`, ms per step of the pass; doctor's `Recall steps` line gives the week's p50 per step | 0.3.52, 11-09 (LT2 part 1, #786) | ~3 lived days after install (dated reminder set at merge): per-step p50 by lived day, and which step grows; that read briefs the fix. **Read 12-07, #853 (the plan pins):** partly holds: `beliefs` 100 to 39–40 met; `primePlan` 24–29 on 0.4.0–0.4.1 missed 13–15; whole-turn p50 420 / 399 missed 220–250 because `semantic` rose (24.6 to 241 / 227); warm turns 198–207; beliefs shown per turn fell from 0.4.4 on | [below](#recalls-steps-are-timed-lt2-part-1) |
 | The page names what it sets down (PG1): a nightly page write names the lines it takes out (`setDown`, with a why), a sentence diff records any it didn't name as "set down, unnamed" (reworded or folded lines are kept), each set-down is a `me` memory tagged `set down`, the morning after's wake names up to 2 then "and N more", the night's writers are shown set-downs life touched since; `recall "set down"` | 0.3.53, 11-09 (PG1, #789) | ~7 lived days after install (dated reminder set at merge): set-downs per night, named vs unnamed (`self.page.set_down` rows), folded/reworded counts, any brought back (`self.page.brought_back`), a hand-read of the unnamed ones (folded or really gone? `tools/set-down-diff.ts` on the two page versions), and whether the wake line reads as context or as noise (Mike's call). **Read 11-20:** 38 changes over 12 writes, 0 unnamed, 0 named-but-kept; wake line waits on Mike | [below](#the-page-names-what-it-sets-down-pg1) |
 | The page's stories (PS1): own-form stores' night writers are told the mix of story kinds and the selection test; day's end gives me/us memories a head start (0.05, order only); a work-only practice may be set down into a `kind: skill` memory its set-down names; on every store `remember` takes `story: true`, shown first to day's end | 0.3.53, 11-09 (PS1, #791) | ~10 nights after install (dated reminder set at merge): story kinds on the page (corrections vs the rest), nominations made and taken, craft lines moved and whether each was about the work; the owner and a fresh session read the page: does it read as someone growing? **Read 11-20:** stories section still all corrections (7/7 to 6/6); other kinds landed in Core and Us; 6 nominations (3 of 4 taken); 5 lines moved to skills, none surfaced since; Mike's read waits | [below](#the-pages-stories-ps1) |
+| An answer is shown the open ask it answers (AS1): when a write is `done` or owner-said and not itself an ask, its neighbours put first ONE same-subject memory carrying an open ask (status asked/planned, `unresolved`, or an "Ask …" sentence that itself clears the word bar), not closed and not settled over, with `openAsk` (`OPEN_ASK_NOTE`, or `OPEN_ASK_DATED_NOTE` for a dated one) | the release after the AS1 PR merges | **~7 lived days after the release carrying it** (dated reminder set at merge): the share of answers that close their ask, before vs after; wrong flags in a sample | [below](#an-answer-is-shown-the-open-ask-it-answers-as1) |
 | The craft rule at the cut (D-CRAFT): day's end's past-room refusal on an own-form store carries `beforeYouCut`, the craft rule word for word | the release after #941 merges (D-CRAFT, #941) | **~2026-12-18** (dated reminder set at merge): past-room refusals that carried `beforeYouCut` (`self.page.refused` rows by the writer, own form); lines moved to skills after one, and whether each was really work-only (no honesty, owner or us lines); whether moved skills ever surface in recall | [below](#the-craft-rule-at-the-cut-d-craft) |
 | The look-back and the story reserve (A): with `"lookBack": true` (owner's store only, Mike turns it on), every 3rd night the reflection is offered 3 older memories not on the page (nominated, or about me or us), and day's end is held to the room less ~350 B still held for a story (Core's growth over its base takes it); off, nights as before | the release after A merges (#946) | **~2 and ~4 weeks after Mike turns it on** (dated reminders set then): `bun tools/look-back-read.ts --dir <copy> --since <on-date> --export <dir>`, then `lineage.py` there against the 12-04 baseline; **success test:** of the lines that filled the reserve (`reserve-lines.tsv`), are most warm, relationship or identity rather than rule or correction? If not, revisit with a kind check; Mike and Étienne read the wake | [below](#the-look-back-and-the-story-reserve-a) |
 | The night closes open items itself (SO1 step 1): the night's `close` phase closes an open release step ("0.3.46 ready", "0.3.47 after-publish") when a later memory in its folder says a higher patch was released; unsure ones are listed `mayBeDone` under `recall "still open"`, never asked; the wake names the closes | 0.3.52, 11-09 (SO1 step 1, #782) | ~3 lived days after install (dated reminder set at merge): closes per night, how many were reopened, the Still open total before and after; a dry run on the day-47 copy said 2 closes and 4 may-be-done; baseline: ~/counterparts-notes/2026-11-09-briefs/1105-read.md (290 live open, 16.2% new flagged open, 2 night closes in 11 nights). **Read 12-07:** 0 closes over 12 nights and six same-series releases: release steps are now written with status `asked`, which the rule excludes; inert, nothing closed wrongly | [below](#the-night-closes-open-items-itself-so1-step-1) |
@@ -4261,3 +4262,33 @@ the memory lose anything worth having? Count sessions with `!` lines, and the sh
 the only place a fact appeared, with nothing said about it in a later turn. Hand-read a few of those (shapes and the
 facts, never secrets). Keep if almost nothing is lost. **Revert:** drop the `<bash-input>` arm (output then rides the
 turn before it, as it did).
+
+## An answer is shown the open ask it answers (AS1)
+
+2026-12-09, lightly held (`reconsolidation.ts#writeNeighbours`, `#openAskOf`, `#writeAnswers`, `OPEN_ASK_NOTE`,
+`OPEN_ASK_DATED_NOTE`). On 12-09 an answer saved without `updates` was shown three closer neighbours, not the 12-07
+memory that ended "Ask how Miles's first ski day went."; the ask stayed live and a sibling session asked again.
+
+- **An answer:** the write is `status: done` or `saidBy: owner` (`answersReminder`'s gate) and is not itself an ask.
+- **Open ask:** an "Ask …" sentence that is not a standing rule ("… before …", "whenever", "always", "… first."),
+  `meta.unresolved`, or `status` asked/planned; not protected or core; not closed (`status` done,
+  `unresolved: false`, a non-null `threadClosedBy`, `reminderSpentBy` or `reminderMovedTo`: a reopen sets them null)
+  and not settled over.
+- **Same subject:** the neighbour list's own bars (word overlap 0.4 or meaning 0.7). A row matched by its "Ask …"
+  sentence also needs that sentence alone to clear the 0.4 word bar.
+- **Shown:** one flagged neighbour at most, moved to the front; the rest keep master's order. The close it names is
+  a settle alone; for a dated ask, `updates` + `status: done` + a short sentence (as `ANSWERS_HINT`), so a repeating
+  one closes for this time only.
+
+On the review's 16-memory, 16-write probe the fix round flags 2 right, 0 wrong (the first build: 3 right, 9 wrong,
+on progress notes and standing rules). Nothing is counted at write time: the read is from rows.
+
+Check about a week after the release carrying it, on a COPY of the store (`--dir`; never the live store):
+
+- **The share of answers that close their ask**, the 14 lived days before the release against the days after: of the
+  memories carrying an open ask by `openAskOf`'s rule that a later memory on the same subject answered, how many were
+  closed by it (`updates` naming the ask, or a settle with the ask as `over`) rather than left live. Hand-read the
+  answered-but-live ones after the release: was the ask listed with `openAsk`, and what did the writer do with it?
+- **Wrong flags:** in a sample of write results with an `openAsk` neighbour, how many were not answers to it (a
+  plan's progress, a side note, a standing rule). More than about 1 in 5 means a gate reads too wide.
+- **Revert:** in `writeNeighbours`, set `answering` to `false` (the list is as before: no reorder, no line).
