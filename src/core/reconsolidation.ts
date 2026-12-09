@@ -249,6 +249,15 @@ export const CONTRADICTION_PROPOSED_EVENT = "contradiction.proposed";
 export const NEIGHBOURS_HINT =
   "These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.";
 
+/**
+ * The line on a neighbour that carries an open ask on the write's subject
+ * (AS1, 2026-12-09): listed first, so an answer saved without `updates` is
+ * shown the ask it answers. The answer is already stored, so the close is a
+ * settle alone (`closedFlags` says the open flag went with it).
+ */
+export const OPEN_ASK_NOTE =
+  "this looks like the answer to an open ask: close it with updates. The answer is already stored, so: remember with only settle {holds: the new id, over: this id, how: changed, why: \"answered\"}. If it answers something else, leave it.";
+
 /** The line a write's result carries beside a slot the detector proposed (2026-10-11). */
 export const SLOT_HINT =
   "This reads as the newer state of the same thing as the memory in `slot`, so that one was marked as possibly out of date, provisionally; tonight's dream confirms or undoes it. If it is, settle it now: remember with only settle {holds, over, how: changed, why}; text beside it is stored as a separate memory. If they are two different things, do nothing.";
@@ -1704,6 +1713,39 @@ export interface Neighbour {
   readonly excerpt: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`). Absent: an ordinary memory. */
   readonly reader?: string;
+  /** `OPEN_ASK_NOTE` (AS1): it carries an open ask on the write's subject, so it is listed first. Absent: it does not. */
+  readonly openAsk?: string;
+}
+
+/**
+ * A line or sentence of a body that is an ask still to make ("Ask how …",
+ * "- ask Mike …", or "… by four. Ask how it went."): "ask" opening a line or
+ * a sentence. Group 1 is the ask, to its sentence's end.
+ */
+const ASK_LINE = /(?:^|[.!?;:][ \t]+)[ \t]*(?:[-*\u2022][ \t]*)?(ask\b[^.!?\n]*[.!?]?)/im;
+
+/** Statuses that say a thing is still to ask or do (`STATUSES`), not done. */
+const OPEN_STATUSES: ReadonlySet<string> = new Set(["asked", "planned"]);
+
+/**
+ * WHAT OPEN ASK A ROW CARRIES (AS1, 2026-12-09): `status` asked or planned,
+ * the open-thread flag (`meta.unresolved`), or a body line or sentence
+ * starting "Ask …" (`ASK_LINE`).
+ * `line` is that body line, when there is one. Null: none. Whether it is
+ * still open once settled over is `headOf`'s, read where it is listed.
+ */
+function openAskOf(row: MemoryRow, meta: Readonly<Record<string, unknown>>): { line: string | null } | null {
+  const line = ASK_LINE.exec(row.body)?.[1]?.trim() ?? null;
+  if (line !== null) return { line };
+  if (meta[UNRESOLVED_META_KEY] === true) return { line: null };
+  const status = statusOf(row.status);
+  return status !== null && OPEN_STATUSES.has(status) ? { line: null } : null;
+}
+
+/** A write that is itself an ask, a plan or an open thread is not read as answering one. */
+function writeIsAsk(row: MemoryRow, meta: Readonly<Record<string, unknown>>): boolean {
+  if (openAskOf(row, meta) !== null) return true;
+  return statusOf(row.status) === "proposed";
 }
 
 function excerptOf(body: string, chars: number): string {
@@ -1723,6 +1765,13 @@ function excerptOf(body: string, chars: number): string {
  * surface for this writer: live, un-superseded memory rows with words — not a
  * journal chapter, a handoff, a schema row, or the memory it `updates`. No
  * model call; bounded.
+ *
+ * **An open ask first** (AS1, 2026-12-09): a candidate on the same subject —
+ * the same two bars — that carries an open ask (`openAskOf`) and is not
+ * settled over is listed ahead of the rest, with `OPEN_ASK_NOTE`, unless the
+ * write is itself an ask. An "Ask …" line inside a longer body is read by
+ * itself against the same lexical bar too, so a memory that is mostly about
+ * something else still counts for the line that asks. Nothing is closed here.
  */
 export function writeNeighbours(
   store: Store,
@@ -1744,6 +1793,13 @@ export function writeNeighbours(
   }
   const text = `${row.title ?? ""}\n${row.body}`;
   const skip = new Set<string>([input.id, ...(input.exclude ?? [])]);
+  const answering = (() => {
+    try {
+      return !writeIsAsk(row, store.readProse(input.id).meta);
+    } catch {
+      return false;
+    }
+  })();
   const vec = (() => {
     try {
       return store.vectorOf(input.id);
@@ -1768,28 +1824,35 @@ export function writeNeighbours(
   } catch {
     /* an unreadable index answers nothing */
   }
-  const scored: { id: string; score: number; row: MemoryRow }[] = [];
+  const scored: { id: string; score: number; row: MemoryRow; ask: boolean }[] = [];
   const seen = new Set<string>();
   for (const id of candidates) {
     if (seen.has(id) || skip.has(id)) continue;
     seen.add(id);
     const c = store.row(id);
     if (c === undefined || c.type !== "memory" || c.archived === 1 || c.superseded_by !== null || rowTombstoned(c)) continue;
+    let meta: Readonly<Record<string, unknown>>;
     try {
-      if (isHandoff(store.readProse(id))) continue;
+      const prose = store.readProse(id);
+      if (isHandoff(prose)) continue;
+      meta = prose.meta;
     } catch {
       continue;
     }
-    const lex = similarity(text, `${c.title ?? ""}\n${c.body}`);
+    const asks = answering ? openAskOf(c, meta) : null;
+    // An "Ask …" line is read by itself too, against the same bar (AS1).
+    const lex = Math.max(similarity(text, `${c.title ?? ""}\n${c.body}`), asks?.line == null ? 0 : similarity(text, asks.line));
     let cos = cosByHit.get(id) ?? null;
     if (cos === null && vec !== null) {
       const other = store.vectorOf(id);
       if (other !== null && other.length === vec.length) cos = cosine(vec, other);
     }
     if (lex < T.NEIGHBOUR_LEXICAL && (cos === null || cos < T.NEIGHBOUR_COSINE)) continue;
-    scored.push({ id, score: Math.max(lex, cos ?? 0), row: c });
+    scored.push({ id, score: Math.max(lex, cos ?? 0), row: c, ask: asks !== null && headOf(store, id) === null });
   }
-  scored.sort((a, b) => Number(own.has(b.id)) - Number(own.has(a.id)) || b.score - a.score || (a.id < b.id ? -1 : 1));
+  scored.sort(
+    (a, b) => Number(b.ask) - Number(a.ask) || Number(own.has(b.id)) - Number(own.has(a.id)) || b.score - a.score || (a.id < b.id ? -1 : 1),
+  );
   // SETTLED OVER (2026-10-11): a memory a later one changed is still live,
   // so it can be close — and on 10-11 its bare title was read as the rule.
   // It is listed marked with the memory that holds now; left out when that
@@ -1811,6 +1874,7 @@ export function writeNeighbours(
       title: s.row.title === null || s.row.title.trim().length === 0 ? lineOf({ body: s.row.body }) || null : s.row.title,
       excerpt: excerptOf(s.row.body, T.EXCERPT_CHARS),
       ...readerLabelOf(s.row),
+      ...(s.ask ? { openAsk: OPEN_ASK_NOTE } : {}),
     });
   }
   return out;
