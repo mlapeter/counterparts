@@ -251,7 +251,7 @@ export const BRIEFING_KEY = "self.briefing";
 /**
  * WHAT THE REMOVAL RECORD SAID WHEN THE PUBLISHED BUNDLE WAS COMPOSED (WS1,
  * 2026-12-09): `Store#removalSeq`, read before the compose and written in the
- * publish's one transaction. A chat's delete (the hold), the owner's removal
+ * publish's one transaction, with the bundle's hash since WS2 (`removalStamp`). A chat's delete (the hold), the owner's removal
  * and the sweep's erase all write the removal record and nothing else, and the
  * bundle is a frozen copy composed before them: without this a reader of the
  * published bundle (the dashboard, a delivery that cannot assemble, the
@@ -260,6 +260,14 @@ export const BRIEFING_KEY = "self.briefing";
  * one read of the bundle that honours it.
  */
 export const BRIEFING_REMOVALS_KEY = "self.briefing.removals";
+
+/** The stamp's form (WS2): the removal record's newest row at the compose, and the hash of the bundle it was written with. */
+const STAMP = /^(\d+):([0-9a-f]+)$/;
+
+/** The stamp a publish writes beside its bundle (WS2): `briefingStale` reads it back. */
+export function removalStamp(seq: number, bundleHash: string): string {
+  return `${String(seq)}:${bundleHash}`;
+}
 
 /** The last resort when a stale bundle has nothing fresher to stand in for it (WS1). */
 export const STALE_WAKE_LINE =
@@ -275,8 +283,14 @@ export const STALE_WAKE_LINE =
  */
 export function briefingStale(store: Pick<Store, "getMeta" | "removalSeq" | "deniedIds" | "deniedIdsAsOf">): boolean {
   try {
+    // THE STAMP SPEAKS FOR ONE BUNDLE (WS2, 2026-12-09): `<seq>:<hash>`, the
+    // hash of the bundle it was written with. A bundle written without it (an
+    // older build's process, after this one's republish) has no stamp of its
+    // own, whatever the key holds; so does a stamp in WS1's bare-seq form.
+    // The stamp before the bundle, as `Self#publishedText` reads them.
     const raw = store.getMeta(BRIEFING_REMOVALS_KEY);
-    const stamp = raw === undefined || !/^\d+$/.test(raw) ? null : Number(raw);
+    const m = raw === undefined ? null : STAMP.exec(raw);
+    const stamp = m === null || m[2] !== hashText(store.getMeta(BRIEFING_KEY) ?? "") ? null : Number(m[1]);
     if (stamp !== null && stamp >= store.removalSeq()) return false;
     const denied = store.deniedIds();
     if (denied.length === 0) return false;
@@ -3395,7 +3409,7 @@ export class Self {
       [BRIEFING_KEY, briefing.text],
       [THREADS_SHOWN_KEY, JSON.stringify(briefing.kept.threads)],
       [WAKE_SHOWN_KEY, JSON.stringify(shownRecord(briefing, lanes, req, hash))],
-      [BRIEFING_REMOVALS_KEY, String(removals)],
+      [BRIEFING_REMOVALS_KEY, removalStamp(removals, hash)],
     ]);
     // The rotation's memory: the identity ids this bundle KEPT, stamped with
     // the day. Kept, not ranked — an element the budget trimmed did not render

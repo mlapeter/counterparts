@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
+import { hashText } from "../src/core/store/index.js";
 import { BRIEFING_KEY, BRIEFING_REMOVALS_KEY, STALE_WAKE_LINE, WAKE_SHOWN_KEY, briefingStale, readSentinel } from "../src/core/self/index.js";
 
 const AT = "2026-12-09";
@@ -43,7 +44,8 @@ function seed(): { victim: string; other: string } {
 
 test("a publish stamps the removal record's newest row; nothing denied since is not stale", () => {
   seed();
-  expect(cp.store.getMeta(BRIEFING_REMOVALS_KEY)).toBe(String(cp.store.removalSeq()));
+  // `<seq>:<hash>` since WS2: the stamp speaks for the bundle it was written with.
+  expect(cp.store.getMeta(BRIEFING_REMOVALS_KEY)).toBe(`${String(cp.store.removalSeq())}:${hashText(cp.store.getMeta(BRIEFING_KEY) ?? "")}`);
   expect(briefingStale(cp.store)).toBe(false);
 });
 
