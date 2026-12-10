@@ -164,8 +164,10 @@ export interface TimeAsk {
   /** The question with the time words taken out. */
   readonly rest: string;
   /**
-   * A soft word ("lately", `SOFT_WORDS`): the window is a preference for the
-   * recent, not a filter, unless the question is only time. Absent otherwise.
+   * A soft word ("lately", `SOFT_WORDS`), or a time that is a landmark in a
+   * question about the time between two things ("how long after … by early
+   * June", `INTERVAL_ASK`; P1, 2026-12-10): the window is a preference, not a
+   * filter, unless the question is only time. Absent otherwise.
    */
   readonly soft?: true;
 }
@@ -941,8 +943,24 @@ function ask(
 export function readTimeAsk(text: string, clock: { now: number; zone: string }): TimeAsk | null {
   const first = readOne(text, clock);
   if (first === null) return null;
-  return listOf(text, first, clock) ?? first;
+  const read = listOf(text, first, clock) ?? first;
+  // A LANDMARK, NOT A FENCE (P1, 2026-12-10, the BEAM loss read): in "how
+  // long after I had saved $1,200 by early June did I reach the goal?" the
+  // time places one of two events; the other lies outside it, and a window
+  // that filters cut it. Read as a soft word is: inside it first, nothing
+  // filtered by date.
+  if (read.said !== null && read.anchor === null && INTERVAL_ASK.test(text)) return { ...read, soft: true };
+  return read;
 }
+
+/**
+ * A question about the time BETWEEN two things (P1, 2026-12-10): "how long
+ * after", "how many days between", "how much time passed before", "how many
+ * weeks since", "how many days passed". "How long" alone ("how long did I run
+ * last week") is no such question: its time is the fence. A closed list.
+ */
+const INTERVAL_ASK =
+  /\bhow\s+(?:long|much\s+time|many\s+(?:days|weeks|months|years|hours|minutes))\b[^?]*?\b(?:after|before|between|since|until|till|passed|elapsed|went\s+by|later|earlier)\b|\b(?:days|weeks|months|years|time)\s+(?:passed|elapsed|went\s+by)\b/i;
 
 /**
  * A LIST OF TIMES (P1, 2026-12-10, the BEAM loss read and TW1's live read):

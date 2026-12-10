@@ -229,3 +229,33 @@ describe("c. a range keeps both ends; a list spans every item", () => {
     expect(results(list.answer)).not.toContain(ids.get("2026-07-15") as string);
   });
 });
+
+describe("d. in a question about the time between two things, a time is a landmark", () => {
+  test("the reader: \"how long after … by early June\" and \"how many days passed between\" are soft; \"how long … last week\" still fences", () => {
+    expect(readTimeAsk("How long did it take me to reach my full emergency fund goal after I had saved $1,200 by early June?", clock)?.soft).toBe(true);
+    expect(readTimeAsk("How many days passed between the Sep 3 kickoff and the launch?", clock)?.soft).toBe(true);
+    expect(readTimeAsk("how many weeks since I started the diet in March?", clock)?.soft).toBe(true);
+    expect(readTimeAsk("how long did I run last week", clock)?.soft).toBeUndefined();
+    expect(readTimeAsk("what did I save by early June?", clock)?.soft).toBeUndefined();
+  });
+
+  test("through the tool: the later event outside the landmark's days is still found, the landmark's first", async () => {
+    const c = brain();
+    seed(c);
+    const saved = c.store.put({ type: "memory", kind: "fact", body: "Had saved $1,200 toward the zqfund emergency goal.", occurredOn: "2026-06-05" });
+    const reached = c.store.put({ type: "memory", kind: "fact", body: "Reached the full $2,000 zqfund emergency goal at last.", occurredOn: "2026-08-30" });
+    const kickoff = c.store.put({ type: "memory", kind: "fact", body: "The zqdeck project kickoff happened today.", occurredOn: "2026-09-03" });
+    const launch = c.store.put({ type: "memory", kind: "fact", body: "The zqdeck launch went out to customers.", occurredOn: "2026-09-24" });
+    const s = server(c);
+    const fund = await facts(s, "How long did it take me to reach my full zqfund goal after I had saved $1,200 by early June?");
+    expect(timeLine(fund.answer)).toContain("nothing filtered by date");
+    expect(results(fund.answer)).toContain(saved);
+    expect(results(fund.answer)).toContain(reached);
+    const deck = await facts(s, "How many days passed between the zqdeck kickoff on Sep 3 and the zqdeck launch?");
+    expect(results(deck.answer)[0]).toBe(kickoff);
+    expect(results(deck.answer)).toContain(launch);
+    // A plain time question about one thing still fences.
+    const plain = await facts(s, "what happened with zqdeck on Sep 3?");
+    expect(results(plain.answer)).toEqual([kickoff]);
+  });
+});
