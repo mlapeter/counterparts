@@ -134,8 +134,8 @@ describe("a range of days is one window (time-ask.ts)", () => {
     expect(readTimeAsk("Oct 5 - 7:30", clock)?.said).toEqual({ from: "2026-10-05", to: "2026-10-05" });
     expect(readTimeAsk("from 3 to 5", clock)).toBeNull();
     expect(readTimeAsk("between 3 and 5 may be", clock)?.said).not.toEqual({ from: "2026-05-03", to: "2026-05-05" });
-    // Two dates joined by "and" without "between" are two dates, not a range.
-    expect(readTimeAsk("12 October and 18 October", clock)?.said).toEqual({ from: "2026-10-12", to: "2026-10-12" });
+    // Two dates joined by "and" without "between" are a list: one window spans both (P1, 2026-12-10; it was the first alone).
+    expect(readTimeAsk("12 October and 18 October", clock)?.said).toEqual({ from: "2026-10-12", to: "2026-10-18" });
     // One month, the second day before the first: no range, and no year rolled.
     expect(readTimeAsk("October 20 - 3 things to do", clock)?.said).toEqual({ from: "2026-10-20", to: "2026-10-20" });
     expect(readTimeAsk("between 18 and 12 October", clock)?.said).toEqual({ from: "2026-10-12", to: "2026-10-12" });

@@ -217,12 +217,52 @@ const MONTH_NAMES = [
 
 const MONTH_ALT = MONTH_NAMES.flat().sort((a, b) => b.length - a.length).join("|");
 
+/** A part of a month, as "early / mid / late October" name it. */
+type MonthPart = "early" | "mid" | "late";
+/** The words that name a part of a month in front of it. */
+const PART_ALT = "early|mid|late|the start of|the beginning of|the end of|the middle of";
+
+function partOf(word: string): MonthPart {
+  const w = word.toLowerCase().replace(/\s+/g, " ");
+  return w === "early" || w === "the start of" || w === "the beginning of" ? "early" : w === "mid" || w === "the middle of" ? "mid" : "late";
+}
+
+/** The days of a month's part: the 1st-10th, 11th-20th, 21st-last; the whole month with no part. */
+function partDays(year: number, month: number, part: MonthPart | undefined): DayWindow {
+  const ym = `${String(year).padStart(4, "0")}-${pad(month)}`;
+  const last = lastDayOf(year, month);
+  return part === "early" ? { from: `${ym}-01`, to: `${ym}-10` } : part === "mid" ? { from: `${ym}-11`, to: `${ym}-20` } : part === "late" ? { from: `${ym}-21`, to: last } : { from: `${ym}-01`, to: last };
+}
+
 /** Sunday first, as `daysBetween("1970-01-04", day) % 7` counts (that day was a Sunday). */
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 
 /** The words that bound a date in front of it, longest first ("up until" before "until"). */
-const BOUND_ALT = "prior to|up until|up to|as of|as at|before|after|since|until|till|by";
+const BOUND_ALT = "prior to|up until|up to|as of|as at|through|thru|before|after|since|until|till|by";
 type Bound = "before" | "after" | "since" | "through";
+
+/**
+ * "Through" bounds what follows (P1, 2026-12-10: "through March 2027" is every
+ * day up to and including March 2027, as "until" is) unless a verb of going
+ * over something comes before it: "walk me through September", "go through
+ * 9/21" ask about that time, not up to it. A closed list.
+ */
+const THROUGH_VERB = new RegExp(
+  "\\b(?:" +
+    [
+      "walk", "walks", "walked", "walking", "talk", "talks", "talked", "talking", "take", "takes", "took", "taking",
+      "run", "runs", "ran", "running", "go", "goes", "went", "going", "gone", "look", "looks", "looked", "looking",
+      "read", "reads", "reading", "step", "steps", "stepped", "stepping", "get", "gets", "got", "getting", "sort",
+      "sorted", "sorting", "think", "thought", "thinking", "work", "worked", "working", "sit", "sat", "scroll",
+      "scrolled", "skim", "skimmed", "dig", "dug", "comb", "combed", "search", "searched", "guide", "guided", "lead",
+      "led", "see", "saw", "flip", "flipped", "browse", "browsed", "power", "powered", "push", "pushed", "carry", "carried",
+    ].join("|") +
+    ")(?:\\s+(?:me|us|you|them|him|her|it))?(?:\\s+all(?:\\s+the\\s+way)?)?\\s+$",
+  "i",
+);
+
+/** Is this bound word "through" after a verb of going over ("walk me through")? Then it bounds nothing. */
+const throughVerb = (word: string, before: string): boolean => (word === "through" || word === "thru") && THROUGH_VERB.test(before);
 
 /**
  * A `7-8` or a `1/2` with one of these right after it is an amount, not a
@@ -398,6 +438,7 @@ function boundOf(text: string, found: string): { bound: Bound; word: string; phr
   const m = new RegExp(`\\b(${BOUND_ALT})\\s+(the\\s+)?${escape(found)}(['’]s\\b)?`, "i").exec(text);
   if (m === null) return null;
   const word = (m[1] as string).toLowerCase().replace(/\s+/g, " ");
+  if (throughVerb(word, text.slice(0, m.index))) return null;
   const bound: Bound =
     word === "before" || word === "prior to" ? "before" : word === "after" ? "after" : word === "since" ? "since" : "through";
   const next = /^\s+([a-z]+)/i.exec(text.slice(m.index + m[0].length))?.[1];
@@ -553,12 +594,16 @@ const RANGE_END = new RegExp(
     `\\b(${MONTH_ALT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4})\\b)?`,
     `\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH_ALT})\\b\\.?(?:,?\\s+(\\d{4})\\b)?`,
     "\\b(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?\\b",
+    // P1 (2026-12-10, TW1's live read): an `M-D` as an end, "between 12-02 and
+    // 12-08". Not one a month name follows: "12-18 October" is two days of October.
+    `\\b(\\d{1,2})-(\\d{1,2})\\b(?![-/]\\d)(?!\\s+(?:of\\s+)?(?:${MONTH_ALT})\\b)`,
     "\\b(\\d{1,2})(?:st|nd|rd|th)?\\b",
     // S2 (2026-12-03): a year alone, and a month with no day, as the coarse
     // ends of "between August 2025 and February 2026" (`coarseRange`). Last,
-    // so a month with a day is read whole first.
+    // so a month with a day is read whole first. A part of the month in front
+    // is the end's too (P1, 2026-12-10): "between March and early May".
     "\\b((?:19|20)\\d{2})\\b(?![-/]\\d)",
-    `\\b(${MONTH_ALT})\\b\\.?(?:,?\\s+(\\d{4})\\b)?`,
+    `\\b(?:(${PART_ALT})[\\s-]+)?(${MONTH_ALT})\\b\\.?(?:,?\\s+(\\d{4})\\b)?`,
   ].join("|"),
   "gi",
 );
@@ -572,6 +617,8 @@ interface RangeEnd {
   readonly day: number;
   readonly month: number | null;
   readonly year: number | null;
+  /** A month end's part ("early May"), as `partOf` reads it; absent for the whole month. */
+  readonly part?: MonthPart;
 }
 
 /** The ends `RANGE_END` finds in `text`, in order; a token that is no end (an amount, a lowercase "may") is left out. */
@@ -596,17 +643,23 @@ function rangeEnds(text: string): RangeEnd[] {
       if (isQuantity(text, shaped)) continue;
       out.push({ at, end, kind: "day", day: Number(m[11]), month: Number(m[10]), year: num(12) });
     } else if (m[13] !== undefined) {
+      // An `M-D` that is an amount ("3-4 days", "$5-10") is no end, as for `M/D`.
+      const shaped = Object.assign([m[0], m[13], m[14], undefined], { index: at, input: text }) as unknown as RegExpExecArray;
+      if (isQuantity(text, shaped)) continue;
+      out.push({ at, end, kind: "day", day: Number(m[14]), month: Number(m[13]), year: null });
+    } else if (m[15] !== undefined) {
       // A bare day with an amount or a clock after it ("7 people", "7:30") is no end.
       if (QUANTITY_AFTER.test(after) || /^:\d/.test(after)) continue;
-      out.push({ at, end, kind: "day", day: Number(m[13]), month: null, year: null });
-    } else if (m[14] !== undefined) {
+      out.push({ at, end, kind: "day", day: Number(m[15]), month: null, year: null });
+    } else if (m[16] !== undefined) {
       // A year alone; a price ("$2000") is none.
       if (/[$£€]$/.test(text.slice(0, at))) continue;
-      out.push({ at, end, kind: "year", day: 0, month: null, year: Number(m[14]) });
-    } else if (m[15] !== undefined) {
-      const name = m[15];
+      out.push({ at, end, kind: "year", day: 0, month: null, year: Number(m[16]) });
+    } else if (m[18] !== undefined) {
+      const name = m[18];
       if (name.toLowerCase() === "may" && !/\bMay\b/.test(m[0])) continue;
-      out.push({ at, end, kind: "month", day: 0, month: monthOf(name), year: num(16) });
+      const part = m[17] === undefined ? undefined : partOf(m[17]);
+      out.push({ at, end, kind: "month", day: 0, month: monthOf(name), year: num(19), ...(part === undefined ? {} : { part }) });
     }
   }
   return out;
@@ -688,7 +741,8 @@ function rangeAsk(text: string, today: string): TimeAsk | null {
     if (!yearsWritten && y2 > y1 && daysBetween(from, to) > RANGE_ROLL_DAYS) continue;
     // A bound word in front bounds the range (review of #815): "by
     // 10/12-10/18" is through 10-18, "since Oct 12-18" from 10-12 to today.
-    const bound = new RegExp(`\\b(${BOUND_ALT})\\s+$`, "i").exec(text.slice(0, start));
+    const found = new RegExp(`\\b(${BOUND_ALT})\\s+$`, "i").exec(text.slice(0, start));
+    const bound = found !== null && throughVerb((found[1] as string).toLowerCase(), text.slice(0, found.index)) ? null : found;
     if (bound !== null) {
       const word = (bound[1] as string).toLowerCase().replace(/\s+/g, " ");
       // "Since" or "after" a range not yet come this year is last year's, as for one date (`dated`).
@@ -779,8 +833,11 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
     if (a.month === null || b.month === null) return null;
     const m1 = a.month;
     const m2 = b.month;
-    const k1 = monthDay(m1, a.kind === "day" ? a.day : 1);
-    const k2 = monthDay(m2, b.kind === "day" ? b.day : 31);
+    // A part of a month on an end narrows it (P1): "between March and early May" ends on 05-10.
+    const d1 = a.kind === "day" ? a.day : Number(partDays(2000, m1, a.part).from.slice(8));
+    const d2 = b.kind === "day" ? b.day : b.part === undefined ? 31 : Number(partDays(2000, m2, b.part).to.slice(8));
+    const k1 = monthDay(m1, d1);
+    const k2 = monthDay(m2, d2);
     let y1: number;
     let y2: number;
     if (a.year !== null && b.year !== null) {
@@ -806,8 +863,8 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
         y2 -= 1;
       }
     }
-    from = `${String(y1).padStart(4, "0")}-${pad(m1)}-${pad(a.kind === "day" ? a.day : 1)}`;
-    to = b.kind === "day" ? `${String(y2).padStart(4, "0")}-${pad(m2)}-${pad(b.day)}` : lastDayOf(y2, m2);
+    from = `${String(y1).padStart(4, "0")}-${pad(m1)}-${pad(d1)}`;
+    to = b.kind === "day" ? `${String(y2).padStart(4, "0")}-${pad(m2)}-${pad(b.day)}` : partDays(y2, m2, b.part).to;
     if (parseCalendarDate(from)?.precision !== "day" || parseCalendarDate(to)?.precision !== "day") return null;
   }
   if (to < from) return null;
@@ -850,7 +907,7 @@ function without(text: string, found: string): string {
   if (at < 0) return text;
   let start = at;
   const before = text.slice(0, at);
-  const prep = /\b(?:on|in|from|since|around|during|at|of|over|for)\s+$/i.exec(before);
+  const prep = /\b(?:on|in|from|since|around|during|at|of|over|for|between)\s+$/i.exec(before);
   if (prep !== null) start = at - prep[0].length;
   return `${text.slice(0, start)} ${text.slice(at + found.length)}`.replace(/\s+/g, " ").trim();
 }
@@ -882,6 +939,95 @@ function ask(
  * none. Pure.
  */
 export function readTimeAsk(text: string, clock: { now: number; zone: string }): TimeAsk | null {
+  const first = readOne(text, clock);
+  if (first === null) return null;
+  return listOf(text, first, clock) ?? first;
+}
+
+/**
+ * A LIST OF TIMES (P1, 2026-12-10, the BEAM loss read and TW1's live read):
+ * "April 6-7 and April 8", "Jan 5, Feb 3, and Mar 1", "10-16 and 11-07", "in
+ * November and December", "yesterday and today". One window holds them all,
+ * from the first one's first day to the last one's last (the days between
+ * come too: a window is one stretch). Only days and stretches with both ends
+ * (not a cutoff, an anchor, a soft word or a clock), each item right after
+ * the one before, joined by a comma, "and", "or" or "&". An item with no year
+ * written is the first time it comes on or after the item before it ("in
+ * December and January" is the January after; a roll into the next year only
+ * within `RANGE_ROLL_DAYS`, as a range's); one with a year written that runs
+ * backward ends the list. A preposition on the first ("in November")
+ * is read onto the next ("December"). Null when no list follows.
+ */
+function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string }): TimeAsk | null {
+  if (!listable(first)) return null;
+  const at = text.toLowerCase().indexOf(first.cue.toLowerCase());
+  if (at < 0) return null;
+  const prep = /^(in|during|over|throughout)\s+/i.exec(first.cue)?.[1];
+  let end = at + first.cue.length;
+  let said = first.said as DayWindow;
+  let item = said;
+  let stretch = first.stretch;
+  let joined = 0;
+  for (let i = 0; i < LIST_MAX; i += 1) {
+    const join = LIST_JOIN.exec(text.slice(end));
+    if (join === null) break;
+    const tail = text.slice(end + join[0].length);
+    if (tail.trim().length === 0) break;
+    const starts = (probe: string, t: TimeAsk | null): t is TimeAsk => t !== null && probe.toLowerCase().startsWith(t.cue.toLowerCase());
+    let next = readOne(tail, clock);
+    let extra = 0;
+    if (!starts(tail, next)) {
+      if (prep === undefined) break;
+      const probe = `${prep} ${tail}`;
+      next = readOne(probe, clock);
+      if (!starts(probe, next)) break;
+      extra = prep.length + 1;
+    }
+    if (!listable(next)) break;
+    let w = next.said as DayWindow;
+    if (/\b\d{4}\b/.test(next.cue)) {
+      if (w.from < item.from) break;
+    } else {
+      const placed = onOrAfter(w, item.from);
+      if (placed === null) break;
+      // A roll into the next year is a year-end crossing only when short, as in a range (`RANGE_ROLL_DAYS`):
+      // "3/4 and 1/2" is no ten-month list.
+      if (placed.from.slice(0, 4) > item.from.slice(0, 4) && daysBetween(item.from, placed.to) > RANGE_ROLL_DAYS) break;
+      w = placed;
+    }
+    said = { from: w.from < said.from ? w.from : said.from, to: w.to > said.to ? w.to : said.to };
+    item = w;
+    stretch = Math.max(stretch, next.stretch);
+    end += join[0].length + next.cue.length - extra;
+    joined += 1;
+  }
+  if (joined === 0) return null;
+  const phrase = text.slice(at, end);
+  return ask(phrase, said, stretch, without(text, phrase));
+}
+
+/** The most items a list joins. */
+const LIST_MAX = 6;
+
+/** What joins two items of a list: a comma, "and", "or", "&", with a preposition or "the" after it. */
+const LIST_JOIN = /^\s*(?:,\s*(?:(?:and|or|&)\s+)?|\s+(?:and|or|&)\s+)(?:(?:on|in|for|from|during|over)\s+)?(?:the\s+)?/i;
+
+/** May this time be an item of a list: days or a stretch with both ends, not a cutoff, an anchor, a soft word or a clock. */
+function listable(t: TimeAsk | null): t is TimeAsk {
+  return t !== null && t.said !== null && t.anchor === null && t.soft !== true && t.clock === null && t.said.from !== OPEN_START && t.said.to !== OPEN_END;
+}
+
+/** `w` moved by whole years to the first time it starts on or after `from`; null when a day it holds is missing that year (a Feb 29). */
+function onOrAfter(w: DayWindow, from: string): DayWindow | null {
+  const shift = (d: string, years: number): string => `${String(Number(d.slice(0, 4)) + years).padStart(4, "0")}${d.slice(4)}`;
+  let years = Number(from.slice(0, 4)) - Number(w.from.slice(0, 4));
+  if (shift(w.from, years) < from) years += 1;
+  const moved = { from: shift(w.from, years), to: shift(w.to, years) };
+  return isDay(moved.from) && isDay(moved.to) ? moved : null;
+}
+
+/** `readTimeAsk` for one time: the first the readers below find. */
+function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | null {
   const today = localDate(clock.now, clock.zone);
   const lower = text.toLowerCase().replace(/[’]/g, "'");
 
@@ -986,20 +1132,53 @@ export function readTimeAsk(text: string, clock: { now: number; zone: string }):
     const m = tm === 12 ? 1 : tm + 1;
     return ask("next month", { from: `${String(y)}-${pad(m)}-01`, to: lastDayOf(y, m) }, 0, without(text, "next month"));
   }
-  const part = new RegExp(`\\b(early|mid|late|the start of|the beginning of|the end of|the middle of)[\\s-]+(${MONTH_ALT})\\b`, "i").exec(text);
+  // A MONTH UNDER A BOUND WORD (P1, 2026-12-10; TW1's live read): "through
+  // March 2027", "until September", "before early May", "after June", as a
+  // date under one (`dated`): "through", "until", "till", "by", "up to", "as
+  // of" every day through the month's last (or its part's), "before" every day
+  // before its first, "after" every day after its last, "since" its first day
+  // to today. Exact, but "since" keeps the stretch "since September" had. With
+  // no year: "since", "after", "before" and "as of" take the one that has
+  // begun (`yearFor`: "before May" asked in December is this year's May);
+  // "through", "until" and "by" the one whose end is nearest today, as a date
+  // under them does ("through March" asked in December is the coming one). "Walk me through September" is the month
+  // (`THROUGH_VERB`), and a possessive names a thing ("by June's wedding").
+  const monthBound = new RegExp(`\\b(${BOUND_ALT})\\s+(?:(${PART_ALT})[\\s-]+)?(${MONTH_ALT})\\b\\.?(?:,?\\s+(\\d{4})\\b)?(?!['’]s\\b)`, "i").exec(text);
+  if (monthBound !== null) {
+    const word = (monthBound[1] as string).toLowerCase().replace(/\s+/g, " ");
+    const name = monthBound[3] as string;
+    const month = monthOf(name);
+    const mayOk = name.toLowerCase() !== "may" || /\bMay\b/.test(monthBound[0]);
+    if (month !== null && mayOk && !throughVerb(word, text.slice(0, monthBound.index))) {
+      const part = monthBound[2] === undefined ? undefined : partOf(monthBound[2]);
+      const yearText = monthBound[4];
+      const begun = word === "since" || word === "after" || word === "as of" || word === "as at" || word === "before" || word === "prior to";
+      const pick = (): number => {
+        if (yearText !== undefined) return Number(yearText);
+        if (begun) return yearFor(month, today);
+        // The year whose last day of it is nearest today: "through March" asked in December is the coming one.
+        return Number(nearestYear(partDays(ty, month, part).to, today).slice(0, 4));
+      };
+      const days = partDays(pick(), month, part);
+      const said: DayWindow =
+        word === "since"
+          ? { from: days.from, to: today }
+          : word === "before" || word === "prior to"
+            ? { from: OPEN_START, to: addDays(days.from, -1) }
+            : word === "after"
+              ? { from: addDays(days.to, 1), to: OPEN_END }
+              : { from: OPEN_START, to: days.to };
+      if (said.from <= said.to) {
+        const phrase = monthBound[0].trim();
+        return ask(phrase, said, word === "since" ? FUZZY_STRETCH_DAYS : 0, without(text, phrase));
+      }
+    }
+  }
+  const part = new RegExp(`\\b(${PART_ALT})[\\s-]+(${MONTH_ALT})\\b`, "i").exec(text);
   if (part !== null) {
     const month = monthOf(part[2] as string);
     if (month !== null) {
-      const y = yearFor(month, today);
-      const last = lastDayOf(y, month);
-      const which = (part[1] as string).toLowerCase();
-      const first = `${String(y)}-${pad(month)}-01`;
-      const said =
-        which === "early" || which === "the start of" || which === "the beginning of"
-          ? { from: first, to: `${String(y)}-${pad(month)}-10` }
-          : which === "mid" || which === "the middle of"
-            ? { from: `${String(y)}-${pad(month)}-11`, to: `${String(y)}-${pad(month)}-20` }
-            : { from: `${String(y)}-${pad(month)}-21`, to: last };
+      const said = partDays(yearFor(month, today), month, partOf(part[1] as string));
       return ask(part[0], said, FUZZY_STRETCH_DAYS, without(text, part[0]));
     }
   }

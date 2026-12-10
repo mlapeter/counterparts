@@ -78,6 +78,13 @@ async function facts(s: McpServer, question: string): Promise<{ answer: string; 
 
 const timeLine = (answer: string): string => answer.split("\n").find((l) => l.startsWith("time:")) ?? "";
 
+/** The ids of the numbered results, in order: not the before-block's (TW1) or the title tail's. */
+const results = (answer: string): string[] =>
+  answer
+    .split("\n")
+    .filter((l) => /^\d+\. /.test(l))
+    .map((l) => /· (mem_[0-9a-f]+|epi_[0-9a-f]+)/.exec(l)?.[1] ?? "");
+
 describe("a. a generic noun is no event anchor", () => {
   test("the reader: our chats, the recent period, the upcoming things, the past few months; a real event still anchors", () => {
     for (const q of [
@@ -135,5 +142,90 @@ describe("b. a bare clock time names no day", () => {
     expect(timeLine(got.answer)).toBe("");
     expect(got.ids).toContain(a);
     expect(got.ids).toContain(b);
+  });
+});
+
+describe("c. a range keeps both ends; a list spans every item", () => {
+  test("the reader: a part of a month as an end, an M-D end, \"through\" a month, lists", () => {
+    // Asked 2026-10-03.
+    const said = (q: string): unknown => readTimeAsk(q, clock)?.said;
+    expect(said("Summarize my key actions and decisions between March and early May regarding my patent")).toEqual({ from: "2026-03-01", to: "2026-05-10" });
+    expect(said("from early March to the end of May what changed")).toEqual({ from: "2026-03-01", to: "2026-05-31" });
+    expect(said("between mid March and late May")).toEqual({ from: "2026-03-11", to: "2026-05-31" });
+    expect(readTimeAsk("between March and early May regarding my patent", clock)?.rest).toBe("regarding my patent");
+    // TW1's live read: an M-D end.
+    expect(said("my dreams and reflections between 09-02 and 09-08")).toEqual({ from: "2026-09-02", to: "2026-09-08" });
+    expect(said("from 9-2 to 9-8 what happened")).toEqual({ from: "2026-09-02", to: "2026-09-08" });
+    // Still two days of October, and still an amount.
+    expect(said("12-18 October trip")).toEqual({ from: "2026-10-12", to: "2026-10-18" });
+    expect(said("between 3-4 hours and 5")).toBeUndefined();
+    // S2's shape is unchanged.
+    expect(said("Summarize my milestones from July through September 2024 as I prepared the filing")).toEqual({ from: "2024-07-01", to: "2024-09-30" });
+    // "through" a month or a date is every day up to and including it.
+    expect(said("what are my plans through March 2027?")).toEqual({ from: OPEN_START, to: "2027-03-31" });
+    expect(said("what did I decide through September?")).toEqual({ from: OPEN_START, to: "2026-09-30" });
+    expect(said("what did I do through 9/21")).toEqual({ from: OPEN_START, to: "2026-09-21" });
+    expect(said("until early May")).toEqual({ from: OPEN_START, to: "2026-05-10" });
+    expect(said("what happened before May")).toEqual({ from: OPEN_START, to: "2026-04-30" });
+    expect(said("what happened after June")).toEqual({ from: "2026-07-01", to: "9999-12-31" });
+    // ... but a verb of going over it asks about that time itself.
+    expect(said("walk me through September")).toEqual({ from: "2026-09-01", to: "2026-09-30" });
+    expect(said("go through 9/21 with me")).toEqual({ from: "2026-09-21", to: "2026-09-21" });
+    // Lists: one window from the first item to the last.
+    expect(said("How many unique movies, considering the titles I mentioned for April 6-7 and April 8?")).toEqual({ from: "2026-04-06", to: "2026-04-08" });
+    expect(said("the decision 9-16 and 9-27")).toEqual({ from: "2026-09-16", to: "2026-09-27" });
+    expect(said("what happened in August and September")).toEqual({ from: "2026-08-01", to: "2026-09-30" });
+    expect(said("what did we do between Jan 5, Feb 3, and Mar 1?")).toEqual({ from: "2026-01-05", to: "2026-03-01" });
+    expect(readTimeAsk("what did we do between Jan 5, Feb 3, and Mar 1?", clock)?.rest).toBe("what did we do ?");
+    expect(said("the plan for April 6-7, 2025 and April 8")).toEqual({ from: "2025-04-06", to: "2025-04-08" });
+    // Not a list: a count after "and", a cutoff first.
+    expect(said("on 9/21 and 3 people came")).toEqual({ from: "2026-09-21", to: "2026-09-21" });
+    expect(said("before 9/21 and 9/25")).toEqual({ from: OPEN_START, to: "2026-09-20" });
+  });
+
+  async function rangeStore(dated: readonly (readonly [string, string])[]): Promise<{ s: McpServer; ids: Map<string, string> }> {
+    const c = brain();
+    seed(c);
+    const ids = new Map<string, string>();
+    for (const [on, body] of dated) ids.set(on, c.store.put({ type: "memory", kind: "fact", body, occurredOn: on }));
+    return { s: server(c), ids };
+  }
+
+  test("through the tool: \"between March and early May\" keeps March and April", async () => {
+    const { s, ids } = await rangeStore([
+      ["2026-03-10", "Drafted the zqpatent claims with the attorney."],
+      ["2026-04-15", "Filed the provisional zqpatent application."],
+      ["2026-05-05", "Answered the zqpatent examiner's first question."],
+      ["2026-06-20", "Chose a zqpatent illustrator for the drawings."],
+    ]);
+    const got = await facts(s, "Summarize my key actions between March and early May regarding my zqpatent application.");
+    expect(timeLine(got.answer)).toContain("between March and early May → 03-01..05-10");
+    for (const on of ["2026-03-10", "2026-04-15", "2026-05-05"]) expect(got.ids).toContain(ids.get(on) as string);
+    expect(got.ids).not.toContain(ids.get("2026-06-20") as string);
+  });
+
+  test("through the tool: \"through September\" is every day up to its end; \"between 09-02 and 09-08\" both ends; a list both items", async () => {
+    const { s, ids } = await rangeStore([
+      ["2026-07-15", "Decided the zqroof gets slate, not tile."],
+      ["2026-09-02", "Picked the zqroof contractor after three quotes."],
+      ["2026-09-08", "Moved the zqroof start to after the rains."],
+      ["2026-09-20", "Decided the zqroof gutters are copper."],
+      ["2026-10-01", "Paid the zqroof deposit."],
+    ]);
+    const through = await facts(s, "what did I decide about the zqroof through September?");
+    expect(timeLine(through.answer)).toContain("through September → through 09-30");
+    for (const on of ["2026-07-15", "2026-09-02", "2026-09-20"]) expect(through.ids).toContain(ids.get(on) as string);
+    expect(through.ids).not.toContain(ids.get("2026-10-01") as string);
+
+    const between = await facts(s, "what happened with the zqroof between 09-02 and 09-08?");
+    expect(between.ids).toContain(ids.get("2026-09-02") as string);
+    expect(between.ids).toContain(ids.get("2026-09-08") as string);
+    expect(between.ids).not.toContain(ids.get("2026-09-20") as string);
+
+    const list = await facts(s, "what did I say about the zqroof on Sep 2 and Sep 20?");
+    expect(timeLine(list.answer)).toContain("Sep 2 and Sep 20 → 09-02..09-20");
+    expect(results(list.answer)).toContain(ids.get("2026-09-02") as string);
+    expect(results(list.answer)).toContain(ids.get("2026-09-20") as string);
+    expect(results(list.answer)).not.toContain(ids.get("2026-07-15") as string);
   });
 });
