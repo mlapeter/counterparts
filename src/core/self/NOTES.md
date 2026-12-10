@@ -3731,3 +3731,28 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   the dashboard, the wake; the fence), `test/del1-night.test.ts` (`runNight` with a stubbed
   seat), `hosted/test/del1-delete-mentions.test.ts` (`/mcp` and both wake doors),
   `test/night-close.test.ts` (the reason).
+- **Fix round (review of #983).**
+  - The matcher was loose in young stores: "held by 5 or fewer" let "Portland" and "March"
+    take an unrelated page sentence in a 40-memory store. Now there is no word matching below
+    `MIN_WORD_STORE` (100) memories. Rarity is relative (`max(3, 0.04% of the store)` other
+    memories, not counting the memory itself, still indexed while held, or my page). It takes
+    three shared distinctive words, and only Latin-script words count: a script that writes no
+    spaces would read as one rare word at any size. Re-measured on the 13,479-memory copy, 120
+    sampled: 1 found (one same-day summary), none on the page.
+  - A page cut to no sentence is never written or cleared.
+  - A summary or handoff cut to nothing is blanked (`MENTION_CUT_BODY`) before it is archived
+    or retired, so its id opens nothing of it.
+  - The answer carries no row ids (an id is a door to the words); another folder's handoff is
+    counted, not named.
+  - `self_page`'s read and recall by id show what the wake shows.
+  - Day's-end summaries are searched, and their sentences are hidden for good (`DAY_KEYS_KEY`,
+    read by `writer.ts#daySummaries`/`#daySummaryFor`); undo gives them back.
+  - The cut leaves the page alone while a held page waits to be kept (`Self#heldPageWaiting`).
+    A cut at a chat night's `begin` would otherwise move the version and void the keep at
+    `runner.ts`'s boundary.
+  - An item settles only when no place still holds its keys.
+  - "Cut" always says that earlier versions keep the old wording. With dreaming off, the answer
+    promises no "tonight".
+- **Left, named:** a sentence the writer reworded after a console erase (the words are gone, so
+  only the keys of the old sentences find it) stays as reworded. Recall's search results (not
+  by id) show a summary as stored until the night.
