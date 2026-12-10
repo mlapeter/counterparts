@@ -220,7 +220,7 @@ describe("tool descriptions, as a host that serves only the first 2,048 characte
       // +42 on 2026-12-06 (P8 §4): the facts claim says when an open item or state was updated.
       // −298 on 2026-12-06 (review of #958): the When line, three Do NOT lines and five claims
       // tightened, no claim dropped, for headroom (~300) for lanes S/N's transcripts mode and check line.
-      recall: { total: 4087, beforeList: 1014 }, // P1 (2026-12-10): the time claim names "through", lists, the bare clock, the landmark and the thin window
+      recall: { total: 3852, beforeList: 1014 }, // P1 (2026-12-10): the time claim names "through" and the lifted near-empty window (wired with transcripts: 4,082 of 4,096)
       status: { total: 240, beforeList: -1 },
       session_end: { total: 838, beforeList: -1 },
       chapter: { total: 531, beforeList: -1 },
