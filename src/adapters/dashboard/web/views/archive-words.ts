@@ -14,6 +14,7 @@ import { CORRECTED_REASON, PRESSURE_UNDONE_REASON } from "../../../../core/recon
 import { DREAM_MERGE_REASON, DREAM_UNDONE_REASON } from "../../../../core/dream/index.js";
 import { EPISODE_REGROWN_REASON, LEAVING, REMOVED_BY_OWNER, leftAs } from "../../../../core/leaving.js";
 import { SUMMARY_DUPLICATE_REASON } from "../../../../core/self/summaries.js";
+import { MENTION_CUT_REASON } from "../../../../core/self/mentions.js";
 import type { LeftAs } from "../../../../core/leaving.js";
 import { TUNABLES as SCHEMA_TUNABLES } from "../../../../core/schemas/index.js";
 import { MERGE_ARCHIVE_REASON, PRUNE_ARCHIVE_REASON } from "../../../../core/sleep/index.js";
@@ -65,6 +66,7 @@ export const ARCHIVE_WORDS: readonly ArchiveReasonWords[] = [
   // "removed by you" (a dream can be undone by the session as well as by you).
   { reason: DREAM_UNDONE_REASON, many: "undone with their dream", one: "made in a dream that was undone — the originals stand", group: groupOf(DREAM_UNDONE_REASON) },
   { reason: REMOVED_BY_OWNER, many: "removed by you", one: "removed by you", group: groupOf(REMOVED_BY_OWNER) },
+  { reason: MENTION_CUT_REASON, many: "summaries that told only of a deleted memory", one: "a chapter summary that told only of a memory you deleted", group: groupOf(MENTION_CUT_REASON) },
 ];
 
 /** `[reason, many]` pairs, in the bar's order. */

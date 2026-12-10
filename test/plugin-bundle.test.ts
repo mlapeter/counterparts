@@ -92,7 +92,10 @@ const FILE_MARGIN = 510;
 // 2026-12-04: core reached 508, and the 512 binds it (the plan refuses over it). Bundling its dashboard page for the
 // browser and joining the page's sheets (WEB_BUNDLE_FLAVORS, JOINED_SHEET_FLAVORS) took it to 387; its margin is 420,
 // room for a few waves of modules, while a change that brought back one file per page module would fail here.
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 440, core: 420, sidebar: 250 };
+// 2026-12-10 (DEL1): a delete's mentions (self/mentions.ts, read by the page, the summaries, the handoffs, the
+// console's removal and the night) took the directory flavor's split bundle to 443; its margin moved to 450, 62
+// under the limit.
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 450, core: 420, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {
