@@ -936,8 +936,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     time asked):`, its best `FACTS_FROM_BEFORE_SIZE` matches from after it, by match,
     above the weak bar: on the result `fromBefore: { items, of, early }`, in the
     answer's `ids` as the block's are. The first day is the earliest day-precision date
-    on the fields the window reads (event, reminder, learned, a chapter's headings); a
-    year-only date or none never counts. The recall event logs `time: "early"`.
+    on the fields a past window reads (event, learned, a chapter's headings; not a
+    reminder date); a year-only date or none never counts. The recall event logs `time: "early"`.
 - **[M]** **Soft time words do not filter** (2026-10-20, from the benchmark loss read;
   helps real recall too; lightly held, revisit — an experiment, Mike's go via BENCHMARK).
   "lately", "recently", "these days", "nowadays" (`time-ask.ts#SOFT_WORDS`, read after

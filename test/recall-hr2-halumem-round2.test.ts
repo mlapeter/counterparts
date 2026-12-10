@@ -180,6 +180,17 @@ describe("P-B. inside \"as of D\", the nearest comparable match leads", () => {
     expect(got.ids).not.toContain(later);
   });
 
+  test("through the tool: \"as of <Month YYYY>\" (every day through the month) leads with the nearest too", async () => {
+    const c = brain();
+    seed(c);
+    const older = c.store.put({ type: "memory", kind: "fact", body: "Zqraj zqjob: teacher.", occurredOn: "2026-03-01" });
+    const newer = c.store.put({ type: "memory", kind: "fact", body: "Zqraj zqjob changed: he now flies as a regional pilot.", occurredOn: "2026-09-28" });
+    const s = server(c);
+    const got = await facts(s, "What is Zqraj's zqjob as of September 2026?");
+    expect(timeLine(got.answer)).toContain("as of September 2026 → through 09-30");
+    expect(results(got.answer)).toEqual([newer, older]);
+  });
+
   test("guard: a much stronger older match still leads", async () => {
     const c = brain();
     seed(c);
@@ -214,6 +225,8 @@ describe("P-D. a stated date is never swallowed; a range with commas is a range"
     expect(readTimeAsk("what happened during the March retreat?", clock)?.anchor).toEqual({ kind: "event", phrase: "March retreat" });
     // A day read from outside the phrase is not the phrase's: the anchor stands.
     expect(readTimeAsk("what did I say yesterday during the Q3 review?", clock)?.anchor).toEqual({ kind: "event", phrase: "Q3 review" });
+    // A clock time is not a stated date: the meeting is still the anchor.
+    expect(readTimeAsk("what did we decide during the meeting at 3 PM?", clock)?.anchor).toEqual({ kind: "event", phrase: "meeting at 3 PM" });
   });
 
   test("the reader: \"from Nov 3, 2026, to Nov 9, 2026\" is a range (was Nov 3 alone)", () => {
@@ -267,14 +280,26 @@ describe("P-E. a stated time before anything remembered", () => {
     expect(row["time"]).toBe("early");
   });
 
-  test("guard: a question that is only time stays empty (\"what happened in 2019?\")", async () => {
+  test("guard: a question that is only time stays empty (\"what happened on 2019-03-05?\")", async () => {
     const c = brain();
     seed(c);
     c.store.put({ type: "memory", kind: "fact", body: "Zqana's birth date is 1984-03-02." });
     const s = server(c);
-    const got = await facts(s, "what happened in 2019?");
+    const got = await facts(s, "what happened on 2019-03-05?");
+    expect(timeLine(got.answer)).toContain("2019-03-05 → 2019-03-05");
     expect(got.ids).toEqual([]);
     expect(got.answer).not.toContain("nothing remembered is that early");
+  });
+
+  test("through the tool: a yearly reminder anchored on the asked day is no memory from then (\"was Zqana born on 1990-05-02?\")", async () => {
+    const c = brain();
+    seed(c);
+    const s = server(c);
+    const made = (await s.call("remember", { title: "Zqana's zqbirthday", text: "Zqana's zqbirthday, every year.", eventDate: "1990-05-02", recurring: "yearly" })).structuredContent["id"] as string;
+    const got = await facts(s, "Was Zqana's zqbirthday on 1990-05-02?");
+    expect(timeLine(got.answer)).toContain("1990-05-02 → 1990-05-02");
+    expect(got.answer).toContain("nothing remembered is that early");
+    expect(got.ids).toContain(made);
   });
 
   test("guard: a window inside the store's time that holds nothing keeps TW1's answer (no early line)", async () => {

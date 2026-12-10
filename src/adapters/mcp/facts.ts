@@ -1578,8 +1578,10 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // Not a question that is only time ("what happened in 2019?": the honest
   // answer is nothing), an anchor, a soft word, a cutoff with an open start,
   // or a window still to come. The first day is read from day-precision dates
-  // on the fields the window reads (event, reminder, learned, a chapter's
-  // headings): a year-only date, or none, is never the first.
+  // on the fields a past window reads (event, learned, a chapter's headings; not
+  // a reminder date, which a past window does not read: a birthday reminder
+  // anchored in 1990 is no memory from 1990): a year-only date, or none, is
+  // never the first.
   let early: string | null = null;
   if (
     window !== null &&
@@ -1604,7 +1606,6 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     for (const r of rows.values()) {
       if (neverAResult(r)) continue;
       consider(r.occurred_on);
-      consider(r.event_date);
       consider(learnedOf(r, zone));
       if (r.type === "episode") for (const d of chapterDates(r.id)) consider(d);
     }

@@ -2345,7 +2345,8 @@ The prompt hook and footnote ranking are untouched (no time window is read there
 - **P-E, a stated time before anything remembered.** "Is Ananya Sharma's birth date 1982-10-08?" opened a window
   in 1982 on a store that begins in 2025: "0 match … Nothing matched", and the bridge dropped the page for want of
   ids. A stated window (not an anchor, soft word, clock, open start or window ahead; not a question that is only
-  time) that ends before the first day-precision date on the fields the window reads and holds nothing now says
+  time) that ends before the first day-precision date on the fields a past window reads (not a reminder date: a
+  birthday reminder anchored in 1990 is no memory from then) and holds nothing now says
   `nothing remembered is that early (the first is from …)` and shows its best 3 from after it in the block, in
   `ids`. On the replay it fires on exactly the 6 empty contexts (all conflict, all wrong in TW1), 0 boundary.
 - **The replay** (no model spend): all 3,467 questions through MCP recall (facts, page 1, the bridge's clock, UTC,
