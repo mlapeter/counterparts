@@ -101,6 +101,7 @@ function server(host?: string): McpServer {
   return s;
 }
 
+const sc = (r: { structuredContent: Record<string, unknown> }): Record<string, unknown> => r.structuredContent;
 const said = (r: { structuredContent: Record<string, unknown>; content: { text?: string }[] }): string =>
   `${JSON.stringify(r.structuredContent)}\n${r.content.map((c) => c.text ?? "").join("\n")}`;
 
@@ -324,6 +325,148 @@ function io(answers: string[] = []): { io: Io; out: string[]; err: string[] } {
     },
   };
 }
+
+describe("fix round: precision, what is hidden where, and what an id opens", () => {
+  /** A store of `n` memories, a page, a summary and a handoff of near misses, and the memory to delete; deleted with now: true. */
+  async function youngStore(n: number): Promise<{ s: McpServer; answer: Record<string, unknown> }> {
+    const s = server();
+    const cp = s.counterpart;
+    const session = String((await s.call("wake", {})).structuredContent["session"]);
+    fill(cp, Math.max(0, n - 1));
+    const id = String((await s.call("remember", { session, kind: "fact", text: "My sister Anna moved to Portland in March to start nursing school." })).structuredContent["id"]);
+    expect(cp.revisePage(["## Lately", "", "Mike's mother visits from Portland in March.", "", "Nursing school schedules came up at lunch.", "", "Work has been steady."].join("\n"), { reason: "page", by: "owner" }).written).toBe(true);
+    cp.appendEpisode(session, `A quiet afternoon. ${"We talked the week through, slowly. ".repeat(20)}`, { summary: "Planned a March trip to Portland for the conference. Then lunch.", title: "Afternoon", scope: SCOPE });
+    expect(cp.writeHandoff("Next: book the Portland flights for March.", { scope: SCOPE, session }).written).toBe(true);
+    await s.call("recall", { session, ids: [id] });
+    const r = await s.call("remember", { session, remove: { id, now: true } });
+    return { s, answer: r.structuredContent["remove"] as Record<string, unknown> };
+  }
+
+  for (const n of [15, 40, 60]) {
+    test(`a young store (${String(n)} memories): near misses sharing "Portland" and "March" survive a delete with now: true`, async () => {
+      const { s, answer } = await youngStore(n);
+      expect(answer["ok"]).toBe(true);
+      expect(answer["alsoMentioned"]).toBeUndefined();
+      const page = s.counterpart.self.page()?.body ?? "";
+      expect(page).toContain("Mike's mother visits from Portland in March.");
+      expect(page).toContain("Nursing school schedules came up at lunch.");
+      const wake = wakeText(s.counterpart);
+      expect(wake).toContain("Mike's mother visits from Portland in March.");
+      expect(wake).toContain("book the Portland flights for March");
+    });
+  }
+
+  test("past the young-store line too, two shared words are not a mention", async () => {
+    const { s, answer } = await youngStore(150);
+    expect(answer["alsoMentioned"]).toBeUndefined();
+    expect(s.counterpart.self.page()?.body).toContain("Mike's mother visits from Portland in March.");
+  });
+
+  test("a memory in a script that writes no spaces is found by its id only: the same words on the page are not cut", async () => {
+    const s = server();
+    const cp = s.counterpart;
+    const session = String((await s.call("wake", {})).structuredContent["session"]);
+    fill(cp, FILLERS);
+    const words = "我的妹妹三月搬到了波特兰去读护理学校";
+    const id = String((await s.call("remember", { session, kind: "fact", text: `${words}。` })).structuredContent["id"]);
+    expect(cp.revisePage(["## Lately", "", `${words}。`, "", "Work has been steady."].join("\n"), { reason: "page", by: "owner" }).written).toBe(true);
+    await s.call("recall", { session, ids: [id] });
+    const r = await s.call("remember", { session, remove: { id, now: true } });
+    expect((r.structuredContent["remove"] as Record<string, unknown>)["alsoMentioned"]).toBeUndefined();
+    expect(cp.self.page()?.body).toContain(words);
+  });
+
+  test("a page with no headings whose every sentence mentions it is never cleared: it waits, out of the wake", async () => {
+    const s = server();
+    const cp = s.counterpart;
+    const session = String((await s.call("wake", {})).structuredContent["session"]);
+    fill(cp, FILLERS);
+    const id = String((await s.call("remember", { session, kind: "fact", text: VICTIM, title: TITLE })).structuredContent["id"]);
+    expect(cp.revisePage(PAGE_WORDS, { reason: "page", by: "owner" }).written).toBe(true);
+    await s.call("recall", { session, ids: [id] });
+    await s.call("remember", { session, remove: { id, now: true } });
+    const page = cp.self.page();
+    expect(page?.body).toBe(PAGE_WORDS);
+    expect(page?.reason).toBe("page");
+    expect(wakeText(cp)).not.toContain("zqkiln");
+  });
+
+  test("before the night, self_page's read and recall by id on the summary and the handoff leave the sentences out", async () => {
+    const s = server();
+    const w = await written(s);
+    await s.call("remember", { session: w.session, remove: { id: w.id } });
+    const read = said(await s.call("self_page", { session: w.session }));
+    expect(read).not.toContain(PAGE_WORDS);
+    expect(read).toContain(PAGE_KEEP);
+    const sum = said(await s.call("recall", { session: w.session, ids: [w.summary] }));
+    expect(sum).toContain(SUMMARY_KEEP);
+    expect(sum).not.toContain(SUMMARY_WORDS);
+    const ho = said(await s.call("recall", { session: w.session, ids: [w.handoff] }));
+    expect(ho).toContain(HANDOFF_KEEP);
+    expect(ho).not.toContain(HANDOFF_WORDS);
+  });
+
+  test("a summary cut to nothing is blanked, not just archived: recall by its id says nothing of it", async () => {
+    const s = server();
+    const cp = s.counterpart;
+    const session = String((await s.call("wake", {})).structuredContent["session"]);
+    fill(cp, FILLERS);
+    const id = String((await s.call("remember", { session, kind: "fact", text: VICTIM, title: TITLE })).structuredContent["id"]);
+    const ep = cp.appendEpisode(session, `A studio afternoon. ${"We talked the week through, slowly. ".repeat(20)}`, { summary: SUMMARY_WORDS, title: "Studio", scope: SCOPE });
+    const summary = cp.store.list({ type: "memory", source: "episode", originRef: ep.episodeId as string })[0] as string;
+    const h = cp.writeHandoff(HANDOFF_WORDS, { scope: SCOPE, session });
+    await s.call("recall", { session, ids: [id] });
+    await s.call("remember", { session, remove: { id, now: true } });
+    expect(cp.store.row(summary)?.archived).toBe(1);
+    expect(cp.store.row(summary)?.body).not.toContain("zqkiln");
+    expect(said(await s.call("recall", { session, ids: [summary] }))).not.toContain(SUMMARY_WORDS);
+    expect(cp.store.row(h.id as string)?.body).not.toContain("zqkiln");
+    expect(said(await s.call("recall", { session, ids: [h.id as string] }))).not.toContain(HANDOFF_WORDS);
+  });
+
+  test("another folder's handoff is counted, not named; with no night set to run, the answer promises no 'tonight'", async () => {
+    const s = server();
+    const w = await written(s);
+    const cp = s.counterpart;
+    expect(cp.writeHandoff(`Elsewhere: ${HANDOFF_WORDS}`, { scope: "/work/secret-client", session: w.session }).written).toBe(true);
+    cp.dreams.setSetting("off", { by: "owner" });
+    const r = await s.call("remember", { session: w.session, remove: { id: w.id } });
+    const answer = r.structuredContent["remove"] as Record<string, unknown>;
+    const note = String(answer["note"]);
+    expect(note).toContain("2 handoffs (in pottery-site; 1 in another folder)");
+    expect(note).not.toContain("secret-client");
+    expect(JSON.stringify(answer["alsoMentioned"])).not.toContain("secret-client");
+    expect((answer["alsoMentioned"] as { handoffsElsewhere: number }).handoffsElsewhere).toBe(1);
+    expect(note).toContain("when a night next runs (none is set to run now)");
+    expect(note).not.toContain("tonight");
+  });
+
+  test("a page held past its room waits to be kept: the cut leaves the page, the item stays waiting, and after the keep the next cut takes it", async () => {
+    const s = server();
+    const w = await written(s);
+    const cp = s.counterpart;
+    await s.call("remember", { session: w.session, remove: { id: w.id } });
+    // A nightly door's page past its room, keeping the sentence: refused and held.
+    const long = "Lately the shop has been a long quiet row of small careful days, one after another. ".repeat(60).trim();
+    const held = cp.revisePage(PAGE.replace("Work has been steady.", `Work has been steady. ${long}`), { reason: "day's end", by: "writer", session: "s-night" });
+    expect(held.written).toBe(false);
+    expect(held.reason).toBe("past-room");
+    expect(cp.self.heldPageWaiting()).toBe(true);
+    const first = cp.cutMentions({ by: "owner", night: true });
+    expect(first.pageWaits).toBe(true);
+    expect(first.settled).toBe(0);
+    expect(cp.self.page()?.body).toContain(PAGE_WORDS);
+    expect(wakeText(cp)).not.toContain(PAGE_WORDS);
+    // The keep (a run's end, or a later boundary) is not refused: the version did not move.
+    expect(cp.self.keepHeldPage({ sinceAt: 0 })?.written).toBe(true);
+    expect(cp.self.page()?.body).toContain("a long quiet row");
+    const second = cp.cutMentions({ by: "owner", night: true });
+    expect(second.page).toBe(1);
+    expect(second.settled).toBe(1);
+    expect(cp.self.page()?.body).not.toContain(PAGE_WORDS);
+    expect(cp.self.page()?.body).toContain("a long quiet row");
+  });
+});
 
 describe("the console's remove", () => {
   test("the dry run and the removal name where else, by place only; the wake leaves the sentences out; remove <id> --now afterwards cuts them", async () => {

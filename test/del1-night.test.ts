@@ -29,7 +29,7 @@ import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct, SeatAsk } from "../src/core/counterpart.js";
 import { readMentionItems } from "../src/core/self/mentions.js";
 import { SET_DOWN_META } from "../src/core/self/set-down.js";
-import { FORGET_OPEN } from "../src/core/self/writer.js";
+import { FORGET_OPEN, daySummaries } from "../src/core/self/writer.js";
 import type { PutInput } from "../src/core/store/index.js";
 
 const SESSION = "s-del1-night";
@@ -238,6 +238,41 @@ describe("the night writes without a deleted memory's mentions", () => {
       // …and the sentence it kept was cut after.
       expect(page).not.toContain(PAGE_WORDS);
       expect(readMentionItems(c.store).find((i) => i.id === y.id)?.settledAt).not.toBeNull();
+    } finally {
+      c.close();
+    }
+  });
+
+  test("a day's-end summary that mentions it: named in the answer (by its date), and its sentence left out wherever the day is read; undo brings it back", async () => {
+    const y = yesterday();
+    await night(
+      seat({
+        writer: async (_ask, s) => {
+          const r = await s.call("dream", { phase: "writer", session: SESSION });
+          const w = sc(await s.call("self_page", { body: PAGE, reason: "day's end", session: SESSION, ifVersion: sc(r)["ifVersion"], summary: `Settled Mira's zqkiln glaze and its feldspar ratio. ${SUMMARY_KEEP}` }));
+          expect(JSON.stringify(w)).toContain("summary");
+        },
+      }),
+    );
+    let c = open();
+    try {
+      expect(daySummaries(c.store).some((d) => d.text.includes("zqkiln"))).toBe(true);
+    } finally {
+      c.close();
+    }
+    const answer = await deleteInChat(y.id);
+    expect(answer).toContain("the day's-end summary of ");
+    expect(answer).toContain("A day's-end summary isn't rewritten");
+    c = open();
+    try {
+      const days = daySummaries(c.store);
+      expect(days.some((d) => d.text.includes(SUMMARY_KEEP))).toBe(true);
+      for (const d of days) expect(d.text).not.toContain("zqkiln");
+      const s = new McpServer({ counterpart: c, session: "s-chat", scope: SCOPE, registryDir: dir, env: {} });
+      await s.call("recall", { session: "s-chat", handle: "deleted" });
+      const undo = JSON.stringify(sc(await s.call("remember", { session: "s-chat", remove: { id: y.id, undo: true } })));
+      expect(undo).toContain('"released"');
+      expect(daySummaries(c.store).some((d) => d.text.includes("zqkiln"))).toBe(true);
     } finally {
       c.close();
     }
