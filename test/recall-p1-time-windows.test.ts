@@ -123,6 +123,19 @@ describe("a. a generic noun is no event anchor", () => {
   });
 });
 
+test("a. through the tool: \"during our chats about the zqmove\" anchors on the move, and the move's words still rank", async () => {
+  const c = brain();
+  seed(c);
+  const move = c.store.put({ type: "memory", kind: "fact", body: "Decided the zqmove to Portland happens in spring.", occurredOn: "2026-08-10" });
+  // Same days, other topics: inside the anchor's window, but not about the move.
+  c.store.put({ type: "memory", kind: "fact", body: "Decided the dentist visit can wait a month.", occurredOn: "2026-08-10" });
+  c.store.put({ type: "memory", kind: "fact", body: "Decided to repaint the porch blue.", occurredOn: "2026-08-11" });
+  const s = server(c);
+  const got = await facts(s, "what did we decide during our chats about the zqmove?");
+  expect(timeLine(got.answer)).toContain("zqmove → 08-10");
+  expect(results(got.answer)).toEqual([move]);
+});
+
 describe("b. a bare clock time is today's, widened when today holds nothing then", () => {
   test("the reader: a clock alone is today's window, marked bareClock, its words kept; a clock with a day is that day", () => {
     const bare = readTimeAsk("what did I decide after 9 PM?", clock);
@@ -185,7 +198,14 @@ describe("c. a range keeps both ends; a list spans every item", () => {
     expect(said("until early May")).toEqual({ from: OPEN_START, to: "2026-05-10" });
     expect(said("what happened before May")).toEqual({ from: OPEN_START, to: "2026-04-30" });
     expect(said("what happened after June")).toEqual({ from: "2026-07-01", to: "9999-12-31" });
-    // ... but a verb of going over it asks about that time itself.
+    // Asked about the past, "by" a part of a month is the one that has begun (review of #985: it was next year's).
+    expect(said("what did we ship by early June")).toEqual({ from: OPEN_START, to: "2026-06-10" });
+    // A bare month that a verb follows is a name, not a time (review of #985): no window, as on master.
+    expect(readTimeAsk("what did Jan say after April left", clock)).toBeNull();
+    expect(readTimeAsk("before May arrived what happened", clock)).toBeNull();
+    expect(said("after April I moved house")).toEqual({ from: "2026-05-01", to: "9999-12-31" });
+    // ... but a verb of going over it asks about that time itself, and so does "halfway through".
+    expect(said("halfway through September I changed plans")).toEqual({ from: "2026-09-01", to: "2026-09-30" });
     expect(said("walk me through September")).toEqual({ from: "2026-09-01", to: "2026-09-30" });
     expect(said("go through 9/21 with me")).toEqual({ from: "2026-09-21", to: "2026-09-21" });
     // Lists: one window from the first item to the last.
@@ -207,6 +227,16 @@ describe("c. a range keeps both ends; a list spans every item", () => {
     for (const [on, body] of dated) ids.set(on, c.store.put({ type: "memory", kind: "fact", body, occurredOn: on }));
     return { s: server(c), ids };
   }
+
+  test("through the tool: a month that is a person's name opens no window", async () => {
+    const c = brain();
+    seed(c);
+    const left = c.store.put({ type: "memory", kind: "fact", body: "Jan said the zqshop felt empty after April left for Lisbon.", occurredOn: "2026-02-10" });
+    const s = server(c);
+    const got = await facts(s, "what did Jan say about the zqshop after April left?");
+    expect(timeLine(got.answer)).toBe("");
+    expect(results(got.answer)).toEqual([left]);
+  });
 
   test("through the tool: \"between March and early May\" keeps March and April", async () => {
     const { s, ids } = await rangeStore([
@@ -253,6 +283,8 @@ describe("d. in a question about the time between two things, a time is a landma
     expect(readTimeAsk("How many days passed between the Sep 3 kickoff and the launch?", clock)?.soft).toBe(true);
     expect(readTimeAsk("how many weeks since I started the diet in March?", clock)?.soft).toBe(true);
     expect(readTimeAsk("how long did I run last week", clock)?.soft).toBeUndefined();
+    // A window still to come keeps its reading (it reads reminder dates).
+    expect(readTimeAsk("how many days until my dentist appointment next week?", clock)?.soft).toBeUndefined();
     expect(readTimeAsk("what did I save by early June?", clock)?.soft).toBeUndefined();
     // One event and a time: a fence, as ever (coordinator's review).
     expect(readTimeAsk("What did I decide before early June?", clock)?.soft).toBeUndefined();

@@ -265,7 +265,27 @@ const THROUGH_VERB = new RegExp(
       "scrolled", "skim", "skimmed", "dig", "dug", "comb", "combed", "search", "searched", "guide", "guided", "lead",
       "led", "see", "saw", "flip", "flipped", "browse", "browsed", "power", "powered", "push", "pushed", "carry", "carried",
     ].join("|") +
-    ")(?:\\s+(?:me|us|you|them|him|her|it))?(?:\\s+all(?:\\s+the\\s+way)?)?\\s+$",
+    ")(?:\\s+(?:me|us|you|them|him|her|it))?(?:\\s+all(?:\\s+the\\s+way)?)?\\s+$" +
+    // "Halfway through September", "all through September": a stretch of it, not up to it.
+    "|\\b(?:halfway|midway|partway|part\\s+way|half\\s+way|all|right|straight)\\s+$",
+  "i",
+);
+
+/**
+ * What may follow a bare month under a bound word for it to be a time (review
+ * of #985): the text's end, punctuation, or a word that goes on with the
+ * question ("after April I moved", "by June what"). Anything else, a verb most
+ * of all ("after April left"), makes the month a name. A closed list.
+ */
+const MONTH_ENDS = new RegExp(
+  "^(?:\\s*$|\\s*[^\\w\\s]|\\s+(?:" +
+    [
+      "at", "with", "in", "on", "for", "to", "from", "of", "about", "near", "by", "around", "over", "across", "before", "after",
+      "and", "or", "but", "so", "then", "when", "while", "during", "because", "if", "whether", "as", "until", "till", "since",
+      "we", "i", "you", "they", "he", "she", "it", "the", "a", "an", "my", "our", "your", "their", "this", "that", "these",
+      "what", "who", "where", "how", "which", "why", "last", "this", "next", "ago",
+    ].join("|") +
+    ")\\b)",
   "i",
 );
 
@@ -974,7 +994,10 @@ export function readTimeAsk(text: string, clock: { now: number; zone: string }):
   // time places one of two events; the other lies outside it, and a window
   // that filters cut it. Read as a soft word is: inside it first, nothing
   // filtered by date.
-  if (read.said !== null && read.anchor === null && INTERVAL_ASK.test(text)) return { ...read, soft: true };
+  // A window still to come ("how many days until the dentist next week") keeps
+  // its own reading: it reads reminder dates, which a soft window does not.
+  const ahead = read.said !== null && read.said.to !== OPEN_END && read.said.to > localDate(clock.now, clock.zone);
+  if (read.said !== null && read.anchor === null && !ahead && INTERVAL_ASK.test(text)) return { ...read, soft: true };
   return read;
 }
 
@@ -1094,7 +1117,11 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
       .trim();
     if (phrase.length >= 2 && !NOT_EVENTS.has(phrase.toLowerCase()) && !noTopic(phrase) && monthOf(phrase) === null && !/^(today|yesterday|last|this|next|early|mid|late)\b/i.test(phrase)) {
       const said = `${event[1] as string} ${kept.join(" ")}`;
-      return ask(said.trim(), null, FUZZY_STRETCH_DAYS, without(text, said.trim()), { anchor: { kind: "event", phrase } });
+      // "Our chats about the move": the topic stays in the searched words too, so
+      // the anchor's days rank the move's memories, not every one near it (P1).
+      const talk = /^(?:the|a|an|our|my|that|this)\s+/i.test(kept.join(" ")) && TALK_ABOUT.test(kept.join(" ").replace(/^(?:the|a|an|our|my|that|this)\s+/i, ""));
+      const rest = talk ? without(text, said.trim().slice(0, said.trim().length - phrase.length).trim()) : without(text, said.trim());
+      return ask(said.trim(), null, FUZZY_STRETCH_DAYS, rest, { anchor: { kind: "event", phrase } });
     }
   }
 
@@ -1196,13 +1223,19 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
     const name = monthBound[3] as string;
     const month = monthOf(name);
     const mayOk = name.toLowerCase() !== "may" || /\bMay\b/.test(monthBound[0]);
-    if (month !== null && mayOk && !throughVerb(word, text.slice(0, monthBound.index))) {
+    // A bare month name that a verb follows is a person (review of #985): "what
+    // did Jan say after April left", "before May arrived". A month with a part
+    // or a year is a time whatever follows.
+    const bare = monthBound[2] === undefined && monthBound[4] === undefined;
+    const named = bare && !MONTH_ENDS.test(text.slice(monthBound.index + monthBound[0].length));
+    if (month !== null && mayOk && !named && !throughVerb(word, text.slice(0, monthBound.index))) {
       const part = monthBound[2] === undefined ? undefined : partOf(monthBound[2]);
       const yearText = monthBound[4];
       const begun = word === "since" || word === "after" || word === "as of" || word === "as at" || word === "before" || word === "prior to";
       const pick = (): number => {
         if (yearText !== undefined) return Number(yearText);
-        if (begun) return yearFor(month, today);
+        // Asked about the past ("what did we ship by early June"), the one that has begun (review of #985).
+        if (begun || RANGE_PAST.test(text)) return yearFor(month, today);
         // The year whose last day of it is nearest today: "through March" asked in December is the coming one.
         return Number(nearestYear(partDays(ty, month, part).to, today).slice(0, 4));
       };
