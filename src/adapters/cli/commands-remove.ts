@@ -326,9 +326,11 @@ function printRemovalPlan(io: Io, plan: RemovalPlan): void {
   for (const name of plan.leftAlone) io.out(`  LEFT on purpose — ${name}`);
   // IDS ONLY (§16 G15): printing the matching text would re-leak exactly the
   // thing being removed.
-  // WHERE ELSE IT IS MENTIONED (DEL1): places only, never the words.
+  // WHERE ELSE IT IS MENTIONED (DEL1): places only, never the words. Said
+  // only when it is mentioned somewhere, so the block a script reads is
+  // byte for byte what it was for a memory nothing else mentions.
   const places = mentionPlacesWords(plan.mentions);
-  io.out(`  also mentioned in (rewritten without it tonight, or at once with --now): ${places ?? "nowhere else"}`);
+  if (places !== null) io.out(`  also mentioned in (rewritten without it tonight, or at once with --now): ${places}`);
   io.out(`  other memories whose text overlaps (ids only): ${plan.contamination.length}`);
   for (const id of plan.contamination) io.out(`    ${id}`);
 }

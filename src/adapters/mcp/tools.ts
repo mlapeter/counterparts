@@ -2282,7 +2282,7 @@ export const CLAUDE_AI_DELETE: ToolSpec = {
     properties: {
       id: { type: "string", description: "The memory's id, one shown in this conversation." },
       undo: { type: "boolean", description: "true brings back a memory deleted in the last 24 hours." },
-      now: { type: "boolean", description: "true when the person says \"remove it now\": also cuts the sentences that mention it from my page, chapter summaries and handoffs at once, instead of tonight." },
+      now: { type: "boolean", description: "true on \"remove it now\": cuts what else mentions it at once, not tonight." },
     },
     required: ["id"],
   },
