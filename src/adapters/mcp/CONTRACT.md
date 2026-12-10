@@ -912,6 +912,35 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   window with an open start, of two matches that tie, the one that happened later leads
   (event date, before the learned time). A yearless "as of" a day not yet come this year
   is last year's (`time-ask.ts`), where "by" and "until" take the nearest.
+- **[M]** **Nearer the edge, nearer the state asked about** (HR2, 2026-12-10, from the
+  OM10 HaluMem loss read and its review; lightly held, revisit after the answer-only
+  run). Ranking and the before-block only; no window, bar, count or fold changes.
+  - **An open end** ("after D", "since D"; a stated window whose end is open or today,
+    not an anchor): the before-block keeps the picks above, exactly as chosen, then adds
+    matches wholly before the window ranked by `score + FACTS_BEFORE_EDGE_WEIGHT` (0.35)
+    `× best match anywhere × edgeNearness(days before the window's first day)`
+    (`edgeNearness`: 1 on the day before the window, ½ at `FACTS_EDGE_HALF_DAYS`, 30),
+    each above `FACTS_BEFORE_OPEN_BAR` (½) of the block's bar and the weak bar, up to
+    `FACTS_FROM_BEFORE_OPEN_SIZE` (5) in all; the block is
+    shown in that blend's order. Those added (`FactItem.edge`) are shown at 300
+    characters and are left out first when room runs short, before any result steps back
+    from 700 (LC1): they never cost a result its room, nor `ids` a place.
+    Every other window (a day, a range, a week, a month, a cutoff) keeps the block above.
+  - **Inside "as of D" / "as at D"** (an open start, a closed end): each match gains
+    `FACTS_EDGE_LEAD` (0.1) `× the best match × edgeNearness(days before D)` for the ORDER
+    only (`Candidate.lead`, after the weak tail is cut): among matches within that margin
+    the one nearest D leads; a match stronger by more still leads. "By", "before",
+    "until" and "through" keep their order.
+  - **A stated time before anything remembered**: a day, range, week or month the person
+    stated (not an anchor, a soft word, a clock, a cutoff with an open start, a window
+    still to come, or a question that is only time) that ends before the store's first
+    dated day and holds no match shows, under `nothing is dated that early (the first
+    dated is <date>); the best N of M outside the window:`, its best
+    `FACTS_FROM_BEFORE_SIZE` matches outside it, by match,
+    above the weak bar: on the result `fromBefore: { items, of, early }`, in the
+    answer's `ids` as the block's are. The first day is the earliest day-precision date
+    on the fields a past window reads (event, learned, a chapter's headings; not a
+    reminder date); a year-only date or none never counts. The recall event logs `time: "early"`.
 - **[M]** **Soft time words do not filter** (2026-10-20, from the benchmark loss read;
   helps real recall too; lightly held, revisit — an experiment, Mike's go via BENCHMARK).
   "lately", "recently", "these days", "nowadays" (`time-ask.ts#SOFT_WORDS`, read after

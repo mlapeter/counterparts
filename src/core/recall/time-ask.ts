@@ -73,7 +73,9 @@
  *     to" / "as of" through its last day, "before" every day before its first, "after"
  *     every day after its last, "since" from its first day to today ("by
  *     10/12-10/18" is through 10-18), exact. "Between" takes a comma before
- *     its "and" ("between Dec 01, 2025, and Mar 15, 2026"; S2, 2026-12-03).
+ *     its "and" ("between Dec 01, 2025, and Mar 15, 2026"; S2, 2026-12-03),
+ *     and "to" a comma after a first end's year ("from Nov 3, 2026, to Nov 9,
+ *     2026"; HR2).
  *     MONTHS AND YEARS as ends (S2): "between August 2025 and February 2026",
  *     "between March and May", "from March through May", "between Dec 1 and
  *     March", "between 2024 and 2025" run from the first day of the first
@@ -121,7 +123,8 @@
  *   - **anchors**: an event ("around the cut-over", "during the release") or
  *     the last session ("where did we leave off", "last session"); a phrase
  *     with no topic is none ("during our chats", "the recent period": P1,
- *     `noTopic`). This file only names them; the caller resolves them against the store, because a
+ *     `noTopic`), and one whose phrase states a date is that date ("during the
+ *     review on 11-08" is 11-08, its words still searched: HR2). This file only names them; the caller resolves them against the store, because a
  *     date for "the cut-over" is a search, and "the last session" is a fact
  *     about this directory's sessions.
  *
@@ -788,7 +791,10 @@ function rangeAsk(text: string, today: string): TimeAsk | null {
       if (!BETWEEN_GAP.test(gap)) continue;
       start = between.index;
     } else {
-      if (!/^(?:\s+(?:to|through|thru|till|until)\s+(?:the\s+)?|\s*[-–—]\s*)$/i.test(gap)) continue;
+      // A comma may follow a year written on the first end: "from Nov 3, 2026,
+      // to Nov 9, 2026" (HR2, OM10's P-D: was Nov 3 alone).
+      const comma = a.year !== null ? ",?" : "";
+      if (!new RegExp(`^(?:${comma}\\s+(?:to|through|thru|till|until)\\s+(?:the\\s+)?|\\s*[-–—]\\s*)$`, "i").test(gap)) continue;
       const from = /\bfrom\s+(?:the\s+)?$/i.exec(before);
       const the = /\bthe\s+$/i.exec(before);
       start = from !== null ? from.index : the !== null ? the.index : a.at;
@@ -1177,6 +1183,34 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
       .replace(TALK_ABOUT, "")
       .trim();
     if (phrase.length >= 2 && !NOT_EVENTS.has(phrase.toLowerCase()) && !noTopic(phrase) && monthOf(phrase) === null && !/^(today|yesterday|last|this|next|early|mid|late)\b/i.test(phrase)) {
+      // A STATED DATE IS NOT THE EVENT'S NAME (HR2, OM10's P-D): "during the
+      // review on 11-08" asks about 11-08; read as an event it searched
+      // "review on 11-08" and took the date of whatever matched ("the workshop
+      // on December 15, 2027" became 2031-11-29). A number in the phrase is a
+      // date the person stated: the question reads as if the anchor word were
+      // not there, and the event's words stay searched. Only the phrase's own
+      // time (review of #987): a date after "on", "from" or "by", or one that
+      // ends the phrase ("the workshop on December 15, 2027", "the financial
+      // crisis by Oct 15, 2034"). A date the phrase names as a thing
+      // stays the event's: "during the review of the 12-02 handoff" searches the
+      // review. Never a date read from outside the phrase ("yesterday during
+      // the Q3 review"), nor a clock ("during the meeting at 3 PM"). A phrase
+      // with no number ("during the move", "during the March retreat") is an
+      // event, as before.
+      if (kept.some((w) => /\d/.test(w))) {
+        const lead = event[1] as string;
+        const stripped = `${text.slice(0, event.index)}${text.slice(event.index + lead.length)}`;
+        const stated = readOne(stripped, clock);
+        const at = stated === null ? -1 : stripped.toLowerCase().indexOf(stated.cue.toLowerCase(), event.index);
+        const own =
+          stated !== null &&
+          at >= event.index &&
+          at < event.index + event[0].length - lead.length &&
+          (/^(?:on|from|by)\b/i.test(stated.cue) ||
+            /\b(?:on|from|by)\s+(?:the\s+)?$/i.test(stripped.slice(event.index, at)) ||
+            /^\s*(?:[?.!,;:]|$)/.test(stripped.slice(at + stated.cue.length)));
+        if (own && stated !== null && stated.anchor === null && stated.said !== null && stated.clock === null && stated.bareClock !== true) return stated;
+      }
       const said = `${event[1] as string} ${kept.join(" ")}`;
       // "Our chats about the move": the topic stays in the searched words too, so
       // the anchor's days rank the move's memories, not every one near it (P1).

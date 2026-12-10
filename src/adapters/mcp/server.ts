@@ -3624,7 +3624,7 @@ export class McpServer {
       // The window's best matches from before it (TW1) are shown with their
       // words, as results are: seen and quotable, so in `ids` too.
       // Only when the answer kept them: dropped for room, they were not shown (review of #904).
-      ids = [...r.memories, ...(rendered.fromBeforeShown ? (r.fromBefore?.items ?? []) : [])].map((m) => m.id);
+      ids = [...r.memories.map((m) => m.id), ...rendered.fromBeforeIds];
       body = {
         matched: r.matched,
         page: r.page,
@@ -3644,7 +3644,9 @@ export class McpServer {
         shown: r.memories.length,
         faded: r.faded,
         page: r.page,
-        ...(r.time === null ? {} : { time: r.time.soft === true ? "soft" : r.time.thin !== undefined ? "thin" : (r.time.anchor?.kind ?? "window") }),
+        ...(r.time === null
+          ? {}
+          : { time: r.time.soft === true ? "soft" : r.time.thin !== undefined ? "thin" : r.fromBefore?.early !== undefined ? "early" : (r.time.anchor?.kind ?? "window") }),
         ...(r.tail.length === 0 ? {} : { tail: r.tail.map((t) => t.id) }),
       };
     } else {
