@@ -217,6 +217,28 @@ describe("the night closes what a later release shows done", () => {
     const there = w.wake(ELSEWHERE, "1f0e0000-0000-4000-8000-0000000000d2");
     expect(there).not.toContain("Closed by the night");
   });
+
+  test("DEL1: the memory that showed it done is deleted since — the close is told without its reason, and may-be-done without that memory's words", async () => {
+    const w = world();
+    const m = await releaseWeek(w);
+    await w.night();
+    w.c.store.setMeta(WAKE_SHAPE_KEY, "on");
+    w.toDay(4);
+    // NOT VACUOUS: the reason is the release memory's words.
+    expect(w.wake(HERE, "1f0e0000-0000-4000-8000-0000000000d3").split("\n").find((l) => l.startsWith("Closed by the night")) ?? "").toContain("0.3.50 released");
+    const s = w.tools();
+    await s.call("recall", { session: S, ids: [m.released] });
+    const gone = await s.call("remember", { session: S, remove: { id: m.released } });
+    expect(gone.isError ?? false).toBe(false);
+    const line = w.wake(HERE, "1f0e0000-0000-4000-8000-0000000000d4").split("\n").find((l) => l.startsWith("Closed by the night")) ?? "";
+    expect(line).toContain(`[${m.ready}]`);
+    expect(line).not.toContain("0.3.50");
+    const { items } = await stillOpen(w.tools());
+    const pinned = String(items.find((i) => i["id"] === m.pinned)?.["mayBeDone"] ?? "");
+    expect(pinned).toContain("looks done");
+    expect(pinned).not.toContain("0.3.50");
+    expect(pinned).not.toContain(m.released);
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

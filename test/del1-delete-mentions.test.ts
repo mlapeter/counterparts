@@ -17,12 +17,13 @@
  * Hermetic: one temp dir per test, removed after it.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { run } from "../src/adapters/cli/index.js";
 import type { Io } from "../src/adapters/cli/index.js";
+import { startDashboard } from "../src/adapters/dashboard/web/server.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
@@ -319,6 +320,42 @@ describe("the console's remove", () => {
     try {
       expect(cp.self.page()?.body).not.toContain(PAGE_WORDS);
       expect(cp.store.readProse(w.handoff).body).toBe(HANDOFF_KEEP);
+    } finally {
+      cp.close();
+    }
+  });
+
+  test("the dashboard (its remove shells to the console): the plan and the removal say where else, and now: true cuts it", async () => {
+    const s = server();
+    const w = await written(s);
+    await s.counterpart.close();
+    closers.length = 0;
+    const config = join(root, "claude-code.json");
+    writeFileSync(config, JSON.stringify({ dataDir: dir, injectionBudgetBytes: 9000, embedder: { enabled: false } }));
+    const running = await startDashboard({ dir, port: 0, config });
+    const post = async (body: Record<string, unknown>): Promise<string> => {
+      const res = await fetch(`${running.url}/api/action/remove`, {
+        method: "POST",
+        headers: { origin: running.url, "content-type": "application/json", "x-counterparts-token": running.token },
+        body: JSON.stringify(body),
+      });
+      const json = (await res.json()) as Record<string, unknown>;
+      return [...((json["out"] as string[]) ?? []), ...((json["err"] as string[]) ?? [])].join("\n");
+    };
+    try {
+      const plan = await post({ id: w.id });
+      expect(plan).toContain("also mentioned in (rewritten without it tonight, or at once with --now): my page (2 sentences)");
+      const gone = await post({ id: w.id, confirm: w.id });
+      expect(gone).toContain(`--now\` to cut them at once.`);
+      fenced(whereElse(gone));
+      const cut = await post({ id: w.id, now: true });
+      expect(cut).toContain("cut now: my page, 1 chapter summary, 1 handoff.");
+    } finally {
+      await running.stop();
+    }
+    const cp = Counterpart.open({ dir });
+    try {
+      expect(cp.self.page()?.body).not.toContain(PAGE_WORDS);
     } finally {
       cp.close();
     }
