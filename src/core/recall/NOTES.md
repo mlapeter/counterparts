@@ -2329,7 +2329,9 @@ The prompt hook and footnote ranking are untouched (no time window is read there
   misses, 63 of them dated on the edge, is in the block on 26 (5 on master). Every item TW1 showed on an
   after/since question is still shown (1,066 of 1,066). Measured alternatives, same count: TW1's 3 slots and bar
   reranked by the blend, 16; a pure blend of 4 or 5 slots (no keeping), 30, but it dropped about one in seven of
-  TW1's items; no bar at all, 33. The half-life barely mattered (7 to 60 days).
+  TW1's items; no bar at all, 33. The half-life barely mattered (7 to 60 days). The half bar gates little: the
+  after/since blocks hold 1,948 items with it, 1,950 with none, 1,587 at the full bar (master 1,066), about 5 a
+  block; the slot count is the real limit.
 - **P-B, inside "as of D"** (`FACTS_EDGE_LEAD` 0.1): each match gains a tenth of the best match's score times its
   nearness to D, for the order only (`Candidate.lead`, after the weak tail, like the soft word's bonus). "Comparable"
   is that margin: the same at every rank, so the lower ranks (weak matches close together) reorder most, where the
@@ -2351,8 +2353,11 @@ The prompt hook and footnote ranking are untouched (no time window is read there
   `ids`. On the replay it fires on exactly the 6 empty contexts (all conflict, all wrong in TW1), 0 boundary.
 - **The replay** (no model spend): all 3,467 questions through MCP recall (facts, page 1, the bridge's clock, UTC,
   the potion embedder, meaning search in line on every one) on copies of the 20 OM10 stores, master (73aa3f1b)
-  against this branch, each from a `git archive` snapshot, serially; the branch run twice, identical. Main results
-  equal master's, id for id, on every question outside "as of" and the 25 changed windows. Changed, by time word
+  against this branch (cb72c786), each from a `git archive` snapshot, serially; the branch run twice, identical.
+  Main results equal master's, id for id, on every question outside "as of" and the 25 changed windows; the
+  before-block equals master's on all 3,043 questions that are not "after"/"since", a changed window or a P-E
+  firing; on "as of" the header line (what is matched, shown, faded) is unchanged everywhere: the lead moves order,
+  not what is kept. Changed, by time word
   (TW1 right / wrong): "after" before-block 278/113 of 278/113, main 0; "since" block 1/1 of 1/1; "as of" first
   result 58/13 of 725/187 (top ten in any order 539/135); a bare date or "during" (the P-D windows and P-E) 18/7
   time lines; nothing else. By type, first result changed (right/wrong): basic fact 22/6, dynamic update 12/4,
