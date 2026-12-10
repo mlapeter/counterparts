@@ -111,9 +111,17 @@
  *     fraction after a word of quantity ("cut it by 1/2"; "finish by 1/2" is
  *     still January 2) (2026-10-09); a leading zero ("09-28 minutes") keeps
  *     it a date (review of #345);
+ *   - **P1 (2026-12-10; `NOTES.md`, "P1")**: a part of a month as a range
+ *     end ("between March and early May"), an `M-D` end ("between 12-02 and
+ *     12-08"), "through" as a bound word ("through March 2027"; not after
+ *     "walk me through", `THROUGH_VERB`), a month under any bound word
+ *     ("until early May", "after June"; not a bare name a verb follows,
+ *     `MONTH_ENDS`), a list of dates as one window first to last (`listOf`),
+ *     and a time in a how-long ask read soft (`INTERVAL_ASK`);
  *   - **anchors**: an event ("around the cut-over", "during the release") or
- *     the last session ("where did we leave off", "last session"). This file
- *     only names them; the caller resolves them against the store, because a
+ *     the last session ("where did we leave off", "last session"); a phrase
+ *     with no topic is none ("during our chats", "the recent period": P1,
+ *     `noTopic`). This file only names them; the caller resolves them against the store, because a
  *     date for "the cut-over" is a search, and "the last session" is a fact
  *     about this directory's sessions.
  *

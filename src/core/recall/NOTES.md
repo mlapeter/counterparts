@@ -2264,6 +2264,18 @@ the coordinator's downside review (12-10) shaped b, d, e and a.
 - **e. A window that leaves almost nothing filters nothing** (`mcp/facts.ts`, `FACTS_THIN_INSIDE` 1,
   `FACTS_THIN_OUTSIDE` 10): 8q17's anchor showed 1 match with 99 outside. Visible by design: the header names the
   counts, and a line marks where the window's own matches end. Not for only-time asks, windows ahead, open-start
-  cutoffs (#904) or the last session.
+  cutoffs (#904) or the last session. **Narrowed after the review of #985** to windows the system inferred or
+  widened (an event anchor, a bare clock, a stretched month or week): a day or range the person stated stays their
+  fence. Measured on the BEAM 100K replay (the 99 facts calls that opened a window on 0.4.x, rerun on copies of their
+  stores at the answer clock, with the embedder): the first build fired on 29, 21 of them stated days that mostly
+  held the one answer; narrowed, 8 (6 bare clocks, 2 stretched months). Live (the reviewer's 300 questions): 0 of 69.
+- **Review of #985 (independent, 12-10), fixed here:** "what did we ship by early June" read the coming June (past
+  asks now take the month that has begun, `RANGE_PAST`); a bare month under a bound word that a verb follows is a
+  name, no window ("after April left", `MONTH_ENDS`); "halfway / all through September" is the month; a window still
+  to come stays hard in a how-long ask (it reads reminder dates); "our chats about the move" keeps "move" in the
+  searched words. **Left as follow-ups:** "9 and 10 October" still reads as the 10th alone (a bare first day before
+  "and" is no list item); far-apart list items read as the whole span between them ("10-16 and 11-07" is 23 days),
+  not those days (one `DayWindow`); a bare clock could read as the most recent such time and respect before/after;
+  under "by early June" the soft landmark is every day through June 10, not early June itself.
 - **Doors.** `readTimeAsk` has one caller, facts recall; the prompt hook reads no time window, so the tests go
   through MCP `recall` (`test/recall-p1-time-windows.test.ts`).

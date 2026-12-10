@@ -337,10 +337,10 @@ describe("e. a window that leaves almost nothing filters nothing", () => {
     return { s: server(c), c, insideId, others };
   }
 
-  test("through the tool: one match on the day, eleven outside — every decision ranked, the day's first, and said so", async () => {
+  test("through the tool: one match in the month, eleven outside — every decision ranked, the month's first, and said so", async () => {
     const { s, insideId, others } = gardenStore("2026-09-05");
-    const got = await facts(s, "what did I decide about the zqgarden on Sep 5?");
-    expect(timeLine(got.answer)).toBe("time: Sep 5 → 09-05 — only 1 match inside it and 11 outside, so nothing was filtered by date; inside it first");
+    const got = await facts(s, "what did I decide about the zqgarden in September?");
+    expect(timeLine(got.answer)).toBe("time: in September → 09-01..09-30 — only 1 match inside it and 11 outside, so nothing was filtered by date; inside it first");
     // A line where the day's own matches end: the rest are not taken for that day.
     const lines = got.answer.split("\n");
     const mark = lines.indexOf("nothing more inside the time asked; outside it, ranked by match:");
@@ -362,6 +362,13 @@ describe("e. a window that leaves almost nothing filters nothing", () => {
     // The 06-15 decision leads, the rest follow.
     expect(results(got.answer)[0]).toBe(others[2] as string);
     expect(results(got.answer).length).toBe(10);
+  });
+
+  test("through the tool: an exact day the person stated stays their fence, however thin (review of #985)", async () => {
+    const { s, insideId } = gardenStore("2026-09-05");
+    const got = await facts(s, "what did I decide about the zqgarden on Sep 5?");
+    expect(results(got.answer)).toEqual([insideId]);
+    expect(timeLine(got.answer)).toBe("time: Sep 5 → 09-05 · 11 more match outside it");
   });
 
   test("through the tool: still a filter with two inside, under a cutoff with an open start, or with few outside", async () => {

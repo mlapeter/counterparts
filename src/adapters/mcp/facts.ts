@@ -291,7 +291,11 @@ export const FACTS_SOFT_RECENT_BONUS = 0.25;
  * that names no event), and a person asked about a time who remembers one
  * thing from it says that, and what else they know. Not for a question that
  * is only time, a window still to come, a cutoff with an open start ("as of",
- * "until", "before": the state then, #904), or the last session.
+ * "until", "before": the state then, #904), or the last session; and only for a
+ * window the system inferred or widened (an event anchor, a bare clock read as
+ * today, a stretched month or week), never an exact day or range the person
+ * stated (review of #985: on the BEAM 100K replay it fired on 29 of 99 windowed
+ * calls, 21 of them stated days; narrowed, 8).
  */
 export const FACTS_THIN_INSIDE = 1;
 /** See `FACTS_THIN_INSIDE`: the fewest matches outside a window before it stops filtering. */
@@ -1245,6 +1249,10 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     ahead === null &&
     window.from !== OPEN_START &&
     time?.anchor?.kind !== "session" &&
+    // Only a window the system inferred or widened: an event anchor, a bare clock read as today, a
+    // stretched one (a month, a week). An exact day or range the person stated stays their fence
+    // (review of #985: on the BEAM 100K replay most firings were stated days holding the one answer).
+    (time?.anchor?.kind === "event" || time?.bareClock === true || (time?.stretch ?? 0) > 0) &&
     ((pool.size <= FACTS_THIN_INSIDE && outside >= FACTS_THIN_OUTSIDE) || (time?.bareClock === true && pool.size === 0 && outside > 0))
   ) {
     thin = { inside: pool.size, outside, window, ids: [...pool.keys()] };
