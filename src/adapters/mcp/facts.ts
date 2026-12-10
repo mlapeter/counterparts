@@ -281,7 +281,7 @@ export const FACTS_WHOLE_CHARS = 700;
  */
 export const FACTS_ALSO_DUE_SIZE = 10;
 
-/** A title in that list, cut here: longer than the tail's, since the title is all it shows (a reminder's day and hour live there). */
+/** A title in that list, cut here: as long as the tail's since LC1 (48 before), since the title is all it shows (a reminder's day and hour live there). */
 export const FACTS_ALSO_DUE_TITLE_CHARS = 80;
 
 /**
@@ -292,7 +292,7 @@ export const FACTS_ALSO_DUE_TITLE_CHARS = 80;
  * lifted, so the bar is this many too (`FactsResult.fromBefore`). Three: the bench's
  * forward-looking "after <date>" questions turn on one or two stated
  * preferences, and three bodies cost about what three results cost (some
- * 1.5 KB) inside `RECALL_RESULT_CHARS`, the first thing after "also due" to go
+ * 1.5 KB at 300, up to about 2.7 KB at LC1's 700) inside `RECALL_RESULT_CHARS`, the first thing after "also due" to go
  * when room runs short. One would miss the second of a pair; five would start
  * to read as a second page.
  */

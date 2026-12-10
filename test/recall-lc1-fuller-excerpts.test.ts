@@ -168,6 +168,26 @@ describe("LC1: past the ceiling, excerpts step back to 300 before any block goes
     expect(ids.length).toBe(6);
     for (const id of ids) expect(excerptOf(answer, id).length).toBeGreaterThan(RECALL_EXCERPT_CHARS);
   });
+
+  test("a window still to come with reminders due in it: also due and the tail both stay, every excerpt at 300", async () => {
+    // Reminders written weeks earlier (none is in the window by when it was learned), then long undated notes today.
+    const early = Counterpart.open({ dir: join(dir, "store"), now: () => Date.parse("2026-09-10T18:00:00Z"), timeZone: ZONE });
+    for (let d = 5; d <= 11; d++) early.store.put({ type: "memory", kind: "fact", title: `Reminder ${String(d)}`, body: `Reminder ${String(d)}.`, eventDate: `2026-10-${String(d).padStart(2, "0")}` });
+    early.close();
+    const c = brain();
+    for (let i = 0; i < 40; i++) {
+      const tag = `zqlong${String(i)}`;
+      const title = `Zqlong note ${String(i)}, ${Array.from({ length: 10 }, (_, k) => `${tag}t${String(k)}`).join(" ")}`;
+      c.store.put({ type: "memory", kind: "fact", title, body: prose(`Zqlong note ${String(i)}: a long one.`, tag, 900) });
+    }
+    const { answer, ids } = await facts(server(c), "zqlong the coming week");
+    expect(answer.length).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
+    // The first block to go before LC1's step back: still here.
+    expect(answer).toContain("also due in this window");
+    expect(answer).toContain("titles only (open any by id):");
+    expect(ids.length).toBe(10);
+    for (const id of ids) expect(excerptOf(answer, id).length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
+  });
 });
 
 describe("LC1: titles in the title-only list run to 80", () => {

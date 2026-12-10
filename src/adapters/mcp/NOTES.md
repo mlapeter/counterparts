@@ -2706,7 +2706,10 @@ From the LoCoMo round (`~/counterparts-notes/2026-12-10-bench-fixes-review.md`, 
   answer still says how to read it whole.
 - **Tail titles at 80** (`FACTS_TAIL_TITLE_CHARS`, was 48): 60 of 323 live questions opened a row from the list.
 - **Measured** (OM-9 LoCoMo store copies, conversations 0, 3 and 7, the first 60 questions each, potion embedder,
-  through MCP recall): median answer 7,112 → 7,956 characters (+849; per-question +0 to +1,906; max 10,295), none
+  through MCP recall): median answer 7,112 → 7,956 characters (+849; per-question −8 to +1,906; max 10,295), none
   past 12,000, no block lost (before-block on 9 of 180 both ways, the tail on 173 both ways). LoCoMo memories run
   shorter than the live store's: the review measured +1,540 (with L3 +1,902) median on 300 live questions, 5
-  stepping back, 0 losing a block. The recall tool description is unchanged (no claim reworded).
+  stepping back, 0 losing a block. The step back never fired on these LoCoMo copies (max 10,295): only the
+  synthetic tests exercise it. The one answer that shrank (−8, conv 7 "What kind of project was Jolene working
+  on…") lost its read-whole hint: its one cut memory now shows whole. The recall tool description is unchanged
+  (no claim reworded).
