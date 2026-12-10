@@ -444,6 +444,36 @@ describe("fix round: precision, what is hidden where, and what an id opens", () 
     expect(note).not.toContain("tonight");
   });
 
+  test("a sentence mentioning two deleted memories comes back only when both are present again: delete A, delete B, undo A keeps the page's, the summary's and the handoff's sentences hidden; undo B shows them", async () => {
+    const s = server();
+    const w = await written(s);
+    const cp = s.counterpart;
+    const b = String((await s.call("remember", { session: w.session, kind: "fact", text: "Mira's zqkiln glaze takes its feldspar from the north quarry." })).structuredContent["id"]);
+    await s.call("recall", { session: w.session, ids: [b] });
+    await s.call("remember", { session: w.session, remove: { id: w.id } });
+    const second = await s.call("remember", { session: w.session, remove: { id: b } });
+    // B owns the same sentences (searched in the stored text, not the hidden).
+    const places = (second.structuredContent["remove"] as Record<string, unknown>)["alsoMentioned"] as { page: number; summaries: unknown[]; handoffs: unknown[] };
+    expect(places.page).toBeGreaterThanOrEqual(1);
+    expect(places.summaries).toHaveLength(1);
+    expect(places.handoffs).toHaveLength(1);
+    const hidden = async (): Promise<string> =>
+      [wakeText(cp), said(await s.call("self_page", { session: w.session })), said(await s.call("recall", { session: w.session, ids: [w.summary] })), said(await s.call("recall", { session: w.session, ids: [w.handoff] }))].join("\n");
+    await s.call("recall", { session: w.session, handle: "deleted" });
+    await s.call("remember", { session: w.session, remove: { id: w.id, undo: true } });
+    const afterA = await hidden();
+    expect(afterA).not.toContain(PAGE_WORDS);
+    expect(afterA).not.toContain(SUMMARY_WORDS);
+    expect(afterA).not.toContain(HANDOFF_WORDS);
+    // Only cited by A, so A's return brings that one back.
+    expect(afterA).toContain(PAGE_CITED);
+    await s.call("remember", { session: w.session, remove: { id: b, undo: true } });
+    const afterB = await hidden();
+    expect(afterB).toContain(PAGE_WORDS);
+    expect(afterB).toContain(SUMMARY_WORDS);
+    expect(afterB).toContain(HANDOFF_WORDS);
+  });
+
   test("a page held past its room waits to be kept: the cut leaves the page, the item stays waiting, and after the keep the next cut takes it", async () => {
     const s = server();
     const w = await written(s);
