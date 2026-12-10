@@ -219,11 +219,10 @@ describe("c. a range keeps both ends; a list spans every item", () => {
     expect(readTimeAsk("what's on in December and January", december)?.said).toEqual({ from: "2026-12-01", to: "2027-01-31" });
     // "Made it through" and "pulled through" are the month.
     expect(said("how I made it through February")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
-    // "As of <month>" reads as on master (HaluMem review of #985): the month, stretched, not every day through it.
-    const asOf = readTimeAsk("What is Christopher Anderson's middle name as of April 2027?", clock);
-    expect(asOf?.said).toEqual({ from: "2027-04-01", to: "2027-04-30" });
-    expect(asOf?.stretch).toBe(2);
-    expect(readTimeAsk("the plan as of March", clock)).toBeNull();
+    // "As of <month>" is every day through it, as "as of" a date is (TW1; LoCoMo 5:59 "as of November 2023").
+    expect(said("How long has it been since Andrew adopted his first pet, as of November 2023?")).toEqual({ from: OPEN_START, to: "2023-11-30" });
+    expect(said("What is Christopher Anderson's middle name as of April 2027?")).toEqual({ from: OPEN_START, to: "2027-04-30" });
+    expect(said("the plan as of March")).toEqual({ from: OPEN_START, to: "2026-03-31" });
     // A bare month that a verb follows is a name, not a time (review of #985): no window, as on master.
     expect(readTimeAsk("what did Jan say after April left", clock)).toBeNull();
     expect(readTimeAsk("before May arrived what happened", clock)).toBeNull();
@@ -262,14 +261,17 @@ describe("c. a range keeps both ends; a list spans every item", () => {
     expect(results(got.answer)).toEqual([said]);
   });
 
-  test("through the tool: \"as of April 2026\" is April, as on master: a profile memory from 2025 is no result", async () => {
+  test("through the tool: \"as of September 2026\" is every day through September: the latest state before it leads", async () => {
     const c = brain();
     seed(c);
-    const intro = c.store.put({ type: "memory", kind: "fact", body: "Zqchristopher's middle name is James.", occurredOn: "2025-03-02" });
+    const two = c.store.put({ type: "memory", kind: "fact", body: "Zqandrew has two zqpets now, both rescue dogs.", occurredOn: "2026-06-12" });
+    const three = c.store.put({ type: "memory", kind: "fact", body: "Zqandrew adopted a third zqpets companion in late September.", occurredOn: "2026-09-25" });
+    const later = c.store.put({ type: "memory", kind: "fact", body: "Zqandrew's zqpets count went to four after October's adoption day.", occurredOn: "2026-10-02" });
     const s = server(c);
-    const got = await facts(s, "What is Zqchristopher's middle name as of April 2026?");
-    expect(timeLine(got.answer)).toBe("time: April 2026 → 04-01..04-30, stretched 2 days each side · 1 more match outside it");
-    expect(results(got.answer)).not.toContain(intro);
+    const got = await facts(s, "How many zqpets did Zqandrew have, as of September 2026?");
+    expect(timeLine(got.answer)).toBe("time: as of September 2026 → through 09-30 · 1 more match outside it");
+    expect(results(got.answer).sort()).toEqual([two, three].sort());
+    expect(results(got.answer)).not.toContain(later);
   });
 
   test("through the tool: a month that is a person's name opens no window", async () => {
