@@ -89,7 +89,6 @@ describe("a. a generic noun is no event anchor", () => {
   test("the reader: our chats, the recent period, the upcoming things, the past few months; a real event still anchors", () => {
     for (const q of [
       "Can you walk me through the order in which I brought up different safety features during our chats, in order?",
-      "what did we decide during our chats about the budget?",
       "How many interviews have I secured for executive producer roles during the recent period?",
       "how my preparations have developed around the upcoming opportunities and challenges I've been discussing",
       "what came up during our conversations",
@@ -99,6 +98,9 @@ describe("a. a generic noun is no event anchor", () => {
     // A stretch the months reader knows, once it is not taken for an event.
     expect(readTimeAsk("what did we discuss during the past few months?", clock)?.said).toEqual({ from: "2026-07-03", to: "2026-10-03" });
     expect(readTimeAsk("what happened during the release?", clock)?.anchor).toEqual({ kind: "event", phrase: "release" });
+    // A topic may name a real span: the anchor searches the topic (coordinator's review).
+    expect(readTimeAsk("what did we decide during our chats about the move?", clock)?.anchor).toEqual({ kind: "event", phrase: "move" });
+    expect(readTimeAsk("what happened during the upcoming launch", clock)?.anchor).toEqual({ kind: "event", phrase: "upcoming launch" });
     expect(readTimeAsk("around the cut-over what did we decide?", clock)?.anchor).toEqual({ kind: "event", phrase: "cut-over" });
   });
 
@@ -121,27 +123,42 @@ describe("a. a generic noun is no event anchor", () => {
   });
 });
 
-describe("b. a bare clock time names no day", () => {
-  test("the reader: no window for a clock alone; a clock with a day keeps both", () => {
-    expect(readTimeAsk("what did I decide after 9 PM?", clock)).toBeNull();
-    expect(readTimeAsk("How many days passed between the 3 PM meeting and when I moved the client call from 11 AM to 4 PM?", clock)).toBeNull();
+describe("b. a bare clock time is today's, widened when today holds nothing then", () => {
+  test("the reader: a clock alone is today's window, marked bareClock, its words kept; a clock with a day is that day", () => {
+    const bare = readTimeAsk("what did I decide after 9 PM?", clock);
+    expect(bare?.said).toEqual({ from: "2026-10-03", to: "2026-10-03" });
+    expect(bare?.bareClock).toBe(true);
+    expect(bare?.rest).toBe("what did I decide after 9 PM?");
     const yesterday = readTimeAsk("what did I do yesterday at 3pm?", clock);
     expect(yesterday?.said).toEqual({ from: "2026-10-02", to: "2026-10-02" });
     expect(yesterday?.clock).toEqual({ from: "2026-10-02 14:00", to: "2026-10-02 16:00" });
+    expect(yesterday?.bareClock).toBeUndefined();
     expect(readTimeAsk("the deploy this morning", clock)?.clock).toEqual({ from: "2026-10-03 05:00", to: "2026-10-03 11:59" });
   });
 
-  test("through the tool: \"what did I decide after 9 PM?\" finds the evening decisions of other days", async () => {
+  test("through the tool: \"what did I decide after 9 PM?\" with nothing tonight finds other evenings, and says it widened", async () => {
     const c = brain();
     seed(c);
     const a = c.store.put({ type: "memory", kind: "fact", body: "Decided after 9 PM to zqstop answering work email in the evenings.", occurredOn: "2026-09-12" });
     const b = c.store.put({ type: "memory", kind: "fact", body: "Late one night I decided the zqstop rule covers Slack too.", occurredOn: "2026-09-20" });
     const s = server(c);
     const got = await facts(s, "what did I decide about zqstop after 9 PM?");
-    // Master read it as today 20:00-22:00 and cut both.
-    expect(timeLine(got.answer)).toBe("");
-    expect(got.ids).toContain(a);
-    expect(got.ids).toContain(b);
+    // Master read it as today 20:00-22:00 and cut both, saying nothing matched.
+    expect(timeLine(got.answer)).toBe("time: a clock time → 10-03, 20:00–22:00 — nothing matched inside it and 2 outside, so nothing was filtered by date");
+    expect(got.answer).toContain("nothing inside the time asked; outside it, ranked by match:");
+    expect(results(got.answer).sort()).toEqual([a, b].sort());
+  });
+
+  test("through the tool: \"what did I say at 3 PM?\" with a match today at that time stays today's", async () => {
+    const c = brain();
+    seed(c);
+    c.store.put({ type: "memory", kind: "fact", body: "Said the zqpaint for the hall should be sage green.", occurredOn: "2026-09-12" });
+    // Learned now, 15:00 today.
+    const today = c.store.put({ type: "memory", kind: "fact", body: "Said the zqpaint for the hall is off-white after all." });
+    const s = server(c);
+    const got = await facts(s, "what did I say about the zqpaint at 3 PM?");
+    expect(results(got.answer)).toEqual([today]);
+    expect(timeLine(got.answer)).toContain("1 more match outside it");
   });
 });
 
@@ -237,6 +254,10 @@ describe("d. in a question about the time between two things, a time is a landma
     expect(readTimeAsk("how many weeks since I started the diet in March?", clock)?.soft).toBe(true);
     expect(readTimeAsk("how long did I run last week", clock)?.soft).toBeUndefined();
     expect(readTimeAsk("what did I save by early June?", clock)?.soft).toBeUndefined();
+    // One event and a time: a fence, as ever (coordinator's review).
+    expect(readTimeAsk("What did I decide before early June?", clock)?.soft).toBeUndefined();
+    expect(readTimeAsk("What did I decide before early June?", clock)?.said).toEqual({ from: OPEN_START, to: "2026-05-31" });
+    expect(readTimeAsk("what did I do after the 9/3 kickoff?", clock)?.soft).toBeUndefined();
   });
 
   test("through the tool: the later event outside the landmark's days is still found, the landmark's first", async () => {
@@ -257,6 +278,10 @@ describe("d. in a question about the time between two things, a time is a landma
     // A plain time question about one thing still fences.
     const plain = await facts(s, "what happened with zqdeck on Sep 3?");
     expect(results(plain.answer)).toEqual([kickoff]);
+    const plan = c.store.put({ type: "memory", kind: "fact", body: "Decided to put $200 a month into the zqfund.", occurredOn: "2026-05-10" });
+    const before = await facts(s, "What did I decide about the zqfund before early June?");
+    expect(results(before.answer)).toEqual([plan]);
+    expect(timeLine(before.answer)).toContain("2 more match outside it");
   });
 });
 
@@ -284,6 +309,11 @@ describe("e. a window that leaves almost nothing filters nothing", () => {
     const { s, insideId, others } = gardenStore("2026-09-05");
     const got = await facts(s, "what did I decide about the zqgarden on Sep 5?");
     expect(timeLine(got.answer)).toBe("time: Sep 5 → 09-05 — only 1 match inside it and 11 outside, so nothing was filtered by date; inside it first");
+    // A line where the day's own matches end: the rest are not taken for that day.
+    const lines = got.answer.split("\n");
+    const mark = lines.indexOf("nothing more inside the time asked; outside it, ranked by match:");
+    expect(mark).toBeGreaterThan(lines.findIndex((l) => l.startsWith("1. ")));
+    expect(mark).toBeLessThan(lines.findIndex((l) => l.startsWith("2. ")));
     expect(results(got.answer)[0]).toBe(insideId);
     expect(results(got.answer).length).toBe(10);
     // Every other one is a result or the next in the title tail.

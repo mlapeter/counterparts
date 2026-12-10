@@ -10,9 +10,10 @@
  *
  * What it reads (a working default, held lightly; the revisit may widen it):
  *
- *   - **days**: "today", "yesterday", "this morning", a clock time with
- *     a day ("yesterday at 3pm"; `recency-ask.ts`'s reading, reused; a bare
- *     clock, "after 9 PM", names no day and is no window: P1, 2026-12-10), "N days ago" (and "3-4 days ago",
+ *   - **days**: "today", "yesterday", "this morning", a clock time
+ *     (`recency-ask.ts`'s reading, reused; a bare clock, "after 9 PM", is
+ *     today's and marked `bareClock`, which the caller widens when today
+ *     holds nothing then: P1, 2026-12-10), "N days ago" (and "3-4 days ago",
  *     "3 or 4 days ago": both ends; review of #345), "a few days ago",
  *     "the other day", "past N days", "recently" / "lately" / "these days" /
  *     "nowadays" (the past week, SOFT since 2026-10-20, from the benchmark loss read;
@@ -170,6 +171,11 @@ export interface TimeAsk {
    * filter, unless the question is only time. Absent otherwise.
    */
   readonly soft?: true;
+  /**
+   * A clock time with no day named ("after 9 PM"): read as today, and the
+   * caller widens to every day when today holds nothing then (P1, 2026-12-10).
+   */
+  readonly bareClock?: true;
 }
 
 /**
@@ -336,24 +342,42 @@ const NOT_EVENTS = new Set([
 ]);
 
 /**
- * Our talk itself, not an event in it (P1, 2026-12-10, the BEAM loss read):
- * "during our chats" (and "during our chats about the budget") means the whole
- * time we have talked, not a day to search for. A phrase that starts with one
- * of these is no event.
+ * Words with no topic of their own (P1, 2026-12-10, the BEAM loss read): our
+ * talk itself ("during our chats" means the whole time we have talked, not a
+ * day to search for) and things in general ("the upcoming opportunities"). A
+ * phrase that is only these, after `GENERIC_LEAD` words, is no event. One with
+ * a topic still is: "during our chats about the move" may name a real span,
+ * and the anchor searches it (coordinator's review, 2026-12-10).
  */
-const TALK_WORDS = new Set([
+const GENERIC_NOUNS = new Set([
   "chat", "chats", "conversation", "conversations", "talk", "talks", "discussion", "discussions", "session",
-  "sessions", "exchange", "exchanges", "messages",
+  "sessions", "exchange", "exchanges", "messages", "opportunities", "challenges", "things", "stuff", "events",
+  "plans", "work", "times", "periods",
 ]);
 
 /**
- * A first word that makes an "event" phrase a stretch or a kind, not a thing
- * that happened on a day (P1, 2026-12-10, the BEAM loss read): "the recent
- * period", "the upcoming opportunities", "the past few months", "our ongoing
- * work". Read on the phrase with its article gone. A closed list.
+ * Words in front of an "event" phrase that make it a stretch or a kind when
+ * nothing with a topic follows them (P1, 2026-12-10): "the recent period",
+ * "the upcoming opportunities", "the past few months". "The upcoming launch"
+ * is still an event. A closed list.
  */
-const NOT_EVENT_LEAD =
-  /^(?:today|yesterday|last|this|next|early|mid|late|past|recent|upcoming|coming|current|ongoing|previous|prior|whole|entire|various|different|several|many|all|same|future|following)\b/i;
+const GENERIC_LEAD = new Set([
+  "past", "recent", "upcoming", "coming", "current", "ongoing", "previous", "prior", "whole", "entire", "various",
+  "different", "several", "many", "all", "same", "future", "following", "few", "couple", "of", "a", "our", "my",
+  "two", "three", "four", "five", "six",
+]);
+
+/** Our talk, then its topic: "chats about the move" searches "move". */
+const TALK_ABOUT = /^(?:(?:chat|chats|conversation|conversations|talk|talks|discussion|discussions|session|sessions|exchanges?|messages)\s+)+(?:about|on|over|regarding|around)\s+(?:(?:the|our|my|a|an)\s+)?/i;
+
+/** Is this "event" phrase only a stretch or our talk, with no topic: generic words after generic leads? */
+function noTopic(phrase: string): boolean {
+  const words = phrase.toLowerCase().split(/\s+/).filter((w) => w.length > 0);
+  let i = 0;
+  while (i < words.length - 1 && GENERIC_LEAD.has(words[i] as string)) i += 1;
+  const left = words.slice(i).join(" ");
+  return left.length === 0 || NOT_EVENTS.has(left) || words.slice(i).every((w) => GENERIC_NOUNS.has(w) || NOT_EVENTS.has(w));
+}
 
 const SESSION_PHRASES: readonly string[] = [
   "where did we leave off",
@@ -919,7 +943,7 @@ function ask(
   said: DayWindow | null,
   stretch: number,
   rest: string,
-  extra: { clock?: TimeAsk["clock"]; anchor?: TimeAnchor | null; soft?: true } = {},
+  extra: { clock?: TimeAsk["clock"]; anchor?: TimeAnchor | null; soft?: true; bareClock?: true } = {},
 ): TimeAsk {
   return {
     cue,
@@ -932,6 +956,7 @@ function ask(
     // nothing of its own: it is not a word to search for (review of #544).
     rest: rest.replace(SOFT_WORDS_ALL, " ").replace(/\s+/g, " ").trim(),
     ...(extra.soft === true ? { soft: true as const } : {}),
+    ...(extra.bareClock === true ? { bareClock: true as const } : {}),
   };
 }
 
@@ -1061,9 +1086,13 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
       kept.push(w);
       if (kept.length >= 6) break;
     }
-    const phrase = kept.join(" ").replace(/^(the|a|an|our|my|that|this)\s+/i, "").trim();
-    const head = (phrase.split(/\s+/)[0] ?? "").toLowerCase();
-    if (phrase.length >= 2 && !NOT_EVENTS.has(phrase.toLowerCase()) && !TALK_WORDS.has(head) && monthOf(phrase) === null && !NOT_EVENT_LEAD.test(phrase)) {
+    // "Our chats about the move": the topic is what the anchor searches, not "chats" (P1).
+    const phrase = kept
+      .join(" ")
+      .replace(/^(the|a|an|our|my|that|this)\s+/i, "")
+      .replace(TALK_ABOUT, "")
+      .trim();
+    if (phrase.length >= 2 && !NOT_EVENTS.has(phrase.toLowerCase()) && !noTopic(phrase) && monthOf(phrase) === null && !/^(today|yesterday|last|this|next|early|mid|late)\b/i.test(phrase)) {
       const said = `${event[1] as string} ${kept.join(" ")}`;
       return ask(said.trim(), null, FUZZY_STRETCH_DAYS, without(text, said.trim()), { anchor: { kind: "event", phrase } });
     }
@@ -1333,16 +1362,19 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
 
   // ── a named day or a clock: `recency-ask.ts`'s reading ───────────────────
   const recency = readRecencyAsk(text, clock);
-  // A BARE CLOCK TIME names no day (P1, 2026-12-10, the BEAM loss read): "what
-  // did I decide after 9 PM?", "the 3 PM meeting" are a time of day, any day.
-  // It read as today, so every evening but this one's was cut. With no day
-  // named, no window: the clock words stay in the question, as words. A clock
-  // with a day ("yesterday at 3pm", "this morning") is read as before.
-  if (recency !== null && recency.cue === "a clock time") return null;
   if (recency !== null && recency.window !== null) {
     const from = recency.window.from.slice(0, 10);
     const to = recency.window.to.slice(0, 10);
     const cue = recency.cue;
+    // A BARE CLOCK TIME names no day (P1, 2026-12-10, the BEAM loss read): "what
+    // did I say at 3 PM?" in a chat most often means today, and is read so, but
+    // marked `bareClock`: when today holds nothing then, the caller widens to
+    // every day and says so (`mcp/facts.ts`), rather than cutting every other
+    // day's evening ("what did I decide after 9 PM?"). Its words stay in the
+    // question. A clock with a day ("yesterday at 3pm") is that day.
+    if (cue === "a clock time") {
+      return ask(cue, { from, to }, 0, text, { clock: { from: recency.window.from, to: recency.window.to }, bareClock: true });
+    }
     const rest = removeWords(text, cue);
     // A whole day is a day; a part of one (a morning, a clock time) filters by the clock too.
     const whole = recency.window.from.endsWith("00:00") && recency.window.to.endsWith("23:59");

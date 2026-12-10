@@ -509,7 +509,14 @@ export interface FactsTime {
    * it and `outside` outside, so nothing was filtered by date; `window` is
    * null and `said` the window as read, whose matches lead.
    */
-  readonly thin?: { readonly inside: number; readonly outside: number };
+  readonly thin?: {
+    readonly inside: number;
+    readonly outside: number;
+    /** The matches inside the window: they lead, and a line marks where the rest begin. */
+    readonly ids: readonly string[];
+    /** A clock the window had (a bare "after 9 PM" read as today), as `YYYY-MM-DD HH:MM` bounds. */
+    readonly clock?: { readonly from: string; readonly to: string };
+  };
 }
 
 /**
@@ -1220,17 +1227,18 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // ── a window that leaves almost nothing: no filter (`FACTS_THIN_INSIDE`) ──
   // What lay outside it above its bar joins the results; what is inside
   // leads (it gains the best score anywhere, so it ranks over every other).
-  let thin: { inside: number; outside: number; window: DayWindow } | null = null;
+  // A clock time with no day ("after 9 PM", read as today: `TimeAsk.bareClock`)
+  // widens the same way as soon as today holds nothing then and another day does.
+  let thin: { inside: number; outside: number; window: DayWindow; ids: string[] } | null = null;
   if (
     window !== null &&
     !onlyTime &&
     ahead === null &&
     window.from !== OPEN_START &&
     time?.anchor?.kind !== "session" &&
-    pool.size <= FACTS_THIN_INSIDE &&
-    outside >= FACTS_THIN_OUTSIDE
+    ((pool.size <= FACTS_THIN_INSIDE && outside >= FACTS_THIN_OUTSIDE) || (time?.bareClock === true && pool.size === 0 && outside > 0))
   ) {
-    thin = { inside: pool.size, outside, window };
+    thin = { inside: pool.size, outside, window, ids: [...pool.keys()] };
     for (const c of pool.values()) c.score += topAll;
     for (const [id, c] of beyond) {
       const bar = told(id) ? topAll : topAllLived;
@@ -1508,7 +1516,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
             ...(anchor === undefined ? {} : { anchor }),
             outside,
             ...(softWindow === null ? {} : { soft: true as const }),
-            ...(thin === null ? {} : { thin: { inside: thin.inside, outside: thin.outside } }),
+            ...(thin === null
+              ? {}
+              : { thin: { inside: thin.inside, outside: thin.outside, ids: thin.ids, ...(time.clock === null ? {} : { clock: time.clock }) } }),
           },
     subjects,
     considered,
@@ -2114,10 +2124,11 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
     const out = t.outside > 0 ? ` · ${String(t.outside)} more match outside it` : "";
     if (t.thin !== undefined) {
       // A window that left almost nothing (`FACTS_THIN_INSIDE`): read, said, and not used as a filter.
+      const clockSpan = t.thin.clock === undefined ? "" : `, ${t.thin.clock.from.slice(11)}–${t.thin.clock.to.slice(11)}`;
       const where =
         t.anchor !== undefined && t.anchor.kind === "event" && t.anchor.date !== null
           ? `${t.anchor.phrase} → ${shortDate(t.anchor.date, today)}${t.anchor.id === undefined ? "" : ` (${t.anchor.id})`}, window ${span(t.said)}`
-          : `${t.cue} → ${span(t.said)}`;
+          : `${t.cue} → ${span(t.said)}${clockSpan}`;
       const inside = t.thin.inside === 0 ? "nothing matched inside it" : `only ${String(t.thin.inside)} match${t.thin.inside === 1 ? "" : "es"} inside it`;
       lines.push(`time: ${where} — ${inside} and ${String(t.thin.outside)} outside, so nothing was filtered by date${t.thin.inside > 0 ? "; inside it first" : ""}`);
     } else if (t.anchor !== undefined && t.anchor.date === null) {
@@ -2162,7 +2173,16 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
   const times = sameDayTimes(r.memories);
   // A soft word's past week is not a window the facts were kept by: no "may be inside the time asked".
   const asked = r.time?.soft === true || r.time?.thin !== undefined ? null : (r.time?.said ?? r.time?.window ?? null);
+  // A window that left almost nothing (`FACTS_THIN_INSIDE`): a line where its
+  // own matches end, so an answer never takes what lies outside for inside.
+  const thin = r.time?.thin;
+  const insideIds = new Set(thin?.ids ?? []);
+  let marked = false;
   r.memories.forEach((m, i) => {
+    if (thin !== undefined && !marked && !insideIds.has(m.id)) {
+      marked = true;
+      lines.push("", `${insideIds.size === 0 ? "nothing" : "nothing more"} inside the time asked; outside it, ranked by match:`);
+    }
     lines.push("");
     lines.push(...itemLines(m, first + i + 1, today, excerpt, times.get(m.id), asked));
   });
