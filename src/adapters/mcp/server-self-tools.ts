@@ -1210,7 +1210,10 @@ function daysEndAlone(
 }
 
 export function selfPageRead(server: McpServer): ToolResult {
-  const page = server.counterpart.selfPage();
+  // THE PAGE AS THE WAKE SHOWS IT (DEL1): less the sentences that mention a
+  // deleted memory, until the night rewrites them. Its version is the
+  // stored page's, so a write sent back from this read is a write over it.
+  const page = server.counterpart.self.wakePage();
   if (page === null) {
     return server["result"](
       {

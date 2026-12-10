@@ -226,8 +226,8 @@ import { acceptsReflectedFeeling, keepCore, ownerNames, retireCore } from "./sle
 import { DAYS_END_JOURNAL_SHARE, MERGE_DEPTH, WRITER_JOURNAL_CHARS, WRITER_JOURNAL_SHARE, daySummaries, isOfDay, journalBlockChars } from "./self/writer.js";
 import { chapterSummaries } from "./self/summaries.js";
 import { claimKey, cutSentences, pageClaims } from "./self/page.js";
-import { MENTION_CUT_REASON, NO_MENTIONS, dropMentions, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions } from "./self/mentions.js";
-import type { MentionItem, Mentions } from "./self/mentions.js";
+import { MENTION_CUT_BODY, MENTION_CUT_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions } from "./self/mentions.js";
+import type { DayTold, MentionItem, Mentions } from "./self/mentions.js";
 import { setDownNote } from "./self/set-down.js";
 import type { SetDownTouched } from "./self/set-down.js";
 import { withNightLine, withTodaySoFar } from "./self/briefing.js";
@@ -3020,7 +3020,7 @@ export class Counterpart {
   recordMentionsOf(id: string, doc: { title?: string | null; body: string } | null): Mentions {
     try {
       if (this.observer) return NO_MENTIONS;
-      const found = findMentions(this.store, id, doc === null ? null : { title: doc.title ?? null, body: doc.body }, this.self.page());
+      const found = findMentions(this.store, id, doc === null ? null : { title: doc.title ?? null, body: doc.body }, this.self.page(), this.daysTold());
       const item = recordMentions(this.store, id, found, this.nowFn());
       if (item !== null) markWakeBehind(this.store, "removal");
       return found;
@@ -3050,8 +3050,8 @@ export class Counterpart {
    * still be read the places are looked for again first, so a sentence
    * written since is found too. Never throws; counts what it cut.
    */
-  cutMentions(opts: { ids?: readonly string[]; by: "session" | "owner"; night: boolean; session?: string | null }): { items: number; page: number; summaries: number; handoffs: number } {
-    const out = { items: 0, page: 0, summaries: 0, handoffs: 0 };
+  cutMentions(opts: { ids?: readonly string[]; by: "session" | "owner"; night: boolean; session?: string | null }): { items: number; page: number; summaries: number; handoffs: number; settled: number; pageWaits: boolean } {
+    const out = { items: 0, page: 0, summaries: 0, handoffs: 0, settled: 0, pageWaits: false };
     if (this.observer) return out;
     try {
       const want = opts.ids === undefined ? null : new Set(opts.ids);
@@ -3060,14 +3060,22 @@ export class Counterpart {
       // Looked for again while the words are there (a hold's window): the record only adds.
       for (const i of pending) {
         const doc = this.store.heldProse(i.id);
-        if (doc !== null) recordMentions(this.store, i.id, findMentions(this.store, i.id, { title: doc.title ?? null, body: doc.body }, this.self.page()), this.nowFn());
+        if (doc !== null) recordMentions(this.store, i.id, findMentions(this.store, i.id, { title: doc.title ?? null, body: doc.body }, this.self.page(), this.daysTold()), this.nowFn());
       }
       const ids = pending.map((i) => i.id);
       const items = readMentionItems(this.store).filter((i) => ids.includes(i.id));
       const reason = "cut: what a deleted memory said";
+      // A PAGE HELD PAST ITS ROOM WAITS TO BE KEPT (`Self#keepHeldPage`, at a
+      // run's end or a later boundary): a cut now would move the page's
+      // version, and the keep would then refuse, losing the night's page. The
+      // page's sentences wait (the wake still leaves them out); the next cut
+      // takes them, after the keep.
       const pageKeys = new Set(items.flatMap((i) => i.page));
-      const page = this.self.cutPage(pageKeys, { by: opts.by, reason, deniedIds: ids, ...(opts.session === undefined ? {} : { session: opts.session }) });
-      if (page !== null && page.written) out.page = 1;
+      out.pageWaits = pageKeys.size > 0 && this.self.heldPageWaiting();
+      if (!out.pageWaits) {
+        const page = this.self.cutPage(pageKeys, { by: opts.by, reason, deniedIds: ids, ...(opts.session === undefined ? {} : { session: opts.session }) });
+        if (page !== null && page.written) out.page = 1;
+      }
       const merge = (pick: (i: MentionItem) => Readonly<Record<string, readonly string[]>>): Map<string, Set<string>> => {
         const m = new Map<string, Set<string>>();
         for (const i of items) for (const [row, ks] of Object.entries(pick(i))) m.set(row, new Set([...(m.get(row) ?? []), ...ks]));
@@ -3081,8 +3089,10 @@ export class Counterpart {
           const cut = cutSentences(body, (x) => keys.has(claimKey(x)));
           if (cut.cut === 0) continue;
           const model = this.store.row(row)?.model ?? null;
+          // NOTHING LEFT: the words are blanked before the row is archived, so
+          // an archived summary read by its id says nothing of it.
+          this.store.revise(row, { body: cut.body.trim().length === 0 ? MENTION_CUT_BODY : cut.body, reason, ...(model === null ? {} : { model }) });
           if (cut.body.trim().length === 0) this.store.archive(row, MENTION_CUT_REASON);
-          else this.store.revise(row, { body: cut.body, reason, ...(model === null ? {} : { model }) });
           out.summaries += 1;
         } catch {
           /* one summary that will not read is left as it was */
@@ -3096,25 +3106,61 @@ export class Counterpart {
           const body = this.store.readProse(row).body;
           const cut = cutSentences(body, (x) => keys.has(claimKey(x)));
           if (cut.cut === 0) continue;
-          if (cut.body.trim().length === 0) this.retireHandoff(row, { scope: live.scope, ...(opts.session === undefined ? {} : { session: opts.session }) });
-          else {
-            // The words left are still the writing session's: its model stays on the row.
-            const model = this.store.row(row)?.model ?? null;
-            this.store.revise(row, { body: cut.body, reason, ...(model === null ? {} : { model }) });
-            markWakeBehind(this.store, "handoff");
-          }
+          // The words left are still the writing session's: its model stays on the row.
+          const model = this.store.row(row)?.model ?? null;
+          const empty = cut.body.trim().length === 0;
+          this.store.revise(row, { body: empty ? MENTION_CUT_BODY : cut.body, reason, ...(model === null ? {} : { model }) });
+          if (empty) this.retireHandoff(row, { scope: live.scope, ...(opts.session === undefined ? {} : { session: opts.session }) });
+          else markWakeBehind(this.store, "handoff");
           out.handoffs += 1;
         } catch {
           /* one handoff that will not read is left as it was */
         }
       }
-      markMentions(this.store, ids, this.nowFn(), { settled: opts.night });
+      // SETTLED ONLY WHERE NOTHING OF IT IS LEFT: an item is settled when no
+      // place it names still holds one of its sentences — a page that waits,
+      // a revise that threw, a summary that would not read keep it waiting.
+      const settled = new Set<string>();
+      if (opts.night || want !== null) {
+        const page = this.self.page();
+        for (const i of readMentionItems(this.store).filter((x) => ids.includes(x.id))) {
+          const pk = new Set(i.page);
+          const still =
+            (page !== null && (holdsKey(page.body, pk) || (page.short !== null && holdsKey(page.short.body, pk)))) ||
+            Object.entries(i.summaries).some(([row, ks]) => this.placeHolds(row, ks, true)) ||
+            Object.entries(i.handoffs).some(([row, ks]) => this.placeHolds(row, ks, false));
+          if (!still) settled.add(i.id);
+        }
+      }
+      markMentions(this.store, ids, this.nowFn(), settled);
       out.items = ids.length;
+      out.settled = settled.size;
       markWakeBehind(this.store, "removal");
-      this.emit("self.mentions.cut", undefined, { items: out.items, page: out.page, summaries: out.summaries, handoffs: out.handoffs, night: opts.night });
+      this.emit("self.mentions.cut", undefined, { items: out.items, page: out.page, summaries: out.summaries, handoffs: out.handoffs, settled: out.settled, pageWaits: out.pageWaits, night: opts.night });
       return out;
     } catch {
       return out;
+    }
+  }
+
+  /** Does this summary or handoff, live and readable, still hold one of `keys`? An unreadable one does, for safety. */
+  private placeHolds(row: string, keys: readonly string[], summary: boolean): boolean {
+    try {
+      const r = this.store.row(row);
+      if (r === undefined || r.archived === 1) return false;
+      if (!summary && liveHandoffRows(this.store).every((h) => h.id !== row)) return false;
+      return holdsKey(this.store.readProse(row).body, new Set(keys));
+    } catch {
+      return true;
+    }
+  }
+
+  /** The day's-end summaries as told (DEL1's day places), most recent first. Never throws. */
+  private daysTold(): DayTold[] {
+    try {
+      return daySummaries(this.store).map((d) => ({ about: d.about, text: d.text }));
+    } catch {
+      return [];
     }
   }
 

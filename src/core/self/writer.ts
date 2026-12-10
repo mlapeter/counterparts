@@ -87,7 +87,8 @@ import type { Store } from "../store/index.js";
 import { calendarDate } from "./calendar.js";
 import { addDays, isDay } from "../time.js";
 import { livedOn } from "../types.js";
-import { CLAIM_PREFIX_MIN_CHARS, PAGE_CORE_HEADING, PAGE_LATELY_HEADING } from "./page.js";
+import { CLAIM_PREFIX_MIN_CHARS, PAGE_CORE_HEADING, PAGE_LATELY_HEADING, claimKey, cutSentences } from "./page.js";
+import { hiddenDayKeys } from "./mentions.js";
 import { PAGE_ROOM_BYTES } from "./briefing.js";
 import type { SelfPage } from "./page.js";
 import type { SelfTunables } from "./tunables.js";
@@ -655,10 +656,12 @@ export interface DaySummary {
   readonly day: number;
 }
 
-function summaryOfRun(r: PageWriterRun): DaySummary | null {
+function summaryOfRun(r: PageWriterRun, hidden: ReadonlySet<string> = new Set()): DaySummary | null {
   // Only a row that answered the night (review of D2): never a refused page's.
   if (r.outcome !== "revised" && r.outcome !== "nothing-to-say") return null;
-  const text = r.summary.trim();
+  // A SENTENCE ABOUT A DELETED MEMORY (DEL1, `mentions.ts#hiddenDayKeys`) is
+  // left out wherever the day is read: the row itself is never rewritten.
+  const text = (hidden.size === 0 ? r.summary : cutSentences(r.summary, (x) => hidden.has(claimKey(x))).body).trim();
   if (text.length === 0) return null;
   return { about: r.about, text, cites: r.summaryCites, session: r.session, run: r.run, at: r.at, day: r.day };
 }
@@ -671,8 +674,9 @@ function summaryOfRun(r: PageWriterRun): DaySummary | null {
  */
 export function daySummaries(store: Store, opts: { sinceDay?: number } = {}): DaySummary[] {
   const byDate = new Map<string, DaySummary>();
+  const hidden = hiddenDayKeys(store);
   for (const r of pageWriterRuns(store, opts.sinceDay === undefined ? {} : { sinceDay: opts.sinceDay })) {
-    const s = summaryOfRun(r);
+    const s = summaryOfRun(r, hidden);
     if (s === null || s.about === "" || byDate.has(s.about)) continue;
     byDate.set(s.about, s);
   }
@@ -691,6 +695,7 @@ export function daySummaries(store: Store, opts: { sinceDay?: number } = {}): Da
  */
 export function daySummaryFor(store: Store, input: { session: string | null; about: string; sinceAt?: number }): DaySummary | null {
   const runs = pageWriterRuns(store).filter((r) => input.sinceAt === undefined || r.at > input.sinceAt);
+  const hidden = hiddenDayKeys(store);
   const floor = input.about === "" ? "" : dayBefore(input.about);
   if (input.session !== null && input.session.length > 0) {
     // The newest DAY this session told (one night tells one day; a run
@@ -698,7 +703,7 @@ export function daySummaryFor(store: Store, input: { session: string | null; abo
     let best: DaySummary | null = null;
     for (const r of runs) {
       if (r.session !== input.session || (floor !== "" && r.about < floor)) continue;
-      const s = summaryOfRun(r);
+      const s = summaryOfRun(r, hidden);
       if (s !== null && (best === null || s.about > best.about)) best = s;
     }
     if (best !== null) return best;
@@ -706,7 +711,7 @@ export function daySummaryFor(store: Store, input: { session: string | null; abo
   if (input.about === "") return null;
   for (const r of runs) {
     if (r.about !== input.about) continue;
-    const s = summaryOfRun(r);
+    const s = summaryOfRun(r, hidden);
     if (s !== null) return s;
   }
   return null;

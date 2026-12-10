@@ -74,7 +74,9 @@ function yesterday(): { id: string; summary: string; handoff: string } {
       return c.store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.6, emotional: 0.2, predictive: 0.5 }, physics: { birthDay: day, lastUsedDay: day }, ...over });
     };
     const id = put(VICTIM, { title: TITLE });
-    for (let i = 0; i < 6; i += 1) put(`An ordinary note number ${String(i)} about the shop hours and the weather.`);
+    const ordinary = ["shop hours", "weather", "rain", "tea", "the bus", "lunch", "the bank", "mail", "the dog", "groceries", "a podcast", "laundry"];
+    // Past `MIN_WORD_STORE`, so the words count (below it, a mention is found by its id alone).
+    for (let i = 0; i < 120; i += 1) put(`An ordinary note number ${String(i)} about ${ordinary[i % ordinary.length] as string} and ${ordinary[(i * 5 + 3) % ordinary.length] as string}.`, { salience: { relevance: 0.2, emotional: 0.1, predictive: 0.2 } });
     expect(c.revisePage(PAGE, { reason: "a first page", by: "owner" }).written).toBe(true);
     const h = c.writeHandoff(`${HANDOFF_WORDS} ${HANDOFF_KEEP}`, { scope: SCOPE, session: SESSION });
     const summary = c.store.list({ type: "memory", source: "episode", originRef: ep.episodeId as string })[0] as string;

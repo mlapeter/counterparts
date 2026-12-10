@@ -210,7 +210,7 @@ import { calendarDate } from "./calendar.js";
 import { daySpan, isDay, yearOf } from "../time.js";
 import { markWakeBehind } from "./behind.js";
 import { recordSetDowns, setDownsTouched } from "./set-down.js";
-import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences } from "./page.js";
+import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageClaims } from "./page.js";
 import { pendingKeys } from "./mentions.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
@@ -2206,7 +2206,10 @@ export class Self {
     } catch {
       trace = undefined;
     }
-    if (body.body.trim().length === 0) return this.clearPage({ reason: opts.reason });
+    // A PAGE LEFT WITH NO SENTENCE IS NEVER WRITTEN, NOR CLEARED: the cut
+    // waits (the wake leaves those sentences out), and the night's writer
+    // writes the page again around them.
+    if (pageClaims(body.body).length === 0) return null;
     return this.revisePage(body.body, {
       by: opts.by,
       reason: opts.reason,
@@ -2448,6 +2451,22 @@ export class Self {
   }
 
   /** The held pages on refusal rows written at or after `since`, newest first. Never throws. */
+  /**
+   * IS A PAGE HELD PAST ITS ROOM STILL WAITING TO BE KEPT (DEL1)? The newest
+   * hold of the last `PAGE_HELD_KEEP_MS`, held against the version that still
+   * stands: exactly what `keepHeldPage` would keep. Never throws.
+   */
+  heldPageWaiting(): boolean {
+    if (!this.tunables.PAGE_HELD_TO_ROOM) return false;
+    try {
+      const held = this.heldSince(this.store.now() - PAGE_HELD_KEEP_MS)[0];
+      if (held === undefined) return false;
+      return (readSelfPage(this.store)?.version ?? NO_PAGE_VERSION) === held.at;
+    } catch {
+      return false;
+    }
+  }
+
   private heldSince(since: number): HeldDraft[] {
     const out: HeldDraft[] = [];
     try {

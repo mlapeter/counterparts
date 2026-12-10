@@ -2476,8 +2476,13 @@ export class McpServer {
         title: out.title,
         written: localDate(out.createdAt, zone),
         erasedAfter: new Date(out.erasableAt).toISOString(),
-        note: [deletedNote(out.title, this.removalOpts.erasedBy ?? "local"), mentionWords(mentioned, { cut: cut !== null && cut.items > 0 })].filter((x): x is string => x !== null).join(" "),
-        ...(mentionCount(mentioned) === 0 ? {} : { alsoMentioned: mentionPlaces(mentioned) }),
+        note: [
+          deletedNote(out.title, this.removalOpts.erasedBy ?? "local"),
+          mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
+        ]
+          .filter((x): x is string => x !== null)
+          .join(" "),
+        ...(mentionCount(mentioned) === 0 ? {} : { alsoMentioned: mentionPlaces(mentioned, { here: this.scope }) }),
         ...(cut === null ? {} : { cut: { page: cut.page, summaries: cut.summaries, handoffs: cut.handoffs } }),
       };
     } catch (err) {

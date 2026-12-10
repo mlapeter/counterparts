@@ -39,7 +39,7 @@ import { basename } from "node:path";
 
 import { liveHandoffRows } from "../handoff/index.js";
 import type { Store } from "../store/index.js";
-import { claimKey, pageClaims } from "./page.js";
+import { claimKey, cutSentences, pageClaims } from "./page.js";
 import type { SelfPage } from "./page.js";
 import { contentWords } from "./set-down.js";
 import { summaryOf } from "./summaries.js";
@@ -47,30 +47,35 @@ import { summaryOf } from "./summaries.js";
 /** The archive reason of a chapter summary that had nothing left once a deleted memory's sentences were cut. */
 export const MENTION_CUT_REASON = "deleted-mention";
 
+/** What a summary or handoff cut to nothing says, before it is archived or retired: none of the old words. */
+export const MENTION_CUT_BODY = "(Cut: it told only of a memory since deleted.)";
+
 /** The meta key holding the record (JSON: `MentionItem[]`). */
 export const MENTIONS_KEY = "self.mentions";
 
 /** Working defaults, held lightly (DEL1). */
 export const MENTIONS_TUNABLES = {
   /**
-   * A word is distinctive when at most this many memories hold it (the memory
-   * itself, its chapter and that chapter's summary are usually three)…
-   * Measured 2026-12-10 on a 13,479-memory copy, 60 memories sampled: at 5,
-   * 7 of them were found in one chapter summary each and nothing else; at
-   * `max(8, 1%)` 44 were, up to 20 summaries for one.
+   * BELOW THIS MANY MEMORIES, BY CITATION ONLY (fix round, 2026-12-10): in a
+   * young store nearly every word is held by a few memories, so "rare" says
+   * nothing ("Portland" and "March" took an unrelated page sentence in a
+   * 40-memory store). There a sentence mentions the memory only by its id.
    */
-  RARE_DF_FLOOR: 5,
-  /** …or at most this share of the store, whichever is more (0: the count alone). */
-  RARE_SHARE: 0,
+  MIN_WORD_STORE: 100,
+  /**
+   * A word is distinctive when at most `max(RARE_DF_FLOOR, RARE_SHARE · size)`
+   * other memories hold it (not the memory itself, nor my page) — its chapter
+   * and that chapter's summary are usually two of them. Measured 2026-12-10 on a 13,479-memory copy (60 sampled, two
+   * shared words): at 5, 7 were found, each in one same-day summary; at
+   * `max(8, 1%)`, 44, up to 20 summaries for one.
+   */
+  RARE_DF_FLOOR: 3,
+  RARE_SHARE: 0.0004,
   /** Distinctive words a sentence must share with the memory. */
-  KEY_SHARED: 2,
-  /** Or: content words shared, at least this many… */
-  WORDS_SHARED: 4,
-  /** …making up at least this share of the sentence's own. */
-  WORDS_SHARE: 0.5,
+  KEY_SHARED: 3,
   /** A settled item is kept this long, for an undo's answer, then let go. */
   KEEP_MS: 7 * 24 * 60 * 60 * 1000,
-  /** The record's bound. */
+  /** The record's bound (unsettled items are never the ones let go). */
   ITEMS_MAX: 200,
 };
 
@@ -90,6 +95,8 @@ export interface MentionItem {
   readonly summaries: Readonly<Record<string, readonly string[]>>;
   /** Handoff row id → keys of its sentences. */
   readonly handoffs: Readonly<Record<string, readonly string[]>>;
+  /** Keys of day's-end summary sentences (hidden for good: `DAY_KEYS_KEY`). */
+  readonly days: readonly string[];
   /** When something was cut for it ("remove it now", or the night). */
   readonly cutAt: number | null;
   /** When the night handled it: nothing of it is left to cut. */
@@ -101,12 +108,14 @@ export interface Mentions {
   readonly page: readonly string[];
   readonly summaries: readonly { readonly id: string; readonly episodeId: string; readonly chapter: number; readonly date: string; readonly keys: readonly string[] }[];
   readonly handoffs: readonly { readonly id: string; readonly scope: string; readonly keys: readonly string[] }[];
+  /** Day's-end summaries, by the date each tells. */
+  readonly days: readonly { readonly about: string; readonly keys: readonly string[] }[];
 }
 
-export const NO_MENTIONS: Mentions = { page: [], summaries: [], handoffs: [] };
+export const NO_MENTIONS: Mentions = { page: [], summaries: [], handoffs: [], days: [] };
 
 export function mentionCount(m: Mentions): number {
-  return m.page.length + m.summaries.length + m.handoffs.length;
+  return m.page.length + m.summaries.length + m.handoffs.length + m.days.length;
 }
 
 // ── the matcher ─────────────────────────────────────────────────────────────
@@ -123,59 +132,67 @@ function surfaceWords(text: string): string[] {
 
 /** Words nearly every memory holds: an index that has none of them is not there. */
 const INDEX_PROBE = ["the", "and"] as const;
-/** Below this many memories the probe proves nothing (a test store may hold neither word). */
-const INDEX_PROBE_MIN = 50;
 
-/** The memory's distinctive words, stemmed: those at most a few memories hold. */
-function distinctive(store: Store, text: string): Set<string> {
+/**
+ * A word that can be distinctive: Latin letters, digits, an apostrophe or a
+ * hyphen. Text in other scripts may not split into words at all (Chinese,
+ * Japanese and Thai write none apart), and a run of it would read as rare at
+ * any size; a memory in it is found by its id alone.
+ */
+const LATIN_WORD = /^[\p{Script=Latin}\p{N}'-]+$/u;
+
+/**
+ * The memory's distinctive words, stemmed: Latin-script words few memories
+ * hold, relative to the store's size. Empty below `MIN_WORD_STORE` memories,
+ * with no index, or when the memory has fewer than `KEY_SHARED` of them.
+ */
+function distinctive(store: Store, text: string, page: string | null): Set<string> {
+  const t = MENTIONS_TUNABLES;
   const byStem = new Map<string, string>();
   for (const w of surfaceWords(text)) {
+    if (!LATIN_WORD.test(w)) continue;
     const stem = [...contentWords(w)][0];
     if (stem !== undefined && !byStem.has(stem)) byStem.set(stem, w);
   }
-  if (byStem.size === 0) return new Set();
+  if (byStem.size < t.KEY_SHARED) return new Set();
   let df = new Map<string, number>();
   let size = 0;
   try {
+    size = store.list({ type: "memory", archived: false }).length;
+    if (size < t.MIN_WORD_STORE) return new Set();
     // THE INDEX MUST BE THERE TO SAY WHAT IS RARE: with none (a cache not yet
     // built, an observer's handle) every word reads as held by nobody, and
     // every sentence would match. Then the id alone finds a mention.
-    const probe = store.docFrequency([...INDEX_PROBE]);
-    size = store.list({ type: "memory", archived: false }).length;
-    if (size >= INDEX_PROBE_MIN && probe.size === 0) return new Set();
+    if (store.docFrequency([...INDEX_PROBE]).size === 0) return new Set();
     df = store.docFrequency([...byStem.values()]);
   } catch {
     return new Set();
   }
-  const rare = Math.max(MENTIONS_TUNABLES.RARE_DF_FLOOR, Math.ceil(size * MENTIONS_TUNABLES.RARE_SHARE));
+  const rare = Math.max(t.RARE_DF_FLOOR, Math.ceil(size * t.RARE_SHARE));
+  // NOT COUNTED AGAINST A WORD: the memory itself (still indexed while it is
+  // held) and my page, which is where the mention is being looked for.
+  const onPage = page === null ? new Set<string>() : contentWords(page);
   const out = new Set<string>();
-  for (const [stem, w] of byStem) if ((df.get(w) ?? 0) <= rare) out.add(stem);
-  return out;
+  for (const [stem, w] of byStem) {
+    const held = (df.get(w) ?? 0) - 1 - (onPage.has(stem) ? 1 : 0);
+    if (held <= rare) out.add(stem);
+  }
+  return out.size < t.KEY_SHARED ? new Set() : out;
 }
 
 /**
- * DOES THIS SENTENCE MENTION THE MEMORY? Its id written in it, or its words:
- * two distinctive ones, or most of the sentence. `doc` null (the words are
- * gone): the id only. Built once per memory.
+ * DOES THIS SENTENCE MENTION THE MEMORY? Its id written in it, or
+ * `KEY_SHARED` of its distinctive words. `doc` null (the words are gone): the
+ * id only. Built once per memory.
  */
-export function mentionMatcher(store: Store, id: string, doc: MemoryWords | null): (sentence: string) => boolean {
-  const text = doc === null ? "" : `${doc.title ?? ""}\n${doc.body}`;
-  const keys = doc === null ? new Set<string>() : distinctive(store, text);
-  const all = doc === null ? new Set<string>() : contentWords(text);
-  const t = MENTIONS_TUNABLES;
+export function mentionMatcher(store: Store, id: string, doc: MemoryWords | null, page: string | null = null): (sentence: string) => boolean {
+  const keys = doc === null ? new Set<string>() : distinctive(store, `${doc.title ?? ""}\n${doc.body}`, page);
   return (sentence) => {
     if (sentence.includes(id)) return true;
-    if (all.size === 0) return false;
-    const words = contentWords(sentence);
-    if (words.size === 0) return false;
+    if (keys.size === 0) return false;
     let key = 0;
-    let shared = 0;
-    for (const w of words) {
-      if (keys.has(w)) key += 1;
-      if (all.has(w)) shared += 1;
-    }
-    // The second arm needs one distinctive word too: shared everyday words alone are not a mention.
-    return key >= t.KEY_SHARED || (key >= 1 && shared >= t.WORDS_SHARED && shared / words.size >= t.WORDS_SHARE);
+    for (const w of contentWords(sentence)) if (keys.has(w)) key += 1;
+    return key >= MENTIONS_TUNABLES.KEY_SHARED;
   };
 }
 
@@ -186,15 +203,22 @@ function keysIn(body: string, hit: (s: string) => boolean): string[] {
   return [...new Set(out)];
 }
 
+/** A day's-end summary as `findMentions` reads it: the date it tells, and its words. */
+export interface DayTold {
+  readonly about: string;
+  readonly text: string;
+}
+
 /**
  * WHERE THE MEMORY IS MENTIONED NOW: the page's sentences (cited, or by its
  * words; its short version too), each live chapter summary and each live
- * handoff that holds one. The memory itself, and anything denied, is never a
- * place. `doc` null: by its id only. Never throws.
+ * handoff that holds one, and each day's-end summary in `days` (the caller
+ * reads them: `writer.ts#daySummaries`). The memory itself, and anything
+ * denied, is never a place. `doc` null: by its id only. Never throws.
  */
-export function findMentions(store: Store, id: string, doc: MemoryWords | null, page: SelfPage | null): Mentions {
+export function findMentions(store: Store, id: string, doc: MemoryWords | null, page: SelfPage | null, days: readonly DayTold[] = []): Mentions {
   try {
-    const hit = mentionMatcher(store, id, doc);
+    const hit = mentionMatcher(store, id, doc, page?.body ?? null);
     const denied = new Set(store.deniedIds());
     const pageKeys = new Set<string>();
     if (page !== null) {
@@ -224,7 +248,12 @@ export function findMentions(store: Store, id: string, doc: MemoryWords | null, 
       const keys = keysIn(body, hit);
       if (keys.length > 0) handoffs.push({ id: h.id, scope: h.scope, keys });
     }
-    return { page: [...pageKeys], summaries, handoffs };
+    const told: Mentions["days"][number][] = [];
+    for (const d of days) {
+      const keys = keysIn(d.text, hit);
+      if (keys.length > 0) told.push({ about: d.about, keys });
+    }
+    return { page: [...pageKeys], summaries, handoffs, days: told };
   } catch {
     return NO_MENTIONS;
   }
@@ -256,7 +285,7 @@ export function readMentionItems(store: Pick<Store, "getMeta">): MentionItem[] {
       if (typeof x !== "object" || x === null) continue;
       const r = x as Record<string, unknown>;
       if (typeof r["id"] !== "string") continue;
-      out.push({ id: r["id"], at: stamp(r["at"]) ?? 0, page: keyList(r["page"]), summaries: keyMap(r["summaries"]), handoffs: keyMap(r["handoffs"]), cutAt: stamp(r["cutAt"]), settledAt: stamp(r["settledAt"]) });
+      out.push({ id: r["id"], at: stamp(r["at"]) ?? 0, page: keyList(r["page"]), summaries: keyMap(r["summaries"]), handoffs: keyMap(r["handoffs"]), days: keyList(r["days"]), cutAt: stamp(r["cutAt"]), settledAt: stamp(r["settledAt"]) });
     }
     return out;
   } catch {
@@ -264,8 +293,14 @@ export function readMentionItems(store: Pick<Store, "getMeta">): MentionItem[] {
   }
 }
 
+/** The record written: a settled item kept `KEEP_MS`, then let go; past `ITEMS_MAX` the oldest settled go first, never one still waiting. */
 function writeItems(store: Store, items: readonly MentionItem[], now: number): void {
-  const kept = items.filter((i) => i.settledAt === null || now - i.settledAt < MENTIONS_TUNABLES.KEEP_MS).slice(-MENTIONS_TUNABLES.ITEMS_MAX);
+  let kept = items.filter((i) => i.settledAt === null || now - i.settledAt < MENTIONS_TUNABLES.KEEP_MS);
+  while (kept.length > MENTIONS_TUNABLES.ITEMS_MAX) {
+    const settled = kept.findIndex((i) => i.settledAt !== null);
+    if (settled < 0) break;
+    kept = [...kept.slice(0, settled), ...kept.slice(settled + 1)];
+  }
   store.setMeta(MENTIONS_KEY, JSON.stringify(kept));
 }
 
@@ -279,7 +314,38 @@ function merged(prev: MentionItem | undefined, id: string, m: Mentions, now: num
   const handoffs: Record<string, string[]> = {};
   for (const [k, v] of Object.entries(prev?.handoffs ?? {})) handoffs[k] = [...v];
   for (const h of m.handoffs) handoffs[h.id] = union(handoffs[h.id] ?? [], h.keys);
-  return { id, at: prev?.at ?? now, page: union(prev?.page ?? [], m.page), summaries, handoffs, cutAt: prev?.cutAt ?? null, settledAt: null };
+  return {
+    id,
+    at: prev?.at ?? now,
+    page: union(prev?.page ?? [], m.page),
+    summaries,
+    handoffs,
+    days: union(prev?.days ?? [], m.days.flatMap((d) => d.keys)),
+    cutAt: prev?.cutAt ?? null,
+    settledAt: null,
+  };
+}
+
+/**
+ * THE DAY'S-END SUMMARIES' KEYS, HIDDEN FOR GOOD (`DAY_KEYS_KEY`). A day's
+ * summary is a row in the event log and is never rewritten, so its sentences
+ * that mention a deleted memory are left out wherever it is read
+ * (`writer.ts#daySummaries`, `#daySummaryFor`: Yesterday, the dream, the
+ * reflection, the console) from the delete on, not just until a night.
+ */
+export const DAY_KEYS_KEY = "self.mentions.days";
+const DAY_KEYS_MAX = 2000;
+
+export function hiddenDayKeys(store: Pick<Store, "getMeta">): Set<string> {
+  try {
+    return new Set(keyList(JSON.parse(store.getMeta(DAY_KEYS_KEY) ?? "[]")));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeDayKeys(store: Store, keys: Iterable<string>): void {
+  store.setMeta(DAY_KEYS_KEY, JSON.stringify([...new Set(keys)].slice(-DAY_KEYS_MAX)));
 }
 
 /**
@@ -297,22 +363,24 @@ export function recordMentions(store: Store, id: string, m: Mentions, now: numbe
   if (at >= 0) items.splice(at, 1);
   items.push(item);
   writeItems(store, items, now);
+  if (item.days.length > 0) writeDayKeys(store, [...hiddenDayKeys(store), ...item.days]);
   return item;
 }
 
-/** Mark items cut (and, at night, settled). */
-export function markMentions(store: Store, ids: readonly string[], now: number, opts: { settled: boolean }): void {
+/** Mark items cut, and settle those `settled` names (nothing of them left to cut). */
+export function markMentions(store: Store, ids: readonly string[], now: number, settled: ReadonlySet<string>): void {
   const want = new Set(ids);
   const items = readMentionItems(store).map((i) =>
-    want.has(i.id) ? { ...i, cutAt: now, settledAt: opts.settled ? now : i.settledAt } : i,
+    want.has(i.id) ? { ...i, cutAt: now, settledAt: settled.has(i.id) ? now : i.settledAt } : i,
   );
   writeItems(store, items, now);
 }
 
 /**
  * AN UNDO TAKES ITS ITEM AWAY: the memory is back, so nothing is left out of
- * the wake for it and the night rewrites nothing. Returns what the item was
- * (null: none), so the answer can say whether text was already cut.
+ * the wake for it and the night rewrites nothing; its day's-end keys come back
+ * too, unless another deleted memory's item holds them. Returns what the item
+ * was (null: none), so the answer can say whether text was already cut.
  */
 export function dropMentions(store: Store, id: string, now: number): MentionItem | null {
   const items = readMentionItems(store);
@@ -320,6 +388,11 @@ export function dropMentions(store: Store, id: string, now: number): MentionItem
   if (at < 0) return null;
   const [gone] = items.splice(at, 1);
   writeItems(store, items, now);
+  if (gone !== undefined && gone.days.length > 0) {
+    const still = new Set(items.flatMap((i) => i.days));
+    const drop = new Set(gone.days.filter((k) => !still.has(k)));
+    writeDayKeys(store, [...hiddenDayKeys(store)].filter((k) => !drop.has(k)));
+  }
   return gone ?? null;
 }
 
@@ -361,30 +434,63 @@ export function holdsKey(body: string, keys: ReadonlySet<string>): boolean {
   return pageClaims(body).some((s) => keys.has(claimKey(s)));
 }
 
+/**
+ * A ROW'S WORDS AS A READER IS SHOWN THEM (recall by id): a chapter summary
+ * or a handoff less the sentences waiting to be rewritten, as the wake shows
+ * them. Any other row as it is. Never throws.
+ */
+export function shownBody(store: Pick<Store, "getMeta" | "deniedIds">, rowId: string, body: string): string {
+  try {
+    const p = pendingKeys(store);
+    const keys = p.summaries.get(rowId) ?? p.handoffs.get(rowId);
+    return keys === undefined ? body : cutSentences(body, (s) => keys.has(claimKey(s))).body;
+  } catch {
+    return body;
+  }
+}
+
 // ── what the answer says ────────────────────────────────────────────────────
 
-/** The places, for a door's structured answer: counts, addresses, dates and folders. Never words, never titles. */
-export function mentionPlaces(m: Mentions): {
+/** Is `scope` the asker's folder, or under it? No asker's folder (the owner's console): every folder is named. */
+function namedHere(scope: string, here: string | undefined): boolean {
+  if (here === undefined) return true;
+  const h = here.trim().replace(/\/+$/, "");
+  const s = scope.trim().replace(/\/+$/, "");
+  return h.length > 0 && (s === h || s.startsWith(`${h}/`));
+}
+
+/**
+ * The places, for a door's structured answer: counts, a chapter's address and
+ * date, a folder's name, a day. Never a row's id (an id is a door to its
+ * words), never words, never titles. A handoff in a folder the asker's isn't
+ * is counted, not named.
+ */
+export function mentionPlaces(m: Mentions, opts: { here?: string } = {}): {
   page: number;
-  summaries: { id: string; chapter: string; date: string }[];
-  handoffs: { id: string; folder: string }[];
+  summaries: { chapter: string; date: string }[];
+  handoffs: { folder: string }[];
+  handoffsElsewhere: number;
+  days: string[];
 } {
+  const named = m.handoffs.filter((h) => namedHere(h.scope, opts.here));
   return {
     page: m.page.length,
-    summaries: m.summaries.map((s) => ({ id: s.id, chapter: `${s.episodeId}#${String(s.chapter)}`, date: s.date })),
-    handoffs: m.handoffs.map((h) => ({ id: h.id, folder: h.scope.length === 0 ? "" : basename(h.scope) })),
+    summaries: m.summaries.map((s) => ({ chapter: `${s.episodeId}#${String(s.chapter)}`, date: s.date })),
+    handoffs: named.map((h) => ({ folder: h.scope.length === 0 ? "" : basename(h.scope) })),
+    handoffsElsewhere: m.handoffs.length - named.length,
+    days: m.days.map((d) => d.about),
   };
 }
 
 const count = (n: number, one: string, many: string): string => `${n === 1 ? "one" : String(n)} ${n === 1 ? one : many}`;
 
 /** The places in words, or null when there are none (the console's plan line). Never the memory's words. */
-export function mentionPlacesWords(m: Mentions): string | null {
-  return mentionCount(m) === 0 ? null : placesWords(m);
+export function mentionPlacesWords(m: Mentions, opts: { here?: string } = {}): string | null {
+  return mentionCount(m) === 0 ? null : placesWords(m, opts.here);
 }
 
-/** "my page (2 sentences), one chapter summary (epi_…#2, 2026-12-08) and one handoff (in counterparts)". */
-function placesWords(m: Mentions): string {
+/** "my page (2 sentences), one chapter summary (epi_…#2, 2026-12-08), one handoff (in counterparts) and the day's-end summary of 2026-12-09". */
+function placesWords(m: Mentions, here: string | undefined): string {
   const parts: string[] = [];
   if (m.page.length > 0) parts.push(`my page (${count(m.page.length, "sentence", "sentences")})`);
   if (m.summaries.length > 0) {
@@ -393,30 +499,45 @@ function placesWords(m: Mentions): string {
     parts.push(`${count(m.summaries.length, "chapter summary", "chapter summaries")} (${shown.join("; ")}${more > 0 ? `; +${String(more)} more` : ""})`);
   }
   if (m.handoffs.length > 0) {
-    const folders = [...new Set(m.handoffs.map((h) => (h.scope.length === 0 ? "" : basename(h.scope))).filter((f) => f.length > 0))];
-    parts.push(`${count(m.handoffs.length, "handoff", "handoffs")}${folders.length === 0 ? "" : ` (in ${folders.slice(0, 3).join(", ")})`}`);
+    const named = m.handoffs.filter((h) => namedHere(h.scope, here));
+    const folders = [...new Set(named.map((h) => (h.scope.length === 0 ? "" : basename(h.scope))).filter((f) => f.length > 0))];
+    const elsewhere = m.handoffs.length - named.length;
+    const where = [...(folders.length === 0 ? [] : [`in ${folders.slice(0, 3).join(", ")}`]), ...(elsewhere === 0 ? [] : [`${String(elsewhere)} in another folder`])];
+    parts.push(`${count(m.handoffs.length, "handoff", "handoffs")}${where.length === 0 ? "" : ` (${where.join("; ")})`}`);
+  }
+  if (m.days.length > 0) {
+    const dates = m.days.map((d) => d.about).slice(0, 3);
+    parts.push(m.days.length === 1 ? `the day's-end summary of ${dates[0] as string}` : `${String(m.days.length)} day's-end summaries (${dates.join(", ")}${m.days.length > 3 ? ", …" : ""})`);
   }
   if (parts.length <= 1) return parts.join("");
   return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1] as string}`;
 }
 
+/** What still holds a cut sentence, said wherever the answer says "cut". */
+export const CUT_VERSIONS_NOTE = "earlier versions of my page, summaries and handoffs keep the old wording until they age out";
+
 /**
  * THE WHERE-ELSE SENTENCES of a delete's answer, or null when it is mentioned
- * nowhere else. `cut`: "remove it now" already cut them. Places only (the
- * privacy fence): the deleted words and title are never in it.
+ * nowhere else. `cut`: "remove it now" already cut them. `nightRuns`: false
+ * when no night is set to run (dreaming off), so "tonight" is not promised.
+ * `here`: the asker's folder (a handoff elsewhere is counted, not named).
+ * Places only (the privacy fence): the deleted words and title are never in it.
  */
-export function mentionWords(m: Mentions, opts: { cut: boolean; ask?: string }): string | null {
+export function mentionWords(m: Mentions, opts: { cut: boolean; ask?: string; here?: string; nightRuns?: boolean; pageWaits?: boolean }): string | null {
   if (mentionCount(m) === 0) return null;
-  const where = placesWords(m);
+  const where = placesWords(m, opts.here);
+  const when = opts.nightRuns === false ? "when a night next runs (none is set to run now)" : "tonight (up to a day)";
+  const days = m.days.length > 0 ? " A day's-end summary isn't rewritten: its sentences stay left out wherever it's read." : "";
+  const waits = opts.pageWaits === true ? " My page's sentences wait until last night's page is kept, and stay out of my wake until then." : "";
   return opts.cut
-    ? `It was also mentioned in ${where}: those sentences are cut now, and tonight's writing smooths what's left.`
-    : `It's also mentioned in ${where}. Those sentences are left out of my wake from now on, and are rewritten without it tonight (up to a day); until then the stored text still holds them. ${opts.ask ?? 'Say "remove it now"'} to cut them at once.`;
+    ? `It was also mentioned in ${where}: those sentences are cut now (${CUT_VERSIONS_NOTE}), and the next night's writing smooths what's left.${waits}${days}`
+    : `It's also mentioned in ${where}. Those sentences are left out of my wake from now on, and are rewritten without it ${when}; until then the stored text still holds them.${days} ${opts.ask ?? 'Say "remove it now"'} to cut them at once.`;
 }
 
 /** What an undo adds about the text written about it. Null when there was nothing. */
 export function undoMentionWords(item: MentionItem | null): string | null {
   if (item === null) return null;
   return item.cutAt !== null || item.settledAt !== null
-    ? "What was already cut from my page, summaries or handoffs because of it isn't put back."
+    ? `What was already cut from my page, summaries or handoffs because of it isn't put back (${CUT_VERSIONS_NOTE}).`
     : "Tonight's rewrite of the text that mentions it is off.";
 }

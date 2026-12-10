@@ -52,9 +52,11 @@ async function written(r: Rig): Promise<Person> {
   const url = `${r.origin}/mcp`;
   const session = String((await tool(url, "wake", {}, bearer(c.access)))["session"]);
   const id = String((await tool(url, "remember", { session, kind: "fact", text: VICTIM, title: TITLE }, bearer(c.access)))["id"]);
-  for (let i = 0; i < 6; i += 1) await tool(url, "remember", { session, kind: "fact", text: `An ordinary note number ${String(i)} about the shop hours and the weather.` }, bearer(c.access));
   await r.app.tenants.withTenant(storeId, {}, async (_t, server) => {
     const cp = server.counterpart;
+    // Past MIN_WORD_STORE, so the words count (below it, a mention is found by its id alone).
+    const ordinary = ["shop hours", "weather", "rain", "tea", "the bus", "lunch", "the bank", "mail", "the dog", "groceries"];
+    for (let i = 0; i < 120; i += 1) cp.store.put({ type: "memory", kind: "fact", body: `An ordinary note number ${String(i)} about ${ordinary[i % ordinary.length] as string} and ${ordinary[(i * 3 + 1) % ordinary.length] as string}.` });
     assert.equal(cp.revisePage(PAGE, { reason: "a first page", by: "owner" }).written, true);
     cp.appendEpisode(session, `We spent the afternoon in the studio. ${"We talked the week through, slowly. ".repeat(20)}`, { summary: SUMMARY, title: "Studio afternoon" });
     assert.equal(cp.rebrief({ budgetBytes: 9000, at: localDate(Date.now(), cp.store.zone()) }).published, true);

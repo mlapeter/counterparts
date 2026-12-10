@@ -77,6 +77,17 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** Past `MIN_WORD_STORE`: below it a mention is found by its id alone. */
+const FILLERS = 120;
+const ORDINARY = ["shop hours", "weather", "rain", "tea", "the bus", "lunch", "the bank", "mail", "the dog", "groceries", "a podcast", "laundry"];
+
+/** `n` ordinary memories, so the deleted one's words are rare against something. */
+function fill(cp: Counterpart, n: number, from = 0): void {
+  for (let i = from; i < from + n; i += 1) {
+    cp.store.put({ type: "memory", kind: "fact", body: `An ordinary note number ${String(i)} about ${ORDINARY[i % ORDINARY.length] as string} and ${ORDINARY[(i * 5 + 3) % ORDINARY.length] as string}.` });
+  }
+}
+
 function server(host?: string): McpServer {
   const s = openServer({
     dir,
@@ -100,7 +111,7 @@ async function written(s: McpServer): Promise<{ id: string; session: string; sum
   const id = String((await s.call("remember", { session, kind: "fact", text: VICTIM, title: TITLE })).structuredContent["id"]);
   expect(id.startsWith("mem_")).toBe(true);
   // Fillers, so the memory's words are rare against something.
-  for (let i = 0; i < 6; i += 1) await s.call("remember", { session, kind: "fact", text: `An ordinary note number ${String(i)} about the shop hours and the weather.` });
+  fill(cp, FILLERS);
   const page = cp.revisePage(PAGE, { reason: "a first page", by: "owner", trace: { cites: [], claims: [{ text: PAGE_CITED, cites: [id] }] } });
   expect(page.written).toBe(true);
   const ep = cp.appendEpisode(session, `We spent the afternoon in the studio. ${"We talked through the week, slowly, cup in hand. ".repeat(20)}`, { summary: `${SUMMARY_WORDS} ${SUMMARY_KEEP}`, title: "Studio afternoon", scope: SCOPE });
@@ -150,10 +161,17 @@ describe("the delete's answer says where else it is mentioned, by place only", (
     expect(note).toContain("and one handoff (in pottery-site)");
     expect(note).toContain("rewritten without it tonight (up to a day)");
     expect(note).toContain('Say "remove it now"');
-    const places = answer["alsoMentioned"] as { page: number; summaries: { id: string; chapter: string }[]; handoffs: { id: string; folder: string }[] };
+    const places = answer["alsoMentioned"] as { page: number; summaries: { chapter: string; date: string }[]; handoffs: { folder: string }[]; handoffsElsewhere: number };
     expect(places.page).toBe(2);
-    expect(places.summaries.map((x) => x.id)).toEqual([w.summary]);
-    expect(places.handoffs).toEqual([{ id: w.handoff, folder: "pottery-site" }]);
+    expect(places.summaries).toHaveLength(1);
+    expect(places.summaries[0]?.chapter).toMatch(/^epi_[0-9a-f]+#1$/);
+    expect(places.handoffs).toEqual([{ folder: "pottery-site" }]);
+    expect(places.handoffsElsewhere).toBe(0);
+    // No row id: an id is a door to the words.
+    expect(JSON.stringify(places)).not.toContain(w.summary);
+    expect(JSON.stringify(places)).not.toContain(w.handoff);
+    expect(note).not.toContain(w.summary);
+    expect(note).not.toContain(w.handoff);
     // THE FENCE: the where-else part and its fields carry no word of it, nor its title.
     fenced(whereElse(note));
     fenced(JSON.stringify(places));
@@ -225,7 +243,7 @@ describe("the delete's answer says where else it is mentioned, by place only", (
     }
     // Undo: the memory is back; what was cut is not, and the answer says so.
     const u = await s.call("remember", { session: w.session, remove: { id: w.id, undo: true } });
-    expect(said(u)).toContain("What was already cut from my page, summaries or handoffs because of it isn't put back.");
+    expect(said(u)).toContain("What was already cut from my page, summaries or handoffs because of it isn't put back (earlier versions");
     expect(cp.store.readProse(w.id).body).toBe(VICTIM);
     expect(cp.self.page()?.body).not.toContain(PAGE_WORDS);
     expect(cp.store.getMeta(MENTIONS_KEY) ?? "").not.toContain(w.id);

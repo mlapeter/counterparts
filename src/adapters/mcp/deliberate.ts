@@ -21,6 +21,7 @@
  * / `provenanceParts` (where a row came from), the size constants, the
  * journal gloss.
  */
+import { shownBody } from "../../core/self/mentions.js";
 import { homedir } from "node:os";
 
 import type { Counterpart } from "../../core/counterpart.js";
@@ -794,7 +795,8 @@ export function expandHandle(
         kind: read.physics.kind,
         title: read.doc.title ?? null,
         journal: read.doc.type === "episode",
-        body: read.doc.body,
+        // A summary's or a handoff's sentences about a deleted memory, left out as the wake leaves them (DEL1).
+        body: shownBody(store, id, read.doc.body),
         // Base-level strength from `physics/`, not a raw use count.
         strength: strength(read.physics, store.livedDay()),
         ...standingField(store, id, true),

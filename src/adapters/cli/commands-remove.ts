@@ -11,6 +11,7 @@ import { isInteractive, confirm, isPromptAborted, ask } from "./ui.js";
 import { EXIT, openCounterpart, openStoreAt, describeDirRefusal } from "./commands-shared.js";
 import { BRIEFING_KEY, markWakeBehind } from "../../core/self/index.js";
 import { mentionPlacesWords, mentionWords, recordMentions } from "../../core/self/mentions.js";
+import { dreamingSetting } from "../../core/dream/index.js";
 import type { Io } from "./commands-shared.js";
 
 // ── remove ──────────────────────────────────────────────────────────────────
@@ -279,7 +280,7 @@ function removeOne(
     io.out(`  unchased (dark via the deny-list, never silently dropped): ${outcome.unchased.join(", ") || "nothing"}`);
     io.out(`  left on purpose (not a failure — this removal was never entitled to it): ${outcome.leftAlone.join(", ") || "nothing"}`);
     io.out(`  removal record: ${outcome.notes.length} stages appended`);
-    const elsewhere = mentionWords(replan.mentions, { cut: flags["now"] === true, ask: `Run \`counterparts remove ${targetId} --now\`` });
+    const elsewhere = mentionWords(replan.mentions, { cut: flags["now"] === true, ask: `Run \`counterparts remove ${targetId} --now\``, nightRuns: dreamsRun(store) });
     if (elsewhere !== null) io.out(`  ${elsewhere}`);
     return "removed";
   } catch (err) {
@@ -730,4 +731,13 @@ function summaryOf(row: { title: string | null; body: string }): string {
   const one = raw.replace(/\s+/g, " ").trim();
   if (one.length === 0) return "(no words)";
   return one.length <= REMOVE_SUMMARY_WIDTH ? one : `${one.slice(0, REMOVE_SUMMARY_WIDTH - 1)}…`;
+}
+
+/** Is a night set to run (the dreaming setting not `off`)? Read off the store's own key; unknown reads as yes. */
+function dreamsRun(store: Store): boolean {
+  try {
+    return dreamingSetting(store) !== "off";
+  } catch {
+    return true;
+  }
 }
