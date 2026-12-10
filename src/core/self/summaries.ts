@@ -34,6 +34,7 @@ import { chaptersOf } from "../handoff/last-here.js";
 import type { ChapterSummaryKind, ReadOnlyStore } from "../store/index.js";
 import { CHAPTER_SUMMARY_META, chapterSummaryKind } from "../store/index.js";
 import { readChapterLead } from "./episodes.js";
+import { pendingKeys } from "./mentions.js";
 
 export { CHAPTER_SUMMARY_META };
 export type { ChapterSummaryKind };
@@ -96,7 +97,9 @@ export function chapterSummaries(
     } else {
       for (const held of store.copiesOf(ids).values()) for (const h of held) candidates.push(h.id);
     }
-    if (opts.withoutDenied === true && candidates.length > 0) denied = new Set(store.deniedIds());
+    // A summary that mentions a deleted memory the night has not yet rewritten
+    // (DEL1, `mentions.ts`) is withheld from the same readers, whole, until then.
+    if (opts.withoutDenied === true && candidates.length > 0) denied = new Set([...store.deniedIds(), ...pendingKeys(store).summaries.keys()]);
   } catch {
     return out;
   }

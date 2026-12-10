@@ -170,7 +170,11 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
         // THE RUN MOVED PAST THE WRITER (review of #271): an open claim this
         // session still holds is answered `nothing-to-say` here, when the
         // writer comes before the dream in the run.
-        if (nightOrder().indexOf("writer") < nightOrder().indexOf("dream")) server.counterpart.closeNightWriter({ session, phase: "the dream" });
+        if (nightOrder().indexOf("writer") < nightOrder().indexOf("dream")) {
+          server.counterpart.closeNightWriter({ session, phase: "the dream" });
+          // THE WRITER HAD ITS TURN (DEL1): what a deleted memory's mentions still say is cut now, before the dream reads the page.
+          server.counterpart.cutMentions({ by: "owner", night: true, session });
+        }
         const out = dreams.begin({ session, scope: server.scope, ...(model === undefined ? {} : { model }) });
         if (!out.ok) {
           return refused(
@@ -450,7 +454,10 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
         const model = readSession(server["registryDir"], session)?.model;
         const dream = typeof args["dream"] === "string" ? args["dream"] : null;
         // The same at the reflection, when the writer comes before it.
-        if (nightOrder().indexOf("writer") < nightOrder().indexOf("reflection")) server.counterpart.closeNightWriter({ session, phase: "the reflection" });
+        if (nightOrder().indexOf("writer") < nightOrder().indexOf("reflection")) {
+          server.counterpart.closeNightWriter({ session, phase: "the reflection" });
+          server.counterpart.cutMentions({ by: "owner", night: true, session });
+        }
         const folderOn = server["folderOn"]();
         const out = reflections.begin({ session, dream, scope: server.scope, ...(model === undefined ? {} : { model }), ...(folderOn === undefined ? {} : { folderOn }) });
         if (!out.ok) {

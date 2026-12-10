@@ -1177,6 +1177,12 @@ export function writerInstruction(
      * and some are; `room` is then the room less them. Absent: nothing said.
      */
     reserve?: { held: number; full: number; first?: boolean };
+    /**
+     * DEL1 (2026-12-10): sentences of the page that mention a memory the
+     * person deleted (`mentions.ts`), as they stand on it. Said only when
+     * there is one, so a night with none reads as it always did.
+     */
+    forget?: readonly string[];
   },
 ): string {
   const room = opts.room ?? PAGE_ROOM_BYTES;
@@ -1270,6 +1276,8 @@ export function writerInstruction(
       "",
     );
   }
+  // WHAT A DELETE ASKED (DEL1): the page's own sentences, never the memory's words or title.
+  if (opts.forget !== undefined && opts.forget.length > 0) lines.push(...forgetLines(opts.forget), "");
   const journal = input.journal;
   const journaled = journal !== undefined && journal.entries.length > 0;
   if (input.memories.length === 0 && journaled) {
@@ -1316,6 +1324,23 @@ export function writerInstruction(
   if (journal !== undefined && journaled) lines.push("", ...journalLines(input.about, journal));
   lines.push(PAGE_WRITER_CLOSE);
   return lines.join("\n");
+}
+
+/** The opening of the block's must-not-mention part (DEL1). */
+export const FORGET_OPEN = "Since your page was last written, the person deleted a memory, and these sentences on your page come from it:";
+
+/**
+ * THE MUST-NOT-MENTION PART (DEL1, 2026-12-10): the page's sentences that
+ * mention a deleted memory, quoted from the page as it stands, and the ask to
+ * write the page without them. Whatever is still there after the night is cut
+ * by the run itself (`Counterpart#cutMentions`).
+ */
+export function forgetLines(sentences: readonly string[]): string[] {
+  return [
+    FORGET_OPEN,
+    ...sentences.map((t) => `- "${flattenLine(t)}"`),
+    "Write the page without them: leave out what they said, or say the rest in words that don't rest on it, and keep it out of the day's summary too. Taking them out is not a set-down: don't name them in `setDown`. Anything of them still on the page after tonight is cut.",
+  ];
 }
 
 /**

@@ -278,6 +278,7 @@ import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } fr
 import type { TranscriptsOption } from "./transcripts.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
+import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { SET_DOWN_HANDLE, lineOnPage, preparePage, readSetDowns } from "../../core/self/set-down.js";
 import { nominateStory } from "../../core/self/stories.js";
 import { SET_DOWN_LIMITS } from "../../core/self/tunables.js";
@@ -1889,7 +1890,7 @@ export class McpServer {
    */
   private deleteMemoryTool(args: Record<string, unknown>): ToolResult {
     if (this.observer) return this.standDown("delete_memory");
-    const out = this.removeOutcome({ id: args["id"], undo: args["undo"] });
+    const out = this.removeOutcome({ id: args["id"], undo: args["undo"], now: args["now"] });
     const detail = out["detail"];
     const said = typeof detail === "string" ? { ...out, detail: detail.replace(/^remove needs/, "delete_memory needs") } : out;
     return this.result({ tool: "delete_memory", ...said }, out["ok"] !== true);
@@ -2366,7 +2367,10 @@ export class McpServer {
     try {
       if (id.length === 0) return { ok: false, reason: "remove-malformed", detail: "remove needs the memory's id: {id}, or {id, undo: true}." };
       if (undoArg !== undefined && typeof undoArg !== "boolean") return { ok: false, reason: "remove-malformed", detail: "undo is true or false." };
+      const nowArg = arg["now"];
+      if (nowArg !== undefined && typeof nowArg !== "boolean") return { ok: false, reason: "remove-malformed", detail: "now is true or false." };
       const undo = undoArg === true;
+      const cutNow = nowArg === true && !undo;
       // A NIGHT HAS NOBODY TO SEE THE ANSWER, so the window's premise — a
       // person who reads "deleted" and can say "undo that" — fails by design.
       // The local night's two marks; hosted's nights come through the
@@ -2393,9 +2397,11 @@ export class McpServer {
           return { ok: false, reason: out.reason, detail: detail[out.reason] ?? out.reason };
         }
         this.dropHeldNotice(id);
+        // WHAT WAS WRITTEN ABOUT IT (DEL1): the wake shows those sentences again; what was cut stays cut, and says so.
+        const said = undoMentionWords(this.counterpart.dropMentionsOf(id));
         // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
         markWakeBehind(store, "removal");
-        return { ok: true, reason: out.reason, id, title: out.title, note: `Back: "${out.title}" is a memory again, as it was.` };
+        return { ok: true, reason: out.reason, id, title: out.title, note: `Back: "${out.title}" is a memory again, as it was.${said === null ? "" : ` ${said}`}` };
       }
       // HOSTED'S NIGHTS RUN IN THE PERSON'S CHAT (HN1), so the env marks
       // above never see them: while this store has a dream begun and not yet
@@ -2441,6 +2447,15 @@ export class McpServer {
           // The timer's index only: the local worker's sweep reads the store itself.
         }
       }
+      // WHERE ELSE IT IS MENTIONED (DEL1, 2026-12-10): my page, chapter
+      // summaries, handoffs, found while its words can still be read and
+      // recorded by place and sentence key (never words), so the wake leaves
+      // them out from now on and the night rewrites them. "Remove it now"
+      // (`now`) cuts them at once — on a second ask too, a turn later.
+      const mentioned = this.counterpart.recordMentionsOf(id, store.heldProse(id));
+      const cut = cutNow ? this.counterpart.cutMentions({ ids: [id], by: "session", night: false, session: this.session }) : null;
+      this.emit("mcp.remember.remove.mentions", id, { places: mentionCount(mentioned), cut: cut === null ? false : cut.items > 0 });
+      if (out.reason === "already-held" && cut !== null && cut.items > 0) this.republishWake();
       if (out.reason === "held") {
         this.noteHeld(id, out.title);
         this.republishWake();
@@ -2461,7 +2476,9 @@ export class McpServer {
         title: out.title,
         written: localDate(out.createdAt, zone),
         erasedAfter: new Date(out.erasableAt).toISOString(),
-        note: deletedNote(out.title, this.removalOpts.erasedBy ?? "local"),
+        note: [deletedNote(out.title, this.removalOpts.erasedBy ?? "local"), mentionWords(mentioned, { cut: cut !== null && cut.items > 0 })].filter((x): x is string => x !== null).join(" "),
+        ...(mentionCount(mentioned) === 0 ? {} : { alsoMentioned: mentionPlaces(mentioned) }),
+        ...(cut === null ? {} : { cut: { page: cut.page, summaries: cut.summaries, handoffs: cut.handoffs } }),
       };
     } catch (err) {
       return { ok: false, reason: "threw", detail: String((err as Error).message ?? err) };

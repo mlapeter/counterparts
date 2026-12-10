@@ -707,6 +707,65 @@ export function pageClaims(body: string): string[] {
   return blocks.flatMap(sentencesOf);
 }
 
+/**
+ * CUT SENTENCES OUT OF A TEXT, by the page's own reading (DEL1, 2026-12-10):
+ * each paragraph and list entry is split as `pageClaims` splits it, and a
+ * block that loses a sentence is written again from the sentences it keeps,
+ * on one line (its list or quote mark kept); a block that keeps none goes,
+ * and a block that loses none is left exactly as it was. Headings, code
+ * fences and blank lines stay. Clumsy on purpose: the night smooths it.
+ * `drop` is asked of each sentence as `pageClaims` returns it. Pure.
+ */
+export function cutSentences(body: string, drop: (sentence: string) => boolean): { body: string; cut: number } {
+  const lines = body.split("\n");
+  const out: string[] = [];
+  let cut = 0;
+  let fenced = false;
+  let i = 0;
+  const plain = (raw: string): boolean => raw.trim().length > 0 && !FENCE.test(raw) && !HEADING.test(raw.trimEnd());
+  const entry = (raw: string): boolean => LIST_ENTRY.test(raw.trim().replace(/^>\s?/u, ""));
+  while (i < lines.length) {
+    const raw = lines[i] as string;
+    if (FENCE.test(raw)) {
+      fenced = !fenced;
+      out.push(raw);
+      i += 1;
+      continue;
+    }
+    if (fenced || !plain(raw)) {
+      out.push(raw);
+      i += 1;
+      continue;
+    }
+    // One block: this line and the lines that continue it, as `pageClaims` joins them.
+    let j = i + 1;
+    while (j < lines.length && plain(lines[j] as string) && !entry(lines[j] as string)) j += 1;
+    const block = lines.slice(i, j);
+    const first = (block[0] as string).trim();
+    const quote = /^>\s?/u.test(first) ? "> " : "";
+    const mark = LIST_ENTRY.exec(first.replace(/^>\s?/u, ""))?.[0].trim() ?? "";
+    const indent = /^\s*/.exec(block[0] as string)?.[0] ?? "";
+    const sentences = pageClaims(block.join("\n"));
+    const keep = sentences.filter((s) => !drop(s));
+    if (keep.length === sentences.length) {
+      out.push(...block);
+    } else {
+      cut += sentences.length - keep.length;
+      if (keep.length > 0) out.push(`${indent}${quote}${mark === "" ? "" : `${mark} `}${keep.join(" ")}`);
+    }
+    i = j;
+  }
+  if (cut === 0) return { body, cut };
+  // A block gone leaves no run of blank lines behind it.
+  const tidy: string[] = [];
+  for (const l of out) {
+    if (l.trim().length === 0 && (tidy.length === 0 || (tidy[tidy.length - 1] as string).trim().length === 0)) continue;
+    tidy.push(l);
+  }
+  while (tidy.length > 0 && (tidy[tidy.length - 1] as string).trim().length === 0) tidy.pop();
+  return { body: tidy.join("\n"), cut };
+}
+
 /** A claim's words as matched: emphasis, code marks and curly quotes aside, spacing and case folded. */
 function claimNorm(text: string): string {
   return text
