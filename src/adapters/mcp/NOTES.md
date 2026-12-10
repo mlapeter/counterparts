@@ -2718,7 +2718,8 @@ From the LoCoMo round (`~/counterparts-notes/2026-12-10-bench-fixes-review.md`, 
 
 The reasons and the replay are in `src/core/recall/NOTES.md`, "HR2". Here: `factsRecall`'s open-end before-block
 (TW1's picks kept, then up to `FACTS_FROM_BEFORE_OPEN_SIZE` by `score + FACTS_BEFORE_EDGE_WEIGHT × best × edgeNearness`,
-above `FACTS_BEFORE_OPEN_BAR` of the bar, shown in that order), the "as of" order lead (`Candidate.lead`,
+above `FACTS_BEFORE_OPEN_BAR` of the bar, shown in that order; those added carry `FactItem.edge`, render at 300 and are the first
+thing `renderFactsShown` drops, before LC1's step back from 700, with `fromBeforeIds` saying which reached `ids`), the "as of" order lead (`Candidate.lead`,
 `FACTS_EDGE_LEAD`, folded into `order` beside the score and nowhere else), and `fromBefore.early` with its label in
 `beforeLines`. The recall tool's description is unchanged (still 4,082 with transcripts): the block's label already
 names itself, and the details live in the CONTRACT.

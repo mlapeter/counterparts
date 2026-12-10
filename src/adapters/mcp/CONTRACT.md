@@ -921,7 +921,10 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     `× best match anywhere × edgeNearness(days before the window's first day)`
     (`edgeNearness`: 1 on the day before the window, ½ at `FACTS_EDGE_HALF_DAYS`, 30),
     each above `FACTS_BEFORE_OPEN_BAR` (½) of the block's bar and the weak bar, up to
-    `FACTS_FROM_BEFORE_OPEN_SIZE` (5) in all; the block is shown in that blend's order.
+    `FACTS_FROM_BEFORE_OPEN_SIZE` (5) in all; the block is
+    shown in that blend's order. Those added (`FactItem.edge`) are shown at 300
+    characters and are left out first when room runs short, before any result steps back
+    from 700 (LC1): they never cost a result its room, nor `ids` a place.
     Every other window (a day, a range, a week, a month, a cutoff) keeps the block above.
   - **Inside "as of D" / "as at D"** (an open start, a closed end): each match gains
     `FACTS_EDGE_LEAD` (0.1) `× the best match × edgeNearness(days before D)` for the ORDER
@@ -931,9 +934,9 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   - **A stated time before anything remembered**: a day, range, week or month the person
     stated (not an anchor, a soft word, a clock, a cutoff with an open start, a window
     still to come, or a question that is only time) that ends before the store's first
-    dated day and holds no match shows, under `nothing remembered is that early (the
-    first is from <date>); outside the window, the best N of M from after it (not in the
-    time asked):`, its best `FACTS_FROM_BEFORE_SIZE` matches from after it, by match,
+    dated day and holds no match shows, under `nothing is dated that early (the first
+    dated is <date>); the best N of M outside the window:`, its best
+    `FACTS_FROM_BEFORE_SIZE` matches outside it, by match,
     above the weak bar: on the result `fromBefore: { items, of, early }`, in the
     answer's `ids` as the block's are. The first day is the earliest day-precision date
     on the fields a past window reads (event, learned, a chapter's headings; not a

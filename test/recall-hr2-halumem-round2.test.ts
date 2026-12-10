@@ -19,10 +19,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { factsRecall, renderFactsShown } from "../src/adapters/mcp/facts.js";
+import type { FactsResult } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { readTimeAsk } from "../src/core/recall/index.js";
+import { RECALL_RESULT_CHARS } from "../src/adapters/mcp/deliberate.js";
 import { findable } from "./store-fixture.js";
 
 const ZONE = "America/Los_Angeles";
@@ -164,6 +167,40 @@ describe("A2. an open end: the before-block keeps TW1's picks and adds what lies
   });
 });
 
+test("A2, room: what the open end adds never steps a result back from 700 when the answer fits without it (review of #987, after LC1)", () => {
+  const c = brain();
+  seed(c);
+  const long = (tag: string, i: number): string => Array.from({ length: 80 }, (_, k) => `${tag}${String(i)}w${String(k)}`).join(" ");
+  // Ten results inside "after 6/1", each about 600 characters: whole at 700, cut at 300.
+  for (let i = 0; i < 10; i++) c.store.put({ type: "memory", kind: "fact", body: `Zqoak zqacorn ${long("in", i)}`, occurredOn: "2026-07-01" });
+  // TW1's picks (they outscore the window's third best) and the edge's (weaker, near the edge), long too.
+  for (let i = 0; i < 3; i++) c.store.put({ type: "memory", kind: "fact", body: `Zqoak zqacorn zqbark ${long("old", i)}`, occurredOn: "2025-01-01" });
+  for (let i = 0; i < 2; i++) c.store.put({ type: "memory", kind: "fact", body: `Zqbark ${long("edge", i)}`, occurredOn: "2026-05-31" });
+  const r = factsRecall({ counterpart: c, sessionId: SESSION, vector: null, semantic: "embedder-off" }, "zqoak zqacorn zqbark after 6/1/2026");
+  const items = r.fromBefore?.items ?? [];
+  expect(items.length).toBe(5);
+  expect(items.filter((m) => m.edge === true).length).toBe(2);
+  const without = (x: FactsResult): FactsResult => ({ ...x, fromBefore: { ...(x.fromBefore as NonNullable<FactsResult["fromBefore"]>), items: items.filter((m) => m.edge !== true) } });
+  const whole = (text: string, x: FactsResult): boolean[] => x.memories.map((m) => text.includes(m.body));
+  let dropped = false;
+  // Lengthen the results step by step: the results read the same with or without what the open end added.
+  for (let n = 0; n <= 1_500; n += 25) {
+    const padded: FactsResult = { ...r, memories: r.memories.map((m) => ({ ...m, line: `${m.line}${"p".repeat(n)}` })) };
+    const shown = renderFactsShown(padded);
+    const base = renderFactsShown(without(padded));
+    expect(shown.text.length).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
+    expect(whole(shown.text, padded)).toEqual(whole(base.text, padded));
+    // What the text shows is what the ids carry.
+    for (const m of items) expect(shown.fromBeforeIds.includes(m.id)).toBe(shown.text.includes(m.id));
+    if (shown.fromBeforeIds.length === 3 && base.fromBeforeIds.length === 3) dropped = true;
+  }
+  // Some length dropped the added two and kept TW1's three at 700.
+  expect(dropped).toBe(true);
+  // Shown, the added ones are at 300: never their whole 600 characters.
+  const first = renderFactsShown(r);
+  for (const m of items.filter((x) => x.edge === true)) expect(first.text.includes(m.body)).toBe(false);
+});
+
 describe("P-B. inside \"as of D\", the nearest comparable match leads", () => {
   test("through the tool: of two near-equal matches, the one nearer D leads; the older follows", async () => {
     const c = brain();
@@ -225,6 +262,10 @@ describe("P-D. a stated date is never swallowed; a range with commas is a range"
     expect(readTimeAsk("what happened during the March retreat?", clock)?.anchor).toEqual({ kind: "event", phrase: "March retreat" });
     // A day read from outside the phrase is not the phrase's: the anchor stands.
     expect(readTimeAsk("what did I say yesterday during the Q3 review?", clock)?.anchor).toEqual({ kind: "event", phrase: "Q3 review" });
+    // A date the phrase names as a thing is the event's: the review is searched, no fence on 12-02 (review of #987).
+    expect(readTimeAsk("what did we decide during the review of the 12-02 handoff?", clock)?.anchor).toEqual({ kind: "event", phrase: "review of the 12-02 handoff" });
+    // The phrase's own time, after "by" or ending it, is read.
+    expect(readTimeAsk("what role did the network play during the financial crisis by Oct 15, 2034?", clock)?.window).toEqual({ from: "0001-01-01", to: "2034-10-15" });
     // A clock time is not a stated date: the meeting is still the anchor.
     expect(readTimeAsk("what did we decide during the meeting at 3 PM?", clock)?.anchor).toEqual({ kind: "event", phrase: "meeting at 3 PM" });
   });
@@ -260,7 +301,7 @@ describe("P-D. a stated date is never swallowed; a range with commas is a range"
 });
 
 describe("P-E. a stated time before anything remembered", () => {
-  test("through the tool: \"Is Zqana's birth date 1982-10-08?\" says nothing is that early and shows the best match after it", async () => {
+  test("through the tool: \"Is Zqana's birth date 1982-10-08?\" says nothing is dated that early and shows the best match outside it", async () => {
     const c = brain();
     seed(c);
     const born = c.store.put({ type: "memory", kind: "fact", body: "Zqana's birth date is 1984-03-02; she was born in Porto." });
@@ -272,7 +313,7 @@ describe("P-E. a stated time before anything remembered", () => {
     // On master: "Nothing matched." and no ids.
     expect(got.answer).not.toContain("Nothing matched.");
     expect(got.answer).toContain("Nothing matched inside the time asked.");
-    expect(got.answer).toContain("nothing remembered is that early (the first is from 10-03)");
+    expect(got.answer).toContain("nothing is dated that early (the first dated is 10-03); the best 2 of 2 outside the window:");
     expect(block(got.answer)[0]).toBe(born);
     expect(got.ids).toContain(born);
     // The recall event says which: `time: "early"`.
@@ -288,7 +329,7 @@ describe("P-E. a stated time before anything remembered", () => {
     const got = await facts(s, "what happened on 2019-03-05?");
     expect(timeLine(got.answer)).toContain("2019-03-05 → 2019-03-05");
     expect(got.ids).toEqual([]);
-    expect(got.answer).not.toContain("nothing remembered is that early");
+    expect(got.answer).not.toContain("nothing is dated that early");
   });
 
   test("through the tool: a yearly reminder anchored on the asked day is no memory from then (\"was Zqana born on 1990-05-02?\")", async () => {
@@ -298,7 +339,7 @@ describe("P-E. a stated time before anything remembered", () => {
     const made = (await s.call("remember", { title: "Zqana's zqbirthday", text: "Zqana's zqbirthday, every year.", eventDate: "1990-05-02", recurring: "yearly" })).structuredContent["id"] as string;
     const got = await facts(s, "Was Zqana's zqbirthday on 1990-05-02?");
     expect(timeLine(got.answer)).toContain("1990-05-02 → 1990-05-02");
-    expect(got.answer).toContain("nothing remembered is that early");
+    expect(got.answer).toContain("nothing is dated that early");
     expect(got.ids).toContain(made);
   });
 
@@ -309,7 +350,7 @@ describe("P-E. a stated time before anything remembered", () => {
     c.store.put({ type: "memory", kind: "fact", body: "Zqana zqtrip to Madrid.", occurredOn: "2026-09-01" });
     const s = server(c);
     const got = await facts(s, "Where did Zqana go on her zqtrip on Jun 15, 2026?");
-    expect(got.answer).not.toContain("nothing remembered is that early");
+    expect(got.answer).not.toContain("nothing is dated that early");
     expect(got.answer).toContain("outside the window, from before it");
   });
 });

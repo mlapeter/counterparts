@@ -1188,16 +1188,28 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
       // "review on 11-08" and took the date of whatever matched ("the workshop
       // on December 15, 2027" became 2031-11-29). A number in the phrase is a
       // date the person stated: the question reads as if the anchor word were
-      // not there, and the event's words stay searched. Only a date read from
-      // inside the phrase, and no clock time: "yesterday during the Q3 review"
-      // and "during the meeting at 3 PM" are anchors, as before. A phrase with no number ("during the move", "during
-      // the March retreat") is an event, as before.
+      // not there, and the event's words stay searched. Only the phrase's own
+      // time (review of #987): a date after "on", "from" or "by", or one that
+      // ends the phrase ("the workshop on December 15, 2027", "the financial
+      // crisis by Oct 15, 2034"). A date the phrase names as a thing
+      // stays the event's: "during the review of the 12-02 handoff" searches the
+      // review. Never a date read from outside the phrase ("yesterday during
+      // the Q3 review"), nor a clock ("during the meeting at 3 PM"). A phrase
+      // with no number ("during the move", "during the March retreat") is an
+      // event, as before.
       if (kept.some((w) => /\d/.test(w))) {
         const lead = event[1] as string;
         const stripped = `${text.slice(0, event.index)}${text.slice(event.index + lead.length)}`;
         const stated = readOne(stripped, clock);
         const at = stated === null ? -1 : stripped.toLowerCase().indexOf(stated.cue.toLowerCase(), event.index);
-        if (stated !== null && stated.anchor === null && stated.said !== null && stated.clock === null && stated.bareClock !== true && at >= event.index && at < event.index + event[0].length - lead.length) return stated;
+        const own =
+          stated !== null &&
+          at >= event.index &&
+          at < event.index + event[0].length - lead.length &&
+          (/^(?:on|from|by)\b/i.test(stated.cue) ||
+            /\b(?:on|from|by)\s+(?:the\s+)?$/i.test(stripped.slice(event.index, at)) ||
+            /^\s*(?:[?.!,;:]|$)/.test(stripped.slice(at + stated.cue.length)));
+        if (own && stated !== null && stated.anchor === null && stated.said !== null && stated.clock === null && stated.bareClock !== true) return stated;
       }
       const said = `${event[1] as string} ${kept.join(" ")}`;
       // "Our chats about the move": the topic stays in the searched words too, so

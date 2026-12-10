@@ -75,7 +75,7 @@
  * by a blend of match and nearness to the window's edge; inside "as of D",
  * among matches within `FACTS_EDGE_LEAD` of the best, the one nearest D leads
  * (order only); a stated time that ends before the store's first dated day
- * and holds nothing says so and shows its best few from after it
+ * and holds nothing says so and shows its best few outside it
  * (`fromBefore.early`).
  *
  * A memory matched several ways scores the sum, so it ranks higher; recency
@@ -339,17 +339,25 @@ export const FACTS_EDGE_LEAD = 0.1;
  * AN OPEN END ("after D", "since D"; P-A2): the before-block keeps TW1's
  * `FACTS_FROM_BEFORE_SIZE` best matches exactly as chosen, then adds matches
  * ranked by a blend of match and nearness to the window's edge, up to this many
- * in all (the review: 3 slots "may need to be 4 or 5"). Every other window (a
- * day, a range, a week, a month, a cutoff) keeps the block as TW1 built it.
+ * in all (the review: 3 slots "may need to be 4 or 5"), each above
+ * `FACTS_BEFORE_OPEN_BAR` of TW1's bar. Those
+ * added are shown at `RECALL_EXCERPT_CHARS` and are the first thing left out
+ * when room runs short, before any result steps back from
+ * `FACTS_WHOLE_CHARS` (`FactItem.edge`). Every other window (a day, a range,
+ * a week, a month, a cutoff) keeps the block as TW1 built it.
  */
 export const FACTS_FROM_BEFORE_OPEN_SIZE = 5;
 /** The blend for those added: score + this share of the best match anywhere × nearness to the edge. */
 export const FACTS_BEFORE_EDGE_WEIGHT = 0.35;
 /**
  * The bar for those added: this share of TW1's bar (the window's own third
- * best). On the replay the misses' edge-day evidence mostly sat below that
- * bar: with the full bar it reached the block on 15 of the 69 tagged "after"
- * misses, at half on 26, with none on 27 (5 on master).
+ * best). On the HaluMem replay it seldom binds (278 of 279 right after/since
+ * blocks fill all 5 slots with it or without it; the misses' edge-day
+ * evidence reached the block on 26 of 69 with it, 27 without, 15 at the
+ * full bar), but on a smaller store it keeps a one-word match out of a
+ * window that holds enough strong ones ("Drafted the rollback checklist"
+ * under "what was decided about the rollback after 9/21", TW1's own test).
+ * Kept on the review of #987, which offered dropping it.
  */
 export const FACTS_BEFORE_OPEN_BAR = 0.5;
 
@@ -518,6 +526,12 @@ export interface FactItem {
    * the question's part as QX1 focuses it, not a cut of the longer one.
    */
   readonly short?: { readonly body: string; readonly focus?: ExcerptFocus };
+  /**
+   * A match the open end's before-block added past TW1's picks (HR2, A2):
+   * shown at `RECALL_EXCERPT_CHARS`, and left out before any result steps
+   * back from `FACTS_WHOLE_CHARS` for room (`renderFactsShown`).
+   */
+  readonly edge?: true;
   readonly bodyChars: number;
   readonly whole: boolean;
   /** The words hold a list or a table (`blockOf`): said on a cut excerpt, so a reader knows to read it whole. */
@@ -1574,7 +1588,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // begins in 2025: nothing can be inside it, so the fence said nothing and
   // the answer was empty. A day, range, week or month the person stated that
   // ends before the store's first dated day, holding no match, says so and
-  // shows its best few matches from after it, labeled (`fromBefore.early`).
+  // shows its best few matches outside it, labeled (`fromBefore.early`).
   // Not a question that is only time ("what happened in 2019?": the honest
   // answer is nothing), an anchor, a soft word, a cutoff with an open start,
   // or a window still to come. The first day is read from day-precision dates
@@ -1642,8 +1656,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     // window's edge is what the question builds on. TW1's best few stay as
     // chosen (old stated preferences stay in sight); then more, ranked by a
     // blend of match and nearness to the edge (`FACTS_BEFORE_EDGE_WEIGHT`),
-    // up to `FACTS_FROM_BEFORE_OPEN_SIZE` in all, each above a share of the bar
-    // (`FACTS_BEFORE_OPEN_BAR`); the block is shown in the blend's order. Every
+    // up to `FACTS_FROM_BEFORE_OPEN_SIZE` in all, above half TW1's bar; the block
+    // is shown in the blend's order, those added at 300 (`FactItem.edge`). Every
     // other window (a day, a range, a week, a month) keeps TW1's block.
     const openEnded = time !== null && time.anchor === null && window.from !== OPEN_START && (window.to === OPEN_END || /^since\b/i.test(time.cue));
     const edge = addDays(window.from, -1);
@@ -1681,6 +1695,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     };
     // TW1's picks, as ever; then, for an open end, more by the blend, shown in its order.
     take(byScore, FACTS_FROM_BEFORE_SIZE, rankBar);
+    const tw1 = new Set(picks);
     if (openEnded) {
       take([...byScore].sort(byBlend), FACTS_FROM_BEFORE_OPEN_SIZE, FACTS_BEFORE_OPEN_BAR * rankBar);
       picks.sort(byBlend);
@@ -1688,7 +1703,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     for (const c of picks) {
       const r = rows.get(c.id) as RecallRow;
       const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
-      before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, dueLine(r, undefined)));
+      const item = factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, dueLine(r, undefined));
+      before.push(tw1.has(c) ? item : { ...item, edge: true });
     }
   }
   // The title tail: the next matches, one line each, from what the walk kept.
@@ -2274,7 +2290,12 @@ export function renderFacts(r: FactsResult): string {
  * (`fromBefore`) made it into the text: dropped for room, they were not shown,
  * so they are not in the answer's `ids` either (review of #904).
  */
-export function renderFactsShown(r: FactsResult): { readonly text: string; readonly fromBeforeShown: boolean } {
+export function renderFactsShown(r: FactsResult): {
+  readonly text: string;
+  readonly fromBeforeShown: boolean;
+  /** The before-block's items the text shows (in the answer's `ids`). */
+  readonly fromBeforeIds: readonly string[];
+} {
   // The title tail goes before any excerpt is cut (2026-10-20, from the
   // benchmark loss read; helps real recall too; lightly held, revisit; first
   // after the excerpts reached 60, changed on the review of #544): the page's
@@ -2285,25 +2306,35 @@ export function renderFactsShown(r: FactsResult): { readonly text: string; reado
   // tail: they are outside the time asked, and never cost a result its room.
   // Before any of them, the excerpts step back from `FACTS_WHOLE_CHARS` to
   // 300 (LC1, 2026-12-10): a block is a whole line of sight, 400 characters
-  // more of a result is not.
-  const steps: readonly (readonly [number, boolean, boolean, boolean])[] = [
-    [FACTS_WHOLE_CHARS, true, true, true],
-    [RECALL_EXCERPT_CHARS, true, true, true],
-    [RECALL_EXCERPT_CHARS, true, false, true],
-    [RECALL_EXCERPT_CHARS, true, false, false],
-    [RECALL_EXCERPT_CHARS, false, false, false],
-    [150, false, false, false],
-    [60, false, false, false],
-    [0, false, false, false],
+  // more of a result is not. And before that step, what an open end added past
+  // TW1's picks (`FactItem.edge`; HR2) goes: it never costs a result its 700.
+  const steps: readonly (readonly [number, boolean, boolean, boolean, boolean])[] = [
+    [FACTS_WHOLE_CHARS, true, true, true, true],
+    [FACTS_WHOLE_CHARS, true, true, true, false],
+    [RECALL_EXCERPT_CHARS, true, true, true, false],
+    [RECALL_EXCERPT_CHARS, true, false, true, false],
+    [RECALL_EXCERPT_CHARS, true, false, false, false],
+    [RECALL_EXCERPT_CHARS, false, false, false, false],
+    [150, false, false, false, false],
+    [60, false, false, false, false],
+    [0, false, false, false, false],
   ];
-  const any = (r.fromBefore?.items.length ?? 0) > 0;
-  for (const [excerpt, withTail, withAlso, withBefore] of steps) {
-    const text = renderAt(r, r.today, excerpt, withTail, withAlso, withBefore);
+  const items = r.fromBefore?.items ?? [];
+  const edges = items.some((m) => m.edge === true);
+  for (const [excerpt, withTail, withAlso, withBefore, withEdge] of steps) {
+    // Without anything the open end added, the second step is the first again.
+    if (!withEdge && !edges && excerpt === FACTS_WHOLE_CHARS) continue;
+    const text = renderAt(r, r.today, excerpt, withTail, withAlso, withBefore, withEdge);
     if (text.length <= RECALL_RESULT_CHARS || excerpt === 0) {
-      return { text: text.length <= RECALL_RESULT_CHARS ? text : cutExcerpt(text, RECALL_RESULT_CHARS), fromBeforeShown: any && withBefore };
+      const shown = withBefore ? items.filter((m) => withEdge || m.edge !== true) : [];
+      return {
+        text: text.length <= RECALL_RESULT_CHARS ? text : cutExcerpt(text, RECALL_RESULT_CHARS),
+        fromBeforeShown: shown.length > 0,
+        fromBeforeIds: shown.map((m) => m.id),
+      };
     }
   }
-  return { text: "", fromBeforeShown: false };
+  return { text: "", fromBeforeShown: false, fromBeforeIds: [] };
 }
 
 /**
@@ -2360,21 +2391,22 @@ function alsoDueLines(r: FactsResult, today: string): string[] {
  *      you said · done · happened 2034-05-06
  *      …
  */
-function beforeLines(r: FactsResult, today: string, excerpt: number): string[] {
-  const b = r.fromBefore?.items ?? [];
+function beforeLines(r: FactsResult, today: string, excerpt: number, withEdge = true): string[] {
+  const b = (r.fromBefore?.items ?? []).filter((m) => withEdge || m.edge !== true);
   if (b.length === 0) return [];
   const of = Math.max(b.length, r.fromBefore?.of ?? 0);
   const early = r.fromBefore?.early;
   const out = [
     early === undefined
       ? `outside the window, from before it (the best ${String(b.length)} of ${String(of)}; not in the time asked):`
-      : `nothing remembered is that early (the first is from ${shortDate(early, today)}); outside the window, the best ${String(b.length)} of ${String(of)} from after it (not in the time asked):`,
+      : `nothing is dated that early (the first dated is ${shortDate(early, today)}); the best ${String(b.length)} of ${String(of)} outside the window:`,
   ];
-  for (const m of b) out.push(...itemLines(m, "-", today, excerpt, undefined, null));
+  // What the open end added past TW1's picks is shown at 300 (HR2, after LC1).
+  for (const m of b) out.push(...itemLines(m, "-", today, m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt, undefined, null));
   return out;
 }
 
-function renderAt(r: FactsResult, today: string, excerpt: number, withTail = true, withAlso = true, withBefore = true): string {
+function renderAt(r: FactsResult, today: string, excerpt: number, withTail = true, withAlso = true, withBefore = true, withEdge = true): string {
   const lines: string[] = [];
   const first = (r.page - 1) * FACTS_PAGE_SIZE;
   const shown = r.memories.length;
@@ -2437,7 +2469,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
     lines.push(`${String(r.duplicates)} near-duplicate${r.duplicates === 1 ? "" : "s"} of a result shown left out`);
   }
   const also = withAlso ? alsoDueLines(r, today) : [];
-  const earlier = withBefore ? beforeLines(r, today, excerpt) : [];
+  const earlier = withBefore ? beforeLines(r, today, excerpt, withEdge) : [];
   if (r.matched === 0 && earlier.length === 0) {
     lines.push("");
     lines.push("Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
@@ -2446,7 +2478,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
   }
   // Nothing inside the time asked, but the best matches before it follow (TW1).
   if (r.matched === 0) lines.push("", "Nothing matched inside the time asked.");
-  const shownBefore = earlier.length > 0 ? (r.fromBefore?.items ?? []) : [];
+  const shownBefore = earlier.length > 0 ? (r.fromBefore?.items ?? []).filter((m) => withEdge || m.edge !== true) : [];
   const times = sameDayTimes(r.memories);
   // A soft word's past week is not a window the facts were kept by: no "may be inside the time asked".
   const asked = r.time?.soft === true || r.time?.thin !== undefined ? null : (r.time?.said ?? r.time?.window ?? null);
@@ -2474,7 +2506,8 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
   const foot: string[] = [];
   // A memory whole at 700 but stepped back for room is cut, and says so (LC1).
   const cut = (m: FactItem): boolean => !m.whole || m.body.length > excerpt;
-  if (r.memories.some(cut) || tail.length > 0 || shownBefore.some(cut)) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
+  const cutBefore = (m: FactItem): boolean => !m.whole || m.body.length > (m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt);
+  if (r.memories.some(cut) || tail.length > 0 || shownBefore.some(cutBefore)) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
   if (r.page < r.pages) foot.push(`page: ${String(r.page + 1)} for the next`);
   if (foot.length > 0) lines.push(`${foot.join(" · ")}.`);
   if (r.memories.some((m) => m.journal) || (tail.length > 0 && r.tail.some((t) => t.journal)) || shownBefore.some((m) => m.journal)) lines.push(FACTS_JOURNAL_GLOSS);
