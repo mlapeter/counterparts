@@ -565,7 +565,9 @@ credit at the boundary; reinforcement deltas handed to `physics/`.
     month is every day up to and including it (not after "walk me through"), a generic noun
     with no topic is no event anchor ("during our chats", "the recent period"), a bare
     clock time is today's marked `bareClock`, and a time in a question about the time
-    between two things is soft (`INTERVAL_ASK`; P1, 2026-12-10), and the forward words ("tomorrow", "next week", "next
+    between two things is soft (`INTERVAL_ASK`; P1, 2026-12-10), a date stated inside an
+    event phrase is the time ("during the review on 11-08" is 11-08) and "from Nov 3,
+    2026, to Nov 9, 2026" is a range (HR2, 2026-12-10), and the forward words ("tomorrow", "next week", "next
     month", "this weekend", "the coming week") are read, exact (2026-11-13; `time-ask.ts`'s
     header lists every form); a window reaching past today also reads reminder dates in
     facts mode (mcp CONTRACT §6f). Facts answers also list the next

@@ -73,7 +73,9 @@
  *     to" / "as of" through its last day, "before" every day before its first, "after"
  *     every day after its last, "since" from its first day to today ("by
  *     10/12-10/18" is through 10-18), exact. "Between" takes a comma before
- *     its "and" ("between Dec 01, 2025, and Mar 15, 2026"; S2, 2026-12-03).
+ *     its "and" ("between Dec 01, 2025, and Mar 15, 2026"; S2, 2026-12-03),
+ *     and "to" a comma after a first end's year ("from Nov 3, 2026, to Nov 9,
+ *     2026"; HR2).
  *     MONTHS AND YEARS as ends (S2): "between August 2025 and February 2026",
  *     "between March and May", "from March through May", "between Dec 1 and
  *     March", "between 2024 and 2025" run from the first day of the first
@@ -121,7 +123,8 @@
  *   - **anchors**: an event ("around the cut-over", "during the release") or
  *     the last session ("where did we leave off", "last session"); a phrase
  *     with no topic is none ("during our chats", "the recent period": P1,
- *     `noTopic`). This file only names them; the caller resolves them against the store, because a
+ *     `noTopic`), and one whose phrase states a date is that date ("during the
+ *     review on 11-08" is 11-08, its words still searched: HR2). This file only names them; the caller resolves them against the store, because a
  *     date for "the cut-over" is a search, and "the last session" is a fact
  *     about this directory's sessions.
  *

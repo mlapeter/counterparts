@@ -3644,7 +3644,9 @@ export class McpServer {
         shown: r.memories.length,
         faded: r.faded,
         page: r.page,
-        ...(r.time === null ? {} : { time: r.time.soft === true ? "soft" : r.time.thin !== undefined ? "thin" : (r.time.anchor?.kind ?? "window") }),
+        ...(r.time === null
+          ? {}
+          : { time: r.time.soft === true ? "soft" : r.time.thin !== undefined ? "thin" : r.fromBefore?.early !== undefined ? "early" : (r.time.anchor?.kind ?? "window") }),
         ...(r.tail.length === 0 ? {} : { tail: r.tail.map((t) => t.id) }),
       };
     } else {

@@ -2300,3 +2300,64 @@ the coordinator's downside review (12-10) shaped b, d, e and a.
   under "by early June" the soft landmark is every day through June 10, not early June itself.
 - **Doors.** `readTimeAsk` has one caller, facts recall; the prompt hook reads no time window, so the tests go
   through MCP `recall` (`test/recall-p1-time-windows.test.ts`).
+
+## HR2: nearer the edge, and the parser gaps P1 left (2026-12-10, the OM10 HaluMem loss read; PR #987)
+
+From `~/counterparts-bench/OM10-halumem-loss-read.md` (P-A to P-F) and its independent review (the "HaluMem round 2"
+section of the 12-10 bench-fixes review), which cleared A2, P-B, two of P-D's four and a small P-E, facts path only.
+Not built: A1 ("after D" keeps leaving D out: the recall tool says so, and live askers use "since" when they want the
+day), P-C (meaning search inside the window: into P7's design), P-F (the bench writer's prompt, not the product).
+The prompt hook and footnote ranking are untouched (no time window is read there).
+
+- **P-D, the reader.** A date stated inside an event phrase is the time: "during the review on 11-08" searched
+  "review on 11-08" and took the date of whatever matched ("the workshop on December 15, 2027" became 2031-11-29);
+  now the question reads as if the anchor word were not there, so the date reader takes it and the event's words
+  stay searched. Only a date read from inside the phrase ("yesterday during the Q3 review" is still the review's
+  anchor) and only a phrase with a digit ("during the March retreat" is an event, as before). A range's "to" may
+  follow a comma after the first end's year ("from Nov 3, 2026, to Nov 9, 2026" was Nov 3 alone). Left:
+  "dialogue(s)" as a generic noun (both board cases right today), "in 2029 … by July of that year", "the 5th".
+  On the HaluMem parser replay 25 windows change: 17 anchors now the stated day (15 right in TW1: 13 conflict, one
+  basic fact, one boundary; 2 wrong) and 8 comma ranges (5 wrong in TW1). Their result counts stay small (the
+  boundary one goes from 7 matches to 5); of the 7 wrong ones with tagged evidence, 4 gain an evidence memory in the top ten.
+- **A2, the before-block on an open end** (`mcp/facts.ts`, `FACTS_FROM_BEFORE_OPEN_SIZE` 5, `FACTS_BEFORE_EDGE_WEIGHT`
+  0.35, `FACTS_BEFORE_OPEN_BAR` ½, `edgeNearness` with `FACTS_EDGE_HALF_DAYS` 30). TW1's picks stay exactly as
+  chosen (its gain leaned on old stated preferences); up to two more are added by a blend of match and nearness to
+  the day before the window, above half of TW1's bar; the block is shown in the blend's order. Only "after D" and
+  "since D" (a stated window, open or ending today, not an anchor): the 793 one-day blocks (660 right) are not
+  reranked. Replay (below): a memory dated on the edge day is in the block on 269 of 279 right "after/since"
+  questions (210 on master) and 107 of 114 wrong (54); the primary evidence of the 69 tagged "after" retrieval
+  misses, 63 of them dated on the edge, is in the block on 26 (5 on master). Every item TW1 showed on an
+  after/since question is still shown (1,066 of 1,066). Measured alternatives, same count: TW1's 3 slots and bar
+  reranked by the blend, 16; a pure blend of 4 or 5 slots (no keeping), 30, but it dropped about one in seven of
+  TW1's items; no bar at all, 33. The half-life barely mattered (7 to 60 days).
+- **P-B, inside "as of D"** (`FACTS_EDGE_LEAD` 0.1): each match gains a tenth of the best match's score times its
+  nearness to D, for the order only (`Candidate.lead`, after the weak tail, like the soft word's bonus). "Comparable"
+  is that margin: the same at every rank, so the lower ranks (weak matches close together) reorder most, where the
+  order matters least; a match stronger by more still leads. Chosen on the pair the review named (OM-5's one-day
+  reading against TW1's open start, by question): of the 63 "as of" questions TW1 fixed, 6 change their first result
+  and 9 their top three; of the 84 it broke, a memory dated D rises on 45, falls on none, and is first on 12 (8) and
+  in the top three on 28 (23). A quarter moved the top three on 22 of the 63 (the one-day reading again); a
+  multiplicative tenth gained less (top three 26). Only "as of"/"as at": "by", "before", "until", "through" keep
+  their order (not measured as a change). **The 3 boundary questions P1 put at risk (9ca7c5ff s17_q4, s17_q5;
+  2e36c193 s16_q9) do not come back by order**: the 2025 profile memory scores about three times anything near D
+  (s17_q4: 1.575 against 0.49) and stays first; the reader inventing a middle name from it is the reader's, for
+  the benchmarks seat.
+- **P-E, a stated time before anything remembered.** "Is Ananya Sharma's birth date 1982-10-08?" opened a window
+  in 1982 on a store that begins in 2025: "0 match … Nothing matched", and the bridge dropped the page for want of
+  ids. A stated window (not an anchor, soft word, clock, open start or window ahead; not a question that is only
+  time) that ends before the first day-precision date on the fields the window reads and holds nothing now says
+  `nothing remembered is that early (the first is from …)` and shows its best 3 from after it in the block, in
+  `ids`. On the replay it fires on exactly the 6 empty contexts (all conflict, all wrong in TW1), 0 boundary.
+- **The replay** (no model spend): all 3,467 questions through MCP recall (facts, page 1, the bridge's clock, UTC,
+  the potion embedder, meaning search in line on every one) on copies of the 20 OM10 stores, master (73aa3f1b)
+  against this branch, each from a `git archive` snapshot, serially; the branch run twice, identical. Main results
+  equal master's, id for id, on every question outside "as of" and the 25 changed windows. Changed, by time word
+  (TW1 right / wrong): "after" before-block 278/113 of 278/113, main 0; "since" block 1/1 of 1/1; "as of" first
+  result 58/13 of 725/187 (top ten in any order 539/135); a bare date or "during" (the P-D windows and P-E) 18/7
+  time lines; nothing else. By type, first result changed (right/wrong): basic fact 22/6, dynamic update 12/4,
+  generalization 7/2, boundary 11/1 (of 756/72), conflict 10/1, multi-hop 3/6. Scripts and outputs:
+  the HR2 session scratchpad (`replay.ts`, `a2m.py`, `pbm.py`); the paid answer-only run is the benchmarks seat's.
+- **Doors.** All four are facts-path only: `readTimeAsk` has one caller, facts recall. Tests through MCP `recall`
+  (`test/recall-hr2-halumem-round2.test.ts`): 8 fail on master for what they check, 6 guards pass on both (a one-day
+  and a stated range keep TW1's block, a much stronger old match leads, "by" keeps its order, a question that is
+  only time stays empty, a window inside the store's time keeps TW1's answer).

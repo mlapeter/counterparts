@@ -262,6 +262,9 @@ describe("P-E. a stated time before anything remembered", () => {
     expect(got.answer).toContain("nothing remembered is that early (the first is from 10-03)");
     expect(block(got.answer)[0]).toBe(born);
     expect(got.ids).toContain(born);
+    // The recall event says which: `time: "early"`.
+    const row = JSON.parse(c.store.eventLog({ name: "mcp.recall", order: "desc", limit: 1 })[0]?.payload ?? "{}") as Record<string, unknown>;
+    expect(row["time"]).toBe("early");
   });
 
   test("guard: a question that is only time stays empty (\"what happened in 2019?\")", async () => {

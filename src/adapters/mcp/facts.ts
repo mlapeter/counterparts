@@ -69,6 +69,15 @@
  * question about the time between two things comes back soft from
  * `readTimeAsk` (`INTERVAL_ASK`) and ranks as a soft word does.
  *
+ * NEARER THE EDGE (HR2, 2026-12-10, from the OM10 HaluMem loss read; lightly
+ * held, revisit after the answer-only run): an open end ("after D", "since
+ * D") keeps the before-block's picks and adds up to `FACTS_FROM_BEFORE_OPEN_SIZE`
+ * by a blend of match and nearness to the window's edge; inside "as of D",
+ * among matches within `FACTS_EDGE_LEAD` of the best, the one nearest D leads
+ * (order only); a stated time that ends before the store's first dated day
+ * and holds nothing says so and shows its best few from after it
+ * (`fromBefore.early`).
+ *
  * A memory matched several ways scores the sum, so it ranks higher; recency
  * only breaks ties. Nothing here calls `Recall.build()` — this is its own
  * path, with its own pool and its own ranking, and tuning ambient recall does
@@ -338,8 +347,9 @@ export const FACTS_FROM_BEFORE_OPEN_SIZE = 5;
 export const FACTS_BEFORE_EDGE_WEIGHT = 0.35;
 /**
  * The bar for those added: this share of TW1's bar (the window's own third
- * best). On the replay, the full bar let in a day-D memory on 32 of 69 misses;
- * half of it on 47, none at all on 49.
+ * best). On the replay the misses' edge-day evidence mostly sat below that
+ * bar: with the full bar it reached the block on 15 of the 69 tagged "after"
+ * misses, at half on 26, with none on 27 (5 on master).
  */
 export const FACTS_BEFORE_OPEN_BAR = 0.5;
 
