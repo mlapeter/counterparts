@@ -216,7 +216,8 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     assert.match(String(heldOut["note"]), /^Deleted: "Where the spare key is"\. It's hidden now and erased in 24 hours; say "undo that" before then/);
     assert.match(String(heldOut["note"]), /it's gone from our backups within about two days\./);
     // Our backups only: the host's own disk snapshots are named, with no promised time (ROADMAP 12:35).
-    assert.match(String(heldOut["note"]), /Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule\.$/);
+    // Its last sentence; in a store this young, DEL1's note on how it looked for other mentions follows.
+    assert.match(String(heldOut["note"]), /Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule\.( I only looked for places that cite it; text that mentions it in other words isn't found yet\.)?$/);
     // A second ask is the first one's answer.
     const again = (await call("delete_memory", { session: s1, id: victim })) as Record<string, unknown>;
     assert.equal(again["ok"], true);
