@@ -936,7 +936,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   counted (2026-10-09: archived, a corrected memory is out of the word index, and a wrong
   correction made a true one unreachable); `open` and unsettled pairs named —
   never naming a removed memory.
-  Unknown fields say so. Short bodies whole, long ones a 300-character excerpt; a short
+  Unknown fields say so. A body whole up to 700 characters, a longer one a 700-character
+  excerpt (`FACTS_WHOLE_CHARS`, LC1 2026-12-10; was 300), a journal chapter 300; a short
   body the head line already says (no title, or a title that is the words) is not said
   again under it (2026-11-27). The excerpt is the body's head unless the question's words
   reach a later part better (QX1, 2026-12-01; `deliberate.ts#focusExcerpt`). Each window
@@ -947,7 +948,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   enough). Otherwise — a tie, no term, no match — the head, byte for byte. A moved
   excerpt KEEPS the head (variant B, from the OM-3 re-run, where windows that dropped a
   head's date or main fact broke answers): the body's first sentence, or its first 100
-  characters at a word, then " … ", then the window in the room left, all within 300.
+  characters at a word, then " … ", then the window in the room left, all within the
+  excerpt's room (700, or 300 for a chapter and for an answer stepped back).
   When that sentence only repeats the title (the head line shows it), the window has the
   room alone, "…" in front. A memory with no title has its first 80 characters on the head line,
   and the kept head part may say them again: on purpose — the excerpt is read as one piece,
@@ -976,7 +978,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
 - **[M]** **The title tail** (2026-10-20, from the benchmark loss read; helps real recall
   too; lightly held, revisit ~10-27 — an experiment, Mike's go via BENCHMARK). After the
   page's results, up to `FACTS_TAIL_SIZE` (20) of the next matches in rank order, one line
-  each: `next 20, titles only (open any by id):` then `11. <title, cut at 48> · <id> ·
+  each: `next 20, titles only (open any by id):` then `11. <title, cut at 80> · <id> ·
   <event date, else learned> [· faded]` (a chapter `[journal]`; one settled over and shown
   on its own, its current version hidden from this asker, leads with `earlier (now …):` as
   its body would say `earlier — now …`; review of #544). They are the next pages'
@@ -985,7 +987,10 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   set or the `asked` records, so neither listing nor quoting its title credits anything;
   opening it by id credits as any open. The durable `mcp.recall` row carries it apart, as
   `tail` (count) and `tailIds` (bounded), so a later open can be joined to it. About
-  1.5–1.7 KB; when the answer runs out of room it goes first, before any excerpt is cut
+  2–2.3 KB with titles cut at 80 (`FACTS_TAIL_TITLE_CHARS`, LC1 2026-12-10; was 48). When
+  the answer runs out of room, every excerpt steps back from 700 to the 300 excerpt first
+  (LC1: the one QX1 would focus at 300, `FactItem.short`), then "also due", the matches
+  from before the window and this tail go, before any excerpt is cut below 300
   (then excerpts 300 → 150 → 60 → 0; review of #544 — it went after the cut to 60 before). Only deliberate facts answers change — ambient footnotes and meaning mode
   do not. Size and wording are for Mike's review.
 - **[M]** `ids` / `handle` read a chapter address `epi_…#N` as that chapter
