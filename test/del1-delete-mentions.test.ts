@@ -255,6 +255,31 @@ describe("the delete's answer says where else it is mentioned, by place only", (
     expect(s.counterpart.store.readProse(w.handoff).body).toBe(HANDOFF_KEEP);
   });
 
+  test("precision on a store of a few hundred: sentences sharing only the store's everyday project words with a long deleted memory are not mentions", async () => {
+    const s = server();
+    const cp = s.counterpart;
+    const session = String((await s.call("wake", {})).structuredContent["session"]);
+    // Three hundred memories over a shared working vocabulary: every one of these words is in dozens.
+    const pool = ["release", "tarball", "dashboard", "kiln", "glaze", "hosted", "wake", "handoff", "summary", "session", "branch", "review", "night", "dream", "page", "studio", "bucket", "shelf", "order", "batch"];
+    for (let i = 0; i < 300; i += 1) {
+      const words = [0, 3, 7, 11].map((k) => pool[(i * 7 + k * 5) % pool.length]);
+      cp.store.put({ type: "memory", kind: "fact", body: `Note ${String(i)}: the ${words.join(" and the ")} came up again today.` });
+    }
+    const long = `The release tarball, the dashboard review and the hosted wake all moved today; the kiln glaze batch waited on the studio shelf, and the handoff summary named the branch. Only the vrelnox token was new.`;
+    const id = String((await s.call("remember", { session, kind: "fact", text: long })).structuredContent["id"]);
+    const unrelated = "Lately the dashboard review and the release tarball have taken most mornings.";
+    expect(cp.revisePage(["## Lately", "", unrelated, "", "Work has been steady."].join("\n"), { reason: "page", by: "owner" }).written).toBe(true);
+    const h = cp.writeHandoff("Next: the hosted wake review, then the release branch.", { scope: SCOPE, session });
+    expect(h.written).toBe(true);
+    await s.call("recall", { session, ids: [id] });
+    const r = await s.call("remember", { session, remove: { id, now: true } });
+    const answer = r.structuredContent["remove"] as Record<string, unknown>;
+    expect(answer["ok"]).toBe(true);
+    expect(answer["alsoMentioned"]).toBeUndefined();
+    expect(cp.self.page()?.body).toContain(unrelated);
+    expect(cp.store.readProse(h.id as string).body).toContain("hosted wake review");
+  });
+
   test("a memory mentioned nowhere else: the answer says nothing more, and no record is left", async () => {
     const s = server();
     const session = String((await s.call("wake", {})).structuredContent["session"]);
