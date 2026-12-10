@@ -3696,9 +3696,13 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   without keeping what was erased. The night has the keys; while the hold still reads, the
   places are looked for again before a cut (the record only adds).
 - **The matcher.** By id (the page's claims; an id written in a handoff) and by distinctive
-  words: the memory's words held by at most `max(RARE_DF_FLOOR, RARE_SHARE · size)` memories
-  (`docFrequency`), two of them in one sentence, or four shared words making half the
-  sentence. Tunables in `MENTIONS_TUNABLES`, held lightly.
+  words: the memory's words held by at most `RARE_DF_FLOOR` (5) memories (`docFrequency`), two
+  of them in one sentence, or one of them and four shared words making half the sentence.
+  Measured read-only on a copy of a 13,479-memory store, 60 memories sampled: at 5, 7 were
+  found, each in one chapter summary of its own day and nowhere else; the first cut,
+  `max(8, 1%)`, found 44, up to 20 summaries for one. Low recall on purpose: a miss stays, a
+  wrong hit is cut. With no index (an observer's handle, a cache not built: `the` and `and`
+  held by nobody in a store of 50 or more) every word reads rare, so it is the id alone.
 - **The wake reads past the stored text** (the reading the brief's "next wake shows no quote"
   needs beside "rewritten tonight"): `Self#wakePage` cuts the page (and its short version) by
   key, `HandoffsOptions.shown` cuts a handoff (and drops one left empty) for every
@@ -3708,8 +3712,10 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   is pending, so recorded nights and `night-asks-golden` replay unchanged). `recordSetDowns`
   skips pending keys (a set-down is a memory the wake quotes) and keeps them out of its audit
   row. The run's cut goes through `owner`: neither lane-spliced nor a held door, so a Core
-  sentence is cut too and no set-down is minted. It runs at the dream's and the reflection's
-  `begin` (when the writer comes first) and at `runNight`'s end.
+  sentence is cut too and no set-down is minted. On local it runs at `runNight`'s end, after
+  `keepHeldPage` (a cut earlier moves the page's version and voids that keep); where the night
+  runs in the person's chat (hosted), at a dream's or reflection's `begin` that went ahead
+  after day's end.
 - **The night-close reason** (`lastNightCloses`, `mayBeDoneOf`): the `why` is the showing
   memory's words ("0.3.50 released"); when `shows` is denied the close is told without it.
 - **Cuts.** `page.ts#cutSentences`: a block that loses a sentence is written again from the

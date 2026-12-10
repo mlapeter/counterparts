@@ -978,8 +978,8 @@ sentences (cited by its id in the page's claims, or by its words), live chapter 
 live handoffs (by its id written in them, or by its words) — and records each place by row id
 and sentence key (`claimKey`, a hash of the whole sentence) under `MENTIONS_KEY`: never a word
 of the memory or its title. **[A]** "By its words" is a heuristic: a sentence sharing two of the
-memory's distinctive words (held by at most `max(8, 1%)` of the store's memories) or mostly its
-words. A sentence it misses stays; one it takes wrongly is cut. **[M]** The answer names the
+memory's distinctive words (held by at most 5 of the store's memories), or one of them and
+mostly its words; with no index, the id alone. A sentence it misses stays; one it takes wrongly is cut. **[M]** The answer names the
 places only: my page and how many sentences, a summary by its chapter's address and date, a
 handoff by its folder's name. **[M]** From the record on, every wake leaves those sentences out
 (`Self#wakePage`, the handoffs a wake reads through `Handoffs.readAll`, and chapter summaries
@@ -987,8 +987,9 @@ read without them by every reader, withheld from the word-telling ones when noth
 the stored text is untouched until the night or "remove it now". **[M]** That night day's end
 is handed the page's own sentences to write without (never the memory's words), a write that
 drops one records no set-down for it, and what is left of them on the page, in a summary or a
-handoff is cut by the run (`Counterpart#cutMentions`, by `owner`: at the dream's or the
-reflection's `begin` after the writer, and at `runNight`'s end); the item is then settled.
+handoff is cut by the run (`Counterpart#cutMentions`, by `owner`: at `runNight`'s end on
+local, after a held page is kept; at a dream's or reflection's `begin` after the writer where
+the night runs in chat); the item is then settled.
 **[M]** "Remove it now" (`now: true`, the console's `--now`, also on an id already removed)
 cuts them at once; a cut block is written again from the sentences it keeps, a summary left
 with nothing is archived (`deleted-mention`), a handoff left with nothing is retired. **[M]** An
