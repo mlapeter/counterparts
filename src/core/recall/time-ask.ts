@@ -1269,8 +1269,9 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
   }
   // A MONTH UNDER A BOUND WORD (P1, 2026-12-10; TW1's live read): "through
   // March 2027", "until September", "before early May", "after June", as a
-  // date under one (`dated`): "through", "until", "till", "by", "up to", "as
-  // of" every day through the month's last (or its part's), "before" every day
+  // date under one (`dated`): "through", "until", "till", "by", "up to" every
+  // day through the month's last (or its part's); "as of" a month is read as
+  // on master, the month itself (HaluMem review of #985); "before" every day
   // before its first, "after" every day after its last, "since" its first day
   // to today. Exact, but "since" keeps the stretch "since September" had. With
   // no year: "since", "after", "before" and "as of" take the one that has
@@ -1292,7 +1293,12 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
     // "what was said by April about the budget", "what was sent by Jan".
     const agent = bare && word === "by" && PASSIVE_BEFORE.test(text.slice(0, monthBound.index));
     const named = agent || (bare && !MONTH_ENDS.test(text.slice(monthBound.index + monthBound[0].length)));
-    if (month !== null && mayOk && !named && !throughVerb(word, text.slice(0, monthBound.index))) {
+    // "As of <month>" reads as on master (the HaluMem review of #985): "as of
+    // April 2027" is that month, stretched, not every day through it. On
+    // HaluMem's boundary questions the wider window put years of profile
+    // memories before the reader, TW1's "as of" middle-name breaks again.
+    const asOfMonth = word === "as of" || word === "as at";
+    if (month !== null && mayOk && !named && !asOfMonth && !throughVerb(word, text.slice(0, monthBound.index))) {
       const part = monthBound[2] === undefined ? undefined : partOf(monthBound[2]);
       const yearText = monthBound[4];
       const begun = word === "since" || word === "after" || word === "as of" || word === "as at" || word === "before" || word === "prior to";

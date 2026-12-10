@@ -2249,7 +2249,11 @@ the coordinator's downside review (12-10) shaped b, d, e and a.
   May", 20q16: was early May alone); an `M-D` is one ("between 12-02 and 12-08", TW1's live read: was 12-02 alone;
   not before a month name, so "12-18 October" is still October's); "through" bounds a date or month as "until"
   does ("through March 2027", TW1's live read: was March alone), except after a verb of going over it ("walk me
-  through September" is the month, `THROUGH_VERB`); a month under any bound word reads as a date does (`monthBound`).
+  through September" is the month, `THROUGH_VERB`); a month under any bound word reads as a date does (`monthBound`), except "as of / as at <month>", which reads as on
+  master, the month itself stretched two days (the HaluMem review of #985, OM10: "middle name as of April 2027" as
+  every day through April put years of profile memories before the reader, the mechanism of TW1's 25 "as of"
+  middle-name breaks; 3 boundary questions, 9ca7c5ff s17_q4/s17_q5 and 2e36c193 s16_q9, were at risk; all 9 HaluMem
+  "as of <Month>" questions now read exactly as on master).
   A list of dates ("April 6-7 and April 8", 14q12; "Jan 5, Feb 3, and Mar 1", the S2 comma case; "10-16 and
   11-07", "in November and December") is one window from the first to the last (`listOf`): a window is one
   stretch, so the days between come too. Yearless items roll forward from the item before (within
