@@ -210,7 +210,8 @@ import { calendarDate } from "./calendar.js";
 import { daySpan, isDay, yearOf } from "../time.js";
 import { markWakeBehind } from "./behind.js";
 import { recordSetDowns, setDownsTouched } from "./set-down.js";
-import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims } from "./page.js";
+import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageClaims } from "./page.js";
+import { pendingKeys } from "./mentions.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
 import { pairOrder, standingOf, unsettledAmong } from "../recall/standing.js";
@@ -2153,6 +2154,72 @@ export class Self {
   }
 
   /**
+   * THE PAGE AS THE WAKE SHOWS IT (DEL1, 2026-12-10): the page, less the
+   * sentences that mention a deleted memory the night has not yet rewritten
+   * around (`mentions.ts#pendingKeys`), its short version too. The stored page
+   * is untouched: it waits for the night, or "remove it now". An undo takes
+   * the item away, and the page is whole again. Pure.
+   */
+  wakePage(): SelfPage | null {
+    const page = this.page();
+    if (page === null) return null;
+    const keys = pendingKeys(this.store).page;
+    if (keys.size === 0) return page;
+    const drop = (s: string): boolean => keys.has(claimKey(s));
+    const body = cutSentences(page.body, drop);
+    const short = page.short === null ? null : cutSentences(page.short.body, drop);
+    if (body.cut === 0 && (short === null || short.cut === 0)) return page;
+    return {
+      ...page,
+      body: body.body,
+      bytes: byteLength(body.body),
+      short: page.short === null || short === null ? null : short.body.trim().length === 0 ? null : { body: short.body, bytes: byteLength(short.body) },
+    };
+  }
+
+  /**
+   * "REMOVE IT NOW", AND THE NIGHT'S LAST WORD (DEL1, 2026-12-10): the page
+   * written again without the sentences whose keys are given, through the
+   * page's own door (`revisePage`) — its gates, its version, its trace carried
+   * for the sentences that stay, less `deniedId`. `by` is the door the cut
+   * came through: the chat's is `session`, the console's and the night's
+   * `owner` (a cut no model wrote, on the person's word; neither is a held
+   * door, so the lane split and the set-downs leave it alone). Null when no
+   * such sentence is on the page.
+   */
+  cutPage(keys: ReadonlySet<string>, opts: { by: "session" | "owner"; reason: string; deniedIds: readonly string[]; session?: string | null }): PageRevision | null {
+    const page = this.page();
+    if (page === null || keys.size === 0) return null;
+    const drop = (s: string): boolean => keys.has(claimKey(s));
+    const body = cutSentences(page.body, drop);
+    const short = page.short === null ? null : cutSentences(page.short.body, drop);
+    if (body.cut === 0 && (short === null || short.cut === 0)) return null;
+    let trace: TraceInput | undefined;
+    try {
+      const row = findPageRow(this.store);
+      const stored = row === null ? null : storedTraceOf(this.store.readProse(row).meta, page.body);
+      if (stored !== null) {
+        const gone = new Set(opts.deniedIds);
+        const t = inputOf(stored);
+        trace = { cites: t.cites.filter((c) => !gone.has(c)), claims: t.claims === null || t.claims === undefined ? null : t.claims.map((c) => ({ ...c, cites: c.cites.filter((x) => !gone.has(x)) })) };
+      }
+    } catch {
+      trace = undefined;
+    }
+    // A PAGE LEFT WITH NO SENTENCE IS NEVER WRITTEN, NOR CLEARED: the cut
+    // waits (the wake leaves those sentences out), and the night's writer
+    // writes the page again around them.
+    if (pageClaims(body.body).length === 0) return null;
+    return this.revisePage(body.body, {
+      by: opts.by,
+      reason: opts.reason,
+      ...(opts.session === undefined ? {} : { session: opts.session }),
+      ...(trace === undefined ? {} : { trace }),
+      ...(short === null || short.body.trim().length === 0 ? {} : { short: short.body }),
+    });
+  }
+
+  /**
    * Has the page gone unrevised longer than the tunable allows? CALENDAR days,
    * against the store's own clock — the lived clock has run seven days across
    * fifteen calendar ones on the owner's store, so a lived window would report a
@@ -2384,6 +2451,22 @@ export class Self {
   }
 
   /** The held pages on refusal rows written at or after `since`, newest first. Never throws. */
+  /**
+   * IS A PAGE HELD PAST ITS ROOM STILL WAITING TO BE KEPT (DEL1)? The newest
+   * hold of the last `PAGE_HELD_KEEP_MS`, held against the version that still
+   * stands: exactly what `keepHeldPage` would keep. Never throws.
+   */
+  heldPageWaiting(): boolean {
+    if (!this.tunables.PAGE_HELD_TO_ROOM) return false;
+    try {
+      const held = this.heldSince(this.store.now() - PAGE_HELD_KEEP_MS)[0];
+      if (held === undefined) return false;
+      return (readSelfPage(this.store)?.version ?? NO_PAGE_VERSION) === held.at;
+    } catch {
+      return false;
+    }
+  }
+
   private heldSince(since: number): HeldDraft[] {
     const out: HeldDraft[] = [];
     try {
@@ -2910,6 +2993,7 @@ export class Self {
           day,
           pageId: id,
           claim: defaultClaimFor({ about: "me", kind: "self" }).claim,
+          skip: pendingKeys(this.store).page,
           ...(opts.model === undefined ? {} : { model: opts.model }),
         });
         if (setDown.ids.length > 0 || setDown.back.length > 0) {
@@ -3247,7 +3331,7 @@ export class Self {
    * is read (`build`, `briefing.ts#ROOM_ORDER`).
    */
   private pageBlock(budgetBytes: number, lend = 0, below?: PageRung, shortPastRoom: boolean = this.tunables.PAGE_SHORT_PAST_ROOM): { block: PageBlock | typeof NO_ROOM | null; took: number } {
-    const page = this.page();
+    const page = this.wakePage();
     if (page === null) return { block: null, took: 0 };
     const dateline = pageDateline(
       page.revisedOn,

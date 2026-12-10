@@ -970,6 +970,40 @@ sentences not in Core when the base was taken — their claim keys kept with it 
 Core stands past its base): the measure's, and the success test's (are the lines that filled
 it stories?). `entered` is the page's own words in the event log, kept for the log's 90 days.
 
+**A deleted memory's mentions (DEL1, 2026-12-10, `mentions.ts`; board #137, Mike's option 1
+with "remove it now", lightly held).** **[M]** A delete through any door (MCP `remember`'s
+`remove`, `delete_memory`, the console's `remove` and the dashboard through it, hosted's
+`/mcp`) finds where else the memory is mentioned while its words can be read — my page's
+sentences (cited by its id in the page's claims, or by its words), live chapter summaries and
+live handoffs (by its id written in them, or by its words) — and records each place by row id
+and sentence key (`claimKey`, a hash of the whole sentence) under `MENTIONS_KEY`, and day's-end
+summaries' sentences under `DAY_KEYS_KEY` (hidden for good: that row is never rewritten): never
+a word of the memory or its title. **[A]** "By its words" is a heuristic: a sentence sharing two of the
+memory's distinctive words: three Latin-script words held by at most `max(3, 0.04%)` other
+memories (not counting the memory itself or my page). Below 100 memories, with no index, or
+for a memory in a script that writes no spaces, by its id alone. A sentence it misses stays; one it takes wrongly is cut. **[M]** The answer names the
+places only: my page and how many sentences, a summary by its chapter's address and date, a
+handoff by its folder's name (counted, not named, outside the asker's folder), a day's-end
+summary by its date. Never a row's id. **[M]** From the record on, every wake leaves those sentences out, as do
+`self_page`'s read and recall by id (`mentions.ts#shownBody`) (`Self#wakePage`, the handoffs a wake reads through `Handoffs.readAll`, and chapter summaries
+read without them by every reader, withheld from the word-telling ones when nothing is left);
+the stored text is untouched until the night or "remove it now". **[M]** That night day's end
+is handed the page's own sentences to write without (never the memory's words), a write that
+drops one records no set-down for it, and what is left of them on the page, in a summary or a
+handoff is cut by the run (`Counterpart#cutMentions`, by `owner`: at `runNight`'s end on
+local, after a held page is kept; at a dream's or reflection's `begin` after the writer where
+the night runs in chat); the item is then settled.
+**[M]** "Remove it now" (`now: true`, the console's `--now`, also on an id already removed)
+cuts them at once; a cut block is written again from the sentences it keeps; a summary or
+handoff left with nothing is blanked, then archived (`deleted-mention`) or retired; a page left
+with no sentence is neither written nor cleared (it waits, out of the wake); while a page held
+past its room waits to be kept, the page's cut waits too. An item settles only when no place it
+names still holds one of its sentences. **[M]** An
+undo within the window drops the item (the wake shows the sentences again) and says that what
+was already cut is not put back. **[A]** Not reached (and said wherever "cut" is said): earlier versions of the page, summaries
+and handoffs; and chapter bodies,
+Last here's excerpts, dream journals, set-downs written before, other memories' words.
+
 ## 6. Scars honored
 
 **E7** (observers receive but deposit nothing) · **E8** (episode pacing and — until 2026-10-15, when nothing regrows any more — the regrow

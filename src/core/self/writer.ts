@@ -87,7 +87,8 @@ import type { Store } from "../store/index.js";
 import { calendarDate } from "./calendar.js";
 import { addDays, isDay } from "../time.js";
 import { livedOn } from "../types.js";
-import { CLAIM_PREFIX_MIN_CHARS, PAGE_CORE_HEADING, PAGE_LATELY_HEADING } from "./page.js";
+import { CLAIM_PREFIX_MIN_CHARS, PAGE_CORE_HEADING, PAGE_LATELY_HEADING, claimKey, cutSentences } from "./page.js";
+import { hiddenDayKeys } from "./mentions.js";
 import { PAGE_ROOM_BYTES } from "./briefing.js";
 import type { SelfPage } from "./page.js";
 import type { SelfTunables } from "./tunables.js";
@@ -655,10 +656,12 @@ export interface DaySummary {
   readonly day: number;
 }
 
-function summaryOfRun(r: PageWriterRun): DaySummary | null {
+function summaryOfRun(r: PageWriterRun, hidden: ReadonlySet<string> = new Set()): DaySummary | null {
   // Only a row that answered the night (review of D2): never a refused page's.
   if (r.outcome !== "revised" && r.outcome !== "nothing-to-say") return null;
-  const text = r.summary.trim();
+  // A SENTENCE ABOUT A DELETED MEMORY (DEL1, `mentions.ts#hiddenDayKeys`) is
+  // left out wherever the day is read: the row itself is never rewritten.
+  const text = (hidden.size === 0 ? r.summary : cutSentences(r.summary, (x) => hidden.has(claimKey(x))).body).trim();
   if (text.length === 0) return null;
   return { about: r.about, text, cites: r.summaryCites, session: r.session, run: r.run, at: r.at, day: r.day };
 }
@@ -669,10 +672,14 @@ function summaryOfRun(r: PageWriterRun): DaySummary | null {
  * (a run started again the same night), the later telling stands. Never
  * throws.
  */
-export function daySummaries(store: Store, opts: { sinceDay?: number } = {}): DaySummary[] {
+export function daySummaries(store: Store, opts: { sinceDay?: number; unhidden?: boolean } = {}): DaySummary[] {
   const byDate = new Map<string, DaySummary>();
+  // `unhidden` (DEL1): the words as told, for the one reader that searches
+  // them for a deleted memory (`mentions.ts#findMentions`); every reader that
+  // tells them reads them hidden.
+  const hidden = opts.unhidden === true ? new Set<string>() : hiddenDayKeys(store);
   for (const r of pageWriterRuns(store, opts.sinceDay === undefined ? {} : { sinceDay: opts.sinceDay })) {
-    const s = summaryOfRun(r);
+    const s = summaryOfRun(r, hidden);
     if (s === null || s.about === "" || byDate.has(s.about)) continue;
     byDate.set(s.about, s);
   }
@@ -691,6 +698,7 @@ export function daySummaries(store: Store, opts: { sinceDay?: number } = {}): Da
  */
 export function daySummaryFor(store: Store, input: { session: string | null; about: string; sinceAt?: number }): DaySummary | null {
   const runs = pageWriterRuns(store).filter((r) => input.sinceAt === undefined || r.at > input.sinceAt);
+  const hidden = hiddenDayKeys(store);
   const floor = input.about === "" ? "" : dayBefore(input.about);
   if (input.session !== null && input.session.length > 0) {
     // The newest DAY this session told (one night tells one day; a run
@@ -698,7 +706,7 @@ export function daySummaryFor(store: Store, input: { session: string | null; abo
     let best: DaySummary | null = null;
     for (const r of runs) {
       if (r.session !== input.session || (floor !== "" && r.about < floor)) continue;
-      const s = summaryOfRun(r);
+      const s = summaryOfRun(r, hidden);
       if (s !== null && (best === null || s.about > best.about)) best = s;
     }
     if (best !== null) return best;
@@ -706,7 +714,7 @@ export function daySummaryFor(store: Store, input: { session: string | null; abo
   if (input.about === "") return null;
   for (const r of runs) {
     if (r.about !== input.about) continue;
-    const s = summaryOfRun(r);
+    const s = summaryOfRun(r, hidden);
     if (s !== null) return s;
   }
   return null;
@@ -1177,6 +1185,12 @@ export function writerInstruction(
      * and some are; `room` is then the room less them. Absent: nothing said.
      */
     reserve?: { held: number; full: number; first?: boolean };
+    /**
+     * DEL1 (2026-12-10): sentences of the page that mention a memory the
+     * person deleted (`mentions.ts`), as they stand on it. Said only when
+     * there is one, so a night with none reads as it always did.
+     */
+    forget?: readonly string[];
   },
 ): string {
   const room = opts.room ?? PAGE_ROOM_BYTES;
@@ -1270,6 +1284,8 @@ export function writerInstruction(
       "",
     );
   }
+  // WHAT A DELETE ASKED (DEL1): the page's own sentences, never the memory's words or title.
+  if (opts.forget !== undefined && opts.forget.length > 0) lines.push(...forgetLines(opts.forget), "");
   const journal = input.journal;
   const journaled = journal !== undefined && journal.entries.length > 0;
   if (input.memories.length === 0 && journaled) {
@@ -1316,6 +1332,23 @@ export function writerInstruction(
   if (journal !== undefined && journaled) lines.push("", ...journalLines(input.about, journal));
   lines.push(PAGE_WRITER_CLOSE);
   return lines.join("\n");
+}
+
+/** The opening of the block's must-not-mention part (DEL1). */
+export const FORGET_OPEN = "Since your page was last written, the person deleted a memory, and these sentences on your page come from it:";
+
+/**
+ * THE MUST-NOT-MENTION PART (DEL1, 2026-12-10): the page's sentences that
+ * mention a deleted memory, quoted from the page as it stands, and the ask to
+ * write the page without them. Whatever is still there after the night is cut
+ * by the run itself (`Counterpart#cutMentions`).
+ */
+export function forgetLines(sentences: readonly string[]): string[] {
+  return [
+    FORGET_OPEN,
+    ...sentences.map((t) => `- "${flattenLine(t)}"`),
+    "Write the page without them: leave out what they said, or say the rest in words that don't rest on it, and keep it out of the day's summary too. Taking them out is not a set-down: don't name them in `setDown`. Anything of them still on the page after tonight is cut.",
+  ];
 }
 
 /**

@@ -508,10 +508,18 @@ export function recordSetDowns(
     readonly model?: string;
     /** The starting claim of a memory about me (`physics.defaultClaimFor`), from the caller. */
     readonly claim: number;
+    /**
+     * DEL1 (2026-12-10): keys of sentences that mention a deleted memory
+     * (`mentions.ts#pendingKeys`). Taking one out is the night doing what the
+     * delete asked, not a set-down: a set-down is a memory that keeps the
+     * line, and the wake quotes it.
+     */
+    readonly skip?: ReadonlySet<string>;
   },
 ): SetDownRecord {
   const diff = diffSetDowns(input.before.body, input.after, input.named);
-  const down = diff.verdicts.filter(isSetDown);
+  const skip = input.skip ?? new Set<string>();
+  const down = diff.verdicts.filter(isSetDown).filter((v) => !skip.has(claimKey(v.line)));
   const kept = down.slice(0, L.MAX_PER_WRITE);
   const rest = down.slice(L.MAX_PER_WRITE);
   const restedOf = (line: string): string[] => {
@@ -673,7 +681,8 @@ export function recordSetDowns(
     // reworded) has no memory, so its claims ride here, line and why, at most
     // `AUDIT_MAX` (the rest counted): an audit reads what was claimed without
     // re-running the diff. The page it came from is a version already.
-    const claimed = diff.verdicts.filter((v) => v.accounted && (v.outcome === "folded" || v.outcome === "reworded"));
+    // A line cut for a deleted memory (DEL1, `skip`) is never quoted here either.
+    const claimed = diff.verdicts.filter((v) => v.accounted && (v.outcome === "folded" || v.outcome === "reworded") && !skip.has(claimKey(v.line)));
     store.appendEvent({
       name: SET_DOWN_EVENT,
       day: input.day,

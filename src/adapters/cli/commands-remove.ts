@@ -9,7 +9,9 @@ import type { RemovalPlan } from "./removal.js";
 // and say one marked line back.
 import { isInteractive, confirm, isPromptAborted, ask } from "./ui.js";
 import { EXIT, openCounterpart, openStoreAt, describeDirRefusal } from "./commands-shared.js";
-import { BRIEFING_KEY } from "../../core/self/index.js";
+import { BRIEFING_KEY, markWakeBehind } from "../../core/self/index.js";
+import { mentionCount, mentionPlacesWords, mentionWords, recordMentions } from "../../core/self/mentions.js";
+import { dreamingSetting } from "../../core/dream/index.js";
 import type { Io } from "./commands-shared.js";
 
 // ── remove ──────────────────────────────────────────────────────────────────
@@ -122,6 +124,14 @@ async function removeByIdCommand(
     planning.close();
   }
   if (!plan.valid) {
+    // "REMOVE IT NOW", ASKED AFTER THE REMOVAL (DEL1): the memory is gone, so
+    // `--now` on its id cuts what still mentions it, and nothing else.
+    if (plan.reason === "already-removed" && flags["now"] === true) {
+      io.out(`${targetId} is already removed; cutting the sentences that still mention it.`);
+      if (!cutMentionsNow(dir, io, [targetId])) io.out("  nothing left to cut: nothing waits to be rewritten for it.");
+      republishWake(dir, io);
+      return EXIT.ok;
+    }
     io.err(removalRefusalLine(plan.reason, targetId));
     return EXIT.refused;
   }
@@ -157,8 +167,32 @@ async function removeByIdCommand(
   } finally {
     store.close();
   }
+  if (outcome === "removed" && flags["now"] === true) cutMentionsNow(dir, io, [targetId]);
   if (outcome === "removed") republishWake(dir, io);
   return outcome === "removed" ? EXIT.ok : outcome === "refused" ? EXIT.refused : EXIT.failed;
+}
+
+/**
+ * "REMOVE IT NOW" AT THE CONSOLE (DEL1, 2026-12-10, `--now`): the sentences
+ * that mention what was just removed are cut from the page, chapter
+ * summaries and handoffs at once (`Counterpart#cutMentions`, the owner's
+ * door), not left for the night. A failure is a line: the removal stands,
+ * the wake leaves them out, and the night still cuts them.
+ */
+function cutMentionsNow(dir: string, io: Io, ids: readonly string[]): boolean {
+  try {
+    const counterpart = openCounterpart(dir);
+    try {
+      const out = counterpart.cutMentions({ ids, by: "owner", night: false });
+      if (out.items > 0) io.out(`  cut now: ${out.page > 0 ? "my page" : "not my page"}, ${String(out.summaries)} chapter summar${out.summaries === 1 ? "y" : "ies"}, ${String(out.handoffs)} handoff${out.handoffs === 1 ? "" : "s"}.`);
+      return out.items > 0;
+    } finally {
+      counterpart.close();
+    }
+  } catch (err) {
+    io.out(`  cut now: not done here (${describeDirRefusal(err)}); the wake leaves those sentences out, and tonight's run cuts them.`);
+    return true;
+  }
 }
 
 /**
@@ -222,6 +256,14 @@ function removeOne(
       );
       return "refused";
     }
+    // WHERE ELSE IT IS MENTIONED (DEL1), recorded BEFORE the removal blanks
+    // its words: places and sentence keys only, so the wake leaves those
+    // sentences out from now on and the night rewrites them.
+    try {
+      if (recordMentions(store, targetId, replan.mentions, now()) !== null) markWakeBehind(store, "removal");
+    } catch {
+      /* the record is the night's help, never the removal's condition */
+    }
     const outcome = ownerRemoval(
       store,
       {
@@ -238,6 +280,9 @@ function removeOne(
     io.out(`  unchased (dark via the deny-list, never silently dropped): ${outcome.unchased.join(", ") || "nothing"}`);
     io.out(`  left on purpose (not a failure — this removal was never entitled to it): ${outcome.leftAlone.join(", ") || "nothing"}`);
     io.out(`  removal record: ${outcome.notes.length} stages appended`);
+    // Only when it is mentioned somewhere: the block a script reads stays byte for byte for a memory nothing mentions.
+    const elsewhere = mentionCount(replan.mentions) === 0 ? null : mentionWords(replan.mentions, { cut: flags["now"] === true, ask: `Run \`counterparts remove ${targetId} --now\``, nightRuns: dreamsRun(store) });
+    if (elsewhere !== null) io.out(`  ${elsewhere}`);
     return "removed";
   } catch (err) {
     io.err(`removal failed: ${describeDirRefusal(err)}`);
@@ -283,6 +328,11 @@ function printRemovalPlan(io: Io, plan: RemovalPlan): void {
   for (const name of plan.leftAlone) io.out(`  LEFT on purpose — ${name}`);
   // IDS ONLY (§16 G15): printing the matching text would re-leak exactly the
   // thing being removed.
+  // WHERE ELSE IT IS MENTIONED (DEL1): places only, never the words. Said
+  // only when it is mentioned somewhere, so the block a script reads is
+  // byte for byte what it was for a memory nothing else mentions.
+  const places = mentionPlacesWords(plan.mentions);
+  if (places !== null) io.out(`  also mentioned in (rewritten without it tonight, or at once with --now): ${places}`);
   io.out(`  other memories whose text overlaps (ids only): ${plan.contamination.length}`);
   for (const id of plan.contamination) io.out(`    ${id}`);
 }
@@ -422,6 +472,7 @@ async function removeInteractively(
   // it on its own — the human took time, and the store may have moved since the
   // lines above were printed.
   const store = openStoreAt({ dir });
+  const removedIds: string[] = [];
   let removed = 0;
   let refused = 0;
   let failed = 0;
@@ -433,6 +484,7 @@ async function removeInteractively(
       // to that id first — says nothing at all about the rest. Stopping would
       // leave them with neither a removal nor a sentence.
       const outcome = removeOne(store, io, targetId, flags, now, planOpts, "picked");
+      if (outcome === "removed") removedIds.push(targetId);
       if (outcome === "removed") removed += 1;
       else if (outcome === "refused") refused += 1;
       else failed += 1;
@@ -440,6 +492,7 @@ async function removeInteractively(
   } finally {
     store.close();
   }
+  if (removed > 0 && flags["now"] === true) cutMentionsNow(dir, io, removedIds);
   if (removed > 0) republishWake(dir, io);
   if (refused + failed > 0) {
     // THE ONLY SENTENCE IN A POSITION TO BE TRUE ABOUT ALL OF IT, which is why
@@ -679,4 +732,13 @@ function summaryOf(row: { title: string | null; body: string }): string {
   const one = raw.replace(/\s+/g, " ").trim();
   if (one.length === 0) return "(no words)";
   return one.length <= REMOVE_SUMMARY_WIDTH ? one : `${one.slice(0, REMOVE_SUMMARY_WIDTH - 1)}…`;
+}
+
+/** Is a night set to run (the dreaming setting not `off`)? Read off the store's own key; unknown reads as yes. */
+function dreamsRun(store: Store): boolean {
+  try {
+    return dreamingSetting(store) !== "off";
+  } catch {
+    return true;
+  }
 }

@@ -1884,7 +1884,7 @@ function nightClosedLine(cp: Counterpart, day: number, folders: ReadonlySet<stri
   const clip = (t: string): string => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
   const named = mine.slice(0, OPEN_CLOSE_TUNABLES.MORNING_SHOWN).map((x) => {
     const r = store.row(x.id);
-    return `${clip(flatten(r === undefined ? x.id : titleOfRow(r)))} — ${x.why} [${x.id}]`;
+    return `${clip(flatten(r === undefined ? x.id : titleOfRow(r)))}${x.why.length === 0 ? "" : ` — ${x.why}`} [${x.id}]`;
   });
   const more = mine.length - named.length;
   return `Closed by the night (${String(mine.length)}): ${named.join("; ")}${more > 0 ? `; +${String(more)} more` : ""}. One not done? The reflect tool's phase "reopen", reopen: [its id], puts it back.`;

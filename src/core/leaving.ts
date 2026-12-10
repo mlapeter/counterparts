@@ -41,6 +41,7 @@ import { DREAM_MERGE_REASON, DREAM_UNDONE_REASON } from "./dream/index.js";
 import { TUNABLES as SCHEMA_TUNABLES } from "./schemas/index.js";
 import { MERGE_ARCHIVE_REASON, PRUNE_ARCHIVE_REASON } from "./sleep/index.js";
 import { SUMMARY_DUPLICATE_REASON } from "./self/summaries.js";
+import { MENTION_CUT_REASON } from "./self/mentions.js";
 
 export type LeftAs = "replaced" | "let-go" | "removed";
 
@@ -74,6 +75,8 @@ export const LEAVING: Readonly<Record<string, LeftAs>> = {
   [DREAM_MERGE_REASON]: "replaced",
   [DREAM_UNDONE_REASON]: "replaced",
   [REMOVED_BY_OWNER]: "removed",
+  // A chapter summary that told only of a memory the owner deleted (DEL1, 2026-12-10): it went with it.
+  [MENTION_CUT_REASON]: "removed",
 };
 
 /** How an archived row left, or null when its reason is unknown and nothing superseded it. */

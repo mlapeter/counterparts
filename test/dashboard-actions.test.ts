@@ -245,6 +245,10 @@ describe("an action's fields become an argv the console reads as meant", () => {
       argv: ["remove", "--dir", "/tmp/the-store", "--confirm", "--", "mem_0123456789ab"],
       answer: "mem_0123456789ab",
     });
+    // "Remove it now" (DEL1): the console's --now.
+    expect(buildArgv("remove", { id: "mem_0123456789ab", now: true }, ctx)).toEqual({
+      argv: ["remove", "--dir", "/tmp/the-store", "--now", "--", "mem_0123456789ab"],
+    });
   });
 
   test("install, uninstall and start-fresh are not actions", async () => {

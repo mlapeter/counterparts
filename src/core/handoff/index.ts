@@ -1549,6 +1549,13 @@ export interface HandoffsOptions {
    * something to name; passed in by the root, as `settled` is.
    */
   readonly listed?: () => ReadonlySet<string>;
+  /**
+   * DEL1 (2026-12-10): a handoff as it is SHOWN, given as stored — less the
+   * sentences that mention a deleted memory the night has not yet rewritten
+   * (`self/mentions.ts`), or null when nothing is left to show. Passed in by
+   * the root, as `settled` is. Absent: shown as stored.
+   */
+  readonly shown?: (h: Handoff) => Handoff | null;
 }
 
 export interface WriteInput {
@@ -1571,6 +1578,7 @@ export class Handoffs {
   private readonly nowFn: () => number;
   private readonly settled: (() => ReadonlySet<string>) | undefined;
   private readonly listed: (() => ReadonlySet<string>) | undefined;
+  private readonly shown: ((h: Handoff) => Handoff | null) | undefined;
 
   constructor(opts: HandoffsOptions) {
     this.store = opts.store;
@@ -1580,6 +1588,7 @@ export class Handoffs {
     this.nowFn = opts.now ?? Date.now;
     this.settled = opts.settled;
     this.listed = opts.listed;
+    this.shown = opts.shown;
   }
 
   private emit(
@@ -1603,7 +1612,9 @@ export class Handoffs {
   /** Every live, unexpired handoff for this directory — one per writing
    *  session, newest first (2026-09-30). */
   readAll(scope: string, day?: number): Handoff[] {
-    return liveHandoffsFor(this.store, scope, day ?? this.store.livedDay());
+    const all = liveHandoffsFor(this.store, scope, day ?? this.store.livedDay());
+    const shown = this.shown;
+    return shown === undefined ? all : all.flatMap((h) => shown(h) ?? []);
   }
 
   /** A row whatever its age — this directory's newest, or with `session`

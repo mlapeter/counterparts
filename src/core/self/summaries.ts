@@ -34,6 +34,8 @@ import { chaptersOf } from "../handoff/last-here.js";
 import type { ChapterSummaryKind, ReadOnlyStore } from "../store/index.js";
 import { CHAPTER_SUMMARY_META, chapterSummaryKind } from "../store/index.js";
 import { readChapterLead } from "./episodes.js";
+import { pendingKeys } from "./mentions.js";
+import { claimKey, cutSentences } from "./page.js";
 
 export { CHAPTER_SUMMARY_META };
 export type { ChapterSummaryKind };
@@ -100,10 +102,23 @@ export function chapterSummaries(
   } catch {
     return out;
   }
+  // A SUMMARY THAT MENTIONS A DELETED MEMORY the night has not yet rewritten
+  // (DEL1, `mentions.ts`) is read without those sentences, by every reader —
+  // the wake's and the night's — until then; one left with nothing is no
+  // summary to a reader that tells the words.
+  let pending: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+  try {
+    if (candidates.length > 0) pending = pendingKeys(store).summaries;
+  } catch {
+    pending = new Map();
+  }
   for (const id of candidates) {
     if (denied.has(id)) continue;
-    const s = summaryOf(store, id);
-    if (s === null) continue;
+    const read = summaryOf(store, id);
+    if (read === null) continue;
+    const keys = pending.get(id);
+    const s = keys === undefined ? read : { ...read, body: cutSentences(read.body, (x) => keys.has(claimKey(x))).body };
+    if (keys !== undefined && opts.withoutDenied === true && s.body.trim().length === 0) continue;
     const byChapter = out.get(s.episodeId) ?? new Map<number, ChapterSummary>();
     const held = byChapter.get(s.chapter);
     if (held === undefined || ranks(s) > ranks(held) || (ranks(s) === ranks(held) && s.createdAt > held.createdAt)) byChapter.set(s.chapter, s);

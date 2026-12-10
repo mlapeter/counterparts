@@ -520,6 +520,11 @@ export function mayBeDoneOf(store: Store): Map<string, MayBeDone> {
         if (typeof x !== "object" || x === null) continue;
         const r = x as Record<string, unknown>;
         if (typeof r["id"] !== "string" || typeof r["why"] !== "string") continue;
+        // Its why is the showing memory's words (DEL1): one deleted since leaves it without them.
+        if (typeof r["shows"] === "string" && store.deniedIds().includes(r["shows"])) {
+          out.set(r["id"], { id: r["id"], why: "the night thought it looks done", from: "night" });
+          continue;
+        }
         out.set(r["id"], { id: r["id"], why: r["why"], ...(typeof r["shows"] === "string" ? { shows: r["shows"] } : {}), from: "night" });
       }
     }
@@ -563,6 +568,10 @@ export function lastNightCloses(store: Store, sinceDay: number): NightClose[] {
     const rows = store.eventLog({ name: NIGHT_CLOSE_EVENT, sinceDay, order: "desc", limit: 200 });
     if (rows.length === 0) return [];
     const newest = rows[0]?.day;
+    // THE REASON IS WORDS FROM THE MEMORY THAT SHOWED IT DONE (DEL1, 2026-12-10):
+    // "0.3.47 released" is that memory's. When it was deleted since, the close
+    // stands and is told without its reason.
+    const denied = new Set(store.deniedIds());
     return rows
       .filter((e) => e.day === newest)
       .reverse()
@@ -572,7 +581,9 @@ export function lastNightCloses(store: Store, sinceDay: number): NightClose[] {
           if (typeof p["id"] !== "string") return [];
           const by = nightClosedOf(store.readProse(p["id"]).meta);
           if (by === null || by.day !== e.day) return [];
-          return [{ id: p["id"], shows: typeof p["shows"] === "string" ? p["shows"] : "", rule: typeof p["rule"] === "string" ? p["rule"] : NIGHT_CLOSE_RULE, key: typeof p["key"] === "string" ? p["key"] : "", why: typeof p["reason"] === "string" ? p["reason"] : "" }];
+          const shows = typeof p["shows"] === "string" ? p["shows"] : "";
+          const gone = shows.length > 0 && denied.has(shows);
+          return [{ id: p["id"], shows: gone ? "" : shows, rule: typeof p["rule"] === "string" ? p["rule"] : NIGHT_CLOSE_RULE, key: gone ? "" : typeof p["key"] === "string" ? p["key"] : "", why: gone ? "" : typeof p["reason"] === "string" ? p["reason"] : "" }];
         } catch {
           return [];
         }

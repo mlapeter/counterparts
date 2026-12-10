@@ -576,7 +576,9 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   // only be chased in the buffer by matching its body, and matching a body
   // across every project on the machine is how one removal reaches into work
   // nobody named. The dry run lists what it WOULD match; this flag performs it.
-  remove: ["confirm", "reason", "strike-by-content-across-scopes", "echo-scan"],
+  // `--now` (DEL1): "remove it now" — also cut the sentences that mention it
+  // from the page, chapter summaries and handoffs at once, not tonight.
+  remove: ["confirm", "reason", "strike-by-content-across-scopes", "echo-scan", "now"],
   // `--yes` is the door for anything that cannot be asked — a script, the
   // dashboard (which asks in the browser first).
   delete: ["yes"],
@@ -845,6 +847,7 @@ const FLAG_HELP: Record<string, string> = {
     "for a memory whose provenance records no project: chase its words through EVERY project's capture buffer (an exact jot, never a substring). Look at what the dry run lists first",
   "echo-scan":
     "how many episodes the journal-echo check reads before it stops and says so (default 2000)",
+  now: "also cut the sentences that mention it from my page, chapter summaries and handoffs at once, instead of the night rewriting them",
   rebuild: "drop and rebuild the cache instead of counting it",
   "drop-vectors": "let the rebuild lose vectors this console has no embedder to recompute",
   "prune-index": "take the archived and superseded rows out of the text index, keeping the embeddings",

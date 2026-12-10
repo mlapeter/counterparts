@@ -184,6 +184,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
                   : "The dream did not begin.",
           );
         }
+        if (nightOrder().indexOf("writer") < nightOrder().indexOf("dream")) cutMentionsAfterWriter(server, session);
         server["emit"]("mcp.dream", out.bundle.dream, {
           phase: "begin",
           session,
@@ -463,6 +464,7 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
                 : "The reflection did not begin.",
           );
         }
+        if (nightOrder().indexOf("writer") < nightOrder().indexOf("reflection")) cutMentionsAfterWriter(server, session);
         server["emit"]("mcp.reflect", out.bundle.reflection, { phase: "begin", session, shown: Object.keys(out.bundle.memories).length });
         const handed = server["result"](
           {
@@ -1208,7 +1210,10 @@ function daysEndAlone(
 }
 
 export function selfPageRead(server: McpServer): ToolResult {
-  const page = server.counterpart.selfPage();
+  // THE PAGE AS THE WAKE SHOWS IT (DEL1): less the sentences that mention a
+  // deleted memory, until the night rewrites them. Its version is the
+  // stored page's, so a write sent back from this read is a write over it.
+  const page = server.counterpart.self.wakePage();
   if (page === null) {
     return server["result"](
       {
@@ -1537,4 +1542,18 @@ function firstCutToo(server: McpServer, rule: string): string {
   } catch {
     return rule;
   }
+}
+
+/**
+ * THE WRITER HAD ITS TURN (DEL1, 2026-12-10): what a deleted memory's
+ * mentions still say is cut and the night answers the delete, at a dream's or
+ * a reflection's begin that went ahead after day's end — the night as hosted
+ * runs it, in the person's chat. NOT in a local nightly run's child: there
+ * `runNight` does it at the run's end, after a page held to the room is kept
+ * (a cut here would move the page's version and void that keep). Never throws.
+ */
+function cutMentionsAfterWriter(server: McpServer, session: string): void {
+  const env = server["env"];
+  if ((env[NIGHT_CHILD_ENV] ?? "").trim().length > 0 || (env[NIGHT_RUN_ENV] ?? "").trim().length > 0) return;
+  server.counterpart.cutMentions({ by: "owner", night: true, session });
 }

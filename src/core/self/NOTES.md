@@ -3684,3 +3684,87 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
 - Human-memory check: a forgotten question isn't asked again because it was on yesterday's list.
 - Tests: `test/ws2-deleted-titles.test.ts` (every reader through its own door, each failing on
   master), `test/ws2-stale-stamp.test.ts`.
+
+## DEL1 (2026-12-10): a delete reaches the writing that mentions it
+
+- **What WS1/WS2 left.** The text written ABOUT a deleted memory: the page (in every wake),
+  chapter summaries, handoffs, the night-close reason. WS2 listed it as waiting on a decision;
+  Mike chose option 1 with "remove it now" (board #137).
+- **The design.** `mentions.ts` finds the places while the words can still be read (a hold's
+  24 hours, or the console's plan before its erase blanks them) and records them as row ids
+  and sentence keys under `self.mentions`: never words, so the record outlives the erase
+  without keeping what was erased. The night has the keys; while the hold still reads, the
+  places are looked for again before a cut (the record only adds).
+- **The matcher.** By id (the page's claims; an id written in a handoff) and by distinctive
+  words: the memory's words held by at most `RARE_DF_FLOOR` (5) memories (`docFrequency`), two
+  of them in one sentence, or one of them and four shared words making half the sentence.
+  Measured read-only on a copy of a 13,479-memory store, 60 memories sampled: at 5, 7 were
+  found, each in one chapter summary of its own day and nowhere else; the first cut,
+  `max(8, 1%)`, found 44, up to 20 summaries for one. Low recall on purpose: a miss stays, a
+  wrong hit is cut. With no index (an observer's handle, a cache not built: `the` and `and`
+  held by nobody in a store of 50 or more) every word reads rare, so it is the id alone.
+- **The wake reads past the stored text** (the reading the brief's "next wake shows no quote"
+  needs beside "rewritten tonight"): `Self#wakePage` cuts the page (and its short version) by
+  key, `HandoffsOptions.shown` cuts a handoff (and drops one left empty) for every
+  `readAll`, and `chapterSummaries` cuts a summary for every reader (Today so far withholds
+  one left empty). Non-destructive, so an undo gives it all back.
+- **The night.** Day's end gets the page's sentences under `FORGET_OPEN` (said only when one
+  is pending, so recorded nights and `night-asks-golden` replay unchanged). `recordSetDowns`
+  skips pending keys (a set-down is a memory the wake quotes) and keeps them out of its audit
+  row. The run's cut goes through `owner`: neither lane-spliced nor a held door, so a Core
+  sentence is cut too and no set-down is minted. On local it runs at `runNight`'s end, after
+  `keepHeldPage` (a cut earlier moves the page's version and voids that keep); where the night
+  runs in the person's chat (hosted), at a dream's or reflection's `begin` that went ahead
+  after day's end.
+- **The night-close reason** (`lastNightCloses`, `mayBeDoneOf`): the `why` is the showing
+  memory's words ("0.3.50 released"); when `shows` is denied the close is told without it.
+- **Cuts.** `page.ts#cutSentences`: a block that loses a sentence is written again from the
+  ones it keeps, on one line; clumsy, the night smooths it. The page's trace is carried for
+  the sentences that stay, less the deleted id. A summary left empty is archived
+  (`deleted-mention`); a handoff left empty is retired.
+- **Not reached (named):** earlier page versions (until the ordinary version retention), chapter
+  bodies (the journal), Last here's excerpts, dream journals and reflections, set-downs written
+  before, day's-end summaries already written (held back when they cite it), other memories.
+- Human-memory check: a friend asked to forget something stops repeating it at once, even in
+  their diary's summaries by the next day; they don't tear out the old pages.
+- Tests: `test/del1-delete-mentions.test.ts` (MCP `remember`, `delete_memory`, the console,
+  the dashboard, the wake; the fence), `test/del1-night.test.ts` (`runNight` with a stubbed
+  seat), `hosted/test/del1-delete-mentions.test.ts` (`/mcp` and both wake doors),
+  `test/night-close.test.ts` (the reason).
+- **Fix round (review of #983).**
+  - The matcher was loose in young stores: "held by 5 or fewer" let "Portland" and "March"
+    take an unrelated page sentence in a 40-memory store. Now there is no word matching below
+    `MIN_WORD_STORE` (100) memories. Rarity is relative (`max(3, 0.04% of the store)` other
+    memories, not counting the memory itself, still indexed while held, or my page). It takes
+    three shared distinctive words, and only Latin-script words count: a script that writes no
+    spaces would read as one rare word at any size. Re-measured on the 13,479-memory copy, 120
+    sampled: 1 found (one same-day summary), none on the page.
+  - A page cut to no sentence is never written or cleared.
+  - A summary or handoff cut to nothing is blanked (`MENTION_CUT_BODY`) before it is archived
+    or retired, so its id opens nothing of it.
+  - The answer carries no row ids (an id is a door to the words); another folder's handoff is
+    counted, not named.
+  - `self_page`'s read and recall by id show what the wake shows.
+  - Day's-end summaries are searched, and their sentences are hidden for good (`DAY_KEYS_KEY`,
+    read by `writer.ts#daySummaries`/`#daySummaryFor`); undo gives them back.
+  - The cut leaves the page alone while a held page waits to be kept (`Self#heldPageWaiting`).
+    A cut at a chat night's `begin` would otherwise move the version and void the keep at
+    `runner.ts`'s boundary.
+  - An item settles only when no place still holds its keys.
+  - "Cut" always says that earlier versions keep the old wording. With dreaming off, the answer
+    promises no "tonight".
+- **Left, named:** a sentence the writer reworded after a console erase (the words are gone, so
+  only the keys of the old sentences find it) stays as reworded. Recall's search results (not
+  by id) show a summary as stored until the night.
+- **Round 3 (delta review of d8acce3d).**
+  - A hidden day's-end sentence is hidden for the deleted memories it mentions, not for the
+    delete that found it first. `DAY_KEYS_KEY` maps each key to its owners, and a key is hidden
+    while one of them is still denied.
+  - Deletes search the day as told, unhidden (`daySummaries({ unhidden: true })`), so a second
+    delete owns a sentence the first already hid. Undoing one never shows a sentence about
+    another that stands.
+  - Past `DAY_KEYS_MAX` only keys with no still-deleted owner are let go.
+  - The console's plan searches the day's-end summaries too.
+  - Below `MIN_WORD_STORE` the answer says only citations were looked for
+    (`CITATIONS_ONLY_NOTE`). The console says it only beside a found place, so its scripted
+    block stays byte for byte for a memory nothing mentions.

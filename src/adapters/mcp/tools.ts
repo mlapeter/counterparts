@@ -311,8 +311,8 @@ const CORE_DECISION_PROPERTY = {
  */
 const REMOVE_PROPERTY = {
   type: "object",
-  properties: { id: { type: "string" }, undo: { type: "boolean" } },
-  description: "Delete a memory the person asked you to (say which first): hidden now, erased after 24h; undo: true restores it.",
+  properties: { id: { type: "string" }, undo: { type: "boolean" }, now: { type: "boolean" } },
+  description: "Delete a memory the person asked you to (say which first): hidden now, erased after 24h; undo: true restores it; now: true (\"remove it now\") also cuts where else it's mentioned at once.",
 };
 
 /**
@@ -2282,6 +2282,7 @@ export const CLAUDE_AI_DELETE: ToolSpec = {
     properties: {
       id: { type: "string", description: "The memory's id, one shown in this conversation." },
       undo: { type: "boolean", description: "true brings back a memory deleted in the last 24 hours." },
+      now: { type: "boolean", description: "true on \"remove it now\": cuts what else mentions it at once, not tonight." },
     },
     required: ["id"],
   },
