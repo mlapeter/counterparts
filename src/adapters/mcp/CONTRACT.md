@@ -859,6 +859,22 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   reminder dates: past-only questions answer as before. "Around the X"
   resolves X to the date of its best word match, shown in the header; "the last session"
   is the session "Last here" names (else the newest here), whose rows lead.
+- **[M]** **Where a time stops filtering** (P1, 2026-12-10, from the BEAM loss read;
+  lightly held, revisit after the re-run). A clock time with no day named ("what did I
+  decide after 9 PM?") is read as today's, its words kept in the question; when today
+  holds nothing at that time and another day does, nothing is filtered by date
+  (`TimeAsk.bareClock`). In a question about the time between two things ("how long after
+  … by early June", "how many days passed between", `time-ask.ts#INTERVAL_ASK`) the time
+  is a landmark: read soft, its matches first, nothing filtered ("what did I decide
+  before early June?" is still a fence). A window that holds at most `FACTS_THIN_INSIDE`
+  (1) match with at least `FACTS_THIN_OUTSIDE` (10) outside it filters nothing either:
+  every match is ranked as with no window, those inside it first. Either way the header
+  says so (`time: <cue> → <window> — only 1 match inside it and N outside, so nothing was
+  filtered by date; inside it first`), and a line (`nothing [more] inside the time asked;
+  outside it, ranked by match:`) stands where the window's own matches end; no
+  before-block then. Not for a question that is only time, a window still to come, a
+  cutoff with an open start ("as of", "until", "before": #904's state then) or the last
+  session. The recall event logs `time: "thin"`.
 - **[M]** **A window that filters shows its best matches from before it** (TW1,
   2026-12-02, from the OM-5 HaluMem read; lightly held, revisit after the re-run). After
   the results, under `outside the window, from before it (the best N of M; not in the

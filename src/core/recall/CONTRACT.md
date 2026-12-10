@@ -559,7 +559,13 @@ credit at the boundary; reinforcement deltas handed to `physics/`.
     ranks the past week first instead of filtering, unless the question is only time;
     explicit windows are unchanged (mcp CONTRACT §6f). Ranges of days ("between 12 and
     18 October") are one window, and so are ranges of months or years ("between
-    August 2025 and February 2026", "between March and May"; 2026-12-03), and the forward words ("tomorrow", "next week", "next
+    August 2025 and February 2026", "between March and May"; 2026-12-03; a part of a month
+    as an end, "between March and early May", and `M-D` ends, 2026-12-10), a list of dates
+    ("April 6-7 and April 8") is one window from the first to the last, "through" a date or
+    month is every day up to and including it (not after "walk me through"), a generic noun
+    with no topic is no event anchor ("during our chats", "the recent period"), a bare
+    clock time is today's marked `bareClock`, and a time in a question about the time
+    between two things is soft (`INTERVAL_ASK`; P1, 2026-12-10), and the forward words ("tomorrow", "next week", "next
     month", "this weekend", "the coming week") are read, exact (2026-11-13; `time-ask.ts`'s
     header lists every form); a window reaching past today also reads reminder dates in
     facts mode (mcp CONTRACT §6f). Facts answers also list the next

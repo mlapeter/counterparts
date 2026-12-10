@@ -60,6 +60,15 @@
  *     the session the wake's "Last here" names (else the newest here), and its
  *     own rows lead.
  *
+ * WHERE A TIME STOPS FILTERING (P1, 2026-12-10, from the BEAM loss read;
+ * lightly held, revisit after the re-run): a window that holds at most
+ * `FACTS_THIN_INSIDE` match with `FACTS_THIN_OUTSIDE` or more outside, or a
+ * bare clock (`TimeAsk.bareClock`, read as today) that holds none with any
+ * outside, filters nothing: its matches lead and the rest follow by match, the
+ * header says so, and a line marks where the window's own end. A time in a
+ * question about the time between two things comes back soft from
+ * `readTimeAsk` (`INTERVAL_ASK`) and ranks as a soft word does.
+ *
  * A memory matched several ways scores the sum, so it ranks higher; recency
  * only breaks ties. Nothing here calls `Recall.build()` — this is its own
  * path, with its own pool and its own ranking, and tuning ambient recall does

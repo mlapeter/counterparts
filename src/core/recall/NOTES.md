@@ -2227,3 +2227,43 @@ the header actually rendered.
   August" loses June and August as names. Keeping them in the searched words turned "what did I do between March
   and May" into "rows that mention March or May", which broke the main use. **Follow-up idea:** keep a month name
   in the words only when the store knows a person by that name.
+
+## P1: time windows open only where a time was asked, and keep what it spans (2026-12-10, the BEAM loss read; #985)
+
+From `~/counterparts-bench/OM8-loss-read.md`, "Product fixes" P1. Each is a fix we would make with no benchmark;
+the coordinator's downside review (12-10) shaped b, d, e and a.
+
+- **a. A generic noun is no event anchor.** "During our chats" read "chats" as an event, took the date of the
+  memory that said "chats", and filtered to its five days (15q5, 16q4, 18q5: 0 of 4-5 each). "The recent period",
+  "the upcoming opportunities" and "the past few months" did the same. Now a phrase that is only generic words
+  (`GENERIC_NOUNS`, `NOT_EVENTS`) after generic leads (`GENERIC_LEAD`: past, recent, upcoming, few…) is no event;
+  "the past few months" then reaches the months reader. **Kept:** a phrase with a topic still anchors ("our
+  chats about the move" searches "move", `TALK_ABOUT`; "the upcoming launch" is an event). Closed lists, not a
+  plural rule: "during the holidays" and "during the interviews" are real events, and (e) is the net.
+- **b. A bare clock is today's, widened when today is empty.** "What did I decide after 9 PM?" was today 20:00-22:00
+  and cut every other evening. The first build dropped the window outright; the review held that "what did I say
+  at 3 PM?" in a chat usually means today. So a clock with no day is still today's window, marked `bareClock`,
+  and facts widens to every day only when today holds nothing then and another day does, saying so in the header
+  and with a line before the first match from outside. Its words stay in the question.
+- **c. Ranges keep both ends; lists span every item.** A part of a month is a range end ("between March and early
+  May", 20q16: was early May alone); an `M-D` is one ("between 12-02 and 12-08", TW1's live read: was 12-02 alone;
+  not before a month name, so "12-18 October" is still October's); "through" bounds a date or month as "until"
+  does ("through March 2027", TW1's live read: was March alone), except after a verb of going over it ("walk me
+  through September" is the month, `THROUGH_VERB`); a month under any bound word reads as a date does (`monthBound`).
+  A list of dates ("April 6-7 and April 8", 14q12; "Jan 5, Feb 3, and Mar 1", the S2 comma case; "10-16 and
+  11-07", "in November and December") is one window from the first to the last (`listOf`): a window is one
+  stretch, so the days between come too. Yearless items roll forward from the item before (within
+  `RANGE_ROLL_DAYS`); a cutoff, anchor, soft word or clock is never an item. **Changed:** "12 October and 18
+  October" was the 12th alone (a test said so); it is now the 12th to the 18th. **20q17** ("from July through
+  September 2024") already read whole on master since S2; no change.
+- **d. A landmark, not a fence.** In "how long … after I had saved $1,200 by early June" (16q19) the window cut the
+  later event. A question about the time between two things (`INTERVAL_ASK`: how long / how many days / how much
+  time … after, before, between, since, until; "days passed") now reads its time soft. "How long did I run last
+  week" and "what did I decide before early June?" stay fences. **Open:** under "by early June" the soft window is
+  every day through June 10, so it ranks everything before it first, not early June itself.
+- **e. A window that leaves almost nothing filters nothing** (`mcp/facts.ts`, `FACTS_THIN_INSIDE` 1,
+  `FACTS_THIN_OUTSIDE` 10): 8q17's anchor showed 1 match with 99 outside. Visible by design: the header names the
+  counts, and a line marks where the window's own matches end. Not for only-time asks, windows ahead, open-start
+  cutoffs (#904) or the last session.
+- **Doors.** `readTimeAsk` has one caller, facts recall; the prompt hook reads no time window, so the tests go
+  through MCP `recall` (`test/recall-p1-time-windows.test.ts`).
