@@ -361,6 +361,11 @@ export function mentionPlaces(m: Mentions): {
 
 const count = (n: number, one: string, many: string): string => `${n === 1 ? "one" : String(n)} ${n === 1 ? one : many}`;
 
+/** The places in words, or null when there are none (the console's plan line). Never the memory's words. */
+export function mentionPlacesWords(m: Mentions): string | null {
+  return mentionCount(m) === 0 ? null : placesWords(m);
+}
+
 /** "my page (2 sentences), one chapter summary (epi_…#2, 2026-12-08) and one handoff (in counterparts)". */
 function placesWords(m: Mentions): string {
   const parts: string[] = [];
@@ -383,12 +388,12 @@ function placesWords(m: Mentions): string {
  * nowhere else. `cut`: "remove it now" already cut them. Places only (the
  * privacy fence): the deleted words and title are never in it.
  */
-export function mentionWords(m: Mentions, opts: { cut: boolean }): string | null {
+export function mentionWords(m: Mentions, opts: { cut: boolean; ask?: string }): string | null {
   if (mentionCount(m) === 0) return null;
   const where = placesWords(m);
   return opts.cut
     ? `It was also mentioned in ${where}: those sentences are cut now, and tonight's writing smooths what's left.`
-    : `It's also mentioned in ${where}. Those sentences are left out of my wake from now on, and are rewritten without it tonight (up to a day); until then the stored text still holds them. Say "remove it now" to cut them at once.`;
+    : `It's also mentioned in ${where}. Those sentences are left out of my wake from now on, and are rewritten without it tonight (up to a day); until then the stored text still holds them. ${opts.ask ?? 'Say "remove it now"'} to cut them at once.`;
 }
 
 /** What an undo adds about the text written about it. Null when there was nothing. */

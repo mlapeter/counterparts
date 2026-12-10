@@ -66,6 +66,9 @@ import { strikeSpans } from "../../core/remember/owner-strike-seam.js";
 // directory belongs to `self/`, and the invariant it keeps ("a file exists
 // exactly when a live episode row does") is what makes the chase provable.
 import { journalFilesFor, syncJournalCopy } from "../../core/self/journal-file.js";
+import { NO_MENTIONS, findMentions } from "../../core/self/mentions.js";
+import type { Mentions } from "../../core/self/mentions.js";
+import { readSelfPage } from "../../core/self/page.js";
 import { indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { isLocked, openDb } from "../../core/store/db.js";
 import { claimHold, dueHolds, holdNextAt, removalRefusal } from "../../core/removal-hold.js";
@@ -116,6 +119,13 @@ export interface RemovalPlan {
    * (review F6).
    */
   readonly leftAlone: readonly string[];
+  /**
+   * WHERE ELSE IT IS MENTIONED (DEL1, 2026-12-10, `self/mentions.ts`): my
+   * page's sentences, chapter summaries and handoffs that mention it, by
+   * place and sentence key. Read with the rest (§16 G13): after the removal
+   * its words are gone and only its id can find them.
+   */
+  readonly mentions: Mentions;
 }
 
 /**
@@ -714,6 +724,7 @@ export function planRemoval(
     spanChase: { scope: null, hashes: [], byContent: false },
     unchasable: [],
     leftAlone: [],
+    mentions: NO_MENTIONS,
   });
 
   // STEP 1, through the seam the console's picker asks through, so the two
@@ -762,11 +773,13 @@ export function planRemoval(
   //     because nothing failed to be reached.
   const ownJournalFiles = journalFilesFor(store.dir, targetId).length;
   const journalEchoes = journalEcho(store, targetId, body, doc, opts);
+  const mentions = findMentions(store, targetId, read === null ? null : { title: read.title ?? null, body: read.body }, readSelfPage(store));
 
   return {
     targetId,
     valid: true,
     reason: "ok",
+    mentions,
     contamination,
     surfaces: [
       { surface: "prose", count: 1 },

@@ -1,0 +1,326 @@
+/**
+ * DEL1 (2026-12-10; board #137, Mike's option 1 with "remove it now"):
+ * deleting a memory reaches the writing that mentions it.
+ *
+ *   1. The delete's answer names where else it is mentioned — my page, a
+ *      chapter summary, a handoff — by place only, never by its words.
+ *   2. From the delete on, the wake leaves those sentences out; the stored
+ *      text waits for the night (tested in `del1-night.test.ts`).
+ *   3. "Remove it now" cuts them at once; an undo restores the memory, not
+ *      what was cut, and says so.
+ *
+ * Every check goes through a door: MCP `remember` remove (Claude Code's
+ * server), `delete_memory` (claude.ai's), the console's `remove`, and the
+ * wake a session starts with. Each test first shows the words ARE there, so
+ * no "not there" is vacuous.
+ *
+ * Hermetic: one temp dir per test, removed after it.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { run } from "../src/adapters/cli/index.js";
+import type { Io } from "../src/adapters/cli/index.js";
+import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
+import { openServer } from "../src/adapters/mcp/index.js";
+import type { McpServer } from "../src/adapters/mcp/index.js";
+import type { SpawnPlan } from "../src/adapters/spawn.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import { MENTIONS_KEY } from "../src/core/self/mentions.js";
+import { SET_DOWN_META } from "../src/core/self/set-down.js";
+
+const SCOPE = "/work/pottery-site";
+const SESSION = "s-del1";
+const CEILING = 12_000;
+/** The memory to delete: its distinctive words are "zqkiln", "feldspar", "Mira". */
+const TITLE = "Mira's zqkiln glaze";
+const VICTIM = "The zqkiln glaze is forty parts feldspar to thirty parts silica, the rest whiting: Mira's mix.";
+/** On the page, found by its words. */
+const PAGE_WORDS = "Lately Mira's zqkiln glaze and its feldspar have been the thing I keep coming back to.";
+/** On the page, found by its cite (no shared words). */
+const PAGE_CITED = "I promised to keep the batch notes in one place.";
+const PAGE_KEEP = "I say what I do not know before I guess.";
+const PAGE = ["## Core", "", PAGE_KEEP, "", "## Lately", "", `${PAGE_WORDS} ${PAGE_CITED}`, "", "Work has been steady."].join("\n");
+const SUMMARY_WORDS = "Mixed the zqkiln glaze with Mira and wrote the feldspar ratio on the bucket.";
+const SUMMARY_KEEP = "Then we swept the studio floor.";
+const HANDOFF_WORDS = "Next: order more feldspar for Mira's zqkiln glaze.";
+const HANDOFF_KEEP = "The kiln shelf also needs a new post.";
+/** What must never be in a where-else answer, a record or an event. */
+const FENCE = ["zqkiln", "feldspar", "silica", "whiting", "Mira", TITLE];
+
+let root: string;
+let dir: string;
+let priorEnv: string | undefined;
+const closers: (() => void | Promise<void>)[] = [];
+
+beforeEach(() => {
+  priorEnv = process.env["COUNTERPARTS_REQUIRE_EXPLICIT_DIR"];
+  process.env["COUNTERPARTS_REQUIRE_EXPLICIT_DIR"] = "1";
+  root = mkdtempSync(join(tmpdir(), "counterparts-del1-"));
+  dir = join(root, "store");
+});
+
+afterEach(async () => {
+  for (const c of closers.splice(0).reverse()) {
+    try {
+      await c();
+    } catch {
+      /* already closed */
+    }
+  }
+  if (priorEnv === undefined) delete process.env["COUNTERPARTS_REQUIRE_EXPLICIT_DIR"];
+  else process.env["COUNTERPARTS_REQUIRE_EXPLICIT_DIR"] = priorEnv;
+  rmSync(root, { recursive: true, force: true });
+});
+
+function server(host?: string): McpServer {
+  const s = openServer({
+    dir,
+    env: {},
+    scope: SCOPE,
+    ...(host === undefined ? {} : { host }),
+    lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) },
+    manifestVersion: () => null,
+  });
+  closers.push(() => s.counterpart.close());
+  return s;
+}
+
+const said = (r: { structuredContent: Record<string, unknown>; content: { text?: string }[] }): string =>
+  `${JSON.stringify(r.structuredContent)}\n${r.content.map((c) => c.text ?? "").join("\n")}`;
+
+/** The memory, my page (one sentence by its words, one citing it), a chapter summary and a handoff that mention it. */
+async function written(s: McpServer): Promise<{ id: string; session: string; summary: string; handoff: string }> {
+  const cp = s.counterpart;
+  const session = String((await s.call("wake", {})).structuredContent["session"] ?? SESSION);
+  const id = String((await s.call("remember", { session, kind: "fact", text: VICTIM, title: TITLE })).structuredContent["id"]);
+  expect(id.startsWith("mem_")).toBe(true);
+  // Fillers, so the memory's words are rare against something.
+  for (let i = 0; i < 6; i += 1) await s.call("remember", { session, kind: "fact", text: `An ordinary note number ${String(i)} about the shop hours and the weather.` });
+  const page = cp.revisePage(PAGE, { reason: "a first page", by: "owner", trace: { cites: [], claims: [{ text: PAGE_CITED, cites: [id] }] } });
+  expect(page.written).toBe(true);
+  const ep = cp.appendEpisode(session, `We spent the afternoon in the studio. ${"We talked through the week, slowly, cup in hand. ".repeat(20)}`, { summary: `${SUMMARY_WORDS} ${SUMMARY_KEEP}`, title: "Studio afternoon", scope: SCOPE });
+  const summary = cp.store.list({ type: "memory", source: "episode", originRef: ep.episodeId as string })[0] as string;
+  expect(cp.store.row(summary)?.body).toContain(SUMMARY_WORDS);
+  const h = cp.writeHandoff(`${HANDOFF_WORDS} ${HANDOFF_KEEP}`, { scope: SCOPE, session });
+  expect(h.written).toBe(true);
+  // Published once, as a boundary would: the delete republishes what exists.
+  expect(cp.rebrief({ budgetBytes: CEILING, at: cp.store.today() }).published).toBe(true);
+  // Shown in this conversation, so the delete may take it.
+  await s.call("recall", { session, ids: [id] });
+  return { id, session, summary, handoff: h.id as string };
+}
+
+/** The next session's wake, composed as a boundary composes it. */
+function wakeText(cp: Counterpart): string {
+  cp.rebrief({ budgetBytes: CEILING, at: cp.store.today() });
+  return cp.wake(CEILING, { date: cp.store.today() }, { scope: SCOPE, session: SESSION }).text;
+}
+
+function fenced(text: string): void {
+  for (const w of FENCE) expect(text).not.toContain(w);
+}
+
+/** The where-else sentences alone, out of an answer that also names the memory (its own "Deleted: …"). */
+function whereElse(text: string): string {
+  const m = /It(?:'s| was) also mentioned in .*?(?:at once\.|what's left\.)/.exec(text);
+  expect(m).not.toBeNull();
+  return m?.[0] ?? "";
+}
+
+describe("the delete's answer says where else it is mentioned, by place only", () => {
+  test("MCP remember remove: page, chapter summary and handoff named without the words; the record holds keys only; the wake leaves the sentences out at once; the stored text waits for the night", async () => {
+    const s = server();
+    const w = await written(s);
+    const cp = s.counterpart;
+    // NOT VACUOUS: the wake carries the page's sentences and the handoff's.
+    const before = wakeText(cp);
+    expect(before).toContain(PAGE_WORDS);
+    expect(before).toContain(PAGE_CITED);
+    expect(before).toContain("order more feldspar");
+
+    const r = await s.call("remember", { session: w.session, remove: { id: w.id } });
+    const answer = r.structuredContent["remove"] as Record<string, unknown>;
+    const note = String(answer["note"]);
+    expect(note).toContain("It's also mentioned in my page (2 sentences), one chapter summary");
+    expect(note).toContain("and one handoff (in pottery-site)");
+    expect(note).toContain("rewritten without it tonight (up to a day)");
+    expect(note).toContain('Say "remove it now"');
+    const places = answer["alsoMentioned"] as { page: number; summaries: { id: string; chapter: string }[]; handoffs: { id: string; folder: string }[] };
+    expect(places.page).toBe(2);
+    expect(places.summaries.map((x) => x.id)).toEqual([w.summary]);
+    expect(places.handoffs).toEqual([{ id: w.handoff, folder: "pottery-site" }]);
+    // THE FENCE: the where-else part and its fields carry no word of it, nor its title.
+    fenced(whereElse(note));
+    fenced(JSON.stringify(places));
+    // The record: ids and sentence keys only.
+    const record = cp.store.getMeta(MENTIONS_KEY) ?? "";
+    expect(record).toContain(w.id);
+    fenced(record);
+    for (const line of [PAGE_WORDS, PAGE_CITED, SUMMARY_WORDS, HANDOFF_WORDS]) expect(record).not.toContain(line);
+
+    // The wake leaves them out from now on; the rest stays.
+    const after = wakeText(cp);
+    expect(after).not.toContain(PAGE_WORDS);
+    expect(after).not.toContain(PAGE_CITED);
+    expect(after).not.toContain("order more feldspar");
+    expect(after).toContain(PAGE_KEEP);
+    expect(after).toContain(HANDOFF_KEEP);
+    // A new session's wake, from the published bundle (the chat's own server, no ceiling of its own).
+    const chat = said(await server(CLAUDE_AI_HOST).call("wake", {}));
+    expect(chat).not.toContain(PAGE_WORDS);
+    expect(chat).not.toContain(PAGE_CITED);
+    // The stored text waits for the night (or "remove it now").
+    expect(cp.self.page()?.body).toContain(PAGE_WORDS);
+    expect(cp.store.readProse(w.summary).body).toContain(SUMMARY_WORDS);
+  });
+
+  test("remove it now, a turn later: the page, the summary and the handoff are cut at once; no set-down keeps the line; undo restores the memory and says the cut text stays cut", async () => {
+    const s = server();
+    const w = await written(s);
+    const cp = s.counterpart;
+    await s.call("remember", { session: w.session, remove: { id: w.id } });
+    const r = await s.call("remember", { session: w.session, remove: { id: w.id, now: true } });
+    const text = said(r);
+    expect(text).toContain("It was also mentioned in my page (2 sentences)");
+    expect(text).toContain("those sentences are cut now");
+    fenced(whereElse(text));
+    const page = cp.self.page()?.body ?? "";
+    expect(page).not.toContain(PAGE_WORDS);
+    expect(page).not.toContain(PAGE_CITED);
+    expect(page).toContain(PAGE_KEEP);
+    expect(page).toContain("Work has been steady.");
+    expect(cp.self.page()?.by).toBe("session");
+    // Its other cites stay, the deleted one goes.
+    expect(JSON.stringify(cp.self.page()?.trace ?? {})).not.toContain(w.id);
+    expect(cp.store.readProse(w.summary).body).toBe(SUMMARY_KEEP);
+    expect(cp.store.readProse(w.handoff).body).toBe(HANDOFF_KEEP);
+    // No set-down memory keeps a cut line (they are memories, and the wake quotes them).
+    const denied = new Set(cp.store.deniedIds());
+    for (const id of cp.store.list({ type: "memory", archived: false })) {
+      if (denied.has(id)) continue;
+      const doc = cp.store.readProse(id);
+      if (doc.meta[SET_DOWN_META] !== undefined) expect(doc.body).not.toContain("zqkiln");
+    }
+    // Undo: the memory is back; what was cut is not, and the answer says so.
+    const u = await s.call("remember", { session: w.session, remove: { id: w.id, undo: true } });
+    expect(said(u)).toContain("What was already cut from my page, summaries or handoffs because of it isn't put back.");
+    expect(cp.store.readProse(w.id).body).toBe(VICTIM);
+    expect(cp.self.page()?.body).not.toContain(PAGE_WORDS);
+    expect(cp.store.getMeta(MENTIONS_KEY) ?? "").not.toContain(w.id);
+  });
+
+  test("undo before the night: the wake shows the page's sentences again, and the answer says tonight's rewrite is off", async () => {
+    const s = server();
+    const w = await written(s);
+    const cp = s.counterpart;
+    await s.call("remember", { session: w.session, remove: { id: w.id } });
+    expect(wakeText(cp)).not.toContain(PAGE_WORDS);
+    const u = await s.call("remember", { session: w.session, remove: { id: w.id, undo: true } });
+    expect(said(u)).toContain("Tonight's rewrite of the text that mentions it is off.");
+    expect(wakeText(cp)).toContain(PAGE_WORDS);
+    expect(wakeText(cp)).toContain("order more feldspar");
+  });
+
+  test("delete_memory on claude.ai: the same answer, and now: true cuts at once", async () => {
+    const s = server(CLAUDE_AI_HOST);
+    const w = await written(s);
+    const r = await s.call("delete_memory", { id: w.id, now: true });
+    expect(r.isError ?? false).toBe(false);
+    const text = said(r);
+    expect(text).toContain("It was also mentioned in my page (2 sentences), one chapter summary");
+    fenced(whereElse(text));
+    expect(s.counterpart.self.page()?.body).not.toContain(PAGE_WORDS);
+    expect(s.counterpart.store.readProse(w.handoff).body).toBe(HANDOFF_KEEP);
+  });
+
+  test("a memory mentioned nowhere else: the answer says nothing more, and no record is left", async () => {
+    const s = server();
+    const session = String((await s.call("wake", {})).structuredContent["session"]);
+    const id = String((await s.call("remember", { session, kind: "fact", text: "The ferry to the qlorbin islands leaves at noon." })).structuredContent["id"]);
+    await s.call("recall", { session, ids: [id] });
+    const r = await s.call("remember", { session, remove: { id } });
+    expect(said(r)).not.toContain("also mentioned");
+    expect(s.counterpart.store.getMeta(MENTIONS_KEY)).toBeUndefined();
+  });
+});
+
+// ── the console ─────────────────────────────────────────────────────────────
+
+function io(answers: string[] = []): { io: Io; out: string[]; err: string[] } {
+  const out: string[] = [];
+  const err: string[] = [];
+  return {
+    out,
+    err,
+    io: {
+      out: (l: string) => out.push(l),
+      err: (l: string) => err.push(l),
+      prompt: async () => answers.shift() ?? "",
+    },
+  };
+}
+
+describe("the console's remove", () => {
+  test("the dry run and the removal name where else, by place only; the wake leaves the sentences out; remove <id> --now afterwards cuts them", async () => {
+    const s = server();
+    const w = await written(s);
+    await s.counterpart.close();
+    closers.length = 0;
+
+    const dry = io();
+    expect(await run(["remove", "--dir", dir, "--", w.id], { io: dry.io, env: {} })).toBe(0);
+    const plan = dry.out.join("\n");
+    expect(plan).toContain("also mentioned in (rewritten without it tonight, or at once with --now): my page (2 sentences), one chapter summary");
+    fenced(plan.split("\n").find((l) => l.includes("also mentioned in")) ?? "");
+
+    const real = io([w.id]);
+    expect(await run(["remove", "--dir", dir, "--confirm", "--", w.id], { io: real.io, env: {} })).toBe(0);
+    const done = real.out.join("\n");
+    expect(done).toContain(`Removed ${w.id}.`);
+    expect(done).toContain("It's also mentioned in my page (2 sentences)");
+    expect(done).toContain(`Run \`counterparts remove ${w.id} --now\` to cut them at once.`);
+    fenced(whereElse(done));
+
+    let cp = Counterpart.open({ dir });
+    try {
+      expect(wakeText(cp)).not.toContain(PAGE_WORDS);
+      expect(cp.self.page()?.body).toContain(PAGE_WORDS);
+    } finally {
+      cp.close();
+    }
+
+    const now = io();
+    expect(await run(["remove", "--dir", dir, "--now", "--", w.id], { io: now.io, env: {} })).toBe(0);
+    expect(now.out.join("\n")).toContain("cut now: my page, 1 chapter summary, 1 handoff.");
+    cp = Counterpart.open({ dir });
+    try {
+      expect(cp.self.page()?.body).not.toContain(PAGE_WORDS);
+      expect(cp.self.page()?.by).toBe("owner");
+      expect(cp.store.readProse(w.summary).body).toBe(SUMMARY_KEEP);
+      expect(cp.store.readProse(w.handoff).body).toBe(HANDOFF_KEEP);
+    } finally {
+      cp.close();
+    }
+  });
+
+  test("--confirm --now cuts in the same command", async () => {
+    const s = server();
+    const w = await written(s);
+    await s.counterpart.close();
+    closers.length = 0;
+    const real = io([w.id]);
+    expect(await run(["remove", "--dir", dir, "--confirm", "--now", "--", w.id], { io: real.io, env: {} })).toBe(0);
+    const done = real.out.join("\n");
+    expect(done).toContain("those sentences are cut now");
+    const cp = Counterpart.open({ dir });
+    try {
+      expect(cp.self.page()?.body).not.toContain(PAGE_WORDS);
+      expect(cp.store.readProse(w.handoff).body).toBe(HANDOFF_KEEP);
+    } finally {
+      cp.close();
+    }
+  });
+});

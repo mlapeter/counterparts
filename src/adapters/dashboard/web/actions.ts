@@ -429,6 +429,8 @@ function argvFor(name: ActionName, body: Body, ctx: ActionContext): Built {
       const argv = ["remove", ...dir];
       const reason = text(body, "reason", 500, false);
       if (reason !== undefined) argv.push(`--reason=${reason}`);
+      // "REMOVE IT NOW" (DEL1): also cut the sentences that mention it, at once.
+      if (flag(body, "now")) argv.push("--now");
       // WITHOUT a typed confirmation this is the CLI's dry run: the plan, and
       // "Nothing has changed". WITH one it is `--confirm`, and what the owner
       // typed is handed to the CLI's own prompt — the CLI compares it.

@@ -405,7 +405,22 @@ export async function removeMemory(btn) {
   show(resultHtml({ out: ["removing…"] }));
   const r = await act("remove", { id, confirm: typed });
   show(resultHtml(r));
+  // "REMOVE IT NOW" (DEL1): when the console says the page, a summary or a
+  // handoff still mentions it, one button cuts those sentences at once.
+  if (r && r.ok && out && JSON.stringify(r).includes("--now")) {
+    out.insertAdjacentHTML("beforeend", "<button class='copy act-danger' data-id=\"" + esc(id) + "\" data-do=\"cut-mentions\">cut those sentences now</button>");
+  }
   // Pages that list memories re-read now, not on the next poll.
+  if (r && r.ok) window.dispatchEvent(new CustomEvent("counterparts:changed"));
+}
+
+/** "Remove it now" after a removal (DEL1): the console's `remove <id> --now`. */
+export async function cutMentions(btn) {
+  const id = btn.dataset.id || "";
+  const out = document.getElementById("remove-out");
+  btn.disabled = true;
+  const r = await act("remove", { id, now: true });
+  if (out) out.innerHTML = resultHtml(r);
   if (r && r.ok) window.dispatchEvent(new CustomEvent("counterparts:changed"));
 }
 
@@ -414,6 +429,7 @@ export async function removeMemory(btn) {
 onDo("open-memory", (el) => openMemory(el.getAttribute("data-id") || ""));
 onDo("copy-id", (el) => copyId(el));
 onDo("remove-memory", (el) => removeMemory(el));
+onDo("cut-mentions", (el) => cutMentions(el));
 onDo("mark-about", (el) => markAbout(el));
 window.openMemory = openMemory;
 window.copyId = copyId;
