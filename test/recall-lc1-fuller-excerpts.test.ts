@@ -114,7 +114,7 @@ describe("LC1: a result whole up to 700, through MCP recall", () => {
     c.episodeAsk("s1", { turns: 12, bytes: 9_000 });
     const written = c.appendEpisode("s1", prose("Zqharbour evening: we walked down to the boats.", "harbour", 900), { title: "The zqharbour evening" });
     const { answer } = await facts(server(c), "zqharbour evening boats");
-    const excerpt = excerptOf(answer, written.episodeId);
+    const excerpt = excerptOf(answer, written.episodeId as string);
     expect(excerpt.length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
     expect(excerpt.length).toBeGreaterThan(200);
     expect(excerpt.endsWith("…")).toBe(true);
