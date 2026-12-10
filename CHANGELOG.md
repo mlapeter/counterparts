@@ -1,5 +1,193 @@
 # Changelog
 
+## Unreleased
+
+- **Hosted: Gemini no longer hangs on "hi".** Gemini's chat was told to sort last night's memories before
+  answering, and it couldn't hold that chain of calls. Its wake now says, in one line, that the sorting will run
+  the next time you use Counterparts in claude.ai or ChatGPT, and leaves the night for that chat.
+- **Export no longer teaches the passphrase on the command line.** `counterparts help` says export makes an
+  encrypted copy that asks for a passphrase, and the starter note on taking your memory with you says the same,
+  naming `--passphrase-file` for scripts, so the passphrase stays out of shell history. An existing store gets
+  the new note once on its next open, unless you changed that note yourself; the old words stay readable as a
+  version.
+- **Hosted: the claude.ai instructions block is the site's newer one.** When you say "my memory" or ask what
+  Claude remembers, it checks Counterparts as well as its built-in memory and says which one an answer came from.
+- **Hosted: Gemini's steps say where to allow the tools.** A new step sends you to Gemini's connectors page to set
+  each Counterparts tool to Always allow (except Delete a memory), and "Say hi" mentions @Counterparts, since
+  Gemini doesn't reach for it on its own yet.
+- **Hosted: the Allow page names Gemini plainly.** Connecting from Gemini asks "Connect Gemini (Google) to your
+  memory?" instead of showing Google's relay address as the app; Gemini is recognised only by where it returns
+  (Google's relay), never by the name an app gives itself. Each app is named once, in the heading and beside your
+  email, and the full address you'll be sent back to stays in one smaller line.
+- **Updating an open item keeps it open.** A memory written with `updates` at an open item, without
+  saying `unresolved`, used to drop the item from Still open with nothing to close it. Now it stays
+  open on the new memory, with what would settle it, whatever `how` is sent; it closes on
+  `unresolved: false`, `status: "done"` or `eventDate: "none"`. A later write that names the first
+  id still reaches it.
+- **A done close-out is not a plain reminder.** A "done" write that updates a dated plain reminder
+  and restates its date is now dated quietly, so it is not said on that day, and `counterparts
+  mechanisms` no longer counts done ones as plain reminders due and not said.
+- **Open items say when they were last written.** The wake's Still open and Coming up, the `still open` and
+  `coming up` lookups and a facts answer now show `updated 12-02` beside an open item or a current state: the
+  day anyone last wrote it, so an old item no longer reads as fresh. It is not a check that the item still holds.
+- **Reminders nobody confirmed say so.** A dated item the assistant inferred, or a reminder whose source
+  wasn't the owner, shows "unconfirmed" in Coming up and Still open until the owner confirms it; the
+  assistant editing or restating it doesn't clear it.
+- **Smaller fixes.** A facts answer says "updated" only when it differs from "learned", and an overdue line in
+  Coming up keeps its "updated" day under a due-today line with the same day.
+- **One item, one date.** When the assistant added a guessed date to an open item, a later edit
+  that named the item's first id didn't find that date: the owner's confirm left the old dated
+  copy behind, still saying "unconfirmed"; a new date made a second dated copy; and "done" left
+  the date in place. Now the date travels with the item, so a confirm clears "unconfirmed", a new
+  date replaces the old one, and "done" drops it.
+- **A side note doesn't close the item.** A memory written beside an open item (`how: open`) that
+  took its date no longer drops the item from Still open.
+- **A pause now holds for what you typed while it lasted.** Until now, anything you typed
+  in a paused folder — or after stepping into a folder set to off — was saved anyway at
+  the first turn-end after memory came back on, and the night's write-up could read it.
+  Now a turn is kept only if memory was on when you typed it: each prompt typed while
+  memory is on leaves a small marker (a hash of the words, never the words), and a
+  turn-end keeps only the turns those markers vouch for. Everything else is passed over
+  for good, including a prompt typed while paused whose turn ended after you resumed.
+  Text from before this version keeps the old rule. In Claude Code and Codex.
+- **Shell lines you run with `!` in Claude Code are no longer saved to memory, paused or
+  not.** What matters usually gets said in the next turn, which is. (Their output often
+  holds things that shouldn't be kept, a login command's among them.)
+- **Your Claude can search past sessions word for word.** `recall` gains a `transcripts` mode: search what was said
+  in this project's past sessions, list them, or read a stretch of one. A project is a git repository, with its
+  subfolders and worktrees; a folder outside one is searched alone, and a session started in your home folder sees
+  only home (`"transcripts": {"everywhere": true}` in claude-code.json searches every folder). Every hit is dated,
+  labelled as log text, and says "a newer memory mentions this" when one seems to.
+- **What it reads.** On the npm install it reads this computer's Claude Code transcripts, for folders Counterparts
+  already remembers, covering sessions from this version on (`counterparts doctor` names the day). A one-time notice
+  says so, and `counterparts transcripts --off` stops it. It also reads Counterparts' own recent conversation buffer.
+  The plugin build does not read Claude Code's transcripts. Nothing is sent anywhere by Counterparts itself, but what
+  a search finds goes into your Claude's context, which goes to the model provider like the rest of the conversation.
+- **It keeps to what you let memory have.** From this version on, a prompt you typed while memory was paused, or in a
+  folder that is off or observer, is not found, even when its turn ends after you resume. (Counterparts' own buffer
+  from before this version, about three days of it, is still searched the old way until it ages out.) A `!` shell line and what follows it are left
+  out, as memory leaves them out, and so is a message Claude Code starts on its own (another session's hand-back, a
+  task notification) that arrives while memory is paused. Gaps remain: a background task's notice Claude Code only
+  writes to the transcript (it starts no turn) is found with the turn before it; a pause and resume both inside one
+  running turn don't hold for what was typed in between; and a folder set to observer after the fact can still be
+  answered from Counterparts' own buffer until that ages out (about three days).
+- **Who said it, more honestly.** Hits say "from you" only when Claude Code marks a prompt as a person's. Messages
+  from other sessions or agents are labelled as such, never as your words; long turns are marked as possibly pasted;
+  and a question of yours that names a hook is kept.
+- **Deleting holds for searches too.** Words you delete (a memory removed, or `counterparts delete
+  conversation-text`) are not found again by a search, even where Claude Code's own transcripts still hold them.
+  The delete command now says that Claude Code's transcripts keep the words until its own cleanup removes them.
+- **Kept as long as Claude Code keeps it.** The search copy of a Claude Code session goes when Claude Code deletes the
+  transcript file. The copy is capped at 200 MB, oldest sessions dropped first.
+- **More secrets kept out.** A key or token named in a sentence ("the api key is …", "here's the key …", "use … as the
+  API key", "the secret for stripe is …", `key=…`) is redacted wherever text is kept, while ordinary ids after the
+  word "key" are left alone. Card numbers and US Social Security numbers are also redacted in the search copy.
+- **A pause now also holds for what Claude Code starts on its own.** A subagent's hand-back, a
+  message from another session, a background task's notice or a scheduled `/loop` run that
+  arrived while memory was paused, after an on turn, was saved with that turn and could be found
+  by search. Now it is passed over with Claude's reply to it, as a prompt you type while paused
+  is. The same ones arriving while memory is on are kept as before. In Claude Code.
+- **After you resume, Claude is asked to leave the paused part out.** The first time Counterparts
+  asks Claude to write up the session after a resume, it says memory was paused for part of it,
+  with the times, and to leave out what was said then. Claude can still see those turns on
+  screen, so this is a request, not a guarantee; what is saved automatically already leaves
+  them out. In Claude Code and Codex.
+- **What a pause still lets through.** A background task's notice that Claude Code only writes
+  to the transcript (it starts no turn) is still saved with the turn before it, and a pause and
+  resume both inside one running turn don't hold for what was typed in between.
+- **A repeated "yes" typed while paused can no longer slip through.** A prompt's marker now
+  vouches only for a prompt sent within a few seconds of it, so one whose own prompt never
+  reached the transcript can't vouch for the same words typed again later. In Claude Code, for typed prompts.
+- **The dashboard's Home no longer shows another folder's words.** "Today" listed the words of
+  every memory written that day, from every folder, so a screenshot of Home could carry
+  another project's details (names and all). Now a memory written in a folder is one line per
+  folder: "3 written in hiring", linking to the memories list, never its words or its title,
+  whatever it's marked. One that became part of who Claude is reads "1 from hiring became part
+  of who I am", one let go reads "Let go of a memory that had faded", and the day's dream reads
+  "Dreamed" (its title is on the Self tab). A memory a dream made from a folder's memories
+  counts as that folder's, and so does a reflection that cites one. Home's map says "Written
+  in hiring" for such a memory, and the newest few on the hosted home pass over them. Memories
+  with no folder, and notes you add from the dashboard, show as before; so do the memories
+  list and the memory card.
+- **An answer is shown the open ask it answers.** When a memory that says something was done, or
+  that the owner said it, is saved, the nearby memories listed with it now put first the one on the
+  same subject that still carries an open ask (asked or planned, flagged open, or a sentence starting
+  "Ask …" that is itself on the subject), with a plain line saying how to close it. One at most;
+  nothing is closed on its own. A progress note, a new ask, an already-closed item and a standing
+  rule are not told they answer anything.
+- **The dashboard no longer keeps a core busy while a tab is open.** On a 13,000-memory store with a
+  session writing every 5 seconds, the dashboard server used about 89% of a core; now it uses about 10%.
+  When the store moves, only the tab on screen is re-read, and other tabs catch up when you open them.
+  Each view's reads and its answer are kept until the store changes, so a quiet poll does no work.
+  `/api/health` is about a quarter of its old size.
+- **Hosted: the claude.ai plugin, for everyone.** The account page's plugin section is no longer a test: with
+  the plugin, a new claude.ai chat starts already knowing you, without asking it to check your memory. Three
+  steps (download it, upload it from Plugins in claude.ai's sidebar, and check app.counterparts.ai is under
+  Settings > Capabilities > Allowed websites), what happens where the plugin isn't (the connector's wake, as before), and
+  what's tested so far (claude.ai on the web; not the phone apps or Project chats yet).
+- **Hosted: the plugin's door logs one line per wake, and one per download**, for the operator: the outcome, the
+  account's tag and the time, never a key or any text.
+- **/counterparts:dashboard starts the live install, not the plugin's own copy.** Beside a live npm
+  install the plugin stands down, but its dashboard command still started the plugin's bundled build,
+  so the page could be an older version and Health said "0.4.7 is out (this is 0.3.54)" while the
+  real install was 0.4.7. The command now says the plugin is standing down and starts the npm
+  install's own `counterparts dashboard`, as /counterparts:doctor already did. With no npm install,
+  nothing changes.
+- **A dashboard already running on another version says so.** When the port is held by this
+  memory's dashboard started by another Counterparts build (the plugin's copy, or one that outlived
+  an update), the command says which version is running and which is installed, and how to restart
+  it, instead of quietly reopening the older one.
+- **Health names both builds.** Where the plugin's own copy reads beside a live npm install of
+  another version, the Updates line says which copy is reading and which install is live, instead of
+  "0.4.7 is out (this is 0.3.54)". A dashboard still running from before an npm update says the same
+  way which version it is running and which is installed, and to restart it.
+- **A deleted memory leaves the wake at once.** Deleting a memory in chat, or removing it with
+  `counterparts remove`, hid it from recall and everything else, but the last published wake was a
+  copy made before the delete. The dashboard, the night's dream, and a session start that couldn't
+  rebuild its wake (a chat with no wake budget set, which includes hosted by default, or a second
+  host with a different budget) could still show the memory's words until something else rebuilt
+  the wake. Now the wake is rebuilt as soon as a memory is deleted. Any reader that still finds the
+  older copy builds a fresh wake without the deleted memory, or, failing that, a short wake with the
+  self page and no memories. It is never the old text and never a blank. Undoing a delete puts the
+  memory back at the next turn-end.
+- **A deleted memory's title leaves the rest of the wake too.** After a delete in chat, a few places
+  beside the wake itself could still name the memory: the "waiting on you, ask when it fits" line
+  on a Claude Code turn (and the list it keeps for the day), "Elsewhere" and "Today, elsewhere",
+  "Last night" when the night's reflection was the memory deleted, and the sidebar until its next
+  update. Now none of them does: each leaves a deleted memory out, the day's list is dropped at the
+  delete, and the delete clears the sidebar's file as `counterparts remove` already did. A wake
+  written by an older Counterparts process after a delete is no longer taken as current.
+- **Deleting a memory reaches what I wrote about it.** When you delete a memory, the answer now
+  says where else it's mentioned (my page, which chapter summaries, which handoffs), naming the
+  places but never the deleted words. From then on those sentences are left out of every wake,
+  and that night they're rewritten without it. Say "remove it now" (or run
+  `counterparts remove <id> --now`) to cut them at once. Undoing the delete brings the memory
+  back, but not text that was already cut, and the answer says so.
+- **A night close no longer repeats a deleted memory.** When the memory that showed an item
+  done is deleted, "Closed by the night" names the item without that memory's words.
+- **Time in a recall question is read more like a person reads it.** "During our chats" and "the recent period"
+  no longer set a time window (they named no event); "our chats about the move" still looks for the move. A clock
+  time with no day ("what did I decide after 9 PM?") is still today first, but when today holds nothing then,
+  recall looks at every day and says so. Ranges keep both ends ("between March and early May", "between 12-02 and
+  12-08"), "through March 2027" means up to and including it, and a list of dates ("April 6-7 and April 8") is one
+  window across them. In "how long after … by early June", the date helps rank instead of hiding the other event.
+  And a window recall guessed (an event it looked up, a clock time read as today) that holds at most one match
+  while ten or more lie outside it stops filtering: the answer says so and marks where the window's own matches
+  end. A day, week or month you name stays a fence.
+- **Recall's facts answers show more of each memory.** A memory in the answer is now shown
+  whole up to about 700 characters (it was cut at 300), so Claude opens fewer memories just
+  to read the rest. Journal chapters still show 300. When an answer would grow too long, the
+  excerpts go back to 300 before anything else is left out. The list of further matches
+  ("titles only") shows titles up to 80 characters instead of 48, so similar titles are
+  easier to tell apart.
+- **Recall leads with the state nearest the time you ask about.** Asked what someone might want "after Sep 10",
+  the memories from before that date now include what was said on and just before the 10th, not only the
+  strongest old matches (those stay too, up to five in all). Asked "as of" a date, of two matches about equally
+  strong the one nearest that date comes first. A date said inside an event ("during the review on 11-08") is now
+  that date rather than a search for the event, and "from Nov 3, 2026, to Nov 9, 2026" is the whole range. A date
+  from before anything remembered ("is my birth date 1982-10-08?") says nothing is dated that early and shows what is
+  remembered, instead of an empty answer.
+
 ## 0.4.7 — 2026-12-05
 
 Moving one occurrence of a repeating reminder now moves only that one: the old day stays quiet, the new day comes up once, and the series stays on schedule (send `recurring` beside the new date to move them all, as before). Reading a memory by an old id credits the memory that replaced it. The wake no longer says a moment twice when yesterday's summary repeats the page, and a shortened Coming up keeps other folders' overdue count. The Claude Code plugin ships its dashboard as a few bundled files, which gives it room to grow again; the dashboard looks and works the same. On the hosted side, the account page's ChatGPT steps give a block to paste into ChatGPT's custom instructions; that change is live there already. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.6 is a reinstall with no store restore: `counterparts disconnect`, 0.4.6's install, then `counterparts connect`.
