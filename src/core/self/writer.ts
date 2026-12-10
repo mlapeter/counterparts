@@ -672,9 +672,12 @@ function summaryOfRun(r: PageWriterRun, hidden: ReadonlySet<string> = new Set())
  * (a run started again the same night), the later telling stands. Never
  * throws.
  */
-export function daySummaries(store: Store, opts: { sinceDay?: number } = {}): DaySummary[] {
+export function daySummaries(store: Store, opts: { sinceDay?: number; unhidden?: boolean } = {}): DaySummary[] {
   const byDate = new Map<string, DaySummary>();
-  const hidden = hiddenDayKeys(store);
+  // `unhidden` (DEL1): the words as told, for the one reader that searches
+  // them for a deleted memory (`mentions.ts#findMentions`); every reader that
+  // tells them reads them hidden.
+  const hidden = opts.unhidden === true ? new Set<string>() : hiddenDayKeys(store);
   for (const r of pageWriterRuns(store, opts.sinceDay === undefined ? {} : { sinceDay: opts.sinceDay })) {
     const s = summaryOfRun(r, hidden);
     if (s === null || s.about === "" || byDate.has(s.about)) continue;

@@ -69,6 +69,7 @@ import { journalFilesFor, syncJournalCopy } from "../../core/self/journal-file.j
 import { NO_MENTIONS, findMentions } from "../../core/self/mentions.js";
 import type { Mentions } from "../../core/self/mentions.js";
 import { readSelfPage } from "../../core/self/page.js";
+import { daySummaries } from "../../core/self/writer.js";
 import { indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { isLocked, openDb } from "../../core/store/db.js";
 import { claimHold, dueHolds, holdNextAt, removalRefusal } from "../../core/removal-hold.js";
@@ -773,7 +774,15 @@ export function planRemoval(
   //     because nothing failed to be reached.
   const ownJournalFiles = journalFilesFor(store.dir, targetId).length;
   const journalEchoes = journalEcho(store, targetId, body, doc, opts);
-  const mentions = findMentions(store, targetId, read === null ? null : { title: read.title ?? null, body: read.body }, readSelfPage(store));
+  // The day's-end summaries as told (unhidden: a sentence another delete hid may mention this one too).
+  const days = (() => {
+    try {
+      return daySummaries(store, { unhidden: true }).map((d) => ({ about: d.about, text: d.text }));
+    } catch {
+      return [];
+    }
+  })();
+  const mentions = findMentions(store, targetId, read === null ? null : { title: read.title ?? null, body: read.body }, readSelfPage(store), days);
 
   return {
     targetId,

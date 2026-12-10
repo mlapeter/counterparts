@@ -10,7 +10,7 @@ import type { RemovalPlan } from "./removal.js";
 import { isInteractive, confirm, isPromptAborted, ask } from "./ui.js";
 import { EXIT, openCounterpart, openStoreAt, describeDirRefusal } from "./commands-shared.js";
 import { BRIEFING_KEY, markWakeBehind } from "../../core/self/index.js";
-import { mentionPlacesWords, mentionWords, recordMentions } from "../../core/self/mentions.js";
+import { mentionCount, mentionPlacesWords, mentionWords, recordMentions } from "../../core/self/mentions.js";
 import { dreamingSetting } from "../../core/dream/index.js";
 import type { Io } from "./commands-shared.js";
 
@@ -280,7 +280,8 @@ function removeOne(
     io.out(`  unchased (dark via the deny-list, never silently dropped): ${outcome.unchased.join(", ") || "nothing"}`);
     io.out(`  left on purpose (not a failure — this removal was never entitled to it): ${outcome.leftAlone.join(", ") || "nothing"}`);
     io.out(`  removal record: ${outcome.notes.length} stages appended`);
-    const elsewhere = mentionWords(replan.mentions, { cut: flags["now"] === true, ask: `Run \`counterparts remove ${targetId} --now\``, nightRuns: dreamsRun(store) });
+    // Only when it is mentioned somewhere: the block a script reads stays byte for byte for a memory nothing mentions.
+    const elsewhere = mentionCount(replan.mentions) === 0 ? null : mentionWords(replan.mentions, { cut: flags["now"] === true, ask: `Run \`counterparts remove ${targetId} --now\``, nightRuns: dreamsRun(store) });
     if (elsewhere !== null) io.out(`  ${elsewhere}`);
     return "removed";
   } catch (err) {

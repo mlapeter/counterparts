@@ -29,7 +29,8 @@ import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct, SeatAsk } from "../src/core/counterpart.js";
 import { readMentionItems } from "../src/core/self/mentions.js";
 import { SET_DOWN_META } from "../src/core/self/set-down.js";
-import { FORGET_OPEN, daySummaries } from "../src/core/self/writer.js";
+import { FORGET_OPEN, daySummaries, daySummaryFor, pageWriterNight } from "../src/core/self/writer.js";
+import { run as cliRun } from "../src/adapters/cli/index.js";
 import type { PutInput } from "../src/core/store/index.js";
 
 const SESSION = "s-del1-night";
@@ -273,6 +274,80 @@ describe("the night writes without a deleted memory's mentions", () => {
       const undo = JSON.stringify(sc(await s.call("remember", { session: "s-chat", remove: { id: y.id, undo: true } })));
       expect(undo).toContain('"released"');
       expect(daySummaries(c.store).some((d) => d.text.includes("zqkiln"))).toBe(true);
+    } finally {
+      c.close();
+    }
+  });
+
+  test("two deleted memories share a day's-end sentence: undoing one leaves it hidden for the other, in Yesterday, the dream and the reflection", async () => {
+    const y = yesterday();
+    // A second memory the same sentence mentions (same rare words), written that day too.
+    let other = "";
+    {
+      const c = open(() => Date.now() - DAY_MS);
+      try {
+        const day = c.store.livedDay();
+        other = c.store.put({ type: "memory", kind: "fact", body: "Mira's zqkiln glaze takes its feldspar from the north quarry.", salience: { relevance: 0.6, emotional: 0.2, predictive: 0.5 }, physics: { birthDay: day, lastUsedDay: day } });
+      } finally {
+        c.close();
+      }
+    }
+    await night(
+      seat({
+        writer: async (_ask, s) => {
+          const r = await s.call("dream", { phase: "writer", session: SESSION });
+          await s.call("self_page", { body: PAGE, reason: "day's end", session: SESSION, ifVersion: sc(r)["ifVersion"], summary: `Settled Mira's zqkiln glaze and its feldspar ratio. ${SUMMARY_KEEP}` });
+        },
+      }),
+    );
+    const shared = "Settled Mira's zqkiln glaze and its feldspar ratio.";
+    const told = (c: Counterpart): string[] => [
+      // Yesterday and the reflection read `daySummaries`; the dream `daySummaryFor`.
+      ...daySummaries(c.store).map((d) => d.text),
+      daySummaryFor(c.store, { session: SESSION, about: pageWriterNight(c.store).about })?.text ?? "",
+      daySummaryFor(c.store, { session: null, about: daySummaries(c.store)[0]?.about ?? "" })?.text ?? "",
+    ];
+    // Delete A, then B (B is searched in the day as told, so it owns the sentence too).
+    await deleteInChat(y.id);
+    const second = await deleteInChat(other);
+    expect(second).toContain("the day's-end summary of ");
+    const c = open();
+    try {
+      for (const t of told(c)) expect(t).not.toContain(shared);
+      const s = new McpServer({ counterpart: c, session: "s-chat", scope: SCOPE, registryDir: dir, env: {} });
+      await s.call("recall", { session: "s-chat", handle: "deleted" });
+      expect(JSON.stringify(sc(await s.call("remember", { session: "s-chat", remove: { id: y.id, undo: true } })))).toContain('"released"');
+      // A is back; B is still deleted: the sentence stays hidden everywhere the day is read.
+      for (const t of told(c)) expect(t).not.toContain(shared);
+      expect(daySummaries(c.store).some((d) => d.text.includes(SUMMARY_KEEP))).toBe(true);
+      // Undo B too: now it shows.
+      expect(JSON.stringify(sc(await s.call("remember", { session: "s-chat", remove: { id: other, undo: true } })))).toContain('"released"');
+      expect(daySummaries(c.store).some((d) => d.text.includes(shared))).toBe(true);
+    } finally {
+      c.close();
+    }
+  });
+
+  test("the console's remove searches the day's-end summaries too: the plan and the removal name it, and the sentence is hidden", async () => {
+    const y = yesterday();
+    await night(
+      seat({
+        writer: async (_ask, s) => {
+          const r = await s.call("dream", { phase: "writer", session: SESSION });
+          await s.call("self_page", { body: PAGE, reason: "day's end", session: SESSION, ifVersion: sc(r)["ifVersion"], summary: `Settled Mira's zqkiln glaze and its feldspar ratio. ${SUMMARY_KEEP}` });
+        },
+      }),
+    );
+    const lines: string[] = [];
+    const io = { out: (l: string) => lines.push(l), err: (l: string) => lines.push(l), prompt: async () => y.id };
+    expect(await cliRun(["remove", "--dir", dir, "--", y.id], { io, env: {} })).toBe(0);
+    expect(lines.join("\n")).toMatch(/also mentioned in .*the day's-end summary of \d{4}-\d{2}-\d{2}/);
+    lines.length = 0;
+    expect(await cliRun(["remove", "--dir", dir, "--confirm", "--", y.id], { io, env: {} })).toBe(0);
+    expect(lines.join("\n")).toContain("the day's-end summary of ");
+    const c = open();
+    try {
+      for (const d of daySummaries(c.store)) expect(d.text).not.toContain("zqkiln");
     } finally {
       c.close();
     }

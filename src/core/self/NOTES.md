@@ -3756,3 +3756,15 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
 - **Left, named:** a sentence the writer reworded after a console erase (the words are gone, so
   only the keys of the old sentences find it) stays as reworded. Recall's search results (not
   by id) show a summary as stored until the night.
+- **Round 3 (delta review of d8acce3d).**
+  - A hidden day's-end sentence is hidden for the deleted memories it mentions, not for the
+    delete that found it first. `DAY_KEYS_KEY` maps each key to its owners, and a key is hidden
+    while one of them is still denied.
+  - Deletes search the day as told, unhidden (`daySummaries({ unhidden: true })`), so a second
+    delete owns a sentence the first already hid. Undoing one never shows a sentence about
+    another that stands.
+  - Past `DAY_KEYS_MAX` only keys with no still-deleted owner are let go.
+  - The console's plan searches the day's-end summaries too.
+  - Below `MIN_WORD_STORE` the answer says only citations were looked for
+    (`CITATIONS_ONLY_NOTE`). The console says it only beside a found place, so its scripted
+    block stays byte for byte for a memory nothing mentions.

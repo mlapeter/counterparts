@@ -29,7 +29,7 @@ import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { MENTIONS_KEY } from "../src/core/self/mentions.js";
+import { CITATIONS_ONLY_NOTE, MENTIONS_KEY } from "../src/core/self/mentions.js";
 import { SET_DOWN_META } from "../src/core/self/set-down.js";
 import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
 
@@ -347,6 +347,8 @@ describe("fix round: precision, what is hidden where, and what an id opens", () 
       const { s, answer } = await youngStore(n);
       expect(answer["ok"]).toBe(true);
       expect(answer["alsoMentioned"]).toBeUndefined();
+      // Said honestly: in a store this young only citations are looked for.
+      expect(String(answer["note"])).toContain(CITATIONS_ONLY_NOTE);
       const page = s.counterpart.self.page()?.body ?? "";
       expect(page).toContain("Mike's mother visits from Portland in March.");
       expect(page).toContain("Nursing school schedules came up at lunch.");
@@ -359,6 +361,7 @@ describe("fix round: precision, what is hidden where, and what an id opens", () 
   test("past the young-store line too, two shared words are not a mention", async () => {
     const { s, answer } = await youngStore(150);
     expect(answer["alsoMentioned"]).toBeUndefined();
+    expect(String(answer["note"])).not.toContain(CITATIONS_ONLY_NOTE);
     expect(s.counterpart.self.page()?.body).toContain("Mike's mother visits from Portland in March.");
   });
 

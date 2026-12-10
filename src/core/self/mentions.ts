@@ -110,6 +110,8 @@ export interface Mentions {
   readonly handoffs: readonly { readonly id: string; readonly scope: string; readonly keys: readonly string[] }[];
   /** Day's-end summaries, by the date each tells. */
   readonly days: readonly { readonly about: string; readonly keys: readonly string[] }[];
+  /** True when the words were there to look by and the store is too young to (`MIN_WORD_STORE`): only citations were looked for. */
+  readonly citationsOnly?: boolean;
 }
 
 export const NO_MENTIONS: Mentions = { page: [], summaries: [], handoffs: [], days: [] };
@@ -253,7 +255,13 @@ export function findMentions(store: Store, id: string, doc: MemoryWords | null, 
       const keys = keysIn(d.text, hit);
       if (keys.length > 0) told.push({ about: d.about, keys });
     }
-    return { page: [...pageKeys], summaries, handoffs, days: told };
+    let young = false;
+    try {
+      young = doc !== null && store.list({ type: "memory", archived: false }).length < MENTIONS_TUNABLES.MIN_WORD_STORE;
+    } catch {
+      young = false;
+    }
+    return { page: [...pageKeys], summaries, handoffs, days: told, ...(young ? { citationsOnly: true } : {}) };
   } catch {
     return NO_MENTIONS;
   }
@@ -334,18 +342,51 @@ function merged(prev: MentionItem | undefined, id: string, m: Mentions, now: num
  * reflection, the console) from the delete on, not just until a night.
  */
 export const DAY_KEYS_KEY = "self.mentions.days";
+/** Past this many keys, those no deleted memory still holds are let go first; one a deleted memory holds is never let go. */
 const DAY_KEYS_MAX = 2000;
 
-export function hiddenDayKeys(store: Pick<Store, "getMeta">): Set<string> {
+/** The record: each hidden sentence's key → the deleted memories it mentions (its owners). */
+function readDayOwners(store: Pick<Store, "getMeta">): Map<string, string[]> {
+  const out = new Map<string, string[]>();
   try {
-    return new Set(keyList(JSON.parse(store.getMeta(DAY_KEYS_KEY) ?? "[]")));
+    const raw = JSON.parse(store.getMeta(DAY_KEYS_KEY) ?? "{}") as unknown;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      const ids = keyList(v);
+      if (ids.length > 0) out.set(k, ids);
+    }
   } catch {
-    return new Set();
+    /* none */
   }
+  return out;
 }
 
-function writeDayKeys(store: Store, keys: Iterable<string>): void {
-  store.setMeta(DAY_KEYS_KEY, JSON.stringify([...new Set(keys)].slice(-DAY_KEYS_MAX)));
+/**
+ * The keys hidden now: those at least one STILL-DELETED memory holds. A key
+ * is hidden for the memory it mentions, not for whichever delete first found
+ * it, so undoing one delete never shows a sentence about another that stands.
+ */
+export function hiddenDayKeys(store: Pick<Store, "getMeta" | "deniedIds">): Set<string> {
+  const owners = readDayOwners(store);
+  if (owners.size === 0) return new Set();
+  let denied: Set<string>;
+  try {
+    denied = new Set(store.deniedIds());
+  } catch {
+    return new Set(owners.keys());
+  }
+  return new Set([...owners].filter(([, ids]) => ids.some((i) => denied.has(i))).map(([k]) => k));
+}
+
+function writeDayOwners(store: Store, owners: Map<string, string[]>): void {
+  let entries = [...owners].filter(([, ids]) => ids.length > 0);
+  if (entries.length > DAY_KEYS_MAX) {
+    const denied = new Set(store.deniedIds());
+    const holds = (ids: readonly string[]): boolean => ids.some((i) => denied.has(i));
+    let over = entries.length - DAY_KEYS_MAX;
+    entries = entries.filter(([, ids]) => (over > 0 && !holds(ids) ? (over -= 1, false) : true));
+  }
+  store.setMeta(DAY_KEYS_KEY, JSON.stringify(Object.fromEntries(entries)));
 }
 
 /**
@@ -363,7 +404,11 @@ export function recordMentions(store: Store, id: string, m: Mentions, now: numbe
   if (at >= 0) items.splice(at, 1);
   items.push(item);
   writeItems(store, items, now);
-  if (item.days.length > 0) writeDayKeys(store, [...hiddenDayKeys(store), ...item.days]);
+  if (item.days.length > 0) {
+    const owners = readDayOwners(store);
+    for (const k of item.days) owners.set(k, [...new Set([...(owners.get(k) ?? []), id])]);
+    writeDayOwners(store, owners);
+  }
   return item;
 }
 
@@ -385,13 +430,13 @@ export function markMentions(store: Store, ids: readonly string[], now: number, 
 export function dropMentions(store: Store, id: string, now: number): MentionItem | null {
   const items = readMentionItems(store);
   const at = items.findIndex((i) => i.id === id);
-  if (at < 0) return null;
-  const [gone] = items.splice(at, 1);
-  writeItems(store, items, now);
-  if (gone !== undefined && gone.days.length > 0) {
-    const still = new Set(items.flatMap((i) => i.days));
-    const drop = new Set(gone.days.filter((k) => !still.has(k)));
-    writeDayKeys(store, [...hiddenDayKeys(store)].filter((k) => !drop.has(k)));
+  const gone = at < 0 ? undefined : items.splice(at, 1)[0];
+  if (gone !== undefined) writeItems(store, items, now);
+  // Its day's-end keys lose this owner; a key another deleted memory holds stays hidden.
+  const owners = readDayOwners(store);
+  if ([...owners.values()].some((ids) => ids.includes(id))) {
+    for (const [k, ids] of owners) owners.set(k, ids.filter((x) => x !== id));
+    writeDayOwners(store, owners);
   }
   return gone ?? null;
 }
@@ -518,12 +563,22 @@ export const CUT_VERSIONS_NOTE = "earlier versions of my page, summaries and han
 
 /**
  * THE WHERE-ELSE SENTENCES of a delete's answer, or null when it is mentioned
- * nowhere else. `cut`: "remove it now" already cut them. `nightRuns`: false
+ * nowhere else (in a young store, the one clause saying only citations were
+ * looked for). `cut`: "remove it now" already cut them. `nightRuns`: false
  * when no night is set to run (dreaming off), so "tonight" is not promised.
  * `here`: the asker's folder (a handoff elsewhere is counted, not named).
  * Places only (the privacy fence): the deleted words and title are never in it.
  */
+/** What a young store's answer says of how it looked (`citationsOnly`). */
+export const CITATIONS_ONLY_NOTE = "I only looked for places that cite it; text that mentions it in other words isn't found yet.";
+
 export function mentionWords(m: Mentions, opts: { cut: boolean; ask?: string; here?: string; nightRuns?: boolean; pageWaits?: boolean }): string | null {
+  const said = mentionWordsFound(m, opts);
+  if (m.citationsOnly !== true) return said;
+  return said === null ? CITATIONS_ONLY_NOTE : `${said} ${CITATIONS_ONLY_NOTE}`;
+}
+
+function mentionWordsFound(m: Mentions, opts: { cut: boolean; ask?: string; here?: string; nightRuns?: boolean; pageWaits?: boolean }): string | null {
   if (mentionCount(m) === 0) return null;
   const where = placesWords(m, opts.here);
   const when = opts.nightRuns === false ? "when a night next runs (none is set to run now)" : "tonight (up to a day)";

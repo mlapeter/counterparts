@@ -3158,7 +3158,8 @@ export class Counterpart {
   /** The day's-end summaries as told (DEL1's day places), most recent first. Never throws. */
   private daysTold(): DayTold[] {
     try {
-      return daySummaries(this.store).map((d) => ({ about: d.about, text: d.text }));
+      // Unhidden: a sentence an earlier delete hid may mention this memory too, and must be recorded as its own.
+      return daySummaries(this.store, { unhidden: true }).map((d) => ({ about: d.about, text: d.text }));
     } catch {
       return [];
     }
