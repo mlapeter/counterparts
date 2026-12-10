@@ -10,8 +10,9 @@
  *
  * What it reads (a working default, held lightly; the revisit may widen it):
  *
- *   - **days**: "today", "yesterday", "this morning", a clock time
- *     (`recency-ask.ts`'s reading, reused), "N days ago" (and "3-4 days ago",
+ *   - **days**: "today", "yesterday", "this morning", a clock time with
+ *     a day ("yesterday at 3pm"; `recency-ask.ts`'s reading, reused; a bare
+ *     clock, "after 9 PM", names no day and is no window: P1, 2026-12-10), "N days ago" (and "3-4 days ago",
  *     "3 or 4 days ago": both ends; review of #345), "a few days ago",
  *     "the other day", "past N days", "recently" / "lately" / "these days" /
  *     "nowadays" (the past week, SOFT since 2026-10-20, from the benchmark loss read;
@@ -289,7 +290,28 @@ const NOT_EVENTS = new Set([
   "then", "time", "that time", "now", "noon", "midnight", "the time", "this time", "that", "same time",
   // A stretch of time, not an event to search for ("during the week", review of #323).
   "day", "days", "week", "weeks", "weekend", "month", "months", "year", "morning", "afternoon", "evening", "night",
+  "years", "period", "time period", "stretch", "meantime", "process", "whole time",
 ]);
+
+/**
+ * Our talk itself, not an event in it (P1, 2026-12-10, the BEAM loss read):
+ * "during our chats" (and "during our chats about the budget") means the whole
+ * time we have talked, not a day to search for. A phrase that starts with one
+ * of these is no event.
+ */
+const TALK_WORDS = new Set([
+  "chat", "chats", "conversation", "conversations", "talk", "talks", "discussion", "discussions", "session",
+  "sessions", "exchange", "exchanges", "messages",
+]);
+
+/**
+ * A first word that makes an "event" phrase a stretch or a kind, not a thing
+ * that happened on a day (P1, 2026-12-10, the BEAM loss read): "the recent
+ * period", "the upcoming opportunities", "the past few months", "our ongoing
+ * work". Read on the phrase with its article gone. A closed list.
+ */
+const NOT_EVENT_LEAD =
+  /^(?:today|yesterday|last|this|next|early|mid|late|past|recent|upcoming|coming|current|ongoing|previous|prior|whole|entire|various|different|several|many|all|same|future|following)\b/i;
 
 const SESSION_PHRASES: readonly string[] = [
   "where did we leave off",
@@ -876,7 +898,8 @@ export function readTimeAsk(text: string, clock: { now: number; zone: string }):
       if (kept.length >= 6) break;
     }
     const phrase = kept.join(" ").replace(/^(the|a|an|our|my|that|this)\s+/i, "").trim();
-    if (phrase.length >= 2 && !NOT_EVENTS.has(phrase.toLowerCase()) && monthOf(phrase) === null && !/^(today|yesterday|last|this|next|early|mid|late)\b/i.test(phrase)) {
+    const head = (phrase.split(/\s+/)[0] ?? "").toLowerCase();
+    if (phrase.length >= 2 && !NOT_EVENTS.has(phrase.toLowerCase()) && !TALK_WORDS.has(head) && monthOf(phrase) === null && !NOT_EVENT_LEAD.test(phrase)) {
       const said = `${event[1] as string} ${kept.join(" ")}`;
       return ask(said.trim(), null, FUZZY_STRETCH_DAYS, without(text, said.trim()), { anchor: { kind: "event", phrase } });
     }
@@ -1113,11 +1136,17 @@ export function readTimeAsk(text: string, clock: { now: number; zone: string }):
 
   // ── a named day or a clock: `recency-ask.ts`'s reading ───────────────────
   const recency = readRecencyAsk(text, clock);
+  // A BARE CLOCK TIME names no day (P1, 2026-12-10, the BEAM loss read): "what
+  // did I decide after 9 PM?", "the 3 PM meeting" are a time of day, any day.
+  // It read as today, so every evening but this one's was cut. With no day
+  // named, no window: the clock words stay in the question, as words. A clock
+  // with a day ("yesterday at 3pm", "this morning") is read as before.
+  if (recency !== null && recency.cue === "a clock time") return null;
   if (recency !== null && recency.window !== null) {
     const from = recency.window.from.slice(0, 10);
     const to = recency.window.to.slice(0, 10);
     const cue = recency.cue;
-    const rest = cue === "a clock time" ? text : removeWords(text, cue);
+    const rest = removeWords(text, cue);
     // A whole day is a day; a part of one (a morning, a clock time) filters by the clock too.
     const whole = recency.window.from.endsWith("00:00") && recency.window.to.endsWith("23:59");
     return ask(cue, { from, to }, 0, rest, whole ? {} : { clock: { from: recency.window.from, to: recency.window.to } });
