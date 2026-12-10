@@ -200,6 +200,25 @@ describe("c. a range keeps both ends; a list spans every item", () => {
     expect(said("what happened after June")).toEqual({ from: "2026-07-01", to: "9999-12-31" });
     // Asked about the past, "by" a part of a month is the one that has begun (review of #985: it was next year's).
     expect(said("what did we ship by early June")).toEqual({ from: OPEN_START, to: "2026-06-10" });
+    // Past tense with "was" too: this year's March, not the coming one (fix round of #985).
+    expect(said("what was the plan by the end of March?")).toEqual({ from: OPEN_START, to: "2026-03-31" });
+    // "January through March" is a range without "from"; "March to May" alone still isn't read (S2).
+    expect(said("what did I do January through March")).toEqual({ from: "2026-01-01", to: "2026-03-31" });
+    // "by" after a past participle names who did it (fix round of #985): no window, as on master.
+    for (const q of ["what was said by April about the budget?", "what was sent by Jan", "what was decided by June and Anna", "what was written by May"]) {
+      expect(readTimeAsk(q, clock)).toBeNull();
+    }
+    expect(said("what did I finish by June?")).toEqual({ from: OPEN_START, to: "2026-06-30" });
+    // Bare number pairs join a list only when each reads as a date alone.
+    expect(said("3-4 and 5-6")).toEqual({ from: "2026-03-04", to: "2026-03-04" });
+    // A list rolled past today, asked about the past: the one just gone (asked 10-03).
+    expect(said("what happened in September and October")).toEqual({ from: "2026-09-01", to: "2026-10-31" });
+    expect(said("what happened in December and January")).toEqual({ from: "2025-12-01", to: "2026-01-31" });
+    const december = { now: Date.parse("2026-12-10T19:00:00Z"), zone: ZONE };
+    expect(readTimeAsk("what happened in December and January", december)?.said).toEqual({ from: "2025-12-01", to: "2026-01-31" });
+    expect(readTimeAsk("what's on in December and January", december)?.said).toEqual({ from: "2026-12-01", to: "2027-01-31" });
+    // "Made it through" and "pulled through" are the month.
+    expect(said("how I made it through February")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
     // A bare month that a verb follows is a name, not a time (review of #985): no window, as on master.
     expect(readTimeAsk("what did Jan say after April left", clock)).toBeNull();
     expect(readTimeAsk("before May arrived what happened", clock)).toBeNull();
@@ -227,6 +246,16 @@ describe("c. a range keeps both ends; a list spans every item", () => {
     for (const [on, body] of dated) ids.set(on, c.store.put({ type: "memory", kind: "fact", body, occurredOn: on }));
     return { s: server(c), ids };
   }
+
+  test("through the tool: \"what was said by April about the zqbudget?\" opens no window (April is who said it)", async () => {
+    const c = brain();
+    seed(c);
+    const said = c.store.put({ type: "memory", kind: "fact", body: "April said the zqbudget for the offsite is $4,000.", occurredOn: "2026-08-14" });
+    const s = server(c);
+    const got = await facts(s, "what was said by April about the zqbudget?");
+    expect(timeLine(got.answer)).toBe("");
+    expect(results(got.answer)).toEqual([said]);
+  });
 
   test("through the tool: a month that is a person's name opens no window", async () => {
     const c = brain();
@@ -337,20 +366,18 @@ describe("e. a window that leaves almost nothing filters nothing", () => {
     return { s: server(c), c, insideId, others };
   }
 
-  test("through the tool: one match in the month, eleven outside — every decision ranked, the month's first, and said so", async () => {
-    const { s, insideId, others } = gardenStore("2026-09-05");
-    const got = await facts(s, "what did I decide about the zqgarden in September?");
-    expect(timeLine(got.answer)).toBe("time: in September → 09-01..09-30 — only 1 match inside it and 11 outside, so nothing was filtered by date; inside it first");
-    // A line where the day's own matches end: the rest are not taken for that day.
-    const lines = got.answer.split("\n");
-    const mark = lines.indexOf("nothing more inside the time asked; outside it, ranked by match:");
-    expect(mark).toBeGreaterThan(lines.findIndex((l) => l.startsWith("1. ")));
-    expect(mark).toBeLessThan(lines.findIndex((l) => l.startsWith("2. ")));
-    expect(results(got.answer)[0]).toBe(insideId);
-    expect(results(got.answer).length).toBe(10);
-    // Every other one is a result or the next in the title tail.
-    for (const id of others) expect(got.answer).toContain(id);
-    expect(got.answer).not.toContain("outside the window, from before it");
+  test("through the tool: a month or a week the person stated stays their fence, as on master (fix round of #985)", async () => {
+    const { s, insideId } = gardenStore("2026-09-05");
+    const month = await facts(s, "what did I decide about the zqgarden in September?");
+    expect(results(month.answer)).toEqual([insideId]);
+    expect(timeLine(month.answer)).toContain("11 more match outside it");
+    expect(month.answer).not.toContain("nothing was filtered by date");
+    // Nothing inside last week (09-21..09-27, asked 10-03): "nothing", and the best few from before it.
+    const week = await facts(s, "what did I decide about the zqgarden last week?");
+    expect(results(week.answer)).toEqual([]);
+    expect(week.answer).toContain("Nothing matched inside the time asked.");
+    expect(week.answer).toContain("outside the window, from before it");
+    expect(week.answer).not.toContain("nothing was filtered by date");
   });
 
   test("through the tool: an event anchor that leaves one match ranks the rest too (8q17's \"1 shown, 99 outside\")", async () => {
@@ -362,6 +389,13 @@ describe("e. a window that leaves almost nothing filters nothing", () => {
     // The 06-15 decision leads, the rest follow.
     expect(results(got.answer)[0]).toBe(others[2] as string);
     expect(results(got.answer).length).toBe(10);
+    // A line where the window's own matches end: the rest are not taken for its days.
+    const lines = got.answer.split("\n");
+    const mark = lines.indexOf("nothing more inside the time asked; outside it, ranked by match:");
+    expect(mark).toBeGreaterThan(lines.findIndex((l) => l.startsWith("1. ")));
+    expect(mark).toBeLessThan(lines.findIndex((l) => l.startsWith("2. ")));
+    for (const id of others) expect(got.answer).toContain(id);
+    expect(got.answer).not.toContain("outside the window, from before it");
   });
 
   test("through the tool: an exact day the person stated stays their fence, however thin (review of #985)", async () => {

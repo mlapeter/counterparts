@@ -4,6 +4,6 @@
   recall looks at every day and says so. Ranges keep both ends ("between March and early May", "between 12-02 and
   12-08"), "through March 2027" means up to and including it, and a list of dates ("April 6-7 and April 8") is one
   window across them. In "how long after … by early June", the date helps rank instead of hiding the other event.
-  And a window recall guessed or stretched (an event it looked up, a month) that holds at most one match while
-  ten or more lie outside it stops filtering: the answer says so and marks where the window's own matches end.
-  A day you name stays a fence.
+  And a window recall guessed (an event it looked up, a clock time read as today) that holds at most one match
+  while ten or more lie outside it stops filtering: the answer says so and marks where the window's own matches
+  end. A day, week or month you name stays a fence.

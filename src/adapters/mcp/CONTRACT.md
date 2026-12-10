@@ -869,10 +869,11 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   before early June?" is still a fence). A window that holds at most `FACTS_THIN_INSIDE`
   (1) match with at least `FACTS_THIN_OUTSIDE` (10) outside it filters nothing either:
   every match is ranked as with no window, those inside it first; only for a window the
-  system inferred or widened (an event anchor, a bare clock read as today, a stretched
-  month or week), never an exact day or range the person stated (review of #985: on the
-  BEAM 100K replay it fired on 29 of 99 windowed calls, 21 of them stated days; narrowed,
-  8; on 69 live windowed questions, 0). Either way the header
+  system guessed (an event anchor, a bare clock read as today), never a day, range, week
+  or month the person stated, which keeps its fence and its best few from before it
+  (review of #985 and its fix round: on the BEAM 100K replay it fired on 29 of 99
+  windowed calls as first built, 21 of them stated days; on anchors and bare clocks only,
+  6; on 69 live windowed questions, 0). Either way the header
   says so (`time: <cue> → <window> — only 1 match inside it and N outside, so nothing was
   filtered by date; inside it first`), and a line (`nothing [more] inside the time asked;
   outside it, ranked by match:`) stands where the window's own matches end; no

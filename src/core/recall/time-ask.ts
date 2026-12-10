@@ -272,6 +272,7 @@ const THROUGH_VERB = new RegExp(
       "sorted", "sorting", "think", "thought", "thinking", "work", "worked", "working", "sit", "sat", "scroll",
       "scrolled", "skim", "skimmed", "dig", "dug", "comb", "combed", "search", "searched", "guide", "guided", "lead",
       "led", "see", "saw", "flip", "flipped", "browse", "browsed", "power", "powered", "push", "pushed", "carry", "carried",
+      "pull", "pulled", "pulling", "make", "made", "making", "struggle", "struggled", "slog", "slogged", "muddle", "muddled",
     ].join("|") +
     ")(?:\\s+(?:me|us|you|them|him|her|it))?(?:\\s+all(?:\\s+the\\s+way)?)?\\s+$" +
     // "Halfway through September", "all through September": a stretch of it, not up to it.
@@ -296,6 +297,32 @@ const MONTH_ENDS = new RegExp(
     ")\\b)",
   "i",
 );
+
+/**
+ * A past participle right before "by": what follows names who did it, not
+ * when (fix round of #985): "what was said by April", "what was decided by
+ * June and Anna", "the note written by May". A word ending in -ed or -en, or
+ * one of the irregular ones. A closed list.
+ */
+const PASSIVE_BEFORE = new RegExp(
+  "\\b(?:[a-z]+(?:ed|en)|" +
+    [
+      "said", "sent", "made", "told", "done", "paid", "bought", "brought", "built", "kept", "left", "held", "taught",
+      "caught", "read", "set", "put", "sold", "found", "thought", "won", "lost", "led", "met", "meant", "heard", "shown",
+      "run", "begun", "sung", "drawn", "grown", "known", "thrown", "flown", "seen", "felt", "spent", "lent", "shot",
+    ].join("|") +
+    ")\\s+$",
+  "i",
+);
+
+/**
+ * A question about the past, for a yearless month under "by", "until" or
+ * "through" (fix round of #985): `RANGE_PAST`'s verbs, and "was", "were",
+ * "had" as well; "what was the plan by the end of March?" asked in December is
+ * this year's March. Wider than `RANGE_PAST` on purpose, which a plan's "was
+ * planned for" must not move.
+ */
+const pastAsk = (text: string): boolean => RANGE_PAST.test(text) || /\b(?:was|were|had|wasn['’]t|weren['’]t|hadn['’]t)\b/i.test(text);
 
 /** Is this bound word "through" after a verb of going over ("walk me through")? Then it bounds nothing. */
 const throughVerb = (word: string, before: string): boolean => (word === "through" || word === "thru") && THROUGH_VERB.test(before);
@@ -860,6 +887,10 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
   } else if (fromWord !== null) {
     if (!/^(?:\s+(?:to|through|thru|till|until)\s+(?:the\s+)?|\s*[-–—]\s*)$/i.test(gap)) return null;
     start = fromWord.index;
+  } else if (/^\s+(?:through|thru)\s+$/i.test(gap) && a.kind === "month" && b.kind === "month") {
+    // "January through March" asks a range without "from" (fix round of #985);
+    // "March to May" alone stays unread (S2).
+    start = a.at;
   } else {
     return null;
   }
@@ -1042,6 +1073,7 @@ function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string
   let item = said;
   let stretch = first.stretch;
   let joined = 0;
+  let rolled = false;
   for (let i = 0; i < LIST_MAX; i += 1) {
     const join = LIST_JOIN.exec(text.slice(end));
     if (join === null) break;
@@ -1058,6 +1090,10 @@ function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string
       extra = prep.length + 1;
     }
     if (!listable(next)) break;
+    // "3-4 and 5-6" are amounts as often as days (fix round of #985): a bare
+    // number pair joins a list only when it reads as a date alone, by a
+    // leading zero or a day past 12 ("10-16 and 11-07").
+    if (!plainlyDate(first.cue) || !plainlyDate(next.cue)) break;
     let w = next.said as DayWindow;
     if (/\b\d{4}\b/.test(next.cue)) {
       if (w.from < item.from) break;
@@ -1067,6 +1103,7 @@ function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string
       // A roll into the next year is a year-end crossing only when short, as in a range (`RANGE_ROLL_DAYS`):
       // "3/4 and 1/2" is no ten-month list.
       if (placed.from.slice(0, 4) > item.from.slice(0, 4) && daysBetween(item.from, placed.to) > RANGE_ROLL_DAYS) break;
+      if (placed.from.slice(0, 4) > item.from.slice(0, 4)) rolled = true;
       w = placed;
     }
     said = { from: w.from < said.from ? w.from : said.from, to: w.to > said.to ? w.to : said.to };
@@ -1077,7 +1114,23 @@ function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string
   }
   if (joined === 0) return null;
   const phrase = text.slice(at, end);
+  // Rolled into the next year and past today in a question about the past,
+  // with no year written: the one just gone ("what happened in December and
+  // January", asked in December, is last December and this January; fix round
+  // of #985), as a range across the year end is (`coarseRange`).
+  const today = localDate(clock.now, clock.zone);
+  if (rolled && said.to > today && said.to !== OPEN_END && !/\b\d{4}\b/.test(phrase) && RANGE_PAST.test(text)) {
+    const back = (d: string): string => `${String(Number(d.slice(0, 4)) - 1).padStart(4, "0")}${d.slice(4)}`;
+    if (isDay(back(said.from)) && isDay(back(said.to))) said = { from: back(said.from), to: back(said.to) };
+  }
   return ask(phrase, said, stretch, without(text, phrase));
+}
+
+/** A cue that is a bare number pair ("3-4", "5/6") only when it reads as a date alone: a leading zero or a day past 12. */
+function plainlyDate(cue: string): boolean {
+  const m = /^(\d{1,2})[-/](\d{1,2})$/.exec(cue.trim());
+  if (m === null) return true;
+  return /^0\d$/.test(m[1] as string) || /^0\d$/.test(m[2] as string) || Number(m[2]) > 12;
 }
 
 /** The most items a list joins. */
@@ -1235,7 +1288,10 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
     // did Jan say after April left", "before May arrived". A month with a part
     // or a year is a time whatever follows.
     const bare = monthBound[2] === undefined && monthBound[4] === undefined;
-    const named = bare && !MONTH_ENDS.test(text.slice(monthBound.index + monthBound[0].length));
+    // And "by" after a past participle names who did it (fix round of #985):
+    // "what was said by April about the budget", "what was sent by Jan".
+    const agent = bare && word === "by" && PASSIVE_BEFORE.test(text.slice(0, monthBound.index));
+    const named = agent || (bare && !MONTH_ENDS.test(text.slice(monthBound.index + monthBound[0].length)));
     if (month !== null && mayOk && !named && !throughVerb(word, text.slice(0, monthBound.index))) {
       const part = monthBound[2] === undefined ? undefined : partOf(monthBound[2]);
       const yearText = monthBound[4];
@@ -1243,7 +1299,7 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
       const pick = (): number => {
         if (yearText !== undefined) return Number(yearText);
         // Asked about the past ("what did we ship by early June"), the one that has begun (review of #985).
-        if (begun || RANGE_PAST.test(text)) return yearFor(month, today);
+        if (begun || pastAsk(text)) return yearFor(month, today);
         // The year whose last day of it is nearest today: "through March" asked in December is the coming one.
         return Number(nearestYear(partDays(ty, month, part).to, today).slice(0, 4));
       };

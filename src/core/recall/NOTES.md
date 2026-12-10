@@ -2268,12 +2268,25 @@ the coordinator's downside review (12-10) shaped b, d, e and a.
   widened (an event anchor, a bare clock, a stretched month or week): a day or range the person stated stays their
   fence. Measured on the BEAM 100K replay (the 99 facts calls that opened a window on 0.4.x, rerun on copies of their
   stores at the answer clock, with the embedder): the first build fired on 29, 21 of them stated days that mostly
-  held the one answer; narrowed, 8 (6 bare clocks, 2 stretched months). Live (the reviewer's 300 questions): 0 of 69.
+  held the one answer; on anchors, bare clocks and stretched windows, 8. **Fix round:** anchors and bare clocks
+  only (a stated week or month, "since <month>" or a part of a month keeps master's fence: "nothing matched inside",
+  the best few from before it); 6, all bare clocks. Live (the reviewer's 300 questions): 0 of 69.
 - **Review of #985 (independent, 12-10), fixed here:** "what did we ship by early June" read the coming June (past
   asks now take the month that has begun, `RANGE_PAST`); a bare month under a bound word that a verb follows is a
   name, no window ("after April left", `MONTH_ENDS`); "halfway / all through September" is the month; a window still
   to come stays hard in a how-long ask (it reads reminder dates); "our chats about the move" keeps "move" in the
-  searched words. **Left as follow-ups:** "9 and 10 October" still reads as the 10th alone (a bare first day before
+  searched words. **Fix round of #985:** "by" + a bare month after a past participle names who did it, not when
+  ("what was said by April", "what was decided by June and Anna", `PASSIVE_BEFORE`): no window, as on master; a
+  past question with "was", "were" or "had" reads "by / until / through <month>" as the one that has begun
+  (`pastAsk`; "what was the plan by the end of March?" asked in December is this year's); "January through March"
+  is a range without "from" (a month on both ends; "March to May" alone still isn't read); a bare number pair joins
+  a list only with a leading zero or a day past 12 ("3-4 and 5-6" is 3-4 alone, as on master); a list that rolled
+  into the next year and past today, asked in past verbs, is the one just gone ("what happened in December and
+  January" asked in December: last December and this January); "pulled / made it through February" is the month
+  (`THROUGH_VERB`; "struggled", "slogged", "muddled" too). **Left as follow-ups:** "in October and November last
+  year" does not carry "last year" to both (no reader takes "<month> last year" today); a bare clock's
+  before/after ("after 7 PM") is read as the hour each side of 7, not the evening after it; "by" after a
+  participle that is a deadline ("the report submitted by June") now opens no window either; "9 and 10 October" still reads as the 10th alone (a bare first day before
   "and" is no list item); far-apart list items read as the whole span between them ("10-16 and 11-07" is 23 days),
   not those days (one `DayWindow`); a bare clock could read as the most recent such time and respect before/after;
   under "by early June" the soft landmark is every day through June 10, not early June itself.
