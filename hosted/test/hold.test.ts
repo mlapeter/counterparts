@@ -462,7 +462,7 @@ describe("the tool list a claude.ai session pays for (HD1; DIR1)", () => {
     assert.ok(!("remove" in props));
     assert.equal((remember["annotations"] as { destructiveHint: boolean }).destructiveHint, false);
     const del = tools.find((t) => t["name"] === "delete_memory")!;
-    assert.deepEqual(Object.keys((del["inputSchema"] as { properties: Record<string, unknown> }).properties).sort(), ["id", "session", "undo"]);
+    assert.deepEqual(Object.keys((del["inputSchema"] as { properties: Record<string, unknown> }).properties).sort(), ["id", "now", "session", "undo"]);
     assert.equal((del["annotations"] as { destructiveHint: boolean }).destructiveHint, true);
     const recall = tools.find((t) => t["name"] === "recall")!;
     assert.ok(JSON.stringify(recall).includes('\\"deleted\\" (deleted, waiting to be erased)'));
