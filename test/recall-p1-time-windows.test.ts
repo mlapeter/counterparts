@@ -80,7 +80,7 @@ const timeLine = (answer: string): string => answer.split("\n").find((l) => l.st
 
 /** The ids of the numbered results, in order: not the before-block's (TW1) or the title tail's. */
 const results = (answer: string): string[] =>
-  answer
+  (answer.split(/\nnext \d+, titles only/)[0] ?? "")
     .split("\n")
     .filter((l) => /^\d+\. /.test(l))
     .map((l) => /· (mem_[0-9a-f]+|epi_[0-9a-f]+)/.exec(l)?.[1] ?? "");
@@ -257,5 +257,59 @@ describe("d. in a question about the time between two things, a time is a landma
     // A plain time question about one thing still fences.
     const plain = await facts(s, "what happened with zqdeck on Sep 3?");
     expect(results(plain.answer)).toEqual([kickoff]);
+  });
+});
+
+describe("e. a window that leaves almost nothing filters nothing", () => {
+  const TOPICS = [
+    "the hedge along the north fence", "tomato cages from the hardware store", "a rain barrel by the shed",
+    "mulch for the rose beds", "the compost bin lid", "drip lines for the berries", "a new hose reel",
+    "bulbs for the spring border", "the gravel path edging", "netting over the cherries", "a trellis for the beans",
+  ];
+
+  /** One zqgarden decision on each of `TOPICS.length` days from 2026-06-01, a week apart, and one on `inside`. */
+  function gardenStore(inside: string): { s: McpServer; c: Counterpart; insideId: string; others: string[] } {
+    const c = brain();
+    seed(c);
+    const others: string[] = [];
+    TOPICS.forEach((topic, i) => {
+      const day = new Date(Date.UTC(2026, 5, 1 + 7 * i)).toISOString().slice(0, 10);
+      others.push(c.store.put({ type: "memory", kind: "fact", body: `Decided on ${topic} for the zqgarden.`, occurredOn: day }));
+    });
+    const insideId = c.store.put({ type: "memory", kind: "fact", body: "Decided the zqgarden gate gets a latch that children can't open.", occurredOn: inside });
+    return { s: server(c), c, insideId, others };
+  }
+
+  test("through the tool: one match on the day, eleven outside — every decision ranked, the day's first, and said so", async () => {
+    const { s, insideId, others } = gardenStore("2026-09-05");
+    const got = await facts(s, "what did I decide about the zqgarden on Sep 5?");
+    expect(timeLine(got.answer)).toBe("time: Sep 5 → 09-05 — only 1 match inside it and 11 outside, so nothing was filtered by date; inside it first");
+    expect(results(got.answer)[0]).toBe(insideId);
+    expect(results(got.answer).length).toBe(10);
+    // Every other one is a result or the next in the title tail.
+    for (const id of others) expect(got.answer).toContain(id);
+    expect(got.answer).not.toContain("outside the window, from before it");
+  });
+
+  test("through the tool: an event anchor that leaves one match ranks the rest too (8q17's \"1 shown, 99 outside\")", async () => {
+    const { s, c, others } = gardenStore("2026-09-05");
+    const gala = c.store.put({ type: "memory", kind: "fact", body: "The zqgala fundraiser at the town hall raised enough for the playground.", occurredOn: "2026-06-16" });
+    const got = await facts(s, "what zqgarden decisions did I make around the zqgala?");
+    expect(timeLine(got.answer)).toContain(`zqgala → 06-16 (${gala}), window 06-14..06-18 — only 1 match inside it`);
+    expect(timeLine(got.answer)).toContain("so nothing was filtered by date");
+    // The 06-15 decision leads, the rest follow.
+    expect(results(got.answer)[0]).toBe(others[2] as string);
+    expect(results(got.answer).length).toBe(10);
+  });
+
+  test("through the tool: still a filter with two inside, under a cutoff with an open start, or with few outside", async () => {
+    const two = gardenStore("2026-06-08");
+    const both = await facts(two.s, "what did I decide about the zqgarden on Jun 8?");
+    expect(results(both.answer).sort()).toEqual([two.insideId, two.others[1] as string].sort());
+    expect(timeLine(both.answer)).toContain("10 more match outside it");
+
+    const asOf = await facts(two.s, "what had I decided about the zqgarden as of Jun 1?");
+    expect(results(asOf.answer)).toEqual([two.others[0] as string]);
+    expect(timeLine(asOf.answer)).not.toContain("nothing was filtered");
   });
 });
