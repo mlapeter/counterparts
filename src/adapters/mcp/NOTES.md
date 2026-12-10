@@ -2688,3 +2688,28 @@ clock's widening when today holds nothing then (`TimeAsk.bareClock`), the header
 `nothing [more] inside the time asked; outside it, ranked by match:` marker in `renderFacts`, and the recall event's
 `time: "thin"`. The time guarantee in `tools.ts` says so in one sentence (the recall description is now 3,852 of 4,096 characters bare and 4,082 with the transcripts claim wired, so
 the next addition there needs a trim first; the details live in the CONTRACT, not the claim).
+
+## 2026-12-10 — LC1: fuller excerpts and longer tail titles in facts
+
+From the LoCoMo round (`~/counterparts-notes/2026-12-10-bench-fixes-review.md`, STATUS 13:20; L1 and L3).
+- **Whole up to 700** (`facts.ts#FACTS_WHOLE_CHARS`): a result, and a match from before the window, shows its
+  words whole up to 700 characters, a longer one a 700 excerpt (QX1's focus applies as before, in the bigger room).
+  A journal chapter keeps `RECALL_EXCERPT_CHARS` (300). Why: on the live transcripts a memory cut at 300 was opened
+  afterwards about three times as often as one shown whole (301–700: 4.4%; 300 or under: 1.6%), and one question in
+  ten opened only memories a 700 cut shows whole. Lightly held.
+- **The step back.** Past `RECALL_RESULT_CHARS` the ladder's first move is every excerpt back to 300, all blocks
+  kept; only then "also due", the before-block, the title tail, then 150/60/0. The 300 is not a cut of the 700
+  one: each item longer than 300 carries `short`, `focusExcerpt` at 300 with its own focus, so a stepped-back
+  answer reads as it did before LC1 (a whole-at-700 memory has no 700 focus to refocus from, and `refocus` at 300
+  would halve the head part). Below 300 the ladder refocuses from `short`, as it did from `body`.
+- **The read-whole hint** now counts a whole-at-700 body stepped back as cut (`renderAt`'s `cut`), so the
+  answer still says how to read it whole.
+- **Tail titles at 80** (`FACTS_TAIL_TITLE_CHARS`, was 48): 60 of 323 live questions opened a row from the list.
+- **Measured** (OM-9 LoCoMo store copies, conversations 0, 3 and 7, the first 60 questions each, potion embedder,
+  through MCP recall): median answer 7,112 → 7,956 characters (+849; per-question −8 to +1,906; max 10,295), none
+  past 12,000, no block lost (before-block on 9 of 180 both ways, the tail on 173 both ways). LoCoMo memories run
+  shorter than the live store's: the review measured +1,540 (with L3 +1,902) median on 300 live questions, 5
+  stepping back, 0 losing a block. The step back never fired on these LoCoMo copies (max 10,295): only the
+  synthetic tests exercise it. The one answer that shrank (−8, conv 7 "What kind of project was Jolene working
+  on…") lost its read-whole hint: its one cut memory now shows whole. The recall tool description is unchanged
+  (no claim reworded).

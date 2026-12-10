@@ -34,7 +34,6 @@ import {
   McpServer,
   PROTOCOL_VERSIONS,
   RECALL_BODY_CHARS,
-  RECALL_EXCERPT_CHARS,
   RECALL_MAX_IDS,
   RECALL_ID_RESULT_CHARS,
   RECALL_RESULT_CHARS,
@@ -51,7 +50,7 @@ import {
 } from "../src/adapters/mcp/index.js";
 import type { Response, ToolResult } from "../src/adapters/mcp/index.js";
 import { launchOptions } from "../src/adapters/mcp/bin/serve.js";
-import { FACTS_JOURNAL_GLOSS } from "../src/adapters/mcp/facts.js";
+import { FACTS_JOURNAL_GLOSS, FACTS_WHOLE_CHARS } from "../src/adapters/mcp/facts.js";
 import { CLAUDE_AI_DELETE, CLAUDE_AI_SCOPE, CLAUDE_AI_WAKE, WAKE, toolDefinitions } from "../src/adapters/mcp/tools.js";
 import { findable } from "./store-fixture.js";
 
@@ -1179,7 +1178,8 @@ describe("recall — deliberate retrieval", () => {
     const answer = String(result["answer"]);
     // No body shipped whole: every line is bounded, and the whole answer is
     // under the list budget.
-    for (const line of answer.split("\n")) expect(line.length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS + 20);
+    // LC1: a result's excerpt runs to FACTS_WHOLE_CHARS (700; was RECALL_EXCERPT_CHARS, 300).
+    for (const line of answer.split("\n")) expect(line.length).toBeLessThanOrEqual(FACTS_WHOLE_CHARS + 20);
     expect(answer).not.toContain(long);
     expect(result["chars"] as number).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
     expect(JSON.stringify(result).length).toBeLessThan(RECALL_RESULT_CHARS + 4000);

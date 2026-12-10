@@ -1480,8 +1480,8 @@ describe("the title tail (2026-10-20)", () => {
     // Title lines only: a tail entry's body is not in the answer.
     const t11 = c.store.readProse(p1.tail[0]?.id as string).body;
     expect(text).not.toContain(t11);
-    // The budget: long titles and other-year dates stay near 1.5 KB.
-    expect(tail.join("\n").length).toBeLessThanOrEqual(1_800);
+    // The budget: long titles (cut at 80 since LC1, was 48) and other-year dates stay near 2.3 KB (was 1.8).
+    expect(tail.join("\n").length).toBeLessThanOrEqual(2_400);
     expect(text.length).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
     expect(text).toContain("read any whole with ids: [...] (up to 10) · page: 2 for the next.");
   });
@@ -1532,7 +1532,7 @@ describe("the title tail (2026-10-20)", () => {
   });
 
   // Review of #544: the tail goes before any excerpt is cut, not after the cut to 60.
-  test("long bodies at the 12,000-character room: the tail goes and every body keeps its whole 300-character excerpt", () => {
+  test("long bodies at the 12,000-character room: past the step back to 300 (LC1), the tail goes and every body keeps its whole 300-character excerpt", () => {
     const c = brain();
     seed(c);
     const words = (i: number): string =>
@@ -1540,10 +1540,14 @@ describe("the title tail (2026-10-20)", () => {
     for (let i = 0; i < 40; i++) {
       c.store.put({ type: "memory", kind: "fact", title: `The zqvault ledger ${String(i)}`, body: `The zqvault ledger ${String(i)} reads: ${words(i)}.` });
     }
-    const r = ask(c, "the zqvault ledger");
+    const asked = ask(c, "the zqvault ledger");
+    // LC1: these bodies run past 700, so each carries its 300 excerpt for room. The padding below is sized
+    // against the 300 rung (the answer the step back makes), so it is the tail that has to go next.
+    const r = { ...asked, memories: asked.memories.map(({ short, ...m }) => ({ ...m, body: short?.body ?? m.body, ...(short?.focus === undefined ? {} : { focus: short.focus }) })) } as FactsResult;
     expect(r.memories.length).toBe(FACTS_PAGE_SIZE);
     expect(r.tail.length).toBe(FACTS_TAIL_SIZE);
     for (const m of r.memories) expect(m.body.length).toBeGreaterThan(250);
+    for (const m of r.memories) expect(m.body.length).toBeLessThanOrEqual(300);
     // Pad the page's lines so it fits with whole excerpts only when the tail is gone.
     const bare = renderFacts({ ...r, tail: [] }).length;
     const tailChars = renderFacts(r).length - bare;

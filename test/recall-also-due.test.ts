@@ -174,7 +174,9 @@ describe("also due in this window", () => {
     const c = written((e) => {
       for (let d = 5; d <= 11; d++) fact(e, `Reminder ${String(d)}`, `2026-10-${String(d).padStart(2, "0")}`);
     });
-    for (let i = 0; i < 40; i++) c.store.put({ type: "memory", kind: "fact", body: `zqlong note ${String(i)}: ${"word ".repeat(80)}` });
+    // Bodies under 300 (LC1: were ~415): a longer one steps back from 700 to 300 before any block goes
+    // (recall-lc1-fuller-excerpts.test.ts), so the list going first is shown where that step saves nothing.
+    for (let i = 0; i < 40; i++) c.store.put({ type: "memory", kind: "fact", body: `zqlong note ${String(i)}: ${"word ".repeat(50)}` });
     const r = ask(c, "zqlong the coming week");
     expect(r.alsoDue?.items.length).toBe(6);
     // Pad the first title so the answer fits without the list and not with it.

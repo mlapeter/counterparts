@@ -128,7 +128,8 @@
  *        ever" (learned 11-02), folded in 11-10 · mem_…`; shown on its own
  *        it reads `folded into mem_…`, not `earlier — now`; 2026-11-14)
  *      corrected (was wrong): "gym on Tuesdays" (learned 09-10), corrected 09-11 · mem_…
- *      <the body whole when short, else a 300-character excerpt>
+ *      <the body whole up to 700 characters, else a 700-character excerpt;
+ *       a journal chapter 300 (`FACTS_WHOLE_CHARS`, LC1)>
  *
  *   2. Old gym schedule · mem_… · words · faded: weak, below reach
  *      …its lines and body, as for any result
@@ -139,8 +140,10 @@
  *   …one line each for the next matches, by rank (`FACTS_TAIL_SIZE`,
  *   2026-10-20, from the benchmark loss read; helps real recall too; lightly
  *   held, revisit): shown, never credited, gated as the bodies are (a
- *   settled-over one shown on its own carries `earlier (now …)`); the first
- *   to go when the answer runs out of room, before any excerpt is cut
+ *   settled-over one shown on its own carries `earlier (now …)`); titles cut
+ *   at 80 (`FACTS_TAIL_TITLE_CHARS`, LC1). When the answer runs out of room
+ *   the excerpts step back from 700 to 300 first (LC1), then the blocks go
+ *   (also due, before the window, this tail), then excerpts are cut shorter
  *
  * A SOFT time word ("lately", "recently", "these days", "nowadays"; since
  * 2026-10-20, from the benchmark loss read; helps real recall too; lightly
@@ -244,8 +247,32 @@ export const FACTS_ANCHOR_DAYS = 2;
  * review.
  */
 export const FACTS_TAIL_SIZE = 20;
-/** A tail line's title, cut here: 20 lines stay near 1.5 KB with an id and a date (2026-10-20, from the benchmark loss read; helps real recall too; lightly held, revisit; Mike's review). */
-export const FACTS_TAIL_TITLE_CHARS = 48;
+/**
+ * A tail line's title, cut here (2026-10-20, from the benchmark loss read;
+ * helps real recall too; lightly held, revisit; Mike's review). 48 until
+ * LC1 (2026-12-10, the LoCoMo round): 60 of 323 live questions were followed
+ * by opening a row from this list, so it is read and chosen from, and a title
+ * cut at 48 often lost the part that told rows apart. At 80, 20 lines run
+ * about 2 KB with an id and a date (median +381 characters an answer).
+ */
+export const FACTS_TAIL_TITLE_CHARS = 80;
+
+/**
+ * A RESULT SHOWN WHOLE UP TO HERE (LC1, 2026-12-10, from the LoCoMo round;
+ * lightly held, revisit): a memory in the page's results (and in the window's
+ * best from before it) shows its words whole up to this many characters, a
+ * longer one an excerpt this long. A journal chapter keeps
+ * `RECALL_EXCERPT_CHARS` (300): it is a day's account, read by id. Measured on
+ * the live transcripts: a memory cut at 300 was opened afterwards about three
+ * times as often as one shown whole (301 to 700: 4.4%, 300 or under: 1.6%),
+ * and one question in ten opened only memories a 700 cut shows whole. Costs a
+ * median 1,540 characters an answer. When the answer would pass
+ * `RECALL_RESULT_CHARS`, every excerpt steps back to 300 (today's, the
+ * question's part kept as QX1 keeps it) BEFORE any block (also due, before
+ * the window, the title tail) is dropped: measured, 5 of 300 live answers
+ * step back and none loses a block.
+ */
+export const FACTS_WHOLE_CHARS = 700;
 
 /**
  * How many reminders "also due in this window" lists, by date, before saying
@@ -254,7 +281,7 @@ export const FACTS_TAIL_TITLE_CHARS = 48;
  */
 export const FACTS_ALSO_DUE_SIZE = 10;
 
-/** A title in that list, cut here: longer than the tail's, since the title is all it shows (a reminder's day and hour live there). */
+/** A title in that list, cut here: as long as the tail's since LC1 (48 before), since the title is all it shows (a reminder's day and hour live there). */
 export const FACTS_ALSO_DUE_TITLE_CHARS = 80;
 
 /**
@@ -265,7 +292,7 @@ export const FACTS_ALSO_DUE_TITLE_CHARS = 80;
  * lifted, so the bar is this many too (`FactsResult.fromBefore`). Three: the bench's
  * forward-looking "after <date>" questions turn on one or two stated
  * preferences, and three bodies cost about what three results cost (some
- * 1.5 KB) inside `RECALL_RESULT_CHARS`, the first thing after "also due" to go
+ * 1.5 KB at 300, up to about 2.7 KB at LC1's 700) inside `RECALL_RESULT_CHARS`, the first thing after "also due" to go
  * when room runs short. One would miss the second of a pair; five would start
  * to read as a second page.
  */
@@ -424,6 +451,13 @@ export interface FactItem {
    * excerpt, short of room, stays on it.
    */
   readonly focus?: ExcerptFocus;
+  /**
+   * The excerpt at `RECALL_EXCERPT_CHARS` (300), with its own focus, for an
+   * answer short of room (LC1): set when `body` runs past 300, so the step
+   * back from `FACTS_WHOLE_CHARS` shows what a 300 excerpt shows, focused on
+   * the question's part as QX1 focuses it, not a cut of the longer one.
+   */
+  readonly short?: { readonly body: string; readonly focus?: ExcerptFocus };
   readonly bodyChars: number;
   readonly whole: boolean;
   /** The words hold a list or a table (`blockOf`): said on a cut excerpt, so a reader knows to read it whole. */
@@ -1590,8 +1624,11 @@ function factItem(
   }
   const flat = text.replace(/^[ \t]*#{1,6}[ \t]+/gm, "").replace(/\s+/g, " ").trim();
   // The part the question's words reach, when that is past the head (QX1).
-  const excerpt = focusExcerpt(flat, weights, RECALL_EXCERPT_CHARS, row.title ?? doc.title);
+  // Whole up to `FACTS_WHOLE_CHARS`, a journal chapter 300 (LC1); the 300
+  // excerpt kept beside a longer one for an answer short of room.
+  const excerpt = focusExcerpt(flat, weights, journal ? RECALL_EXCERPT_CHARS : FACTS_WHOLE_CHARS, row.title ?? doc.title);
   const body = excerpt.text;
+  const short = body.length > RECALL_EXCERPT_CHARS ? focusExcerpt(flat, weights, RECALL_EXCERPT_CHARS, row.title ?? doc.title) : null;
   const parts = provenanceParts(store, c.id, ctx.sessionId, ctx.counterpart.spans);
   const learned = learnedOf(row, zone);
   const lastWritten = journal && row.updated_at !== null ? localDate(row.updated_at, zone) : null;
@@ -1699,6 +1736,7 @@ function factItem(
     ...(chapter === undefined ? {} : { chapter }),
     body,
     ...(excerpt.focus === undefined ? {} : { focus: excerpt.focus }),
+    ...(short === null ? {} : { short: short.focus === undefined ? { body: short.text } : { body: short.text, focus: short.focus } }),
     bodyChars: doc.body.length,
     whole: body.length === flat.length && chapter === undefined,
     ...(block === null ? {} : { block }),
@@ -1940,8 +1978,10 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
   // The head line stays — rank, id and ways ride on it. A title that is only
   // the start of the words keeps them.
   if (!m.journal && m.whole && m.block === undefined && sameWords(m.line, m.body)) return out;
-  // A focused excerpt cut shorter stays on its span (QX1).
-  const words = m.body.length <= excerptChars ? m.body : m.focus === undefined ? cutExcerpt(m.body, excerptChars) : refocus(m.body, m.focus, excerptChars);
+  // A focused excerpt cut shorter stays on its span (QX1). Stepped back to
+  // 300 or below, the 300 excerpt is the start (LC1), as it was before 700.
+  const from = m.short !== undefined && excerptChars <= RECALL_EXCERPT_CHARS ? m.short : m;
+  const words = from.body.length <= excerptChars ? from.body : from.focus === undefined ? cutExcerpt(from.body, excerptChars) : refocus(from.body, from.focus, excerptChars);
   // The verbatim trial (2026-10-11): a list or a table kept word for word is
   // flattened into the excerpt; saying it is there tells a reader the rest is
   // worth the read by id.
@@ -2012,8 +2052,9 @@ function sameDayTimes(memories: readonly FactItem[]): ReadonlyMap<string, string
 
 /**
  * The answer a facts question returns, as labeled lines. Bounded by
- * `RECALL_RESULT_CHARS`: past it, the title tail goes first, then excerpts
- * are cut shorter until it fits.
+ * `RECALL_RESULT_CHARS`: past it, the excerpts step back from 700 to 300
+ * first (LC1), then "also due", the matches from before the window and the
+ * title tail go, then excerpts are cut shorter until it fits.
  */
 export function renderFacts(r: FactsResult): string {
   return renderFactsShown(r).text;
@@ -2033,7 +2074,11 @@ export function renderFactsShown(r: FactsResult): { readonly text: string; reado
   // match, and never pushes one off the page.
   // The matches from before the window (TW1, 2026-12-02) go next, before the
   // tail: they are outside the time asked, and never cost a result its room.
+  // Before any of them, the excerpts step back from `FACTS_WHOLE_CHARS` to
+  // 300 (LC1, 2026-12-10): a block is a whole line of sight, 400 characters
+  // more of a result is not.
   const steps: readonly (readonly [number, boolean, boolean, boolean])[] = [
+    [FACTS_WHOLE_CHARS, true, true, true],
     [RECALL_EXCERPT_CHARS, true, true, true],
     [RECALL_EXCERPT_CHARS, true, false, true],
     [RECALL_EXCERPT_CHARS, true, false, false],
@@ -2213,7 +2258,9 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
   if (also.length > 0) lines.push("", ...also);
   lines.push("");
   const foot: string[] = [];
-  if (r.memories.some((m) => !m.whole) || tail.length > 0 || shownBefore.some((m) => !m.whole)) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
+  // A memory whole at 700 but stepped back for room is cut, and says so (LC1).
+  const cut = (m: FactItem): boolean => !m.whole || m.body.length > excerpt;
+  if (r.memories.some(cut) || tail.length > 0 || shownBefore.some(cut)) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
   if (r.page < r.pages) foot.push(`page: ${String(r.page + 1)} for the next`);
   if (foot.length > 0) lines.push(`${foot.join(" · ")}.`);
   if (r.memories.some((m) => m.journal) || (tail.length > 0 && r.tail.some((t) => t.journal)) || shownBefore.some((m) => m.journal)) lines.push(FACTS_JOURNAL_GLOSS);

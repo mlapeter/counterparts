@@ -1259,7 +1259,7 @@ call (`ref` the session) and touches nothing else. What the build chose:
     without the window the memory still isn't among the 19 matches — its words are
     "stomachache" and "gastritis", the question's "digestive", and meaning ranks it under
     the weak cut.
-- **The tail** (`facts.ts#FACTS_TAIL_SIZE` 20, `FACTS_TAIL_TITLE_CHARS` 48): the next
+- **The tail** (`facts.ts#FACTS_TAIL_SIZE` 20, `FACTS_TAIL_TITLE_CHARS` 48, 80 since LC1 2026-12-10): the next
   matches after the page as `11. title · id · date [· faded]`, under `next 20, titles only
   (open any by id):`. The walk for near-duplicates goes 20 deeper, so `matched` has checked
   those too; order and pages are unchanged. Measured on bench answers: 1.7 KB for 20 lines
