@@ -3684,3 +3684,44 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
 - Human-memory check: a forgotten question isn't asked again because it was on yesterday's list.
 - Tests: `test/ws2-deleted-titles.test.ts` (every reader through its own door, each failing on
   master), `test/ws2-stale-stamp.test.ts`.
+
+## DEL1 (2026-12-10): a delete reaches the writing that mentions it
+
+- **What WS1/WS2 left.** The text written ABOUT a deleted memory: the page (in every wake),
+  chapter summaries, handoffs, the night-close reason. WS2 listed it as waiting on a decision;
+  Mike chose option 1 with "remove it now" (board #137).
+- **The design.** `mentions.ts` finds the places while the words can still be read (a hold's
+  24 hours, or the console's plan before its erase blanks them) and records them as row ids
+  and sentence keys under `self.mentions`: never words, so the record outlives the erase
+  without keeping what was erased. The night has the keys; while the hold still reads, the
+  places are looked for again before a cut (the record only adds).
+- **The matcher.** By id (the page's claims; an id written in a handoff) and by distinctive
+  words: the memory's words held by at most `max(RARE_DF_FLOOR, RARE_SHARE · size)` memories
+  (`docFrequency`), two of them in one sentence, or four shared words making half the
+  sentence. Tunables in `MENTIONS_TUNABLES`, held lightly.
+- **The wake reads past the stored text** (the reading the brief's "next wake shows no quote"
+  needs beside "rewritten tonight"): `Self#wakePage` cuts the page (and its short version) by
+  key, `HandoffsOptions.shown` cuts a handoff (and drops one left empty) for every
+  `readAll`, and `chapterSummaries` cuts a summary for every reader (Today so far withholds
+  one left empty). Non-destructive, so an undo gives it all back.
+- **The night.** Day's end gets the page's sentences under `FORGET_OPEN` (said only when one
+  is pending, so recorded nights and `night-asks-golden` replay unchanged). `recordSetDowns`
+  skips pending keys (a set-down is a memory the wake quotes) and keeps them out of its audit
+  row. The run's cut goes through `owner`: neither lane-spliced nor a held door, so a Core
+  sentence is cut too and no set-down is minted. It runs at the dream's and the reflection's
+  `begin` (when the writer comes first) and at `runNight`'s end.
+- **The night-close reason** (`lastNightCloses`, `mayBeDoneOf`): the `why` is the showing
+  memory's words ("0.3.50 released"); when `shows` is denied the close is told without it.
+- **Cuts.** `page.ts#cutSentences`: a block that loses a sentence is written again from the
+  ones it keeps, on one line; clumsy, the night smooths it. The page's trace is carried for
+  the sentences that stay, less the deleted id. A summary left empty is archived
+  (`deleted-mention`); a handoff left empty is retired.
+- **Not reached (named):** earlier page versions (until the ordinary version retention), chapter
+  bodies (the journal), Last here's excerpts, dream journals and reflections, set-downs written
+  before, day's-end summaries already written (held back when they cite it), other memories.
+- Human-memory check: a friend asked to forget something stops repeating it at once, even in
+  their diary's summaries by the next day; they don't tear out the old pages.
+- Tests: `test/del1-delete-mentions.test.ts` (MCP `remember`, `delete_memory`, the console,
+  the dashboard, the wake; the fence), `test/del1-night.test.ts` (`runNight` with a stubbed
+  seat), `hosted/test/del1-delete-mentions.test.ts` (`/mcp` and both wake doors),
+  `test/night-close.test.ts` (the reason).
