@@ -176,7 +176,8 @@ describe("2 and 3. Coming up, through the session-start hook", () => {
 
 describe("2 and 3. Coming up, through claude.ai's wake tool", () => {
   test("the window and the passed result read the same through the HTTP door", async () => {
-    const NOON = new Date("2026-12-03T12:00:00Z").getTime();
+    // Noon of the real local day: the store dates memories by the wall clock, so a fixed date here went stale (red on 12-10).
+    const NOON = ((d) => (d.setHours(12, 0, 0, 0), d.getTime()))(new Date());
     const s = openServer({ dir: join(root, "store-chat"), host: CLAUDE_AI_HOST, env: {}, lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null, now: () => NOON });
     closers.push(() => s.counterpart.close());
     s.counterpart.store.setMeta(WAKE_SHAPE_KEY, "on");
