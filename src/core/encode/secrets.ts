@@ -967,9 +967,10 @@ export const SECRET_FAMILIES: readonly SecretPattern[] = [
   {
     family: "named-credential",
     // A KEY OR TOKEN NAMED IN A SENTENCE (P8 lane S review, 2026-12-06; widened in lane
-    // S2, 12-07): "the api key is <value>", "my access token: <value>", "the secret for
-    // stripe is <value>", "the key is <value>", "key=<value>". Only a value that looks
-    // like one (`NAMED_KEY_VALUE`), so "the api key is in the vault" stays.
+    // S2, 12-07): "the api key is", "my access token" and a colon, "the secret for stripe
+    // is", "the key is", or the bare word key and an equals sign, each followed by a value.
+    // Only a value that looks like one (`NAMED_KEY_VALUE`), so "the api key is in the
+    // vault" stays.
     re: new RegExp(
       `(?<![\\p{L}\\p{N}_])${NAMED_KEY_NAME}(?:${NAMED_KEY_FOR})?(?:['’]s|[ \\t]+(?:is|was)(?:[ \\t]*:)?|[ \\t]*[:=])[ \\t]*["'\`]?${NAMED_KEY_VALUE}`,
       "giu",
@@ -980,7 +981,7 @@ export const SECRET_FAMILIES: readonly SecretPattern[] = [
   },
   {
     family: "named-credential",
-    // "here's the key <value>", "heres my stripe token: <value>" (lane S2).
+    // "here's the key" then a value, "heres my stripe token" then a colon and a value (lane S2).
     re: new RegExp(
       `(?<![\\p{L}\\p{N}_])(?:here(?:['’]s|[ \\t]+is|s)|this[ \\t]+is)[ \\t]+(?:the|my|our|your|an?)?[ \\t]*(?:[\\p{L}\\p{N}._-]{1,30}[ \\t]+){0,2}${NAMED_KEY_NAME}[ \\t]*[:=-]?[ \\t]*["'\`]?${NAMED_KEY_VALUE}`,
       "giu",
