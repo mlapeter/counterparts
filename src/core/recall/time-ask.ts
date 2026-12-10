@@ -788,7 +788,10 @@ function rangeAsk(text: string, today: string): TimeAsk | null {
       if (!BETWEEN_GAP.test(gap)) continue;
       start = between.index;
     } else {
-      if (!/^(?:\s+(?:to|through|thru|till|until)\s+(?:the\s+)?|\s*[-–—]\s*)$/i.test(gap)) continue;
+      // A comma may follow a year written on the first end: "from Nov 3, 2026,
+      // to Nov 9, 2026" (HR2, OM10's P-D: was Nov 3 alone).
+      const comma = a.year !== null ? ",?" : "";
+      if (!new RegExp(`^(?:${comma}\\s+(?:to|through|thru|till|until)\\s+(?:the\\s+)?|\\s*[-–—]\\s*)$`, "i").test(gap)) continue;
       const from = /\bfrom\s+(?:the\s+)?$/i.exec(before);
       const the = /\bthe\s+$/i.exec(before);
       start = from !== null ? from.index : the !== null ? the.index : a.at;
@@ -1177,6 +1180,18 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
       .replace(TALK_ABOUT, "")
       .trim();
     if (phrase.length >= 2 && !NOT_EVENTS.has(phrase.toLowerCase()) && !noTopic(phrase) && monthOf(phrase) === null && !/^(today|yesterday|last|this|next|early|mid|late)\b/i.test(phrase)) {
+      // A STATED DATE IS NOT THE EVENT'S NAME (HR2, OM10's P-D): "during the
+      // review on 11-08" asks about 11-08; read as an event it searched
+      // "review on 11-08" and took the date of whatever matched ("the workshop
+      // on December 15, 2027" became 2031-11-29). A number in the phrase is a
+      // date the person stated: the question reads as if the anchor word were
+      // not there, and the event's words stay searched. A phrase with no number
+      // ("during the move", "during the March retreat") is an event, as before.
+      if (kept.some((w) => /\d/.test(w))) {
+        const lead = event[1] as string;
+        const stated = readOne(`${text.slice(0, event.index)}${text.slice(event.index + lead.length)}`, clock);
+        if (stated !== null && stated.anchor === null && stated.said !== null) return stated;
+      }
       const said = `${event[1] as string} ${kept.join(" ")}`;
       // "Our chats about the move": the topic stays in the searched words too, so
       // the anchor's days rank the move's memories, not every one near it (P1).
