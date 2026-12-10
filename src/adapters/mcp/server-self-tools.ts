@@ -170,11 +170,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
         // THE RUN MOVED PAST THE WRITER (review of #271): an open claim this
         // session still holds is answered `nothing-to-say` here, when the
         // writer comes before the dream in the run.
-        if (nightOrder().indexOf("writer") < nightOrder().indexOf("dream")) {
-          server.counterpart.closeNightWriter({ session, phase: "the dream" });
-          // THE WRITER HAD ITS TURN (DEL1): what a deleted memory's mentions still say is cut now, before the dream reads the page.
-          server.counterpart.cutMentions({ by: "owner", night: true, session });
-        }
+        if (nightOrder().indexOf("writer") < nightOrder().indexOf("dream")) server.counterpart.closeNightWriter({ session, phase: "the dream" });
         const out = dreams.begin({ session, scope: server.scope, ...(model === undefined ? {} : { model }) });
         if (!out.ok) {
           return refused(
@@ -188,6 +184,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
                   : "The dream did not begin.",
           );
         }
+        if (nightOrder().indexOf("writer") < nightOrder().indexOf("dream")) cutMentionsAfterWriter(server, session);
         server["emit"]("mcp.dream", out.bundle.dream, {
           phase: "begin",
           session,
@@ -454,10 +451,7 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
         const model = readSession(server["registryDir"], session)?.model;
         const dream = typeof args["dream"] === "string" ? args["dream"] : null;
         // The same at the reflection, when the writer comes before it.
-        if (nightOrder().indexOf("writer") < nightOrder().indexOf("reflection")) {
-          server.counterpart.closeNightWriter({ session, phase: "the reflection" });
-          server.counterpart.cutMentions({ by: "owner", night: true, session });
-        }
+        if (nightOrder().indexOf("writer") < nightOrder().indexOf("reflection")) server.counterpart.closeNightWriter({ session, phase: "the reflection" });
         const folderOn = server["folderOn"]();
         const out = reflections.begin({ session, dream, scope: server.scope, ...(model === undefined ? {} : { model }), ...(folderOn === undefined ? {} : { folderOn }) });
         if (!out.ok) {
@@ -470,6 +464,7 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
                 : "The reflection did not begin.",
           );
         }
+        if (nightOrder().indexOf("writer") < nightOrder().indexOf("reflection")) cutMentionsAfterWriter(server, session);
         server["emit"]("mcp.reflect", out.bundle.reflection, { phase: "begin", session, shown: Object.keys(out.bundle.memories).length });
         const handed = server["result"](
           {
@@ -1544,4 +1539,18 @@ function firstCutToo(server: McpServer, rule: string): string {
   } catch {
     return rule;
   }
+}
+
+/**
+ * THE WRITER HAD ITS TURN (DEL1, 2026-12-10): what a deleted memory's
+ * mentions still say is cut and the night answers the delete, at a dream's or
+ * a reflection's begin that went ahead after day's end — the night as hosted
+ * runs it, in the person's chat. NOT in a local nightly run's child: there
+ * `runNight` does it at the run's end, after a page held to the room is kept
+ * (a cut here would move the page's version and void that keep). Never throws.
+ */
+function cutMentionsAfterWriter(server: McpServer, session: string): void {
+  const env = server["env"];
+  if ((env[NIGHT_CHILD_ENV] ?? "").trim().length > 0 || (env[NIGHT_RUN_ENV] ?? "").trim().length > 0) return;
+  server.counterpart.cutMentions({ by: "owner", night: true, session });
 }

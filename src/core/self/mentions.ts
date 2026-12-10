@@ -52,10 +52,16 @@ export const MENTIONS_KEY = "self.mentions";
 
 /** Working defaults, held lightly (DEL1). */
 export const MENTIONS_TUNABLES = {
-  /** A word is distinctive when at most this many memories hold it… */
-  RARE_DF_FLOOR: 8,
-  /** …or at most this share of the store, whichever is more. */
-  RARE_SHARE: 0.01,
+  /**
+   * A word is distinctive when at most this many memories hold it (the memory
+   * itself, its chapter and that chapter's summary are usually three)…
+   * Measured 2026-12-10 on a 13,479-memory copy, 60 memories sampled: at 5,
+   * 7 of them were found in one chapter summary each and nothing else; at
+   * `max(8, 1%)` 44 were, up to 20 summaries for one.
+   */
+  RARE_DF_FLOOR: 5,
+  /** …or at most this share of the store, whichever is more (0: the count alone). */
+  RARE_SHARE: 0,
   /** Distinctive words a sentence must share with the memory. */
   KEY_SHARED: 2,
   /** Or: content words shared, at least this many… */
@@ -115,6 +121,11 @@ function surfaceWords(text: string): string[] {
   return out;
 }
 
+/** Words nearly every memory holds: an index that has none of them is not there. */
+const INDEX_PROBE = ["the", "and"] as const;
+/** Below this many memories the probe proves nothing (a test store may hold neither word). */
+const INDEX_PROBE_MIN = 50;
+
 /** The memory's distinctive words, stemmed: those at most a few memories hold. */
 function distinctive(store: Store, text: string): Set<string> {
   const byStem = new Map<string, string>();
@@ -126,8 +137,13 @@ function distinctive(store: Store, text: string): Set<string> {
   let df = new Map<string, number>();
   let size = 0;
   try {
-    df = store.docFrequency([...byStem.values()]);
+    // THE INDEX MUST BE THERE TO SAY WHAT IS RARE: with none (a cache not yet
+    // built, an observer's handle) every word reads as held by nobody, and
+    // every sentence would match. Then the id alone finds a mention.
+    const probe = store.docFrequency([...INDEX_PROBE]);
     size = store.list({ type: "memory", archived: false }).length;
+    if (size >= INDEX_PROBE_MIN && probe.size === 0) return new Set();
+    df = store.docFrequency([...byStem.values()]);
   } catch {
     return new Set();
   }
@@ -158,7 +174,8 @@ export function mentionMatcher(store: Store, id: string, doc: MemoryWords | null
       if (keys.has(w)) key += 1;
       if (all.has(w)) shared += 1;
     }
-    return key >= t.KEY_SHARED || (shared >= t.WORDS_SHARED && shared / words.size >= t.WORDS_SHARE);
+    // The second arm needs one distinctive word too: shared everyday words alone are not a mention.
+    return key >= t.KEY_SHARED || (key >= 1 && shared >= t.WORDS_SHARED && shared / words.size >= t.WORDS_SHARE);
   };
 }
 

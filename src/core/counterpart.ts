@@ -3080,8 +3080,9 @@ export class Counterpart {
           const body = this.store.readProse(row).body;
           const cut = cutSentences(body, (x) => keys.has(claimKey(x)));
           if (cut.cut === 0) continue;
+          const model = this.store.row(row)?.model ?? null;
           if (cut.body.trim().length === 0) this.store.archive(row, MENTION_CUT_REASON);
-          else this.store.revise(row, { body: cut.body, reason });
+          else this.store.revise(row, { body: cut.body, reason, ...(model === null ? {} : { model }) });
           out.summaries += 1;
         } catch {
           /* one summary that will not read is left as it was */
@@ -3097,7 +3098,9 @@ export class Counterpart {
           if (cut.cut === 0) continue;
           if (cut.body.trim().length === 0) this.retireHandoff(row, { scope: live.scope, ...(opts.session === undefined ? {} : { session: opts.session }) });
           else {
-            this.store.revise(row, { body: cut.body, reason });
+            // The words left are still the writing session's: its model stays on the row.
+            const model = this.store.row(row)?.model ?? null;
+            this.store.revise(row, { body: cut.body, reason, ...(model === null ? {} : { model }) });
             markWakeBehind(this.store, "handoff");
           }
           out.handoffs += 1;

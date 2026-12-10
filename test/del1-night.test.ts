@@ -205,6 +205,42 @@ describe("the night writes without a deleted memory's mentions", () => {
     }
   });
 
+  test("a page held past its room that keeps the sentence, and a dream after it: the run keeps the held page, then cuts the sentence", async () => {
+    const y = yesterday();
+    await deleteInChat(y.id);
+    let held = "";
+    let dreamed = false;
+    await night(
+      seat({
+        writer: async (_ask, s) => {
+          const r = await s.call("dream", { phase: "writer", session: SESSION });
+          // Past the room (4,600 bytes), and the sentence kept: refused, held for the run's end.
+          const long = `${"Lately the shop has been a long quiet row of small careful days, one after another. ".repeat(60)}`;
+          const body = PAGE.replace(PAGE_KEEP, `${PAGE_KEEP} ${long.trim()}`);
+          const w = sc(await s.call("self_page", { body, reason: "day's end", session: SESSION, ifVersion: sc(r)["ifVersion"] }));
+          held = String(w["reason"] ?? w["stored"]);
+        },
+        dream: async (_ask, s) => {
+          const begin = await s.call("dream", { phase: "begin", session: SESSION });
+          dreamed = !(begin.isError ?? false);
+        },
+      }),
+    );
+    expect(held).toBe("past-room");
+    expect(dreamed).toBe(true);
+    const c = open();
+    try {
+      const page = c.self.page()?.body ?? "";
+      // The writer's page was kept at the run's end…
+      expect(page).toContain("a long quiet row of small careful days");
+      // …and the sentence it kept was cut after.
+      expect(page).not.toContain(PAGE_WORDS);
+      expect(readMentionItems(c.store).find((i) => i.id === y.id)?.settledAt).not.toBeNull();
+    } finally {
+      c.close();
+    }
+  });
+
   test("with nothing deleted, the writer's block has no must-not-mention part", async () => {
     yesterday();
     let block = "";

@@ -980,8 +980,9 @@ async function theNight(input: NightRunInput, meter: AwakeMeter): Promise<NightR
       // WHAT A DELETED MEMORY'S MENTIONS STILL SAY, CUT (DEL1, 2026-12-10):
       // the writer was told; anything left of them on the page, a chapter
       // summary or a handoff goes now, and the night has answered the delete.
-      // The dream's and the reflection's `begin` did this already when they
-      // ran; this is for a night that had neither.
+      // Here, after a held page is kept (above), and not at the dream's or
+      // the reflection's `begin` in this run's children: a cut there moves
+      // the page's version, and the keep above would then refuse.
       try {
         c.cutMentions({ by: "owner", night: true, session: input.session });
       } catch {

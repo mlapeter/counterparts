@@ -31,6 +31,7 @@ import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { MENTIONS_KEY } from "../src/core/self/mentions.js";
 import { SET_DOWN_META } from "../src/core/self/set-down.js";
+import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
 
 const SCOPE = "/work/pottery-site";
 const SESSION = "s-del1";
@@ -176,6 +177,23 @@ describe("the delete's answer says where else it is mentioned, by place only", (
     // The stored text waits for the night (or "remove it now").
     expect(cp.self.page()?.body).toContain(PAGE_WORDS);
     expect(cp.store.readProse(w.summary).body).toContain(SUMMARY_WORDS);
+  });
+
+  test("the shaped wake (on for every new install): the page's and the handoff's sentences leave with the delete, the rest stays", async () => {
+    const s = server();
+    const w = await written(s);
+    const cp = s.counterpart;
+    cp.store.setMeta(WAKE_SHAPE_KEY, "on");
+    const shaped = (): string => cp.wake(CEILING, { date: cp.store.today() }, { scope: SCOPE, session: SESSION }).text;
+    const before = shaped();
+    expect(before).toContain(PAGE_WORDS);
+    expect(before).toContain("order more feldspar");
+    await s.call("remember", { session: w.session, remove: { id: w.id } });
+    const after = shaped();
+    expect(after).not.toContain("zqkiln");
+    expect(after).not.toContain("feldspar");
+    expect(after).toContain(PAGE_KEEP);
+    expect(after).toContain(HANDOFF_KEEP);
   });
 
   test("remove it now, a turn later: the page, the summary and the handoff are cut at once; no set-down keeps the line; undo restores the memory and says the cut text stays cut", async () => {
