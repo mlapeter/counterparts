@@ -60,6 +60,15 @@
  *     the session the wake's "Last here" names (else the newest here), and its
  *     own rows lead.
  *
+ * WHERE A TIME STOPS FILTERING (P1, 2026-12-10, from the BEAM loss read;
+ * lightly held, revisit after the re-run): a window that holds at most
+ * `FACTS_THIN_INSIDE` match with `FACTS_THIN_OUTSIDE` or more outside, or a
+ * bare clock (`TimeAsk.bareClock`, read as today) that holds none with any
+ * outside, filters nothing: its matches lead and the rest follow by match, the
+ * header says so, and a line marks where the window's own end. A time in a
+ * question about the time between two things comes back soft from
+ * `readTimeAsk` (`INTERVAL_ASK`) and ranks as a soft word does.
+ *
  * A memory matched several ways scores the sum, so it ranks higher; recency
  * only breaks ties. Nothing here calls `Recall.build()` — this is its own
  * path, with its own pool and its own ranking, and tuning ambient recall does
@@ -271,6 +280,27 @@ export const FACTS_FROM_BEFORE_SIZE = 3;
  * one, a strong old match still beats a weak recent one.
  */
 export const FACTS_SOFT_RECENT_BONUS = 0.25;
+
+/**
+ * A WINDOW THAT LEAVES ALMOST NOTHING (P1, 2026-12-10, from the BEAM loss
+ * read; lightly held, revisit after the re-run): when a window holds at most
+ * `FACTS_THIN_INSIDE` matches and at least `FACTS_THIN_OUTSIDE` match outside
+ * it, nothing is filtered by date. The matches are ranked as they would be
+ * with no window, those inside it first, and the time line says so. "1 match,
+ * 99 outside" on a summary question was a misread window (an anchor on a word
+ * that names no event), and a person asked about a time who remembers one
+ * thing from it says that, and what else they know. Not for a question that
+ * is only time, a window still to come, a cutoff with an open start ("as of",
+ * "until", "before": the state then, #904), or the last session; and only for a
+ * window the system guessed (an event anchor, a bare clock read as today),
+ * never a day, range, week or month the person stated, which keeps its fence
+ * and its best few from before it (review of #985 and its fix round: on the
+ * BEAM 100K replay it fired on 29 of 99 windowed calls as first built, 21 of
+ * them stated days; on anchors and bare clocks only, 6).
+ */
+export const FACTS_THIN_INSIDE = 1;
+/** See `FACTS_THIN_INSIDE`: the fewest matches outside a window before it stops filtering. */
+export const FACTS_THIN_OUTSIDE = 10;
 
 /**
  * The journal label, once per answer that shows a chapter (owner ruling
@@ -488,6 +518,19 @@ export interface FactsTime {
    * a window that filters (a soft word in a question that is only time).
    */
   readonly soft?: true;
+  /**
+   * The window left almost nothing (`FACTS_THIN_INSIDE`): `inside` matched in
+   * it and `outside` outside, so nothing was filtered by date; `window` is
+   * null and `said` the window as read, whose matches lead.
+   */
+  readonly thin?: {
+    readonly inside: number;
+    readonly outside: number;
+    /** The matches inside the window: they lead, and a line marks where the rest begin. */
+    readonly ids: readonly string[];
+    /** A clock the window had (a bare "after 9 PM" read as today), as `YYYY-MM-DD HH:MM` bounds. */
+    readonly clock?: { readonly from: string; readonly to: string };
+  };
 }
 
 /**
@@ -1195,6 +1238,39 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     if (onlyTime || bar <= 0 || c.score >= FACTS_WEAK_FRACTION * bar) outside += 1;
   }
 
+  // ── a window that leaves almost nothing: no filter (`FACTS_THIN_INSIDE`) ──
+  // What lay outside it above its bar joins the results; what is inside
+  // leads (it gains the best score anywhere, so it ranks over every other).
+  // A clock time with no day ("after 9 PM", read as today: `TimeAsk.bareClock`)
+  // widens the same way as soon as today holds nothing then and another day does.
+  let thin: { inside: number; outside: number; window: DayWindow; ids: string[] } | null = null;
+  if (
+    window !== null &&
+    !onlyTime &&
+    ahead === null &&
+    window.from !== OPEN_START &&
+    time?.anchor?.kind !== "session" &&
+    // Only a window the system guessed: an event anchor, or a bare clock read as today. A day, a
+    // range, a week or a month the person stated stays their fence, with the best few from before
+    // it (review of #985 and its fix round: on the BEAM 100K replay most firings were stated days).
+    (time?.anchor?.kind === "event" || time?.bareClock === true) &&
+    ((pool.size <= FACTS_THIN_INSIDE && outside >= FACTS_THIN_OUTSIDE) || (time?.bareClock === true && pool.size === 0 && outside > 0))
+  ) {
+    thin = { inside: pool.size, outside, window, ids: [...pool.keys()] };
+    for (const c of pool.values()) c.score += topAll;
+    for (const [id, c] of beyond) {
+      const bar = told(id) ? topAll : topAllLived;
+      if (bar > 0 && c.score < FACTS_WEAK_FRACTION * bar) {
+        weak += 1;
+        continue;
+      }
+      pool.set(id, c);
+    }
+    beyond.clear();
+    window = null;
+    outside = 0;
+  }
+
   // ── a soft word: the recent first, nothing filtered ─────────────────────
   // After the weak tail, so the bar is the matches' own; the ORDER only.
   if (softWindow !== null && top > 0) {
@@ -1452,12 +1528,15 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
         ? null
         : {
             cue: time.cue,
-            said: anchor !== undefined ? window : time.said,
+            said: anchor !== undefined ? (thin?.window ?? window) : time.said,
             window,
             stretch: anchor?.kind === "event" && anchor.date !== null ? FACTS_ANCHOR_DAYS : time.stretch,
             ...(anchor === undefined ? {} : { anchor }),
             outside,
             ...(softWindow === null ? {} : { soft: true as const }),
+            ...(thin === null
+              ? {}
+              : { thin: { inside: thin.inside, outside: thin.outside, ids: thin.ids, ...(time.clock === null ? {} : { clock: time.clock }) } }),
           },
     subjects,
     considered,
@@ -2061,7 +2140,16 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
               ? shortDate(w.from, today)
               : `${shortDate(w.from, today)}..${shortDate(w.to, today)}`;
     const out = t.outside > 0 ? ` · ${String(t.outside)} more match outside it` : "";
-    if (t.anchor !== undefined && t.anchor.date === null) {
+    if (t.thin !== undefined) {
+      // A window that left almost nothing (`FACTS_THIN_INSIDE`): read, said, and not used as a filter.
+      const clockSpan = t.thin.clock === undefined ? "" : `, ${t.thin.clock.from.slice(11)}–${t.thin.clock.to.slice(11)}`;
+      const where =
+        t.anchor !== undefined && t.anchor.kind === "event" && t.anchor.date !== null
+          ? `${t.anchor.phrase} → ${shortDate(t.anchor.date, today)}${t.anchor.id === undefined ? "" : ` (${t.anchor.id})`}, window ${span(t.said)}`
+          : `${t.cue} → ${span(t.said)}${clockSpan}`;
+      const inside = t.thin.inside === 0 ? "nothing matched inside it" : `only ${String(t.thin.inside)} match${t.thin.inside === 1 ? "" : "es"} inside it`;
+      lines.push(`time: ${where} — ${inside} and ${String(t.thin.outside)} outside, so nothing was filtered by date${t.thin.inside > 0 ? "; inside it first" : ""}`);
+    } else if (t.anchor !== undefined && t.anchor.date === null) {
       lines.push(
         t.anchor.kind === "event"
           ? `time: ${t.cue} — no memory names "${t.anchor.phrase}", so nothing was filtered by time`
@@ -2102,8 +2190,17 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
   const shownBefore = earlier.length > 0 ? (r.fromBefore?.items ?? []) : [];
   const times = sameDayTimes(r.memories);
   // A soft word's past week is not a window the facts were kept by: no "may be inside the time asked".
-  const asked = r.time?.soft === true ? null : (r.time?.said ?? r.time?.window ?? null);
+  const asked = r.time?.soft === true || r.time?.thin !== undefined ? null : (r.time?.said ?? r.time?.window ?? null);
+  // A window that left almost nothing (`FACTS_THIN_INSIDE`): a line where its
+  // own matches end, so an answer never takes what lies outside for inside.
+  const thin = r.time?.thin;
+  const insideIds = new Set(thin?.ids ?? []);
+  let marked = false;
   r.memories.forEach((m, i) => {
+    if (thin !== undefined && !marked && !insideIds.has(m.id)) {
+      marked = true;
+      lines.push("", `${insideIds.size === 0 ? "nothing" : "nothing more"} inside the time asked; outside it, ranked by match:`);
+    }
     lines.push("");
     lines.push(...itemLines(m, first + i + 1, today, excerpt, times.get(m.id), asked));
   });

@@ -11,7 +11,9 @@
  * What it reads (a working default, held lightly; the revisit may widen it):
  *
  *   - **days**: "today", "yesterday", "this morning", a clock time
- *     (`recency-ask.ts`'s reading, reused), "N days ago" (and "3-4 days ago",
+ *     (`recency-ask.ts`'s reading, reused; a bare clock, "after 9 PM", is
+ *     today's and marked `bareClock`, which the caller widens when today
+ *     holds nothing then: P1, 2026-12-10), "N days ago" (and "3-4 days ago",
  *     "3 or 4 days ago": both ends; review of #345), "a few days ago",
  *     "the other day", "past N days", "recently" / "lately" / "these days" /
  *     "nowadays" (the past week, SOFT since 2026-10-20, from the benchmark loss read;
@@ -109,9 +111,17 @@
  *     fraction after a word of quantity ("cut it by 1/2"; "finish by 1/2" is
  *     still January 2) (2026-10-09); a leading zero ("09-28 minutes") keeps
  *     it a date (review of #345);
+ *   - **P1 (2026-12-10; `NOTES.md`, "P1")**: a part of a month as a range
+ *     end ("between March and early May"), an `M-D` end ("between 12-02 and
+ *     12-08"), "through" as a bound word ("through March 2027"; not after
+ *     "walk me through", `THROUGH_VERB`), a month under any bound word
+ *     ("until early May", "after June"; not a bare name a verb follows,
+ *     `MONTH_ENDS`), a list of dates as one window first to last (`listOf`),
+ *     and a time in a how-long ask read soft (`INTERVAL_ASK`);
  *   - **anchors**: an event ("around the cut-over", "during the release") or
- *     the last session ("where did we leave off", "last session"). This file
- *     only names them; the caller resolves them against the store, because a
+ *     the last session ("where did we leave off", "last session"); a phrase
+ *     with no topic is none ("during our chats", "the recent period": P1,
+ *     `noTopic`). This file only names them; the caller resolves them against the store, because a
  *     date for "the cut-over" is a search, and "the last session" is a fact
  *     about this directory's sessions.
  *
@@ -163,10 +173,17 @@ export interface TimeAsk {
   /** The question with the time words taken out. */
   readonly rest: string;
   /**
-   * A soft word ("lately", `SOFT_WORDS`): the window is a preference for the
-   * recent, not a filter, unless the question is only time. Absent otherwise.
+   * A soft word ("lately", `SOFT_WORDS`), or a time that is a landmark in a
+   * question about the time between two things ("how long after … by early
+   * June", `INTERVAL_ASK`; P1, 2026-12-10): the window is a preference, not a
+   * filter, unless the question is only time. Absent otherwise.
    */
   readonly soft?: true;
+  /**
+   * A clock time with no day named ("after 9 PM"): read as today, and the
+   * caller widens to every day when today holds nothing then (P1, 2026-12-10).
+   */
+  readonly bareClock?: true;
 }
 
 /**
@@ -216,12 +233,99 @@ const MONTH_NAMES = [
 
 const MONTH_ALT = MONTH_NAMES.flat().sort((a, b) => b.length - a.length).join("|");
 
+/** A part of a month, as "early / mid / late October" name it. */
+type MonthPart = "early" | "mid" | "late";
+/** The words that name a part of a month in front of it. */
+const PART_ALT = "early|mid|late|the start of|the beginning of|the end of|the middle of";
+
+function partOf(word: string): MonthPart {
+  const w = word.toLowerCase().replace(/\s+/g, " ");
+  return w === "early" || w === "the start of" || w === "the beginning of" ? "early" : w === "mid" || w === "the middle of" ? "mid" : "late";
+}
+
+/** The days of a month's part: the 1st-10th, 11th-20th, 21st-last; the whole month with no part. */
+function partDays(year: number, month: number, part: MonthPart | undefined): DayWindow {
+  const ym = `${String(year).padStart(4, "0")}-${pad(month)}`;
+  const last = lastDayOf(year, month);
+  return part === "early" ? { from: `${ym}-01`, to: `${ym}-10` } : part === "mid" ? { from: `${ym}-11`, to: `${ym}-20` } : part === "late" ? { from: `${ym}-21`, to: last } : { from: `${ym}-01`, to: last };
+}
+
 /** Sunday first, as `daysBetween("1970-01-04", day) % 7` counts (that day was a Sunday). */
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 
 /** The words that bound a date in front of it, longest first ("up until" before "until"). */
-const BOUND_ALT = "prior to|up until|up to|as of|as at|before|after|since|until|till|by";
+const BOUND_ALT = "prior to|up until|up to|as of|as at|through|thru|before|after|since|until|till|by";
 type Bound = "before" | "after" | "since" | "through";
+
+/**
+ * "Through" bounds what follows (P1, 2026-12-10: "through March 2027" is every
+ * day up to and including March 2027, as "until" is) unless a verb of going
+ * over something comes before it: "walk me through September", "go through
+ * 9/21" ask about that time, not up to it. A closed list.
+ */
+const THROUGH_VERB = new RegExp(
+  "\\b(?:" +
+    [
+      "walk", "walks", "walked", "walking", "talk", "talks", "talked", "talking", "take", "takes", "took", "taking",
+      "run", "runs", "ran", "running", "go", "goes", "went", "going", "gone", "look", "looks", "looked", "looking",
+      "read", "reads", "reading", "step", "steps", "stepped", "stepping", "get", "gets", "got", "getting", "sort",
+      "sorted", "sorting", "think", "thought", "thinking", "work", "worked", "working", "sit", "sat", "scroll",
+      "scrolled", "skim", "skimmed", "dig", "dug", "comb", "combed", "search", "searched", "guide", "guided", "lead",
+      "led", "see", "saw", "flip", "flipped", "browse", "browsed", "power", "powered", "push", "pushed", "carry", "carried",
+      "pull", "pulled", "pulling", "make", "made", "making", "struggle", "struggled", "slog", "slogged", "muddle", "muddled",
+    ].join("|") +
+    ")(?:\\s+(?:me|us|you|them|him|her|it))?(?:\\s+all(?:\\s+the\\s+way)?)?\\s+$" +
+    // "Halfway through September", "all through September": a stretch of it, not up to it.
+    "|\\b(?:halfway|midway|partway|part\\s+way|half\\s+way|all|right|straight)\\s+$",
+  "i",
+);
+
+/**
+ * What may follow a bare month under a bound word for it to be a time (review
+ * of #985): the text's end, punctuation, or a word that goes on with the
+ * question ("after April I moved", "by June what"). Anything else, a verb most
+ * of all ("after April left"), makes the month a name. A closed list.
+ */
+const MONTH_ENDS = new RegExp(
+  "^(?:\\s*$|\\s*[^\\w\\s]|\\s+(?:" +
+    [
+      "at", "with", "in", "on", "for", "to", "from", "of", "about", "near", "by", "around", "over", "across", "before", "after",
+      "and", "or", "but", "so", "then", "when", "while", "during", "because", "if", "whether", "as", "until", "till", "since",
+      "we", "i", "you", "they", "he", "she", "it", "the", "a", "an", "my", "our", "your", "their", "this", "that", "these",
+      "what", "who", "where", "how", "which", "why", "last", "this", "next", "ago",
+    ].join("|") +
+    ")\\b)",
+  "i",
+);
+
+/**
+ * A past participle right before "by": what follows names who did it, not
+ * when (fix round of #985): "what was said by April", "what was decided by
+ * June and Anna", "the note written by May". A word ending in -ed or -en, or
+ * one of the irregular ones. A closed list.
+ */
+const PASSIVE_BEFORE = new RegExp(
+  "\\b(?:[a-z]+(?:ed|en)|" +
+    [
+      "said", "sent", "made", "told", "done", "paid", "bought", "brought", "built", "kept", "left", "held", "taught",
+      "caught", "read", "set", "put", "sold", "found", "thought", "won", "lost", "led", "met", "meant", "heard", "shown",
+      "run", "begun", "sung", "drawn", "grown", "known", "thrown", "flown", "seen", "felt", "spent", "lent", "shot",
+    ].join("|") +
+    ")\\s+$",
+  "i",
+);
+
+/**
+ * A question about the past, for a yearless month under "by", "until" or
+ * "through" (fix round of #985): `RANGE_PAST`'s verbs, and "was", "were",
+ * "had" as well; "what was the plan by the end of March?" asked in December is
+ * this year's March. Wider than `RANGE_PAST` on purpose, which a plan's "was
+ * planned for" must not move.
+ */
+const pastAsk = (text: string): boolean => RANGE_PAST.test(text) || /\b(?:was|were|had|wasn['’]t|weren['’]t|hadn['’]t)\b/i.test(text);
+
+/** Is this bound word "through" after a verb of going over ("walk me through")? Then it bounds nothing. */
+const throughVerb = (word: string, before: string): boolean => (word === "through" || word === "thru") && THROUGH_VERB.test(before);
 
 /**
  * A `7-8` or a `1/2` with one of these right after it is an amount, not a
@@ -289,7 +393,46 @@ const NOT_EVENTS = new Set([
   "then", "time", "that time", "now", "noon", "midnight", "the time", "this time", "that", "same time",
   // A stretch of time, not an event to search for ("during the week", review of #323).
   "day", "days", "week", "weeks", "weekend", "month", "months", "year", "morning", "afternoon", "evening", "night",
+  "years", "period", "time period", "stretch", "meantime", "process", "whole time",
 ]);
+
+/**
+ * Words with no topic of their own (P1, 2026-12-10, the BEAM loss read): our
+ * talk itself ("during our chats" means the whole time we have talked, not a
+ * day to search for) and things in general ("the upcoming opportunities"). A
+ * phrase that is only these, after `GENERIC_LEAD` words, is no event. One with
+ * a topic still is: "during our chats about the move" may name a real span,
+ * and the anchor searches it (coordinator's review, 2026-12-10).
+ */
+const GENERIC_NOUNS = new Set([
+  "chat", "chats", "conversation", "conversations", "talk", "talks", "discussion", "discussions", "session",
+  "sessions", "exchange", "exchanges", "messages", "opportunities", "challenges", "things", "stuff", "events",
+  "plans", "work", "times", "periods",
+]);
+
+/**
+ * Words in front of an "event" phrase that make it a stretch or a kind when
+ * nothing with a topic follows them (P1, 2026-12-10): "the recent period",
+ * "the upcoming opportunities", "the past few months". "The upcoming launch"
+ * is still an event. A closed list.
+ */
+const GENERIC_LEAD = new Set([
+  "past", "recent", "upcoming", "coming", "current", "ongoing", "previous", "prior", "whole", "entire", "various",
+  "different", "several", "many", "all", "same", "future", "following", "few", "couple", "of", "a", "our", "my",
+  "two", "three", "four", "five", "six",
+]);
+
+/** Our talk, then its topic: "chats about the move" searches "move". */
+const TALK_ABOUT = /^(?:(?:chat|chats|conversation|conversations|talk|talks|discussion|discussions|session|sessions|exchanges?|messages)\s+)+(?:about|on|over|regarding|around)\s+(?:(?:the|our|my|a|an)\s+)?/i;
+
+/** Is this "event" phrase only a stretch or our talk, with no topic: generic words after generic leads? */
+function noTopic(phrase: string): boolean {
+  const words = phrase.toLowerCase().split(/\s+/).filter((w) => w.length > 0);
+  let i = 0;
+  while (i < words.length - 1 && GENERIC_LEAD.has(words[i] as string)) i += 1;
+  const left = words.slice(i).join(" ");
+  return left.length === 0 || NOT_EVENTS.has(left) || words.slice(i).every((w) => GENERIC_NOUNS.has(w) || NOT_EVENTS.has(w));
+}
 
 const SESSION_PHRASES: readonly string[] = [
   "where did we leave off",
@@ -376,6 +519,7 @@ function boundOf(text: string, found: string): { bound: Bound; word: string; phr
   const m = new RegExp(`\\b(${BOUND_ALT})\\s+(the\\s+)?${escape(found)}(['’]s\\b)?`, "i").exec(text);
   if (m === null) return null;
   const word = (m[1] as string).toLowerCase().replace(/\s+/g, " ");
+  if (throughVerb(word, text.slice(0, m.index))) return null;
   const bound: Bound =
     word === "before" || word === "prior to" ? "before" : word === "after" ? "after" : word === "since" ? "since" : "through";
   const next = /^\s+([a-z]+)/i.exec(text.slice(m.index + m[0].length))?.[1];
@@ -531,12 +675,16 @@ const RANGE_END = new RegExp(
     `\\b(${MONTH_ALT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4})\\b)?`,
     `\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH_ALT})\\b\\.?(?:,?\\s+(\\d{4})\\b)?`,
     "\\b(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?\\b",
+    // P1 (2026-12-10, TW1's live read): an `M-D` as an end, "between 12-02 and
+    // 12-08". Not one a month name follows: "12-18 October" is two days of October.
+    `\\b(\\d{1,2})-(\\d{1,2})\\b(?![-/]\\d)(?!\\s+(?:of\\s+)?(?:${MONTH_ALT})\\b)`,
     "\\b(\\d{1,2})(?:st|nd|rd|th)?\\b",
     // S2 (2026-12-03): a year alone, and a month with no day, as the coarse
     // ends of "between August 2025 and February 2026" (`coarseRange`). Last,
-    // so a month with a day is read whole first.
+    // so a month with a day is read whole first. A part of the month in front
+    // is the end's too (P1, 2026-12-10): "between March and early May".
     "\\b((?:19|20)\\d{2})\\b(?![-/]\\d)",
-    `\\b(${MONTH_ALT})\\b\\.?(?:,?\\s+(\\d{4})\\b)?`,
+    `\\b(?:(${PART_ALT})[\\s-]+)?(${MONTH_ALT})\\b\\.?(?:,?\\s+(\\d{4})\\b)?`,
   ].join("|"),
   "gi",
 );
@@ -550,6 +698,8 @@ interface RangeEnd {
   readonly day: number;
   readonly month: number | null;
   readonly year: number | null;
+  /** A month end's part ("early May"), as `partOf` reads it; absent for the whole month. */
+  readonly part?: MonthPart;
 }
 
 /** The ends `RANGE_END` finds in `text`, in order; a token that is no end (an amount, a lowercase "may") is left out. */
@@ -574,17 +724,23 @@ function rangeEnds(text: string): RangeEnd[] {
       if (isQuantity(text, shaped)) continue;
       out.push({ at, end, kind: "day", day: Number(m[11]), month: Number(m[10]), year: num(12) });
     } else if (m[13] !== undefined) {
+      // An `M-D` that is an amount ("3-4 days", "$5-10") is no end, as for `M/D`.
+      const shaped = Object.assign([m[0], m[13], m[14], undefined], { index: at, input: text }) as unknown as RegExpExecArray;
+      if (isQuantity(text, shaped)) continue;
+      out.push({ at, end, kind: "day", day: Number(m[14]), month: Number(m[13]), year: null });
+    } else if (m[15] !== undefined) {
       // A bare day with an amount or a clock after it ("7 people", "7:30") is no end.
       if (QUANTITY_AFTER.test(after) || /^:\d/.test(after)) continue;
-      out.push({ at, end, kind: "day", day: Number(m[13]), month: null, year: null });
-    } else if (m[14] !== undefined) {
+      out.push({ at, end, kind: "day", day: Number(m[15]), month: null, year: null });
+    } else if (m[16] !== undefined) {
       // A year alone; a price ("$2000") is none.
       if (/[$£€]$/.test(text.slice(0, at))) continue;
-      out.push({ at, end, kind: "year", day: 0, month: null, year: Number(m[14]) });
-    } else if (m[15] !== undefined) {
-      const name = m[15];
+      out.push({ at, end, kind: "year", day: 0, month: null, year: Number(m[16]) });
+    } else if (m[18] !== undefined) {
+      const name = m[18];
       if (name.toLowerCase() === "may" && !/\bMay\b/.test(m[0])) continue;
-      out.push({ at, end, kind: "month", day: 0, month: monthOf(name), year: num(16) });
+      const part = m[17] === undefined ? undefined : partOf(m[17]);
+      out.push({ at, end, kind: "month", day: 0, month: monthOf(name), year: num(19), ...(part === undefined ? {} : { part }) });
     }
   }
   return out;
@@ -666,7 +822,8 @@ function rangeAsk(text: string, today: string): TimeAsk | null {
     if (!yearsWritten && y2 > y1 && daysBetween(from, to) > RANGE_ROLL_DAYS) continue;
     // A bound word in front bounds the range (review of #815): "by
     // 10/12-10/18" is through 10-18, "since Oct 12-18" from 10-12 to today.
-    const bound = new RegExp(`\\b(${BOUND_ALT})\\s+$`, "i").exec(text.slice(0, start));
+    const found = new RegExp(`\\b(${BOUND_ALT})\\s+$`, "i").exec(text.slice(0, start));
+    const bound = found !== null && throughVerb((found[1] as string).toLowerCase(), text.slice(0, found.index)) ? null : found;
     if (bound !== null) {
       const word = (bound[1] as string).toLowerCase().replace(/\s+/g, " ");
       // "Since" or "after" a range not yet come this year is last year's, as for one date (`dated`).
@@ -730,6 +887,10 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
   } else if (fromWord !== null) {
     if (!/^(?:\s+(?:to|through|thru|till|until)\s+(?:the\s+)?|\s*[-–—]\s*)$/i.test(gap)) return null;
     start = fromWord.index;
+  } else if (/^\s+(?:through|thru)\s+$/i.test(gap) && a.kind === "month" && b.kind === "month") {
+    // "January through March" asks a range without "from" (fix round of #985);
+    // "March to May" alone stays unread (S2).
+    start = a.at;
   } else {
     return null;
   }
@@ -757,8 +918,11 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
     if (a.month === null || b.month === null) return null;
     const m1 = a.month;
     const m2 = b.month;
-    const k1 = monthDay(m1, a.kind === "day" ? a.day : 1);
-    const k2 = monthDay(m2, b.kind === "day" ? b.day : 31);
+    // A part of a month on an end narrows it (P1): "between March and early May" ends on 05-10.
+    const d1 = a.kind === "day" ? a.day : Number(partDays(2000, m1, a.part).from.slice(8));
+    const d2 = b.kind === "day" ? b.day : b.part === undefined ? 31 : Number(partDays(2000, m2, b.part).to.slice(8));
+    const k1 = monthDay(m1, d1);
+    const k2 = monthDay(m2, d2);
     let y1: number;
     let y2: number;
     if (a.year !== null && b.year !== null) {
@@ -784,8 +948,8 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
         y2 -= 1;
       }
     }
-    from = `${String(y1).padStart(4, "0")}-${pad(m1)}-${pad(a.kind === "day" ? a.day : 1)}`;
-    to = b.kind === "day" ? `${String(y2).padStart(4, "0")}-${pad(m2)}-${pad(b.day)}` : lastDayOf(y2, m2);
+    from = `${String(y1).padStart(4, "0")}-${pad(m1)}-${pad(d1)}`;
+    to = b.kind === "day" ? `${String(y2).padStart(4, "0")}-${pad(m2)}-${pad(b.day)}` : partDays(y2, m2, b.part).to;
     if (parseCalendarDate(from)?.precision !== "day" || parseCalendarDate(to)?.precision !== "day") return null;
   }
   if (to < from) return null;
@@ -828,7 +992,7 @@ function without(text: string, found: string): string {
   if (at < 0) return text;
   let start = at;
   const before = text.slice(0, at);
-  const prep = /\b(?:on|in|from|since|around|during|at|of|over|for)\s+$/i.exec(before);
+  const prep = /\b(?:on|in|from|since|around|during|at|of|over|for|between)\s+$/i.exec(before);
   if (prep !== null) start = at - prep[0].length;
   return `${text.slice(0, start)} ${text.slice(at + found.length)}`.replace(/\s+/g, " ").trim();
 }
@@ -838,7 +1002,7 @@ function ask(
   said: DayWindow | null,
   stretch: number,
   rest: string,
-  extra: { clock?: TimeAsk["clock"]; anchor?: TimeAnchor | null; soft?: true } = {},
+  extra: { clock?: TimeAsk["clock"]; anchor?: TimeAnchor | null; soft?: true; bareClock?: true } = {},
 ): TimeAsk {
   return {
     cue,
@@ -851,6 +1015,7 @@ function ask(
     // nothing of its own: it is not a word to search for (review of #544).
     rest: rest.replace(SOFT_WORDS_ALL, " ").replace(/\s+/g, " ").trim(),
     ...(extra.soft === true ? { soft: true as const } : {}),
+    ...(extra.bareClock === true ? { bareClock: true as const } : {}),
   };
 }
 
@@ -860,6 +1025,136 @@ function ask(
  * none. Pure.
  */
 export function readTimeAsk(text: string, clock: { now: number; zone: string }): TimeAsk | null {
+  const first = readOne(text, clock);
+  if (first === null) return null;
+  const read = listOf(text, first, clock) ?? first;
+  // A LANDMARK, NOT A FENCE (P1, 2026-12-10, the BEAM loss read): in "how
+  // long after I had saved $1,200 by early June did I reach the goal?" the
+  // time places one of two events; the other lies outside it, and a window
+  // that filters cut it. Read as a soft word is: inside it first, nothing
+  // filtered by date.
+  // A window still to come ("how many days until the dentist next week") keeps
+  // its own reading: it reads reminder dates, which a soft window does not.
+  const ahead = read.said !== null && read.said.to !== OPEN_END && read.said.to > localDate(clock.now, clock.zone);
+  if (read.said !== null && read.anchor === null && !ahead && INTERVAL_ASK.test(text)) return { ...read, soft: true };
+  return read;
+}
+
+/**
+ * A question about the time BETWEEN two things (P1, 2026-12-10): "how long
+ * after", "how many days between", "how much time passed before", "how many
+ * weeks since", "how many days passed". "How long" alone ("how long did I run
+ * last week") is no such question: its time is the fence. A closed list.
+ */
+const INTERVAL_ASK =
+  /\bhow\s+(?:long|much\s+time|many\s+(?:days|weeks|months|years|hours|minutes))\b[^?]*?\b(?:after|before|between|since|until|till|passed|elapsed|went\s+by|later|earlier)\b|\b(?:days|weeks|months|years|time)\s+(?:passed|elapsed|went\s+by)\b/i;
+
+/**
+ * A LIST OF TIMES (P1, 2026-12-10, the BEAM loss read and TW1's live read):
+ * "April 6-7 and April 8", "Jan 5, Feb 3, and Mar 1", "10-16 and 11-07", "in
+ * November and December", "yesterday and today". One window holds them all,
+ * from the first one's first day to the last one's last (the days between
+ * come too: a window is one stretch). Only days and stretches with both ends
+ * (not a cutoff, an anchor, a soft word or a clock), each item right after
+ * the one before, joined by a comma, "and", "or" or "&". An item with no year
+ * written is the first time it comes on or after the item before it ("in
+ * December and January" is the January after; a roll into the next year only
+ * within `RANGE_ROLL_DAYS`, as a range's); one with a year written that runs
+ * backward ends the list. A preposition on the first ("in November")
+ * is read onto the next ("December"). Null when no list follows.
+ */
+function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string }): TimeAsk | null {
+  if (!listable(first)) return null;
+  const at = text.toLowerCase().indexOf(first.cue.toLowerCase());
+  if (at < 0) return null;
+  const prep = /^(in|during|over|throughout)\s+/i.exec(first.cue)?.[1];
+  let end = at + first.cue.length;
+  let said = first.said as DayWindow;
+  let item = said;
+  let stretch = first.stretch;
+  let joined = 0;
+  let rolled = false;
+  for (let i = 0; i < LIST_MAX; i += 1) {
+    const join = LIST_JOIN.exec(text.slice(end));
+    if (join === null) break;
+    const tail = text.slice(end + join[0].length);
+    if (tail.trim().length === 0) break;
+    const starts = (probe: string, t: TimeAsk | null): t is TimeAsk => t !== null && probe.toLowerCase().startsWith(t.cue.toLowerCase());
+    let next = readOne(tail, clock);
+    let extra = 0;
+    if (!starts(tail, next)) {
+      if (prep === undefined) break;
+      const probe = `${prep} ${tail}`;
+      next = readOne(probe, clock);
+      if (!starts(probe, next)) break;
+      extra = prep.length + 1;
+    }
+    if (!listable(next)) break;
+    // "3-4 and 5-6" are amounts as often as days (fix round of #985): a bare
+    // number pair joins a list only when it reads as a date alone, by a
+    // leading zero or a day past 12 ("10-16 and 11-07").
+    if (!plainlyDate(first.cue) || !plainlyDate(next.cue)) break;
+    let w = next.said as DayWindow;
+    if (/\b\d{4}\b/.test(next.cue)) {
+      if (w.from < item.from) break;
+    } else {
+      const placed = onOrAfter(w, item.from);
+      if (placed === null) break;
+      // A roll into the next year is a year-end crossing only when short, as in a range (`RANGE_ROLL_DAYS`):
+      // "3/4 and 1/2" is no ten-month list.
+      if (placed.from.slice(0, 4) > item.from.slice(0, 4) && daysBetween(item.from, placed.to) > RANGE_ROLL_DAYS) break;
+      if (placed.from.slice(0, 4) > item.from.slice(0, 4)) rolled = true;
+      w = placed;
+    }
+    said = { from: w.from < said.from ? w.from : said.from, to: w.to > said.to ? w.to : said.to };
+    item = w;
+    stretch = Math.max(stretch, next.stretch);
+    end += join[0].length + next.cue.length - extra;
+    joined += 1;
+  }
+  if (joined === 0) return null;
+  const phrase = text.slice(at, end);
+  // Rolled into the next year and past today in a question about the past,
+  // with no year written: the one just gone ("what happened in December and
+  // January", asked in December, is last December and this January; fix round
+  // of #985), as a range across the year end is (`coarseRange`).
+  const today = localDate(clock.now, clock.zone);
+  if (rolled && said.to > today && said.to !== OPEN_END && !/\b\d{4}\b/.test(phrase) && RANGE_PAST.test(text)) {
+    const back = (d: string): string => `${String(Number(d.slice(0, 4)) - 1).padStart(4, "0")}${d.slice(4)}`;
+    if (isDay(back(said.from)) && isDay(back(said.to))) said = { from: back(said.from), to: back(said.to) };
+  }
+  return ask(phrase, said, stretch, without(text, phrase));
+}
+
+/** A cue that is a bare number pair ("3-4", "5/6") only when it reads as a date alone: a leading zero or a day past 12. */
+function plainlyDate(cue: string): boolean {
+  const m = /^(\d{1,2})[-/](\d{1,2})$/.exec(cue.trim());
+  if (m === null) return true;
+  return /^0\d$/.test(m[1] as string) || /^0\d$/.test(m[2] as string) || Number(m[2]) > 12;
+}
+
+/** The most items a list joins. */
+const LIST_MAX = 6;
+
+/** What joins two items of a list: a comma, "and", "or", "&", with a preposition or "the" after it. */
+const LIST_JOIN = /^\s*(?:,\s*(?:(?:and|or|&)\s+)?|\s+(?:and|or|&)\s+)(?:(?:on|in|for|from|during|over)\s+)?(?:the\s+)?/i;
+
+/** May this time be an item of a list: days or a stretch with both ends, not a cutoff, an anchor, a soft word or a clock. */
+function listable(t: TimeAsk | null): t is TimeAsk {
+  return t !== null && t.said !== null && t.anchor === null && t.soft !== true && t.clock === null && t.said.from !== OPEN_START && t.said.to !== OPEN_END;
+}
+
+/** `w` moved by whole years to the first time it starts on or after `from`; null when a day it holds is missing that year (a Feb 29). */
+function onOrAfter(w: DayWindow, from: string): DayWindow | null {
+  const shift = (d: string, years: number): string => `${String(Number(d.slice(0, 4)) + years).padStart(4, "0")}${d.slice(4)}`;
+  let years = Number(from.slice(0, 4)) - Number(w.from.slice(0, 4));
+  if (shift(w.from, years) < from) years += 1;
+  const moved = { from: shift(w.from, years), to: shift(w.to, years) };
+  return isDay(moved.from) && isDay(moved.to) ? moved : null;
+}
+
+/** `readTimeAsk` for one time: the first the readers below find. */
+function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | null {
   const today = localDate(clock.now, clock.zone);
   const lower = text.toLowerCase().replace(/[’]/g, "'");
 
@@ -875,10 +1170,19 @@ export function readTimeAsk(text: string, clock: { now: number; zone: string }):
       kept.push(w);
       if (kept.length >= 6) break;
     }
-    const phrase = kept.join(" ").replace(/^(the|a|an|our|my|that|this)\s+/i, "").trim();
-    if (phrase.length >= 2 && !NOT_EVENTS.has(phrase.toLowerCase()) && monthOf(phrase) === null && !/^(today|yesterday|last|this|next|early|mid|late)\b/i.test(phrase)) {
+    // "Our chats about the move": the topic is what the anchor searches, not "chats" (P1).
+    const phrase = kept
+      .join(" ")
+      .replace(/^(the|a|an|our|my|that|this)\s+/i, "")
+      .replace(TALK_ABOUT, "")
+      .trim();
+    if (phrase.length >= 2 && !NOT_EVENTS.has(phrase.toLowerCase()) && !noTopic(phrase) && monthOf(phrase) === null && !/^(today|yesterday|last|this|next|early|mid|late)\b/i.test(phrase)) {
       const said = `${event[1] as string} ${kept.join(" ")}`;
-      return ask(said.trim(), null, FUZZY_STRETCH_DAYS, without(text, said.trim()), { anchor: { kind: "event", phrase } });
+      // "Our chats about the move": the topic stays in the searched words too, so
+      // the anchor's days rank the move's memories, not every one near it (P1).
+      const talk = /^(?:the|a|an|our|my|that|this)\s+/i.test(kept.join(" ")) && TALK_ABOUT.test(kept.join(" ").replace(/^(?:the|a|an|our|my|that|this)\s+/i, ""));
+      const rest = talk ? without(text, said.trim().slice(0, said.trim().length - phrase.length).trim()) : without(text, said.trim());
+      return ask(said.trim(), null, FUZZY_STRETCH_DAYS, rest, { anchor: { kind: "event", phrase } });
     }
   }
 
@@ -963,20 +1267,67 @@ export function readTimeAsk(text: string, clock: { now: number; zone: string }):
     const m = tm === 12 ? 1 : tm + 1;
     return ask("next month", { from: `${String(y)}-${pad(m)}-01`, to: lastDayOf(y, m) }, 0, without(text, "next month"));
   }
-  const part = new RegExp(`\\b(early|mid|late|the start of|the beginning of|the end of|the middle of)[\\s-]+(${MONTH_ALT})\\b`, "i").exec(text);
+  // A MONTH UNDER A BOUND WORD (P1, 2026-12-10; TW1's live read): "through
+  // March 2027", "until September", "before early May", "after June", as a
+  // date under one (`dated`): "through", "until", "till", "by", "up to", "as
+  // of" every day through the month's last (or its part's), "before" every day
+  // before its first, "after" every day after its last, "since" its first day
+  // to today. Exact, but "since" keeps the stretch "since September" had. With
+  // no year: "since", "after", "before" and "as of" take the one that has
+  // begun (`yearFor`: "before May" asked in December is this year's May);
+  // "through", "until" and "by" the one whose end is nearest today, as a date
+  // under them does ("through March" asked in December is the coming one). "Walk me through September" is the month
+  // (`THROUGH_VERB`), and a possessive names a thing ("by June's wedding").
+  const monthBound = new RegExp(`\\b(${BOUND_ALT})\\s+(?:(${PART_ALT})[\\s-]+)?(${MONTH_ALT})\\b\\.?(?:,?\\s+(\\d{4})\\b)?(?!['’]s\\b)`, "i").exec(text);
+  if (monthBound !== null) {
+    const word = (monthBound[1] as string).toLowerCase().replace(/\s+/g, " ");
+    const name = monthBound[3] as string;
+    const month = monthOf(name);
+    const mayOk = name.toLowerCase() !== "may" || /\bMay\b/.test(monthBound[0]);
+    // A bare month name that a verb follows is a person (review of #985): "what
+    // did Jan say after April left", "before May arrived". A month with a part
+    // or a year is a time whatever follows.
+    const bare = monthBound[2] === undefined && monthBound[4] === undefined;
+    // And "by" after a past participle names who did it (fix round of #985):
+    // "what was said by April about the budget", "what was sent by Jan".
+    const agent = bare && word === "by" && PASSIVE_BEFORE.test(text.slice(0, monthBound.index));
+    const named = agent || (bare && !MONTH_ENDS.test(text.slice(monthBound.index + monthBound[0].length)));
+    // "As of <month>" is every day through it, as "as of" a date is (TW1): the
+    // state then, which what came before set. Kept so after the HaluMem review
+    // of #985 weighed it against LoCoMo (NOTES, "P1"): the 3 boundary questions
+    // it puts at risk break by the reader taking an earlier profile memory for
+    // an answer, which the window cannot fix without dropping what "as of" asks.
+    if (month !== null && mayOk && !named && !throughVerb(word, text.slice(0, monthBound.index))) {
+      const part = monthBound[2] === undefined ? undefined : partOf(monthBound[2]);
+      const yearText = monthBound[4];
+      const begun = word === "since" || word === "after" || word === "as of" || word === "as at" || word === "before" || word === "prior to";
+      const pick = (): number => {
+        if (yearText !== undefined) return Number(yearText);
+        // Asked about the past ("what did we ship by early June"), the one that has begun (review of #985).
+        if (begun || pastAsk(text)) return yearFor(month, today);
+        // The year whose last day of it is nearest today: "through March" asked in December is the coming one.
+        return Number(nearestYear(partDays(ty, month, part).to, today).slice(0, 4));
+      };
+      const days = partDays(pick(), month, part);
+      const said: DayWindow =
+        word === "since"
+          ? { from: days.from, to: today }
+          : word === "before" || word === "prior to"
+            ? { from: OPEN_START, to: addDays(days.from, -1) }
+            : word === "after"
+              ? { from: addDays(days.to, 1), to: OPEN_END }
+              : { from: OPEN_START, to: days.to };
+      if (said.from <= said.to) {
+        const phrase = monthBound[0].trim();
+        return ask(phrase, said, word === "since" ? FUZZY_STRETCH_DAYS : 0, without(text, phrase));
+      }
+    }
+  }
+  const part = new RegExp(`\\b(${PART_ALT})[\\s-]+(${MONTH_ALT})\\b`, "i").exec(text);
   if (part !== null) {
     const month = monthOf(part[2] as string);
     if (month !== null) {
-      const y = yearFor(month, today);
-      const last = lastDayOf(y, month);
-      const which = (part[1] as string).toLowerCase();
-      const first = `${String(y)}-${pad(month)}-01`;
-      const said =
-        which === "early" || which === "the start of" || which === "the beginning of"
-          ? { from: first, to: `${String(y)}-${pad(month)}-10` }
-          : which === "mid" || which === "the middle of"
-            ? { from: `${String(y)}-${pad(month)}-11`, to: `${String(y)}-${pad(month)}-20` }
-            : { from: `${String(y)}-${pad(month)}-21`, to: last };
+      const said = partDays(yearFor(month, today), month, partOf(part[1] as string));
       return ask(part[0], said, FUZZY_STRETCH_DAYS, without(text, part[0]));
     }
   }
@@ -1117,7 +1468,16 @@ export function readTimeAsk(text: string, clock: { now: number; zone: string }):
     const from = recency.window.from.slice(0, 10);
     const to = recency.window.to.slice(0, 10);
     const cue = recency.cue;
-    const rest = cue === "a clock time" ? text : removeWords(text, cue);
+    // A BARE CLOCK TIME names no day (P1, 2026-12-10, the BEAM loss read): "what
+    // did I say at 3 PM?" in a chat most often means today, and is read so, but
+    // marked `bareClock`: when today holds nothing then, the caller widens to
+    // every day and says so (`mcp/facts.ts`), rather than cutting every other
+    // day's evening ("what did I decide after 9 PM?"). Its words stay in the
+    // question. A clock with a day ("yesterday at 3pm") is that day.
+    if (cue === "a clock time") {
+      return ask(cue, { from, to }, 0, text, { clock: { from: recency.window.from, to: recency.window.to }, bareClock: true });
+    }
+    const rest = removeWords(text, cue);
     // A whole day is a day; a part of one (a morning, a clock time) filters by the clock too.
     const whole = recency.window.from.endsWith("00:00") && recency.window.to.endsWith("23:59");
     return ask(cue, { from, to }, 0, rest, whole ? {} : { clock: { from: recency.window.from, to: recency.window.to } });

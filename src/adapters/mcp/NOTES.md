@@ -2679,3 +2679,12 @@ forwards through `Store#resolve`).
   words reach (12), a memory counting as on a hit's subject when it shares two of the question's
   words that the hit also holds (one when the question has one), its date the last authored write
   (`updated.ts#updatedAt`). Crude stems meet porter halfway.
+
+## 2026-12-10 — P1: where a time stops filtering in facts (#985)
+
+The reader side is `src/core/recall/NOTES.md`, "P1". Here: `factsRecall`'s thin window (`FACTS_THIN_INSIDE`,
+`FACTS_THIN_OUTSIDE`; only for an event anchor or a bare clock, never a stated day, week or month), the bare
+clock's widening when today holds nothing then (`TimeAsk.bareClock`), the header line and the
+`nothing [more] inside the time asked; outside it, ranked by match:` marker in `renderFacts`, and the recall event's
+`time: "thin"`. The time guarantee in `tools.ts` says so in one sentence (the recall description is now 3,852 of 4,096 characters bare and 4,082 with the transcripts claim wired, so
+the next addition there needs a trim first; the details live in the CONTRACT, not the claim).

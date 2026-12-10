@@ -2227,3 +2227,76 @@ the header actually rendered.
   August" loses June and August as names. Keeping them in the searched words turned "what did I do between March
   and May" into "rows that mention March or May", which broke the main use. **Follow-up idea:** keep a month name
   in the words only when the store knows a person by that name.
+
+## P1: time windows open only where a time was asked, and keep what it spans (2026-12-10, the BEAM loss read; #985)
+
+From `~/counterparts-bench/OM8-loss-read.md`, "Product fixes" P1. Each is a fix we would make with no benchmark;
+the coordinator's downside review (12-10) shaped b, d, e and a.
+
+- **a. A generic noun is no event anchor.** "During our chats" read "chats" as an event, took the date of the
+  memory that said "chats", and filtered to its five days (15q5, 16q4, 18q5: 0 of 4-5 each). "The recent period",
+  "the upcoming opportunities" and "the past few months" did the same. Now a phrase that is only generic words
+  (`GENERIC_NOUNS`, `NOT_EVENTS`) after generic leads (`GENERIC_LEAD`: past, recent, upcoming, few…) is no event;
+  "the past few months" then reaches the months reader. **Kept:** a phrase with a topic still anchors ("our
+  chats about the move" searches "move", `TALK_ABOUT`; "the upcoming launch" is an event). Closed lists, not a
+  plural rule: "during the holidays" and "during the interviews" are real events, and (e) is the net.
+- **b. A bare clock is today's, widened when today is empty.** "What did I decide after 9 PM?" was today 20:00-22:00
+  and cut every other evening. The first build dropped the window outright; the review held that "what did I say
+  at 3 PM?" in a chat usually means today. So a clock with no day is still today's window, marked `bareClock`,
+  and facts widens to every day only when today holds nothing then and another day does, saying so in the header
+  and with a line before the first match from outside. Its words stay in the question.
+- **c. Ranges keep both ends; lists span every item.** A part of a month is a range end ("between March and early
+  May", 20q16: was early May alone); an `M-D` is one ("between 12-02 and 12-08", TW1's live read: was 12-02 alone;
+  not before a month name, so "12-18 October" is still October's); "through" bounds a date or month as "until"
+  does ("through March 2027", TW1's live read: was March alone), except after a verb of going over it ("walk me
+  through September" is the month, `THROUGH_VERB`); a month under any bound word reads as a date does (`monthBound`), "as of <month>" included: every day through
+  the month, as "as of" a date is (TW1). **Weighed (12-10):** with `readTimeAsk` on both sets, this reading changes
+  the 4 LoCoMo "as of <Month YYYY>" time lines (4:148, 5:45, 5:46, 5:59: master read the month ±2 days, which cut
+  the earlier state the question asks about; the review found all 4 wrong on master and right here, at most +4) and
+  the 3 HaluMem boundary ones (9ca7c5ff s17_q4/s17_q5, 2e36c193 s16_q9: "middle name as of April 2027", gold "not
+  provided"). Master's reading changes none of either. Those 3 break the way TW1's 25 "as of" middle-name answers
+  did: the open start brings an earlier profile memory in front of the reader, which takes it for the answer. That
+  is the start "as of" needs (the state then is set before it), so the fix belongs in ranking and the reader (OM10's
+  P-B: rank the day and the latest state first), not in the window. Kept the plain-meaning reading.
+  A list of dates ("April 6-7 and April 8", 14q12; "Jan 5, Feb 3, and Mar 1", the S2 comma case; "10-16 and
+  11-07", "in November and December") is one window from the first to the last (`listOf`): a window is one
+  stretch, so the days between come too. Yearless items roll forward from the item before (within
+  `RANGE_ROLL_DAYS`); a cutoff, anchor, soft word or clock is never an item. **Changed:** "12 October and 18
+  October" was the 12th alone (a test said so); it is now the 12th to the 18th. **20q17** ("from July through
+  September 2024") already read whole on master since S2; no change.
+- **d. A landmark, not a fence.** In "how long … after I had saved $1,200 by early June" (16q19) the window cut the
+  later event. A question about the time between two things (`INTERVAL_ASK`: how long / how many days / how much
+  time … after, before, between, since, until; "days passed") now reads its time soft. "How long did I run last
+  week" and "what did I decide before early June?" stay fences. **Open:** under "by early June" the soft window is
+  every day through June 10, so it ranks everything before it first, not early June itself.
+- **e. A window that leaves almost nothing filters nothing** (`mcp/facts.ts`, `FACTS_THIN_INSIDE` 1,
+  `FACTS_THIN_OUTSIDE` 10): 8q17's anchor showed 1 match with 99 outside. Visible by design: the header names the
+  counts, and a line marks where the window's own matches end. Not for only-time asks, windows ahead, open-start
+  cutoffs (#904) or the last session. **Narrowed after the review of #985** to windows the system inferred or
+  widened (an event anchor, a bare clock, a stretched month or week): a day or range the person stated stays their
+  fence. Measured on the BEAM 100K replay (the 99 facts calls that opened a window on 0.4.x, rerun on copies of their
+  stores at the answer clock, with the embedder): the first build fired on 29, 21 of them stated days that mostly
+  held the one answer; on anchors, bare clocks and stretched windows, 8. **Fix round:** anchors and bare clocks
+  only (a stated week or month, "since <month>" or a part of a month keeps master's fence: "nothing matched inside",
+  the best few from before it); 6, all bare clocks. Live (the reviewer's 300 questions): 0 of 69.
+- **Review of #985 (independent, 12-10), fixed here:** "what did we ship by early June" read the coming June (past
+  asks now take the month that has begun, `RANGE_PAST`); a bare month under a bound word that a verb follows is a
+  name, no window ("after April left", `MONTH_ENDS`); "halfway / all through September" is the month; a window still
+  to come stays hard in a how-long ask (it reads reminder dates); "our chats about the move" keeps "move" in the
+  searched words. **Fix round of #985:** "by" + a bare month after a past participle names who did it, not when
+  ("what was said by April", "what was decided by June and Anna", `PASSIVE_BEFORE`): no window, as on master; a
+  past question with "was", "were" or "had" reads "by / until / through <month>" as the one that has begun
+  (`pastAsk`; "what was the plan by the end of March?" asked in December is this year's); "January through March"
+  is a range without "from" (a month on both ends; "March to May" alone still isn't read); a bare number pair joins
+  a list only with a leading zero or a day past 12 ("3-4 and 5-6" is 3-4 alone, as on master); a list that rolled
+  into the next year and past today, asked in past verbs, is the one just gone ("what happened in December and
+  January" asked in December: last December and this January); "pulled / made it through February" is the month
+  (`THROUGH_VERB`; "struggled", "slogged", "muddled" too). **Left as follow-ups:** "in October and November last
+  year" does not carry "last year" to both (no reader takes "<month> last year" today); a bare clock's
+  before/after ("after 7 PM") is read as the hour each side of 7, not the evening after it; "by" after a
+  participle that is a deadline ("the report submitted by June") now opens no window either; "9 and 10 October" still reads as the 10th alone (a bare first day before
+  "and" is no list item); far-apart list items read as the whole span between them ("10-16 and 11-07" is 23 days),
+  not those days (one `DayWindow`); a bare clock could read as the most recent such time and respect before/after;
+  under "by early June" the soft landmark is every day through June 10, not early June itself.
+- **Doors.** `readTimeAsk` has one caller, facts recall; the prompt hook reads no time window, so the tests go
+  through MCP `recall` (`test/recall-p1-time-windows.test.ts`).
