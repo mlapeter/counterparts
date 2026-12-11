@@ -1170,12 +1170,16 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
   const event = /\b(around|during|at the time of)\s+((?:the|our|that|my)\s+(?!\d)[^?.!,;:]+)/i.exec(text);
   if (event !== null) {
     const words = (event[2] ?? "").trim().split(/\s+/);
-    const kept: string[] = [];
+    // The whole phrase, to its first question word or the end; the anchor's
+    // search words are its first six (DB4: a date past the sixth word was lost,
+    // "during the long quarterly budget review meeting on April 30" searched
+    // the meeting and dropped April 30).
+    const whole: string[] = [];
     for (const w of words) {
       if (PHRASE_STOP.has(w.toLowerCase())) break;
-      kept.push(w);
-      if (kept.length >= 6) break;
+      whole.push(w);
     }
+    const kept = whole.slice(0, 6);
     // "Our chats about the move": the topic is what the anchor searches, not "chats" (P1).
     const phrase = kept
       .join(" ")
@@ -1197,7 +1201,7 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
       // the Q3 review"), nor a clock ("during the meeting at 3 PM"). A phrase
       // with no number ("during the move", "during the March retreat") is an
       // event, as before.
-      if (kept.some((w) => /\d/.test(w))) {
+      if (whole.some((w) => /\d/.test(w))) {
         const lead = event[1] as string;
         const stripped = `${text.slice(0, event.index)}${text.slice(event.index + lead.length)}`;
         const stated = readOne(stripped, clock);
