@@ -88,6 +88,7 @@
 
 /* ── the hosted home's top (WARM3, sections/start.js): a Paper card, one heading, the newest few, one button ── */
 .warm-start{background:var(--card);border:1px solid var(--border);border-radius:22px;padding:clamp(20px,4vw,32px);margin:0 0 18px}
+.ws-finish{margin:0 0 12px;font:600 15px/1.4 var(--sans)}
 .ws-eyebrow{margin:0 0 6px;font:600 14px/1.4 var(--sans);color:var(--cyan)}
 .warm-start .ws-head{margin:0 0 12px;font:800 clamp(24px,4.2vw,34px)/1.15 var(--sans);letter-spacing:-.03em;color:var(--ink);text-wrap:balance}
 .ws-line{margin:0 0 4px;font-size:16px;color:var(--dim)}

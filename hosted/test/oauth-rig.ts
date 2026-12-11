@@ -219,3 +219,12 @@ export async function connect(r: Rig, opts: ConnectOptions = {}): Promise<Connec
 }
 
 export const bearer = (t: string): Record<string, string> => ({ authorization: `Bearer ${t}` });
+
+/**
+ * FIN1: the first tool call from a connected AI, through the real door (`/mcp`'s `tools/call`, as `status` needs no
+ * session): it records the day, and /account and /dashboard/ then show the connected pages instead of the setup steps.
+ */
+export async function firstCall(r: Rig, c: Connected): Promise<void> {
+  const res = await rpc(`${r.origin}/mcp`, "tools/call", { name: "status", arguments: {} }, bearer(c.access));
+  assert.equal(res.status, 200);
+}

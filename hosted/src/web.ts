@@ -221,7 +221,7 @@ export const PAGE_STYLE = [
   ".cp-beta{margin-left:.35em;font-size:.8em;font-weight:600;opacity:.75}",
   // ACC1: a connection that signed out says so in its row.
   ".cp-conns{padding-left:1.2rem}.cp-conns>li{margin:.6rem 0}.cp-dead{margin:.2rem 0 .4rem;color:var(--danger);font-weight:600}",
-  ".cp-tabbed .cp-wiz>h2{display:none}",
+  ".cp-tabbed .cp-tabs~.cp-wiz>h2{display:none}",
   ".cp-steps{list-style:none;margin:0 0 1rem;padding:0}.cp-steps>li{padding:.6rem 0}",
   ".cp-step-h{display:flex;align-items:center;gap:.6rem;margin:0 0 .6rem;font-size:1.05rem}",
   ".cp-num{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.7rem;height:1.7rem;border-radius:999px;background:var(--tint);border:1px solid var(--line);font:800 13px/1 var(--sans)}",

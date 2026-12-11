@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { CHATGPT_INSTRUCTIONS, SETUP_INSTRUCTIONS } from "../src/pages.js";
 import { tempRoot } from "./helpers.js";
-import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
+import { Browser, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -113,7 +113,7 @@ describe("SU2: the account page with nothing connected", () => {
     assert.ok(at(html, '<section class="cp-wiz" id="gemini">') > at(html, '<section class="cp-wiz" id="chatgpt">'));
 
     // Connected (WARM2, 06): /account is the dashboard's settings page: the way back, one heading, who, the AIs, settings.
-    await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
+    await firstCall(r, await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") }));
     const connected = await (await browser.go("/account")).text();
     const order2 = [at(connected, '<a href="/dashboard/">Home</a>'), at(connected, "<h1>Your account</h1>"), at(connected, "Signed in as"), at(connected, "<h2>Connected AIs</h2>"), at(connected, "<h2>Your day</h2>"), at(connected, '<h2 id="privacy">')];
     assert.deepEqual([...order2].sort((x, y) => x - y), order2);
