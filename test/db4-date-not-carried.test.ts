@@ -197,11 +197,12 @@ describe("3. a revision naming no other day still carries", () => {
     expect(dateOf(w.c, y.id)).toBe("2026-11-05");
   });
 
-  test("the inherited day restated beside another day: the date carries", async () => {
+  test("\"moved from Nov 5 to Nov 9\": the old day named beside the new does not hold the date", async () => {
     const w = world();
     const x = await write(w.s, "remember", { title: "Zqgive notice", text: "Give zqnotice to the vendor.", eventDate: "2026-11-05", remind: "plain", saidBy: "owner" });
-    const y = await write(w.s, "remember", { text: "Give zqnotice to the vendor around Nov 5, before the Nov 9 charge.", updates: x.id, saidBy: "owner" });
-    expect(dateOf(w.c, y.id)).toBe("2026-11-05");
+    const y = await write(w.s, "remember", { text: "Zqnotice to the vendor moved from Nov 5 to Nov 9.", updates: x.id, saidBy: "owner" });
+    expect(dateOf(w.c, y.id)).toBeNull();
+    expect(y.out["dateHintDays"]).toEqual(["2026-11-09"]);
   });
 
   test("a prep-day memory restated (\"due …; prep from …\") keeps its prep date", async () => {

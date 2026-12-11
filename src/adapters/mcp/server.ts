@@ -2881,7 +2881,9 @@ export class McpServer {
     // A revision whose date was not inherited because its words name another day (DB4) is hinted too.
     if ("eventDate" in dated.fields || (deposit.reminder !== undefined && deposit.reminder.namedOther === undefined)) return older;
     const status = typeof sentStatus === "string" ? sentStatus : (deposit.facts?.status ?? null);
-    const days = dateHints({ title, text, status }, this.today());
+    // The days the carry declined on, as it read them (its day may be the writer's, not today).
+    const declined = deposit.reminder?.namedOther?.days;
+    const days = declined !== undefined ? declined.map((day) => ({ day, words: day })) : dateHints({ title, text, status }, this.today());
     if (days.length === 0) return older;
     const id = deposit.memoryId;
     if (!this.counterpart.observer) this.telemetry(() => void noteDateHintShown(this.counterpart.store, id, days));

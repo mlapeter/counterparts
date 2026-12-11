@@ -983,13 +983,13 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
   returns nothing to carry for `how: open`: the disputed memory keeps its date, the open write's
   own `eventDate`, if sent, stands. Settle already skipped open.
 - A revision with no `eventDate` whose words name a day ahead outside the date it would inherit
-  (and not named by the old memory's words, nor beside the inherited day itself) is left undated;
+  (and not named by the old memory's words, so a prep-day memory restated keeps its date) is left undated;
   the old date goes to its version as on any move, the reply says `notCarried` and gives the
   `dateHint` (`date-hint.ts#namedOtherDays`). Not a close: the title and the thread carry, the
   chain's older dates are cleared as for any undated revision. One-offs only. The same rule at a
   settle (`reconsolidation.ts#namedOtherOf`): the date leaves the memory settled over
   (`reminderMovedTo` the holder), the holder stays undated, the note names the day; undo puts it back.
-- Known miss, kept on purpose: words that restate the old day beside the new ("moved from 04-20 to
-  05-10") still inherit the old day, because a live row named its own day beside another deadline
-  and must keep it. Dates already moved in live stores are not restored.
+- "Moved from 04-20 to 05-10" is declined too. Not caught: "rescheduled from 03-20; new date
+  unknown" (11q10) names only the old day, so it still inherits it. Dates already moved in live
+  stores are not restored.
 
