@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { after, before, describe, test } from "node:test";
 
@@ -43,7 +43,7 @@ function everything(root: string): Record<string, string> {
 }
 
 function mail(args: string[] = [], dataRoot: string = data): { status: number | null; stdout: string; stderr: string } {
-  const env = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: tmp.root, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", HOSTED_DATA_ROOT: dataRoot, PUBLIC_ORIGIN: "https://app.counterparts.ai" };
+  const env = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: tmp.root, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", HOSTED_DATA_ROOT: dataRoot, PUBLIC_ORIGIN: "https://app.counterparts.ai", TZ: process.env["TZ"] ?? "UTC" };
   return spawnSync(process.execPath, [...scriptArgs(MAIN), "mail", ...args], { env, encoding: "utf8", timeout: 60_000 });
 }
 
@@ -69,7 +69,8 @@ describe("MAIL1: main.ts mail on a volume seeded through createApp", () => {
       const ann = up("ann@example.com");
       assert.equal(accounts.claimWelcome(ann), true);
       accounts.audit(ann, null, "mail.note.nudge8", null);
-      accounts.audit(ann, null, "mail.nudge.failed", null);
+      accounts.audit(ann, null, "mail.nudge", null); // the claim, audited before the send
+      accounts.audit(ann, null, "mail.nudge.failed", null); // then the failure, as onboarding.ts writes it
       // bo: welcome; connected by a real OAuth grant; opted out through the real door.
       const bo = up("bo@example.com");
       assert.equal(accounts.claimWelcome(bo), true);
@@ -111,6 +112,7 @@ describe("MAIL1: main.ts mail on a volume seeded through createApp", () => {
     assert.match(line(text, "c***@example.com"), /no\s+no\s+none$/);
     assert.ok(text.includes("(deleted)"));
 
+    assert.ok(!text.includes("mail.nudge "), "the claim row of a failed send is not counted as sent");
     const kinds = Object.fromEntries([...text.matchAll(/^ {2}(mail\.\S+)\s+(\d+)/gm)].map((m) => [m[1], Number(m[2])]));
     assert.deepEqual(kinds, { "mail.failed": 1, "mail.nudge.failed": 1, "mail.note.nudge8": 1, "mail.unsubscribed": 1, "mail.welcome": 3 });
     assert.match(text, /mail\.failed\s+1\s+\(no listed account\)/);
@@ -133,8 +135,30 @@ describe("MAIL1: main.ts mail on a volume seeded through createApp", () => {
     assert.match(none.stderr, /mail: there is no control\/accounts\.sqlite on this volume/);
   });
 
+  test("beside a running server: -wal and -shm present, a writer connection open; reads the same, changes nothing", () => {
+    const writer = openDb(join(data, "control", "accounts.sqlite"));
+    try {
+      writer.exec("PRAGMA journal_mode = WAL");
+      writer.prepare("INSERT INTO audit (at, person_id, store_id, action, detail) VALUES (?, NULL, NULL, 'mail.failed', NULL)").run(Date.now());
+      assert.ok(existsSync(join(data, "control", "accounts.sqlite-wal")), "the live-shaped -wal is there");
+      assert.ok(existsSync(join(data, "control", "accounts.sqlite-shm")));
+      // The -shm is SQLite's shared wal-index: any reader updates it, by design. The database and its -wal must not move.
+      const stable = (): Record<string, string> => Object.fromEntries(Object.entries(everything(data)).filter(([k]) => !k.endsWith("-shm")));
+      const before = stable();
+      const out = mail();
+      assert.equal(out.status, 0, out.stderr);
+      assert.match(out.stdout, /^listed: 4; /m);
+      assert.match(out.stdout, /mail\.failed\s+2\s+\(no listed account\)/);
+      assert.match(line(out.stdout, "b***@example.com"), /yes\s+yes\s+welcome/);
+      assert.deepEqual(stable(), before);
+    } finally {
+      writer.close();
+    }
+  });
+
   test("masking never shows more than the first character and the domain", () => {
     assert.equal(maskEmail("mike@example.com"), "m***@example.com");
     assert.equal(maskEmail("nonsense"), "***");
+    assert.equal(maskEmail("\u{1F600}x@example.com"), "\u{1F600}***@example.com");
   });
 });

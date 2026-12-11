@@ -18,8 +18,12 @@
  * one-off batch audited `mail.note.<name>`) shows with no change here. `mail.welcome`, `mail.nudge`, `mail.note.*`
  * are sends; `*.failed` is shown as failed; `mail.unsubscribed` is the opt-out, shown as that, not as a send. WHAT IT
  * CAN'T SEE: a mail nobody audited (a batch sent outside the app without an audit row), and a sign-in link or code
- * (transactional, never audited). A deleted account's addresses are erased, so it is listed by id prefix only, and
- * only if mail is on record for it.
+ * (transactional, never audited). A deleted account's addresses are erased, so it is listed by an 8-character id
+ * prefix only, and only if mail is on record for it.
+ *
+ * A FAILED SEND is a claim row (`mail.welcome`, `mail.nudge`: audited before the send) and then a `.failed` row
+ * (`onboarding.ts`). Each `.failed` row absorbs one earlier claim of the same kind for that account, so it shows once,
+ * as failed, and the footer counts it as failed, not sent.
  */
 import { createHash } from "node:crypto";
 
@@ -54,7 +58,7 @@ export interface MailInput {
 /** `m***@example.com`: the first character, three stars, the domain. Never more of the address. */
 export function maskEmail(email: string): string {
   const at = email.lastIndexOf("@");
-  return at <= 0 ? "***" : `${email[0]}***${email.slice(at)}`;
+  return at <= 0 ? "***" : `${[...email][0]}***${email.slice(at)}`;
 }
 
 /** The server's local calendar day, YYYY-MM-DD. */
@@ -75,6 +79,20 @@ export function mailWords(e: MailEvent): string {
 
 const isSend = (e: MailEvent): boolean => e.action !== "mail.unsubscribed";
 
+/**
+ * A claim and its `.failed` row are one failed send: drop one earlier claim of the same kind per `.failed` row. The
+ * `.failed` row keeps its place and its day.
+ */
+export function pairFailures(mails: readonly MailEvent[]): MailEvent[] {
+  const out = [...mails];
+  for (const f of mails.filter((m) => m.action.endsWith(".failed"))) {
+    const claim = f.action.slice(0, -".failed".length);
+    const i = out.findIndex((m) => m.action === claim);
+    if (i >= 0) out.splice(i, 1);
+  }
+  return out;
+}
+
 export function renderMail(input: MailInput): string {
   const { rows } = input;
   const lines = ["mail: who got which email (masked; from the audit table's `mail.*` rows; days are this server's local days)"];
@@ -86,7 +104,7 @@ export function renderMail(input: MailInput): string {
   lines.push("");
   lines.push(`  ${"who".padEnd(32)}${"signed up".padEnd(12)}${"connected".padEnd(11)}${"opted out".padEnd(11)}mail sent`);
   for (const r of rows) {
-    const sent = r.mails.filter(isSend).map(mailWords);
+    const sent = pairFailures(r.mails).filter(isSend).map(mailWords);
     const who = r.deleted ? `${r.who} (deleted)` : r.who;
     lines.push(`  ${who.padEnd(32)}${(r.deleted ? "-" : localDay(r.signedUp)).padEnd(12)}${(r.deleted ? "-" : r.connected ? "yes" : "no").padEnd(11)}${(r.deleted ? "-" : r.optedOut ? "yes" : "no").padEnd(11)}${sent.length > 0 ? sent.join(", ") : "none"}`);
   }
@@ -97,7 +115,7 @@ export function renderMail(input: MailInput): string {
     const k = e.action;
     counts.set(k, (counts.get(k) ?? 0) + 1);
   };
-  for (const r of rows) r.mails.forEach(count);
+  for (const r of rows) pairFailures(r.mails).forEach(count);
   const owned = new Set(counts.keys());
   for (const e of input.unowned) count(e);
   for (const k of [...counts.keys()].sort()) lines.push(`  ${k.padEnd(28)}${String(counts.get(k)).padStart(4)}${owned.has(k) ? "" : "  (no listed account)"}`);
@@ -116,8 +134,9 @@ interface PersonRow {
 /** Read both control files and render, or a refusal in fixed words. Never makes, changes or migrates anything. */
 export function mailCommand(
   paths: { accounts: string; oauth: string },
-  opts: { includeOurs?: boolean; env?: Record<string, string | undefined> } = {},
+  opts: { includeOurs?: boolean; env?: Record<string, string | undefined>; now?: number } = {},
 ): { text: string } | { refusal: string } {
+  const now = opts.now ?? Date.now();
   const patterns = patternsFrom(opts.env ?? {});
   try {
     const control = readFile(paths.accounts, "control/accounts.sqlite", false, (db) => {
@@ -136,7 +155,7 @@ export function mailCommand(
       return { people, emails, optedOut, audit };
     }, "mail")!;
     const grants = readFile(paths.oauth, "control/oauth.sqlite", true, (db) => {
-      const rows = db.prepare("SELECT DISTINCT account_id FROM oidc WHERE model = 'Grant' AND account_id IS NOT NULL").all() as { account_id: string }[];
+      const rows = db.prepare("SELECT DISTINCT account_id FROM oidc WHERE model = 'Grant' AND account_id IS NOT NULL AND (expires_at IS NULL OR expires_at > ?)").all(now) as { account_id: string }[];
       return new Set(rows.map((r) => r.account_id));
     }, "mail");
 
