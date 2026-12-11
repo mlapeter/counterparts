@@ -126,20 +126,19 @@ describe("EM1: the welcome", () => {
     assert.equal(welcome[0]!.to, "new@example.com");
     assert.equal(welcome[0]!.replyTo, SUPPORT_REPLY_TO);
     // WARM1: a short note. ONE link in the body, the server's own account page (which asks which AI); the stop
-    // line after the sign-off; no numbered steps (WALK6: the four claude.ai step names run inline), no plan claim.
+    // line after the sign-off; no steps, no plan claim.
     const w = welcome[0]!.text;
     assert.ok(w.startsWith("Hi,\n\nThanks for signing up for Counterparts."));
     assert.ok(w.includes(`\n\n${r.origin}/account\n\n`));
-    // WALK6: it says how big the job is, with the account page's own step names; no longer "the one thing left".
-    assert.ok(w.includes("Connecting it to claude.ai takes four short steps (Add the connector, Let Claude use it without asking, Tell Claude to use it, Say hi)."));
-    assert.ok(w.includes("Your account page walks you through each one, and has the steps for ChatGPT and Gemini (beta) too:"));
-    assert.doesNotMatch(w, /one thing left/);
+    // WALK6: it says there are a few short steps, AI-neutral (it goes to ChatGPT and Gemini people too, WARM1); no longer "the one thing left".
+    assert.ok(w.includes("Connecting it to the AI you use takes a few short steps, and your account page walks you through each one, for claude.ai, ChatGPT or Gemini (beta):"));
+    assert.doesNotMatch(w, /one thing left|four short steps|Add the connector/);
     assert.ok(w.includes("just reply to this email"));
     // Board #27 (Mike, 12-03): signed by him; the sender's name stays Counterparts.
     assert.ok(w.includes("\n\nMike, Counterparts founder\n\nDon't want these emails? Stop them: "));
     assert.doesNotMatch(w, /about five minutes|Keep this email/, "WARM2: shorter");
     assert.deepEqual(oneLinkAndStop(w), [`${r.origin}/account`]);
-    assert.doesNotMatch(w, /\n\n[0-9]\. |Free plan|Pro plan|Max plan|Team plan|@Counterparts/, "no numbered steps, no plan claim");
+    assert.doesNotMatch(w, /\n\n[0-9]\. |Free plan|Pro plan|Max plan|Team plan|@Counterparts/, "no steps, no plan claim");
     partsAgree(welcome[0]!);
     const id = r.app.accounts.personByIdentity("email", "new@example.com")!;
     assert.deepEqual(r.app.accounts.auditOf(id).filter((a) => a.action.startsWith("mail.")).map((a) => a.action), ["mail.welcome"]);

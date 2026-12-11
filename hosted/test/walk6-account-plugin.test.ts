@@ -13,8 +13,8 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { hooksEnv } from "../src/main.js";
-import { CLAUDE_STEP_TITLES, welcomeMail } from "../src/email.js";
-import { HOOKS_KEYS_WORDS, PLUGIN_SCRIPT, PLUGIN_ZIP_COOKIE } from "../src/pages.js";
+import { welcomeMail } from "../src/email.js";
+import { CLAUDE_STEP_TITLES, HOOKS_KEYS_WORDS, PLUGIN_SCRIPT, PLUGIN_ZIP_COOKIE } from "../src/pages.js";
 import { HOOKS_KEYS_MAX } from "../src/hooks-keys.js";
 import { escapeHtml } from "../src/web.js";
 import { tempRoot } from "./helpers.js";
@@ -48,7 +48,7 @@ describe("WALK6: the plugin as an optional step after the four claude.ai steps",
   test("unconnected /account: four steps, then the optional plugin (ROADMAP's words, Download only); keys and Make a key in the fold, which points back", async () => {
     const { html } = await unconnected();
     const claude = claudeSection(html);
-    // The four steps are as they were, by the names the welcome says.
+    // The four steps are as they were.
     CLAUDE_STEP_TITLES.forEach((t, i) => assert.ok(claude.includes(`<span class="cp-num">${String(i + 1)}</span> ${t}</h3>`), `step ${String(i + 1)}: ${t}`));
     assert.ok(!claude.includes('<span class="cp-num">5</span>'), "the plugin is not a numbered fifth step");
     // The optional step: after step 4, inside the claude.ai section (so only its tab shows it).
@@ -109,12 +109,13 @@ describe("WALK6: the plugin as an optional step after the four claude.ai steps",
     assert.ok(html.includes(`<h2 id="hooks-keys">${HOOKS_KEYS_WORDS.keysHeading}</h2>`));
   });
 
-  test("the welcome's step names are the page's, in the page's order, in both parts", () => {
+  test("the welcome is AI-neutral: a few short steps, for claude.ai, ChatGPT or Gemini (beta), in both parts; no step names", () => {
     const m = welcomeMail("https://app.example.test", "https://app.example.test/unsub/x");
-    const names = CLAUDE_STEP_TITLES.join(", ");
-    assert.ok(m.text.includes(`four short steps (${names})`));
-    assert.ok(m.html.includes(`four short steps (${escapeHtml(names)})`));
-    assert.ok(!/one thing left/i.test(m.text + m.html + m.subject));
+    const line = "Connecting it to the AI you use takes a few short steps, and your account page walks you through each one, for claude.ai, ChatGPT or Gemini (beta):";
+    assert.ok(m.text.includes(line));
+    assert.ok(m.html.includes(escapeHtml(line)));
+    assert.ok(m.html.includes("A few short steps to connect it to the AI you use."), "the preheader");
+    assert.ok(!/one thing left|four short steps|Add the connector/i.test(m.text + m.html + m.subject));
   });
 });
 

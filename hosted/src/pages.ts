@@ -41,7 +41,7 @@ import type { Attribution } from "./accounts.js";
 import { HOOKS_KEYS_MAX, HOOKS_KEY_LABEL_MAX } from "./hooks-keys.js";
 import type { HooksKeyView, IssueResult } from "./hooks-keys.js";
 import type { Mailer } from "./egress.js";
-import { CLAUDE_STEP_TITLES, signInMail } from "./email.js";
+import { signInMail } from "./email.js";
 import type { Route } from "./server.js";
 import { foxHtml, sceneHtml } from "./fox.js";
 import { MOVE_IN_WORDS } from "./move-in.js";
@@ -357,6 +357,9 @@ ${after}</section>`;
 const CLAUDE_NEW_CHAT = "https://claude.ai/new";
 const CHATGPT_NEW_CHAT = "https://chatgpt.com/";
 
+/** The claude.ai steps' names, as the wizard shows them (the tests read them from here). */
+export const CLAUDE_STEP_TITLES = ["Add the connector", "Let Claude use it without asking", "Tell Claude to use it", "Say hi"] as const;
+
 /** The claude.ai steps. `mcp` is this server's connector address. */
 function setupStepsHtml(mcp: string, optionalStep = ""): string {
   return wizardHtml("setup", "In claude.ai", [
@@ -450,7 +453,7 @@ const GEMINI_NEW_CHAT = "https://gemini.google.com/";
  * GEMINI (beta, ACC1, 12-03): hosted connects from Gemini's web app since GM1/GM2 (the client is told apart by
  * Google's OAuth relay, `oauth.ts#isGeminiRelay`). The steps follow the coordinator's five-step list (12-03 brief), in
  * order, in this page's words; labelled beta because Google's menus for custom connectors are new. No plan or region claims:
- * none were checked. The welcome email (WALK6) names the claude.ai steps and says ChatGPT and Gemini (beta) have theirs too.
+ * none were checked. The welcome email's list of AIs is unchanged.
  * EXP1 (Mike / ROADMAP, 12-05; the site's GetStarted.tsx at 101968c): a sixth step sets the tools to Always allow
  * on Gemini's connectors page, word for word, in place of picking it tool by tool in the first chat; "Say hi" names
  * @Counterparts, since Gemini doesn't reach for it on its own yet. No instructions block for Gemini: one tried 12-05
