@@ -378,7 +378,8 @@ function setupStepsHtml(mcp: string, optionalStep = ""): string {
       body: `<p>Open <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp", mcp, "connector address")}
 <p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>
-${COME_BACK}`,
+${COME_BACK}
+<p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner may need to add it for you.</p>`,
       fold: why(
         `<p class="muted">No <strong>Add</strong> button? If your claude.ai has <strong>Customize &gt; Connectors</strong> instead, click <strong>+ Add</strong> there, then <strong>Add custom connector</strong>. Keep the suggested sign-in settings. On Team or Enterprise, an Owner adds it first and you click Connect. The Free plan allows one custom connector.</p>
 <p class="muted">Already added, and it says <strong>Sign-in expired</strong>? On <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Reconnect</strong> beside ${CONNECTOR_NAME} (or in <strong>Customize &gt; Connectors</strong>).</p>
