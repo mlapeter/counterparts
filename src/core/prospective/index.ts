@@ -127,12 +127,6 @@ export const PLAIN_OTHER_TITLE_CHARS = 48;
  */
 export type CueMode = "plain" | "quiet";
 export const CUE_MODE_META = "remind";
-/**
- * The mode of a reminder a revision or settle did NOT carry because its words
- * name another day (DB4): kept on the undated memory so that dating it later
- * with no `remind` sent brings the mode back (`counterpart-deposit.ts#carryReminder`).
- */
-export const NOT_CARRIED_REMIND_META = "notCarriedRemind";
 
 export function cueModeOf(doc: Pick<ProseDoc, "meta">): CueMode {
   return doc.meta[CUE_MODE_META] === "plain" ? "plain" : "quiet";

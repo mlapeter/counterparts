@@ -49,7 +49,15 @@
  * resolution, upstream, and this file does not write a second one.
  */
 import { TUNABLES as PHYSICS, clampSalienceAtSeam, defaultClaimFor } from "./physics/index.js";
-import { CUE_MODE_META, DATE_FROM_META, NOT_CARRIED_REMIND_META, RECURRING_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
+import { CUE_MODE_META, DATE_FROM_META, RECURRING_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
+
+/**
+ * The mode of a reminder a revision or settle did NOT carry because its words
+ * name another day (DB4): kept on the undated memory so that dating it later
+ * with no `remind` sent brings the mode back (`counterpart-deposit.ts#carryReminder`).
+ * Here, not in `prospective/`, which only derives.
+ */
+export const NOT_CARRIED_REMIND_META = "notCarriedRemind";
 import type { Proposal } from "./remember/index.js";
 import { OWN_PLUMBING_META_KEY } from "./remember/own-plumbing.js";
 import { HOST_META_KEY, READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_SELF_META_KEY, READER_US_META_KEY } from "./reader-note.js";
