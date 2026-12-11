@@ -137,7 +137,8 @@ export interface PagesOptions {
 /**
  * The account page's plugin section (PLG1; for people since PL2, 2026-12-09). The steps, the fallback and the limits
  * show only beside the download button (`hooksPluginZip`, for this person); the keys and "Make a key" always, with
- * the door on. Step 3 names this server's own host (`allowedSite`).
+ * the door on. Step 3 names this server's own host (`allowedSite`). WALK6 (12-11): the block is an optional step after
+ * the four claude.ai steps (the settings, for a connected person), the keys are under "Plugin keys", in the fold.
  */
 export const HOOKS_KEYS_WORDS = {
   heading: "Add the Counterparts plugin",
@@ -152,8 +153,10 @@ export const HOOKS_KEYS_WORDS = {
   limits: "Tested on claude.ai on the web. The phone apps and chats in a Project aren't tested yet.",
   keysHeading: "Plugin keys",
   keysBack: "The plugin's download is in the optional step after the four claude.ai steps. Each download makes a key, listed here.",
+  keysBackLink: "optional step after the four claude.ai steps",
   keysMax: `You can have up to ${String(HOOKS_KEYS_MAX)} keys.`,
-  downloaded: "Downloaded. Its key is listed under Plugin keys, further down.",
+  downloaded: "Downloaded. Its key is listed under Plugin keys, in Your account.",
+  downloadedLink: "Plugin keys",
   keysLead: "Each plugin has its own key. A key can only bring your memory's wake into a new chat. It can't search your memory or add to, change or delete anything in it. Revoke one to turn that plugin off.",
   none: "No keys yet.",
   make: "Make a key",
@@ -161,6 +164,11 @@ export const HOOKS_KEYS_WORDS = {
   limit: `You have ${String(HOOKS_KEYS_MAX)} keys, the most there can be. Revoke one first.`,
   shownOnce: "Copy this key now. It won't be shown again: we keep only a fingerprint of it.",
 } as const;
+
+/** `text`, escaped, with its phrase `link` made a link to `href` (a page's own anchor). */
+function linked(text: string, link: string, href: string): string {
+  return escapeHtml(text).replace(escapeHtml(link), `<a href="${href}">${escapeHtml(link)}</a>`);
+}
 
 /** The host a person adds to claude.ai's Allowed websites: this server's, without scheme or port. */
 export function allowedSite(publicOrigin: string): string {
@@ -442,7 +450,7 @@ const GEMINI_NEW_CHAT = "https://gemini.google.com/";
  * GEMINI (beta, ACC1, 12-03): hosted connects from Gemini's web app since GM1/GM2 (the client is told apart by
  * Google's OAuth relay, `oauth.ts#isGeminiRelay`). The steps follow the coordinator's five-step list (12-03 brief), in
  * order, in this page's words; labelled beta because Google's menus for custom connectors are new. No plan or region claims:
- * none were checked. The welcome email's list of AIs is unchanged.
+ * none were checked. The welcome email (WALK6) names the claude.ai steps and says ChatGPT and Gemini (beta) have theirs too.
  * EXP1 (Mike / ROADMAP, 12-05; the site's GetStarted.tsx at 101968c): a sixth step sets the tools to Always allow
  * on Gemini's connectors page, word for word, in place of picking it tool by tool in the first chat; "Say hi" names
  * @Counterparts, since Gemini doesn't reach for it on its own yet. No instructions block for Gemini: one tried 12-05
@@ -500,11 +508,13 @@ const CHOICE_HTML = `<nav class="cp-tabs" id="connect" aria-label="Which AI do y
 const connectSteps = (mcp: string, optionalStep = ""): string => `${setupStepsHtml(mcp, optionalStep)}\n${chatgptStepsHtml(mcp)}\n${geminiStepsHtml(mcp)}`;
 /**
  * WALK6: the plugin's Download is a form post that answers with a file, so the page itself doesn't move and the key it
- * just made would not show in the list until a reload. Three seconds after the press (a zip of a few KB; a refusal
- * navigates the page away and ends this), the page reloads, and says once that the file came. The flag keeps the time:
- * a refusal's leftover is too old to count.
+ * just made would not show in the list until a reload. The zip's answer carries a short-lived cookie (`PLUGIN_ZIP_COOKIE`,
+ * not a secret, readable by the page: the usual way to know a download began); the page polls for it, then reloads and
+ * says once that the file came. A refusal navigates the page away and ends the poll; the flag keeps the time, so a
+ * refusal's leftover is too old to count. No cookie within thirty seconds: the page stays as it was.
  */
-export const PLUGIN_SCRIPT = `(function(){var f=document.querySelector('form[action="/account/hooks-plugin"]');if(!f)return;var k="cp-plugin-dl";try{var t=Number(sessionStorage.getItem(k));sessionStorage.removeItem(k);var m=document.getElementById("cp-plugin-said");if(t>0&&Date.now()-t<20000&&m)m.hidden=false}catch(e){}f.addEventListener("submit",function(){try{sessionStorage.setItem(k,String(Date.now()))}catch(e){}setTimeout(function(){location.reload()},3000)})})()`;
+export const PLUGIN_ZIP_COOKIE = "cp_plugin_zip";
+export const PLUGIN_SCRIPT = `(function(){var f=document.querySelector('form[action="/account/hooks-plugin"]');if(!f)return;var k="cp-plugin-dl",c="${PLUGIN_ZIP_COOKIE}",gone=c+"=; Path=/account; Max-Age=0";try{var t=Number(sessionStorage.getItem(k));sessionStorage.removeItem(k);var m=document.getElementById("cp-plugin-said");if(t>0&&Date.now()-t<60000&&m)m.hidden=false}catch(e){}f.addEventListener("submit",function(){try{sessionStorage.setItem(k,String(Date.now()))}catch(e){}document.cookie=gone;var n=0,w=setInterval(function(){n++;if(document.cookie.indexOf(c+"=1")>=0){clearInterval(w);document.cookie=gone;location.reload()}else if(n>100)clearInterval(w)},300)})})()`;
 /**
  * SU3 (H): a link to the closed "Your account" fold (/account#your-account, or any id in it) opens the fold, at load
  * and when the hash changes on the page. Browsers that open a <details> for a fragment by themselves do it without this.
@@ -1251,7 +1261,7 @@ ${switching}${form}`,
 <form method="post" action="/account/hooks-plugin"><input type="hidden" name="csrf" value="${token}">
 <button type="submit">${escapeHtml(HOOKS_KEYS_WORDS.button)}</button></form>
 <p class="muted"><small>${escapeHtml(HOOKS_KEYS_WORDS.keysMax)}</small></p>
-<p id="cp-plugin-said" role="status" hidden><strong>${escapeHtml(HOOKS_KEYS_WORDS.downloaded)}</strong></p>
+<p id="cp-plugin-said" role="status" hidden><strong>${linked(HOOKS_KEYS_WORDS.downloaded, HOOKS_KEYS_WORDS.downloadedLink, "#hooks-keys")}</strong></p>
 <p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.fallback)}</p>
 <p class="muted"><small>${escapeHtml(HOOKS_KEYS_WORDS.limits)}</small></p>
 `;
@@ -1259,7 +1269,7 @@ ${switching}${form}`,
         opts.hooksKeys === undefined
           ? ""
           : `${pluginOffered && !setUp ? `${pluginHtml("h2")}\n` : ""}<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.keysHeading)}</h2>
-${pluginOffered && setUp ? `<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.keysBack)}</p>\n` : ""}<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.keysLead)} ${escapeHtml(HOOKS_KEYS_WORDS.keysMax)}</p>
+${pluginOffered && setUp ? `<p class="muted">${linked(HOOKS_KEYS_WORDS.keysBack, HOOKS_KEYS_WORDS.keysBackLink, "#setup")}</p>\n` : ""}<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.keysLead)} ${escapeHtml(HOOKS_KEYS_WORDS.keysMax)}</p>
 ${
   hooksKeys.length === 0
     ? `<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.none)}</p>`
@@ -1658,6 +1668,8 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
         "Content-Type": "application/zip",
         "Content-Disposition": 'attachment; filename="counterparts-cloud.zip"',
         "Content-Length": String(made.zip.length),
+        // WALK6: tells the page the download began (`PLUGIN_SCRIPT`). Not HttpOnly on purpose; it holds nothing.
+        "Set-Cookie": `${PLUGIN_ZIP_COOKIE}=1; Path=/account; SameSite=Lax; Max-Age=60${names.secure ? "; Secure" : ""}`,
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
       });

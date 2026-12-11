@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { hooksEnv } from "../src/main.js";
 import { CLAUDE_STEP_TITLES, welcomeMail } from "../src/email.js";
-import { HOOKS_KEYS_WORDS, PLUGIN_SCRIPT } from "../src/pages.js";
+import { HOOKS_KEYS_WORDS, PLUGIN_SCRIPT, PLUGIN_ZIP_COOKIE } from "../src/pages.js";
 import { HOOKS_KEYS_MAX } from "../src/hooks-keys.js";
 import { escapeHtml } from "../src/web.js";
 import { tempRoot } from "./helpers.js";
@@ -71,7 +71,8 @@ describe("WALK6: the plugin as an optional step after the four claude.ai steps",
     // The fold: closed, after Sign out, with the keys, Make a key, the limit, and the way back to the step.
     const fold = html.slice(html.indexOf('<details id="your-account">'));
     assert.ok(fold.indexOf("Sign out") < fold.indexOf(`<h2 id="hooks-keys">${HOOKS_KEYS_WORDS.keysHeading}</h2>`));
-    assert.ok(fold.includes(escapeHtml(HOOKS_KEYS_WORDS.keysBack)));
+    assert.ok(fold.includes(`The plugin&#39;s download is in the <a href="#setup">${HOOKS_KEYS_WORDS.keysBackLink}</a>. Each download makes a key, listed here.`), "the lead points back, as a link to the claude.ai steps");
+    assert.ok(html.includes(`<strong>Downloaded. Its key is listed under <a href="#hooks-keys">Plugin keys</a>, in Your account.</strong>`));
     assert.ok(fold.includes(`action="/account/hooks-key"`) && fold.includes(`>${HOOKS_KEYS_WORDS.make}</button>`));
     assert.ok(fold.includes(`You can have up to ${String(HOOKS_KEYS_MAX)} keys.`));
     assert.ok(fold.includes(HOOKS_KEYS_WORDS.none));
@@ -89,6 +90,10 @@ describe("WALK6: the plugin as an optional step after the four claude.ai steps",
     const res = await browser.form("/account/hooks-plugin", { csrf: csrfOf(html) });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("content-type"), "application/zip");
+    // The page can tell the file began: a short cookie the page's script reads, holding nothing.
+    const mark = res.headers.get("set-cookie") ?? "";
+    assert.match(mark, new RegExp(`^${PLUGIN_ZIP_COOKIE}=1; Path=/account; SameSite=Lax; Max-Age=60`));
+    assert.doesNotMatch(mark, /HttpOnly/);
     await res.arrayBuffer();
     const after = await (await browser.go("/account")).text();
     assert.ok(!after.includes(HOOKS_KEYS_WORDS.none), "a reload lists the key the download made");
@@ -100,7 +105,7 @@ describe("WALK6: the plugin as an optional step after the four claude.ai steps",
     const { html } = await unconnected({ HOSTED_HOOKS_DOOR: "1" });
     assert.ok(!html.includes("cp-optional\">"));
     assert.ok(!html.includes(`id="plugin"`));
-    assert.ok(!html.includes(escapeHtml(HOOKS_KEYS_WORDS.keysBack)));
+    assert.ok(!html.includes(HOOKS_KEYS_WORDS.keysBackLink));
     assert.ok(html.includes(`<h2 id="hooks-keys">${HOOKS_KEYS_WORDS.keysHeading}</h2>`));
   });
 
@@ -114,40 +119,62 @@ describe("WALK6: the plugin as an optional step after the four claude.ai steps",
 });
 
 describe("WALK6: the download's page script", () => {
-  /** The script against a stand-in browser: one form, a session store, a clock, a timer and a reload counter. */
-  function run(store: Map<string, string>, now: number): { submit: () => void; said: { hidden: boolean }; timers: { ms: number; fn: () => void }[]; reloads: number[] } {
+  /** The script against a stand-in browser: one form, a session store, a cookie jar, a clock, timers and a reload counter. */
+  function run(store: Map<string, string>, clock: { t: number }, jar: { v: string }) {
     let onSubmit: () => void = () => undefined;
     const said = { hidden: true };
-    const timers: { ms: number; fn: () => void }[] = [];
     const reloads: number[] = [];
+    const timers: { fn: () => void; ms: number; live: boolean }[] = [];
     const doc = {
       querySelector: (q: string) => (q === 'form[action="/account/hooks-plugin"]' ? { addEventListener: (_: string, f: () => void) => (onSubmit = f) } : null),
       getElementById: (id: string) => (id === "cp-plugin-said" ? said : null),
+      get cookie(): string {
+        return jar.v;
+      },
+      set cookie(c: string) {
+        jar.v = /Max-Age=0/.test(c) ? "" : c.split(";")[0]!;
+      },
     };
     const session = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
-    const D = { now: () => now };
-    new Function("document", "sessionStorage", "Date", "setTimeout", "location", PLUGIN_SCRIPT)(doc, session, D, (fn: () => void, ms: number) => timers.push({ fn, ms }), { reload: () => reloads.push(1) });
-    return { submit: () => onSubmit(), said, timers, reloads };
+    const tm = (fn: () => void, ms: number): number => timers.push({ fn, ms, live: true }) - 1;
+    const clear = (i: number): void => void (timers[i]!.live = false);
+    new Function("document", "sessionStorage", "Date", "setInterval", "clearInterval", "location", PLUGIN_SCRIPT)(doc, session, { now: () => clock.t }, tm, clear, { reload: () => reloads.push(1) });
+    const tick = (): void => timers.filter((x) => x.live).forEach((x) => x.fn());
+    return { submit: () => onSubmit(), said, reloads, tick, timers };
   }
 
-  test("pressing Download reloads the page a few seconds on, and the reloaded page says the file came, once", () => {
+  test("pressing Download polls for the answer's mark; with it the page reloads and says the file came, once; before it, nothing", () => {
     const store = new Map<string, string>();
-    const first = run(store, 1_000_000);
+    const jar = { v: "" };
+    const clock = { t: 1_000_000 };
+    const first = run(store, clock, jar);
     assert.equal(first.said.hidden, true, "nothing said before a download");
     first.submit();
-    assert.equal(first.timers.length, 1);
-    assert.ok(first.timers[0]!.ms >= 2000 && first.timers[0]!.ms <= 5000);
-    first.timers[0]!.fn();
+    first.tick();
+    first.tick();
+    assert.equal(first.reloads.length, 0, "no reload before the file's answer: a reload could cut it off");
+    jar.v = `${PLUGIN_ZIP_COOKIE}=1`; // the zip's answer arrives
+    first.tick();
     assert.equal(first.reloads.length, 1);
-    const second = run(store, 1_004_000);
+    assert.equal(jar.v, "", "the mark is cleared");
+    first.tick();
+    assert.equal(first.reloads.length, 1, "and the poll ended");
+    clock.t += 4000;
+    const second = run(store, clock, jar);
     assert.equal(second.said.hidden, false, "the reloaded page says it");
-    const third = run(store, 1_005_000);
-    assert.equal(third.said.hidden, true, "only once");
+    assert.equal(run(store, clock, jar).said.hidden, true, "only once");
   });
 
-  test("a leftover mark from a refused press (the page left before the reload) is too old to say anything", () => {
+  test("no answer in thirty seconds: the poll gives up and the page stays as it was; a stale leftover mark says nothing", () => {
+    const jar = { v: "" };
+    const clock = { t: 1_000_000 };
+    const a = run(new Map(), clock, jar);
+    a.submit();
+    for (let i = 0; i < 120; i++) a.tick();
+    assert.equal(a.reloads.length, 0);
+    assert.ok(a.timers.every((x) => !x.live), "the poll ended");
     const store = new Map<string, string>([["cp-plugin-dl", "1000000"]]);
-    const later = run(store, 1_000_000 + 60_000);
-    assert.equal(later.said.hidden, true);
+    clock.t += 5 * 60_000;
+    assert.equal(run(store, clock, jar).said.hidden, true);
   });
 });

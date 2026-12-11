@@ -264,7 +264,7 @@ function accountOf(origin: string): string {
 export function welcomeMail(origin: string, unsubscribe: string): { subject: string; text: string; html: string } {
   return note({
     subject: "Welcome to Counterparts",
-    preheader: "Four short steps to connect it to the AI you use.",
+    preheader: "Four short steps to connect it to claude.ai.",
     label: "Welcome to Counterparts",
     body: [
       ["Hi,"],
