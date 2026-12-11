@@ -207,6 +207,15 @@ describe("2. another day named is not inherited over", () => {
     });
   }
 
+  test("a done dated at the undated row takes no plain mode back: it is quiet", async () => {
+    const w = world();
+    const x = await write(w.s, "remember", { title: "Zqcall the glazier", text: "Call the zqglazier about the hinge.", eventDate: addDays(w.today, 1), remind: "plain", saidBy: "owner" });
+    const y = await write(w.s, "remember", { text: "Calling the zqglazier moved to Nov 3.", updates: x.id, saidBy: "owner" });
+    const z = await write(w.s, "remember", { title: "Called the zqglazier", text: "Called the zqglazier about the hinge on Nov 3.", updates: y.id, status: "done", eventDate: "2026-11-03", saidBy: "owner" });
+    expect(meta(w.c, z.id)["remind"]).not.toBe("plain");
+    expect(new Prospective({ store: w.c.store }).plainDue({ at: "2026-11-03" }).map((d) => d.memoryId)).not.toContain(z.id);
+  });
+
   test("a quiet one stays quiet when dated with no remind sent", async () => {
     const w = world();
     const x = await write(w.s, "remember", { title: "Zqcall the glazier", text: "Call the zqglazier about the hinge.", eventDate: addDays(w.today, 1), remind: "quiet", saidBy: "owner" });

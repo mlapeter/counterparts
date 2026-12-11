@@ -1167,7 +1167,8 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   // takes back the mode it was not carried with (DB4, review of #991): a
   // missed field doesn't silently stop a plain reminder.
   const resumed = (): ReminderCarryPlan => {
-    if (p.how === "open" || intent.eventDate !== "set" || p.eventDate === null || intent.remind !== null) return none;
+    // A done is dated quietly (UR1): it takes no plain mode back.
+    if (p.how === "open" || sentStatus === "done" || intent.eventDate !== "set" || p.eventDate === null || intent.remind !== null) return none;
     try {
       const mode = cp.store.readProse(target).meta[NOT_CARRIED_REMIND_META];
       if (mode === "plain" || mode === "quiet") return { proposal: { ...p, remind: mode }, from: null, inherited: ["remind"] };
