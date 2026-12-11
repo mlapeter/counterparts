@@ -750,6 +750,22 @@ export function unfinishedSetup(connections: readonly ConnectionView[], lastSeen
   return first === undefined ? null : { host: hostOf(first)!, client: first.client };
 }
 
+/**
+ * FIN1: only people made since `last_seen_on` was recorded can be told "no tool call yet" by it. It came in with #843
+ * (merged 2026-11-17) and was back-filled from the last WAKE only, so an earlier real user who made other tool calls
+ * and none since is null too, with a live grant. The deploy date isn't confirmed, so the cutoff is a week later than
+ * the merge, in UTC: people made before it see the connected pages as they always did. Gated on the person (their
+ * `created_at`), not the connection.
+ */
+export const LAST_SEEN_SINCE = Date.UTC(2026, 10, 24);
+
+/** The one door to `unfinishedSetup` for the account page, the dashboard and the sign-in landing: the person's own facts included. */
+export function unfinishedSetupOf(accounts: Pick<Accounts, "person" | "lastSeenOn">, personId: string, connections: readonly ConnectionView[]): ReturnType<typeof unfinishedSetup> {
+  const person = accounts.person(personId);
+  if (person === null || person.createdAt < LAST_SEEN_SINCE) return null;
+  return unfinishedSetup(connections, accounts.lastSeenOn(personId));
+}
+
 /** ACC1: live first, then the most recently used (never used last), then the newest. */
 export function sortConnections(connections: readonly ConnectionView[]): ConnectionView[] {
   return [...connections].sort((a, b) => Number(b.active) - Number(a.active) || (b.lastUsedAt ?? -1) - (a.lastUsedAt ?? -1) || b.createdAt - a.createdAt);
@@ -966,7 +982,9 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
   const landing = async (personId: string, next: string): Promise<string> => {
     if (next !== "/account" || opts.connections === undefined) return next;
     try {
-      return anyLive(await opts.connections.list(personId)) ? "/dashboard/" : next;
+      const connections = await opts.connections.list(personId);
+      // FIN1: setup unfinished (connected, no tool call yet): the account page, where its steps are, not the dashboard.
+      return anyLive(connections) && unfinishedSetupOf(opts.accounts, personId, connections) === null ? "/dashboard/" : next;
     } catch {
       return next;
     }
@@ -1301,8 +1319,11 @@ ${switching}${form}`,
       // so a person whose every connection signed out gets the steps, with those rows under them.
       const setUp = !anyLive(connections);
       // FIN1 (12-11): connected, and no tool call yet: the steps stay, opened after the Allow, until the first call.
-      const unfinished = setUp ? null : unfinishedSetup(connections, opts.accounts.lastSeenOn(personId));
+      const unfinished = setUp ? null : unfinishedSetupOf(opts.accounts, personId, connections);
       const steps = setUp || unfinished !== null;
+      // The plugin's optional step lives in the claude.ai wizard, which is on this page in view only for the setup page and
+      // for someone whose first AI is claude.ai; for ChatGPT or Gemini first it is the connected page's own block, in settings.
+      const pluginInWizard = setUp || unfinished?.host === "setup";
       const elsewhere = url.searchParams.get("from") === "elsewhere";
       const nonce = randomBytes(16).toString("base64");
       const mcp = `${opts.publicOrigin}/mcp`;
@@ -1333,8 +1354,8 @@ ${switching}${form}`,
       const keysSection =
         opts.hooksKeys === undefined
           ? ""
-          : `${pluginOffered && !steps ? `${pluginHtml("h2")}\n` : ""}<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.keysHeading)}</h2>
-${pluginOffered && steps ? `<p class="muted">${linked(HOOKS_KEYS_WORDS.keysBack, HOOKS_KEYS_WORDS.keysBackLink, "#setup")}</p>\n` : ""}<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.keysLead)} ${escapeHtml(HOOKS_KEYS_WORDS.keysMax)}</p>
+          : `${pluginOffered && !pluginInWizard ? `${pluginHtml("h2")}\n` : ""}<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.keysHeading)}</h2>
+${pluginOffered && pluginInWizard ? `<p class="muted">${linked(HOOKS_KEYS_WORDS.keysBack, HOOKS_KEYS_WORDS.keysBackLink, "#setup")}</p>\n` : ""}<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.keysLead)} ${escapeHtml(HOOKS_KEYS_WORDS.keysMax)}</p>
 ${
   hooksKeys.length === 0
     ? `<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.none)}</p>`
@@ -1434,7 +1455,7 @@ ${c.active ? "" : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">conn
 ${why(`<p class="muted">Times are ${escapeHtml(zoneName)}. &ldquo;Last used&rdquo; is when the app last reached your memory, to within ten minutes.</p>`, "Details")}`;
       // FIN1: the connected page's top while the steps are unfinished: the AI they connected, its wizard on the step after
       // Allow (the others in the "Connect another AI" fold, so no step's ids or copy boxes appear twice), then the rest as
-      // the setup page has it. One wizard shows the plugin's optional step: its own when claude.ai, else the fold's.
+      // the setup page has it. The plugin's optional step is in the claude.ai wizard when that is the top one, else in settings.
       const others = unfinished === null ? [] : SETUP_HOSTS.filter((h) => h !== unfinished.host);
       const pluginStep = pluginOffered ? pluginHtml("h3") : "";
       const finishing =
@@ -1453,7 +1474,7 @@ ${
 ${rowsHtml}
 <details id="connect-another"><summary>Connect another AI</summary>
 ${choiceHtml(others)}
-${connectSteps(mcp, unfinished.host === "setup" ? "" : pluginStep, others)}
+${connectSteps(mcp, "", others)}
 </details>
 <details id="your-account"><summary>Your account</summary>
 ${who}${settings}

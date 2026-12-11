@@ -12,10 +12,12 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { hooksEnv } from "../src/main.js";
-import { FINISH_SETUP_BANNER, unfinishedSetup } from "../src/pages.js";
+import { HOOKS_VERSION, HOOKS_WAKE_PATH } from "../src/hooks-door.js";
+import { FINISH_SETUP_BANNER, LAST_SEEN_SINCE, unfinishedSetup } from "../src/pages.js";
 import type { ConnectionView } from "../src/pages.js";
 import { readFileSync } from "node:fs";
 
+import type { AppOptions } from "../src/app.js";
 import { rpc, tempRoot } from "./helpers.js";
 import { Browser, CLAUDE_CODE_CIMD, CLAUDE_CODE_CIMD_URL, bearer, connect, firstCall, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -46,9 +48,9 @@ afterEach(async () => {
   tmp.remove();
 });
 
-async function open(): Promise<Rig> {
-  // The plugin's optional step is on, so the tests can see it appear once.
-  const r = await rig(tmp.root, { ...hooksEnv({ HOSTED_HOOKS_DOOR: "1", HOSTED_HOOKS_PLUGIN_DOWNLOAD: "1" }).options });
+async function open(extra: Partial<AppOptions> = {}): Promise<Rig> {
+  // The plugin's optional step and the hooks door are on, so the tests can see the one and flip with the other.
+  const r = await rig(tmp.root, { ...hooksEnv({ HOSTED_HOOKS_DOOR: "1", HOSTED_HOOKS_PLUGIN_DOWNLOAD: "1" }).options, ...extra });
   closers.push(() => r.close());
   r.cimd.set(CLAUDE_AI_ID, CLAUDE_AI_DOC);
   r.cimd.set(CHATGPT.client_id, CHATGPT);
@@ -232,5 +234,70 @@ describe("FIN1: the steps stay until the first tool call", () => {
     assert.ok(html.includes('tw=ws.filter(function(w){return ids.indexOf(w.id)>=0})'));
     // The wizard's own heading shows beside the fold's tabs (the tabs hide the headings of the wizards they switch between only).
     assert.ok((await (await c.browser.go("/account")).text()).includes("<h2>In claude.ai</h2>"));
+  });
+  test("a person made before last_seen_on was recorded (null, live grant) sees the connected pages and no dashboard line; one made after it does see the steps", async () => {
+    // The app's clock (the person's created_at) starts before the cutoff and moves past it; a connect needs no more than that.
+    const clock = { t: LAST_SEEN_SINCE - 5 * 24 * 3600 * 1000 };
+    const r = await open({ now: () => clock.t });
+    const old = await connect(r, { clientId: CLAUDE_AI_ID, email: "old@example.com", invite: r.app.accounts.createInvite().code });
+    const personId = r.app.accounts.personByIdentity("email", "old@example.com")!;
+    assert.ok(r.app.accounts.person(personId)!.createdAt < LAST_SEEN_SINCE);
+    assert.equal(r.app.accounts.lastSeenOn(personId), null, "no tool call on record, a live grant");
+    for (const t of [clock.t, LAST_SEEN_SINCE + 3 * 24 * 3600 * 1000]) {
+      clock.t = t;
+      const html = await (await old.browser.go("/account")).text();
+      assert.match(html, /<h1>Your account<\/h1>/);
+      assert.doesNotMatch(html, /Finish setting up|data-from=/);
+      assert.equal((await dashboard(old.browser)).tagged, false);
+      // And sign-in lands on the dashboard, as it always did.
+      assert.equal((await old.browser.go("/")).headers.get("location"), "/dashboard/");
+    }
+    // Someone made after the cutoff, the same way, is in the state.
+    const fresh = await connect(r, { clientId: CLAUDE_AI_ID, email: "fresh@example.com", invite: r.app.accounts.createInvite().code });
+    assert.match(await (await fresh.browser.go("/account")).text(), /<h1>Finish setting up<\/h1>/);
+    assert.equal((await dashboard(fresh.browser)).tagged, true);
+  });
+
+  test("a wake through the hooks door is a call on record: it flips both pages", async () => {
+    const r = await open();
+    const c = await connect(r, { clientId: CLAUDE_AI_ID, email: "door@example.com", invite: r.app.accounts.createInvite().code });
+    const personId = r.app.accounts.personByIdentity("email", "door@example.com")!;
+    assert.match(await (await c.browser.go("/account")).text(), /<h1>Finish setting up<\/h1>/);
+    assert.equal((await dashboard(c.browser)).tagged, true);
+    const made = r.app.accounts.hooksKeys.issue(personId, "test");
+    assert.ok(made.ok);
+    const res = await fetch(`${r.origin}${HOOKS_WAKE_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...bearer(made.key) }, body: JSON.stringify({ v: HOOKS_VERSION, event: "UserPromptSubmit", budgetMs: 5000 }) });
+    assert.equal(res.status, 200);
+    assert.match(await (await c.browser.go("/account")).text(), /<h1>Your account<\/h1>/);
+    assert.equal((await dashboard(c.browser)).tagged, false);
+  });
+
+  test("sign-in lands on /account while the setup is unfinished, and on the dashboard after the first call", async () => {
+    const r = await open();
+    const email = "land@example.com";
+    const c = await connect(r, { clientId: CLAUDE_AI_ID, email, invite: r.app.accounts.createInvite().code });
+    // Signed in, the bare address and /login: the account page, where the steps are.
+    assert.equal((await c.browser.go("/")).headers.get("location"), "/account");
+    assert.equal((await c.browser.go("/login")).headers.get("location"), "/account");
+    // A fresh browser signing in by link lands there too.
+    const other = new Browser(r.origin);
+    assert.equal((await signInByLink(r, other, email, "", "/account")).headers.get("location"), "/account");
+    await firstCall(r, c);
+    assert.equal((await c.browser.go("/")).headers.get("location"), "/dashboard/");
+    assert.equal((await signInByLink(r, new Browser(r.origin), email, "", "/account")).headers.get("location"), "/dashboard/");
+  });
+
+  test("ChatGPT or Gemini first: the plugin offer is an h2 in settings (once), not a step in the claude.ai wizard in the fold; claude.ai first: in its wizard", async () => {
+    const r = await open();
+    const gpt = await connect(r, { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]!, email: "pg@example.com", invite: r.app.accounts.createInvite().code });
+    const html = await (await gpt.browser.go("/account")).text();
+    assert.equal(html.split('id="plugin"').length - 1, 1);
+    assert.match(html, /<h2 id="plugin">/);
+    assert.ok(html.indexOf('<details id="your-account">') < html.indexOf('<h2 id="plugin">'), "in the account fold's settings");
+    assert.ok(!section(html, "setup").includes('id="plugin"') && !html.includes('<div class="cp-optional">'));
+    const claude = await connect(r, { clientId: CLAUDE_AI_ID, email: "pc@example.com", invite: r.app.accounts.createInvite().code });
+    const ch = await (await claude.browser.go("/account")).text();
+    assert.match(ch, /<h3 id="plugin">/);
+    assert.doesNotMatch(ch, /<h2 id="plugin">/);
   });
 });
