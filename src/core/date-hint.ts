@@ -92,8 +92,10 @@ export function namedOtherDays(next: { readonly title: unknown; readonly text: u
     const inside = (d: DayAheadNamed): boolean => d.day >= range.first && d.day <= range.last;
     const others = named.filter((d) => !inside(d));
     // THE OLD DAY RESTATED HOLDS THE DATE (review of #991): "still Dec 20",
-    // "stop coffee from Dec 18", a day quoted or set aside beside it. Only
-    // "from <old day> to <new day>" moves it.
+    // a day quoted or set aside beside it. Only "from <old day> to <new day>"
+    // moves it. A known limit: words naming only another day, with the old
+    // one not restated ("Dentist confirmed. Prep: stop coffee from Dec 18."
+    // at a Dec 20 reminder), still lose the date, said in the reply's hint.
     const restated = named.filter(inside).some((d) => !others.some((o) => movedFromTo(words, d.words, o.words)));
     if (restated) return [];
     const out = new Map<string, DayAheadNamed>();

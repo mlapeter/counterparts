@@ -194,6 +194,28 @@ describe("2. another day named is not inherited over", () => {
     expect(new Prospective({ store: w.c.store }).plainDue({ at: "2026-11-03" }).map((d) => d.memoryId)).toContain(z.id);
   });
 
+  for (const door of DOORS) {
+    test(`${door}: a plain reminder rescheduled in words, then dated with NO remind sent, is said plain on the new day`, async () => {
+      const w = world();
+      const x = await write(w.s, "remember", { title: "Zqcall the glazier", text: "Call the zqglazier about the hinge.", eventDate: addDays(w.today, 1), remind: "plain", saidBy: "owner" });
+      const y = await write(w.s, door, { text: "Calling the zqglazier moved to Nov 3.", updates: x.id, saidBy: "owner" });
+      expect(dateOf(w.c, y.id)).toBeNull();
+      expect(meta(w.c, y.id)["notCarriedRemind"]).toBe("plain");
+      const z = await write(w.s, "remember", { text: "Call the zqglazier about the hinge on Nov 3.", updates: y.id, eventDate: "2026-11-03", saidBy: "owner" });
+      expect(meta(w.c, z.id)["remind"]).toBe("plain");
+      expect(new Prospective({ store: w.c.store }).plainDue({ at: "2026-11-03" }).map((d) => d.memoryId)).toContain(z.id);
+    });
+  }
+
+  test("a quiet one stays quiet when dated with no remind sent", async () => {
+    const w = world();
+    const x = await write(w.s, "remember", { title: "Zqcall the glazier", text: "Call the zqglazier about the hinge.", eventDate: addDays(w.today, 1), remind: "quiet", saidBy: "owner" });
+    const y = await write(w.s, "remember", { text: "Calling the zqglazier moved to Nov 3.", updates: x.id, saidBy: "owner" });
+    const z = await write(w.s, "remember", { text: "Call the zqglazier about the hinge on Nov 3.", updates: y.id, eventDate: "2026-11-03", saidBy: "owner" });
+    expect(meta(w.c, z.id)["remind"]).toBe("quiet");
+    expect(new Prospective({ store: w.c.store }).plainDue({ at: "2026-11-03" }).map((d) => d.memoryId)).not.toContain(z.id);
+  });
+
   test("an open item re-dated in words only stays open, on the new row", async () => {
     const w = world();
     const x = await write(w.s, "remember", { title: "Zqkiln report deadline", text: "The zqkiln report is due to the guild.", eventDate: addDays(w.today, 1), remind: "plain", saidBy: "owner", unresolved: true });

@@ -4,7 +4,7 @@ import { mintProposal, settlesWhenOf, THREAD_MOVED_TO_META_KEY, THREAD_REOPENED_
 import { nightClosedOf, reopenNightClosed } from "./open-close.js";
 import type { MintResult } from "./mint.js";
 import { screenTags } from "./tag-screen.js";
-import { cueModeOf, recurrenceOf, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
+import { cueModeOf, recurrenceOf, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, NOT_CARRIED_REMIND_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
 import { errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
@@ -1162,10 +1162,23 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   // A `how: open` write keeps both rows live (TH1 fix round): it does not
   // reach through a moved-on thread to take its date.
   const from = cp["reminderHolder"](target, p.how !== "open");
-  // Nothing dated to carry or to move: the author's own fields stand as sent.
-  if (from === null) return none;
+  // Nothing dated to carry or to move: the author's own fields stand as sent —
+  // but a date sent with no `remind` at a memory left undated for another day
+  // takes back the mode it was not carried with (DB4, review of #991): a
+  // missed field doesn't silently stop a plain reminder.
+  const resumed = (): ReminderCarryPlan => {
+    if (p.how === "open" || intent.eventDate !== "set" || p.eventDate === null || intent.remind !== null) return none;
+    try {
+      const mode = cp.store.readProse(target).meta[NOT_CARRIED_REMIND_META];
+      if (mode === "plain" || mode === "quiet") return { proposal: { ...p, remind: mode }, from: null, inherited: ["remind"] };
+    } catch {
+      // Unread: as sent.
+    }
+    return none;
+  };
+  if (from === null) return resumed();
   const priorDate = cp.store.row(from)?.event_date ?? null;
-  if (priorDate === null) return none;
+  if (priorDate === null) return resumed();
   let priorMode: "plain" | "quiet" = "quiet";
   let priorRule: Recurrence | null = null;
   // A one-time move's one-off (fix round 2 of #949): the repeat and the time it
@@ -1321,6 +1334,7 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
       remind,
       recurring,
       reminderFrom: from,
+      ...(namedOther.length > 0 ? { notCarriedRemind: priorMode } : {}),
       // A one-off revised by its own id stays the stand-in for its time (fix round 2).
       ...(priorOccurrenceOf !== null && eventDate !== null && recurring === null ? { occurrenceOf: priorOccurrenceOf } : {}),
     },

@@ -179,6 +179,8 @@ export interface Proposal {
    * `meta.reminderFrom` at the minting seam (prospective `DATE_FROM_META`).
    */
   reminderFrom?: string;
+  /** A reminder's mode not carried because the words name another day (DB4); written to `meta.notCarriedRemind`. */
+  notCarriedRemind?: "plain" | "quiet";
   /**
    * A one-time move of a repeat (2026-12-04): the reminder and the occurrence
    * this one-off stands in for, set by `carryReminder` only; written to

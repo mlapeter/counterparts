@@ -994,5 +994,10 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
   date leaves the memory settled over (`reminderMovedTo` the holder), the holder stays undated, the
   note names the day; undo puts it back. A dream, reflection or detector is refused
   (`named-other-day`), as for `pending-date`, so no date goes silently.
-- Not caught: "rescheduled from 03-20; new date unknown" (11q10) names only the old day. Dates already
+- The mode is kept, undated (review of #991): the memory left undated (a revision's new row, a settle's
+  holder) holds `meta.notCarriedRemind`, and dating it later with no `remind` sent takes that mode
+  back, so a plain reminder stays plain when the hint is followed without the field.
+- Known limits: words naming only another day, the old one not restated ("Dentist confirmed. Prep:
+  stop coffee from Dec 18." at a Dec 20 reminder), still lose the date (the hint names the day).
+  "rescheduled from 03-20; new date unknown" (11q10) names only the old day. Dates already
   moved in live stores are not restored.

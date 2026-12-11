@@ -506,6 +506,8 @@ describe("a pending reminder through the door (review 07)", () => {
     expect(s.readProse(dated).meta[DATE_MOVED_TO_META]).toBe(newer);
     expect(out.note ?? "").toContain("2099-11-02");
     expect(out.note ?? "").toContain("remind: plain");
+    // The holder keeps the mode, undated: dated later with no remind sent, it is plain again.
+    expect(s.readProse(newer).meta["notCarriedRemind"]).toBe("plain");
     expect(new Prospective({ store: s }).plainDue({ at: "2099-10-15" })).toEqual([]);
     expect(undo(s, { pair: out.pair, actor: "owner" }).ok).toBe(true);
     expect(s.row(dated)?.event_date).toBe("2099-10-15");

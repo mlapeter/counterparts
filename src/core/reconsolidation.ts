@@ -86,7 +86,7 @@ import { namedOtherDays } from "./date-hint.js";
 import { lineOf } from "./fit/index.js";
 import { THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { band, changedFade, cosine, fadeOf, strength, unfade } from "./physics/index.js";
-import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
+import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, NOT_CARRIED_REMIND_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
 import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
 import { similarity } from "./remember/index.js";
 import { RECURRING_META, isStoreError, rowTombstoned, statusOf } from "./store/index.js";
@@ -686,7 +686,7 @@ export interface SupersedeInput {
 export const REMINDER_SPENT_BY_META = "reminderSpentBy";
 
 /** A reminder a door moves: to the one that holds, or (`to` null) spent by a `done` holder. */
-type ReminderMove = { from: string; fromMeta: Record<string, unknown>; to: string | null; eventDate: string; toMeta: Record<string, unknown> };
+type ReminderMove = { from: string; fromMeta: Record<string, unknown>; to: string | null; eventDate: string; toMeta: Record<string, unknown>; holderMeta?: { id: string; meta: Record<string, unknown> } };
 
 /** A `done` holder spends the memory's reminder: the date goes, so it does not fire on a plan already carried out; an undo puts it back. */
 function reminderSpend(store: Store, from: string, by: string): ReminderMove | null {
@@ -729,7 +729,8 @@ function namedOtherOf(store: Store, from: string, to: string, today: string): { 
     const next = store.readProse(to);
     const days = namedOtherDays({ title: next.title, text: next.body }, { date, title: old.title, text: old.body }, today).map((d) => d.day);
     if (days.length === 0) return null;
-    return { move: { from, fromMeta: { [DATE_MOVED_TO_META]: to }, to: null, eventDate: date, toMeta: {} }, days, plain: cueModeOf(old) === "plain" };
+    const mode = cueModeOf(old);
+    return { move: { from, fromMeta: { [DATE_MOVED_TO_META]: to }, to: null, eventDate: date, toMeta: {}, holderMeta: { id: to, meta: { [NOT_CARRIED_REMIND_META]: mode } } }, days, plain: mode === "plain" };
   } catch {
     return null;
   }

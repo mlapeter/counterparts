@@ -49,7 +49,7 @@
  * resolution, upstream, and this file does not write a second one.
  */
 import { TUNABLES as PHYSICS, clampSalienceAtSeam, defaultClaimFor } from "./physics/index.js";
-import { CUE_MODE_META, DATE_FROM_META, RECURRING_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
+import { CUE_MODE_META, DATE_FROM_META, NOT_CARRIED_REMIND_META, RECURRING_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
 import type { Proposal } from "./remember/index.js";
 import { OWN_PLUMBING_META_KEY } from "./remember/own-plumbing.js";
 import { HOST_META_KEY, READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_SELF_META_KEY, READER_US_META_KEY } from "./reader-note.js";
@@ -290,6 +290,8 @@ export function mintProposal(store: Store, proposal: Proposal, opts: MintOptions
   // The memory a revision took its reminder from (`Counterpart#carryReminder`):
   // an id, so what was already said for the same window still counts.
   if (proposal.reminderFrom !== undefined) meta[DATE_FROM_META] = proposal.reminderFrom;
+  // Undated because its words name another day (DB4): the mode it would have had, for when it is dated.
+  if (proposal.eventDate === null && proposal.notCarriedRemind !== undefined) meta[NOT_CARRIED_REMIND_META] = proposal.notCarriedRemind;
   // The repeat and the occurrence a one-time move's one-off stands in for (2026-12-04).
   if (proposal.occurrenceOf !== undefined) meta[OCCURRENCE_OF_META] = { reminder: proposal.occurrenceOf.reminder, occurrence: proposal.occurrenceOf.occurrence };
   if (opts.ownPlumbing !== undefined) meta[OWN_PLUMBING_META_KEY] = opts.ownPlumbing;
