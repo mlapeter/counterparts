@@ -318,7 +318,9 @@ describe("AS1 fix round: what is not an answer, and what is not an open ask", ()
     const first = (out["neighbours"] as Record<string, unknown>[])[0];
     expect(first?.["id"]).toBe(ids["weekly"]);
     expect(first?.["openAsk"]).toBe(OPEN_ASK_DATED_NOTE);
-    const s = server("sess_close");
+    // The door's clock pinned to noon of 12-09, local, in the 12-08 occurrence's week: the done's day comes from the
+    // server's clock, and from wall-clock 12-12 on (Kiritimati first) it would close the 12-15 occurrence early instead.
+    const s = server("sess_close", { now: () => new Date(2026, 11, 9, 12).getTime() });
     await remember(s, { text: "Answered: the weekly hosted backup ran fine.", updates: ids["weekly"], status: "done", saidBy: "owner" });
     const next = s.counterpart.prospective.doneOccurrence(ids["weekly"] as string, "2026-12-15");
     expect(next?.occurrence).toBe("2026-12-15");
