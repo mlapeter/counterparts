@@ -74,7 +74,10 @@ export function dateHints(entry: DateHintEntry, today: string): DayAheadNamed[] 
  * and recall prints it as due. This reads the new words for days ahead that
  * lie outside the date it would inherit and that the old memory's words do
  * not already name (a prep-day memory, "due 03-08; prep from 02-22", restated
- * keeps its date). Non-empty: the caller does not inherit, and the writer is
+ * keeps its date). Words that restate the inherited day itself carry it, as
+ * before (a live 12-10 row named its own day beside another deadline), so
+ * "moved from 04-20 to 05-10" still inherits 04-20: a known miss, kept so a
+ * right date is not dropped. Non-empty: the caller does not inherit, and the writer is
  * pointed at the day (`dateHint`). Nothing is dated from text here either.
  * Off with the hint's switch, so a date is never dropped unsaid. Pure; never throws.
  */
@@ -85,8 +88,12 @@ export function namedOtherDays(next: { readonly title: unknown; readonly text: u
     if (range === null) return [];
     const days = (parts: unknown[]): DayAheadNamed[] => parts.filter((p): p is string => typeof p === "string").flatMap((p) => daysAheadNamed(p, today));
     const old = new Set(days([prior.title, prior.text]).map((d) => d.day));
+    const named = days([next.title, next.text]);
+    // The inherited day restated beside another ("give notice ~Dec 20, before
+    // the Dec 31 charge"): the writer still means it, so it carries.
+    if (named.some((d) => d.day >= range.first && d.day <= range.last)) return [];
     const out = new Map<string, DayAheadNamed>();
-    for (const d of days([next.title, next.text])) {
+    for (const d of named) {
       if ((d.day < range.first || d.day > range.last) && !old.has(d.day) && !out.has(d.day)) out.set(d.day, d);
     }
     return [...out.values()].sort((a, b) => (a.day < b.day ? -1 : 1)).slice(0, DATE_HINT_TUNABLES.SHOWN);

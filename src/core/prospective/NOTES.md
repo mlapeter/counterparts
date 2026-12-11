@@ -972,3 +972,24 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
 - Tests: `test/th1-date-follows-thread.test.ts` (both doors: owner confirm, self re-date, done, a
   done restating a guessed date, `how: open` split and dated from the start; an answered thread,
   `eventDate: "none"`, two hops, the guard on a done with a held control and on a text-only change).
+
+## 2026-12-11 — an open write carries no date; another day named is not inherited (DB4)
+
+- From the OM22 review §4b. TH1's promise above ("`how: open` keeps both rows live and nothing is
+  lost") held for the reach through a thread, not for the memory an open write names directly:
+  `carryReminder` still carried its date and `moveReminder` cleared it, so a denial ("I never took
+  that course") held the course's start date, and an open `done` spent the reminder it disputed
+  (10 of 83 open writes on the OM-19 stores; 1 of 23 on the 12-10 live copy). Now `carryReminder`
+  returns nothing to carry for `how: open`: the disputed memory keeps its date, the open write's
+  own `eventDate`, if sent, stands. Settle already skipped open.
+- A revision with no `eventDate` whose words name a day ahead outside the date it would inherit
+  (and not named by the old memory's words, nor beside the inherited day itself) is left undated;
+  the old date goes to its version as on any move, the reply says `notCarried` and gives the
+  `dateHint` (`date-hint.ts#namedOtherDays`). Not a close: the title and the thread carry, the
+  chain's older dates are cleared as for any undated revision. One-offs only. The same rule at a
+  settle (`reconsolidation.ts#namedOtherOf`): the date leaves the memory settled over
+  (`reminderMovedTo` the holder), the holder stays undated, the note names the day; undo puts it back.
+- Known miss, kept on purpose: words that restate the old day beside the new ("moved from 04-20 to
+  05-10") still inherit the old day, because a live row named its own day beside another deadline
+  and must keep it. Dates already moved in live stores are not restored.
+
