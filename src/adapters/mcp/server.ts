@@ -2720,7 +2720,8 @@ export class McpServer {
    */
   private stillDatedNear(deposit: DepositResult, dated: ReminderRead, sentStatus: unknown, siblings: readonly string[], session: string | null): Record<string, unknown> {
     if (!deposit.deposited || deposit.memoryId === null || deposit.occurrence !== undefined) return {};
-    const closed = deposit.reminder !== undefined && deposit.reminder.eventDate === null;
+    // A date left behind for another day named (DB4) ended no obligation.
+    const closed = deposit.reminder !== undefined && deposit.reminder.eventDate === null && deposit.reminder.namedOther === undefined;
     const declared = (deposit.proposal?.updates?.declared ?? null) !== null;
     const meant = declared && (("fields" in dated && dated.fields.eventDate === null) || sentStatus === "done");
     if (!closed && !meant) return {};
@@ -2877,7 +2878,8 @@ export class McpServer {
   private dateHintOf(deposit: DepositResult, dated: ReminderRead, title: unknown, text: unknown, sentStatus: unknown): Record<string, unknown> {
     const older = undatedReminderWarning(deposit, dated, title, text);
     if ("refused" in dated || !deposit.deposited || deposit.memoryId === null) return older;
-    if ("eventDate" in dated.fields || deposit.reminder !== undefined) return older;
+    // A revision whose date was not inherited because its words name another day (DB4) is hinted too.
+    if ("eventDate" in dated.fields || (deposit.reminder !== undefined && deposit.reminder.namedOther === undefined)) return older;
     const status = typeof sentStatus === "string" ? sentStatus : (deposit.facts?.status ?? null);
     const days = dateHints({ title, text, status }, this.today());
     if (days.length === 0) return older;

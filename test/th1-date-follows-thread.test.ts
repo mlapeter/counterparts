@@ -254,16 +254,20 @@ describe("TH1: a write naming the first id reaches the row holding the date and 
 
   // UR1's rule: a write naming x reaches only an OPEN thread's head. Once y is
   // answered, a later date naming x is a different question over a closed one.
+  // DB4: the `how: open` answer carries and moves nothing, so y keeps its own
+  // date (it was y's, sent on y, never moved from x); z, naming x, does not
+  // reach through the answered thread to it.
   test("a re-date naming x after the thread was answered doesn't take the answer's date", async () => {
     const w = world();
     const s = w.tools();
-    const { x, y } = await splitItem(w, s, "remember");
+    const { x, y, soon } = await splitItem(w, s, "remember");
     const answered = await remember(s, { title: "Kiln door seal plan", text: "The kiln door seal plan is settled: a new rope seal on Friday.", updates: y, unresolved: false, how: "open" });
-    expect(dateOf(w.c, y)).toBeNull();
+    expect(dateOf(w.c, y)).toBe(soon);
+    expect(dateOf(w.c, answered)).toBeNull();
     const later = addDays(w.today(), 2);
     const z = await remember(s, { title: "Fix the kiln door seal", text: "Fix the kiln door seal; the rope seal arrives later than planned.", updates: x, eventDate: later, saidBy: "owner" });
     const dated = [x, y, answered, z].filter((id) => dateOf(w.c, id) !== null);
-    expect(dated).toEqual([answered, z]);
+    expect(dated).toEqual([y, z]);
   });
 
   test("a dropped date naming x (eventDate none) leaves no dated row and closes the thread", async () => {

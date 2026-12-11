@@ -27,6 +27,7 @@ import { ownerNames } from "./sleep/index.js";
 import { isBeliefRow } from "./recall/index.js";
 import { headOf } from "./recall/standing.js";
 import { noteCloseHintTaken } from "./close-hint.js";
+import { namedOtherDays } from "./date-hint.js";
 import { READER_US_META_KEY, isCounterpartIdentityRow, isReaderHostRow, readerSelfOfRow, readerUsOfMeta, readerUsOfRow } from "./reader-note.js";
 import { PLAN_STATUSES, statusOf, inheritFrom, occurredOnOf, saidByOf } from "./store/index.js";
 import type { AboutMark, MemoryRow, Inherited, MemoryStatus, SaidBy } from "./store/index.js";
@@ -254,7 +255,8 @@ export async function deposit(
   // this time reads as the reminder itself, as it does after a `done`.
   // A MOVED occurrence (2026-12-04) closes nothing for the title: the one-off
   // on the new day is the reminder, this once, and keeps its words.
-  const closes = (carry.from !== null && carry.proposal.eventDate === null) || (carry.occurrence !== undefined && carry.occurrence.movedTo === undefined) || ctx.facts?.status === "done";
+  // A date left behind because the words name another day is no close (DB4): the title carries.
+  const closes = (carry.from !== null && carry.proposal.eventDate === null && carry.namedOther === undefined) || (carry.occurrence !== undefined && carry.occurrence.movedTo === undefined) || ctx.facts?.status === "done";
   const titled = carryTitle(cp, withFacts, closes);
   const titledProposal: Proposal = titled.carried === undefined ? withFacts : { ...withFacts, title: titled.carried.title };
   // v14, lane B: its tags, a revision's carried over when none were sent.
@@ -1157,9 +1159,15 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   const none: ReminderCarryPlan = { proposal: p, from: null, inherited: [] };
   if (intent === undefined || target === null) return none;
-  // A `how: open` write keeps both rows live (TH1 fix round): it does not
-  // reach through a moved-on thread to take its date.
-  const from = cp["reminderHolder"](target, p.how !== "open");
+  // AN `open` WRITE CARRIES AND MOVES NOTHING (DB4, 2026-12-11, OM22 review
+  // §4b): a disagreement keeps both rows live, so the date stays on the memory
+  // it disputes. It used to carry the date of the memory it named directly and
+  // clear it there (TH1 stopped only the reach through a moved-on thread), so
+  // "I never took that course" held the course's start date, and an open
+  // `done` spent the reminder it contradicted (10 of 83 open writes on the
+  // OM-19 stores). Its own `eventDate`, if sent, stands as sent.
+  if (p.how === "open") return none;
+  const from = cp["reminderHolder"](target, true);
   // Nothing dated to carry or to move: the author's own fields stand as sent.
   if (from === null) return none;
   const priorDate = cp.store.row(from)?.event_date ?? null;
@@ -1252,8 +1260,29 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
       };
     }
   }
+  // A DIFFERENT DAY NAMED IS NOT INHERITED OVER (DB4, OM22 review §4b): "the
+  // deadline moved to May 10", sent with no date, took the old day and fired
+  // on it. When the new words name a day ahead outside the old date (and the
+  // old words do not name it already), the new memory is left undated, the
+  // old date goes to its version as on any move, and the reply points at the
+  // day (`dateHint`); the writer decides. A one-off only: a repeat's next
+  // occurrence named in words is not a move. A revision naming no other day
+  // still carries (N7).
+  let namedOther: string[] = [];
+  if (intent.eventDate === "absent" && !spent && priorRule === null) {
+    let priorTitle: string | undefined;
+    let priorBody: string | undefined;
+    try {
+      const prose = cp.store.readProse(from);
+      priorTitle = prose.title;
+      priorBody = prose.body;
+    } catch {
+      // Unread: only the new words are weighed.
+    }
+    namedOther = namedOtherDays({ title: p.title, text: p.content }, { date: priorDate, title: priorTitle, text: priorBody }, today).map((d) => d.day);
+  }
   const eventDate =
-    intent.eventDate === "set" ? p.eventDate : intent.eventDate === "cleared" || spent ? null : priorDate;
+    intent.eventDate === "set" ? p.eventDate : intent.eventDate === "cleared" || spent || namedOther.length > 0 ? null : priorDate;
   // A DONE IS NOT A PLAIN REMINDER (UR1, 2026-12-06): a `done` that sends a
   // date at a plain one-off ("PR opened", the follow-up's day restated) does
   // not inherit `plain` — it would be told on that day, or read as due and
@@ -1297,6 +1326,7 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
     inherited,
     ...(wanted !== null && recurring === null ? { recurringDropped: true } : {}),
     ...(droppedAhead ? { droppedAhead: priorDate, droppedRemind: priorMode } : {}),
+    ...(namedOther.length > 0 ? { namedOther: { was: priorDate, days: namedOther } } : {}),
     ...(retire.length > 0 ? { retire } : {}),
     ...(backTo.length > 0 && sentDay !== null ? { reopen: sentDay } : {}),
   };
@@ -1475,6 +1505,7 @@ export function moveReminder(cp: Counterpart, carry: ReminderCarryPlan, successo
     recurring: carry.proposal.recurring ?? null,
     ...(carry.recurringDropped === true ? { recurringDropped: true } : {}),
     ...(carry.droppedAhead === undefined ? {} : { droppedAhead: carry.droppedAhead, droppedRemind: carry.droppedRemind ?? "quiet" }),
+    ...(carry.namedOther === undefined ? {} : { namedOther: carry.namedOther }),
     inherited: carry.inherited,
     moved,
   };

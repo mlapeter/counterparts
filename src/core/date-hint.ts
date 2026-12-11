@@ -24,7 +24,7 @@
  * `DATE_HINT_SHOWN_EVENT` (ref the entry, payload the days). Whether the
  * writer took it is read later from the entry's own revisions.
  */
-import { daysAheadNamed } from "./time.js";
+import { daysAheadNamed, parseCalendarDate } from "./time.js";
 import type { DayAheadNamed } from "./time.js";
 import type { Store } from "./store/index.js";
 
@@ -59,6 +59,37 @@ export function dateHints(entry: DateHintEntry, today: string): DayAheadNamed[] 
       out.push(d);
     }
     return out.slice(0, DATE_HINT_TUNABLES.SHOWN);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A DIFFERENT DAY NAMED, SO NO DATE INHERITED (DB4, 2026-12-11, from the OM22
+ * review §4b): a revision that sends no `eventDate` inherits the date of the
+ * memory it revises (`counterpart-deposit.ts#carryReminder`, review N7), and a
+ * settle carries a pending date to a holder with none
+ * (`reconsolidation.ts#reminderCarry`). "The deadline moved to May 10", sent
+ * with no date, took the OLD day: a wrong-day reminder fires on the old day
+ * and recall prints it as due. This reads the new words for days ahead that
+ * lie outside the date it would inherit and that the old memory's words do
+ * not already name (a prep-day memory, "due 03-08; prep from 02-22", restated
+ * keeps its date). Non-empty: the caller does not inherit, and the writer is
+ * pointed at the day (`dateHint`). Nothing is dated from text here either.
+ * Off with the hint's switch, so a date is never dropped unsaid. Pure; never throws.
+ */
+export function namedOtherDays(next: { readonly title: unknown; readonly text: unknown }, prior: { readonly date: string; readonly title: unknown; readonly text: unknown }, today: string): DayAheadNamed[] {
+  if (!DATE_HINT_TUNABLES.ON) return [];
+  try {
+    const range = parseCalendarDate(prior.date);
+    if (range === null) return [];
+    const days = (parts: unknown[]): DayAheadNamed[] => parts.filter((p): p is string => typeof p === "string").flatMap((p) => daysAheadNamed(p, today));
+    const old = new Set(days([prior.title, prior.text]).map((d) => d.day));
+    const out = new Map<string, DayAheadNamed>();
+    for (const d of days([next.title, next.text])) {
+      if ((d.day < range.first || d.day > range.last) && !old.has(d.day) && !out.has(d.day)) out.set(d.day, d);
+    }
+    return [...out.values()].sort((a, b) => (a.day < b.day ? -1 : 1)).slice(0, DATE_HINT_TUNABLES.SHOWN);
   } catch {
     return [];
   }
