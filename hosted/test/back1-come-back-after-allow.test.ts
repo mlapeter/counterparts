@@ -57,10 +57,11 @@ describe("BACK1: come back after Allow", () => {
     assert.ok(claude.includes(`<p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>\n${KEEP_OPEN}`));
     assert.ok(claude.indexOf(KEEP_OPEN) < claude.indexOf("Let Claude use it without asking"), "under step 1");
     // The phone line follows the keep-open paragraph, muted, still under step 1; no Free-plan limit, no phone-app claim.
-    const PHONE = '<p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner may need to add it for you.</p>';
+    const PHONE = '<p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>';
     assert.ok(claude.includes(`${KEEP_OPEN}\n${PHONE}`));
     assert.ok(claude.indexOf(PHONE) < claude.indexOf("Let Claude use it without asking"), "phone line under step 1");
     assert.equal(html.split("On a phone?").length - 1, 1, "claude.ai step 1 only");
+    assert.equal(claude.split("Team or Enterprise").length - 1, 1, "the Team/Enterprise point once on the step");
     assert.ok(claude.includes('<a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>, click <strong>Reconnect</strong>'));
 
     const gpt = section(html, "chatgpt");
