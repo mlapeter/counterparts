@@ -4,17 +4,23 @@
  * temp root per test):
  *   - /account: the links in the connect steps that leave for the AI open in a new tab, and the step that sends the
  *     person to Allow says to keep this page open (claude.ai, ChatGPT, Gemini), and the reconnect lines open a new tab too;
- *   - the Allow page: one line just above the Allow button says to go back to the account page after Allow, with its link.
+ *   - the Allow page: on a first connect from claude.ai, ChatGPT or Gemini, one line just above the Allow button says to go back
+ *     to the page they came from (no link); none for Claude Code, an unknown app, or someone with a live connection.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import * as oauth from "oauth4webapi";
 
 import { RECONNECT_CLAUDE_HTML } from "../src/pages.js";
 import { tempRoot } from "./helpers.js";
-import { Browser, CALLBACK, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
+import { Browser, CALLBACK, CLAUDE_CODE_CIMD, CLAUDE_CODE_CIMD_URL, connect, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
+
+const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
+const CLAUDE_AI_DOC = { client_id: CLAUDE_AI_ID, client_name: "Claude", redirect_uris: [CALLBACK], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] };
+const CHATGPT = JSON.parse(readFileSync(new URL("./fixtures/chatgpt-client.json", import.meta.url), "utf8")) as Record<string, unknown> & { client_id: string; redirect_uris: string[] };
 
 let tmp: { root: string; remove: () => void };
 const closers: (() => unknown)[] = [];
@@ -97,17 +103,20 @@ describe("BACK1: come back after Allow", () => {
     assert.ok(html.includes('<nav class="cp-tabs"'));
   });
 
-  test("the Allow page: one line just above Allow sends the person back to the account page", async () => {
-    const r = await open();
-    const reg = await fetch(`${r.origin}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: [CALLBACK], client_name: "Claude" }) });
-    assert.equal(reg.status, 201);
-    const clientId = String(((await reg.json()) as Record<string, unknown>)["client_id"]);
+  /** An app starts a sign-in in `b` (signed in as `email` by the way); the Allow page's HTML, the browser at its door. */
+  async function allowHtml(r: Rig, b: Browser, o: { clientId?: string; redirectUri: string; email: string; invite?: string }): Promise<string> {
+    let clientId = o.clientId;
+    if (clientId === undefined) {
+      const reg = await fetch(`${r.origin}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: [o.redirectUri], client_name: "Claude" }) });
+      assert.equal(reg.status, 201);
+      clientId = String(((await reg.json()) as Record<string, unknown>)["client_id"]);
+    }
     const issuer = new URL(r.origin);
     const as = await oauth.processDiscoveryResponse(issuer, await oauth.discoveryRequest(issuer, { algorithm: "oauth2", ...insecure }));
     const authz = new URL(as.authorization_endpoint!);
     authz.search = new URLSearchParams({
       client_id: clientId,
-      redirect_uri: CALLBACK,
+      redirect_uri: o.redirectUri,
       response_type: "code",
       scope: "memory",
       resource: `${r.origin}/mcp`,
@@ -115,19 +124,55 @@ describe("BACK1: come back after Allow", () => {
       code_challenge_method: "S256",
       state: "s",
     }).toString();
-    const b = new Browser(r.origin);
     const res = await b.go(authz.toString());
     assert.equal(res.status, 303);
     const allowPath = new URL(res.headers.get("location")!, r.origin).pathname;
-    await signInByLink(r, b, "allow@example.com", r.app.accounts.createInvite().code, allowPath);
+    const first = await b.go(allowPath);
+    if (first.status === 303) await signInByLink(r, b, o.email, o.invite ?? "", allowPath);
     const page = await b.go(allowPath);
     assert.equal(page.status, 200);
     const html = await page.text();
     assert.ok(csrfOf(html) !== "");
-    const host = r.origin.replace(/^https?:\/\//, "");
-    const line = `<p>After you click <strong>Allow</strong>, go back to your Counterparts account page (<a href="${r.origin}/account" target="_blank" rel="noopener">${host}/account</a>) for the last steps.</p>`;
-    assert.ok(html.includes(`</p>\n${line}\n<button type="submit" name="decision" value="allow">Allow</button>`), html);
-    // Inside the form (so it is read before pressing Allow), and the form still posts to this sign-in only.
-    assert.ok(html.indexOf("<form") < html.indexOf(line) && html.indexOf(line) < html.indexOf('value="allow"'));
+    return html;
+  }
+
+  const LINE = "<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>";
+
+  test("the Allow page, first connect from claude.ai: one line just above Allow, pointing at the page they came from, no link", async () => {
+    const r = await open();
+    r.cimd.set(CLAUDE_AI_ID, CLAUDE_AI_DOC);
+    const b = new Browser(r.origin);
+    const html = await allowHtml(r, b, { clientId: CLAUDE_AI_ID, redirectUri: CALLBACK, email: "allow@example.com", invite: r.app.accounts.createInvite().code });
+    assert.ok(html.includes(`</p>\n${LINE}\n<button type="submit" name="decision" value="allow">Allow</button>`), html);
+    // Inside the form (read before pressing Allow), and no link to /account (it would show the connected view, no steps).
+    assert.ok(html.indexOf("<form") < html.indexOf(LINE) && html.indexOf(LINE) < html.indexOf('value="allow"'));
+    assert.doesNotMatch(html.slice(html.indexOf("<form")), /href="[^"]*\/account/);
+  });
+
+  test("the Allow page, first connect from ChatGPT: the line", async () => {
+    const r = await open();
+    r.cimd.set(CHATGPT.client_id, CHATGPT);
+    const html = await allowHtml(r, new Browser(r.origin), { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]!, email: "gpt@example.com", invite: r.app.accounts.createInvite().code });
+    assert.ok(html.includes(LINE));
+  });
+
+  test("the Allow page, no line: Claude Code, an app we don't know, and a Reconnect by someone with a live connection", async () => {
+    const r = await open();
+    r.cimd.set(CLAUDE_CODE_CIMD_URL, CLAUDE_CODE_CIMD);
+    r.cimd.set(CLAUDE_AI_ID, CLAUDE_AI_DOC);
+    // Claude Code (connectionKind says "claude", but it has no steps page): a first connect, no line.
+    const code = await allowHtml(r, new Browser(r.origin), { clientId: CLAUDE_CODE_CIMD_URL, redirectUri: "http://localhost/callback", email: "cc@example.com", invite: r.app.accounts.createInvite().code });
+    assert.ok(code.includes("send you back to an app on this computer"), "the Claude Code (loopback) Allow page");
+    assert.ok(!code.includes("go back to the Counterparts page"));
+    // A registered app that no check knows (DCR, named "Claude" by itself): no line.
+    const dcr = await allowHtml(r, new Browser(r.origin), { redirectUri: CALLBACK, email: "dcr@example.com", invite: r.app.accounts.createInvite().code });
+    assert.ok(!dcr.includes("go back to the Counterparts page"));
+    // Someone with a live connection adding a second AI (the same shape as a Reconnect: /account is then the connected view,
+    // with no steps): no line, though ChatGPT is a known AI.
+    r.cimd.set(CHATGPT.client_id, CHATGPT);
+    const done = await connect(r, { clientId: CLAUDE_AI_ID, email: "live@example.com", invite: r.app.accounts.createInvite().code });
+    const again = await allowHtml(r, done.browser, { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]!, email: "live@example.com" });
+    assert.match(again, /<h1>Connect chatgpt.com/);
+    assert.ok(!again.includes("go back to the Counterparts page"));
   });
 });
