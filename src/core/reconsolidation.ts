@@ -297,6 +297,7 @@ export type SettleRefusal =
   /** A belief settled over by a dream, or by a reflection while it is not contested (lane C): it takes pressure instead. */
   | "belief-takes-pressure"
   | "pending-date"
+  | "named-other-day"
   /** A reader host's words over the counterpart's identity, or a reader host's settle touching it (option B, 2026-11-10). */
   | "reader-over-identity"
   | "failed";
@@ -719,7 +720,7 @@ function reminderCarry(store: Store, from: string, to: string): ReminderMove | n
  * The days ahead `to`'s words name outside `from`'s one-off date (`date-hint.ts#namedOtherDays`),
  * and the move that clears `from` without carrying: null when none, or `from` holds a repeat or no date.
  */
-function namedOtherOf(store: Store, from: string, to: string, today: string): { move: ReminderMove; days: string[] } | null {
+function namedOtherOf(store: Store, from: string, to: string, today: string): { move: ReminderMove; days: string[]; plain: boolean } | null {
   const date = store.row(from)?.event_date ?? null;
   if (date === null) return null;
   try {
@@ -728,7 +729,7 @@ function namedOtherOf(store: Store, from: string, to: string, today: string): { 
     const next = store.readProse(to);
     const days = namedOtherDays({ title: next.title, text: next.body }, { date, title: old.title, text: old.body }, today).map((d) => d.day);
     if (days.length === 0) return null;
-    return { move: { from, fromMeta: { [DATE_MOVED_TO_META]: to }, to: null, eventDate: date, toMeta: {} }, days };
+    return { move: { from, fromMeta: { [DATE_MOVED_TO_META]: to }, to: null, eventDate: date, toMeta: {} }, days, plain: cueModeOf(old) === "plain" };
   } catch {
     return null;
   }
@@ -802,12 +803,21 @@ export function supersede(store: Store, input: SupersedeInput, opts: { retarget?
       // would fire on it. The date leaves the memory it is over (kept in its
       // version, as on any move; an undo puts it back), the holder stays
       // undated, and the note names the day for the settler to date.
+      // Only a session or the owner, who can read the note and date it, drops
+      // a date this way (review of #991): a dream, a reflection or a detector
+      // is refused, as for `pending-date`, so no date goes silently.
       const named = namedOtherOf(store, over, holds, store.today());
+      if (named !== null && input.actor !== "session" && input.actor !== "owner") {
+        return refuse(
+          "named-other-day",
+          `${over} holds a date still to come (${named.move.eventDate}) and ${holds} names ${named.days.join(" and ")} instead, so the reminder cannot move to it, and settled over it would be dropped. Settle open, or write the newer memory with updates: ${over} and its eventDate.`,
+        );
+      }
       if (named !== null) {
         reminder = named.move;
         detail["reminder"] = { from: over, to: null, eventDate: named.move.eventDate, namedOther: named.days };
         notes.push(
-          `${over}'s reminder (${named.move.eventDate}) did not move to ${holds}: ${holds} names ${named.days.join(" and ")} instead, so it was left undated. If that is the new day, write it with updates: ${holds} and eventDate.`,
+          `${over}'s reminder (${named.move.eventDate}) did not move to ${holds}: ${holds} names ${named.days.join(" and ")} instead, so it was left undated. If that is the new day, write it with updates: ${holds} and eventDate${named.plain ? " with remind: plain (the old one was a plain reminder)" : ""}.`,
         );
       } else {
         reminder = reminderCarry(store, over, holds);

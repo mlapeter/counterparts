@@ -2887,7 +2887,7 @@ export class McpServer {
     if (days.length === 0) return older;
     const id = deposit.memoryId;
     if (!this.counterpart.observer) this.telemetry(() => void noteDateHintShown(this.counterpart.store, id, days));
-    return { dateHint: dateHintNote(id, days), dateHintDays: days.map((d) => d.day) };
+    return { dateHint: dateHintNote(id, days, deposit.reminder?.namedOther?.remind === "plain"), dateHintDays: days.map((d) => d.day) };
   }
 
   /**

@@ -74,8 +74,9 @@ export function dateHints(entry: DateHintEntry, today: string): DayAheadNamed[] 
  * and recall prints it as due. This reads the new words for days ahead that
  * lie outside the date it would inherit and that the old memory's words do
  * not already name (a prep-day memory, "due 03-08; prep from 02-22", restated
- * keeps its date). "Moved from 04-20 to 05-10" is declined too: the old
- * day named beside a new one does not hold the date. Non-empty: the caller does not inherit, and the writer is
+ * keeps its date). Words that restate the old day keep it too ("still
+ * Dec 20", a day quoted or set aside beside it), except "from <old day> to
+ * <new day>", which is a move (review of #991). Non-empty: the caller does not inherit, and the writer is
  * pointed at the day (`dateHint`). Nothing is dated from text here either.
  * Off with the hint's switch, so a date is never dropped unsaid. Pure; never throws.
  */
@@ -86,14 +87,29 @@ export function namedOtherDays(next: { readonly title: unknown; readonly text: u
     if (range === null) return [];
     const days = (parts: unknown[]): DayAheadNamed[] => parts.filter((p): p is string => typeof p === "string").flatMap((p) => daysAheadNamed(p, today));
     const old = new Set(days([prior.title, prior.text]).map((d) => d.day));
+    const words = [next.title, next.text].filter((p): p is string => typeof p === "string").join("\n");
+    const named = days([next.title, next.text]);
+    const inside = (d: DayAheadNamed): boolean => d.day >= range.first && d.day <= range.last;
+    const others = named.filter((d) => !inside(d));
+    // THE OLD DAY RESTATED HOLDS THE DATE (review of #991): "still Dec 20",
+    // "stop coffee from Dec 18", a day quoted or set aside beside it. Only
+    // "from <old day> to <new day>" moves it.
+    const restated = named.filter(inside).some((d) => !others.some((o) => movedFromTo(words, d.words, o.words)));
+    if (restated) return [];
     const out = new Map<string, DayAheadNamed>();
-    for (const d of days([next.title, next.text])) {
-      if ((d.day < range.first || d.day > range.last) && !old.has(d.day) && !out.has(d.day)) out.set(d.day, d);
+    for (const d of others) {
+      if (!old.has(d.day) && !out.has(d.day)) out.set(d.day, d);
     }
     return [...out.values()].sort((a, b) => (a.day < b.day ? -1 : 1)).slice(0, DATE_HINT_TUNABLES.SHOWN);
   } catch {
     return [];
   }
+}
+
+/** "from <was> to <now>" (or until, through, →) in `text`, the two as written. */
+function movedFromTo(text: string, was: string, now: string): boolean {
+  const esc = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\bfrom\\s+(?:the\\s+)?${esc(was)}\\s*,?\\s*(?:to|until|till|through|→|->)\\s+(?:the\\s+)?${esc(now)}`, "i").test(text);
 }
 
 /** One row for an entry that was shown any. Never throws; false when nothing was written. */
@@ -138,9 +154,11 @@ export const DATED_WRITE_UP_RULE =
   "Something they must do by a date, or were told they must, due after the day it was said and not done in it: its own entry with eventDate, not a line inside another, 3 at most per part; if it needs preparing, date it the day the prep should start, the real due day kept in the words. Who said it is less sure second-hand: remind plain when the owner's own words say it (saidBy owner) or for a check that session set itself; an obligation of theirs that only the assistant or someone else stated, or in doubt, quiet; a bare \"ok\" or \"yes\" to what was read out or asked by someone else is not their words.";
 
 /** Beside an entry `dateHints` found days in (`McpServer#dateHintOf`). */
-export function dateHintNote(id: string, days: readonly DayAheadNamed[]): string {
+export function dateHintNote(id: string, days: readonly DayAheadNamed[], plain = false): string {
   const named = days.map((d) => (d.words === d.day ? d.day : `${d.day} ("${d.words}")`)).join(" and ");
-  return `This names ${named} but has no eventDate, so it will not come back then. If it is something to do or that happens then, revise it: updates: ${id} and eventDate (the day the prep should start, if it needs preparing; remind quiet if it is theirs and they did not say it). If not, leave it.`;
+  // A plain reminder left undated for another day (DB4): it stays plain only if said again.
+  const how = plain ? "with remind: plain, as the reminder it replaces was" : "the day the prep should start, if it needs preparing; remind quiet if it is theirs and they did not say it";
+  return `This names ${named} but has no eventDate, so it will not come back then. If it is something to do or that happens then, revise it: updates: ${id} and eventDate (${how}). If not, leave it.`;
 }
 
 // ── one obligation, one dated memory (P8 lane W, 2026-12-06) ────────────────

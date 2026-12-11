@@ -506,9 +506,9 @@ const REMINDER_PRIVILEGES: readonly Privilege[] = [
   },
   {
     claim:
-      "A revision OWNS the reminder: revising a dated memory by its id carries its date and remind over unless you send your own (\"none\" drops the date), and the old memory's date is cleared — kept in its version — so one reminder never comes back twice. A later revision of the older id still finds the reminder where it moved, and what was already said or used for the same window still counts. At a repeating reminder, a new day with no recurring moves that one time only, and a done with no date closes it; recurring sent beside the new day moves every time.",
+      "A revision OWNS the reminder: revising a dated memory by its id carries its date and remind over unless you send your own (\"none\" drops the date), and the old memory's date is cleared — kept in its version — so one reminder never comes back twice. Not carried with how open (the disputed memory keeps its date), nor when your words name another day ahead and you send no date: the new memory is left undated and the reply names the day. A later revision of the older id still finds the reminder where it moved, and what was already said or used for the same window still counts. At a repeating reminder, a new day with no recurring moves that one time only, and a done with no date closes it; recurring sent beside the new day moves every time.",
     mechanizedBy:
-      "src/core/counterpart.ts#carryReminder + reminderHolder + moveReminder -> src/core/store/index.ts#revise (eventDate: null, meta.reminderMovedTo) -> src/core/prospective/index.ts#lineage (meta.reminderFrom)",
+      "src/core/counterpart.ts#carryReminder + reminderHolder + moveReminder + src/core/date-hint.ts#namedOtherDays -> src/core/store/index.ts#revise (eventDate: null, meta.reminderMovedTo) -> src/core/prospective/index.ts#lineage (meta.reminderFrom)",
   },
 ];
 

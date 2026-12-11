@@ -490,16 +490,22 @@ describe("a pending reminder through the door (review 07)", () => {
     expect(s.row(newer)?.event_date).toBeNull();
   });
 
-  test("DB4: a holder whose words name another day does not take the old day: both undated, the note names the day, the undo puts it back", () => {
+  test("DB4: a holder whose words name another day does not take the old day: a dream is refused; a session leaves both undated, the note names the day, the undo puts it back", () => {
     const s = store();
     const dated = put(s, "Renew the boat licence before the deadline.", { eventDate: "2099-10-15", meta: { [CUE_MODE_META]: "plain" } } as Partial<PutInput>);
     const newer = put(s, "The boat licence deadline moved to 2099-11-02.");
-    const out = settle(s, { holds: newer, over: dated, how: "changed", why: "the newer state", actor: "dream" });
+    // A dream may not drop it (review of #991): refused, nothing moved.
+    const dreamt = settle(s, { holds: newer, over: dated, how: "changed", why: "the newer state", actor: "dream" });
+    expect(dreamt.ok).toBe(false);
+    if (!dreamt.ok) expect(dreamt.reason).toBe("named-other-day");
+    expect(s.row(dated)?.event_date).toBe("2099-10-15");
+    const out = settle(s, { holds: newer, over: dated, how: "changed", why: "the newer state", actor: "session" });
     if (!out.ok) throw new Error(out.reason);
     expect(s.row(newer)?.event_date).toBeNull();
     expect(s.row(dated)?.event_date).toBeNull();
     expect(s.readProse(dated).meta[DATE_MOVED_TO_META]).toBe(newer);
     expect(out.note ?? "").toContain("2099-11-02");
+    expect(out.note ?? "").toContain("remind: plain");
     expect(new Prospective({ store: s }).plainDue({ at: "2099-10-15" })).toEqual([]);
     expect(undo(s, { pair: out.pair, actor: "owner" }).ok).toBe(true);
     expect(s.row(dated)?.event_date).toBe("2099-10-15");

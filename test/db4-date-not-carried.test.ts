@@ -24,6 +24,8 @@ import { join } from "node:path";
 
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { namedOtherDays } from "../src/core/date-hint.js";
+import { Prospective } from "../src/core/prospective/index.js";
 import { addDays } from "../src/core/time.js";
 
 const ZONE = "UTC";
@@ -120,14 +122,25 @@ describe("1. an open write carries and moves no date", () => {
       expect(await w.comingUp([course.id, denial.id])).toEqual([course.id]);
     });
 
-    test(`${door}: an open write sent done does not spend the date it contradicts`, async () => {
+    test(`${door}: an open write sent done at a plain reminder still spends it (no nagging), and takes no date itself`, async () => {
       const w = world();
       const soon = addDays(w.today, 2);
       const plan = await write(w.s, "remember", { title: "Zqmichael presents the kiln report", text: "Zqmichael presents the kiln report to the guild.", eventDate: soon, remind: "plain", saidBy: "owner" });
-      const other = await write(w.s, door, { title: "Kiln report presented", text: "Someone says the kiln report was already presented last month.", updates: plan.id, how: "open", status: "done", saidBy: "owner" });
-      expect(dateOf(w.c, plan.id)).toBe(soon);
+      const other = await write(w.s, door, { title: "Kiln report presented", text: "Zqmichael presented the kiln report early, this morning.", updates: plan.id, how: "open", status: "done", saidBy: "owner" });
+      expect(dateOf(w.c, plan.id)).toBeNull();
       expect(dateOf(w.c, other.id)).toBeNull();
-      expect(await w.comingUp([plan.id, other.id])).toEqual([plan.id]);
+      expect(await w.comingUp([plan.id, other.id])).toEqual([]);
+    });
+
+    test(`${door}: an open write with eventDate "none" clears the date it names`, async () => {
+      const w = world();
+      const soon = addDays(w.today, 2);
+      const plan = await write(w.s, "remember", { title: "Zqglaze firing", text: "The zqglaze firing is booked.", eventDate: soon, remind: "plain", saidBy: "owner" });
+      const other = await write(w.s, door, { title: "Zqglaze firing off", text: "One view: the zqglaze firing may not happen at all.", updates: plan.id, how: "open", eventDate: "none", saidBy: "owner" });
+      expect(dateOf(w.c, plan.id)).toBeNull();
+      expect(dateOf(w.c, other.id)).toBeNull();
+      expect(JSON.stringify(other.out)).not.toContain("No date was dropped");
+      expect(await w.comingUp([plan.id, other.id])).toEqual([]);
     });
   }
 
@@ -168,6 +181,19 @@ describe("2. another day named is not inherited over", () => {
     });
   }
 
+  test("a plain reminder rescheduled in words: the reply says to resend remind plain, and once dated it is said on the new day", async () => {
+    const w = world();
+    const x = await write(w.s, "remember", { title: "Zqcall the glazier", text: "Call the zqglazier about the hinge.", eventDate: addDays(w.today, 1), remind: "plain", saidBy: "owner" });
+    const y = await write(w.s, "remember", { text: "Calling the zqglazier moved to Nov 3.", updates: x.id, saidBy: "owner" });
+    const r = y.out["reminder"] as Record<string, unknown>;
+    expect(r["notCarriedRemind"]).toBe("plain");
+    expect(String(r["note"])).toContain("remind: plain");
+    expect(String(y.out["dateHint"])).toContain("remind: plain");
+    expect(String(y.out["dateHint"])).not.toContain("remind quiet");
+    const z = await write(w.s, "remember", { text: "Call the zqglazier about the hinge on Nov 3.", updates: y.id, eventDate: "2026-11-03", remind: "plain", saidBy: "owner" });
+    expect(new Prospective({ store: w.c.store }).plainDue({ at: "2026-11-03" }).map((d) => d.memoryId)).toContain(z.id);
+  });
+
   test("an open item re-dated in words only stays open, on the new row", async () => {
     const w = world();
     const x = await write(w.s, "remember", { title: "Zqkiln report deadline", text: "The zqkiln report is due to the guild.", eventDate: addDays(w.today, 1), remind: "plain", saidBy: "owner", unresolved: true });
@@ -203,6 +229,26 @@ describe("3. a revision naming no other day still carries", () => {
     const y = await write(w.s, "remember", { text: "Zqnotice to the vendor moved from Nov 5 to Nov 9.", updates: x.id, saidBy: "owner" });
     expect(dateOf(w.c, y.id)).toBeNull();
     expect(y.out["dateHintDays"]).toEqual(["2026-11-09"]);
+  });
+
+  // Review of #991: words that restate the old day keep it, whatever other day they name.
+  test("the reader: the old day restated keeps the date; \"from <old> to <new>\" does not", () => {
+    const prior = { date: "2026-11-04", title: "Zqthing to do", text: "A zqthing to do on its day." };
+    const read = (text: string): string[] => namedOtherDays({ title: null, text }, prior, "2026-11-01").map((d) => d.day);
+    expect(read('He wrote "deadline Nov 9" in the thread, but it is still Nov 4 for us.')).toEqual([]);
+    expect(read("Prep: stop coffee from Nov 4, before the Nov 6 procedure.")).toEqual([]);
+    expect(read("Shop for zqinsurance by Nov 4; the policy renews Jan 1, 2027.")).toEqual([]);
+    expect(read("Keep the Nov 4 booking; ignore the 2026-11-07 slot.")).toEqual([]);
+    expect(read("It moved from Nov 4 to Nov 9.")).toEqual(["2026-11-09"]);
+    expect(read("Moved to Nov 9.")).toEqual(["2026-11-09"]);
+  });
+
+  test("through the door: a quoted other deadline beside \"still\" the old day keeps the date", async () => {
+    const w = world();
+    const x = await write(w.s, "remember", { title: "Zqgive notice", text: "Give zqnotice to the vendor.", eventDate: "2026-11-04", remind: "plain", saidBy: "owner" });
+    const y = await write(w.s, "remember", { text: 'Give zqnotice to the vendor: he quoted "deadline Nov 9", but it is still Nov 4.', updates: x.id, saidBy: "owner" });
+    expect(dateOf(w.c, y.id)).toBe("2026-11-04");
+    expect(y.out["dateHintDays"]).toBeUndefined();
   });
 
   test("a prep-day memory restated (\"due …; prep from …\") keeps its prep date", async () => {

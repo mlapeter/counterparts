@@ -1159,15 +1159,9 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   const none: ReminderCarryPlan = { proposal: p, from: null, inherited: [] };
   if (intent === undefined || target === null) return none;
-  // AN `open` WRITE CARRIES AND MOVES NOTHING (DB4, 2026-12-11, OM22 review
-  // §4b): a disagreement keeps both rows live, so the date stays on the memory
-  // it disputes. It used to carry the date of the memory it named directly and
-  // clear it there (TH1 stopped only the reach through a moved-on thread), so
-  // "I never took that course" held the course's start date, and an open
-  // `done` spent the reminder it contradicted (10 of 83 open writes on the
-  // OM-19 stores). Its own `eventDate`, if sent, stands as sent.
-  if (p.how === "open") return none;
-  const from = cp["reminderHolder"](target, true);
+  // A `how: open` write keeps both rows live (TH1 fix round): it does not
+  // reach through a moved-on thread to take its date.
+  const from = cp["reminderHolder"](target, p.how !== "open");
   // Nothing dated to carry or to move: the author's own fields stand as sent.
   if (from === null) return none;
   const priorDate = cp.store.row(from)?.event_date ?? null;
@@ -1212,6 +1206,14 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   // A `done` sent with it is done early, not a guess: no "if it still stands".
   const droppedAhead = intent.eventDate === "absent" && closedInWords && sentStatus !== "done" && priorRule === null && first !== null && first > today;
   const spent = intent.eventDate === "absent" && (sentStatus === "done" || closedInWords);
+  // AN `open` WRITE CARRIES NO DATE ONTO ITSELF (DB4, 2026-12-11, OM22 review
+  // §4b): a disagreement keeps both rows live, so the date stays on the memory
+  // it disputes ("I never took that course" held the course's start date; 10
+  // of 83 open writes on the OM-19 stores moved one). Its own `eventDate`, if
+  // sent, stands as sent and the disputed memory keeps its own. An open write
+  // that explicitly ENDS the date still does, as before (review of #991): a
+  // `done` or a close in words spends it, `eventDate: "none"` clears it.
+  if (p.how === "open" && !spent && intent.eventDate !== "cleared") return none;
   // DONE FOR THIS TIME (2026-10-20, Mike's go, an experiment, lightly held):
   // a `done` at a REPEATING reminder, with no date and no `recurring: null`
   // sent, is this occurrence done — the backup ran this Tuesday — not the
@@ -1326,7 +1328,7 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
     inherited,
     ...(wanted !== null && recurring === null ? { recurringDropped: true } : {}),
     ...(droppedAhead ? { droppedAhead: priorDate, droppedRemind: priorMode } : {}),
-    ...(namedOther.length > 0 ? { namedOther: { was: priorDate, days: namedOther } } : {}),
+    ...(namedOther.length > 0 ? { namedOther: { was: priorDate, days: namedOther, remind: priorMode } } : {}),
     ...(retire.length > 0 ? { retire } : {}),
     ...(backTo.length > 0 && sentDay !== null ? { reopen: sentDay } : {}),
   };

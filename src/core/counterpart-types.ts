@@ -814,7 +814,7 @@ export interface DepositReminder {
   /** Beside `droppedAhead`: the mode it had, for the put-back the reply teaches. */
   readonly droppedRemind?: "plain" | "quiet";
   /** The date was not inherited because the new words name another day ahead (DB4): `was` stays in `from`'s version, `days` are what the reply's `dateHint` names. */
-  readonly namedOther?: { readonly was: string; readonly days: readonly string[] };
+  readonly namedOther?: { readonly was: string; readonly days: readonly string[]; readonly remind: "plain" | "quiet" };
   /** Which fields came from `from` because the author left them out. */
   readonly inherited: readonly ("eventDate" | "remind" | "recurring")[];
   /** False only when clearing `from`'s date failed (evented). */
@@ -866,7 +866,7 @@ export interface ReminderCarryPlan {
   /** Its mode then (`DepositReminder.droppedRemind`). */
   readonly droppedRemind?: "plain" | "quiet";
   /** Not inherited because the new words name another day ahead (DB4): the date left behind, and the days named. */
-  readonly namedOther?: { readonly was: string; readonly days: readonly string[] };
+  readonly namedOther?: { readonly was: string; readonly days: readonly string[]; readonly remind: "plain" | "quiet" };
   /**
    * A `done` at a REPEATING reminder (2026-10-20): the memory holding it,
    * whose open occurrence the deposit closes. `from` is null then: nothing is

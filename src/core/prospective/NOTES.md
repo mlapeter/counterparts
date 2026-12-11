@@ -978,18 +978,21 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
 - From the OM22 review §4b. TH1's promise above ("`how: open` keeps both rows live and nothing is
   lost") held for the reach through a thread, not for the memory an open write names directly:
   `carryReminder` still carried its date and `moveReminder` cleared it, so a denial ("I never took
-  that course") held the course's start date, and an open `done` spent the reminder it disputed
-  (10 of 83 open writes on the OM-19 stores; 1 of 23 on the 12-10 live copy). Now `carryReminder`
-  returns nothing to carry for `how: open`: the disputed memory keeps its date, the open write's
-  own `eventDate`, if sent, stands. Settle already skipped open.
-- A revision with no `eventDate` whose words name a day ahead outside the date it would inherit
-  (and not named by the old memory's words, so a prep-day memory restated keeps its date) is left undated;
-  the old date goes to its version as on any move, the reply says `notCarried` and gives the
-  `dateHint` (`date-hint.ts#namedOtherDays`). Not a close: the title and the thread carry, the
-  chain's older dates are cleared as for any undated revision. One-offs only. The same rule at a
-  settle (`reconsolidation.ts#namedOtherOf`): the date leaves the memory settled over
-  (`reminderMovedTo` the holder), the holder stays undated, the note names the day; undo puts it back.
-- "Moved from 04-20 to 05-10" is declined too. Not caught: "rescheduled from 03-20; new date
-  unknown" (11q10) names only the old day, so it still inherits it. Dates already moved in live
-  stores are not restored.
-
+  that course") held the course's start date (10 of 83 open writes on the OM-19 stores; 1 of 23 on
+  the 12-10 live copy). Now an open write carries no date onto itself and the disputed memory keeps
+  its own; its own `eventDate`, if sent, stands. An open write that explicitly ENDS the date still
+  does, as on master (review of #991): a `done` or a close in words spends it, `eventDate: "none"`
+  clears it. A quiet item closed in words by an open write keeps its date (it was never spent).
+- A revision with no `eventDate` whose words name a day ahead outside the date it would inherit is
+  left undated; the old date goes to its version as on any move; the reply says `notCarried` (and
+  `notCarriedRemind`) and gives the `dateHint` (`date-hint.ts#namedOtherDays`), which asks for
+  `remind: plain` again when the old one was plain. Not a close: the title and the thread carry.
+  One-offs only. Kept: a day the old words already name (a prep day restated), and the old day
+  restated in the new words ("still Dec 20", a quoted or set-aside day beside it), except "from <old>
+  to <new>", which is a move.
+- The same rule at a settle (`reconsolidation.ts#namedOtherOf`), for a session or the owner only: the
+  date leaves the memory settled over (`reminderMovedTo` the holder), the holder stays undated, the
+  note names the day; undo puts it back. A dream, reflection or detector is refused
+  (`named-other-day`), as for `pending-date`, so no date goes silently.
+- Not caught: "rescheduled from 03-20; new date unknown" (11q10) names only the old day. Dates already
+  moved in live stores are not restored.

@@ -331,10 +331,11 @@ export function reminderEcho(deposit: DepositResult, dated: ReminderRead, today:
       return {
         reminder: {
           notCarried: carried.namedOther.was,
+          notCarriedRemind: carried.namedOther.remind,
           from: carried.from,
           ...unmoved,
           ...(carried.alsoClosed === undefined ? {} : { alsoClosed: [...carried.alsoClosed] }),
-          note: `Not carried over: ${carried.from}'s date (${readableDate(carried.namedOther.was)}) is no longer on any live memory, because this names ${carried.namedOther.days.map((d) => readableDate(d)).join(" and ")} instead. This memory is undated until you give it an eventDate.`,
+          note: `Not carried over: ${carried.from}'s date (${readableDate(carried.namedOther.was)}) is no longer on any live memory, because this names ${carried.namedOther.days.map((d) => readableDate(d)).join(" and ")} instead. This memory is undated until you give it an eventDate${carried.namedOther.remind === "plain" ? ' (send eventDate with remind: plain: the old one was a plain reminder)' : ""}.`,
         },
       };
     }
