@@ -358,6 +358,15 @@ ${after}</section>`;
 const CLAUDE_NEW_CHAT = "https://claude.ai/new";
 const CHATGPT_NEW_CHAT = "https://chatgpt.com/";
 
+/**
+ * BACK1 (12-11): a link in a step that goes to another site opens in a new tab, so this page, with the steps still to do,
+ * stays open behind it. The pages' CSP restricts no navigation or targets, and the page scripts handle clicks on the
+ * AI tabs only, so nothing else changes.
+ */
+const OUT = ` target="_blank" rel="noopener"`;
+/** The line under the step that sends the person away to Allow: this page stays open for the rest. */
+const COME_BACK = `<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, come back here for the next steps.</p>`;
+
 /** The claude.ai steps' names, as the wizard shows them (the tests read them from here). */
 export const CLAUDE_STEP_TITLES = ["Add the connector", "Let Claude use it without asking", "Tell Claude to use it", "Say hi"] as const;
 
@@ -366,13 +375,14 @@ function setupStepsHtml(mcp: string, optionalStep = ""): string {
   return wizardHtml("setup", "In claude.ai", [
     {
       title: CLAUDE_STEP_TITLES[0],
-      body: `<p>Open <a href="https://claude.ai/plugins">claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
+      body: `<p>Open <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp", mcp, "connector address")}
-<p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>`,
+<p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>
+${COME_BACK}`,
       fold: why(
         `<p class="muted">No <strong>Add</strong> button? If your claude.ai has <strong>Customize &gt; Connectors</strong> instead, click <strong>+ Add</strong> there, then <strong>Add custom connector</strong>. Keep the suggested sign-in settings. On Team or Enterprise, an Owner adds it first and you click Connect. The Free plan allows one custom connector.</p>
-<p class="muted">Already added, and it says <strong>Sign-in expired</strong>? On <a href="https://claude.ai/plugins">claude.ai/plugins</a>, click <strong>Reconnect</strong> beside ${CONNECTOR_NAME} (or in <strong>Customize &gt; Connectors</strong>).</p>
-<p class="muted"><a href="${SETUP_URL}">The same steps, with pictures</a></p>`,
+<p class="muted">Already added, and it says <strong>Sign-in expired</strong>? On <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Reconnect</strong> beside ${CONNECTOR_NAME} (or in <strong>Customize &gt; Connectors</strong>).</p>
+<p class="muted"><a href="${SETUP_URL}"${OUT}>The same steps, with pictures</a></p>`,
         "Details",
       ),
     },
@@ -422,9 +432,10 @@ function chatgptStepsHtml(mcp: string): string {
   return wizardHtml("chatgpt", "In ChatGPT", [
     {
       title: "Add the connector",
-      body: `<p>On <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
+      body: `<p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
-<p>Choose <strong>OAuth</strong> if it asks, accept the warning, click <strong>Create as a plugin</strong>, then <strong>Allow</strong>.</p>`,
+<p>Choose <strong>OAuth</strong> if it asks, accept the warning, click <strong>Create as a plugin</strong>, then <strong>Allow</strong>.</p>
+${COME_BACK}`,
       fold: why(
         `<p class="muted">On the web (chatgpt.com), not the mobile app. It works on ChatGPT&rsquo;s free plan. Sign in with your email if it asks.</p>
 <p class="muted">Already added, and it says <strong>Reconnect</strong>? Open <strong>Settings &gt; Integrations &gt; Plugins</strong>, then <strong>${CONNECTOR_NAME} &gt; Reconnect &gt; Continue to ${CONNECTOR_NAME}</strong>. The sign-in opens in a new tab; click <strong>Allow</strong> there, then come back.</p>`,
@@ -466,7 +477,7 @@ function geminiStepsHtml(mcp: string): string {
   return wizardHtml("gemini", "In Gemini (beta)", [
     {
       title: "Open Connectors",
-      body: `<p>In <a href="${GEMINI_NEW_CHAT}">Gemini</a>, open <strong>Settings &gt; Personal Intelligence &gt; Connected Apps &gt; Connectors</strong>, then click <strong>+ Custom</strong>.</p>`,
+      body: `<p>In <a href="${GEMINI_NEW_CHAT}"${OUT}>Gemini</a>, open <strong>Settings &gt; Personal Intelligence &gt; Connected Apps &gt; Connectors</strong>, then click <strong>+ Custom</strong>.</p>`,
       fold: why(`<p class="muted">Gemini support is a beta: Google&rsquo;s menus for this are new and may look different. If a step doesn&rsquo;t match, write to <a href="mailto:${FEEDBACK_EMAIL}">${FEEDBACK_EMAIL}</a>.</p>`, "Details"),
     },
     {
@@ -480,11 +491,12 @@ ${copyBox("cp-mcp-gemini", mcp, "connector address for Gemini")}`,
     },
     {
       title: "Sign in and allow",
-      body: `<p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>`,
+      body: `<p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>
+${COME_BACK}`,
     },
     {
       title: "Let Gemini use it without asking",
-      body: `<p>Open <a href="${GEMINI_CONNECTORS}">gemini.google.com/customize/connectors</a>, scroll to ${CONNECTOR_NAME} at the bottom, and under <strong>App actions</strong> set each tool to <strong>Always allow</strong>, except <strong>${DELETE_TOOL}</strong>.</p>`,
+      body: `<p>Open <a href="${GEMINI_CONNECTORS}"${OUT}>gemini.google.com/customize/connectors</a>, scroll to ${CONNECTOR_NAME} at the bottom, and under <strong>App actions</strong> set each tool to <strong>Always allow</strong>, except <strong>${DELETE_TOOL}</strong>.</p>`,
       fold: why(`<p class="muted">Otherwise Gemini stops to ask before each tool. <strong>${DELETE_TOOL}</strong> keeps asking, so nothing is deleted without you.</p>`),
     },
     {
@@ -711,7 +723,7 @@ function stepFor(c: ConnectionView): string {
  * menu as the fallback. ChatGPT, as Mike clicked it on 12-04 (~/counterparts-notes/2026-12-04-chatgpt-ui-steps.md):
  * Settings > Integrations > Plugins, Counterparts, Reconnect; its sign-in opens in a new tab. Others: the steps alone.
  */
-export const RECONNECT_CLAUDE_HTML = `In claude.ai, open <a href="https://claude.ai/plugins">claude.ai/plugins</a> and click <strong>Reconnect</strong> beside ${CONNECTOR_NAME} (no Plugins page? It&rsquo;s under <strong>Customize &gt; Connectors</strong>).`;
+export const RECONNECT_CLAUDE_HTML = `In claude.ai, open <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a> and click <strong>Reconnect</strong> beside ${CONNECTOR_NAME} (no Plugins page? It&rsquo;s under <strong>Customize &gt; Connectors</strong>).`;
 export const RECONNECT_CHATGPT_HTML = `In ChatGPT, open <strong>Settings &gt; Integrations &gt; Plugins</strong>, then <strong>${CONNECTOR_NAME} &gt; Reconnect</strong>. The sign-in opens in a new tab.`;
 function reconnectFor(c: ConnectionView): string {
   if (c.kind === "chatgpt") return `. ${RECONNECT_CHATGPT_HTML}`;

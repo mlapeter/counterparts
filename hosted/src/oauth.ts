@@ -636,6 +636,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
 <form method="post" action="/oauth/allow/${escapeHtml(uid)}">
 <input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser))}">
 <p class="cp-account">You&rsquo;ll connect ${escapeHtml(label)} to <strong>${escapeHtml(person.email ?? "")}</strong>&rsquo;s memory.</p>
+<p>After you click <strong>Allow</strong>, go back to your Counterparts account page (<a href="${escapeHtml(origin)}/account" target="_blank" rel="noopener">${escapeHtml(origin.replace(/^https?:\/\//, ""))}/account</a>) for the last steps.</p>
 <button type="submit" name="decision" value="allow">Allow</button>
 <button type="submit" name="decision" value="deny">Deny</button>
 <p class="muted">Not you? <button type="submit" name="decision" value="switch">Use a different email</button></p>
