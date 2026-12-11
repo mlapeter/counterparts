@@ -5176,6 +5176,150 @@ The limits and their reasons are `WAKE_SHAPE_LIMITS` in `src/core/self/tunables.
   "N passed". Why: with nothing overdue, "Was" lines took the overdue slots and a recorded result
   ("Was 11-26 · Dated claim 1 hit…") led Coming up. This is not a reversal of 11-18.
 
+### Decided by the P8 lane S builder, 2026-12-06, lightly held (transcript search)
+
+- Decided by the P8 lane S builder, 2026-12-06, lightly held: Claude Code's own transcripts are read only after the
+  one-time notice has been shown to the person (a store meta key); before that only Counterparts' own spans are
+  indexed. Why: "on by default, with a notice" should not index months of logs nobody was told about.
+- Decided by the P8 lane S builder, 2026-12-06, lightly held: a folder counts as "captured" when the span buffer's
+  legend (`spans/scopes.json`, which only grows) names it, matched on the canonical path; Claude Code's folder
+  directories are opened only when their name is a captured folder's slug, then the file's own `cwd` is checked.
+  Why: the legend outlives retention (the session registry and spans do not), and a folder never captured is
+  never even opened (a different folder whose slug collides with a captured one has its files' heads read for their `cwd`, and is then refused).
+- Decided by the P8 lane S builder, 2026-12-06, lightly held: the plugin builds (the directory's transpiled tree,
+  and any copy `runningAsPlugin` names, or a copy launched beside another plugin root) never read Claude Code's
+  transcripts, behind one constant, `transcripts-switch.ts#PLUGIN_READS_HOST_TRANSCRIPTS`. Why: rule 1F is open with Mike.
+- Decided by the P8 lane S builder, 2026-12-06, lightly held: a session Claude Code's file holds is indexed from it
+  only, not also from the spans (the file is fuller); a search question written as words is searched as an OR of
+  its terms ranked by bm25, and FTS5 syntax is tried as written first.
+- Decided by the P8 lane S builder, 2026-12-06, lightly held: Claude Code's file is read only for a session
+  that left a boundary record in this store, as well as the folder rule. Why: a folder captured once and
+  later run under observer stance or a project's own configuration would otherwise be read; boundary
+  records outlive retention. Cost: history from before the install is not searchable.
+- Decided by the P8 lane S builder, 2026-12-06, lightly held: the one-time notice is said only at a prompt
+  in a folder Claude Code keeps transcripts for (its directory exists), and claimed once per store.
+- Decided by the P8 lane S builder after the review of #961, 2026-12-06, lightly held: an owner's strike excludes
+  the stretch of time each struck span held (its session's previous capture to it) from every source, and
+  `delete conversation-text` excludes everything said before it; retention's strikes exclude nothing from
+  Claude Code's copies, which age out on `transcripts.maxDays` (90). Why: the owner's word must hold where the
+  same words live twice; how long Claude Code's copies stay searchable is Mike's call (the 09-23 ruling).
+- Decided by the P8 lane S builder after the review of #961, 2026-12-06, lightly held: "this folder" is the
+  session's folder exactly, not its subfolders.
+
+### Decided by the P8 lane S2 builder, 2026-12-07, lightly held (transcript search safety)
+
+- Decided by the P8 lane S2 builder, 2026-12-07, lightly held: the record of "memory was on for this turn" is the span
+  buffer's turn-end boundaries (`boundaries.jsonl`). Why: the scope registry keeps only each folder's current mode, so
+  there is no pause-window record to reuse; boundaries are written by the Stop hook only while the folder is on, are
+  never struck, and outlive any cleanup period (per-prompt store events are pruned on a short window). A stretch of
+  Claude Code's file (one prompt to the next) is indexed only with a boundary inside it. Cost: a turn whose Stop never
+  fired (a crash, a failed hook) is not indexed; the last turn waits for its Stop. **Superseded by lane S3
+  (2026-12-07):** PC1's on-markers are the record; boundaries still fence which sessions are read.
+- Decided by the P8 lane S2 builder, 2026-12-07, lightly held: only `stop` boundaries count, and a stretch keeps only
+  what came at or before its last Stop; an interrupted stretch (no Stop) is not indexed. Why: "never" for paused turns;
+  a session end, a compaction or a merge into the next turn could each carry a paused stretch in. Cost: words of an
+  interrupted turn are not searchable. **Superseded by lane S3:** no Stop is needed; an interrupted turn typed while
+  on is kept, as capture keeps it.
+- Decided by Mike, 2026-12-07: a prompt typed while paused is refused whenever its Stop lands (the straddle). **Done
+  in lane S3:** the reader keeps a stretch only when PC1's on-marker vouches for its prompt.
+- Decided by the P8 lane S2 builder in the fix round of #965, 2026-12-07, lightly held: every user entry that makes the
+  model answer starts a stretch (the person's prompt, another agent's message, a task notification), a slice's last
+  stretch keeps nothing until the end of the file, and a session Claude Code's file holds is never answered from its
+  spans. A stopgap until PC1's marker. **Superseded by lane S3:** stretches are capture's (typed prompt to typed
+  prompt); another agent's message or a task notification rides the stretch before it, as in capture. The
+  never-from-spans rule stands.
+- Decided by the P8 lane S2 builder in the fix round of #965, 2026-12-07, lightly held: a bare "key" redacts only one
+  unbroken run of letters and digits that holds a long letter-and-digit run and is not a git hash, and the
+  value-first form ("X is the key") only when the name ends its clause. Paths, branches, ids and commit hashes
+  around the word stay in memory; a session token stays redacted.
+- Decided by the P8 lane S2 builder, 2026-12-07, lightly held: "this folder" is the project: a git repository's root,
+  subfolders and worktrees (by the `.git` file and `commondir`, plain file reads, cached per process; a removed
+  `.claude/worktrees/<name>` by its path). A folder in no repository is matched exactly. The home folder is only
+  itself, even when it is a dotfiles repository, and never gathers folders under it.
+- Decided by the P8 lane S2 builder with the census of 12-07, lightly held: "from you" only for `origin.kind: "human"`
+  (and a mid-turn prompt read by capture's `queuedPromptOf`); anything with no origin is "user turn (unverified)";
+  long turns read "pasted, or long enough to be"; messages from another session or agent are kept, labelled, and
+  split out of a person's turn as their own part; `who: "owner"` excludes pastes and agents' messages.
+- Decided by the P8 lane S2 builder, 2026-12-07, lightly held: card numbers and SSNs are redacted in the transcript
+  index only, not by memory's shared gate (`redactSecrets`); the widened key and token phrasings are in the shared
+  gate, as lane S's were. Why: a new family in the shared gate changes what every memory write keeps, a wider call.
+- Decided in the fix round of #965, 2026-12-07: retention is the file rule alone. A Claude Code session's rows go when
+  its file does; none of Claude Code's settings are read (managed, user, project, local, Desktop all covered, none
+  parsed). `transcripts.maxDays` is removed (no day count of ours, Mike 12-07). The delete command names no number.
+
+### Decided by ROADMAP and the P8 lane S3 builder, 2026-12-07 (transcript search adopts PC1's marker)
+
+- Decided by ROADMAP 12-07: Claude Code's file is indexed per prompt stretch only when PC1's on-marker vouches for
+  that stretch's prompt, by the same matcher capture uses (`lifecycle.ts#vouchedStarts`, split out of
+  `gatePrompts`) over the same prompt starts (`transcript.ts#parseTranscript`, which now also gives each start's file
+  line). This replaces the Stop-only rule. The straddle is refused, `!` lines are refused, host-started turns ride
+  the stretch before them as in capture (PC2 will revisit them).
+- Decided by ROADMAP 12-07, lightly held: a Claude Code file with no marker is refused, including everything from
+  before the store's first marker, so search of Claude Code's files covers sessions from the release that writes
+  markers on; the notice and doctor say "from this version on", and doctor names the day
+  (`spans/prompt-marks-since.json`). Why lightly: reversible (the files are still there to read), and in the harness
+  three days of logs did as well as thirty (n=51).
+- Decided by ROADMAP 12-07 (Q2b), in the fix round: spans keep the Stop-only rule for text before the cut, since they
+  age out in three days. So the "Claude Code's file answers alone" fence (the review of #965, B3) applies only to a
+  session with an on-marker; a session with none is answered from its spans and its file is not read. Cost: a session
+  that began before the cut and went on after it has markers, so its file answers alone and its pre-cut part is in
+  neither.
+- Decided by the P8 lane S3 builder, 2026-12-07, lightly held: what no typed prompt governs (lines before a session's
+  first prompt) is refused too. Capture keeps it under the old rule; the reader refuses anything unmarked.
+- Decided by the P8 lane S3 builder, 2026-12-07, lightly held: a session's markers are read from every scope, not only
+  one. A marker's `from` counts turns of the session's one file, and a marker written in any on folder says "on when
+  typed". Capture reads only its Stop's scope, so the reader can keep a turn capture refused when the prompt and its
+  Stop ran in different folders; each turn's own working directory is still checked at every answer.
+- Decided by the P8 lane S3 builder in the fix round, 2026-12-07, lightly held: the asking session's turns after its
+  last recorded Stop (the stretch it is in, its own question included) are not hits of its own search; all of it
+  before its first Stop. Its earlier stretches are, and another session sees the running one. By the Stop rather
+  than by the current prompt's line in the file: the Stops are already loaded for both sources and the spans-only
+  install, no file is parsed at the answer, and a person types after a Stop lands. Cost: an earlier stretch of the
+  same session with no Stop (an interrupted turn) is hidden from that session until the running turn's Stop.
+- Accepted by the coordinator 12-07: host-started turns ride the previous stretch, as in capture (PC2 revisits
+  both together); markers count from every scope; lines before the first prompt are refused; a refused last
+  stretch is held (below); after the prompts file rotates, a rebuild refuses old sessions (NOTES); the 498 ms first
+  query over its 150 ms budget is noted (NOTES), with caching the parse as the next step if real refreshes are slow.
+- Decided by the P8 lane S3 builder, 2026-12-07, lightly held: a refused last stretch is held, not passed (the cursor
+  stops at its start), because the host may write a prompt's line before its hook writes the marker, and a refusal
+  the cursor passes is for good. The session's marker count joins its change token, so it is read again when a
+  marker lands, not every refresh. Markers that will not read index nothing and move no cursor.
+
+What remains open: host-started turns (PC2); the model writing about paused text after a resume (authorship, not
+capture); spans' own observer-set-later and wandered-into-an-off-subfolder cases (a cwd per span, a store change).
+
+### Decided by the PC2 builder, 2026-12-07, lightly held (the pause gaps PC1 left)
+
+- Decided by the PC2 builder, 2026-12-07, lightly held (narrowed in the fix round of #974): a turn the host starts
+  on its own while the session is idle (`promptSource: "system"`, a `turnOrigin` other than `human`, and an origin
+  kind, `wakeupSource` or `scheduledTaskId`; never a `turnCompanion` or a line with `sourceToolUseID`: a hand-back,
+  another session's message, a task notification, a cron fire) is a prompt start that needs its own on-marker. Why:
+  UserPromptSubmit fires for each of them (measured on Claude Code 2.1.339), so the marker is the same evidence a typed
+  prompt has, and no hand-back in an on folder is lost. An unmeasured kind with an origin kind (`auto-continuation`)
+  is a start too, refused unless a marker vouches; `turnOrigin` `system`, `host_synthetic` or `sdk` with none of the
+  marks rides, as before. Reversible: drop `hostStartKey` in `transcript.ts`.
+- Decided by the PC2 builder, 2026-12-07, lightly held: such a message absorbed into a running turn still rides with
+  that turn, and a notification written to the transcript only (no `turnOrigin`, no hook) rides too. Why: the first
+  carries the running turn's prompt and gets no turn of its own; the second starts no turn, and as a start it would
+  refuse what follows it in an on folder.
+- Decided by the PC2 builder, 2026-12-07, lightly held (revised in the fix round of #974): a marker binds to the first
+  prompt at or after `from` with its own key, passing over prompts with other words only when they carry a send time
+  (one without ends the search, as in PC1; one with is passed over however late, since a queue can wait longer than
+  the window), and vouches only if sent no later than 5 s after it (`PROMPT_MARK_WINDOW_MS`); after passing any
+  prompt over, a match with no send time vouches nothing. A send time is `sentAtMs`, else a typed prompt's own stamp. A slash command's echo is
+  stamped after every prompt hook finishes (measured: +6.0 s behind a 6 s sibling hook), so it gets no send time
+  rather than a wider window. Why: a queued prompt's hook fires when it is typed, so a host start can land between its
+  marker and its entry and must not take the marker; and a stale marker must not reach a later copy of its words.
+  Window refusals are counted apart (`refusedLate`). The hook's `prompt_id` is not used: a queued or absorbed
+  prompt's hook carries the running turn's id.
+- Decided by the PC2 builder, 2026-12-07, lightly held: the pause note rides only a Stop ask, the first one after the
+  refusal, and waits for one; it is not said on its own. Its evidence is a refused prompt sent before the folder's
+  current on-setting began (the registry's `since`) with no marker of its own beside it, so a `!` line or a
+  mismatched key typed while on says nothing, even after an explicit `--on`; a folder on through a parent set long
+  ago says nothing either. Paused is decided by send time against the resume, so a paused retype refused as late still
+  raises the note and counts as paused, not late. A second pause before any ask widens the note (over-asking is
+  intended); SessionEnd drops it.
+
 ### Also noted
 
 - **A read-without-crediting mode for audits.** A way to read memories (a review, a rules
