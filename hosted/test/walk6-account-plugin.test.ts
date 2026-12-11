@@ -79,7 +79,7 @@ describe("WALK6: the plugin as an optional step after the four claude.ai steps",
     assert.ok(!fold.includes(`<form method="post" action="/account/hooks-plugin">`));
     // With the script the optional step waits for the last step; with none it always shows (the CSS, the script).
     assert.ok(html.includes(".cp-js .cp-optional{display:none}.cp-js.cp-reached .cp-optional{display:block}"));
-    assert.ok(html.includes('w.classList.toggle("cp-reached",far>=s.length-1)'));
+    assert.ok(html.includes('w.classList.toggle("cp-reached",far>=s.length-1||'));
     // No "(test)", and the step's words don't claim more than ROADMAP's.
     assert.ok(!html.includes("(test)"));
   });
@@ -121,13 +121,14 @@ describe("WALK6: the plugin as an optional step after the four claude.ai steps",
 
 describe("WALK6: the download's page script", () => {
   /** The script against a stand-in browser: one form, a session store, a cookie jar, a clock, timers and a reload counter. */
-  function run(store: Map<string, string>, clock: { t: number }, jar: { v: string }) {
+  function run(store: Map<string, string>, clock: { t: number }, jar: { v: string }, cap = false) {
     let onSubmit: () => void = () => undefined;
     const said = { hidden: true };
+    const button = { disabled: false, hasAttribute: (n: string) => n === "data-cap" && cap };
     const reloads: number[] = [];
     const timers: { fn: () => void; ms: number; live: boolean }[] = [];
     const doc = {
-      querySelector: (q: string) => (q === 'form[action="/account/hooks-plugin"]' ? { addEventListener: (_: string, f: () => void) => (onSubmit = f) } : null),
+      querySelector: (q: string) => (q === 'form[action="/account/hooks-plugin"]' ? { addEventListener: (_: string, f: () => void) => (onSubmit = f), querySelector: () => button } : null),
       getElementById: (id: string) => (id === "cp-plugin-said" ? said : null),
       get cookie(): string {
         return jar.v;
@@ -139,9 +140,11 @@ describe("WALK6: the download's page script", () => {
     const session = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
     const tm = (fn: () => void, ms: number): number => timers.push({ fn, ms, live: true }) - 1;
     const clear = (i: number): void => void (timers[i]!.live = false);
-    new Function("document", "sessionStorage", "Date", "setInterval", "clearInterval", "location", PLUGIN_SCRIPT)(doc, session, { now: () => clock.t }, tm, clear, { reload: () => reloads.push(1) });
+    let shown: (e: { persisted: boolean }) => void = () => undefined;
+    const win = { addEventListener: (_: string, f: (e: { persisted: boolean }) => void) => (shown = f) };
+    new Function("document", "sessionStorage", "Date", "setInterval", "clearInterval", "setTimeout", "window", "location", PLUGIN_SCRIPT)(doc, session, { now: () => clock.t }, tm, clear, (fn: () => void) => fn(), win, { reload: () => reloads.push(1) });
     const tick = (): void => timers.filter((x) => x.live).forEach((x) => x.fn());
-    return { submit: () => onSubmit(), said, reloads, tick, timers };
+    return { submit: () => onSubmit(), said, reloads, tick, timers, button, back: (persisted: boolean) => shown({ persisted }) };
   }
 
   test("pressing Download polls for the answer's mark; with it the page reloads and says the file came, once; before it, nothing", () => {
@@ -151,6 +154,7 @@ describe("WALK6: the download's page script", () => {
     const first = run(store, clock, jar);
     assert.equal(first.said.hidden, true, "nothing said before a download");
     first.submit();
+    assert.equal(first.button.disabled, true, "the button is off once pressed: a double press makes one key");
     first.tick();
     first.tick();
     assert.equal(first.reloads.length, 0, "no reload before the file's answer: a reload could cut it off");
@@ -166,16 +170,56 @@ describe("WALK6: the download's page script", () => {
     assert.equal(run(store, clock, jar).said.hidden, true, "only once");
   });
 
-  test("no answer in thirty seconds: the poll gives up and the page stays as it was; a stale leftover mark says nothing", () => {
+  test("a refused press (no mark: the limit, an expired form) leaves no flag, so coming back within a minute says nothing; the button is back after the poll, and after Back", () => {
     const jar = { v: "" };
     const clock = { t: 1_000_000 };
-    const a = run(new Map(), clock, jar);
+    const store = new Map<string, string>();
+    const a = run(store, clock, jar);
     a.submit();
-    for (let i = 0; i < 120; i++) a.tick();
-    assert.equal(a.reloads.length, 0);
-    assert.ok(a.timers.every((x) => !x.live), "the poll ended");
-    const store = new Map<string, string>([["cp-plugin-dl", "1000000"]]);
-    clock.t += 5 * 60_000;
-    assert.equal(run(store, clock, jar).said.hidden, true);
+    clock.t += 5_000; // the refusal's page, then Back to /account
+    a.tick();
+    assert.equal(store.size, 0, "no flag before the zip's mark");
+    assert.equal(run(store, clock, jar).said.hidden, true, "nothing said");
+    a.back(true);
+    assert.equal(a.button.disabled, false, "Back from the cache: the button is on again");
+    const b = run(store, clock, jar);
+    b.submit();
+    for (let i = 0; i < 120; i++) b.tick();
+    assert.equal(b.reloads.length, 0);
+    assert.ok(b.timers.every((x) => !x.live), "the poll ended");
+    assert.equal(b.button.disabled, false, "no answer in thirty seconds: the button is back, the page as it was");
+  });
+
+  test("at the cap the button stays off through a Back from the cache", () => {
+    const a = run(new Map(), { t: 1 }, { v: "" }, true);
+    a.button.disabled = true;
+    a.back(true);
+    assert.equal(a.button.disabled, true);
+  });
+});
+
+describe("WALK6: at the cap, and the page's own reload", () => {
+  test("five live keys: the button is off, the page says why with a link to Plugin keys; under five it says the limit", async () => {
+    const { r, browser, html } = await unconnected();
+    assert.ok(!html.includes(" disabled data-cap"));
+    const personId = r.app.accounts.sessionPerson(browser.jar.get("cp_session|/")!.v)!;
+    for (let i = 0; i < HOOKS_KEYS_MAX; i++) assert.ok(r.app.accounts.hooksKeys.issue(personId, `k${String(i)}`).ok);
+    const full = await (await browser.go("/account")).text();
+    assert.ok(full.includes(`<button type="submit" disabled data-cap>${HOOKS_KEYS_WORDS.button}</button>`));
+    assert.ok(full.includes(`You have ${String(HOOKS_KEYS_MAX)} keys, the most there can be. Revoke one under <a href="#hooks-keys">Plugin keys</a> first.`));
+    // The refusal's page, if the form is posted anyway, leads back to the keys.
+    const refused = await browser.form("/account/hooks-plugin", { csrf: csrfOf(full) });
+    assert.equal(refused.status, 409);
+    const page = await refused.text();
+    assert.ok(page.includes(`href="/account#hooks-keys"`) && page.includes("Your plugin keys"));
+    assert.ok(!(refused.headers.get("set-cookie") ?? "").includes(PLUGIN_ZIP_COOKIE), "no mark: nothing was downloaded");
+  });
+
+  test("the wizard keeps the optional step in view while the \"Downloaded\" line shows (a dead connection makes it forget its place on every load), and the plugin script runs first", async () => {
+    const { html } = await unconnected();
+    assert.ok(html.includes('w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"))'));
+    const tags = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)].map((m) => m[1]!).filter((t) => t.includes("cp-plugin-dl"));
+    assert.equal(tags.length, 1);
+    assert.ok(tags[0]!.indexOf("cp-plugin-dl") < tags[0]!.indexOf(".cp-wiz"), "the plugin script comes before the wizard's");
   });
 });
