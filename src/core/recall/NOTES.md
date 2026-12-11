@@ -2383,3 +2383,16 @@ The prompt hook and footnote ranking are untouched (no time window is read there
   (`test/recall-hr2-halumem-round2.test.ts`): 8 fail on master for what they check, 6 guards pass on both (a one-day
   and a stated range keep TW1's block, a much stronger old match leads, "by" keeps its order, a question that is
   only time stays empty, a window inside the store's time keeps TW1's answer).
+
+## 2026-12-11 — a stated date past the sixth word of an event phrase (DB4)
+
+- From the OM22 review §4a. The event anchor kept the first six words of "during/around the …", and
+  HR2's stated-date rescue looked for a digit only in those six, so "during the bias audit initiated
+  on April 30" searched "bias audit initiated on April" and "during the long quarterly budget review
+  meeting on April 30" dropped the date entirely (a hard wrong window in 11q0). The digit test now
+  reads the whole phrase to its first question word; the six-word cap bounds only the anchor's search
+  words. #987's `own` test still bounds the date to the phrase ("the review of the 12-02 handoff"
+  stays an anchor).
+- Parser-only replay, master against this branch: 513 logged recall questions 0 changed; LoCoMo 1,974
+  0; BEAM 400 1 (the 11q0 question); HaluMem 3,189 2 ("during the dialogues from February to July
+  2037", "during the language arts workshop on August 4th, 2029"). All three now read the stated time.

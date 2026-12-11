@@ -82,8 +82,9 @@
 import { randomBytes } from "node:crypto";
 
 import { Associate } from "./associate/index.js";
+import { namedOtherDays } from "./date-hint.js";
 import { lineOf } from "./fit/index.js";
-import { THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
+import { NOT_CARRIED_REMIND_META, THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { band, changedFade, cosine, fadeOf, strength, unfade } from "./physics/index.js";
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
 import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
@@ -296,6 +297,7 @@ export type SettleRefusal =
   /** A belief settled over by a dream, or by a reflection while it is not contested (lane C): it takes pressure instead. */
   | "belief-takes-pressure"
   | "pending-date"
+  | "named-other-day"
   /** A reader host's words over the counterpart's identity, or a reader host's settle touching it (option B, 2026-11-10). */
   | "reader-over-identity"
   | "failed";
@@ -684,7 +686,7 @@ export interface SupersedeInput {
 export const REMINDER_SPENT_BY_META = "reminderSpentBy";
 
 /** A reminder a door moves: to the one that holds, or (`to` null) spent by a `done` holder. */
-type ReminderMove = { from: string; fromMeta: Record<string, unknown>; to: string | null; eventDate: string; toMeta: Record<string, unknown> };
+type ReminderMove = { from: string; fromMeta: Record<string, unknown>; to: string | null; eventDate: string; toMeta: Record<string, unknown>; holderMeta?: { id: string; meta: Record<string, unknown> } };
 
 /** A `done` holder spends the memory's reminder: the date goes, so it does not fire on a plan already carried out; an undo puts it back. */
 function reminderSpend(store: Store, from: string, by: string): ReminderMove | null {
@@ -712,6 +714,26 @@ function reminderCarry(store: Store, from: string, to: string): ReminderMove | n
     eventDate: date,
     toMeta: { [CUE_MODE_META]: mode, [DATE_FROM_META]: from, ...(rule === null ? {} : { [RECURRING_META]: rule }) },
   };
+}
+
+/**
+ * The days ahead `to`'s words name outside `from`'s one-off date (`date-hint.ts#namedOtherDays`),
+ * and the move that clears `from` without carrying: null when none, or `from` holds a repeat or no date.
+ */
+function namedOtherOf(store: Store, from: string, to: string, today: string): { move: ReminderMove; days: string[]; plain: boolean } | null {
+  const date = store.row(from)?.event_date ?? null;
+  if (date === null) return null;
+  try {
+    const old = store.readProse(from);
+    if (recurrenceOf(old) !== null) return null;
+    const next = store.readProse(to);
+    const days = namedOtherDays({ title: next.title, text: next.body }, { date, title: old.title, text: old.body }, today).map((d) => d.day);
+    if (days.length === 0) return null;
+    const mode = cueModeOf(old);
+    return { move: { from, fromMeta: { [DATE_MOVED_TO_META]: to }, to: null, eventDate: date, toMeta: {}, holderMeta: { id: to, meta: { [NOT_CARRIED_REMIND_META]: mode } } }, days, plain: mode === "plain" };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -777,10 +799,33 @@ export function supersede(store: Store, input: SupersedeInput, opts: { retarget?
         );
       }
     } else {
-      reminder = reminderCarry(store, over, holds);
-      if (reminder !== null) {
-        detail["reminder"] = { from: over, to: holds, eventDate: reminder.eventDate };
-        notes.push(`${over}'s reminder (${reminder.eventDate}) moved to ${holds}.`);
+      // A DIFFERENT DAY NAMED (DB4, OM22 review §4b): a holder whose words name
+      // another day ahead ("moved to May 10") does not take the old day, which
+      // would fire on it. The date leaves the memory it is over (kept in its
+      // version, as on any move; an undo puts it back), the holder stays
+      // undated, and the note names the day for the settler to date.
+      // Only a session or the owner, who can read the note and date it, drops
+      // a date this way (review of #991): a dream, a reflection or a detector
+      // is refused, as for `pending-date`, so no date goes silently.
+      const named = namedOtherOf(store, over, holds, store.today());
+      if (named !== null && input.actor !== "session" && input.actor !== "owner") {
+        return refuse(
+          "named-other-day",
+          `${over} holds a date still to come (${named.move.eventDate}) and ${holds} names ${named.days.join(" and ")} instead, so the reminder cannot move to it, and settled over it would be dropped. Settle open, or write the newer memory with updates: ${over} and its eventDate.`,
+        );
+      }
+      if (named !== null) {
+        reminder = named.move;
+        detail["reminder"] = { from: over, to: null, eventDate: named.move.eventDate, namedOther: named.days };
+        notes.push(
+          `${over}'s reminder (${named.move.eventDate}) did not move to ${holds}: ${holds} names ${named.days.join(" and ")} instead, so it was left undated. If that is the new day, write it with updates: ${holds} and eventDate${named.plain ? " with remind: plain (the old one was a plain reminder)" : ""}.`,
+        );
+      } else {
+        reminder = reminderCarry(store, over, holds);
+        if (reminder !== null) {
+          detail["reminder"] = { from: over, to: holds, eventDate: reminder.eventDate };
+          notes.push(`${over}'s reminder (${reminder.eventDate}) moved to ${holds}.`);
+        }
       }
     }
   }
@@ -1205,7 +1250,8 @@ export function undo(
     const to = r.to === null ? null : store.row(r.to);
     const from = store.row(r.from);
     if (r.to === null && from !== undefined && from.event_date === null) {
-      reminderBack = { to: null, toMeta: {}, from: r.from, eventDate: r.eventDate, fromMeta: { [REMINDER_SPENT_BY_META]: null } };
+      // Spent, or left behind for another day named (DB4): whichever key it wrote goes.
+      reminderBack = { to: null, toMeta: {}, from: r.from, eventDate: r.eventDate, fromMeta: { [REMINDER_SPENT_BY_META]: null, [DATE_MOVED_TO_META]: null } };
     } else if (r.to !== null && to !== undefined && to !== null && from !== undefined && to.event_date === r.eventDate && from.event_date === null) {
       reminderBack = { to: r.to, toMeta: { [DATE_FROM_META]: null, [CUE_MODE_META]: null, [RECURRING_META]: null }, from: r.from, eventDate: r.eventDate, fromMeta: { [DATE_MOVED_TO_META]: null } };
     } else {

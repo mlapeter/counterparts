@@ -3044,7 +3044,7 @@ export class Store {
      * settle is over to the one that holds — two in-place revisions, the meta
      * patches computed by the caller (`prospective/`'s keys), in this transaction.
      */
-    reminder?: { from: string; fromMeta: Record<string, unknown>; to: string | null; eventDate: string; toMeta: Record<string, unknown> } | null;
+    reminder?: { from: string; fromMeta: Record<string, unknown>; to: string | null; eventDate: string; toMeta: Record<string, unknown>; holderMeta?: { id: string; meta: Record<string, unknown> } } | null;
     detail?: Record<string, unknown>;
   }): { pairId: string; seq: number } {
     const out = this.mutate("settleContradiction", () => {
@@ -3128,6 +3128,8 @@ export class Store {
         const m = input.reminder;
         if (m.to !== null) this.revise(m.to, { eventDate: m.eventDate, meta: m.toMeta, reason: "reminder-carried" });
         this.revise(m.from, { eventDate: null, meta: m.fromMeta, reason: m.to === null ? "reminder-spent" : "reminder-moved" });
+        // Not carried for another day named (DB4): the holder keeps the mode, undated.
+        if (m.holderMeta !== undefined) this.revise(m.holderMeta.id, { meta: m.holderMeta.meta, reason: "reminder-not-carried" });
       }
       if (input.archive !== undefined && input.archive !== null) {
         this.archive(input.archive.id, input.archive.reason);

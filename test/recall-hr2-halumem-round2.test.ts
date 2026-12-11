@@ -270,6 +270,25 @@ describe("P-D. a stated date is never swallowed; a range with commas is a range"
     expect(readTimeAsk("what did we decide during the meeting at 3 PM?", clock)?.anchor).toEqual({ kind: "event", phrase: "meeting at 3 PM" });
   });
 
+  test("the reader: a stated date past the sixth word of the phrase is still read (DB4)", () => {
+    const short = readTimeAsk("What happened during the audit on April 30?", clock);
+    expect(short?.anchor).toBeNull();
+    expect(short?.window).toEqual({ from: "2026-04-30", to: "2026-04-30" });
+    // Was event "bias audit initiated on April", the 30 cut off.
+    const cut = readTimeAsk("What steps were taken during the bias audit initiated on April 30?", clock);
+    expect(cut?.anchor).toBeNull();
+    expect(cut?.window).toEqual({ from: "2026-04-30", to: "2026-04-30" });
+    expect(cut?.rest).toContain("audit");
+    // Was event "long quarterly budget review meeting", the date dropped entirely.
+    const long = readTimeAsk("What did we decide during the long quarterly budget review meeting on April 30?", clock);
+    expect(long?.anchor).toBeNull();
+    expect(long?.window).toEqual({ from: "2026-04-30", to: "2026-04-30" });
+    expect(long?.rest).toContain("budget");
+    // The phrase's own name stays the event's (#987), and a long phrase with no number is still an anchor, its search words capped.
+    expect(readTimeAsk("what did we decide during the review of the 12-02 handoff?", clock)?.anchor).toEqual({ kind: "event", phrase: "review of the 12-02 handoff" });
+    expect(readTimeAsk("what did we decide during the long quarterly budget review meeting with finance?", clock)?.anchor).toEqual({ kind: "event", phrase: "long quarterly budget review meeting" });
+  });
+
   test("the reader: \"from Nov 3, 2026, to Nov 9, 2026\" is a range (was Nov 3 alone)", () => {
     expect(readTimeAsk("what happened from Nov 3, 2026, to Nov 9, 2026?", clock)?.window).toEqual({ from: "2026-11-03", to: "2026-11-09" });
     expect(readTimeAsk("what happened from Nov 3, 2026 to Nov 9, 2026?", clock)?.window).toEqual({ from: "2026-11-03", to: "2026-11-09" });

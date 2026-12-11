@@ -1,6 +1,6 @@
 /** `Counterpart`'s deposit: the gate's record, the update guard, and carrying facts, reminders and threads onto what is written (bodies moved out of `counterpart.ts`, 2026-10-11; the class keeps a delegate for each). */
 import { batteryGate } from "./bridge.js";
-import { mintProposal, settlesWhenOf, THREAD_MOVED_TO_META_KEY, THREAD_REOPENED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
+import { mintProposal, NOT_CARRIED_REMIND_META, settlesWhenOf, THREAD_MOVED_TO_META_KEY, THREAD_REOPENED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { nightClosedOf, reopenNightClosed } from "./open-close.js";
 import type { MintResult } from "./mint.js";
 import { screenTags } from "./tag-screen.js";
@@ -27,6 +27,7 @@ import { ownerNames } from "./sleep/index.js";
 import { isBeliefRow } from "./recall/index.js";
 import { headOf } from "./recall/standing.js";
 import { noteCloseHintTaken } from "./close-hint.js";
+import { namedOtherDays } from "./date-hint.js";
 import { READER_US_META_KEY, isCounterpartIdentityRow, isReaderHostRow, readerSelfOfRow, readerUsOfMeta, readerUsOfRow } from "./reader-note.js";
 import { PLAN_STATUSES, statusOf, inheritFrom, occurredOnOf, saidByOf } from "./store/index.js";
 import type { AboutMark, MemoryRow, Inherited, MemoryStatus, SaidBy } from "./store/index.js";
@@ -254,7 +255,8 @@ export async function deposit(
   // this time reads as the reminder itself, as it does after a `done`.
   // A MOVED occurrence (2026-12-04) closes nothing for the title: the one-off
   // on the new day is the reminder, this once, and keeps its words.
-  const closes = (carry.from !== null && carry.proposal.eventDate === null) || (carry.occurrence !== undefined && carry.occurrence.movedTo === undefined) || ctx.facts?.status === "done";
+  // A date left behind because the words name another day is no close (DB4): the title carries.
+  const closes = (carry.from !== null && carry.proposal.eventDate === null && carry.namedOther === undefined) || (carry.occurrence !== undefined && carry.occurrence.movedTo === undefined) || ctx.facts?.status === "done";
   const titled = carryTitle(cp, withFacts, closes);
   const titledProposal: Proposal = titled.carried === undefined ? withFacts : { ...withFacts, title: titled.carried.title };
   // v14, lane B: its tags, a revision's carried over when none were sent.
@@ -1160,10 +1162,24 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   // A `how: open` write keeps both rows live (TH1 fix round): it does not
   // reach through a moved-on thread to take its date.
   const from = cp["reminderHolder"](target, p.how !== "open");
-  // Nothing dated to carry or to move: the author's own fields stand as sent.
-  if (from === null) return none;
+  // Nothing dated to carry or to move: the author's own fields stand as sent —
+  // but a date sent with no `remind` at a memory left undated for another day
+  // takes back the mode it was not carried with (DB4, review of #991): a
+  // missed field doesn't silently stop a plain reminder.
+  const resumed = (): ReminderCarryPlan => {
+    // A done is dated quietly (UR1): it takes no plain mode back.
+    if (p.how === "open" || sentStatus === "done" || intent.eventDate !== "set" || p.eventDate === null || intent.remind !== null) return none;
+    try {
+      const mode = cp.store.readProse(target).meta[NOT_CARRIED_REMIND_META];
+      if (mode === "plain" || mode === "quiet") return { proposal: { ...p, remind: mode }, from: null, inherited: ["remind"] };
+    } catch {
+      // Unread: as sent.
+    }
+    return none;
+  };
+  if (from === null) return resumed();
   const priorDate = cp.store.row(from)?.event_date ?? null;
-  if (priorDate === null) return none;
+  if (priorDate === null) return resumed();
   let priorMode: "plain" | "quiet" = "quiet";
   let priorRule: Recurrence | null = null;
   // A one-time move's one-off (fix round 2 of #949): the repeat and the time it
@@ -1204,6 +1220,14 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   // A `done` sent with it is done early, not a guess: no "if it still stands".
   const droppedAhead = intent.eventDate === "absent" && closedInWords && sentStatus !== "done" && priorRule === null && first !== null && first > today;
   const spent = intent.eventDate === "absent" && (sentStatus === "done" || closedInWords);
+  // AN `open` WRITE CARRIES NO DATE ONTO ITSELF (DB4, 2026-12-11, OM22 review
+  // §4b): a disagreement keeps both rows live, so the date stays on the memory
+  // it disputes ("I never took that course" held the course's start date; 10
+  // of 83 open writes on the OM-19 stores moved one). Its own `eventDate`, if
+  // sent, stands as sent and the disputed memory keeps its own. An open write
+  // that explicitly ENDS the date still does, as before (review of #991): a
+  // `done` or a close in words spends it, `eventDate: "none"` clears it.
+  if (p.how === "open" && !spent && intent.eventDate !== "cleared") return none;
   // DONE FOR THIS TIME (2026-10-20, Mike's go, an experiment, lightly held):
   // a `done` at a REPEATING reminder, with no date and no `recurring: null`
   // sent, is this occurrence done — the backup ran this Tuesday — not the
@@ -1252,8 +1276,29 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
       };
     }
   }
+  // A DIFFERENT DAY NAMED IS NOT INHERITED OVER (DB4, OM22 review §4b): "the
+  // deadline moved to May 10", sent with no date, took the old day and fired
+  // on it. When the new words name a day ahead outside the old date (and the
+  // old words do not name it already), the new memory is left undated, the
+  // old date goes to its version as on any move, and the reply points at the
+  // day (`dateHint`); the writer decides. A one-off only: a repeat's next
+  // occurrence named in words is not a move. A revision naming no other day
+  // still carries (N7).
+  let namedOther: string[] = [];
+  if (intent.eventDate === "absent" && !spent && priorRule === null) {
+    let priorTitle: string | undefined;
+    let priorBody: string | undefined;
+    try {
+      const prose = cp.store.readProse(from);
+      priorTitle = prose.title;
+      priorBody = prose.body;
+    } catch {
+      // Unread: only the new words are weighed.
+    }
+    namedOther = namedOtherDays({ title: p.title, text: p.content }, { date: priorDate, title: priorTitle, text: priorBody }, today).map((d) => d.day);
+  }
   const eventDate =
-    intent.eventDate === "set" ? p.eventDate : intent.eventDate === "cleared" || spent ? null : priorDate;
+    intent.eventDate === "set" ? p.eventDate : intent.eventDate === "cleared" || spent || namedOther.length > 0 ? null : priorDate;
   // A DONE IS NOT A PLAIN REMINDER (UR1, 2026-12-06): a `done` that sends a
   // date at a plain one-off ("PR opened", the follow-up's day restated) does
   // not inherit `plain` — it would be told on that day, or read as due and
@@ -1290,6 +1335,7 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
       remind,
       recurring,
       reminderFrom: from,
+      ...(namedOther.length > 0 ? { notCarriedRemind: priorMode } : {}),
       // A one-off revised by its own id stays the stand-in for its time (fix round 2).
       ...(priorOccurrenceOf !== null && eventDate !== null && recurring === null ? { occurrenceOf: priorOccurrenceOf } : {}),
     },
@@ -1297,6 +1343,7 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
     inherited,
     ...(wanted !== null && recurring === null ? { recurringDropped: true } : {}),
     ...(droppedAhead ? { droppedAhead: priorDate, droppedRemind: priorMode } : {}),
+    ...(namedOther.length > 0 ? { namedOther: { was: priorDate, days: namedOther, remind: priorMode } } : {}),
     ...(retire.length > 0 ? { retire } : {}),
     ...(backTo.length > 0 && sentDay !== null ? { reopen: sentDay } : {}),
   };
@@ -1475,6 +1522,7 @@ export function moveReminder(cp: Counterpart, carry: ReminderCarryPlan, successo
     recurring: carry.proposal.recurring ?? null,
     ...(carry.recurringDropped === true ? { recurringDropped: true } : {}),
     ...(carry.droppedAhead === undefined ? {} : { droppedAhead: carry.droppedAhead, droppedRemind: carry.droppedRemind ?? "quiet" }),
+    ...(carry.namedOther === undefined ? {} : { namedOther: carry.namedOther }),
     inherited: carry.inherited,
     moved,
   };
