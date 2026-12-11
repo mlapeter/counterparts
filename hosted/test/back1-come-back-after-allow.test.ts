@@ -90,6 +90,25 @@ describe("BACK1: come back after Allow", () => {
     assert.ok(RECONNECT_CLAUDE_HTML.includes('target="_blank" rel="noopener"'));
   });
 
+  test("/account claude.ai steps follow what claude.ai shows (Mike's walk 12-11): the name is filled in, group dropdowns, Save changes", async () => {
+    const r = await open();
+    const b = new Browser(r.origin);
+    await signInByLink(r, b, "walk@example.com", r.app.accounts.createInvite().code, "/account");
+    const claude = section(await (await b.go("/account")).text(), "setup");
+    // Step 1: paste, Continue, the name filled in, Add, then Allow. No "Name it" for claude.ai; the Reconnect text still names the connector.
+    assert.ok(claude.includes("then <strong>Add custom connector</strong>. Paste this address, then click <strong>Continue</strong>:</p>"));
+    assert.ok(claude.includes("<p>claude.ai fills in the name <strong>Counterparts</strong> itself. Click <strong>Add</strong>.</p>"));
+    assert.doesNotMatch(claude, /Name it/);
+    assert.ok(claude.indexOf("Continue") < claude.indexOf("fills in the name") && claude.indexOf("fills in the name") < claude.indexOf("then click <strong>Allow</strong>"));
+    assert.ok(claude.includes("click <strong>Reconnect</strong> beside Counterparts"));
+    // Step 2: everything starts at Needs approval; both group dropdowns to Always allow, then Delete a memory back.
+    assert.ok(claude.includes("every tool starts at <strong>Needs approval</strong>. Set both group dropdowns, <strong>Read-only tools</strong> and <strong>Write/delete tools</strong>, to <strong>Always allow</strong>. Then set <strong>Delete a memory</strong> back to <strong>Needs approval</strong>."));
+    assert.doesNotMatch(claude, /set every tool to/);
+    // Step 3: Save changes, after the paste box.
+    const box = claude.indexOf('id="cp-instructions"');
+    assert.ok(box > 0 && claude.indexOf("<p>Then click <strong>Save changes</strong>. The button only appears once you have pasted.</p>") > box);
+  });
+
   test("the page's CSP and scripts leave a target=_blank link alone", async () => {
     const r = await open();
     const b = new Browser(r.origin);

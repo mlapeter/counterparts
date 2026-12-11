@@ -59,7 +59,7 @@ describe("SU2: the account page with nothing connected", () => {
       at(html, '<section class="cp-wiz" id="setup">'),
       at(html, 'Open <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>'),
       at(html, "If your claude.ai has <strong>Customize &gt; Connectors</strong> instead"),
-      at(html, "<strong>Always allow</strong>, except <strong>Delete a memory</strong>."),
+      at(html, "Then set <strong>Delete a memory</strong> back to <strong>Needs approval</strong>."),
       at(html, "stays on <strong>Needs approval</strong>"),
       at(html, '<section class="cp-wiz" id="chatgpt">'),
       at(html, '<details id="your-account">'),

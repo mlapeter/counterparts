@@ -375,8 +375,9 @@ function setupStepsHtml(mcp: string, optionalStep = ""): string {
   return wizardHtml("setup", "In claude.ai", [
     {
       title: CLAUDE_STEP_TITLES[0],
-      body: `<p>Open <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
+      body: `<p>Open <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Paste this address, then click <strong>Continue</strong>:</p>
 ${copyBox("cp-mcp", mcp, "connector address")}
+<p>claude.ai fills in the name <strong>${CONNECTOR_NAME}</strong> itself. Click <strong>Add</strong>.</p>
 <p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>
 ${COME_BACK}
 <p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>`,
@@ -389,13 +390,14 @@ ${COME_BACK}
     },
     {
       title: CLAUDE_STEP_TITLES[1],
-      body: `<p>On the connector&rsquo;s <strong>Permissions</strong> tab, set every tool to <strong>Always allow</strong>, except <strong>${DELETE_TOOL}</strong>.</p>`,
+      body: `<p>On the connector&rsquo;s <strong>Permissions</strong> tab, every tool starts at <strong>Needs approval</strong>. Set both group dropdowns, <strong>Read-only tools</strong> and <strong>Write/delete tools</strong>, to <strong>Always allow</strong>. Then set <strong>${DELETE_TOOL}</strong> back to <strong>Needs approval</strong>.</p>`,
       fold: why(`<p class="muted">Otherwise Claude stops to ask before each tool, and usually won&rsquo;t read its memory. <strong>${DELETE_TOOL}</strong> stays on <strong>Needs approval</strong>, so nothing is deleted without you.</p>`),
     },
     {
       title: CLAUDE_STEP_TITLES[2],
       body: `<p>In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:</p>
-${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true)}`,
+${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true)}
+<p>Then click <strong>Save changes</strong>. The button only appears once you have pasted.</p>`,
       fold: why(
         `<p class="muted">It&rsquo;s written in your voice on purpose: it&rsquo;s you telling Claude how you&rsquo;d like Counterparts used. Without it, Claude may answer from its built-in memory and never read this one. Its own memory stays on; the two work side by side. To use it in one project only, paste it into that project&rsquo;s instructions instead.</p>`,
       ),
