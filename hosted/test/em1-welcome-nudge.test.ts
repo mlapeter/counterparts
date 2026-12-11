@@ -130,7 +130,10 @@ describe("EM1: the welcome", () => {
     const w = welcome[0]!.text;
     assert.ok(w.startsWith("Hi,\n\nThanks for signing up for Counterparts."));
     assert.ok(w.includes(`\n\n${r.origin}/account\n\n`));
-    assert.ok(w.includes("the one thing left is to connect it to the AI you use"));
+    // WALK6: it says how big the job is, with the account page's own step names; no longer "the one thing left".
+    assert.ok(w.includes("Connecting it to claude.ai takes four short steps (Add the connector, Let Claude use it without asking, Tell Claude to use it, Say hi)."));
+    assert.ok(w.includes("Your account page walks you through each one, and has the steps for ChatGPT and Gemini (beta) too:"));
+    assert.doesNotMatch(w, /one thing left/);
     assert.ok(w.includes("just reply to this email"));
     // Board #27 (Mike, 12-03): signed by him; the sender's name stays Counterparts.
     assert.ok(w.includes("\n\nMike, Counterparts founder\n\nDon't want these emails? Stop them: "));

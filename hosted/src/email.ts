@@ -245,6 +245,12 @@ function note(opts: { subject: string; preheader: string; label: string; body: r
 /** Board #27 (Mike, 12-03): the welcome and the reminder are signed by him. The sender's name stays Counterparts. */
 export const SIGN = "Mike, Counterparts founder";
 
+/**
+ * WALK6: the claude.ai steps' names, as the account page's wizard shows them (`pages.ts#setupStepsHtml` reads these) and
+ * as the welcome says them: one place, so the mail and the page can't drift apart.
+ */
+export const CLAUDE_STEP_TITLES = ["Add the connector", "Let Claude use it without asking", "Tell Claude to use it", "Say hi"] as const;
+
 /** The account page, from the server's own origin (`https://app.counterparts.ai` in production). */
 function accountOf(origin: string): string {
   return `${origin.replace(/\/+$/, "")}/account`;
@@ -258,11 +264,11 @@ function accountOf(origin: string): string {
 export function welcomeMail(origin: string, unsubscribe: string): { subject: string; text: string; html: string } {
   return note({
     subject: "Welcome to Counterparts",
-    preheader: "One thing left: connect it to the AI you use.",
+    preheader: "Four short steps to connect it to the AI you use.",
     label: "Welcome to Counterparts",
     body: [
       ["Hi,"],
-      ["Thanks for signing up for Counterparts. Your memory is ready; the one thing left is to connect it to the AI you use. Your account page walks you through it:"],
+      [`Thanks for signing up for Counterparts. Your memory is ready. Connecting it to claude.ai takes four short steps (${CLAUDE_STEP_TITLES.join(", ")}). Your account page walks you through each one, and has the steps for ChatGPT and Gemini (beta) too:`],
       [{ link: accountOf(origin), button: "Connect your AI" }],
       ["If anything gets stuck, just reply to this email."],
     ],
