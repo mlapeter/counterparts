@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { DISCONNECT_WORDS, NONE_CONNECTED_WORDS, RECONNECT_CHATGPT_HTML, RECONNECT_CLAUDE_HTML, SAME_NAME_WORDS } from "../src/pages.js";
 import { formFields, tempRoot } from "./helpers.js";
-import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
+import { Browser, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -142,6 +142,8 @@ describe("ACC1: the account page's connections", () => {
     await connect(r, { clientId: CLAUDE_AI_ID, signIn: (b, next) => signInByLink(r, b, email, "", next) });
     await connect(r, { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]!, signIn: (b, next) => signInByLink(r, b, email, "", next) });
     const personId = r.app.accounts.personByIdentity("email", email)!;
+    // Already in use (FIN1: a person with no tool call yet has the steps); noted directly so no connection's "last used" moves.
+    r.app.accounts.noteSeen(personId);
     const grants = await r.app.oauth.connections.list(personId);
     signOut(r, grants.find((g) => g.client === "ChatGPT")!.id);
     // The first claude.ai one was made two days earlier.

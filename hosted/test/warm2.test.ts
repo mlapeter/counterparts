@@ -17,7 +17,7 @@ import { OAUTH_ERROR_UNKNOWN_WORDS, OAUTH_ERROR_WORDS, oauthErrorBody } from "..
 import { aiFor, helloFor } from "../src/dashboard.js";
 import { AUTO_CONTINUE_SCRIPT } from "../src/pages.js";
 import { formFields, tempRoot } from "./helpers.js";
-import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
+import { Browser, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -161,7 +161,7 @@ describe("06: landing on the dashboard, and its welcome line", () => {
     const r = await open();
     const me = new Browser(r.origin);
     await signInByLink(r, me, "landing@example.com", "", "/account");
-    await connect(r, { browser: me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
+    await firstCall(r, await connect(r, { browser: me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") }));
     const back = new Browser(r.origin);
     const pressed = await signInByLink(r, back, "landing@example.com", "", "/account");
     assert.equal(pressed.headers.get("location"), "/dashboard/");
@@ -306,7 +306,7 @@ describe("WARM2 review of #916", () => {
     const r = await open();
     const me = new Browser(r.origin);
     await signInByLink(r, me, "another@example.com", "", "/account");
-    await connect(r, { browser: me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
+    await firstCall(r, await connect(r, { browser: me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") }));
     const html = await (await me.go("/account#setup")).text();
     const fold = html.slice(html.indexOf('<details id="connect-another">'), html.indexOf("</details>\n<h2>Your day</h2>"));
     assert.ok(fold.startsWith('<details id="connect-another"><summary>Connect another AI</summary>'), "closed");

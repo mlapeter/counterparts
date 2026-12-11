@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { tempRoot } from "./helpers.js";
-import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
+import { Browser, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -138,7 +138,7 @@ describe("SU3 B, C, H: the account page with nothing connected", () => {
     const r = await open();
     const browser = new Browser(r.origin);
     await signInByLink(r, browser, "done@example.com", r.app.accounts.createInvite().code, "/account");
-    await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
+    await firstCall(r, await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") }));
     const html = await (await browser.go("/account")).text();
     const order = [
       at(html, '<a href="/dashboard/">Home</a>'),
@@ -185,7 +185,7 @@ describe("SU3 E: no personal address faces a user", () => {
     const unconnected = await (await browser.go("/account")).text();
     seen.push(unconnected);
     assert.ok(unconnected.includes(`mailto:${SUPPORT}`), "the contact line names support@");
-    await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
+    await firstCall(r, await connect(r, { browser, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") }));
     seen.push(await (await browser.go("/account")).text());
     // The delete emails and the pending page.
     const acct = seen.at(-1)!;

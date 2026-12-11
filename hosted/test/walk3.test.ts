@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { DOOR_WORDS } from "../src/server.js";
 import { tempRoot } from "./helpers.js";
-import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
+import { Browser, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -252,7 +252,7 @@ describe("WALK3 2: which page is home", () => {
     const r = await open();
     const me = new Browser(r.origin);
     await signInByLink(r, me, "back@example.com", "", "/account");
-    await connect(r, { browser: me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
+    await firstCall(r, await connect(r, { browser: me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") }));
     assert.equal((await me.go("/")).headers.get("location"), "/dashboard/");
     assert.equal((await me.go("/login")).headers.get("location"), "/dashboard/");
     // A fresh browser signing in by link lands on the dashboard too.
