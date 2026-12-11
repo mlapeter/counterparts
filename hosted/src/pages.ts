@@ -337,7 +337,7 @@ interface Step {
  * One AI's steps as the wizard (WARM2, 3a). With no script every step shows, as a numbered list. `after` (HTML, already
  * escaped) follows the list: WALK6's optional plugin step, shown with the script only once the last step is reached.
  */
-function wizardHtml(id: string, title: string, steps: readonly Step[], after = ""): string {
+function wizardHtml(id: string, title: string, steps: readonly Step[], after = "", from = 0): string {
   const items = steps
     .map(
       (st, i) => `<li class="cp-step"><h3 class="cp-step-h"><span class="cp-num">${String(i + 1)}</span> ${escapeHtml(st.title)}</h3>
@@ -346,7 +346,8 @@ ${st.fold ?? ""}
 ${st.finish ?? `<button type="button" class="cp-next">Done, next</button>`}</div></li>`,
     )
     .join("\n");
-  return `<section class="cp-wiz" id="${id}">
+  // FIN1: `from` is the step it opens on (the ones before it are done, with a tick); only the connected-no-call page sets it.
+  return `<section class="cp-wiz" id="${id}"${from > 0 ? ` data-from="${String(from)}"` : ""}>
 <h2>${escapeHtml(title)}</h2>
 <ol class="cp-steps">
 ${items}
@@ -371,7 +372,7 @@ const COME_BACK = `<p><strong>Keep this page open:</strong> after you click <str
 export const CLAUDE_STEP_TITLES = ["Add the connector", "Let Claude use it without asking", "Tell Claude to use it", "Say hi"] as const;
 
 /** The claude.ai steps. `mcp` is this server's connector address. */
-function setupStepsHtml(mcp: string, optionalStep = ""): string {
+function setupStepsHtml(mcp: string, optionalStep = "", from = 0): string {
   return wizardHtml("setup", "In claude.ai", [
     {
       title: CLAUDE_STEP_TITLES[0],
@@ -408,7 +409,7 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
       fold: why(`<p class="muted">The first time, Counterparts suggests a short first meeting. After that you don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`, "Details"),
       finish: `<a class="cp-button" href="${CLAUDE_NEW_CHAT}">Open Claude and say hi</a>`,
     },
-  ], optionalStep === "" ? "" : `<div class="cp-optional">\n${optionalStep}</div>\n`);
+  ], optionalStep === "" ? "" : `<div class="cp-optional">\n${optionalStep}</div>\n`, from);
 }
 
 /*
@@ -431,7 +432,7 @@ export const CHATGPT_INSTRUCTIONS = `I use Counterparts (the Counterparts connec
 4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
 5. When I say "my memory" or ask what you remember, check Counterparts (recall) as well as ChatGPT's memory, and say which one an answer came from.`;
 
-function chatgptStepsHtml(mcp: string): string {
+function chatgptStepsHtml(mcp: string, from = 0): string {
   return wizardHtml("chatgpt", "In ChatGPT", [
     {
       title: "Add the connector",
@@ -458,7 +459,7 @@ ${copyBox("cp-instructions-chatgpt", CHATGPT_INSTRUCTIONS, "instructions for Cha
       body: `<p>Start a new chat and say hi.</p>`,
       finish: `<a class="cp-button" href="${CHATGPT_NEW_CHAT}">Open ChatGPT and say hi</a>`,
     },
-  ]);
+  ], "", from);
 }
 
 /** Where Gemini's "Say hi" opens (the dashboard's home names the same address, `start.js`). */
@@ -476,7 +477,7 @@ const GEMINI_NEW_CHAT = "https://gemini.google.com/";
  */
 /** Where Gemini's tool permissions are set (EXP1). */
 const GEMINI_CONNECTORS = "https://gemini.google.com/customize/connectors";
-function geminiStepsHtml(mcp: string): string {
+function geminiStepsHtml(mcp: string, from = 0): string {
   return wizardHtml("gemini", "In Gemini (beta)", [
     {
       title: "Open Connectors",
@@ -508,7 +509,7 @@ ${COME_BACK}`,
       fold: why(`<p class="muted">Gemini doesn&rsquo;t reach for ${CONNECTOR_NAME} on its own yet, so mention <strong>@${CONNECTOR_NAME}</strong> when you want your memory in a chat.</p>`),
       finish: `<a class="cp-button" href="${GEMINI_NEW_CHAT}">Open Gemini and say hi</a>`,
     },
-  ]);
+  ], "", from);
 }
 
 /**
@@ -522,9 +523,20 @@ const HASH_INTO_NEXT = `try{var h=location.hash,n=document.querySelector('input[
  * to the two sections, so it works with no JavaScript; /account#setup and /account#chatgpt (the emails' links) land
  * on them. With the script, the tab shows its AI's steps only.
  */
-const CHOICE_HTML = `<nav class="cp-tabs" id="connect" aria-label="Which AI do you use?"><a href="#setup">claude.ai</a><a href="#chatgpt">ChatGPT</a><a href="#gemini">Gemini <span class="cp-beta">beta</span></a></nav>`;
-/** Every AI's steps, in the tabs' order. */
-const connectSteps = (mcp: string, optionalStep = ""): string => `${setupStepsHtml(mcp, optionalStep)}\n${chatgptStepsHtml(mcp)}\n${geminiStepsHtml(mcp)}`;
+/** The three AIs with a steps page, by their wizard's id, in the tabs' order. */
+export type SetupHost = "setup" | "chatgpt" | "gemini";
+export const SETUP_HOSTS: readonly SetupHost[] = ["setup", "chatgpt", "gemini"];
+const CHOICE_LINKS: Record<SetupHost, string> = {
+  setup: `<a href="#setup">claude.ai</a>`,
+  chatgpt: `<a href="#chatgpt">ChatGPT</a>`,
+  gemini: `<a href="#gemini">Gemini <span class="cp-beta">beta</span></a>`,
+};
+/** The tabs for these AIs (FIN1: the "Connect another AI" fold lists the others only), in the tabs' order. */
+const choiceHtml = (hosts: readonly SetupHost[] = SETUP_HOSTS): string => `<nav class="cp-tabs" id="connect" aria-label="Which AI do you use?">${hosts.map((h) => CHOICE_LINKS[h]).join("")}</nav>`;
+const CHOICE_HTML = choiceHtml();
+/** These AIs' steps, in the tabs' order (default: all three). */
+const connectSteps = (mcp: string, optionalStep = "", hosts: readonly SetupHost[] = SETUP_HOSTS): string =>
+  hosts.map((h) => (h === "setup" ? setupStepsHtml(mcp, optionalStep) : h === "chatgpt" ? chatgptStepsHtml(mcp) : geminiStepsHtml(mcp))).join("\n");
 /**
  * WALK6: (runs before the wizard's script, so a "Downloaded" line it shows also keeps the optional step in view.)
  * The plugin's Download is a form post that answers with a file, so the page itself doesn't move and the key it
@@ -551,8 +563,11 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * WALK4 (3, the 12-03 walk5): what is kept is the furthest step reached, apart from the open one, so opening a done
  * step again (to copy the address again) keeps the later ticks, and its "Done, next" goes back to the furthest step.
  * Still per browser: a phone and a laptop each keep their own. Any wizard's id in the hash picks its tab.
+ * FIN1 (12-11): a wizard with `data-from="N"` opens on step N at least, the steps before it done (the connected page
+ * while no tool call has come: the AI is connected, its steps after Allow are left). The tabs act on the wizards their
+ * links name only, so that wizard stands beside the "Connect another AI" fold's tabs without being hidden by them.
  */
-const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var k="cp-wiz-"+w.id,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;function show(i){if(i>far)far=i;w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"));if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t||ws.length<2)return;document.body.classList.add("cp-tabbed");var ids=ws.map(function(w){return w.id});function pick(id){ws.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
+const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var k="cp-wiz-"+w.id,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;var from=Math.floor(Number(w.getAttribute("data-from")))||0;if(from>far&&from<s.length)far=from;function show(i){if(i>far)far=i;w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"));if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t)return;var ids=[].slice.call(t.querySelectorAll("a")).map(function(a){return a.getAttribute("href").slice(1)}),tw=ws.filter(function(w){return ids.indexOf(w.id)>=0});if(tw.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){tw.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
@@ -707,6 +722,32 @@ export const SAME_NAME_WORDS = "We can't see which account each one belongs to; 
 /** Whether any connection still works (OB1's `active`): the account page, the landing and `dashboard.ts#aiFor` agree. */
 export function anyLive(connections: readonly ConnectionView[]): boolean {
   return connections.some((c) => c.active);
+}
+
+/**
+ * FIN1 (12-11): the step each wizard opens on once its AI is connected: the one after "Allow" (claude.ai and ChatGPT
+ * allow in step 1, Gemini in step 4 of 6).
+ */
+export const STEPS_AFTER_ALLOW: Readonly<Record<SetupHost, number>> = { setup: 1, chatgpt: 1, gemini: 4 };
+/** The line at the top of /account while the setup steps are unfinished, and the dashboard's one-line banner. */
+export const FINISH_SETUP_BANNER = "A few steps left to finish setup";
+
+/**
+ * FIN1 (12-11): CONNECTED, AND NO TOOL CALL YET. The funnel's "connected, no tool call" stage and the day-two nudge
+ * (`funnel.ts`, `mail.ts`) say it by `people.last_seen_on`: a tool call's UTC day (`Accounts#noteSeen`, written by
+ * `/mcp`'s `tools/call` and by a hooks-door wake), null until the first one. Here the connection must also be live
+ * (ACC1's `anyLive`: a person whose every connection signed out has the steps, not this). The first call from any AI
+ * ends it, a wake or not. Returns the AI they connected, for the page to open its steps: claude.ai, ChatGPT or
+ * Gemini, the OLDEST live connection when there are several; null for anyone else, so a person with only Claude Code
+ * or an app we don't know (no steps page) sees the connected page as before.
+ */
+export function unfinishedSetup(connections: readonly ConnectionView[], lastSeenOn: string | null): { readonly host: SetupHost; readonly client: string } | null {
+  if (lastSeenOn !== null) return null;
+  const hostOf = (c: ConnectionView): SetupHost | null => (c.kind === "chatgpt" ? "chatgpt" : c.kind === "gemini" ? "gemini" : c.kind === "claude" && c.client === "claude.ai" ? "setup" : null);
+  const first = connections
+    .filter((c) => c.active && hostOf(c) !== null)
+    .sort((a, b) => a.createdAt - b.createdAt)[0];
+  return first === undefined ? null : { host: hostOf(first)!, client: first.client };
 }
 
 /** ACC1: live first, then the most recently used (never used last), then the newest. */
@@ -1259,6 +1300,9 @@ ${switching}${form}`,
       // ACC1 (12-03): "connected" means a connection that still works (`active`, as `dashboard.ts#aiFor` reads it),
       // so a person whose every connection signed out gets the steps, with those rows under them.
       const setUp = !anyLive(connections);
+      // FIN1 (12-11): connected, and no tool call yet: the steps stay, opened after the Allow, until the first call.
+      const unfinished = setUp ? null : unfinishedSetup(connections, opts.accounts.lastSeenOn(personId));
+      const steps = setUp || unfinished !== null;
       const elsewhere = url.searchParams.get("from") === "elsewhere";
       const nonce = randomBytes(16).toString("base64");
       const mcp = `${opts.publicOrigin}/mcp`;
@@ -1289,8 +1333,8 @@ ${switching}${form}`,
       const keysSection =
         opts.hooksKeys === undefined
           ? ""
-          : `${pluginOffered && !setUp ? `${pluginHtml("h2")}\n` : ""}<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.keysHeading)}</h2>
-${pluginOffered && setUp ? `<p class="muted">${linked(HOOKS_KEYS_WORDS.keysBack, HOOKS_KEYS_WORDS.keysBackLink, "#setup")}</p>\n` : ""}<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.keysLead)} ${escapeHtml(HOOKS_KEYS_WORDS.keysMax)}</p>
+          : `${pluginOffered && !steps ? `${pluginHtml("h2")}\n` : ""}<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.keysHeading)}</h2>
+${pluginOffered && steps ? `<p class="muted">${linked(HOOKS_KEYS_WORDS.keysBack, HOOKS_KEYS_WORDS.keysBackLink, "#setup")}</p>\n` : ""}<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.keysLead)} ${escapeHtml(HOOKS_KEYS_WORDS.keysMax)}</p>
 ${
   hooksKeys.length === 0
     ? `<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.none)}</p>`
@@ -1388,7 +1432,37 @@ ${c.active ? "" : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">conn
               .join("\n")}</ul>
 <p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>
 ${why(`<p class="muted">Times are ${escapeHtml(zoneName)}. &ldquo;Last used&rdquo; is when the app last reached your memory, to within ten minutes.</p>`, "Details")}`;
-      const body = setUp
+      // FIN1: the connected page's top while the steps are unfinished: the AI they connected, its wizard on the step after
+      // Allow (the others in the "Connect another AI" fold, so no step's ids or copy boxes appear twice), then the rest as
+      // the setup page has it. One wizard shows the plugin's optional step: its own when claude.ai, else the fold's.
+      const others = unfinished === null ? [] : SETUP_HOSTS.filter((h) => h !== unfinished.host);
+      const pluginStep = pluginOffered ? pluginHtml("h3") : "";
+      const finishing =
+        unfinished === null
+          ? ""
+          : `<h1>Finish setting up</h1>
+${elsewhereLine}<p><strong>Connected to ${escapeHtml(unfinished.client)} &#10003;</strong> ${escapeHtml(FINISH_SETUP_BANNER)}.</p>
+${
+  unfinished.host === "setup"
+    ? setupStepsHtml(mcp, pluginStep, STEPS_AFTER_ALLOW.setup)
+    : unfinished.host === "chatgpt"
+      ? chatgptStepsHtml(mcp, STEPS_AFTER_ALLOW.chatgpt)
+      : geminiStepsHtml(mcp, STEPS_AFTER_ALLOW.gemini)
+}
+<h2>Connected AIs</h2>
+${rowsHtml}
+<details id="connect-another"><summary>Connect another AI</summary>
+${choiceHtml(others)}
+${connectSteps(mcp, unfinished.host === "setup" ? "" : pluginStep, others)}
+</details>
+<details id="your-account"><summary>Your account</summary>
+${who}${settings}
+${privacy}
+</details>
+<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`;
+      const body = unfinished !== null
+        ? finishing
+        : setUp
         ? `${sceneHtml(nonce, "nap")}
 <h1>Connect your AI</h1>
 ${elsewhereLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
@@ -1414,7 +1488,7 @@ ${privacy}
       // has the same two); it replaces the connected page's "← Your dashboard". WALK4 (1): "Set up" while no AI is
       // connected, since connecting is this page's one job then.
       // UP1: the upload goes by XMLHttpRequest to our own origin, so this page alone may connect to 'self'.
-      page(res, 200, { title: "Your account", nonce, body: withMoveIn, nav: setUp ? "setup" : "settings", ...(opts.moveIn === undefined ? {} : { connectSelf: true }) });
+      page(res, 200, { title: "Your account", nonce, body: withMoveIn, nav: steps ? "setup" : "settings", ...(opts.moveIn === undefined ? {} : { connectSelf: true }) });
       return true;
     }
     if ((p === "/account/delete" || p === "/account/keep") && req.method === "POST") {

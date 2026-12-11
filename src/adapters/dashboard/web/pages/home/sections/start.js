@@ -7,6 +7,10 @@
    Which AI is the server's word (`<meta name="counterparts-ai">`, hosted/src/dashboard.ts#aiFor): its known client,
    never a label. No tag (the server couldn't read the connections) shows no button rather than a wrong one.
 
+   FIN1 (12-11): `<meta name="counterparts-setup" content="unfinished">` (hosted/src/dashboard.ts: an AI is connected and no
+   tool call has come yet) adds one line above the block, "A few steps left to finish setup →", linking to /account, where
+   the steps stay until the first call. No step count: it differs by AI.
+
    Hosted only (`HOST.warmHome`): the local dashboard has no account to connect and keeps its own headline
    (`hero.js`). `startWords` is DOM-free, so the hosted tests call it with the real served tag and the real
    `/api/overview` payload.
@@ -22,8 +26,9 @@ const OPEN = { claude: "https://claude.ai/new", chatgpt: "https://chatgpt.com/",
  *   ai:    "none" | "claude" | "chatgpt" | "gemini" | "other" | null (no tag)
  *   hello: the first-visit tag was there
  *   count: memories (starter notes not counted)
+ *   setup: the setup tag said "unfinished" (only counts while connected)
  */
-export function startWords({ ai, hello, count }) {
+export function startWords({ ai, hello, count, setup }) {
   const n = Math.max(0, Number(count) || 0);
   const connected = ai !== "none";
   const name = NAMES[ai] || "Your AI";
@@ -38,7 +43,8 @@ export function startWords({ ai, hello, count }) {
   // No button, no hint (WARM3b): "try asking…" goes with "Open Claude", and never hangs alone (an AI we don't
   // know, or no tag at all).
   const hint = !connected || button === null ? null : n > 0 ? "Try asking: “What do you remember about me?”" : "Say hi, and tell it something about you.";
-  return { eyebrow: hello && connected ? "Welcome! Your memory is connected." : null, heading, line, button, hint };
+  const finish = connected && setup === true ? { label: "A few steps left to finish setup \u2192", href: "/account" } : null;
+  return { eyebrow: hello && connected ? "Welcome! Your memory is connected." : null, heading, line, button, hint, finish };
 }
 
 /** Which AI the server named (`counterparts-ai`), or null with no tag. */
@@ -53,6 +59,7 @@ function meta(name) {
 
 export const markup = `
     <section class="warm-start" id="warm-start" aria-labelledby="ws-head">
+      <p class="ws-finish" id="ws-finish" hidden><a id="ws-finish-link" href="/account"></a></p>
       <p class="ws-eyebrow" id="ws-eyebrow" hidden></p>
       <h2 class="ws-head" id="ws-head"></h2>
       <p class="ws-line" id="ws-line" hidden></p>
@@ -80,7 +87,9 @@ export function mount() {
 /** Draw the block: `count` and `newest` from `/api/overview` (or 0 and none with no store yet). */
 export function paint({ count, newest }) {
   const ai = meta("counterparts-ai");
-  const w = startWords({ ai, hello: meta("counterparts-welcome") === "hello", count });
+  const w = startWords({ ai, hello: meta("counterparts-welcome") === "hello", count, setup: meta("counterparts-setup") === "unfinished" });
+  byId("ws-finish-link").textContent = w.finish ? w.finish.label : "";
+  byId("ws-finish").hidden = !w.finish;
   text("ws-eyebrow", w.eyebrow);
   text("ws-head", w.heading);
   text("ws-line", w.line);
