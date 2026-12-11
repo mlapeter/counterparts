@@ -126,11 +126,13 @@ describe("EM1: the welcome", () => {
     assert.equal(welcome[0]!.to, "new@example.com");
     assert.equal(welcome[0]!.replyTo, SUPPORT_REPLY_TO);
     // WARM1: a short note. ONE link in the body, the server's own account page (which asks which AI); the stop
-    // line after the sign-off; no AI named first and alone, no steps, no plan claim.
+    // line after the sign-off; no steps, no plan claim.
     const w = welcome[0]!.text;
     assert.ok(w.startsWith("Hi,\n\nThanks for signing up for Counterparts."));
     assert.ok(w.includes(`\n\n${r.origin}/account\n\n`));
-    assert.ok(w.includes("the one thing left is to connect it to the AI you use"));
+    // WALK6: it says there are a few short steps, AI-neutral (it goes to ChatGPT and Gemini people too, WARM1); no longer "the one thing left".
+    assert.ok(w.includes("Connecting it to the AI you use takes a few short steps, and your account page walks you through each one, for claude.ai, ChatGPT or Gemini (beta):"));
+    assert.doesNotMatch(w, /one thing left|four short steps|Add the connector/);
     assert.ok(w.includes("just reply to this email"));
     // Board #27 (Mike, 12-03): signed by him; the sender's name stays Counterparts.
     assert.ok(w.includes("\n\nMike, Counterparts founder\n\nDon't want these emails? Stop them: "));

@@ -137,12 +137,13 @@ export interface PagesOptions {
 /**
  * The account page's plugin section (PLG1; for people since PL2, 2026-12-09). The steps, the fallback and the limits
  * show only beside the download button (`hooksPluginZip`, for this person); the keys and "Make a key" always, with
- * the door on. Step 3 names this server's own host (`allowedSite`).
+ * the door on. Step 3 names this server's own host (`allowedSite`). WALK6 (12-11): the block is an optional step after
+ * the four claude.ai steps (the settings, for a connected person), the keys are under "Plugin keys", in the fold.
  */
 export const HOOKS_KEYS_WORDS = {
-  heading: "Counterparts in claude.ai chats",
-  lead: "With the plugin, a new claude.ai chat starts already knowing you. No need to ask it to check your memory.",
-  step1: "Download the plugin with the button below. The file has your own key inside: anyone with it can bring your memory into their own claude.ai, so keep it to yourself (revoke its key below if it gets out).",
+  heading: "Add the Counterparts plugin",
+  lead: "Optional, web only: add the Counterparts plugin so your memory is already there on your first message, without Claude having to fetch it. It doesn't replace the connector or the instructions: Claude still uses those to save and look things up.",
+  step1: "Download the plugin with the button below. The file has your own key inside: anyone with it can bring your memory into their own claude.ai, so keep it to yourself (revoke its key under Plugin keys if it gets out).",
   step2: "Open Plugins in claude.ai's left sidebar (claude.ai/plugins), then Add (top right) > Upload plugin.",
   trust: "claude.ai will warn: \"Only upload plugins you trust, because Anthropic doesn't control what they do.\" This plugin does one thing: at the start of a chat it fetches your memory's wake from app.counterparts.ai with your key. It sends none of your messages.",
   step2Upload: "Drop the .zip in (or browse to it) and choose Upload.",
@@ -150,6 +151,13 @@ export const HOOKS_KEYS_WORDS = {
   button: "Download the plugin",
   fallback: "Without the plugin, the Counterparts connector still brings the wake when Claude calls it.",
   limits: "Tested on claude.ai on the web. The phone apps and chats in a Project aren't tested yet.",
+  keysHeading: "Plugin keys",
+  keysBack: "The plugin's download is in the optional step after the four claude.ai steps. Each download makes a key, listed here.",
+  keysBackLink: "optional step after the four claude.ai steps",
+  atCap: `You have ${String(HOOKS_KEYS_MAX)} keys, the most there can be. Revoke one under Plugin keys first.`,
+  keysMax: `You can have up to ${String(HOOKS_KEYS_MAX)} keys.`,
+  downloaded: "Downloaded. Its key is listed under Plugin keys, in Your account.",
+  downloadedLink: "Plugin keys",
   keysLead: "Each plugin has its own key. A key can only bring your memory's wake into a new chat. It can't search your memory or add to, change or delete anything in it. Revoke one to turn that plugin off.",
   none: "No keys yet.",
   make: "Make a key",
@@ -157,6 +165,11 @@ export const HOOKS_KEYS_WORDS = {
   limit: `You have ${String(HOOKS_KEYS_MAX)} keys, the most there can be. Revoke one first.`,
   shownOnce: "Copy this key now. It won't be shown again: we keep only a fingerprint of it.",
 } as const;
+
+/** `text`, escaped, with its phrase `link` made a link to `href` (a page's own anchor). */
+function linked(text: string, link: string, href: string): string {
+  return escapeHtml(text).replace(escapeHtml(link), `<a href="${href}">${escapeHtml(link)}</a>`);
+}
 
 /** The host a person adds to claude.ai's Allowed websites: this server's, without scheme or port. */
 export function allowedSite(publicOrigin: string): string {
@@ -320,8 +333,11 @@ interface Step {
   readonly finish?: string;
 }
 
-/** One AI's steps as the wizard (WARM2, 3a). With no script every step shows, as a numbered list. */
-function wizardHtml(id: string, title: string, steps: readonly Step[]): string {
+/**
+ * One AI's steps as the wizard (WARM2, 3a). With no script every step shows, as a numbered list. `after` (HTML, already
+ * escaped) follows the list: WALK6's optional plugin step, shown with the script only once the last step is reached.
+ */
+function wizardHtml(id: string, title: string, steps: readonly Step[], after = ""): string {
   const items = steps
     .map(
       (st, i) => `<li class="cp-step"><h3 class="cp-step-h"><span class="cp-num">${String(i + 1)}</span> ${escapeHtml(st.title)}</h3>
@@ -335,18 +351,21 @@ ${st.finish ?? `<button type="button" class="cp-next">Done, next</button>`}</div
 <ol class="cp-steps">
 ${items}
 </ol>
-</section>`;
+${after}</section>`;
 }
 
 /** Where "Say hi" opens: a new chat. */
 const CLAUDE_NEW_CHAT = "https://claude.ai/new";
 const CHATGPT_NEW_CHAT = "https://chatgpt.com/";
 
+/** The claude.ai steps' names, as the wizard shows them (the tests read them from here). */
+export const CLAUDE_STEP_TITLES = ["Add the connector", "Let Claude use it without asking", "Tell Claude to use it", "Say hi"] as const;
+
 /** The claude.ai steps. `mcp` is this server's connector address. */
-function setupStepsHtml(mcp: string): string {
+function setupStepsHtml(mcp: string, optionalStep = ""): string {
   return wizardHtml("setup", "In claude.ai", [
     {
-      title: "Add the connector",
+      title: CLAUDE_STEP_TITLES[0],
       body: `<p>Open <a href="https://claude.ai/plugins">claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp", mcp, "connector address")}
 <p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>`,
@@ -358,12 +377,12 @@ ${copyBox("cp-mcp", mcp, "connector address")}
       ),
     },
     {
-      title: "Let Claude use it without asking",
+      title: CLAUDE_STEP_TITLES[1],
       body: `<p>On the connector&rsquo;s <strong>Permissions</strong> tab, set every tool to <strong>Always allow</strong>, except <strong>${DELETE_TOOL}</strong>.</p>`,
       fold: why(`<p class="muted">Otherwise Claude stops to ask before each tool, and usually won&rsquo;t read its memory. <strong>${DELETE_TOOL}</strong> stays on <strong>Needs approval</strong>, so nothing is deleted without you.</p>`),
     },
     {
-      title: "Tell Claude to use it",
+      title: CLAUDE_STEP_TITLES[2],
       body: `<p>In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:</p>
 ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true)}`,
       fold: why(
@@ -371,12 +390,12 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
       ),
     },
     {
-      title: "Say hi",
+      title: CLAUDE_STEP_TITLES[3],
       body: `<p>Start a new chat and say hi.</p>`,
       fold: why(`<p class="muted">The first time, Counterparts suggests a short first meeting. After that you don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`, "Details"),
       finish: `<a class="cp-button" href="${CLAUDE_NEW_CHAT}">Open Claude and say hi</a>`,
     },
-  ]);
+  ], optionalStep === "" ? "" : `<div class="cp-optional">\n${optionalStep}</div>\n`);
 }
 
 /*
@@ -490,7 +509,18 @@ const HASH_INTO_NEXT = `try{var h=location.hash,n=document.querySelector('input[
  */
 const CHOICE_HTML = `<nav class="cp-tabs" id="connect" aria-label="Which AI do you use?"><a href="#setup">claude.ai</a><a href="#chatgpt">ChatGPT</a><a href="#gemini">Gemini <span class="cp-beta">beta</span></a></nav>`;
 /** Every AI's steps, in the tabs' order. */
-const connectSteps = (mcp: string): string => `${setupStepsHtml(mcp)}\n${chatgptStepsHtml(mcp)}\n${geminiStepsHtml(mcp)}`;
+const connectSteps = (mcp: string, optionalStep = ""): string => `${setupStepsHtml(mcp, optionalStep)}\n${chatgptStepsHtml(mcp)}\n${geminiStepsHtml(mcp)}`;
+/**
+ * WALK6: (runs before the wizard's script, so a "Downloaded" line it shows also keeps the optional step in view.)
+ * The plugin's Download is a form post that answers with a file, so the page itself doesn't move and the key it
+ * just made would not show in the list until a reload. The zip's answer carries a short-lived cookie (`PLUGIN_ZIP_COOKIE`,
+ * not a secret, readable by the page: the usual way to know a download began); the page polls for it, then reloads and
+ * says once that the file came. A refusal navigates the page away and ends the poll. The flag that makes the page say it
+ * is set only once the zip's mark is seen, just before the reload, so a refused press (the limit, an expired form)
+ * leaves none. No mark within thirty seconds: the page stays as it was, the button back.
+ */
+export const PLUGIN_ZIP_COOKIE = "cp_plugin_zip";
+export const PLUGIN_SCRIPT = `(function(){var f=document.querySelector('form[action="/account/hooks-plugin"]');if(!f)return;var k="cp-plugin-dl",c="${PLUGIN_ZIP_COOKIE}",gone=c+"=; Path=/account; Max-Age=0",b=f.querySelector("button");try{var t=Number(sessionStorage.getItem(k));sessionStorage.removeItem(k);var m=document.getElementById("cp-plugin-said");if(t>0&&Date.now()-t<60000&&m)m.hidden=false}catch(e){}function on(){if(b&&!b.hasAttribute("data-cap"))b.disabled=false}window.addEventListener("pageshow",function(e){if(e.persisted)on()});f.addEventListener("submit",function(){if(b)setTimeout(function(){b.disabled=true},0);document.cookie=gone;var n=0,w=setInterval(function(){n++;if(document.cookie.indexOf(c+"=1")>=0){clearInterval(w);document.cookie=gone;try{sessionStorage.setItem(k,String(Date.now()))}catch(e){}location.reload()}else if(n>100){clearInterval(w);on()}},300)})})()`;
 /**
  * SU3 (H): a link to the closed "Your account" fold (/account#your-account, or any id in it) opens the fold, at load
  * and when the hash changes on the page. Browsers that open a <details> for a fragment by themselves do it without this.
@@ -507,7 +537,7 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * step again (to copy the address again) keeps the later ticks, and its "Done, next" goes back to the furthest step.
  * Still per browser: a phone and a laptop each keep their own. Any wizard's id in the hash picks its tab.
  */
-const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var k="cp-wiz-"+w.id,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;function show(i){if(i>far)far=i;if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t||ws.length<2)return;document.body.classList.add("cp-tabbed");var ids=ws.map(function(w){return w.id});function pick(id){ws.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
+const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var k="cp-wiz-"+w.id,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;function show(i){if(i>far)far=i;w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"));if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t||ws.length<2)return;document.body.classList.add("cp-tabbed");var ids=ws.map(function(w){return w.id});function pick(id){ws.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
@@ -1223,25 +1253,29 @@ ${switching}${form}`,
       const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
       const elsewhereLine = elsewhere ? `<p><strong>Signed in here. To finish connecting, go back to the browser where you started.</strong></p>\n` : "";
       const hooksKeys = opts.hooksKeys === undefined ? [] : opts.hooksKeys.list(personId);
-      const keysSection =
-        opts.hooksKeys === undefined
-          ? ""
-          : `<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.heading)}</h2>
+      // WALK6 (12-11): the plugin is an optional step AFTER the four claude.ai steps, with only the Download button;
+      // "Make a key" and the keys stay in the closed "Your account" fold (under "Plugin keys"). A connected person has no
+      // wizard in view, so there the same block leads the settings.
+      const pluginOffered = opts.hooksKeys !== undefined && opts.hooksPluginZip !== undefined && opts.hooksPluginFor?.(person.id) !== false;
+      const pluginHtml = (h: "h2" | "h3"): string => `<${h} id="plugin">${escapeHtml(HOOKS_KEYS_WORDS.heading)}</${h}>
 <p>${escapeHtml(HOOKS_KEYS_WORDS.lead)}</p>
-${
-  opts.hooksPluginZip === undefined || opts.hooksPluginFor?.(person.id) === false
-    ? ""
-    : `<ol class="cp-plugin-steps">
+<ol class="cp-plugin-steps">
 <li>${escapeHtml(HOOKS_KEYS_WORDS.step1)}</li>
 <li>${escapeHtml(HOOKS_KEYS_WORDS.step2)} ${escapeHtml(HOOKS_KEYS_WORDS.trust)} ${escapeHtml(HOOKS_KEYS_WORDS.step2Upload)}</li>
 <li>${escapeHtml(HOOKS_KEYS_WORDS.step3(allowedSite(opts.publicOrigin)))}</li>
 </ol>
 <form method="post" action="/account/hooks-plugin"><input type="hidden" name="csrf" value="${token}">
-<button type="submit">${escapeHtml(HOOKS_KEYS_WORDS.button)}</button></form>
+<button type="submit"${hooksKeys.length >= HOOKS_KEYS_MAX ? " disabled data-cap" : ""}>${escapeHtml(HOOKS_KEYS_WORDS.button)}</button></form>
+<p class="muted"><small>${hooksKeys.length >= HOOKS_KEYS_MAX ? linked(HOOKS_KEYS_WORDS.atCap, "Plugin keys", "#hooks-keys") : escapeHtml(HOOKS_KEYS_WORDS.keysMax)}</small></p>
+<p id="cp-plugin-said" role="status" hidden><strong>${linked(HOOKS_KEYS_WORDS.downloaded, HOOKS_KEYS_WORDS.downloadedLink, "#hooks-keys")}</strong></p>
 <p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.fallback)}</p>
 <p class="muted"><small>${escapeHtml(HOOKS_KEYS_WORDS.limits)}</small></p>
-`
-}<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.keysLead)}</p>
+`;
+      const keysSection =
+        opts.hooksKeys === undefined
+          ? ""
+          : `${pluginOffered && !setUp ? `${pluginHtml("h2")}\n` : ""}<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.keysHeading)}</h2>
+${pluginOffered && setUp ? `<p class="muted">${linked(HOOKS_KEYS_WORDS.keysBack, HOOKS_KEYS_WORDS.keysBackLink, "#setup")}</p>\n` : ""}<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.keysLead)} ${escapeHtml(HOOKS_KEYS_WORDS.keysMax)}</p>
 ${
   hooksKeys.length === 0
     ? `<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.none)}</p>`
@@ -1344,12 +1378,12 @@ ${why(`<p class="muted">Times are ${escapeHtml(zoneName)}. &ldquo;Last used&rdqu
 <h1>Connect your AI</h1>
 ${elsewhereLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
 ${CHOICE_HTML}
-${connectSteps(mcp)}
+${connectSteps(mcp, pluginOffered ? pluginHtml("h3") : "")}
 ${rows.length === 0 ? "" : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details id="your-account"><summary>Your account</summary>
 ${who}${settings}
 ${privacy}
 </details>
-<script nonce="${nonce}">${COPY_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`
+<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`
         : `<h1>Your account</h1>
 ${elsewhereLine}${who}<h2>Connected AIs</h2>
 ${rowsHtml}
@@ -1359,7 +1393,7 @@ ${connectSteps(mcp)}
 </details>
 ${settings}
 ${privacy}
-<script nonce="${nonce}">${COPY_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`;
+<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`;
       const withMoveIn = opts.moveIn === undefined ? body : `${body}\n<script nonce="${nonce}">${MOVE_IN_SCRIPT}</script>`;
       // WALK3 (2): the header's Home · Settings on both pages, so the setup page reaches the home too (WARM3's nav
       // has the same two); it replaces the connected page's "← Your dashboard". WALK4 (1): "Set up" while no AI is
@@ -1633,13 +1667,15 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       const made = zipOf(personId);
       if (!made.ok) {
         const limit = made.reason === "limit";
-        message(res, limit ? 409 : 403, limit ? "Too many keys" : "Start again", limit ? HOOKS_KEYS_WORDS.limit : "This account can't make keys now.", { href: "/account#hooks-keys", text: "Your account" });
+        message(res, limit ? 409 : 403, limit ? "Too many keys" : "Start again", limit ? HOOKS_KEYS_WORDS.limit : "This account can't make keys now.", { href: "/account#hooks-keys", text: "Your plugin keys" });
         return true;
       }
       res.writeHead(200, {
         "Content-Type": "application/zip",
         "Content-Disposition": 'attachment; filename="counterparts-cloud.zip"',
         "Content-Length": String(made.zip.length),
+        // WALK6: tells the page the download began (`PLUGIN_SCRIPT`). Not HttpOnly on purpose; it holds nothing.
+        "Set-Cookie": `${PLUGIN_ZIP_COOKIE}=1; Path=/account; SameSite=Lax; Max-Age=60${names.secure ? "; Secure" : ""}`,
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
       });

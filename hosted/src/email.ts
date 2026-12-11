@@ -258,11 +258,11 @@ function accountOf(origin: string): string {
 export function welcomeMail(origin: string, unsubscribe: string): { subject: string; text: string; html: string } {
   return note({
     subject: "Welcome to Counterparts",
-    preheader: "One thing left: connect it to the AI you use.",
+    preheader: "A few short steps to connect it to the AI you use.",
     label: "Welcome to Counterparts",
     body: [
       ["Hi,"],
-      ["Thanks for signing up for Counterparts. Your memory is ready; the one thing left is to connect it to the AI you use. Your account page walks you through it:"],
+      ["Thanks for signing up for Counterparts. Your memory is ready. Connecting it to the AI you use takes a few short steps, and your account page walks you through each one, for claude.ai, ChatGPT or Gemini (beta):"],
       [{ link: accountOf(origin), button: "Connect your AI" }],
       ["If anything gets stuck, just reply to this email."],
     ],

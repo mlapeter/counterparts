@@ -59,7 +59,7 @@ describe("PLG1: the hooks key", () => {
   test("off by default: no section on the account page, and the forms are not found", async () => {
     const { r, browser } = await setUp({});
     const page = await (await browser.go("/account")).text();
-    assert.ok(!page.includes(HOOKS_KEYS_WORDS.heading));
+    assert.ok(!page.includes(HOOKS_KEYS_WORDS.keysHeading));
     const res = await browser.form("/account/hooks-key", { csrf: csrfOf(page), label: "x" });
     assert.equal(res.status, 404);
     assert.equal(r.app.accounts.hooksKeys.list(r.app.accounts.sessionPerson(browser.jar.get("cp_session|/")!.v)!).length, 0);
@@ -68,7 +68,7 @@ describe("PLG1: the hooks key", () => {
   test("issued on the account page, shown once with no-store, kept only as a hash, listed without the key, audited", async () => {
     const { r, browser, personId } = await setUp();
     const before = await (await browser.go("/account")).text();
-    assert.ok(before.includes(HOOKS_KEYS_WORDS.heading));
+    assert.ok(before.includes(HOOKS_KEYS_WORDS.keysHeading));
     assert.ok(before.includes(HOOKS_KEYS_WORDS.none));
     const res = await makeKey(browser);
     assert.equal(res.status, 200);
