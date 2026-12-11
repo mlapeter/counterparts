@@ -13,7 +13,7 @@ import { after, before, describe, test } from "node:test";
 
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { foldWal, openDb } from "../../src/core/store/db.js";
-import { localDay, maskEmail } from "../src/mail.js";
+import { localDay, maskEmail, pairFailures } from "../src/mail.js";
 import { MAIN, tempRoot } from "./helpers.js";
 import { CLAUDE_CODE_CIMD, CLAUDE_CODE_CIMD_URL, connect, rig } from "./oauth-rig.js";
 
@@ -154,6 +154,12 @@ describe("MAIL1: main.ts mail on a volume seeded through createApp", () => {
     } finally {
       writer.close();
     }
+  });
+
+  test("a failure absorbs only an earlier claim: a later send of the same kind stays a send", () => {
+    const ev = (action: string, at: number) => ({ action, at });
+    assert.deepEqual(pairFailures([ev("mail.nudge.failed", 1), ev("mail.nudge", 2)]), [ev("mail.nudge.failed", 1), ev("mail.nudge", 2)]);
+    assert.deepEqual(pairFailures([ev("mail.nudge", 1), ev("mail.nudge.failed", 2), ev("mail.nudge", 3)]), [ev("mail.nudge.failed", 2), ev("mail.nudge", 3)]);
   });
 
   test("masking never shows more than the first character and the domain", () => {

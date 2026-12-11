@@ -84,13 +84,19 @@ const isSend = (e: MailEvent): boolean => e.action !== "mail.unsubscribed";
  * `.failed` row keeps its place and its day.
  */
 export function pairFailures(mails: readonly MailEvent[]): MailEvent[] {
-  const out = [...mails];
-  for (const f of mails.filter((m) => m.action.endsWith(".failed"))) {
+  const absorbed = new Set<number>();
+  mails.forEach((f, j) => {
+    if (!f.action.endsWith(".failed")) return;
     const claim = f.action.slice(0, -".failed".length);
-    const i = out.findIndex((m) => m.action === claim);
-    if (i >= 0) out.splice(i, 1);
-  }
-  return out;
+    // Only a claim BEFORE the failure, the nearest one not already paired: a later send of the same kind stays a send.
+    for (let i = j - 1; i >= 0; i--) {
+      if (mails[i]!.action === claim && !absorbed.has(i)) {
+        absorbed.add(i);
+        break;
+      }
+    }
+  });
+  return mails.filter((_, i) => !absorbed.has(i));
 }
 
 export function renderMail(input: MailInput): string {
