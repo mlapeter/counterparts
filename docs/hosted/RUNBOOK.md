@@ -107,7 +107,7 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    | `RAILWAY_DOCKERFILE_PATH` | `hosted/Dockerfile` (step 1) |
    | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | `60`, so Litestream's last sync finishes before a redeploy kills the old container (unverified; check Railway's current name for it) |
    | `HOSTED_COUNTS_TOKEN` | optional: the bearer token for `GET /ops/counts` ("The counts endpoint" below). `openssl rand -hex 32`; 24+ characters, no spaces. Unset: that path is a 404 |
-   | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read only by `funnel`. Unset: only the built-in ones are left out, and `funnel` says so |
+   | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read by `funnel` and `mail`. Unset: only the built-in ones are left out, and `funnel` says so |
    | `HOSTED_ALERT_EMAIL` | optional: your address for the alerts ("Alerts to you" below). Unset: no alert is sent |
    | `HOSTED_STORAGE_ALERT_BYTES` | optional: the first storage alert at this many used bytes instead of 70% of the volume. Leave unset |
    | `HOSTED_HOOKS_DOOR` | optional: `1` turns on the hooks door (`/hooks/wake`) and the hooks keys on the account page, for the Claude plugin. Unset: both a 404 |
@@ -287,6 +287,17 @@ covers the walk account and its `+` aliases, and anything with `cptest`). Person
 comma-separated, `*` for any run of characters (for example `name@example.com,name+*@example.com`); the `excluded:`
 line says whether it was set. `funnel --include-ours` counts everyone. Small numbers print as they are, as with
 `signups`.
+
+To see who got which email (MAIL1, 2026-12-11), read-only like `funnel`, safe beside the running server:
+`railway ssh "node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts mail"`. One row per account (ours left out
+the same way; `--include-ours` lists everyone): the address masked (`m***@example.com`, never the whole address), the
+sign-up day (the server's local day), connected (a live OAuth grant or a tool call: what the day-two nudge is handed), opted out
+(`mail_opt_outs`), and every mail on record from the `audit` table's `mail.*` rows, found by prefix, so a new kind shows
+with no change: `welcome`, `nudge`, one-off batches audited `mail.note.<name>` (the NUDGE-8 script writes
+`mail.note.nudge8`). A failed send is audited as its claim row and then a `.failed` row; they show once, as
+`welcome (failed) <day>`, and the footer counts it as failed, not sent. It cannot see a mail nobody audited (a batch sent
+outside the app with no audit row) or sign-in links and codes; a deleted account has no address left, so it shows by an
+8-character id prefix, and only if mail is on record for it.
 
 ### The counts endpoint (CN1, 2026-11-17)
 
