@@ -93,7 +93,7 @@ describe("ACC1: the account page's connections", () => {
       at(gem, `<button type="button" class="cp-copy" data-copy="cp-mcp-gemini">Copy`),
       at(gem, "Tick the box that says you understand the risk"),
       at(gem, "Sign in with your email if it asks, then click <strong>Allow</strong>."),
-      at(gem, '<a href="https://gemini.google.com/customize/connectors">gemini.google.com/customize/connectors</a>'),
+      at(gem, '<a href="https://gemini.google.com/customize/connectors" target="_blank" rel="noopener">gemini.google.com/customize/connectors</a>'),
       at(gem, "with <strong>@Counterparts</strong> in your message"),
       at(gem, '<a class="cp-button" href="https://gemini.google.com/">Open Gemini and say hi</a>'),
     ];

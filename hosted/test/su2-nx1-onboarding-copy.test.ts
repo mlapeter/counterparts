@@ -57,9 +57,9 @@ describe("SU2: the account page with nothing connected", () => {
     const order = [
       at(html, "<h1>Connect your AI</h1>"),
       at(html, '<section class="cp-wiz" id="setup">'),
-      at(html, 'Open <a href="https://claude.ai/plugins">claude.ai/plugins</a>'),
+      at(html, 'Open <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>'),
       at(html, "If your claude.ai has <strong>Customize &gt; Connectors</strong> instead"),
-      at(html, "<strong>Always allow</strong>, except <strong>Delete a memory</strong>."),
+      at(html, "Then set <strong>Delete a memory</strong> back to <strong>Needs approval</strong>."),
       at(html, "stays on <strong>Needs approval</strong>"),
       at(html, '<section class="cp-wiz" id="chatgpt">'),
       at(html, '<details id="your-account">'),
@@ -96,7 +96,7 @@ describe("SU2: the account page with nothing connected", () => {
     assert.ok(gpt.includes(`<pre class="cp-paste cp-addr" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
     assert.ok(gpt.includes("It works on ChatGPT&rsquo;s free plan."));
     assert.doesNotMatch(gpt, /\bPro\b|Plus|developer mode/i);
-    assert.ok(gpt.includes('On <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>Counterparts</strong> and paste this address:'));
+    assert.ok(gpt.includes('On <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>Counterparts</strong> and paste this address:'));
     assert.ok(gpt.includes("Choose <strong>OAuth</strong> if it asks, accept the warning, click <strong>Create as a plugin</strong>, then <strong>Allow</strong>."));
     // CG3 (board #87): the block tested 12-05, word for word (escaped), in its own scrolling box, after the connector.
     const esc = CHATGPT_INSTRUCTIONS.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");

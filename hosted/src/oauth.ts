@@ -213,6 +213,9 @@ export function isGeminiRelay(clientId: string, redirectUris: readonly string[])
   });
 }
 
+/** Claude Code's own CIMD client id: `connectionKind` calls it "claude", but it has no steps page to come back to. */
+const CLAUDE_CODE_CLIENT_ID = "https://claude.ai/oauth/claude-code-client-metadata";
+
 /** Which AI a client is, when we know it for sure: by exact CIMD URL, or Gemini's relay (`isGeminiRelay`). */
 export function connectionKind(clientId: string, redirectUris: readonly string[]): "claude" | "chatgpt" | "gemini" | undefined {
   if (clientId === "https://chatgpt.com/oauth/client.json") return "chatgpt";
@@ -628,6 +631,12 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       // ACC2 (12-04): whose memory, in bold beside the buttons, and "Use a different email" as the form's third answer
       // (it signs out, so it is a POST with the form's CSRF token, never a link). Allow stays first, so Enter is Allow.
       // EXP1 (12-06): the name twice only, in the heading and the account line; the whole send-back host in one muted line.
+      // BACK1 (12-11): a first connect from claude.ai, ChatGPT or Gemini says where the rest is: the page the person came
+      // from (its steps are still open there). Not for Claude Code (no steps page), not for an app we don't know, and not
+      // for someone with a live connection (a Reconnect or another AI: /account is then the connected view, no steps).
+      // No link: the person's own tab is where the steps are, and /account would not show them.
+      const firstConnect = connectionKind(client.clientId, client.redirectUris ?? []) !== undefined && client.clientId !== CLAUDE_CODE_CLIENT_ID && !store.grantsOf(personId).some((g) => store.grantActive(g.id));
+      const comeBack = firstConnect ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : "";
       page(res, 200, {
         title: "Allow access",
         body: `<h1>Connect ${escapeHtml(label)} to your memory?</h1>
@@ -636,7 +645,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
 <form method="post" action="/oauth/allow/${escapeHtml(uid)}">
 <input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser))}">
 <p class="cp-account">You&rsquo;ll connect ${escapeHtml(label)} to <strong>${escapeHtml(person.email ?? "")}</strong>&rsquo;s memory.</p>
-<button type="submit" name="decision" value="allow">Allow</button>
+${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
 <button type="submit" name="decision" value="deny">Deny</button>
 <p class="muted">Not you? <button type="submit" name="decision" value="switch">Use a different email</button></p>
 </form>`,
