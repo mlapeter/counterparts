@@ -319,6 +319,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     out as one count: `OUR_ADDRESSES` plus `HOSTED_FUNNEL_OURS` (comma-separated globs), matched in SQL, so no
     address reaches the process.
 
+    `mail [--include-ours]` (`src/mail.ts`, MAIL1) is the same read-only open (`funnel.ts#readFile`) over the same two
+    files: per account not ours, the address masked in-process (`m***@host`; the only command here that reads an
+    address, and prints only the mask), sign-up day, connected (a live grant, as `grantsOf`, or `last_seen_on`: what
+    the nudge is handed), opted out (`mail_opt_outs`, by hash), and every `audit` row whose action starts `mail.` (a
+    `mail.note.*` batch needs no code change here; a claim and its `.failed` row show once, as failed), with per-kind
+    counts. It lists only what was audited.
+
     Optional, each off when unset (2026-11-17; `main.ts#opsEnv`), each trimmed, and a malformed one turns its feature
     off with a warning at start, never a refused start: `HOSTED_COUNTS_TOKEN` (§40; 24+ characters, no whitespace),
     `HOSTED_ALERT_EMAIL` (§42; one address), `HOSTED_STORAGE_ALERT_BYTES` (§42; a whole number of bytes).

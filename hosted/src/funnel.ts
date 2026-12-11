@@ -162,18 +162,18 @@ export function aiOf(clientId: string, client: { redirect_uris?: unknown; client
 }
 
 const NAME = "funnel";
-const refusals = (file: string): Record<"missing" | "busy" | "unsettled" | "unreadable", string> => ({
-  missing: `${NAME}: there is no ${file} on this volume (under HOSTED_DATA_ROOT). Nothing was made.`,
-  busy: `${NAME}: ${file} is busy just now. Nothing was changed. Try again in a minute; if it keeps failing, tell the coordinator.`,
-  unsettled: `${NAME}: ${file} has only one of its -wal and -shm files, and reading it would make the other. Nothing was changed. Run it again once any start or restore has finished; if it still says this, tell the coordinator.`,
-  unreadable: `${NAME}: ${file} couldn't be read (damaged, not permitted, or not the database it should be). Nothing was changed, and waiting won't fix this: tell the coordinator.`,
+export const refusals = (file: string, name: string = NAME): Record<"missing" | "busy" | "unsettled" | "unreadable", string> => ({
+  missing: `${name}: there is no ${file} on this volume (under HOSTED_DATA_ROOT). Nothing was made.`,
+  busy: `${name}: ${file} is busy just now. Nothing was changed. Try again in a minute; if it keeps failing, tell the coordinator.`,
+  unsettled: `${name}: ${file} has only one of its -wal and -shm files, and reading it would make the other. Nothing was changed. Run it again once any start or restore has finished; if it still says this, tell the coordinator.`,
+  unreadable: `${name}: ${file} couldn't be read (damaged, not permitted, or not the database it should be). Nothing was changed, and waiting won't fix this: tell the coordinator.`,
 });
 
-class Refused extends Error {}
+export class Refused extends Error {}
 
 /** Read one control file read-only, as `signupsCommand` does; a refusal in fixed words. null: missing and `optional`. */
-function readFile<T>(path: string, file: string, optional: boolean, read: (db: ReadOnlyDb) => T): T | null {
-  const words = refusals(file);
+export function readFile<T>(path: string, file: string, optional: boolean, read: (db: ReadOnlyDb) => T, name: string = NAME): T | null {
+  const words = refusals(file, name);
   if (!existsSync(path)) {
     if (optional) return null;
     throw new Refused(words.missing);

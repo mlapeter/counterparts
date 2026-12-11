@@ -227,6 +227,7 @@ export const PAGE_STYLE = [
   ".cp-num{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.7rem;height:1.7rem;border-radius:999px;background:var(--tint);border:1px solid var(--line);font:800 13px/1 var(--sans)}",
   ".cp-next{display:none}.cp-js .cp-next{display:inline-flex}",
   ".cp-js .cp-step{display:none}.cp-js .cp-step.cp-on,.cp-js .cp-step.cp-done{display:block}",
+  ".cp-optional{margin:.5rem 0 1rem;padding-top:.6rem;border-top:1px solid var(--line)}.cp-js .cp-optional{display:none}.cp-js.cp-reached .cp-optional{display:block}",
   ".cp-js .cp-done .cp-step-b{display:none}.cp-js .cp-done .cp-step-h{margin:0;color:var(--ink-2);cursor:pointer}",
   ".cp-js .cp-done .cp-num{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-size:0}.cp-js .cp-done .cp-num::before{content:\"\\2713\";font-size:13px}",
   // The OAuth error's code, small, under the human words.

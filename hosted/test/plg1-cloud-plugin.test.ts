@@ -403,7 +403,7 @@ describe("PLG1: the plugin download (its own switch)", () => {
   test("off, even with the hooks door on: no button, and the form is not found", async () => {
     const { p } = await setUp();
     const page = await (await p.browser.go("/account")).text();
-    assert.ok(!page.includes('action="/account/hooks-plugin"'));
+    assert.ok(!page.includes('<form method="post" action="/account/hooks-plugin">'));
     const res = await p.browser.form("/account/hooks-plugin", { csrf: csrfOf(page) });
     assert.equal(res.status, 404);
   });
@@ -439,7 +439,7 @@ describe("PLG1: the plugin download (its own switch)", () => {
   test("on: the zip holds the plugin, a new key and this server's address; the key works on the door", async () => {
     const { r, p } = await setUp({ hooksPluginDownload: true });
     const page = await (await p.browser.go("/account")).text();
-    assert.ok(page.includes('action="/account/hooks-plugin"'));
+    assert.ok(page.includes('<form method="post" action="/account/hooks-plugin">'));
     const res = await p.browser.form("/account/hooks-plugin", { csrf: csrfOf(page) });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("content-type"), "application/zip");
@@ -491,7 +491,7 @@ describe("PLG1-Q1: the download's switch from the environment (main.ts#hooksEnv)
   async function download(browser: Browser): Promise<{ button: boolean; res: Response }> {
     const page = await (await browser.go("/account")).text();
     const res = await browser.form("/account/hooks-plugin", { csrf: csrfOf(page) });
-    return { button: page.includes('action="/account/hooks-plugin"'), res };
+    return { button: page.includes('<form method="post" action="/account/hooks-plugin">'), res };
   }
   const keyIn = async (res: Response): Promise<string> => unzip(Buffer.from(await res.arrayBuffer())).get("counterparts-cloud/key")!.trim();
 
