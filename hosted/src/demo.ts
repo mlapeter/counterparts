@@ -49,7 +49,7 @@
  * this now". So a real account's "keeps no transcript" stays true.
  *
  * WHAT THE MEMORY DID (TRY2 H1, 12-16): `steps`, one per tool call the turn answered, `{tool, ok, summary}` in fixed
- * templates (`demoSteps`): never an id, the session or the engine's own words. The last turn's are kept for the state
+ * templates (`demoSteps`), plus `replaced` (an updated memory's id): never the session or the engine's own words. The last turn's are kept for the state
  * door in `steps`, and each kept item's marks (`DemoKeptMarks`: salience, feelings, weight, eventDate, changed), read
  * from the visitor's own store after a turn, in `kept_marks`. Both carry chat-derived words: erased with the visitor
  * (and their orphans by the sweep); the steps also age out with the lines at 14 days, the marks with their kept item. The frame (H2) knows how saving works and offers it once, after it has kept something.
@@ -353,6 +353,8 @@ export interface DemoStep {
   readonly tool: "remember" | "recall" | "delete_memory";
   readonly ok: boolean;
   readonly summary: string;
+  /** On a remember that really updated an earlier memory (the engine settled it): that memory's id, as the panel lists it. */
+  readonly replaced?: string;
 }
 
 /** A step's fixed words when its call didn't work: never the engine's own text (it can carry ids and internals). */
@@ -425,7 +427,8 @@ function keptMarks(store: Store, id: string, changedFrom: string | null): DemoKe
  * What the memory did this turn, one step per tool call answered (a call past `DEMO_MAX_TOOL_CALLS` is never
  * answered, so it has none). Fixed templates over what the visitor already sees or what their own store said:
  * remember, the kept text the panel shows; recall, the question and how many it found; delete_memory, the forgotten
- * memory's title. Never an id, the session, an engine error or a note.
+ * memory's title. Never the session, an engine error or a note; the one id is `replaced`, the visitor's own memory the
+ * panel already listed.
  */
 export function demoSteps(result: TurnResult): DemoStep[] {
   const steps: DemoStep[] = [];
@@ -435,7 +438,13 @@ export function demoSteps(result: TurnResult): DemoStep[] {
       const text = c.input["text"];
       if (!c.ok) steps.push({ tool: "remember", ok: false, summary: s["reason"] === "duplicate-content" ? DEMO_STEP_WORDS.rememberDuplicate : DEMO_STEP_WORDS.rememberFailed });
       else if (s["stored"] !== true || typeof text !== "string") steps.push({ tool: "remember", ok: false, summary: DEMO_STEP_WORDS.rememberNothing });
-      else steps.push({ tool: "remember", ok: true, summary: text.slice(0, 1000) });
+      else {
+        // Only when the engine says it settled the one the model named: an update it didn't make is no replacement.
+        const settled = s["settled"] as { ok?: unknown; over?: unknown } | undefined;
+        const updates = c.input["updates"];
+        const replaced = typeof updates === "string" && settled !== null && typeof settled === "object" && settled.ok === true && settled.over === updates ? updates : null;
+        steps.push({ tool: "remember", ok: true, summary: text.slice(0, 1000), ...(replaced === null ? {} : { replaced }) });
+      }
     } else if (c.name === "recall") {
       if (!c.ok) {
         steps.push({ tool: "recall", ok: false, summary: DEMO_STEP_WORDS.recallFailed });

@@ -282,6 +282,7 @@ describe("TRY2: what the store says about each kept item", () => {
     assert.equal(kept2.length, 1);
     assert.equal(kept2[0]!.text, SECOND);
     assert.deepEqual(kept2[0]!.changed, { was: FIRST });
+    assert.deepEqual(stepsOf(two.body), [{ tool: "remember", ok: true, summary: SECOND, replaced: k1.id }], "the step names the memory it replaced");
     assert.deepEqual((await v.go("/demo/state")).body["kept"], two.body["kept"], "the state door shows the same");
 
     // A plain one: no feelings, no date.
@@ -316,6 +317,7 @@ describe("TRY2: what the store says about each kept item", () => {
     const said = JSON.stringify(bb.body) + JSON.stringify((await b.go("/demo/state")).body);
     assert.doesNotMatch(said, /Vantablack/);
     for (const k of bb.body["kept"] as Kept[]) assert.equal(k.changed, undefined);
+    for (const st of stepsOf(bb.body)) assert.equal(st.replaced, undefined, "no replacement the engine didn't make");
 
     // A duplicate keep says so in fixed words.
     r.model.push(remember("They keep bees called the Vantablack Swarm."), reply("You told me."));
