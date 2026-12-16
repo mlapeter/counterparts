@@ -268,8 +268,8 @@ How to keep things well:
 - Feelings: when you keep something, record how they seem to feel about it in feelings, one plain word each with a level, written as "owner: suspicious (strong)" or "owner: nervous (mild)". The levels are faint, mild, ordinary, strong and overwhelming. Leave feelings out only when nothing they said carries one.
 - How much it matters: set salience, 0 to 1, for how much it matters to them: 0.3 a passing detail, 0.5 something they care about, 0.7 something big in their life, 0.9 rare. Don't leave it unset.
 - Kind: when it's about someone in their life (a friend, a coworker, their sister), set kind to person.
-- Updates, not near-copies: when a new message adds to or changes something you already kept, call remember once with updates set to that memory's id and the whole new version as text, instead of a second memory that repeats it. The ids are in what you carried in and in remember's answers.
-- Corrections: when they say something you kept is wrong or made up, change every memory it touches. For each one, call remember with only settle {holds: the id of the memory that's right now, over: the wrong one's id, how: corrected, why}; or, when you keep the correction itself, remember it with updates set to the wrong one's id and how: corrected, which does both in one call. If they want it gone, use delete_memory. You can make up to six tool calls in one message.
+- Updates, not near-copies: when a new message adds to or changes something you already kept, call remember once with updates set to that memory's id and the whole new version as text, instead of a second memory that repeats it. Each memory's id is in the lists below (what you carried in, and what you've kept in this conversation) and in remember's answers.
+- Corrections: when they say something you kept is wrong or made up, change every memory it touches. Keep what's true now if it's new, then for each wrong one call remember with only settle {holds: the id of the memory that's right now, over: the wrong one's id, how: corrected, why}. If they want it gone instead, use delete_memory. You can make up to six tool calls in one message.
 - Say you changed only what a tool's answer told you it changed. If you couldn't get to all of them, say which are left.
 
 After a couple of messages they can start a new conversation. That clears this chat, so the only thing that carries over is what you kept. When a conversation opens, "What you remember coming in" below is what you carried in: greet them from it, naturally, the way a friend picks up a thread ("Back again. Did Saturday with your sister happen?"). Don't list what you know. If it is empty, this is your first meeting.
@@ -331,6 +331,9 @@ export function demoWakeText(wake: string): string {
     .filter((p) => !p.startsWith("Where this folder stands:"))
     .join("\n\n");
 }
+
+/** The heading of the memories kept in this conversation, with their ids (`Demo#keptSinceWake`, TRY3). */
+export const DEMO_KEPT_SINCE_HEADING = "## What you've kept in this conversation (your own memories, current ones, with their ids)";
 
 /** The user line a new conversation's opener answers, and that opens its history after (so the history starts with a user turn). */
 export const DEMO_OPENED = "(They just opened a new conversation with you. Say hello in a sentence or two, from what you carried in; if you carried nothing in, just say hello and ask how their week is going.)";
@@ -863,7 +866,7 @@ function keptAlso(c: Call, listed: (id: string) => string | null): Pick<DemoStep
     const done = settleDone(c);
     if (done === null) return { note: settleWords(st["reason"]) };
     if (done.how === "open") return { settled: "open" };
-    const settled: DemoSettled = done.how === "corrected" ? "corrected" : "faded";
+    const settled: DemoSettled = done.how === "corrected" ? "corrected" : obj(st["faded"]) !== null ? "faded" : "replaced";
     return done.over !== null && listed(done.over) !== null ? { replaced: done.over, settled } : { settled };
   }
   return {};
@@ -894,17 +897,27 @@ export function demoStepsFull(result: TurnResult, session: string | null = null,
         push({ tool: "remember", ok: true, summary: text.slice(0, 1000), ...keptAlso(c, listed) }, memId(s["id"]));
       } else if (reason === "core-only" || reason === "remove-only") {
         continue;
-      } else if (reason === "settle-only") {
+      } else if (obj(s["settle"]) !== null) {
+        // A settle, alone (`settle-only`) or beside text the engine didn't keep (a duplicate, a gate's no): the call is
+        // what the settle did, whatever the reason says (Mike's 12-16 session: two real corrections shown as failures).
         const done = settleDone(c);
-        if (done === null) push({ tool: "remember", ok: false, summary: settleWords(obj(s["settle"])?.["reason"]) });
+        const now = obj(s["feelingsNow"]);
+        const felt = Number(now?.["recorded"] ?? 0) > 0 ? memId((Array.isArray(now?.["results"]) ? (now["results"] as unknown[]).map(obj).find((r) => r?.["ok"] === true) : undefined)?.["id"]) : undefined;
+        if (done === null && felt !== undefined) {
+          // The settle refused, a feeling now beside it recorded: that is what the call did.
+          const was = felt === null ? null : listed(felt);
+          push({ tool: "remember", ok: true, summary: `noted how it feels now: ${was === null ? "a memory" : oneLine(was, 200)}`, note: settleWords(obj(s["settle"])?.["reason"]) }, was === null ? null : felt);
+        } else if (done === null) push({ tool: "remember", ok: false, summary: settleWords(obj(s["settle"])?.["reason"]) });
         else if (done.how === "open") push({ tool: "remember", ok: true, summary: "kept both memories: it can't tell yet which one holds", settled: "open" });
         else {
           const was = done.over === null ? null : listed(done.over);
-          const settled: DemoSettled = done.how === "corrected" ? "corrected" : "faded";
-          const summary = `${settled}: ${was === null ? "a memory" : oneLine(was, 200)}`;
+          // A `changed` that had nothing to cut still makes it the earlier one: "updated", not "faded".
+          const cut = obj(obj(s["settle"])?.["faded"]) !== null;
+          const settled: DemoSettled = done.how === "corrected" ? "corrected" : cut ? "faded" : "replaced";
+          const summary = `${settled === "replaced" ? "updated" : settled}: ${was === null ? "a memory" : oneLine(was, 200)}`;
           push({ tool: "remember", ok: true, summary, ...(was === null ? {} : { replaced: done.over! }), settled }, was === null ? null : done.over);
         }
-      } else if (reason === "remark-only") {
+      } else if (obj(s["remark"]) !== null) {
         const r = obj(s["remark"]);
         const id = r?.["ok"] === true ? memId(r["id"] ?? obj(c.input["remark"])?.["id"]) : null;
         if (r?.["ok"] !== true) push({ tool: "remember", ok: false, summary: DEMO_STEP_WORDS.remarkFailed });
@@ -912,7 +925,7 @@ export function demoStepsFull(result: TurnResult, session: string | null = null,
           const was = id === null ? null : listed(id);
           push({ tool: "remember", ok: true, summary: `changed who a memory is about: ${was === null ? "a memory" : oneLine(was, 200)}` }, was === null ? null : id);
         }
-      } else if (reason === "feelings-now-only") {
+      } else if (obj(s["feelingsNow"]) !== null) {
         const now = obj(s["feelingsNow"]);
         const first = Array.isArray(now?.["results"]) ? (now["results"] as unknown[]).map(obj).find((r) => r?.["ok"] === true) : undefined;
         if (Number(now?.["recorded"] ?? 0) <= 0) push({ tool: "remember", ok: false, summary: DEMO_STEP_WORDS.feelingNowFailed });
@@ -1375,6 +1388,18 @@ export class Demo {
     return items.map((k) => ({ ...k, debug: raw.get(k.id) ?? { id: k.id, gone: true } }));
   }
 
+  /**
+   * The block of memories kept in this conversation that its wake doesn't list (TRY3), current ones only, each with its
+   * id: none when there are none.
+   */
+  private keptSinceWake(v: VisitorRow, wake: string): { text: string; cache: boolean }[] {
+    const current = new Set(this.currentIds(v.person_id));
+    const lines = this.kept(v.person_id)
+      .filter((k) => current.has(k.id) && !wake.includes(`(id ${k.id})`))
+      .map((k) => `- ${k.text.replace(/\s+/g, " ").trim()} (id ${k.id})`);
+    return lines.length === 0 ? [] : [{ text: `${DEMO_KEPT_SINCE_HEADING}\n\n${lines.join("\n")}`, cache: false }];
+  }
+
   /** The panel's text of one of this visitor's kept memories, or null when the panel doesn't list it. */
   private listedText(personId: string): (id: string) => string | null {
     return (id) => this.db.get<{ text: string }>("SELECT text FROM kept WHERE person_id = ? AND memory_id = ?", personId, id)?.text ?? null;
@@ -1669,6 +1694,9 @@ export class Demo {
       system: [
         { text: DEMO_FRAME, cache: true },
         { text: demoWakeBlock(session, wake, { later: v.conversation > 1, quiet: this.quietNow(v) }), cache: true },
+        // What it kept since that wake, with ids (TRY3): the history is text only, so without this a memory kept two
+        // messages ago has no id the model can name in `updates` or a settle. After the cached blocks, uncached.
+        ...this.keptSinceWake(v, wake),
       ],
       history,
       user,
@@ -1694,7 +1722,8 @@ export class Demo {
         }
         // A settle, alone or beside text (TRY3): what the engine says it did to the memory it is over.
         const done = settleDone(c);
-        if (done !== null && done.how !== "open" && done.over !== null) this.markKept(v.person_id, done.over, done.how === "corrected" ? "corrected" : "faded", done.holds);
+        const cut = obj(obj(c.structured?.["settle"])?.["faded"]) !== null;
+        if (done !== null && done.how !== "open" && done.over !== null) this.markKept(v.person_id, done.over, done.how === "corrected" ? "corrected" : cut ? "faded" : "replaced", done.holds);
       } else if (c.name === "delete_memory") {
         const id = c.input["id"];
         // An undo brings it back (`refreshMarks`, from the store); only a delete takes it off.
@@ -1918,8 +1947,10 @@ export class Demo {
       await this.refreshMarks(v, result);
       const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id));
       const steps = full.map((x) => x.step);
-      // The message's number in this conversation: their lines so far, this one included.
-      const turn = this.lines(v).filter((l) => l.role === "user").length;
+      // The message's number in this conversation: their lines so far, this one included; never one the log already
+      // has (lines age out at 14 days, so a long-lived conversation's count can fall back).
+      const logged = this.db.get<{ t: number | null }>("SELECT max(turn) AS t FROM step_log WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)?.t ?? 0;
+      const turn = Math.max(this.lines(v).filter((l) => l.role === "user").length, logged + 1);
       this.saveSteps(v, v.conversation, turn, full);
       this.db.run("UPDATE visitors SET last_at = ?, day_messages = day_messages + 1 WHERE person_id = ?", at, v.person_id);
       this.count("messages");

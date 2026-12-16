@@ -198,6 +198,13 @@ describe("TRY3 2: six tool calls a turn", () => {
     assert.equal(first.status, 200, JSON.stringify(first.body));
     const ids = kept(first.body).map((k) => k.id);
     assert.equal(ids.length, 5);
+    // The history is text only: the next turn is shown what this conversation kept, with ids, so it can name them.
+    r.model.push(reply("Noted."));
+    assert.equal((await v.say("Just checking in.")).status, 200);
+    const shown = r.model.requests.at(-1)!.system.map((s) => s.text).join("\n");
+    for (const id of ids) assert.ok(shown.includes(`(id ${id})`), `turn 2 is shown ${id}`);
+    assert.ok(shown.includes("What you've kept in this conversation"));
+    assert.equal(r.model.requests.at(-1)!.system.at(-1)!.cache, false, "after the cached blocks, uncached");
 
     // "All of that was made up": one remember and five settles, six calls, every one answered. The first settle reads
     // the new memory's id from the remember's answer; the rest hold it.
@@ -361,9 +368,29 @@ describe("TRY3 3: every outcome a remember can return, as a step", () => {
     },
     {
       name: "settle-only over a memory the panel doesn't list: no id, no words",
-      structured: { stored: false, reason: "settle-only", settle: { ok: true, pair: "ctr_1", how: "changed", holds: "mem_bbbb2222", over: "mem_dddd4444", faded: null, archived: null, closed: [] } },
+      structured: { stored: false, reason: "settle-only", settle: { ok: true, pair: "ctr_1", how: "changed", holds: "mem_bbbb2222", over: "mem_dddd4444", faded: { id: "mem_dddd4444", before: 0.4, after: 0.2 }, archived: null, closed: [] } },
       step: { tool: "remember", ok: true, summary: "faded: a memory", settled: "faded" },
       shows: null,
+    },
+    {
+      name: "settle-only changed with nothing to cut: updated, not faded",
+      structured: { stored: false, reason: "settle-only", settle: { ok: true, pair: "ctr_1", how: "changed", holds: "mem_bbbb2222", over: "mem_aaaa1111", faded: null, archived: null, closed: [], note: PROSE } },
+      step: { tool: "remember", ok: true, summary: "updated: They used to live in Leeds.", replaced: "mem_aaaa1111", settled: "replaced" },
+      shows: "mem_aaaa1111",
+    },
+    {
+      name: "text the engine didn't keep (a duplicate), a settle beside it that landed: the settle's step",
+      input: { text: "They live in York now.", settle: { holds: "mem_bbbb2222", over: "mem_aaaa1111", how: "corrected" } },
+      structured: { stored: false, reason: "duplicate-content", settle: { ok: true, pair: "ctr_1", how: "corrected", holds: "mem_bbbb2222", over: "mem_aaaa1111", faded: null, archived: "mem_aaaa1111", closed: [] } },
+      step: { tool: "remember", ok: true, summary: "corrected: They used to live in Leeds.", replaced: "mem_aaaa1111", settled: "corrected" },
+      shows: "mem_aaaa1111",
+    },
+    {
+      name: "a settle refused, a feeling now beside it recorded",
+      input: { settle: { holds: "x", over: "y", how: "changed" }, feelingsNow: ["mem_aaaa1111: owner: wistful (mild) — moved on"] },
+      structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "unknown-memory", detail: PROSE }, feelingsNow: { recorded: 1, results: [{ id: "mem_aaaa1111", ok: true, reason: "recorded-later" }] } },
+      step: { tool: "remember", ok: true, summary: "noted how it feels now: They used to live in Leeds.", note: DEMO_STEP_WORDS.settleMissing },
+      shows: "mem_aaaa1111",
     },
     {
       name: "settle-only open",
@@ -406,7 +433,7 @@ describe("TRY3 3: every outcome a remember can return, as a step", () => {
     {
       name: "text with a settle beside it",
       input: { text: "They live in York now.", settle: { holds: "mem_bbbb2222", over: "mem_aaaa1111", how: "changed" } },
-      structured: { stored: true, reason: "minted", id: "mem_bbbb2222", settle: { ok: true, pair: "ctr_1", how: "changed", holds: "mem_bbbb2222", over: "mem_aaaa1111", faded: null, archived: null, closed: [] } },
+      structured: { stored: true, reason: "minted", id: "mem_bbbb2222", settle: { ok: true, pair: "ctr_1", how: "changed", holds: "mem_bbbb2222", over: "mem_aaaa1111", faded: { id: "mem_aaaa1111", before: 0.4, after: 0.2 }, archived: null, closed: [] } },
       step: { tool: "remember", ok: true, summary: "They live in York now.", replaced: "mem_aaaa1111", settled: "faded" },
       shows: "mem_bbbb2222",
     },
