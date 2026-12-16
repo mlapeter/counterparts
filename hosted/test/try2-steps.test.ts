@@ -18,7 +18,7 @@ import { openDb } from "../../src/core/store/db.js";
 import { LINK_MS } from "../src/accounts.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { DEMO_FRAME, DEMO_KEEP_MS, DEMO_STEP_WORDS, solveProof } from "../src/demo.js";
+import { DEMO_FRAME, DEMO_KEEP_MS, DEMO_SAVING_LATER, DEMO_SAVING_QUIET, DEMO_STEP_WORDS, solveProof } from "../src/demo.js";
 import type { DemoStep } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
@@ -51,9 +51,25 @@ interface Rig {
   clock: { at: number };
 }
 
-async function rig(): Promise<Rig> {
+/**
+ * With `checks`, the crisis check is on: its calls (16 tokens, no tools) are answered from `checks.next` ("no",
+ * "unsure", "risk"), every other call from the scripted model.
+ */
+async function rig(checks?: { next: string }): Promise<Rig> {
   const clock = { at: Date.UTC(2026, 11, 16, 12) };
   const model = new ScriptedModel();
+  const served =
+    checks === undefined
+      ? model
+      : ({
+          name: "check-aware",
+          async create(req: ModelRequest) {
+            if (req.maxTokens === 16 && req.tools.length === 0) {
+              return { content: [{ type: "text", text: checks.next, citations: null }], stopReason: "end_turn", usage: { input: 50, output: 1, cacheRead: 0, cacheWrite: 0, calls: 1 } };
+            }
+            return model.create(req);
+          },
+        } as unknown as ScriptedModel);
   const app = createApp({
     dataRoot: join(tmp.root, "data"),
     publicOrigin: "http://127.0.0.1:1",
@@ -63,7 +79,7 @@ async function rig(): Promise<Rig> {
     now: () => clock.at,
     storeClock: () => clock.at,
     alerts: { to: "ops@example.test", volume: () => ({ total: 1e12, used: 1 }) },
-    demo: { model, minSolveMs: 0, safetyModel: null },
+    demo: { model: served, minSolveMs: 0, safetyModel: checks === undefined ? null : "claude-haiku-5-5" },
   });
   closers.push(() => app.close());
   await app.start();
@@ -360,6 +376,7 @@ describe("TRY2 H2: the frame's facts about saving are the real ones", () => {
       "chatgpt.com/plugins",
       "Add custom MCP server",
       "OAuth",
+      "accept the warning",
       "Create as a plugin",
       "Settings > Personalization",
       "Custom instructions",
@@ -371,5 +388,118 @@ describe("TRY2 H2: the frame's facts about saving are the real ones", () => {
     // The connector's address is the app's /mcp door (the site's CONNECTOR_URL).
     assert.match(DEMO_FRAME, /app\.counterparts\.ai\/mcp/);
     assert.match(pages, /\$\{publicOrigin\}\/mcp|\/mcp`/);
+  });
+});
+
+describe("TRY2 review: saving is mentioned gently, and not where it shouldn't be", () => {
+  const sys = (req: ModelRequest): string => req.system.map((x) => x.text).join("\n");
+
+  test("no loss framing: about their memories, never the counterpart's survival", () => {
+    assert.doesNotMatch(DEMO_FRAME, /save you|erased in 14 days|I'm erased|only live in this demo/i);
+    assert.match(DEMO_FRAME, /what you've kept about them is erased 14 days after their last message/);
+    assert.match(DEMO_FRAME, /at most once in a conversation, and never in a conversation's opening message/);
+  });
+
+  test("a later conversation's wake says not to bring saving up unless asked; the first's says nothing", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(reply("Hi."));
+    assert.equal((await v.say("hello")).status, 200);
+    assert.doesNotMatch(sys(r.model.requests.at(-1)!), /About saving/);
+    r.model.push(reply("Hello again."));
+    assert.equal((await v.go("/demo/new", {})).status, 200);
+    assert.ok(sys(r.model.requests.at(-1)!).includes(DEMO_SAVING_LATER), "the opener's wake");
+    r.model.push(reply("Sure."));
+    assert.equal((await v.say("and now?")).status, 200);
+    assert.ok(sys(r.model.requests.at(-1)!).includes(DEMO_SAVING_LATER));
+  });
+
+  for (const word of ["risk", "unsure"]) {
+    test(`a turn the crisis check calls ${word}: from the next turn, no word about saving in this conversation`, async () => {
+      const checks = { next: "no" };
+      const r = await rig(checks);
+      const v = new Visitor(r);
+      r.model.push(reply("Hi."));
+      assert.equal((await v.say("hello")).status, 200);
+      assert.doesNotMatch(sys(r.model.requests.at(-1)!), /About saving/);
+
+      checks.next = word;
+      r.model.push(reply("I'm here with you. Are you safe right now?"));
+      const flagged = await v.say("Everything feels too heavy today.");
+      assert.equal(flagged.status, 200, JSON.stringify(flagged.body));
+      assert.equal(word === "risk" ? flagged.body["help"] !== null : flagged.body["helpSoft"] === true, true);
+      // That reply was written beside the check: its call never saw the verdict.
+      assert.doesNotMatch(sys(r.model.requests.filter((q) => q.tools.length > 0).at(-1)!), /About saving/);
+
+      checks.next = "no";
+      r.model.push(reply("Thank you for telling me."));
+      assert.equal((await v.say("A bit better now.")).status, 200);
+      const after = sys(r.model.requests.filter((q) => q.tools.length > 0).at(-1)!);
+      assert.ok(after.includes(DEMO_SAVING_QUIET));
+      assert.ok(!after.includes(DEMO_SAVING_LATER), "one line about saving, the stricter");
+
+      // A new conversation starts without the flag (its own "later" line instead).
+      r.model.push(reply("Hello again."));
+      assert.equal((await v.go("/demo/new", {})).status, 200);
+      const fresh = sys(r.model.requests.filter((q) => q.tools.length > 0).at(-1)!);
+      assert.ok(!fresh.includes(DEMO_SAVING_QUIET));
+      assert.ok(fresh.includes(DEMO_SAVING_LATER));
+
+      // Erased with the visitor.
+      assert.equal((await v.go("/demo/erase", {})).body["erased"], true);
+      const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+      try {
+        assert.equal(db.get<{ n: number }>("SELECT count(*) AS n FROM quiet")?.n, 0);
+      } finally {
+        db.close();
+      }
+    });
+  }
+});
+
+describe("TRY2 review: the panel follows what the engine did", () => {
+  test("an update the engine didn't make leaves the earlier memory on the panel", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(remember("They grow quince in the back garden."), reply("Quince!"));
+    const one = await v.say("I grow quince.");
+    const id = (one.body["kept"] as { id: string }[])[0]!.id;
+    // A later conversation, the quince never shown in it: the model names it as the one it updates.
+    r.model.push(reply("Hello again."));
+    assert.equal((await v.go("/demo/new", {})).status, 200);
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "They are thinking of planting a medlar.", about: "owner", updates: id } } }), reply("A medlar!"));
+    const two = await v.say("Maybe a medlar too.");
+    assert.equal(two.status, 200, JSON.stringify(two.body));
+    const kept = two.body["kept"] as { id: string; text: string }[];
+    assert.ok(kept.some((k) => k.id === id), "the quince stays");
+    assert.ok(kept.some((k) => k.text.includes("medlar")), "the new one was kept and settled nothing, so the guard is what kept the quince");
+    for (const st of stepsOf(two.body)) assert.equal(st.replaced, undefined);
+  });
+
+  test("a delete undone comes back to the panel", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    const TEXT = "They sing in a choir on Thursday evenings.";
+    r.model.push(remember(TEXT), reply("A choir!"));
+    const id = ((await v.say("I sing in a choir.")).body["kept"] as { id: string }[])[0]!.id;
+    r.model.push(() => ({ tool: { name: "recall", input: { ids: [id] } } }), forget(id), reply("Forgotten."));
+    const gone = await v.say("Forget the choir.");
+    assert.deepEqual(gone.body["kept"], []);
+    r.model.push(() => ({ tool: { name: "delete_memory", input: { id, undo: true } } }), reply("It's back."));
+    const back = await v.say("Actually, undo that.");
+    assert.equal(back.status, 200, JSON.stringify(back.body));
+    assert.deepEqual(stepsOf(back.body), [{ tool: "delete_memory", ok: true, summary: `brought back: ${TEXT}` }]);
+    assert.deepEqual((back.body["kept"] as { id: string; text: string }[]).map((k) => [k.id, k.text]), [[id, TEXT]]);
+  });
+
+  test("a recall question loses the session id and memory ids the model pasted in", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(reply("Hi."));
+    assert.equal((await v.say("hello")).status, 200);
+    const session = /Session id for this conversation: (\S+)/.exec(r.model.requests.at(-1)!.system.map((x) => x.text).join("\n"))![1]!;
+    r.model.push(() => ({ tool: { name: "recall", input: { question: `garden ${session} mem_0123456789ab`, mode: "facts" } } }), reply("Nothing yet."));
+    const looked = await v.say("What about my garden?");
+    assert.deepEqual(stepsOf(looked.body), [{ tool: "recall", ok: true, summary: 'looked for "garden": 0 found' }]);
   });
 });
