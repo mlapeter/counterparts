@@ -86,9 +86,11 @@ import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { PutInput } from "../../src/core/store/shapes.js";
-import { FEELING_LEVELS, levelStrength } from "../../src/core/store/feelings.js";
+import { FEELING_LEVELS, LATER_FEELING_SOURCES, feelingValence, levelStrength } from "../../src/core/store/feelings.js";
+import { wheelEntry } from "../../src/core/feelings-wheel.js";
+import type { MemoryPhysics } from "../../src/core/types.js";
 import { rowToPhysics } from "../../src/core/store/operational.js";
-import { emotionalIntensity, sal } from "../../src/core/physics/index.js";
+import { TUNABLES, decayAnchor, emotionalIntensity, sal, strength } from "../../src/core/physics/index.js";
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import { storeBytes } from "./limits.js";
@@ -392,6 +394,18 @@ const oneLine = (s: string, max: number): string => {
  *   weight     `physics.emotionalIntensity` (0–1)
  *   eventDate  its reminder date, as stored ("comes back")
  *   changed    the earlier memory it updated (remember's `updates`), while that one is still live
+ *   saidBy     who said it (`said_by`): owner → "you", self → "it", inferred → "guess"
+ *   kind       its kind (self, person, entity, skill, place, fact)
+ *   status     its status mark (done, planned, proposed, asked)
+ *   novelty    its novelty dimension (0–1), when measured
+ *   feelingPath, valence  the feeling that sets its weight (the latest recorded later, else the strongest; ties to the
+ *              newest), on the feelings wheel: its core, middle ring (for an outer word) and word; and that feeling's
+ *              valence (−1..1, `feelingValence`)
+ *   strengthToday  `physics.strength` on the store's lived day
+ *   curve      (the newest kept item only) the forgetting chart, by the physics itself: this memory's strength from
+ *              its anchor day (a date's hold not drawn), and two references, a plain fact at q 0.5 and small talk at
+ *              q 0.25 (kind fact, no uses, returns or feelings), over `DEMO_CURVE_DAYS`; `reach` is `TUNABLES.REACH`,
+ *              `todayDay` where today sits on the same axis
  * Neighbours ("connected to") are not given: a demo store had no links (edges) after remembers and a recall (probed
  * 12-16), so there is nothing true to show.
  */
@@ -401,6 +415,63 @@ export interface DemoKeptMarks {
   readonly weight?: number;
   readonly eventDate?: string;
   readonly changed?: { readonly was: string };
+  readonly saidBy?: "you" | "it" | "guess";
+  readonly kind?: string;
+  readonly status?: string;
+  readonly novelty?: number;
+  readonly feelingPath?: { readonly core: string; readonly middle?: string; readonly word: string };
+  readonly valence?: number;
+  readonly strengthToday?: number;
+  readonly curve?: DemoCurve;
+}
+
+/** The forgetting chart (`DemoKeptMarks.curve`): strengths on each day of `days`, all by `physics.strength`. */
+export interface DemoCurve {
+  readonly days: number[];
+  readonly self: number[];
+  readonly fact: number[];
+  readonly smallTalk: number[];
+  readonly reach: number;
+  readonly todayDay: number;
+}
+
+/** The chart's lived days: denser early, where the curves bend most; 22 points to 60. */
+export const DEMO_CURVE_DAYS: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 17, 20, 24, 28, 33, 38, 44, 50, 56, 60];
+
+const SAID_BY_WORDS: Readonly<Record<string, "you" | "it" | "guess">> = { owner: "you", self: "it", inferred: "guess" };
+
+const round3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** A reference memory for the chart: a plain fact whose steepness input is `q`, otherwise a fresh memory's defaults. */
+function referenceMemory(q: number): MemoryPhysics {
+  return {
+    kind: "fact",
+    salience: { novelty: null, relevance: q, emotional: 0, predictive: q, claimed: null },
+    birthDay: 0,
+    uses: 0,
+    lastUsedDay: 0,
+    consolidated: false,
+    promotedIdentity: false,
+    protected: false,
+    pressure: 0,
+    lastChallengedDay: null,
+  };
+}
+
+function demoCurve(phys: MemoryPhysics, today: number): DemoCurve {
+  const anchor = decayAnchor(phys);
+  const free: MemoryPhysics = { ...phys, hold: null };
+  const fact = referenceMemory(0.5);
+  const small = referenceMemory(0.25);
+  const days = [...DEMO_CURVE_DAYS];
+  return {
+    days,
+    self: days.map((d) => round3(strength(free, anchor + d))),
+    fact: days.map((d) => round3(strength(fact, d))),
+    smallTalk: days.map((d) => round3(strength(small, d))),
+    reach: TUNABLES.REACH,
+    todayDay: Math.max(0, today - anchor),
+  };
 }
 
 /** At most this many feelings on one kept item, and this many characters of an earlier memory's text. */
@@ -410,12 +481,30 @@ const MARK_WAS_CHARS = 300;
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 /** A kept memory's marks from its row in the visitor's own store, or null when it is no longer live there. */
-function keptMarks(store: Store, id: string, changedFrom: string | null): DemoKeptMarks | null {
+function keptMarks(store: Store, id: string, changedFrom: string | null, withCurve = false): DemoKeptMarks | null {
   const row = store.row(id);
   if (row === undefined || row.archived !== 0 || row.superseded_by !== null || store.isHeld(id)) return null;
-  const phys = rowToPhysics(row);
-  const feelings = store
-    .feelingsFor(id)
+  const phys = rowToPhysics(row, store.today());
+  const today = store.livedDay();
+  const rows = store.feelingsFor(id);
+  // The feeling that sets the weight (`emotionalIntensity`): with one recorded later, the latest of those; else the strongest.
+  const later = rows.filter((f) => f.source === "dream" || (LATER_FEELING_SOURCES as readonly (string | null)[]).includes(f.source));
+  const pool = phys.feelingLater === true && later.length > 0 ? later : rows;
+  let setting: (typeof rows)[number] | undefined;
+  for (const f of pool) {
+    if (setting === undefined) setting = f;
+    else if (phys.feelingLater === true ? f.created_at >= setting.created_at : f.strength >= setting.strength) setting = f;
+  }
+  let feelingPath: { core: string; middle?: string; word: string } | undefined;
+  if (setting !== undefined) {
+    const entry = setting.other_word === null ? wheelEntry(setting.emotion) : undefined;
+    feelingPath =
+      entry === undefined
+        ? { core: setting.core, word: setting.other_word ?? setting.emotion }
+        : { core: setting.core, ...(entry.ring === "outer" && entry.parent !== null ? { middle: entry.parent } : {}), word: entry.word };
+  }
+  const saidBy = row.said_by === null ? undefined : SAID_BY_WORDS[row.said_by];
+  const feelings = rows
     .slice(0, MARK_FEELINGS)
     .map((f) => {
       const word = f.other_word ?? f.emotion;
@@ -433,6 +522,13 @@ function keptMarks(store: Store, id: string, changedFrom: string | null): DemoKe
     weight: round2(emotionalIntensity(phys)),
     ...(typeof row.event_date === "string" && row.event_date.length > 0 ? { eventDate: row.event_date } : {}),
     ...(changed === undefined ? {} : { changed }),
+    ...(saidBy === undefined ? {} : { saidBy }),
+    ...(typeof row.kind === "string" && row.kind.length > 0 ? { kind: row.kind } : {}),
+    ...(typeof row.status === "string" && row.status.length > 0 ? { status: row.status } : {}),
+    ...(typeof row.novelty === "number" && Number.isFinite(row.novelty) ? { novelty: round2(row.novelty) } : {}),
+    ...(feelingPath === undefined || setting === undefined ? {} : { feelingPath, valence: round2(feelingValence(setting)) }),
+    strengthToday: round3(strength(phys, today)),
+    ...(withCurve ? { curve: demoCurve(phys, today) } : {}),
   };
 }
 
@@ -894,7 +990,7 @@ export class Demo {
       // A delete undone (delete_memory's `undo`, within its 24 hours): back on the panel, with its text from the store.
       const undone = result.calls.flatMap((c) => (c.name === "delete_memory" && c.ok && c.input["undo"] === true && c.structured?.["ok"] === true && typeof c.input["id"] === "string" ? [c.input["id"]] : []));
       const want = this.db.all<{ memory_id: string; changed_from: string | null }>(
-        "SELECT k.memory_id, m.changed_from FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id WHERE k.person_id = ?",
+        "SELECT k.memory_id, m.changed_from FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id WHERE k.person_id = ? ORDER BY k.at, k.memory_id",
         v.person_id,
       );
       if (!this.live(v)) return;
@@ -908,7 +1004,8 @@ export class Demo {
             if (row !== undefined && row.archived === 0 && row.superseded_by === null && !store.isHeld(id) && !want.some((w) => w.memory_id === id)) back.push({ id, text: row.body });
           }
           const all = [...want, ...back.map((b) => ({ memory_id: b.id, changed_from: null }))];
-          return { back, marks: all.map((w) => ({ id: w.memory_id, from: w.changed_from, marks: keptMarks(store, w.memory_id, w.changed_from) })) };
+          // The chart on the newest kept item only (the panel's last), so the answer stays small.
+          return { back, marks: all.map((w, i) => ({ id: w.memory_id, from: w.changed_from, marks: keptMarks(store, w.memory_id, w.changed_from, i === all.length - 1) })) };
         }),
       );
       this.db.transaction(() => {

@@ -18,7 +18,8 @@ import { openDb } from "../../src/core/store/db.js";
 import { LINK_MS } from "../src/accounts.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { DEMO_FRAME, DEMO_KEEP_MS, DEMO_SAVING_LATER, DEMO_SAVING_QUIET, DEMO_STEP_WORDS, solveProof } from "../src/demo.js";
+import { TUNABLES, strength } from "../../src/core/physics/index.js";
+import { DEMO_CURVE_DAYS, DEMO_FRAME, DEMO_KEEP_MS, DEMO_SAVING_LATER, DEMO_SAVING_QUIET, DEMO_STEP_WORDS, solveProof } from "../src/demo.js";
 import type { DemoStep } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
@@ -272,7 +273,7 @@ describe("TRY2 H1: what the memory did, turn by turn", () => {
 });
 
 describe("TRY2: what the store says about each kept item", () => {
-  const ALLOWED = ["changed", "eventDate", "feelings", "id", "salience", "text", "weight"];
+  const ALLOWED = ["changed", "curve", "eventDate", "feelingPath", "feelings", "id", "kind", "novelty", "saidBy", "salience", "status", "strengthToday", "text", "valence", "weight"];
   type Kept = { id: string; text: string; salience?: number; feelings?: string[]; weight?: number; eventDate?: string; changed?: { was: string } };
 
   test("salience, feelings with their level, weight, the date it comes back, what it changed; absent when the store has none", async () => {
@@ -501,5 +502,56 @@ describe("TRY2 review: the panel follows what the engine did", () => {
     r.model.push(() => ({ tool: { name: "recall", input: { question: `garden ${session} mem_0123456789ab`, mode: "facts" } } }), reply("Nothing yet."));
     const looked = await v.say("What about my garden?");
     assert.deepEqual(stepsOf(looked.body), [{ tool: "recall", ok: true, summary: 'looked for "garden": 0 found' }]);
+  });
+});
+
+describe("TRY2 batch 2: the newest memory up close", () => {
+  type Card = Record<string, unknown> & { id: string; text: string };
+
+  test("who said it, kind, status, novelty, the feeling's path and valence, strength today, the forgetting chart", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(
+      () => ({ tool: { name: "remember", input: { text: "They are going to their first pottery class on Friday.", about: "owner", kind: "fact", status: "planned", saidBy: "owner", feelings: ["nervous", "excited (strong)"] } } }),
+      reply("Pottery!"),
+    );
+    const one = await v.say("My first pottery class is Friday, I'm excited and a bit nervous.");
+    assert.equal(one.status, 200, JSON.stringify(one.body));
+    const card = (one.body["kept"] as Card[])[0]!;
+    assert.equal(card["saidBy"], "you");
+    assert.equal(card["kind"], "fact");
+    assert.equal(card["status"], "planned");
+    assert.equal(card["novelty"], undefined, "not measured (no embedder): absent, never estimated");
+    assert.deepEqual(card["feelingPath"], { core: "happy", middle: "eager", word: "excited" }, "the strongest sets the weight");
+    assert.ok(typeof card["valence"] === "number" && (card["valence"] as number) > 0 && (card["valence"] as number) <= 1);
+    assert.equal(card["weight"], 0.75);
+    const curve = card["curve"] as { days: number[]; self: number[]; fact: number[]; smallTalk: number[]; reach: number; todayDay: number };
+    assert.deepEqual(curve.days, [...DEMO_CURVE_DAYS]);
+    assert.ok(curve.days.length <= 30 && curve.days[0] === 0 && curve.days.at(-1)! >= 60);
+    for (const line of [curve.self, curve.fact, curve.smallTalk]) {
+      assert.equal(line.length, curve.days.length);
+      for (let i = 1; i < line.length; i++) assert.ok(line[i]! <= line[i - 1]!, "a forgetting curve never rises");
+    }
+    assert.equal(curve.reach, TUNABLES.REACH);
+    assert.equal(curve.todayDay, 0);
+    assert.equal(curve.self[0], card["strengthToday"], "today, on its first day, is the curve's start");
+    // The references are the physics' own: a plain fact at q 0.5, small talk at q 0.25.
+    const ref = (q: number) => ({ kind: "fact" as const, salience: { novelty: null, relevance: q, emotional: 0, predictive: q, claimed: null }, birthDay: 0, uses: 0, lastUsedDay: 0, consolidated: false, promotedIdentity: false, protected: false, pressure: 0, lastChallengedDay: null });
+    assert.deepEqual(curve.fact, curve.days.map((d) => Math.round(strength(ref(0.5), d) * 1000) / 1000));
+    assert.deepEqual(curve.smallTalk, curve.days.map((d) => Math.round(strength(ref(0.25), d) * 1000) / 1000));
+
+    // A second: the chart moves to the newest; an inference reads "guess" (sent without about "owner", which the engine
+    // reads as the owner's own words); no feeling, no path.
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "They seem to like making things with their hands.", saidBy: "inferred" } } }), reply("Hands-on."));
+    const two = await v.say("I like making things.");
+    const [first, second] = two.body["kept"] as Card[];
+    assert.equal(first!["curve"], undefined);
+    assert.ok(second!["curve"] !== undefined);
+    assert.equal(second!["saidBy"], "guess");
+    assert.equal(second!["feelingPath"], undefined);
+    assert.equal(second!["valence"], undefined);
+    assert.deepEqual((await v.go("/demo/state")).body["kept"], two.body["kept"], "the state door shows the same");
+    // Bounded: the whole panel stays small.
+    assert.ok(JSON.stringify(two.body["kept"]).length < 4000);
   });
 });
