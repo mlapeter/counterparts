@@ -184,7 +184,7 @@ const LEVEL_INTENSIFIERS: readonly (readonly [string, FeelingLevel | null])[] = 
   .slice()
   .sort((a, b) => b[0].length - a[0].length);
 
-// THE MARKS AFTER A FEELING'S WORD (MW1, moved here from adapters/mcp/server-args.ts in the MW1b review so
+// THE MARKS AFTER A FEELING'S WORD (MW1, moved here from the MCP adapter's argument parser in the MW1b review so
 // every door reads them with one parser: the string form and a reflection's `emotion` field).
 
 /**
