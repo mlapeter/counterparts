@@ -215,12 +215,28 @@ describe("TRY2 H1: what the memory did, turn by turn", () => {
         db.close();
       }
     };
+    const marks = (): number => {
+      const db = openDb(file);
+      try {
+        return db.get<{ n: number }>("SELECT count(*) AS n FROM kept_marks")?.n ?? -1;
+      } finally {
+        db.close();
+      }
+    };
     const a = new Visitor(r);
-    r.model.push(recall("plimsoll quaver"), reply("Nothing yet."));
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "They play the plimsoll quaver on Sundays.", about: "owner", feelings: ["proud"] } } }), reply("Lovely."));
+    const first = await a.say("I play the plimsoll quaver.");
+    const oldId = (first.body["kept"] as { id: string }[])[0]!.id;
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "They play the plimsoll quaver on Saturdays now.", about: "owner", updates: oldId } } }), reply("Saturdays."));
+    const second = await a.say("Saturdays now, actually.");
+    assert.match(JSON.stringify(second.body["kept"]), /"changed":\{"was":"They play the plimsoll quaver on Sundays\."\}/);
+    r.model.push(recall("plimsoll quaver"), reply("Yes."));
     assert.equal((await a.say("Do you know the plimsoll quaver?")).status, 200);
     assert.equal(count(), 1);
+    assert.ok(marks() > 0);
     assert.equal((await a.go("/demo/erase", {})).body["erased"], true);
     assert.equal(count(), 0);
+    assert.equal(marks(), 0);
     for (const f of [file, `${file}-wal`]) {
       try {
         assert.ok(!readFileSync(f).includes(Buffer.from("plimsoll")), `${f} holds no erased step words`);
@@ -275,6 +291,15 @@ describe("TRY2: what the store says about each kept item", () => {
     assert.equal(plain.feelings, undefined);
     assert.equal(plain.eventDate, undefined);
     assert.equal(typeof plain.salience, "number");
+
+    // The earlier memory forgotten (shown first by its id, as the engine asks): its words leave the update's `changed`.
+    r.model.push(() => ({ tool: { name: "recall", input: { ids: [k1.id] } } }), forget(k1.id), reply("Forgotten."));
+    const four = await v.say("Forget the old date.");
+    assert.equal(four.status, 200, JSON.stringify(four.body));
+    assert.deepEqual(stepsOf(four.body).map((x) => [x.tool, x.ok]), [["recall", true], ["delete_memory", true]]);
+    const upd = (four.body["kept"] as Kept[]).find((k) => k.text === SECOND)!;
+    assert.equal(upd.changed, undefined);
+    assert.ok(!JSON.stringify(four.body["kept"]).includes("on the 19th."));
   });
 
   test("only this visitor's own store: another visitor's memory never shows in a kept item", async () => {
@@ -291,6 +316,11 @@ describe("TRY2: what the store says about each kept item", () => {
     const said = JSON.stringify(bb.body) + JSON.stringify((await b.go("/demo/state")).body);
     assert.doesNotMatch(said, /Vantablack/);
     for (const k of bb.body["kept"] as Kept[]) assert.equal(k.changed, undefined);
+
+    // A duplicate keep says so in fixed words.
+    r.model.push(remember("They keep bees called the Vantablack Swarm."), reply("You told me."));
+    const dup = await a.say("I keep bees, did I say?");
+    assert.deepEqual(stepsOf(dup.body), [{ tool: "remember", ok: false, summary: DEMO_STEP_WORDS.rememberDuplicate }]);
   });
 });
 

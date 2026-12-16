@@ -51,8 +51,8 @@
  * WHAT THE MEMORY DID (TRY2 H1, 12-16): `steps`, one per tool call the turn answered, `{tool, ok, summary}` in fixed
  * templates (`demoSteps`): never an id, the session or the engine's own words. The last turn's are kept for the state
  * door in `steps`, and each kept item's marks (`DemoKeptMarks`: salience, feelings, weight, eventDate, changed), read
- * from the visitor's own store after a turn, in `kept_marks`. Both are chat text by its rules: erased with the visitor
- * and by the sweep. The frame (H2) knows how saving works and offers it once, after it has kept something.
+ * from the visitor's own store after a turn, in `kept_marks`. Both carry chat-derived words: erased with the visitor
+ * (and their orphans by the sweep); the steps also age out with the lines at 14 days, the marks with their kept item. The frame (H2) knows how saving works and offers it once, after it has kept something.
  *
  * KEEP THIS ONE (DEMO D2, Mike 12-15: "Keep" is in v0; an address that has an account signs in and the demo's
  * memories stay behind). No new way in: `POST /demo/keep` only marks the visitor as keeping (refused, like erase,
@@ -359,6 +359,7 @@ export interface DemoStep {
 export const DEMO_STEP_WORDS = {
   rememberFailed: "couldn't keep that",
   rememberNothing: "kept nothing new",
+  rememberDuplicate: "already had that",
   recallFailed: "couldn't look that up",
   deleteFailed: "couldn't forget that",
 } as const;
@@ -376,7 +377,8 @@ const oneLine = (s: string, max: number): string => {
  *   weight     `physics.emotionalIntensity` (0–1)
  *   eventDate  its reminder date, as stored ("comes back")
  *   changed    the earlier memory it updated (remember's `updates`), while that one is still live
- * Neighbours ("connected to") are not given: a store's links are laid at night, and the demo runs none.
+ * Neighbours ("connected to") are not given: a demo store had no links (edges) after remembers and a recall (probed
+ * 12-16), so there is nothing true to show.
  */
 export interface DemoKeptMarks {
   readonly salience?: number;
@@ -431,7 +433,7 @@ export function demoSteps(result: TurnResult): DemoStep[] {
     const s = c.structured ?? {};
     if (c.name === "remember") {
       const text = c.input["text"];
-      if (!c.ok) steps.push({ tool: "remember", ok: false, summary: DEMO_STEP_WORDS.rememberFailed });
+      if (!c.ok) steps.push({ tool: "remember", ok: false, summary: s["reason"] === "duplicate-content" ? DEMO_STEP_WORDS.rememberDuplicate : DEMO_STEP_WORDS.rememberFailed });
       else if (s["stored"] !== true || typeof text !== "string") steps.push({ tool: "remember", ok: false, summary: DEMO_STEP_WORDS.rememberNothing });
       else steps.push({ tool: "remember", ok: true, summary: text.slice(0, 1000) });
     } else if (c.name === "recall") {
@@ -844,7 +846,9 @@ export class Demo {
     if (!result.calls.some((c) => c.ok)) return;
     for (const c of result.calls) {
       const id = c.structured?.["id"];
-      const from = c.input["updates"];
+      // What the engine says it settled, never what the model asked: an update it didn't make has no `changed`.
+      const settled = c.structured?.["settled"] as { ok?: unknown; over?: unknown } | undefined;
+      const from = settled !== null && typeof settled === "object" && settled.ok === true ? settled.over : undefined;
       if (c.name === "remember" && c.ok && c.structured?.["stored"] === true && typeof id === "string" && typeof from === "string") {
         this.db.run(
           "INSERT INTO kept_marks (person_id, memory_id, marks, changed_from) VALUES (?, ?, '{}', ?) ON CONFLICT (person_id, memory_id) DO UPDATE SET changed_from = excluded.changed_from",
@@ -1019,7 +1023,11 @@ export class Demo {
         this.db.run("INSERT INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?) ON CONFLICT (person_id, memory_id) DO UPDATE SET text = excluded.text", v.person_id, id, text.slice(0, 1000), this.now());
       } else if (c.name === "delete_memory") {
         const id = c.input["id"];
-        if (typeof id === "string") this.db.run("DELETE FROM kept WHERE person_id = ? AND memory_id = ?", v.person_id, id);
+        if (typeof id === "string") {
+          this.db.run("DELETE FROM kept WHERE person_id = ? AND memory_id = ?", v.person_id, id);
+          // Its words go from every kept item's marks at once, its own and a later one's `changed`, whatever the refresh does.
+          this.db.run("DELETE FROM kept_marks WHERE person_id = ? AND (memory_id = ? OR changed_from = ?)", v.person_id, id, id);
+        }
       }
     }
   }
