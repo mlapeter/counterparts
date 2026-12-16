@@ -166,7 +166,7 @@ describe("TRY2 H1: what the memory did, turn by turn", () => {
     }
   });
 
-  test("a call that fails says fixed words, never the engine's; past three calls, no step", async () => {
+  test("a call that fails says fixed words, never the engine's; past six calls, no step", async () => {
     const r = await rig();
     const v = new Visitor(r);
     r.model.push(forget("mem_000000000000"), reply("Hmm, nothing to forget."));
@@ -181,10 +181,12 @@ describe("TRY2 H1: what the memory did, turn by turn", () => {
     assert.deepEqual(stepsOf(empty.body).map((s) => s.ok), [false]);
     assert.ok(([DEMO_STEP_WORDS.rememberFailed, DEMO_STEP_WORDS.rememberNothing] as string[]).includes(stepsOf(empty.body)[0]!.summary));
 
-    // Four recalls: three answered, the fourth told no, so three steps.
-    r.model.push(recall("one"), recall("two"), recall("three"), recall("four"), reply("Done looking."));
+    // Seven recalls: six answered (TRY3: the cap is six), the seventh told no, so six steps.
+    const words = ["one", "two", "three", "four", "five", "six", "seven"];
+    r.model.push(...words.map((w) => recall(w)), reply("Done looking."));
     const looked = await v.say("Look it all up.");
-    assert.deepEqual(stepsOf(looked.body).map((s) => s.summary), ['looked for "one": 0 found', 'looked for "two": 0 found', 'looked for "three": 0 found']);
+    assert.deepEqual(stepsOf(looked.body).map((s) => s.summary), words.slice(0, 6).map((w) => `looked for "${w}": 0 found`));
+    assert.match(JSON.stringify(r.model.requests.at(-1)!.messages.at(-1)), /No more tool calls this turn/);
   });
 
   test("nothing from another visitor: B's steps, kept and recall count never show A's", async () => {
@@ -275,7 +277,7 @@ describe("TRY2 H1: what the memory did, turn by turn", () => {
 });
 
 describe("TRY2: what the store says about each kept item", () => {
-  const ALLOWED = ["changed", "curve", "eventDate", "feelingPath", "feelings", "id", "kind", "novelty", "saidBy", "salience", "status", "strengthToday", "text", "valence", "weight"];
+  const ALLOWED = ["changed", "curve", "eventDate", "feelingPath", "feelings", "id", "kind", "novelty", "saidBy", "salience", "state", "stateBy", "status", "strengthToday", "text", "valence", "weight"];
   type Kept = { id: string; text: string; salience?: number; feelings?: string[]; weight?: number; eventDate?: string; changed?: { was: string } };
 
   test("salience, feelings with their level, weight, the date it comes back, what it changed; absent when the store has none", async () => {
@@ -293,15 +295,19 @@ describe("TRY2: what the store says about each kept item", () => {
     assert.equal(k1.changed, undefined);
     for (const k of one.body["kept"] as Kept[]) for (const key of Object.keys(k)) assert.ok(ALLOWED.includes(key), key);
 
-    // An update: the new one says what it changed; the old leaves the panel.
+    // An update: the new one says what it changed; the old stays on the panel, marked replaced by it (TRY3).
     const SECOND = "They are seeing their brother Anselm in Tromso on the 20th, not the 19th.";
     r.model.push(() => ({ tool: { name: "remember", input: { text: SECOND, about: "owner", updates: k1.id } } }), reply("The 20th, noted."));
     const two = await v.say("Actually it's the 20th.");
-    const kept2 = two.body["kept"] as Kept[];
-    assert.equal(kept2.length, 1);
-    assert.equal(kept2[0]!.text, SECOND);
-    assert.deepEqual(kept2[0]!.changed, { was: FIRST });
-    assert.deepEqual(stepsOf(two.body), [{ tool: "remember", ok: true, summary: SECOND, replaced: k1.id }], "the step names the memory it replaced");
+    const kept2 = two.body["kept"] as (Kept & { state?: string; stateBy?: string })[];
+    assert.equal(kept2.length, 2);
+    assert.equal(kept2[1]!.text, SECOND);
+    assert.deepEqual(kept2[1]!.changed, { was: FIRST });
+    assert.equal(kept2[0]!.id, k1.id);
+    assert.equal(kept2[0]!.state, "replaced");
+    assert.equal(kept2[0]!.stateBy, kept2[1]!.id);
+    assert.equal(kept2[1]!.state, undefined);
+    assert.deepEqual(stepsOf(two.body), [{ tool: "remember", ok: true, summary: SECOND, replaced: k1.id, settled: "replaced" }], "the step names the memory it replaced");
     assert.deepEqual((await v.go("/demo/state")).body["kept"], two.body["kept"], "the state door shows the same");
 
     // A plain one: no feelings, no date.
