@@ -75,14 +75,15 @@ describe("SU2: the account page with nothing connected", () => {
     const elsewhere = await (await browser.go("/account?from=elsewhere")).text();
     assert.ok(elsewhere.includes("go back to the browser where you started"));
     // The paste-in block is the site's v2 claude.ai block, word for word (EXP1; counterparts-site
-    // features/claude-ai/content.ts INSTRUCTIONS at 101968c), escaped, in its scrolling box.
+    // features/claude-ai/content.ts INSTRUCTIONS at 101968c), escaped, in its scrolling box; TRY3 (12-16) changed
+    // point 3 here first (how I seem to feel, a word with a level), the site's copy to follow.
     assert.equal(
       SETUP_INSTRUCTIONS,
       [
       "I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.",
       "1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.",
       "2. If wake brings something for me (something due today, something left open between us, a question about last night), tell me briefly early on.",
-      "3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember. You don't need to ask me each time.",
+      "3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember, with how I seem to feel about it as a feeling word and a level, like \"nervous (mild)\" or \"proud (strong)\". You don't need to ask me each time.",
       "4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.",
       "5. Use your built-in memory too. When I say \"my memory\" or ask what you remember, check Counterparts (recall) as well, and say which one an answer came from.",
     ].join("\n"),
@@ -102,6 +103,8 @@ describe("SU2: the account page with nothing connected", () => {
     const esc = CHATGPT_INSTRUCTIONS.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     assert.ok(gpt.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions-chatgpt" tabindex="0" aria-label="instructions for ChatGPT">${esc}</pre>`));
     assert.match(CHATGPT_INSTRUCTIONS, /^I use Counterparts \(the Counterparts connector\)/);
+    // TRY3 (12-16): both blocks ask for how I seem to feel, a word with a level, in point 3.
+    for (const block of [SETUP_INSTRUCTIONS, CHATGPT_INSTRUCTIONS]) assert.ok(block.includes('\n3. When something worth keeping comes up') && block.includes('save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don\'t need to ask me each time.'));
     assert.match(CHATGPT_INSTRUCTIONS, /\n5\. When I say "my memory" or ask what you remember, check Counterparts \(recall\) as well as ChatGPT's memory, and say which one an answer came from\.$/);
     assert.equal(html.split('id="cp-instructions-chatgpt"').length, 2, "one box with that id on the page");
     assert.equal(html.split('data-copy="cp-instructions-chatgpt"').length, 2, "one Copy button for it");
