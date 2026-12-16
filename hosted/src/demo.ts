@@ -1370,8 +1370,8 @@ export class Demo {
       let result: TurnResult | null = null;
       try {
         // The save button's tool, only where it may be offered (`DEMO_OFFER_SAVE_TOOL`): not after the check flagged this
-        // conversation, and once a conversation.
-        const offerable = !this.quietNow(v) && !this.offeredNow(v);
+        // conversation, once a conversation, and not on their first message (an earlier line of theirs in this conversation).
+        const offerable = !this.quietNow(v) && !this.offeredNow(v) && this.lines(v).some((l) => l.role === "user");
         result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: () => DEMO_OFFER_SAVE_ANSWER }] : []);
         reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : result.text;
         if (result.ended === "refusal") this.count("refusals");

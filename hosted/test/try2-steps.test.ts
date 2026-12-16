@@ -629,7 +629,7 @@ describe("TRY2: the save button's signal (offer_save)", () => {
     r.model.push(reply("Hi."));
     const first = await v.say("hello");
     assert.equal(first.body["offerSave"], undefined, "absent when not called");
-    assert.ok(toolNames(lastTurnReq(r)).includes("offer_save"));
+    assert.ok(!toolNames(lastTurnReq(r)).includes("offer_save"), "not on their first message");
 
     r.model.push(offerSave, reply("If you'd like to keep what I've kept, the button under the chat saves it to your own account."));
     const offered = await v.say("How do I keep you?");
@@ -650,6 +650,9 @@ describe("TRY2: the save button's signal (offer_save)", () => {
     assert.deepEqual(toolNames(r.model.requests.at(-1)!), ["recall"]);
     r.model.push(reply("Sure."));
     assert.equal((await v.say("hi again")).status, 200);
+    assert.ok(!toolNames(lastTurnReq(r)).includes("offer_save"), "not on the new conversation's first message");
+    r.model.push(reply("Go on."));
+    assert.equal((await v.say("one more thing")).status, 200);
     assert.ok(toolNames(lastTurnReq(r)).includes("offer_save"));
 
     assert.equal(offersRows(), 1);
