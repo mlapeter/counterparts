@@ -20,7 +20,8 @@ import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { wheelEntry } from "../../src/core/feelings-wheel.js";
 import { TUNABLES, strength } from "../../src/core/physics/index.js";
-import { DEMO_CURVE_DAYS, DEMO_FRAME, DEMO_KEEP_MS, DEMO_SAVING_LATER, DEMO_SAVING_QUIET, DEMO_STEP_WORDS, solveProof } from "../src/demo.js";
+import { SIGN_UP_CLAUDE_CODE, SIGN_UP_NEXT } from "../src/pages.js";
+import { DEMO_CURVE_DAYS, DEMO_FRAME, DEMO_KEEP_LOGIN_WORDS, DEMO_KEEP_MS, DEMO_SAVING_LATER, DEMO_SAVING_QUIET, DEMO_STEP_WORDS, solveProof } from "../src/demo.js";
 import type { DemoStep } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
@@ -574,5 +575,33 @@ describe("TRY2 batch 2: the newest memory up close", () => {
     assert.equal((three.body["kept"] as Card[]).filter((k) => k["curve"] !== undefined).length, 1, "and only the newest");
     // Bounded: the whole panel stays small.
     assert.ok(JSON.stringify(two.body["kept"]).length < 4000);
+  });
+});
+
+describe("the plain sign-up page says what's next (12-16)", () => {
+  test("/login shows it; the demo's keep page and a connect-in-progress sign-in keep their own words", async () => {
+    const r = await rig();
+    const html = async (path: string, cookie?: string): Promise<string> => {
+      const res = await fetch(`${r.base}${path}`, { redirect: "manual", headers: cookie === undefined ? {} : { cookie }, signal: AbortSignal.timeout(20_000) });
+      assert.equal(res.status, 200, path);
+      return res.text();
+    };
+    const plain = await html("/login");
+    assert.ok(plain.includes(SIGN_UP_NEXT));
+    assert.ok(plain.includes(`${SIGN_UP_CLAUDE_CODE.lead} <a href="https://counterparts.ai/claude-code/#install" rel="noopener">${SIGN_UP_CLAUDE_CODE.link}</a> &rarr;`));
+    assert.doesNotMatch(SIGN_UP_NEXT, /Gemini/, "only the doors both the account page and the site's /claude-ai/ list");
+    assert.ok((await html("/login?r=site")).includes(SIGN_UP_NEXT), "the site's door is the plain page");
+
+    // The demo's keep page: its own words, none of these.
+    const v = new Visitor(r);
+    r.model.push(reply("Hi."));
+    assert.equal((await v.say("hello")).status, 200);
+    assert.equal((await v.go("/demo/keep", {})).status, 200);
+    const keep = await html("/login?r=demo&keep=1", v.cookie!);
+    assert.ok(DEMO_KEEP_LOGIN_WORDS.includes("memories from the demo come with you") && keep.includes("memories from the demo come with you"), "its own words");
+    assert.ok(!keep.includes(SIGN_UP_NEXT) && !keep.includes("Install it instead"));
+    assert.ok(!(await html("/login?r=demo&keep=1")).includes(SIGN_UP_NEXT));
+    // Mid-connect (an Allow page's sign-in): not the sign-up story.
+    assert.ok(!(await html(`/login?next=${encodeURIComponent("/oauth/allow/abc")}`)).includes(SIGN_UP_NEXT));
   });
 });

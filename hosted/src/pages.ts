@@ -309,6 +309,15 @@ const SWITCH_MAX_AGE_S = 60 * 60;
 export const SIGN_UP_LINE = "Memory for the AI you already use. Your email is all it takes.";
 
 /*
+ * What happens next, under the line on the plain sign-up page (12-16: the site's "Sign up" buttons come straight here).
+ * Only the doors that work end to end on both the account page and the site's /claude-ai/ (Gemini is a beta on the
+ * account page only, so it isn't named). "Free while in beta" is the beta note's "a free beta". Not on the demo's
+ * keep page (`r=demo`), which has its own words, nor on a sign-in in the middle of connecting an AI.
+ */
+export const SIGN_UP_NEXT = "Free while in beta. We email you a sign-in link; then you connect Counterparts to claude.ai or ChatGPT, with the steps shown next.";
+export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it instead", href: "https://counterparts.ai/claude-code/#install" } as const;
+
+/*
  * THE SETUP STEPS (leak 4 of the 11-25 funnel walk): a new account's /account opens with them, so nobody signs
  * up, adds the connector and sees nothing happen. Their facts follow counterparts-site features/claude-ai/
  * SetupPage.tsx and content.ts (SU2, 2026-12-02: claude.ai/plugins, every tool on Always allow except Delete a
@@ -910,7 +919,13 @@ export function accountPages(opts: PagesOptions): Pages {
 <div class="cp-hero">
 <h1>${signUp ? "Sign up or sign in" : "Sign in to Counterparts"}</h1>
 <p class="muted">${escapeHtml(SIGN_UP_LINE)}</p>
-</div>
+${
+  signUp && from.source !== "demo" && !next.startsWith("/oauth/") && notice.length === 0
+    ? `<p class="muted">${escapeHtml(SIGN_UP_NEXT)}</p>
+<p class="muted">${escapeHtml(SIGN_UP_CLAUDE_CODE.lead)} <a href="${SIGN_UP_CLAUDE_CODE.href}" rel="noopener">${escapeHtml(SIGN_UP_CLAUDE_CODE.link)}</a> &rarr;</p>
+`
+    : ""
+}</div>
 ${notice.length > 0 ? `<p>${escapeHtml(notice)}</p>` : ""}
 <form method="post" action="/login">
 <input type="hidden" name="csrf" value="${escapeHtml(csrf.token(browser))}">
