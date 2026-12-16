@@ -79,7 +79,7 @@ import {
   TRAIT_CARRIED_BY_MAX_CHARS,
   isStoreError,
   readIntensifier,
-  readLevelMarks,
+  takeMarks,
   readLevelWord,
   repairEmotion,
   rowToPhysics,
@@ -4326,18 +4326,26 @@ export class Reflections {
     const pool: ReweighCandidate[] = [];
     // Never one deleted and held (denied: it reads as removed), nor one the night may not show.
     const denied = new Set(this.store.deniedIds());
+    // Tonight's look-back's are held back from tonight's offer only: they
+    // still count as left, so the set is not marked done while one waits.
+    let heldBack = 0;
     for (const mid of this.store.list({ type: "memory", archived: false })) {
-      if (offered.has(mid) || skip.has(mid) || denied.has(mid)) continue;
+      if (offered.has(mid) || denied.has(mid)) continue;
       const row = this.store.row(mid);
       if (row === undefined || row.promoted_identity === 1 || row.source === "dreamed" || !inReweighWindow(row.learned_on)) continue;
       if (see(mid) === null) continue;
       if (emotionalIntensity(this.store.physicsOf(mid)) >= PHYSICS_TUNABLES.CORE_FAST_FEELING) continue;
       if (!aboutMe(this.store, row) || this.store.coreDemoted(mid)) continue;
       if (!onlyDefaultFeelings(this.store.feelingsFor(mid))) continue;
+      if (skip.has(mid)) {
+        heldBack += 1;
+        continue;
+      }
       const last = row.last_return_day ?? null;
       pool.push({ id: mid, spaced: last !== null && last - row.birth_day >= PHYSICS_TUNABLES.CORE_FAST_GAP_DAYS, uses: row.uses, createdAt: row.created_at ?? 0 });
     }
     if (pool.length === 0) {
+      if (heldBack > 0) return [];
       try {
         this.store.setMeta(REWEIGH_DONE_KEY, "1");
       } catch {
@@ -4580,17 +4588,22 @@ export class Reflections {
     if (!sent.ok) return { id, ok: false, reason: sent.reason, detail: `emotion: ${sent.detail}` };
     // MW1's string form in the field (MW1b review): `joyful (strong)` — the
     // level (and a core) read off the word, what follows it kept as nuance.
-    const marks = readLevelMarks(sent.text);
-    const sentWord = marks?.word ?? sent.text;
-    const sentCarried = [marks?.rest ?? "", typeof f.carried_by === "string" ? f.carried_by : ""].filter((x) => x.length > 0).join(" — ");
+    // One parser for every door (`store/feelings.ts#takeMarks`): `(strong)`, `(calm, strong)`, `(0.9)`, `moved 0.8`.
+    const took = takeMarks(sent.text);
+    const marks = took.marks;
+    const sentWord = took.word.trim();
+    const sentCarried = [took.rest.trim(), typeof f.carried_by === "string" ? f.carried_by : ""].filter((x) => x.length > 0).join(" — ");
     const split = repairEmotion(sentWord, sentCarried);
     const carried = this.words(split?.carriedBy ?? sentCarried, o.session, CARRIED_BY_MAX_CHARS, true);
-    const strength = typeof f.strength === "number" && Number.isFinite(f.strength) ? Math.max(0, Math.min(1, f.strength)) : undefined;
+    // A number in the word's marks counts when the field gave none (`80%` reads as 0.8).
+    const markStrength = marks.strength === undefined ? undefined : marks.strength > 1 ? marks.strength / 100 : marks.strength;
+    const given = typeof f.strength === "number" && Number.isFinite(f.strength) ? f.strength : markStrength;
+    const strength = given === undefined ? undefined : Math.max(0, Math.min(1, given));
     const valence = typeof f.valence === "number" && Number.isFinite(f.valence) ? Math.max(-1, Math.min(1, f.valence)) : undefined;
     // MW1: a level in words, or the words before the feeling that say how
     // much of it ("deeply moved": moved, strong) — the word kept.
     let emotion = split?.emotion ?? sentWord;
-    let level = typeof f.level === "string" ? readLevelWord(f.level) : typeof f.strength === "string" ? readLevelWord(f.strength) : marks?.level;
+    let level = typeof f.level === "string" ? readLevelWord(f.level) : typeof f.strength === "string" ? readLevelWord(f.strength) : marks.level;
     const lead = lookupWord(emotion) === undefined ? readIntensifier(emotion) : null;
     if (lead !== null && lookupWord(lead.word) !== undefined) {
       emotion = lead.word;
@@ -4604,7 +4617,7 @@ export class Reflections {
     const kept = strength === undefined && level === undefined && now > 0 ? Math.round(now * 1000) / 1000 : undefined;
     const feeling: FeelingInput = {
       whose: o.whose ?? "self",
-      core: typeof f.core === "string" && f.core.length > 0 ? f.core : (marks?.core ?? ""),
+      core: typeof f.core === "string" && f.core.length > 0 ? f.core : (marks.core ?? ""),
       emotion,
       ...(strength === undefined && level !== undefined ? { level } : {}),
       ...(kept === undefined ? {} : { strength: kept }),

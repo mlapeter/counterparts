@@ -1364,7 +1364,9 @@ export function briefParts(results: readonly { readonly id: string | null; reado
   const short = (id: string | null): string | null => (id === null ? null : aliases.short(id));
   const notes = results.filter((r) => r.ok && r.note !== undefined).map((r) => ({ id: short(r.id), note: aliases.inText(r.note as string) }));
   const notWritten = results.filter((r) => !r.ok).map((r) => ({ id: short(r.id), reason: r.reason, ...(r.detail === undefined ? {} : { detail: aliases.inText(r.detail) }) }));
-  return { written: results.filter((r) => r.ok).length, ...(notes.length > 0 ? { notes } : {}), ...(notWritten.length > 0 ? { notWritten } : {}) };
+  // A re-weigh answered "ordinary" (MW1b) is a pass: answered, nothing written, so counted apart.
+  const passed = results.filter((r) => r.ok && r.reason === "passed").length;
+  return { written: results.filter((r) => r.ok && r.reason !== "passed").length, ...(passed > 0 ? { passed } : {}), ...(notes.length > 0 ? { notes } : {}), ...(notWritten.length > 0 ? { notWritten } : {}) };
 }
 
 /**

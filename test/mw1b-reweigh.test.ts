@@ -43,6 +43,7 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "counterparts-reweigh-")));
   dir = join(root, "store");
   dayN = 0;
+  lookBackOn = false;
   D.REWEIGH_PER_NIGHT = CAP_WAS;
 });
 
@@ -51,7 +52,8 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const open = (at: () => number = clock): Counterpart => Counterpart.open({ dir, snapshotsDir: join(root, "snaps"), identity: { name: "Wren" }, now: at });
+let lookBackOn = false;
+const open = (at: () => number = clock): Counterpart => Counterpart.open({ dir, snapshotsDir: join(root, "snaps"), identity: { name: "Wren" }, now: at, ...(lookBackOn ? { lookBack: true } : {}) });
 const sc = (r: ToolResult): Record<string, unknown> => r.structuredContent;
 const text = (r: ToolResult): string => r.content.map((b) => ("text" in b ? String(b.text) : "")).join("\n");
 const detailOf = (c: Counterpart, rid: string): Record<string, unknown> => JSON.parse(c.store.reflection(rid)?.detail ?? "{}") as Record<string, unknown>;
@@ -315,6 +317,51 @@ describe("the offer, through the reflect door", () => {
     } finally {
       c2.close();
     }
+  });
+
+  test("a number in the word's parentheses is read: joyful (0.9) is joyful at 0.9, not an unplaced word at the default", async () => {
+    const c = open();
+    let id = "";
+    try {
+      id = put(c, "Wren and I lifted the lid on the best firing of the autumn.");
+    } finally {
+      c.close();
+    }
+    const n = await reflect(async (s, rid) => sc(await s.call("reflect", { phase: "finish", session: SESSION, reflection: rid, entry: "The best firing.", feelings: [{ id, core: "happy", emotion: "joyful (0.9)", carried_by: "the lid coming up" }] })));
+    const c2 = open();
+    try {
+      const later = c2.store.feelingsFor(id).filter((f) => f.source === "reflection");
+      expect(later.length).toBe(1);
+      expect(later[0]?.emotion).toBe("joyful");
+      expect(later[0]?.strength).toBeCloseTo(0.9, 9);
+      expect(detailOf(c2, n.rid)["reweigh"]).toMatchObject({ felt: [id] });
+    } finally {
+      c2.close();
+    }
+  });
+
+  test("one held back for tonight's look-back is not the set running out: offered on a later night", async () => {
+    lookBackOn = true;
+    const c = open();
+    let id = "";
+    try {
+      c.store.setMeta("livedDay", "40");
+      id = put(c, "Wren and I lifted the lid on the first firing together.", { birthDay: 5 });
+    } finally {
+      c.close();
+    }
+    const n1 = await reflect(async (s, rid) => sc(await s.call("reflect", { phase: "finish", session: SESSION, reflection: rid, entry: "A look back." })));
+    const c1 = open();
+    try {
+      expect((detailOf(c1, n1.rid)["lookBack"] as { offered: string[] } | undefined)?.offered).toEqual([id]);
+      expect(detailOf(c1, n1.rid)["reweigh"]).toBeUndefined();
+      expect(c1.store.getMeta(REWEIGH_DONE_KEY) ?? null).toBeNull();
+    } finally {
+      c1.close();
+    }
+    dayN = 1;
+    const n2 = await reflect();
+    expect(offeredIn(n2.rid, n2.bundle)).toEqual([id]);
   });
 
   test("the ask says ordinary is a pass and to read one whole before lowering it", () => {

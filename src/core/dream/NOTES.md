@@ -1641,7 +1641,7 @@ learned 2026-10-01..2026-12-15 whose every feeling sits at its word's default, a
 - **Review round (2026-12-16).** "Ordinary" on an offered id is a pass: nothing is written and the id goes to
   `detail.reweigh.ordinary`. Ordinary maps to the *new* word's default, so with latest-wins it lowered memories
   ("content, ordinary" on a moved 0.5 fell to 0.25). The reflection's feelings now read MW1's string form in the
-  field (`emotion: "joyful (strong)"`, `store/feelings.ts#readLevelMarks`). The ask says to read a memory whole
+  field (`emotion: "joyful (strong)"`, `store/feelings.ts#takeMarks`, MW1's own parser, moved there). The ask says to read a memory whole
   before lowering it. The dream's feeling-now line offers only faint, mild and ordinary, since a dream only softens.
   When the offer comes back empty, `dream.reweigh.done` is set and the scan stops for good: the window is closed, so
   the set can't grow back.
