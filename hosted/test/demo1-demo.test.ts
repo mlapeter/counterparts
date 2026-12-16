@@ -187,7 +187,8 @@ describe("the demo's doors (DEMO D1)", () => {
     const req0 = r.model.requests[0]!;
     assert.equal(req0.model, DEMO_PRIMARY_MODEL);
     assert.equal(req0.effort, "low");
-    assert.deepEqual(req0.tools.map((t) => t.name).sort(), ["delete_memory", "recall", "remember"]);
+    // The three chat tools, and the demo's own save-button signal (TRY2, `offer_save`).
+    assert.deepEqual(req0.tools.map((t) => t.name).sort(), ["delete_memory", "recall", "remember"], "no offer_save on their first message");
     assert.ok(req0.system.every((s) => s.cache));
 
     // A second message rides the cookie: no proof.
