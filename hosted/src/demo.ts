@@ -1003,7 +1003,7 @@ export class Demo {
           const back: { id: string; text: string }[] = [];
           for (const id of undone) {
             const row = store.row(id);
-            if (row !== undefined && row.archived === 0 && row.superseded_by === null && !store.isHeld(id) && !want.some((w) => w.memory_id === id)) back.push({ id, text: row.body });
+            if (row !== undefined && row.type === "memory" && row.archived === 0 && row.superseded_by === null && !store.isHeld(id) && !want.some((w) => w.memory_id === id)) back.push({ id, text: row.body });
           }
           const all = [...want, ...back.map((b) => ({ memory_id: b.id, changed_from: null }))];
           // The chart on the newest kept item only (the panel's last: by time, then the order kept), so the answer stays small.
