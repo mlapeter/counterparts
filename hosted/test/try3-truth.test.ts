@@ -549,8 +549,8 @@ describe("TRY3 4: a forgotten memory leaves the panel, and its words leave the l
     r.model.push(() => ({ tool: { name: "recall", input: { ids: [oldId] } } }), () => ({ tool: { name: "delete_memory", input: { id: oldId } } }), reply("Forgotten."));
     const gone = await v.say("Please forget the old axolotl note.");
     assert.equal(gone.status, 200, JSON.stringify(gone.body));
-    // The turn's own answer says what it forgot (the visitor just asked), as before.
-    assert.deepEqual(stepsOf(gone.body).at(-1), { tool: "delete_memory", ok: true, summary: `forgot: ${OLD}` });
+    // The turn's own answer is its steps as stored: fixed words, as a reload shows (TRY3 review).
+    assert.deepEqual(stepsOf(gone.body).at(-1), { tool: "delete_memory", ok: true, summary: DEMO_STEP_WORDS.forgotOne });
     const after = await v.go("/demo/state?debug=1");
     assert.deepEqual(kept(after.body).map((k) => k.id), [newId], "the forgotten one leaves the panel");
     const said = JSON.stringify(after.body);
@@ -825,6 +825,40 @@ describe("TRY3 review: forgetting holds whatever happens to the turn; states onl
     assert.equal((await v.say("Wish me luck.")).status, 200);
     const next = r.model.requests.at(-1)!.system.at(-1)!.text;
     assert.ok(next.includes(`no longer current (replaced by `) && next.includes(`id ${old}`), next.slice(-400));
+  });
+
+  test("8: /demo/turn answers its steps as stored: live and a reload say the same words, and a forgotten memory's in neither", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    // A turn that keeps a memory and then forgets it.
+    let fresh = "";
+    r.model.push(
+      remember({ text: "They named their sourdough starter Bartholomew Crumb." }),
+      (req) => {
+        fresh = lastId(req);
+        return { tool: { name: "recall", input: { ids: [fresh] } } };
+      },
+      () => ({ tool: { name: "delete_memory", input: { id: fresh } } }),
+      reply("Forgotten, as you asked."),
+    );
+    const one = await v.say("Keep my starter's name. Actually, no, forget it.", { debug: true });
+    assert.equal(one.status, 200, JSON.stringify(one.body));
+    // A turn that forgets a memory an earlier step quoted.
+    r.model.push(remember({ text: "They are learning the Welsh word for every bird they see, starting with drudwen." }), reply("Drudwen!"));
+    const two = await v.say("I'm learning Welsh bird names.");
+    const id = kept(two.body).at(-1)!.id;
+    r.model.push(() => ({ tool: { name: "recall", input: { ids: [id] } } }), () => ({ tool: { name: "delete_memory", input: { id } } }), reply("Forgotten."));
+    const three = await v.say("Forget the Welsh birds.", { debug: true });
+    assert.equal(three.status, 200, JSON.stringify(three.body));
+    const reload = (await v.go("/demo/state?debug=1")).body["allSteps"] as LoggedStep[];
+    for (const [answer, turn] of [[one, 1], [three, 3]] as const) {
+      assert.deepEqual(stepsOf(answer.body), reload.filter((s) => s.turn === turn).map(({ turn: _t, ...s }) => s), `turn ${String(turn)}: live = reload`);
+      const said = JSON.stringify(answer.body["steps"]);
+      assert.ok(!said.includes("Bartholomew") && !said.includes("drudwen"), said);
+    }
+    assert.ok(!JSON.stringify(reload).includes("Bartholomew") && !JSON.stringify(reload).includes("drudwen"));
+    assert.equal(stepsOf(one.body)[0]!.summary, DEMO_STEP_WORDS.forgottenSince);
+    assert.equal(stepsOf(one.body).at(-1)!.summary, DEMO_STEP_WORDS.forgotOne);
   });
 
   test("6: the engine's own level hints ask for a level on every feeling, ordinary included", async () => {

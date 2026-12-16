@@ -1650,6 +1650,19 @@ export class Demo {
     }
   }
 
+  /** One turn's steps as stored in the log (after any forget rewrote them); with `debug`, each call's outcome. */
+  private turnSteps(v: VisitorRow, conversation: number, turn: number, debug: boolean): (DemoStep & { outcome?: DemoStepOutcome })[] {
+    return this.db
+      .all<{ step: string; outcome: string }>("SELECT step, outcome FROM step_log WHERE person_id = ? AND conversation = ? AND turn = ? ORDER BY n", v.person_id, conversation, turn)
+      .flatMap((r) => {
+        try {
+          return [{ ...(JSON.parse(r.step) as DemoStep), ...(debug ? { outcome: JSON.parse(r.outcome) as DemoStepOutcome } : {}) }];
+        } catch {
+          return [];
+        }
+      });
+  }
+
   /** This conversation's steps, every turn, oldest first (TRY3); with `debug`, each call's structured outcome. */
   private conversationSteps(v: VisitorRow, debug: boolean): (DemoStep & { turn: number; outcome?: DemoStepOutcome })[] {
     return this.db
@@ -2016,10 +2029,12 @@ export class Demo {
       this.noteKept(v, result);
       await this.refreshMarks(v, result);
       const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id));
-      const steps = full.map((x) => x.step);
       // The message's number in this conversation: their lines so far, this one included (`nextTurn`).
       const turn = this.nextTurn(v);
       this.saveSteps(v, v.conversation, turn, full);
+      // The turn's steps AS STORED (TRY3 review): after `forgetInLog`, so the answer and a reload say the same words, and
+      // a memory this turn forgot is never quoted in either.
+      const steps = this.turnSteps(v, v.conversation, turn, debug);
       this.db.run("UPDATE visitors SET last_at = ?, day_messages = day_messages + 1 WHERE person_id = ?", at, v.person_id);
       this.count("messages");
       // The memory moment (plan §1): a message in a conversation after the first, or on a later day than they came.
@@ -2037,7 +2052,7 @@ export class Demo {
       this.json(req, res, 200, {
         reply,
         kept: await this.keptFor(v, debug),
-        steps: debug ? full.map((x) => ({ ...x.step, outcome: x.outcome })) : steps,
+        steps,
         turn,
         conversation: after.conversation,
         left: this.left(after),
@@ -2089,7 +2104,7 @@ export class Demo {
       this.addLine(fresh, "assistant", opener);
       // The opener is turn 0 of its conversation.
       this.saveSteps(fresh, fresh.conversation, 0, full);
-      const steps = full.map((x) => x.step);
+      const steps = this.turnSteps(fresh, fresh.conversation, 0, false);
       this.slideCookie(req, res);
       this.json(req, res, 200, { opener, conversation: fresh.conversation, kept: this.kept(v.person_id), steps, quiet: this.quietNow(fresh), left: this.left(fresh) });
     } finally {

@@ -149,7 +149,8 @@ describe("TRY2 H1: what the memory did, turn by turn", () => {
     const id = (one.body["kept"] as { id: string }[])[0]!.id;
     r.model.push(forget(id), reply("Done, I've forgotten it."));
     const three = await v.say("Please forget the bandoneon.");
-    assert.deepEqual(stepsOf(three.body), [{ tool: "delete_memory", ok: true, summary: `forgot: ${KEEP}` }]);
+    // TRY3 review: the turn answers its steps as stored, so a forgotten memory's words are never quoted, live or after a reload.
+    assert.deepEqual(stepsOf(three.body), [{ tool: "delete_memory", ok: true, summary: DEMO_STEP_WORDS.forgotOne }]);
     assert.deepEqual(three.body["kept"], []);
 
     r.model.push(reply("Sure."));
