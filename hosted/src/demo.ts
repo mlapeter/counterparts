@@ -12,7 +12,7 @@
  *
  *   GET  /demo/challenge   a proof-of-work puzzle and signed time token (the bot guard)
  *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, quiet, what's left
- *   POST /demo/turn        {text, proof?, website?} → {reply, kept, steps, help, left}
+ *   POST /demo/turn        {text, proof?, website?} → {reply, kept, steps, help, left, offerSave?}
  *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
  *   POST /demo/keep        "Keep this one" (D2): → {url}, the app's own sign-up page to go to
@@ -103,7 +103,7 @@ import { MeteredModel, OverCap, SpendClosed } from "./spend.js";
 import { StoreLocked, tenantDir } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
 import { engineTools, runTurn } from "./turn.js";
-import type { TurnResult } from "./turn.js";
+import type { AppTool, TurnResult } from "./turn.js";
 import { RateLimit, clientIp, cookie, parseCookies } from "./web.js";
 
 // ── the numbers (loose first: Mike's guards rule; tighten on a real issue) ─────
@@ -262,11 +262,28 @@ How to answer:
 
 Saving what you've kept (these are the facts; say only these):
 - What you've kept about them lives in this demo for now. It is erased 14 days after their last message here, or at once if they press "Erase this now".
-- They can save it to their own account: the "Save this counterpart and make it your own" button on this page. They give one email address, no password; we email them a sign-in link and a code. They open the link in this same browser, or type the code on that page. The link works once, for 15 minutes.
+- They can save it to their own account: the "Save this counterpart and make it your own" button, which shows under the chat. They give one email address, no password; we email them a sign-in link and a code. They open the link in this same browser, or type the code on that page. The link works once, for 15 minutes.
 - What you kept comes with them to their new account. This demo conversation itself is deleted then; only the memories come. If that email already has an account, they're signed in to it and the demo's memories stay behind in the demo.
 - Once it's saved, you can help them connect it to Claude or ChatGPT; their account page has the exact steps and the copy buttons. In short, for claude.ai: open claude.ai/plugins, click Add, then Add custom connector, paste app.counterparts.ai/mcp, click Continue, Add, sign in, Allow; then on the connector's Permissions tab set the tools to Always allow (Delete a memory stays on Needs approval), and paste the instructions block from their account page into Settings > Your Claude > Instructions. For ChatGPT, on the web: chatgpt.com/plugins, click +, then Add custom MCP server, name it Counterparts, paste the same address, choose OAuth if it asks, accept the warning, click Create as a plugin, then Allow; then paste the ChatGPT block from their account page into Settings > Personalization > Custom instructions. Then a new chat, and say hi.
 - Mention saving at most once in a conversation, and never in a conversation's opening message: only after you've kept something about them, and not before their second message. Say it plainly, as an option, in a sentence or two: what you've kept about them is erased 14 days after their last message, they can save it to their own account (one email, no password), and you can then help them connect it to Claude or ChatGPT. Then back to them. No urgency and no "save me": it's their memories and their choice. Never push, never repeat it, and never while they're upset or in distress.
+- When you make that offer, or when they ask how to save or keep you, call offer_save if you have it: it shows the save button under the chat. If you don't have it, just answer in words.
 - If they ask how to save or connect, answer step by step from the facts above, a step or two at a time; addresses written as plain text (claude.ai/plugins) are fine. If they want a fresh counterpart instead, the "Make your own" link on this page starts one from nothing. Don't promise anything these facts don't say.`;
+
+/**
+ * THE SAVE BUTTON'S SIGNAL (TRY2, Mike's walk 12-16): the demo's own tool, no arguments. The counterpart calls it when
+ * it offers saving, or when they ask how to save it; the turn's answer then says `offerSave: true` and the site shows
+ * its save box under the chat. Offered only in a turn of a conversation (never an opener) that the crisis check hasn't
+ * flagged (`quiet`) and where it hasn't been called before (`offers`); without it the counterpart answers in words.
+ * A turn the check flags never carries `offerSave`, whatever the model did.
+ */
+export const DEMO_OFFER_SAVE = "offer_save";
+export const DEMO_OFFER_SAVE_TOOL: AppTool["def"] = {
+  name: DEMO_OFFER_SAVE,
+  description:
+    "Shows the button to save this counterpart under the chat, so they can keep what you've kept in their own account. Call it when you offer saving, or when they ask how to save or keep you. No arguments. Then say it in your reply in a sentence or two; the button does the rest.",
+  input_schema: { type: "object", properties: {} },
+};
+export const DEMO_OFFER_SAVE_ANSWER = "The save button now shows under the chat. Mention it in a sentence or two, then go on with them.";
 
 /** The wake block's lines about saving (TRY2 review): a later conversation, and one the crisis check flagged. */
 export const DEMO_SAVING_LATER = "This isn't your first conversation with them: don't bring up saving unless they ask about it.";
@@ -349,6 +366,11 @@ CREATE TABLE IF NOT EXISTS kept_marks (
   marks TEXT NOT NULL,
   changed_from TEXT,
   PRIMARY KEY (person_id, memory_id)
+);
+CREATE TABLE IF NOT EXISTS offers (
+  person_id TEXT NOT NULL,
+  conversation INTEGER NOT NULL,
+  PRIMARY KEY (person_id, conversation)
 );
 CREATE TABLE IF NOT EXISTS quiet (
   person_id TEXT NOT NULL,
@@ -1033,6 +1055,11 @@ export class Demo {
     return this.db.get<{ n: number }>("SELECT count(*) AS n FROM quiet WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)!.n > 0;
   }
 
+  /** Has the save button been shown in this conversation (`offer_save`)? Then it isn't offered again in it. */
+  private offeredNow(v: VisitorRow): boolean {
+    return this.db.get<{ n: number }>("SELECT count(*) AS n FROM offers WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)!.n > 0;
+  }
+
   /** The visitor's current engine session (the wake's), to keep it out of a step. */
   private sessionOf(v: VisitorRow): string | null {
     return this.db.get<{ session: string | null }>("SELECT session FROM visitors WHERE person_id = ?", v.person_id)?.session ?? null;
@@ -1128,15 +1155,15 @@ export class Demo {
     return { session, wake };
   }
 
-  private async ask(v: VisitorRow, user: string, tools: readonly string[]): Promise<TurnResult> {
+  private async ask(v: VisitorRow, user: string, tools: readonly string[], appTools: readonly AppTool[] = []): Promise<TurnResult> {
     const { session, wake } = await this.woken(v);
-    const result = await this.loop(v, session, wake, user, tools);
+    const result = await this.loop(v, session, wake, user, tools, appTools);
     // The engine keeps a session live from its last tool call; so does the frame.
     if (result.calls.length > 0) this.db.run("UPDATE visitors SET session_at = ? WHERE person_id = ?", this.now(), v.person_id);
     return result;
   }
 
-  private loop(v: VisitorRow, session: string, wake: string, user: string, tools: readonly string[]): Promise<TurnResult> {
+  private loop(v: VisitorRow, session: string, wake: string, user: string, tools: readonly string[], appTools: readonly AppTool[]): Promise<TurnResult> {
     const history = this.lines(v);
     // A conversation a new-conversation opener started has the opener first: the line it answered goes before it.
     if (history.length > 0 && history[0]?.role === "assistant") history.unshift({ role: "user", text: DEMO_OPENED });
@@ -1145,6 +1172,7 @@ export class Demo {
       modelId: this.modelForTurn(),
       effort: "low",
       tools,
+      appTools,
       call: (name, args) => this.engine(v, name, args),
       session,
       fatal: (err) => err instanceof OverCap || err instanceof SpendClosed || err instanceof StoreLocked || err instanceof DemoGone,
@@ -1313,7 +1341,7 @@ export class Demo {
       }
       if (!this.ipNew.take(ip)) return this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
       const period = utcDay(this.now());
-      const micros = worstCaseMicros(this.modelForTurn(), estimateInputTokens({ system: [{ text: DEMO_FRAME, cache: true }], tools: engineTools(DEMO_TOOLS), messages: [{ role: "user", content: text }] }), DEMO_MAX_TOKENS);
+      const micros = worstCaseMicros(this.modelForTurn(), estimateInputTokens({ system: [{ text: DEMO_FRAME, cache: true }], tools: [DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)], messages: [{ role: "user", content: text }] }), DEMO_MAX_TOKENS);
       if (!this.deps.accounts.spend.reserve(POT, period, micros, this.deps.accounts.demoSwitch().capCents * 10_000)) {
         this.capped();
         return this.json(req, res, 503, { state: "resting", reply: DEMO_WORDS.resting });
@@ -1341,7 +1369,10 @@ export class Demo {
       let reply: string;
       let result: TurnResult | null = null;
       try {
-        result = await this.ask(v, text, DEMO_TOOLS);
+        // The save button's tool, only where it may be offered (`DEMO_OFFER_SAVE_TOOL`): not after the check flagged this
+        // conversation, and once a conversation.
+        const offerable = !this.quietNow(v) && !this.offeredNow(v);
+        result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: () => DEMO_OFFER_SAVE_ANSWER }] : []);
         reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : result.text;
         if (result.ended === "refusal") this.count("refusals");
       } catch (err) {
@@ -1360,6 +1391,9 @@ export class Demo {
       // From the next turn on, no word about saving in this conversation unless they ask (the wake says so). This turn's
       // reply was written beside the check, never after it, so the frame's own "never while they're upset" is its guard.
       if (verdict === "risk" || verdict === "unsure") this.db.run("INSERT OR IGNORE INTO quiet (person_id, conversation) VALUES (?, ?)", v.person_id, v.conversation);
+      // The save button: never beside the help lines (a turn the check flags drops it); once shown, once a conversation.
+      const offerSave = verdict !== "risk" && verdict !== "unsure" && result.calls.some((c) => c.name === DEMO_OFFER_SAVE && c.ok);
+      if (offerSave) this.db.run("INSERT OR IGNORE INTO offers (person_id, conversation) VALUES (?, ?)", v.person_id, v.conversation);
       // The chat text, apart from every account (D6); the counts.
       const at = this.now();
       const today = utcDay(at);
@@ -1391,6 +1425,7 @@ export class Demo {
         left: this.left(after),
         help: verdict === "risk" ? DEMO_HELP : null,
         helpSoft: verdict === "unsure",
+        ...(offerSave ? { offerSave: true } : {}),
       });
     } finally {
       release();
@@ -1481,6 +1516,7 @@ export class Demo {
       this.db.run("DELETE FROM lines WHERE person_id = ?", personId);
       this.db.run("DELETE FROM steps WHERE person_id = ?", personId);
       this.db.run("DELETE FROM quiet WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM offers WHERE person_id = ?", personId);
       this.db.run("DELETE FROM kept WHERE person_id = ?", personId);
       this.db.run("DELETE FROM kept_marks WHERE person_id = ?", personId);
       this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
@@ -1735,6 +1771,7 @@ export class Demo {
         this.db.run("DELETE FROM lines WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM steps WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM quiet WHERE person_id NOT IN (SELECT person_id FROM visitors)");
+        this.db.run("DELETE FROM offers WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM kept WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM kept_marks WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         // A keep never finished, once its last link has died.

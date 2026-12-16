@@ -605,3 +605,80 @@ describe("the plain sign-up page says what's next (12-16)", () => {
     assert.ok(!(await html(`/login?next=${encodeURIComponent("/oauth/allow/abc")}`)).includes(SIGN_UP_NEXT));
   });
 });
+
+describe("TRY2: the save button's signal (offer_save)", () => {
+  const offerSave = () => ({ tool: { name: "offer_save", input: {} } });
+  const toolNames = (req: ModelRequest): string[] => req.tools.map((t) => t.name);
+  const lastTurnReq = (r: Rig): ModelRequest => r.model.requests.filter((q) => q.tools.length > 0).at(-1)!;
+  const offersRows = (): number => {
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    try {
+      return db.get<{ n: number }>("SELECT count(*) AS n FROM offers")?.n ?? -1;
+    } finally {
+      db.close();
+    }
+  };
+
+  test("called: offerSave on the answer, no step; once a conversation; never in an opener; erased with the visitor", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    assert.match(DEMO_FRAME, /call offer_save/);
+    assert.match(DEMO_FRAME, /shows under the chat/);
+    assert.match(DEMO_FRAME, /No urgency and no "save me"/);
+
+    r.model.push(reply("Hi."));
+    const first = await v.say("hello");
+    assert.equal(first.body["offerSave"], undefined, "absent when not called");
+    assert.ok(toolNames(lastTurnReq(r)).includes("offer_save"));
+
+    r.model.push(offerSave, reply("If you'd like to keep what I've kept, the button under the chat saves it to your own account."));
+    const offered = await v.say("How do I keep you?");
+    assert.equal(offered.status, 200, JSON.stringify(offered.body));
+    assert.equal(offered.body["offerSave"], true);
+    assert.deepEqual(offered.body["steps"], [], "no step line: the steps stay memory's own");
+    assert.match(JSON.stringify(lastTurnReq(r).messages.at(-1)), /save button now shows under the chat/);
+
+    // A second time in this conversation: not offered, and a call anyway is refused, so no offerSave.
+    r.model.push(offerSave, reply("The button's under the chat."));
+    const again = await v.say("Where was that button?");
+    assert.ok(!toolNames(lastTurnReq(r)).includes("offer_save"));
+    assert.equal(again.body["offerSave"], undefined);
+
+    // The opener never has it; the next conversation's first turn does again.
+    r.model.push(reply("Hello again."));
+    assert.equal((await v.go("/demo/new", {})).status, 200);
+    assert.deepEqual(toolNames(r.model.requests.at(-1)!), ["recall"]);
+    r.model.push(reply("Sure."));
+    assert.equal((await v.say("hi again")).status, 200);
+    assert.ok(toolNames(lastTurnReq(r)).includes("offer_save"));
+
+    assert.equal(offersRows(), 1);
+    assert.equal((await v.go("/demo/erase", {})).body["erased"], true);
+    assert.equal(offersRows(), 0);
+  });
+
+  test("never beside the help lines: dropped on a turn the check flags, not offered after it", async () => {
+    const checks = { next: "risk" };
+    const r = await rig(checks);
+    const v = new Visitor(r);
+    r.model.push(offerSave, reply("I'm here with you. Are you safe right now?"));
+    const flagged = await v.say("I can't do this anymore.");
+    assert.equal(flagged.status, 200, JSON.stringify(flagged.body));
+    assert.ok(flagged.body["help"] !== null);
+    assert.equal(flagged.body["offerSave"], undefined, "dropped, whatever the model did");
+    assert.equal(offersRows(), 0);
+
+    checks.next = "no";
+    r.model.push(reply("Thank you for telling me."));
+    assert.equal((await v.say("A little better.")).status, 200);
+    assert.ok(!toolNames(lastTurnReq(r)).includes("offer_save"), "a quiet conversation isn't offered the tool");
+
+    // Unsure drops it too.
+    const u = new Visitor(r);
+    checks.next = "unsure";
+    r.model.push(offerSave, reply("That sounds like a lot."));
+    const soft = await u.say("Everything is a lot lately.");
+    assert.equal(soft.body["helpSoft"], true);
+    assert.equal(soft.body["offerSave"], undefined);
+  });
+});
