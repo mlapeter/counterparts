@@ -1,1 +1,0 @@
-- **A ruling of yours is no longer shown less because it was rated "no help" before.** Memories that quiet down after being rated no use in two sessions no longer do so for what you said about yourself or about us. A note the assistant wrote or guessed about you still quiets down as before. The Feedback loop line in `counterparts doctor` says how many rulings this keeps in play.
