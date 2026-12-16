@@ -11,8 +11,9 @@
  * THE DOORS (JSON, non-streaming; CORS for the site's origins, with credentials):
  *
  *   GET  /demo/challenge   a proof-of-work puzzle and signed time token (the bot guard)
- *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, quiet, what's left
- *   POST /demo/turn        {text, proof?, website?} → {reply, kept, steps, help, left, offerSave?}
+ *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, every turn's
+ *                          steps (`allSteps`), quiet, what's left; `?debug=1` adds the raw fields (TRY3)
+ *   POST /demo/turn        {text, proof?, website?, debug?} → {reply, kept, steps, turn, help, left, offerSave?}
  *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
  *   POST /demo/keep        "Keep this one" (D2): → {url}, the app's own sign-up page to go to
@@ -48,11 +49,19 @@
  * 14 days after their last message (the sweep, on the app's timer), or at once by "Erase
  * this now". So a real account's "keeps no transcript" stays true.
  *
- * WHAT THE MEMORY DID (TRY2 H1, 12-16): `steps`, one per tool call the turn answered, `{tool, ok, summary}` in fixed
- * templates (`demoSteps`), plus `replaced` (an updated memory's id): never the session or the engine's own words. The last turn's are kept for the state
- * door in `steps`, and each kept item's marks (`DemoKeptMarks`: salience, feelings, weight, eventDate, changed), read
- * from the visitor's own store after a turn, in `kept_marks`. Both carry chat-derived words: erased with the visitor
- * (and their orphans by the sweep); the steps also age out with the lines at 14 days, the marks with their kept item. The frame (H2) knows how saving works and offers it once, after it has kept something.
+ * WHAT THE MEMORY DID (TRY2 H1, 12-16; TRY3 the same day): `steps`, one per tool call the turn answered, `{tool, ok,
+ * summary}` in fixed templates (`demoStepsFull`), plus `replaced` (the older memory's id, when the engine settled it: an
+ * update, or a settle that faded or corrected it), `settled` (what became of it) and `note` (fixed words for an update
+ * held or refused beside a memory kept): never the session or the engine's own words. A settle with no text is a
+ * step that says what it did, not "kept nothing new" (Mike's 12-16 session: two real corrections shown as failures).
+ * Every turn's steps are kept per conversation in `step_log` with each call's structured outcome (`stepOutcome`:
+ * codes and ids only), the last turn's also in `steps`. The panel (`kept`) keeps every memory with its `state` in
+ * `kept_state` (replaced, faded, corrected; a forgotten one leaves, and its words leave every step at once,
+ * `forgetInLog`), each with its marks (`DemoKeptMarks`), read from the visitor's own store after a turn, in
+ * `kept_marks`. All of it carries chat-derived words or ids: erased with the visitor (and their orphans by the sweep);
+ * the steps also age out with the lines at 14 days, the marks and states with their kept item. The frame (H2) knows
+ * how saving works and offers it once, after it has kept something; since TRY3 it also asks for feelings with a
+ * level, salience, `updates` instead of near-copies, and corrections by settle.
  *
  * KEEP THIS ONE (DEMO D2, Mike 12-15: "Keep" is in v0; an address that has an account signs in and the demo's
  * memories stay behind). No new way in: `POST /demo/keep` only marks the visitor as keeping (refused, like erase,
