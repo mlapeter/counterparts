@@ -30,6 +30,7 @@ import { DEMO_FRAME, DEMO_KEEP_MS, DEMO_MAX_ROUNDS, DEMO_MAX_TOOL_CALLS, DEMO_ST
 import type { DemoStep, DemoStepOutcome } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { NO_USAGE, ScriptedModel } from "../src/model.js";
+import { OverCap } from "../src/spend.js";
 import type { ModelRequest } from "../src/model.js";
 import { engineTools } from "../src/turn.js";
 import type { TurnResult } from "../src/turn.js";
@@ -654,6 +655,183 @@ describe("TRY3 5: the whole conversation's steps go wherever the lines go", () =
     const state = await v.go("/demo/state?debug=1");
     assert.equal((state.body["allSteps"] as LoggedStep[]).length, 1);
     assert.equal(kept(state.body)[0]!.debug!["kind"], "fact");
+  });
+});
+
+describe("TRY3 review: forgetting holds whatever happens to the turn; states only move up; ids as the engine reads them", () => {
+  /** The visitor's own store, through the app (the only visitor in these tests). */
+  const storeOf = (r: Rig): string => {
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    try {
+      return db.get<{ store_id: string }>("SELECT store_id FROM visitors")!.store_id;
+    } finally {
+      db.close();
+    }
+  };
+  /** No demo table but the chat's own lines, and nothing the state door answers beside them, holds `words`. */
+  const nowhere = async (v: Visitor, words: string): Promise<void> => {
+    const { lines: _lines, ...rest } = (await v.go("/demo/state?debug=1")).body;
+    const said = JSON.stringify(rest);
+    assert.ok(!said.includes(words), `the state door: ${said.slice(0, 400)}`);
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    try {
+      for (const t of ["step_log", "steps", "kept", "kept_marks", "kept_state"]) assert.ok(!JSON.stringify(db.all(`SELECT * FROM ${t}`)).includes(words), t);
+    } finally {
+      db.close();
+    }
+  };
+
+  test("1a: a delete, then the next model call throws: the words go anyway, and a retry stays clean", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    const WORDS = "They keep a tortoise called Mabel Fortescue.";
+    r.model.push(remember({ text: WORDS }), reply("A tortoise!"));
+    const id = kept((await v.say("I have a tortoise called Mabel Fortescue.")).body)[0]!.id;
+    r.model.push(
+      () => ({ tool: { name: "recall", input: { ids: [id] } } }),
+      () => ({ tool: { name: "delete_memory", input: { id } } }),
+      () => {
+        throw new Error("upstream 529");
+      },
+    );
+    const failed = await v.say("Forget the tortoise.");
+    assert.equal(failed.status, 500, JSON.stringify(failed.body));
+    await nowhere(v, "Mabel Fortescue");
+    const logged = (await v.go("/demo/state")).body["allSteps"] as LoggedStep[];
+    assert.deepEqual(logged.map((s) => [s.turn, s.tool, s.summary]), [
+      [1, "remember", DEMO_STEP_WORDS.forgottenSince],
+      [2, "recall", logged[1]!.summary],
+      [2, "delete_memory", DEMO_STEP_WORDS.forgotOne],
+    ]);
+    // The retry: the delete is refused (already held), and nothing comes back.
+    r.model.push(() => ({ tool: { name: "delete_memory", input: { id } } }), reply("It's gone."));
+    const retry = await v.say("Forget the tortoise.");
+    assert.equal(retry.status, 200, JSON.stringify(retry.body));
+    await nowhere(v, "Mabel Fortescue");
+  });
+
+  test("1a: the spend cap reached mid-turn (OverCap): what was answered is noted", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(remember({ text: "They are teaching their parrot Augustin to whistle Mozart." }), reply("Mozart!"));
+    const id = kept((await v.say("My parrot Augustin whistles Mozart.")).body)[0]!.id;
+    r.model.push(
+      () => ({ tool: { name: "recall", input: { ids: [id] } } }),
+      () => ({ tool: { name: "delete_memory", input: { id } } }),
+      () => {
+        throw new OverCap();
+      },
+    );
+    const capped = await v.say("Forget Augustin.");
+    assert.equal(capped.status, 503, JSON.stringify(capped.body));
+    await nowhere(v, "Augustin");
+  });
+
+  test("1b: a listed memory the store holds for deletion leaves at the next turn, however it was deleted", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(remember({ text: "They are building a canoe named Wendeline in the garage." }), reply("A canoe!"));
+    const id = kept((await v.say("I'm building a canoe called Wendeline.")).body)[0]!.id;
+    // Deleted behind the demo's back: straight through the engine, as a turn the demo never saw.
+    await r.app.tenants.withTenant(storeOf(r), {}, (t, server) =>
+      t.serial(async () => {
+        const woke = (await server.call("wake", { night: true })) as unknown as { structuredContent: { session: string } };
+        const session = woke.structuredContent.session;
+        await server.call("recall", { session, ids: [id] });
+        const out = (await server.call("delete_memory", { session, id })) as unknown as { structuredContent: { ok: boolean } };
+        assert.equal(out.structuredContent.ok, true);
+      }),
+    );
+    r.model.push(reply("How's the varnish going?"));
+    assert.equal((await v.say("Still sanding.")).status, 200);
+    await nowhere(v, "Wendeline");
+  });
+
+  test("2: a replaced memory a later settle fades stays replaced, out of the wake and the move", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(remember({ text: "They are planning a trip to Lisbon in May with their sister." }), reply("Lisbon!"));
+    const a = kept((await v.say("Lisbon in May with my sister.")).body)[0]!.id;
+    let b = "";
+    r.model.push(
+      remember({ text: "They are planning a trip to Lisbon in June with their sister, not May.", updates: a }),
+      (req) => {
+        b = lastId(req);
+        return { text: "June, then." };
+      },
+    );
+    const two = await v.say("Actually June.");
+    assert.equal(kept(two.body).find((k) => k.id === a)!.state, "replaced");
+    let c = "";
+    r.model.push(
+      remember({ text: "They booked the Lisbon trip with their sister for June." }),
+      (req) => {
+        c = lastId(req);
+        return settle(c, a, "changed", "booked")(req);
+      },
+      reply("Booked!"),
+    );
+    const three = await v.say("We booked Lisbon!");
+    assert.equal(three.status, 200, JSON.stringify(three.body));
+    const steps = stepsOf(three.body);
+    assert.ok(steps[1]!.ok, "the engine took the settle");
+    const A = kept(three.body).find((k) => k.id === a)!;
+    assert.deepEqual([A.state, A.stateBy], ["replaced", b], "never back down to faded");
+    r.model.push(reply("Hello again."));
+    assert.equal((await v.go("/demo/new", {})).status, 200);
+    const wake = r.model.requests.at(-1)!.system.map((x) => x.text).join("\n");
+    assert.ok(!wake.includes(`(id ${a})`), "not carried in as current");
+    assert.ok(wake.includes(`(id ${c})`));
+  });
+
+  test("3: delete_memory with spaces around the id: the engine deletes it, and so does the panel", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(remember({ text: "They knit socks for their neighbour Thaddeus every winter." }), reply("Socks!"));
+    const id = kept((await v.say("I knit socks for Thaddeus.")).body)[0]!.id;
+    r.model.push(() => ({ tool: { name: "recall", input: { ids: [id] } } }), () => ({ tool: { name: "delete_memory", input: { id: `  ${id} ` } } }), reply("Forgotten."));
+    const gone = await v.say("Forget the socks.");
+    assert.equal(gone.status, 200, JSON.stringify(gone.body));
+    assert.equal(stepsOf(gone.body).at(-1)!.ok, true);
+    await nowhere(v, "Thaddeus");
+  });
+
+  test("4 and 5: the uncached block is capped, and names what the wake carried in that is no longer current", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(remember({ text: "They play chess with their grandfather Ignatius on Sundays." }), reply("Chess!"));
+    const old = kept((await v.say("Chess with my grandfather on Sundays.")).body)[0]!.id;
+    r.model.push(reply("Hello again."));
+    assert.equal((await v.go("/demo/new", {})).status, 200);
+    // Forty listed memories of this conversation, long ones (rows in the panel only: the block is built from it).
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    try {
+      const person = db.get<{ person_id: string }>("SELECT person_id FROM visitors")!.person_id;
+      for (let i = 0; i < 40; i++) db.run("INSERT INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?)", person, `mem_cap${String(i).padStart(4, "0")}`, `Item ${String(i)}: ${"a long kept sentence about them. ".repeat(12)}`, r.clock.at + i);
+    } finally {
+      db.close();
+    }
+    r.model.push(remember({ text: "They play chess with their grandfather Ignatius on Saturdays now.", updates: old }), reply("Saturdays."));
+    assert.equal((await v.say("Saturdays now.")).status, 200);
+    const block = r.model.requests.filter((q) => q.tools.length > 0).at(-2)!.system.at(-1)!;
+    assert.equal(block.cache, false);
+    assert.ok(Buffer.byteLength(block.text, "utf8") <= 8 * 1024 + 200, `capped: ${String(Buffer.byteLength(block.text, "utf8"))} B`);
+    const listed = block.text.match(/\(id mem_cap\d+\)/g) ?? [];
+    assert.ok(listed.length > 0 && listed.length <= 30);
+    assert.ok(block.text.includes("(id mem_cap0039)"), "the newest are the ones kept");
+    assert.ok(!block.text.includes("(id mem_cap0000)"));
+    // The next turn: the chess memory the wake carried in is now replaced, and says so.
+    r.model.push(reply("Good luck."));
+    assert.equal((await v.say("Wish me luck.")).status, 200);
+    const next = r.model.requests.at(-1)!.system.at(-1)!.text;
+    assert.ok(next.includes(`no longer current (replaced by `) && next.includes(`id ${old}`), next.slice(-400));
+  });
+
+  test("6: the engine's own level hints ask for a level on every feeling, ordinary included", async () => {
+    const { LEVEL_HINT, NOW_LEVEL_HINT } = await import("../../src/adapters/mcp/server-args.js");
+    const { LEVEL_ASK_CLAUSE } = await import("../../src/core/store/feelings.js");
+    for (const t of [LEVEL_HINT, NOW_LEVEL_HINT]) assert.match(t, /\(faint, mild, ordinary, strong, overwhelming\)/);
+    assert.match(LEVEL_ASK_CLAUSE, /ordinary included/);
   });
 });
 

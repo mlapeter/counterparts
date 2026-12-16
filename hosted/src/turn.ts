@@ -109,12 +109,41 @@ function resultOf(res: unknown): { text: string; isError: boolean; structured: R
 
 export const NO_MORE_CALLS = "No more tool calls this turn. Answer the person now, with what you have.";
 
+/** The calls a turn had answered when it threw (`runTurn` attaches them to the error it rethrows), or none. */
+const CALLS_SO_FAR = Symbol("turn.callsSoFar");
+
+/**
+ * What a turn that threw had already done (TRY3 review): its answered calls, attached to the error. A product that
+ * keeps track of what its tools changed (the demo's panel, a forget's words) reads them here, so a model call that
+ * fails after a delete still has its delete seen.
+ */
+export function callsBeforeThrow(err: unknown): readonly ToolCall[] {
+  if (err === null || typeof err !== "object") return [];
+  const calls = (err as { [CALLS_SO_FAR]?: unknown })[CALLS_SO_FAR];
+  return Array.isArray(calls) ? (calls as ToolCall[]) : [];
+}
+
 export async function runTurn(input: TurnInput): Promise<TurnResult> {
+  const calls: ToolCall[] = [];
+  try {
+    return await runTurnInto(input, calls);
+  } catch (err) {
+    if (err !== null && typeof err === "object" && calls.length > 0) {
+      try {
+        Object.defineProperty(err, CALLS_SO_FAR, { value: [...calls], enumerable: false, configurable: true });
+      } catch {
+        /* a frozen error carries none */
+      }
+    }
+    throw err;
+  }
+}
+
+async function runTurnInto(input: TurnInput, calls: ToolCall[]): Promise<TurnResult> {
   const mine = new Map((input.appTools ?? []).map((t) => [t.def.name, t]));
   const tools = [...(input.appTools ?? []).map((t) => t.def), ...engineTools(input.tools, input.host ?? CHAT_HOST)];
   const allowed = new Set(tools.map((t) => t.name));
   const messages: Anthropic.MessageParam[] = [...input.history.map((h) => ({ role: h.role, content: h.text })), { role: "user" as const, content: input.user }];
-  const calls: ToolCall[] = [];
   let usage = NO_USAGE;
   let text = "";
   for (let round = 0; round < input.maxRounds; round++) {

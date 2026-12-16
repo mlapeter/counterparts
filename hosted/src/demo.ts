@@ -103,7 +103,7 @@ import { TUNABLES, decayAnchor, emotionalIntensity, sal, stability, strength } f
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import { storeBytes } from "./limits.js";
-import { estimateInputTokens, worstCaseMicros } from "./model.js";
+import { NO_USAGE, estimateInputTokens, worstCaseMicros } from "./model.js";
 import type { Model, ModelResponse } from "./model.js";
 import { parseSafetyAnswer, safetyPrompt } from "./crisis.js";
 import type { Verdict } from "./crisis.js";
@@ -111,7 +111,7 @@ import { volumeUsage } from "./alerts.js";
 import { MeteredModel, OverCap, SpendClosed } from "./spend.js";
 import { StoreLocked, tenantDir } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
-import { engineTools, runTurn } from "./turn.js";
+import { callsBeforeThrow, engineTools, runTurn } from "./turn.js";
 import type { AppTool, TurnResult } from "./turn.js";
 import { RateLimit, clientIp, cookie, parseCookies } from "./web.js";
 
@@ -334,6 +334,11 @@ export function demoWakeText(wake: string): string {
 
 /** The heading of the memories kept in this conversation, with their ids (`Demo#keptSinceWake`, TRY3). */
 export const DEMO_KEPT_SINCE_HEADING = "## What you've kept in this conversation (your own memories, current ones, with their ids)";
+/** At most this many of them, newest, and at most this many bytes: the block is uncached, on every call of a turn. */
+export const DEMO_KEPT_SINCE_MAX = 30;
+export const DEMO_KEPT_SINCE_BYTES = 8 * 1024;
+/** The heading of what the wake carried in that has since been replaced or corrected (TRY3 review). */
+export const DEMO_STALE_HEADING = "## Carried in above, but no longer current (don't act on these)";
 
 /** The user line a new conversation's opener answers, and that opens its history after (so the history starts with a user turn). */
 export const DEMO_OPENED = "(They just opened a new conversation with you. Say hello in a sentence or two, from what you carried in; if you carried nothing in, just say hello and ask how their week is going.)";
@@ -451,6 +456,9 @@ export type DemoSettled = "replaced" | "faded" | "corrected" | "open";
 
 /** A panel item that is no longer the current one (TRY3): `replaced` by an update, `faded` by a newer one, `corrected` (archived as wrong). */
 export type DemoKeptState = "replaced" | "faded" | "corrected";
+
+/** How far from current each state is: a memory's state only moves up this (`Demo#markKept`). */
+const KEPT_STATE_RANK: Readonly<Record<DemoKeptState, number>> = { faded: 1, replaced: 2, corrected: 3 };
 
 /**
  * A step's structured outcome (TRY3 debug): codes and ids only, read from the engine's answer through a whitelist,
@@ -661,6 +669,9 @@ export interface DemoKeptDebug {
   readonly stateBy?: string | null;
 }
 
+/** A store's enum value (a kind, who said it, a status mark) as it is, or null when it is anything else: never text. */
+const word = (v: unknown): string | null => (typeof v === "string" && /^[a-z][a-z-]{0,23}$/.test(v) ? v : null);
+
 function keptDebug(store: Store, id: string, state: DemoKeptState | null, stateBy: string | null): DemoKeptDebug {
   const row = store.row(id);
   if (row === undefined) return { id, gone: true };
@@ -676,8 +687,8 @@ function keptDebug(store: Store, id: string, state: DemoKeptState | null, stateB
   const reason = row.archived_reason;
   return {
     id,
-    kind: row.kind,
-    saidBy: row.said_by ?? null,
+    kind: word(row.kind) ?? "unknown",
+    saidBy: word(row.said_by),
     salience: round3(sal(phys.salience)),
     claimed: row.claimed,
     claimedDefault: meta["claimedDefault"] === true,
@@ -696,7 +707,7 @@ function keptDebug(store: Store, id: string, state: DemoKeptState | null, stateB
     archived: row.archived !== 0,
     archivedReason: typeof reason === "string" && /^[a-z][a-z0-9-]{0,47}$/.test(reason) ? reason : null,
     held: store.isHeld(id),
-    statusMark: row.status ?? null,
+    statusMark: word(row.status),
     state,
     stateBy,
   };
@@ -770,7 +781,8 @@ type Call = TurnResult["calls"][number];
 const MEM_ID = /^mem_[0-9a-z]{4,40}$/;
 /** An engine code (a reason, a how): lowercase words and hyphens, never prose. */
 const CODE = /^[a-z][a-z0-9-]{0,47}$/;
-const memId = (v: unknown): string | null => (typeof v === "string" && MEM_ID.test(v) ? v : null);
+/** A memory id as sent or answered, trimmed (the engine trims an id it is sent: TRY3 review). */
+const memId = (v: unknown): string | null => (typeof v === "string" && MEM_ID.test(v.trim()) ? v.trim() : null);
 const code = (v: unknown): string | undefined => (typeof v === "string" && CODE.test(v) ? v : undefined);
 const obj = (v: unknown): Record<string, unknown> | null => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
@@ -1394,10 +1406,21 @@ export class Demo {
    */
   private keptSinceWake(v: VisitorRow, wake: string): { text: string; cache: boolean }[] {
     const current = new Set(this.currentIds(v.person_id));
-    const lines = this.kept(v.person_id)
-      .filter((k) => current.has(k.id) && !wake.includes(`(id ${k.id})`))
-      .map((k) => `- ${k.text.replace(/\s+/g, " ").trim()} (id ${k.id})`);
-    return lines.length === 0 ? [] : [{ text: `${DEMO_KEPT_SINCE_HEADING}\n\n${lines.join("\n")}`, cache: false }];
+    const items = this.kept(v.person_id);
+    // The newest `DEMO_KEPT_SINCE_MAX` and at most `DEMO_KEPT_SINCE_BYTES`, newest kept first in, shown oldest first.
+    const lines: string[] = [];
+    let bytes = 0;
+    for (const k of items.filter((x) => current.has(x.id) && !wake.includes(`(id ${x.id})`)).reverse()) {
+      const line = `- ${k.text.replace(/\s+/g, " ").trim()} (id ${k.id})`;
+      const size = Buffer.byteLength(line, "utf8") + 1;
+      if (lines.length >= DEMO_KEPT_SINCE_MAX || bytes + size > DEMO_KEPT_SINCE_BYTES) break;
+      lines.unshift(line);
+      bytes += size;
+    }
+    // What the wake carried in that is no longer current (TRY3 review): so the model doesn't act on it.
+    const stale = items.filter((k) => (k.state === "replaced" || k.state === "corrected") && wake.includes(`(id ${k.id})`)).map((k) => `- no longer current (${k.state}${k.stateBy === undefined ? "" : ` by ${k.stateBy}`}): id ${k.id}`);
+    const parts = [...(lines.length === 0 ? [] : [`${DEMO_KEPT_SINCE_HEADING}\n\n${lines.join("\n")}`]), ...(stale.length === 0 ? [] : [`${DEMO_STALE_HEADING}\n\n${stale.join("\n")}`])];
+    return parts.length === 0 ? [] : [{ text: parts.join("\n\n"), cache: false }];
   }
 
   /** The panel's text of one of this visitor's kept memories, or null when the panel doesn't list it. */
@@ -1419,8 +1442,14 @@ export class Demo {
       .map((r) => r.memory_id);
   }
 
-  /** Mark a listed memory as no longer current (only one the panel lists). */
+  /**
+   * Mark a listed memory as no longer current (only one the panel lists). One way only (TRY3 review): faded <
+   * replaced < corrected, and a mark never moves down, so a replaced memory a later settle fades stays replaced (and
+   * out of the wake and the move).
+   */
   private markKept(personId: string, id: string, state: DemoKeptState, by: string | null): void {
+    const was = this.db.get<{ state: string }>("SELECT state FROM kept_state WHERE person_id = ? AND memory_id = ?", personId, id)?.state;
+    if (was !== undefined && (KEPT_STATE_RANK[was as DemoKeptState] ?? 0) > KEPT_STATE_RANK[state]) return;
     this.db.run(
       "INSERT INTO kept_state (person_id, memory_id, state, by, at) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM kept WHERE person_id = ? AND memory_id = ?) ON CONFLICT (person_id, memory_id) DO UPDATE SET state = excluded.state, by = excluded.by, at = excluded.at",
       personId,
@@ -1439,7 +1468,8 @@ export class Demo {
    * (so a forgotten one's words never stay in a neighbour's `changed`). Optional: a failure leaves the last marks.
    */
   private async refreshMarks(v: VisitorRow, result: TurnResult): Promise<void> {
-    if (!result.calls.some((c) => c.ok)) return;
+    // Also after a turn whose calls all failed (a delete refused as already held, say): the reconcile below still runs.
+    if (!result.calls.some((c) => c.ok) && this.db.get<{ n: number }>("SELECT count(*) AS n FROM kept WHERE person_id = ?", v.person_id)!.n === 0) return;
     try {
       for (const c of result.calls) {
         const id = c.structured?.["id"];
@@ -1454,7 +1484,7 @@ export class Demo {
         }
       }
       // A delete undone (delete_memory's `undo`, within its 24 hours): back on the panel, with its text from the store.
-      const undone = result.calls.flatMap((c) => (c.name === "delete_memory" && c.ok && c.input["undo"] === true && c.structured?.["ok"] === true && typeof c.input["id"] === "string" ? [c.input["id"]] : []));
+      const undone = result.calls.flatMap((c) => (c.name === "delete_memory" && c.ok && c.input["undo"] === true && c.structured?.["ok"] === true && typeof c.input["id"] === "string" ? [c.input["id"].trim()] : []));
       const want = this.db.all<{ memory_id: string; changed_from: string | null }>(
         "SELECT k.memory_id, m.changed_from FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id WHERE k.person_id = ? ORDER BY k.at, k.rowid",
         v.person_id,
@@ -1469,12 +1499,17 @@ export class Demo {
             const row = store.row(id);
             if (row !== undefined && row.type === "memory" && row.archived === 0 && row.superseded_by === null && !store.isHeld(id) && !want.some((w) => w.memory_id === id)) back.push({ id, text: row.body });
           }
-          const all = [...want, ...back.map((b) => ({ memory_id: b.id, changed_from: null }))];
+          // RECONCILED FROM THE STORE (TRY3 review): a listed memory the store holds for deletion, or no longer has, was
+          // forgotten, whatever the demo saw of it (a turn that threw after its delete; a delete the engine read
+          // differently). Told apart from a corrected one, which is archived and still there.
+          const gone = new Set(want.filter((w) => store.row(w.memory_id) === undefined || store.isHeld(w.memory_id)).map((w) => w.memory_id));
+          const all = [...want.filter((w) => !gone.has(w.memory_id)), ...back.map((b) => ({ memory_id: b.id, changed_from: null }))];
           // The chart on the newest kept item only (the panel's last: by time, then the order kept), so the answer stays small.
-          return { back, marks: all.map((w, i) => ({ id: w.memory_id, from: w.changed_from, marks: keptMarks(store, w.memory_id, w.changed_from, i === all.length - 1) })) };
+          return { back, gone: [...gone], marks: all.map((w, i) => ({ id: w.memory_id, from: w.changed_from !== null && gone.has(w.changed_from) ? null : w.changed_from, marks: keptMarks(store, w.memory_id, w.changed_from, i === all.length - 1) })) };
         }),
       );
       this.db.transaction(() => {
+        for (const id of read.gone) this.forgetKept(v.person_id, id);
         for (const b of read.back) this.db.run("INSERT OR IGNORE INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?)", v.person_id, b.id, b.text.slice(0, 1000), this.now());
         // A listed memory no longer live in the store (corrected: archived) keeps the marks it last had, without the
         // chart (TRY3: they went bare); a forgotten one left the panel and its marks in `noteKept`.
@@ -1506,6 +1541,33 @@ export class Demo {
         /* a log */
       }
     }
+  }
+
+  /**
+   * A turn that threw after some of its calls were answered (TRY3 review): those calls go to the panel, the marks and
+   * the log as a finished turn's would, under the number of the message that was being answered. Never throws: a
+   * failure here is reported, and the turn's own error stands.
+   */
+  private async keepWhatHappened(v: VisitorRow, calls: readonly TurnResult["calls"][number][]): Promise<void> {
+    if (calls.length === 0) return;
+    try {
+      const result: TurnResult = { text: "", calls, usage: NO_USAGE, ended: "threw" };
+      this.noteKept(v, result);
+      await this.refreshMarks(v, result);
+      const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id));
+      if (full.length > 0) this.saveSteps(v, v.conversation, this.nextTurn(v, 1), full);
+    } catch (err) {
+      this.report(err);
+    }
+  }
+
+  /**
+   * The number of the message being answered: their lines so far (plus `pending` not yet added), never one the log
+   * already has (lines age out at 14 days, and a turn that threw logged its calls without a line).
+   */
+  private nextTurn(v: VisitorRow, pending = 0): number {
+    const logged = this.db.get<{ t: number | null }>("SELECT max(turn) AS t FROM step_log WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)?.t ?? 0;
+    return Math.max(this.lines(v).filter((l) => l.role === "user").length + pending, logged + 1);
   }
 
   /** Did the crisis check flag a turn of this conversation (risk or unsure)? Then the counterpart doesn't bring up saving in it. */
@@ -1557,6 +1619,17 @@ export class Demo {
         at,
       );
     });
+  }
+
+  /**
+   * A forgotten memory leaves the panel, and its words go at once: its row, its state, every kept item's marks that
+   * carry it (its own and a later one's `changed`), and every step of the log that shows it (`forgetInLog`).
+   */
+  private forgetKept(personId: string, id: string): void {
+    this.db.run("DELETE FROM kept WHERE person_id = ? AND memory_id = ?", personId, id);
+    this.db.run("DELETE FROM kept_state WHERE person_id = ? AND memory_id = ?", personId, id);
+    this.db.run("DELETE FROM kept_marks WHERE person_id = ? AND (memory_id = ? OR changed_from = ?)", personId, id, id);
+    this.forgetInLog(personId, id);
   }
 
   /**
@@ -1725,16 +1798,10 @@ export class Demo {
         const cut = obj(obj(c.structured?.["settle"])?.["faded"]) !== null;
         if (done !== null && done.how !== "open" && done.over !== null) this.markKept(v.person_id, done.over, done.how === "corrected" ? "corrected" : cut ? "faded" : "replaced", done.holds);
       } else if (c.name === "delete_memory") {
-        const id = c.input["id"];
+        // Trimmed, as the engine trims it: " mem_x " deletes mem_x.
+        const id = typeof c.input["id"] === "string" ? c.input["id"].trim() : undefined;
         // An undo brings it back (`refreshMarks`, from the store); only a delete takes it off.
-        if (typeof id === "string" && c.input["undo"] !== true) {
-          this.db.run("DELETE FROM kept WHERE person_id = ? AND memory_id = ?", v.person_id, id);
-          this.db.run("DELETE FROM kept_state WHERE person_id = ? AND memory_id = ?", v.person_id, id);
-          // Its words go from every kept item's marks at once, its own and a later one's `changed`, whatever the refresh does.
-          this.db.run("DELETE FROM kept_marks WHERE person_id = ? AND (memory_id = ? OR changed_from = ?)", v.person_id, id, id);
-          // And from every step of the log that shows them (TRY3): the step stays, in fixed words.
-          this.forgetInLog(v.person_id, id);
-        }
+        if (id !== undefined && id.length > 0 && c.ok && c.structured?.["ok"] === true && c.input["undo"] !== true) this.forgetKept(v.person_id, id);
       }
     }
   }
@@ -1921,6 +1988,9 @@ export class Demo {
         if (result.ended === "refusal") this.count("refusals");
       } catch (err) {
         await check;
+        // What the turn did before it failed (a delete, a settle) is noted all the same (TRY3 review): a forgotten
+        // memory's words must not wait on a model call that never came back.
+        if (!(err instanceof DemoGone) && !(err instanceof StoreLocked)) await this.keepWhatHappened(v, callsBeforeThrow(err));
         if (err instanceof OverCap) {
           this.capped();
           return this.json(req, res, 503, { state: "resting", reply: DEMO_WORDS.resting });
@@ -1947,10 +2017,8 @@ export class Demo {
       await this.refreshMarks(v, result);
       const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id));
       const steps = full.map((x) => x.step);
-      // The message's number in this conversation: their lines so far, this one included; never one the log already
-      // has (lines age out at 14 days, so a long-lived conversation's count can fall back).
-      const logged = this.db.get<{ t: number | null }>("SELECT max(turn) AS t FROM step_log WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)?.t ?? 0;
-      const turn = Math.max(this.lines(v).filter((l) => l.role === "user").length, logged + 1);
+      // The message's number in this conversation: their lines so far, this one included (`nextTurn`).
+      const turn = this.nextTurn(v);
       this.saveSteps(v, v.conversation, turn, full);
       this.db.run("UPDATE visitors SET last_at = ?, day_messages = day_messages + 1 WHERE person_id = ?", at, v.person_id);
       this.count("messages");
