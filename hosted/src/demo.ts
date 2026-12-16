@@ -912,6 +912,9 @@ export function demoStepsFull(result: TurnResult, session: string | null = null,
           const was = id === null ? null : listed(id);
           push({ tool: "remember", ok: true, summary: `noted how it feels now: ${was === null ? "a memory" : oneLine(was, 200)}` }, was === null ? null : id);
         }
+      } else if (reason === "remove-moved") {
+        // A delete sent through remember: on this host it is delete_memory's, and nothing was deleted.
+        push({ tool: "remember", ok: false, summary: DEMO_STEP_WORDS.deleteFailed });
       } else if (!c.ok) push({ tool: "remember", ok: false, summary: reason === "duplicate-content" ? DEMO_STEP_WORDS.rememberDuplicate : DEMO_STEP_WORDS.rememberFailed });
       else push({ tool: "remember", ok: false, summary: DEMO_STEP_WORDS.rememberNothing });
     } else if (c.name === "recall") {
