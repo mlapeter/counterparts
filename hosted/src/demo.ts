@@ -11,7 +11,7 @@
  * THE DOORS (JSON, non-streaming; CORS for the site's origins, with credentials):
  *
  *   GET  /demo/challenge   a proof-of-work puzzle and signed time token (the bot guard)
- *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, what's left
+ *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, quiet, what's left
  *   POST /demo/turn        {text, proof?, website?} → {reply, kept, steps, help, left}
  *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
@@ -1280,7 +1280,7 @@ export class Demo {
     const v = this.visitorOf(req);
     if (v === null) return { state, visitor: false, ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
     const lines = this.lines(v);
-    return { state, visitor: true, conversation: v.conversation, lines, kept: this.kept(v.person_id), steps: this.lastSteps(v), left: this.left(v), keeping: this.keepingNow(v.person_id), ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
+    return { state, visitor: true, conversation: v.conversation, lines, kept: this.kept(v.person_id), steps: this.lastSteps(v), quiet: this.quietNow(v), left: this.left(v), keeping: this.keepingNow(v.person_id), ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
   }
 
   private refuseUnlessOn(req: IncomingMessage, res: ServerResponse): boolean {
@@ -1436,7 +1436,7 @@ export class Demo {
       this.addLine(fresh, "assistant", opener);
       this.saveSteps(fresh, fresh.conversation, steps);
       this.slideCookie(req, res);
-      this.json(req, res, 200, { opener, conversation: fresh.conversation, kept: this.kept(v.person_id), steps, left: this.left(fresh) });
+      this.json(req, res, 200, { opener, conversation: fresh.conversation, kept: this.kept(v.person_id), steps, quiet: this.quietNow(fresh), left: this.left(fresh) });
     } finally {
       this.busy.delete(v.person_id);
     }
