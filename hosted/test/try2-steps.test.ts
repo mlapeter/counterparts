@@ -74,7 +74,10 @@ async function rig(): Promise<Rig> {
 
 class Visitor {
   cookie: string | null = null;
-  constructor(private readonly r: Rig) {}
+  private readonly r: Rig;
+  constructor(r: Rig) {
+    this.r = r;
+  }
 
   async go(path: string, body?: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
     const headers: Record<string, string> = { origin: SITE };
@@ -233,6 +236,61 @@ describe("TRY2 H1: what the memory did, turn by turn", () => {
     r.clock.at += DEMO_KEEP_MS + 1;
     await r.app.demo!.sweep();
     assert.equal(count(), 0);
+  });
+});
+
+describe("TRY2: what the store says about each kept item", () => {
+  const ALLOWED = ["changed", "eventDate", "feelings", "id", "salience", "text", "weight"];
+  type Kept = { id: string; text: string; salience?: number; feelings?: string[]; weight?: number; eventDate?: string; changed?: { was: string } };
+
+  test("salience, feelings with their level, weight, the date it comes back, what it changed; absent when the store has none", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    const FIRST = "They are seeing their brother Anselm in Tromso on the 19th.";
+    r.model.push(() => ({ tool: { name: "remember", input: { text: FIRST, about: "owner", feelings: ["excited (strong)", "nervous"], eventDate: "2026-12-19" } } }), reply("Tromso!"));
+    const one = await v.say("I'm off to see my brother Anselm in Tromso on the 19th, a bit nervous.");
+    assert.equal(one.status, 200, JSON.stringify(one.body));
+    const k1 = (one.body["kept"] as Kept[])[0]!;
+    assert.deepEqual(k1.feelings, ["excited (strong)", "nervous"]);
+    assert.equal(k1.eventDate, "2026-12-19");
+    assert.ok(typeof k1.salience === "number" && k1.salience >= 0 && k1.salience <= 1);
+    assert.ok(typeof k1.weight === "number" && k1.weight >= 0.7 && k1.weight <= 1, "a strong feeling weighs");
+    assert.equal(k1.changed, undefined);
+    for (const k of one.body["kept"] as Kept[]) for (const key of Object.keys(k)) assert.ok(ALLOWED.includes(key), key);
+
+    // An update: the new one says what it changed; the old leaves the panel.
+    const SECOND = "They are seeing their brother Anselm in Tromso on the 20th, not the 19th.";
+    r.model.push(() => ({ tool: { name: "remember", input: { text: SECOND, about: "owner", updates: k1.id } } }), reply("The 20th, noted."));
+    const two = await v.say("Actually it's the 20th.");
+    const kept2 = two.body["kept"] as Kept[];
+    assert.equal(kept2.length, 1);
+    assert.equal(kept2[0]!.text, SECOND);
+    assert.deepEqual(kept2[0]!.changed, { was: FIRST });
+    assert.deepEqual((await v.go("/demo/state")).body["kept"], two.body["kept"], "the state door shows the same");
+
+    // A plain one: no feelings, no date.
+    r.model.push(remember("They drink their coffee black."), reply("Black coffee."));
+    const three = await v.say("I take my coffee black.");
+    const plain = (three.body["kept"] as Kept[]).find((k) => k.text.includes("coffee"))!;
+    assert.equal(plain.feelings, undefined);
+    assert.equal(plain.eventDate, undefined);
+    assert.equal(typeof plain.salience, "number");
+  });
+
+  test("only this visitor's own store: another visitor's memory never shows in a kept item", async () => {
+    const r = await rig();
+    const a = new Visitor(r);
+    const b = new Visitor(r);
+    r.model.push(remember("They keep bees called the Vantablack Swarm."), reply("Bees!"));
+    const ak = (await a.say("I keep bees.")).body["kept"] as Kept[];
+    const aId = ak[0]!.id;
+    // B's model names A's memory as the one it updates: B's own store has no such memory, so nothing of A's comes.
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "They are thinking of keeping bees.", about: "owner", updates: aId } } }), reply("Bees, maybe."));
+    const bb = await b.say("I might keep bees.");
+    assert.equal(bb.status, 200, JSON.stringify(bb.body));
+    const said = JSON.stringify(bb.body) + JSON.stringify((await b.go("/demo/state")).body);
+    assert.doesNotMatch(said, /Vantablack/);
+    for (const k of bb.body["kept"] as Kept[]) assert.equal(k.changed, undefined);
   });
 });
 

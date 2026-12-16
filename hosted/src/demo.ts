@@ -11,9 +11,9 @@
  * THE DOORS (JSON, non-streaming; CORS for the site's origins, with credentials):
  *
  *   GET  /demo/challenge   a proof-of-work puzzle and signed time token (the bot guard)
- *   GET  /demo/state       the switch, this visitor's conversation, what it kept, what's left
- *   POST /demo/turn        {text, proof?, website?} → {reply, kept, help, left}
- *   POST /demo/new         a new conversation: empty context, an opener from memory
+ *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, what's left
+ *   POST /demo/turn        {text, proof?, website?} → {reply, kept, steps, help, left}
+ *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
  *   POST /demo/keep        "Keep this one" (D2): → {url}, the app's own sign-up page to go to
  *
@@ -48,6 +48,12 @@
  * 14 days after their last message (the sweep, on the app's timer), or at once by "Erase
  * this now". So a real account's "keeps no transcript" stays true.
  *
+ * WHAT THE MEMORY DID (TRY2 H1, 12-16): `steps`, one per tool call the turn answered, `{tool, ok, summary}` in fixed
+ * templates (`demoSteps`): never an id, the session or the engine's own words. The last turn's are kept for the state
+ * door in `steps`, and each kept item's marks (`DemoKeptMarks`: salience, feelings, weight, eventDate, changed), read
+ * from the visitor's own store after a turn, in `kept_marks`. Both are chat text by its rules: erased with the visitor
+ * and by the sweep. The frame (H2) knows how saving works and offers it once, after it has kept something.
+ *
  * KEEP THIS ONE (DEMO D2, Mike 12-15: "Keep" is in v0; an address that has an account signs in and the demo's
  * memories stay behind). No new way in: `POST /demo/keep` only marks the visitor as keeping (refused, like erase,
  * while a turn answers) and sends the browser to the app's sign-up page, `/login?r=demo&keep=1`. Once that page has
@@ -78,7 +84,11 @@ import { join } from "node:path";
 import { CLAUDE_CODE_BUDGET_BYTES } from "../../src/adapters/config.js";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
+import type { Store } from "../../src/core/store/index.js";
 import type { PutInput } from "../../src/core/store/shapes.js";
+import { FEELING_LEVELS, levelStrength } from "../../src/core/store/feelings.js";
+import { rowToPhysics } from "../../src/core/store/operational.js";
+import { emotionalIntensity, sal } from "../../src/core/physics/index.js";
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import { storeBytes } from "./limits.js";
@@ -323,6 +333,13 @@ CREATE TABLE IF NOT EXISTS keep_later (
   account_id TEXT NOT NULL,
   until INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS kept_marks (
+  person_id TEXT NOT NULL,
+  memory_id TEXT NOT NULL,
+  marks TEXT NOT NULL,
+  changed_from TEXT,
+  PRIMARY KEY (person_id, memory_id)
+);
 CREATE TABLE IF NOT EXISTS steps (
   person_id TEXT PRIMARY KEY,
   conversation INTEGER NOT NULL,
@@ -350,6 +367,57 @@ const oneLine = (s: string, max: number): string => {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
 };
+
+/**
+ * What the store itself says about a kept memory (TRY2, Mike 12-16 via ROADMAP), read from the visitor's own store
+ * only, never estimated: a field the store lacks is absent.
+ *   salience   `physics.sal`, its importance (0–1)
+ *   feelings   its recorded feelings, each "word" or "word (level)" when its strength is exactly a level's (MW1a)
+ *   weight     `physics.emotionalIntensity` (0–1)
+ *   eventDate  its reminder date, as stored ("comes back")
+ *   changed    the earlier memory it updated (remember's `updates`), while that one is still live
+ * Neighbours ("connected to") are not given: a store's links are laid at night, and the demo runs none.
+ */
+export interface DemoKeptMarks {
+  readonly salience?: number;
+  readonly feelings?: string[];
+  readonly weight?: number;
+  readonly eventDate?: string;
+  readonly changed?: { readonly was: string };
+}
+
+/** At most this many feelings on one kept item, and this many characters of an earlier memory's text. */
+const MARK_FEELINGS = 5;
+const MARK_WAS_CHARS = 300;
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** A kept memory's marks from its row in the visitor's own store, or null when it is no longer live there. */
+function keptMarks(store: Store, id: string, changedFrom: string | null): DemoKeptMarks | null {
+  const row = store.row(id);
+  if (row === undefined || row.archived !== 0 || row.superseded_by !== null || store.isHeld(id)) return null;
+  const phys = rowToPhysics(row);
+  const feelings = store
+    .feelingsFor(id)
+    .slice(0, MARK_FEELINGS)
+    .map((f) => {
+      const word = f.other_word ?? f.emotion;
+      const level = (["ordinary", ...FEELING_LEVELS.filter((l) => l !== "ordinary")] as const).find((l) => Math.abs(levelStrength(l, f.core, f.emotion, f.other_word) - f.strength) < 0.0005);
+      return level === undefined || level === "ordinary" ? word : `${word} (${level})`;
+    });
+  let changed: { was: string } | undefined;
+  if (changedFrom !== null) {
+    const was = store.row(changedFrom);
+    if (was !== undefined && was.archived === 0 && !store.isHeld(changedFrom)) changed = { was: oneLine(was.body, MARK_WAS_CHARS) };
+  }
+  return {
+    salience: round2(sal(phys.salience)),
+    ...(feelings.length > 0 ? { feelings } : {}),
+    weight: round2(emotionalIntensity(phys)),
+    ...(typeof row.event_date === "string" && row.event_date.length > 0 ? { eventDate: row.event_date } : {}),
+    ...(changed === undefined ? {} : { changed }),
+  };
+}
 
 /**
  * What the memory did this turn, one step per tool call answered (a call past `DEMO_MAX_TOOL_CALLS` is never
@@ -750,8 +818,70 @@ export class Demo {
     this.db.run("INSERT INTO lines (person_id, conversation, n, role, text, at) VALUES (?, ?, ?, ?, ?, ?)", v.person_id, v.conversation, n, role, text, this.now());
   }
 
-  private kept(personId: string): { id: string; text: string }[] {
-    return this.db.all<{ memory_id: string; text: string }>("SELECT memory_id, text FROM kept WHERE person_id = ? ORDER BY at, memory_id", personId).map((r) => ({ id: r.memory_id, text: r.text }));
+  private kept(personId: string): ({ id: string; text: string } & DemoKeptMarks)[] {
+    return this.db
+      .all<{ memory_id: string; text: string; marks: string | null }>(
+        "SELECT k.memory_id, k.text, m.marks FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id WHERE k.person_id = ? ORDER BY k.at, k.memory_id",
+        personId,
+      )
+      .map((r) => {
+        let marks: DemoKeptMarks = {};
+        try {
+          if (r.marks !== null) marks = JSON.parse(r.marks) as DemoKeptMarks;
+        } catch {
+          /* none */
+        }
+        return { id: r.memory_id, text: r.text, ...marks };
+      });
+  }
+
+  /**
+   * Each kept item's marks (`DemoKeptMarks`), read again from the visitor's own store after a turn whose calls
+   * worked: one open of their store, in its queue, as an engine call is. A memory gone from the store loses its marks
+   * (so a forgotten one's words never stay in a neighbour's `changed`). Optional: a failure leaves the last marks.
+   */
+  private async refreshMarks(v: VisitorRow, result: TurnResult): Promise<void> {
+    if (!result.calls.some((c) => c.ok)) return;
+    for (const c of result.calls) {
+      const id = c.structured?.["id"];
+      const from = c.input["updates"];
+      if (c.name === "remember" && c.ok && c.structured?.["stored"] === true && typeof id === "string" && typeof from === "string") {
+        this.db.run(
+          "INSERT INTO kept_marks (person_id, memory_id, marks, changed_from) VALUES (?, ?, '{}', ?) ON CONFLICT (person_id, memory_id) DO UPDATE SET changed_from = excluded.changed_from",
+          v.person_id,
+          id,
+          from,
+        );
+      }
+    }
+    const want = this.db.all<{ memory_id: string; changed_from: string | null }>(
+      "SELECT k.memory_id, m.changed_from FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id WHERE k.person_id = ?",
+      v.person_id,
+    );
+    try {
+      if (!this.live(v)) return;
+      const marks = await this.deps.tenants.withTenant(v.store_id, {}, (t, server) =>
+        t.serial(async () => {
+          if (!this.live(v)) throw new DemoGone();
+          const store = server.counterpart.store;
+          return want.map((w) => ({ id: w.memory_id, from: w.changed_from, marks: keptMarks(store, w.memory_id, w.changed_from) }));
+        }),
+      );
+      this.db.transaction(() => {
+        this.db.run("DELETE FROM kept_marks WHERE person_id = ?", v.person_id);
+        for (const m of marks) {
+          if (m.marks === null) continue;
+          this.db.run("INSERT INTO kept_marks (person_id, memory_id, marks, changed_from) VALUES (?, ?, ?, ?)", v.person_id, m.id, JSON.stringify(m.marks), m.from);
+        }
+      });
+    } catch (err) {
+      if (err instanceof DemoGone || err instanceof StoreLocked) return;
+      try {
+        this.deps.onError?.(err);
+      } catch {
+        /* a log */
+      }
+    }
   }
 
   /** The last turn's (or opener's) steps, kept for the state door; one row a visitor, chat text by the lines' rules. */
@@ -1073,6 +1203,7 @@ export class Demo {
       this.addLine(v, "user", text);
       this.addLine(v, "assistant", reply);
       this.noteKept(v, result);
+      await this.refreshMarks(v, result);
       const steps = demoSteps(result);
       this.saveSteps(v, v.conversation, steps);
       this.db.run("UPDATE visitors SET last_at = ?, day_messages = day_messages + 1 WHERE person_id = ?", at, v.person_id);
@@ -1187,6 +1318,7 @@ export class Demo {
       this.db.run("DELETE FROM lines WHERE person_id = ?", personId);
       this.db.run("DELETE FROM steps WHERE person_id = ?", personId);
       this.db.run("DELETE FROM kept WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM kept_marks WHERE person_id = ?", personId);
       this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
       this.db.run("DELETE FROM keep_links WHERE person_id = ?", personId);
       this.db.run("DELETE FROM keep_later WHERE person_id = ?", personId);
@@ -1439,6 +1571,7 @@ export class Demo {
         this.db.run("DELETE FROM lines WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM steps WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM kept WHERE person_id NOT IN (SELECT person_id FROM visitors)");
+        this.db.run("DELETE FROM kept_marks WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         // A keep never finished, once its last link has died.
         this.db.run("DELETE FROM keeping WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
         this.db.run("DELETE FROM keep_links WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
