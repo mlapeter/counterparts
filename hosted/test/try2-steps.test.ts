@@ -18,6 +18,7 @@ import { openDb } from "../../src/core/store/db.js";
 import { LINK_MS } from "../src/accounts.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
+import { wheelEntry } from "../../src/core/feelings-wheel.js";
 import { TUNABLES, strength } from "../../src/core/physics/index.js";
 import { DEMO_CURVE_DAYS, DEMO_FRAME, DEMO_KEEP_MS, DEMO_SAVING_LATER, DEMO_SAVING_QUIET, DEMO_STEP_WORDS, solveProof } from "../src/demo.js";
 import type { DemoStep } from "../src/demo.js";
@@ -284,7 +285,7 @@ describe("TRY2: what the store says about each kept item", () => {
     const one = await v.say("I'm off to see my brother Anselm in Tromso on the 19th, a bit nervous.");
     assert.equal(one.status, 200, JSON.stringify(one.body));
     const k1 = (one.body["kept"] as Kept[])[0]!;
-    assert.deepEqual(k1.feelings, ["excited (strong)", "nervous"]);
+    assert.deepEqual(k1.feelings, ["excited (strong)", "nervous (ordinary)"]);
     assert.equal(k1.eventDate, "2026-12-19");
     assert.ok(typeof k1.salience === "number" && k1.salience >= 0 && k1.salience <= 1);
     assert.ok(typeof k1.weight === "number" && k1.weight >= 0.7 && k1.weight <= 1, "a strong feeling weighs");
@@ -523,11 +524,16 @@ describe("TRY2 batch 2: the newest memory up close", () => {
     assert.equal(card["status"], "planned");
     assert.equal(card["novelty"], undefined, "not measured (no embedder): absent, never estimated");
     assert.deepEqual(card["feelingPath"], { core: "happy", middle: "eager", word: "excited" }, "the strongest sets the weight");
+    assert.deepEqual(card["feelings"], ["nervous (ordinary)", "excited (strong)"]);
+    const e = wheelEntry("excited")!;
+    assert.deepEqual(card["feelingPath"], { core: e.core, middle: wheelEntry(e.parent!)!.word, word: e.word }, "the wheel's own path");
     assert.ok(typeof card["valence"] === "number" && (card["valence"] as number) > 0 && (card["valence"] as number) <= 1);
     assert.equal(card["weight"], 0.75);
     const curve = card["curve"] as { days: number[]; self: number[]; fact: number[]; smallTalk: number[]; reach: number; todayDay: number };
     assert.deepEqual(curve.days, [...DEMO_CURVE_DAYS]);
-    assert.ok(curve.days.length <= 30 && curve.days[0] === 0 && curve.days.at(-1)! >= 60);
+    assert.ok(curve.days.length <= 30);
+    for (const tick of [0, 1, 7, 30, 365, 1825]) assert.ok(curve.days.includes(tick), `day ${String(tick)} is a point`);
+    assert.equal(curve.days.at(-1), 1825);
     for (const line of [curve.self, curve.fact, curve.smallTalk]) {
       assert.equal(line.length, curve.days.length);
       for (let i = 1; i < line.length; i++) assert.ok(line[i]! <= line[i - 1]!, "a forgetting curve never rises");
@@ -551,6 +557,16 @@ describe("TRY2 batch 2: the newest memory up close", () => {
     assert.equal(second!["feelingPath"], undefined);
     assert.equal(second!["valence"], undefined);
     assert.deepEqual((await v.go("/demo/state")).body["kept"], two.body["kept"], "the state door shows the same");
+
+    // A word of their own, off the wheel: its feeling is listed, with no path.
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "They miss the sea since moving inland.", about: "owner", feelings: ["longing"] } } }), reply("The sea."));
+    const three = await v.say("I miss the sea.");
+    const own = (three.body["kept"] as Card[]).at(-1)!;
+    assert.equal(wheelEntry("longing"), undefined);
+    assert.ok(Array.isArray(own["feelings"]) && (own["feelings"] as string[])[0]!.startsWith("longing"));
+    assert.equal(own["feelingPath"], undefined);
+    assert.ok(own["curve"] !== undefined, "the newest carries the chart");
+    assert.equal((three.body["kept"] as Card[]).filter((k) => k["curve"] !== undefined).length, 1, "and only the newest");
     // Bounded: the whole panel stays small.
     assert.ok(JSON.stringify(two.body["kept"]).length < 4000);
   });

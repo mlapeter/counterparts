@@ -390,7 +390,7 @@ const oneLine = (s: string, max: number): string => {
  * What the store itself says about a kept memory (TRY2, Mike 12-16 via ROADMAP), read from the visitor's own store
  * only, never estimated: a field the store lacks is absent.
  *   salience   `physics.sal`, its importance (0–1)
- *   feelings   its recorded feelings, each "word" or "word (level)" when its strength is exactly a level's (MW1a)
+ *   feelings   its recorded feelings, each "word (level)" when its strength is exactly a level's (MW1a), else "word"
  *   weight     `physics.emotionalIntensity` (0–1)
  *   eventDate  its reminder date, as stored ("comes back")
  *   changed    the earlier memory it updated (remember's `updates`), while that one is still live
@@ -399,12 +399,12 @@ const oneLine = (s: string, max: number): string => {
  *   status     its status mark (done, planned, proposed, asked)
  *   novelty    its novelty dimension (0–1), when measured
  *   feelingPath, valence  the feeling that sets its weight (the latest recorded later, else the strongest; ties to the
- *              newest), on the feelings wheel: its core, middle ring (for an outer word) and word; and that feeling's
- *              valence (−1..1, `feelingValence`)
+ *              newest), on the feelings wheel: its core, middle ring (for an outer word) and word, the wheel's own
+ *              path, absent for a word off the wheel; and that feeling's valence (−1..1, `feelingValence`)
  *   strengthToday  `physics.strength` on the store's lived day
  *   curve      (the newest kept item only) the forgetting chart, by the physics itself: this memory's strength from
  *              its anchor day (a date's hold not drawn), and two references, a plain fact at q 0.5 and small talk at
- *              q 0.25 (kind fact, no uses, returns or feelings), over `DEMO_CURVE_DAYS`; `reach` is `TUNABLES.REACH`,
+ *              q 0.25 (kind fact, no uses, returns or feelings), over `DEMO_CURVE_DAYS` (0 to five years, for a log axis); `reach` is `TUNABLES.REACH`,
  *              `todayDay` where today sits on the same axis
  * Neighbours ("connected to") are not given: a demo store had no links (edges) after remembers and a recall (probed
  * 12-16), so there is nothing true to show.
@@ -435,8 +435,11 @@ export interface DemoCurve {
   readonly todayDay: number;
 }
 
-/** The chart's lived days: denser early, where the curves bend most; 22 points to 60. */
-export const DEMO_CURVE_DAYS: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 17, 20, 24, 28, 33, 38, 44, 50, 56, 60];
+/**
+ * The chart's lived days, for a log axis: about even in log from 1 to five years, with 0, 1, 7, 30, 365 and 1825
+ * exactly on it (the site's ticks). 22 points.
+ */
+export const DEMO_CURVE_DAYS: readonly number[] = [0, 1, 2, 3, 5, 7, 10, 14, 20, 30, 45, 60, 90, 120, 180, 270, 365, 540, 730, 1095, 1460, 1825];
 
 const SAID_BY_WORDS: Readonly<Record<string, "you" | "it" | "guess">> = { owner: "you", self: "it", inferred: "guess" };
 
@@ -496,12 +499,11 @@ function keptMarks(store: Store, id: string, changedFrom: string | null, withCur
     else if (phys.feelingLater === true ? f.created_at >= setting.created_at : f.strength >= setting.strength) setting = f;
   }
   let feelingPath: { core: string; middle?: string; word: string } | undefined;
-  if (setting !== undefined) {
-    const entry = setting.other_word === null ? wheelEntry(setting.emotion) : undefined;
-    feelingPath =
-      entry === undefined
-        ? { core: setting.core, word: setting.other_word ?? setting.emotion }
-        : { core: setting.core, ...(entry.ring === "outer" && entry.parent !== null ? { middle: entry.parent } : {}), word: entry.word };
+  // The wheel's own path to the word (core › middle › word); a word of their own, off the wheel, has none.
+  const entry = setting !== undefined && setting.other_word === null ? wheelEntry(setting.emotion) : undefined;
+  if (entry !== undefined) {
+    const middle = entry.ring === "outer" && entry.parent !== null ? wheelEntry(entry.parent) : undefined;
+    feelingPath = { core: entry.core, ...(middle === undefined ? {} : { middle: middle.word }), word: entry.word };
   }
   const saidBy = row.said_by === null ? undefined : SAID_BY_WORDS[row.said_by];
   const feelings = rows
@@ -509,7 +511,7 @@ function keptMarks(store: Store, id: string, changedFrom: string | null, withCur
     .map((f) => {
       const word = f.other_word ?? f.emotion;
       const level = (["ordinary", ...FEELING_LEVELS.filter((l) => l !== "ordinary")] as const).find((l) => Math.abs(levelStrength(l, f.core, f.emotion, f.other_word) - f.strength) < 0.0005);
-      return level === undefined || level === "ordinary" ? word : `${word} (${level})`;
+      return level === undefined ? word : `${word} (${level})`;
     });
   let changed: { was: string } | undefined;
   if (changedFrom !== null) {
@@ -953,7 +955,7 @@ export class Demo {
   private kept(personId: string): ({ id: string; text: string } & DemoKeptMarks)[] {
     return this.db
       .all<{ memory_id: string; text: string; marks: string | null }>(
-        "SELECT k.memory_id, k.text, m.marks FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id WHERE k.person_id = ? ORDER BY k.at, k.memory_id",
+        "SELECT k.memory_id, k.text, m.marks FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id WHERE k.person_id = ? ORDER BY k.at, k.rowid",
         personId,
       )
       .map((r) => {
@@ -990,7 +992,7 @@ export class Demo {
       // A delete undone (delete_memory's `undo`, within its 24 hours): back on the panel, with its text from the store.
       const undone = result.calls.flatMap((c) => (c.name === "delete_memory" && c.ok && c.input["undo"] === true && c.structured?.["ok"] === true && typeof c.input["id"] === "string" ? [c.input["id"]] : []));
       const want = this.db.all<{ memory_id: string; changed_from: string | null }>(
-        "SELECT k.memory_id, m.changed_from FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id WHERE k.person_id = ? ORDER BY k.at, k.memory_id",
+        "SELECT k.memory_id, m.changed_from FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id WHERE k.person_id = ? ORDER BY k.at, k.rowid",
         v.person_id,
       );
       if (!this.live(v)) return;
@@ -1004,7 +1006,7 @@ export class Demo {
             if (row !== undefined && row.archived === 0 && row.superseded_by === null && !store.isHeld(id) && !want.some((w) => w.memory_id === id)) back.push({ id, text: row.body });
           }
           const all = [...want, ...back.map((b) => ({ memory_id: b.id, changed_from: null }))];
-          // The chart on the newest kept item only (the panel's last), so the answer stays small.
+          // The chart on the newest kept item only (the panel's last: by time, then the order kept), so the answer stays small.
           return { back, marks: all.map((w, i) => ({ id: w.memory_id, from: w.changed_from, marks: keptMarks(store, w.memory_id, w.changed_from, i === all.length - 1) })) };
         }),
       );
