@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS resident_conversations (
   speakers TEXT NOT NULL DEFAULT '[]',
   forgotten_at INTEGER,
   forgotten_by TEXT,
-  erased_at INTEGER
+  erased_at INTEGER,
+  session TEXT
 );
 CREATE INDEX IF NOT EXISTS resident_conversations_name ON resident_conversations (name, opened_at);
 CREATE TABLE IF NOT EXISTS resident_transcript_told (
@@ -110,6 +111,8 @@ export interface ResidentConversationRow {
   readonly forgottenBy: string | null;
   /** Its lines erased from the diary (null: still there). */
   readonly erasedAt: number | null;
+  /** The engine session its last kept line was said in (ended at a restart, which opens a new one); null before. */
+  readonly session: string | null;
 }
 
 interface RawConversation {
@@ -124,6 +127,7 @@ interface RawConversation {
   forgotten_at: number | null;
   forgotten_by: string | null;
   erased_at: number | null;
+  session: string | null;
 }
 
 function conversationOf(r: RawConversation): ResidentConversationRow {
@@ -139,6 +143,7 @@ function conversationOf(r: RawConversation): ResidentConversationRow {
     forgottenAt: r.forgotten_at,
     forgottenBy: r.forgotten_by,
     erasedAt: r.erased_at,
+    session: r.session,
   };
 }
 
@@ -310,11 +315,11 @@ export class ResidentRegistry {
   // ── RES1e: the kept conversations' ledger (no words) ─────────────────────
 
   /** Lines were kept for a conversation: its row made at the first, its count and speakers kept up. */
-  noteConversationKept(c: { id: string; name: string; opener: string; at: number; lines: number; speakers: readonly string[] }): void {
+  noteConversationKept(c: { id: string; name: string; opener: string; at: number; lines: number; speakers: readonly string[]; session?: string }): void {
     const had = this.conversation(c.id);
     if (had === null) {
       this.db.run(
-        "INSERT INTO resident_conversations (id, name, opener, opened_at, last_at, lines, speakers) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO resident_conversations (id, name, opener, opened_at, last_at, lines, speakers, session) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         c.id,
         c.name,
         c.opener,
@@ -322,11 +327,12 @@ export class ResidentRegistry {
         c.at,
         c.lines,
         JSON.stringify([...new Set(c.speakers)]),
+        c.session ?? null,
       );
       return;
     }
     const speakers = [...new Set([...had.speakers, ...c.speakers])];
-    this.db.run("UPDATE resident_conversations SET last_at = ?, lines = lines + ?, speakers = ? WHERE id = ?", c.at, c.lines, JSON.stringify(speakers), c.id);
+    this.db.run("UPDATE resident_conversations SET last_at = ?, lines = lines + ?, speakers = ?, session = coalesce(?, session) WHERE id = ?", c.at, c.lines, JSON.stringify(speakers), c.session ?? null, c.id);
   }
 
   /** The conversation ended (closed, or dropped after its close's last try). */

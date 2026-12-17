@@ -50,6 +50,7 @@ import { toolDefinitions } from "../../src/adapters/mcp/index.js";
 import type { McpServer } from "../../src/adapters/mcp/server.js";
 import type { Privilege, ToolSpec } from "../../src/adapters/mcp/tools.js";
 import { TRANSCRIPTS_HANDLE, TRANSCRIPTS_MODE, transcriptsAsk, transcriptsRecall } from "../../src/adapters/mcp/transcripts.js";
+import { refreshTranscripts } from "../../src/adapters/transcripts.js";
 import { scanSecrets } from "../../src/core/encode/index.js";
 import { SpanBuffer } from "../../src/core/remember/index.js";
 import type { Span, Turn } from "../../src/core/remember/spans.js";
@@ -60,6 +61,9 @@ import { CHAT_HOST } from "./turn.js";
 
 /** How long a forgotten conversation is held (hidden, undoable) before its words are erased: a day, as a chat's delete. */
 export const RESIDENT_FORGET_HOLD_MS = 24 * 60 * 60 * 1000;
+
+/** How long an erase may spend building the diary's search index again (on the app's timer, not a search's 150 ms). */
+export const RESIDENT_INDEX_BUILD_MS = 5_000;
 
 /** The resident's own forget tool's name. */
 export const RESIDENT_FORGET_TOOL = "forget_conversation";
@@ -244,11 +248,20 @@ export class ResidentDiary {
    * A forgotten conversation's words erased: struck from the diary through core's one strike, and the search index
    * dropped (a cache: rebuilt from what is left at the next search). True when nothing of it is left.
    */
-  erase(name: string, conversation: string): boolean {
+  erase(name: string, conversation: string, o: { hidden: readonly string[]; now: number }): boolean {
     const scope = conversationScope(name, conversation);
     const struck = deleteSessionsText(this.buffer, scope, [conversation]);
+    // The index file goes whole (a deleted row's words can linger in a database file's free pages), then is built again
+    // now, on the timer's time, from what is left, so the next search isn't left indexing inside its short budget.
     const index = transcriptIndexPath(this.dir);
     for (const p of [index, `${index}-wal`, `${index}-shm`, `${index}-journal`]) rmSync(p, { force: true });
+    this.writeHidden(name, o.hidden, o.now);
+    try {
+      const built = refreshTranscripts({ dataDir: this.dir, wiring: { buffer: new SpanBuffer({ dir: this.dir, observer: true }), scopesFile: hiddenPath(this.dir) }, budgetMs: RESIDENT_INDEX_BUILD_MS, now: o.now });
+      if (built.index !== null) built.index.close();
+    } catch {
+      /* the next search builds it */
+    }
     return struck.ok && this.lines(name, conversation).length === 0;
   }
 

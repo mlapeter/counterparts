@@ -35,7 +35,7 @@ import type { ModelRequest, ScriptedStep } from "../src/model.js";
 import { RESIDENT_IDLE_CLOSE_MS, RESIDENT_TOOLS, residentCommand, residentFrame } from "../src/residents.js";
 import { RESIDENT_FORGET_HOLD_MS, RESIDENT_KEPT_FRAME, RESIDENT_KEPT_WITH, diaryDir, diaryRecallTool } from "../src/resident-transcripts.js";
 import { engineTools } from "../src/turn.js";
-import { MAIN, listen, tempRoot } from "./helpers.js";
+import { MAIN, freePort, listen, pressLink, tempRoot } from "./helpers.js";
 
 const SITE = "https://counterparts.ai";
 const DEC_17 = Date.UTC(2026, 11, 17, 18);
@@ -63,16 +63,21 @@ interface Rig {
   clock: { at: number };
   dataRoot: string;
   close: () => Promise<void>;
+  mail: ReturnType<typeof memoryMailer>;
 }
 
-async function rig(o: { data?: string; at?: number } = {}): Promise<Rig> {
+async function rig(o: { data?: string; at?: number; admin?: string } = {}): Promise<Rig> {
   const clock = { at: o.at ?? DEC_17 };
   const model = new ScriptedModel();
+  const mail = memoryMailer();
   const dataRoot = join(tmp.root, o.data ?? "data");
+  // With an admin: the app's own origin (a sign-in link must reach it) and the demo on, so its admin page is served.
+  const port = o.admin === undefined ? null : await freePort();
   const app = createApp({
     dataRoot,
-    publicOrigin: "http://127.0.0.1:1",
-    mailer: memoryMailer(),
+    publicOrigin: port === null ? "http://127.0.0.1:1" : `http://127.0.0.1:${String(port)}`,
+    mailer: mail,
+    ...(o.admin === undefined ? {} : { adminAccounts: [o.admin], demo: { model: new ScriptedModel(), minSolveMs: 0, safetyModel: null } }),
     embedder: null,
     spawner: () => ({ pid: 4242 }),
     now: () => clock.at,
@@ -81,7 +86,18 @@ async function rig(o: { data?: string; at?: number } = {}): Promise<Rig> {
     residents: { model },
   });
   await app.start();
-  const { base, close: unlisten } = await listen(app.server);
+  let base: string;
+  let unlisten: () => Promise<void>;
+  if (port === null) ({ base, close: unlisten } = await listen(app.server));
+  else {
+    await new Promise<void>((done) => app.server.listen(port, "127.0.0.1", () => done()));
+    base = `http://127.0.0.1:${String(port)}`;
+    unlisten = () =>
+      new Promise<void>((done) => {
+        app.server.close(() => done());
+        app.server.closeAllConnections?.();
+      });
+  }
   let closed = false;
   const close = async (): Promise<void> => {
     if (closed) return;
@@ -90,7 +106,33 @@ async function rig(o: { data?: string; at?: number } = {}): Promise<Rig> {
     await app.close();
   };
   closers.push(close);
-  return { app, base, model, clock, dataRoot, close };
+  return { app, base, model, clock, dataRoot, close, mail };
+}
+
+/** A browser signed in as `email` by the emailed link, as anyone signs in (TRY-REVIEW's way). */
+async function signIn(r: Rig, email: string): Promise<(path: string) => Promise<{ status: number; body: string }>> {
+  const jar = new Map<string, string>();
+  const go = async (target: string, init: RequestInit = {}): Promise<Response> => {
+    const headers = new Headers(init.headers);
+    if (jar.size > 0) headers.set("cookie", [...jar].map(([k, v]) => `${k}=${v}`).join("; "));
+    const res = await fetch(new URL(target, r.base), { ...init, headers, redirect: "manual", signal: AbortSignal.timeout(20_000) });
+    for (const raw of res.headers.getSetCookie()) {
+      const first = raw.split(";")[0]!.trim();
+      const i = first.indexOf("=");
+      if (first.slice(i + 1) === "" || /max-age=0/i.test(raw)) jar.delete(first.slice(0, i));
+      else jar.set(first.slice(0, i), first.slice(i + 1));
+    }
+    return res;
+  };
+  const { code } = r.app.accounts.createInvite();
+  const form = await (await go("/login?next=%2Faccount")).text();
+  const csrf = /name="csrf" value="([^"]+)"/.exec(form)![1]!;
+  await go("/login", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf, email, invite: code, tz: "America/Denver", next: "/account" }).toString() });
+  assert.equal((await pressLink({ go }, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0])).status, 303);
+  return async (path) => {
+    const res = await go(path, { headers: { accept: "text/html,application/xhtml+xml" } });
+    return { status: res.status, body: await res.text() };
+  };
 }
 
 function link(r: Rig, name: string, holder: string): string {
@@ -478,6 +520,30 @@ describe("RES1e: forget a conversation", () => {
 });
 
 describe("RES1e: who may read", () => {
+  test("the admin page shows no resident's transcript, and its words are in no file outside its diary", async () => {
+    const ADMIN = "owner@example.test";
+    const r = await rig({ admin: ADMIN });
+    r.app.residents!.add("reel");
+    r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
+    const k = link(r, "reel", "mike");
+    const words = "quillmarsh lanterns over the estuary";
+    r.model.push(() => ({ text: "Lanterns, noted: quillmarsh." }));
+    await post(r, "/resident/reel/turn", { k, text: words });
+    r.model.push(...closeSteps("Mike talked about lanterns over the water, and I listened."));
+    await post(r, "/resident/reel/close", { k });
+    const look = await signIn(r, ADMIN);
+    const person = r.app.accounts.residents.get("reel")!.personId;
+    for (const path of ["/admin/demo", `/admin/demo?v=${person}`]) {
+      const page = await look(path);
+      assert.ok(!page.body.includes("quillmarsh"), `${path} (${String(page.status)}) shows none of it`);
+    }
+    assert.equal((await look("/admin/demo")).status, 200, "the admin page itself is served");
+    const diary = diaryOf(r, "reel");
+    await r.close();
+    const outside = inAnyFile(tmp.root, "quillmarsh").filter((f) => !f.startsWith(`${diary}/`));
+    assert.deepEqual(outside, [], "the kept words are in the diary only");
+  });
+
   test("a wrong, missing or other resident's link reads no past conversation: the server's own 404", async () => {
     const r = await rig();
     r.app.residents!.add("reel");
