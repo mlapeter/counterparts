@@ -1062,7 +1062,7 @@ before EM1 deploys.
   it is hidden and comes back after 4 s if the post hasn't navigated. A scanner (no cookie) and another browser
   get exactly the WARM1 page, no script. The GET still spends nothing; the POST spends it once.
 - **3a: the setup wizard.** Tabs for claude.ai / ChatGPT (plain anchors, `#setup`/`#chatgpt`, so the emails' links
-  still work); one step at a time with "Done, next" (`WIZARD_SCRIPT`); with no script every step shows. The
+  still work); one step at a time with "Done, next" (`WIZARD_SCRIPT`, `wizardScript(who)` since ONB 12-16, keyed per account); with no script every step shows. The
   instructions to paste sit in a ~6-line scroll box with Copy. Settings, the beta note and Sign out are folded
   under "Your account" (the beta note folded is a change from 11-25's "never folded": flagged to Mike).
 - **06: landing on the dashboard.** `landing()`: a sign-in whose `next` is the plain `/account` goes to

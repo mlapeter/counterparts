@@ -126,7 +126,7 @@ describe("EM1: the welcome", () => {
     assert.equal(welcome[0]!.to, "new@example.com");
     assert.equal(welcome[0]!.replyTo, SUPPORT_REPLY_TO);
     // WARM1: a short note. ONE link in the body, the server's own account page (which asks which AI); the stop
-    // line after the sign-off; no steps, no plan claim.
+    // line after the sign-off; no plan claim (and, since ONB 5, claude.ai's steps in words, below).
     const w = welcome[0]!.text;
     assert.ok(w.startsWith("Hi,\n\nThanks for signing up for Counterparts."));
     assert.ok(w.includes(`\n\n${r.origin}/account\n\n`));
