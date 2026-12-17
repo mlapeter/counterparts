@@ -74,6 +74,8 @@ walkthrough is in [`docs/QUICKSTART.md`](docs/QUICKSTART.md).
   value after a name like `password=` or `api_key:`), and most passwords named in a sentence
   ("my wifi password is …", "the PIN is …"): the value goes, the sentence stays. Not every
   secret has a shape, so don't paste things you wouldn't want kept.
+  This covers credentials only. Email addresses, phone numbers and other contact details
+  aren't removed: they're kept if you or your AI save them, and you can forget any memory.
 - It doesn't read or change your CLAUDE.md files or Claude Code's own auto memory
   (MEMORY.md), so they run side by side. A committed CLAUDE.md stays the place for rules
   your team shares through git.
