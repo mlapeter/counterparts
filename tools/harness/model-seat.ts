@@ -87,6 +87,8 @@ export interface ModelSeatInput {
   readonly embed?: boolean;
   /** The model the child runs (`--model`); absent, Claude Code's default. */
   readonly model?: string;
+  /** The writer tier the night's server serves (P2), as a real night's server reads it from the configuration. */
+  readonly writerTier?: "small" | "standard";
   readonly env?: NodeJS.ProcessEnv;
   /** TESTS ONLY: the starter and the program, in place of a real `claude -p`. */
   readonly start?: NightStarter;
@@ -136,6 +138,7 @@ export function planModelChild(input: ModelSeatInput, ask: SeatAsk, hostSession:
       [SERVE_AT_ENV.embed]: input.embed === false ? "0" : "1",
       ...(ask.act === "catch-up" ? {} : { [SERVE_AT_ENV.child]: ask.act }),
       ...(input.timeZone === undefined ? {} : { [SERVE_AT_ENV.timeZone]: input.timeZone }),
+      ...(input.writerTier === "small" ? { [SERVE_AT_ENV.writerTier]: "small" } : {}),
       // The run's settings reach the tools the child calls too (`settings.ts`).
       ...(settingsForChild() === "" ? {} : { [SETTINGS_ENV]: settingsForChild() }),
     },

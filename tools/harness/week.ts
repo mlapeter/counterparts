@@ -796,7 +796,7 @@ async function weekIn(opts: WeekOptions, w: WeekRun): Promise<WeekRecord> {
       // time), so a night's catch-up can be read apart from the week's total (L2, S2 tier 2 finding 6). Null when no
       // child said its usage (the scripted seat, or a crash).
       const acts: { act: string; promptBytes: number; tokens: number | null }[] = [];
-      const inner: Seat<NightAnswer> = scripted ? scriptedNightSeat({ open, now }) : modelSeat({ dir, configPath, now, timeZone, budgetBytes: budget, env, ...(opts.model === undefined ? {} : { model: opts.model }), start });
+      const inner: Seat<NightAnswer> = scripted ? scriptedNightSeat({ open, now }) : modelSeat({ dir, configPath, now, timeZone, budgetBytes: budget, env, ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.writerTier === undefined ? {} : { writerTier: opts.writerTier }), start });
       const seat: Seat<NightAnswer> = {
         name: inner.name,
         answer: async (ask) => {

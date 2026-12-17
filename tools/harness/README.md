@@ -370,12 +370,14 @@ days and goodbyes, each listed in `WRITER_STIMULI` with its fixed denominator. N
 tier and read the two stores by hand:
 
 ```sh
-bun tools/harness/cli.ts week --script writer --model haiku --no-nights --writer-tier standard --out <std.sqlite> --trace <std.jsonl>
-bun tools/harness/cli.ts week --script writer --model haiku --no-nights --writer-tier small --out <small.sqlite> --trace <small.jsonl>
+bun tools/harness/cli.ts week --script writer --model haiku --days 3 --writer-tier standard --out <std.sqlite> --trace <std.jsonl>
+bun tools/harness/cli.ts week --script writer --model haiku --days 3 --writer-tier small --out <small.sqlite> --trace <small.jsonl>
 ```
 
 `--writer-tier small` sets `HARNESS_WRITER_TIER` on the session's server (`serve-at.ts`), which serves the `small`
-words (`src/adapters/mcp/writer-tier.ts`); absent or `standard`, today's. The nights' servers are not given it.
+words (`src/adapters/mcp/writer-tier.ts`); absent or `standard`, today's. The nights' servers get it too, as a real
+night's server reads it from the configuration. Haiku rarely writes in the moment and these sessions are short, so
+most memories come from the night's write-up: run it with nights.
 
 ## A developer's week (`week --script developer`)
 
