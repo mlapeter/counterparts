@@ -40,9 +40,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { McpServer } from "../../src/adapters/mcp/server.js";
+import type { MemoryRow } from "../../src/core/store/operational.js";
+import type { Store } from "../../src/core/store/index.js";
 import type { Accounts } from "./accounts.js";
-import { demoSteps } from "./demo.js";
-import type { DemoStep } from "./demo.js";
+import { demoSteps, keptMarks, storeKeptState } from "./demo.js";
+import type { DemoKeptMarks, DemoKeptState, DemoStep } from "./demo.js";
 import { NO_USAGE } from "./model.js";
 import { RESIDENT_CHAT_HOLDERS, RESIDENT_NAME, chatTokenHash } from "./resident-registry.js";
 import { RESIDENT_CEILING_SHARE, RESIDENT_IDLE_CLOSE_MS, RESIDENT_SLOW_SHARE, RESIDENT_WORDS, ResidentRefused, monthTurns, residentChatWith } from "./residents.js";
@@ -151,9 +153,15 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
 
 const dollars = (micros: number): string => `$${(micros / 1e6).toFixed(2)}`;
 
-/** The steps of one turn: the demo's for remember, recall and delete_memory; the page's own in fixed words. */
-export function chatSteps(calls: readonly ToolCall[], session: string | null): ResidentChatStep[] {
+/**
+ * The steps of one turn: the demo's for remember, recall and delete_memory; the page's own in fixed words. RES1d:
+ * first, when the engine's own per-turn recall brought memories to mind with the message (`cameToMind`, a count),
+ * a recall step in fixed words, so the panel counts it as Retrieval (Mike's 12-17 chat: Reel recalled and the
+ * counters stayed at 0, because that recall is no tool call).
+ */
+export function chatSteps(calls: readonly ToolCall[], session: string | null, cameToMind = 0): ResidentChatStep[] {
   const out: ResidentChatStep[] = [];
+  if (cameToMind > 0) out.push({ tool: "recall", ok: true, summary: `came to mind: ${String(cameToMind)} ${cameToMind === 1 ? "memory" : "memories"}` });
   for (const c of calls) {
     if (c.name === "self_page") {
       const wrote = typeof c.input["body"] === "string" || typeof c.input["short"] === "string";
@@ -163,6 +171,133 @@ export function chatSteps(calls: readonly ToolCall[], session: string | null): R
     out.push(...demoSteps({ text: "", calls: [c], usage: NO_USAGE, ended: "end_turn" }, session));
   }
   return out;
+}
+
+// ── the panel's memories (RES1d) ──────────────────────────────────────────
+
+/** A memory id inside words (the engine's shape, `demo.ts#MEM_ID`): never shown to a person. */
+const MEM_ID_IN_TEXT = /\bmem_[0-9a-z]{4,40}\b/gi;
+/** Characters of a memory's words that name it in place of its id, when it has no title. */
+export const RESIDENT_ID_NAME_CHARS = 60;
+
+/**
+ * Sources of memories the resident didn't live in a conversation (RES1d): its night's (the reflection's, a dream's),
+ * a chapter's copy (the note it writes when a conversation closes) and a starter note. Listed, never "on its mind".
+ */
+const NOT_LIVED_SOURCES: ReadonlySet<string> = new Set(["reflection", "dream", "dreamed", "dream-merge", "episode", "told"]);
+
+/** The ids a text names, lowercased. */
+export function idsIn(text: string): string[] {
+  return [...text.matchAll(MEM_ID_IN_TEXT)].map((m) => m[0].toLowerCase());
+}
+
+/** How a memory is named in place of its id: its title, else the start of its words. */
+export function nameOfRow(row: Pick<MemoryRow, "title" | "body">): string | null {
+  const title = (row.title ?? "").replace(/\s+/g, " ").trim();
+  if (title.length > 0) return title.length <= RESIDENT_ID_NAME_CHARS ? title : `${title.slice(0, RESIDENT_ID_NAME_CHARS - 1).trimEnd()}…`;
+  const body = row.body.replace(/\s+/g, " ").replace(MEM_ID_IN_TEXT, "").replace(/\s+/g, " ").trim();
+  if (body.length === 0) return null;
+  return body.length <= RESIDENT_ID_NAME_CHARS ? body : `${body.slice(0, RESIDENT_ID_NAME_CHARS - 1).trimEnd()}…`;
+}
+
+/**
+ * Words with every memory id taken out (RES1d, Mike's 12-17 chat: "Duplicate of mem_c3c50ff97694, …" on the page): each
+ * id the store knows becomes that memory's name in quotes (`nameOfRow`), any other is dropped and the spacing mended.
+ * Words with no id come back exactly as they were.
+ */
+export function withoutIds(text: string, names: ReadonlyMap<string, string>): string {
+  if (idsIn(text).length === 0) return text;
+  return text
+    .replace(MEM_ID_IN_TEXT, (id) => {
+      const n = names.get(id.toLowerCase());
+      return n === undefined ? "" : `“${n}”`;
+    })
+    .replace(/[ \t]+([,.;:!?)])/g, "$1")
+    .replace(/\(\s*\)/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/^[ \t,;:]+/gm, "")
+    .trim();
+}
+
+/** A memory as the panel lists it: `/demo/state`'s kept shape (marks, state), plus its title, day and `housekeeping`. */
+export type ResidentChatMemory = {
+  readonly id: string;
+  readonly title: string | null;
+  readonly text: string;
+  readonly kind: string;
+  readonly learnedOn: string;
+  readonly state?: DemoKeptState;
+  readonly stateBy?: string;
+  /**
+   * RES1d: not a memory it lived: the night's, a chapter's copy, or a note about other memories (its words name one
+   * by id: the note a settle or a tidy-up leaves). Listed; never the one "on its mind" or the close-up's default.
+   */
+  readonly housekeeping?: true;
+} & DemoKeptMarks;
+
+/** The memory this one changed (a settled `changed` pair it holds, over another), or null. */
+function changedFromOf(store: Store, id: string): string | null {
+  const pairs = store.contradictionsOf([id]).get(id) ?? [];
+  return pairs.find((p) => p.state === "settled" && p.how === "changed" && p.holds === id && typeof p.over === "string" && p.over !== id)?.over ?? null;
+}
+
+/**
+ * The panel's memories, read from the resident's store (RES1d): each with `/demo/state`'s marks (`keptMarks`: importance,
+ * feelings, weight, said by, kind, status, novelty, strength today, what it changed) and state (`storeKeptState`), the
+ * forgetting curve on the newest it lived only, and ids in its words named. Store reads only: no model call.
+ */
+export function panelMemories(store: Store, rows: readonly MemoryRow[]): { memories: ResidentChatMemory[]; name: (id: string) => string | null } {
+  const listed = new Set(rows.map((r) => r.id));
+  const named = new Map<string, string | null>();
+  const name = (id: string): string | null => {
+    if (!named.has(id)) {
+      const r = store.row(id);
+      named.set(id, r === undefined ? null : nameOfRow(r));
+    }
+    return named.get(id) ?? null;
+  };
+  let curveGiven = false;
+  const memories = rows.map((r): ResidentChatMemory => {
+    const st = storeKeptState(store, r.id, (x) => listed.has(x));
+    const housekeeping = NOT_LIVED_SOURCES.has(r.source ?? "") || idsIn(r.body).length > 0;
+    const lived = st === null && !housekeeping;
+    const marks = keptMarks(store, r.id, changedFromOf(store, r.id), lived && !curveGiven) ?? {};
+    if (lived) curveGiven = true;
+    return {
+      id: r.id,
+      title: r.title,
+      text: r.body,
+      kind: r.kind,
+      learnedOn: r.learned_on,
+      ...marks,
+      ...(st === null ? {} : { state: st.state, ...(st.by === null ? {} : { stateBy: st.by }) }),
+      ...(housekeeping ? { housekeeping: true as const } : {}),
+    };
+  });
+  return { memories, name };
+}
+
+/** Every id the given words name, each with its name when the store knows it. */
+function namesFor(texts: readonly string[], name: (id: string) => string | null): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const t of texts) {
+    for (const id of idsIn(t)) {
+      if (out.has(id)) continue;
+      const n = name(id);
+      if (n !== null) out.set(id, n);
+    }
+  }
+  return out;
+}
+
+/** A memory's words (its text, its title, what it changed) with ids named. */
+function namedMemory(m: ResidentChatMemory, names: ReadonlyMap<string, string>): ResidentChatMemory {
+  return {
+    ...m,
+    text: withoutIds(m.text, names),
+    title: m.title === null ? null : withoutIds(m.title, names),
+    ...(m.changed === undefined ? {} : { changed: { was: withoutIds(m.changed.was, names) } }),
+  };
 }
 
 export class ResidentChat {
@@ -302,8 +437,12 @@ export class ResidentChat {
     };
   }
 
-  /** The panel, read from the resident's own store: recent memories, its page, last night's dream and reflection. */
-  private async panel(name: string): Promise<Record<string, unknown>> {
+  /**
+   * The panel, read from the resident's own store: recent memories (RES1d: with their marks and states), its page, last
+   * night's dream and reflection; and `names`, every memory id in those words or in `also` (a turn's reply and steps)
+   * with its name, for `withoutIds`. Store reads only, in its queue.
+   */
+  private async panel(name: string, also: readonly string[] = []): Promise<{ body: Record<string, unknown>; names: ReadonlyMap<string, string> }> {
     try {
       return await this.deps.residents.read(name, (server: McpServer) => {
         const c = server.counterpart;
@@ -314,29 +453,41 @@ export class ResidentChat {
         const ids = recentIds.length >= RESIDENT_CHAT_MEMORIES ? recentIds : store.list({ type: "memory", archived: false, notSource: "told" });
         // A memory it deleted is on a hold (undoable for a while): not listed, as the engine's own reads don't.
         const held = new Set(store.holds().map((h) => h.id));
-        const memories = ids
+        const rows = ids
           .flatMap((id) => {
             if (held.has(id)) return [];
             const r = store.row(id);
             return r === undefined ? [] : [r];
           })
           .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0) || (a.id < b.id ? 1 : -1))
-          .slice(0, RESIDENT_CHAT_MEMORIES)
-          .map((r) => ({ id: r.id, title: r.title, text: r.body, kind: r.kind, learnedOn: r.learned_on, saidBy: r.said_by ?? null }));
+          .slice(0, RESIDENT_CHAT_MEMORIES);
+        const listed = panelMemories(store, rows);
         const page = c.selfPage();
         const dream = store.dreams({ limit: 5 }).find((d) => d.state !== "undone" && d.journal !== null) ?? null;
         const reflection = store.reflections({ limit: 5 }).find((x) => x.entry !== null) ?? null;
+        const words = [
+          ...listed.memories.flatMap((m) => [m.text, m.title ?? "", m.changed?.was ?? ""]),
+          page?.body ?? "",
+          dream?.journal ?? "",
+          dream?.title ?? "",
+          reflection?.entry ?? "",
+          ...also,
+        ];
+        const names = namesFor(words, listed.name);
         return {
-          memories,
-          page: page === null ? null : { body: page.body, revisedOn: page.revisedOn },
-          night: {
-            dream: dream === null ? null : { date: dream.date, title: dream.title, journal: dream.journal },
-            reflection: reflection === null ? null : { date: reflection.date, entry: reflection.entry },
+          body: {
+            memories: listed.memories.map((m) => namedMemory(m, names)),
+            page: page === null ? null : { body: withoutIds(page.body, names), revisedOn: page.revisedOn },
+            night: {
+              dream: dream === null ? null : { date: dream.date, title: dream.title === null ? null : withoutIds(dream.title, names), journal: withoutIds(dream.journal ?? "", names) },
+              reflection: reflection === null ? null : { date: reflection.date, entry: withoutIds(reflection.entry ?? "", names) },
+            },
           },
+          names,
         };
       });
     } catch (err) {
-      if (err instanceof ResidentRefused) return { memories: [], page: null, night: { dream: null, reflection: null } };
+      if (err instanceof ResidentRefused) return { body: { memories: [], page: null, night: { dream: null, reflection: null } }, names: new Map() };
       throw err;
     }
   }
@@ -356,7 +507,7 @@ export class ResidentChat {
       lines: o === null ? [] : o.lines.map((l) => ({ role: l.role, who: l.who, text: l.text, turn: l.turn })),
       steps: o === null ? [] : (o.steps.at(-1)?.steps ?? []),
       allSteps: o === null ? [] : o.steps.flatMap((t) => t.steps.map((s) => ({ ...s, turn: t.turn }))),
-      ...(await this.panel(name)),
+      ...(await this.panel(name)).body,
     };
   }
 
@@ -410,20 +561,28 @@ export class ResidentChat {
     const turn = o.turn;
     const who = residentDisplayName(name);
     const said = reply.reply.length === 0 ? "(no reply)" : reply.reply;
-    o.lines.push({ role: "user", who: you, text, turn, at }, { role: "assistant", who, text: said, turn, at });
-    const steps = chatSteps(reply.calls, null);
-    o.steps.push({ turn, steps });
+    const line: ChatLine = { role: "assistant", who, text: said, turn, at };
+    o.lines.push({ role: "user", who: you, text, turn, at }, line);
+    const entry = { turn, steps: chatSteps(reply.calls, null, reply.cameToMind ?? 0) };
+    o.steps.push(entry);
+    // Its reply and its steps with memory ids named as the panel names them (RES1d), in place once the panel is read:
+    // a step's words stay the same as its memory's (the page matches them by their words).
+    const panel = await this.panel(name, [said, ...entry.steps.map((x) => x.summary)]);
+    entry.steps = entry.steps.map((x): ResidentChatStep => (idsIn(x.summary).length === 0 ? x : { ...x, summary: withoutIds(x.summary, panel.names) }));
+    const named = withoutIds(said, panel.names);
+    const i = o.lines.indexOf(line);
+    if (named !== said && i >= 0) o.lines[i] = { ...line, text: named };
+    const steps = entry.steps;
     const pace = residents.pace(name);
-    const panel = await this.panel(name);
     this.json(req, res, 200, {
-      reply: said,
+      reply: named,
       turn,
       steps,
       open: true,
       ...(reply.toldOverCap ? { overCap: true } : {}),
       ...(reply.ended === "ceiling" ? { ceiling: true } : {}),
       spend: this.spend(name, pace),
-      memories: panel["memories"],
+      memories: panel.body["memories"],
     });
   }
 

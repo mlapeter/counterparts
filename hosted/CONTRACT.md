@@ -1398,6 +1398,16 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   conversation that crosses the cap finishes. `state` gives the month's spend as a line, the open conversation's
   lines and steps (the demo's `demoSteps`, plus `self_page`'s), and the panel read from its store in its queue: its 20
   most recent memories, its page, its last dream's journal and last reflection.
+- **The panel's memories (RES1d, 2026-12-17)** are `/demo/state`'s kept shape, so the site's inspector takes either:
+  each memory's marks (`demo.ts#keptMarks`: importance, feelings with levels, weight, said by, kind, status, novelty,
+  strength today, and `changed` for one that settled an older one), a `state` and `stateBy` for one no longer current
+  (`storeKeptState`), and the forgetting curve on the newest it lived only. `housekeeping: true` marks one it didn't
+  live in a conversation: the night's (reflection, dream), a chapter's copy, or a note whose words name a memory by id
+  (the note a settle or a tidy-up leaves); the site never shows one as "on its mind". No memory id reaches any words
+  (memories, steps, the reply, its page, the night): each is named by that memory's title or the start of its words,
+  an unknown one dropped (`withoutIds`). What the engine's per-turn recall brought to mind with a message is a recall
+  step ("came to mind: N memories"), so the panel counts it. `state` stays store reads only: no model call, no claim,
+  no day lived. Test: `res1d-panel.test.ts`.
 
 ## What it drops, for now
 
