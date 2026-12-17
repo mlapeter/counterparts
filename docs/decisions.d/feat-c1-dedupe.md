@@ -60,4 +60,14 @@
   words: a retelling with a synonym or an added detail would settle, and "her husband" / "her wife"
   would not. The other option is to leave more to the awake writer, who already sees the neighbours
   with the settle hint, so C1 stays only a backstop for the copies nobody settled.
-
+- **The human-memory shape, for the same review** (Mike 12-16: "a human wouldn't mix up son and
+  daughter, or husband and wife, so there's gotta be a way"; not built, written down only). People
+  keep the gist (fuzzy) and the referents (who, when, how many, yes or no) as separate, bound slots.
+  Two tellings merge when the gist matches AND the referents agree. Embeddings blur exactly the
+  referents, because "son" and "daughter" share their contexts. So the direction is: meaning cosine
+  for the gist, then a referent check over both texts — people and roles (kin, gender, names, and
+  the person memories they link to), dates and days, numbers and quantities, and polarity (negation
+  and modality). The referents must agree, and a referent missing on one side counts as agreement,
+  not conflict. "Miles broke his arm skiing" and "my son fractured his arm on the slopes" would then
+  merge, if Miles is known to be their son; son and daughter, or Tuesday and Thursday, never would.
+  That replaces today's same-words safety layer with a referent layer.
