@@ -46,7 +46,7 @@ import type { McpServer } from "../../src/adapters/mcp/server.js";
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import type { Model } from "./model.js";
-import { MODEL_ID, RESIDENT_NAME } from "./resident-registry.js";
+import { MODEL_ID, PLACE, RESIDENT_NAME } from "./resident-registry.js";
 import type { ResidentNights, ResidentRow } from "./resident-registry.js";
 import { MeteredModel, OverCap } from "./spend.js";
 import { StoreLocked } from "./tenants.js";
@@ -72,6 +72,8 @@ export const RESIDENT_DEFAULT_MODEL = "claude-sonnet-5-5";
 export const RESIDENT_EFFORT = "medium" as const;
 /** A conversation's session older than this (idle) is replaced by a fresh quiet one before the next ask (the engine's TTL is 4 hours). */
 export const RESIDENT_SESSION_FRESH_MS = 3 * 60 * 60 * 1000;
+/** A resident's model call may be a night's long one (16k tokens on Opus): its own clock, no retries (one reservation, one request). */
+export const RESIDENT_CALL_TIMEOUT_MS = 10 * 60 * 1000;
 /** `sweep`: a conversation idle this long is closed, and its day counted lived. */
 export const RESIDENT_IDLE_CLOSE_MS = 60 * 60 * 1000;
 
@@ -416,7 +418,11 @@ export class Residents {
         ended = "ceiling";
       }
       // The day was lived whether or not the close finished: its night is owed (a night reads the store, not this).
-      const day = await this.today(c);
+      // Its session ends, as Claude Code's SessionEnd ends one: no later wake names it open.
+      const day = await this.inStore(c, async (server) => {
+        server.residentSessionEnd(c.session);
+        return server.counterpart.store.today();
+      });
       this.deps.accounts.residents.noteDayLived(c.name, day);
       return { ended, tools, dayLived: day };
     } finally {
@@ -460,6 +466,7 @@ export class Residents {
         throw err;
       }
       const tools = result.calls.map((k) => `${k.name}${k.ok ? "" : " (refused)"}`);
+      await this.inStore(c, async (server) => server.residentSessionEnd(c.session)).catch(() => undefined);
       const rendered = await this.renderAgain(where, began);
       // Owed until a dream was launched and the loop ended on its own: a night cut off by its rounds runs again.
       const launched = result.calls.some((k) => k.name === "dream" && k.ok);
@@ -555,15 +562,12 @@ export class Residents {
     });
   }
 
-  /** The store's own day, for the day lived. */
-  private today(c: Conversation): Promise<string> {
-    return this.inStore(c, async (server) => server.counterpart.store.today());
-  }
-
   /** A conversation idle past the engine's comfort gets a fresh quiet session; its wake text keeps its words, the id swapped. */
   private async freshSession(c: Conversation): Promise<void> {
     if (this.now() - c.lastAt < RESIDENT_SESSION_FRESH_MS) return;
     const { session } = await this.wakeOf(c, true);
+    const was = c.session;
+    await this.inStore(c, async (server) => server.residentSessionEnd(was)).catch(() => undefined);
     c.session = session;
     c.lastAt = this.now();
   }
@@ -667,6 +671,8 @@ export interface AddResident {
   readonly capCents?: number;
   readonly nights?: ResidentNights;
   readonly timeZone?: string;
+  /** The folder it lived in (a store moved in from Claude Code); absent: the host's place. */
+  readonly place?: string;
 }
 
 /**
@@ -683,7 +689,9 @@ export function addResident(accounts: Accounts, name: string, o: AddResident, at
   const model = o.model ?? RESIDENT_DEFAULT_MODEL;
   if (!MODEL_ID.test(model) || (o.nightModel != null && !MODEL_ID.test(o.nightModel))) throw new Error("a model is named by its API id (claude-...)");
   const made = accounts.signUpWithIdentity({ kind: "resident", value: name, personKind: "resident", ...(o.timeZone === undefined ? {} : { timeZone: o.timeZone }) });
-  return accounts.residents.add({ name, personId: made.personId, model, nightModel: o.nightModel ?? null, capCents: cap, ...(o.nights === undefined ? {} : { nights: o.nights }), at });
+  if (o.place !== undefined && !PLACE.test(o.place)) throw new Error("a place is an absolute folder path (1 to 400 characters, one line)");
+  const row = accounts.residents.add({ name, personId: made.personId, model, nightModel: o.nightModel ?? null, capCents: cap, ...(o.nights === undefined ? {} : { nights: o.nights }), at });
+  return o.place === undefined ? row : accounts.residents.set(name, { place: o.place });
 }
 
 const DOLLARS = /^\d{1,3}(\.\d{1,2})?$/;
@@ -699,6 +707,7 @@ const DOLLARS = /^\d{1,3}(\.\d{1,2})?$/;
  *   resident <name> cap <dollars>            its monthly cap (0 to 200, cents allowed)
  *   resident <name> nights after-day | off   whether a night follows each day it lived (this store only)
  *   resident <name> model <id>               its model; `night-model <id>` the night's, `night-model own` its own
+ *   resident <name> place <folder> | host    the folder it lived in (its store's scope, at its next open), or the host's
  */
 export function residentCommand(accounts: Accounts, args: readonly string[], now: number): { text: string; ok: boolean } {
   const refuse = (why: string): { text: string; ok: boolean } => ({ text: `refused: ${why}`, ok: false });
@@ -706,7 +715,7 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
   const show = (r: ResidentRow): string => {
     const s = accounts.spend.row(potOf(r.name), month);
     const cap = r.capCents * 10_000;
-    return `${r.name}: ${r.state}; model ${r.model}${r.nightModel === null ? "" : `, nights on ${r.nightModel}`}; nights ${r.nights}${r.nightOwed === null ? "" : ` (one owed, for ${r.nightOwed})`}; ${month}: ${dollars(s.spent)} spent${s.reserved > 0 ? ` and ${dollars(s.reserved)} held` : ""} of ${dollars(cap)} (${String(s.calls)} calls)`;
+    return `${r.name}: ${r.state}; model ${r.model}${r.nightModel === null ? "" : `, nights on ${r.nightModel}`}; nights ${r.nights}${r.place === null ? "" : "; its own place"}${r.nightOwed === null ? "" : ` (one owed, for ${r.nightOwed})`}; ${month}: ${dollars(s.spent)} spent${s.reserved > 0 ? ` and ${dollars(s.reserved)} held` : ""} of ${dollars(cap)} (${String(s.calls)} calls)`;
   };
   if (args.length === 0) {
     const all = accounts.residents.list();
@@ -715,7 +724,7 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
   const [name = "", sub, ...rest] = args;
   if (!RESIDENT_NAME.test(name)) return refuse("a resident's name is lowercase letters, digits and hyphens, starting with a letter");
   if (sub === "add") {
-    const o: { model?: string; nightModel?: string; capCents?: number; timeZone?: string } = {};
+    const o: { model?: string; nightModel?: string; capCents?: number; timeZone?: string; place?: string } = {};
     for (let i = 0; i < rest.length; i += 2) {
       const flag = rest[i];
       const v = rest[i + 1];
@@ -724,7 +733,8 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
       else if (flag === "--night-model") o.nightModel = v;
       else if (flag === "--cap" && DOLLARS.test(v)) o.capCents = Math.round(Number(v) * 100);
       else if (flag === "--zone") o.timeZone = v;
-      else return refuse("add takes --model <id>, --night-model <id>, --cap <dollars>, --zone <IANA zone>");
+      else if (flag === "--place") o.place = v;
+      else return refuse("add takes --model <id>, --night-model <id>, --cap <dollars>, --zone <IANA zone>, --place <folder>");
     }
     try {
       return { text: `added ${show(addResident(accounts, name, o, now))}`, ok: true };
@@ -741,10 +751,11 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
     if (sub === "nights" && (one === "after-day" || one === "off")) return { text: show(accounts.residents.set(name, { nights: one })), ok: true };
     if (sub === "model" && one !== undefined) return { text: show(accounts.residents.set(name, { model: one })), ok: true };
     if (sub === "night-model" && one !== undefined) return { text: show(accounts.residents.set(name, { nightModel: one === "own" ? null : one })), ok: true };
+    if (sub === "place" && one !== undefined) return { text: show(accounts.residents.set(name, { place: one === "host" ? null : one })), ok: true };
   } catch (err) {
     return refuse(err instanceof Error ? err.message : String(err));
   }
-  return refuse(`resident <name> takes add, on, pause, cap <dollars> (0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)}), nights after-day|off, model <id>, night-model <id>|own`);
+  return refuse(`resident <name> takes add, on, pause, cap <dollars> (0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)}), nights after-day|off, model <id>, night-model <id>|own, place <folder>|host`);
 }
 
 /** A resident's spend pot (`spend.ts`). */

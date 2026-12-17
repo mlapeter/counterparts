@@ -5,7 +5,9 @@
  *
  * What a row holds: its name (the identity's value, `kind = 'resident'`), its person, whether it is on or paused,
  * its model and its night's model, its monthly cap, its NIGHTS setting (per store, never app-wide: `after-day`, a
- * night follows every day it lived; `off`, none run), and which day lived still owes a night. No words: no frame,
+ * night follows every day it lived; `off`, none run), its PLACE (the folder it lived in, when it moved in from
+ * Claude Code: its store's scope, so "here" in its wake is where its handoffs and threads were left; null: the
+ * host's own place), and which day lived still owes a night. No words: no frame,
  * no conversation, no memory text. Those live in its store, or nowhere (decision 3: no transcript).
  */
 import type { Db } from "../../src/core/store/db.js";
@@ -18,6 +20,7 @@ CREATE TABLE IF NOT EXISTS residents (
   model TEXT NOT NULL,
   night_model TEXT,
   nights TEXT NOT NULL DEFAULT 'after-day',
+  place TEXT,
   cap_cents INTEGER NOT NULL,
   night_owed TEXT,
   last_night_at INTEGER,
@@ -27,6 +30,9 @@ CREATE TABLE IF NOT EXISTS residents (
 
 /** A resident's name: what `main.ts resident <name>` and the identity's value use. Lowercase, short, no spaces. */
 export const RESIDENT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+
+/** A place: an absolute folder path as Claude Code named it (only ever a name here: nothing opens it). */
+export const PLACE = /^\/[^\n\r\0]{0,399}$/;
 
 /** Whether a night follows each day the resident lived (`after-day`), or none run (`off`). Per store. */
 export const RESIDENT_NIGHTS = ["after-day", "off"] as const;
@@ -47,6 +53,8 @@ export interface ResidentRow {
   /** The night's model; null: the resident's own (`model`). */
   readonly nightModel: string | null;
   readonly nights: ResidentNights;
+  /** The scope its store opens in (the folder it lived in, e.g. Reel's Marquee folder); null: the host's place. */
+  readonly place: string | null;
   readonly capCents: number;
   /** The first day lived (`YYYY-MM-DD`, the store's day) whose night has not run yet, or null. */
   readonly nightOwed: string | null;
@@ -61,6 +69,7 @@ interface Raw {
   model: string;
   night_model: string | null;
   nights: string;
+  place: string | null;
   cap_cents: number;
   night_owed: string | null;
   last_night_at: number | null;
@@ -76,6 +85,7 @@ function rowOf(r: Raw): ResidentRow {
     model: r.model,
     nightModel: r.night_model,
     nights: (RESIDENT_NIGHTS as readonly string[]).includes(r.nights) ? (r.nights as ResidentNights) : "off",
+    place: r.place,
     capCents: r.cap_cents,
     nightOwed: r.night_owed,
     lastNightAt: r.last_night_at,
@@ -114,6 +124,12 @@ export class ResidentRegistry {
     return r === undefined ? null : rowOf(r);
   }
 
+  /** The place a store opens in, when its person is a resident with one; else undefined (the host's). */
+  placeOfPerson(personId: string | null): string | undefined {
+    if (personId === null) return undefined;
+    return this.db.get<{ place: string | null }>("SELECT place FROM residents WHERE person_id = ?", personId)?.place ?? undefined;
+  }
+
   byPerson(personId: string): ResidentRow | null {
     const r = this.db.get<Raw>("SELECT * FROM residents WHERE person_id = ?", personId);
     return r === undefined ? null : rowOf(r);
@@ -124,14 +140,16 @@ export class ResidentRegistry {
   }
 
   /** Change what is named; the rest stays. Unknown words are refused (thrown), never stored. */
-  set(name: string, patch: { state?: ResidentState; model?: string; nightModel?: string | null; nights?: ResidentNights; capCents?: number }): ResidentRow {
+  set(name: string, patch: { state?: ResidentState; model?: string; nightModel?: string | null; nights?: ResidentNights; capCents?: number; place?: string | null }): ResidentRow {
     if (this.get(name) === null) throw new Error("no resident by that name");
     if (patch.state !== undefined && !(RESIDENT_STATES as readonly string[]).includes(patch.state)) throw new Error("a state is on or paused");
     if (patch.nights !== undefined && !(RESIDENT_NIGHTS as readonly string[]).includes(patch.nights)) throw new Error("nights is after-day or off");
     if (patch.model !== undefined && !MODEL_ID.test(patch.model)) throw new Error("a model is named by its API id (claude-...)");
     if (patch.nightModel != null && !MODEL_ID.test(patch.nightModel)) throw new Error("a model is named by its API id (claude-...)");
     if (patch.capCents !== undefined && (!Number.isInteger(patch.capCents) || patch.capCents < 0)) throw new Error("a cap is a whole number of cents");
+    if (patch.place != null && !PLACE.test(patch.place)) throw new Error("a place is an absolute folder path (1 to 400 characters, one line)");
     this.db.transaction(() => {
+      if (patch.place !== undefined) this.db.run("UPDATE residents SET place = ? WHERE name = ?", patch.place, name);
       if (patch.state !== undefined) this.db.run("UPDATE residents SET state = ? WHERE name = ?", patch.state, name);
       if (patch.model !== undefined) this.db.run("UPDATE residents SET model = ? WHERE name = ?", patch.model, name);
       if (patch.nightModel !== undefined) this.db.run("UPDATE residents SET night_model = ? WHERE name = ?", patch.nightModel, name);

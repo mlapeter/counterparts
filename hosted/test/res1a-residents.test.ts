@@ -230,6 +230,31 @@ describe("a resident on hosted (RES1a)", () => {
     assert.match(userText(req), /How is the party plan\?\n\n\[What came to mind as you read this\.[^\]]*\]\n[\s\S]*Starlite on 18 December/);
   });
 
+  test("its place is its store's scope (an account's stays claude.ai's), and its handoffs ride its wake", async () => {
+    const r = await rig();
+    const place = "/work/starlite/marquee";
+    r.residents.add("reel", { place });
+    r.model.push(() => ({ text: "Hi." }), () => ({ tool: { name: "session_end", input: { memories: [], handoff: "next: the marquee letters for Friday (waiting on Hal)" } } }), () => ({ tool: { name: "chapter", input: { text: "Letters for the marquee." } } }), () => ({ text: "Closed." }));
+    const first = await r.residents.open("reel", "Mike");
+    await r.residents.say(first.conversation, "The marquee needs letters for Friday.");
+    assert.deepEqual((await r.residents.close(first.conversation)).tools, ["session_end", "chapter"]);
+    const account = r.app.accounts.signUpWithIdentity({ kind: "test", value: "someone" });
+    const scopeOf = (storeId: string): Promise<string> => inStore(r, storeId, async (s) => (s as unknown as { scope: string }).scope);
+    assert.equal(await scopeOf(storeOf(r, "reel")), place);
+    assert.match(await scopeOf(account.storeId!), /^claude-ai:/);
+    r.clock.at += 60 * 60 * 1000;
+    r.model.push(() => ({ text: "Back again." }));
+    const next = await r.residents.open("reel", "Mike");
+    await r.residents.say(next.conversation, "Where were we?");
+    const wake = r.model.requests.at(-1)!.system[1]!.text;
+    assert.match(wake, /^Where this folder stands:$/m);
+    assert.match(wake, /Handoff, session [0-9a-f]{8}, [^\n]*\n {2}next: the marquee letters for Friday \(waiting on Hal\)/, "the handoff it left, as Claude Code shows it");
+    assert.doesNotMatch(wake, /Open here now/, "the closed conversation's session ended, as Claude Code's SessionEnd ends one");
+    // claude.ai's wake of a host-nights store leaves handoffs out, as before.
+    const chat = (await inStore(r, storeOf(r, "reel"), async (s) => s.call("wake", {}))) as unknown as { structuredContent: { wake: string } };
+    assert.doesNotMatch(chat.structuredContent.wake, /Handoff, session/);
+  });
+
   test("a day lived owes a night; the night launches the dream on the night's model and renders the wake again", async () => {
     const r = await rig();
     r.residents.add("reel", { model: "claude-opus-5-5", nightModel: "claude-sonnet-5-5" });
@@ -391,6 +416,11 @@ describe("main.ts resident (RES1a)", () => {
     assert.match(run("reel", "night-model", "claude-sonnet-5-5").text, /nights on claude-sonnet-5-5/);
     assert.doesNotMatch(run("reel", "night-model", "own").text, /nights on/);
     assert.match(run("reel", "nights", "off").text, /nights off/);
+    assert.match(run("reel", "place", "/work/starlite/marquee").text, /; its own place/);
+    assert.equal(r.app.accounts.residents.get("reel")!.place, "/work/starlite/marquee");
+    assert.equal(run("reel", "place", "marquee").ok, false, "an absolute folder only");
+    assert.doesNotMatch(run("reel", "place", "host").text, /its own place/);
+    assert.equal(r.app.accounts.residents.get("reel")!.place, null);
     assert.equal(run("reel", "nights", "sometimes").ok, false);
     assert.equal(run("reel", "fly").ok, false);
     const list = run().text;

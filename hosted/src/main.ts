@@ -108,7 +108,7 @@ import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestre
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
 import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE } from "./demo.js";
 import type { DemoOptions } from "./demo.js";
-import { residentCommand } from "./residents.js";
+import { RESIDENT_CALL_TIMEOUT_MS, residentCommand } from "./residents.js";
 import type { ResidentsOptions } from "./residents.js";
 import { funnelCommand } from "./funnel.js";
 import { AnthropicModel } from "./model.js";
@@ -151,9 +151,6 @@ export function demoEnv(env: Record<string, string | undefined>): { options: Dem
     warnings,
   };
 }
-
-/** A resident's model call may be a night's long one (16k tokens on Opus): its own clock, no retries (one reservation, one request). */
-export const RESIDENT_CALL_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
  * RES1a (2026-12-17): the residents' options from the environment. Never refuses a start. The key is read from its

@@ -4355,7 +4355,10 @@ export class McpServer {
    *     them (claude.ai's `chatLanesFirst` moves "Coming up" and "Still open" above the page; this doesn't);
    *   - no claude.ai session line (the frame passes the session on every call itself; the head tag names it);
    *   - no morning share and no write-up pointer: Claude Code carries neither at a session start;
-   *   - no night line, whatever the store's `nights`: the frame runs the night itself.
+   *   - no night line, whatever the store's `nights`: the frame runs the night itself;
+   *   - its handoffs, as Claude Code shows them, though a `nights: "host"` store's chat wake leaves them out: a
+   *     resident moved in from Claude Code left its continuity there (with the place it lived in as its scope, the
+   *     render matched its last Claude Code wake lane for lane: RES1a's render diff on take3c's day 37).
    * Claimed as `wake` claims: a result handed in-process is certain delivery. `night`: the night's own quiet wake.
    * Not a tool, and not in `tools/list`: nothing a client can call, and `wake`'s schema is unchanged.
    */
@@ -4364,6 +4367,21 @@ export class McpServer {
     if (stale !== null) return stale;
     if (!this.desktop) return this.refuse("wake", "unknown-tool", { tool: "wake" });
     return this.withinCeiling("wake", {}, this.composeChatWake(opts.night === true ? { night: true } : {}, false, undefined, true).result);
+  }
+
+  /**
+   * A RESIDENT'S CONVERSATION ENDED (RES1a; hosted `residents.ts`): its session ends in the registry, as Claude Code's
+   * SessionEnd hook ends one (`noteSession("end")`), so a later wake doesn't name it "Open here now". Hosted's frame
+   * calls it when a conversation closes, when a quiet session replaces an idle one, and after a night. Not a tool.
+   * Never throws: a registry line, never a failure.
+   */
+  residentSessionEnd(sessionId: string): void {
+    if (this.observer || !/^[0-9a-f-]{36}$/.test(sessionId)) return;
+    try {
+      this.lifecycle().noteSession("end", { sessionId, scope: this.scope, at: localDate(this.nowFn(), this.counterpart.store.zone()) });
+    } catch {
+      /* the record ages out on its own */
+    }
   }
 
   /**
@@ -4409,7 +4427,8 @@ export class McpServer {
     // ONE TAG), as a Claude Code session start carries it.
     // A host that runs its own nights (`nights: "host"`) has no use for handoffs:
     // its wake says nothing of one, nor of another open session (journal finding 18).
-    const composeInput = { ...input, ...(this.nights === "host" ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
+    // A resident's wake (`code`) keeps them: Claude Code's shape, and its own continuity.
+    const composeInput = { ...input, ...(this.nights === "host" && !code ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
     const woke = lc.composeWake(composeInput, this.lifecycleOpts.config?.injectionBudgetBytes, () => [lc.onboardingMarker(input)]);
     const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);
     if (defer) commits.push(stillOpenShown);

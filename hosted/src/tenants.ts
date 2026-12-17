@@ -139,6 +139,12 @@ export interface TenantsOptions {
    */
   readonly nightsFor?: (storeId: string) => "first-chat" | "host" | undefined;
   /**
+   * One store's place, asked at each open (RES1a): the scope its server serves (`McpServerOptions.scope`) in place of
+   * the host's (`claude-ai:`). A resident that moved in from Claude Code opens in the folder it lived in, so "here"
+   * in its wake is where its handoffs and threads were left. Undefined: the host's place, as every account.
+   */
+  readonly placeFor?: (storeId: string) => string | undefined;
+  /**
    * The morning share (2026-11-13, an experiment, lightly held;
    * `CounterpartOptions.shares` / `sharesPerWeek`): written into each store's
    * `config.json` for the worker's night and handed to its server. Absent:
@@ -461,6 +467,7 @@ export class Tenants {
     const configPath = join(dir, "config.json");
     const budget = this.opts.wakeBudgetFor?.(storeId) ?? this.opts.wakeBudgetBytes;
     const nights = this.opts.nightsFor?.(storeId) ?? this.opts.nights;
+    const place = this.opts.placeFor?.(storeId);
     if (budget !== undefined && (!Number.isInteger(budget) || budget < 1_000)) throw new Error("a store's wake budget must be a whole number of bytes, 1,000 or more");
     const config: AdapterConfig = {
       dataDir: storeDir,
@@ -481,6 +488,7 @@ export class Tenants {
     const server = openServer({
       dir: storeDir,
       host: CLAUDE_AI_HOST,
+      ...(place === undefined ? {} : { scope: place }),
       // Nothing of this process's environment reaches a store's server.
       env: {},
       scopesFile: scopesPath(configPath),

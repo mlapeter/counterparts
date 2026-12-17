@@ -679,6 +679,8 @@ export function createApp(opts: AppOptions): App {
     // RES1a: a resident's store runs its own nights (`residents.ts`): the engine never tells its wake to run one.
     // Every other store keeps the app-wide setting.
     nightsFor: (storeId) => (accounts.kindOfStore(storeId) === "resident" ? "host" : undefined),
+    // RES1a: a resident moved in from Claude Code opens in the folder it lived in (`ResidentRow.place`).
+    placeFor: (storeId) => (accounts.kindOfStore(storeId) === "resident" ? accounts.residents.placeOfPerson(accounts.personOfStore(storeId)) : undefined),
     ...(opts.shares === undefined ? {} : { shares: opts.shares }),
     ...(opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: opts.sharesPerWeek }),
     ...(opts.storeClock === undefined ? {} : { storeClock: opts.storeClock }),
