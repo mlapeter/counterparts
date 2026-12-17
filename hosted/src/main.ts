@@ -12,7 +12,7 @@
  *                                         daily cap, default $5; shows today's spend and counts; at once, no restart)
  *   (RES1a: `import resident:<name> <file> --starter-notes keep|hosted` moves a store into a resident's, the server stopped, as for an account)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident [<name> add | on | pause | cap <dollars> | nights after-day|off | model <id> | night-model <id>|own]
- *                                         (RES1a: the residents' switches and monthly caps, default $25; at once, no restart)
+ *                                         (RES1a: the residents' switches and monthly caps, default $20; at once, no restart)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts quota <email> <MB|default>   (one store's size limit; default 100 MB)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts unsubscribe <email>   (EM2: a "please stop" reply honoured: that address gets no
  *                                         welcome or day-two email, now or after a delete and sign-up again)
@@ -443,6 +443,8 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
   const keys = backup === null ? null : new KeyStore({ path: join(dataRoot, "keys", "keys.sqlite"), wrapper: backup.wrapper });
   // A resident's store opens here as it will on the server (`residentStoreHooks`): its nights, place, budget, starters.
   const hooks = residentStoreHooks(accounts);
+  let putBack = (): void => undefined;
+  let kept = false;
   const tenants = new Tenants({
     root: join(dataRoot, "tenants"),
     embedder,
@@ -456,8 +458,13 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
     keepToldWords: hooks.keepToldWords,
   });
   try {
-    // The choice is recorded before anything opens the store, so the import's own open honours it.
-    if (resident !== null && accounts.residents.get(resident) !== null && (notes === "keep" || notes === "hosted")) accounts.residents.set(resident, { starterNotes: notes });
+    // The choice is in effect before anything opens the store, so the import's own open honours it, and put back as
+    // it was if the import is refused or fails (`kept` stays false): a refused import changes nothing.
+    const was = resident === null ? undefined : accounts.residents.get(resident)?.starterNotes;
+    if (resident !== null && was !== undefined && (notes === "keep" || notes === "hosted")) {
+      accounts.residents.set(resident, { starterNotes: notes });
+      putBack = () => accounts.residents.set(resident, { starterNotes: was });
+    }
     const personId = resident === null ? accounts.personByIdentity("email", email as string) : accounts.residents.get(resident)?.personId ?? null;
     if (personId === null) return { text: resident === null ? "refused: no account has that email." : "refused: no resident by that name (main.ts resident <name> add first).", ok: false };
     const backups =
@@ -471,10 +478,18 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
     const pre = await moveIn.precheck(personId, size);
     if (pre !== null) return { text: said(pre), ok: false };
     const r = await moveIn.take(personId, createReadStream(file) as AsyncIterable<Buffer>, size);
+    kept = r.ok;
     const storeId = accounts.person(personId)?.storeId;
     return { text: `${said(r)}${r.ok && storeId !== null && storeId !== undefined ? ` (store ${storeTag(storeId)}); start the server to replicate it` : ""}`, ok: r.ok };
   } finally {
     await tenants.closeAll();
+    if (!kept) {
+      try {
+        putBack();
+      } catch {
+        /* the row is as the import left it; said nowhere, so nothing claims otherwise */
+      }
+    }
     keys?.close();
     accounts.close();
   }

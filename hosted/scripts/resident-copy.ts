@@ -288,6 +288,17 @@ function starterNotesOf(f: Map<string, string>): "keep" | "hosted" {
   return v;
 }
 
+// Ctrl-C or a kill mid-run: the same cleanup (the copy closed and removed unless --keep), then the usual exit code.
+for (const [signal, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+] as const) {
+  process.once(signal, () => {
+    process.stderr.write(`[resident-copy] ${signal}: cleaning up\n`);
+    void cleanUp().finally(() => process.exit(code));
+  });
+}
+
 const [command, ...rest] = process.argv.slice(2);
 try {
   const f = flags(rest);
