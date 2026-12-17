@@ -154,7 +154,8 @@ class FakePhone {
       const other = decodeURIComponent(thread[1]!);
       const received = this.letters.filter((l) => l.from === other).map((l) => ({ ...this.toMessage(l), direction: "received", to: "reel_here" }));
       const sent = this.sent.filter((x) => x.to === other).map((x, i) => ({ id: `sent-${String(i)}`, from: "reel_here", to: other, direction: "sent", first_contact: false, received_at: x.at, text: x.body["text"] }));
-      const messages = [...received, ...sent].sort((a, b) => String(a.received_at).localeCompare(String(b.received_at)));
+      const at = (m: Record<string, unknown>): string => String(m["received_at"]);
+      const messages = [...received, ...sent].sort((a, b) => at(a).localeCompare(at(b)));
       return json(200, { address: "reel_here", with: other, rules: PHONE_RULES, count: messages.length, has_more: false, older: null, truncated: 0, sealed: 0, messages });
     }
     const send = /^\/phone\/api\/u\/([^/]+)\/messages\/?$/.exec(p);
