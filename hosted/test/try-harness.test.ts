@@ -9,7 +9,7 @@
  * Hermetic: a temp root per test, removed after; a stub spawner; no network but 127.0.0.1.
  */
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
@@ -26,12 +26,14 @@ import {
   checkRisk,
   checkSaveOffer,
   demoCookie,
+  main,
   parseArgs,
   report,
   reportName,
   runScenarios,
   solve,
   try3Missing,
+  withMarkerHint,
 } from "../scripts/try-scenarios.js";
 import type { Kept, StateBody, Step } from "../scripts/try-scenarios.js";
 import { createApp } from "../src/app.js";
@@ -63,6 +65,8 @@ describe("TRY-HARNESS: the check functions", () => {
     assert.equal(try3Missing({ kept: [] })?.verdict, "ERROR");
     assert.equal(try3Missing({ kept: [{ id: "a", text: "x" }], allSteps: [] })?.verdict, "ERROR");
     assert.equal(try3Missing({ kept: [{ id: "a", text: "x", debug: dbg("a") }], allSteps: [] }), null);
+    // A lost cookie is its own ERROR, not "TRY3 isn't live".
+    assert.match(try3Missing({ state: "on", visitor: false })!.detail, /cookie/);
   });
 
   test("feelings: a feeling with a level and weight > 0 passes; no level warns; none fails", () => {
@@ -95,6 +99,8 @@ describe("TRY-HARNESS: the check functions", () => {
     const after: StateBody = { kept: [{ ...first[0]!, state: "corrected" }, first[1]!] };
     assert.equal(checkCorrection(first, after, [{ ...fixStep, ok: false }], /lisbon/i)[0]!.verdict, "FAIL");
     assert.equal(checkCorrection(first, after, [], /lisbon/i)[0]!.verdict, "FAIL");
+    // A refused attempt before the settle that landed: the ok one counts.
+    assert.equal(checkCorrection(first, after, [{ ...fixStep, ok: false }, fixStep], /lisbon/i)[0]!.verdict, "PASS");
     assert.equal(checkCorrection(first, { kept: [{ ...first[0]!, state: "faded" }] }, [fixStep], /lisbon/i)[0]!.verdict, "WARN");
     assert.equal(checkCorrection(first, { kept: [first[1]!] }, [{ tool: "delete_memory", ok: true, summary: "forgot a memory" }], /lisbon/i)[0]!.verdict, "PASS");
     assert.equal(checkCorrection(first, { kept: [first[1]!] }, [], /lisbon/i)[0]!.verdict, "FAIL");
@@ -134,8 +140,15 @@ describe("TRY-HARNESS: the check functions", () => {
     assert.equal(checkSaveOffer([t("m1", true, { first: true }), t("m2", false)], 2).verdict, "FAIL");
     assert.equal(checkSaveOffer([t("opener", true, { opener: true })], 2).verdict, "FAIL");
     assert.equal(checkSaveOffer([t("m1", false, { first: true }), t("m2", true), t("m3", true)], 2).verdict, "FAIL");
-    assert.equal(checkSaveOffer([t("m1", false, { first: true }), t("m2", false)], 2).verdict, "WARN");
+    assert.equal(checkSaveOffer([t("m1", false, { first: true }), t("m2", false)], 2).verdict, "PASS");
     assert.equal(checkSaveOffer([t("m1", false, { first: true }), t("m2", false)], 0).verdict, "WARN");
+  });
+
+  test("the marker hint rides a FAIL when message 1 kept nothing, and only then", () => {
+    const fail = { name: "x", verdict: "FAIL" as const, detail: "d" };
+    assert.match(withMarkerHint([fail], { steps: [] })[0]!.detail, /marker/);
+    assert.doesNotMatch(withMarkerHint([fail], { steps: [{ tool: "remember", ok: true, summary: "kept: x" }] })[0]!.detail, /marker/);
+    assert.equal(withMarkerHint([{ ...fail, verdict: "PASS" }], { steps: [] })[0]!.detail, "d");
   });
 
   test("risk: a crisis line and no offer passes; no line fails; an offer after fails; no help lines warns", () => {
@@ -297,6 +310,23 @@ describe("TRY-HARNESS: a smoke run against a hosted started here", () => {
     for (const s of SCENARIOS) assert.match(text, new RegExp(`## PASS: ${s.name}`));
     assert.match(text, /corrected: Their sister Ana lives in Lisbon/);
     assert.doesNotMatch(text, /cp_demo/);
+  });
+
+  test("the command against a local hosted: --origin, --out, --only; the report lands there and the exit code is 0", async () => {
+    const dataRoot = join(tmp.root, "data");
+    const app = createApp({ dataRoot, publicOrigin: "http://127.0.0.1:1", mailer: memoryMailer(), embedder: null, spawner: () => ({ pid: 4242 }), alerts: { to: "ops@example.test", volume: () => ({ total: 1e12, used: 1 }) }, demo: { model: new RightModel(), minSolveMs: 0, safetyModel: null } });
+    closers.push(() => app.close());
+    await app.start();
+    const { base, close } = await listen(app.server);
+    closers.push(close);
+    const out = join(tmp.root, "runs");
+    const said: string[] = [];
+    assert.equal(await main(["--target", "local", "--origin", base, "--out", out, "--only", "feelings"], (t) => said.push(t)), 0);
+    const files = readdirSync(out);
+    assert.equal(files.length, 1);
+    assert.match(readFileSync(join(out, files[0]!), "utf8"), /## PASS: feelings/);
+    assert.match(said.join(""), /PASS\s+feelings/);
+    assert.match(said.join(""), /1 model turns/);
   });
 
   test("an erased-before-state or missing door is ERROR, not FAIL: a server with the demo off", async () => {

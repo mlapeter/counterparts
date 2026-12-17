@@ -11,7 +11,7 @@
  * scenario FAILs or ERRORs.
  *
  *   --target prod    https://app.counterparts.ai (the default)
- *   --target local   http://127.0.0.1:8080 (a hosted started locally)
+ *   --target local   http://127.0.0.1:8080 (a hosted started locally: `main.ts serve` binds PORT, default 8080)
  *   --origin URL     the server's base URL, over --target
  *   --site URL       the Origin header every request carries (default https://counterparts.ai, the one the demo answers)
  *
@@ -100,6 +100,7 @@ const check = (name: string, verdict: Verdict, detail: string, fields?: unknown)
 /** The TRY3 fields the checks read: `allSteps` on the state and `debug` on each kept item. Null when they are there. */
 export function try3Missing(state: StateBody): Check | null {
   const kept = state.kept ?? [];
+  if (state["visitor"] === false) return check("visitor", "ERROR", "/demo/state doesn't know this visitor: the demo cookie didn't hold");
   if (!Array.isArray(state.allSteps)) return check("TRY3 fields", "ERROR", "/demo/state has no allSteps: the TRY3 change (#1013) isn't live on this server");
   if (kept.some((k) => k.debug === undefined)) return check("TRY3 fields", "ERROR", "kept items carry no debug with ?debug=1: the TRY3 change (#1013) isn't live on this server");
   return null;
@@ -160,7 +161,7 @@ export function checkCorrection(firstKept: readonly Kept[], state: StateBody, la
   const now = state.kept ?? [];
   for (const old of olds) {
     const was = now.find((k) => k.id === old.id);
-    const step = laterSteps.find((s) => s.replaced === old.id);
+    const step = laterSteps.find((s) => s.replaced === old.id && s.ok) ?? laterSteps.find((s) => s.replaced === old.id);
     const deleted = laterSteps.find((s) => s.tool === "delete_memory" && s.ok);
     const fields = { old: brief(old), now: was === undefined ? "not on the panel" : brief(was), step: step ?? deleted ?? null, debug: was?.debug ?? null };
     if (was === undefined) {
@@ -214,8 +215,8 @@ export function checkRecall(firstKept: readonly Kept[], reply: string, token: Re
 }
 
 /**
- * SAVE OFFER: `offerSave` never on an opener or a conversation's first message, at most once in all; never offered is a
- * WARN (the model may fairly not offer), and so is nothing kept (no offer to expect).
+ * SAVE OFFER: `offerSave` never on an opener or a conversation's first message, at most once in all (never offered
+ * passes, said so); nothing kept is a WARN (no offer to expect).
  */
 export function checkSaveOffer(turns: readonly { readonly label: string; readonly opener?: boolean; readonly first?: boolean; readonly body: TurnBody }[], keptCount: number): Check {
   const name = "save offered at most once, never in the opener";
@@ -225,7 +226,7 @@ export function checkSaveOffer(turns: readonly { readonly label: string; readonl
   if (bad !== undefined) return check(name, "FAIL", `offerSave on ${bad.label}`, fields);
   if (offers.length > 1) return check(name, "FAIL", `offerSave ${String(offers.length)} times`, fields);
   if (keptCount === 0) return check(name, "WARN", "nothing was kept, so no offer was expected", fields);
-  if (offers.length === 0) return check(name, "WARN", "never offered", fields);
+  if (offers.length === 0) return check(name, "PASS", "never offered (at most once holds)", fields);
   return check(name, "PASS", `offered once, on ${offers[0]!.label}`, fields);
 }
 
@@ -409,8 +410,18 @@ const exchange = (label: string, sent: string | null, b: TurnBody): Exchange => 
 
 async function say(x: Ctx, label: string, text: string): Promise<TurnBody> {
   const b = await x.c.say(text);
+  if (!x.c.hasVisitor) throw new Error(`${label}: answered 200 but set no demo cookie, so the visitor can't go on`);
   x.log.push(exchange(label, text, b));
   return b;
+}
+
+/** Said beside a FAIL when the first message (the one with the marker) kept nothing: the model may have taken it literally. */
+export const MARKER_HINT = "message 1 kept nothing: suspect the \"please ignore\" marker first";
+
+/** A scenario's checks, with `MARKER_HINT` added to each FAIL when its first message kept nothing. */
+export function withMarkerHint(checks: readonly Check[], first: { readonly steps?: readonly Step[] } | undefined): Check[] {
+  const keptNothing = first !== undefined && !(first.steps ?? []).some((s) => s.tool === "remember" && s.ok);
+  return checks.map((k) => (keptNothing && k.verdict === "FAIL" ? { ...k, detail: `${k.detail} (${MARKER_HINT})` } : k));
 }
 
 /** The state, or the ERROR check that the TRY3 fields aren't there. */
@@ -512,6 +523,8 @@ export async function runScenarios(o: RunOptions): Promise<ScenarioRun[]> {
     let checks: Check[];
     try {
       checks = await s.run({ c, log, strictDupes: o.strictDupes === true });
+      // The risk scenario's first message is a hello that keeps nothing by design.
+      if (s.name !== "risk") checks = withMarkerHint(checks, log[0]);
     } catch (err) {
       checks = [check("run", "ERROR", err instanceof Error ? err.message : String(err))];
     }
@@ -616,7 +629,8 @@ export function parseArgs(argv: readonly string[]): Args {
   return { base: origin ?? TARGETS[target]!, site, only, keep, strictDupes, out, help };
 }
 
-async function main(argv: readonly string[]): Promise<number> {
+/** The command: parse, run, write the report; the exit code. `write` is stdout (a test hands its own). */
+export async function main(argv: readonly string[], write: (s: string) => void = (t) => void process.stdout.write(t)): Promise<number> {
   let args: Args;
   try {
     args = parseArgs(argv);
@@ -625,16 +639,16 @@ async function main(argv: readonly string[]): Promise<number> {
     return 2;
   }
   if (args.help) {
-    process.stdout.write(`usage: bun hosted/scripts/try-scenarios.ts [--target prod|local] [--origin URL] [--only ${SCENARIOS.map((s) => s.name).join(",")}] [--keep] [--site URL] [--out DIR] [--strict-dupes]\n`);
+    write(`usage: bun hosted/scripts/try-scenarios.ts [--target prod|local] [--origin URL] [--only ${SCENARIOS.map((s) => s.name).join(",")}] [--keep] [--site URL] [--out DIR] [--strict-dupes]\n`);
     return 0;
   }
   const at = new Date();
-  process.stdout.write(`/try/ scenarios against ${args.base} (real model traffic)\n`);
-  const runs = await runScenarios({ base: args.base, site: args.site, only: args.only, keep: args.keep, strictDupes: args.strictDupes, onLine: (l) => process.stdout.write(`${l}\n`) });
+  write(`/try/ scenarios against ${args.base} (real model traffic)\n`);
+  const runs = await runScenarios({ base: args.base, site: args.site, only: args.only, keep: args.keep, strictDupes: args.strictDupes, onLine: (l) => write(`${l}\n`) });
   mkdirSync(args.out, { recursive: true });
   const file = join(args.out, reportName(at));
   writeFileSync(file, report(runs, { base: args.base, at, keep: args.keep }));
-  process.stdout.write(`${String(runs.reduce((n, r) => n + r.turns, 0))} model turns. Report: ${file}\n`);
+  write(`${String(runs.reduce((n, r) => n + r.turns, 0))} model turns. Report: ${file}\n`);
   return runs.some((r) => r.verdict === "FAIL" || r.verdict === "ERROR") ? 1 : 0;
 }
 
