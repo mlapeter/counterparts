@@ -13,7 +13,7 @@
  *   GET  /demo/challenge   a proof-of-work puzzle and signed time token (the bot guard)
  *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, every turn's
  *                          steps (`allSteps`), quiet, what's left; `?debug=1` adds the raw fields (TRY3)
- *   POST /demo/turn        {text, proof?, website?, debug?} → {reply, kept, steps, turn, help, left, offerSave?}
+ *   POST /demo/turn        {text, proof?, website?, debug?, source?} → {reply, kept, steps, turn, help, left, offerSave?}
  *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
  *   POST /demo/keep        "Keep this one" (D2): → {url}, the app's own sign-up page to go to
@@ -152,6 +152,7 @@ import { MeteredModel, OverCap, SpendClosed } from "./spend.js";
 import { StoreLocked, tenantDir } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
 import { callsBeforeThrow, engineTools, runTurn } from "./turn.js";
+import { DEMO_COUNT, DEMO_REACHED, DEMO_SOURCE_PREFIX, cleanDemoSource, reachedName, sourceCountName, turnMsName } from "./demo-counts.js";
 import type { AppTool, TurnResult } from "./turn.js";
 import { RateLimit, clientIp, cookie, parseCookies } from "./web.js";
 
@@ -495,6 +496,15 @@ CREATE TABLE IF NOT EXISTS step_log (
   at INTEGER NOT NULL,
   PRIMARY KEY (person_id, conversation, turn, n)
 );
+CREATE TABLE IF NOT EXISTS turn_status (
+  person_id TEXT NOT NULL,
+  conversation INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  outcome TEXT NOT NULL,
+  ms INTEGER,
+  verdict TEXT
+);
+CREATE INDEX IF NOT EXISTS turn_status_person ON turn_status (person_id);
 CREATE TABLE IF NOT EXISTS share_links (
   person_id TEXT PRIMARY KEY,
   token_hash TEXT NOT NULL UNIQUE,
@@ -507,6 +517,42 @@ CREATE TABLE IF NOT EXISTS devices (
 );
 CREATE INDEX IF NOT EXISTS devices_person ON devices(person_id);
 `;
+
+/**
+ * TRY-REVIEW (12-17): columns added to a demo file made before them. `visitors.source` (the landing tag, part 3),
+ * `visitors.messages` (lifetime, part 4's thresholds; back-filled from their lines so a live visitor doesn't cross
+ * "1" again), and on `lines`, the assistant line's turn codes (`ms`, `outcome`, `verdict`).
+ */
+const DEMO_COLUMNS: readonly { table: string; column: string; type: string; backfill?: string }[] = [
+  { table: "visitors", column: "source", type: "TEXT" },
+  { table: "visitors", column: "messages", type: "INTEGER NOT NULL DEFAULT 0", backfill: "UPDATE visitors SET messages = (SELECT count(*) FROM lines WHERE lines.person_id = visitors.person_id AND lines.role = 'user')" },
+  { table: "lines", column: "ms", type: "INTEGER" },
+  { table: "lines", column: "outcome", type: "TEXT" },
+  { table: "lines", column: "verdict", type: "TEXT" },
+];
+
+/**
+ * A turn's outcome code (TRY-REVIEW, codes only, no words). On the assistant line of an answered turn: ok, refusal,
+ * empty. In `turn_status` for a turn of a known visitor that wrote no line: timeout, error (a model call failed),
+ * rest, off (refused or cut off by the spend cap or the switch), limit, limit-address (a cap). A new visitor refused
+ * (full, proof, an address cap) has no row to note it on: only the day's count.
+ */
+export type DemoTurnOutcome = "ok" | "refusal" | "empty" | "timeout" | "error" | "rest" | "off" | "limit" | "limit-address";
+
+/** The crisis check's code on a turn: risk, unsure, or none (no flag, or no check). */
+export type DemoVerdictCode = "risk" | "unsure" | "none";
+
+const verdictCode = (v: Verdict): DemoVerdictCode => (v === "risk" || v === "unsure" ? v : "none");
+
+/** Did a model call time out (the SDK's `APIConnectionTimeoutError`, an abort, or a message that says so)? */
+function timedOut(err: unknown): boolean {
+  for (let e: unknown = err, i = 0; e !== null && typeof e === "object" && i < 4; e = (e as { cause?: unknown }).cause, i++) {
+    const name = String((e as { name?: unknown }).name ?? "");
+    const message = String((e as { message?: unknown }).message ?? "");
+    if (/timeout|timedout|aborterror/i.test(name) || /timed? ?out/i.test(message)) return true;
+  }
+  return false;
+}
 
 /** One thing the memory did in a turn (TRY2 H1): which tool, whether it worked, and a short plain line about it. */
 export interface DemoStep {
@@ -1187,7 +1233,7 @@ export function demoSteps(result: TurnResult, session: string | null = null, lis
   return demoStepsFull(result, session, listed).map((x) => x.step);
 }
 
-interface VisitorRow {
+export interface VisitorRow {
   person_id: string;
   store_id: string;
   created_at: number;
@@ -1201,6 +1247,27 @@ interface VisitorRow {
   day_news: number;
   moment: number;
   returned_on: string | null;
+  /** The landing tag the site sent with the first message (`cleanDemoSource`), or null. */
+  source: string | null;
+  /** Messages answered, all conversations and days. */
+  messages: number;
+}
+
+/** The review page's rows (`Demo#reviewRows`, TRY-REVIEW): this file's tables as kept, live visitors in a window only. */
+export interface DemoReviewRows {
+  readonly now: number;
+  readonly visitors: readonly (VisitorRow & Record<string, unknown>)[];
+  readonly lines: readonly { person_id: string; conversation: number; n: number; role: string; text: string; at: number; [k: string]: unknown }[];
+  readonly steps: readonly { person_id: string; conversation: number; turn: number; n: number; step: string; outcome: string; at: number; [k: string]: unknown }[];
+  readonly kept: readonly { person_id: string; memory_id: string; text: string; at: number; marks: string | null; state: string | null; by: string | null }[];
+  readonly forgotten: readonly { person_id: string; conversation: number; turn: number | null; at: number }[];
+  readonly quiet: readonly { person_id: string; conversation: number }[];
+  readonly offers: readonly { person_id: string; conversation: number }[];
+  readonly keeping: readonly { person_id: string; until: number }[];
+  /** Turns that wrote no line (`turn_status`): their codes only. */
+  readonly statuses: readonly { person_id: string; conversation: number; at: number; outcome: string; ms: number | null; verdict: string | null }[];
+  /** Every live visitor's first message (conversation 1), whatever the window: for the same-opener flag only. */
+  readonly openers: readonly { person_id: string; text: string }[];
 }
 
 export interface DemoOptions {
@@ -1399,6 +1466,14 @@ export class Demo {
     // default is OFF, bun's FAST).
     this.db.get("PRAGMA secure_delete = ON");
     this.db.exec(DEMO_SCHEMA);
+    // One transaction: every column and its back-fill, or none (a start cut off mid-way leaves the file as it was).
+    this.db.transaction(() => {
+      for (const c of DEMO_COLUMNS) {
+        if (this.db.all<{ name: string }>(`PRAGMA table_info(${c.table})`).some((x) => x.name === c.column)) continue;
+        this.db.exec(`ALTER TABLE ${c.table} ADD COLUMN ${c.column} ${c.type}`);
+        if (c.backfill !== undefined) this.db.exec(c.backfill);
+      }
+    });
     const dayMs = 24 * 60 * 60 * 1000;
     this.ipNew = new RateLimit(this.caps.newVisitorsPerIp, dayMs, this.now);
     this.ipMessages = new RateLimit(this.caps.messagesPerIp, dayMs, this.now);
@@ -1424,6 +1499,61 @@ export class Demo {
 
   close(): void {
     this.db.close();
+  }
+
+  // ── TRY-REVIEW (12-17): the owner's review page's reads (`admin-demo.ts`) ──
+
+  /**
+   * The live visitors' ids and times, from the visitors table and ONE query of the demo people (`peopleOfKind`): the
+   * review page maps a visitor's link to its person with this alone, before reading that one visitor's rows.
+   */
+  reviewPeople(): { personId: string; createdAt: number; lastAt: number }[] {
+    const cutoff = this.now() - DEMO_KEEP_MS;
+    const live = new Set(this.deps.accounts.peopleOfKind("demo").filter((p) => p.state === "active").map((p) => p.personId));
+    return this.db
+      .all<{ person_id: string; created_at: number; last_at: number }>("SELECT person_id, created_at, last_at FROM visitors WHERE last_at > ?", cutoff)
+      .filter((v) => live.has(v.person_id))
+      .map((v) => ({ personId: v.person_id, createdAt: v.created_at, lastAt: v.last_at }));
+  }
+
+  /**
+   * Live visitors' rows, as this file keeps them, for the owner-only review page (`admin-demo.ts`): those last active
+   * in `[since, until]`, or the one `personId`. A READ, and nothing else: no store is opened, no state healed,
+   * `last_at` and the cookie untouched (a look never postpones an erase). Only visitors whose demo person is still
+   * active (an erase that began has left: one `peopleOfKind` query), and no line, step or turn code past
+   * `DEMO_KEEP_MS` (what the next sweep takes is gone from the page already); kept memories live as long as the visitor.
+   * `openers`: the first message of every live visitor (for the same-opener flag), whatever the window. Rows come whole
+   * (`SELECT *`), so a column added later reaches the page without a change here. Never logged, counted or sent.
+   */
+  reviewRows(scope: { since?: number; until?: number; personId?: string } = {}): DemoReviewRows {
+    const cutoff = this.now() - DEMO_KEEP_MS;
+    const alive = new Set(this.deps.accounts.peopleOfKind("demo").filter((p) => p.state === "active").map((p) => p.personId));
+    const since = Math.max(cutoff, scope.since ?? cutoff);
+    const until = scope.until ?? Number.MAX_SAFE_INTEGER;
+    const visitors = (
+      scope.personId === undefined
+        ? this.db.all<VisitorRow & Record<string, unknown>>("SELECT * FROM visitors WHERE last_at > ? AND last_at <= ? ORDER BY created_at DESC, person_id", since, until)
+        : this.db.all<VisitorRow & Record<string, unknown>>("SELECT * FROM visitors WHERE person_id = ? AND last_at > ?", scope.personId, cutoff)
+    ).filter((v) => alive.has(v.person_id));
+    const ids = JSON.stringify(visitors.map((v) => v.person_id));
+    const IN = "person_id IN (SELECT value FROM json_each(?))";
+    const all = <T>(sql: string, ...params: (string | number)[]): T[] => this.db.all<T>(sql, ...params);
+    return {
+      now: this.now(),
+      visitors,
+      lines: all(`SELECT * FROM lines WHERE ${IN} AND at > ? ORDER BY person_id, conversation, n`, ids, cutoff),
+      steps: all(`SELECT * FROM step_log WHERE ${IN} AND at > ? ORDER BY person_id, conversation, turn, n`, ids, cutoff),
+      kept: all(`SELECT k.person_id, k.memory_id, k.text, k.at, m.marks, s.state, s.by FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id LEFT JOIN kept_state s ON s.person_id = k.person_id AND s.memory_id = k.memory_id WHERE k.${IN} ORDER BY k.person_id, k.at, k.rowid`, ids),
+      forgotten: all(`SELECT person_id, conversation, turn, at FROM forgotten WHERE ${IN} ORDER BY person_id, at`, ids),
+      quiet: all(`SELECT person_id, conversation FROM quiet WHERE ${IN}`, ids),
+      offers: all(`SELECT person_id, conversation FROM offers WHERE ${IN}`, ids),
+      keeping: all(`SELECT person_id, until FROM keeping WHERE ${IN}`, ids),
+      statuses: all(`SELECT * FROM turn_status WHERE ${IN} AND at > ? ORDER BY person_id, at`, ids, cutoff),
+      openers: all<{ person_id: string; text: string }>(
+        "SELECT l.person_id, l.text FROM lines l JOIN (SELECT person_id, min(n) AS n FROM lines WHERE conversation = 1 AND role = 'user' AND at > ? GROUP BY person_id) f ON f.person_id = l.person_id AND f.n = l.n WHERE l.conversation = 1",
+        cutoff,
+      ).filter((o) => alive.has(o.person_id)),
+    };
   }
 
   // ── the switch and the day's spend ───────────────────────────────────────
@@ -1571,14 +1701,16 @@ export class Demo {
     return { ...v, day: today, day_messages: 0, day_news: 0 };
   }
 
-  private newVisitor(res: ServerResponse): VisitorRow {
+  private newVisitor(res: ServerResponse, source: string | null = null): VisitorRow {
     const token = randomBytes(32).toString("base64url");
     const made = this.deps.accounts.signUpWithIdentity({ kind: "demo", value: sha256hex(token), personKind: "demo" });
     if (made.storeId === null) throw new Error("demo: a new visitor has no store");
     const at = this.now();
-    this.db.run("INSERT INTO visitors (person_id, store_id, created_at, last_at, day) VALUES (?, ?, ?, ?, ?)", made.personId, made.storeId, at, at, utcDay(at));
+    this.db.run("INSERT INTO visitors (person_id, store_id, created_at, last_at, day, source) VALUES (?, ?, ?, ?, ?, ?)", made.personId, made.storeId, at, at, utcDay(at), source);
     res.setHeader("Set-Cookie", cookie(this.cookieName, token, { secure: this.secure, maxAgeS: DEMO_COOKIE_MAX_AGE_S }));
     this.count("visitors");
+    // Counted by its fixed-list name (`sourceCountName`): the slug itself stays on the row only.
+    this.count(`${DEMO_SOURCE_PREFIX}${sourceCountName(source)}`);
     return this.db.get<VisitorRow>("SELECT * FROM visitors WHERE person_id = ?", made.personId)!;
   }
 
@@ -1592,9 +1724,28 @@ export class Demo {
     return this.db.all<{ role: string; text: string }>("SELECT role, text FROM lines WHERE person_id = ? AND conversation = ? ORDER BY n", v.person_id, v.conversation).map((r) => ({ role: r.role === "assistant" ? "assistant" : "user", text: r.text }));
   }
 
-  private addLine(v: VisitorRow, role: "user" | "assistant", text: string): void {
+  /** A line of the chat; an answered turn's assistant line carries its codes (TRY-REVIEW: `ms`, `outcome`, `verdict`). */
+  private addLine(v: VisitorRow, role: "user" | "assistant", text: string, codes: { ms: number; outcome: DemoTurnOutcome; verdict: DemoVerdictCode } | null = null): number {
     const n = (this.db.get<{ n: number | null }>("SELECT max(n) AS n FROM lines WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)?.n ?? 0) + 1;
-    this.db.run("INSERT INTO lines (person_id, conversation, n, role, text, at) VALUES (?, ?, ?, ?, ?, ?)", v.person_id, v.conversation, n, role, text, this.now());
+    this.db.run("INSERT INTO lines (person_id, conversation, n, role, text, at, ms, outcome, verdict) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", v.person_id, v.conversation, n, role, text, this.now(), codes?.ms ?? null, codes?.outcome ?? null, codes?.verdict ?? null);
+    return n;
+  }
+
+  /**
+   * A turn of a known visitor that wrote no line (TRY-REVIEW): its code, wall time and the check's verdict, in
+   * `turn_status`; erased with the visitor and aged out with the lines. Never a gate. A refusal (a cap, rest, off,
+   * before a model call or cut off by the cap mid-turn) is noted once per visitor, code and UTC day, so a visitor
+   * sending at a cap can't grow the file; the day's count still counts every request.
+   */
+  private noteStatus(v: VisitorRow, outcome: DemoTurnOutcome, ms: number | null = null, verdict: DemoVerdictCode | null = null): void {
+    try {
+      const dayStart = Date.parse(`${utcDay(this.now())}T00:00:00Z`);
+      const refusal = outcome === "rest" || outcome === "off" || outcome === "limit" || outcome === "limit-address";
+      if (refusal && this.db.get<{ n: number }>("SELECT 1 AS n FROM turn_status WHERE person_id = ? AND outcome = ? AND at >= ?", v.person_id, outcome, dayStart) !== undefined) return;
+      this.db.run("INSERT INTO turn_status (person_id, conversation, at, outcome, ms, verdict) VALUES (?, ?, ?, ?, ?, ?)", v.person_id, v.conversation, this.now(), outcome, ms, verdict);
+    } catch {
+      /* a note, not a gate */
+    }
   }
 
   /**
@@ -2289,16 +2440,24 @@ export class Demo {
     };
   }
 
-  private refuseUnlessOn(req: IncomingMessage, res: ServerResponse): boolean {
+  /** Answered for the demo when it isn't on: which state refused it (truthy), or false when it is on. */
+  private refuseUnlessOn(req: IncomingMessage, res: ServerResponse): false | "off" | "resting" {
     const state = this.state();
     if (state === "on") return false;
     if (state === "resting") this.capped();
     this.json(req, res, 503, { state, reply: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off });
-    return true;
+    return state;
   }
 
   private async turn(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>, debug = false): Promise<void> {
-    if (this.refuseUnlessOn(req, res)) return;
+    const refused = this.refuseUnlessOn(req, res);
+    if (refused !== false) {
+      // TRY-REVIEW: a known visitor's message refused at rest or off, noted for them; the day's count either way.
+      if (refused === "off") this.count(DEMO_COUNT.off);
+      const known = this.visitorOf(req);
+      if (known !== null) this.noteStatus(known, refused === "off" ? "off" : "rest");
+      return;
+    }
     // The honeypot: a field the page never fills. A form-filling script does.
     if (typeof body["website"] === "string" && body["website"].length > 0) return this.json(req, res, 400, { error: "body" });
     const text = typeof body["text"] === "string" ? body["text"].replace(/\r\n?/g, "\n").trim() : "";
@@ -2311,13 +2470,14 @@ export class Demo {
     let hold: { period: string; micros: number } | null = null;
     if (v === null) {
       if (!this.proofOk(body["proof"])) return this.json(req, res, 403, { error: "proof", reply: DEMO_WORDS.proof });
-      if (this.deps.accounts.dayCounts.get(POT, utcDay(this.now()), "visitors") >= this.caps.newVisitorsPerDay) return this.json(req, res, 429, { error: "full", reply: DEMO_WORDS.full });
+      if (this.deps.accounts.dayCounts.get(POT, utcDay(this.now()), "visitors") >= this.caps.newVisitorsPerDay) return this.count(DEMO_COUNT.full), this.json(req, res, 429, { error: "full", reply: DEMO_WORDS.full });
       const free = this.freeBytes();
       if (free !== null && free < DEMO_MIN_FREE_BYTES) {
         this.event("demo.disk-low");
+        this.count(DEMO_COUNT.full);
         return this.json(req, res, 429, { error: "full", reply: DEMO_WORDS.full });
       }
-      if (!this.ipNew.take(ip)) return this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
+      if (!this.ipNew.take(ip)) return this.count(DEMO_COUNT.limitAddress), this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
       const period = utcDay(this.now());
       const micros = worstCaseMicros(this.modelForTurn(), estimateInputTokens({ system: [{ text: DEMO_FRAME, cache: true }], tools: [DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)], messages: [{ role: "user", content: text }] }), DEMO_MAX_TOKENS);
       if (!this.deps.accounts.spend.reserve(POT, period, micros, this.deps.accounts.demoSwitch().capCents * 10_000)) {
@@ -2326,7 +2486,8 @@ export class Demo {
       }
       hold = { period, micros };
       try {
-        v = this.newVisitor(res);
+        // TRY-REVIEW part 3: the site's landing tag, taken only here, at creation; junk or long is dropped whole.
+        v = this.newVisitor(res, cleanDemoSource(body["source"]));
       } catch (err) {
         this.deps.accounts.spend.settle(POT, period, micros, 0, false);
         throw err;
@@ -2338,9 +2499,14 @@ export class Demo {
     };
     if (this.busy.has(v.person_id)) return release(), this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
     if (this.keepFrozen(v.person_id)) return release(), this.json(req, res, 409, { error: "keeping", reply: DEMO_WORDS.keeping });
-    if (v.day_messages >= this.caps.messagesPerDay) return release(), this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.limitVisitor, left: this.left(v) });
-    if (!this.ipMessages.take(ip)) return release(), this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
+    if (v.day_messages >= this.caps.messagesPerDay) return release(), this.count(DEMO_COUNT.limit), this.noteStatus(v, "limit"), this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.limitVisitor, left: this.left(v) });
+    if (!this.ipMessages.take(ip)) return release(), this.count(DEMO_COUNT.limitAddress), this.noteStatus(v, "limit-address"), this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
     this.busy.add(v.person_id);
+    // The turn's wall time (TRY-REVIEW): a monotonic clock, not `now` (a test's clock stands still).
+    const started = performance.now();
+    const took = (): number => Math.max(0, Math.round(performance.now() - started));
+    // A failure already noted with its code (the model call's catch below), so the outer catch doesn't note it twice.
+    let noted = false;
     try {
       const before = this.lines(v).at(-1);
       const check = this.crisisCheck(text, before?.role === "assistant" ? before.text : null);
@@ -2353,20 +2519,36 @@ export class Demo {
         result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: () => DEMO_OFFER_SAVE_ANSWER }] : []);
         reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : result.text;
         if (result.ended === "refusal") this.count("refusals");
+        else if (result.text.length === 0) this.count(DEMO_COUNT.empty);
       } catch (err) {
-        await check;
+        const failedVerdict = await check;
         // What the turn did before it failed (a delete, a settle) is noted all the same (TRY3 review): a forgotten
         // memory's words must not wait on a model call that never came back.
         if (!(err instanceof DemoGone) && !(err instanceof StoreLocked)) await this.keepWhatHappened(v, callsBeforeThrow(err));
         if (err instanceof OverCap) {
           this.capped();
+          this.noteStatus(v, "rest", took(), verdictCode(failedVerdict));
           return this.json(req, res, 503, { state: "resting", reply: DEMO_WORDS.resting });
         }
-        if (err instanceof SpendClosed) return this.json(req, res, 503, { state: "off", reply: DEMO_WORDS.off });
+        if (err instanceof SpendClosed) return this.count(DEMO_COUNT.off), this.noteStatus(v, "off", took(), verdictCode(failedVerdict)), this.json(req, res, 503, { state: "off", reply: DEMO_WORDS.off });
         if (err instanceof DemoGone) return this.json(req, res, 410, { error: "gone", reply: DEMO_WORDS.gone });
+        // A model call that failed, or a store that was locked (TRY-REVIEW): its code, time and verdict noted, then
+        // the 500 as before.
+        {
+          const ms = took();
+          const outcome = timedOut(err) ? "timeout" : "error";
+          this.count(outcome === "timeout" ? DEMO_COUNT.timeouts : DEMO_COUNT.errors);
+          this.count(turnMsName(ms));
+          if (failedVerdict === "risk") this.count("safety-risk");
+          if (failedVerdict === "unsure") this.count("safety-unsure");
+          this.noteStatus(v, outcome, ms, verdictCode(failedVerdict));
+        }
+        noted = true;
         throw err;
       }
       const verdict = await check;
+      // The wall time so far, on the line as it is written; set again to what the visitor waited, just before the answer.
+      const ms = took();
       if (verdict === "risk") this.count("safety-risk");
       if (verdict === "unsure") this.count("safety-unsure");
       // From the next turn on, no word about saving in this conversation unless they ask (the wake says so). This turn's
@@ -2375,11 +2557,12 @@ export class Demo {
       // The save button: never beside the help lines (a turn the check flags drops it); once shown, once a conversation.
       const offerSave = verdict !== "risk" && verdict !== "unsure" && result.calls.some((c) => c.name === DEMO_OFFER_SAVE && c.ok);
       if (offerSave) this.db.run("INSERT OR IGNORE INTO offers (person_id, conversation) VALUES (?, ?)", v.person_id, v.conversation);
+      if (offerSave) this.count(DEMO_COUNT.offerShown);
       // The chat text, apart from every account (D6); the counts.
       const at = this.now();
       const today = utcDay(at);
       this.addLine(v, "user", text);
-      this.addLine(v, "assistant", reply);
+      const replyLine = this.addLine(v, "assistant", reply, { ms, outcome: result.ended === "refusal" ? "refusal" : result.text.length === 0 ? "empty" : "ok", verdict: verdictCode(verdict) });
       // The message's number in this conversation: their lines so far, this one included (`nextTurn`).
       const turn = this.nextTurn(v);
       this.noteKept(v, result, turn);
@@ -2389,8 +2572,10 @@ export class Demo {
       // The turn's steps AS STORED (TRY3 review): after `forgetInLog`, so the answer and a reload say the same words, and
       // a memory this turn forgot is never quoted in either.
       const steps = this.turnSteps(v, v.conversation, turn, debug);
-      this.db.run("UPDATE visitors SET last_at = ?, day_messages = day_messages + 1 WHERE person_id = ?", at, v.person_id);
+      this.db.run("UPDATE visitors SET last_at = ?, day_messages = day_messages + 1, messages = messages + 1 WHERE person_id = ?", at, v.person_id);
       this.count("messages");
+      // TRY-REVIEW part 4: a visitor's lifetime messages crossing 1, 2, 5, 10, counted the day it happens.
+      if ((DEMO_REACHED as readonly number[]).includes(v.messages + 1)) this.count(reachedName(v.messages + 1));
       // The memory moment (plan §1): a message in a conversation after the first, or on a later day than they came.
       const firstDay = utcDay(v.created_at);
       if (v.moment === 0 && (v.conversation > 1 || firstDay !== today)) {
@@ -2400,13 +2585,20 @@ export class Demo {
       if (firstDay !== today && v.returned_on !== today) {
         this.db.run("UPDATE visitors SET returned_on = ? WHERE person_id = ?", today, v.person_id);
         this.count("returns");
+        if (v.returned_on === null) this.count(DEMO_COUNT.returnedFirst);
       }
       const after = this.db.get<VisitorRow>("SELECT * FROM visitors WHERE person_id = ?", v.person_id)!;
       this.slideCookie(req, res);
+      const keptNow = await this.keptFor(v, debug);
+      const forgottenNow = this.forgottenOf(v);
+      // TRY-REVIEW: the turn's time is what the visitor waited, the store work after the model included.
+      const waited = took();
+      this.db.run("UPDATE lines SET ms = ? WHERE person_id = ? AND conversation = ? AND n = ?", waited, v.person_id, v.conversation, replyLine);
+      this.count(turnMsName(waited));
       this.json(req, res, 200, {
         reply,
-        kept: await this.keptFor(v, debug),
-        forgotten: this.forgottenOf(v),
+        kept: keptNow,
+        forgotten: forgottenNow,
         steps,
         turn,
         conversation: after.conversation,
@@ -2415,6 +2607,15 @@ export class Demo {
         helpSoft: verdict === "unsure",
         ...(offerSave ? { offerSave: true } : {}),
       });
+    } catch (err) {
+      // A 500 after the model answered (the store work, the lines): an error turn all the same (the #1031 review).
+      if (!noted && !(err instanceof DemoGone)) {
+        const failedMs = took();
+        this.count(DEMO_COUNT.errors);
+        this.count(turnMsName(failedMs));
+        this.noteStatus(v, "error", failedMs, null);
+      }
+      throw err;
     } finally {
       release();
       this.busy.delete(v.person_id);
@@ -2506,6 +2707,7 @@ export class Demo {
       this.db.run("DELETE FROM lines WHERE person_id = ?", personId);
       this.db.run("DELETE FROM steps WHERE person_id = ?", personId);
       this.db.run("DELETE FROM step_log WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM turn_status WHERE person_id = ?", personId);
       this.db.run("DELETE FROM quiet WHERE person_id = ?", personId);
       this.db.run("DELETE FROM offers WHERE person_id = ?", personId);
       this.db.run("DELETE FROM kept WHERE person_id = ?", personId);
@@ -2680,6 +2882,8 @@ export class Demo {
       this.db.run("DELETE FROM keep_links WHERE person_id = ?", demoId);
       this.db.run("DELETE FROM keeping WHERE person_id = ?", demoId);
     });
+    // TRY-REVIEW part 4: the chain's sign-up step, a new account made by a link tied to a keep (whatever came of the move).
+    if (created) this.count(DEMO_COUNT.signupFromKeep);
     if (!created && here && this.db.get<{ account_id: string }>("SELECT account_id FROM keep_later WHERE person_id = ? AND until > ?", demoId, this.now())?.account_id === personId) {
       // Keep pressed again after a press elsewhere made this very account: the move, as the later sign-in would do it.
       for (let i = 0; i < 20 && this.busy.has(demoId); i++) await new Promise((r) => setTimeout(r, 100));
@@ -2851,10 +3055,12 @@ export class Demo {
         // The steps carry chat-derived words (a recall's question, a kept sentence): the lines' rules.
         this.db.run("DELETE FROM steps WHERE at <= ?", cutoff);
         this.db.run("DELETE FROM step_log WHERE at <= ?", cutoff);
+        this.db.run("DELETE FROM turn_status WHERE at <= ?", cutoff);
         // Chat text whose visitor row is gone (an erase cut off between its writes).
         this.db.run("DELETE FROM lines WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM steps WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM step_log WHERE person_id NOT IN (SELECT person_id FROM visitors)");
+        this.db.run("DELETE FROM turn_status WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM quiet WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM offers WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM kept WHERE person_id NOT IN (SELECT person_id FROM visitors)");
