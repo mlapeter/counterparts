@@ -48,8 +48,8 @@ import {
   scopesPath,
   stanceOfMode,
 } from "../../scopes.js";
-import { loadConfig, lookBackOption, shareOptions, withEmbedderDefault } from "../../config.js";
-import type { AdapterConfig } from "../../config.js";
+import { loadConfig, lookBackOption, readWriterTier, shareOptions, withEmbedderDefault, writerTierOption } from "../../config.js";
+import type { AdapterConfig, WriterTier } from "../../config.js";
 import { openEmbedder } from "../../claude-code/embed-client.js";
 import type { LiveEmbedder } from "../../claude-code/embed-client.js";
 import { SESSION_NOTICE_BUDGET_MS, doctorFindings, noticeMessage, wakeMeaningLine } from "../../claude-code/doctor.js";
@@ -115,6 +115,14 @@ export interface LaunchOptions {
    */
   host?: string;
   /**
+   * THE WRITER TIER THIS HOST'S REGISTRATION DECLARES (P2, 2026-12-17):
+   * `--writer-tier small|standard` in the server's own args, for one host
+   * whose model differs from the rest (Codex on a mini beside Claude Code on
+   * Opus). Beats the configuration's `writer.tier`; read like it, so an
+   * unknown word is `standard`. Absent, the configuration decides.
+   */
+  writerTier?: WriterTier;
+  /**
    * One line per stance variable this launch could not read, ready for stderr.
    * ALWAYS present, usually empty — a caller destructures it off before the
    * rest goes to `openServer`, so the stance stays a pair of booleans and the
@@ -147,6 +155,7 @@ export function launchOptions(
       // share; this declaration only keeps the parse honest.
       config: { type: "string" },
       host: { type: "string" },
+      "writer-tier": { type: "string" },
     },
     strict: false,
   });
@@ -168,6 +177,7 @@ export function launchOptions(
     ...(scope === undefined || scope.length === 0 ? {} : { scope }),
     ...(dir === undefined || dir.length === 0 ? {} : { dir }),
     ...(values["host"] === CODEX_HOST ? { host: CODEX_HOST } : {}),
+    ...(typeof values["writer-tier"] === "string" ? { writerTier: readWriterTier({ tier: values["writer-tier"] }) } : {}),
     observer: observer.on,
     unreadable,
   };
@@ -549,6 +559,9 @@ async function main(): Promise<void> {
     ...shareOptions(config),
     // The look-back and the story reserve (A, 2026-12-04): the night's writer and reflection run here.
     ...lookBackOption(config),
+    // The writer tier (P2, `writer-tier.ts`): the write tools' words for a smaller model, when the
+    // registration's `--writer-tier` or else the file declares one. After `...launch`, so this decides.
+    ...(launch.writerTier === undefined ? writerTierOption(config) : { writerTier: launch.writerTier }),
     lifecycle: {
       config,
       configPath: choice.path,

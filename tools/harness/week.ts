@@ -153,6 +153,11 @@ export interface WeekOptions {
    */
   readonly roots?: "one" | "each";
   /**
+   * THE WRITER TIER the session's server serves (P2, `writer-tier.ts`;
+   * `--writer-tier small`): absent, standard, today's words.
+   */
+  readonly writerTier?: "small" | "standard";
+  /**
    * A MODEL'S TURNS HONOUR `after` (2026-11-04, the developer week's long
    * sessions): a line that names `after` adds those minutes to the 3 a
    * model's turn already takes. Off by default, so Dana's and Robin's weeks
@@ -614,6 +619,7 @@ export function planTurn(opts: WeekOptions, t: TurnChild): ChildPlan & { ok: boo
       [SERVE_AT_ENV.session]: t.session,
       [SERVE_AT_ENV.scope]: t.scope,
       ...(t.scopesFile === undefined ? {} : { [SERVE_AT_ENV.scopes]: t.scopesFile }),
+      ...(opts.writerTier === "small" ? { [SERVE_AT_ENV.writerTier]: "small" } : {}),
       ...(opts.timeZone === undefined ? {} : { [SERVE_AT_ENV.timeZone]: opts.timeZone }),
       ...(settingsForChild() === "" ? {} : { [SETTINGS_ENV]: settingsForChild() }),
     },
@@ -790,7 +796,7 @@ async function weekIn(opts: WeekOptions, w: WeekRun): Promise<WeekRecord> {
       // time), so a night's catch-up can be read apart from the week's total (L2, S2 tier 2 finding 6). Null when no
       // child said its usage (the scripted seat, or a crash).
       const acts: { act: string; promptBytes: number; tokens: number | null }[] = [];
-      const inner: Seat<NightAnswer> = scripted ? scriptedNightSeat({ open, now }) : modelSeat({ dir, configPath, now, timeZone, budgetBytes: budget, env, ...(opts.model === undefined ? {} : { model: opts.model }), start });
+      const inner: Seat<NightAnswer> = scripted ? scriptedNightSeat({ open, now }) : modelSeat({ dir, configPath, now, timeZone, budgetBytes: budget, env, ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.writerTier === undefined ? {} : { writerTier: opts.writerTier }), start });
       const seat: Seat<NightAnswer> = {
         name: inner.name,
         answer: async (ask) => {

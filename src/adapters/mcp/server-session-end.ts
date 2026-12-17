@@ -244,7 +244,7 @@ export async function sessionEndTool(server: McpServer, args: Record<string, unk
       refused: entries.length - deposited,
       outcomes,
       // One line for the whole dump, when any entry came back with neighbours.
-      ...(outcomes.some((o) => o["neighbours"] !== undefined) ? { neighboursHint: NEIGHBOURS_HINT } : {}),
+      ...(outcomes.some((o) => o["neighbours"] !== undefined) ? { neighboursHint: server.settleHint(NEIGHBOURS_HINT) } : {}),
       // MW1: once for the dump, when every feeling stored in it was left at its ordinary strength.
       ...(allAtDefault(outcomes) ? { levelHint: LEVEL_HINT } : {}),
       ...(handoff === null ? {} : { handoff }),

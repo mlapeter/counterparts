@@ -218,6 +218,13 @@ actually wrote (chapter), the written self page or the version a write to it pro
    examples carry no "Do NOT" (each said as a fact about the tool, the test holds it),
    remember's reading sentence there drops "word for word", and `self_page`, `scope` and
    `reflect` carry `destructiveHint` too. Every other host's words are unchanged.
+   **A declared writer tier can serve more (P2, 2026-12-17).** An install that declares
+   `"writer": {"tier": "small"}` (or a host's `--writer-tier small`) is served, on Claude Code
+   and Codex only, today's words plus one appended block (`writer-tier.ts`: a checklist after
+   `remember`'s and `session_end`'s Do NOT lines, notes on `how` and the chapter's `title` and
+   `text`, a line after the settle hints). It adds words, never claims: no privilege or engine
+   row changes. Without the key, and on Desktop's chat, claude.ai and hosted always, every
+   list is byte for byte what it was (`test/writer-tier.test.ts`).
    **`recall` loads up front on Claude Code (2026-11-13).** Claude Code defers MCP tools behind
    its tool search unless a `tools/list` entry carries `"_meta": {"anthropic/alwaysLoad":
    true}`, and cuts an up-front tool's description at 4,096 characters (its docs, MCP page,

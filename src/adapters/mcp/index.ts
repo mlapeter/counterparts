@@ -189,6 +189,7 @@ export function openServer(opts: OpenServerOptions = {}): McpServer {
     ...(opts.env === undefined ? {} : { env: opts.env }),
     ...(opts.launchObserver === undefined ? {} : { launchObserver: opts.launchObserver }),
     ...(opts.transcripts === undefined ? {} : { transcripts: opts.transcripts }),
+    ...(opts.writerTier === undefined ? {} : { writerTier: opts.writerTier }),
     ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }),
     ...(opts.afterCall === undefined ? {} : { afterCall: opts.afterCall }),
     ...(opts.now === undefined ? {} : { now: opts.now }),
