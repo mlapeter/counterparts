@@ -33,6 +33,9 @@ import type { Embedder } from "../src/core/store/index.js";
 const SCOPE = "/work/retell";
 const SESSION = "44444444-4444-4444-8444-444444444444";
 const TABLE = openStaticEmbedder({ env: {} });
+/** A word's vector as the detector reads it: only a whole English table entry has one. */
+const wordNorm = (TABLE.embed as unknown as { wordNorm: (w: string) => number | null }).wordNorm;
+const tabled = (w: string): number[] | null => (wordNorm(w) === null ? null : (TABLE.embed(w) as number[] | null));
 
 /** One word changed. */
 const A = "Their sister Ana lives in Lisbon and teaches piano to children at the conservatory.";
@@ -218,6 +221,17 @@ describe("a near-copy is settled by the engine", () => {
     // Outside ASCII: the word rules read English only, so a line in another script is never settled.
     ["Встреча с Bob в офисе Acme про бюджет Q3.", "Встреча с Bob в офисе Acme про отпуск Q3."],
     ["Su hijo juega al fútbol cada sábado en el parque.", "Su hija juega al fútbol cada sábado en el parque."],
+    // The third delta review: approximation, and one-sided modal or amount words.
+    ["They quit their job at the bank last month.", "They almost quit their job at the bank last month."],
+    ["They nearly quit their job at the bank last month.", "They quit their job at the bank last month."],
+    ["They finished the marathon in Chicago.", "They almost finished the marathon in Chicago."],
+    ["The kitchen renovation project is about done.", "The kitchen renovation project is done."],
+    ["They move to Denver for the new job in the spring.", "They might move to Denver for the new job in the spring."],
+    ["They eat meat at most meals with the family.", "They eat less meat at most meals with the family."],
+    ["They go climbing on weekends with the team.", "They go climbing on weekends with the team less."],
+    // Words off the English table match by root or not at all (subword pieces read them close).
+    ["Il ragazzo gioca a calcio ogni sabato nel parco.", "La ragazza gioca a calcio ogni sabato nel parco."],
+    ["Su esposo trabaja de noche en el hospital del centro.", "Su esposa trabaja de noche en el hospital del centro."],
   ];
 
   test("different facts that read as copies (son/daughter, mother/father, tuesday/thursday, like/don't, two/three, done/plan, Anna/Ben…): none settled", async () => {
@@ -227,7 +241,7 @@ describe("a near-copy is settled by the engine", () => {
       // Both numeric gates pass: only the word-by-word reading tells them apart.
       expect(cosine(v(first), v(second))).toBeGreaterThanOrEqual(T.RETELL_COSINE);
       expect(similarity(first, second)).toBeGreaterThanOrEqual(T.RETELL_WORDS);
-      expect(sameTelling(first, second, (w) => TABLE.embed(w) as number[] | null)).toBe(false);
+      expect(sameTelling(first, second, tabled)).toBe(false);
       const s = server();
       const a = idOf(await remember(s, first));
       const b = await remember(s, second);

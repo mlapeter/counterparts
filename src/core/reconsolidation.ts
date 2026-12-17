@@ -1634,11 +1634,20 @@ function openItem(store: Store, id: string): boolean {
   }
 }
 
-/** One word's vector by the store's own embedder, read once per word per call. */
-function wordVectors(store: Pick<Store, "textVector">): (word: string) => number[] | null {
+/**
+ * One word's vector by the store's own embedder, read once per word per call —
+ * only for a word that is a whole entry in its English table (`wordNorm`), and
+ * only when the table is there at all (`wordNorm("the")`, as
+ * `owner-waits.ts#weighMany` asks). Anything else has no vector here, so it
+ * matches by root or not at all: subword pieces put "ragazzo" and "ragazza"
+ * at 0.93 and "esposo" and "esposa" at 0.87, which is no evidence of one meaning.
+ */
+function wordVectors(store: Pick<Store, "textVector" | "wordNorm">): (word: string) => number[] | null {
+  const tabled = store.wordNorm("the") !== null;
   const cache = new Map<string, number[] | null>();
   return (word) => {
-    if (!cache.has(word)) cache.set(word, store.textVector(word));
+    if (!tabled) return null;
+    if (!cache.has(word)) cache.set(word, store.wordNorm(word) === null ? null : store.textVector(word));
     return cache.get(word) ?? null;
   };
 }
@@ -1674,12 +1683,21 @@ const CLASSES: ReadonlyMap<string, string> = (() => {
   add("tense", "is are was were be been being am do does did has have had having");
   add("kin", "husband wife husbands wives boyfriend girlfriend boyfriends girlfriends partner uncle aunt uncles aunts grandma grandpa grandmother grandfather grandmothers grandfathers granny mom dad mum mother father mothers fathers mommy daddy brother sister brothers sisters niece nephew nieces nephews son daughter sons daughters man woman men women boy girl boys girls gentleman lady male female hijo hija hijos hijas hermano hermana hermanos hermanas");
   add("when", "monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december yesterday today tomorrow tonight morning afternoon evening night weekend");
+  add("approximately", "about around approximately roughly nearly almost circa practically virtually");
   add("count", "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion once twice thrice first second third fourth fifth sixth seventh eighth ninth tenth last next");
   return m;
 })();
 
 /** About, around: an approximation of the day or number right after it, read as part of that. */
 const APPROXIMATE: ReadonlySet<string> = new Set("about around approximately roughly nearly almost circa".split(" "));
+
+/**
+ * Classes where a word on ONE side is already a different telling (C1 fix
+ * round 3): "might move" is not "move", "less meat" is not "meat", "almost
+ * quit" is not "quit", "about done" is not "done". Person, place, day and count
+ * stay two-sided: "after breaking" beside "broke", "(around August 2026)" dropped.
+ */
+const STRICT_CLASSES: ReadonlySet<string> = new Set(["modal", "amount", "approximately"]);
 
 /**
  * The commonest irregular past forms, to their base: the stemmer meets
@@ -1761,9 +1779,11 @@ export function sameTelling(a: string, b: string, wordVector: (word: string) => 
   const sb = new Set(wb);
   const unshared = (mine: Set<string>, theirs: Set<string>, cls: string): boolean => [...mine].some((w) => classOf(w) === cls && !theirs.has(w));
   for (const cls of new Set([...wa, ...wb].map(classOf).filter((c): c is string => c !== undefined))) {
-    if (unshared(sa, sb, cls) && unshared(sb, sa, cls)) return false;
+    const here = unshared(sa, sb, cls);
+    const there = unshared(sb, sa, cls);
+    if (STRICT_CLASSES.has(cls) ? here || there : here && there) return false;
   }
-  const content = (ws: Set<string>): string[] => [...ws].filter((w) => !RETELL_STOP.has(w) && !NEGATION.test(w) && classOf(w) === undefined && !APPROXIMATE.has(w));
+  const content = (ws: Set<string>): string[] => [...ws].filter((w) => !RETELL_STOP.has(w) && !NEGATION.test(w) && classOf(w) === undefined);
   const ca = content(sa);
   const cb = content(sb);
   const rootsA = new Set(ca.map(rootOf));

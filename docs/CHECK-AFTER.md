@@ -4393,10 +4393,12 @@ kin, day and time, count; every other unshared word matched by its root or by wo
 
 **Measured at build (static table, body only):** settle: the /try/ pairs (A1→A2 cos 0.898 / words
 0.94; A2→B2 0.968 / 0.88), kids/children, photo/picture, broke/breaking, a dropped "the". Do not
-settle, though both numeric gates pass (cos 0.90–0.99): the 35 pairs in `test/retell.test.ts`
+settle, though both numeric gates pass (cos 0.90–0.99): the 44 pairs in `test/retell.test.ts`
 (`DIFFERENT`), from son/daughter and he/she to before/after, are/were, husband/wife,
-yesterday/tomorrow, hijo/hija and a Russian line. Titles count: the stored vector is title + body.
-The known safe-side miss: a telling that adds one content word ("…on long flights, always.", 0.968).
+yesterday/tomorrow, hijo/hija, ragazzo/ragazza, almost quit, might move and a Russian line. Titles count: the stored vector is title + body.
+The known safe-side misses: a telling that adds one content word ("…on long flights, always.", 0.968)
+or a modal, amount or approximation, and plain synonyms under the word bar (car/automobile,
+sofa/couch, spouse/partner, job/work).
 
 **Look at, about one week after C1 reaches hosted** (read-only on the store; split by build). Three
 numbers, on the owner's store and a hosted sample:

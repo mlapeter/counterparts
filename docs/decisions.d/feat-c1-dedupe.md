@@ -11,7 +11,11 @@
   settle. B as labelled does not.
 - **C1 is now narrower than "novelty under ~0.1": it settles only same-words retellings** (for Mike).
   A telling that adds one content word ("Prefers aisle seats on long flights." → "…, always.", cos
-  0.968) is not settled. That is the safe side, and the reviews chose it.
+  0.968) is not settled, nor one that adds a modal, an amount or an approximation ("might move",
+  "less meat", "almost quit", "about done"), and plain synonyms under the word bar don't count as
+  the same word (car/automobile, sofa/couch, spouse/partner, job/work): those stay two memories.
+  That is the safe side, and the reviews chose it; Mike's one-week review reads how many such
+  near-copies were left standing.
 - The review of #1016 and its delta review (lightly held): meaning and word overlap alone settled
   different facts at cos 0.90–0.99: son/daughter, mother/father (0.899 even with titles of their
   own), he/she, his/her, our/their, up/down, before/after, in/out, on/off, over/under, must/might,
@@ -33,12 +37,18 @@
     digits or words, first/second). A word on one side only is still a retelling ("after breaking
     their ankle"; "(around August 2026)" dropped); "about"/"around" right before a day or number
     reads as part of it;
+  - modal, amount and approximation words (might, less, almost, nearly, about…) block when EITHER
+    side has one the other lacks (the third delta review); "about"/"around" right before a day or
+    number is still read as part of it;
   - every other word either side lacks meets one on the other side by its root (an irregular past
     to its base, then `store/stem.ts`: broke/breaking, month/months) or by the embedder's word
     cosine at `RETELL_WORD_MATCH` 0.79 (children/kids 0.87, photo/picture 0.799 pass; hijo/hija
-    0.78, boyfriend/girlfriend 0.72, husband/wife 0.72 do not). The margin is thin on both sides,
-    which is why kin words are a class too. Two different words with one vector don't match. Only
-    articles and pure connectives (a, an, the, and, of, to, that, which) are let go.
+    0.78, boyfriend/girlfriend 0.72, husband/wife 0.72 do not). The meaning arm reads only words
+    that are whole entries in the English table (`wordNorm`), and only when the table is there
+    (`wordNorm("the")`): off the table, subword pieces read ragazzo/ragazza at 0.93 and
+    esposo/esposa at 0.87, so those match by root or not at all. The margin is thin on both
+    sides, which is why kin words are a class too. Two different words with one vector don't
+    match. Only articles and pure connectives (a, an, the, and, of, to, that, which) are let go.
   - Spanish kin words (hijo/hija, hermano/hermana) are in the kin class by name. Other
     unaccented non-English pairs are not covered by any rule written for them.
 - The closest copy wins, the session's own only on a tie (an older exact copy over a same-session
