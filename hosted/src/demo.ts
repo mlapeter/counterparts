@@ -150,7 +150,7 @@ export const DEMO_CAPS: DemoCaps = {
   newPerDay: 3,
   newVisitorsPerIp: 10,
   messagesPerIp: 40,
-  newVisitorsPerDay: 100,
+  newVisitorsPerDay: 400,
   quotaBytes: 8 * 1024 * 1024,
 };
 
