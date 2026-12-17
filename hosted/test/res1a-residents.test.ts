@@ -18,14 +18,17 @@
  * Hermetic: a temp root per test, removed after; a stub spawner; every word is invented.
  */
 import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { claudeAiSessionLine } from "../../src/adapters/mcp/chat-wake.js";
 import { openServer } from "../../src/adapters/mcp/index.js";
+import { scriptArgs } from "../../src/adapters/runtime.js";
 import type { McpServer } from "../../src/adapters/mcp/server.js";
 import { Store } from "../../src/core/store/index.js";
 import { createApp } from "../src/app.js";
@@ -41,7 +44,9 @@ import type { ResidentsOptions } from "../src/residents.js";
 import { RESIDENT_CLOSE_ASK, RESIDENT_NIGHT_ASK, RESIDENT_TOOLS, RESIDENT_WAKE_BUDGET_BYTES, RESIDENT_WORDS, ResidentRefused, Residents, potOf, residentCommand } from "../src/residents.js";
 import { signupsCommand } from "../src/signups.js";
 import { tenantDir } from "../src/tenants.js";
-import { RECOVERY, tempRoot } from "./helpers.js";
+import { RECOVERY, freePort, tempRoot } from "./helpers.js";
+
+const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 
 let tmp: { root: string; remove: () => void };
 const closers: (() => unknown)[] = [];
@@ -187,6 +192,17 @@ describe("a resident on hosted (RES1a)", () => {
     await new Promise((res) => setTimeout(res, 50));
     assert.notEqual(r.app.keys!.wrapped(storeId), null, "a key");
     assert.equal(r.app.backups!.inConfig(storeId), true, "in the sidecar's configuration");
+  });
+
+  test("a new resident's first wake offers no first meeting (it has no meet tool, and no person installed it)", async () => {
+    const r = await rig();
+    r.residents.add("wren");
+    r.model.push(() => ({ text: "Hello." }));
+    const { conversation } = await r.residents.open("wren", "Mike");
+    await r.residents.say(conversation, "Hello, Wren.");
+    const wake = r.model.requests.at(-1)!.system[1]!.text;
+    assert.doesNotMatch(wake, /<counterparts-meet>/);
+    assert.ok(!r.model.requests.at(-1)!.tools.some((t) => t.name === "meet"));
   });
 
   test("nights per store: a resident's runs host nights, an account's beside it keeps first-chat", async () => {
@@ -522,5 +538,35 @@ describe("main.ts resident (RES1a)", () => {
     assert.match(list, /^reel: on; model claude-opus-5-5; nights off; 2026-12: \$0\.00 spent of \$12\.50/);
     const personId = r.app.accounts.residents.get("reel")!.personId;
     assert.ok(!list.includes(personId) && !list.includes(r.app.accounts.person(personId)!.storeId!), "no ids");
+  });
+});
+
+describe("main.ts, spawned (RES1a)", () => {
+  test("resident add and show through the entry point; serve says the residents' key is set and never prints it", async () => {
+    const dataRoot = join(tmp.root, "data");
+    const env: Record<string, string> = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: tmp.root, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", HOSTED_DATA_ROOT: dataRoot, MAIL: "log", BACKUPS: "off", PUBLIC_ORIGIN: "http://127.0.0.1" };
+    const run = (...args: string[]): ReturnType<typeof spawnSync> => spawnSync(process.execPath, [...scriptArgs(MAIN), "resident", ...args], { env, encoding: "utf8", timeout: 30_000 });
+    const added = run("reel", "add", "--model", "claude-opus-5-5", "--cap", "20");
+    assert.equal(added.status, 0, String(added.stderr));
+    assert.match(String(added.stdout), /^added reel: on; model claude-opus-5-5; nights after-day; \d{4}-\d{2}: \$0\.00 spent of \$20\.00 \(0 calls\)\n$/);
+    const refused = run("reel", "cap", "lots");
+    assert.equal(refused.status, 1);
+    assert.match(String(refused.stderr), /^\[hosted\] refused: resident <name> takes/m, String(refused.stderr));
+    assert.match(String(run().stdout), /^reel: on; model claude-opus-5-5/);
+
+    const key = `sk-ant-test-${randomBytes(12).toString("hex")}`;
+    const port = await freePort();
+    const child = spawn(process.execPath, [...scriptArgs(MAIN), "serve"], { env: { ...env, PUBLIC_ORIGIN: `http://127.0.0.1:${String(port)}`, PORT: String(port), RESIDENT_ANTHROPIC_API_KEY: key }, stdio: ["ignore", "pipe", "pipe"] });
+    closers.push(() => child.kill("SIGTERM"));
+    let out = "";
+    child.stdout!.on("data", (d: Buffer) => {
+      out += d.toString();
+    });
+    child.stderr!.on("data", (d: Buffer) => {
+      out += d.toString();
+    });
+    for (let i = 0; i < 300 && !/serving/.test(out); i++) await new Promise((res) => setTimeout(res, 100));
+    assert.match(out, /\[hosted\] residents: key set\n/, out.slice(-2000));
+    assert.ok(!out.includes(key) && !out.includes(key.slice(-12)), "the key is never printed");
   });
 });

@@ -51,7 +51,7 @@ import type { SpawnPlan, Spawner } from "../../src/adapters/spawn.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import type { AdapterConfig } from "../../src/adapters/config.js";
 import { DATABASE_FILE, isWithin } from "../../src/core/store/paths.js";
-import { beginNewInstall } from "../../src/core/onboarding.js";
+import { ONBOARDING_MEET_KEY, beginNewInstall } from "../../src/core/onboarding.js";
 import { plantTold } from "../../src/core/told.js";
 import { STATIC_WEIGHTS_ENV } from "../../src/core/embed/static.js";
 
@@ -654,11 +654,14 @@ export function startDemoStore(server: McpServer): void {
 /**
  * HOW A NEW RESIDENT'S STORE STARTS (RES1a, 2026-12-17): as a demo visitor's, a new install with no night ask and no
  * starter notes. Hosted's starters tell an account owner how the account page, export and delete work; a resident has
- * no account page, and its own frame (`residents.ts`) says where it lives. A resident moved in from elsewhere (Reel)
- * replaces this store whole.
+ * no account page, and its own frame (`residents.ts`) says where it lives. Its first meeting is settled (`skipped`).
+ * A resident moved in from elsewhere (Reel) replaces this store whole.
  */
 export function startResidentStore(server: McpServer): void {
   beginNewInstall(server.counterpart.store, { dreaming: false });
+  // No first meeting: nobody installed a resident to be known, and its frame offers no `meet` tool. Left
+  // `not_started`, its first wake told it to offer "the person" a meeting through a tool it doesn't have.
+  server.counterpart.store.setMeta(ONBOARDING_MEET_KEY, "skipped");
 }
 
 /** The environment keys a worker child may inherit, beyond the `COUNTERPARTS_*` the plan pinned. */

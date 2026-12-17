@@ -366,4 +366,11 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   so every step runs on the night's model.
 - **The `store=` head marker and "Last said" line** Claude Code's wake carries are not in a resident's (the mod's
   marker, and the transcript index hosted doesn't keep).
+- **Starter notes on a moved-in store are rewritten at its first open.** Hosted opens every store with
+  `toldSurface: "hosted"`, so a store moved in from Claude Code (Reel's 11) gets hosted's words, which describe an
+  account page a resident doesn't have (measured on a copy by `resident-copy.ts`). Keep its own words (a per-store
+  surface) or take hosted's: Mike's and Étienne's call, before Reel's store moves.
+- **A place files new memories under the old folder.** With `place` set, everything a resident keeps is filed under
+  the laptop folder it lived in. That's what makes "here" in its wake match; a new place for a new life is a choice
+  to make with it.
 
