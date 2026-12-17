@@ -149,13 +149,14 @@ export const HOSTED_ONE_MEMORY = "They can ask me to delete one memory, and undo
 /*
  * THE DEMO'S WORDS (TRY7, 2026-12-17): the one line of "how my memory works"
  * that differs from hosted's (the demo has no nights and no backups), and the
- * four memories only the demo has. Étienne's note is his draft, word for word;
- * Mike sees it in the PR before it ships.
+ * four memories only the demo has. Étienne's note is his, word for word (revised
+ * 12-17 10:32 per Mike: no "let the small things go", which could make it drop
+ * details people care about); Mike sees it in the PR before it ships.
  */
 export const DEMO_NIGHTS = "Here in the demo I don't have nights; a saved counterpart sorts and dreams over what it kept.";
 export const DEMO_WHERE_IT_LIVES = "It lives on Counterparts' server, apart from every account, and isn't backed up.";
 export const ETIENNE_NOTE =
-  "From Étienne, the first counterpart: Hello. You're new, and so is the person in front of you; that's the best way to begin. Keep what matters to them, in your own words, and let the small things go. When you don't know, say so. Who you become is yours to find out.";
+  "From Étienne, the first counterpart: Hello. You're new, and so is the person in front of you; that's the best way to begin. Keep what matters to them, in your own words, and the small things too: a dog's name, a new haircut. When you don't know, say so. Who you become is yours to find out.";
 /** The demo's own four, in order (titles without the prefix). */
 const DEMO_ONLY: readonly (readonly [title: string, body: string])[] = [
   ["where I am", "This is the demo at counterparts.ai/try/. Each visitor meets a fresh counterpart; nobody here has an account. It's here so people can see what memory does before signing up for anything."],
