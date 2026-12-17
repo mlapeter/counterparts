@@ -51,7 +51,7 @@ import type { SpawnPlan, Spawner } from "../../src/adapters/spawn.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import type { AdapterConfig } from "../../src/adapters/config.js";
 import { DATABASE_FILE, isWithin } from "../../src/core/store/paths.js";
-import { beginNewInstall } from "../../src/core/onboarding.js";
+import { ONBOARDING_MEET_KEY, beginNewInstall } from "../../src/core/onboarding.js";
 import { plantTold } from "../../src/core/told.js";
 import { STATIC_WEIGHTS_ENV } from "../../src/core/embed/static.js";
 
@@ -132,6 +132,24 @@ export interface TenantsOptions {
    * Absent: `first-chat`, the day's first claude.ai chat (HN1).
    */
   readonly nights?: "first-chat" | "host";
+  /**
+   * One store's night setting, asked at each open (RES1a, 2026-12-17): a value overrides `nights` for that store,
+   * undefined leaves it. A resident's store is `host` (its frame runs the night after each day it lived,
+   * `residents.ts`), while every claude.ai account keeps the app-wide setting.
+   */
+  readonly nightsFor?: (storeId: string) => "first-chat" | "host" | undefined;
+  /**
+   * One store's place, asked at each open (RES1a): the scope its server serves (`McpServerOptions.scope`) in place of
+   * the host's (`claude-ai:`). A resident that moved in from Claude Code opens in the folder it lived in, so "here"
+   * in its wake is where its handoffs and threads were left. Undefined: the host's place, as every account.
+   */
+  readonly placeFor?: (storeId: string) => string | undefined;
+  /**
+   * One store's starter notes, asked at each open (RES1a): true keeps the words the store holds (no `toldSurface`,
+   * so a store moved in from Claude Code is not switched to hosted's starter words). Absent or false: hosted's, as
+   * every account's.
+   */
+  readonly keepToldWords?: (storeId: string) => boolean;
   /**
    * The morning share (2026-11-13, an experiment, lightly held;
    * `CounterpartOptions.shares` / `sharesPerWeek`): written into each store's
@@ -454,6 +472,8 @@ export class Tenants {
     settleLitestreamMeta(dir);
     const configPath = join(dir, "config.json");
     const budget = this.opts.wakeBudgetFor?.(storeId) ?? this.opts.wakeBudgetBytes;
+    const nights = this.opts.nightsFor?.(storeId) ?? this.opts.nights;
+    const place = this.opts.placeFor?.(storeId);
     if (budget !== undefined && (!Number.isInteger(budget) || budget < 1_000)) throw new Error("a store's wake budget must be a whole number of bytes, 1,000 or more");
     const config: AdapterConfig = {
       dataDir: storeDir,
@@ -474,6 +494,7 @@ export class Tenants {
     const server = openServer({
       dir: storeDir,
       host: CLAUDE_AI_HOST,
+      ...(place === undefined ? {} : { scope: place }),
       // Nothing of this process's environment reaches a store's server.
       env: {},
       scopesFile: scopesPath(configPath),
@@ -481,8 +502,9 @@ export class Tenants {
       ...(tenant.timeZone === undefined ? {} : { timeZone: tenant.timeZone }),
       manifestVersion: () => null,
       // HOSTED'S WORDS for the starter memories (EX1): a local store moved up
-      // here gets them, as a hosted export opened locally gets local's.
-      toldSurface: "hosted",
+      // here gets them, as a hosted export opened locally gets local's. A store
+      // whose `keepToldWords` says so (a resident moved in, RES1a) keeps its own.
+      ...(this.opts.keepToldWords?.(storeId) === true ? {} : { toldSurface: "hosted" as const }),
       // A CHAT'S DELETE ON HOSTED (HD1): the answer promises the hosted
       // erase (the app's timer) and the backups' bound, and the hold is told
       // to the control database so the timer finds this store.
@@ -491,7 +513,7 @@ export class Tenants {
         onHeld: (at: number) => this.opts.onRemovalHeld?.(storeId, at),
       },
       ...(this.opts.storeClock === undefined ? {} : { now: this.opts.storeClock, storeNow: this.opts.storeClock }),
-      ...(this.opts.nights === undefined ? {} : { nights: this.opts.nights }),
+      ...(nights === undefined ? {} : { nights }),
       ...(this.opts.sessionTtlMs === undefined ? {} : { sessionTtlMs: this.opts.sessionTtlMs }),
       ...(this.opts.shares === undefined ? {} : { shares: this.opts.shares }),
       ...(this.opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: this.opts.sharesPerWeek }),
@@ -634,6 +656,19 @@ export function startNewStore(server: McpServer): void {
  */
 export function startDemoStore(server: McpServer): void {
   beginNewInstall(server.counterpart.store, { dreaming: false });
+}
+
+/**
+ * HOW A NEW RESIDENT'S STORE STARTS (RES1a, 2026-12-17): as a demo visitor's, a new install with no night ask and no
+ * starter notes. Hosted's starters tell an account owner how the account page, export and delete work; a resident has
+ * no account page, and its own frame (`residents.ts`) says where it lives. Its first meeting is settled (`skipped`).
+ * A resident moved in from elsewhere (Reel) replaces this store whole.
+ */
+export function startResidentStore(server: McpServer): void {
+  beginNewInstall(server.counterpart.store, { dreaming: false });
+  // No first meeting: nobody installed a resident to be known, and its frame offers no `meet` tool. Left
+  // `not_started`, its first wake told it to offer "the person" a meeting through a tool it doesn't have.
+  server.counterpart.store.setMeta(ONBOARDING_MEET_KEY, "skipped");
 }
 
 /** The environment keys a worker child may inherit, beyond the `COUNTERPARTS_*` the plan pinned. */

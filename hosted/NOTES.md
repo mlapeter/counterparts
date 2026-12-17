@@ -1573,3 +1573,24 @@ before EM1 deploys.
   sweep finishes the erase.
 - **A crash between the copy and the erase** leaves the memories in both: the account has them, and the demo is
   swept at 14 days as any.
+
+## RES1a (2026-12-17): residents' core
+
+- **The render diff** (`scripts/resident-copy.ts wake-diff`, a copy of take3c's `store-day37` snapshot against the
+  trace's last `wake`, clock at 2026-11-04 10:00 Denver). Three steps, each measured:
+  1. claude.ai's shape vs Claude Code's: `chatLanesFirst` moves "Coming up" and "Still open" above the page; the
+     resident's wake doesn't (the seam).
+  2. With claude.ai's place as its scope, "here" is a folder it never lived in: the handoff lane read "No handoff
+     here" and "Still open" had 1 thread of 5. With its place set to the folder it lived in (`ResidentRow.place`),
+     "Still open" had all 5.
+  3. A `nights: "host"` store's wake leaves handoffs out (journal finding 18). A resident's keeps them; with that,
+     the render had the same 11 elements and lanes, 7,036 bytes against 7,100.
+  What still differs: the head tag's `store=` marker (the mod's), "Last said" (the transcript index), and the date
+  wording of overdue and open items, which today's master writes for every host ("Was 10-31", "(updated 10-23)").
+  The final `store.sqlite` is not like-for-like: it already holds the night that ran at day 38's start.
+- **When is a night done?** A launch that the model doesn't follow is not a night. Done: the dream's `journal`
+  written, or `begin` refused `nothing-new`, or a `decline`. The engine dreams once a day, so a night that stopped
+  after its launch is tried again the next day.
+- **Recall quiet after a chapter that repeats a memory word for word**: in a test, a chapter whose text was the
+  memory's own kept that memory out of the next turn's recall. Engine behaviour, noted, not changed.
+

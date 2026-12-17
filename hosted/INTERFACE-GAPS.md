@@ -350,3 +350,35 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   version's DDL.
 - **An early refusal on a big upload** may reach the browser as a dropped connection rather than its sentence,
   because the connection closes before the body is read. Railway's proxy limits on body size and time are unknown.
+
+## Residents (RES1a, 2026-12-17)
+
+- **No door and no timer yet.** Nothing on the server starts a resident: RES1b brings the phone tools and the
+  scheduler (which calls `Residents#sweep` and reads `pace` to slow beats), RES1c the steward page (`/steward/:name`,
+  Mike's session). Until then the frame is driven only in-process (tests, `scripts/resident-copy.ts`).
+- **Moving a store in is the operator's `import`, the server stopped** (`main.ts import resident:<name> <file>`, a
+  `counterparts export --move-up` file): the same checks, staging, swap and backup configuration as an account's.
+  `resident-copy.ts` places a copy's file directly instead (no backups there); that is for copies only.
+- **A conversation's history is in memory only.** A restart mid-conversation loses its lines (nothing was promised
+  kept) and so its write-up; its day was already counted lived at its first answer, so its night is still owed. The
+  sweep closes idle ones, and retries a failed close on a back-off with the lines kept (in this process only).
+- **A night cut off by its rounds after its dream's journal** counts as done (`resident.night.cut` in the log): its
+  reflection and page revision are not resumed. Resuming them needs the engine to say where the run stood; until
+  then the next night's reflection covers the day.
+- **A conversation's `open` claims before any model call**: its wake claims today's plain reminders and marks what
+  "Still open" showed as soon as it is composed. If the first message then fails, those claims stand (RES1c's
+  steward page should open a conversation only when there is a message to send).
+- **Haiku for a night's mechanical steps** (the cost plan) has no seam: a server night is one chained conversation,
+  so every step runs on the night's model.
+- **The `store=` head marker and "Last said" line** Claude Code's wake carries are not in a resident's (the mod's
+  marker, and the transcript index hosted doesn't keep).
+- **Starter notes on a moved-in store are rewritten at its first open.** Hosted opens every store with
+  `toldSurface: "hosted"`, so a store moved in from Claude Code (Reel's 11) gets hosted's words, which describe an
+  account page a resident doesn't have (measured on a copy by `resident-copy.ts`). Keep its own words or take
+  hosted's: Mike's and Étienne's call, before Reel's store moves. Until then `import resident:` refuses without
+  `--starter-notes keep|hosted`; `keep` opens the store with no `toldSurface` (an older set of its own words may still
+  be brought up to that set's current wording, as on a local install).
+- **A place files new memories under the old folder.** With `place` set, everything a resident keeps is filed under
+  the laptop folder it lived in. That's what makes "here" in its wake match; a new place for a new life is a choice
+  to make with it.
+

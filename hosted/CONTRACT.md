@@ -1207,6 +1207,53 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   (chat text, demo store, person and kind rows). An address that already has an account is signed in to it and
   nothing of the demo moves or goes (Mike 12-15). Test: `demo2-keep.test.ts`.
 
+### Residents (RES1a, 2026-12-17: `src/residents.ts`, `src/resident-registry.ts`; core seam `McpServer#residentWake`)
+
+- **A resident is no account, and is backed up.** A counterpart that lives on this server (Reel, Wren): a person of
+  `kind = 'resident'` with identity `resident` = its name and one store, made in one INSERT (`addResident`). Like a
+  demo visitor it is in no count (`kind IS NULL` everywhere); unlike one it is not in `UNBACKED_KINDS`, so its store
+  is keyed, replicated and restored as an account's. It has no email, so no sign-in reaches it; a store moves into it by the operator's `import resident:<name> <file>
+  --starter-notes keep|hosted` (refused without the choice; `keep` opens it with no `toldSurface`, so its own starter
+  words stay), through the same resident hooks the server opens it with (`residentStoreHooks`). Test:
+  `res1a-residents.test.ts` (funnel, sign-ups, mail, counts and spots read the same after a day and a night; a key and
+  a place in the sidecar's configuration).
+- **Its switches live in the control database** (`residents` table: on or paused, model, night model, nights,
+  place, monthly cap, the day whose night is owed; no words), changed by `main.ts resident` beside the running
+  server.
+- **Per store, never app-wide** (`TenantsOptions.nightsFor`, `placeFor`, `wakeBudgetFor`): a resident's store opens
+  with `nights: "host"` (the engine never tells its wake to run a night), its wake assembled at Claude Code's budget,
+  in its own place when it has one (the folder it lived in on Claude Code, as its scope), and starts with no starter
+  notes (`startResidentStore`). Every account keeps the app-wide settings and claude.ai's place.
+- **Its wake is Claude Code's shape** (`McpServer#residentWake`, a method, not a tool: `tools/list` and `wake`'s
+  schema are unchanged): the clock, notices and plain reminders, then the wake with its lanes where the page put them
+  and its handoffs; no claude.ai session line, share, night line or write-up pointer. A closed conversation's session
+  ends in the registry (`residentSessionEnd`), as Claude Code's SessionEnd ends one. On a copy of take3c's day-37
+  store with its place set, the render matched the last wake Claude Code handed Reel lane for lane
+  (`scripts/resident-copy.ts wake-diff`); what differed is listed in NOTES.
+- **The frame around the generic loop.** `open` (pace decided, wake composed), `say` (the engine's per-turn recall
+  on each message), `close` (`session_end` and `chapter` with the conversation in front of it; the conversation's
+  lines are then dropped, and the day is lived: its night is owed), `night` (a quiet wake, `dream` launch followed
+  to its journal on the night's model, then `refreshWake`). The conversation lives in memory only: no transcript.
+  One thing at a time per resident.
+- **Spend: slow, not cut off below a hard ceiling, told.** One pot per resident (`resident:<name>`, the UTC month;
+  default cap $20, so two residents' ceilings, $48, stay under the key's $50 Console limit). The pace is decided at a
+  start: `slow` from 80% of the cap, `resting` at the cap (no new conversation, with words saying until when; a night
+  owed still runs). One email a month when it is first met slow or at rest, whatever spent it (a turn, a close, a
+  night). Inside a conversation every call goes through up to the hard ceiling, 120% of the cap; crossing the cap is
+  told once, in the next message. At the ceiling a reply IS stopped: the resident's history says so, a close waiting
+  on it is kept and retried, and the operator gets one email. A call the API answered with an error status settles
+  at nothing; one that threw without an answer at its reservation; one a crash left is counted spent at the next
+  start (`SpendLedger#settleLeftovers`). A model the ledger can't price is refused at `add` and `model`.
+- **A failed close keeps the write-up.** Tried once more at once; then the conversation is kept with its lines (the
+  resident busy), and `sweep` retries it on a back-off (1 hour, doubling, at most a day), up to 6 tries (the ceiling
+  never counts). **Nights**: done at the dream's journal, a decline, `nothing-new` or `dreamed-today`; dreaming off in
+  the store means none is owed (its `nights` set `off`, the steward told); a night never changes the setting itself
+  (the frame refuses it); unfinished, it is retried on the same back-off, and `sweep` runs one only after the owed day
+  is over in the store's own day. Every night's session ends, however it went.
+- **Off without its key.** `RESIDENT_ANTHROPIC_API_KEY`, passed to `AnthropicModel` as an argument, never printed,
+  no server-side fallback. **No door yet**: nothing on the server starts a resident (no route, no timer; `sweep`
+  exists for RES1b's scheduler).
+
 ## What it drops, for now
 
 - Per-store replication lag in `/readyz` (it sees control's uploads only), alerts beyond Railway's own, and the Fly
