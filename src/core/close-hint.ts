@@ -51,6 +51,7 @@ import { projectFolder } from "./self/work.js";
 import type { Store } from "./store/index.js";
 import { holdsUntilOf, SETTLES_WHEN_META_KEY } from "./types.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
+import { holdsUntilDate } from "./remember/proposals.js";
 import { INTERFERENCE_TUNABLES } from "./interference.js";
 
 /** Working defaults, held lightly (2026-11-07). Read at use. */
@@ -342,6 +343,54 @@ export function holdsHints(store: Store, entry: CloseHintEntry, opts: CloseHintO
   } catch {
     return [];
   }
+}
+
+/**
+ * WHAT THE NIGHT THINKS MAY HAVE ENDED (FL3, 2026-12-16): a rule or fact
+ * whose free-text `holdsUntil` the reflection was offered (`holdsOpen`) and
+ * listed in its `close`, because a memory it read shows the condition
+ * happened. Nothing changes on the memory: one store meta row keeps
+ * `{id: the local date}`, newest `HOLDS_ENDED_MAX`, and recall's fact line says
+ * "may have happened". The writer, reading it, revises the rule or not.
+ */
+export const HOLDS_ENDED_META = "holds.mayHaveEnded";
+/** At most this many kept. CAL. */
+export const HOLDS_ENDED_MAX = 200;
+
+/** The rules the night marked, by id: the local date it did. Empty when none or unreadable. Never throws. */
+export function holdsMayHaveEnded(store: Store): Map<string, string> {
+  try {
+    const raw = store.getMeta(HOLDS_ENDED_META);
+    if (raw === undefined) return new Map();
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return new Map();
+    return new Map(Object.entries(parsed as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
+  } catch {
+    return new Map();
+  }
+}
+
+/** Mark these as may have ended on `date` (local), kept beside the earlier marks, newest first, at most `HOLDS_ENDED_MAX`. Never throws; false when nothing was written. */
+export function markHoldsMayHaveEnded(store: Store, ids: readonly string[], date: string): boolean {
+  if (ids.length === 0) return false;
+  try {
+    const all = holdsMayHaveEnded(store);
+    for (const id of ids) all.set(id, date);
+    const kept = [...all.entries()].sort((a, b) => (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0)).slice(0, HOLDS_ENDED_MAX);
+    store.setMeta(HOLDS_ENDED_META, JSON.stringify(Object.fromEntries(kept)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A HOLDS-UNTIL THE NIGHT READS (FL3): one a write's hint can't match and no
+ * date stands in for — free text ("until Gemini works"). A version or a pull
+ * request is the close hint's to read; a date is the reminder's. Pure.
+ */
+export function holdsForTheNight(phrase: string): boolean {
+  return subjectKeys(phrase, "any").versions.size === 0 && prKeys(phrase, "any").size === 0 && holdsUntilDate(phrase) === null;
 }
 
 /** One row for an entry that listed any (no row for none). Never throws; false when nothing was written. */

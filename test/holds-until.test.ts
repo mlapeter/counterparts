@@ -16,6 +16,8 @@
  *      and nothing listed with the switch off.
  *   6. Recall says it on the fact's line.
  *   7. `session_end` entries take it the same way.
+ *   8. The night: a free-text one is offered (`holdsOpen`); its id in `close`
+ *      marks it "may have happened", nothing else changes; recall says so.
  *
  * Through the real doors (MCP `remember`, `session_end`, `recall`). Hermetic:
  * a fresh temp data dir per test, removed after.
@@ -33,6 +35,8 @@ import { HOLDS_HINT_REVISED_EVENT, HOLDS_HINT_SHOWN_EVENT } from "../src/core/cl
 import { TUNABLES as REMEMBER_TUNABLES } from "../src/core/remember/tunables.js";
 import { holdsUntilDate } from "../src/core/remember/proposals.js";
 import { holdsWords } from "../src/adapters/mcp/facts.js";
+import { addDays, localDate } from "../src/core/time.js";
+import { holdsMayHaveEnded } from "../src/core/close-hint.js";
 
 const BASE = Date.parse("2026-09-01T12:00:00Z");
 const A = "/work/alpha";
@@ -44,6 +48,7 @@ const opened: { close(): void }[] = [];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "counterparts-holds-until-"));
+  dateN = 0;
   SWITCH.HOLDS_UNTIL = true;
 });
 
@@ -59,7 +64,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const now = (): number => BASE;
+let dateN = 0;
+const now = (): number => BASE + dateN * 86_400_000;
+const today = (): string => addDays(localDate(BASE, "UTC"), dateN);
+function nextDay(c: Counterpart): void {
+  dateN += 1;
+  c.store.advanceClock(today());
+}
 
 function brain(): Counterpart {
   const c = Counterpart.open({ dir, now, timeZone: "UTC" });
@@ -241,5 +252,58 @@ describe("7. session_end entries", () => {
     const stored = entries.find((o) => o["stored"] === true) ?? {};
     expect(stored["holdsUntil"]).toBe("Gemini works again");
     expect(meta(c, stored["id"] as string)["holdsUntil"]).toBe("Gemini works again");
+  });
+});
+
+describe("8. the night reads the free-text ones", () => {
+  test("offered from the day after, a version, PR or date one never; close marks it, recall says so; nothing offered while off", async () => {
+    const c = brain();
+    const s = as(c, "s-day", A);
+    nextDay(c);
+    const rule = await remember(s, { text: "Loop posts skip Gemini: its replies are broken.", kind: "fact", settlesWhen: "Gemini works again" });
+    const versioned = await remember(s, { text: "Install the npm tarball by hand.", kind: "fact", settlesWhen: "0.4.9 published" });
+    const dated = await remember(s, { text: "The office is closed for the renovation.", kind: "fact", settlesWhen: "until 2026-12-01" });
+    nextDay(c);
+    const shows = await remember(s, { text: "Gemini answered the loop's test post properly today: its replies work again.", kind: "fact" });
+
+    const night = "s-night";
+    recordSession(dir, { sessionId: night, scope: A, phase: "start" });
+    SWITCH.HOLDS_UNTIL = false;
+    const off = c.reflections.begin({ session: night });
+    if (!off.ok) throw new Error(off.reason);
+    expect(off.bundle.holdsOpen).toBeUndefined();
+    expect(off.instructions).not.toContain("holdsOpen");
+    SWITCH.HOLDS_UNTIL = true;
+
+    nextDay(c);
+    const begun = c.reflections.begin({ session: night });
+    if (!begun.ok) throw new Error(begun.reason);
+    expect(begun.bundle.holdsOpen?.map((x) => ({ id: x.id, holdsUntil: x.holdsUntil }))).toEqual([{ id: rule.id, holdsUntil: "Gemini works again" }]);
+    expect(begun.instructions).toContain("holdsOpen");
+    expect(JSON.stringify(begun.bundle.holdsOpen)).not.toContain(versioned.id);
+    expect(JSON.stringify(begun.bundle.holdsOpen)).not.toContain(dated.id);
+
+    const fin = await as(c, night, A).call("reflect", {
+      phase: "finish",
+      session: night,
+      reflection: begun.bundle.reflection,
+      entry: "A quiet day; Gemini works again.",
+      close: [rule.id],
+      closeNow: [{ id: rule.id, why: "Gemini works", shows: shows.id }],
+    });
+    expect(fin.isError ?? false).toBe(false);
+    expect(holdsMayHaveEnded(c.store).has(rule.id)).toBe(true);
+    // Nothing changed on the memory.
+    expect(meta(c, rule.id)["holdsUntil"]).toBe("Gemini works again");
+    expect(c.store.row(rule.id)?.archived).toBe(0);
+
+    const answer = (await s.call("recall", { question: "Gemini loop posts replies", mode: "facts" })).structuredContent["answer"] as string;
+    expect(answer).toContain("holds until Gemini works again (the night read that it may have happened");
+
+    // Marked: not offered again.
+    nextDay(c);
+    const later = c.reflections.begin({ session: night });
+    if (!later.ok) throw new Error(later.reason);
+    expect(later.bundle.holdsOpen).toBeUndefined();
   });
 });
