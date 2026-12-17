@@ -30,7 +30,7 @@ import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App, AppOptions } from "../src/app.js";
 import { Accounts } from "../src/accounts.js";
-import { DEMO_WORDS, solveProof } from "../src/demo.js";
+import { DEMO_WORDS, dropDemoShares, solveProof } from "../src/demo.js";
 import type { DemoOptions } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
@@ -350,7 +350,7 @@ describe("the share link (TRY6-D)", () => {
     assert.equal(r.app.accounts.dayCounts.get("demo", "2026-12-17", "adopt-failed"), 3);
   });
 
-  test("share off is a kill switch for joined browsers; a switch with replace ends this browser's earlier join", async () => {
+  test("share off ends every link and join (server and CLI), on again revives nothing; a switch with replace ends this browser's earlier join", async () => {
     const r = await rig();
     const a = new Browser(r);
     assert.equal((await a.say("Work has been a lot this week.")).status, 200);
@@ -358,14 +358,30 @@ describe("the share link (TRY6-D)", () => {
     const b = new Browser(r);
     assert.equal((await b.go("/demo/adopt", { k })).status, 200);
     assert.equal((await b.state()).body["visitor"], true);
+    // Off, written any way at all: the server's next request deletes every link and every joined browser.
     r.app.accounts.setDemoSwitch({ share: false });
     const off = await b.state();
     assert.equal(off.body["visitor"], false, "a joined cookie stops at once");
     assert.equal("joined" in off.body, false);
+    assert.equal(rows("SELECT * FROM share_links").length + rows("SELECT * FROM devices").length, 0, "every link and join deleted");
     assert.equal((await b.go("/demo/turn", { text: "Still here?" })).status, 403, "no turn: it's a stranger again, with no proof");
     assert.equal((await a.state()).body["visitor"], true, "the first browser goes on");
     assert.equal((await a.say("Still here.")).status, 200);
     r.app.accounts.setDemoSwitch({ share: true });
+    assert.equal((await b.state()).body["visitor"], false, "on again revives nothing");
+    assert.equal((await new Browser(r).go("/demo/adopt", { k })).body["error"], "no-link", "nor the old link");
+
+    // Off from the CLI (`main.ts demo share off`: `dropDemoShares`), on again with no request between: still nothing.
+    const k1 = await a.shareToken();
+    const b2 = new Browser(r);
+    assert.equal((await b2.go("/demo/adopt", { k: k1 })).status, 200);
+    r.app.accounts.setDemoSwitch({ share: false });
+    assert.equal(dropDemoShares(join(tmp.root, "data")), 2, "the link and the join");
+    r.app.accounts.setDemoSwitch({ share: true });
+    assert.equal((await b2.state()).body["visitor"], false, "the joined browser stays out");
+    assert.equal((await new Browser(r).go("/demo/adopt", { k: k1 })).body["error"], "no-link");
+    const k3 = await a.shareToken();
+    assert.equal((await b.go("/demo/adopt", { k: k3 })).status, 200, "a new link, a new join");
 
     // B switches to another visitor's link: its join to A's ends (its devices row goes), the new one is its only one.
     const c = new Browser(r);

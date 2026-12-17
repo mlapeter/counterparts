@@ -98,8 +98,11 @@
  *     sends, and the page posts it in a BODY (`/demo/adopt {k}`), never a path or query, so no access log sees it.
  *   - ASKED AGAIN, IT ROTATES: a new token, and the old link stops working for NEW browsers (it can't be shown again:
  *     only its hash is kept). A browser that already joined stays joined; only "Clear this counterpart" (the erase)
- *     unlinks them all, or `demo share off`, which stops every joined cookie at once (`visitorOf` reads `devices` only
- *     while sharing is on). Unlinking a browser without erasing is not built (Mike's call).
+ *     unlinks them all, or `demo share off`. Unlinking a browser without erasing is not built (Mike's call).
+ *   - `demo share off` ENDS EVERY LINK AND EVERY JOIN: the CLI deletes every `share_links` and `devices` row as it
+ *     writes the setting (`dropDemoShares`), and the server does the same at its next `/demo/*` request whenever it
+ *     reads sharing off (for a setting written any other way); meanwhile `visitorOf` reads `devices` only while
+ *     sharing is on. Turning it on again revives nothing.
  *   - ADOPTING: a hash lookup (an unknown and a malformed token answer the same "no such link"). This browser gets a NEW
  *     cookie of its own (`devices`, its SHA-256 beside the visitor's id; the first browser's cookie is untouched), so
  *     either can stop without the other. The link stays good after use (several devices may open it); what bounds that:
@@ -122,7 +125,7 @@
  * the reply. Never a notifier: nothing is sent anywhere.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 
@@ -1330,6 +1333,38 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   }
 }
 
+/** Delete every share link and joined browser (TRY6-D), when there are any. True when rows went. */
+function dropShareRows(db: Db): boolean {
+  if (db.get("SELECT 1 AS n FROM share_links LIMIT 1") === undefined && db.get("SELECT 1 AS n FROM devices LIMIT 1") === undefined) return false;
+  db.transaction(() => {
+    db.run("DELETE FROM share_links");
+    db.run("DELETE FROM devices");
+  });
+  return true;
+}
+
+/**
+ * `main.ts demo share off` (TRY6-D): every share link and every joined browser deleted from the demo's file under
+ * `dataRoot`, beside a running server (one small write; WAL). No file yet: nothing to do. Returns the rows deleted.
+ */
+export function dropDemoShares(dataRoot: string): number {
+  const path = join(dataRoot, "demo", "demo.sqlite");
+  if (!existsSync(path)) return 0;
+  const db = openDb(path, { wal: true });
+  try {
+    db.exec(DEMO_SCHEMA);
+    let n = 0;
+    db.transaction(() => {
+      n = (db.get<{ n: number }>("SELECT count(*) AS n FROM share_links")?.n ?? 0) + (db.get<{ n: number }>("SELECT count(*) AS n FROM devices")?.n ?? 0);
+      db.run("DELETE FROM share_links");
+      db.run("DELETE FROM devices");
+    });
+    return n;
+  } finally {
+    db.close();
+  }
+}
+
 export class Demo {
   private readonly db: Db;
   private readonly deps: DemoDeps;
@@ -2163,6 +2198,12 @@ export class Demo {
   /** The route (`server.ts#Route`): every `/demo/*` path, answered here. */
   readonly route = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> => {
     if (url.pathname !== "/demo" && !url.pathname.startsWith("/demo/")) return false;
+    // TRY6-D: sharing off ends every link and join, at the first request that sees it (the CLI already did, when it was the CLI).
+    try {
+      this.dropSharesIfOff();
+    } catch (err) {
+      this.report(err);
+    }
     const from = req.headers["origin"];
     const known = typeof from === "string" && this.origins.has(from);
     if (req.method === "OPTIONS") {
@@ -2486,6 +2527,12 @@ export class Demo {
   }
 
   // ── continue on another device (TRY6-D) ─────────────────────────────────
+
+  /** Sharing off: every link and every joined browser gone (`dropShareRows`), so turning it on again revives nothing. */
+  private dropSharesIfOff(): void {
+    if (this.deps.accounts.demoSwitch().share) return;
+    dropShareRows(this.db);
+  }
 
   /** The share link's setting (`main.ts demo share on|off`, default off), and the demo not off. Read on every request. */
   private shareOn(): boolean {

@@ -1223,8 +1223,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   - Reuse is bounded by: tries per address a day (a refused try isn't counted), joined browsers per visitor,
     rotation, the erase, `share off` and the 14 days. There is no global back-off: a 256-bit token can't be guessed,
     and one address could trip a global back-off for everyone.
-  - **`demo share off` is a kill switch:** `visitorOf` reads `devices` only while sharing is on, so every joined
-    browser stops at once. Unlinking one browser without erasing isn't built; that's Mike's call.
+  - **`demo share off` ends every link and every join.** The CLI deletes every `share_links` and `devices` row as it
+    writes the setting (`dropDemoShares`). The server does the same at its next `/demo/*` request whenever it reads
+    sharing off, for a setting written any other way. Meanwhile `visitorOf` reads `devices` only while sharing is on.
+    Turning sharing on again revives nothing. Unlinking one browser without erasing isn't built; that's Mike's call.
   - Every guard keys on the visitor, so busy, the per-visitor limits and erase hold across browsers.
   - **Keep only from the first browser.** "Keep this one" reads the cookie that made the visitor and never a joined one:
     its press, its pending check and its later move. Otherwise a link would make a stranger's press "the browser that

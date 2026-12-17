@@ -107,7 +107,7 @@ import { errorLine } from "./server.js";
 import type { HostedCallRecord } from "./server.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
-import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE } from "./demo.js";
+import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE, dropDemoShares } from "./demo.js";
 import type { DemoOptions } from "./demo.js";
 import { RESIDENT_CALL_TIMEOUT_MS, residentCommand, residentStoreHooks } from "./residents.js";
 import { residentWorkRoot } from "./resident-files.js";
@@ -1348,6 +1348,8 @@ async function main(): Promise<void> {
     if (sub === "on" || sub === "off") accounts.setDemoSwitch({ on: sub === "on" });
     if (dollars !== null) accounts.setDemoSwitch({ capCents: dollars });
     if (share !== null) accounts.setDemoSwitch({ share });
+    // Off ends every share link and every joined browser now (the server also does at its next request); on revives none.
+    const dropped = share === false ? dropDemoShares(read.dataRoot) : null;
     const sw = accounts.demoSwitch();
     const day = new Date().toISOString().slice(0, 10);
     const spend = accounts.spend.row("demo", day);
@@ -1355,7 +1357,7 @@ async function main(): Promise<void> {
     accounts.close();
     process.stdout.write(
       `demo: ${sw.on ? "on" : "off"}${env["HOSTED_DEMO"] === "off" ? " (but HOSTED_DEMO=off on the server keeps it off)" : ""}\n` +
-        `share link (continue on another device): ${sw.share ? "on" : "off"}\n` +
+        `share link (continue on another device): ${sw.share ? "on" : "off"}${dropped === null ? "" : ` (${String(dropped)} link and joined-browser rows deleted)`}\n` +
         `cap: $${(sw.capCents / 100).toFixed(2)} a UTC day (the cheaper model from ${String(Math.round(DEMO_SWITCH_SHARE * 100))}% of it)\n` +
         `today (${day}): $${(spend.spent / 1e6).toFixed(4)} spent, $${(spend.reserved / 1e6).toFixed(4)} held by calls out, ${String(spend.calls)} model calls\n` +
         (counts.length === 0 ? "" : `${counts.map((c) => `  ${c.name}: ${String(c.n)}`).join("\n")}\n`),
