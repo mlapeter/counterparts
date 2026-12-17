@@ -37,7 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
-| Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder, neither dated, open, protected or core; the same negation, no two-sided day/month/number, every unshared content word matched by a near-synonym at word cos 0.6) is settled `changed` at the write by `detector`, source `retell`; the session can undo it (`settle {pair, undo: true}`) | next release after 0.4.8 (feat/c1-dedupe) | ~2026-12-26: read every `retell` settle since release (owner's store and a hosted sample): how many, how many true copies by hand; neighbour lists still showing a pair above 0.9. Any wrong settle (two things): tighten the gate that let it through. Settles when 20+ have been read | [below](#near-copies-settle-themselves-c1) |
+| Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder; neither dated, open, protected or core; ASCII only) that tells the same thing word by word (same negation, no substitution among pronouns, prepositions, quantifiers, modals, tense, kin, days or numbers, every other unshared word matched by root or word cos ≥ 0.79) is settled `changed` at the write by `detector`, source `retell`; the session can undo it. Narrower than "novelty under 0.1" on purpose: same-words retellings only | next release after 0.4.8 (feat/c1-dedupe) | ~2026-12-26: read every `retell` settle since release (owner's store and a hosted sample): how many, how many true copies by hand; how many near-copies still stand side by side (neighbour lists showing a pair above 0.9). Any wrong settle: tighten the gate that let it through. Settles when 20+ have been read | [below](#near-copies-settle-themselves-c1) |
 | Re-saving after a delete (1c): an awake write's words are no longer refused as a duplicate of a memory the person held or erased; archived and mint-failed priors still are; write-ups and the night still treat deleted words as said | next release after 0.4.8 (feat/c1-dedupe) | ~2026-12-26: `remember.proposal.duplicate` events whose hash matches a held or erased memory since release (expect 0); did a delete-then-re-save land on hosted? Settles when one is seen to land | [below](#re-saving-after-a-delete-1c) |
 | Feeling levels (MW1a): feelings take a level (`"self: moved (strong) — …"`, faint/mild/strong/overwhelming) or a number, the asks name it, a write with every feeling at default hears a hint; a later recording alone sets a memory's intensity and "strongly felt"; thresholds unchanged (0.6 fast lane, 0.7 affect) | 2026-12-15 (#1008) | a week after install: share of session feelings at strength ≥ 0.6 against days 0-9's 28% (days 10-52: 2%); share of writes with a level or number; fast-lane eligibles and promotions; `levelHint` count. Over ~50% strong: writers over-claim, tighten the ask or the floor; still ~2%: the ask isn't heard | [below](#feeling-levels-mw1a) |
 | The transcript refresh unstuck (WK3 / W1): the spans source lists without making turns, so the worker's 3 s budget reaches the reads; `runner.transcripts` and `runner.vacuum` now in the process log, `compactionTail` on `coverage.owed` | next release after 0.4.8 (#1009) | ~2 lived days after install | §"The transcript refresh unstuck (WK3)" |
@@ -4386,18 +4386,17 @@ answer say nothing was from the time asked?
 novelty 0.10 and 0.03 and stored them unsettled, because the near-copy settle was left to the writer
 (`neighboursHint`) and the writer skipped it. Mike's decision: at very low novelty the engine settles
 it itself, `changed`, recorded, shown, undoable. `reconsolidation.ts#detectRetelling` runs in core
-deposit before the slot detector. Gates: cos ≥ 0.895, words ≥ 0.55, same kind, `about` and folder
-(`origin_scope`), neither an open item, `detectSlot`'s candidate filters with no day window, and
-`sameTelling`: the same negation, no two-sided particular (day, month, number), and every content
-word one side lacks matched on the other by word cosine ≥ 0.6 (`RETELL_WORD_MATCH`).
+deposit before the slot detector. After two review rounds it settles only **same-words retellings**:
+cos ≥ 0.895, words ≥ 0.55, same kind, `about` and folder, neither open, ASCII only, and `sameTelling`
+(same negation; no substitution in a closed class: person, place and order, amount, modal, tense,
+kin, day and time, count; every other unshared word matched by its root or by word cos ≥ 0.79).
 
 **Measured at build (static table, body only):** settle: the /try/ pairs (A1→A2 cos 0.898 / words
-0.94; A2→B2 0.968 / 0.88), kids/children, photo/picture, broke/breaking. Do not settle, though both
-numeric gates pass (cos 0.90–0.99): son/daughter, mother/father, Tuesday/Thursday, kitchen/bathroom
-tasks, like/don't like, will/won't, can/cannot, is/isn't, two/three, first/second, ran/plan to run,
-Anna/Ben, blue/green card, morning 3/4, the same note in two folders (`test/retell.test.ts`). Titles
-count: the stored vector is title + body (A1/A2 0.95 with one title, 0.82 with two). The safe-side
-misses to count: a longer retelling that adds a content word ("early" morning flights) is not settled.
+0.94; A2→B2 0.968 / 0.88), kids/children, photo/picture, broke/breaking, a dropped "the". Do not
+settle, though both numeric gates pass (cos 0.90–0.99): the 35 pairs in `test/retell.test.ts`
+(`DIFFERENT`), from son/daughter and he/she to before/after, are/were, husband/wife,
+yesterday/tomorrow, hijo/hija and a Russian line. Titles count: the stored vector is title + body.
+The known safe-side miss: a telling that adds one content word ("…on long flights, always.", 0.968).
 
 **Look at, ~2026-12-26** (read-only on the store; split by build):
 

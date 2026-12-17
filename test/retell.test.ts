@@ -194,6 +194,30 @@ describe("a near-copy is settled by the engine", () => {
     ["Met with Sarah about the Q3 budget on Tuesday afternoon.", "Met with Sarah about the Q3 budget on Thursday afternoon."],
     ["The survey crew walked the alder path on morning number 3 of the autumn count.", "The survey crew walked the alder path on morning number 4 of the autumn count."],
     ["Mike renewed the car registration at the county office downtown on Monday morning, paying the fee with the blue card.", "Mike renewed the car registration at the county office downtown on Monday morning, paying the fee with the green card."],
+    // The delta review of #1016: small words that carry the meaning.
+    ["He plays soccer every Saturday morning at the park near the school.", "She plays soccer every Saturday morning at the park near the school."],
+    ["His mother is allergic to peanuts and carries an epipen everywhere.", "Her mother is allergic to peanuts and carries an epipen everywhere."],
+    ["Our dog sleeps on the couch in the living room every afternoon.", "Their dog sleeps on the couch in the living room every afternoon."],
+    ["The rent on the downtown apartment went up this year.", "The rent on the downtown apartment went down this year."],
+    ["They take the blood pressure medication before breakfast every day.", "They take the blood pressure medication after breakfast every day."],
+    ["Maria is in the office on Fridays for the planning meeting.", "Maria is out of the office on Fridays for the planning meeting."],
+    ["They are on the blood pressure medication for now.", "They are off the blood pressure medication for now."],
+    ["The kitchen renovation came in over budget by a few thousand.", "The kitchen renovation came in under budget by a few thousand."],
+    ["They must renew the passport before the trip to Portugal.", "They might renew the passport before the trip to Portugal."],
+    ["They eat some meat at family dinners on holidays.", "They eat all meat at family dinners on holidays."],
+    ["Sam and Alex are married and live near the lake.", "Sam and Alex were married and live near the lake."],
+    // Kin and gender, and days, which read close by meaning (husband/wife 0.72, yesterday/tomorrow 0.70).
+    ["Her husband works night shifts at the hospital downtown.", "Her wife works night shifts at the hospital downtown."],
+    ["Their boyfriend is moving to Denver for a new job in March.", "Their girlfriend is moving to Denver for a new job in March."],
+    ["Their uncle runs a bakery on the corner of Pine Street.", "Their aunt runs a bakery on the corner of Pine Street."],
+    ["Their grandma knits scarves for the whole family every winter.", "Their grandpa knits scarves for the whole family every winter."],
+    ["The dentist appointment for the kids was yesterday afternoon.", "The dentist appointment for the kids is tomorrow afternoon."],
+    ["The plumber is coming today to fix the kitchen sink.", "The plumber is coming tomorrow to fix the kitchen sink."],
+    ["Su hijo juega al futbol cada sabado en el parque.", "Su hija juega al futbol cada sabado en el parque."],
+    ["Su hermano vive en Madrid y trabaja en un banco.", "Su hermana vive en Madrid y trabaja en un banco."],
+    // Outside ASCII: the word rules read English only, so a line in another script is never settled.
+    ["Встреча с Bob в офисе Acme про бюджет Q3.", "Встреча с Bob в офисе Acme про отпуск Q3."],
+    ["Su hijo juega al fútbol cada sábado en el parque.", "Su hija juega al fútbol cada sábado en el parque."],
   ];
 
   test("different facts that read as copies (son/daughter, mother/father, tuesday/thursday, like/don't, two/three, done/plan, Anna/Ben…): none settled", async () => {
@@ -231,13 +255,13 @@ describe("a near-copy is settled by the engine", () => {
     expect(fade(s, a)).toBe(1);
     // An open item is never settled this way, even by a copy that differs in one small word,
     // which settles when neither is open.
-    const copy = "Need to call the plumber about the kitchen sink leak this week too.";
+    const copy = "Need to call the plumber about kitchen sink leak this week.";
     const c = await remember(s, copy, { unresolved: true });
     expect(c["retold"]).toBeUndefined();
     expect(fade(s, a)).toBe(1);
     const t = server();
-    const d = idOf(await remember(t, "Need to call the electrician about the porch light this week."));
-    const e = await remember(t, "Need to call the electrician about the porch light this week too.");
+    const d = idOf(await remember(t, "Need to call the electrician about porch light this week."));
+    const e = await remember(t, "Need to call the electrician about the porch light this week.");
     expect((e["retold"] as Record<string, unknown> | undefined)?.["over"]).toBe(d);
   });
 
@@ -254,6 +278,16 @@ describe("a near-copy is settled by the engine", () => {
     expect(b["stored"]).toBe(true);
     expect(b["retold"]).toBeUndefined();
     expect(beta.counterpart.store.row(a)?.fade ?? 1).toBe(1);
+  });
+
+  test("narrower than novelty under 0.1, on purpose: a telling that adds one content word is not settled", async () => {
+    const s = server();
+    const a = idOf(await remember(s, "Prefers aisle seats on long flights."));
+    const b = await remember(s, "Prefers aisle seats on long flights, always.");
+    const v = (t: string): number[] => TABLE.embed(t) as number[];
+    expect(cosine(v("Prefers aisle seats on long flights."), v("Prefers aisle seats on long flights, always."))).toBeGreaterThan(0.95);
+    expect(b["retold"]).toBeUndefined();
+    expect(fade(s, a)).toBe(1);
   });
 
   test("still settled: kids/children, photo/picture, broke/breaking", async () => {

@@ -89,7 +89,7 @@ import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
 import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
 import { similarity } from "./remember/index.js";
-import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, statusOf } from "./store/index.js";
+import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, statusOf, stemTerm } from "./store/index.js";
 import { isCounterpartIdentityRow, isReaderHostRow, readerNoteLine } from "./reader-note.js";
 import type { ContradictionRow, MemoryRow, Store } from "./store/index.js";
 import { FOLD_SOURCE, SETTLE_HOWS } from "./types.js";
@@ -227,14 +227,14 @@ export const CONTRADICTION_TUNABLES = {
    */
   RETELL_WORDS: 0.55,
   /**
-   * Two different words count as the same word in a retelling at this word
-   * cosine (the embedder's, one word each; `sameTelling`). Between the
-   * synonyms that must pass (children/kids 0.87, photo/picture 0.80,
-   * broke/breaking 0.72, month/months 0.66) and the different things that
-   * must not (son/daughter 0.31, two/three 0.24, mother/father 0.23,
-   * kitchen/bathroom 0.15); Tuesday/Thursday (0.70) is a particular instead. CAL.
+   * Two different words count as one in a retelling at this word cosine (the
+   * embedder's, one word each; `sameTelling`), when their roots differ.
+   * Between the synonyms that must pass (children/kids 0.87, photo/picture
+   * 0.799) and the different things that must not (hijo/hija 0.78,
+   * boyfriend/girlfriend 0.72, husband/wife 0.72, uncle/aunt 0.70); a thin
+   * margin on both sides, so the kin words are a class of their own too. CAL.
    */
-  RETELL_WORD_MATCH: 0.6,
+  RETELL_WORD_MATCH: 0.79,
 } as const;
 
 /** Where the store's guard bar is kept, with the lived day it was measured (`guardBar`). */
@@ -1643,15 +1643,8 @@ function wordVectors(store: Pick<Store, "textVector">): (word: string) => number
   };
 }
 
-/** Words that carry no content of their own: articles, pronouns, auxiliaries, prepositions, conjunctions. */
-const RETELL_STOP: ReadonlySet<string> = new Set(
-  (
-    "a an the and or but so if as than then that this these those there here it its they them their theirs they're they've they'll he him his she her hers we us our ours you your yours i me my mine " +
-    "is are was were be been being am do does did done have has had having will would shall should can could may might must " +
-    "of to in on at for with from by about around after before into onto over under up down out off again also just very still too " +
-    "some any all each every both either other another such same own more most much many few lot lots"
-  ).split(" "),
-);
+/** Words that carry nothing a retelling could change: articles and pure connectives. */
+const RETELL_STOP: ReadonlySet<string> = new Set("a an the and of to that which".split(" "));
 
 /** Two word vectors this close are one vector (`sameTelling`). */
 const SAME_VECTOR = 0.99999;
@@ -1659,16 +1652,61 @@ const SAME_VECTOR = 0.99999;
 /** Saying it is not so: a word that turns a telling round. */
 const NEGATION = /^(?:not|no|never|none|nobody|nothing|nowhere|neither|nor|without|cannot|.+n't)$/;
 
-/** Days, months and counts: a difference in one is a different occasion, however close the words read. */
-const PARTICULAR_WORDS: ReadonlySet<string> = new Set(
+/**
+ * CLOSED CLASSES (C1 fix round 2): small words that carry the meaning of a
+ * telling, read by class. Within one class, a word on each side the other
+ * lacks is a substitution ("he"/"she", "before"/"after", "some"/"all",
+ * "must"/"might", "are"/"were", "husband"/"wife", "Tuesday"/"Thursday", two
+ * numbers): two things. One side only adds or drops it ("after breaking
+ * their ankle" beside "broke their ankle"; "(around August 2026)" dropped):
+ * still a retelling. Never matched by meaning: "yesterday"/"tomorrow" read
+ * 0.70, "husband"/"wife" 0.72.
+ */
+const CLASSES: ReadonlyMap<string, string> = (() => {
+  const m = new Map<string, string>();
+  const add = (cls: string, words: string): void => {
+    for (const w of words.split(" ")) m.set(w, cls);
+  };
+  add("person", "i me my mine myself we us our ours ourselves you your yours yourself he him his himself she her hers herself it its itself they them their theirs themselves one i'm i've i'd i'll we're we've we'd we'll you're you've you'd you'll he'd he'll she'd she'll they're they've they'd they'll this these those here there");
+  add("place", "in out on off over under up down above below before after into onto from with for at by about around through across along between behind beyond inside outside near far toward towards until since during against past within upon via");
+  add("amount", "some all any every each most few many much more less least both either several");
+  add("modal", "must might may can could should would will shall ought");
+  add("tense", "is are was were be been being am do does did has have had having");
+  add("kin", "husband wife husbands wives boyfriend girlfriend boyfriends girlfriends partner uncle aunt uncles aunts grandma grandpa grandmother grandfather grandmothers grandfathers granny mom dad mum mother father mothers fathers mommy daddy brother sister brothers sisters niece nephew nieces nephews son daughter sons daughters man woman men women boy girl boys girls gentleman lady male female hijo hija hijos hijas hermano hermana hermanos hermanas");
+  add("when", "monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december yesterday today tomorrow tonight morning afternoon evening night weekend");
+  add("count", "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion once twice thrice first second third fourth fifth sixth seventh eighth ninth tenth last next");
+  return m;
+})();
+
+/** About, around: an approximation of the day or number right after it, read as part of that. */
+const APPROXIMATE: ReadonlySet<string> = new Set("about around approximately roughly nearly almost circa".split(" "));
+
+/**
+ * The commonest irregular past forms, to their base: the stemmer meets
+ * "played" and "play" by rule, and these the same way ("broke" and
+ * "breaking"). Copulas are not here: "are" and "were" are a class.
+ */
+const IRREGULAR: ReadonlyMap<string, string> = new Map(
   (
-    "monday tuesday wednesday thursday friday saturday sunday " +
-    "january february march april june july august september october november december " +
-    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty " +
-    "thirty forty fifty sixty seventy eighty ninety hundred thousand million billion once twice thrice " +
-    "first second third fourth fifth sixth seventh eighth ninth tenth last"
-  ).split(" "),
+    "broke:break broken:break ran:run went:go gone:go came:come took:take taken:take gave:give given:give made:make saw:see seen:see " +
+    "wrote:write written:write ate:eat eaten:eat drove:drive driven:drive bought:buy brought:bring thought:think told:tell said:say " +
+    "felt:feel left:leave met:meet paid:pay sold:sell sent:send spent:spend built:build lost:lose won:win began:begin begun:begin " +
+    "got:get gotten:get fell:fall fallen:fall flew:fly flown:fly kept:keep found:find held:hold knew:know known:know grew:grow " +
+    "grown:grow swam:swim sang:sing taught:teach caught:catch fought:fight slept:sleep stood:stand wore:wear worn:wear chose:choose " +
+    "chosen:choose spoke:speak spoken:speak forgot:forget forgotten:forget rode:ride ridden:ride threw:throw thrown:throw woke:wake " +
+    "hurt:hurt cut:cut put:put read:read heard:hear understood:understand"
+  )
+    .split(" ")
+    .map((p) => p.split(":") as [string, string]),
 );
+
+/** A word's root for a retelling: its irregular base, then the store's own stemmer. */
+function rootOf(w: string): string {
+  return stemTerm(IRREGULAR.get(w) ?? w);
+}
+
+/** A letter outside ASCII: the word rules here read English only. */
+const NON_ASCII_LETTER = /(?![\u0000-\u007f])\p{L}/u;
 
 /** A text's words, lowercase, a possessive's `'s` dropped, the curly apostrophe read as straight. */
 function wordsOf(text: string): string[] {
@@ -1680,42 +1718,56 @@ function wordsOf(text: string): string[] {
     .filter((w) => w.length > 0);
 }
 
+/** Its words, an approximation before a day or a number left out ("about four", "around August"). */
+function tellingWords(text: string): string[] {
+  const ws = wordsOf(text);
+  const counted = (w: string | undefined): boolean => w !== undefined && (/\d/.test(w) || CLASSES.get(w) === "count" || CLASSES.get(w) === "when");
+  return ws.filter((w, i) => !(APPROXIMATE.has(w) && counted(ws[i + 1])));
+}
+
 /**
- * DO THE TWO TELL THE SAME THING, WORD BY WORD? (C1 fix round, 2026-12-16,
- * the review of #1016; lightly held.) Meaning and overlap alone settled
- * son/daughter, mother/father, kitchen/bathroom, like/don't like and
- * Tuesday/Thursday pairs at cos 0.90–0.98. Three readings, each enough to
- * say no:
+ * DO THE TWO TELL THE SAME THING, WORD BY WORD? (C1, the review of #1016 and
+ * its delta review; lightly held.) Meaning and overlap alone settled
+ * son/daughter, he/she, before/after, some/all, must/might, are/were,
+ * husband/wife, kitchen/bathroom and Tuesday/Thursday pairs at cos 0.90–0.98.
+ * Each of these is enough to say no:
  *
- *   - NEGATION differs: one says "don't", "isn't", "cannot", "never", "no
- *     longer" where the other doesn't (counted, so the same "haven't" on both
- *     sides is the same telling);
- *   - TWO PARTICULARS: each side has a day, a month or a number (in digits or
- *     words, "first" and "second" too) the other lacks. One-sided is still a
- *     retelling: the newer dropping "(around August 2026)";
- *   - an UNMATCHED WORD: every content word on either side that the other
- *     lacks must have a near-synonym there, by the embedder's word cosine at
- *     `RETELL_WORD_MATCH` (children/kids 0.87, photo/picture 0.80,
- *     broke/breaking 0.72 pass; son/daughter 0.31, kitchen/bathroom 0.15,
- *     blue/green 0.06 do not). A name is a content word: Anna/Ben 0.09.
+ *   - a letter outside ASCII in either: the word rules below read English
+ *     only, so a line in another script would be compared by its ASCII words
+ *     alone ("Встреча с Bob … Q3" read as copies at words 1.00);
+ *   - NEGATION differs (not, no, never, n't, cannot…), counted;
+ *   - a SUBSTITUTION in a closed class (`CLASSES`): person, place and order,
+ *     amount, modal, tense, kin and gender, day and time, count;
+ *   - an UNMATCHED WORD: every other word either side has that the other
+ *     lacks must meet one there by its root (irregular base, then
+ *     `store/stem.ts`: broke/breaking, month/months), or by the embedder's
+ *     word cosine at `RETELL_WORD_MATCH` (children/kids 0.87, photo/picture
+ *     0.80; hijo/hija 0.78 and husband/wife 0.72 do not). Two different words
+ *     with one vector don't match.
  *
- * Without word vectors only an exact word matches, and so with an embedder
- * that gives two different words one vector. Pure.
+ * Only articles and pure connectives are let go (`RETELL_STOP`). So a
+ * telling that adds one content word is not a retelling: narrower than
+ * "novelty under 0.1", on the safe side. Without word vectors only roots
+ * match. Pure.
  */
 export function sameTelling(a: string, b: string, wordVector: (word: string) => number[] | null = () => null): boolean {
-  const wa = wordsOf(a);
-  const wb = wordsOf(b);
+  if (NON_ASCII_LETTER.test(a) || NON_ASCII_LETTER.test(b)) return false;
+  const wa = tellingWords(a);
+  const wb = tellingWords(b);
   const negations = (ws: readonly string[]): number => ws.filter((w) => NEGATION.test(w)).length;
   if (negations(wa) !== negations(wb)) return false;
-  const particular = (w: string): boolean => /\d/.test(w) || PARTICULAR_WORDS.has(w);
+  const classOf = (w: string): string | undefined => (/\d/.test(w) ? "count" : CLASSES.get(w));
   const sa = new Set(wa);
   const sb = new Set(wb);
-  const onlyA = [...sa].filter((w) => particular(w) && !sb.has(w));
-  const onlyB = [...sb].filter((w) => particular(w) && !sa.has(w));
-  if (onlyA.length > 0 && onlyB.length > 0) return false;
-  const content = (ws: Set<string>): string[] => [...ws].filter((w) => !RETELL_STOP.has(w) && !NEGATION.test(w) && !particular(w));
+  const unshared = (mine: Set<string>, theirs: Set<string>, cls: string): boolean => [...mine].some((w) => classOf(w) === cls && !theirs.has(w));
+  for (const cls of new Set([...wa, ...wb].map(classOf).filter((c): c is string => c !== undefined))) {
+    if (unshared(sa, sb, cls) && unshared(sb, sa, cls)) return false;
+  }
+  const content = (ws: Set<string>): string[] => [...ws].filter((w) => !RETELL_STOP.has(w) && !NEGATION.test(w) && classOf(w) === undefined && !APPROXIMATE.has(w));
   const ca = content(sa);
   const cb = content(sb);
+  const rootsA = new Set(ca.map(rootOf));
+  const rootsB = new Set(cb.map(rootOf));
   const matched = (w: string, others: readonly string[]): boolean => {
     const v = wordVector(w);
     if (v === null) return false;
@@ -1728,8 +1780,8 @@ export function sameTelling(a: string, b: string, wordVector: (word: string) => 
       return c >= CONTRADICTION_TUNABLES.RETELL_WORD_MATCH && c < SAME_VECTOR;
     });
   };
-  for (const w of ca) if (!sb.has(w) && !matched(w, cb)) return false;
-  for (const w of cb) if (!sa.has(w) && !matched(w, ca)) return false;
+  for (const w of ca) if (!sb.has(w) && !rootsB.has(rootOf(w)) && !matched(w, cb)) return false;
+  for (const w of cb) if (!sa.has(w) && !rootsA.has(rootOf(w)) && !matched(w, ca)) return false;
   return true;
 }
 
