@@ -5,6 +5,9 @@
  * ask stayed live and a sibling session asked again. The write-time neighbour
  * list now puts a same-subject memory that carries an open ask first, with a
  * plain line on it. Real path: `remember` and `session_end` through MCP.
+ * Narrowed (POLISH 12-17, the 12-16 live read: 86% of flags were not
+ * answers): only a `status: done` write is read as an answer (owner-said alone
+ * no longer), and `session_end` entries carry no line.
  * Hermetic: every test makes its own temp store and removes it.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -106,6 +109,7 @@ const ANSWER = {
   title: "Miles's first ski day",
   text: "Mike said Miles loved his first ski day: he fell a few times on the ski lift, then made it down the green run by lunch.",
   saidBy: "owner",
+  status: "done",
 };
 
 describe("AS1: an answer is offered the open ask it answers", () => {
@@ -123,16 +127,33 @@ describe("AS1: an answer is offered the open ask it answers", () => {
     expect(neighbours.slice(1).every((n) => n["openAsk"] === undefined)).toBe(true);
   });
 
-  test("session_end: the same, on the entry's own neighbours", async () => {
-    const { ask, unrelated } = await seed();
+  test("session_end: a done entry beside the ask lists it as a neighbour, with no open-ask line (POLISH 12-17, option c)", async () => {
+    const { ask } = await seed();
     const s = server("sess_later");
-    const r = body(await s.call("session_end", { memories: [{ title: ANSWER.title, content: ANSWER.text, saidBy: "owner" }] }));
+    const r = body(await s.call("session_end", { memories: [{ title: ANSWER.title, content: ANSWER.text, saidBy: "owner", status: "done" }] }));
     const outcomes = r["outcomes"] as Record<string, unknown>[];
-    const neighbours = outcomes[0]?.["neighbours"] as Record<string, unknown>[];
-    expect(Array.isArray(neighbours)).toBe(true);
-    expect(neighbours[0]?.["id"]).toBe(ask);
-    expect(neighbours[0]?.["openAsk"]).toBe(OPEN_ASK_NOTE);
-    expect(neighbours.map((n) => n["id"])).not.toContain(unrelated);
+    expect(outcomes[0]?.["stored"]).toBe(true);
+    const neighbours = (outcomes[0]?.["neighbours"] as Record<string, unknown>[] | undefined) ?? [];
+    // Still a neighbour by the list's own bars; only the line (and its reorder) is gone.
+    expect(neighbours.map((n) => n["id"])).toContain(ask);
+    expect(neighbours.some((n) => n["openAsk"] !== undefined)).toBe(false);
+    expect(JSON.stringify(r)).not.toContain(OPEN_ASK_NOTE);
+    // The same entry through remember is flagged: the cut is session_end's alone.
+    const out = await remember(s, { ...ANSWER, title: "Miles's first ski day, again", text: `${ANSWER.text} Mike said it twice.` });
+    const again = (out["neighbours"] as Record<string, unknown>[] | undefined) ?? [];
+    expect(again[0]?.["id"]).toBe(ask);
+    expect(again[0]?.["openAsk"]).toBe(OPEN_ASK_NOTE);
+  });
+
+  test("remember: an owner-said write without done is not told it answers the ask (POLISH 12-17, option a)", async () => {
+    const { ask } = await seed();
+    const s = server("sess_later");
+    const { status: _done, ...ownerSaid } = ANSWER;
+    void _done;
+    const out = await remember(s, ownerSaid);
+    const neighbours = (out["neighbours"] as Record<string, unknown>[] | undefined) ?? [];
+    expect(neighbours.map((n) => n["id"])).toContain(ask);
+    expect(neighbours.some((n) => n["openAsk"] !== undefined)).toBe(false);
   });
 
   test("followed through MCP, the close holds: a later write on the subject is not offered the ask again", async () => {
@@ -142,7 +163,7 @@ describe("AS1: an answer is offered the open ask it answers", () => {
     // The route the line names: the answer is already stored, so settle alone.
     const settled = body(await s.call("remember", { settle: { holds: answer, over: ask, how: "changed", why: "answered" } }));
     expect((settled["settle"] as Record<string, unknown>)["ok"]).toBe(true);
-    const later = await remember(s, { title: "Miles ski day photos", text: "Mike shared photos of Miles's first ski day on the green run." });
+    const later = await remember(s, { title: "Miles ski day photos", text: "Mike shared photos of Miles's first ski day on the green run.", status: "done" });
     const neighbours = (later["neighbours"] as Record<string, unknown>[] | undefined) ?? [];
     expect(neighbours.some((n) => n["openAsk"] !== undefined)).toBe(false);
   });
@@ -153,7 +174,7 @@ describe("AS1: an answer is offered the open ask it answers", () => {
       const s = server("sess_later");
       const out = await remember(s, { ...ANSWER, updates: ask, ...close });
       expect(((out["neighbours"] as Record<string, unknown>[] | undefined) ?? []).some((n) => n["openAsk"] !== undefined)).toBe(false);
-      const later = await remember(s, { title: "Miles ski day photos", text: "Mike shared photos of Miles's first ski day on the green run." });
+      const later = await remember(s, { title: "Miles ski day photos", text: "Mike shared photos of Miles's first ski day on the green run.", status: "done" });
       const neighbours = (later["neighbours"] as Record<string, unknown>[] | undefined) ?? [];
       expect(neighbours.some((n) => n["openAsk"] !== undefined)).toBe(false);
       s.counterpart.close();
@@ -243,7 +264,7 @@ describe("AS1 fix round: what is not an answer, and what is not an open ask", ()
   test("a standing rule with \"ask … before\" in it is not an open ask, even beside an owner-said write", async () => {
     const { ids, out, flagged } = await after(
       { rule: { title: "Release rule", text: "Release rule: ask Mike before any npm publish; he runs the publish with his login.", saidBy: "owner" } },
-      { title: "Publish flow", text: "Mike ran npm publish for 0.4.4 himself with his login, as usual.", saidBy: "owner" },
+      { title: "Publish flow", text: "Mike ran npm publish for 0.4.4 himself with his login, as usual.", saidBy: "owner", status: "done" },
     );
     expect(((out["neighbours"] as Record<string, unknown>[] | undefined) ?? []).map((n) => n["id"])).toContain(ids["rule"]);
     expect(flagged).toEqual([]);
@@ -255,7 +276,7 @@ describe("AS1 fix round: what is not an answer, and what is not an open ask", ()
         ski: { title: "Miles ski school weekend", text: "Miles starts ski school this weekend with his class. The bus leaves the school at seven and comes back by four. Ask how Miles's first ski day went.", saidBy: "owner" },
         season: { title: "Ski school for the whole season?", text: "Ask Mike whether Miles should do ski school for the whole season.", status: "asked" },
       },
-      { title: "Ski school all season", text: "Mike decided Miles does ski school for the whole season.", saidBy: "owner" },
+      { title: "Ski school all season", text: "Mike decided Miles does ski school for the whole season.", saidBy: "owner", status: "done" },
     );
     const slot = out["slot"] as Record<string, unknown> | undefined;
     if (slot !== undefined) expect(slot["over"]).toBe(ids["season"]);
@@ -306,14 +327,14 @@ describe("AS1 fix round: what is not an answer, and what is not an open ask", ()
     const s = server("sess_close");
     await remember(s, { text: "Asked and answered: Miles loved his first ski day.", updates: ids["dated"], status: "done", saidBy: "owner" });
     expect(s.counterpart.store.row(ids["dated"] as string)?.event_date ?? null).toBeNull();
-    const later = await remember(s, { title: "Miles ski day photos", text: "Mike shared photos of Miles's first ski day on the green run.", saidBy: "owner" });
+    const later = await remember(s, { title: "Miles ski day photos", text: "Mike shared photos of Miles's first ski day on the green run.", saidBy: "owner", status: "done" });
     expect(((later["neighbours"] as Record<string, unknown>[] | undefined) ?? []).some((n) => n["openAsk"] !== undefined)).toBe(false);
   });
 
   test("a repeating dated ask closed as the dated line says still comes round next week", async () => {
     const { ids, out } = await after(
       { weekly: { title: "Weekly backup check", text: "Ask Mike whether the weekly hosted backup ran.", status: "asked", eventDate: "2026-12-08", recurring: "weekly" } },
-      { title: "Backup ran", text: "Mike said the weekly hosted backup ran fine.", saidBy: "owner" },
+      { title: "Backup ran", text: "Mike said the weekly hosted backup ran fine.", saidBy: "owner", status: "done" },
     );
     const first = (out["neighbours"] as Record<string, unknown>[])[0];
     expect(first?.["id"]).toBe(ids["weekly"]);
@@ -368,8 +389,8 @@ describe("AS1 fix round: what is not an answer, and what is not an open ask", ()
       [[], { title: "Paint samples", text: "Mike bought three blue paint samples for Miles's bedroom." }],
       [[], { title: "PR #909 merged", text: "PR #909 merged; the 0.4.5 release notes are drafted and the release is still Thursday." }],
       [[], { title: "Railway support replied", text: "Railway support replied about the hosted outage asking for deploy logs; we sent them and wait again." }],
-      [["A_ski_ask"], { title: "Miles's first ski day", text: "Mike said Miles loved his first ski day; he fell a few times then made it down the green run.", saidBy: "owner" }],
-      [["A_season_asked"], { title: "Ski school all season", text: "Mike decided Miles does ski school for the whole season.", saidBy: "owner" }],
+      [["A_ski_ask"], { title: "Miles's first ski day", text: "Mike said Miles loved his first ski day; he fell a few times then made it down the green run.", saidBy: "owner", status: "done" }],
+      [["A_season_asked"], { title: "Ski school all season", text: "Mike decided Miles does ski school for the whole season.", saidBy: "owner", status: "done" }],
       [["P_dentist"], { title: "Dentist moved", text: "Miles's dentist checkup with Dr. Lee moved to 12-18." }],
       [[], { title: "Fewer questions", text: "Mike asked again for fewer questions in briefs: one question at a time in chat.", saidBy: "owner" }],
       [[], { title: "Funnel today", text: "Hosted signups today: four, two stopped at the passphrase step again." }],

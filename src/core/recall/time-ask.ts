@@ -1133,6 +1133,7 @@ function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string
   let stretch = first.stretch;
   let joined = 0;
   let rolled = false;
+  let prevCue = first.cue;
   for (let i = 0; i < LIST_MAX; i += 1) {
     const join = LIST_JOIN.exec(text.slice(end));
     if (join === null) break;
@@ -1150,9 +1151,8 @@ function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string
     }
     if (!listable(next)) break;
     // "3-4 and 5-6" are amounts as often as days (fix round of #985): a bare
-    // number pair joins a list only when it reads as a date alone, by a
-    // leading zero or a day past 12 ("10-16 and 11-07").
-    if (!plainlyDate(first.cue) || !plainlyDate(next.cue)) break;
+    // number pair joins a list only when it reads as a date (`listedDates`).
+    if (!listedDates(prevCue, next.cue)) break;
     let w = next.said as DayWindow;
     if (/\b\d{4}\b/.test(next.cue)) {
       if (w.from < item.from) break;
@@ -1169,6 +1169,7 @@ function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string
     item = w;
     stretch = Math.max(stretch, next.stretch);
     end += join[0].length + next.cue.length - extra;
+    prevCue = next.cue;
     joined += 1;
   }
   if (joined === 0) return null;
@@ -1185,11 +1186,30 @@ function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string
   return ask(phrase, said, stretch, without(text, phrase));
 }
 
+/** A bare number pair: "3-4", "12/13". */
+const BARE_PAIR = /^(\d{1,2})[-/](\d{1,2})$/;
+
 /** A cue that is a bare number pair ("3-4", "5/6") only when it reads as a date alone: a leading zero or a day past 12. */
 function plainlyDate(cue: string): boolean {
-  const m = /^(\d{1,2})[-/](\d{1,2})$/.exec(cue.trim());
+  const m = BARE_PAIR.exec(cue.trim());
   if (m === null) return true;
   return /^0\d$/.test(m[1] as string) || /^0\d$/.test(m[2] as string) || Number(m[2]) > 12;
+}
+
+/**
+ * May two neighbouring list items both be read as dates? Yes when each reads
+ * as a date alone (`plainlyDate`). Two bare pairs also do when either one
+ * reads as a date alone, or both name the same month (POLISH 12-17, the AS1/P1
+ * read: "12-12 and 12-13" and "12-10, 12-11" were 12-12 and 12-10 alone,
+ * since neither "12-12" nor "12-10" has a leading zero or a day past 12).
+ * "3-4 and 5-6", two months and no plain date, stays an amount.
+ */
+function listedDates(a: string, b: string): boolean {
+  if (plainlyDate(a) && plainlyDate(b)) return true;
+  const ma = BARE_PAIR.exec(a.trim());
+  const mb = BARE_PAIR.exec(b.trim());
+  if (ma === null || mb === null) return false;
+  return plainlyDate(a) || plainlyDate(b) || Number(ma[1]) === Number(mb[1]);
 }
 
 /** The most items a list joins. */
