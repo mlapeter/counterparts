@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { DEMO_FRAME, DEMO_KEEP_MS, DEMO_STEP_WORDS, demoStepsFull, solveProof } from "../src/demo.js";
+import { DEMO_FRAME, DEMO_KEEP_MS, DEMO_STEP_WORDS, demoStepsFull, recallDelivered, solveProof } from "../src/demo.js";
 import type { DemoStep, DemoStepOutcome } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { NO_USAGE, ScriptedModel } from "../src/model.js";
@@ -320,5 +320,14 @@ describe("TRY4 3: a forgotten memory leaves a wordless row", () => {
     }
     await r.app.demo!.sweep();
     assert.equal(count(r.root, "forgotten"), 0);
+  });
+});
+
+describe("TRY4 review: what a recall delivered, on every answer shape", () => {
+  test("memories, the deleted handle's items, and a question's ids each count; waiting ids don't", () => {
+    assert.deepEqual(recallDelivered({ memories: [{ id: "mem_a" }, { id: "mem_b" }], waiting: ["mem_c"] }), ["mem_a", "mem_b"]);
+    assert.deepEqual(recallDelivered({ path: "handle", handle: "deleted", total: 2, items: [{ id: "mem_x", title: "x" }, { id: "mem_y", title: "y" }] }), ["mem_x", "mem_y"]);
+    assert.deepEqual(recallDelivered({ ids: ["mem_q"] }), ["mem_q"]);
+    assert.deepEqual(recallDelivered({}), []);
   });
 });

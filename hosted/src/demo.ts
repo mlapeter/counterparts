@@ -888,6 +888,9 @@ export function stepOutcome(c: Call): DemoStepOutcome {
 export function recallDelivered(s: Record<string, unknown>): string[] {
   const mems = s["memories"];
   if (Array.isArray(mems)) return mems.flatMap((m) => (typeof obj(m)?.["id"] === "string" ? [obj(m)!["id"] as string] : []));
+  // The "deleted" handle (and "set down") answers `items`: what can still be brought back, each shown (markSeen).
+  const items = s["items"];
+  if (Array.isArray(items)) return items.flatMap((m) => (typeof obj(m)?.["id"] === "string" ? [obj(m)!["id"] as string] : []));
   const ids = s["ids"];
   return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [];
 }
