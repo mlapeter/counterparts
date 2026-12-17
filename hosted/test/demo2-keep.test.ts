@@ -434,6 +434,21 @@ describe("Keep this one (DEMO D2)", () => {
     const states = Object.fromEntries((two.body["kept"] as { id: string; state?: string }[]).map((k) => [k.id, k.state ?? "current"]));
     assert.deepEqual(states, { [radio]: "replaced", [neighbour]: "corrected", [fixed]: "current" });
 
+    // TRY4: one kept and forgotten, so the move has a wordless `forgotten` row to take away.
+    let tossed = "";
+    r.model.push(
+      () => ({ tool: { name: "remember", input: { text: "They once owned a chipped valve tester.", about: "owner" } } }),
+      (req) => {
+        tossed = lastId(req);
+        return { tool: { name: "recall", input: { ids: [tossed] } } };
+      },
+      () => ({ tool: { name: "delete_memory", input: { id: tossed } } }),
+      () => ({ text: "Forgotten." }),
+    );
+    const three = await b.say("Actually forget the valve tester.");
+    assert.equal(three.status, 200, JSON.stringify(three.body));
+    assert.equal((three.body["forgotten"] as unknown[]).length, 1, JSON.stringify(three.body["steps"]));
+
     const { code, sentPage } = await keepAndAsk(r, b, "bakelite@example.com");
     const done = await b.form("/login/code", { ...formFields(sentPage, "/login/code")!, code });
     assert.equal(done.headers.get("location"), "/account?from=demo-moved");
@@ -443,7 +458,7 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal(await memoryIn(r.app, storeId, neighbour), null, "the corrected one stayed behind");
     const db = openDb(join(r.root, "demo", "demo.sqlite"));
     try {
-      for (const t of ["step_log", "kept_state", "kept_marks", "steps"]) assert.equal(db.get<{ n: number }>(`SELECT count(*) AS n FROM ${t}`)!.n, 0, t);
+      for (const t of ["step_log", "kept_state", "kept_marks", "steps", "forgotten"]) assert.equal(db.get<{ n: number }>(`SELECT count(*) AS n FROM ${t}`)!.n, 0, t);
     } finally {
       db.close();
     }

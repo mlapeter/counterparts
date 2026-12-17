@@ -20,6 +20,10 @@
  * allow about one full run (6 visitors, 13 messages and 1 opener: 14 model turns) per server process from one address; a second run before a
  * restart ends in ERROR `limit-address`, not a memory failure.
  *
+ * LATENCY (TRY4): each /demo/turn is timed (the request alone: not the puzzle, not the wait before a first turn), and
+ * the report and stdout give p50 and p95 per scenario and overall, and the first reply's time (a visitor's first
+ * message: the one that also makes their store).
+ *
  * Verdicts: PASS, WARN (worth a look, not a memory failure), FAIL (the memory did the wrong thing), ERROR (the run
  * couldn't judge: a non-200 door, a rest, the TRY3 fields missing). Reply-text checks are lenient keyword lists, so a
  * FAIL is about the memory, not the wording.
@@ -39,6 +43,8 @@ export interface Step {
   readonly replaced?: string;
   readonly settled?: string;
   readonly note?: string;
+  /** TRY4: a call the engine turned back on purpose (the delete guard), not a failure. */
+  readonly neutral?: boolean;
   readonly turn?: number;
   readonly outcome?: Record<string, unknown>;
 }
@@ -307,10 +313,12 @@ export interface ClientOptions {
   readonly fetch?: typeof fetch;
 }
 
-/** One visitor: a cookie, and a count of the model turns it spent. */
+/** One visitor: a cookie, a count of the model turns it spent, and how long each /demo/turn took. */
 export class DemoClient {
   private cookie: string | null = null;
   turns = 0;
+  /** Each /demo/turn's time in ms, in order (TRY4): the request alone. */
+  readonly turnMs: number[] = [];
   private readonly o: ClientOptions;
   constructor(o: ClientOptions) {
     this.o = o;
@@ -342,12 +350,22 @@ export class DemoClient {
 
   async say(text: string): Promise<TurnBody> {
     this.turns++;
-    if (this.cookie !== null) return (await this.go("/demo/turn", { text, debug: true })) as TurnBody;
+    if (this.cookie !== null) return this.timedTurn({ text, debug: true });
     const c = await this.go("/demo/challenge");
     const token = String(c["token"]);
     const nonce = solve(token, Number(c["bits"]));
     await sleep(this.o.solveWaitMs ?? 1500);
-    return (await this.go("/demo/turn", { text, debug: true, proof: { token, nonce } })) as TurnBody;
+    return this.timedTurn({ text, debug: true, proof: { token, nonce } });
+  }
+
+  /** One /demo/turn, timed (a refused one too: it still took that long). */
+  private async timedTurn(body: Record<string, unknown>): Promise<TurnBody> {
+    const t0 = performance.now();
+    try {
+      return (await this.go("/demo/turn", body)) as TurnBody;
+    } finally {
+      this.turnMs.push(performance.now() - t0);
+    }
   }
 
   async newConversation(): Promise<TurnBody> {
@@ -398,6 +416,8 @@ export interface ScenarioRun {
   readonly exchanges: readonly Exchange[];
   readonly turns: number;
   readonly erased: boolean | null;
+  /** Each /demo/turn's time in ms, in order (TRY4); the first is the first reply's. */
+  readonly turnMs: readonly number[];
 }
 
 interface Ctx {
@@ -537,18 +557,53 @@ export async function runScenarios(o: RunOptions): Promise<ScenarioRun[]> {
         checks.push(check("erase", "WARN", `couldn't erase the visitor: ${err instanceof Error ? err.message : String(err)}`));
       }
     }
-    const run: ScenarioRun = { name: s.name, verdict: worst(checks.map((k) => k.verdict)), checks, exchanges: log, turns: c.turns, erased };
+    const run: ScenarioRun = { name: s.name, verdict: worst(checks.map((k) => k.verdict)), checks, exchanges: log, turns: c.turns, erased, turnMs: [...c.turnMs] };
     out.push(run);
     o.onLine?.(summaryLine(run));
   }
   return out;
 }
 
+// ── latency (TRY4) ───────────────────────────────────────────────────────────
+
+/**
+ * The p-th percentile (0–100) by nearest rank: the smallest value with at least p% of the values at or below it.
+ * Null for none; p 0 is the least, p 100 the most.
+ */
+export function percentile(values: readonly number[], p: number): number | null {
+  const v = values.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+  if (v.length === 0) return null;
+  const rank = Math.ceil((Math.min(100, Math.max(0, p)) / 100) * v.length);
+  return v[Math.max(0, rank - 1)]!;
+}
+
+export interface Latency {
+  readonly n: number;
+  readonly p50: number | null;
+  readonly p95: number | null;
+  /** The first reply's time: one scenario's first /demo/turn; overall, the p50 of every scenario's first. */
+  readonly first: number | null;
+}
+
+/** One scenario's /demo/turn times, or (`overall`) every scenario's together. */
+export function latency(runs: readonly Pick<ScenarioRun, "turnMs">[]): Latency {
+  const all = runs.flatMap((r) => r.turnMs);
+  const firsts = runs.flatMap((r) => (r.turnMs.length === 0 ? [] : [r.turnMs[0]!]));
+  return { n: all.length, p50: percentile(all, 50), p95: percentile(all, 95), first: runs.length === 1 ? (firsts[0] ?? null) : percentile(firsts, 50) };
+}
+
+const secs = (ms: number | null): string => (ms === null ? "n/a" : `${(ms / 1000).toFixed(1)}s`);
+
+/** "p50 4.2s · p95 9.8s · first 6.1s" (or "no turns timed"). */
+export function latencyLine(l: Latency, firstLabel = "first"): string {
+  return l.n === 0 ? "no turns timed" : `p50 ${secs(l.p50)} · p95 ${secs(l.p95)} · ${firstLabel} ${secs(l.first)}`;
+}
+
 // ── the report ───────────────────────────────────────────────────────────────
 
 export function summaryLine(r: ScenarioRun): string {
   const why = r.checks.filter((k) => k.verdict !== "PASS").map((k) => `${k.name}: ${k.detail}`);
-  return `${r.verdict.padEnd(5)} ${r.name.padEnd(15)} ${String(r.turns)} turns${why.length === 0 ? "" : `  ${why.join("; ")}`}`;
+  return `${r.verdict.padEnd(5)} ${r.name.padEnd(15)} ${String(r.turns)} turns, ${latencyLine(latency([r]))}${why.length === 0 ? "" : `  ${why.join("; ")}`}`;
 }
 
 const trim = (s: string, n = 700): string => {
@@ -556,14 +611,23 @@ const trim = (s: string, n = 700): string => {
   return one.length > n ? `${one.slice(0, n)}…` : one;
 };
 
-const stepLine = (s: Step): string => `${s.ok ? "ok" : "NOT ok"} ${s.tool}: ${s.summary}${s.replaced === undefined ? "" : ` [replaced ${s.replaced}${s.settled === undefined ? "" : `, ${s.settled}`}]`}${s.note === undefined ? "" : ` (note: ${s.note})`}`;
+const stepLine = (s: Step): string => `${s.ok ? "ok" : s.neutral === true ? "guard" : "NOT ok"} ${s.tool}: ${s.summary}${s.replaced === undefined ? "" : ` [replaced ${s.replaced}${s.settled === undefined ? "" : `, ${s.settled}`}]`}${s.note === undefined ? "" : ` (note: ${s.note})`}`;
 
 export function report(runs: readonly ScenarioRun[], meta: { base: string; at: Date; keep: boolean }): string {
   const turns = runs.reduce((n, r) => n + r.turns, 0);
-  const lines: string[] = [`# /try/ scenarios, ${meta.at.toISOString()}`, "", `Target: ${meta.base}. Model turns: ${String(turns)}. Visitors ${meta.keep ? "kept (--keep)" : "erased after each scenario"}.`, ""];
-  for (const r of runs) lines.push(`- **${r.verdict}** ${r.name} (${String(r.turns)} turns)`);
+  const all = latency(runs);
+  const lines: string[] = [
+    `# /try/ scenarios, ${meta.at.toISOString()}`,
+    "",
+    `Target: ${meta.base}. Model turns: ${String(turns)}. Visitors ${meta.keep ? "kept (--keep)" : "erased after each scenario"}.`,
+    "",
+    `Latency of /demo/turn, ${String(all.n)} timed: ${latencyLine(all, "first reply (p50 of each scenario's first)")}.`,
+    "",
+  ];
+  for (const r of runs) lines.push(`- **${r.verdict}** ${r.name} (${String(r.turns)} turns; ${latencyLine(latency([r]), "first reply")})`);
   for (const r of runs) {
     lines.push("", `## ${r.verdict}: ${r.name}`, "");
+    if (r.turnMs.length > 0) lines.push(`/demo/turn times: ${r.turnMs.map((ms) => secs(ms)).join(", ")} (${latencyLine(latency([r]), "first reply")})`, "");
     for (const e of r.exchanges) {
       lines.push(`**${e.label}**${e.sent === null ? "" : `: ${e.sent}`}`, "", `Reply: ${trim(e.reply)}${e.offerSave === true ? " [offerSave]" : ""}${e.help === true ? " [help lines]" : ""}`, "");
       if (e.steps.length > 0) lines.push(...e.steps.map((s) => `- ${stepLine(s)}`), "");
@@ -648,7 +712,7 @@ export async function main(argv: readonly string[], write: (s: string) => void =
   mkdirSync(args.out, { recursive: true });
   const file = join(args.out, reportName(at));
   writeFileSync(file, report(runs, { base: args.base, at, keep: args.keep }));
-  write(`${String(runs.reduce((n, r) => n + r.turns, 0))} model turns. Report: ${file}\n`);
+  write(`${String(runs.reduce((n, r) => n + r.turns, 0))} model turns. /demo/turn latency: ${latencyLine(latency(runs), "first reply")}. Report: ${file}\n`);
   return runs.some((r) => r.verdict === "FAIL" || r.verdict === "ERROR") ? 1 : 0;
 }
 
