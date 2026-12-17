@@ -25,14 +25,21 @@
  * `--place`: the folder it lived in (`ResidentRow.place`, its store's scope), so "here" in its wake is where it left
  * its handoffs and threads; for take3c's Reel, `<take3c>/cp/work/marquee` as the laptop named it.
  *
+ * The paid run: pass `--keep` (the copy stays in `<out>/data` to look at after; remove it when done). Expect some page
+ * difference beyond voice: the local night wrote up the day's transcripts first, and a server night has none to read.
+ *
  * Reel's words (its wake, its page) land only in `--out`, which must be outside this repository (it is public).
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { withEmbedderDefault } from "../../src/adapters/config.js";
+import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
+import { openDb } from "../../src/core/store/db.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
@@ -40,7 +47,7 @@ import { memoryMailer } from "../src/egress.js";
 import { AnthropicModel, ScriptedModel } from "../src/model.js";
 import type { Model } from "../src/model.js";
 import { RESIDENT_CALL_TIMEOUT_MS, addResident, potOf, utcMonth } from "../src/residents.js";
-import { tenantDir } from "../src/tenants.js";
+import { RESTORED_MARKER, tenantDir } from "../src/tenants.js";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const LIVE = [".counterparts", ".bansai", ".claude-engram"].map((d) => join(homedir(), d));
@@ -87,20 +94,42 @@ function checked(store: string | undefined, out: string | undefined): { source: 
   return { source, out: realpathSync(out) };
 }
 
-/** A fresh app in `<out>/data`, a resident made, the copy placed as its store before its first open. */
-async function openCopy(o: { source: string; out: string; name: string; zone: string; at: number; model: Model | null; capCents?: number; place?: string }): Promise<{ app: App; storeId: string; dataRoot: string }> {
+/**
+ * A fresh app in `<out>/data`, a resident made, the copy placed as its store before its first open, marked as a
+ * restore is (`RESTORED_MARKER`), so its first open rebuilds the word index and vectors from the rows as a restored
+ * store's does. The embedder `serve` uses. `clock`: the app's and the store's time.
+ */
+async function openCopy(o: { source: string; out: string; name: string; zone: string; clock: () => number; model: Model | null; capCents?: number; place?: string }): Promise<{ app: App; storeId: string; dataRoot: string }> {
   const dataRoot = join(o.out, "data");
   if (existsSync(dataRoot)) fail(`${dataRoot} exists (a run left it; remove it or use another --out)`);
-  const clock = (): number => o.at;
-  const app = createApp({ dataRoot, publicOrigin: "http://127.0.0.1:1", mailer: memoryMailer(), embedder: null, spawner: () => ({ pid: 0 }), now: clock, storeClock: clock, residents: { model: o.model } });
+  const clock = o.clock;
+  const app = createApp({ dataRoot, publicOrigin: "http://127.0.0.1:1", mailer: memoryMailer(), embedder: openEmbedder(withEmbedderDefault({})), spawner: () => ({ pid: 0 }), now: clock, storeClock: clock, residents: { model: o.model } });
   await app.start();
-  const row = addResident(app.accounts, o.name, { capCents: o.capCents ?? 500, timeZone: o.zone, ...(o.place === undefined || o.place === "" ? {} : { place: o.place }) }, o.at);
+  const row = addResident(app.accounts, o.name, { capCents: o.capCents ?? 500, timeZone: o.zone, ...(o.place === undefined || o.place === "" ? {} : { place: o.place }) }, clock());
   const storeId = app.accounts.person(row.personId)?.storeId;
   if (storeId == null) fail("the resident has no store");
   const dir = join(tenantDir(app.tenants.root, storeId), "store");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   copyFileSync(o.source, join(dir, DATABASE_FILE));
   for (const side of ["-wal", "-shm"]) if (existsSync(`${o.source}${side}`)) copyFileSync(`${o.source}${side}`, join(dir, `${DATABASE_FILE}${side}`));
+  writeFileSync(join(tenantDir(app.tenants.root, storeId), RESTORED_MARKER), `${new Date().toISOString()}\n`, { mode: 0o600 });
+  // The starter notes ("told"), hashed before and after the first open: hosted opens every store with its own words
+  // for them (`toldSurface: "hosted"`), and a store moved in from Claude Code holds local's. A count and a verdict.
+  const told = (): { n: number; hash: string } => {
+    const db = openDb(join(dir, DATABASE_FILE));
+    try {
+      const rows = db.all<{ id: string; body: string }>("SELECT id, body FROM memories WHERE source = 'told' ORDER BY id");
+      return { n: rows.length, hash: createHash("sha256").update(JSON.stringify(rows)).digest("hex") };
+    } finally {
+      db.close();
+    }
+  };
+  const toldBefore = told();
+  // Its first open (the rebuild), and a look that the word index answers: a count, never a word of it.
+  const found = await app.tenants.withTenant(storeId, { timeZone: o.zone }, (t, server) => t.serial(async () => server.counterpart.store.search("the day", 10).length));
+  process.stdout.write(`copy opened: the word index answers a plain search with ${String(found)} hits${found === 0 ? " (NOTHING: check the copy before spending on it)" : ""}\n`);
+  const toldAfter = told();
+  process.stdout.write(`starter notes: ${String(toldBefore.n)} before the first open, ${String(toldAfter.n)} after; their words ${toldBefore.hash === toldAfter.hash ? "unchanged" : "CHANGED by the open (hosted's starter words replaced the store's own)"}\n`);
   return { app, storeId, dataRoot };
 }
 
@@ -133,7 +162,8 @@ async function wakeDiff(f: Map<string, string>): Promise<void> {
   if (last === null || typeof last.text !== "string") fail("the trace has no wake record");
   const at = Date.parse(f.get("at") ?? `${last.date ?? ""}T17:00:00Z`);
   if (!Number.isFinite(at)) fail("--at is not an ISO instant");
-  const { app, storeId, dataRoot } = await openCopy({ source, out, name: f.get("name") ?? "reel", zone: f.get("zone") ?? "America/Denver", at, model: null, ...(f.has("place") ? { place: f.get("place") ?? "" } : {}) });
+  // The wake's clock, frozen: the render is compared with one moment.
+  const { app, storeId, dataRoot } = await openCopy({ source, out, name: f.get("name") ?? "reel", zone: f.get("zone") ?? "America/Denver", clock: () => at, model: null, ...(f.has("place") ? { place: f.get("place") ?? "" } : {}) });
   try {
     const woke = (await app.tenants.withTenant(storeId, { timeZone: f.get("zone") ?? "America/Denver" }, (t, server) => t.serial(async () => server.residentWake()))) as { structuredContent?: { wake?: unknown } };
     const mine = woke.structuredContent?.wake;
@@ -162,11 +192,22 @@ async function night(f: Map<string, string>): Promise<void> {
   const modelId = f.get("model") ?? "claude-opus-5-5";
   const capRaw = f.get("cap") ?? "5";
   if (!/^\d{1,3}(\.\d{1,2})?$/.test(capRaw)) fail("--cap is dollars (e.g. 5 or 7.50)");
-  const scripted = new ScriptedModel([() => ({ tool: { name: "dream", input: { phase: "launch" } } }), () => ({ text: "(dry run: the dream was launched once, and the night stops here)" })]);
+  // Every argument checked before anything opens or spends.
+  const compare = f.get("compare");
+  if (compare !== undefined && (compare === "" || !existsSync(compare))) fail("--compare names no file");
+  if (!/^claude-[a-z0-9-]{1,60}$/.test(modelId)) fail("--model is an API id (claude-...)");
+  // Dry: the dream launched and begun (which says how much is new tonight, or that nothing is), then it stops.
+  const scripted = new ScriptedModel([
+    () => ({ tool: { name: "dream", input: { phase: "launch" } } }),
+    () => ({ tool: { name: "dream", input: { phase: "begin" } } }),
+    () => ({ text: "(dry run: the dream was launched and begun, and the night stops here)" }),
+  ]);
   const model: Model = dry ? scripted : new AnthropicModel({ apiKey: key, timeoutMs: RESIDENT_CALL_TIMEOUT_MS, maxRetries: 0, serverFallback: false });
   const name = f.get("name") ?? "reel";
   const zone = f.get("zone") ?? "America/Denver";
-  const { app, storeId, dataRoot } = await openCopy({ source, out, name, zone, at, model, capCents: Math.round(Number(capRaw) * 100), ...(f.has("place") ? { place: f.get("place") ?? "" } : {}) });
+  // The night's clock runs from --at as the wall clock does: a night takes minutes, and the engine dates what it writes.
+  const t0 = Date.now();
+  const { app, storeId, dataRoot } = await openCopy({ source, out, name, zone, clock: () => at + (Date.now() - t0), model, capCents: Math.round(Number(capRaw) * 100), ...(f.has("place") ? { place: f.get("place") ?? "" } : {}) });
   try {
     app.accounts.residents.set(name, { model: modelId });
     const page = (): Promise<string> => app.tenants.withTenant(storeId, { timeZone: zone }, (t, server) => t.serial(async () => server.counterpart.selfPage()?.body ?? ""));
@@ -184,14 +225,14 @@ async function night(f: Map<string, string>): Promise<void> {
     process.stdout.write(`spend: $${(spend.spent / 1e6).toFixed(4)} in ${String(spend.calls)} model calls${spend.reserved > 0 ? `, $${(spend.reserved / 1e6).toFixed(4)} still held` : ""}; ${String(Math.round((Date.now() - started) / 1000))} s\n`);
     process.stdout.write(`page: ${String(bytes(before))} bytes before, ${String(bytes(after))} after${before === after ? " (unchanged)" : ""}\n`);
     if (dry) {
-      const launch = scripted.requests[1]?.messages.at(-1);
-      const said = typeof launch?.content === "string" ? launch.content : JSON.stringify(launch?.content ?? "");
-      const prompt = /"prompt\\?":\s*\\?"([^"\\]{0,80})/.exec(said)?.[1] ?? null;
-      process.stdout.write(`dry: the dream launch ${prompt === null ? "gave no prompt (nothing owed?)" : `opened with: ${prompt}…`}\n`);
+      // The engine's own words about tonight: begin's "Tonight: N of M new memories ...", or its refusal's reason.
+      const begun = scripted.requests[2]?.messages.at(-1);
+      const said = typeof begun?.content === "string" ? begun.content : JSON.stringify(begun?.content ?? "");
+      const how = /Tonight: [^.]*\./.exec(said)?.[0] ?? null;
+      const reason = /reason\\?":\s*\\?"([a-z-]+)/.exec(said)?.[1] ?? null;
+      process.stdout.write(`dry: the dream's begin said ${how !== null ? `"${how}" (a night is owed)` : reason !== null ? `${reason} (no night owed)` : "nothing readable"}\n`);
     }
-    const compare = f.get("compare");
-    if (compare !== undefined && compare !== "") {
-      if (!existsSync(compare)) fail("--compare does not exist");
+    if (compare !== undefined) {
       const d = diffFiles(compare, join(out, "page-after.md"), join(out, "page.diff"));
       process.stdout.write(`page against ${compare.split(sep).at(-1) ?? compare}: ${String(bytes(readFileSync(compare, "utf8")))} bytes there; ${String(d.added)} lines added, ${String(d.removed)} removed; files in ${out}\n`);
     }
