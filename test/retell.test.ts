@@ -24,7 +24,7 @@ import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer, ToolResult } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
-import { CONTRADICTION_TUNABLES, RETELL_SOURCE } from "../src/core/reconsolidation.js";
+import { CONTRADICTION_TUNABLES, RETELL_SOURCE, twoParticulars } from "../src/core/reconsolidation.js";
 import { similarity } from "../src/core/remember/index.js";
 import { cosine } from "../src/core/physics/index.js";
 import { Store } from "../src/core/store/index.js";
@@ -171,6 +171,28 @@ describe("a near-copy is settled by the engine", () => {
     const b = await remember(s, fresh);
     expect(b["retold"]).toBeUndefined();
     expect(b["slot"]).toMatchObject({ over: a });
+  });
+
+  test("two people, two days, two mornings: copies by meaning and words, but each names what the other does not — not settled", async () => {
+    const s = server();
+    const base = "renewed the car registration at the county office downtown on Monday morning, paying the fee with the blue card.";
+    const pairs: [string, string][] = [
+      [`Anna ${base}`, `Ben ${base}`],
+      ["Met with Sarah about the Q3 budget on Tuesday afternoon.", "Met with Sarah about the Q3 budget on Thursday afternoon."],
+      ["The survey crew walked the alder path on morning number 3 of the autumn count.", "The survey crew walked the alder path on morning number 4 of the autumn count."],
+    ];
+    for (const [first, second] of pairs) {
+      const v = (t: string): number[] => TABLE.embed(t) as number[];
+      // Both gates pass: only the particulars tell them apart.
+      expect(cosine(v(first), v(second))).toBeGreaterThanOrEqual(CONTRADICTION_TUNABLES.RETELL_COSINE);
+      expect(similarity(first, second)).toBeGreaterThanOrEqual(CONTRADICTION_TUNABLES.RETELL_WORDS);
+      const a = idOf(await remember(s, first));
+      const b = await remember(s, second);
+      expect(b["retold"]).toBeUndefined();
+      expect(fade(s, a)).toBe(1);
+    }
+    // One-sided is still a retelling: the newer drops the date the older had.
+    expect(twoParticulars(TRY.A1, TRY.A2)).toBe(false);
   });
 
   test("a dated memory and its near-copy are not settled", async () => {

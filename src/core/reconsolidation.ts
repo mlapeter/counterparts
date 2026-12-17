@@ -1584,6 +1584,7 @@ export function detectRetelling(store: Store, input: { id: string; exclude?: rea
       if (cos < T.RETELL_COSINE) continue;
       const words = similarity(row.body, c.body);
       if (words < T.RETELL_WORDS) continue;
+      if (twoParticulars(row.body, c.body)) continue;
       try {
         if (isHandoff(store.readProse(id))) continue;
       } catch {
@@ -1593,6 +1594,8 @@ export function detectRetelling(store: Store, input: { id: string; exclude?: rea
       denied ??= new Set(store.deniedIds());
       if (denied.has(id)) continue;
       if (headOf(store, id) !== null || store.contradictionEverBetween(input.id, id)) continue;
+      // Already waiting as the older of a slot proposal: that question is the dream's (as `detectSlot`).
+      if ((store.contradictionsOf([id]).get(id) ?? []).some((p) => p.state === "unsettled" && p.source === SLOT_SOURCE && p.a === id)) continue;
       found.push({ over: id, cosine: round(cos), words: round(words), sameSession: c.origin_session !== null && c.origin_session === session });
     }
     found.sort((a, b) => Number(b.sameSession) - Number(a.sameSession) || b.cosine - a.cosine || (a.over < b.over ? -1 : 1));
@@ -1601,6 +1604,46 @@ export function detectRetelling(store: Store, input: { id: string; exclude?: rea
   } catch {
     return null;
   }
+}
+
+/** Capitalised words that open sentences or stand for nobody, never a particular. */
+const RETELL_COMMON: ReadonlySet<string> = new Set(
+  "a an the and but or so if as at in on of to for by with from this that these those there here then when while it its it's they they're their them he he's his him she she's her we we're our us you you're your i i'm my me".split(" "),
+);
+
+/** A text's lowercase words, a possessive's `'s` dropped. */
+function wordsOf(text: string): string[] {
+  return text
+    .split(/[^A-Za-z0-9']+/)
+    .map((w) => w.replace(/^'+|'+$/g, "").replace(/'s$/i, ""))
+    .filter((w) => w.length > 0);
+}
+
+/**
+ * TWO DIFFERENT PARTICULARS (C1, 2026-12-16; the builder's gate, lightly
+ * held): each text names something the other does not — a capitalised word
+ * (a person, a place, a day, a month) or a number. "Anna renewed the
+ * registration" and "Ben renewed the registration", Tuesday's meeting and
+ * Thursday's, morning 3 and morning 4 read as copies by meaning and by words
+ * (cos 0.95–0.99 on the static table) but are two things. One-sided is still
+ * a retelling: a shorter telling that drops "(around August 2026)", or a
+ * longer one that adds a place. Lowercase differences ("children", "kids")
+ * are the words' own. Pure.
+ */
+export function twoParticulars(a: string, b: string): boolean {
+  const lower = (t: string): Set<string> => new Set(wordsOf(t).map((w) => w.toLowerCase()));
+  const particular = (t: string): Set<string> =>
+    new Set(
+      wordsOf(t)
+        .filter((w) => /\d/.test(w) || /^[A-Z]/.test(w))
+        .map((w) => w.toLowerCase())
+        .filter((w) => !RETELL_COMMON.has(w)),
+    );
+  const la = lower(a);
+  const lb = lower(b);
+  const onlyA = [...particular(a)].some((w) => !lb.has(w));
+  const onlyB = [...particular(b)].some((w) => !la.has(w));
+  return onlyA && onlyB;
 }
 
 /**
