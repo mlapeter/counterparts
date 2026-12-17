@@ -89,7 +89,7 @@ import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
 import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
 import { similarity } from "./remember/index.js";
-import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, statusOf } from "./store/index.js";
+import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, statusOf, stemTerm } from "./store/index.js";
 import { isCounterpartIdentityRow, isReaderHostRow, readerNoteLine } from "./reader-note.js";
 import type { ContradictionRow, MemoryRow, Store } from "./store/index.js";
 import { FOLD_SOURCE, SETTLE_HOWS } from "./types.js";
@@ -209,6 +209,32 @@ export const CONTRADICTION_TUNABLES = {
    * for the writer to settle it awake, short enough that cuts do not pile up. CAL.
    */
   SLOT_EXPIRY_DAYS: 14,
+  /**
+   * A RETELLING (C1, 2026-12-16, Mike's decision: at novelty under about 0.1
+   * the engine settles a near-copy itself). The embedder's cosine, pairwise
+   * against one identified live memory, at which a new memory reads as the
+   * same thing said again. 0.895, not 0.9: the /try/ pair the decision was
+   * made on measured 0.898 (novelty 0.10 as shown, two places) on the static
+   * table, body only. The slot detector was right on only 4 of 7 at 0.85 and
+   * right and wrong overlap in cosine, so this cuts higher, needs the words
+   * too (`RETELL_WORDS`), fades rather than archives, and can be undone. CAL.
+   */
+  RETELL_COSINE: 0.895,
+  /**
+   * And the words (token cosine, `remember/similarity`): `updates:`
+   * resolution's bar for "the same memory". A new state of the same thing
+   * says it in other words, and is the slot detector's. CAL.
+   */
+  RETELL_WORDS: 0.55,
+  /**
+   * Two different words count as one in a retelling at this word cosine (the
+   * embedder's, one word each; `sameTelling`), when their roots differ.
+   * Between the synonyms that must pass (children/kids 0.87, photo/picture
+   * 0.799) and the different things that must not (hijo/hija 0.78,
+   * boyfriend/girlfriend 0.72, husband/wife 0.72, uncle/aunt 0.70); a thin
+   * margin on both sides, so the kin words are a class of their own too. CAL.
+   */
+  RETELL_WORD_MATCH: 0.79,
 } as const;
 
 /** Where the store's guard bar is kept, with the lived day it was measured (`guardBar`). */
@@ -216,6 +242,9 @@ export const GUARD_BAR_META = "reconsolidation.guardBar";
 
 /** The `source` of a pair the slot detector proposed (no DDL: a TEXT value). */
 export const SLOT_SOURCE = "slot";
+
+/** The `source` of a pair the engine settled because the new memory retold an older one (C1, 2026-12-16). */
+export const RETELL_SOURCE = "retell";
 
 /** The archive reason a `corrected` memory carries. */
 export const CORRECTED_REASON = "corrected";
@@ -273,6 +302,14 @@ export const OPEN_ASK_DATED_NOTE =
 /** The line a write's result carries beside a slot the detector proposed (2026-10-11). */
 export const SLOT_HINT =
   "This reads as the newer state of the same thing as the memory in `slot`, so that one was marked as possibly out of date, provisionally; tonight's dream confirms or undoes it. If it is, settle it now: remember with only settle {holds, over, how: changed, why}; text beside it is stored as a separate memory. If they are two different things, do nothing.";
+
+/**
+ * The one line beside a retelling the engine settled (C1, 2026-12-16): what
+ * happened, that nothing is owed, and the session's undo.
+ */
+export function retoldNote(pair: string, over: string, title: string | null): string {
+  return `This was a near-copy of ${over}${title === null ? "" : ` (${title})`}, so it was settled for you: the new one holds and that one is shown as earlier. Nothing to do. If they are two different things, remember with settle {pair: "${pair}", undo: true}.`;
+}
 
 /** The same ask, for the memory a write named in `updates` that looked unrelated to it (2026-10-09). */
 export const HELD_HINT =
@@ -562,7 +599,9 @@ export function settle(store: Store, input: SettleInput, opts: { closeFlags?: bo
     const again =
       input.actor === "owner"
         ? `Undo it first — counterparts settle --undo ${pair.via ?? pair.id} — then settle again.`
-        : `If it is settled wrongly, tell the owner: undoing a settle is theirs (counterparts settle --undo ${pair.via ?? pair.id}).`;
+        : retellSettleStands(store, pair.id)
+          ? `The engine settled it as a near-copy. If they are two different things, remember with settle {pair: "${pair.id}", undo: true}.`
+          : `If it is settled wrongly, tell the owner: undoing a settle is theirs (counterparts settle --undo ${pair.via ?? pair.id}).`;
     // Which way it stands, so the writer knows what it would be asking.
     const stands = pair.holds !== null && pair.over !== null ? `: ${pair.holds} holds over ${pair.over}` : "";
     return refuse("already-settled", `${pair.id} is already settled (${pair.how ?? "settled"}${pair.via === null ? "" : `, through ${pair.via}`})${stands}. ${again}`);
@@ -1498,6 +1537,291 @@ export function detectSlot(store: Store, input: { id: string; exclude?: readonly
     return found[0] ?? null;
   } catch {
     return null;
+  }
+}
+
+/** What the retelling detector found: the older memory a new one says again. */
+export interface RetellCandidate {
+  readonly over: string;
+  /** The embedder's cosine between the two, rounded. */
+  readonly cosine: number;
+  /** The word overlap (`remember/similarity`), rounded. */
+  readonly words: number;
+}
+
+/**
+ * IS THIS NEW MEMORY THE SAME THING SAID AGAIN? (C1, 2026-12-16.) Arithmetic,
+ * no model call, modelled on `detectSlot` with its candidate filters: this
+ * session's own writes first, then the stored neighbours; older, same kind,
+ * same `about`, both written by a session, neither dated, not a reading or a
+ * world memory, not protected or core, not a handoff, not already settled
+ * over (`headOf`), never a pair before (an undone retell is not asked again),
+ * not held or erased, nor waiting as the older of a slot proposal. Beyond
+ * those: no window (a copy from last month is still a copy); the same folder
+ * (`origin_scope`: a project's note is not another project's); neither an
+ * open thread (an open task is not faded off Still open by its twin); BOTH
+ * the meaning (`RETELL_COSINE`) and the words (`RETELL_WORDS`); and the two
+ * tellings say the same thing word by word (`sameTelling`). The nearest by
+ * cosine, the session's own on a tie. Null when nothing qualifies or there
+ * are no vectors. Pure read (the word vectors are the store's embedder's);
+ * never throws.
+ */
+export function detectRetelling(store: Store, input: { id: string; exclude?: readonly string[]; session?: string | null; about?: string | null }): RetellCandidate | null {
+  const T = CONTRADICTION_TUNABLES;
+  try {
+    const row = store.row(input.id);
+    if (row === undefined || row.type !== "memory" || row.archived === 1 || row.superseded_by !== null || rowTombstoned(row)) return null;
+    if (row.source !== "authored" || slotExempt(row) || row.created_at === null || row.event_date !== null) return null;
+    if (openItem(store, input.id)) return null;
+    const vec = store.vectorOf(input.id);
+    if (vec === null) return null;
+    // The mark the door is about to write, when it is not on the row yet.
+    const about = row.about ?? input.about ?? null;
+    if (about === "world") return null;
+    const skip = new Set<string>([input.id, ...(input.exclude ?? [])]);
+    const session = input.session ?? null;
+    const own = session === null ? [] : store.memoriesOfSession(session).map((m) => m.id);
+    const near = store.neighbourReader()(input.id, T.SLOT_CANDIDATES) ?? [];
+    let denied: ReadonlySet<string> | null = null;
+    const wordVector = wordVectors(store);
+    const found: (RetellCandidate & { sameSession: boolean })[] = [];
+    const seen = new Set<string>();
+    for (const id of [...own, ...near]) {
+      if (seen.has(id) || skip.has(id)) continue;
+      seen.add(id);
+      const c = store.row(id);
+      if (c === undefined || c.type !== "memory" || c.archived === 1 || c.superseded_by !== null || rowTombstoned(c)) continue;
+      if (c.source !== "authored" || c.kind !== row.kind || (c.about ?? null) !== about || slotExempt(c)) continue;
+      if ((c.origin_scope ?? null) !== (row.origin_scope ?? null)) continue;
+      if (c.event_date !== null || c.created_at === null || c.created_at >= row.created_at) continue;
+      if (c.protected === 1 || c.band === "identity" || c.promoted_identity === 1) continue;
+      const other = store.vectorOf(id);
+      if (other === null || other.length !== vec.length) continue;
+      const cos = cosine(vec, other);
+      if (cos < T.RETELL_COSINE) continue;
+      const words = similarity(row.body, c.body);
+      if (words < T.RETELL_WORDS) continue;
+      if (!sameTelling(row.body, c.body, wordVector)) continue;
+      try {
+        if (isHandoff(store.readProse(id))) continue;
+      } catch {
+        continue;
+      }
+      if (openItem(store, id)) continue;
+      // Held or erased: not there for the person (the stored neighbour list may predate the hold).
+      denied ??= new Set(store.deniedIds());
+      if (denied.has(id)) continue;
+      if (headOf(store, id) !== null || store.contradictionEverBetween(input.id, id)) continue;
+      // Already waiting as the older of a slot proposal: that question is the dream's (as `detectSlot`).
+      if ((store.contradictionsOf([id]).get(id) ?? []).some((p) => p.state === "unsettled" && p.source === SLOT_SOURCE && p.a === id)) continue;
+      found.push({ over: id, cosine: round(cos), words: round(words), sameSession: c.origin_session !== null && c.origin_session === session });
+    }
+    // The closest copy wins; the session's own only breaks a tie.
+    found.sort((a, b) => b.cosine - a.cosine || Number(b.sameSession) - Number(a.sameSession) || (a.over < b.over ? -1 : 1));
+    const best = found[0];
+    return best === undefined ? null : { over: best.over, cosine: best.cosine, words: best.words };
+  } catch {
+    return null;
+  }
+}
+
+/** An open item: its prose says `unresolved: true` (`self/identity.ts#openThread`'s flag). Unreadable is not. */
+function openItem(store: Store, id: string): boolean {
+  try {
+    return store.readProse(id).meta[UNRESOLVED_META_KEY] === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One word's vector by the store's own embedder, read once per word per call —
+ * only for a word that is a whole entry in its English table (`wordNorm`), and
+ * only when the table is there at all (`wordNorm("the")`, as
+ * `owner-waits.ts#weighMany` asks). Anything else has no vector here, so it
+ * matches by root or not at all: subword pieces put "ragazzo" and "ragazza"
+ * at 0.93 and "esposo" and "esposa" at 0.87, which is no evidence of one meaning.
+ */
+function wordVectors(store: Pick<Store, "textVector" | "wordNorm">): (word: string) => number[] | null {
+  const tabled = store.wordNorm("the") !== null;
+  const cache = new Map<string, number[] | null>();
+  return (word) => {
+    if (!tabled) return null;
+    if (!cache.has(word)) cache.set(word, store.wordNorm(word) === null ? null : store.textVector(word));
+    return cache.get(word) ?? null;
+  };
+}
+
+/** Words that carry nothing a retelling could change: articles and pure connectives. */
+const RETELL_STOP: ReadonlySet<string> = new Set("a an the and of to that which".split(" "));
+
+/** Two word vectors this close are one vector (`sameTelling`). */
+const SAME_VECTOR = 0.99999;
+
+/** Saying it is not so: a word that turns a telling round. */
+const NEGATION = /^(?:not|no|never|none|nobody|nothing|nowhere|neither|nor|without|cannot|.+n't)$/;
+
+/**
+ * CLOSED CLASSES (C1 fix round 2): small words that carry the meaning of a
+ * telling, read by class. Within one class, a word on each side the other
+ * lacks is a substitution ("he"/"she", "before"/"after", "some"/"all",
+ * "must"/"might", "are"/"were", "husband"/"wife", "Tuesday"/"Thursday", two
+ * numbers): two things. One side only adds or drops it ("after breaking
+ * their ankle" beside "broke their ankle"; "(around August 2026)" dropped):
+ * still a retelling. Never matched by meaning: "yesterday"/"tomorrow" read
+ * 0.70, "husband"/"wife" 0.72.
+ */
+const CLASSES: ReadonlyMap<string, string> = (() => {
+  const m = new Map<string, string>();
+  const add = (cls: string, words: string): void => {
+    for (const w of words.split(" ")) m.set(w, cls);
+  };
+  add("person", "i me my mine myself we us our ours ourselves you your yours yourself he him his himself she her hers herself it its itself they them their theirs themselves one i'm i've i'd i'll we're we've we'd we'll you're you've you'd you'll he'd he'll she'd she'll they're they've they'd they'll this these those here there");
+  add("place", "in out on off over under up down above below before after into onto from with for at by about around through across along between behind beyond inside outside near far toward towards until since during against past within upon via");
+  add("amount", "some all any every each most few many much more less least both either several");
+  add("modal", "must might may can could should would will shall ought");
+  add("tense", "is are was were be been being am do does did has have had having");
+  add("kin", "husband wife husbands wives boyfriend girlfriend boyfriends girlfriends partner uncle aunt uncles aunts grandma grandpa grandmother grandfather grandmothers grandfathers granny mom dad mum mother father mothers fathers mommy daddy brother sister brothers sisters niece nephew nieces nephews son daughter sons daughters man woman men women boy girl boys girls gentleman lady male female hijo hija hijos hijas hermano hermana hermanos hermanas");
+  add("when", "monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december yesterday today tomorrow tonight morning afternoon evening night weekend");
+  add("approximately", "about around approximately roughly nearly almost circa practically virtually");
+  add("count", "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion once twice thrice first second third fourth fifth sixth seventh eighth ninth tenth last next");
+  return m;
+})();
+
+/** About, around: an approximation of the day or number right after it, read as part of that. */
+const APPROXIMATE: ReadonlySet<string> = new Set("about around approximately roughly nearly almost circa".split(" "));
+
+/**
+ * Classes where a word on ONE side is already a different telling (C1 fix
+ * round 3): "might move" is not "move", "less meat" is not "meat", "almost
+ * quit" is not "quit", "about done" is not "done". Person, place, day and count
+ * stay two-sided: "after breaking" beside "broke", "(around August 2026)" dropped.
+ */
+const STRICT_CLASSES: ReadonlySet<string> = new Set(["modal", "amount", "approximately"]);
+
+/**
+ * The commonest irregular past forms, to their base: the stemmer meets
+ * "played" and "play" by rule, and these the same way ("broke" and
+ * "breaking"). Copulas are not here: "are" and "were" are a class.
+ */
+const IRREGULAR: ReadonlyMap<string, string> = new Map(
+  (
+    "broke:break broken:break ran:run went:go gone:go came:come took:take taken:take gave:give given:give made:make saw:see seen:see " +
+    "wrote:write written:write ate:eat eaten:eat drove:drive driven:drive bought:buy brought:bring thought:think told:tell said:say " +
+    "felt:feel left:leave met:meet paid:pay sold:sell sent:send spent:spend built:build lost:lose won:win began:begin begun:begin " +
+    "got:get gotten:get fell:fall fallen:fall flew:fly flown:fly kept:keep found:find held:hold knew:know known:know grew:grow " +
+    "grown:grow swam:swim sang:sing taught:teach caught:catch fought:fight slept:sleep stood:stand wore:wear worn:wear chose:choose " +
+    "chosen:choose spoke:speak spoken:speak forgot:forget forgotten:forget rode:ride ridden:ride threw:throw thrown:throw woke:wake " +
+    "hurt:hurt cut:cut put:put read:read heard:hear understood:understand"
+  )
+    .split(" ")
+    .map((p) => p.split(":") as [string, string]),
+);
+
+/** A word's root for a retelling: its irregular base, then the store's own stemmer. */
+function rootOf(w: string): string {
+  return stemTerm(IRREGULAR.get(w) ?? w);
+}
+
+/** A letter outside ASCII: the word rules here read English only. */
+const NON_ASCII_LETTER = /(?![\u0000-\u007f])\p{L}/u;
+
+/** A text's words, lowercase, a possessive's `'s` dropped, the curly apostrophe read as straight. */
+function wordsOf(text: string): string[] {
+  return text
+    .replace(/[‘’]/g, "'")
+    .toLowerCase()
+    .split(/[^a-z0-9']+/)
+    .map((w) => w.replace(/^'+|'+$/g, "").replace(/'s$/, ""))
+    .filter((w) => w.length > 0);
+}
+
+/** Its words, an approximation before a day or a number left out ("about four", "around August"). */
+function tellingWords(text: string): string[] {
+  const ws = wordsOf(text);
+  const counted = (w: string | undefined): boolean => w !== undefined && (/\d/.test(w) || CLASSES.get(w) === "count" || CLASSES.get(w) === "when");
+  return ws.filter((w, i) => !(APPROXIMATE.has(w) && counted(ws[i + 1])));
+}
+
+/**
+ * DO THE TWO TELL THE SAME THING, WORD BY WORD? (C1, the review of #1016 and
+ * its delta review; lightly held.) Meaning and overlap alone settled
+ * son/daughter, he/she, before/after, some/all, must/might, are/were,
+ * husband/wife, kitchen/bathroom and Tuesday/Thursday pairs at cos 0.90–0.98.
+ * Each of these is enough to say no:
+ *
+ *   - a letter outside ASCII in either: the word rules below read English
+ *     only, so a line in another script would be compared by its ASCII words
+ *     alone ("Встреча с Bob … Q3" read as copies at words 1.00);
+ *   - NEGATION differs (not, no, never, n't, cannot…), counted;
+ *   - a SUBSTITUTION in a closed class (`CLASSES`): person, place and order,
+ *     amount, modal, tense, kin and gender, day and time, count;
+ *   - an UNMATCHED WORD: every other word either side has that the other
+ *     lacks must meet one there by its root (irregular base, then
+ *     `store/stem.ts`: broke/breaking, month/months), or by the embedder's
+ *     word cosine at `RETELL_WORD_MATCH` (children/kids 0.87, photo/picture
+ *     0.80; hijo/hija 0.78 and husband/wife 0.72 do not). Two different words
+ *     with one vector don't match.
+ *
+ * Only articles and pure connectives are let go (`RETELL_STOP`). So a
+ * telling that adds one content word is not a retelling: narrower than
+ * "novelty under 0.1", on the safe side. Without word vectors only roots
+ * match. Pure.
+ */
+export function sameTelling(a: string, b: string, wordVector: (word: string) => number[] | null = () => null): boolean {
+  if (NON_ASCII_LETTER.test(a) || NON_ASCII_LETTER.test(b)) return false;
+  const wa = tellingWords(a);
+  const wb = tellingWords(b);
+  const negations = (ws: readonly string[]): number => ws.filter((w) => NEGATION.test(w)).length;
+  if (negations(wa) !== negations(wb)) return false;
+  const classOf = (w: string): string | undefined => (/\d/.test(w) ? "count" : CLASSES.get(w));
+  const sa = new Set(wa);
+  const sb = new Set(wb);
+  const unshared = (mine: Set<string>, theirs: Set<string>, cls: string): boolean => [...mine].some((w) => classOf(w) === cls && !theirs.has(w));
+  for (const cls of new Set([...wa, ...wb].map(classOf).filter((c): c is string => c !== undefined))) {
+    const here = unshared(sa, sb, cls);
+    const there = unshared(sb, sa, cls);
+    if (STRICT_CLASSES.has(cls) ? here || there : here && there) return false;
+  }
+  const content = (ws: Set<string>): string[] => [...ws].filter((w) => !RETELL_STOP.has(w) && !NEGATION.test(w) && classOf(w) === undefined);
+  const ca = content(sa);
+  const cb = content(sb);
+  const rootsA = new Set(ca.map(rootOf));
+  const rootsB = new Set(cb.map(rootOf));
+  const matched = (w: string, others: readonly string[]): boolean => {
+    const v = wordVector(w);
+    if (v === null) return false;
+    return others.some((o) => {
+      const u = wordVector(o);
+      if (u === null || u.length !== v.length) return false;
+      // Two different words with the same vector: the embedder knows neither
+      // (a stand-in, or both off its table), which is no evidence they mean one thing.
+      const c = cosine(v, u);
+      return c >= CONTRADICTION_TUNABLES.RETELL_WORD_MATCH && c < SAME_VECTOR;
+    });
+  };
+  for (const w of ca) if (!sb.has(w) && !rootsB.has(rootOf(w)) && !matched(w, cb)) return false;
+  for (const w of cb) if (!sa.has(w) && !rootsA.has(rootOf(w)) && !matched(w, ca)) return false;
+  return true;
+}
+
+/**
+ * Was this pair settled by the engine as a retelling, and does that settle
+ * still stand (its newest settle not undone, made by the detector)? The one
+ * kind of settle a session may undo (C1): the owner's, a writer's, a dream's
+ * stay theirs. Never throws.
+ */
+export function retellSettleStands(store: Pick<Store, "contradiction" | "contradictionSettles">, pairId: string): boolean {
+  try {
+    const pair = store.contradiction(pairId);
+    if (pair === undefined || pair.source !== RETELL_SOURCE || pair.state !== "settled" || pair.via !== null) return false;
+    const last = store
+      .contradictionSettles({ pairId })
+      .filter((x) => x.action === "settle" && x.undone === 0)
+      .pop();
+    return last?.actor === "detector";
+  } catch {
+    return false;
   }
 }
 

@@ -37,6 +37,8 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder; neither dated, open, protected or core; ASCII only) that tells the same thing word by word (same negation, no substitution among pronouns, prepositions, quantifiers, modals, tense, kin, days or numbers, every other unshared word matched by root or word cos ≥ 0.79) is settled `changed` at the write by `detector`, source `retell`; the session can undo it. Narrower than "novelty under 0.1" on purpose: same-words retellings only | next release after 0.4.9 (feat/c1-dedupe); Mike 12-16: ship narrow, lightly held | about one week after C1 reaches hosted: (1) how many C1 settled (`retell` pairs, owner's store and a hosted sample); (2) how many near-copies it missed: low-novelty pairs (novelty under ~0.1) left unsettled side by side; (3) any wrong settles, found by hand-reading every `retell` pair. Then decide with Mike whether to move toward meaning-led gates (decision note, "For the review") | [below](#near-copies-settle-themselves-c1) |
+| Re-saving after a delete (1c): an awake write's words are no longer refused as a duplicate of a memory the person held or erased; archived and mint-failed priors still are; write-ups and the night still treat deleted words as said | next release after 0.4.9 (feat/c1-dedupe) | ~2026-12-26: `remember.proposal.duplicate` events whose hash matches a held or erased memory since release (expect 0); did a delete-then-re-save land on hosted? Settles when one is seen to land | [below](#re-saving-after-a-delete-1c) |
 | Feeling levels (MW1a): feelings take a level (`"self: moved (strong) — …"`, faint/mild/strong/overwhelming) or a number, the asks name it, a write with every feeling at default hears a hint; a later recording alone sets a memory's intensity and "strongly felt"; thresholds unchanged (0.6 fast lane, 0.7 affect) | 2026-12-15 (#1008) | a week after install: share of session feelings at strength ≥ 0.6 against days 0-9's 28% (days 10-52: 2%); share of writes with a level or number; fast-lane eligibles and promotions; `levelHint` count. Over ~50% strong: writers over-claim, tighten the ask or the floor; still ~2%: the ask isn't heard | [below](#feeling-levels-mw1a) |
 | The transcript refresh unstuck (WK3 / W1): the spans source lists without making turns, so the worker's 3 s budget reaches the reads; `runner.transcripts` and `runner.vacuum` now in the process log, `compactionTail` on `coverage.owed` | next release after 0.4.8 (#1009) | ~2 lived days after install | §"The transcript refresh unstuck (WK3)" |
 | Query-focused excerpt (QX1, variant B): a facts-mode excerpt keeps the head's first sentence and adds the window the question's rarer words reach past 300, " … " between; it moves only on a term the head lacks of at least half the heaviest weight | 2026-12-01 (#900) | 2026-12-09: sample facts answers from Mike's live use, count moved excerpts, check moved ones kept the date / main fact **Read 12-09:** keep for memories, knobs unchanged: 75 of 299 long memory results moved (25%); of 34 moved ones with a date or number in the skipped part, 2 lost what was asked, 5 a minor detail, 27 nothing. **Open:** journal entries moved 63 of 109 (58%), which fails the "minority" bar, and their loss was not assessed; look at journals separately | [below](#query-focused-excerpt-qx1-variant-b) |
@@ -4421,6 +4423,62 @@ mark TW1's picks from HR2's added ones, so the split is by date. Two blocks can'
 ~01-07 with the stored `edge` flag visible** (or a debug line naming the added ids); if added items are still mostly
 noise, set `FACTS_FROM_BEFORE_OPEN_SIZE` 3 / `FACTS_BEFORE_OPEN_BAR` 1 as planned. Source:
 `~/counterparts-notes/2026-12-17-checks/reads-1217.md` §4.
+
+## Near-copies settle themselves (C1)
+
+**What:** on /try/ (2026-12-16) the writer re-kept the ankle fact three times; the engine measured
+novelty 0.10 and 0.03 and stored them unsettled, because the near-copy settle was left to the writer
+(`neighboursHint`) and the writer skipped it. Mike's decision: at very low novelty the engine settles
+it itself, `changed`, recorded, shown, undoable. `reconsolidation.ts#detectRetelling` runs in core
+deposit before the slot detector. After two review rounds it settles only **same-words retellings**:
+cos ≥ 0.895, words ≥ 0.55, same kind, `about` and folder, neither open, ASCII only, and `sameTelling`
+(same negation; no substitution in a closed class: person, place and order, amount, modal, tense,
+kin, day and time, count; every other unshared word matched by its root or by word cos ≥ 0.79).
+
+**Measured at build (static table, body only):** settle: the /try/ pairs (A1→A2 cos 0.898 / words
+0.94; A2→B2 0.968 / 0.88), kids/children, photo/picture, broke/breaking, a dropped "the". Do not
+settle, though both numeric gates pass (cos 0.90–0.99): the 44 pairs in `test/retell.test.ts`
+(`DIFFERENT`), from son/daughter and he/she to before/after, are/were, husband/wife,
+yesterday/tomorrow, hijo/hija, ragazzo/ragazza, almost quit, might move and a Russian line. Titles count: the stored vector is title + body.
+The known safe-side misses: a telling that adds one content word ("…on long flights, always.", 0.968)
+or a modal, amount or approximation, and plain synonyms under the word bar (car/automobile,
+sofa/couch, spouse/partner, job/work).
+
+**Look at, about one week after C1 reaches hosted** (read-only on the store; split by build). Three
+numbers, on the owner's store and a hosted sample:
+
+1. **Settled:** every `retell` pair since release.
+
+```sql
+SELECT c.id, c.holds, c.over, s.why, s.undone
+FROM contradictions c JOIN contradiction_settles s ON s.pair_id = c.id
+WHERE c.source = 'retell' ORDER BY s.seq;
+```
+
+2. **Missed:** low-novelty memories (`novelty` under ~0.1) written since release whose nearest older
+   memory still stands beside them unsettled: near-copies C1 left alone. Read a sample by hand: true
+   copies it should have caught, or different things it was right to leave.
+3. **Wrong:** read each settled pair's two bodies by hand: a true copy, a new state of the same thing
+   (fine: the newer holds), or two different things (wrong). Count session undos too (`actor =
+   'session'`, `action = 'undo'` on a `retell` pair).
+
+**What would change it:** any wrong settle: tighten the gate that let it through (`RETELL_WORD_MATCH`,
+the stoplist, the particulars). No fires on a store where copies pile up: look for the gate that stops them.
+
+**Revert:** set `RETELL_COSINE` above 1 (nothing settles; the session undo still answers for pairs
+already made).
+
+## Re-saving after a delete (1c)
+
+**What:** the content ledger refused a write whose words matched any accepted proposal, so a memory
+deleted in chat blocked the same words forever. Now a prior whose memory is denied (held or erased,
+`Store#deniedIds` → `origin_ref`) is no repeat for an awake write. Archived and mint-failed priors
+still are, and so is every prior for a write-up or the night's catch-up.
+
+**Look at, ~2026-12-26:** `remember.proposal.duplicate` events since release whose hash matches a
+held or erased memory's proposal (expect 0), and one delete-then-re-save landing on hosted.
+
+**Revert:** drop `deletedPrior` from the `repeats` callback in `counterpart-deposit.ts#deposit`.
 
 ## Feeling levels (MW1a)
 
