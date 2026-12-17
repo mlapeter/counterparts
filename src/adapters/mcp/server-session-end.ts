@@ -461,6 +461,7 @@ export async function depositEntries(
       ...ownPlumbingEcho(result),
       ...(neighbours.length === 0 ? {} : { neighbours }),
       ...server["slotOf"](result),
+      ...server["retoldOf"](result),
       ...server["stillDatedNear"](result, dated, facts.sent.status, batch, session),
       ...server["mayCloseOf"](result, { title: draft["title"], text: draft["content"], status: facts.sent.status }, batch),
       ...server["answersReminder"](result, facts.sent, neighbours),

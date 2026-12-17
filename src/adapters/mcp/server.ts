@@ -58,7 +58,7 @@ import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, 
 import { closeHints, mayCloseSubject, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
-import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, contentWords } from "../../core/reconsolidation.js";
+import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, contentWords, retellSettleStands, retoldNote } from "../../core/reconsolidation.js";
 import type { Neighbour } from "../../core/reconsolidation.js";
 import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
@@ -2201,6 +2201,7 @@ export class McpServer {
       // Claude Code hands the model (the #282 lesson, f387f55).
       ...(neighbours.length === 0 ? {} : { neighbours, neighboursHint: NEIGHBOURS_HINT }),
       ...this.slotOf(deposit),
+      ...this.retoldOf(deposit),
       ...this.stillDatedNear(deposit, dated, facts.sent.status, [], session),
       ...this.mayCloseOf(deposit, { title: args["title"], text, status: facts.sent.status }, []),
       ...this.answersReminder(deposit, facts.sent, neighbours),
@@ -2586,6 +2587,7 @@ export class McpServer {
   /** One settle through the core, as the result carries it. Never throws. */
   private settleOutcome(arg: Record<string, unknown>): Record<string, unknown> {
     const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim().length > 0 ? v.trim() : undefined);
+    if (arg["undo"] === true) return this.settleUndo(arg);
     try {
       const pair = str(arg["pair"]);
       const holds = str(arg["holds"]);
@@ -2604,6 +2606,47 @@ export class McpServer {
       return { ...out };
     } catch (err) {
       return { ok: false, reason: "threw", detail: String((err as Error).message ?? err) };
+    }
+  }
+
+  /**
+   * `settle {pair, undo: true}` (C1, 2026-12-16): the session's own undo, for
+   * a settle the ENGINE made because a write retold an older memory
+   * (`retellSettleStands`): the fade is divided back out and the pair is
+   * withdrawn, on the trail as the session's. Any other settle — the owner's,
+   * a writer's, a dream's — stays where it is and the answer says whose it
+   * is. The pair by its id, or by the two memories. Never throws.
+   */
+  private settleUndo(arg: Record<string, unknown>): Record<string, unknown> {
+    const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim().length > 0 ? v.trim() : undefined);
+    try {
+      const store = this.counterpart.store;
+      const holds = str(arg["holds"]);
+      const over = str(arg["over"]);
+      const pairId = str(arg["pair"]) ?? (holds !== undefined && over !== undefined ? store.contradictionBetween(holds, over)?.id : undefined);
+      if (pairId === undefined) return { ok: false, undo: true, reason: "pair-required", detail: "Name the pair to undo: settle {pair: <its ctr_ id>, undo: true}." };
+      const pair = store.contradiction(pairId);
+      if (pair === undefined) return { ok: false, undo: true, reason: "pair-unknown", detail: `There is no contradiction ${pairId}.` };
+      if (pair.source === RETELL_SOURCE && pair.state !== "settled") {
+        return { ok: false, undo: true, reason: "already-undone", detail: `${pair.id} was already undone: the two stand as separate memories.` };
+      }
+      if (!retellSettleStands(store, pair.id)) {
+        return {
+          ok: false,
+          undo: true,
+          reason: "not-engine-settled",
+          detail: `${pair.id} was not settled by the engine as a near-copy, so it was not undone: only those can be undone from a conversation. Undoing any other settle is the owner's.`,
+        };
+      }
+      const out = this.counterpart.undoContradiction({
+        pair: pair.id,
+        actor: "session",
+        actorId: this.session ?? null,
+        why: typeof arg["why"] === "string" && arg["why"].trim().length > 0 ? arg["why"] : "not a retelling: two different things",
+      });
+      return { ...out, undo: true };
+    } catch (err) {
+      return { ok: false, undo: true, reason: "threw", detail: String((err as Error).message ?? err) };
     }
   }
 
@@ -2698,7 +2741,8 @@ export class McpServer {
     // (review of #284, M1): those are this writer's own words, not existing ones.
     // A held one (2026-10-09) is already shown whole, beside its own ask, and
     // a slot the detector proposed (2026-10-11) beside its own.
-    const exclude = [deposit.revision?.targetId, deposit.mint?.updates, deposit.held?.over, deposit.slot?.over, ...siblings].filter((x): x is string => typeof x === "string");
+    // A retelling the engine settled (C1) is settled already: not asked about again.
+    const exclude = [deposit.revision?.targetId, deposit.mint?.updates, deposit.held?.over, deposit.slot?.over, deposit.retold?.over, ...siblings].filter((x): x is string => typeof x === "string");
     return this.counterpart.writeNeighbours(deposit.memoryId, { exclude, session, ...(openAsk ? {} : { openAsk: false }) }).slice(0, room);
   }
 
@@ -2918,6 +2962,20 @@ export class McpServer {
    * older memory, by id and title, and the ask — settle it now or let the
    * dream. Empty when none was proposed.
    */
+  /**
+   * A RETELLING THE ENGINE SETTLED (C1, 2026-12-16): the older memory, its
+   * title and the pair, with one line saying nothing is owed and how to undo
+   * it if the two are different things. Nothing when none was settled.
+   */
+  private retoldOf(deposit: DepositResult): Record<string, unknown> {
+    const r = deposit.retold;
+    if (r === undefined) return {};
+    return {
+      retold: { pair: r.pair, over: r.over, ...(r.title === null ? {} : { title: r.title }), cosine: r.cosine },
+      retoldNote: retoldNote(r.pair, r.over, r.title),
+    };
+  }
+
   private slotOf(deposit: DepositResult): Record<string, unknown> {
     const s = deposit.slot;
     if (s === undefined) return {};
