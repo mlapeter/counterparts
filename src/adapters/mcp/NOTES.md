@@ -2806,8 +2806,8 @@ could be read at server start to pick the tier when none is declared; not built.
 **Where it reaches.** Claude Code and Codex only (`writerTierServes`, by host name). Desktop's chat (a server that
 becomes Desktop's at `initialize` drops back to the identity, the tier being applied per `tools/list` by host), claude.ai,
 hosted, and any other host keep today's words. Bytes: +764 characters on each of `remember` (1,975) and
-`session_end` (1,602), both inside the 2,048 cut (pins in `test/writer-tier.test.ts`), plus ~370 on the fields:
-Claude Code's list 33,583 → 35,476 B, Codex's 32,725 → 34,618 B, on a `small` install only.
+`session_end` (1,602), both inside the 2,048 cut (pins in `test/writer-tier.test.ts`), plus ~470 on the fields and
+their JSON: Claude Code's list 33,583 → 35,580 B (with transcripts), Codex's 32,725 → 34,722 B, on a `small` install only.
 
 **Byte identity (2026-12-17).** sha256 of `tools/list` (first 16 hex) on origin/master 764b495d and on this branch
 with no `writer`, with `standard` and with an unknown word: Claude Code (with transcripts) 5a68fb6467d85955, Codex
@@ -2823,3 +2823,10 @@ Gemini, any connector client). None of this reaches them. It stays open.
 **Not here.** The bench bridge port (the benchmarks seat ports the words word for word after merge, behind its own
 writer-tier flag). The Claude Code Stop ask and the night's write-up prompt carry no tier words. The past-date hint
 (review P3(b′)) is not built: the harness run counted the need instead (CHECK-AFTER).
+
+**Measured (2026-12-17, `week --script writer --model haiku`, 3 days, nights on, two runs a tier; counts in PR
+#1032).** Standard vs small: memories with a title 3/31 vs 34/34; the day itself beside a relative word 2/6 vs 5/6;
+memories that record the ask 6 vs 3; the person's claims inside a request kept on their own 5/6 vs 6/6. Mixed:
+"(earlier X)" 4/6 vs 3/6, `updates` links 1/6 vs 2/6. Every authored memory came from the night's write-up (Haiku
+wrote nothing in the moment, and these short sessions drew no Stop ask), so no chapter was written in any run.
+One side effect: a small run wrote the telling day into four texts, one of them wrongly.
