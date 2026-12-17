@@ -50,3 +50,14 @@
 - Not changed: `detectSlot` reads `about` off the row, which the door marks after the deposit, so a
   sent `about` is not yet there when the slot detector reads it. `detectRetelling` is told the mark
   the door will write. The slot detector's same blind spot is left for its own change.
+- **For the review, about a week after hosted (Mike 12-16: ship narrow, lightly held; "maybe
+  there's a more elegant way than just trying to match exact words, like by meaning instead or
+  combined with words"). Not built, written down only.** C1 already decides by meaning first (cos
+  ≥ 0.895) and then checks the words as a safety layer. The more elegant direction is to let meaning
+  carry more of the decision and catch only the differences that make two things out of one, as
+  differing particulars: who (kin, gender, pronouns, names), when (days, dates, today/tomorrow), how
+  many (numbers, quantifiers) and whether (negation, modals). That would replace requiring the same
+  words: a retelling with a synonym or an added detail would settle, and "her husband" / "her wife"
+  would not. The other option is to leave more to the awake writer, who already sees the neighbours
+  with the settle hint, so C1 stays only a backstop for the copies nobody settled.
+

@@ -37,7 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
-| Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder; neither dated, open, protected or core; ASCII only) that tells the same thing word by word (same negation, no substitution among pronouns, prepositions, quantifiers, modals, tense, kin, days or numbers, every other unshared word matched by root or word cos ≥ 0.79) is settled `changed` at the write by `detector`, source `retell`; the session can undo it. Narrower than "novelty under 0.1" on purpose: same-words retellings only | next release after 0.4.8 (feat/c1-dedupe) | ~2026-12-26: read every `retell` settle since release (owner's store and a hosted sample): how many, how many true copies by hand; how many near-copies still stand side by side (neighbour lists showing a pair above 0.9). Any wrong settle: tighten the gate that let it through. Settles when 20+ have been read | [below](#near-copies-settle-themselves-c1) |
+| Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder; neither dated, open, protected or core; ASCII only) that tells the same thing word by word (same negation, no substitution among pronouns, prepositions, quantifiers, modals, tense, kin, days or numbers, every other unshared word matched by root or word cos ≥ 0.79) is settled `changed` at the write by `detector`, source `retell`; the session can undo it. Narrower than "novelty under 0.1" on purpose: same-words retellings only | next release after 0.4.8 (feat/c1-dedupe); Mike 12-16: ship narrow, lightly held | about one week after C1 reaches hosted: (1) how many C1 settled (`retell` pairs, owner's store and a hosted sample); (2) how many near-copies it missed: low-novelty pairs (novelty under ~0.1) left unsettled side by side; (3) any wrong settles, found by hand-reading every `retell` pair. Then decide with Mike whether to move toward meaning-led gates (decision note, "For the review") | [below](#near-copies-settle-themselves-c1) |
 | Re-saving after a delete (1c): an awake write's words are no longer refused as a duplicate of a memory the person held or erased; archived and mint-failed priors still are; write-ups and the night still treat deleted words as said | next release after 0.4.8 (feat/c1-dedupe) | ~2026-12-26: `remember.proposal.duplicate` events whose hash matches a held or erased memory since release (expect 0); did a delete-then-re-save land on hosted? Settles when one is seen to land | [below](#re-saving-after-a-delete-1c) |
 | Feeling levels (MW1a): feelings take a level (`"self: moved (strong) — …"`, faint/mild/strong/overwhelming) or a number, the asks name it, a write with every feeling at default hears a hint; a later recording alone sets a memory's intensity and "strongly felt"; thresholds unchanged (0.6 fast lane, 0.7 affect) | 2026-12-15 (#1008) | a week after install: share of session feelings at strength ≥ 0.6 against days 0-9's 28% (days 10-52: 2%); share of writes with a level or number; fast-lane eligibles and promotions; `levelHint` count. Over ~50% strong: writers over-claim, tighten the ask or the floor; still ~2%: the ask isn't heard | [below](#feeling-levels-mw1a) |
 | The transcript refresh unstuck (WK3 / W1): the spans source lists without making turns, so the worker's 3 s budget reaches the reads; `runner.transcripts` and `runner.vacuum` now in the process log, `compactionTail` on `coverage.owed` | next release after 0.4.8 (#1009) | ~2 lived days after install | §"The transcript refresh unstuck (WK3)" |
@@ -4398,7 +4398,10 @@ settle, though both numeric gates pass (cos 0.90–0.99): the 35 pairs in `test/
 yesterday/tomorrow, hijo/hija and a Russian line. Titles count: the stored vector is title + body.
 The known safe-side miss: a telling that adds one content word ("…on long flights, always.", 0.968).
 
-**Look at, ~2026-12-26** (read-only on the store; split by build):
+**Look at, about one week after C1 reaches hosted** (read-only on the store; split by build). Three
+numbers, on the owner's store and a hosted sample:
+
+1. **Settled:** every `retell` pair since release.
 
 ```sql
 SELECT c.id, c.holds, c.over, s.why, s.undone
@@ -4406,9 +4409,12 @@ FROM contradictions c JOIN contradiction_settles s ON s.pair_id = c.id
 WHERE c.source = 'retell' ORDER BY s.seq;
 ```
 
-Read each pair's two bodies by hand: a true copy, a new state of the same thing (fine: the newer
-holds), or two different things (wrong). Count session undos (`actor = 'session'`, `action = 'undo'`
-on a `retell` pair) and neighbour lists that still show a pair above 0.9.
+2. **Missed:** low-novelty memories (`novelty` under ~0.1) written since release whose nearest older
+   memory still stands beside them unsettled: near-copies C1 left alone. Read a sample by hand: true
+   copies it should have caught, or different things it was right to leave.
+3. **Wrong:** read each settled pair's two bodies by hand: a true copy, a new state of the same thing
+   (fine: the newer holds), or two different things (wrong). Count session undos too (`actor =
+   'session'`, `action = 'undo'` on a `retell` pair).
 
 **What would change it:** any wrong settle: tighten the gate that let it through (`RETELL_WORD_MATCH`,
 the stoplist, the particulars). No fires on a store where copies pile up: look for the gate that stops them.
