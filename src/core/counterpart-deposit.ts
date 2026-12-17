@@ -513,7 +513,7 @@ function retellFor(cp: Counterpart, id: string, p: Proposal, ctx: SessionEndDepo
         how: "changed",
         actor: "detector",
         actorId: ctx.session,
-        why: `retold: near-copy (cos ${found.cosine.toFixed(2)}, words ${found.words.toFixed(2)})`,
+        why: `retold: near-copy (cos ${String(found.cosine)}, words ${String(found.words)})`,
         day: p.day,
         ...(ctx.host === undefined ? {} : { readerHost: true }),
       },

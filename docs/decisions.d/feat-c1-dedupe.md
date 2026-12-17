@@ -16,7 +16,9 @@
   registration…" / "Ben renewed…" is 0.95 by meaning and 0.97 by words, Tuesday's and Thursday's
   meeting 0.95 / 0.89, morning 3 and morning 4 of a count 0.99 / 1.00: all passed both gates, and
   the repo's own E3 test calls the Anna/Ben pair wrong. One-sided stays a retelling (the newer
-  dropping "(around August 2026)"). Revert: drop the one `twoParticulars` line in `detectRetelling`.
+  dropping "(around August 2026)"). It reads any capitalised word, so two sentences opened by different words ("Kids love…" /
+  "Children love…", 0.98) are also left unsettled: the safe side. Revert: drop the one
+  `twoParticulars` line in `detectRetelling`.
 - Decided by the ROADMAP seat, confirmed 12-16: a deleted memory frees its words only for an awake
   write. A write-up and the night's catch-up still treat them as said.
 - Not changed: `detectSlot` reads `about` off the row, which the door marks after the deposit, so a

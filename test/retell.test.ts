@@ -195,6 +195,44 @@ describe("a near-copy is settled by the engine", () => {
     expect(twoParticulars(TRY.A1, TRY.A2)).toBe(false);
   });
 
+  test("no window: a copy from weeks ago still settles", async () => {
+    const s = server();
+    const a = idOf(await remember(s, A));
+    for (const d of ["2027-01-01", "2027-01-05", "2027-01-10", "2027-01-15", "2027-01-20", "2027-01-25", "2027-01-30", "2027-02-04", "2027-02-09"]) s.counterpart.store.advanceClock(d);
+    expect(s.counterpart.store.livedDay() - (s.counterpart.store.row(a)?.birth_day ?? 0)).toBeGreaterThan(CONTRADICTION_TUNABLES.SLOT_WINDOW_DAYS);
+    const b = await remember(s, A_AGAIN);
+    expect(b["retold"]).toMatchObject({ over: a });
+  });
+
+  test("a memory held for removal is not settled under its near-copy", async () => {
+    const s = server();
+    const a = idOf(await remember(s, A));
+    await s.call("recall", { ids: [a] });
+    expect((sc(await s.call("remember", { remove: { id: a } }))["remove"] as Record<string, unknown>)["ok"]).toBe(true);
+    const b = await remember(s, A_AGAIN);
+    expect(b["stored"]).toBe(true);
+    expect(b["retold"]).toBeUndefined();
+    expect(s.counterpart.store.contradictionBetween(idOf(b), a)).toBeUndefined();
+  });
+
+  test("a write that names the memory in updates settles it as declared, and the engine adds nothing", async () => {
+    const s = server();
+    const a = idOf(await remember(s, A));
+    const b = await remember(s, A_AGAIN, { updates: a, how: "changed" });
+    expect(b["retold"]).toBeUndefined();
+    expect(b["settled"]).toMatchObject({ ok: true, how: "changed", over: a });
+    expect(s.counterpart.store.contradictionBetween(idOf(b), a)?.source).not.toBe(RETELL_SOURCE);
+  });
+
+  test("the night's own writing settles a retelling too", async () => {
+    const s = server();
+    const a = idOf(await remember(s, A));
+    const scope = (s as unknown as { scope: string }).scope;
+    const out = await s.counterpart.submitJot({ content: A_AGAIN, kind: "fact" }, { session: SESSION, scope, night: true });
+    expect(out.deposited).toBe(true);
+    expect(out.retold).toMatchObject({ over: a });
+  });
+
   test("a dated memory and its near-copy are not settled", async () => {
     const s = server();
     const a = idOf(await remember(s, "Dentist cleaning with Dr Okafor at the Elm Street clinic, bring the insurance card.", { eventDate: "2027-01-12" }));
@@ -234,6 +272,9 @@ describe("a near-copy is settled by the engine", () => {
     expect(a2["retold"]).toMatchObject({ over: idOf(a1) });
     const b2 = await remember(s, TRY.B2);
     expect(b2["retold"]).toMatchObject({ over: idOf(a2) });
+    // What B2 lists beside it is not the pile the engine just settled.
+    expect(neighbourIds(b2)).not.toContain(idOf(a1));
+    expect(neighbourIds(b2)).not.toContain(idOf(a2));
     const bob = await remember(s, TRY.BOB);
     expect(bob["retold"]).toBeUndefined();
     expect(s.counterpart.store.row(r)?.fade ?? 1).toBe(1);

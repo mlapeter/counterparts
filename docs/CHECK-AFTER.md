@@ -4396,7 +4396,9 @@ Thursday's meeting (0.95 / 0.89), morning 3 and 4 of a count (0.99 / 1.00). Stil
 one lowercase word apart ("blue card" / "green card", 0.97 / 0.97), and a status that moved on in
 nearly the same words ("launch is planned for Friday" / "launched on Friday as planned", 0.95 / 0.57).
 Titles count: the stored vector is title + body, and the A1/A2 pair is 0.95 with one title and 0.82
-with two different ones.
+with two different ones. The particulars gate reads any capitalised word, so a sentence opened by a
+different word on each side is not settled: "Kids love the lake cabin" / "Children love the lake cabin"
+(0.98 / 0.86) stays two memories. That is the safe side; count such misses when reading the store.
 
 **Look at, ~2026-12-26** (read-only on the store; split by build):
 
