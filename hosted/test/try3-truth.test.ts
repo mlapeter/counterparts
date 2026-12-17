@@ -399,8 +399,8 @@ describe("TRY3 3: every outcome a remember can return, as a step", () => {
       step: { tool: "remember", ok: true, summary: "kept both memories: it can't tell yet which one holds", settled: "open" },
     },
     { name: "settle refused: unknown", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "unknown-memory", detail: PROSE } }, step: { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleMissing } },
-    { name: "settle refused: already settled", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "already-settled", detail: PROSE } }, step: { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleAlready } },
-    { name: "settle refused: archived", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "archived", detail: PROSE } }, step: { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleArchived } },
+    { name: "settle refused: already settled", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "already-settled", detail: PROSE } }, step: { tool: "remember", ok: false, neutral: true, summary: DEMO_STEP_WORDS.settleUpToDate } },
+    { name: "settle refused: archived", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "archived", detail: PROSE } }, step: { tool: "remember", ok: false, neutral: true, summary: DEMO_STEP_WORDS.settleUpToDate } },
     { name: "settle refused: core", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "core-takes-pressure", detail: PROSE } }, step: { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleGuarded } },
     { name: "settle refused: anything else", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "threw", detail: PROSE } }, step: { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleFailed } },
     {
