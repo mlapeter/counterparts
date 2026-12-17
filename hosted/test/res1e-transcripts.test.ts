@@ -498,7 +498,8 @@ describe("RES1e: its diary, searched", () => {
     await post(r, "/resident/reel/close", { k });
     // Forget the first, let its day pass and erase it; the same words in a new conversation are still kept.
     assert.equal(cli(r, "reel", "forget-conversation", one.slice(0, 8)).status, 0);
-    r.clock.at += RESIDENT_FORGET_HOLD_MS + 1000;
+    // The CLI stamped it with the real clock as it ran (a spawn can take seconds on a slow runner).
+    r.clock.at = Math.max(r.clock.at, Date.now()) + RESIDENT_FORGET_HOLD_MS + 1000;
     assert.equal(await r.app.residents!.eraseForgotten(), 1);
     await say("Yes.", "Good.");
     const three = r.app.accounts.residents.conversations("reel").find((c) => c.id !== one && c.id !== two)!.id;
@@ -540,7 +541,8 @@ describe("RES1e: forget a conversation", () => {
     assert.ok((await listed()).includes(id));
 
     assert.equal(cli(r, "reel", "forget-conversation", id).status, 0);
-    r.clock.at += RESIDENT_FORGET_HOLD_MS - 60_000;
+    const stamped = r.app.accounts.residents.conversation(id)!.forgottenAt!;
+    r.clock.at = stamped + RESIDENT_FORGET_HOLD_MS - 60_000;
     assert.equal(await r.app.residents!.eraseForgotten(), 0, "not before its day");
     r.clock.at += 120_000;
     assert.equal(await r.app.residents!.eraseForgotten(), 1);
