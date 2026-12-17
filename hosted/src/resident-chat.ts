@@ -251,7 +251,8 @@ export function panelMemories(store: Store, rows: readonly MemoryRow[]): { memor
   const named = new Map<string, string | null>();
   const name = (id: string): string | null => {
     if (!named.has(id)) {
-      const r = store.row(id);
+      // A memory it deleted (on its undo hold) is never named: its words went when it forgot it.
+      const r = store.isHeld(id) ? undefined : store.row(id);
       named.set(id, r === undefined ? null : nameOfRow(r));
     }
     return named.get(id) ?? null;

@@ -166,6 +166,19 @@ describe("the private chat's panel (RES1d)", () => {
     assert.ok((s["allSteps"] as Step[]).some((x) => x.summary === note.text && x.turn === 3));
   });
 
+  test("a memory it forgot is never named: its id in a reply is dropped, not turned into its words", async () => {
+    const r = await rig();
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "Odile's locker code is 4417.", about: "other" } } }), () => ({ text: "Kept." }));
+    const t1 = await r.post("turn", { text: "Odile's locker code is 4417." });
+    const id = (t1["memories"] as Memory[])[0]!.id;
+    r.clock.at += 60_000;
+    r.model.push(() => ({ tool: { name: "recall", input: { ids: [id] } } }), () => ({ tool: { name: "delete_memory", input: { id } } }), () => ({ text: `Forgot ${id} as asked.` }));
+    const t2 = await r.post("turn", { text: "Please forget the locker code." });
+    assert.ok((t2["steps"] as Step[]).some((x) => x.tool === "delete_memory" && x.ok), JSON.stringify(t2["steps"]));
+    assert.equal(t2["reply"], "Forgot as asked.", "the id dropped, never named by the forgotten memory's words");
+    assert.deepEqual((await r.post("state"))["memories"], [], "not listed");
+  });
+
   test("a memory that changed an older one says what it was", async () => {
     const r = await rig();
     r.model.push(() => ({ tool: { name: "remember", input: { text: "The screening is on Friday at seven.", about: "world" } } }), () => ({ text: "Seven." }));
