@@ -29,6 +29,8 @@
  *                                         set: the keys onto the volume KEK, the bucket's sealed, control re-keyed)
  *   … main.ts recover-keys [--dry-run] [--key-file <path>] [--control-aside <label>] [--adopt-unproven]   (after a volume is lost:
  *                                         the private key from stdin, not shown, or the file; never from the environment)
+ *   … main.ts litestream-ops   (LS1: the sidecar's bucket ops, summed over every database, from its metrics on
+ *                                         127.0.0.1:9090; aggregates only, never a path or a store id; litestream-ops.ts)
  *   … main.ts hold   (a start-command override: answers /readyz and nothing else, so `railway ssh` reaches a stopped server)
  *
  * Everything comes from the environment, and nothing falls back to a default:
@@ -107,6 +109,7 @@ import { funnelCommand } from "./funnel.js";
 import { AnthropicModel } from "./model.js";
 import { mailCommand } from "./mail.js";
 import { signupsCommand } from "./signups.js";
+import { litestreamOpsCommand } from "./litestream-ops.js";
 import { STORE_ID, Tenants, storeTag } from "./tenants.js";
 import type { SharedEmbedder } from "./tenants.js";
 import { MoveIn } from "./move-in.js";
@@ -1078,6 +1081,18 @@ async function main(): Promise<void> {
   const env = process.env as Record<string, string | undefined>;
   const [command = "serve", ...rest] = process.argv.slice(2);
   if (await keyCommand(command, rest, env)) return;
+  if (command === "litestream-ops") {
+    // Before everything else on purpose: it reads the sidecar's metrics on loopback, no file, no key,
+    // no bucket, and prints aggregates only (litestream-ops.ts).
+    const out = await litestreamOpsCommand();
+    if ("refusal" in out) {
+      process.stderr.write(`[hosted] ${out.refusal}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${out.text}\n`);
+    return;
+  }
   const read = readEnv(env, command);
   if (!read.ok) {
     process.stderr.write(`[hosted] ${read.refusal}\n`);
@@ -1350,7 +1365,7 @@ async function main(): Promise<void> {
     return;
   }
   if (command !== "serve" && command !== "migrate-keys" && command !== "recover-keys" && command !== "restore") {
-    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, mail, restore, start-over, import, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold, demo${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
+    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, mail, litestream-ops, restore, start-over, import, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold, demo${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
     process.exitCode = 1;
     return;
   }

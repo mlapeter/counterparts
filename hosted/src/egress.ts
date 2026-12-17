@@ -14,6 +14,8 @@
  *      `aws4fetch` (SigV4; pinned, zero dependencies): the per-store wrapped
  *      keys under `keys/`, and the delete of a store's Litestream prefix. The
  *      Litestream sidecar is a separate process and talks to R2 itself.
+ *   4. the Litestream sidecar's own metrics, on LOOPBACK only (`localMetrics`, LS1):
+ *      read by `main.ts litestream-ops` inside the container, never by the server.
  *
  * Nothing here logs a token, an address or a message body.
  */
@@ -243,4 +245,13 @@ export function memoryObjectStore(): ObjectStore & { readonly objects: Map<strin
       return keys.length;
     },
   };
+}
+
+/**
+ * The Litestream sidecar's metrics (egress 4, LS1): a GET of a loopback URL, 5 s at most. Anything not on
+ * 127.0.0.1 is refused before a connection opens. The caller (`litestream-ops.ts`) reads aggregates only.
+ */
+export async function localMetrics(url: string, fetchFn: typeof fetch = fetch): Promise<Response> {
+  if (new URL(url).hostname !== "127.0.0.1") throw new Error("localMetrics: loopback (127.0.0.1) only");
+  return fetchFn(url, { signal: AbortSignal.timeout(5000), redirect: "error" });
 }
