@@ -10,6 +10,7 @@
  *                                         EC1: `emails M`, the sign-in emails an hour; never set: 100)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo [on | off | cap <dollars>]   (DEMO D1: the /try/ demo's switch and
  *                                         daily cap, default $5; shows today's spend and counts; at once, no restart)
+ *   (RES1a: `import resident:<name> <file>` moves a store into a resident's, the server stopped, as for an account)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident [<name> add | on | pause | cap <dollars> | nights after-day|off | model <id> | night-model <id>|own]
  *                                         (RES1a: the residents' switches and monthly caps, default $25; at once, no restart)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts quota <email> <MB|default>   (one store's size limit; default 100 MB)
@@ -410,9 +411,12 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
  * Says a store's tag, never its id or the address; never the file's contents.
  */
 export async function importCommand(dataRoot: string, backup: AppBackupOptions | null, args: string[], embedder: SharedEmbedder): Promise<{ text: string; ok: boolean }> {
-  const email = normalizeEmail(args[0]);
+  // RES1a: `resident:<name>` names a resident (`main.ts resident <name> add` first), which has no email: Reel's
+  // store moves in through the same checks, staging, swap and backup configuration as an account's.
+  const resident = /^resident:([a-z][a-z0-9-]{0,31})$/.exec(args[0] ?? "")?.[1] ?? null;
+  const email = resident === null ? normalizeEmail(args[0]) : null;
   const file = args[1];
-  if (email === null || file === undefined || args.length !== 2) return { text: "refused: import takes an account's email and the path of a counterparts export --move-up file on this volume.", ok: false };
+  if ((email === null && resident === null) || file === undefined || args.length !== 2) return { text: "refused: import takes an account's email (or resident:<name>) and the path of a counterparts export --move-up file on this volume.", ok: false };
   if (!existsSync(file) || !statSync(file).isFile()) return { text: "refused: there is no file at that path.", ok: false };
   // A running server holds stores open and would never see this process's hold (UP1 review M4).
   try {
@@ -426,8 +430,8 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
   const keys = backup === null ? null : new KeyStore({ path: join(dataRoot, "keys", "keys.sqlite"), wrapper: backup.wrapper });
   const tenants = new Tenants({ root: join(dataRoot, "tenants"), embedder, spawner: () => ({ pid: 0 }), locked: (id) => accounts.storeLocked(id), openedBefore: (id) => accounts.wasOpened(id) });
   try {
-    const personId = accounts.personByIdentity("email", email);
-    if (personId === null) return { text: "refused: no account has that email.", ok: false };
+    const personId = resident === null ? accounts.personByIdentity("email", email as string) : accounts.residents.get(resident)?.personId ?? null;
+    if (personId === null) return { text: resident === null ? "refused: no account has that email." : "refused: no resident by that name (main.ts resident <name> add first).", ok: false };
     const backups =
       backup === null || keys === null
         ? null

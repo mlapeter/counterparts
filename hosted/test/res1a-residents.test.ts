@@ -23,14 +23,18 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
+import { moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { claudeAiSessionLine } from "../../src/adapters/mcp/chat-wake.js";
+import { openServer } from "../../src/adapters/mcp/index.js";
 import type { McpServer } from "../../src/adapters/mcp/server.js";
+import { Store } from "../../src/core/store/index.js";
 import { createApp } from "../src/app.js";
 import type { App, AppOptions } from "../src/app.js";
 import { memoryMailer, memoryObjectStore } from "../src/egress.js";
 import { funnelCommand } from "../src/funnel.js";
 import { EnvKeyWrapper } from "../src/keys.js";
 import { mailCommand } from "../src/mail.js";
+import { importCommand } from "../src/main.js";
 import { ScriptedModel } from "../src/model.js";
 import type { ModelRequest, ScriptedStep } from "../src/model.js";
 import type { ResidentsOptions } from "../src/residents.js";
@@ -409,6 +413,48 @@ describe("a resident's month of spend (RES1a)", () => {
     const left = r.app.accounts.spend.row(potOf("wren-left"), "2026-12");
     assert.equal(left.reserved, 0);
     assert.equal(left.spent, 300_000);
+  });
+});
+
+describe("a resident moved in (RES1a)", () => {
+  test("import resident:<name> takes a move-up file into the resident's empty store; it wakes to it in its own place", async () => {
+    // A store that lived on Claude Code in a folder, exported as Counterparts' move-up file.
+    const place = "/work/starlite/marquee";
+    const dir = join(tmp.root, "laptop", "store");
+    const local = openServer({ dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null, scope: place });
+    try {
+      await local.call("remember", { session: "s1", title: "The marquee letters", text: "The marquee letters for Friday come from Hal's shed." });
+    } finally {
+      local.counterpart.close();
+    }
+    const store = Store.open({ dir, observer: true });
+    let file = "";
+    try {
+      const up = await moveUpExport(store, { file: join(tmp.root, "laptop", "up", "reel"), version: "0.0.1" });
+      assert.equal(up.reason, "");
+      file = up.file;
+    } finally {
+      store.close();
+    }
+
+    const r = await rig();
+    assert.equal(residentCommand(r.app.accounts, ["reel", "add", "--model", "claude-opus-5-5", "--place", place], r.clock.at).ok, true);
+    await r.app.close();
+    const dataRoot = join(tmp.root, "data");
+    assert.equal((await importCommand(dataRoot, null, ["resident:nobody", file], null)).ok, false);
+    const out = await importCommand(dataRoot, null, ["resident:reel", file], null);
+    assert.equal(out.ok, true, out.text);
+    assert.match(out.text, /^imported: 1 memories \(store [0-9a-f]{16}\)/);
+
+    const again = await rig();
+    again.model.push(() => ({ text: "Friday's letters, from Hal's shed." }));
+    const c = await again.residents.open("reel", "Mike");
+    await again.residents.say(c.conversation, "Where do the marquee letters come from?");
+    const req = again.model.requests.at(-1)!;
+    // Its own memory, in the store it moved into, comes to mind. (This store never lived a boundary, so its wake has
+    // no briefing yet; a store that did, Reel's, carries its published wake in the database: the render diff.)
+    assert.match(userText(req), /What came to mind[\s\S]*- The marquee letters \[mem_[0-9a-f]+\]/);
+    assert.equal(await inStore(again, storeOf(again, "reel"), async (s) => (s as unknown as { scope: string }).scope), place);
   });
 });
 

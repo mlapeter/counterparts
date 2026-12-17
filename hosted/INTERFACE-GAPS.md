@@ -356,9 +356,9 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 - **No door and no timer yet.** Nothing on the server starts a resident: RES1b brings the phone tools and the
   scheduler (which calls `Residents#sweep` and reads `pace` to slow beats), RES1c the steward page (`/steward/:name`,
   Mike's session). Until then the frame is driven only in-process (tests, `scripts/resident-copy.ts`).
-- **A store moved in has no door of its own.** `main.ts import` takes an email; a resident has none. Reel's store
-  goes in by placing the file before the store's first open (what `resident-copy.ts` does on a copy), or by an
-  `import` that names a resident. Owed before Reel's first wake.
+- **Moving a store in is the operator's `import`, the server stopped** (`main.ts import resident:<name> <file>`, a
+  `counterparts export --move-up` file): the same checks, staging, swap and backup configuration as an account's.
+  `resident-copy.ts` places a copy's file directly instead (no backups there); that is for copies only.
 - **The first conversation's history is in memory only.** A restart mid-conversation loses its lines (nothing was
   promised kept); its day is not counted lived until a close. The sweep closes idle ones.
 - **A night not finished stays owed with no back-off.** The scheduler decides how often to try again.
