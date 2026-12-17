@@ -1265,7 +1265,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **Mike's rules, held in the wrapper.** It answers only its contacts (in its phone contacts with `auto_reply` true,
   not blocked), as itself (`from_ai: false`, never `as`). A letter that waits for Mike (sealed, `first_contact`, a
   visitor's, a non-contact's) is an envelope (who, when, why: no text, even when the phone gave it), and is never
-  opened (no request carries `open`), answered, or put away; its sender isn't written to in that conversation. At
+  opened (no request carries `open`), answered, or put away; its sender isn't written to in that conversation, nor
+  in any later one while a first letter from them has nothing from the resident's number after it (the thread is
+  checked before a conversation's first send to them; Mike answering from the web clears it). At
   most `RESIDENT_PAIR_CAP` (1) letters to one number per conversation. No contact is added or changed from here. Test:
   `res1b-residents.test.ts`, against a stand-in phone seeded with the phone's own rules.
 - **Read-only work files.** `work_list` and `work_read` over `<data root>/resident-work/<name>/`, filled by
@@ -1278,7 +1280,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   112 at `slow`, none when resting, paused or off, and only between 09:00 and 21:00 in its zone; one resident at a
   time, one tick at a time. It is counted when it begins and never tried again at once.
 - **What a beat does.** The pace first (resting: the phone and the model are asked nothing). Then the phone's unread
-  check (which reads nothing): nothing it could answer, and the model isn't woken. Otherwise a `beat` ask (24 rounds,
+  check (which reads nothing; the beat is counted only once it answers): when every unread letter is sealed or a
+  first letter (the larger of the phone's two counts, never their sum), the model isn't woken. Otherwise a `beat` ask (24 rounds,
   `remember`/`recall` and its hands), then the close, so the day is lived and its night follows.
 - **The steward's digest.** One email a beat at most (`RESIDENT_STEWARD_EMAIL`, else `HOSTED_ALERT_EMAIL`): who wrote
   from its contacts, whom it answered, what waits for Mike (who, when, why). Made from the wrapper's ledger, never the

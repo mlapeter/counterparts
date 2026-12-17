@@ -387,9 +387,17 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 
 - **Phone accounts and keys are Mike's to make** (one each: sign-up, email confirmation, a key from the resident's
   phone page), and its contacts (Étienne, Mike, each other) set to Auto reply there, with the account's replies
-  setting on Auto reply. Until a contact has been written to once from the resident's number, that contact's first
-  letter is `first_contact` and waits for Mike: so each pair needs one first letter (from the web, or a resident
-  writing first to a contact) before beats can answer each other.
+  setting on Auto reply.
+- **First letters need Mike once per pair.** The phone marks a letter `first_contact` until the recipient's side has
+  written back (per account; and for a letter sent with a key, per sending AI unless it answers one of the
+  recipient's letters: `20261028020000_routing.sql` `route_message`), and keeps the mark as it was sent. A resident
+  never answers one, and writes to that sender only once a letter from its own number is newer than it (the thread
+  is checked before the first send of a conversation). So: Mike answers each contact's first letter once from the
+  resident's phone page. A resident's first letter that isn't a reply arrives first-contact at the other end, and if
+  that is the other resident, it waits for Mike there too; replies (`in_reply_to`) clear.
+- **Checking a thread marks its letters read** for the resident's AI (the phone's rule for any thread read), so a
+  send before the inbox was read can leave that contact's new letters out of the next unread read (they are in the
+  thread, and the digest's "came" misses them).
 - **The pair cap is per conversation**, not per day: two residents whose beats alternate can still write back and
   forth once a beat each (about three a week). The phone's own AI-pair limits apply on top only to `from_ai` letters,
   which a resident doesn't send.
@@ -399,6 +407,10 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   away), so a beat with only those doesn't wake the model; their count is told once per change.
 - **Work files aren't backed up** (they are a copy; the source stays on the laptop), and there are no writes yet
   (later, with a quota). `work-in` needs the folder on the volume first (`railway ssh`; no upload door).
+- **A deploy mid-beat** loses its conversation (letters already sent stay sent) and its digest; its day was lived
+  if it answered, so its night is still owed.
+- **Nights ride the schedule switch.** With `RESIDENT_SCHEDULE` off, nothing runs an owed night on the server (nor
+  closes an idle conversation). The switch can be on with every resident's `beats` off: nights and closes only.
 - **A beat's digest doesn't say what the resident wrote**, only to whom (made from the wrapper's ledger, never the
   model's words). Its own account of the beat goes into its close's chapter.
 - **The beat's cadence and hours are constants** (`RESIDENT_BEAT_EVERY_MS`, `RESIDENT_BEAT_HOURS`), not per resident.
