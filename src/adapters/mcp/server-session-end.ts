@@ -427,7 +427,10 @@ export async function depositEntries(
     // the kinds that exist.
     const malformed = result.malformed ?? null;
     // Bounded per dump (M1): a long dump shares NEIGHBOURS_PER_CALL between its entries.
-    const neighbours = server["neighboursOf"](result, batch, Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed), session);
+    // No open-ask line here (AS1 narrowed, POLISH 12-17): it landed as the
+    // session closed, where no one acted on it, and this call's own ask
+    // already lists what is still open, with ids to close.
+    const neighbours = server["neighboursOf"](result, batch, Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed), session, false);
     listed += neighbours.length;
     if (result.memoryId !== null) batch.push(result.memoryId);
     outcomes.push({

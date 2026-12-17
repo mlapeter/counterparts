@@ -2734,6 +2734,7 @@ export class McpServer {
     siblings: readonly string[] = [],
     room: number = CONTRADICTION_TUNABLES.NEIGHBOURS,
     session: string | null = null,
+    openAsk: boolean = true,
   ): readonly Neighbour[] {
     if (!deposit.deposited || deposit.memoryId === null || room <= 0) return [];
     // Not the memory it updates, and not a sibling written by the same call
@@ -2742,7 +2743,7 @@ export class McpServer {
     // a slot the detector proposed (2026-10-11) beside its own.
     // A retelling the engine settled (C1) is settled already: not asked about again.
     const exclude = [deposit.revision?.targetId, deposit.mint?.updates, deposit.held?.over, deposit.slot?.over, deposit.retold?.over, ...siblings].filter((x): x is string => typeof x === "string");
-    return this.counterpart.writeNeighbours(deposit.memoryId, { exclude, session }).slice(0, room);
+    return this.counterpart.writeNeighbours(deposit.memoryId, { exclude, session, ...(openAsk ? {} : { openAsk: false }) }).slice(0, room);
   }
 
   /**
