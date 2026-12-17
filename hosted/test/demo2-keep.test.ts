@@ -408,6 +408,47 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
   });
 
+  test("TRY3: only the current memories move (an update's older version and a corrected one stay behind); the step log and panel states go with the chat", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    const lastId = (req: ModelRequest): string => (JSON.parse(String((req.messages.at(-1)!.content as { content?: unknown }[])[0]!.content)) as { id: string }).id;
+    r.model.push(
+      () => ({ tool: { name: "remember", input: { text: "They are restoring a 1950s Bakelite radio for their father.", about: "owner" } } }),
+      () => ({ tool: { name: "remember", input: { text: "Their neighbour Ferdinand lent them a soldering iron for the radio.", about: "owner", kind: "person" } } }),
+      () => ({ text: "A Bakelite radio!" }),
+    );
+    const one = await b.say("I'm restoring a Bakelite radio for my dad; Ferdinand lent me his soldering iron.");
+    assert.equal(one.status, 200, JSON.stringify(one.body));
+    const [radio, neighbour] = (one.body["kept"] as { id: string }[]).map((k) => k.id) as [string, string];
+    let fixed = "";
+    r.model.push(
+      () => ({ tool: { name: "remember", input: { text: "They finished restoring the 1950s Bakelite radio for their father, and it plays.", about: "owner", updates: radio } } }),
+      (req) => {
+        fixed = lastId(req);
+        return { tool: { name: "remember", input: { settle: { holds: fixed, over: neighbour, how: "corrected", why: "they bought the iron themselves" } } } };
+      },
+      () => ({ text: "It plays!" }),
+    );
+    const two = await b.say("It plays now! And I bought the soldering iron myself, Ferdinand had nothing to do with it.");
+    assert.equal(two.status, 200, JSON.stringify(two.body));
+    const states = Object.fromEntries((two.body["kept"] as { id: string; state?: string }[]).map((k) => [k.id, k.state ?? "current"]));
+    assert.deepEqual(states, { [radio]: "replaced", [neighbour]: "corrected", [fixed]: "current" });
+
+    const { code, sentPage } = await keepAndAsk(r, b, "bakelite@example.com");
+    const done = await b.form("/login/code", { ...formFields(sentPage, "/login/code")!, code });
+    assert.equal(done.headers.get("location"), "/account?from=demo-moved");
+    const storeId = r.app.accounts.person(r.app.accounts.sessionPerson(b.cookie("cp_session"))!)!.storeId!;
+    assert.ok((await memoryIn(r.app, storeId, fixed)) !== null, "the current one moved");
+    assert.equal(await memoryIn(r.app, storeId, radio), null, "the replaced version stayed behind");
+    assert.equal(await memoryIn(r.app, storeId, neighbour), null, "the corrected one stayed behind");
+    const db = openDb(join(r.root, "demo", "demo.sqlite"));
+    try {
+      for (const t of ["step_log", "kept_state", "kept_marks", "steps"]) assert.equal(db.get<{ n: number }>(`SELECT count(*) AS n FROM ${t}`)!.n, 0, t);
+    } finally {
+      db.close();
+    }
+  });
+
   test("a press from another browser: signed up, nothing moves, the demo is untouched, the line says why", async () => {
     const r = await rig();
     const b = new Browser(r.origin);

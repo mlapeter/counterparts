@@ -1360,11 +1360,11 @@ export function parseFeelingString(s: string): Record<string, unknown> | null {
  * purpose, so a feeling nobody weighed never makes a memory "strongly felt".
  */
 export const LEVEL_HINT =
-  'Every feeling here was kept at its ordinary strength. When one was more or less than ordinary, name its level: "self: moved (strong) — …" (faint, mild, strong, overwhelming).';
+  'Every feeling here was kept at its ordinary strength: none had a level. Give each one its level, ordinary included: "owner: nervous (mild) — …" (faint, mild, ordinary, strong, overwhelming).';
 
 /** MW1 review: what a feeling-now with no strength and no level hears — it changed nothing about the weight. */
 export const NOW_LEVEL_HINT =
-  'A feeling-now with no level keeps the memory as strongly held as it was. When it sits more or less strongly now, name a level: "<id>: calm (mild) — …" (faint, mild, strong, overwhelming).';
+  'A feeling-now with no level keeps the memory as strongly held as it was. Give it a level, ordinary included: "<id>: calm (mild) — …" (faint, mild, ordinary, strong, overwhelming).';
 
 /** A feeling sent with no strength and no level (`ordinary` said out loud is a level): the word's ordinary strength stands in, unweighed. */
 export function atOrdinary(f: Pick<FeelingInput, "strength" | "level">): boolean {
@@ -1769,7 +1769,7 @@ function readLevel(f: Record<string, unknown>, at: string, notes: WriteNotes): v
   if (f["level"] !== undefined && f["level"] !== null) {
     const lv = typeof f["level"] === "string" ? readLevelWord(f["level"]) : undefined;
     if (lv === undefined) {
-      notes.drop(`${at}.level`, "level-unknown", f["level"], "level is faint, mild, strong or overwhelming; the feeling was kept at its ordinary strength.");
+      notes.drop(`${at}.level`, "level-unknown", f["level"], "level is faint, mild, ordinary, strong or overwhelming; the feeling was kept at its ordinary strength.");
       delete f["level"];
     } else f["level"] = lv;
   } else delete f["level"];

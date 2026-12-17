@@ -326,7 +326,9 @@ export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it
  * well as the built-in memory, and no line asks to keep tool notices back, which could swallow a night question). WARM2 (Mike, 12-03) made them a small wizard: one step
  * at a time, each one or two lines with what to do, and the reasons and edge cases in a "Why?" or "Details" fold
  * beside it. The facts are still a SECOND COPY of the site's: when the site's steps or its instruction block
- * change, change these too (and the other way round).
+ * change, change these too (and the other way round). TRY3 (2026-12-16, Mike: emotion is one of the most important
+ * parts) changed point 3 here FIRST, in both blocks: it asks for how I seem to feel, a word with a level. The site's
+ * copies (counterparts-site features/claude-ai/content.ts INSTRUCTIONS, features/start/GetStarted.tsx) follow.
  */
 const CONNECTOR_NAME = "Counterparts";
 /** The one tool kept on Needs approval in claude.ai's Permissions tab, by the title claude.ai shows (`src/adapters/mcp/tools.ts`). */
@@ -334,7 +336,7 @@ const DELETE_TOOL = "Delete a memory";
 export const SETUP_INSTRUCTIONS = `I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.
 1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.
 2. If wake brings something for me (something due today, something left open between us, a question about last night), tell me briefly early on.
-3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember. You don't need to ask me each time.
+3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don't need to ask me each time.
 4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
 5. Use your built-in memory too. When I say "my memory" or ask what you remember, check Counterparts (recall) as well, and say which one an answer came from.`;
 
@@ -458,7 +460,7 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
 export const CHATGPT_INSTRUCTIONS = `I use Counterparts (the Counterparts connector) as my long-term memory, and as yours: it carries who you are and what we've done from one chat to the next.
 1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.
 2. If wake brings something for me (something due today, something left open between us), tell me briefly early on.
-3. When something worth keeping comes up (about me, a decision, how I like to work, a plan with its date), save it with remember. You don't need to ask me each time.
+3. When something worth keeping comes up (about me, a decision, how I like to work, a plan with its date), save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don't need to ask me each time.
 4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
 5. When I say "my memory" or ask what you remember, check Counterparts (recall) as well as ChatGPT's memory, and say which one an answer came from.`;
 

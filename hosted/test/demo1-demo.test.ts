@@ -409,7 +409,7 @@ describe("the demo's doors (DEMO D1)", () => {
     assert.deepEqual([c.status, d.status].sort(), [200, 429]);
   });
 
-  test("a refusal gets a fixed line; a tool call past three is told no and the model answers", async () => {
+  test("a refusal gets a fixed line; a tool call past six is told no and the model answers", async () => {
     const r = await rig();
     const v = new Visitor(r);
     r.model.push(() => ({ stopReason: "refusal" }));
@@ -417,7 +417,8 @@ describe("the demo's doors (DEMO D1)", () => {
     assert.equal(refused.status, 200);
     assert.equal(refused.body["reply"], DEMO_WORDS.refusal);
     const recall = () => ({ tool: { name: "recall", input: { question: "anything", mode: "facts" } } });
-    r.model.push(recall, recall, recall, recall, () => ({ text: "Done looking." }));
+    // Seven: six answered (TRY3), the seventh told no.
+    r.model.push(recall, recall, recall, recall, recall, recall, recall, () => ({ text: "Done looking." }));
     const looked = await v.say("look it all up", false);
     assert.equal(looked.status, 200);
     assert.equal(looked.body["reply"], "Done looking.");
