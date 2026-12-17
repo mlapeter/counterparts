@@ -1517,6 +1517,8 @@ before EM1 deploys.
   daily cap's worth of stores for cents. Now: 100 new visitors a day (14 days: about 2 GB at most), none while the
   volume has under 1 GB free (`DEMO_MIN_FREE_BYTES`, `statfs` as the alerts read it), and a store only after a first
   call's worth of spend is reserved (so a day at its cap makes none). The storage alert at 70% still stands behind it.
+  (Update 12-17: the daily cap is 400 for launch, not 100. At the full rate it reaches the 1 GB free floor in about 6
+  days. Lower it after launch week.)
 - **Erase and a turn never overlap.** A visitor is held `busy` through a turn and through an erase: "Erase this now"
   answers 409 (still answering) during a turn, and the sweep leaves them to the next tick. Every store call also checks,
   before the open and again in the store's queue, that the store is still that visitor's live demo store: a forgotten

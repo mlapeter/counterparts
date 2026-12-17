@@ -609,7 +609,8 @@ export class Residents {
       if (done) {
         // A conversation (not a beat: it sends its own) that saw letters waiting for the steward tells him: reading
         // them may have put out his unread light on the phone.
-        if (!c.beat && c.phone !== null && c.phone.ledger.waiting().length > 0) this.sendDigest(c.name, c.phone.ledger, null, `a conversation with ${c.withWhom} saw letters that wait for you`);
+        // Each waiting letter is told once: the ids a beat or an earlier close told (`beat_told`) aren't told again.
+        if (!c.beat && c.phone !== null) this.tellClose(c.name, c.phone.ledger, c.withWhom);
         // Its session ends, as Claude Code's SessionEnd ends one (no later wake names it open), and it goes.
         await this.inStore(c, async (server) => server.residentSessionEnd(c.session)).catch(() => undefined);
         this.conversations.delete(c.id);
@@ -872,6 +873,7 @@ export class Residents {
       name,
       `Counterparts: ${name}'s phone key was refused`,
       `AI Phone refused ${name}'s key (401): revoked or wrong. Its beats are off now, so nothing asks the phone again.\n\nMake a new key on its phone page, set RESIDENT_PHONE_KEY_${name.toUpperCase().replace(/-/g, "_")} in Railway, deploy, then: main.ts resident ${name} beats on.\n`,
+      true,
     );
     return "phone-key-refused";
   }
@@ -907,6 +909,20 @@ export class Residents {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /** A conversation's close: the digest only when a waiting letter is new to `beat_told`; the ids told are added (bounded there). */
+  private tellClose(name: string, ledger: PhoneLedger, withWhom: string): void {
+    try {
+      const ids = ledger.waiting().map((l) => l.id);
+      const reg = this.deps.accounts.residents;
+      const told = new Set(reg.get(name)?.beatTold ?? []);
+      if (!ids.some((id) => !told.has(id))) return;
+      this.sendDigest(name, ledger, null, `a conversation with ${withWhom} saw letters that wait for you`);
+      reg.noteBeatTold(name, [...ids, ...told]);
+    } catch {
+      /* a digest, never a failure */
     }
   }
 
@@ -1052,12 +1068,12 @@ export class Residents {
   }
 
   /** One alert a month per resident and kind, claimed before it is sent; released when the send fails. */
-  private alertOnce(kind: string, name: string, subject: string, text: string): boolean {
+  private alertOnce(kind: string, name: string, subject: string, text: string, steward = false): boolean {
     const month = utcMonth(this.now());
     const key = `resident-${kind}:${name}`;
     const was = this.deps.accounts.alertState(key);
     if (was === month || !this.deps.accounts.swapAlertState(key, was, month)) return false;
-    const to = this.deps.alertTo?.trim() ?? "";
+    const to = (steward ? (this.opts.stewardTo ?? this.deps.alertTo ?? "") : (this.deps.alertTo ?? "")).trim();
     if (to !== "" && this.deps.mailer !== undefined)
       void this.deps.mailer.send({ to, subject, text }).catch(() => {
         this.deps.accounts.swapAlertState(key, month, was);

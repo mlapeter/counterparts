@@ -665,6 +665,65 @@ describe("a resident's phone and beats (RES1b)", () => {
     assert.equal(r.model.requests.length, 0);
   });
 
+  test("a letter the phone never confirmed is hinted in the next conversation: your last letter has no answer yet (a hint, the cap still applies)", async () => {
+    const r = await rig();
+    r.residents.add("reel", { model: "claude-opus-5-5" });
+    contactsForReel(r.phone);
+    r.phone.sendThenAnswer = 502;
+    const results: string[] = [];
+    const send = (text: string, keep = false): ScriptedStep => (req) => (keep ? results.push(lastResult(req)) : 0, { tool: { name: "phone_send", input: { to: "etienne_k", text } } });
+    const note = (req: ModelRequest): { text: string } => (results.push(lastResult(req)), { text: "Done." });
+    r.model.push(send("First."), note, ...closeSteps());
+    const one = (await r.residents.open("reel", "Mike, your steward")).conversation;
+    await r.residents.say(one, "Write to etienne_k.");
+    assert.match(results[0]!, /"sent": "maybe"/);
+    assert.doesNotMatch(results[0]!, /has no answer yet/, "the first conversation has no earlier letter");
+    await r.residents.close(one);
+    r.model.push(send("Second."), send("Third.", true), note, ...closeSteps());
+    const two = (await r.residents.open("reel", "Mike, your steward")).conversation;
+    r.phone.sendAt = "2026-12-15T19:00:00Z";
+    await r.residents.say(two, "Write to etienne_k again.");
+    assert.match(results[1]!, /"sent": true/);
+    assert.match(results[1]!, /Your last letter to etienne_k \(2026-12-15\) has no answer yet/);
+    assert.match(results[2]!, /Not done: .*written to etienne_k 1 time in this conversation/, "the cap still applies");
+    assert.equal(r.phone.sent.length, 2);
+  });
+
+  test("the close digest tells each waiting letter once: a beat's told letters aren't told again, a new one is", async () => {
+    const r = await rig();
+    r.residents.add("reel", { model: "claude-opus-5-5" });
+    contactsForReel(r.phone);
+    r.phone.letters = [{ id: "s1", from: "stranger_one", sealed: true, first_contact: true, received_at: "2026-12-15T10:00:00Z" }];
+    assert.equal((await r.residents.beat("reel")).digest, true);
+    const told = (): number => r.mail.sent.filter((m) => m.to === "mike@example.test").length;
+    assert.equal(told(), 1);
+    const converse = async (): Promise<void> => {
+      r.model.push(() => ({ tool: { name: "phone_inbox", input: {} } }), () => ({ text: "Saw them." }), ...closeSteps());
+      const { conversation } = await r.residents.open("reel", "Mike, your steward");
+      await r.residents.say(conversation, "Check the phone.");
+      await r.residents.close(conversation);
+    };
+    await converse();
+    assert.equal(told(), 1, "the same letter is not told twice");
+    r.phone.letters.push({ id: "s2", from: "stranger_two", sealed: true, received_at: "2026-12-15T12:00:00Z" });
+    await converse();
+    assert.equal(told(), 2, "a new letter is told");
+    assert.match(r.mail.sent.filter((m) => m.to === "mike@example.test").at(-1)!.text, /from stranger_two: sealed/);
+    await converse();
+    assert.equal(told(), 2, "and then once");
+  });
+
+  test("the revoked-key alert goes to the steward's address, not the operator's", async () => {
+    const r = await rig({ residents: { schedule: true }, keys: { reel: "cp_test_revoked" } });
+    r.residents.add("reel", { model: "claude-opus-5-5" });
+    residentCommand(r.app.accounts, ["reel", "beats", "on"], r.clock.at);
+    contactsForReel(r.phone);
+    r.phone.letters = [{ id: "c1", from: "etienne_k", text: "Morning.", received_at: "2026-12-15T11:00:00Z" }];
+    await r.residents.tick();
+    const told = r.mail.sent.filter((m) => /phone key was refused/.test(m.subject));
+    assert.deepEqual(told.map((m) => m.to), ["mike@example.test"]);
+  });
+
   test("RES1a's table gets RES1b's columns, beats off", () => {
     const path = join(tmp.root, "old.sqlite");
     const db = openDb(path);
