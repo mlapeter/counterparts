@@ -1601,3 +1601,108 @@ longest once on. Intake, not retention.
   match work prompts, opened ~1% of the time).
 
 Test: `test/look-back.test.ts`.
+
+## The re-weigh (MW1b, 2026-12-16)
+
+`reweigh.ts`; the brief is COORDINATOR's MW1b, after MW1a (#1008). A one-time offer: core-eligible me/us memories
+learned 2026-10-01..2026-12-15 whose every feeling sits at its word's default, a few a night, for a feeling-now.
+
+- **The window is calendar dates, not lived days.** The owner's days 10-85 are exactly those dates; on his store
+  copy both select the same 119 rows. A hosted store's lived days are its own, so a day range would be wrong there.
+- **The set on the owner's copy (12-16):** 545 eligible non-core rows born days 10-85; 368 have no feeling at all
+  (nothing to re-weigh: not offered), 58 carry a strength of their own, 119 sit only at defaults. 13 of the 119 came
+  back spaced (the fast lane's gap). At 12 a night the set runs out in about 10 nights.
+- **Cap 12** (`DREAM_TUNABLES.REWEIGH_PER_NIGHT`, 0 = off; `--set dream.REWEIGH_PER_NIGHT=…` reaches it): the core
+  takes 3 a night anyway; a dozen old lines is still a reading, not a form; the lines cost ~1.6k characters.
+- **Outside the room.** On the copy the night's fit was identical with and without the offer (whole 1, lined 143,
+  ids 178, notShown 366); only the part count went 3 → 4, the offer pushing part 1 over by its 1.6k.
+- **Feelings counted apart**, one per offered id per reflection, so a night's own five are never eaten.
+- **"Offered" means a finished reflection offered it.** A begun one left behind (a relaunch) does not use the offer
+  up: nothing was answered. Read across every reflection row (`limit` 100k), not a rotation window.
+- **Copy run, 3 nights, opus in the seat** (harness model seat, `--setting-sources project,local`,
+  `--strict-mcp-config`; ~$1 a night): 36 offered, 12 felt, 24 passed. The writer always sent numbers, never a
+  level word. Lowered 7, raised 4, same 1; strengths 0.15-0.6, three at 0.6. Me/us rows at I ≥ 0.6: 26 → 28;
+  identity 23 → 25, one of them a re-weighed row (the other was already eligible before the run) (fast lane, crossed at the second morning, not the first:
+  consolidation's budgeted cursor reached it a cycle later). `CORE_MAX_PER_SLEEP` never bound (0-1 would cross a
+  night). No offered row changed band but one (semantic → episodic, a lowered one).
+- Human-memory check: reconsolidation is retrieval plus what is known now, and the writer mostly softened old
+  defaults rather than inflating them. That is the honest direction for "there was a feeling, no one said how much".
+- **Level words weren't used.** The reflection's `feelings` schema publishes `strength` (a number) and not `level`,
+  so the writer answered in numbers: 10 of the 12 match no level, and the other 2 equal "ordinary" by coincidence.
+  The level spread in the report is the nearest level to each number. The first copy night was quiet (0 cites, no
+  page, no share) beside the owner's real nights (7-12 cites, page, share; all 4 parts); nights 2-3 looked
+  ordinary. A simulated night can't separate crowding from a quiet night.
+- **Direction.** All 13 spaced rows were offered by night 2. The ~83 left can't cross on a re-weigh alone until they
+  come back, so the rest of the run mostly softens me/us weights. That is honest, but it isn't the "edge back" the
+  plan hoped for.
+- **Re-run with `level` published** (fresh copy, one night, opus): 12 offered, 12 answered, 0 passed, and every
+  answer was a level word (each strength exactly a level's): ordinary 5, mild 3, faint 3, strong 1. Lowered 6, raised
+  1, unchanged 5. "Ordinary" is the writer's way of passing in words: it changes nothing.
+- **Review round (2026-12-16).** "Ordinary" on an offered id is a pass: nothing is written and the id goes to
+  `detail.reweigh.ordinary`. Ordinary maps to the *new* word's default, so with latest-wins it lowered memories
+  ("content, ordinary" on a moved 0.5 fell to 0.25). The reflection's feelings now read MW1's string form in the
+  field (`emotion: "joyful (strong)"`, `store/feelings.ts#takeMarks`, MW1's own parser, moved there). The ask says to read a memory whole
+  before lowering it. The dream's feeling-now line offers only faint, mild and ordinary, since a dream only softens.
+  When the offer comes back empty, `dream.reweigh.done` is set and the scan stops for good: the window is closed, so
+  the set can't grow back.
+- **Simulated clocks.** A sim or benchmark store whose clock falls in 10-01..12-15 (the Wren sims) gets the offer too,
+  for rows written there with default feelings. That's harmless: at most one section a night until its own set runs
+  out, the same as a real store would get. A run that must not see it passes `--set dream.REWEIGH_PER_NIGHT=0`. No
+  "simulated clock" seam exists to key on, and I didn't add one.
+
+## The re-weigh's taper (MW1b follow-up, 2026-12-17)
+
+The PR's open question: once the spaced rows are used up, later nights can't promote and mostly soften. Built as
+options behind `dream.REWEIGH_TAPER` (`flat` default, unchanged), through one pure planner
+(`reweigh.ts#planReweigh`) that the night, `tools/audit/reweigh-taper-sim.ts` and the tests all call. Mike picks at
+the MW1a read.
+
+- **Could a non-spaced raise cross later? Yes.** A raise is a stored `feelings` row; `store.row()`'s `feeling_peak`
+  reads the latest later recording's strength raw (`store/reads-memories.ts:74-95`), and `stronglyFelt` reads the
+  same latest recording (`sleep/consolidate.ts:451-458`); `softenedFeeling` only feeds recall and mood, never the
+  lane. So it holds until another levelled feeling replaces it (an unlevelled one keeps the current strength,
+  `reflect.ts#laterFeeling`'s `kept`). The fast lane is felt AND `last_return_day − birth_day ≥ 2`
+  (`physics/index.ts:1833-1840`), and `last_return_day` counts `awake` and `reflection` returns
+  (`store/index.ts:2233-2262`). Every window row was born by 12-15, so its next return of either kind (an ordinary
+  use, or a reflection citing it, `reflect.ts` returns block → `Store#reflectReturn`) opens the lane, and the next
+  consolidation promotes it (3 a night). Recording a feeling alone credits no return. A non-spaced raise isn't
+  wasted, it waits.
+- **The rules.** `spaced-first`: 12 while any spaced row is left, then `REWEIGH_TAPER_CAP` 4 (a third of the
+  softenings a night; the ~100 unspaced end in ~20-27 nights rather than ~9); a row that comes back is spaced again
+  and restores 12 that night. `on-return`: only an `awake` return (spaced from the making) since the last finished
+  reflection; a reflection's citation doesn't count, so the night can't feed its own offer. `could-cross` (the
+  fourth, from the answer above: only a spaced row's raise acts now): only what is spaced now, by any return the lane
+  counts. The last two end `REWEIGH_RETURN_DAYS` (28) lived days after the first reflection that recorded an offer,
+  and record an empty offer so a quiet night counts; all four end when the set is exhausted.
+- **Simulated on a fresh copy (12-17, lived day 87; no model).** Set 118, spaced 17. Returns of set rows in the last
+  28 lived days, at least 2 days after the making: 10 awake, 5 reflection, on 13 rows. Projection: any row returns
+  at that per-row daily rate, mean of 200 seeded runs (`same`, the same rows again, in brackets):
+
+  | rule | ends on night | offered | could cross at the next consolidation | never offered |
+  |---|---|---|---|---|
+  | flat | 11 (11) | 118 | 19.2 (17) | 0 |
+  | spaced-first | 20.8 (27) | 118 | 20.9 (17) | 0 |
+  | on-return | 29 (29) | 9.1 (10) | 9.1 | 108.9 |
+  | could-cross | 29 (29) | 28.3 (17) | 28.3 | 89.7 |
+
+  `flat` and `spaced-first` ask the same 118, so over the whole run they soften as much as each other: the taper
+  only spreads it out (and an unspaced raise under them still crosses at its next return, so their third column
+  undercounts what eventually crosses). Only `on-return` and `could-cross` change the balance, by never asking rows
+  that don't come back. Two edges: `spaced-first` goes back to 12 for a single returned row, so 11 unspaced ride with
+  it (`4/0, 12/1` in a run); `on-return` drops a row that came back on a night its cap was full (the next night's
+  "since" has moved past it), until it comes back again. The cap of 12 hardly binds there (at most 5 a night here).
+- **One real night, `could-cross`** (fresh copy, opus, the coordinator's night driver with `applySettings`, ~$1.09,
+  4 calls). Night 1 is the same offer under `flat`, `spaced-first` and `could-cross` (the 12 most-used spaced rows),
+  so this is a third sample of that one condition, not a test of the taper: 12-16's copy runs gave 1 raised / 6
+  lowered and 2 raised / 4 softened on it. Still unmeasured by a model: a night of unspaced rows only, which is what
+  the tapers avoid (the only evidence is nights 2-3 of the first 3-night run). The setting reaching the night child
+  was checked by a `HARNESS_SET` round trip, not by the offer. Offered 12, all spaced. Felt 2 (both "strong"), 10 silent passes, 0 ordinary.
+  Raised 2 (0.25→0.70, 0.55→0.70), softened 0; ΔI +0.60 / 0; crossed 0.6 up 2, down 0. Both raised rows were
+  promoted at the next morning's consolidation (fast lane, `feelingRecordedLater`): identity 24 → 26, me/us at ≥0.6
+  35 → 37. Set 118 → 106, spaced left 5.
+- **Human memory.** Reconsolidation happens when a memory is retrieved: it is reopened and re-stored with what is
+  felt now, and a memory not retrieved isn't rewritten, its feeling just fades. Rehearsal strengthens. `on-return`
+  is the closest: asked only on an ordinary retrieval. `could-cross` departs by treating an old retrieval (and a
+  reflection's citation, a deliberate revisit) as the reopening, which is looser in time. `flat` and `spaced-first`
+  depart most: they reopen memories nobody retrieved, which people don't do, and that's where the softening comes
+  from. Nothing here fades a feeling by time: weight fading unless re-lived is decay's job, not the re-weigh's.

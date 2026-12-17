@@ -406,6 +406,37 @@ export const DREAM_TUNABLES = {
   DREAM_RECALL_REACH_GROWTH: 3,
   /** The longest a dream's reach grows. CAL. */
   DREAM_RECALL_REACH_MAX_DAYS: 90,
+  /**
+   * THE RE-WEIGH (MW1b, 2026-12-16, `dream/reweigh.ts`): at most this many
+   * memories offered to the reflection a night, each once, until the set is
+   * exhausted. 0 turns it off. Why 12: one reading a dozen old moments still
+   * reads each (a longer list invites a rubber stamp); the lines cost ~1.6k
+   * characters, outside the reflection's 80k room; and the owner's set (119
+   * on his 12-16 copy) runs out in about ten nights. The core's own cap
+   * (`sleep.CORE_MAX_PER_SLEEP`, 3) never bound in the copy run: 0-1 crossed
+   * a night. CAL.
+   */
+  REWEIGH_PER_NIGHT: 12 as number,
+  /**
+   * THE RE-WEIGH'S TAPER (MW1b follow-up, 2026-12-17, `dream/reweigh.ts#planReweigh`):
+   * `flat` (as built), `spaced-first`, `on-return` or `could-cross`. Mike
+   * picks at the MW1a read; `flat` until then. CAL.
+   */
+  REWEIGH_TAPER: "flat" as "flat" | "spaced-first" | "on-return" | "could-cross",
+  /**
+   * `spaced-first`'s cap once no spaced memory is left. Why 4: a raise on
+   * one that hasn't come back waits for its return (it persists — the
+   * latest recording is read raw), so those nights only need to keep
+   * asking, not to ask a dozen; 4 a night is a third of the softenings a
+   * night, and the owner's ~100 unspaced end in about 25 nights rather
+   * than never. CAL.
+   */
+  REWEIGH_TAPER_CAP: 4 as number,
+  /**
+   * `on-return` and `could-cross` end this many lived days after their
+   * first night (or sooner, when the set is exhausted). CAL.
+   */
+  REWEIGH_RETURN_DAYS: 28 as number,
 } as const;
 
 export type DreamAction = keyof typeof DREAM_TUNABLES.LIMITS;

@@ -78,6 +78,7 @@ const CAPTURED: Readonly<Record<string, string>> = {
  */
 const CHOICES: Readonly<Record<string, readonly string[]>> = {
   "physics.CORE_DOOR_SUPPORT": ["off", "shadow", "on", "true", "false"],
+  "dream.REWEIGH_TAPER": ["flat", "spaced-first", "on-return", "could-cross"],
 };
 
 export interface Setting {

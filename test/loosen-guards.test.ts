@@ -310,7 +310,7 @@ describe("dream: refusals that protected nothing on the keep list became notes",
     const prompt = c.dreams.launchPrompt({ session: SESSION });
     expect(prompt).toContain("Usually far fewer than the ceilings");
     expect(prompt).toContain("none is fine");
-    expect(prompt).toContain("feeling-now {id, core: happy|warm|calm|curious|sad|uneasy|angry, emotion, strength (0-1; left out, it stays as strongly held as it is: give one when it is more or less), carried_by}");
+    expect(prompt).toContain("feeling-now {id, core: happy|warm|calm|curious|sad|uneasy|angry, emotion, level (faint|mild|ordinary) or strength (0-1) — a dream only softens, never strengthens; left out, it stays as strongly held as it is — carried_by}");
     expect(prompt).toContain("`emotion` is ONE word");
     expect(prompt).not.toContain("at most");
     // The night eval of #822: with the change items typed by `action` alone, a dream sent slot's pair as

@@ -737,6 +737,28 @@ dream having run.
   the page line says what day's end left free for a story (`self/stories.ts#STORY_RESERVE`);
   the look-back's ask says room is held for a story only when some is (held and at least
   `STORY_RESERVE_MIN_FREE` free).
+- **The re-weigh** (MW1b, 2026-12-16, `reweigh.ts`; on every host, one-time; off at
+  `REWEIGH_PER_NIGHT` 0). **[M]** A reflection's begin offers at most `REWEIGH_PER_NIGHT` live
+  memories it may see that the core is for (`aboutMe`: me or us, a core kind, not a plan),
+  not core, not demoted, learned in `REWEIGH_WINDOW` (calendar dates), not already at the fast
+  lane's feeling by a number of their own, whose every feeling (at least one) sits at its word's
+  default — never one a finished reflection was offered before, a dreamed row, a denied
+  (held) one, or tonight's look-back's; the spaced (back two lived days after birth) first,
+  then the most used, the oldest. **[M]** Shown as `## reweigh` lines outside the room (the
+  night's own fit is what it would have been) and added to `shown`; none, no section, no
+  words, no key. **[M]** A feeling on an offered id goes through the reflection's own door,
+  at most one per id per reflection, and does not count toward `LIMITS.feelings`. **[M]** The
+  row keeps `detail.reweigh`: `offered` at begin, `felt` at finish, across finishes; a begun
+  reflection left behind does not use its offer up. **[A]** The words ask for a level, say a
+  feeling now sets the weight lower as well as higher, and that passing changes nothing.
+  **[M]** Which and how many a night is the taper's (`REWEIGH_TAPER`, `reweigh.ts#planReweigh`,
+  2026-12-17; `flat` by default): `flat` as above; `spaced-first` the full cap while a spaced one
+  is left, then `REWEIGH_TAPER_CAP`; `on-return` only what came back in ordinary use (an `awake`
+  return, spaced from its making) since the last finished reflection; `could-cross` only what is
+  spaced now. **[M]** Every rule ends: all when the set is exhausted (`dream.reweigh.done`), and
+  the two that wait for a return also `REWEIGH_RETURN_DAYS` lived days after the first reflection
+  that recorded an offer — for them an empty offer is recorded (`detail.reweigh.offered: []`), so
+  a quiet night still counts toward that end.
 - **A gist takes the writer's three fields** (v12, 2026-10-03): `occurredOn`, `saidBy`,
   `status`, read loose-first — **[M]** one that cannot be read is left off with a note and
   the gist is written; nothing is defaulted. A merge takes none; the store carries each

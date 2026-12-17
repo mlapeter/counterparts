@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| The re-weigh (MW1b): the nightly reflection is offered, 12 a night and once each, the me/us memories of 2026-10-01..12-15 whose feelings all sit at default, for a feeling-now with a level | 2026-12-16 (#1011) | each night until the set is exhausted (~10 nights on the owner's store): `detail.reweigh` offered/felt per reflection, lowered vs raised, strong share among the felt, promotions whose record carries `feelingRecordedLater` on an offered id. Mostly raised or a run of promotions: inflating, lower the cap or the words; mostly lowered: draining, stop it; nearly all passed or "ordinary": the ask isn't read | [below](#the-re-weigh-mw1b) |
 | A rule or fact holds until something (FL3): `settlesWhen` without `unresolved` kept as `meta.holdsUntil`; a done version/PR lists it (`mayNoLongerHold`, close-hint matcher), a date phrase ahead is sent on as a quiet `eventDate`, free text goes to the night (`holdsOpen`, marked via `close`); switch `remember.HOLDS_UNTIL`, **off** | built (feat/fl3-holds-until), off until turned on | ~1 week after the release that turns it on: holds written, hints shown vs revised, night marks, mistaken sends | "A rule or fact holds until something (FL3)" below; `docs/decisions.d/feat-fl3-holds-until.md` |
 | Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder; neither dated, open, protected or core; ASCII only) that tells the same thing word by word (same negation, no substitution among pronouns, prepositions, quantifiers, modals, tense, kin, days or numbers, every other unshared word matched by root or word cos ≥ 0.79) is settled `changed` at the write by `detector`, source `retell`; the session can undo it. Narrower than "novelty under 0.1" on purpose: same-words retellings only | next release after 0.4.9 (feat/c1-dedupe); Mike 12-16: ship narrow, lightly held | about one week after C1 reaches hosted: (1) how many C1 settled (`retell` pairs, owner's store and a hosted sample); (2) how many near-copies it missed: low-novelty pairs (novelty under ~0.1) left unsettled side by side; (3) any wrong settles, found by hand-reading every `retell` pair. Then decide with Mike whether to move toward meaning-led gates (decision note, "For the review") | [below](#near-copies-settle-themselves-c1) |
 | Re-saving after a delete (1c): an awake write's words are no longer refused as a duplicate of a memory the person held or erased; archived and mint-failed priors still are; write-ups and the night still treat deleted words as said | next release after 0.4.9 (feat/c1-dedupe) | ~2026-12-26: `remember.proposal.duplicate` events whose hash matches a held or erased memory since release (expect 0); did a delete-then-re-save land on hosted? Settles when one is seen to land | [below](#re-saving-after-a-delete-1c) |
@@ -4507,6 +4508,37 @@ result hint first). MW1b (the one-time capped re-weigh of days 10-85) waits on t
 
 **Revert:** the level reading is additive (strings without a level read as before). Latest-wins is one line in
 `physics.emotionalIntensity` (`feelingLater`) and one in `stronglyFelt`.
+
+## The re-weigh (MW1b)
+
+**What:** a one-time, capped offer in the nightly reflection (`core/dream/reweigh.ts`): core-eligible me/us memories
+learned 2026-10-01..2026-12-15 whose every feeling sits at its word's default, at most `dream.REWEIGH_PER_NIGHT` (12)
+a night, each offered once, for a feeling-now with a level. Recorded through the reflection's own door, so MW1a's
+latest-wins applies. Waits on the MW1a week read above before it reaches the owner's store.
+
+**Look at, each night until exhausted** (read-only; or `bun tools/audit/reweigh-measure.ts <copy> --reflections <ids>`):
+
+```sql
+SELECT date, json_array_length(json_extract(detail, '$.reweigh.offered')) AS offered,
+       json_array_length(json_extract(detail, '$.reweigh.felt')) AS felt
+FROM reflections WHERE json_extract(detail, '$.reweigh') IS NOT NULL ORDER BY date;
+```
+
+Store copy, 3 nights (2026-12-16): 36 offered, 12 felt (lowered 7, raised 4), identity 23 → 25 (one re-weighed),
+cap never bound.
+
+**What would change it:** mostly raised, or several promotions a night from offered rows: over-claiming; lower the cap
+or the words. Mostly lowered (most answers faint or mild): it is draining the me/us weights rather than restoring them;
+stop it, or offer only what could cross. Nearly all passed (or "ordinary", which is a pass): the ask isn't read.
+
+**The taper** (2026-12-17, `dream.REWEIGH_TAPER`, `flat` until Mike picks at the MW1a read): with `on-return` or
+`could-cross`, also read how many nights carried an empty offer (`json_array_length(...offered) = 0`) and whether
+`dream.reweigh.done` was set by the 28-lived-day end; with `spaced-first`, the nights at 4.
+
+**Revert:** turning it off everywhere means a release: `dream.REWEIGH_PER_NIGHT` is a code tunable, and no config
+or settings path the npm install or hosted reads can change it (only the harness's `--set`). One store (one hosted
+tenant) stops at once with its meta key `dream.reweigh.done` set to `1`, the key the offer writes itself when the set
+runs out. The feelings already recorded stand like any reflection's.
 
 ## A rule or fact holds until something (FL3)
 

@@ -184,6 +184,93 @@ const LEVEL_INTENSIFIERS: readonly (readonly [string, FeelingLevel | null])[] = 
   .slice()
   .sort((a, b) => b[0].length - a[0].length);
 
+// THE MARKS AFTER A FEELING'S WORD (MW1, moved here from the MCP adapter's argument parser in the MW1b review so
+// every door reads them with one parser: the string form and a reflection's `emotion` field).
+
+/**
+ * A strength said as a number: `0.8`, `.8`, `1`, `80%`, `8/10`. A bare number
+ * past 1 (`8`) is not one (MW1 review): a score out of 10 is read only when it
+ * says so.
+ */
+export const STRENGTH_NUMBER = /^(?:0(?:\.\d+)?|1(?:\.0+)?|\.\d+|\d{1,3}%|\d{1,2}(?:\.\d+)?\s*\/\s*10)$/u;
+
+/** A strength number as `readRanged` takes it: `8/10` → 0.8, `80%` → 80. */
+export function strengthOf(text: string): number | null {
+  const t = text.replace(/\s+/gu, "");
+  const tenth = /^(\d{1,2}(?:\.\d+)?)\/10$/u.exec(t);
+  const n = tenth !== null ? Number(tenth[1]) / 10 : Number(t.replace(/%$/u, ""));
+  return Number.isFinite(n) ? n : null;
+}
+
+/** What a group in parentheses after a feeling's word said: its core, its level, a number. */
+export interface FeelingMarks {
+  core?: string;
+  level?: FeelingLevel;
+  strength?: number;
+}
+
+/**
+ * THE PARENTHESES AFTER A FEELING'S WORD (MW1, 2026-12-15): `(strong)`,
+ * `(calm)`, `(calm, strong)`, `(0.8)` — a core of the seven, a level
+ * (`store/feelings.ts#readLevelWord`) or a strength, in any order. Null when
+ * anything in it is none of those: then it is the nuance, as before.
+ */
+export function readMarks(inside: string): FeelingMarks | null {
+  const whole = inside.trim();
+  if (whole.length === 0) return null;
+  const level = readLevelWord(whole);
+  if (level !== undefined) return { level };
+  if (STRENGTH_NUMBER.test(whole) && strengthOf(whole) !== null) return { strength: strengthOf(whole) as number };
+  const out: FeelingMarks = {};
+  for (const raw of whole.split(/\s*[,;/]\s*|\s+/u)) {
+    const t = raw.trim().toLowerCase();
+    if (t.length === 0) continue;
+    const lv = readLevelWord(t);
+    if (isCoreEmotion(t) && out.core === undefined) out.core = t;
+    else if (lv !== undefined && out.level === undefined) out.level = lv;
+    else if (STRENGTH_NUMBER.test(t) && out.strength === undefined && strengthOf(t) !== null) out.strength = strengthOf(t) as number;
+    else return null;
+  }
+  return out.core === undefined && out.level === undefined && out.strength === undefined ? null : out;
+}
+
+/** A feeling's word with the marks after it taken off: `moved (strong)`, `moved 0.8`, `moved (calm) (strong)`. */
+export function takeMarks(text: string): { word: string; rest: string; marks: FeelingMarks } {
+  let word = text;
+  let rest = "";
+  const marks: FeelingMarks = {};
+  const merge = (m: FeelingMarks): void => {
+    if (m.core !== undefined && marks.core === undefined) marks.core = m.core;
+    if (m.level !== undefined && marks.level === undefined) marks.level = m.level;
+    if (m.strength !== undefined && marks.strength === undefined) marks.strength = m.strength;
+  };
+  const head = /^([^()]+?)\s*\(([^()]*)\)\s*([\s\S]*)$/u.exec(text);
+  if (head !== null) {
+    const m = readMarks(head[2] as string);
+    if (m !== null) {
+      merge(m);
+      word = head[1] as string;
+      rest = head[3] as string;
+      // A second group straight after: `word (calm) (strong)`.
+      for (let again = /^\(([^()]*)\)\s*([\s\S]*)$/u.exec(rest); again !== null; again = /^\(([^()]*)\)\s*([\s\S]*)$/u.exec(rest)) {
+        const m2 = readMarks(again[1] as string);
+        if (m2 === null) break;
+        merge(m2);
+        rest = again[2] as string;
+      }
+      rest = rest.replace(/^(?:[—–:;,]|-\s)\s*/u, "");
+    }
+  }
+  // A number after ONE word, no parentheses: `moved 0.8 — …` (it used to be read as part of the word, and the
+  // feeling dropped). A bare number past 1 (`moved 8`) is set aside, not read; a phrase (`on cloud 9`) is left whole.
+  const num = /^([A-Za-z'-]+)\s+(\d+(?:\.\d+)?%?|\.\d+|\d{1,2}(?:\.\d+)?\s*\/\s*10)$/u.exec(word.trim());
+  if (num !== null && marks.strength === undefined) {
+    if (STRENGTH_NUMBER.test(num[2] as string) && strengthOf(num[2] as string) !== null) marks.strength = strengthOf(num[2] as string) as number;
+    word = num[1] as string;
+  }
+  return { word, rest, marks };
+}
+
 /**
  * THE WORDS BEFORE A FEELING, READ AS ITS LEVEL (MW1): `deeply moved` is
  * moved, strong — the word kept, the intensifier read rather than discarded

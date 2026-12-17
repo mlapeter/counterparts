@@ -506,8 +506,9 @@ describe("4. the tool words for chat", () => {
     // feelings point at remember's, which paid for it); 30,839 B on 2026-12-15 (MW1 review: "(strong)" there, "(mild)" on feelingsNow);
     // 30,859 B on 2026-12-16 (TRY3, Mike: "emotion is probably one of the most important aspects": remember's feelings ask
     // for any feeling, theirs or yours, always with a level, every host alike; claude.ai's MW1 trim of them retired).
+    // 30,885 B on 2026-12-17 (MW1b: reflect's feelings items name `level`, which the reflection's ask now offers beside strength).
     // A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_859);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_885);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));

@@ -1328,7 +1328,7 @@ export const NIGHT_FIELD_SHAPES: Readonly<Record<"self_page" | "reflect" | "drea
       retire: listOf({ belief: STR, why: STR }, ["belief", "why"]),
       adopt: listOf({ candidate: STR, subject: STR, statement: STR }, ["candidate"]),
     }),
-    feelings: listOf({ id: STR, core: STR, emotion: STR, strength: NUM, carried_by: STR }, ["id", "emotion"]),
+    feelings: listOf({ id: STR, core: STR, emotion: STR, strength: NUM, level: STR, carried_by: STR }, ["id", "emotion"]),
     about: listOf({ id: STR, about: { type: "string", enum: ["me", "us", "owner", "work", "world"] }, why: STR }, ["id", "about"]),
     core: listOf({ id: STR, decision: { type: "string", enum: ["keep", "retire"] }, why: STR }, ["id", "decision", "why"]),
     traits: listOf({ id: STR, axis: STR, toward: STR, strength: NUM, carried_by: STR }, ["id", "axis", "toward", "strength"]),

@@ -666,7 +666,7 @@ describe("S1: day's end's and the reflection's setDown and claims, through the t
     expect(wrote["notRead"]).toEqual(["2 of 3 setDown entries were not read (each needs a line): send each as { line, why }."]);
     expect(finished["notRead"]).toEqual([
       "beliefs.filings was not a list, so none of it was read: send [{ belief, memory, stance }, …].",
-      "1 of 2 feelings entries were not objects and were not read: send each as { id, core, emotion, strength, carried_by }.",
+      "1 of 2 feelings entries were not objects and were not read: send each as { id, core, emotion, strength, level, carried_by }.",
       "1 of 1 page.claims entries were not read (each needs a text): send each as { text, cites }.",
       "page.setDown was not a list, so none of it was read: send [{ line, why }, …].",
     ]);
