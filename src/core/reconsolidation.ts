@@ -1547,9 +1547,11 @@ export interface RetellCandidate {
  * same `about`, both written by a session, neither dated, not a reading or a
  * world memory, not protected or core, not a handoff, not already settled
  * over (`headOf`), never a pair before (an undone retell is not asked again),
- * and not held or erased. Two differences: no window (a copy from last month
- * is still a copy), and it needs BOTH the meaning (`RETELL_COSINE`) and the
- * words (`RETELL_WORDS`). The nearest by cosine, the session's first. Null
+ * and not held or erased, nor waiting as the older of a slot proposal. Two
+ * differences: no window (a copy from last month is still a copy), and it
+ * needs BOTH the meaning (`RETELL_COSINE`) and the words (`RETELL_WORDS`), and
+ * not two different particulars (`twoParticulars`: two people, two days, two
+ * numbers). The nearest by cosine, the session's first. Null
  * when nothing qualifies or there are no vectors. Pure read; never throws.
  */
 export function detectRetelling(store: Store, input: { id: string; exclude?: readonly string[]; session?: string | null; about?: string | null }): RetellCandidate | null {
