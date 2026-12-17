@@ -359,6 +359,35 @@ describe("the private chat's doors (RES1c)", () => {
     assert.equal(again.body["turn"], 1);
   });
 
+  test("a message after an hour idle, with the sweep firing while it is answered: still open with its lines, and End closes it", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    const k = link(r, "reel", "mike");
+    r.model.push(() => ({ text: "Hello Mike." }));
+    assert.equal((await post(r, "/resident/reel/turn", { k, text: "Hello." })).status, 200);
+    // An hour and more goes by with the page open; then a message, and the timer's sweep fires mid-answer.
+    r.clock.at += RESIDENT_IDLE_CLOSE_MS + 60_000;
+    let swept: Promise<number> | null = null;
+    r.model.push(() => {
+      swept = r.app.residentChat!.sweep();
+      return { text: "Still here." };
+    });
+    const t2 = await post(r, "/resident/reel/turn", { k, text: "Are you still there?" });
+    assert.equal(t2.status, 200, t2.text);
+    assert.ok(swept !== null);
+    assert.equal(await (swept as Promise<number>), 0, "nothing closed mid-answer");
+    const s = await post(r, "/resident/reel/state", { k });
+    assert.equal(s.body["open"], true);
+    assert.equal(s.body["inFlight"], false);
+    assert.deepEqual(
+      (s.body["lines"] as { text: string }[]).map((l) => l.text),
+      ["Hello.", "Hello Mike.", "Are you still there?", "Still here."],
+    );
+    r.model.push(...closeSteps("Mike checked in twice."));
+    assert.deepEqual((await post(r, "/resident/reel/close", { k })).body, { closed: true, open: false, wroteUp: true });
+    assert.equal((await post(r, "/resident/reel/state", { k })).body["open"], false);
+  });
+
   test("an idle close that fails: the page's lines go all the same, and a message waits for its retry", async () => {
     const r = await rig();
     r.app.residents!.add("reel");

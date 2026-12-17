@@ -122,6 +122,8 @@ interface Open {
   turn: number;
   /** Its last message: past `RESIDENT_IDLE_CLOSE_MS` its lines go at the next sweep, whatever its close does. */
   lastAt: number;
+  /** A message is being answered now: never idle, whatever `lastAt` says (it is set when the reply lands). */
+  inFlight: boolean;
 }
 
 class BadBody extends Error {}
@@ -190,7 +192,7 @@ export class ResidentChat {
    * the schedule says. Never throws.
    */
   async sweep(): Promise<number> {
-    for (const [name, o] of this.open) if (this.now() - o.lastAt >= RESIDENT_IDLE_CLOSE_MS) this.open.delete(name);
+    for (const [name, o] of this.open) if (!o.inFlight && this.now() - o.lastAt >= RESIDENT_IDLE_CLOSE_MS) this.open.delete(name);
     if (!this.deps.on()) return 0;
     try {
       return await this.deps.residents.sweepConversations({ chatOnly: true });
@@ -349,6 +351,8 @@ export class ResidentChat {
       pace,
       spend: this.spend(name, pace),
       open: o !== null,
+      // A message is being answered now (the page can hold a resend).
+      inFlight: o?.inFlight ?? false,
       lines: o === null ? [] : o.lines.map((l) => ({ role: l.role, who: l.who, text: l.text, turn: l.turn })),
       steps: o === null ? [] : (o.steps.at(-1)?.steps ?? []),
       allSteps: o === null ? [] : o.steps.flatMap((t) => t.steps.map((s) => ({ ...s, turn: t.turn }))),
@@ -376,7 +380,7 @@ export class ResidentChat {
       try {
         const holders = Object.values(RESIDENT_CHAT_HOLDERS);
         const { conversation } = await residents.open(name, residentChatWith(you, holders, RESIDENT_CHAT_HOLDERS[STEWARD] ?? "Mike"), { chat: true });
-        o = { conversation, lines: [], steps: [], turn: 0, lastAt: this.now() };
+        o = { conversation, lines: [], steps: [], turn: 0, lastAt: this.now(), inFlight: false };
         this.open.set(name, o);
         opened = true;
       } catch (err) {
@@ -385,6 +389,8 @@ export class ResidentChat {
       }
     }
     let reply: ResidentReply;
+    const answering = o;
+    answering.inFlight = true;
     try {
       reply = await residents.say(o.conversation, text, { from: you });
     } catch (err) {
@@ -392,6 +398,8 @@ export class ResidentChat {
       if (opened && o.lines.length === 0) await residents.close(o.conversation).catch(() => undefined);
       if (err instanceof ResidentRefused) return this.refusal(req, res, name, err);
       throw err;
+    } finally {
+      answering.inFlight = false;
     }
     const at = this.now();
     o.lastAt = at;

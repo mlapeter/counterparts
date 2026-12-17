@@ -1380,6 +1380,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   phone and no work files, and no word of them, whatever keys or folders the resident has.
 - **No transcript.** The page's lines are held in memory only while the conversation is open; "end conversation"
   drops them before its close runs, and the app's 10-minute timer closes a chat idle past `RESIDENT_IDLE_CLOSE_MS`
+  (never one whose message is being answered: `state` says `inFlight`)
   (an hour) whatever `RESIDENT_SCHEDULE` says (`Residents#sweepConversations({chatOnly})`), and they go with it. A
   conversation opens at its first message, never on a read (its wake claims as it is composed). One conversation at a
   time per resident, as ever. The day is lived at the first answer, so a chat day owes a night (which runs only with
