@@ -1184,8 +1184,8 @@ that doesn't exist. Turning it on, in this order:
    after an hour without it.
 6. **Origins.** The doors answer only pages at `RESIDENT_ORIGINS` (default `https://counterparts.ai`; exact origins,
    comma-separated; a wildcard or `null` is left out with a warning). To chat through a local copy of the site page
-   before the site deploys: set `RESIDENT_ORIGINS=https://counterparts.ai,http://localhost:3000` (your dev port),
-   deploy, and open `http://localhost:3000/r/reel/#k=<the token from your link>`. Afterwards set it back to
+   before the site deploys: set `RESIDENT_ORIGINS=https://counterparts.ai,http://localhost:3100` (exactly that: the site's `npm run dev` port, `localhost`, not `127.0.0.1`),
+   deploy, and open `http://localhost:3100/r/reel/#k=<the token from your link>`. Afterwards set it back to
    `https://counterparts.ai` (or delete the variable) and deploy. Each start logs `resident chat origins: ...`. A
    local page still needs a valid link: the origin only stops other sites' pages from using one.
 

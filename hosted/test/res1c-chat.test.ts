@@ -200,12 +200,12 @@ describe("the private chat's doors (RES1c)", () => {
     // The env: exact origins only, the site's by default.
     assert.deepEqual(residentOrigins({}), ["https://counterparts.ai"]);
     const warnings: string[] = [];
-    assert.deepEqual(residentOrigins({ RESIDENT_ORIGINS: "https://counterparts.ai, http://localhost:3000, *, null, https://x.example/path" }, warnings), ["https://counterparts.ai", "http://localhost:3000"]);
+    assert.deepEqual(residentOrigins({ RESIDENT_ORIGINS: "https://counterparts.ai, http://localhost:3100, *, null, https://x.example/path" }, warnings), ["https://counterparts.ai", "http://localhost:3100"]);
     assert.equal(warnings.length, 1);
     assert.deepEqual(residentOrigins({ RESIDENT_ORIGINS: "*" }), ["https://counterparts.ai"], "nothing good: the site's own");
-    assert.deepEqual(residentsEnv({ RESIDENT_ORIGINS: "http://localhost:3000" }).options.chat, { origins: ["http://localhost:3000"] });
+    assert.deepEqual(residentsEnv({ RESIDENT_ORIGINS: "http://localhost:3100" }).options.chat, { origins: ["http://localhost:3100"] });
 
-    const local = "http://localhost:3000";
+    const local = "http://localhost:3100";
     // A wildcard and null handed in directly are dropped too.
     const r = await rig({ residents: { chat: { origins: ["https://counterparts.ai", local, "*", "null"] } } });
     r.app.residents!.add("reel");
@@ -216,7 +216,7 @@ describe("the private chat's doors (RES1c)", () => {
     assert.equal(fromLocal.headers.get("access-control-allow-origin"), local);
     assert.equal(seen(await post(r, "/resident/reel/state", {}, { origin: local })), unknown, "the token is still the gate");
     assert.equal(seen(await post(r, "/resident/reel/state", { k: `${k.slice(0, 42)}${k.endsWith("A") ? "B" : "A"}` }, { origin: local })), unknown);
-    for (const origin of ["http://localhost:3001", "null", "*", "https://evil.example"]) assert.equal(seen(await post(r, "/resident/reel/state", { k }, { origin })), unknown, origin);
+    for (const origin of ["http://localhost:3000", "http://127.0.0.1:3100", "null", "*", "https://evil.example"]) assert.equal(seen(await post(r, "/resident/reel/state", { k }, { origin })), unknown, origin);
     const pre = await fetch(`${r.base}/resident/reel/state`, { method: "OPTIONS", headers: { origin: "null", "access-control-request-method": "POST" } });
     assert.equal(pre.status, 404, "no preflight for null");
     // The default (nothing configured): the site's own only.

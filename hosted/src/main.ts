@@ -176,7 +176,7 @@ export function demoEnv(env: Record<string, string | undefined>): { options: Dem
  *   RESIDENT_ORIGINS             comma-separated browser origins the private chat's doors answer (CORS, and the Origin
  *                                every POST must carry); default https://counterparts.ai. Exact origins only
  *                                (scheme://host[:port]): a wildcard, `null` or a path is left out with a warning. A
- *                                local copy of the site page (e.g. http://localhost:3000) may be added for a while; a
+ *                                local copy of the site page (e.g. http://localhost:3100, the site's npm run dev) may be added for a while; a
  *                                valid link is still needed from any origin.
  */
 export function residentsEnv(env: Record<string, string | undefined>): { options: ResidentsOptions; keySet: boolean; phones: string[]; schedule: boolean; warnings: string[] } {
