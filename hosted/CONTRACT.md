@@ -1206,6 +1206,25 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   rows into its own store (backed up as any account's; marked `said_by = inferred`, `meta.movedFrom = "demo"`); then the visitor is erased as "Erase this now" erases them
   (chat text, demo store, person and kind rows). An address that already has an account is signed in to it and
   nothing of the demo moves or goes (Mike 12-15). Test: `demo2-keep.test.ts`.
+- **The demo's counts are counted when they happen, names only (TRY-REVIEW parts 3 and 4, 12-17; `src/demo-counts.ts`).**
+  Day counts in the control database (`day_counts`, pot `demo`), never derived later from visitor rows (those go on
+  Clear, a save and at 14 days): visitors by source (`source:<slug>`, `source:none`), lifetime messages reaching
+  1/2/5/10 (`reached:<n>`, on the day it happens), returns, the save chain (`offer-shown`, `keep-asked`,
+  `signup-keep`, `kept`, and `first-connect`: the first tool call or hooks wake ever of an account with
+  `signup_source = demo`, counted in `app.ts`'s use callback, never a gate), full / rest / off / refusal / empty /
+  timeout / error / limit hits, and a turn-time histogram (`turn-ms-le:<bound>`) read back as p50/p95 bounds. Read by
+  `/ops/counts`' `demo` block (the last 30 UTC days with any count, behind `HOSTED_COUNTS_TOKEN`, only with the demo
+  wired) and `main.ts demo-digest [--day]` (read-only, as `signups`). No visitor words: every name is fixed words, a
+  number, or a slug. Test: `try-review-counts.test.ts`.
+- **A visitor's source label is a slug, taken once.** The site sends its stored `?r=` (else `utm_source`) tag as
+  `source` on the first `/demo/turn`; hosted keeps it on `visitors.source` only when that turn makes the visitor, through
+  `accounts.ts#cleanSource` (lowercase `[a-z0-9._-]`, starting with a letter or digit, at most 40, anything else
+  dropped whole; the site's `none` is none). Erased with the visitor row.
+- **Each turn's codes, no words.** An answered turn's assistant line carries `ms` (its wall time, a monotonic clock),
+  `outcome` (ok, refusal, empty) and `verdict` (risk, unsure, none); a known visitor's turn that wrote no line gets a
+  `turn_status` row (timeout, error, rest, off, limit, limit-address, with `ms` and `verdict` where a model ran). Erased
+  with the visitor, aged out with the lines at 14 days. A new visitor refused (full, proof, an address cap) has no
+  row: only the day's count. An old demo file gains the columns at start (`visitors.messages` back-filled from its lines).
 
 ### Residents (RES1a, 2026-12-17: `src/residents.ts`, `src/resident-registry.ts`; core seam `McpServer#residentWake`)
 

@@ -8,12 +8,14 @@
  *     "sources": { "reddit": 3, "(none)": 8 },
  *     "referrers": { "https://www.reddit.com": 2, "(none)": 9 },
  *     "landings": { "/claude-ai/": 4, "(none)": 7 },
- *     "otherBrowser7d": 1 }
+ *     "otherBrowser7d": 1,
+ *     "demo": { "from", "to", "days": [{ "day", "visitors", "bySource", "reached", ... }], "bySource" } }
  *
  * COUNTS ONLY (`Accounts#counts`): no address, id, name or date of anyone. The
  * people counted are the ones the spots count, so `sources`, `referrers` and
  * `landings` (the site page a sign-up started from; `(none)` = straight to the app)
- * each sum to `accounts`.
+ * each sum to `accounts`. `demo` (TRY-REVIEW, only with the demo on this server): the /try/ demo's day counts
+ * (`demo-counts.ts#demoCountsBlock`), names and whole numbers, no words.
  *
  * PRIVATE: `Authorization: Bearer <HOSTED_COUNTS_TOKEN>`, compared in constant
  * time (both sides hashed first, so their lengths don't show either). No token
@@ -34,7 +36,7 @@ export function tokenMatches(given: string, token: string): boolean {
   return timingSafeEqual(digest(given), digest(token)) && given.length > 0;
 }
 
-export function countsRoute(opts: { accounts: Accounts; token: string | undefined; now?: () => number }): Route {
+export function countsRoute(opts: { accounts: Accounts; token: string | undefined; now?: () => number; demo?: (at: number) => unknown }): Route {
   const token = opts.token?.trim() ?? "";
   const now = opts.now ?? ((): number => Date.now());
   return (req, res, url) => {
@@ -53,7 +55,9 @@ export function countsRoute(opts: { accounts: Accounts; token: string | undefine
       res.end(req.method === "HEAD" ? undefined : `${JSON.stringify({ error: "unauthorized" })}\n`);
       return true;
     }
-    const body = `${JSON.stringify({ at: new Date(now()).toISOString(), ...opts.accounts.counts() })}\n`;
+    const at = now();
+    // TRY-REVIEW part 4: the /try/ demo's counts by day and by source (`demo-counts.ts`), with the demo on this server.
+    const body = `${JSON.stringify({ at: new Date(at).toISOString(), ...opts.accounts.counts(), ...(opts.demo === undefined ? {} : { demo: opts.demo(at) }) })}\n`;
     res.writeHead(200, { ...base, "Content-Type": "application/json" });
     res.end(req.method === "HEAD" ? undefined : body);
     return true;
