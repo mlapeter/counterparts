@@ -61,7 +61,9 @@
  * `kept_marks`. A forgotten one leaves a wordless row (TRY4): `forgotten`, `{ at, turn? }` only on the wire, keyed by
  * its id in the table so the reconcile can't count it twice and an undo takes it back. A recall's step counts what it
  * delivered on every path (`recallDelivered`), and a delete the engine's guard turned back (`not-shown`: shown first,
- * then forgotten) is a `neutral` step, not a failure. All of it carries chat-derived words or ids: erased with the visitor (and their orphans by the sweep);
+ * then forgotten) is a `neutral` step, not a failure, as is (TRY5) a settle of a change already made ("already up to
+ * date"). The states come from the store too (TRY5: `storeKeptState`, on every turn's reconcile and on the state door),
+ * however the engine got there, one way only (`markKept`). All of it carries chat-derived words or ids: erased with the visitor (and their orphans by the sweep);
  * the steps also age out with the lines at 14 days, the marks and states with their kept item. The frame (H2) knows
  * how saving works and offers it once, after it has kept something; since TRY3 it also asks for feelings with a
  * level, salience, `updates` instead of near-copies, and corrections by settle.
@@ -98,6 +100,7 @@ import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { PutInput } from "../../src/core/store/shapes.js";
+import { CORRECTED_REASON } from "../../src/core/reconsolidation.js";
 import { FEELING_LEVELS, LATER_FEELING_SOURCES, feelingValence, levelStrength } from "../../src/core/store/feelings.js";
 import { wheelEntry } from "../../src/core/feelings-wheel.js";
 import type { MemoryPhysics } from "../../src/core/types.js";
@@ -462,8 +465,9 @@ export interface DemoStep {
   readonly note?: string;
   /**
    * A call the engine turned back on purpose, not a failure (TRY4): a delete of a memory not yet shown in this
-   * conversation (`not-shown`, the guard that has it looked up first). With `ok: false`, so nothing counts it as a
-   * forget; the site shows it without the "didn't work" styling and counts it nowhere.
+   * conversation (`not-shown`, the guard that has it looked up first); and (TRY5) a settle of a change that had already
+   * happened ("already up to date"). With `ok: false`, so nothing counts it as a forget or as work; the site shows it
+   * without the "didn't work" styling and counts it nowhere.
    */
   readonly neutral?: true;
 }
@@ -513,8 +517,14 @@ export const DEMO_STEP_WORDS = {
   /** TRY3: a settle the engine refused, by why. */
   settleFailed: "couldn't change that memory",
   settleMissing: "couldn't change that memory: it wasn't there",
-  settleAlready: "had already changed that memory",
-  settleArchived: "that memory was already corrected",
+  /**
+   * TRY5: a settle the engine turned back because it had already happened (the pair settled, the memory corrected or
+   * replaced): nothing left to do, so a `neutral` step, not a failure.
+   */
+  settleUpToDate: "already up to date: that memory had already been changed",
+  /** TRY5 review: `already-settled` when the pair stands another way than asked (changed, then asked corrected). */
+  settleOtherWay: "couldn't change that: it was already settled another way",
+  updateUpToDate: "kept as a new memory: the older one was already up to date",
   settleGuarded: "couldn't change that memory: it changes only slowly, over days",
   /** TRY3: a memory kept whose `updates` didn't happen. */
   updateHeld: "kept as a new memory: the older one looked unrelated, so it was left as it was",
@@ -527,20 +537,50 @@ export const DEMO_STEP_WORDS = {
   forgotOne: "forgot a memory",
 } as const;
 
+/**
+ * The refusals that can mean the change had already happened (TRY5, Mike's 12-16 walk: two re-settles of the corrected
+ * Bob memories read "didn't work"): the pair is settled (`already-settled`), or the memory is no longer current,
+ * archived (`archived`) or replaced (`moved-on`). None of them alone says so: `already-settled` is also the answer
+ * when the pair was settled another way (changed, then "never true" asked as corrected), when a reversal couldn't be
+ * undone, or when the owner settled it; `archived` and `moved-on` are checked on both memories. So each counts only
+ * when the panel's state of the memory it is over (`stateOf`, healed from the store before the steps are built)
+ * already is what was asked.
+ */
+const SETTLE_ALREADY_PAIR = "already-settled";
+const SETTLE_ALREADY_MEMORY: readonly string[] = ["archived", "moved-on"];
+
+/** Does a listed memory's state already meet a settle's `how`? corrected needs corrected; changed, any no-longer-current state. */
+function stateMeets(state: DemoKeptState | null, how: unknown): boolean {
+  if (state === null) return false;
+  if (how === "corrected") return state === "corrected";
+  if (how === "changed") return true;
+  return false;
+}
+
+/**
+ * Is a settle (or an update's) refusal "already up to date"? Only when the panel lists the memory it is over (`over`)
+ * in a state that already is what was asked (`how`; an update asks `changed`). Anything else stays a failure.
+ */
+function settleUpToDate(reason: unknown, over: string | null, how: unknown, stateOf: (id: string) => DemoKeptState | null): boolean {
+  if (over === null) return false;
+  const state = stateOf(over);
+  if (reason === SETTLE_ALREADY_PAIR) return stateMeets(state, how);
+  if (typeof reason === "string" && SETTLE_ALREADY_MEMORY.includes(reason)) return state === "replaced" || state === "corrected";
+  return false;
+}
+
 /** A settle refusal's fixed words (`reconsolidation.ts#SettleRefusal`). */
-function settleWords(reason: unknown): string {
+function settleWords(reason: unknown, upToDate = false): string {
+  if (upToDate) return DEMO_STEP_WORDS.settleUpToDate;
   switch (reason) {
+    case SETTLE_ALREADY_PAIR:
+      return DEMO_STEP_WORDS.settleOtherWay;
     case "unknown-memory":
     case "removed":
     case "not-a-memory":
     case "pair-unknown":
     case "pair-withdrawn":
       return DEMO_STEP_WORDS.settleMissing;
-    case "already-settled":
-    case "moved-on":
-      return DEMO_STEP_WORDS.settleAlready;
-    case "archived":
-      return DEMO_STEP_WORDS.settleArchived;
     case "protected":
     case "core-takes-pressure":
     case "belief-takes-pressure":
@@ -784,6 +824,43 @@ function keptMarks(store: Store, id: string, changedFrom: string | null, withCur
 }
 
 /**
+ * A listed memory's state as its store has it (TRY5, Mike's live visitor 12-16: two memories corrected before TRY3
+ * wrote `kept_state` showed as live, and the model, told so, settled them again). The engine's own fields, however it
+ * got there (a settle the demo saw or didn't, a dream, a turn before TRY3):
+ *   archived `corrected`                   corrected, by the settled pair's `holds`
+ *   `superseded_by` set (a merge)           replaced, by it
+ *   a settled `changed` pair over it, cut   faded, by its `holds`
+ * `by` only when the panel lists it (`listed`), else null. Null when the store keeps it current, or no longer has it
+ * (a forgotten one is the reconcile's, not this).
+ */
+export function storeKeptState(store: Store, id: string, listed: (id: string) => boolean): { state: DemoKeptState; by: string | null } | null {
+  const row = store.row(id);
+  if (row === undefined || store.isHeld(id)) return null;
+  const pairs = store.contradictionsOf([id]).get(id) ?? [];
+  const holderOf = (how: string): string | null => pairs.find((p) => p.state === "settled" && p.how === how && p.over === id)?.holds ?? null;
+  const by = (x: string | null): string | null => (x !== null && x !== id && listed(x) ? x : null);
+  if (row.archived !== 0 && row.archived_reason === CORRECTED_REASON) return { state: "corrected", by: by(holderOf("corrected")) };
+  if (row.superseded_by !== null) return { state: "replaced", by: by(row.superseded_by) };
+  if (row.archived !== 0 || (row.fade ?? 1) >= 1) return null;
+  // The settled `changed` pair whose settle really cut it: the latest standing settle in the trail with a fade on it.
+  let cut: { seq: number; holds: string | null } | null = null;
+  for (const p of pairs) {
+    if (p.state !== "settled" || p.how !== "changed" || p.over !== id) continue;
+    for (const t of store.contradictionSettles({ pairId: p.id })) {
+      if (t.action !== "settle" || t.undone !== 0 || t.over !== id) continue;
+      let fadeId: unknown;
+      try {
+        fadeId = (JSON.parse(t.detail) as { fade?: { id?: unknown } }).fade?.id;
+      } catch {
+        fadeId = undefined;
+      }
+      if (fadeId === id && (cut === null || t.seq > cut.seq)) cut = { seq: t.seq, holds: p.holds };
+    }
+  }
+  return cut === null ? null : { state: "faded", by: by(cut.holds) };
+}
+
+/**
  * The earlier memory a remember really updated: `input.updates`, only when the engine's answer says it settled exactly
  * that one (`settled.ok`, `settled.over`). Null for an update it didn't make.
  */
@@ -809,6 +886,11 @@ const obj = (v: unknown): Record<string, unknown> | null => (v !== null && typeo
  * The settle a remember carried (`settle`, alone or beside text), when the engine's answer says it landed (TRY3): how,
  * and the two memories as the engine named them (`open` names none). Null when there was none or it was refused.
  */
+/** The memory a settle named as the one it is over (the model's input), whatever the engine did with it. */
+function settleOverOf(c: Call): string | null {
+  return memId(obj(c.input["settle"])?.["over"]);
+}
+
 export function settleDone(c: Call): { how: "changed" | "corrected" | "open"; holds: string | null; over: string | null } | null {
   if (c.name !== "remember") return null;
   const o = obj(c.structured?.["settle"]);
@@ -896,7 +978,7 @@ export function recallDelivered(s: Record<string, unknown>): string[] {
 }
 
 /** What a remember that kept something also did to an older memory: its `updates`, or a `settle` beside the text. */
-function keptAlso(c: Call, listed: (id: string) => string | null): Pick<DemoStep, "replaced" | "settled" | "note"> {
+function keptAlso(c: Call, listed: (id: string) => string | null, stateOf: (id: string) => DemoKeptState | null): Pick<DemoStep, "replaced" | "settled" | "note"> {
   const up = obj(c.structured?.["settled"]);
   if (up !== null) {
     // Only when the engine says it settled the one the model named: an update it didn't make is no replacement.
@@ -907,12 +989,12 @@ function keptAlso(c: Call, listed: (id: string) => string | null): Pick<DemoStep
     }
     if (up["ok"] === true && up["how"] === "open") return { settled: "open" };
     if (up["held"] === true) return { note: DEMO_STEP_WORDS.updateHeld };
-    if (up["ok"] !== true) return { note: DEMO_STEP_WORDS.updateRefused };
+    if (up["ok"] !== true) return { note: settleUpToDate(up["reason"], memId(c.input["updates"]), "changed", stateOf) ? DEMO_STEP_WORDS.updateUpToDate : DEMO_STEP_WORDS.updateRefused };
   }
   const st = obj(c.structured?.["settle"]);
   if (st !== null) {
     const done = settleDone(c);
-    if (done === null) return { note: settleWords(st["reason"]) };
+    if (done === null) return { note: settleWords(st["reason"], settleUpToDate(st["reason"], settleOverOf(c), obj(c.input["settle"])?.["how"], stateOf)) };
     if (done.how === "open") return { settled: "open" };
     const settled: DemoSettled = done.how === "corrected" ? "corrected" : obj(st["faded"]) !== null ? "faded" : "replaced";
     return done.over !== null && listed(done.over) !== null ? { replaced: done.over, settled } : { settled };
@@ -930,7 +1012,12 @@ function keptAlso(c: Call, listed: (id: string) => string | null): Pick<DemoStep
  * retires a core memory, or only removes one (`core-only`, `remove-only`: a demo store has no core memory, and on this
  * host `remove` is refused for delete_memory), has no step.
  */
-export function demoStepsFull(result: TurnResult, session: string | null = null, listed: (id: string) => string | null = () => null): DemoStepFull[] {
+export function demoStepsFull(
+  result: TurnResult,
+  session: string | null = null,
+  listed: (id: string) => string | null = () => null,
+  stateOf: (id: string) => DemoKeptState | null = () => null,
+): DemoStepFull[] {
   const out: DemoStepFull[] = [];
   for (const c of result.calls) {
     const s = c.structured ?? {};
@@ -942,20 +1029,24 @@ export function demoStepsFull(result: TurnResult, session: string | null = null,
       const text = c.input["text"];
       const reason = s["reason"];
       if (s["stored"] === true && typeof text === "string") {
-        push({ tool: "remember", ok: true, summary: text.slice(0, 1000), ...keptAlso(c, listed) }, memId(s["id"]));
+        push({ tool: "remember", ok: true, summary: text.slice(0, 1000), ...keptAlso(c, listed, stateOf) }, memId(s["id"]));
       } else if (reason === "core-only" || reason === "remove-only") {
         continue;
       } else if (obj(s["settle"]) !== null) {
         // A settle, alone (`settle-only`) or beside text the engine didn't keep (a duplicate, a gate's no): the call is
         // what the settle did, whatever the reason says (Mike's 12-16 session: two real corrections shown as failures).
         const done = settleDone(c);
+        const refused = obj(s["settle"])?.["reason"];
+        // TRY5: a settle the engine had already made (Mike's walk: the corrected Bob memories settled again) is not a
+        // failure; nothing was left to do. `neutral`, `ok: false`, as TRY4's delete guard: counted nowhere.
+        const upToDate = done === null && settleUpToDate(refused, settleOverOf(c), obj(c.input["settle"])?.["how"], stateOf);
         const now = obj(s["feelingsNow"]);
         const felt = Number(now?.["recorded"] ?? 0) > 0 ? memId((Array.isArray(now?.["results"]) ? (now["results"] as unknown[]).map(obj).find((r) => r?.["ok"] === true) : undefined)?.["id"]) : undefined;
         if (done === null && felt !== undefined) {
           // The settle refused, a feeling now beside it recorded: that is what the call did.
           const was = felt === null ? null : listed(felt);
-          push({ tool: "remember", ok: true, summary: `noted how it feels now: ${was === null ? "a memory" : oneLine(was, 200)}`, note: settleWords(obj(s["settle"])?.["reason"]) }, was === null ? null : felt);
-        } else if (done === null) push({ tool: "remember", ok: false, summary: settleWords(obj(s["settle"])?.["reason"]) });
+          push({ tool: "remember", ok: true, summary: `noted how it feels now: ${was === null ? "a memory" : oneLine(was, 200)}`, note: settleWords(refused, upToDate) }, was === null ? null : felt);
+        } else if (done === null) push({ tool: "remember", ok: false, ...(upToDate ? { neutral: true as const } : {}), summary: settleWords(refused, upToDate) });
         else if (done.how === "open") push({ tool: "remember", ok: true, summary: "kept both memories: it can't tell yet which one holds", settled: "open" });
         else {
           const was = done.over === null ? null : listed(done.over);
@@ -1512,6 +1603,62 @@ export class Demo {
   }
 
   /**
+   * The states the store holds (`storeKeptState`), onto the panel (TRY5): through `markKept`, one way, and only up. A
+   * state the demo already holds at the same rank stays as it is (its `stateBy` came from the step that made it), but
+   * gains a `stateBy` it lacked.
+   */
+  private applyStoreStates(personId: string, states: readonly { id: string; state: DemoKeptState; by: string | null }[]): void {
+    for (const x of states) {
+      const was = this.db.get<{ state: string; by: string | null }>("SELECT state, by FROM kept_state WHERE person_id = ? AND memory_id = ?", personId, x.id);
+      const rank = was === undefined ? 0 : (KEPT_STATE_RANK[was.state as DemoKeptState] ?? 0);
+      if (rank < KEPT_STATE_RANK[x.state] || (was !== undefined && was.state === x.state && was.by === null && x.by !== null)) this.markKept(personId, x.id, x.state, x.by);
+    }
+  }
+
+  /** Each listed memory's state from the store (`storeKeptState`), read in the store's own queue. */
+  private static storeStates(store: Store, ids: readonly string[]): { id: string; state: DemoKeptState; by: string | null }[] {
+    const listed = new Set(ids);
+    return ids.flatMap((id) => {
+      const st = storeKeptState(store, id, (x) => listed.has(x));
+      return st === null ? [] : [{ id, ...st }];
+    });
+  }
+
+  /**
+   * The panel's states healed from the store (TRY5), for the state door: a reload shows what the store holds without
+   * waiting for a turn (a visitor from before TRY3, a settle the demo never saw). Only states: no marks, no forgets (a
+   * turn's reconcile does those). Never fails the door: a store it can't read now leaves the panel as it was.
+   */
+  private async healStates(v: VisitorRow): Promise<void> {
+    const ids = this.db.all<{ memory_id: string }>("SELECT memory_id FROM kept WHERE person_id = ? ORDER BY at, rowid", v.person_id).map((r) => r.memory_id);
+    if (ids.length === 0 || !this.live(v)) return;
+    try {
+      const states = await this.deps.tenants.withTenant(v.store_id, {}, (t, server) =>
+        t.serial(async () => {
+          if (!this.live(v)) throw new DemoGone();
+          return Demo.storeStates(server.counterpart.store, ids);
+        }),
+      );
+      // Only what is still listed now (a turn may have forgotten one while the store was read): `markKept` checks.
+      this.db.transaction(() => this.applyStoreStates(v.person_id, states));
+    } catch (err) {
+      if (err instanceof DemoGone || err instanceof StoreLocked) return;
+      this.report(err);
+    }
+  }
+
+  /**
+   * A listed memory's state on the panel (replaced, faded, corrected), null when current or not listed. For a refused
+   * settle (`demoStepsFull`): "already up to date" only when the memory it is over already is what was asked.
+   */
+  private stateOfListed(personId: string): (id: string) => DemoKeptState | null {
+    return (id) => {
+      const st = this.db.get<{ state: string }>("SELECT s.state FROM kept_state s JOIN kept k ON k.person_id = s.person_id AND k.memory_id = s.memory_id WHERE s.person_id = ? AND s.memory_id = ?", personId, id)?.state;
+      return st === "replaced" || st === "faded" || st === "corrected" ? st : null;
+    };
+  }
+
+  /**
    * Each kept item's marks (`DemoKeptMarks`), read again from the visitor's own store after a turn whose calls
    * worked: one open of their store, in its queue, as an engine call is. A memory gone from the store loses its marks
    * (so a forgotten one's words never stay in a neighbour's `changed`). Optional: a failure leaves the last marks.
@@ -1553,8 +1700,10 @@ export class Demo {
           // differently). Told apart from a corrected one, which is archived and still there.
           const gone = new Set(want.filter((w) => store.row(w.memory_id) === undefined || store.isHeld(w.memory_id)).map((w) => w.memory_id));
           const all = [...want.filter((w) => !gone.has(w.memory_id)), ...back.map((b) => ({ memory_id: b.id, changed_from: null }))];
+          // TRY5: each listed memory's state as the store has it, however it got there.
+          const states = Demo.storeStates(store, all.map((w) => w.memory_id));
           // The chart on the newest kept item only (the panel's last: by time, then the order kept), so the answer stays small.
-          return { back, gone: [...gone], marks: all.map((w, i) => ({ id: w.memory_id, from: w.changed_from !== null && gone.has(w.changed_from) ? null : w.changed_from, marks: keptMarks(store, w.memory_id, w.changed_from, i === all.length - 1) })) };
+          return { back, gone: [...gone], states, marks: all.map((w, i) => ({ id: w.memory_id, from: w.changed_from !== null && gone.has(w.changed_from) ? null : w.changed_from, marks: keptMarks(store, w.memory_id, w.changed_from, i === all.length - 1) })) };
         }),
       );
       this.db.transaction(() => {
@@ -1564,6 +1713,7 @@ export class Demo {
           // Brought back: no longer a forgotten row (TRY4).
           this.db.run("DELETE FROM forgotten WHERE person_id = ? AND memory_id = ?", v.person_id, b.id);
         }
+        this.applyStoreStates(v.person_id, read.states);
         // A listed memory no longer live in the store (corrected: archived) keeps the marks it last had, without the
         // chart (TRY3: they went bare); a forgotten one left the panel and its marks in `noteKept`.
         const before = new Map(this.db.all<{ memory_id: string; marks: string }>("SELECT memory_id, marks FROM kept_marks WHERE person_id = ?", v.person_id).map((r) => [r.memory_id, r.marks]));
@@ -1608,7 +1758,7 @@ export class Demo {
       const turn = this.nextTurn(v, 1);
       this.noteKept(v, result, turn);
       await this.refreshMarks(v, result, turn);
-      const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id));
+      const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id), this.stateOfListed(v.person_id));
       if (full.length > 0) this.saveSteps(v, v.conversation, turn, full);
     } catch (err) {
       this.report(err);
@@ -1822,6 +1972,9 @@ export class Demo {
   }
 
   private async ask(v: VisitorRow, user: string, tools: readonly string[], appTools: readonly AppTool[] = []): Promise<TurnResult> {
+    // TRY5: the panel's states from the store before the model sees them (what a new conversation carries in, the
+    // block of memories kept since the wake), so a tab that never reloaded isn't one turn behind the store.
+    await this.healStates(v);
     const { session, wake } = await this.woken(v);
     const result = await this.loop(v, session, wake, user, tools, appTools);
     // The engine keeps a session live from its last tool call; so does the frame.
@@ -1986,6 +2139,8 @@ export class Demo {
     const v = this.visitorOf(req);
     if (v === null) return { state, visitor: false, ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
     const lines = this.lines(v);
+    // TRY5: the panel's states from the store first, so a reload heals a visitor whose memories changed out of its sight.
+    await this.healStates(v);
     return {
       state,
       visitor: true,
@@ -2097,7 +2252,7 @@ export class Demo {
       const turn = this.nextTurn(v);
       this.noteKept(v, result, turn);
       await this.refreshMarks(v, result, turn);
-      const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id));
+      const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id), this.stateOfListed(v.person_id));
       this.saveSteps(v, v.conversation, turn, full);
       // The turn's steps AS STORED (TRY3 review): after `forgetInLog`, so the answer and a reload say the same words, and
       // a memory this turn forgot is never quoted in either.
