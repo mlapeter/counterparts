@@ -420,7 +420,7 @@ message checks for crisis words and shows help lines; it is in the same ledger.
 
 **Limits** (loose; tighten only on a real problem): 12 messages and 3 new conversations per visitor a UTC day, 600
 characters a message, 10 new visitors and 40 messages per network address in 24 hours (an IPv6 address counts by its
-/64), 100 new visitors a day in all, none while the volume has under 1 GB free (logged `demo.disk-low`), 8 MB a demo
+/64), 400 new visitors a day in all, none while the volume has under 1 GB free (logged `demo.disk-low`), 8 MB a demo
 store (its WAL counts, as on `/mcp`).
 
 **What the bot guard is, plainly:** the proof-of-work puzzle, the Origin check and the honeypot stop browsers and lazy
