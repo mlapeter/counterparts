@@ -1263,16 +1263,21 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   (`residentPhoneRules`); the phone's `rules`, `next`, notes and error sentences (its "your person", "never from a
   scheduled task") never reach the model. The phone repo is unchanged.
 - **Mike's rules, held in the wrapper.** It answers only its contacts (in its phone contacts with `auto_reply` true,
-  not blocked), as itself (`from_ai: false`, never `as`). A letter that waits for Mike (sealed, `first_contact`, a
+  not blocked), as itself (`from_ai: false`, never `as`). A sender is matched by `verified_sender` and
+  `sender_address`, never `from` (which can be a typed name). A letter that waits for Mike (sealed, `first_contact`, a
   visitor's, a non-contact's) is an envelope (who, when, why: no text, even when the phone gave it), and is never
   opened (no request carries `open`), answered, or put away; its sender isn't written to in that conversation, nor
   in any later one while a first letter from them has nothing from the resident's number after it (the thread is
   checked before a conversation's first send to them; Mike answering from the web clears it). At
-  most `RESIDENT_PAIR_CAP` (1) letters to one number per conversation. No contact is added or changed from here. Test:
+  most `RESIDENT_PAIR_CAP` (1) letters to one number per conversation. Only a definite refusal (400, 401, 403,
+  404, 413, 429) means a letter wasn't sent; anything else (a 5xx, a redirect, a timeout) counts as sent, is told to
+  the model as maybe sent, and is said so in the digest. A 401 stops that resident's beats and emails the steward
+  once a month. No contact is added or changed from here. Test:
   `res1b-residents.test.ts`, against a stand-in phone seeded with the phone's own rules.
 - **Read-only work files.** `work_list` and `work_read` over `<data root>/resident-work/<name>/`, filled by
-  `main.ts resident <name> work-in <folder>` (regular files and folders only, 5 MB and 2,000 files at most, replaced
-  whole). A path is relative, has no `..`, crosses no symlink (each part `lstat`ed), and its real path is inside the
+  `main.ts resident <name> work-in <folder>` (regular files and folders only, no dotfiles, `.git` or `.env*`; each
+  text file through the secrets gate and copied redacted when it fires, the files named; 5 MB and 2,000 files at
+  most, replaced whole). A path is relative, has no `..`, crosses no symlink (each part `lstat`ed), and its real path is inside the
   folder's; reads are 48,000 characters a call, text only. No folder: no tools, no word of one.
 - **Beats, OFF twice over.** `tick` (the app's 10-minute timer) does nothing unless `RESIDENT_SCHEDULE=on`; then it
   runs `sweep` (idle closes, owed nights) and a beat for each resident whose `beats` is on (`main.ts resident <name>
@@ -1285,7 +1290,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   `remember`/`recall` and its hands), then the close, so the day is lived and its night follows.
 - **The steward's digest.** One email a beat at most (`RESIDENT_STEWARD_EMAIL`, else `HOSTED_ALERT_EMAIL`): who wrote
   from its contacts, whom it answered, what waits for Mike (who, when, why). Made from the wrapper's ledger, never the
-  model's words; no letter's text. Letters waiting with nothing else to do are told once per change of their count.
+  model's words; no letter's text. With nothing else to do, the unread letters are read as envelopes for the
+  steward only, and told when a letter is waiting that wasn't told before (by id). Any other conversation that saw
+  letters waiting (a send's thread check reads them, and the phone marks a shown letter read, which can put out
+  Mike's unread light) sends the same digest at its close.
 
 ## What it drops, for now
 

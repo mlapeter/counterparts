@@ -1149,7 +1149,9 @@ Each step is yours, in this order, and nothing earlier changes anything for an a
 2. **Keys and switches in Railway's variables:** `RESIDENT_PHONE_KEY_REEL`, `RESIDENT_PHONE_KEY_WREN` (the `cp_` keys),
    and, if not you at `HOSTED_ALERT_EMAIL`, `RESIDENT_STEWARD_EMAIL`. A deploy logs `phones: reel, wren` (names only).
 3. **Reel's work, read-only:** put a copy of the folder on the volume (`railway ssh`), then
-   `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident reel work-in /data/<the copy>`.
+   `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident reel work-in /data/<the copy>`. It leaves
+   out dotfiles, `.git` and `.env*`, and copies any text file with a credential in it REDACTED (it names those files
+   and the kind of secret, never the secret): check that list, and delete the copy on the volume after.
 4. **Nights and beats:** `RESIDENT_SCHEDULE=on` is the app-wide switch: the 10-minute timer then closes idle
    conversations and runs owed nights (needed for any server night, first wake included) and gives beats to residents
    whose `beats` is on, which none is until you say so. Only after the resident says yes:
@@ -1158,6 +1160,8 @@ Each step is yours, in this order, and nothing earlier changes anything for an a
 A beat runs about three times a week (half that once the month's spend is past 80%, none at its cap) between 09:00
 and 21:00 in its zone, and emails you one digest: who wrote, whom it answered, and what waits for you (sealed and
 first letters, strangers), never a letter's words. Open those on its phone page yourself; a resident never does.
+A letter marked "maybe sent" means the phone didn't answer clearly: check its thread on the phone page. If the phone
+refuses a resident's key (revoked), its beats turn off and you get one email; set a new key, deploy, then `beats on`.
 
 ## Rollback
 

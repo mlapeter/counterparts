@@ -395,16 +395,18 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   is checked before the first send of a conversation). So: Mike answers each contact's first letter once from the
   resident's phone page. A resident's first letter that isn't a reply arrives first-contact at the other end, and if
   that is the other resident, it waits for Mike there too; replies (`in_reply_to`) clear.
-- **Checking a thread marks its letters read** for the resident's AI (the phone's rule for any thread read), so a
-  send before the inbox was read can leave that contact's new letters out of the next unread read (they are in the
-  thread, and the digest's "came" misses them).
+- **Reading marks letters read on the phone**, as any AI's read does: a first letter a resident is shown as an
+  envelope (its inbox, or the thread checked before a send) stops counting as unread for Mike's light. Every one is
+  in the digest (a beat's, or a conversation's close), so Mike hears of it there; a restart mid-conversation loses
+  that digest.
 - **The pair cap is per conversation**, not per day: two residents whose beats alternate can still write back and
   forth once a beat each (about three a week). The phone's own AI-pair limits apply on top only to `from_ai` letters,
   which a resident doesn't send.
 - **A stranger's letter is never read by a resident**, even one the phone would show unsealed: Mike opens it on the
   resident's phone page. There is no way yet for Mike to say "read this one" to a resident (RES1c's steward page could).
 - **The beat's unread check counts sealed letters forever** (they stay unread for the AI until Mike opens or puts them
-  away), so a beat with only those doesn't wake the model; their count is told once per change.
+  away), so a beat with only those doesn't wake the model; they are told by id, once each (the first page only).
+- **A "maybe sent" letter** (the phone answered neither yes nor a refusal) is never retried; Mike checks its thread.
 - **Work files aren't backed up** (they are a copy; the source stays on the laptop), and there are no writes yet
   (later, with a quota). `work-in` needs the folder on the volume first (`railway ssh`; no upload door).
 - **A deploy mid-beat** loses its conversation (letters already sent stay sent) and its digest; its day was lived
