@@ -183,8 +183,9 @@ is that the ask is ambient (constitution line 8) and its coverage is measured, n
   phrase in the same meta), which "Still open" shows and the nightly reflection may close it on.
   Since 2026-12-16 (FL3, switch `HOLDS_UNTIL`, off by default; lightly held) the same field sent
   WITHOUT the open flag is kept as what a rule or fact holds until (`meta.holdsUntil`, its own
-  key, so nothing reads it as open) instead of dropped; a phrase `time.ts` reads whole as a date
-  (after an optional until/till/through/by) becomes its `eventDate` when none was sent. A
+  key, so nothing reads it as open) instead of dropped. A phrase that reads as a date not yet
+  past (whole, after an optional until/till/through/by, words too) is sent on as its `eventDate`
+  by the MCP door's cleaning when none was sent (not for a revision of an open item). A
   revision does not carry it over: the write that says it ended must not inherit it.
   Since 2026-12-06 (UR1) a revision that leaves `unresolved` out carries it over from the open
   item it `updates` (`counterpart-deposit.ts#carryThread`), whatever `how` is sent: the thread

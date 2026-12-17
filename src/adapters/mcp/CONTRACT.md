@@ -588,7 +588,9 @@ ids, ms) and, for a close of a listed id through `updates` within seven lived da
 **[M] A rule or fact that holds until something** (FL3, 2026-12-16, lightly held; switch
 `remember.HOLDS_UNTIL`, off by default; `core/close-hint.ts#holdsHints`). No new field: a
 `settlesWhen` sent without `unresolved: true` is kept as `meta.holdsUntil`, and the answer says
-so (`holdsUntil`, `holdsUntilNote`). A later stored entry whose headline says done the version or
+so (`holdsUntil`, `holdsUntilNote`). One that reads as a date not yet past is sent on as the
+`eventDate` too, by the cleaning (`server-args.ts#readHoldsDate`, said in `readAs`), unless an
+`eventDate` was sent or it revises an open item. A later stored entry whose headline says done the version or
 pull request it names (the `settles-when` rule's own matcher, `triggerMet`) comes back with
 `mayNoLongerHold: [{id, title, folder?, holdsUntil}]` and `mayNoLongerHoldHint`, at most three,
 with `mayClose`'s fences (never owner/us/me or a plan, the entry or what it revises, a settled-over

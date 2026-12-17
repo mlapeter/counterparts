@@ -23,7 +23,7 @@ import { SETTLE_HOWS, cutPhrase } from "../types.js";
 import type { Kind, Salience, SettleHow } from "../types.js";
 import { hashText } from "../store/prose.js";
 import type { WriteFacts } from "../store/index.js";
-import { isDay, isRecurrence, parseCalendarDate } from "../time.js";
+import { isDay, isRecurrence, parseCalendarDate, readLooseDate } from "../time.js";
 import { TUNABLES } from "./tunables.js";
 import type { Recurrence } from "../time.js";
 import { randomBytes } from "node:crypto";
@@ -286,13 +286,14 @@ export function cleanSettlesWhen(v: string): string | null {
 
 /**
  * A HOLDS-UNTIL THAT IS A DATE (FL3, 2026-12-16): the phrase whole, or after
- * one leading "until", "till", "through" or "by", read by `time.ts` exactly as
- * an `eventDate` is (a day, a month, a range, a year; never words, never a
- * date inside a sentence). The date as stored, or null.
+ * one leading "until", "till", "through" or "by", read by `time.ts` as an
+ * `eventDate` sent in words is (`readLooseDate`, leaning ahead of `today`): a
+ * day, a month, a range, "next Friday". Never a date inside a sentence. The
+ * date's shape as stored, or null.
  */
-export function holdsUntilDate(phrase: string): string | null {
+export function holdsUntilDate(phrase: string, today: string, zone?: string): string | null {
   const bare = phrase.trim().replace(/^(?:until|till|through|by)\s+/iu, "");
-  return parseCalendarDate(bare)?.text ?? null;
+  return readLooseDate(bare, today, "ahead", zone)?.text ?? null;
 }
 
 export type IntakeResult =
@@ -389,15 +390,6 @@ export function intake(raw: unknown): IntakeResult {
     if (read === null) return bad("EVENT_DATE_UNREADABLE");
     eventDate = read.text;
   }
-  // A HOLDS-UNTIL THAT IS A DATE (FL3, 2026-12-16, switch `HOLDS_UNTIL`): on a
-  // memory not open with no `eventDate` sent or cleared, it stands in for one,
-  // so the day it may stop holding comes back as a reminder (quiet unless
-  // `remind: "plain"`). Only a phrase `time.ts` reads whole (`holdsUntilDate`).
-  if (eventDate === undefined && rec["eventDate"] === undefined && TUNABLES.HOLDS_UNTIL && rec["unresolved"] !== true && typeof rec["settlesWhen"] === "string") {
-    const kept = cleanSettlesWhen(rec["settlesWhen"]);
-    const day = kept === null ? null : holdsUntilDate(kept);
-    if (day !== null) eventDate = day;
-  }
   if (rec["remind"] !== undefined && rec["remind"] !== null) {
     if (rec["remind"] !== "plain" && rec["remind"] !== "quiet") return bad("REMIND_UNKNOWN");
   }
@@ -443,8 +435,8 @@ export function intake(raw: unknown): IntakeResult {
   // beside the flag says "no trigger" to a revision that would carry one.
   // Since FL3 (2026-12-16, switch `HOLDS_UNTIL`, off by default): on a memory
   // NOT open, a phrase is kept too, and minted as what it holds until
-  // (`meta.holdsUntil`, `mint.ts`); one that is a date was read as the
-  // `eventDate` above.
+  // (`meta.holdsUntil`, `mint.ts`); one that is a date the door already sent
+  // on as the `eventDate` (`adapters/mcp/server-args.ts#readHoldsDate`).
   if (rec["settlesWhen"] !== undefined) {
     const sw = rec["settlesWhen"];
     const kept = typeof sw === "string" ? cleanSettlesWhen(sw) : null;

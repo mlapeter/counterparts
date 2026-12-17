@@ -2124,7 +2124,7 @@ function factItem(
     corrected,
     ...(correctedShown.length === 0 ? {} : { correctedShown }),
     standing: standing.slice(0, 2),
-    // A RULE OR FACT THAT HOLDS UNTIL SOMETHING (FL3): said wherever it is shown, so the reader can check it still holds.
+    // A RULE OR FACT THAT HOLDS UNTIL SOMETHING (FL3): said on its fact line, so the reader can check it still holds.
     ...((): { holdsUntil?: string; holdsEnded?: string } => {
       const h = journal ? null : safe(() => holdsUntilOf(JSON.parse(store.row(row.id)?.meta ?? "{}") as Record<string, unknown>), null);
       if (h === null) return {};

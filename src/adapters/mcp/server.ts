@@ -5603,7 +5603,18 @@ export class McpServer {
   /** What the write tools' cleaning reads against: today in the store's zone, and the embedder when there is one. */
   private normalizeContext(): NormalizeContext {
     const embedder = this.embedder;
-    return { today: this.today(), zone: this.counterpart.store.zone(), placeByMeaning: embedder === null ? null : meaningPlacer(embedder) };
+    return {
+      today: this.today(),
+      zone: this.counterpart.store.zone(),
+      placeByMeaning: embedder === null ? null : meaningPlacer(embedder),
+      isOpen: (id) => {
+        try {
+          return this.counterpart.store.readProse(id).meta["unresolved"] === true;
+        } catch {
+          return false;
+        }
+      },
+    };
   }
 
   /**

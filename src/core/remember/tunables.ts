@@ -120,10 +120,11 @@ export const TUNABLES = {
    * ships"). No new field: the tool surface is unchanged. A version or pull
    * request it names is matched by the close hint's own matchers when a later
    * write says it was done (`close-hint.ts#holdsHints`, the answer's
-   * `mayNoLongerHold`); a phrase that is a date becomes the memory's
-   * `eventDate`, a quiet reminder; anything else is listed for the nightly
-   * reflection (`dream/reflect.ts#holdsOpen`). Off: dropped and counted, as
-   * before, and nothing reads a stored one but recall's line.
+   * `mayNoLongerHold`); a phrase that reads as a date ahead is sent on as the
+   * `eventDate` too, at the door (`adapters/mcp/server-args.ts#readHoldsDate`);
+   * anything else is listed for the nightly reflection
+   * (`dream/reflect.ts#holdsOpen`). Off: dropped, as before, and nothing reads
+   * a stored one but recall's line.
    */
   HOLDS_UNTIL: false as boolean,
 } as const;

@@ -4396,7 +4396,7 @@ export class Reflections {
         } catch {
           continue;
         }
-        if (holds === null || !holdsForTheNight(holds)) continue;
+        if (holds === null || !holdsForTheNight(holds, this.store.today())) continue;
         const v = see(r.id);
         if (v === null || v.row.birth_day >= day) continue;
         found.push({ id: r.id, text: v.line, holdsUntil: holds, born: v.row.birth_day });

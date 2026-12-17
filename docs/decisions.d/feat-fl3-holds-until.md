@@ -12,7 +12,8 @@
 - **Its own meta key, not `settlesWhen`.** Readers treat any `settlesWhen` as an open item
   (`prospective/index.ts`, `self/identity.ts`), so a rule must not carry one.
 - **The switch is `remember.HOLDS_UNTIL`, off.** The design said nothing about a default, and the
-  builder's brief said off in that case. The harness can turn it on (`--set remember.HOLDS_UNTIL=true`).
+  builder's brief said off in that case. The harness can turn it on (`--set remember.HOLDS_UNTIL=true`, checked
+  with `applySettings`).
   Live, turning it on is a one-line change. Off, a sent phrase is dropped exactly as before, and
   nothing new is shown, offered or counted. A `holdsUntil` stored while it was on is still shown on
   recall's line, since it is what the memory says.
@@ -20,10 +21,13 @@
   shared by an open item's `settlesWhen` and a rule's `holdsUntil`, with the same fences. The answer
   lists them apart (`mayNoLongerHold`) because the action differs: revise a rule, close an item.
   Nothing lapses on its own.
-- **A date is read the way `eventDate` is read.** The phrase, whole or after one until/till/through/by,
-  through `time.ts#parseCalendarDate`, becomes the `eventDate` when none was sent: a quiet reminder,
-  or plain if `remind: "plain"` was sent. Words ("next Friday") and a date inside a sentence are not
-  read. That keeps the repo's rule that nothing reads prose for a date.
+- **A date is read the way an `eventDate` in words is read, at the door.** The phrase, whole or after one
+  until/till/through/by, read by `time.ts#readLooseDate` (leaning ahead: "2027-01-15", "next Friday", "late
+  October"), is sent on as the `eventDate` by the MCP cleaning (`server-args.ts#readHoldsDate`) when none was sent
+  and it is not past. It is said back (`readAs`, the usual `reminder` echo), and every date door (date hint, same
+  dated, still dated) sees it as sent. It is quiet, or plain if `remind: "plain"` was sent. A date inside a
+  sentence is not read, so this keeps the rule that nothing reads prose for a date. Not for a revision of an open
+  item: UR1 carries the thread on, and its phrase stays a trigger. A past date only stays as the phrase.
 - **Free text goes to the night, through `close`.** The reflection is offered at most 6 (`holdsOpen`).
   An id it puts in its existing `close` list is marked "may have happened" on one store meta row,
   and recall's line says so. No new reflect field (that would be a `tools/list` change). Nothing on

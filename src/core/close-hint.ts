@@ -389,8 +389,8 @@ export function markHoldsMayHaveEnded(store: Store, ids: readonly string[], date
  * date stands in for — free text ("until Gemini works"). A version or a pull
  * request is the close hint's to read; a date is the reminder's. Pure.
  */
-export function holdsForTheNight(phrase: string): boolean {
-  return subjectKeys(phrase, "any").versions.size === 0 && prKeys(phrase, "any").size === 0 && holdsUntilDate(phrase) === null;
+export function holdsForTheNight(phrase: string, today: string): boolean {
+  return subjectKeys(phrase, "any").versions.size === 0 && prKeys(phrase, "any").size === 0 && holdsUntilDate(phrase, today) === null;
 }
 
 /** One row for an entry that listed any (no row for none). Never throws; false when nothing was written. */

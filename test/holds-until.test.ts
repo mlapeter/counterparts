@@ -145,27 +145,43 @@ describe("2. on: kept as what it holds until", () => {
 });
 
 describe("3. a date becomes the reminder", () => {
-  test("the phrase read whole, or after until/till/through/by, as an eventDate is; never words or a date inside a sentence", () => {
-    expect(holdsUntilDate("2026-10-15")).toBe("2026-10-15");
-    expect(holdsUntilDate("until 2026-10-15")).toBe("2026-10-15");
-    expect(holdsUntilDate("By 2026-10")).toBe("2026-10");
-    expect(holdsUntilDate("next Friday")).toBeNull();
-    expect(holdsUntilDate("2026-10-15 or Mike says")).toBeNull();
-    expect(holdsUntilDate("0.4.9 ships")).toBeNull();
+  test("the phrase whole, or after until/till/through/by, read as an eventDate in words is; never a date inside a sentence", () => {
+    const today = "2026-09-01";
+    expect(holdsUntilDate("2026-10-15", today)).toBe("2026-10-15");
+    expect(holdsUntilDate("until 2026-10-15", today)).toBe("2026-10-15");
+    expect(holdsUntilDate("By 2026-10", today)).toBe("2026-10");
+    expect(holdsUntilDate("until next Friday", today)).toBe("2026-09-04");
+    expect(holdsUntilDate("2026-10-15 or Mike says", today)).toBeNull();
+    expect(holdsUntilDate("0.4.9 ships", today)).toBeNull();
+    expect(holdsUntilDate("Gemini works again", today)).toBeNull();
   });
 
-  test("a date phrase sets a quiet eventDate; one sent wins", async () => {
+  test("a date ahead is sent on as a quiet eventDate, said back; one sent wins; a past one, an open item, or a revision of one is not dated", async () => {
     const c = brain();
     const s = as(c, "s-a", A);
-    const r = await remember(s, { text: "The office is closed for the renovation.", kind: "fact", settlesWhen: "until 2026-10-15" });
-    expect(meta(c, r.id)["holdsUntil"]).toBe("until 2026-10-15");
-    expect(c.store.row(r.id)?.event_date).toBe("2026-10-15");
-    expect(String(r.result["reminder"] ?? JSON.stringify(r.result))).toContain("2026-10-15");
-    const sent = await remember(s, { text: "The gym is closed for repairs.", kind: "fact", settlesWhen: "2026-10-20", eventDate: "2026-10-18" });
+    const r = await remember(s, { text: "The office is closed for the renovation until September 20.", kind: "fact", settlesWhen: "until 2026-09-20" });
+    expect(meta(c, r.id)["holdsUntil"]).toBe("until 2026-09-20");
+    expect(c.store.row(r.id)?.event_date).toBe("2026-09-20");
+    expect(r.result["reminder"]).toEqual({ eventDate: "2026-09-20", remind: "quiet" });
+    expect(r.result["readAs"]).toEqual([{ field: "settlesWhen", sent: "until 2026-09-20", readAs: "eventDate 2026-09-20" }]);
+    // The door's own date: no hint to add a date the text names.
+    expect(r.result["dateHint"]).toBeUndefined();
+    const words = await remember(s, { text: "The gym is closed for repairs.", kind: "fact", settlesWhen: "until next Friday", remind: "plain" });
+    expect(words.result["reminder"]).toEqual({ eventDate: "2026-09-04", remind: "plain" });
+    const sent = await remember(s, { text: "The pool is closed for cleaning.", kind: "fact", settlesWhen: "2026-10-20", eventDate: "2026-10-18" });
     expect(c.store.row(sent.id)?.event_date).toBe("2026-10-18");
+    const past = await remember(s, { text: "The library is closed for inventory.", kind: "fact", settlesWhen: "until 2026-08-01" });
+    expect(c.store.row(past.id)?.event_date ?? null).toBeNull();
+    expect(meta(c, past.id)["holdsUntil"]).toBe("until 2026-08-01");
     // An open item's date phrase stays its settlesWhen, undated (unchanged).
     const open = await remember(s, { text: "Open: the landlord's answer on the lease", kind: "fact", unresolved: true, settlesWhen: "2026-10-30" });
     expect(c.store.row(open.id)?.event_date ?? null).toBeNull();
+    // A revision of it that leaves unresolved out carries the thread on (UR1): its phrase is the trigger, not a date.
+    const carried = await remember(s, { text: "Open: the landlord's answer on the lease, asked again by mail", kind: "fact", updates: open.id, settlesWhen: "2026-10-31" });
+    expect(c.store.row(carried.id)?.event_date ?? null).toBeNull();
+    expect(meta(c, carried.id)["unresolved"]).toBe(true);
+    expect(meta(c, carried.id)["settlesWhen"]).toBe("2026-10-31");
+    expect(meta(c, carried.id)["holdsUntil"]).toBeUndefined();
   });
 });
 
@@ -288,10 +304,20 @@ describe("8. the night reads the free-text ones", () => {
       session: night,
       reflection: begun.bundle.reflection,
       entry: "A quiet day; Gemini works again.",
-      close: [rule.id],
       closeNow: [{ id: rule.id, why: "Gemini works", shows: shows.id }],
     });
     expect(fin.isError ?? false).toBe(false);
+    // closeNow never takes one: refused, nothing marked.
+    expect(JSON.stringify(fin.structuredContent)).toContain("not-offered");
+    expect(holdsMayHaveEnded(c.store).has(rule.id)).toBe(false);
+    const fin2 = await as(c, night, A).call("reflect", {
+      phase: "finish",
+      session: night,
+      reflection: begun.bundle.reflection,
+      entry: "A quiet day; Gemini works again.",
+      close: [rule.id],
+    });
+    expect(fin2.isError ?? false).toBe(false);
     expect(holdsMayHaveEnded(c.store).has(rule.id)).toBe(true);
     // Nothing changed on the memory.
     expect(meta(c, rule.id)["holdsUntil"]).toBe("Gemini works again");
