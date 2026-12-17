@@ -18,7 +18,8 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { createApp } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
-import { ScriptedModel } from "../src/model.js";
+import { AnthropicModel, ScriptedModel } from "../src/model.js";
+import type { Model } from "../src/model.js";
 import { residentCommand } from "../src/residents.js";
 import { nameOfRow, withoutIds } from "../src/resident-chat.js";
 import { listen, tempRoot } from "./helpers.js";
@@ -59,7 +60,7 @@ interface Memory {
 }
 type Step = { tool: string; ok: boolean; summary: string; settled?: string; replaced?: string; turn?: number };
 
-async function rig() {
+async function rig(real: Model | null = null) {
   const clock = { at: Date.UTC(2026, 11, 17, 18) };
   const model = new ScriptedModel();
   const app = createApp({
@@ -70,7 +71,7 @@ async function rig() {
     spawner: () => ({ pid: 4242 }),
     now: () => clock.at,
     storeClock: () => clock.at,
-    residents: { model },
+    residents: { model: real ?? model },
   });
   closers.push(() => app.close());
   await app.start();
@@ -213,6 +214,66 @@ describe("the private chat's panel (RES1d)", () => {
     assert.equal(steps[0]?.ok, true);
     const s = await r.post("state");
     assert.ok((s["allSteps"] as Step[]).some((x) => x.tool === "recall" && x.ok && x.turn === 1 && x.summary.startsWith("came to mind")));
+  });
+});
+
+/**
+ * The real path's shape, through the real `AnthropicModel` with a stand-in SDK client (no network): what the Messages
+ * API answers for Opus 5.5, built as `main.ts#residentsEnv` builds the live one. Round 1: thinking, words, a recall (`stop_reason:
+ * tool_use`); round 2: thinking and two remembers in one message; round 3: words only (`end_turn`). Each round's
+ * request carries the rounds before it.
+ */
+function apiShapedModel(): { model: AnthropicModel; requests: { beta: boolean; messages: unknown[] }[] } {
+  const requests: { beta: boolean; messages: unknown[] }[] = [];
+  let n = 0;
+  const usage = { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+  const msg = (content: unknown[], stop: string) => ({ id: `msg_${String(++n)}`, type: "message", role: "assistant", model: "claude-opus-5-5", content, stop_reason: stop, stop_sequence: null, usage });
+  const answer = (beta: boolean) => async (body: { messages: { role: string; content: unknown }[] }) => {
+    requests.push({ beta, messages: body.messages });
+    const last = body.messages.at(-1)!;
+    const results = Array.isArray(last.content) ? (last.content as { type: string }[]).filter((b) => b.type === "tool_result").length : 0;
+    const before = JSON.stringify(body.messages.at(-2) ?? "");
+    if (results === 0) {
+      return msg([{ type: "thinking", thinking: "Mike is asking about Friday; look first.", signature: "sig1" }, { type: "text", text: "Let me look." }, { type: "tool_use", id: `toolu_${String(n)}a`, name: "recall", input: { question: "Friday screening decision", mode: "facts" } }], "tool_use");
+    }
+    if (before.includes('"name":"recall"')) {
+      return msg(
+        [
+          { type: "thinking", thinking: "Two decisions to keep.", signature: "sig2" },
+          { type: "tool_use", id: `toolu_${String(n)}b`, name: "remember", input: { text: "Mike decided the Friday screening goes ahead at eight.", about: "owner" } },
+          { type: "tool_use", id: `toolu_${String(n)}c`, name: "remember", input: { text: "Mike decided Étienne runs the projector on Friday.", about: "owner" } },
+        ],
+        "tool_use",
+      );
+    }
+    return msg([{ type: "text", text: "I searched, and saved both decisions." }], "end_turn");
+  };
+  const client = { messages: { create: answer(false) }, beta: { messages: { create: answer(true) } } };
+  // As `main.ts#residentsEnv` builds it for the live server: no server-side fallback.
+  return { model: new AnthropicModel({ apiKey: "sk-test-not-a-key", client: client as never, maxRetries: 0, serverFallback: false }), requests };
+}
+
+describe("the real model's path (RES1d, ROADMAP's live chat: no step rows at all)", () => {
+  test("a multi-round turn through AnthropicModel (thinking, recall, two remembers, then words) gives every step, live and in allSteps", async () => {
+    const api = apiShapedModel();
+    const r = await rig(api.model);
+    const t = await r.post("turn", { text: "What did we decide about Friday? Please keep both decisions." });
+    assert.equal(api.requests.length, 3, "three rounds");
+    assert.ok(api.requests.every((x) => !x.beta), "the stable Messages API, as live (residentsEnv: serverFallback false)");
+    assert.equal(t["reply"], "I searched, and saved both decisions.");
+    const steps = (t["steps"] as Step[]).filter((x) => !x.summary.startsWith("came to mind"));
+    assert.deepEqual(
+      steps.map((x) => [x.tool, x.ok]),
+      [
+        ["recall", true],
+        ["remember", true],
+        ["remember", true],
+      ],
+      JSON.stringify(t["steps"]),
+    );
+    const s = await r.post("state");
+    assert.equal((s["allSteps"] as Step[]).filter((x) => x.turn === 1 && !x.summary.startsWith("came to mind")).length, 3);
+    assert.ok((s["memories"] as Memory[]).some((m) => m.text === "Mike decided Étienne runs the projector on Friday."));
   });
 });
 
