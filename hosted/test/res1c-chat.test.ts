@@ -65,14 +65,14 @@ interface Rig {
 
 const DEC_17 = Date.UTC(2026, 11, 17, 18);
 
-async function rig(o: { residents?: Partial<ResidentsOptions>; model?: ScriptedModel | null; app?: Partial<AppOptions> } = {}): Promise<Rig> {
+async function rig(o: { residents?: Partial<ResidentsOptions>; model?: ScriptedModel | null; app?: Partial<AppOptions>; data?: string } = {}): Promise<Rig> {
   const clock = { at: DEC_17 };
   const model = o.model ?? new ScriptedModel();
   const mail = memoryMailer();
   const events: string[] = [];
   const errors: string[] = [];
   const app = createApp({
-    dataRoot: join(tmp.root, "data"),
+    dataRoot: join(tmp.root, o.data ?? "data"),
     publicOrigin: "http://127.0.0.1:1",
     mailer: mail,
     embedder: null,
@@ -327,6 +327,55 @@ describe("the private chat's doors (RES1c)", () => {
     assert.equal(again.body["turn"], 1);
   });
 
+  test("an idle close that fails: the page's lines go all the same, and a message waits for its retry", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    const k = link(r, "reel", "mike");
+    r.model.push(() => ({ text: "Hello Mike." }));
+    assert.equal((await post(r, "/resident/reel/turn", { k, text: "Hello." })).status, 200);
+    r.clock.at += RESIDENT_IDLE_CLOSE_MS + 1000;
+    const boom = (): never => {
+      throw new Error("the model fell over");
+    };
+    r.model.push(boom, boom);
+    assert.equal(await r.app.residentChat!.sweep(), 0, "the close failed (kept for its write-up)");
+    const s = await post(r, "/resident/reel/state", { k });
+    assert.equal(s.body["open"], false);
+    assert.deepEqual(s.body["lines"], [], "no lines while the close waits to be tried again");
+    const busy = await post(r, "/resident/reel/turn", { k, text: "Still there?" });
+    assert.equal(busy.status, 409);
+    assert.match(String(busy.body["reply"]), /^Reel is busy just now/);
+    // Its retry, an hour on: written up, and a message opens a new conversation.
+    r.clock.at += 61 * 60 * 1000;
+    r.model.push(...closeSteps("A hello from Mike."));
+    assert.equal(await r.app.residentChat!.sweep(), 1);
+    r.model.push(() => ({ text: "Hello again." }));
+    assert.equal((await post(r, "/resident/reel/turn", { k, text: "Hello again." })).body["turn"], 1);
+  });
+
+  test("a memory it forgets in the chat leaves the panel", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    const k = link(r, "reel", "etienne");
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "Étienne said the café opens at seven.", about: "other" } } }), () => ({ text: "Kept." }));
+    const t1 = await post(r, "/resident/reel/turn", { k, text: "The café opens at seven." });
+    const id = (t1.body["memories"] as { id: string; text: string }[]).find((m) => m.text === "Étienne said the café opens at seven.")?.id;
+    assert.ok(id !== undefined, JSON.stringify(t1.body["memories"]));
+    // Looked up first (the engine's guard on a delete), then forgotten.
+    r.model.push(() => ({ tool: { name: "recall", input: { ids: [id] } } }), () => ({ tool: { name: "delete_memory", input: { id } } }), () => ({ text: "Forgotten." }));
+    const t2 = await post(r, "/resident/reel/turn", { k, text: "Actually, forget that." });
+    assert.deepEqual(
+      (t2.body["steps"] as { tool: string; ok: boolean }[]).map((x) => [x.tool, x.ok]),
+      [
+        ["recall", true],
+        ["delete_memory", true],
+      ],
+      JSON.stringify(t2.body["steps"]),
+    );
+    assert.equal((t2.body["memories"] as { id: string }[]).some((m) => m.id === id), false, "gone from the panel");
+    assert.equal(((await post(r, "/resident/reel/state", { k })).body["memories"] as { id: string }[]).some((m) => m.id === id), false);
+  });
+
   test("spend: at the cap a new conversation is refused with words; the per-link limit; empty and long messages", async () => {
     const r = await rig({ residents: { chat: { turnsPerHour: 3 } } });
     r.app.residents!.add("reel", { capCents: 0 });
@@ -408,8 +457,8 @@ describe("the private chat's doors (RES1c)", () => {
 
   test("/login, /mcp and the demo's doors answer the same with the chat doors on", async () => {
     const demo = { model: new ScriptedModel(), minSolveMs: 0, safetyModel: null };
-    const plain = await rig({ app: { residents: undefined, demo } });
-    const withChat = await rig({ app: { demo } });
+    const plain = await rig({ app: { residents: undefined, demo }, data: "plain" });
+    const withChat = await rig({ app: { demo }, data: "with-chat" });
     withChat.app.residents!.add("reel");
     link(withChat, "reel", "mike");
     const look = async (r: Rig): Promise<string[]> => {
@@ -420,6 +469,8 @@ describe("the private chat's doors (RES1c)", () => {
       const mask = (t: string): string => t.replace(/nonce-[A-Za-z0-9+/=]+|nonce="[^"]*"|value="[^"]*"|127\.0\.0\.1:\d+|[A-Za-z0-9_-]{32,}/g, "~");
       return [String(login.status), mask(await login.text()), String(mcp.status), mask(await mcp.text()), String(demoState.status), await demoState.text()];
     };
+    // Unsigned, /mcp answers 401 on both (the tool list itself is the engine's, untouched by this change).
+    assert.equal((await look(plain))[2], "401");
     assert.equal(plain.app.residentChat, null);
     assert.deepEqual(await look(withChat), await look(plain));
   });

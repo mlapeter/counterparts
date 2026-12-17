@@ -44,7 +44,7 @@ import { demoSteps } from "./demo.js";
 import type { DemoStep } from "./demo.js";
 import { NO_USAGE } from "./model.js";
 import { RESIDENT_CHAT_HOLDERS, RESIDENT_NAME, chatTokenHash } from "./resident-registry.js";
-import { RESIDENT_CEILING_SHARE, RESIDENT_SLOW_SHARE, ResidentRefused, monthTurns, residentChatWith } from "./residents.js";
+import { RESIDENT_CEILING_SHARE, RESIDENT_IDLE_CLOSE_MS, RESIDENT_SLOW_SHARE, ResidentRefused, monthTurns, residentChatWith } from "./residents.js";
 import type { ResidentPace, ResidentReply, Residents } from "./residents.js";
 import type { ToolCall } from "./turn.js";
 import { RateLimit } from "./web.js";
@@ -116,6 +116,8 @@ interface Open {
   readonly lines: ChatLine[];
   readonly steps: { turn: number; steps: ResidentChatStep[] }[];
   turn: number;
+  /** Its last message: past `RESIDENT_IDLE_CLOSE_MS` its lines go at the next sweep, whatever its close does. */
+  lastAt: number;
 }
 
 class BadBody extends Error {}
@@ -178,8 +180,13 @@ export class ResidentChat {
     });
   }
 
-  /** The app's timer: idle private-chat conversations closed (and a failed close tried again), whatever the schedule. Never throws. */
+  /**
+   * The app's timer: an idle chat's lines dropped first (so a close that then fails, or waits on the ceiling, never
+   * keeps them on the page), then idle private-chat conversations closed (and a failed close tried again), whatever
+   * the schedule says. Never throws.
+   */
   async sweep(): Promise<number> {
+    for (const [name, o] of this.open) if (this.now() - o.lastAt >= RESIDENT_IDLE_CLOSE_MS) this.open.delete(name);
     if (!this.deps.on()) return 0;
     try {
       return await this.deps.residents.sweepConversations({ chatOnly: true });
@@ -264,7 +271,7 @@ export class ResidentChat {
     const hash = chatTokenHash(k);
     const link = this.deps.accounts.residents.chatLinkByHash(hash);
     if (link === null || link.name !== name || this.deps.accounts.residents.get(name) === null) return null;
-    const holder = RESIDENT_CHAT_HOLDERS[link.holder];
+    const holder = Object.hasOwn(RESIDENT_CHAT_HOLDERS, link.holder) ? RESIDENT_CHAT_HOLDERS[link.holder] : undefined;
     return holder === undefined ? null : { name: holder, hash };
   }
 
@@ -299,8 +306,11 @@ export class ResidentChat {
         const since = new Date(Date.parse(`${today}T12:00:00Z`) - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const recentIds = store.list({ type: "memory", archived: false, notSource: "told", learnedOnFrom: since });
         const ids = recentIds.length >= RESIDENT_CHAT_MEMORIES ? recentIds : store.list({ type: "memory", archived: false, notSource: "told" });
+        // A memory it deleted is on a hold (undoable for a while): not listed, as the engine's own reads don't.
+        const held = new Set(store.holds().map((h) => h.id));
         const memories = ids
           .flatMap((id) => {
+            if (held.has(id)) return [];
             const r = store.row(id);
             return r === undefined ? [] : [r];
           })
@@ -362,7 +372,7 @@ export class ResidentChat {
       try {
         const holders = Object.values(RESIDENT_CHAT_HOLDERS);
         const { conversation } = await residents.open(name, residentChatWith(you, holders, RESIDENT_CHAT_HOLDERS[STEWARD] ?? "Mike"), { chat: true });
-        o = { conversation, lines: [], steps: [], turn: 0 };
+        o = { conversation, lines: [], steps: [], turn: 0, lastAt: this.now() };
         this.open.set(name, o);
         opened = true;
       } catch (err) {
@@ -380,16 +390,18 @@ export class ResidentChat {
       throw err;
     }
     const at = this.now();
+    o.lastAt = at;
     o.turn += 1;
     const turn = o.turn;
     const who = residentDisplayName(name);
-    o.lines.push({ role: "user", who: you, text, turn, at }, { role: "assistant", who, text: reply.reply.length === 0 ? "(no reply)" : reply.reply, turn, at });
+    const said = reply.reply.length === 0 ? "(no reply)" : reply.reply;
+    o.lines.push({ role: "user", who: you, text, turn, at }, { role: "assistant", who, text: said, turn, at });
     const steps = chatSteps(reply.calls, null);
     o.steps.push({ turn, steps });
     const pace = residents.pace(name);
     const panel = await this.panel(name);
     this.json(req, res, 200, {
-      reply: reply.reply,
+      reply: said,
       turn,
       steps,
       open: true,

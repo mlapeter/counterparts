@@ -204,7 +204,7 @@ export class ResidentRegistry {
   /** RES1c: a chat link's hash for a resident and holder, made or replaced (rotation: the old one stops at once). */
   setChatLink(name: string, holder: string, tokenHash: string, at: number): void {
     if (this.get(name) === null) throw new Error("no resident by that name");
-    if (RESIDENT_CHAT_HOLDERS[holder] === undefined) throw new Error(`a chat link's holder is ${Object.keys(RESIDENT_CHAT_HOLDERS).join(" or ")}`);
+    if (!Object.hasOwn(RESIDENT_CHAT_HOLDERS, holder)) throw new Error(`a chat link's holder is ${Object.keys(RESIDENT_CHAT_HOLDERS).join(" or ")}`);
     if (!/^[0-9a-f]{64}$/.test(tokenHash)) throw new Error("a chat link is kept as its SHA-256");
     this.db.run(
       "INSERT INTO resident_chat_links (name, holder, token_hash, at) VALUES (?, ?, ?, ?) ON CONFLICT (name, holder) DO UPDATE SET token_hash = excluded.token_hash, at = excluded.at",

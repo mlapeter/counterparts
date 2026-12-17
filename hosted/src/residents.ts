@@ -538,9 +538,13 @@ export class Residents {
     return this.exchange(c, text, c.chat ? "chat" : "converse", o.from);
   }
 
-  /** RES1c: whether a conversation is open (not yet closed, or kept for a close to be tried again). */
+  /**
+   * RES1c: whether a conversation is open for messages: not closed, and not kept only for its close to be tried again
+   * (a pending close still holds its lines for the write-up, but no page shows them).
+   */
   isOpen(conversation: string): boolean {
-    return this.conversations.has(conversation);
+    const c = this.conversations.get(conversation);
+    return c !== undefined && c.pending === null;
   }
 
   /** RES1c: told each conversation's id when it ends (closed, or dropped after its close's last try). Returns the unsubscribe. */
@@ -1352,7 +1356,7 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
     if (sub === "beats" && (one === "on" || one === "off")) return { text: show(accounts.residents.set(name, { beats: one })), ok: true };
     if (sub === "chat-link" && (rest.length === 1 || (rest.length === 2 && rest[1] === "--rotate"))) {
       const holder = rest[0] ?? "";
-      const holderName = RESIDENT_CHAT_HOLDERS[holder];
+      const holderName = Object.hasOwn(RESIDENT_CHAT_HOLDERS, holder) ? RESIDENT_CHAT_HOLDERS[holder] : undefined;
       if (holderName === undefined) return refuse(`chat-link takes ${Object.keys(RESIDENT_CHAT_HOLDERS).join(" or ")}`);
       const had = accounts.residents.chatLinks(name).some((l) => l.holder === holder);
       if (had && rest[1] !== "--rotate") return refuse(`${name} has a chat link for ${holder} already; it can't be shown again (only its hash is kept). --rotate makes a new one, and the old one stops at once.`);

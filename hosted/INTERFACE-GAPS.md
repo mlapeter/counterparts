@@ -392,11 +392,14 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   says nothing about which residents exist.
 - **The page's lines are in one process's memory.** A restart (every deploy) mid-conversation loses them and the
   write-up (its night stays owed: RES1a). A close that fails keeps the conversation for its write-up and the resident
-  busy until the sweep's retry (an hour, doubling): the page says busy meanwhile; its lines are already gone.
+  busy until the sweep's retry (an hour, doubling): the page says busy meanwhile, and shows no lines (they go at
+  "end conversation", or at the idle sweep before its close is tried).
 - **One conversation at a time per resident.** A chat can't start while a beat, a night or a close runs (409, words).
 - **The links are per holder, not per device**, and can't be listed or shown again; rotation is the only revocation.
 - **The panel's "recent memories"** are the 20 newest by creation time among those learned in the last 14 days,
-  else among all (a store that lived elsewhere for weeks); starter notes left out.
+  else among all (a store that lived elsewhere for weeks); starter notes and deleted ones (on their hold) left out.
+- **`saidBy: "owner"` reads back as "you said"** to whichever holder is there: a memory of Étienne's words that the
+  resident marks as the owner's will read, to Mike, as his.
 
 ## Residents' phone, files and beats (RES1b, 2026-12-17)
 
