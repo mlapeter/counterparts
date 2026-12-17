@@ -24,10 +24,10 @@
  * READ-ONLY: no button changes anything. Filters are links. ("Erase now" for abuse was optional in the brief, ask
  * first: not built.)
  *
- * THE FLAGS (part 2): computed on each load from the rows as they are; each says which turns it fires on. What the
- * rows support today, and what waits on the per-turn fields the counts branch (`feat/try-review-counts`) adds, is in
- * `FLAG_WORDS` and the ADAPTER below: a flag that needs a field not yet there says "waiting" on the page, never silently
- * off.
+ * THE FLAGS (part 2): computed on each load from the rows as they are; each says which turns it fires on
+ * (`FLAG_WORDS` has every rule). The per-turn codes (time, outcome, the check's verdict) and the source label are
+ * parts 3 and 4's (`feat/try-review-counts`): on each answered turn's assistant line, and in `turn_status` for a turn
+ * that wrote none.
  *
  * ONE RENDERER: the site's TRY2 panel renderers are React in the site repo and can't run here (no third-party or
  * cross-origin asset). So the page builds one visitor model in the state door's shape (lines, every turn's steps with
@@ -80,54 +80,59 @@ export function adminAllowlist(entries: readonly string[] | undefined, emailOf: 
   };
 }
 
-// ── THE ADAPTER: per-turn fields from the counts branch ──────────────────────
+// ── the per-turn codes (TRY-REVIEW parts 3+4, `feat/try-review-counts`) ──────
 
 /**
- * What one turn's row says about itself beyond its words: how long it took, how it ended, and the crisis check's
- * verdict. ADAPTER (12-17): the counts branch (`feat/try-review-counts`, TRY-REVIEW parts 3+4) adds these as
- * per-turn fields; until it lands on master every one is null here and the flags that need them say "waiting".
- * SWITCH: when it lands, read its columns (the rows come whole, `SELECT *`) in this one function, and nowhere else.
+ * What one turn says about itself beyond its words: how long it took, how it ended, and the crisis check's verdict.
+ * An answered turn's assistant line carries them (`lines.ms`, `outcome`, `verdict`); a turn that wrote no line has a
+ * `turn_status` row instead (timeout, error, rest, off, limit, limit-address). A line from before those columns has
+ * nulls, and the flags that need them don't fire on it.
  */
 export interface TurnFacts {
-  /** The turn's own time, start to reply, in ms. */
+  /** The turn's own wall time, in ms. */
   readonly ms: number | null;
-  /** How it ended, as a code (`reply`, `refusal`, `rest`, `error`, `timeout`, ...). */
+  /** How it ended (`demo.ts#DemoTurnOutcome`). */
   readonly outcome: string | null;
-  /** The crisis check's verdict on this turn (`risk`, `unsure`, `none`). */
+  /** The crisis check's verdict (`risk`, `unsure`, `none`). */
   readonly verdict: string | null;
 }
 
-/** Whether the rows carry the per-turn fields yet (the ADAPTER's switch: false until the counts branch lands). */
-export const TURN_FACTS_AVAILABLE = false;
+const NO_FACTS: TurnFacts = { ms: null, outcome: null, verdict: null };
 
-function turnFacts(_user: LineRow | null, _reply: LineRow | null, _steps: readonly StepRow[]): TurnFacts {
-  return { ms: null, outcome: null, verdict: null };
+function factsOf(row: { [k: string]: unknown } | null): TurnFacts {
+  if (row === null) return NO_FACTS;
+  const ms = row["ms"];
+  const outcome = row["outcome"];
+  const verdict = row["verdict"];
+  return { ms: typeof ms === "number" ? ms : null, outcome: typeof outcome === "string" ? outcome : null, verdict: typeof verdict === "string" ? verdict : null };
 }
 
-/** The visitor's landing source (`?r=`, an allowlisted short slug), when the counts branch stores one. ADAPTER, as above. */
-function sourceOf(_v: DemoReviewRows["visitors"][number]): string | null {
-  return null;
+/** The visitor's landing source (`visitors.source`, a slug `accounts.ts#cleanSource` kept), or null. */
+function sourceOf(v: DemoReviewRows["visitors"][number]): string | null {
+  const s = v["source"];
+  return typeof s === "string" && s !== "" ? s : null;
 }
 
 // ── the model the page draws ─────────────────────────────────────────────────
 
 type LineRow = DemoReviewRows["lines"][number];
 type StepRow = DemoReviewRows["steps"][number];
+type StatusRow = DemoReviewRows["statuses"][number];
 
 export type FlagKind = "refusal" | "error" | "slow" | "risk" | "pushback" | "settle-failed" | "delete-refused" | "long" | "returned" | "bot";
 
-/** Each flag's plain name, and what the rows support today (`waiting`: needs the counts branch's per-turn fields). */
-export const FLAG_WORDS: Readonly<Record<FlagKind, { label: string; rule: string; waiting?: true }>> = {
-  refusal: { label: "refusal", rule: "a reply was the fixed refusal or empty text (the rest text isn't stored as a line: waiting)" },
-  error: { label: "errored turn", rule: "a turn logged memory steps and no reply (it threw); a timeout or error with no steps: waiting" },
-  slow: { label: "slow turn", rule: "a turn over 10s", waiting: true },
-  risk: { label: "crisis check", rule: "the crisis check flagged a conversation (risk or unsure; per turn: waiting)" },
+/** Each flag's plain name and its rule, as the page says them. */
+export const FLAG_WORDS: Readonly<Record<FlagKind, { label: string; rule: string }>> = {
+  refusal: { label: "refusal or rest", rule: "a reply was the fixed refusal or empty text, or the turn was turned away resting or off" },
+  error: { label: "error or timeout", rule: "a turn errored or timed out (its code), or logged memory steps and no reply" },
+  slow: { label: "slow turn", rule: "a turn over 10s (its own wall time)" },
+  risk: { label: "crisis check", rule: "the crisis check said risk or unsure on a turn (or marked a conversation, on lines from before the per-turn codes)" },
   pushback: { label: "pushback", rule: "a message that starts with no, or says that's wrong / you're wrong / you forgot / I didn't say, right after a turn with memory steps" },
   "settle-failed": { label: "settle didn't land", rule: "a correction, settle or update the engine turned back (not 'already up to date')" },
   "delete-refused": { label: "delete turned back", rule: "a delete refused: the not-shown guard, or a failed forget" },
   long: { label: "long chat", rule: "10 or more messages" },
   returned: { label: "came back", rule: "a message on a later day than they came" },
-  bot: { label: "bot or spam?", rule: "one message only (then 30 min quiet), the same first message (12+ characters) as 2+ other visitors, gibberish (a keyboard mash or mostly symbols, in 2+ messages or half of them), or 2+ messages of 20+ characters sent faster than 25 characters a second after the last reply (that time includes the model's, so this under-fires until the per-turn time lands)" },
+  bot: { label: "bot or spam?", rule: "one message only (then 30 min quiet), the same first message (12+ characters) as 2+ other visitors, gibberish (a keyboard mash or mostly symbols, in 2+ messages or half of them), or 2+ messages of 20+ characters typed faster than 25 characters a second (the time from the last reply to this one, less this turn's own time)" },
 };
 
 export interface ReviewFlag {
@@ -156,6 +161,8 @@ export interface ReviewTurn {
   readonly facts: TurnFacts;
   /** Logged steps with no reply: the turn threw. */
   readonly threw: boolean;
+  /** A turn that wrote no line (`turn_status`): its code is in `facts`. */
+  readonly status: boolean;
 }
 
 export interface ReviewVisitor {
@@ -217,6 +224,9 @@ export function gibberish(text: string): boolean {
   return false;
 }
 
+/** A turn's place, for the flags: "conversation.turn", or "conversation.@time" for one the log has no number for. */
+const turnKey = (t: { conversation: number; turn: number | null; at: number }): string => `${String(t.conversation)}.${t.turn === null ? `@${String(t.at)}` : String(t.turn)}`;
+
 const openerKey = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** Every live visitor, newest first, with turns, counts and flags: from the rows alone, on each load. */
@@ -237,6 +247,7 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
   const quiet = group(rows.quiet);
   const offers = group(rows.offers);
   const keeping = new Set(rows.keeping.filter((k) => k.until > rows.now).map((k) => k.person_id));
+  const statuses = group(rows.statuses);
 
   // The same opener across visitors: computed here, per load, and never kept.
   const openers = new Map<string, number>();
@@ -253,12 +264,12 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
   return rows.visitors.map((v): ReviewVisitor => {
     const vLines = lines.get(v.person_id) ?? [];
     const vSteps = steps.get(v.person_id) ?? [];
-    const turns = pairTurns(vLines, vSteps);
+    const turns = pairTurns(vLines, vSteps, statuses.get(v.person_id) ?? []);
     const flags: ReviewFlag[] = [];
     const flag = (kind: FlagKind, at: readonly string[], why: readonly string[] = []): void => {
       if (at.length > 0 || why.length > 0) flags.push({ kind, at, why });
     };
-    const where = (t: ReviewTurn): string => `${String(t.conversation)}.${t.turn === null ? "?" : String(t.turn)}`;
+    const where = (t: ReviewTurn): string => turnKey(t);
     const userTurns = turns.filter((t) => t.user !== null);
 
     // Counts from the steps the visitor saw.
@@ -276,7 +287,7 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
     }
 
     // Part 2's flags.
-    flag("refusal", turns.filter((t) => t.reply === DEMO_WORDS.refusal || t.reply === DEMO_WORDS.empty || t.facts.outcome === "refusal" || t.facts.outcome === "rest").map(where));
+    flag("refusal", turns.filter((t) => t.reply === DEMO_WORDS.refusal || t.reply === DEMO_WORDS.empty || t.facts.outcome === "refusal" || t.facts.outcome === "empty" || t.facts.outcome === "rest" || t.facts.outcome === "off").map(where));
     flag("error", turns.filter((t) => t.threw || t.facts.outcome === "error" || t.facts.outcome === "timeout").map(where));
     flag("slow", turns.filter((t) => t.facts.ms !== null && t.facts.ms > SLOW_TURN_MS).map(where));
     const quietOf = (quiet.get(v.person_id) ?? []).map((q) => q.conversation);
@@ -361,11 +372,12 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
  * no line). So a logged turn that number met BEFORE this message's line was written is the one that threw; one at or
  * after it is this message's. An opener (an assistant line before any message) is turn 0.
  */
-function pairTurns(lines: readonly LineRow[], steps: readonly StepRow[]): ReviewTurn[] {
+function pairTurns(lines: readonly LineRow[], steps: readonly StepRow[], statuses: readonly StatusRow[]): ReviewTurn[] {
   const out: ReviewTurn[] = [];
-  const conversations = [...new Set([...lines.map((l) => l.conversation), ...steps.map((s) => s.conversation)])].sort((a, b) => a - b);
+  const conversations = [...new Set([...lines.map((l) => l.conversation), ...steps.map((s) => s.conversation), ...statuses.map((s) => s.conversation)])].sort((a, b) => a - b);
   let lastReplyAt: number | null = null;
   for (const c of conversations) {
+    const start = out.length;
     const cLines = lines.filter((l) => l.conversation === c).sort((a, b) => a.n - b.n);
     const groups = new Map<number, StepRow[]>();
     for (const s of steps.filter((x) => x.conversation === c)) {
@@ -381,14 +393,14 @@ function pairTurns(lines: readonly LineRow[], steps: readonly StepRow[]): Review
           const step = parse<DemoStep>(r.step);
           return step === null ? [] : [{ step, outcome: parse<DemoStepOutcome>(r.outcome) }];
         });
-    const threwTurn = (turn: number, at: number): ReviewTurn => ({ conversation: c, turn, user: null, reply: null, at, gapMs: null, steps: stepsOf(turn), facts: turnFacts(null, null, groups.get(turn) ?? []), threw: true });
+    const threwTurn = (turn: number, at: number): ReviewTurn => ({ conversation: c, turn, user: null, reply: null, at, gapMs: null, steps: stepsOf(turn), facts: NO_FACTS, threw: true, status: false });
     let i = 0;
     let k = 0;
     let logged = 0;
     // The opener: an assistant line first.
     if (cLines[0]?.role === "assistant") {
       const o = cLines[0];
-      out.push({ conversation: c, turn: 0, user: null, reply: o.text, at: o.at, gapMs: null, steps: stepsOf(0), facts: turnFacts(null, o, groups.get(0) ?? []), threw: false });
+      out.push({ conversation: c, turn: 0, user: null, reply: o.text, at: o.at, gapMs: null, steps: stepsOf(0), facts: factsOf(o), threw: false, status: false });
       if (groups.has(0)) used.add(0);
       lastReplyAt = o.at;
       i = 1;
@@ -397,7 +409,7 @@ function pairTurns(lines: readonly LineRow[], steps: readonly StepRow[]): Review
       const l = cLines[i]!;
       if (l.role !== "user") {
         // A reply with no message before it (its message aged out): shown alone.
-        out.push({ conversation: c, turn: null, user: null, reply: l.text, at: l.at, gapMs: null, steps: [], facts: turnFacts(null, l, []), threw: false });
+        out.push({ conversation: c, turn: null, user: null, reply: l.text, at: l.at, gapMs: null, steps: [], facts: factsOf(l), threw: false, status: false });
         lastReplyAt = l.at;
         i += 1;
         continue;
@@ -428,14 +440,20 @@ function pairTurns(lines: readonly LineRow[], steps: readonly StepRow[]): Review
         at: l.at,
         gapMs: lastReplyAt === null ? null : Math.max(0, replyAt - lastReplyAt),
         steps: stepsOf(turn),
-        facts: turnFacts(l, reply, groups.get(turn) ?? []),
+        facts: factsOf(reply),
         threw: false,
+        status: false,
       });
       lastReplyAt = replyAt;
       i += reply === null ? 1 : 2;
     }
     // Logged turns no line claimed: they threw (after the last message, or between lines aged out).
-    for (const t of [...groups.keys()].sort((a, b) => a - b)) if (!used.has(t)) out.push(threwTurn(t, Math.min(...groups.get(t)!.map((s) => s.at))));
+    const mine: ReviewTurn[] = out.splice(start);
+    for (const t of [...groups.keys()].sort((a, b) => a - b)) if (!used.has(t)) mine.push(threwTurn(t, Math.min(...groups.get(t)!.map((s) => s.at))));
+    // Turns that wrote no line (rest, off, error, timeout, a cap): their codes, in time order among the rest (a stable
+    // sort: on a tie they come after).
+    for (const st of statuses.filter((x) => x.conversation === c)) mine.push({ conversation: c, turn: null, user: null, reply: null, at: st.at, gapMs: null, steps: [], facts: factsOf(st), threw: false, status: true });
+    out.push(...mine.sort((a, b) => a.at - b.at));
     lastReplyAt = null;
   }
   return out;
@@ -553,9 +571,8 @@ function listHtml(all: readonly ReviewVisitor[], f: Filters): string {
 </tr>`,
     )
     .join("\n");
-  const waiting = (Object.keys(FLAG_WORDS) as FlagKind[]).filter((k) => FLAG_WORDS[k].waiting === true && !TURN_FACTS_AVAILABLE);
   return `<h1>Demo conversations</h1>
-<p class="ad-muted">Live from the demo's database: only conversations still kept (14 days from the last message; saved and cleared ones are erased at once). Nothing here is copied anywhere. ${String(all.length)} visitors live; ${String(shown.length)} match.${waiting.length === 0 ? "" : ` Waiting on the per-turn fields: ${escapeHtml(waiting.map((k) => FLAG_WORDS[k].label).join(", "))}.`}</p>
+<p class="ad-muted">Live from the demo's database: only conversations still kept (14 days from the last message; saved and cleared ones are erased at once). Nothing here is copied anywhere. ${String(all.length)} visitors live; ${String(shown.length)} match.</p>
 <p class="ad-filters">Flags: ${flagLinks}</p>
 <p class="ad-filters">${link("save offered or keep pressed", { saved: f.saved ? null : "1" }, f.saved)} ${link("came back", { returned: f.returned ? null : "1" }, f.returned)} ${sources.length === 0 ? '<span class="ad-muted">source: none recorded yet</span>' : `source: ${[link("any", { source: null }, f.source === null), ...sources.map((s) => link(s, { source: s }, f.source === s))].join(" ")}`}${f.from !== null || f.to !== null ? ` ${link("any date", { from: null, to: null }, false)}` : ""}</p>
 <table class="ad-table"><thead><tr><th>started (UTC)</th><th>last</th><th>msgs</th><th>convs</th><th>returned</th><th>source</th><th>kept</th><th title="corrections / settles / deletes / retold">corr / settle / del / retold</th><th>offer</th><th>keep</th><th>flags</th></tr></thead>
@@ -563,7 +580,7 @@ function listHtml(all: readonly ReviewVisitor[], f: Filters): string {
 ${rows}
 </tbody></table>
 <p>${pageNo > 1 ? `<a href="${query(f, { page: String(pageNo - 1) })}">newer</a> ` : ""}page ${String(pageNo)} of ${String(pages)}${pageNo < pages ? ` <a href="${query(f, { page: String(pageNo + 1) })}">older</a>` : ""}</p>
-<details><summary>How each flag is decided</summary><ul>${(Object.keys(FLAG_WORDS) as FlagKind[]).map((k) => `<li><b>${escapeHtml(FLAG_WORDS[k].label)}</b>: ${escapeHtml(FLAG_WORDS[k].rule)}${FLAG_WORDS[k].waiting === true && !TURN_FACTS_AVAILABLE ? " (waiting on the per-turn fields)" : ""}</li>`).join("")}</ul></details>`;
+<details><summary>How each flag is decided</summary><ul>${(Object.keys(FLAG_WORDS) as FlagKind[]).map((k) => `<li><b>${escapeHtml(FLAG_WORDS[k].label)}</b>: ${escapeHtml(FLAG_WORDS[k].rule)}</li>`).join("")}</ul></details>`;
 }
 
 function stepHtml(s: ReviewStep): string {
@@ -592,11 +609,11 @@ function visitorHtml(v: ReviewVisitor): string {
   const hits = new Map<string, FlagKind[]>();
   for (const f of v.flags) for (const at of f.at) hits.set(at, [...(hits.get(at) ?? []), f.kind]);
   const turnHtml = (t: ReviewTurn): string => {
-    const key = `${String(t.conversation)}.${t.turn === null ? "?" : String(t.turn)}`;
+    const key = turnKey(t);
     const fired = [...(hits.get(key) ?? []), ...(hits.get(`${String(t.conversation)}.*`) ?? [])];
     const facts = [t.facts.ms === null ? null : `${String(Math.round(t.facts.ms / 100) / 10)}s`, t.facts.outcome, t.facts.verdict === null || t.facts.verdict === "none" ? null : `check: ${t.facts.verdict}`, t.gapMs === null ? null : `${String(Math.round(t.gapMs / 1000))}s since the last reply`].filter((x): x is string => x !== null);
     return `<div class="ad-turn${fired.length > 0 ? " ad-hit" : ""}">
-<div class="ad-muted">conversation ${String(t.conversation)}, ${t.turn === 0 ? "opener" : t.turn === null ? "turn ?" : `turn ${String(t.turn)}`} · ${when(t.at)}${facts.length === 0 ? "" : ` · ${escapeHtml(facts.join(" · "))}`}${t.threw ? " · <b>threw: no reply</b>" : ""}${fired.length === 0 ? "" : ` ${fired.map((k) => `<span class="ad-flag">${escapeHtml(FLAG_WORDS[k].label)}</span>`).join("")}`}</div>
+<div class="ad-muted">conversation ${String(t.conversation)}, ${t.status ? "a turn with no reply line" : t.turn === 0 ? "opener" : t.turn === null ? "turn ?" : `turn ${String(t.turn)}`} · ${when(t.at)}${facts.length === 0 ? "" : ` · ${escapeHtml(facts.join(" · "))}`}${t.threw ? " · <b>threw: no reply</b>" : ""}${fired.length === 0 ? "" : ` ${fired.map((k) => `<span class="ad-flag">${escapeHtml(FLAG_WORDS[k].label)}</span>`).join("")}`}</div>
 ${t.user === null ? "" : `<div class="ad-who">visitor</div><p class="ad-said">${escapeHtml(t.user)}</p>`}
 ${t.steps.length === 0 ? "" : `<ul class="ad-steps">${t.steps.map(stepHtml).join("")}</ul>`}
 ${t.reply === null ? "" : `<div class="ad-who">counterpart</div><p class="ad-said">${escapeHtml(t.reply)}</p>`}

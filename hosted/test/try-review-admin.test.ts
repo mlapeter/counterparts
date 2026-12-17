@@ -119,11 +119,11 @@ class Browser {
     const text = await res.text();
     return { status: res.status, body: text.length === 0 ? {} : (JSON.parse(text) as Record<string, unknown>) };
   }
-  async say(text: string): Promise<{ status: number; body: Record<string, unknown> }> {
+  async say(text: string, source?: string): Promise<{ status: number; body: Record<string, unknown> }> {
     if (this.jar.has("cp_demo")) return this.demo("/demo/turn", { text });
     const c = await this.demo("/demo/challenge");
     const token = c.body["token"] as string;
-    return this.demo("/demo/turn", { text, proof: { token, nonce: solveProof(token, c.body["bits"] as number) } });
+    return this.demo("/demo/turn", { text, proof: { token, nonce: solveProof(token, c.body["bits"] as number) }, ...(source === undefined ? {} : { source }) });
   }
   /** A page as a browser asks for it: status, headers, and the body with its per-response nonce taken out. */
   async look(target: string, headers: Record<string, string> = HTML, method = "GET"): Promise<{ status: number; headers: Headers; body: string }> {
@@ -174,7 +174,7 @@ describe("TRY-REVIEW: /admin/demo", () => {
     const r = await rig({ adminAccounts: [ADMIN] });
     const visitor = new Browser(r.origin);
     r.model.push(tool("remember", { text: `They love ${KEPT} ${XSS}`, about: "owner" }), say(`${REPLIED}, noted.`));
-    assert.equal((await visitor.say(`I love ${KEPT}, ${SAID} ${XSS}`)).status, 200);
+    assert.equal((await visitor.say(`I love ${KEPT}, ${SAID} ${XSS}`, "bsky")).status, 200);
 
     const owner = await signIn(r, ADMIN);
     const other = await signIn(r, OTHER);
@@ -212,6 +212,10 @@ describe("TRY-REVIEW: /admin/demo", () => {
     assert.equal(list.body.includes(SAID), false);
     const links = visitorLinks(list.body);
     assert.equal(links.length, 1);
+    // The source label (part 3's), and its filter.
+    assert.match(list.body, /<td>bsky<\/td>/);
+    assert.equal(visitorLinks((await owner.look("/admin/demo?source=bsky")).body).length, 1);
+    assert.equal(visitorLinks((await owner.look("/admin/demo?source=reddit")).body).length, 0);
     const one = await owner.look(links[0]!, { ...HTML, "sec-fetch-site": "same-origin" });
     assert.equal(one.status, 200);
     assert.equal(one.headers.get("cache-control"), "no-store");
@@ -292,7 +296,14 @@ describe("TRY-REVIEW: /admin/demo", () => {
     r.clock.at += 60_000;
     r.model.push(() => ({ text: "", stopReason: "refusal" }));
     await p.say("Something it refuses.");
+    // A turn the switch turned away writes no line: its code shows (turn_status).
+    r.app.accounts.setDemoSwitch({ on: false });
+    r.clock.at += 60_000;
+    assert.equal((await p.say("Are you there?")).status, 503);
+    r.app.accounts.setDemoSwitch({ on: true });
     const ph = await flagsOf(p);
+    assert.match(ph, /a turn with no reply line[^<]*off/);
+    assert.equal(ph.includes("Are you there?"), false, "a turned-away message is never kept");
     assert.ok(chip(ph, "pushback"), "pushback");
     assert.ok(chip(ph, "settle didn"), "settle didn't land");
     assert.ok(chip(ph, "delete turned back"), "delete turned back");
@@ -325,15 +336,21 @@ describe("TRY-REVIEW: /admin/demo", () => {
     const fh = await flagsOf(f);
     assert.match(fh, /2 messages typed faster than 25 characters a second/);
 
-    // 5. The crisis check's mark on a conversation (its quiet row, as a flagged turn writes it).
+    assert.equal(chip(fh, "slow turn"), false);
+    assert.equal(chip(fh, "crisis check"), false);
+
+    // 5. A slow turn and the crisis check's verdict, as a turn's codes carry them (written here into the codes the
+    //    counts branch keeps: a real turn can't be made slow with a scripted model, and the check is off in tests).
     const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
     try {
       const newest = db.get<{ person_id: string }>("SELECT person_id FROM visitors ORDER BY created_at DESC LIMIT 1")!;
-      db.run("INSERT INTO quiet (person_id, conversation) VALUES (?, 1)", newest.person_id);
+      db.run("UPDATE lines SET ms = 12000, verdict = 'risk' WHERE person_id = ? AND role = 'assistant' AND n = 4", newest.person_id);
     } finally {
       db.close();
     }
-    assert.ok(chip(await flagsOf(f), "crisis check"), "risk");
+    const fh2 = await flagsOf(f);
+    assert.ok(chip(fh2, "slow turn"), "slow");
+    assert.ok(chip(fh2, "crisis check"), "risk");
 
     // The list's flag filter: the pushback visitor only.
     const filtered = await owner.look("/admin/demo?flag=pushback");

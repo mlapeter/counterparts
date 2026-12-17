@@ -1264,6 +1264,8 @@ export interface DemoReviewRows {
   readonly quiet: readonly { person_id: string; conversation: number }[];
   readonly offers: readonly { person_id: string; conversation: number }[];
   readonly keeping: readonly { person_id: string; until: number }[];
+  /** Turns that wrote no line (`turn_status`): their codes only. */
+  readonly statuses: readonly { person_id: string; conversation: number; at: number; outcome: string; ms: number | null; verdict: string | null }[];
 }
 
 export interface DemoOptions {
@@ -1524,6 +1526,7 @@ export class Demo {
       quiet: of("SELECT person_id, conversation FROM quiet"),
       offers: of("SELECT person_id, conversation FROM offers"),
       keeping: of("SELECT person_id, until FROM keeping"),
+      statuses: of("SELECT * FROM turn_status WHERE at > ? ORDER BY person_id, at", cutoff),
     };
   }
 
