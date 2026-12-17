@@ -428,7 +428,8 @@ describe("the share link (TRY6-D)", () => {
       const debug = await b.go("/demo/state?debug=1");
       assert.equal(debug.status, 200);
       assert.equal(JSON.stringify(debug.body).includes(k), false, "not in a debug field");
-      assert.equal((await b.go("/demo/keep", {})).status, 200);
+      assert.equal((await b.go("/demo/keep", {})).status, 409, "Keep only from the first browser");
+      assert.equal((await a.go("/demo/keep", {})).status, 200);
       const k2 = await a.shareToken();
       await r.app.close();
       const looked: string[] = [];
