@@ -83,8 +83,9 @@ export const METRICS_ADDR = "127.0.0.1:9090";
  * L1 here is 5 minutes, L2 and L3 as they were. Sync (L0) stays at its 1 s
  * default, so the backup's lag is unchanged; L1 only merges L0's files later.
  * Syntax from 0.5.17's `cmd/litestream/main.go`: a top-level `levels:` list of
- * `interval:` mappings, L1 first. It REPLACES the defaults (yaml into a slice),
- * so all three are written: one alone would leave a single level.
+ * `interval:` mappings, L1 first. It REPLACES the defaults (Litestream's own
+ * `main_test.go#TestConfig_Validate_CompactionLevels` gives two and gets two), so
+ * all three are written: one alone would leave a single level.
  */
 export const COMPACTION_LEVELS = ["5m", "5m", "1h"] as const;
 
