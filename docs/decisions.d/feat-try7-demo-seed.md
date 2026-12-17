@@ -9,13 +9,18 @@
 - **Save is the surface switch said as rows, not `reviseTold` itself.** The demo's Save copies the panel's memories
   into a new account whose store `startNewStore` has already planted with hosted's factual set; the demo store is
   never opened on hosted's surface. So `toldToCarry` (demo side, read only) and `plantCarried` (account side) carry
-  "who made me", Étienne's note and any starter the demo changed; an account starter in hosted's planted words takes a
-  carried edit of the same title (a version filed); one the owner changed stays; never two of one title.
+  ONLY "who made me" and Étienne's note, never two of one title, never rewriting a row the account holds. Review of
+  #1033: carrying "any starter whose words differ" would carry stale demo words into accounts after any rewording
+  (demo stores get no revision pass), so it is the two and nothing else.
 - **The two shared guidance notes ("show memory", "a life of my own") don't come on Save.** A new account gets the
   factual set only (DIR3b). Open for Mike: carry them too.
 - **Dreaming is off in a demo store.** True there (no night runs), so the meeting's close promises no dream.
 - **The meeting's offer rides the demo's own wake block** (its wake is quiet, `night: true`), once ever, in the demo's
   words (`offerLine`'s `demo`: "came to this demo" for "added a connector"), only in a wake made for a turn that offers
-  `meet`. The finish step's `session_end`/`chapter` don't exist here; the frame says to skip that part.
+  `meet`, and `meet` is offered only to a store TRY7 started. Once a meet call is made the cached wake drops the offer.
+- **The meet tool's answer is rewritten in the demo** (`demoMeetText`): the script's claude.ai lines to say word for word
+  (Counterparts never receives our conversations; remove the connector) become the demo's (kept 14 days, may be read,
+  "Clear this counterpart"), and the finish step's write-up with `session_end`/`chapter` is taken out. Core untouched.
+- **A remember that `updates` a starter note** writes the visitor's memory; in the demo it loses the "Told: " title.
 - **Meet answers are ordinary keeps on the panel**: listed in `kept`, shown as `remember` steps, carried in the next
   conversation's wake, moved on Save.

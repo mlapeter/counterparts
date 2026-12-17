@@ -600,71 +600,46 @@ function liveTold(store: Store): { id: string; title: string; body: string }[] {
 /**
  * WHAT A DEMO'S SAVE CARRIES OF ITS STARTERS (TRY7, the brief's step 5): the demo's Save copies the visitor's
  * memories into a NEW account, whose own store `startNewStore` has already planted with hosted's factual set, so
- * this is the surface switch said as rows to carry. From a demo store's live starters:
- *   - "who made me" and Étienne's note: carried (Mike 12-17: true anywhere; they fade unless used);
- *   - one no longer in the words it was planted with (edited): carried as it stands, whatever it is (theirs);
- *   - every other, as planted: not carried. Hosted's shared ones are already in the account in hosted's words; "where
- *     I am" and "what I can't do here" stop being true. The two shared guidance ones ("show memory", "a life of my
- *     own") stay out too: a new account gets the factual set only (DIR3b, `GUIDANCE_TITLES`).
+ * this is the surface switch said as rows to carry: ONLY "who made me" and Étienne's note (Mike 12-17: true anywhere;
+ * they fade unless used), live, in the words the demo store holds. Nothing else of the demo's set comes, whatever its
+ * words say: the account's own plant has hosted's, in hosted's words. Not even a starter whose words differ from this
+ * build's (review of #1033): a demo store never gets a revision pass, so after any rewording an old "where I am", or
+ * a "how my memory works" saying "no nights, not backed up", reads as "edited", and would land in a real account.
  * A read; nothing in the demo store changes. A store that isn't a demo's carries nothing.
  */
 export function toldToCarry(store: Store): ToldMemory[] {
   if (store.getMeta(TOLD_SURFACE_KEY) !== "demo") return [];
-  const planted = new Map(toldSet("demo").map((m) => [m.title, m.body]));
   return liveTold(store)
-    .filter((r) => DEMO_SAVE_KEEPS.has(r.title) || planted.get(r.title) !== r.body)
+    .filter((r) => DEMO_SAVE_KEEPS.has(r.title))
     .map((r) => ({ title: r.title, body: r.body }));
 }
 
 /**
  * PLANT WHAT A SAVE CARRIED into the account's store (`toldToCarry`), as starter memories (told, weak, the set's
- * version, `movedFrom: "demo"`), never two of one title:
- *   - one already there in the same words (a Save tried twice): nothing;
- *   - a title the account holds in hosted's words as planted: that row takes the carried words (`Store#revise`, the old
- *     words filed as a version, reason `told-surface`), as a surface switch keeps an edited starter;
- *   - a title the account holds in other words (its owner changed it): theirs, left as it is;
- *   - a title it doesn't hold: a new row.
- * Returns the ids written or rewritten.
+ * version, `movedFrom: "demo"`): one per title the account doesn't already hold among its live starters. Never
+ * rewrites a row the account holds (its own plant, or a Save tried twice). Returns the ids written.
  */
 export function plantCarried(store: Store, items: readonly ToldMemory[]): string[] {
   if (items.length === 0) return [];
-  const live = liveTold(store);
-  const hosted = new Map(toldSet("hosted").map((m) => [m.title, m.body]));
-  const out: string[] = [];
+  const held = new Set(liveTold(store).map((r) => r.title));
   const fresh: ToldMemory[] = [];
   for (const m of items) {
-    const same = live.filter((r) => r.title === m.title);
-    if (same.some((r) => r.body === m.body)) continue;
-    if (same.length === 0) {
-      if (!fresh.some((f) => f.title === m.title)) fresh.push(m);
-      continue;
-    }
-    const asPlanted = same.find((r) => hosted.get(r.title) === r.body);
-    if (asPlanted === undefined) continue;
-    const seq = store.revise(asPlanted.id, {
+    if (held.has(m.title)) continue;
+    held.add(m.title);
+    fresh.push(m);
+  }
+  if (fresh.length === 0) return [];
+  const day = store.livedDay();
+  return store.putMany(
+    fresh.map((m) => ({
+      type: "memory" as const,
+      kind: TOLD_KIND,
+      title: m.title,
       body: m.body,
+      salience: { novelty: null, relevance: TOLD_CLAIM, emotional: 0, predictive: TOLD_CLAIM, claimed: TOLD_CLAIM },
+      physics: { birthDay: day, lastUsedDay: day },
+      source: TOLD_SOURCE,
       meta: { told: TOLD_SET_VERSION, movedFrom: "demo" },
-      reason: TOLD_SURFACE_REASON,
-      unless: (cur) => cur.body !== asPlanted.body || cur.archived !== 0 || cur.superseded_by !== null,
-    });
-    if (seq > 0) out.push(asPlanted.id);
-  }
-  if (fresh.length > 0) {
-    const day = store.livedDay();
-    out.push(
-      ...store.putMany(
-        fresh.map((m) => ({
-          type: "memory" as const,
-          kind: TOLD_KIND,
-          title: m.title,
-          body: m.body,
-          salience: { novelty: null, relevance: TOLD_CLAIM, emotional: 0, predictive: TOLD_CLAIM, claimed: TOLD_CLAIM },
-          physics: { birthDay: day, lastUsedDay: day },
-          source: TOLD_SOURCE,
-          meta: { told: TOLD_SET_VERSION, movedFrom: "demo" },
-        })),
-      ),
-    );
-  }
-  return out;
+    })),
+  );
 }

@@ -1212,9 +1212,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   so nothing that counts what it kept counts one. An open never switches them to hosted's words (`reviseTold` leaves a
   `demo` store). The demo offers `meet` (hosted's script, unchanged); its offer rides the demo's wake block once ever,
   only in a wake made for a turn that offers `meet`; each answer is a kept memory, listed and shown as an ordinary keep,
-  under the same quota. A Save carries "who made me", Étienne's note and any starter the demo changed into the new
-  account as starter notes, beside the account's own (`told.ts#toldToCarry`, `plantCarried`): never two of one title,
-  an account starter its owner changed never overwritten. Test: `try7-seed.test.ts`.
+  under the same quota; the meet tool's answer says the demo's keeping and leaving words, with no write-up
+  (`demoMeetText`); `meet` is offered only to a store TRY7 started. A Save carries only "who made me" and Étienne's note
+  into the new account as starter notes, beside the account's own (`told.ts#toldToCarry`, `plantCarried`): never two of
+  one title, never rewriting a row the account holds. Test: `try7-seed.test.ts`.
 - **"Continue on another device" is a share link, off by default (TRY6-D, Mike 12-16).** The setting is
   `settings.demo.share` (`main.ts demo share on|off`). While it is off, `/demo/share` and `/demo/adopt` answer as an
   unknown path does and `/demo/state` is unchanged.

@@ -39,7 +39,8 @@ import type { ToldMemory } from "../../src/core/told.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { openStaticEmbedder } from "../../src/adapters/claude-code/embed-client.js";
-import { DEMO_FRAME, demoMeetOffer, solveProof } from "../src/demo.js";
+import { WEB_RETENTION_LINE, WEB_UNINSTALL } from "../../src/core/onboarding.js";
+import { DEMO_FRAME, DEMO_MEET_REMOVE, DEMO_MEET_RETENTION, demoMeetOffer, solveProof } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { storeBytes } from "../src/limits.js";
 import { ScriptedModel } from "../src/model.js";
@@ -226,8 +227,9 @@ describe("TRY7: the demo's starter notes", () => {
     assert.match(DEMO_FRAME, /If they ask about you or this place, check your memory first\./);
     assert.doesNotMatch(DEMO_FRAME, /This is the demo at counterparts\.ai\/try\//);
     assert.match(DEMO_FRAME, /an AI built on a Claude model by Anthropic/, "what it is stays in the frame");
-    // The meeting script's web lines about what's kept aren't true here: the frame says the demo's instead.
-    assert.match(DEMO_FRAME, /their chats here may be read, and are erased 14 days after their last message, or at once with "Clear this counterpart"/);
+    // The erase button named as the site names it.
+    assert.match(DEMO_FRAME, /"Clear this counterpart"/);
+    assert.doesNotMatch(DEMO_FRAME, /Erase this now/);
     assert.match(systemText(req), /<counterparts-meet>[\s\S]*came to this demo of Counterparts/);
     assert.doesNotMatch(systemText(req), /Told, not lived/, "the seeds never ride the wake");
 
@@ -249,9 +251,13 @@ describe("TRY7: the demo's starter notes", () => {
     r.model.push(
       () => ({ tool: { name: "meet", input: {} } }),
       (req) => {
-        const res = JSON.stringify(req.messages.at(-1)!.content);
-        assert.match(res, /COUNTERPARTS: THE FIRST MEETING/, "the script, unchanged");
-        assert.match(res, /style: \\"How do you like to be talked to\?\\"/, "the style step is in it");
+        const res = String((req.messages.at(-1)!.content as { content?: unknown }[])[0]!.content);
+        assert.match(res, /COUNTERPARTS: THE FIRST MEETING/, "the script");
+        assert.match(res, /style: "How do you like to be talked to\?"/, "the style step is in it");
+        // TRY7 review: the demo's own lines to say, never claude.ai's; no write-up wait.
+        assert.ok(res.includes(DEMO_MEET_RETENTION) && res.includes(DEMO_MEET_REMOVE), "the demo's keeping and leaving words");
+        assert.ok(!res.includes(WEB_RETENTION_LINE) && !res.includes(WEB_UNINSTALL) && !/connector/i.test(res), "no claude.ai privacy or connector line");
+        assert.doesNotMatch(res, /write-up/);
         return { text: "What should I call you?" };
       },
     );
@@ -262,6 +268,8 @@ describe("TRY7: the demo's starter notes", () => {
 
     r.model.push(() => ({ tool: { name: "meet", input: { step: "name", answer: "Noor" } } }), () => ({ text: "Noor, lovely. What's been the highlight of your week?" }));
     const name = await b.say("Call me Noor.");
+    // TRY7 review: once the meeting was read, the conversation's wake no longer offers it.
+    assert.doesNotMatch(systemText(r.model.requests.at(-1)!), /<counterparts-meet>/);
     r.model.push(() => ({ tool: { name: "meet", input: { step: "week", answer: "Noor adopted a cat called Miso this week." } } }), () => ({ text: "Miso! What are you working on right now?" }));
     const week = await b.say("I adopted a cat called Miso.");
     assert.equal(week.status, 200, JSON.stringify(week.body));
@@ -291,6 +299,18 @@ describe("TRY7: the demo's starter notes", () => {
       (style.body["steps"] as Step[]).map((x) => [x.tool, x.ok, x.summary]),
       styled.map((k) => ["remember", true, k.text]),
     );
+    // Done: the close, with no write-up the demo can't do (no session_end, no chapter).
+    let close = "";
+    r.model.push(
+      () => ({ tool: { name: "meet", input: { step: "done" } } }),
+      (req) => {
+        close = String((req.messages.at(-1)!.content as { content?: unknown }[])[0]!.content);
+        return { text: "Here's what I'll remember." };
+      },
+    );
+    assert.equal((await b.say("That's all for now.")).status, 200);
+    assert.match(close, /The meeting is finished/);
+    assert.doesNotMatch(close, /session_end|chapter|write-up/);
     // In the store: the visitor's own, about them, said by them, recorded as the meeting's answers.
     const storeId = demoStore(r.app);
     const got = await r.app.tenants.withTenant(storeId, {}, (t, server) =>
@@ -335,6 +355,12 @@ describe("TRY7: the demo's starter notes", () => {
     assert.equal(out.before, "");
     // The same store on TRY7's surface would be offered it (unless already offered, as here on the first turn).
     assert.ok(out.after === "" || /<counterparts-meet>/.test(out.after));
+    // And `meet` itself is offered only to a store TRY7 started (TRY7 review).
+    assert.ok(r.model.requests[0]!.tools.some((t) => t.name === "meet"));
+    await r.app.tenants.withTenant(demoStore(r.app), {}, (t, server) => t.serial(async () => server.counterpart.store.setMeta(TOLD_SURFACE_KEY, "")));
+    r.model.push(() => ({ text: "Hi again." }));
+    assert.equal((await b.say("Me again.")).status, 200);
+    assert.ok(!r.model.requests.at(-1)!.tools.some((t) => t.name === "meet"), "no meet for a visitor from before TRY7");
   });
 
   test("later: the state moves, nothing is kept, no step", async () => {
@@ -347,6 +373,21 @@ describe("TRY7: the demo's starter notes", () => {
     assert.deepEqual(later.body["steps"], []);
     const state = await r.app.tenants.withTenant(demoStore(r.app), {}, (t, server) => t.serial(async () => meetState(server.counterpart.store)));
     assert.equal(state, "later");
+  });
+
+  test("an update to a starter note is the visitor's memory, under a plain title, and that's what a Save carries", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(() => ({ text: "Hi." }));
+    const first = await b.say("Hello.");
+    const where = (first.body["told"] as Told[]).find((t) => t.title === "where I am")!.id!;
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "They say this demo is where they test things before work.", about: "owner", updates: where } } }), () => ({ text: "Noted." }));
+    const upd = await b.say("For me this demo is where I test things before work.");
+    assert.equal(upd.status, 200, JSON.stringify(upd.body));
+    const lived = (upd.body["kept"] as Kept[])[0]!;
+    const row = await r.app.tenants.withTenant(demoStore(r.app), {}, (t, server) => t.serial(async () => server.counterpart.store.row(lived.id)!));
+    assert.ok(!isTold(row));
+    assert.ok(row.title === null || !row.title.startsWith(TOLD_TITLE_PREFIX), `a plain title: ${String(row.title)}`);
   });
 
   test("a lived memory outranks a seed in recall", async () => {
@@ -372,7 +413,7 @@ describe("TRY7: the demo's starter notes", () => {
 });
 
 describe("TRY7: Save carries what stays true", () => {
-  test("the account ends with hosted's set plus who made me and the note; the demo-only two gone; an edited starter as edited", async () => {
+  test("the account ends with exactly hosted's set plus who made me and the note; nothing stale or demo-only carried, nothing overwritten", async () => {
     const r = await rig();
     const b = new Browser(r.origin);
     r.model.push(() => ({ tool: { name: "remember", input: { text: "They grow tomatoes on a balcony.", about: "owner" } } }), () => ({ text: "Balcony tomatoes!" }));
@@ -380,14 +421,14 @@ describe("TRY7: Save carries what stays true", () => {
     assert.equal(said.status, 200);
     const tomatoId = (said.body["kept"] as Kept[])[0]!.id;
     const demoId = demoStore(r.app);
-    // A starter the demo's counterpart changed in place: "how I differ" (one hosted's account plants too).
-    const edited = `${TOLD_BODY_PREFIX}I keep how things went, and I say so plainly. (Their words, edited in the demo.)`;
-    const differ = `${TOLD_TITLE_PREFIX}how I differ from built-in memory`;
+    // A demo store from an earlier wording of the set (demo stores never get a revision pass): its "how my memory
+    // works" says no nights and no backups, its "where I am" and "how I differ" are older words.
+    const older = (title: string): string => `${TOLD_BODY_PREFIX}(an earlier wording of ${title}) Here in the demo I don't have nights, and nothing is backed up.`;
+    const stale = [`${TOLD_TITLE_PREFIX}how my memory works`, `${TOLD_TITLE_PREFIX}where I am`, `${TOLD_TITLE_PREFIX}how I differ from built-in memory`];
     await r.app.tenants.withTenant(demoId, {}, (t, server) =>
       t.serial(async () => {
         const s = server.counterpart.store;
-        const id = s.toldIds().find((i) => s.row(i)!.title === differ)!;
-        s.revise(id, { body: edited, reason: "test-edit" });
+        for (const title of stale) s.revise(s.toldIds().find((i) => s.row(i)!.title === title)!, { body: older(title), reason: "test-older-words" });
       }),
     );
 
@@ -411,10 +452,12 @@ describe("TRY7: Save carries what stays true", () => {
     assert.deepEqual([...titles].sort(), [...factual.map((m) => m.title), ...DEMO_SAVE_KEEPS].sort(), "hosted's factual set, who made me, the note");
     for (const m of factual) {
       const row = rows.find((x) => x.title === m.title)!;
-      assert.equal(row.body, m.title === differ ? edited : m.body, m.title);
+      assert.equal(row.body, m.body, `${m.title}: hosted's words, untouched`);
     }
     assert.equal(rows.find((x) => x.title === `${TOLD_TITLE_PREFIX}a note from Étienne`)!.body, `${TOLD_BODY_PREFIX}${ETIENNE_NOTE}`);
     for (const t of DEMO_SAVE_DROPS) assert.ok(!titles.includes(t), `${t} dropped`);
+    assert.ok(rows.every((x) => !/earlier wording|don't have nights/.test(x.body)), "no stale demo words in the account");
+    assert.deepEqual(rows.filter((x) => x.meta["movedFrom"] === "demo").map((x) => x.title).sort(), [...DEMO_SAVE_KEEPS].sort(), "only the two came from the demo");
     assert.ok(rows.every((x) => x.source === "told"));
     assert.ok(rows.filter((x) => DEMO_SAVE_KEEPS.has(x.title)).every((x) => x.meta["movedFrom"] === "demo"));
     // The lived memory came as before; the demo is gone.
@@ -427,7 +470,7 @@ describe("TRY7: Save carries what stays true", () => {
       t.serial(async () =>
         plantCarried(server.counterpart.store, [
           { title: `${TOLD_TITLE_PREFIX}who made me`, body: toldSet("demo").find((m) => m.title === `${TOLD_TITLE_PREFIX}who made me`)!.body },
-          { title: differ, body: edited },
+          { title: `${TOLD_TITLE_PREFIX}how I differ from built-in memory`, body: older("anything") },
         ]),
       ),
     );
