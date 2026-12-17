@@ -73,6 +73,97 @@ export interface ReweighCandidate {
   readonly spaced: boolean;
   readonly uses: number;
   readonly createdAt: number;
+  /** The lived day it was made (`birth_day`); read by `on-return` only. */
+  readonly birthDay?: number;
+  /** The lived day of its last ordinary use (an `awake` return, not a reflection's citation), or null; read by `on-return` only. */
+  readonly awakeReturnDay?: number | null;
+}
+
+/**
+ * THE TAPER (MW1b follow-up, 2026-12-17; decided by Mike at the MW1a read,
+ * built here as options, `flat` the default): how many a night, and which.
+ *
+ *   - `flat`: as built — `cap` a night, the spaced first, until the set is
+ *     exhausted.
+ *   - `spaced-first`: `cap` while any spaced one is left (a strong answer
+ *     on one crosses at the next consolidation), then `taperCap` a night
+ *     until the set is exhausted. A memory that comes back later is spaced
+ *     again, goes first and restores the full cap that night.
+ *   - `on-return`: only what came back in ordinary use (an `awake` return,
+ *     spaced from its making) since the last finished reflection — asked
+ *     when it was just retrieved, the reconsolidation analogue. Ends when the
+ *     set is exhausted or `returnDays` lived days after the offer first ran.
+ *   - `could-cross`: only what is spaced now (any return the fast lane counts,
+ *     a reflection's citation included), so every strong answer can cross at
+ *     the next consolidation; the rest join as they come back. Ends like
+ *     `on-return`.
+ *
+ * Every rule ends: `flat` and `spaced-first` when the set is exhausted (one a
+ * night at least, so a set of n ends within n nights); the two that wait for a
+ * return also after `returnDays`, since a memory that never comes back would
+ * otherwise keep the scan alive for ever.
+ */
+export const REWEIGH_TAPERS = ["flat", "spaced-first", "on-return", "could-cross"] as const;
+export type ReweighTaper = (typeof REWEIGH_TAPERS)[number];
+
+/** What one night's offer is, by the taper (`planReweigh`). */
+export interface ReweighPlan {
+  /** The ids offered tonight, in order. */
+  readonly ids: readonly string[];
+  /** The set ran out (or the rule's time did): mark it done, scan no more. */
+  readonly done: boolean;
+  /**
+   * Write the offer on the reflection's row even when empty: the rules that
+   * end by time read their first night off the rows (`began`), and a quiet
+   * night must still count.
+   */
+  readonly markEmpty: boolean;
+}
+
+/** One night's plan input. Lived days throughout. */
+export interface ReweighPlanInput {
+  readonly taper: ReweighTaper;
+  readonly cap: number;
+  readonly taperCap: number;
+  readonly returnDays: number;
+  /** The fast lane's spacing (`physics.CORE_FAST_GAP_DAYS`). */
+  readonly gapDays: number;
+  /** Never offered, eligible tonight. */
+  readonly pool: readonly ReweighCandidate[];
+  /** Still in the set but held back tonight (tonight's look-back's): the set is not exhausted. */
+  readonly heldBack: number;
+  readonly today: number;
+  /** The lived day of the first finished reflection that carried an offer (an empty one included), or null. */
+  readonly began: number | null;
+  /** The lived day of the last finished reflection, or null. */
+  readonly since: number | null;
+}
+
+/** THE NIGHT'S OFFER, by the taper. Pure: `reflect.ts#reweighOffer` and the measuring tools call it. */
+export function planReweigh(input: ReweighPlanInput): ReweighPlan {
+  const cap = Math.max(0, input.cap);
+  if (input.pool.length === 0) return { ids: [], done: input.heldBack === 0, markEmpty: false };
+  switch (input.taper) {
+    case "flat":
+      return { ids: orderReweigh(input.pool, cap), done: false, markEmpty: false };
+    case "spaced-first": {
+      const n = input.pool.some((c) => c.spaced) ? cap : Math.max(1, Math.min(cap, input.taperCap));
+      return { ids: orderReweigh(input.pool, n), done: false, markEmpty: false };
+    }
+    case "on-return":
+    case "could-cross": {
+      if (input.began !== null && input.today - input.began >= input.returnDays) return { ids: [], done: true, markEmpty: false };
+      const since = input.since ?? input.today - 1;
+      const take =
+        input.taper === "could-cross"
+          ? input.pool.filter((c) => c.spaced)
+          : input.pool.filter((c) => {
+              const back = c.awakeReturnDay ?? null;
+              return back !== null && back >= since && back - (c.birthDay ?? back) >= input.gapDays;
+            });
+      return { ids: orderReweigh(take, cap), done: false, markEmpty: true };
+    }
+  }
 }
 
 /**

@@ -417,6 +417,26 @@ export const DREAM_TUNABLES = {
    * a night. CAL.
    */
   REWEIGH_PER_NIGHT: 12 as number,
+  /**
+   * THE RE-WEIGH'S TAPER (MW1b follow-up, 2026-12-17, `dream/reweigh.ts#planReweigh`):
+   * `flat` (as built), `spaced-first`, `on-return` or `could-cross`. Mike
+   * picks at the MW1a read; `flat` until then. CAL.
+   */
+  REWEIGH_TAPER: "flat" as "flat" | "spaced-first" | "on-return" | "could-cross",
+  /**
+   * `spaced-first`'s cap once no spaced memory is left. Why 4: a raise on
+   * one that hasn't come back waits for its return (it persists — the
+   * latest recording is read raw), so those nights only need to keep
+   * asking, not to ask a dozen; 4 a night is a third of the softenings a
+   * night, and the owner's ~100 unspaced end in about 25 nights rather
+   * than never. CAL.
+   */
+  REWEIGH_TAPER_CAP: 4 as number,
+  /**
+   * `on-return` and `could-cross` end this many lived days after their
+   * first night (or sooner, when the set is exhausted). CAL.
+   */
+  REWEIGH_RETURN_DAYS: 28 as number,
 } as const;
 
 export type DreamAction = keyof typeof DREAM_TUNABLES.LIMITS;

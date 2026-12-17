@@ -110,7 +110,7 @@ import { PAGE_STORIES_RULE, STORY_RESERVE_MIN_FREE, STORY_TAG, pageCraftRule, st
 import { readSelfPage } from "../self/page.js";
 import { LOOK_BACK_TUNABLES, lookBackAsk, lookBackDue, lookBackOf, sampleLookBack } from "./look-back.js";
 import type { LookBackItem } from "./look-back.js";
-import { REWEIGH_DONE_KEY, REWEIGH_FEELINGS_CHARS, REWEIGH_LINE_CHARS, inReweighWindow, onlyDefaultFeelings, orderReweigh, reweighAsk, reweighOf } from "./reweigh.js";
+import { REWEIGH_DONE_KEY, REWEIGH_FEELINGS_CHARS, REWEIGH_LINE_CHARS, inReweighWindow, onlyDefaultFeelings, planReweigh, reweighAsk, reweighOf } from "./reweigh.js";
 import type { ReweighCandidate, ReweighItem } from "./reweigh.js";
 import type { ChapterEntry, EpisodeInView, EpisodesFit, ShownChapter } from "./slices.js";
 import { DREAM_TUNABLES } from "./tunables.js";
@@ -919,6 +919,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export class Reflections {
   private readonly ctx: ReflectContext;
+  /** The re-weigh's last plan asked for an empty offer to be written (`ReweighPlan.markEmpty`); read by `begin` right after it composes. */
+  private reweighMarkEmpty = false;
 
   constructor(ctx: ReflectContext) {
     this.ctx = ctx;
@@ -1052,7 +1054,7 @@ export class Reflections {
     // offered to mark, an empty list included — until then an empty offer
     // wrote no key, and 10-10 to 10-23 read as silence, not as "offered 0".
     this.store.updateReflection(id, {
-      detail: { ...(packed.later.length > 0 ? { parts: packed.later } : {}), fit: fitRecord, lanes, ...(composed.chaptersAs === undefined ? {} : { chaptersAs: composed.chaptersAs }), ...beliefsDetail(composed.beliefs ?? null), ...(composed.spine === undefined ? {} : { spine: composed.spine.map((b) => b.id) }), unmarked: composed.unmarked, ...(composed.staleOpen.length > 0 ? { staleOpen: composed.staleOpen.map((x) => x.id) } : {}), ...((composed.settlesOpen ?? []).length > 0 ? { settlesOpen: (composed.settlesOpen ?? []).map((x) => x.id) } : {}), ...((composed.holdsOpen ?? []).length > 0 ? { holdsOpen: (composed.holdsOpen ?? []).map((x) => x.id) } : {}), ...(fitted.notCarried.length > 0 ? { notCarried: fitted.notCarried } : {}), ...(composed.reconsidering.length > 0 ? { coreOffered: composed.reconsidering.map((x) => x.id) } : {}), ...(composed.lookBack === undefined ? {} : { lookBack: { offered: composed.lookBack.map((x) => x.id) } }), ...(composed.reweigh === undefined ? {} : { reweigh: { offered: composed.reweigh.map((x) => x.id) } }) },
+      detail: { ...(packed.later.length > 0 ? { parts: packed.later } : {}), fit: fitRecord, lanes, ...(composed.chaptersAs === undefined ? {} : { chaptersAs: composed.chaptersAs }), ...beliefsDetail(composed.beliefs ?? null), ...(composed.spine === undefined ? {} : { spine: composed.spine.map((b) => b.id) }), unmarked: composed.unmarked, ...(composed.staleOpen.length > 0 ? { staleOpen: composed.staleOpen.map((x) => x.id) } : {}), ...((composed.settlesOpen ?? []).length > 0 ? { settlesOpen: (composed.settlesOpen ?? []).map((x) => x.id) } : {}), ...((composed.holdsOpen ?? []).length > 0 ? { holdsOpen: (composed.holdsOpen ?? []).map((x) => x.id) } : {}), ...(fitted.notCarried.length > 0 ? { notCarried: fitted.notCarried } : {}), ...(composed.reconsidering.length > 0 ? { coreOffered: composed.reconsidering.map((x) => x.id) } : {}), ...(composed.lookBack === undefined ? {} : { lookBack: { offered: composed.lookBack.map((x) => x.id) } }), ...(composed.reweigh === undefined ? (this.reweighMarkEmpty ? { reweigh: { offered: [] } } : {}) : { reweigh: { offered: composed.reweigh.map((x) => x.id) } }) },
     });
     writeIndex(this.store, "reflection", { ref: id, at: this.store.now(), offered: fitted.offered, looked: [], lineCap: fitted.lineCap, ...(aliases === null ? {} : { aliases: aliases.toJSON() }) });
     this.record("reflection.begun", id, { dream: dreamId, shown: shown.length, ...fitRecord });
@@ -2432,7 +2434,7 @@ export class Reflections {
     }
     // THE RE-WEIGH (MW1b): what it was offered — the mark that keeps each
     // from being offered again — and which it felt now, across finishes.
-    if (reweighOffered.size > 0) {
+    if (reweighOf(parseDetail(row.detail)) !== null) {
       const felt = [...new Set([...reweighFelt, ...feelings.filter((f) => f.ok && f.reason === "recorded-later" && isReweigh(f)).map((f) => f.id as string)])];
       // Answered "ordinary": a pass said in words, nothing written (MW1b review).
       const ordinary = [...new Set([...(reweighOf(prior)?.ordinary ?? []), ...feelings.filter((f) => f.ok && f.reason === "passed" && isReweigh(f)).map((f) => f.id as string)])];
@@ -4356,16 +4358,25 @@ export class Reflections {
    * when none are left.
    */
   private reweighOffer(id: string, see: (mid: string) => { row: MemoryRow; whole: string; line: string } | null, skip: ReadonlySet<string>): ReweighItem[] {
+    this.reweighMarkEmpty = false;
     const cap = DREAM_TUNABLES.REWEIGH_PER_NIGHT;
     if (!(cap > 0)) return [];
     // Ran out on an earlier night (or stopped by hand): no scan.
     if (this.store.getMeta(REWEIGH_DONE_KEY) === "1") return [];
-    const offered = new Set(
-      this.store
-        .reflections({ limit: 100_000 })
-        .filter((r) => r.id !== id && r.state === "reflected")
-        .flatMap((r) => [...(reweighOf(parseDetail(r.detail))?.offered ?? [])]),
-    );
+    const finished = this.store.reflections({ limit: 100_000 }).filter((r) => r.id !== id && r.state === "reflected");
+    const offered = new Set<string>();
+    // THE TAPER's clock (2026-12-17): the first night an offer was recorded
+    // (an empty one included), and the last finished reflection.
+    let began: number | null = null;
+    let since: number | null = null;
+    for (const r of finished) {
+      since = since === null || r.day > since ? r.day : since;
+      const rw = reweighOf(parseDetail(r.detail));
+      if (rw === null) continue;
+      began = began === null || r.day < began ? r.day : began;
+      for (const x of rw.offered) offered.add(x);
+    }
+    const taper = DREAM_TUNABLES.REWEIGH_TAPER;
     const pool: ReweighCandidate[] = [];
     // Never one deleted and held (denied: it reads as removed), nor one the night may not show.
     const denied = new Set(this.store.deniedIds());
@@ -4385,10 +4396,23 @@ export class Reflections {
         continue;
       }
       const last = row.last_return_day ?? null;
-      pool.push({ id: mid, spaced: last !== null && last - row.birth_day >= PHYSICS_TUNABLES.CORE_FAST_GAP_DAYS, uses: row.uses, createdAt: row.created_at ?? 0 });
+      // An ordinary use's day, read only by the rule that waits for one.
+      const awake = taper === "on-return" ? this.store.returnsOf(mid).reduce<number | null>((d, x) => (x.source === "awake" && (d === null || x.day > d) ? x.day : d), null) : null;
+      pool.push({ id: mid, spaced: last !== null && last - row.birth_day >= PHYSICS_TUNABLES.CORE_FAST_GAP_DAYS, uses: row.uses, createdAt: row.created_at ?? 0, birthDay: row.birth_day, awakeReturnDay: awake });
     }
-    if (pool.length === 0) {
-      if (heldBack > 0) return [];
+    const plan = planReweigh({
+      taper,
+      cap,
+      taperCap: DREAM_TUNABLES.REWEIGH_TAPER_CAP,
+      returnDays: DREAM_TUNABLES.REWEIGH_RETURN_DAYS,
+      gapDays: PHYSICS_TUNABLES.CORE_FAST_GAP_DAYS,
+      pool,
+      heldBack,
+      today: this.store.livedDay(),
+      began,
+      since,
+    });
+    if (plan.done) {
       try {
         this.store.setMeta(REWEIGH_DONE_KEY, "1");
       } catch {
@@ -4396,7 +4420,8 @@ export class Reflections {
       }
       return [];
     }
-    return orderReweigh(pool, cap).map((mid) => {
+    this.reweighMarkEmpty = plan.markEmpty;
+    return plan.ids.map((mid) => {
       const v = see(mid) as { row: MemoryRow; line: string };
       const feelings = this.store
         .feelingsFor(mid)
