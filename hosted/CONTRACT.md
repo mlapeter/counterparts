@@ -1206,20 +1206,52 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   rows into its own store (backed up as any account's; marked `said_by = inferred`, `meta.movedFrom = "demo"`); then the visitor is erased as "Erase this now" erases them
   (chat text, demo store, person and kind rows). An address that already has an account is signed in to it and
   nothing of the demo moves or goes (Mike 12-15). Test: `demo2-keep.test.ts`.
+- **"Continue on another device" is a share link, off by default (TRY6-D, Mike 12-16).** The setting is
+  `settings.demo.share` (`main.ts demo share on|off`). While it is off, `/demo/share` and `/demo/adopt` answer as an
+  unknown path does and `/demo/state` is unchanged.
+  - `POST /demo/share` makes a 256-bit random token at the first ask, not with the visitor, and keeps only its
+    SHA-256 (`share_links` in `demo/demo.sqlite`). It answers `https://counterparts.ai/try/#k=<token>`, with the token
+    in the fragment. Asking again rotates the token, so the old link stops new browsers joining; browsers already
+    joined stay until the erase. It is refused while the visitor is busy (a turn or an erase).
+  - `POST /demo/adopt {k}` takes the token in the body only, never a path or query. It looks the token up by hash,
+    and an unknown token and a malformed one answer alike. A match gives this browser a cookie of its own (`devices`,
+    hashed), so the first browser keeps working.
+  - The page confirms before every adopt, because whoever sent the link can read the chat. `/demo/state` says
+    `joined: true` to a joined browser, while sharing is on.
+  - A browser with its own visitor is asked first (409) and switches only with `replace: true`. Its own visitor is
+    then left to the 14-day erase. If its old cookie was a joined one, that `devices` row goes.
+  - Reuse is bounded by: tries per address a day (a refused try isn't counted), joined browsers per visitor,
+    rotation, the erase, `share off` and the 14 days. There is no global back-off: a 256-bit token can't be guessed,
+    and one address could trip a global back-off for everyone.
+  - **`demo share off` ends every link and every join.** The CLI deletes every `share_links` and `devices` row as it
+    writes the setting (`dropDemoShares`). The server does the same at its next `/demo/*` request whenever it reads
+    sharing off, for a setting written any other way. Meanwhile `visitorOf` reads `devices` only while sharing is on.
+    Turning sharing on again revives nothing. Unlinking one browser without erasing isn't built; that's Mike's call.
+  - Every guard keys on the visitor, so busy, the per-visitor limits and erase hold across browsers.
+  - **Keep only from the first browser.** "Keep this one" reads the cookie that made the visitor and never a joined one:
+    its press, its pending check and its later move. Otherwise a link would make a stranger's press "the browser that
+    chatted" (#1005). A joined browser's Keep gets 409 `keep-first-browser`. Test: `demo2-keep.test.ts`.
+  - The erase drops the link and every joined browser.
+  - The token is never in a log, event, count, email, error or debug field.
+
+  Test: `try6d-share.test.ts`.
 - **The demo's counts are counted when they happen, names only (TRY-REVIEW parts 3 and 4, 12-17; `src/demo-counts.ts`).**
   Day counts in the control database (`day_counts`, pot `demo`), never derived later from visitor rows (those go on
-  Clear, a save and at 14 days): visitors by source (`source:<slug>`, `source:none`), lifetime messages reaching
+  Clear, a save and at 14 days): visitors by source (`source:<name>` from a FIXED list, `DEMO_SOURCES`: bsky, x,
+  reddit, hn, threads, mastodon, linkedin, newsletter, github, google; any other tag is `source:other`, none is
+  `source:none`; so no visitor-chosen text is ever a count's name), lifetime messages reaching
   1/2/5/10 (`reached:<n>`, on the day it happens), returns, the save chain (`offer-shown`, `keep-asked`,
   `signup-keep`, `kept`, and `first-connect`: the first tool call or hooks wake ever of an account with
   `signup_source = demo`, counted in `app.ts`'s use callback, never a gate), full / rest / off / refusal / empty /
   timeout / error / limit hits, and a turn-time histogram (`turn-ms-le:<bound>`) read back as p50/p95 bounds. Read by
   `/ops/counts`' `demo` block (the last 30 UTC days with any count, behind `HOSTED_COUNTS_TOKEN`, only with the demo
-  wired) and `main.ts demo-digest [--day]` (read-only, as `signups`). No visitor words: every name is fixed words, a
-  number, or a slug. Test: `try-review-counts.test.ts`.
+  wired; a read that throws gives `demo: null`, never a failed route) and `main.ts demo-digest [--day]` (read-only, as
+  `signups`). No visitor words: every name is fixed words or a number. Test: `try-review-counts.test.ts`.
 - **A visitor's source label is a slug, taken once.** The site sends its stored `?r=` (else `utm_source`) tag as
   `source` on the first `/demo/turn`; hosted keeps it on `visitors.source` only when that turn makes the visitor, through
   `accounts.ts#cleanSource` (lowercase `[a-z0-9._-]`, starting with a letter or digit, at most 40, anything else
-  dropped whole; the site's `none` is none). Erased with the visitor row.
+  dropped whole; the site's `none` is none). Erased with the visitor row. Only that row keeps the slug itself; the
+  counts keep its fixed-list name.
 - **Each turn's codes, no words.** An answered turn's assistant line carries `ms` (its wall time, a monotonic clock),
   `outcome` (ok, refusal, empty) and `verdict` (risk, unsure, none); a known visitor's turn that wrote no line gets a
   `turn_status` row (timeout, error, rest, off, limit, limit-address, with `ms` and `verdict` where a model ran). Erased
