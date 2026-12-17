@@ -71,6 +71,7 @@ import type { Cue } from "../../core/counterpart-wake-shape.js";
 import { placeWords } from "../../core/handoff/last-here.js";
 import { loadGateState } from "../../core/recall/index.js";
 import type { SemanticSource } from "../../core/recall/index.js";
+import { headOf } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
 import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
 import type { AboutMark, DreamRow, FeelingInput, TraitInput } from "../../core/store/index.js";
@@ -108,11 +109,17 @@ import { sidebarBeside, versionCore } from "../host-wiring.js";
 import { coreNewer, newerStoreRemedy } from "../update-words.js";
 import type { NewerStoreInput } from "../update-words.js";
 import {
+  FROM_ONBOARDING,
+  MEET_SAME_ANSWER_WINDOW_MS,
   MEET_STEPS,
   MEET_NO_ANSWER,
   STYLE_CHOICES,
   addressMemory,
+  answerIds,
   answerText,
+  meetAlreadyKept,
+  nameAnswerText,
+  sameAnswerKept,
   finishText,
   isAnswerStep,
   meetState,
@@ -1838,11 +1845,52 @@ export class McpServer {
       }
       default: {
         // An answer: name, week, work, origin, saturday, or the retired `love` (a bare one was answered above).
-        const text = step === "name" ? `They like to be called ${answer}.` : answer;
+        // ONE ANSWER, ONE MEMORY (TRY8): an answer a memory kept moments ago already says keeps nothing new.
+        if (step !== "name") {
+          const already = this.keptJustNow(answer);
+          if (already !== null) {
+            recordAnswer(store, step as AnswerStep | RetiredAnswerStep, already);
+            this.emit("mcp.meet.step", undefined, { step, stored: 0 });
+            const next = meetAlreadyKept(step, already, store.row(already)?.body ?? "");
+            return { content: [{ type: "text", text: next }], structuredContent: { recorded: step, ...onboardingView(store), stored: 0, already, next } };
+          }
+        }
+        // THE NAME AS THE NAME (TRY8): "Their name is Sam." is kept as "They like to be called Sam."
+        const text = step === "name" ? nameAnswerText(answer) : answer;
         const ids = await this.meetWrite([answerText(text)]);
         if (ids[0] !== undefined) recordAnswer(store, step as AnswerStep | RetiredAnswerStep, ids[0]);
         return done({ stored: ids.length, ...(ids[0] === undefined ? {} : { id: ids[0] }) });
       }
+    }
+  }
+
+  /**
+   * THE MEMORY THAT ALREADY HOLDS THIS ANSWER (TRY8, `onboarding.ts#sameAnswerKept`): among the live memories kept
+   * in the last `MEET_SAME_ANSWER_WINDOW_MS` on the store's clock (`created_at` is that clock's), about the owner or
+   * unmarked, current (`headOf`: not replaced or settled over), never a starter note, a meeting answer (marked, or
+   * recorded as a step's), or one held for removal. Null when none says it, and on any
+   * error (an answer kept twice beats one lost).
+   */
+  private keptJustNow(answer: string): string | null {
+    try {
+      const store = this.counterpart.store;
+      const since = store.now() - MEET_SAME_ANSWER_WINDOW_MS;
+      // `learned_on` is the store's own day: thirty minutes reach back at most into yesterday.
+      const from = addDays(store.today(), -1);
+      // A memory already some step's answer is never a second step's (review of #1036).
+      const taken = new Set(Object.values(answerIds(store)));
+      const recent: { id: string; body: string }[] = [];
+      for (const id of store.list({ type: "memory", archived: false, notSource: "told", learnedOnFrom: from })) {
+        const row = store.row(id);
+        // Not current: replaced, or settled over by a newer memory (`updates`, a settle) — the newer one says it now.
+        if (taken.has(id) || headOf(store, id) !== null) continue;
+        if (row === undefined || row.superseded_by !== null || row.created_at === null || row.created_at < since) continue;
+        if ((row.about !== null && row.about !== undefined && row.about !== "owner") || row.body.includes(FROM_ONBOARDING) || store.isHeld(id)) continue;
+        recent.push({ id, body: row.body });
+      }
+      return sameAnswerKept(answer, recent);
+    } catch {
+      return null;
     }
   }
 
