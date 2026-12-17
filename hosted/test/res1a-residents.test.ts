@@ -654,7 +654,7 @@ describe("a resident at its ceiling, and what spend counts (RES1a)", () => {
     });
     const { conversation } = await r.residents.open("reel", "Mike");
     await assert.rejects(r.residents.say(conversation, "Hello?"), /overloaded/);
-    assert.deepEqual(r.app.accounts.spend.row(potOf("reel"), "2026-12"), { spent: 0, reserved: 0, calls: 0 });
+    assert.deepEqual({ ...r.app.accounts.spend.row(potOf("reel"), "2026-12") }, { spent: 0, reserved: 0, calls: 0 });
     r.model.push(() => {
       throw new Error("socket hang up");
     });
