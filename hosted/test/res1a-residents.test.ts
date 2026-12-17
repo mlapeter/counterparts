@@ -226,6 +226,7 @@ describe("a resident on hosted (RES1a)", () => {
     assert.match(wake, /^<your-wake>\nNow: /, "the clock first, as Claude Code's session start");
     assert.doesNotMatch(wake, /pass it as `session` on every later Counterparts call/, "no claude.ai session line");
     assert.match(systemText(req), /This conversation is with Mike, your steward\./);
+    assert.match(req.system[0]!.text, /^You are Reel, a counterpart: an AI with a memory of its own/);
     assert.match(systemText(req), /\$0\.\d\d of your \$25\.00 budget/);
     // Claude Code's order: the lanes where the page put them. claude.ai's wake of the same store moves "Coming up" up.
     const chat = (await inStore(r, storeOf(r, "reel"), async (s) => s.call("wake", {}))) as unknown as { structuredContent: { wake: string; session: string } };
