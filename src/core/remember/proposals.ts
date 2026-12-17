@@ -436,7 +436,7 @@ export function intake(raw: unknown): IntakeResult {
   // Since FL3 (2026-12-16, switch `HOLDS_UNTIL`, off by default): on a memory
   // NOT open, a phrase is kept too, and minted as what it holds until
   // (`meta.holdsUntil`, `mint.ts`); one that is a date the door already sent
-  // on as the `eventDate` (`adapters/mcp/server-args.ts#readHoldsDate`).
+  // on as the `eventDate` (the MCP door's cleaning, `readHoldsDate`).
   if (rec["settlesWhen"] !== undefined) {
     const sw = rec["settlesWhen"];
     const kept = typeof sw === "string" ? cleanSettlesWhen(sw) : null;

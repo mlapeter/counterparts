@@ -121,7 +121,7 @@ export const TUNABLES = {
    * request it names is matched by the close hint's own matchers when a later
    * write says it was done (`close-hint.ts#holdsHints`, the answer's
    * `mayNoLongerHold`); a phrase that reads as a date ahead is sent on as the
-   * `eventDate` too, at the door (`adapters/mcp/server-args.ts#readHoldsDate`);
+   * `eventDate` too, at the door (the MCP door's cleaning, `readHoldsDate`);
    * anything else is listed for the nightly reflection
    * (`dream/reflect.ts#holdsOpen`). Off: dropped, as before, and nothing reads
    * a stored one but recall's line.
