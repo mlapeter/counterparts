@@ -333,3 +333,89 @@ describe("8. the night reads the free-text ones", () => {
     expect(later.bundle.holdsOpen).toBeUndefined();
   });
 });
+
+describe("9. review of #1022", () => {
+  test("F1: unresolved sent as a word is open: its date phrase stays a trigger, undated", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const r = await remember(s, { text: "Open: the landlord's answer on the lease", kind: "fact", unresolved: "true", settlesWhen: "2026-10-30" });
+    expect(meta(c, r.id)["unresolved"]).toBe(true);
+    expect(meta(c, r.id)["settlesWhen"]).toBe("2026-10-30");
+    expect(meta(c, r.id)["holdsUntil"]).toBeUndefined();
+    expect(c.store.row(r.id)?.event_date ?? null).toBeNull();
+  });
+
+  test("F2: a revision naming an item the thread moved on from is not dated, as carryThread follows it", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const a = await remember(s, { text: "Open: the landlord's answer on the lease", kind: "fact", unresolved: true });
+    const b = await remember(s, { text: "Open: the landlord's answer on the lease, asked again by mail", kind: "fact", updates: a.id });
+    expect(meta(c, b.id)["unresolved"]).toBe(true);
+    const cc = await remember(s, { text: "Open: the landlord's answer on the lease, asked a third time by phone", kind: "fact", updates: a.id, settlesWhen: "2026-10-31" });
+    expect(meta(c, cc.id)["unresolved"]).toBe(true);
+    expect(c.store.row(cc.id)?.event_date ?? null).toBeNull();
+    expect(meta(c, cc.id)["holdsUntil"]).toBeUndefined();
+  });
+
+  test("F4: a write that closes an open item (done, or unresolved: false) keeps no holdsUntil from its trigger", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const item = await remember(s, { text: "Open: 0.4.9 ready to publish", kind: "fact", unresolved: true, settlesWhen: "0.4.9 published" });
+    const done = await remember(s, { text: "0.4.9 published to npm.", kind: "fact", updates: item.id, status: "done", settlesWhen: "0.4.9 published" });
+    expect(meta(c, done.id)["holdsUntil"]).toBeUndefined();
+    expect(done.result["holdsUntil"]).toBeUndefined();
+    const item2 = await remember(s, { text: "Open: the site copy review", kind: "fact", unresolved: true, settlesWhen: "#1031 merged" });
+    const closed = await remember(s, { text: "The site copy review is finished.", kind: "fact", updates: item2.id, unresolved: false, settlesWhen: "#1031 merged" });
+    expect(meta(c, closed.id)["holdsUntil"]).toBeUndefined();
+    // A plain done event keeps none either.
+    const plain = await remember(s, { text: "Moved the backups to the new disk.", kind: "fact", status: "done", settlesWhen: "the old disk is wiped" });
+    expect(meta(c, plain.id)["holdsUntil"]).toBeUndefined();
+  });
+
+  test("F5: switch off, a tie between settles-when's version and the item's PR is still settles-when (the old order)", async () => {
+    SWITCH.HOLDS_UNTIL = false;
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const item = await remember(s, { text: "Open: ship the #1030 fix", kind: "fact", unresolved: true, settlesWhen: "0.4.9 published" });
+    const done = await remember(s, { text: "0.4.9 published to npm; #1030 merged into it.", kind: "fact" });
+    expect(JSON.stringify(done.result["mayClose"])).toContain(item.id);
+    const shown = c.store.eventLog({ name: "open.close-hint.shown" });
+    expect((JSON.parse(shown[0]?.payload ?? "{}") as { rules: string[] }).rules).toEqual(["settles-when"]);
+  });
+
+  test("F6/F7: a date phrase not used is said; one in words shows its date on recall", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const past = await remember(s, { text: "The library is closed for inventory.", kind: "fact", settlesWhen: "until 2026-08-01" });
+    expect(JSON.stringify(past.result["readAs"])).toContain("2026-08-01 is past, so no reminder");
+    const sent = await remember(s, { text: "The pool is closed for cleaning.", kind: "fact", settlesWhen: "2026-10-20", eventDate: "2026-10-18" });
+    expect(JSON.stringify(sent.result["readAs"])).toContain("eventDate was sent");
+    await remember(s, { text: "The zqgym is closed for repairs.", kind: "fact", settlesWhen: "until next Friday" });
+    const answer = (await s.call("recall", { question: "zqgym repairs", mode: "facts" })).structuredContent["answer"] as string;
+    expect(answer).toContain("· CURRENT · holds until next Friday (09-04)");
+  });
+
+  test("F3: the night never offers, nor marks, a rule a later revision settled over", async () => {
+    const c = brain();
+    const s = as(c, "s-day", A);
+    nextDay(c);
+    const rule = await remember(s, { text: "Loop posts skip Gemini: its replies are broken.", kind: "fact", settlesWhen: "Gemini works again" });
+    const other = await remember(s, { text: "Loop posts skip Grok: its replies are slow.", kind: "fact", settlesWhen: "Grok is faster" });
+    nextDay(c);
+    const night = "s-night";
+    recordSession(dir, { sessionId: night, scope: A, phase: "start" });
+    const begun = c.reflections.begin({ session: night });
+    if (!begun.ok) throw new Error(begun.reason);
+    expect(begun.bundle.holdsOpen?.map((x) => x.id).sort()).toEqual([rule.id, other.id].sort());
+    // Revised (how: changed by default) after it was offered: the old row stays live, settled over.
+    await remember(s, { text: "Loop posts include Gemini again: its replies work.", kind: "fact", updates: rule.id });
+    const fin = await as(c, night, A).call("reflect", { phase: "finish", session: night, reflection: begun.bundle.reflection, entry: "A quiet day.", close: [rule.id] });
+    expect(fin.isError ?? false).toBe(false);
+    expect(JSON.stringify(fin.structuredContent)).toContain("no-longer-live");
+    expect(holdsMayHaveEnded(c.store).has(rule.id)).toBe(false);
+    nextDay(c);
+    const later = c.reflections.begin({ session: night });
+    if (!later.ok) throw new Error(later.reason);
+    expect(later.bundle.holdsOpen?.map((x) => x.id)).toEqual([other.id]);
+  });
+});

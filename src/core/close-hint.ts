@@ -157,12 +157,20 @@ function reaches(named: SubjectKeys, done: SubjectKeys): { key: string; gap: num
  * pull request the entry says was merged. The nearest match, or null. Pure.
  */
 export function triggerMet(phrase: string, done: SubjectKeys, prs: ReadonlySet<number>, ownProject: boolean): { key: string; gap: number } | null {
-  let best: { key: string; gap: number } | null = null;
-  if (done.versions.size > 0) best = reaches(subjectKeys(phrase, "any"), done);
-  if (prs.size > 0 && ownProject && best?.gap !== 0) {
-    for (const n of prKeys(phrase, "any")) if (prs.has(n)) return { key: `#${String(n)}`, gap: 0 };
-  }
-  return best;
+  const v = triggerVersion(phrase, done);
+  return v !== null && v.gap === 0 ? v : (triggerPr(phrase, prs, ownProject) ?? v);
+}
+
+/** `triggerMet`'s version half: the nearest version the phrase names that the done version reaches. Pure. */
+function triggerVersion(phrase: string, done: SubjectKeys): { key: string; gap: number } | null {
+  return done.versions.size > 0 ? reaches(subjectKeys(phrase, "any"), done) : null;
+}
+
+/** `triggerMet`'s pull-request half (own project only): the first merged PR the phrase names. Pure. */
+function triggerPr(phrase: string, prs: ReadonlySet<number>, ownProject: boolean): { key: string; gap: number } | null {
+  if (prs.size === 0 || !ownProject) return null;
+  for (const n of prKeys(phrase, "any")) if (prs.has(n)) return { key: `#${String(n)}`, gap: 0 };
+  return null;
 }
 
 /** Whether a headline says a version or a pull request was done. Pure. */
@@ -220,17 +228,20 @@ export function closeHints(store: Store, entry: CloseHintEntry, opts: CloseHintO
       const take = (m: { rule: CloseHintRule; key: string; gap: number }): void => {
         if (match === null || m.gap < match.gap) match = m;
       };
+      // The order is the tie-break (first wins on an equal gap): version,
+      // settles-when's version, pr, settles-when's pr — as before the matcher
+      // was shared (review of #1022, F5).
       if (done.versions.size > 0) {
         const v = sameSubject(subjectKeys(itemHead, "step"), done);
         if (v !== null) take({ rule: "version", key: v.key, gap: v.gap });
       }
+      const sv = settles === null ? null : triggerVersion(settles, done);
+      if (sv !== null) take({ rule: "settles-when", key: sv.key, gap: sv.gap });
       if (prs.size > 0 && ownProject) {
         for (const n of prKeys(itemHead, "any")) if (prs.has(n)) take({ rule: "pr", key: `#${String(n)}`, gap: 0 });
       }
-      if (settles !== null) {
-        const t = triggerMet(settles, done, prs, ownProject);
-        if (t !== null) take({ rule: "settles-when", key: t.key, gap: t.gap });
-      }
+      const sp = settles === null ? null : triggerPr(settles, prs, ownProject);
+      if (sp !== null) take({ rule: "settles-when", key: sp.key, gap: sp.gap });
       if (match === null) continue;
       if (opts.closed?.(r) === true) continue;
       const m = match as { rule: CloseHintRule; key: string; gap: number };

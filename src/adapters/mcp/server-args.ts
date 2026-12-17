@@ -1319,17 +1319,30 @@ export async function normalizeMemoryFields(
  * phrase whole or after until/till/through/by, words too) is sent on as the
  * `eventDate` as well, and said (`readAs`), so the day it may stop holding
  * comes back as a reminder (quiet unless `remind: "plain"`) through every
- * door a sent date takes. Not for a revision of an open item: the thread is
- * carried over, and its trigger stays a trigger.
+ * door a sent date takes. Not for an open item (`unresolved` read as the
+ * cleaning reads it below, words too: the review of #1022, F1), a revision of
+ * one, followed as `carryThread` follows it (`openThreadOf`, F2: the thread is
+ * carried over, and its trigger stays a trigger), nor a `done` (F4). A date
+ * that is past, or beside a sent `eventDate`, is said and not used (F6).
  */
 function readHoldsDate(rec: Record<string, unknown>, ctx: NormalizeContext, notes: WriteNotes): void {
-  if (!REMEMBER_TUNABLES.HOLDS_UNTIL || rec["unresolved"] === true || rec["eventDate"] !== undefined) return;
+  if (!REMEMBER_TUNABLES.HOLDS_UNTIL || rec["status"] === "done") return;
+  const open = rec["unresolved"];
+  if (open === true || open === 1 || (typeof open === "string" && BOOLEAN_WORDS[wordForm(open)] === true)) return;
   const phrase = rec["settlesWhen"];
   if (typeof phrase !== "string" || phrase.trim() === "") return;
   if (typeof rec["updates"] === "string" && ctx.isOpen?.(rec["updates"]) === true) return;
   const day = holdsUntilDate(phrase, ctx.today, ctx.zone);
-  const last = day === null ? null : parseCalendarDate(day)?.last ?? null;
-  if (day === null || last === null || last < ctx.today) return;
+  if (day === null) return;
+  if (rec["eventDate"] !== undefined) {
+    notes.read("settlesWhen", phrase, `what it holds until only: eventDate was sent, so ${day} sets no reminder`);
+    return;
+  }
+  const last = parseCalendarDate(day)?.last ?? null;
+  if (last === null || last < ctx.today) {
+    notes.read("settlesWhen", phrase, `what it holds until only: ${day} is past, so no reminder`);
+    return;
+  }
   rec["eventDate"] = day;
   notes.read("settlesWhen", phrase, `eventDate ${day}`);
 }

@@ -23,11 +23,26 @@
   Nothing lapses on its own.
 - **A date is read the way an `eventDate` in words is read, at the door.** The phrase, whole or after one
   until/till/through/by, read by `time.ts#readLooseDate` (leaning ahead: "2027-01-15", "next Friday", "late
-  October"), is sent on as the `eventDate` by the MCP cleaning (`server-args.ts#readHoldsDate`) when none was sent
-  and it is not past. It is said back (`readAs`, the usual `reminder` echo), and every date door (date hint, same
+  October"), is sent on as the `eventDate` by the MCP cleaning (`server-args.ts#readHoldsDate`) when none was sent,
+  it is not past, the write is not open or `done`, and it doesn't revise an open item. It is said back (`readAs`, the usual `reminder` echo), and every date door (date hint, same
   dated, still dated) sees it as sent. It is quiet, or plain if `remind: "plain"` was sent. A date inside a
   sentence is not read, so this keeps the rule that nothing reads prose for a date. Not for a revision of an open
   item: UR1 carries the thread on, and its phrase stays a trigger. A past date only stays as the phrase.
+- **A dated rule is held from fading until its date (F9, review of #1022).** A derived `eventDate` is an
+  `eventDate` like any other, so physics holds the memory against decay until the date passes
+  (`prospective/CONTRACT.md`: "decay IS exempted before arrival"), and the salience floor doesn't apply.
+  That suits a rule whose condition is a date, but it is a side effect: a long "until 2028" keeps the rule
+  alive that long.
+- **What the review of #1022 fixed before this can be turned on.** F1: `unresolved` sent as a word ("true")
+  is read as open before the date leg runs. F2: a revision is checked for an open item the way
+  `carryThread` follows the thread (`openThreadOf`). F3: the night neither offers nor marks a rule a later
+  revision settled over (`headOf`). F4: a write that closes an open item, or is `done`, keeps no
+  `holdsUntil`. F5: the close hint's tie order is restored, so with the switch off its behaviour, telemetry
+  included, is byte-identical. F6: a date phrase that was past, or beside a sent `eventDate`, is said in
+  `readAs`. F7: recall shows the day a date in words named, read against the day the rule was written (the
+  door read it the same way), so no second field is stored.
+- **Left as notes.** The night's marks keep the newest 200 (`HOLDS_ENDED_MAX`), so an older mark can drop
+  off and its rule be offered again. The holds read has no index (see above).
 - **Free text goes to the night, through `close`.** The reflection is offered at most 6 (`holdsOpen`).
   An id it puts in its existing `close` list is marked "may have happened" on one store meta row,
   and recall's line says so. No new reflect field (that would be a `tools/list` change). Nothing on

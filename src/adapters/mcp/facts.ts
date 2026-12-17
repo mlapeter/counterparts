@@ -198,6 +198,7 @@ import type { Recurrence } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
 import { holdsUntilOf, UNBOUND_SESSION } from "../../core/types.js";
 import { holdsMayHaveEnded } from "../../core/close-hint.js";
+import { holdsUntilDate } from "../../core/remember/proposals.js";
 import {
   RECALL_EXCERPT_CHARS,
   RECALL_MAX_IDS,
@@ -598,6 +599,8 @@ export interface FactItem {
   readonly standing: readonly string[];
   /** What this rule or fact holds until, as written (FL3, 2026-12-16, `meta.holdsUntil`); absent when it names none. */
   readonly holdsUntil?: string;
+  /** A holds-until in date words, the date it named when written ("next Friday" → `2026-09-04`); absent otherwise. */
+  readonly holdsUntilOn?: string;
   /** The day the night thought what it holds until may have happened (FL3, `close-hint.ts#holdsMayHaveEnded`); absent when it did not. */
   readonly holdsEnded?: string;
   readonly ways: readonly FactWay[];
@@ -2129,7 +2132,11 @@ function factItem(
       const h = journal ? null : safe(() => holdsUntilOf(JSON.parse(store.row(row.id)?.meta ?? "{}") as Record<string, unknown>), null);
       if (h === null) return {};
       const ended = safe(() => holdsMayHaveEnded(store).get(row.id) ?? null, null);
-      return { holdsUntil: h, ...(ended === null ? {} : { holdsEnded: ended }) };
+      // A date in words is said as the day it named, read against the day it was written (F7):
+      // the door read it the same way, so this is the date the reminder got.
+      const on = learned === null ? null : safe(() => holdsUntilDate(h, learned, zone), null);
+      const shown = on === null || h.replace(/^(?:until|till|through|by)\s+/iu, "").trim() === on ? {} : { holdsUntilOn: on };
+      return { holdsUntil: h, ...shown, ...(ended === null ? {} : { holdsEnded: ended }) };
     })(),
     ways: (["words", "meaning", "subject", "session", "time"] as const).filter((x) => c.ways.has(x)),
     ...(c.timeBy === undefined ? {} : { timeBy: c.timeBy }),
@@ -2311,7 +2318,7 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     // Said only when it isn't the learned day (review of #958): the same day twice says nothing.
     const updated = m.updated === undefined || m.updated === m.learned ? "" : ` · updated ${shortDate(m.updated, today)}`;
     const standing = m.current ? "CURRENT" : m.folded === true ? `folded into ${m.now ?? "?"}` : `earlier — now ${m.now ?? "?"}`;
-    const extra = `${m.standing.length === 0 ? "" : ` · ${m.standing.join(" · ")}`}${m.holdsUntil === undefined ? "" : ` · ${holdsWords(m.holdsUntil)}${m.holdsEnded === undefined ? "" : ` (the night read that it may have happened, ${shortDate(m.holdsEnded, today)})`}`}`;
+    const extra = `${m.standing.length === 0 ? "" : ` · ${m.standing.join(" · ")}`}${m.holdsUntil === undefined ? "" : ` · ${holdsWords(m.holdsUntil)}${m.holdsUntilOn === undefined ? "" : ` (${shortDate(m.holdsUntilOn, today)})`}${m.holdsEnded === undefined ? "" : ` (the night read that it may have happened, ${shortDate(m.holdsEnded, today)})`}`}`;
     const by = m.timeBy === "learned" && m.occurredOn === null ? " (in the window by this date)" : "";
     const at = time === undefined ? "" : ` ${time}`;
     out.push(`   learned ${m.learned === null ? "date unknown" : `${shortDate(m.learned, today)}${at}`}${by}${where}${who}${updated} · ${standing}${extra}`);

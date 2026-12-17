@@ -2161,7 +2161,7 @@ export class Reflections {
       if (typeof cid !== "string") continue;
       if (offeredHolds.has(cid) && !offeredStale.has(cid)) {
         const r = this.store.row(cid);
-        if (r === undefined || r.archived !== 0 || r.superseded_by !== null) closeRefused.push({ id: cid, reason: "no-longer-live" });
+        if (r === undefined || r.archived !== 0 || r.superseded_by !== null || headOf(this.store, cid) !== null) closeRefused.push({ id: cid, reason: "no-longer-live" });
         else holdsMarked.push(cid);
         continue;
       }
@@ -4389,7 +4389,8 @@ export class Reflections {
     const found: { id: string; text: string; holdsUntil: string; born: number }[] = [];
     try {
       for (const r of this.store.holdsUntilHeads(1)) {
-        if (marked.has(r.id)) continue;
+        // Settled over (a default `how: changed` revision leaves the old row live): the head holds now (review of #1022, F3).
+        if (marked.has(r.id) || headOf(this.store, r.id) !== null) continue;
         let holds: string | null;
         try {
           holds = holdsUntilOf(JSON.parse(r.meta) as Record<string, unknown>);

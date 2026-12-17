@@ -590,7 +590,9 @@ ids, ms) and, for a close of a listed id through `updates` within seven lived da
 `settlesWhen` sent without `unresolved: true` is kept as `meta.holdsUntil`, and the answer says
 so (`holdsUntil`, `holdsUntilNote`). One that reads as a date not yet past is sent on as the
 `eventDate` too, by the cleaning (`server-args.ts#readHoldsDate`, said in `readAs`), unless an
-`eventDate` was sent or it revises an open item. A later stored entry whose headline says done the version or
+`eventDate` was sent, the write is `done`, or it revises an open item (`openThreadOf`); a past or
+unused date is said in `readAs`. No `holdsUntil` is kept on a write that closes an open item or
+is `done`. A later stored entry whose headline says done the version or
 pull request it names (the `settles-when` rule's own matcher, `triggerMet`) comes back with
 `mayNoLongerHold: [{id, title, folder?, holdsUntil}]` and `mayNoLongerHoldHint`, at most three,
 with `mayClose`'s fences (never owner/us/me or a plan, the entry or what it revises, a settled-over

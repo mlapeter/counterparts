@@ -186,7 +186,9 @@ is that the ask is ambient (constitution line 8) and its coverage is measured, n
   key, so nothing reads it as open) instead of dropped. A phrase that reads as a date not yet
   past (whole, after an optional until/till/through/by, words too) is sent on as its `eventDate`
   by the MCP door's cleaning when none was sent (not for a revision of an open item). A
-  revision does not carry it over: the write that says it ended must not inherit it.
+  revision does not carry it over: the write that says it ended must not inherit it. Nor is it
+  kept on a write that revises an open item or says `done` (`counterpart-deposit.ts`): there
+  the phrase is the item's trigger.
   Since 2026-12-06 (UR1) a revision that leaves `unresolved` out carries it over from the open
   item it `updates` (`counterpart-deposit.ts#carryThread`), whatever `how` is sent: the thread
   and its `settlesWhen` move to the new memory. It closes only on `unresolved: false`,
