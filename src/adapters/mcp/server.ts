@@ -55,7 +55,6 @@
  * No body text, no question text, no note text ever reaches an event.
  */
 import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, boundedIds } from "../../core/counterpart.js";
-import { openThreadOf } from "../../core/counterpart-deposit.js";
 import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEndHolds, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
@@ -5609,7 +5608,7 @@ export class McpServer {
       zone: this.counterpart.store.zone(),
       placeByMeaning: embedder === null ? null : meaningPlacer(embedder),
       // As `carryThread` finds the thread it would carry on (review of #1022, F2).
-      isOpen: (id) => openThreadOf(this.counterpart, id) !== null,
+      isOpen: (id) => this.counterpart.openThreadOf(id) !== null,
     };
   }
 
