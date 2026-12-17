@@ -31,6 +31,8 @@ import { ownerNames } from "./sleep/index.js";
 import { isBeliefRow } from "./recall/index.js";
 import { headOf } from "./recall/standing.js";
 import { noteCloseHintTaken } from "./close-hint.js";
+import { holdsUntilOf } from "./types.js";
+import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
 import { namedOtherDays } from "./date-hint.js";
 import { READER_US_META_KEY, isCounterpartIdentityRow, isReaderHostRow, readerSelfOfRow, readerUsOfMeta, readerUsOfRow } from "./reader-note.js";
 import { PLAN_STATUSES, statusOf, inheritFrom, occurredOnOf, saidByOf } from "./store/index.js";
@@ -424,6 +426,16 @@ export async function deposit(
   // never corrects one at once.
   const awake = ctx.writeUp === undefined && ctx.night !== true;
   const revision = occurrence !== null ? null : cp["applyDeclaredRevision"](proposal, mint, source, ctx.session, awake);
+  // A RULE OR FACT REVISED AFTER A WRITE SAID IT MAY NO LONGER HOLD (FL3,
+  // `close-hint.ts#holdsHints`): counted, as a close after a close hint is.
+  const revisedId = revision?.targetId ?? null;
+  if (revisedId !== null && !cp.observer && REMEMBER_TUNABLES.HOLDS_UNTIL) {
+    try {
+      if (holdsUntilOf(cp.store.readProse(revisedId).meta) !== null) noteCloseHintTaken(cp.store, revisedId, mint.id, "holds");
+    } catch {
+      /* bookkeeping only */
+    }
+  }
   // THE MEMORY THE REMINDER LEFT STEPS BACK (2026-10-11, Group 2b; review 07
   // §4.3): after the declared revision, so the writer's own settle (its
   // `how`, its words) comes first; a row of its own only when the two are not

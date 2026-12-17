@@ -55,7 +55,7 @@
  * No body text, no question text, no note text ever reaches an event.
  */
 import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, boundedIds } from "../../core/counterpart.js";
-import { closeHints, mayCloseSubject, noteCloseHintsShown } from "../../core/close-hint.js";
+import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEndHolds, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
 import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, contentWords, retellSettleStands, retoldNote } from "../../core/reconsolidation.js";
@@ -304,6 +304,7 @@ import {
   RECALL_MODE_WORDS,
   STILL_DATED_HINT,
   MAY_CLOSE_HINT,
+  MAY_NO_LONGER_HOLD_HINT,
   mayCloseAskedNote,
   ANSWERS_HINT,
   STILL_DATED_SHOWN,
@@ -338,6 +339,7 @@ import {
   factsEcho,
   tagsEcho,
   threadOf,
+  holdsEcho,
   addressBlocked,
   resolvedIdOf,
 } from "./server-args.js";
@@ -2196,6 +2198,7 @@ export class McpServer {
       ...tagsEcho(deposit, tags),
       ...this.settledOf(deposit, args["how"] !== undefined),
       ...threadOf(deposit),
+      ...holdsEcho(this.counterpart.store, deposit),
       ...ownPlumbingEcho(deposit),
       // IN THE PAYLOAD, so it rides in `structuredContent` — which is what
       // Claude Code hands the model (the #282 lesson, f387f55).
@@ -2839,7 +2842,9 @@ export class McpServer {
     if (!deposit.deposited || deposit.memoryId === null) return {};
     const started = performance.now();
     // Nearly every write names nothing done: no store read at all for it.
-    if (!mayCloseSubject(sent.title, sent.text)) return {};
+    const closes = mayCloseSubject(sent.title, sent.text);
+    const ends = mayEndHolds(sent.title, sent.text);
+    if (!closes && !ends) return {};
     const sentStatus = sent.status;
     const row = this.counterpart.store.row(deposit.memoryId);
     if (row === undefined) return {};
@@ -2856,30 +2861,43 @@ export class McpServer {
     const store = this.counterpart.store;
     const here = (this.scope ?? "").trim();
     const projects = new Set(here === "" ? [] : projectFolders(store, here, t.PROJECTS_TRAVEL, on));
-    const hints = closeHints(
-      this.counterpart.store,
-      {
-        id: deposit.memoryId,
-        title: row.title,
-        body: row.body,
-        about: row.about ?? null,
-        status: typeof sentStatus === "string" ? sentStatus : (row.status ?? null),
-      },
-      {
-        day: store.livedDay(),
-        carryDays: t.OPEN_CARRY_DAYS,
-        glimpses: t.OPEN_CARRY_GLIMPSE_TOUCH,
-        exclude,
-        projectFolders: projects,
-        // The folder setting (review of #783): an item in a folder that is off,
-        // paused or observer never has its title pushed into another's result.
-        ...(on === undefined ? {} : { closed: (r: OpenItemHead) => memoryClosedTo(store, r, on, this.scope ?? undefined) }),
-      },
-    );
-    if (hints.length === 0) return {};
+    const entry = {
+      id: deposit.memoryId,
+      title: row.title,
+      body: row.body,
+      about: row.about ?? null,
+      status: typeof sentStatus === "string" ? sentStatus : (row.status ?? null),
+    };
+    const opts = {
+      day: store.livedDay(),
+      carryDays: t.OPEN_CARRY_DAYS,
+      glimpses: t.OPEN_CARRY_GLIMPSE_TOUCH,
+      exclude,
+      projectFolders: projects,
+      // The folder setting (review of #783): an item in a folder that is off,
+      // paused or observer never has its title pushed into another's result.
+      ...(on === undefined ? {} : { closed: (r: OpenItemHead) => memoryClosedTo(store, r, on, this.scope ?? undefined) }),
+    };
+    const hints = closes ? closeHints(store, entry, opts) : [];
+    // A RULE OR FACT THIS WRITE SAYS MAY NO LONGER HOLD (FL3, 2026-12-16,
+    // switch `remember.HOLDS_UNTIL`): the same matcher, over what names a `holdsUntil`.
+    const holds = ends ? holdsHints(store, entry, opts) : [];
+    if (hints.length === 0 && holds.length === 0) return {};
     const ms = performance.now() - started;
-    if (!this.counterpart.observer) this.telemetry(() => void noteCloseHintsShown(this.counterpart.store, deposit.memoryId as string, hints, ms));
-    this.markSeen(hints.map((h) => h.id));
+    const memoryId = deposit.memoryId;
+    if (!this.counterpart.observer) {
+      this.telemetry(() => void noteCloseHintsShown(store, memoryId, hints, ms));
+      this.telemetry(() => void noteCloseHintsShown(store, memoryId, holds, ms, HOLDS_HINT_SHOWN_EVENT));
+    }
+    this.markSeen([...hints, ...holds].map((h) => h.id));
+    const ended =
+      holds.length === 0
+        ? {}
+        : {
+            mayNoLongerHold: holds.map((h) => ({ id: h.id, title: h.title, ...(h.folder === undefined ? {} : { folder: h.folder }), holdsUntil: h.holdsUntil })),
+            mayNoLongerHoldHint: MAY_NO_LONGER_HOLD_HINT,
+          };
+    if (hints.length === 0) return ended;
     const asked = hints.some((h) => h.asked === true) ? mayCloseAskedNote(this.counterpart.ownerDisplayName()) : null;
     const mayClose = hints.map((h) => ({
       id: h.id,
@@ -2888,7 +2906,7 @@ export class McpServer {
       ...(h.settlesWhen === undefined ? {} : { settlesWhen: h.settlesWhen }),
       ...(h.asked === true && asked !== null ? { note: asked } : {}),
     }));
-    return { mayClose, mayCloseHint: MAY_CLOSE_HINT };
+    return { mayClose, mayCloseHint: MAY_CLOSE_HINT, ...ended };
   }
 
   /**

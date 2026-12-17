@@ -1,0 +1,245 @@
+/**
+ * A RULE OR FACT THAT HOLDS UNTIL SOMETHING (FL3, 2026-12-16; the fluid-memory
+ * proposal's part E, lightly held; switch `remember/tunables.ts#HOLDS_UNTIL`,
+ * off by default). No new tool field: a `settlesWhen` sent WITHOUT
+ * `unresolved: true` is kept as `meta.holdsUntil` instead of dropped.
+ *
+ *   1. Off (the default): dropped and counted, as before.
+ *   2. On: kept as `holdsUntil`, said back, never an open item; an open item's
+ *      `settlesWhen` is unchanged.
+ *   3. A date: the phrase becomes the `eventDate` (a quiet reminder), unless
+ *      one was sent.
+ *   4. A version or pull request: a later write that says it was done lists the
+ *      rule (`mayNoLongerHold`), from any folder, through the close hint's
+ *      matcher; a revision of it is counted.
+ *   5. The fences: owner/us/me, plans, settled over, a PR in another project,
+ *      and nothing listed with the switch off.
+ *   6. Recall says it on the fact's line.
+ *   7. `session_end` entries take it the same way.
+ *
+ * Through the real doors (MCP `remember`, `session_end`, `recall`). Hermetic:
+ * a fresh temp data dir per test, removed after.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { McpServer } from "../src/adapters/mcp/index.js";
+import { HOLDS_UNTIL_NOTE, MAY_NO_LONGER_HOLD_HINT } from "../src/adapters/mcp/server-words.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import { recordSession } from "../src/adapters/sessions.js";
+import { HOLDS_HINT_REVISED_EVENT, HOLDS_HINT_SHOWN_EVENT } from "../src/core/close-hint.js";
+import { TUNABLES as REMEMBER_TUNABLES } from "../src/core/remember/tunables.js";
+import { holdsUntilDate } from "../src/core/remember/proposals.js";
+import { holdsWords } from "../src/adapters/mcp/facts.js";
+
+const BASE = Date.parse("2026-09-01T12:00:00Z");
+const A = "/work/alpha";
+const B = "/work/beta";
+const SWITCH = REMEMBER_TUNABLES as { HOLDS_UNTIL: boolean };
+const was = SWITCH.HOLDS_UNTIL;
+let dir: string;
+const opened: { close(): void }[] = [];
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "counterparts-holds-until-"));
+  SWITCH.HOLDS_UNTIL = true;
+});
+
+afterEach(() => {
+  SWITCH.HOLDS_UNTIL = was;
+  for (const c of opened.splice(0)) {
+    try {
+      c.close();
+    } catch {
+      /* already closed */
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const now = (): number => BASE;
+
+function brain(): Counterpart {
+  const c = Counterpart.open({ dir, now, timeZone: "UTC" });
+  opened.push(c);
+  return c;
+}
+
+function as(c: Counterpart, session: string, scope: string): McpServer {
+  recordSession(dir, { sessionId: session, scope, phase: "start" });
+  return new McpServer({ counterpart: c, session, scope, registryDir: dir, now });
+}
+
+async function remember(s: McpServer, args: Record<string, unknown>): Promise<{ id: string; result: Record<string, unknown> }> {
+  const r = await s.call("remember", args);
+  expect(r.isError ?? false).toBe(false);
+  const id = r.structuredContent["id"];
+  expect(typeof id).toBe("string");
+  return { id: id as string, result: r.structuredContent };
+}
+
+const meta = (c: Counterpart, id: string): Record<string, unknown> => c.store.readProse(id).meta;
+type Held = { id: string; title: string; folder?: string; holdsUntil: string };
+const held = (r: Record<string, unknown>): Held[] => (r["mayNoLongerHold"] as Held[] | undefined) ?? [];
+
+describe("1. off (the default)", () => {
+  test("the switch ships off, and off a settlesWhen without unresolved is dropped, as before", async () => {
+    expect(was).toBe(false);
+    SWITCH.HOLDS_UNTIL = false;
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const r = await remember(s, { text: "Loop posts skip Gemini: its replies are broken.", kind: "fact", settlesWhen: "Gemini works again" });
+    expect(meta(c, r.id)["holdsUntil"]).toBeUndefined();
+    expect(meta(c, r.id)["settlesWhen"]).toBeUndefined();
+    expect(r.result["holdsUntil"]).toBeUndefined();
+    expect(r.result["holdsUntilNote"]).toBeUndefined();
+  });
+});
+
+describe("2. on: kept as what it holds until", () => {
+  test("a rule keeps the phrase as holdsUntil, says so, and is no open item", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const r = await remember(s, { text: "Loop posts skip Gemini: its replies are broken.", kind: "fact", settlesWhen: "  Gemini works again\n" });
+    const m = meta(c, r.id);
+    expect(m["holdsUntil"]).toBe("Gemini works again");
+    expect(m["settlesWhen"]).toBeUndefined();
+    expect(m["unresolved"]).toBeUndefined();
+    expect(r.result["holdsUntil"]).toBe("Gemini works again");
+    expect(r.result["holdsUntilNote"]).toBe(HOLDS_UNTIL_NOTE);
+    // Not an open item anywhere: the open index never reads it.
+    expect(c.store.openItemHeads(80).map((x) => x.id)).not.toContain(r.id);
+    const still = (await s.call("recall", { handle: "still open" })).structuredContent;
+    expect(JSON.stringify(still)).not.toContain(r.id);
+  });
+
+  test("an open item's settlesWhen is unchanged, and carries no holdsUntil", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const r = await remember(s, { text: "Open: 0.4.9 ready to publish", kind: "fact", unresolved: true, settlesWhen: "0.4.9 published" });
+    expect(meta(c, r.id)["settlesWhen"]).toBe("0.4.9 published");
+    expect(meta(c, r.id)["holdsUntil"]).toBeUndefined();
+    expect(r.result["holdsUntil"]).toBeUndefined();
+  });
+
+  test("a revision does not carry it over: the one that says it ended must not inherit it", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const rule = await remember(s, { text: "Loop posts skip Gemini: its replies are broken.", kind: "fact", settlesWhen: "Gemini works again" });
+    const next = await remember(s, { text: "Loop posts include Gemini again: its replies work.", kind: "fact", updates: rule.id });
+    expect(meta(c, next.id)["holdsUntil"]).toBeUndefined();
+  });
+});
+
+describe("3. a date becomes the reminder", () => {
+  test("the phrase read whole, or after until/till/through/by, as an eventDate is; never words or a date inside a sentence", () => {
+    expect(holdsUntilDate("2026-10-15")).toBe("2026-10-15");
+    expect(holdsUntilDate("until 2026-10-15")).toBe("2026-10-15");
+    expect(holdsUntilDate("By 2026-10")).toBe("2026-10");
+    expect(holdsUntilDate("next Friday")).toBeNull();
+    expect(holdsUntilDate("2026-10-15 or Mike says")).toBeNull();
+    expect(holdsUntilDate("0.4.9 ships")).toBeNull();
+  });
+
+  test("a date phrase sets a quiet eventDate; one sent wins", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const r = await remember(s, { text: "The office is closed for the renovation.", kind: "fact", settlesWhen: "until 2026-10-15" });
+    expect(meta(c, r.id)["holdsUntil"]).toBe("until 2026-10-15");
+    expect(c.store.row(r.id)?.event_date).toBe("2026-10-15");
+    expect(String(r.result["reminder"] ?? JSON.stringify(r.result))).toContain("2026-10-15");
+    const sent = await remember(s, { text: "The gym is closed for repairs.", kind: "fact", settlesWhen: "2026-10-20", eventDate: "2026-10-18" });
+    expect(c.store.row(sent.id)?.event_date).toBe("2026-10-18");
+    // An open item's date phrase stays its settlesWhen, undated (unchanged).
+    const open = await remember(s, { text: "Open: the landlord's answer on the lease", kind: "fact", unresolved: true, settlesWhen: "2026-10-30" });
+    expect(c.store.row(open.id)?.event_date ?? null).toBeNull();
+  });
+});
+
+describe("4. a write that says it happened lists it", () => {
+  test("by version, from another folder: listed with its folder, counted; a revision of it is counted", async () => {
+    const c = brain();
+    const a = as(c, "s-alpha", A);
+    const b = as(c, "s-beta", B);
+    const rule = await remember(a, { text: "Install the npm tarball by hand: the registry still serves 0.4.8.", kind: "fact", settlesWhen: "0.4.9 published" });
+    const done = await remember(b, { text: "0.4.9 published to npm; the plugin picked it up.", kind: "fact" });
+    const listed = held(done.result);
+    expect(listed.map((h) => h.id)).toEqual([rule.id]);
+    expect(listed[0]?.folder).toBe(A);
+    expect(listed[0]?.holdsUntil).toBe("0.4.9 published");
+    expect(done.result["mayNoLongerHoldHint"]).toBe(MAY_NO_LONGER_HOLD_HINT);
+    // Not an open item, so not in mayClose.
+    expect(JSON.stringify(done.result["mayClose"] ?? [])).not.toContain(rule.id);
+    const shown = c.store.eventLog({ name: HOLDS_HINT_SHOWN_EVENT });
+    expect(shown.map((e) => e.ref)).toEqual([done.id]);
+
+    const revised = await remember(b, { text: "Install from npm again: 0.4.9 is on the registry.", kind: "fact", updates: rule.id });
+    expect(c.store.eventLog({ name: HOLDS_HINT_REVISED_EVENT }).map((e) => e.ref)).toEqual([rule.id]);
+    // Settled over now: a later write lists it no more.
+    const again = await remember(b, { text: "0.4.10 published to npm.", kind: "fact" });
+    expect(held(again.result).map((h) => h.id)).not.toContain(rule.id);
+    expect(revised.id).not.toBe(rule.id);
+  });
+
+  test("an unrelated write lists nothing, and an older version does not reach it", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    await remember(s, { text: "Install the npm tarball by hand.", kind: "fact", settlesWhen: "0.4.9 published" });
+    expect(held((await remember(s, { text: "Walked the dog by the river.", kind: "fact" })).result)).toEqual([]);
+    expect(held((await remember(s, { text: "0.4.8 published to npm.", kind: "fact" })).result)).toEqual([]);
+  });
+
+  test("by pull request, in the writer's own project only", async () => {
+    const c = brain();
+    const a = as(c, "s-alpha", A);
+    const b = as(c, "s-beta", B);
+    const rule = await remember(a, { text: "Hold release notes: the changelog stitch is broken.", kind: "fact", settlesWhen: "#1020 merged" });
+    expect(held((await remember(b, { text: "#1020 merged: the changelog stitch fix landed.", kind: "fact" })).result)).toEqual([]);
+    expect(held((await remember(a, { text: "#1020 merged: the stitch fix.", kind: "fact" })).result).map((h) => h.id)).toEqual([rule.id]);
+  });
+});
+
+describe("5. the fences", () => {
+  test("nothing for an entry about the owner, nor for a plan; nothing with the switch off", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    await remember(s, { text: "Install the npm tarball by hand.", kind: "fact", settlesWhen: "0.4.9 published" });
+    expect(held((await remember(s, { text: "0.4.9 published, Mike said, relieved.", kind: "fact", about: "owner" })).result)).toEqual([]);
+    expect(held((await remember(s, { text: "0.4.9 published next week.", kind: "fact", status: "planned" })).result)).toEqual([]);
+    SWITCH.HOLDS_UNTIL = false;
+    const off = await remember(s, { text: "0.4.9 published to npm.", kind: "fact" });
+    expect(off.result["mayNoLongerHold"]).toBeUndefined();
+    expect(c.store.eventLog({ name: HOLDS_HINT_SHOWN_EVENT })).toEqual([]);
+  });
+});
+
+describe("6. recall says it", () => {
+  test("the fact's line says what it holds until", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const r = await remember(s, { text: "Loop posts skip zqgemini: its replies are broken.", kind: "fact", settlesWhen: "zqgemini works again" });
+    const answer = (await s.call("recall", { question: "zqgemini loop posts", mode: "facts" })).structuredContent["answer"] as string;
+    expect(answer).toContain(r.id);
+    expect(answer).toContain("holds until zqgemini works again");
+    expect(holdsWords("until 0.4.9")).toBe("holds until 0.4.9");
+    expect(holdsWords("by Friday")).toBe("holds by Friday");
+  });
+});
+
+describe("7. session_end entries", () => {
+  test("take it the same way", async () => {
+    const c = brain();
+    const s = as(c, "s-a", A);
+    const r = await s.call("session_end", {
+      session: "s-a",
+      memories: [{ content: "Loop posts skip Gemini: its replies are broken.", kind: "fact", settlesWhen: "Gemini works again" }],
+    });
+    expect(r.isError ?? false).toBe(false);
+    const entries = (r.structuredContent["memories"] ?? r.structuredContent["outcomes"]) as Record<string, unknown>[];
+    const stored = entries.find((o) => o["stored"] === true) ?? {};
+    expect(stored["holdsUntil"]).toBe("Gemini works again");
+    expect(meta(c, stored["id"] as string)["holdsUntil"]).toBe("Gemini works again");
+  });
+});

@@ -24,6 +24,7 @@ import type { Kind, Salience, SettleHow } from "../types.js";
 import { hashText } from "../store/prose.js";
 import type { WriteFacts } from "../store/index.js";
 import { isDay, isRecurrence, parseCalendarDate } from "../time.js";
+import { TUNABLES } from "./tunables.js";
 import type { Recurrence } from "../time.js";
 import { randomBytes } from "node:crypto";
 
@@ -283,6 +284,17 @@ export function cleanSettlesWhen(v: string): string | null {
   return kept.length === 0 ? null : kept;
 }
 
+/**
+ * A HOLDS-UNTIL THAT IS A DATE (FL3, 2026-12-16): the phrase whole, or after
+ * one leading "until", "till", "through" or "by", read by `time.ts` exactly as
+ * an `eventDate` is (a day, a month, a range, a year; never words, never a
+ * date inside a sentence). The date as stored, or null.
+ */
+export function holdsUntilDate(phrase: string): string | null {
+  const bare = phrase.trim().replace(/^(?:until|till|through|by)\s+/iu, "");
+  return parseCalendarDate(bare)?.text ?? null;
+}
+
 export type IntakeResult =
   | {
       ok: true;
@@ -377,6 +389,15 @@ export function intake(raw: unknown): IntakeResult {
     if (read === null) return bad("EVENT_DATE_UNREADABLE");
     eventDate = read.text;
   }
+  // A HOLDS-UNTIL THAT IS A DATE (FL3, 2026-12-16, switch `HOLDS_UNTIL`): on a
+  // memory not open with no `eventDate` sent or cleared, it stands in for one,
+  // so the day it may stop holding comes back as a reminder (quiet unless
+  // `remind: "plain"`). Only a phrase `time.ts` reads whole (`holdsUntilDate`).
+  if (eventDate === undefined && rec["eventDate"] === undefined && TUNABLES.HOLDS_UNTIL && rec["unresolved"] !== true && typeof rec["settlesWhen"] === "string") {
+    const kept = cleanSettlesWhen(rec["settlesWhen"]);
+    const day = kept === null ? null : holdsUntilDate(kept);
+    if (day !== null) eventDate = day;
+  }
   if (rec["remind"] !== undefined && rec["remind"] !== null) {
     if (rec["remind"] !== "plain" && rec["remind"] !== "quiet") return bad("REMIND_UNKNOWN");
   }
@@ -420,11 +441,16 @@ export function intake(raw: unknown): IntakeResult {
   // WHAT WOULD SETTLE IT (2026-10-27, S1): only beside an open flag. A phrase
   // with no flag is dropped and counted; a blank or non-text one too; `null`
   // beside the flag says "no trigger" to a revision that would carry one.
+  // Since FL3 (2026-12-16, switch `HOLDS_UNTIL`, off by default): on a memory
+  // NOT open, a phrase is kept too, and minted as what it holds until
+  // (`meta.holdsUntil`, `mint.ts`); one that is a date was read as the
+  // `eventDate` above.
   if (rec["settlesWhen"] !== undefined) {
     const sw = rec["settlesWhen"];
     const kept = typeof sw === "string" ? cleanSettlesWhen(sw) : null;
     if (draft.unresolved && sw === null) draft.settlesWhen = null;
     else if (draft.unresolved && kept !== null) draft.settlesWhen = kept;
+    else if (!draft.unresolved && kept !== null && TUNABLES.HOLDS_UNTIL) draft.settlesWhen = kept;
     else if (sw !== null) dropped.push("settlesWhen");
   }
   // What was SAID, before the quiet default above: a revision carries over
@@ -783,7 +809,8 @@ export async function prepareProposal(
     // An AUTHORED `updates` settles: `changed` when the author did not say.
     ...(draft.updates === undefined ? {} : { how: draft.how ?? "changed", howSent: draft.how !== undefined }),
     unresolved: draft.unresolved === true,
-    ...(draft.unresolved === true && draft.settlesWhen !== undefined ? { settlesWhen: draft.settlesWhen } : {}),
+    // Beside the open flag; or, with the switch on, a rule or fact's holds-until (FL3).
+    ...(draft.settlesWhen !== undefined && (draft.unresolved === true || (TUNABLES.HOLDS_UNTIL && draft.settlesWhen !== null)) ? { settlesWhen: draft.settlesWhen } : {}),
     eventDate: draft.eventDate ?? null,
     remind: draft.eventDate === undefined ? null : draft.remind ?? "quiet",
     recurring: draft.eventDate === undefined ? null : draft.recurring ?? null,

@@ -23,9 +23,11 @@ import {
   statusOf,
   stemTerm,
 } from "../../core/store/index.js";
-import type { AboutMark, FeelingInput, FeelingLevel, MemoryStatus, SaidBy, TraitInput } from "../../core/store/index.js";
+import type { AboutMark, FeelingInput, FeelingLevel, MemoryStatus, SaidBy, Store, TraitInput } from "../../core/store/index.js";
 import { FEELING_LEVELS } from "../../core/store/index.js";
 import type { Kind } from "../../core/types.js";
+import { holdsUntilOf } from "../../core/types.js";
+import { HOLDS_UNTIL_NOTE } from "./server-words.js";
 import type { DeliberateResult } from "./deliberate.js";
 import type { QuestionEmbedder } from "./server-options.js";
 
@@ -534,6 +536,22 @@ export function ownPlumbingEcho(deposit: DepositResult): Record<string, unknown>
       note: ownPlumbingNote({ dropped: p.dropped, aboutRefused: p.aboutRefused, id: deposit.memoryId ?? "" }),
     },
   };
+}
+
+/**
+ * WHAT A RULE OR FACT HOLDS UNTIL, said back (FL3, 2026-12-16, switch
+ * `remember.HOLDS_UNTIL`): a `settlesWhen` sent without `unresolved: true` is
+ * kept as `holdsUntil`, and the answer says so, so a writer who meant an open
+ * item learns it at once. Nothing when the memory names none.
+ */
+export function holdsEcho(store: Store, deposit: DepositResult): Record<string, unknown> {
+  if (!deposit.deposited || deposit.memoryId === null) return {};
+  try {
+    const holds = holdsUntilOf(store.readProse(deposit.memoryId).meta);
+    return holds === null ? {} : { holdsUntil: holds, holdsUntilNote: HOLDS_UNTIL_NOTE };
+  } catch {
+    return {};
+  }
 }
 
 export function threadOf(deposit: DepositResult): Record<string, unknown> {
