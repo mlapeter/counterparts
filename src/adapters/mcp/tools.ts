@@ -185,6 +185,13 @@ export interface ToolSpec {
    * Code-tab sessions are a possible follow-up, unmeasured). `recall` only.
    */
   readonly alwaysLoad?: true;
+  /**
+   * THE WRITER TIER'S CHECKLIST (P2, 2026-12-17, `writer-tier.ts`): set only
+   * on the spec a `small` tier serves, never in the registry. Rendered after
+   * the Do NOT lines, before any guarantees list; absent, the description is
+   * exactly what it was.
+   */
+  readonly writerNote?: string;
 }
 
 /** The `_meta` key Claude Code reads to load a tool up front (`ToolSpec.alwaysLoad`). */
@@ -2449,6 +2456,7 @@ export function toolSpec(name: string, desktop: boolean | string = false): ToolS
 export function renderDescription(spec: ToolSpec): string {
   const lines: string[] = [spec.summary, "", `When: ${spec.admission}`];
   for (const negative of spec.negativeExamples) lines.push(negative);
+  if (spec.writerNote !== undefined) lines.push("", spec.writerNote);
   // claude.ai's copies serve no claims (`withClaimsAsEngine`, DIR1): no list, so no heading over one.
   if (spec.privileges.length === 0) return lines.join("\n");
   lines.push("", "What this tool guarantees (each of these is enforced by the engine, not by this text):");

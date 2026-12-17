@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| A writer's checklist for a smaller model (P2): `"writer": {"tier": "small"}` (or `--writer-tier small`) appends one block to `remember`/`session_end`, `how`, the chapter fields and the settle hints on Claude Code and Codex; `standard` byte-identical | built (feat/p2-writer-tier), off unless an install declares it | after the bench bridge ports the words: one W re-ingest of LoCoMo and BEAM paired against 87.40 / 72.71, HaluMem W in full; on the first real small install, a week in: the store read by pattern | "A writer's checklist for a smaller model (P2)" below; `docs/decisions.d/feat-p2-writer-tier.md` |
 | A rule or fact holds until something (FL3): `settlesWhen` without `unresolved` kept as `meta.holdsUntil`; a done version/PR lists it (`mayNoLongerHold`, close-hint matcher), a date phrase ahead is sent on as a quiet `eventDate`, free text goes to the night (`holdsOpen`, marked via `close`); switch `remember.HOLDS_UNTIL`, **off** | built (feat/fl3-holds-until), off until turned on | ~1 week after the release that turns it on: holds written, hints shown vs revised, night marks, mistaken sends | "A rule or fact holds until something (FL3)" below; `docs/decisions.d/feat-fl3-holds-until.md` |
 | Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder; neither dated, open, protected or core; ASCII only) that tells the same thing word by word (same negation, no substitution among pronouns, prepositions, quantifiers, modals, tense, kin, days or numbers, every other unshared word matched by root or word cos ≥ 0.79) is settled `changed` at the write by `detector`, source `retell`; the session can undo it. Narrower than "novelty under 0.1" on purpose: same-words retellings only | next release after 0.4.9 (feat/c1-dedupe); Mike 12-16: ship narrow, lightly held | about one week after C1 reaches hosted: (1) how many C1 settled (`retell` pairs, owner's store and a hosted sample); (2) how many near-copies it missed: low-novelty pairs (novelty under ~0.1) left unsettled side by side; (3) any wrong settles, found by hand-reading every `retell` pair. Then decide with Mike whether to move toward meaning-led gates (decision note, "For the review") | [below](#near-copies-settle-themselves-c1) |
 | Re-saving after a delete (1c): an awake write's words are no longer refused as a duplicate of a memory the person held or erased; archived and mint-failed priors still are; write-ups and the night still treat deleted words as said | next release after 0.4.9 (feat/c1-dedupe) | ~2026-12-26: `remember.proposal.duplicate` events whose hash matches a held or erased memory since release (expect 0); did a delete-then-re-save land on hosted? Settles when one is seen to land | [below](#re-saving-after-a-delete-1c) |
@@ -4545,3 +4546,28 @@ revised the same day: keep.
 **Revert:** `remember.HOLDS_UNTIL = false` (`src/core/remember/tunables.ts`). Phrases are dropped again and nothing
 is listed, offered or counted. Stored `holdsUntil` keys are inert apart from recall's line.
 
+## A writer's checklist for a smaller model (P2)
+
+**What:** P2 of the OM-27 weak-writer review (board #187, 2026-12-17, lightly held). An install that declares
+`"writer": {"tier": "small"}` (or a host registration with `--writer-tier small`) is served, on Claude Code and Codex
+only, a writer's checklist after `remember`'s and `session_end`'s words, a note on `how`, two on the chapter's
+`title` and `text`, and one line after the settle hints (`src/adapters/mcp/writer-tier.ts`). Without the key every
+word is as before (sha-proven, `src/adapters/mcp/NOTES.md`). Hosted gets nothing: the gap is named there.
+
+**Look at:**
+- **The bench, after the bridge port** (the benchmarks seat ports the block word for word, behind its own flag): one
+  fresh W re-ingest of LoCoMo (~$1.2) and BEAM (~$7), paired against 87.40 / 72.71, then HaluMem W in full (~$25-30)
+  as the unread check. Opus rows must be byte-identical by sha (C needs no re-run).
+- **A real small install, a week in** (read-only, a copy): per pattern, small store vs the same person's earlier
+  weeks or a standard store: titles that name a request ("Asked about…", "User wants…"), the person's own numbers and
+  negations kept as their own memories, memories per session and their length (thin floods), relative-date words in
+  bodies with no absolute day beside them, `occurred_on` equal to the day written when the words say another day,
+  chapter titles over ~150 characters, and settles taken after a neighbours hint.
+
+**What would change it:** a re-ingest that moves neither benchmark beyond noise, or a real small store that reads
+the same by pattern: the checklist is not heard; try it in the Stop ask (where the end-of-session writes are asked
+for), or shorten it to the two rules that moved most. Opus (C) dropping on any paired run: a bug in the bridge's
+flag, since nothing changed for standard. A small store with fewer feelings kept than before: soften the goodbye line.
+
+**Revert:** remove `writer` from the configuration (or the host's `--writer-tier`). Nothing is stored by the tier;
+the words go with the key.

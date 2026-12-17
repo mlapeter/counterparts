@@ -132,7 +132,7 @@ import {
 import type { AnswerStep, MeetStep, RetiredAnswerStep, StyleChoice } from "../../core/onboarding.js";
 import type { RefusalPlace } from "../hosts.js";
 import { TUNABLES as ADAPTER_TUNABLES } from "../config.js";
-import type { AdapterConfig } from "../config.js";
+import type { AdapterConfig, WriterTier } from "../config.js";
 import { Lifecycle, plainContextLine } from "../lifecycle.js";
 import type { SessionInput } from "../lifecycle.js";
 import { ONE_TAG_LINE, tagLead } from "../store-id.js";
@@ -276,6 +276,7 @@ import type { PageWriterMode } from "../../core/self/index.js";
 import { canonicalToolName, toolDefinitions, toolSpec } from "./tools.js";
 import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
 import type { TranscriptsOption } from "./transcripts.js";
+import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
@@ -454,6 +455,8 @@ export class McpServer {
   private readonly scopesFile: string | null;
   /** P8 lane S: the entry point's transcript wiring (Claude Code launches only); null: none. */
   private readonly transcripts: TranscriptsOption | null;
+  /** The writer tier the install declared (P2, `writer-tier.ts`); `standard` when none. */
+  private readonly writerTier: WriterTier;
   private readonly scopeCommandCtx: ScopeCommandContext | undefined;
   private readonly install: InstallRoute;
   private readonly sessionTtlMs: number;
@@ -533,6 +536,7 @@ export class McpServer {
     this.resultCeilingChars = opts.resultCeilingChars ?? TOOL_RESULT_CEILING.CHARS;
     this.host = opts.host ?? DEFAULT_HOST;
     this.transcripts = opts.transcripts ?? null;
+    this.writerTier = opts.writerTier === "small" ? "small" : "standard";
     this.lifecycleOpts = opts.lifecycle ?? {};
     this.wakeNotice = opts.wakeNotice;
     this.removalOpts = opts.removal ?? {};
@@ -771,7 +775,10 @@ export class McpServer {
         return id === undefined ? null : success(id, {});
       case "tools/list": {
         if (id === undefined) return null;
-        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? withTranscripts : undefined);
+        // THE WRITER TIER (P2): composed after transcripts; the identity unless this
+        // server is `small` AND serves Claude Code or Codex (`writer-tier.ts`).
+        const tier = withWriterTier(this.writerTier, this.host);
+        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => tier(withTranscripts(spec)) : tier);
         this.emit("mcp.tools.list", undefined, { tools: tools.length });
         return success(id, { tools });
       }
@@ -2202,7 +2209,7 @@ export class McpServer {
       ...ownPlumbingEcho(deposit),
       // IN THE PAYLOAD, so it rides in `structuredContent` — which is what
       // Claude Code hands the model (the #282 lesson, f387f55).
-      ...(neighbours.length === 0 ? {} : { neighbours, neighboursHint: NEIGHBOURS_HINT }),
+      ...(neighbours.length === 0 ? {} : { neighbours, neighboursHint: this.settleHint(NEIGHBOURS_HINT) }),
       ...this.slotOf(deposit),
       ...this.retoldOf(deposit),
       ...this.stillDatedNear(deposit, dated, facts.sent.status, [], session),
@@ -2676,7 +2683,7 @@ export class McpServer {
           over: h.over,
           ...(h.title === null ? {} : { title: h.title }),
           ...(h.text === null ? {} : { text: h.text }),
-          detail: HELD_HINT,
+          detail: this.settleHint(HELD_HINT),
         },
       };
     }
@@ -2994,12 +3001,17 @@ export class McpServer {
     };
   }
 
+  /** A settle hint as this server says it: the writer tier's note added on a small tier's host (P2). */
+  settleHint(text: string): string {
+    return smallHint(text, this.writerTier, this.host);
+  }
+
   private slotOf(deposit: DepositResult): Record<string, unknown> {
     const s = deposit.slot;
     if (s === undefined) return {};
     const row = this.counterpart.store.row(s.over);
     const title = row === undefined ? null : (row.title ?? lineOf({ body: row.body }));
-    return { slot: { pair: s.pair, over: s.over, ...(title === null ? {} : { title }), rule: s.rule }, slotHint: SLOT_HINT };
+    return { slot: { pair: s.pair, over: s.over, ...(title === null ? {} : { title }), rule: s.rule }, slotHint: this.settleHint(SLOT_HINT) };
   }
 
   /**

@@ -2,7 +2,7 @@
 import type { Counterpart } from "../../core/counterpart.js";
 import type { ScopeCommandContext } from "../scopes.js";
 import type { InstallRoute } from "../plugin.js";
-import type { AdapterConfig } from "../config.js";
+import type { AdapterConfig, WriterTier } from "../config.js";
 import type { Spawner } from "../spawn.js";
 import { canonicalScope } from "../sessions.js";
 
@@ -204,6 +204,14 @@ export interface McpServerOptions {
    * embedder), nothing about transcripts is offered or read.
    */
   transcripts?: TranscriptsOption;
+  /**
+   * THE WRITER TIER the install declared (P2, 2026-12-17; `config.ts#readWriterTier`).
+   * `small`: the write tools' words and the settle hints carry the writer's
+   * checklist on a Claude Code or Codex host (`writer-tier.ts`). Absent or
+   * `standard`: every word as before. Handed in by the stdio entry point only;
+   * hosted never sets it.
+   */
+  writerTier?: WriterTier;
   onEvent?: (e: McpEvent) => void;
   /**
    * Told after every tool call over the wire has its answer, before the answer

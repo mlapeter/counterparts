@@ -2784,3 +2784,42 @@ only one the engine made that way (`retellSettleStands`): anything else answers 
 The server reads `undo` without the schema naming it (it reads the arguments it knows, the served schema aside),
 so tools/list is byte for byte as before; advertising it would change claude.ai's list, which is under directory
 review, so that is held for the coordinator.
+
+## 2026-12-17 — P2: the writer tier, a checklist for a smaller model
+
+`writer-tier.ts` holds the `small` tier's words: one checklist appended to `remember`'s and `session_end`'s
+descriptions (`ToolSpec.writerNote`, rendered after the Do NOT lines), one note on `how` on both, two on the
+chapter's `title` and `text`, and one line after the three settle hints (neighbours, slot, held). One source plus an
+appended block: the small text is today's text with these added, by a pure transform at `tools/list` time
+(`withWriterTier`, composed after `withTranscripts`) and at the four hint sites (`McpServer#settleHint`). The
+registry and the shared `*_PROPERTY` objects are never mutated (claude.ai's list spreads them). The core's hint
+constants are unchanged: core is host-agnostic, and the bench bridge reads them live.
+
+**The key.** `"writer": {"tier": "small"}` in the configuration (read leniently and quietly: only `small` is kept;
+`standard`, an unknown word or another shape is standard, and never stands the file down), or `--writer-tier
+small|standard` in one host's server registration, which beats the file (Codex on a mini beside Claude Code on
+Opus). Named `writer.tier`, not `model`: it says who writes, and a block leaves room for what a later writer
+setting needs. `small`, not `weak`: it names the model, not a judgement of it. Declared, never detected: the model is unknown when
+`tools/list` is served. **Later refinement:** Claude Code's model id is known at write from the hook registry and
+could be read at server start to pick the tier when none is declared; not built.
+
+**Where it reaches.** Claude Code and Codex only (`writerTierServes`, by host name). Desktop's chat (a server that
+becomes Desktop's at `initialize` drops back to the identity, the tier being applied per `tools/list` by host), claude.ai,
+hosted, and any other host keep today's words. Bytes: +764 characters on each of `remember` (1,975) and
+`session_end` (1,602), both inside the 2,048 cut (pins in `test/writer-tier.test.ts`), plus ~370 on the fields:
+Claude Code's list 33,583 → 35,476 B, Codex's 32,725 → 34,618 B, on a `small` install only.
+
+**Byte identity (2026-12-17).** sha256 of `tools/list` (first 16 hex) on origin/master 764b495d and on this branch
+with no `writer`, with `standard` and with an unknown word: Claude Code (with transcripts) 5a68fb6467d85955, Codex
+8fabd1203ed0db4a, Desktop 9ecb2986e16cdd8a, claude.ai 65861f8ef3f2adc6 — the same on both, through the real stdio
+server and through `toolDefinitions` for every host, with and without transcripts. With `small`, Desktop's and
+claude.ai's are still those.
+
+**THE HOSTED GAP, said plainly.** Hosted gets no variant. claude.ai's list is at its byte ceiling (30,842 B,
+DIR3/DIR3b) with no room for ~1.9 KB, and the hosted server serves one list to every client (one host id), so it
+has no tier to key and does not know the model. Hosted is exactly where weaker writers may already be (ChatGPT,
+Gemini, any connector client). None of this reaches them. It stays open.
+
+**Not here.** The bench bridge port (the benchmarks seat ports the words word for word after merge, behind its own
+writer-tier flag). The Claude Code Stop ask and the night's write-up prompt carry no tier words. The past-date hint
+(review P3(b′)) is not built: the harness run counted the need instead (CHECK-AFTER).
