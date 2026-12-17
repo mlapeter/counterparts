@@ -83,6 +83,20 @@ export class SpendLedger {
     });
   }
 
+  /**
+   * RES1a: whatever is still held for `pot` in `period`, counted as SPENT (a reservation a process left behind when it
+   * died mid-call may have been billed in full). For a period as long as a month, where a lost reservation would
+   * otherwise hold its share of the cap for weeks; called at a start, when no call of this process is out. Returns
+   * the micro-dollars moved.
+   */
+  settleLeftovers(pot: string, period: string): number {
+    return this.db.transaction((): number => {
+      const held = this.row(pot, period).reserved;
+      if (held > 0) this.db.run("UPDATE spend SET spent = spent + reserved, reserved = 0 WHERE pot = ? AND period = ?", pot, period);
+      return held;
+    });
+  }
+
   /** A reservation's end: `held` released, `actual` spent (0 for a call that never ran), one call counted when it ran. */
   settle(pot: string, period: string, held: number, actual: number, ran: boolean): void {
     this.db.run(

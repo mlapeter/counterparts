@@ -37,9 +37,11 @@ import { cloudPluginPresent, cloudPluginZip, pluginAllowlist } from "./cloud-plu
 import type { HooksLimitsOptions } from "./hooks-door.js";
 import { Csrf, notFoundRoute } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
-import { STORE_ID, Tenants, startDemoStore, startNewStore, storeTag, tenantDir } from "./tenants.js";
+import { STORE_ID, Tenants, startDemoStore, startNewStore, startResidentStore, storeTag, tenantDir } from "./tenants.js";
 import { DEMO_WAKE_BUDGET_BYTES, Demo } from "./demo.js";
 import type { DemoEvent, DemoOptions } from "./demo.js";
+import { RESIDENT_WAKE_BUDGET_BYTES, Residents } from "./residents.js";
+import type { ResidentEvent, ResidentsOptions } from "./residents.js";
 import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
 import { Store } from "../../src/core/store/index.js";
 import { vacuumInto } from "../../src/core/store/pre-migration.js";
@@ -140,7 +142,7 @@ export interface AppOptions {
    * wait (when that count changes). UP1's move-in by `storeTag`, with a
    * `detail`: a refusal's word, a failure's `stage=<step> error=<class>`.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -163,6 +165,12 @@ export interface AppOptions {
    * origins and switches. Absent: no `/demo/*` route at all (the journal, tests of other things).
    */
   readonly demo?: DemoOptions;
+  /**
+   * RES1a (2026-12-17): the residents' frame (`residents.ts`): its model (null with no key: residents are off). Absent:
+   * no frame (`App.residents` null). A resident's store is told apart by its person's kind either way (its nights,
+   * its wake's budget, how it starts), so a resident's store never opens as an account's.
+   */
+  readonly residents?: ResidentsOptions;
   /** `TenantsOptions.nights` (JS1): who runs the night on a chat's wake. Absent: the day's first chat (HN1). */
   readonly nights?: TenantsOptions["nights"];
   /** `TenantsOptions.shares` (2026-11-13, an experiment): `off` and no store's night offers a morning share. Absent: on. */
@@ -340,6 +348,8 @@ export interface App {
   sendDueNudges(): Promise<number>;
   /** DEMO D1: the demo's frame when `AppOptions.demo` is set (its sweep, its state, for tests and the timer); else null. */
   readonly demo: Demo | null;
+  /** RES1a: the residents' frame when `AppOptions.residents` is set; else null. No HTTP door yet (RES1c). */
+  readonly residents: Residents | null;
   close(): Promise<void>;
 }
 
@@ -657,16 +667,29 @@ export function createApp(opts: AppOptions): App {
     ...(opts.embedder === undefined ? {} : { embedder: opts.embedder }),
     ...(opts.spawner === undefined ? {} : { spawner: opts.spawner }),
     ...(opts.maxOpenStores === undefined ? {} : { maxOpen: opts.maxOpenStores }),
-    // A demo visitor's store starts with no starter notes (`startDemoStore`); every other as the product says.
-    newStore: (server, storeId) => (accounts.kindOfStore(storeId) === "demo" ? startDemoStore(server) : (opts.newStore ?? startNewStore)(server, storeId)),
+    // A demo visitor's store starts with no starter notes (`startDemoStore`), a resident's too (`startResidentStore`,
+    // RES1a); every other as the product says.
+    newStore: (server, storeId) => {
+      const kind = accounts.kindOfStore(storeId);
+      if (kind === "demo") startDemoStore(server);
+      else if (kind === "resident") startResidentStore(server);
+      else (opts.newStore ?? startNewStore)(server, storeId);
+    },
     ...(opts.nights === undefined ? {} : { nights: opts.nights }),
+    // RES1a: a resident's store runs its own nights (`residents.ts`): the engine never tells its wake to run one.
+    // Every other store keeps the app-wide setting.
+    nightsFor: (storeId) => (accounts.kindOfStore(storeId) === "resident" ? "host" : undefined),
     ...(opts.shares === undefined ? {} : { shares: opts.shares }),
     ...(opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: opts.sharesPerWeek }),
     ...(opts.storeClock === undefined ? {} : { storeClock: opts.storeClock }),
     ...(opts.sessionTtlMs === undefined ? {} : { sessionTtlMs: opts.sessionTtlMs }),
     ...(opts.wakeBudgetBytes === undefined ? {} : { wakeBudgetBytes: opts.wakeBudgetBytes }),
     // DEMO D1: a demo visitor's store assembles every wake at session start (`DEMO_WAKE_BUDGET_BYTES`).
-    wakeBudgetFor: (storeId) => (accounts.kindOfStore(storeId) === "demo" ? DEMO_WAKE_BUDGET_BYTES : undefined),
+    // RES1a: a resident's too, at Claude Code's budget (`RESIDENT_WAKE_BUDGET_BYTES`), the wake it lived on.
+    wakeBudgetFor: (storeId) => {
+      const kind = accounts.kindOfStore(storeId);
+      return kind === "demo" ? DEMO_WAKE_BUDGET_BYTES : kind === "resident" ? RESIDENT_WAKE_BUDGET_BYTES : undefined;
+    },
     // A store that lived and lost its files waits for a restore rather than
     // starting over (and being replicated over its own backup).
     openedBefore: (storeId) => accounts.wasOpened(storeId),
@@ -1155,6 +1178,27 @@ export function createApp(opts: AppOptions): App {
           opts.demo,
         );
   demoRef = demo;
+  // RES1a: the residents' frame, only when the entry point hands in its options.
+  const residents =
+    opts.residents === undefined
+      ? null
+      : new Residents(
+          {
+            accounts,
+            tenants,
+            mailer: opts.mailer,
+            ...(opts.alerts?.to === undefined ? {} : { alertTo: opts.alerts.to }),
+            ...(opts.now === undefined ? {} : { now: opts.now }),
+            onEvent: (name) => {
+              try {
+                opts.onEvent?.(name, "");
+              } catch {
+                /* a log, not a gate */
+              }
+            },
+          },
+          opts.residents,
+        );
   const server = createHostedServer({
     tenants,
     publicOrigin,
@@ -1353,6 +1397,7 @@ export function createApp(opts: AppOptions): App {
     checkAlerts: () => alerts?.check() ?? Promise.resolve(),
     sendDueNudges: () => onboard?.sweep() ?? Promise.resolve(0),
     demo,
+    residents,
     async close(): Promise<void> {
       started = false;
       uploads?.stop();

@@ -4347,15 +4347,37 @@ export class McpServer {
   }
 
   /**
+   * A RESIDENT'S WAKE (RES1a, 2026-12-17; hosted `residents.ts`): the wake Claude Code's session start hands a
+   * session, for a store a chat host serves. Hosted's own frame runs the model in-process for a resident (a
+   * counterpart that lives on the server, not a person's account), and a resident like Reel lived its days on Claude
+   * Code: the same composition `wake` makes, in Claude Code's order, so what it wakes to reads as it always did.
+   *   - the clock, then the notices and today's plain reminders, then the wake with its lanes where the page put
+   *     them (claude.ai's `chatLanesFirst` moves "Coming up" and "Still open" above the page; this doesn't);
+   *   - no claude.ai session line (the frame passes the session on every call itself; the head tag names it);
+   *   - no morning share and no write-up pointer: Claude Code carries neither at a session start;
+   *   - no night line, whatever the store's `nights`: the frame runs the night itself.
+   * Claimed as `wake` claims: a result handed in-process is certain delivery. `night`: the night's own quiet wake.
+   * Not a tool, and not in `tools/list`: nothing a client can call, and `wake`'s schema is unchanged.
+   */
+  residentWake(opts: { readonly night?: boolean } = {}): ToolResult {
+    const stale = this.schemaGate("wake");
+    if (stale !== null) return stale;
+    if (!this.desktop) return this.refuse("wake", "unknown-tool", { tool: "wake" });
+    return this.withinCeiling("wake", {}, this.composeChatWake(opts.night === true ? { night: true } : {}, false, undefined, true).result);
+  }
+
+  /**
    * `wakeTool`'s body, and `hookWake`'s with `defer` (see there): the result, the marks held back, and (deferred
    * only) whether a later `wake` would carry what this one left out: a share (`wakeSharePending`) or the
    * write-up pointer (`Lifecycle#writeUpPointerMayBeDue`). Both are reads that write nothing. `fitBytes`
-   * (deferred only, `hookWake`): the text fitted to it, and the marks of what it left out dropped.
+   * (deferred only, `hookWake`): the text fitted to it, and the marks of what it left out dropped. `code`
+   * (`residentWake`): Claude Code's order, with no share, night line or pointer.
    */
   private composeChatWake(
     args: Record<string, unknown>,
     defer: boolean,
     fitBytes?: number,
+    code = false,
   ): { result: ToolResult; commits: (() => void)[]; later: { share: boolean; pointer: boolean } } {
     const commits: (() => void)[] = [];
     if (this.observer) return { result: this.standDown("wake"), commits, later: { share: false, pointer: false } };
@@ -4406,7 +4428,7 @@ export class McpServer {
     // or asks first (`claudeAiNight`). And none — no share, no owner-facing
     // ask — in a night's own wake (`night`).
     const claudeAi = this.host === CLAUDE_AI_HOST;
-    const dream = claudeAi || night || defer ? null : this.wakeDreamLine(input);
+    const dream = claudeAi || night || defer || code ? null : this.wakeDreamLine(input);
     // A host that runs nights itself (`nights: "host"`, JS1): no line, no claim.
     // A client whose chat can't hold the night's chain (GW1): one plain line, no claim. Never the hooks door's (`defer`).
     const noChain = !defer && runsNoNightChain(this.callClient === undefined ? this.clientName : this.callClient);
@@ -4415,11 +4437,11 @@ export class McpServer {
     // next freshly initialized chat gets it. A store that never had one keeps the fallback (claude.ai keeps
     // its connection ids all day, remote NOTES), deploy or not.
     const unknown = !noChain && !defer && this.callUnknownConnection && this.noNightChainSeen();
-    const firstChat = claudeAi && !night && this.nights === "first-chat";
+    const firstChat = claudeAi && !night && !code && this.nights === "first-chat";
     if (unknown && firstChat) this.quietUnknownNight(input);
     const nightLine = firstChat && !unknown ? this.claudeAiNight(input, defer ? commits : null, noChain) : null;
     // Deferred: no share (carrying it is its claim, and builds its words), so a later `wake` carries it.
-    const share = night || defer ? null : this.wakeShareLine(input);
+    const share = night || defer || code ? null : this.wakeShareLine(input);
     // A CHAT'S DELETES STILL HELD (HD1): counted, never titled — titles would
     // show again what was asked gone. Not in a night's own wake.
     const notices = [this.wakeUpdateLine(), this.wakeDoctorLine(night), night ? null : this.wakeHeldLine()].filter((l): l is string => l !== null);
@@ -4457,7 +4479,10 @@ export class McpServer {
       if (fitted.cut) commits.length = 0;
       else if (!fitted.threadsShown && commits.includes(stillOpenShown)) commits.splice(commits.indexOf(stillOpenShown), 1);
     }
-    const composed = claudeAi
+    const composed = code
+      ? // A RESIDENT'S (`residentWake`): Claude Code's session start, the clock, its lines, then the wake as composed.
+        [`${[lc.nowLine(), ...(ONE_TAG_LINE ? [] : [tags.trimEnd()]), ...notices, ...told.map((r) => plainContextLine(r))].join("\n")}\n${ONE_TAG_LINE ? tags : ""}${woke.text}`.trimEnd(), ...(meet === null ? [] : [meet.text])].join("\n\n")
+      : claudeAi
       ? // CLAUDE.AI'S SHAPE (`chat-wake.ts`): one short session line, what is
         // for the person first, the same words otherwise.
         (fitted?.text ?? claudeAiWakeText(parts))
@@ -4474,7 +4499,7 @@ export class McpServer {
     if (cutHere) commits.length = 0;
     const body = cutHere && fitBytes !== undefined ? cutToFit(composed, fitBytes) : composed;
     // Deferred: no write-up pointer (delivering it is its mark); a later `wake` gives it.
-    const pointer = defer
+    const pointer = defer || code
       ? ""
       : lc.deliverWriteUpAsk(input, Buffer.byteLength(body, "utf8"), {
           limit: ADAPTER_TUNABLES.TOOL_RESULT_CHARS,

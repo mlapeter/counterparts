@@ -133,6 +133,12 @@ export interface TenantsOptions {
    */
   readonly nights?: "first-chat" | "host";
   /**
+   * One store's night setting, asked at each open (RES1a, 2026-12-17): a value overrides `nights` for that store,
+   * undefined leaves it. A resident's store is `host` (its frame runs the night after each day it lived,
+   * `residents.ts`), while every claude.ai account keeps the app-wide setting.
+   */
+  readonly nightsFor?: (storeId: string) => "first-chat" | "host" | undefined;
+  /**
    * The morning share (2026-11-13, an experiment, lightly held;
    * `CounterpartOptions.shares` / `sharesPerWeek`): written into each store's
    * `config.json` for the worker's night and handed to its server. Absent:
@@ -454,6 +460,7 @@ export class Tenants {
     settleLitestreamMeta(dir);
     const configPath = join(dir, "config.json");
     const budget = this.opts.wakeBudgetFor?.(storeId) ?? this.opts.wakeBudgetBytes;
+    const nights = this.opts.nightsFor?.(storeId) ?? this.opts.nights;
     if (budget !== undefined && (!Number.isInteger(budget) || budget < 1_000)) throw new Error("a store's wake budget must be a whole number of bytes, 1,000 or more");
     const config: AdapterConfig = {
       dataDir: storeDir,
@@ -491,7 +498,7 @@ export class Tenants {
         onHeld: (at: number) => this.opts.onRemovalHeld?.(storeId, at),
       },
       ...(this.opts.storeClock === undefined ? {} : { now: this.opts.storeClock, storeNow: this.opts.storeClock }),
-      ...(this.opts.nights === undefined ? {} : { nights: this.opts.nights }),
+      ...(nights === undefined ? {} : { nights }),
       ...(this.opts.sessionTtlMs === undefined ? {} : { sessionTtlMs: this.opts.sessionTtlMs }),
       ...(this.opts.shares === undefined ? {} : { shares: this.opts.shares }),
       ...(this.opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: this.opts.sharesPerWeek }),
@@ -633,6 +640,16 @@ export function startNewStore(server: McpServer): void {
  * isn't there. The demo's own frame (`demo.ts`) says what the demo is.
  */
 export function startDemoStore(server: McpServer): void {
+  beginNewInstall(server.counterpart.store, { dreaming: false });
+}
+
+/**
+ * HOW A NEW RESIDENT'S STORE STARTS (RES1a, 2026-12-17): as a demo visitor's, a new install with no night ask and no
+ * starter notes. Hosted's starters tell an account owner how the account page, export and delete work; a resident has
+ * no account page, and its own frame (`residents.ts`) says where it lives. A resident moved in from elsewhere (Reel)
+ * replaces this store whole.
+ */
+export function startResidentStore(server: McpServer): void {
   beginNewInstall(server.counterpart.store, { dreaming: false });
 }
 
