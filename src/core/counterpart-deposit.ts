@@ -179,6 +179,21 @@ export async function deposit(
     covers: [],
   });
 
+  // SAID AGAIN AFTER A DELETE (1c, 2026-12-16): a prior whose memory the
+  // person deleted (held, or erased) is no repeat, for an awake write. A
+  // write-up or the night's catch-up still treats those words as said: a
+  // batch retelling an old transcript is not the person saying it again, and
+  // a night must never bring back what they erased. Built once, on the first
+  // matching prior, from the deny side (`deniedIds` → the row's `origin_ref`:
+  // an erase keeps lineage). Only an id actually denied frees its proposal: a
+  // row that is not there (a mint that failed) still reads as a repeat.
+  const awakeWrite = ctx.writeUp === undefined && ctx.night !== true;
+  let deleted: ReadonlySet<string> | null = null;
+  const deletedPrior = (proposalId: string): boolean => {
+    if (!awakeWrite) return false;
+    deleted ??= deletedProposals(cp);
+    return deleted.has(proposalId);
+  };
   const submit: SubmitContext = {
     session: ctx.session,
     scope: ctx.scope,
@@ -190,7 +205,7 @@ export async function deposit(
     // A READER'S NOTE NEVER BLOCKS THE COUNTERPART'S OWN WRITE (option B,
     // 2026-11-10): the same words from the counterpart's host land as its own.
     // The other way round (a reader repeating the counterpart) stays a repeat.
-    ...(ctx.host === undefined ? { repeats: (prior: { id: string }) => !mintedReaderNote(cp, prior.id) } : {}),
+    repeats: (prior: { id: string }) => !deletedPrior(prior.id) && (ctx.host !== undefined || !mintedReaderNote(cp, prior.id)),
   };
   // The claim waits for the memory (`settleProposal`, below the mint).
   const result = await prepareProposal(cp.spans, draft, submit);
@@ -546,6 +561,24 @@ function readerIdentityTarget(cp: Counterpart, p: Proposal): { over: string; abo
   } catch {
     return null;
   }
+}
+
+/**
+ * The proposals whose memory the person deleted (1c): every denied id (held,
+ * or erased: the tombstone keeps `origin_ref`) to the proposal that minted
+ * it. Never throws: unreadable reads as empty, so the words stay a repeat.
+ */
+function deletedProposals(cp: Counterpart): ReadonlySet<string> {
+  const out = new Set<string>();
+  try {
+    for (const id of cp.store.deniedIds()) {
+      const ref = cp.store.row(id)?.origin_ref ?? null;
+      if (ref !== null) out.add(ref);
+    }
+  } catch {
+    out.clear();
+  }
+  return out;
 }
 
 /** Did this proposal mint a reader host's own note (`reader-note.ts`)? Never throws: unknown reads as no. */
