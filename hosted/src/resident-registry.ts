@@ -217,12 +217,14 @@ export class ResidentRegistry {
 
   /** RES1c: whose link a token's hash is (a resident's name and a holder), or null. */
   chatLinkByHash(tokenHash: string): { name: string; holder: string } | null {
-    return this.db.get<{ name: string; holder: string }>("SELECT name, holder FROM resident_chat_links WHERE token_hash = ?", tokenHash) ?? null;
+    const r = this.db.get<{ name: string; holder: string }>("SELECT name, holder FROM resident_chat_links WHERE token_hash = ?", tokenHash);
+    // A plain object (node:sqlite's rows have no prototype).
+    return r === undefined ? null : { name: r.name, holder: r.holder };
   }
 
   /** RES1c: the holders with a link to this resident, and when each was made. */
   chatLinks(name: string): { holder: string; at: number }[] {
-    return this.db.all<{ holder: string; at: number }>("SELECT holder, at FROM resident_chat_links WHERE name = ? ORDER BY holder", name);
+    return this.db.all<{ holder: string; at: number }>("SELECT holder, at FROM resident_chat_links WHERE name = ? ORDER BY holder", name).map((r) => ({ holder: r.holder, at: r.at }));
   }
 
   add(row: { name: string; personId: string; model: string; nightModel?: string | null; capCents: number; nights?: ResidentNights; state?: ResidentState; at: number }): ResidentRow {
