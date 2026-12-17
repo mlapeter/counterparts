@@ -731,7 +731,7 @@ export class Residents {
   /**
    * A BEAT (RES1b): the server wakes the resident on its own to look after its letters. Decided by the pace first, so a
    * beat that can't run asks the phone nothing (resting, paused, off, busy). Then the phone's unread check (which
-   * reads nothing): with nothing it could answer (all sealed or first letters, or none), the model is not woken
+   * reads nothing; counted as a beat only once it answers): with nothing it could answer (all sealed or first letters, or none), the model is not woken
    * (`nothing-new`), and letters waiting for the steward are told once per change of their count. Otherwise a `beat`
    * conversation (its phone tools, its work files), then its close, so the day is lived and its night owed. The
    * steward's digest goes once, whatever happened, made from the phone's ledger (never the model's words). A beat
@@ -745,15 +745,18 @@ export class Residents {
     if (this.busyNames.has(name)) return skip("busy");
     const phone = this.phoneOf(name);
     if (phone === null) return skip("no-phone");
-    this.deps.accounts.residents.noteBeat(name, this.now());
     let before: PhoneUnread;
     try {
       before = await phone.unread();
     } catch {
+      // Not counted as a beat: the next tick asks again (one cheap request, no model).
       this.event("resident.beat.failed");
       return skip("phone-unreachable");
     }
-    const waitingBefore = before.sealed + before.firstContact;
+    this.deps.accounts.residents.noteBeat(name, this.now());
+    // The phone counts sealed and first letters apart over the same unread letters (a stranger's is usually both):
+    // the larger of the two is what certainly waits, never their sum, so a contact's letter beside a stranger's wakes it.
+    const waitingBefore = Math.max(before.sealed, before.firstContact);
     if (before.unread - waitingBefore <= 0) {
       let digest = false;
       if (waitingBefore !== r.beatWaiting) {

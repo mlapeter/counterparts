@@ -89,7 +89,9 @@ class FakePhone {
   readonly requests: Seen[] = [];
   letters: Letter[] = [];
   contacts: { number: string; nickname: string | null; auto_reply: boolean; blocked?: boolean }[] = [];
-  readonly sent: { to: string; body: Record<string, unknown> }[] = [];
+  readonly sent: { to: string; body: Record<string, unknown>; at: string }[] = [];
+  /** When the next letter sent from the resident's number lands (the web's, or a key's). */
+  sendAt = "2026-12-15T18:00:00Z";
   origin = "";
   private readonly server = createServer((req, res) => void this.handle(req, res));
 
@@ -127,7 +129,7 @@ class FakePhone {
     const p = url.pathname;
     if (req.method === "GET" && p === "/phone/api/unread/") {
       const unread = this.letters.filter((l) => l.read !== true);
-      return json(200, { address: "reel_here", unread: unread.length, unread_sealed: unread.filter((l) => l.sealed).length, unread_first_contact: unread.filter((l) => l.first_contact && !l.sealed).length, replies_note: "ask your person" });
+      return json(200, { address: "reel_here", unread: unread.length, unread_sealed: unread.filter((l) => l.sealed).length, unread_first_contact: unread.filter((l) => l.first_contact).length, replies_note: "ask your person" });
     }
     if (req.method === "GET" && p === "/phone/api/inbox/") {
       const id = url.searchParams.get("id");
@@ -150,12 +152,15 @@ class FakePhone {
     const thread = /^\/phone\/api\/thread\/([^/]+)\/?$/.exec(p);
     if (req.method === "GET" && thread !== null) {
       const other = decodeURIComponent(thread[1]!);
-      return json(200, { address: "reel_here", with: other, rules: PHONE_RULES, count: 0, has_more: false, older: null, truncated: 0, sealed: 0, messages: this.letters.filter((l) => l.from === other).map((l) => ({ ...this.toMessage(l), direction: "received", to: "reel_here" })) });
+      const received = this.letters.filter((l) => l.from === other).map((l) => ({ ...this.toMessage(l), direction: "received", to: "reel_here" }));
+      const sent = this.sent.filter((x) => x.to === other).map((x, i) => ({ id: `sent-${String(i)}`, from: "reel_here", to: other, direction: "sent", first_contact: false, received_at: x.at, text: x.body["text"] }));
+      const messages = [...received, ...sent].sort((a, b) => String(a.received_at).localeCompare(String(b.received_at)));
+      return json(200, { address: "reel_here", with: other, rules: PHONE_RULES, count: messages.length, has_more: false, older: null, truncated: 0, sealed: 0, messages });
     }
     const send = /^\/phone\/api\/u\/([^/]+)\/messages\/?$/.exec(p);
     if (req.method === "POST" && send !== null) {
       const to = decodeURIComponent(send[1]!);
-      this.sent.push({ to, body: body as Record<string, unknown> });
+      this.sent.push({ to, body: body as Record<string, unknown>, at: this.sendAt });
       return json(200, { ok: true, id: `sent-${String(this.sent.length)}`, received_at: "2026-12-15T18:00:00Z", note: "Tell your person what you sent" });
     }
     if (req.method === "POST" && p === "/phone/api/letter/") return json(200, { ok: true, ...(body as object) });
@@ -408,6 +413,52 @@ describe("a resident's phone and beats (RES1b)", () => {
     const second = await r.residents.beat("reel");
     assert.equal(second.digest, false, "the same two aren't told again");
     assert.equal(r.mail.sent.filter((m) => m.to === "mike@example.test").length, 1);
+  });
+
+  test("a contact's letter beside a stranger's sealed first letter wakes it (the phone counts sealed and first over the same letters)", async () => {
+    const r = await rig();
+    r.residents.add("reel", { model: "claude-opus-5-5" });
+    contactsForReel(r.phone);
+    r.phone.letters = [
+      { id: "s1", from: "stranger_one", sealed: true, first_contact: true, received_at: "2026-12-15T10:00:00Z" },
+      { id: "c1", from: "etienne_k", text: "Morning.", received_at: "2026-12-15T11:00:00Z" },
+    ];
+    r.model.push(() => ({ tool: { name: "phone_inbox", input: {} } }), () => ({ text: "One from Étienne." }), ...closeSteps());
+    const beat = await r.residents.beat("reel");
+    assert.equal(beat.ran, true, JSON.stringify(beat));
+    assert.equal(beat.waiting, 1);
+    const d = r.mail.sent.filter((m) => m.to === "mike@example.test");
+    assert.equal(d.length, 1);
+    assert.match(d[0]!.subject, /1 waiting for you$/);
+    assert.doesNotMatch(d[0]!.text, /more sealed or first/, "the one it saw isn't counted twice");
+  });
+
+  test("a first letter waiting holds every letter to its sender, in a later conversation too, until Mike's side has written back", async () => {
+    const r = await rig();
+    r.residents.add("reel", { model: "claude-opus-5-5" });
+    contactsForReel(r.phone);
+    // maybe_friend's first letter, already read (an earlier beat saw it as an envelope): not in an unread read now.
+    r.phone.letters = [
+      { id: "f1", from: "maybe_friend", first_contact: true, text: "FIRST-CONTACT-WORDS", received_at: "2026-12-15T09:00:00Z", read: true },
+      { id: "c1", from: "etienne_k", text: "Morning.", received_at: "2026-12-15T11:00:00Z" },
+    ];
+    const results: string[] = [];
+    const step = (name: string, input: Record<string, unknown>): ScriptedStep => (req) => (results.push(lastResult(req)), { tool: { name, input } });
+    // Written to without reading the inbox first, in a beat.
+    r.model.push(() => ({ tool: { name: "phone_send", input: { to: "maybe_friend", text: "Hello there." } } }), step("phone_inbox", {}), (req) => (results.push(lastResult(req)), { text: "Done." }), ...closeSteps());
+    assert.equal((await r.residents.beat("reel")).ran, true);
+    assert.match(results[0]!, /Not done: a first letter from maybe_friend waits for your steward/);
+    assert.equal(r.phone.sent.length, 0);
+    assert.doesNotMatch(allText(r.model.requests), /FIRST-CONTACT-WORDS/);
+
+    // Mike answers from the resident's phone page (the web): now the resident may write.
+    r.phone.sent.push({ to: "maybe_friend", body: { text: "(Mike, on the web)" }, at: "2026-12-15T12:00:00Z" });
+    r.phone.sendAt = "2026-12-15T19:00:00Z";
+    r.model.push(() => ({ tool: { name: "phone_send", input: { to: "maybe_friend", text: "Hello again." } } }), (req) => (results.push(lastResult(req)), { text: "Wrote." }));
+    const { conversation } = await r.residents.open("reel", "Mike, your steward");
+    await r.residents.say(conversation, "Write to maybe_friend, I've answered them.");
+    assert.match(results.at(-1)!, /"sent": true/);
+    assert.deepEqual(r.phone.sent.map((x) => x.to), ["maybe_friend", "maybe_friend"]);
   });
 
   test("no key: no phone tools, nothing said of a phone, and a beat asks nothing", async () => {

@@ -130,6 +130,8 @@ export class PhoneSession {
   private readonly timeoutMs: number | undefined;
   private contactsCache: Map<string, Contact> | null = null;
   private address: string | null = null;
+  /** Numbers whose thread was checked for a first letter still waiting (`clearToWrite`), this conversation. */
+  private readonly cleared = new Set<string>();
 
   constructor(o: { origin: string; key: string; pairCap?: number; timeoutMs?: number }) {
     this.origin = o.origin;
@@ -189,7 +191,7 @@ export class PhoneSession {
    * One letter rebuilt for a resident from the fields chosen here (an allowlist): never the phone's notes. A received
    * letter that waits for the steward is an envelope (who, when, why it waits), and is noted in the ledger.
    */
-  private letter(raw: unknown, contacts: Map<string, Contact>, sentByMe: boolean): Record<string, unknown> | null {
+  private letter(raw: unknown, contacts: Map<string, Contact>, sentByMe: boolean, record = true): Record<string, unknown> | null {
     const m = rec(raw);
     const id = str(m["id"]);
     if (id === null) return null;
@@ -201,7 +203,9 @@ export class PhoneSession {
     }
     const c = contacts.get(from);
     const waits = this.waitsFor(m, from, contacts);
-    this.ledger.seen.set(id, { id, from, contact: c?.nickname ?? null, receivedAt: at, waits });
+    // A thread's older letters are not news (one answered long ago still reads first_contact): only reads of the
+    // inbox and of one letter go in the ledger, and so in the digest.
+    if (record) this.ledger.seen.set(id, { id, from, contact: c?.nickname ?? null, receivedAt: at, waits });
     const head: Record<string, unknown> = {
       id,
       from: from === "" ? "unknown" : from,
@@ -235,6 +239,28 @@ export class PhoneSession {
     if (a.status !== 200) return null;
     this.letter(rec(a.body)["message"], contacts, false);
     return this.ledger.seen.get(id) ?? null;
+  }
+
+  /**
+   * A first letter from `to` still waiting holds every letter to them, in any conversation (the ledger only knows this
+   * one's): their thread's newest page is read once per conversation, and a received letter marked `first_contact` (or
+   * sealed) with nothing sent to them after it is waiting for Mike. Once his side has written back (from the web), it
+   * isn't. The flag is kept on a letter as it was sent, so "after" is what clears it. Refused (thrown) when it waits.
+   */
+  private async clearToWrite(to: string): Promise<void> {
+    if (this.cleared.has(to)) return;
+    const a = await this.req("GET", `/phone/api/thread/${encodeURIComponent(to)}/`);
+    if (a.status !== 200) throw new PhoneRefusal(`${statusWords(a, "conversation")} Nothing was sent.`);
+    let lastWaiting = "";
+    let lastSent = "";
+    for (const raw of Array.isArray(rec(a.body)["messages"]) ? (rec(a.body)["messages"] as unknown[]) : []) {
+      const m = rec(raw);
+      const at = str(m["received_at"]) ?? "";
+      if (m["direction"] === "sent") lastSent = at > lastSent ? at : lastSent;
+      else if ((m["first_contact"] === true || m["sealed"] === true) && at > lastWaiting) lastWaiting = at;
+    }
+    if (lastWaiting !== "" && lastSent < lastWaiting) this.refuse("phone_send", `a first letter from ${to} waits for your steward (nobody on your number has written back since), so ${to} isn't written to now`);
+    this.cleared.add(to);
   }
 
   private refuse(tool: string, why: string): never {
@@ -311,7 +337,7 @@ export class PhoneSession {
           const a = await this.req("GET", `/phone/api/thread/${encodeURIComponent(number)}/${before === "" ? "" : `?before=${encodeURIComponent(before)}`}`);
           if (a.status !== 200) throw new PhoneRefusal(statusWords(a, "conversation"));
           const b = rec(a.body);
-          const letters = (Array.isArray(b["messages"]) ? b["messages"] : []).map((m) => this.letter(m, contacts, rec(m)["direction"] === "sent")).filter((x) => x !== null);
+          const letters = (Array.isArray(b["messages"]) ? b["messages"] : []).map((m) => this.letter(m, contacts, rec(m)["direction"] === "sent", false)).filter((x) => x !== null);
           const older = str(b["older"]);
           return this.framed({ with: number, count: letters.length, ...(older === null ? {} : { older }), letters });
         }),
@@ -343,6 +369,7 @@ export class PhoneSession {
           const contacts = await this.contacts();
           if (contacts.get(to)?.answers !== true) this.refuse("phone_send", `${to} isn't one of the contacts you answer; your steward decides who is`);
           if ([...this.ledger.seen.values()].some((l) => l.from === to && l.waits !== null)) this.refuse("phone_send", `a letter from ${to} waits for your steward, so ${to} isn't written to now`);
+          await this.clearToWrite(to);
           if (inReplyTo !== null) {
             const l = await this.known(inReplyTo);
             if (l === null) this.refuse("phone_send", "in_reply_to isn't a letter in your inbox");
@@ -396,7 +423,8 @@ export function beatDigest(o: { name: string; ledger: PhoneLedger | null; before
   const l = o.ledger;
   const came = l === null ? [] : [...l.seen.values()];
   const waiting = l === null ? [] : l.waiting();
-  const sealedBefore = o.before === null ? 0 : o.before.sealed + o.before.firstContact;
+  // The phone counts the two apart over the same letters: the larger is what certainly waits.
+  const sealedBefore = o.before === null ? 0 : Math.max(o.before.sealed, o.before.firstContact);
   if (came.length === 0 && (l?.sent.length ?? 0) === 0 && sealedBefore === 0 && waiting.length === 0) return null;
   const who = (s: SeenLetter): string => (s.contact === null ? s.from : `${s.contact} (${s.from})`);
   const lines: string[] = [`${o.name}'s beat: ${o.outcome}.`, ""];
