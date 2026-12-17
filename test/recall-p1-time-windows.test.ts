@@ -321,6 +321,43 @@ describe("c. a range keeps both ends; a list spans every item", () => {
     expect(results(list.answer)).toContain(ids.get("2026-09-20") as string);
     expect(results(list.answer)).not.toContain(ids.get("2026-07-15") as string);
   });
+
+  test("the reader: a list of bare M-D dates with no leading zero spans every item, joined by \"and\", a comma or \"or\" (POLISH 12-17)", () => {
+    // The 12-16 live read: "12-12 and 12-13" was 12-12 alone, as "12-12, 12-13" and "12-12 or 12-13" were.
+    const december = { now: Date.parse("2026-12-16T19:00:00Z"), zone: ZONE };
+    const dec = (q: string): unknown => readTimeAsk(q, december)?.said;
+    expect(dec("what happened 12-12 and 12-13: the deploy and the letters")).toEqual({ from: "2026-12-12", to: "2026-12-13" });
+    expect(dec("what happened 12-12, 12-13")).toEqual({ from: "2026-12-12", to: "2026-12-13" });
+    expect(dec("what happened 12-12 or 12-13")).toEqual({ from: "2026-12-12", to: "2026-12-13" });
+    // Neither reads as a date alone, same month: still a list.
+    expect(dec("what happened 12-10 and 12-11")).toEqual({ from: "2026-12-10", to: "2026-12-11" });
+    // Three items.
+    expect(dec("what did we do 12-10, 12-11 and 12-12")).toEqual({ from: "2026-12-10", to: "2026-12-12" });
+    // Asked 10-03: the same in September.
+    const said = (q: string): unknown => readTimeAsk(q, clock)?.said;
+    expect(said("what happened 9-10 and 9-11")).toEqual({ from: "2026-09-10", to: "2026-09-11" });
+    expect(said("what happened 9-10, 9-11 and 9-12")).toEqual({ from: "2026-09-10", to: "2026-09-12" });
+    // Not lists, unchanged.
+    expect(dec("what happened 12-12 and then what?")).toEqual({ from: "2026-12-12", to: "2026-12-12" });
+    expect(said("what happened between 12 and 18 Oct")).toEqual({ from: "2026-10-12", to: "2026-10-18" });
+    expect(said("3-4 and 5-6")).toEqual({ from: "2026-03-04", to: "2026-03-04" });
+  });
+
+  test("through the tool: \"9-10 and 9-11\" finds both days, not the first alone (POLISH 12-17)", async () => {
+    const { s, ids } = await rangeStore([
+      ["2026-09-05", "Measured the zqshed floor for the new boards."],
+      ["2026-09-10", "Bought the zqshed boards at the lumber yard."],
+      ["2026-09-11", "Laid the zqshed floor with Theo."],
+      ["2026-09-20", "Painted the zqshed door green."],
+    ]);
+    for (const q of ["what happened with the zqshed 9-10 and 9-11?", "what happened with the zqshed 9-10, 9-11?"]) {
+      const got = await facts(s, q);
+      expect(timeLine(got.answer)).toContain("→ 09-10..09-11");
+      expect(results(got.answer)).toContain(ids.get("2026-09-10") as string);
+      expect(results(got.answer)).toContain(ids.get("2026-09-11") as string);
+      expect(results(got.answer)).not.toContain(ids.get("2026-09-20") as string);
+    }
+  });
 });
 
 describe("d. in a question about the time between two things, a time is a landmark", () => {

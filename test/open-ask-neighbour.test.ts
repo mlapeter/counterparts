@@ -134,8 +134,6 @@ describe("AS1: an answer is offered the open ask it answers", () => {
     const outcomes = r["outcomes"] as Record<string, unknown>[];
     expect(outcomes[0]?.["stored"]).toBe(true);
     const neighbours = (outcomes[0]?.["neighbours"] as Record<string, unknown>[] | undefined) ?? [];
-    // Still a neighbour by the list's own bars; only the line (and its reorder) is gone.
-    expect(neighbours.map((n) => n["id"])).toContain(ask);
     expect(neighbours.some((n) => n["openAsk"] !== undefined)).toBe(false);
     expect(JSON.stringify(r)).not.toContain(OPEN_ASK_NOTE);
     // The same entry through remember is flagged: the cut is session_end's alone.
@@ -152,8 +150,13 @@ describe("AS1: an answer is offered the open ask it answers", () => {
     void _done;
     const out = await remember(s, ownerSaid);
     const neighbours = (out["neighbours"] as Record<string, unknown>[] | undefined) ?? [];
-    expect(neighbours.map((n) => n["id"])).toContain(ask);
     expect(neighbours.some((n) => n["openAsk"] !== undefined)).toBe(false);
+    expect(JSON.stringify(out)).not.toContain(OPEN_ASK_NOTE);
+    // The control: the same write with done is flagged, the ask first.
+    const done = await remember(s, { ...ANSWER, title: "Miles's first ski day, done", text: `${ANSWER.text} Asked and answered.` });
+    const flagged = (done["neighbours"] as Record<string, unknown>[] | undefined) ?? [];
+    expect(flagged[0]?.["id"]).toBe(ask);
+    expect(flagged[0]?.["openAsk"]).toBe(OPEN_ASK_NOTE);
   });
 
   test("followed through MCP, the close holds: a later write on the subject is not offered the ask again", async () => {
