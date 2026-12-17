@@ -212,8 +212,8 @@ export function withoutIds(text: string, names: ReadonlyMap<string, string>): st
       const n = names.get(id.toLowerCase());
       return n === undefined ? "" : `“${n}”`;
     })
-    .replace(/[ \t]+([,.;:!?)])/g, "$1")
     .replace(/\(\s*\)/g, "")
+    .replace(/[ \t]+([,.;:!?)])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/^[ \t,;:]+/gm, "")
     .trim();
