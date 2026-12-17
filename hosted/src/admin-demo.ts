@@ -521,21 +521,22 @@ function query(f: Filters, change: Partial<Record<keyof Filters, string | null>>
 // ── drawing ──────────────────────────────────────────────────────────────────
 
 const STYLE = `
-main{max-width:72rem}
+main.cp-main{width:min(76rem,100% - 32px)}
 .ad-table{border-collapse:collapse;width:100%;font-size:.85rem}
-.ad-table th,.ad-table td{border-bottom:1px solid #ddd;padding:.3rem .4rem;text-align:left;vertical-align:top}
-.ad-flag{display:inline-block;border:1px solid #b55;border-radius:.6rem;padding:0 .4rem;margin:0 .2rem .2rem 0;font-size:.75rem;color:#822}
-.ad-flag.ad-mild{border-color:#999;color:#444}
+.ad-table th,.ad-table td{border-bottom:1px solid var(--line);padding:.3rem .4rem;text-align:left;vertical-align:top}
+.ad-flag{display:inline-block;border:1px solid var(--danger);border-radius:.6rem;padding:0 .4rem;margin:0 .2rem .2rem 0;font-size:.75rem;color:var(--danger)}
+.ad-flag.ad-mild{border-color:var(--field);color:var(--ink-2)}
 .ad-filters a{margin-right:.6rem}
 .ad-filters a[aria-current]{font-weight:bold}
-.ad-turn{border-left:3px solid #ddd;padding:.2rem .6rem;margin:.6rem 0}
-.ad-turn.ad-hit{border-left-color:#b55}
-.ad-who{font-size:.75rem;color:#666;text-transform:uppercase;letter-spacing:.04em}
+.ad-turn{border-left:3px solid var(--line);padding:.2rem .6rem;margin:.6rem 0}
+.ad-turn.ad-hit{border-left-color:var(--danger)}
+.ad-who{font-size:.75rem;color:var(--ink-2);text-transform:uppercase;letter-spacing:.04em}
 .ad-said{white-space:pre-wrap;margin:.1rem 0 .4rem}
-.ad-steps{font-size:.8rem;color:#333;margin:.2rem 0 .4rem 1rem;padding:0}
-.ad-steps li{margin:.1rem 0}
-.ad-code{font-family:ui-monospace,monospace;font-size:.75rem;color:#555}
-.ad-muted{color:#666;font-size:.8rem}
+ul.ad-steps{font-size:.8rem;color:var(--ink);margin:.2rem 0 .4rem 1rem;padding:0;list-style:disc}
+ul.ad-steps li,ul.ad-steps li+li{margin:.1rem 0;padding:0;border:0}
+ol.ad-kept li+li{border:0}
+.ad-code{font-family:var(--mono);font-size:.75rem;color:var(--ink-2)}
+.ad-muted{color:var(--ink-2);font-size:.8rem}
 `;
 
 const when = (ms: number): string => escapeHtml(new Date(ms).toISOString().replace("T", " ").slice(0, 16));
@@ -611,7 +612,7 @@ function visitorHtml(v: ReviewVisitor): string {
     const fired = [...(hits.get(key) ?? []), ...(hits.get(`${String(t.conversation)}.*`) ?? [])];
     const facts = [t.facts.ms === null ? null : `${String(Math.round(t.facts.ms / 100) / 10)}s`, t.facts.outcome, t.facts.verdict === null || t.facts.verdict === "none" ? null : `check: ${t.facts.verdict}`, t.gapMs === null ? null : `${String(Math.round(t.gapMs / 1000))}s since the last reply`].filter((x): x is string => x !== null);
     return `<div class="ad-turn${fired.length > 0 ? " ad-hit" : ""}">
-<div class="ad-muted">conversation ${String(t.conversation)}, ${t.status ? "a turn with no reply line" : t.turn === 0 ? "opener" : t.turn === null ? "turn ?" : `turn ${String(t.turn)}`} · ${when(t.at)}${facts.length === 0 ? "" : ` · ${escapeHtml(facts.join(" · "))}`}${t.threw ? " · steps logged, no reply line (the turn failed part-way)" : ""}${fired.length === 0 ? "" : ` ${fired.map((k) => `<span class="ad-flag">${escapeHtml(FLAG_WORDS[k].label)}</span>`).join("")}`}</div>
+<div class="ad-muted">conversation ${String(t.conversation)}, ${t.status ? "a turn with no reply line" : t.turn === 0 ? "opener" : t.user !== null ? "message" : t.threw ? "steps" : "reply"} · ${when(t.at)}${facts.length === 0 ? "" : ` · ${escapeHtml(facts.join(" · "))}`}${t.threw ? " · steps logged, no reply line (the turn failed part-way)" : ""}${fired.length === 0 ? "" : ` ${fired.map((k) => `<span class="ad-flag">${escapeHtml(FLAG_WORDS[k].label)}</span>`).join("")}`}</div>
 ${t.user === null ? "" : `<div class="ad-who">visitor</div><p class="ad-said">${escapeHtml(t.user)}</p>`}
 ${t.steps.length === 0 ? "" : `<ul class="ad-steps">${t.steps.map(stepHtml).join("")}</ul>`}
 ${t.reply === null ? "" : `<div class="ad-who">counterpart</div><p class="ad-said">${escapeHtml(t.reply)}</p>`}
@@ -625,7 +626,7 @@ ${t.reply === null ? "" : `<div class="ad-who">counterpart</div><p class="ad-sai
 <h2>Conversation</h2>
 ${v.turns.map(turnHtml).join("\n")}
 <h2>What it kept</h2>
-${v.keptItems.length === 0 ? '<p class="ad-muted">Nothing kept.</p>' : `<ol>${v.keptItems.map((k) => `<li>${escapeHtml(k.text)}${k.state === null ? "" : ` <b>(${escapeHtml(k.state)})</b>`}${marksHtml(k.marks)}</li>`).join("")}</ol>`}
+${v.keptItems.length === 0 ? '<p class="ad-muted">Nothing kept.</p>' : `<ol class="ad-kept">${v.keptItems.map((k) => `<li>${escapeHtml(k.text)}${k.state === null ? "" : ` <b>(${escapeHtml(k.state)})</b>`}${marksHtml(k.marks)}</li>`).join("")}</ol>`}
 ${v.forgotten === 0 ? "" : `<p class="ad-muted">${String(v.forgotten)} forgotten (their words are gone).</p>`}`;
 }
 
