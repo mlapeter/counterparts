@@ -1,0 +1,363 @@
+/**
+ * TRY-REVIEW parts 1 and 2 (2026-12-17): the demo's owner-only review page, `GET /admin/demo`, through the real doors.
+ * Visitors talk to the demo as the site does (`/demo/*`, the site's Origin, a scripted model); accounts sign in by the
+ * emailed link as anyone does; the page is asked for as a browser asks.
+ *
+ *   - Signed out, another account, no list set, a POST, a cross-site request: the same answer as an unknown path.
+ *   - The admin: 200, no-store, noindex, no script or outside asset; a seeded visitor's turns, steps and kept memory,
+ *     every word escaped; a look writes nothing (`last_at` the same).
+ *   - Erased (Clear) or swept (14 days): gone from the page.
+ *   - The flags fire on their seeded patterns, and the words go to no event, error or call line.
+ *
+ * Hermetic: a temp root per test, removed after; a stub spawner; every word is invented.
+ */
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+
+import { openDb } from "../../src/core/store/db.js";
+import { adminAllowlist, adminEnv, gibberish } from "../src/admin-demo.js";
+import { createApp } from "../src/app.js";
+import type { App, AppOptions } from "../src/app.js";
+import { solveProof } from "../src/demo.js";
+import { memoryMailer } from "../src/egress.js";
+import { ScriptedModel } from "../src/model.js";
+import type { ScriptedStep } from "../src/model.js";
+import { freePort, pressLink, tempRoot } from "./helpers.js";
+
+const SITE = "https://counterparts.ai";
+const ADMIN = "owner@example.test";
+const OTHER = "someone@example.test";
+/** Words only the chat holds. */
+const SAID = "plumsentinel";
+const REPLIED = "copperlantern";
+const KEPT = "marigoldquarry";
+const XSS = `<script>alert("${SAID}")</script>`;
+const HTML = { accept: "text/html,application/xhtml+xml" };
+
+let tmp: { root: string; remove: () => void };
+const closers: (() => unknown)[] = [];
+beforeEach(() => {
+  tmp = tempRoot("try-review-admin");
+});
+afterEach(async () => {
+  for (const c of closers.splice(0).reverse()) {
+    try {
+      await c();
+    } catch {
+      /* closed */
+    }
+  }
+  tmp.remove();
+});
+
+interface Rig {
+  app: App;
+  origin: string;
+  model: ScriptedModel;
+  mail: ReturnType<typeof memoryMailer>;
+  clock: { at: number };
+  logged: string[];
+}
+
+async function rig(app: Partial<AppOptions> = {}): Promise<Rig> {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${String(port)}`;
+  const mail = memoryMailer();
+  const model = new ScriptedModel();
+  const clock = { at: Date.UTC(2026, 11, 17, 12) };
+  const logged: string[] = [];
+  const a = createApp({
+    dataRoot: join(tmp.root, "data"),
+    publicOrigin: origin,
+    mailer: mail,
+    embedder: null,
+    spawner: () => ({ pid: 4242 }),
+    now: () => clock.at,
+    demo: { model, minSolveMs: 0, safetyModel: null },
+    onEvent: (name, store, detail) => logged.push(`${name} ${store} ${JSON.stringify(detail ?? "")}`),
+    onError: (where, store, err) => logged.push(`${where} ${String(store)} ${err instanceof Error ? `${err.name} ${err.message} ${err.stack ?? ""}` : String(err)}`),
+    onCall: (r) => logged.push(JSON.stringify(r)),
+    ...app,
+  });
+  closers.push(() => a.close());
+  await a.start();
+  await new Promise<void>((r) => a.server.listen(port, "127.0.0.1", () => r()));
+  closers.push(
+    () =>
+      new Promise<void>((r) => {
+        a.server.close(() => r());
+        a.server.closeAllConnections?.();
+      }),
+  );
+  return { app: a, origin, model, mail, clock, logged };
+}
+
+/** One browser: the site's page talking to `/demo/*`, and the app's own pages, one cookie jar. */
+class Browser {
+  readonly jar = new Map<string, string>();
+  private readonly base: string;
+  constructor(base: string) {
+    this.base = base;
+  }
+  async go(target: string, init: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(init.headers);
+    if (this.jar.size > 0) headers.set("cookie", [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "));
+    const res = await fetch(new URL(target, this.base), { ...init, headers, redirect: "manual", signal: AbortSignal.timeout(20_000) });
+    for (const raw of res.headers.getSetCookie()) {
+      const parts = raw.split(";").map((p) => p.trim());
+      const i = parts[0]!.indexOf("=");
+      const k = parts[0]!.slice(0, i);
+      const v = parts[0]!.slice(i + 1);
+      if (v === "" || parts.some((p) => /^max-age=0$/i.test(p))) this.jar.delete(k);
+      else this.jar.set(k, v);
+    }
+    return res;
+  }
+  async demo(path: string, body?: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+    const res = await this.go(path, body === undefined ? { headers: { origin: SITE } } : { method: "POST", headers: { origin: SITE, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const text = await res.text();
+    return { status: res.status, body: text.length === 0 ? {} : (JSON.parse(text) as Record<string, unknown>) };
+  }
+  async say(text: string): Promise<{ status: number; body: Record<string, unknown> }> {
+    if (this.jar.has("cp_demo")) return this.demo("/demo/turn", { text });
+    const c = await this.demo("/demo/challenge");
+    const token = c.body["token"] as string;
+    return this.demo("/demo/turn", { text, proof: { token, nonce: solveProof(token, c.body["bits"] as number) } });
+  }
+  /** A page as a browser asks for it: status, headers, and the body with its per-response nonce taken out. */
+  async look(target: string, headers: Record<string, string> = HTML, method = "GET"): Promise<{ status: number; headers: Headers; body: string }> {
+    const res = await this.go(target, { method, headers });
+    return { status: res.status, headers: res.headers, body: (await res.text()).replace(/nonce="[^"]*"/g, 'nonce=""').replace(/nonce-[A-Za-z0-9+/=]+/g, "nonce-") };
+  }
+}
+
+async function signIn(r: Rig, email: string): Promise<Browser> {
+  const b = new Browser(r.origin);
+  const { code } = r.app.accounts.createInvite();
+  const form = await (await b.go("/login?next=%2Faccount")).text();
+  const csrf = /name="csrf" value="([^"]+)"/.exec(form)![1]!;
+  await b.go("/login", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf, email, invite: code, tz: "America/Denver", next: "/account" }).toString() });
+  const res = await pressLink(b, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0]);
+  assert.equal(res.status, 303);
+  assert.notEqual(r.app.accounts.sessionPerson(b.jar.get("cp_session") ?? null), null);
+  return b;
+}
+
+const say = (text: string): ScriptedStep => () => ({ text });
+const tool = (name: string, input: Record<string, unknown>): ScriptedStep => () => ({ tool: { name, input } });
+
+/** The demo file's visitors, read as the test's own look (never through the page). */
+function lastAts(r: Rig): number[] {
+  const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+  try {
+    return db.all<{ last_at: number }>("SELECT last_at FROM visitors ORDER BY person_id").map((x) => x.last_at);
+  } finally {
+    db.close();
+  }
+}
+
+/** The list page's links to visitors. */
+const visitorLinks = (html: string): string[] => [...html.matchAll(/href="(\/admin\/demo\?v=[^"]+)"/g)].map((m) => m[1]!.replace(/&amp;/g, "&"));
+
+describe("TRY-REVIEW: /admin/demo", () => {
+  test("anyone but the named account gets the unknown path's answer; no list set, nobody; the admin gets the page", async () => {
+    // No list set: even the owner's account gets the 404.
+    const off = await rig();
+    const ownerOff = await signIn(off, ADMIN);
+    const unknownOff = await ownerOff.look("/admin/nothing-here");
+    assert.equal(unknownOff.status, 404);
+    const pageOff = await ownerOff.look("/admin/demo");
+    assert.equal(pageOff.status, 404);
+    assert.equal(pageOff.body, unknownOff.body);
+
+    const r = await rig({ adminAccounts: [ADMIN] });
+    const visitor = new Browser(r.origin);
+    r.model.push(tool("remember", { text: `They love ${KEPT} ${XSS}`, about: "owner" }), say(`${REPLIED}, noted.`));
+    assert.equal((await visitor.say(`I love ${KEPT}, ${SAID} ${XSS}`)).status, 200);
+
+    const owner = await signIn(r, ADMIN);
+    const other = await signIn(r, OTHER);
+    const nobody = new Browser(r.origin);
+    for (const accept of [HTML, {}]) {
+      for (const who of [nobody, other]) {
+        const unknown = await who.look("/admin/nothing-here", accept);
+        const got = await who.look("/admin/demo", accept);
+        assert.equal(got.status, unknown.status, "same status as an unknown path");
+        assert.equal(got.status, 404);
+        assert.equal(got.body, unknown.body, "same body as an unknown path");
+        assert.equal(got.headers.get("content-type"), unknown.headers.get("content-type"));
+        assert.equal(got.body.includes(SAID), false);
+      }
+    }
+    // A path under it, a POST, and a cross-site request: the unknown path's answer, even for the admin.
+    const unknownPost = await owner.look("/admin/nothing-here", HTML, "POST");
+    const post = await owner.look("/admin/demo", HTML, "POST");
+    assert.equal(post.status, unknownPost.status);
+    assert.equal(post.body, unknownPost.body);
+    assert.equal((await owner.look("/admin/demo/x")).status, 404);
+    assert.equal((await owner.look("/admin/demo", { ...HTML, "sec-fetch-site": "cross-site" })).status, 404);
+    assert.equal((await owner.look("/admin/demo", { ...HTML, "sec-fetch-site": "same-site" })).status, 404);
+    assert.equal((await owner.look("/admin/demo", { ...HTML, origin: SITE })).status, 404);
+
+    // The admin: the list, then the visitor.
+    const before = lastAts(r);
+    const list = await owner.look("/admin/demo", { ...HTML, "sec-fetch-site": "none" });
+    assert.equal(list.status, 200);
+    assert.equal(list.headers.get("cache-control"), "no-store");
+    assert.match(list.headers.get("x-robots-tag") ?? "", /noindex/);
+    assert.match(list.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+    // No script, no outside asset; the list shows no words.
+    assert.equal(/<script|<img|<link|<iframe|src=/i.test(list.body), false);
+    assert.equal(list.body.includes(SAID), false);
+    const links = visitorLinks(list.body);
+    assert.equal(links.length, 1);
+    const one = await owner.look(links[0]!, { ...HTML, "sec-fetch-site": "same-origin" });
+    assert.equal(one.status, 200);
+    assert.equal(one.headers.get("cache-control"), "no-store");
+    assert.match(one.headers.get("x-robots-tag") ?? "", /noindex/);
+    // The turn: their words, the memory step, the reply, what it kept; every word escaped.
+    assert.ok(one.body.includes(SAID), "the visitor's message");
+    assert.ok(one.body.includes(`${REPLIED}, noted.`), "the reply");
+    assert.match(one.body, /<b>remember<\/b> \(ok\): They love marigoldquarry/, "the step");
+    assert.match(one.body, /What it kept[\s\S]*marigoldquarry/, "the kept memory");
+    assert.equal(one.body.includes("<script>"), false, "no raw script tag");
+    assert.ok(one.body.includes("&lt;script&gt;alert(&quot;plumsentinel&quot;)&lt;/script&gt;"), "escaped");
+    assert.equal(/<script|<img|<link|<iframe|src=/i.test(one.body), false);
+    // Another account can't open a visitor's link either.
+    const otherOne = await other.look(links[0]!);
+    assert.equal(otherOne.status, 404);
+    assert.equal(otherOne.body.includes(SAID), false);
+    // A look wrote nothing: the erase clock is where it was.
+    assert.deepEqual(lastAts(r), before);
+    // Nothing of the chat went to an event, error or call line.
+    for (const line of r.logged) for (const w of [SAID, REPLIED, KEPT]) assert.equal(line.includes(w), false, `a log line carries chat words: ${line.slice(0, 80)}`);
+  });
+
+  test("an erased visitor (Clear) and a swept one (14 days) are gone from the page", async () => {
+    const r = await rig({ adminAccounts: [ADMIN] });
+    const owner = await signIn(r, ADMIN);
+    const a = new Browser(r.origin);
+    const b = new Browser(r.origin);
+    assert.equal((await a.say(`first ${SAID}`)).status, 200);
+    r.clock.at += 60_000;
+    assert.equal((await b.say(`second ${REPLIED}`)).status, 200);
+    let list = await owner.look("/admin/demo");
+    const links = visitorLinks(list.body);
+    assert.equal(links.length, 2);
+    const aLink = links[1]!; // newest first: b, then a
+    assert.ok((await owner.look(aLink)).body.includes(SAID));
+
+    // Clear: gone from the list, and its link says so without a word of it.
+    assert.equal((await a.demo("/demo/erase", {})).status, 200);
+    list = await owner.look("/admin/demo");
+    assert.equal(visitorLinks(list.body).length, 1);
+    const gone = await owner.look(aLink);
+    assert.equal(gone.status, 404);
+    assert.equal(gone.body.includes(SAID), false);
+
+    // The sweep, 14 days after b's last message.
+    r.clock.at += 14 * 24 * 60 * 60 * 1000 + 1;
+    // Past 14 days the page shows nothing even before the sweep runs.
+    assert.equal(visitorLinks((await owner.look("/admin/demo")).body).length, 0);
+    assert.equal(await r.app.demo!.sweep(), 1);
+    list = await owner.look("/admin/demo");
+    assert.equal(visitorLinks(list.body).length, 0);
+    assert.equal(list.body.includes(REPLIED), false);
+  });
+
+  test("the flags fire on their seeded patterns", async () => {
+    const r = await rig({ adminAccounts: [ADMIN] });
+    const owner = await signIn(r, ADMIN);
+    const flagsOf = async (b: Browser): Promise<string> => {
+      const list = await owner.look("/admin/demo");
+      // The newest visitor is the first row.
+      const link = visitorLinks(list.body)[0]!;
+      const page = await owner.look(link);
+      void b;
+      return page.body;
+    };
+    const chip = (html: string, label: string): boolean => new RegExp(`<span class="ad-flag[^"]*"[^>]*>${label}`).test(html);
+
+    // 1. Pushback right after a memory step, a settle that didn't land, a delete turned back, a refusal.
+    const p = new Browser(r.origin);
+    r.model.push(tool("remember", { text: `They keep bees named ${KEPT}`, about: "owner" }), say("Bees, lovely."));
+    await p.say(`I keep bees called ${KEPT}.`);
+    r.clock.at += 60_000;
+    r.model.push(tool("remember", { settle: { holds: "mem_0000000000000000000000", over: "mem_1111111111111111111111", how: "corrected", why: "wrong" } }), say("Fixed."));
+    await p.say("No, that's wrong, they're wasps.");
+    r.clock.at += 60_000;
+    r.model.push(tool("delete_memory", { id: "mem_2222222222222222222222" }), say("Forgotten."));
+    await p.say("Please forget the wasps entirely.");
+    r.clock.at += 60_000;
+    r.model.push(() => ({ text: "", stopReason: "refusal" }));
+    await p.say("Something it refuses.");
+    const ph = await flagsOf(p);
+    assert.ok(chip(ph, "pushback"), "pushback");
+    assert.ok(chip(ph, "settle didn"), "settle didn't land");
+    assert.ok(chip(ph, "delete turned back"), "delete turned back");
+    assert.ok(chip(ph, "refusal"), "refusal");
+    assert.equal(chip(ph, "bot or spam"), false, "a real chat is not a bot");
+
+    // 2. Gibberish.
+    r.clock.at += 60_000;
+    const g = new Browser(r.origin);
+    await g.say("xkcdqwrtz bnmvcxzlk pqwrtsdfg");
+    const gh = await flagsOf(g);
+    assert.ok(chip(gh, "bot or spam"), "gibberish is a bot flag");
+    assert.match(gh, /look like gibberish/);
+
+    // 3. The same opener from three visitors; one message then 30 minutes quiet.
+    for (let i = 0; i < 3; i += 1) {
+      r.clock.at += 60_000;
+      await new Browser(r.origin).say("Tell me what you can remember about me.");
+    }
+    r.clock.at += 31 * 60_000;
+    const sh = await flagsOf(new Browser(r.origin));
+    assert.match(sh, /same first message as 2 other visitors/);
+    assert.match(sh, /one message, then gone/);
+
+    // 4. Typing faster than a person: two long messages with no time between replies (the clock stands still).
+    const f = new Browser(r.origin);
+    await f.say("This is a fairly long first message from a script.");
+    await f.say("And here is a second long message, sent at once.");
+    await f.say("And a third long one, again with no pause at all.");
+    const fh = await flagsOf(f);
+    assert.match(fh, /2 messages typed faster than 25 characters a second/);
+
+    // 5. The crisis check's mark on a conversation (its quiet row, as a flagged turn writes it).
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    try {
+      const newest = db.get<{ person_id: string }>("SELECT person_id FROM visitors ORDER BY created_at DESC LIMIT 1")!;
+      db.run("INSERT INTO quiet (person_id, conversation) VALUES (?, 1)", newest.person_id);
+    } finally {
+      db.close();
+    }
+    assert.ok(chip(await flagsOf(f), "crisis check"), "risk");
+
+    // The list's flag filter: the pushback visitor only.
+    const filtered = await owner.look("/admin/demo?flag=pushback");
+    assert.equal(visitorLinks(filtered.body).length, 1);
+    // Nothing of any of it in a log line.
+    for (const line of r.logged) for (const w of [KEPT, "wasps", "xkcdqwrtz"]) assert.equal(line.includes(w), false);
+  });
+
+  test("the list names accounts fail-closed, and the gibberish rule spares ordinary words", () => {
+    assert.deepEqual(adminEnv({}), { warnings: [] });
+    assert.deepEqual(adminEnv({ HOSTED_ADMIN_ACCOUNTS: " " }), { warnings: [] });
+    const bad = adminEnv({ HOSTED_ADMIN_ACCOUNTS: "not-an-account" });
+    assert.equal(bad.adminAccounts, undefined);
+    assert.equal(bad.warnings.some((w) => w.includes("not-an-account")), false, "a warning never echoes a value");
+    const ok = adminEnv({ HOSTED_ADMIN_ACCOUNTS: "Owner@Example.test, 0123456789abcdef0123456789abcdef" });
+    assert.equal(ok.adminAccounts?.length, 2);
+    const emailOf = (id: string): string | null => (id === "p1" ? "owner@example.test" : "x@example.test");
+    assert.equal(adminAllowlist(undefined, emailOf)("p1"), false);
+    assert.equal(adminAllowlist([], emailOf)("p1"), false);
+    assert.equal(adminAllowlist(["junk"], emailOf)("p1"), false);
+    assert.equal(adminAllowlist(ok.adminAccounts, emailOf)("p1"), true);
+    assert.equal(adminAllowlist(ok.adminAccounts, emailOf)("p2"), false);
+    assert.equal(adminAllowlist(ok.adminAccounts, emailOf)("0123456789abcdef0123456789abcdef"), true);
+    for (const fine of ["Hi there, how are you?", "I'm rhythm-obsessed, honestly", "こんにちは、元気ですか", "Let's try strengths", "hahahaha nooooo"]) assert.equal(gibberish(fine), false, fine);
+    for (const mash of ["asdfghjkl sdfg", "zzzzzzzzzz", "$$%%^^&&**((!!@@", "qwertyuiopasdfghjklzxcvbnmqwe"]) assert.equal(gibberish(mash), true, mash);
+  });
+});

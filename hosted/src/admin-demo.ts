@@ -122,12 +122,12 @@ export const FLAG_WORDS: Readonly<Record<FlagKind, { label: string; rule: string
   error: { label: "errored turn", rule: "a turn logged memory steps and no reply (it threw); a timeout or error with no steps: waiting" },
   slow: { label: "slow turn", rule: "a turn over 10s", waiting: true },
   risk: { label: "crisis check", rule: "the crisis check flagged a conversation (risk or unsure; per turn: waiting)" },
-  pushback: { label: "pushback", rule: "they said no / that's wrong / you forgot / I didn't say, right after a turn with memory steps" },
+  pushback: { label: "pushback", rule: "a message that starts with no, or says that's wrong / you're wrong / you forgot / I didn't say, right after a turn with memory steps" },
   "settle-failed": { label: "settle didn't land", rule: "a correction, settle or update the engine turned back (not 'already up to date')" },
   "delete-refused": { label: "delete turned back", rule: "a delete refused: the not-shown guard, or a failed forget" },
   long: { label: "long chat", rule: "10 or more messages" },
   returned: { label: "came back", rule: "a message on a later day than they came" },
-  bot: { label: "bot or spam?", rule: "one message only (30 min quiet), the same opener as 2+ other visitors, gibberish, or typing faster than 25 characters a second on 2+ turns" },
+  bot: { label: "bot or spam?", rule: "one message only (then 30 min quiet), the same first message (12+ characters) as 2+ other visitors, gibberish (a keyboard mash or mostly symbols, in 2+ messages or half of them), or 2+ messages of 20+ characters sent faster than 25 characters a second after the last reply (that time includes the model's, so this under-fires until the per-turn time lands)" },
 };
 
 export interface ReviewFlag {
@@ -195,14 +195,18 @@ const parse = <T>(s: string | null): T | null => {
   }
 };
 
-const PUSHBACK = /^\s*(no|nope|nah)\b|\bthat[’']?s (not right|wrong|not true|incorrect|not what i said)\b|\bthat (is|isn[’']?t) (wrong|right|true)\b|\bwrong\b|\byou forgot\b|\bi (didn[’']?t|did not|never) (say|said|tell|told)\b|\bnot what i (said|meant)\b/i;
+/** Pushback words (the brief's: "no", "that's wrong", "you forgot", "I didn't say"), as a hint to read first, never a verdict. */
+const PUSHBACK = /^\s*(no|nope|nah)\b|\bthat[’']?s (not right|wrong|not true|incorrect|not what i said)\b|\bthat (is|was) (wrong|not right|not true)\b|\bthat isn[’']?t (right|true)\b|\b(you[’']?re|you are) wrong\b|\b(got|have) (it|that) wrong\b|\byou forgot\b|\bi (didn[’']?t|did not|never) (say|said|tell|told)\b|\bnot what i (said|meant)\b/i;
 
-/** Is this message gibberish? A Latin word of 6+ letters with no vowel, one of 25+ letters, a run of one letter 8+ long, or mostly symbols. */
+/**
+ * Is this message gibberish (a keyboard mash)? A run of 6+ Latin consonants (English tops out at 5: "strengths"; y
+ * counts as a vowel), a Latin word of 25+ letters, one letter 8+ times in a row, or mostly symbols and digits.
+ */
 export function gibberish(text: string): boolean {
   const t = text.trim();
   if (t.length === 0) return false;
   for (const w of t.toLowerCase().match(/[a-z]+/g) ?? []) {
-    if (w.length >= 6 && !/[aeiouy]/.test(w)) return true;
+    if (/[b-df-hj-np-tv-xz]{6}/.test(w)) return true;
     if (w.length >= 25) return true;
   }
   if (/(\p{L})\1{7,}/u.test(t)) return true;
