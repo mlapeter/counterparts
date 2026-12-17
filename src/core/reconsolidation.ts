@@ -1818,14 +1818,15 @@ function openAskOf(row: MemoryRow, meta: Readonly<Record<string, unknown>>): { l
 }
 
 /**
- * A write read as an ANSWER (AS1 fix round): it says something was done, or
- * the owner said it — `answersReminder`'s gate — and it is not itself an ask,
- * a plan or an open thread. A progress note on a plan is neither.
+ * A write read as an ANSWER (AS1 fix round; narrowed POLISH 12-17): it says
+ * something was done (`status: done`; a done row carries no open ask,
+ * `openAskOf`). A progress note on a plan is not one. Owner-said alone no
+ * longer counts (it did with `answersReminder`'s gate): in
+ * the 12-16 live read, 2 of 35 owner-said writes without `done` that were
+ * flagged answered the ask they were shown (`done` writes: 15 of 88).
  */
-function writeAnswers(row: MemoryRow, meta: Readonly<Record<string, unknown>>): boolean {
-  if (statusOf(row.status) !== "done" && row.said_by !== "owner") return false;
-  if (statusOf(row.status) === "proposed") return false;
-  return openAskOf(row, meta) === null;
+function writeAnswers(row: MemoryRow): boolean {
+  return statusOf(row.status) === "done";
 }
 
 function excerptOf(body: string, chars: number): string {
@@ -1847,7 +1848,10 @@ function excerptOf(body: string, chars: number): string {
  * model call; bounded.
  *
  * **An open ask first** (AS1, 2026-12-09; fix round): when the write reads
- * as an answer (`writeAnswers`: done or owner-said, not itself an ask), the
+ * as an answer (`writeAnswers`: done, not itself an open thread) and the caller
+ * asks for it (`openAsk`, on unless false; `session_end` turns it off since
+ * POLISH 12-17: the note landed as the session closed, where no one acted on
+ * it, and that call's own ask already lists what is still open), the
  * first neighbour, in the usual order, that carries an open ask
  * (`openAskOf`) and is not settled over is moved to the front with
  * `OPEN_ASK_NOTE` (`OPEN_ASK_DATED_NOTE` when it holds a date). One at most.
@@ -1859,7 +1863,7 @@ function excerptOf(body: string, chars: number): string {
  */
 export function writeNeighbours(
   store: Store,
-  input: { id: string; exclude?: readonly string[]; limit?: number; session?: string | null },
+  input: { id: string; exclude?: readonly string[]; limit?: number; session?: string | null; openAsk?: boolean },
 ): Neighbour[] {
   const T = CONTRADICTION_TUNABLES;
   const row = store.row(input.id);
@@ -1877,13 +1881,7 @@ export function writeNeighbours(
   }
   const text = `${row.title ?? ""}\n${row.body}`;
   const skip = new Set<string>([input.id, ...(input.exclude ?? [])]);
-  const answering = (() => {
-    try {
-      return writeAnswers(row, store.readProse(input.id).meta);
-    } catch {
-      return false;
-    }
-  })();
+  const answering = input.openAsk !== false && writeAnswers(row);
   const vec = (() => {
     try {
       return store.vectorOf(input.id);

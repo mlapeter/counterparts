@@ -2271,7 +2271,11 @@ the coordinator's downside review (12-10) shaped b, d, e and a.
   11-07", "in November and December") is one window from the first to the last (`listOf`): a window is one
   stretch, so the days between come too. Yearless items roll forward from the item before (within
   `RANGE_ROLL_DAYS`); a cutoff, anchor, soft word or clock is never an item. **Changed:** "12 October and 18
-  October" was the 12th alone (a test said so); it is now the 12th to the 18th. **20q17** ("from July through
+  October" was the 12th alone (a test said so); it is now the 12th to the 18th. **Bare `M-D` lists (POLISH 12-17, the
+  12-16 live read):** "12-12 and 12-13", "12-12, 12-13" and "12-12 or 12-13" read as 12-12 alone, because a bare
+  number pair joined a list only when it read as a date by itself (a leading zero or a day past 12), and "12-12"
+  doesn't. Two bare pairs now join when either reads as a date alone or both name the same month
+  (`listedDates`), so "12-10, 12-11 and 12-12" spans all three; "3-4 and 5-6" is still an amount. **20q17** ("from July through
   September 2024") already read whole on master since S2; no change.
 - **d. A landmark, not a fence.** In "how long … after I had saved $1,200 by early June" (16q19) the window cut the
   later event. A question about the time between two things (`INTERVAL_ASK`: how long / how many days / how much
