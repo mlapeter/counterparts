@@ -71,6 +71,7 @@ import type { Cue } from "../../core/counterpart-wake-shape.js";
 import { placeWords } from "../../core/handoff/last-here.js";
 import { loadGateState } from "../../core/recall/index.js";
 import type { SemanticSource } from "../../core/recall/index.js";
+import { headOf } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
 import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
 import type { AboutMark, DreamRow, FeelingInput, TraitInput } from "../../core/store/index.js";
@@ -114,6 +115,7 @@ import {
   MEET_NO_ANSWER,
   STYLE_CHOICES,
   addressMemory,
+  answerIds,
   answerText,
   meetAlreadyKept,
   nameAnswerText,
@@ -135,7 +137,6 @@ import {
   styleMemories,
 } from "../../core/onboarding.js";
 import type { AnswerStep, MeetStep, RetiredAnswerStep, StyleChoice } from "../../core/onboarding.js";
-import { similarity as textSimilarity } from "../../core/remember/updates.js";
 import type { RefusalPlace } from "../hosts.js";
 import { TUNABLES as ADAPTER_TUNABLES } from "../config.js";
 import type { AdapterConfig, WriterTier } from "../config.js";
@@ -1866,7 +1867,8 @@ export class McpServer {
   /**
    * THE MEMORY THAT ALREADY HOLDS THIS ANSWER (TRY8, `onboarding.ts#sameAnswerKept`): among the live memories kept
    * in the last `MEET_SAME_ANSWER_WINDOW_MS` on the store's clock (`created_at` is that clock's), about the owner or
-   * unmarked, never a starter note, a meeting answer or one held for removal. Null when none says it, and on any
+   * unmarked, current (`headOf`: not replaced or settled over), never a starter note, a meeting answer (marked, or
+   * recorded as a step's), or one held for removal. Null when none says it, and on any
    * error (an answer kept twice beats one lost).
    */
   private keptJustNow(answer: string): string | null {
@@ -1875,14 +1877,18 @@ export class McpServer {
       const since = store.now() - MEET_SAME_ANSWER_WINDOW_MS;
       // `learned_on` is the store's own day: thirty minutes reach back at most into yesterday.
       const from = addDays(store.today(), -1);
+      // A memory already some step's answer is never a second step's (review of #1036).
+      const taken = new Set(Object.values(answerIds(store)));
       const recent: { id: string; body: string }[] = [];
       for (const id of store.list({ type: "memory", archived: false, notSource: "told", learnedOnFrom: from })) {
         const row = store.row(id);
+        // Not current: replaced, or settled over by a newer memory (`updates`, a settle) — the newer one says it now.
+        if (taken.has(id) || headOf(store, id) !== null) continue;
         if (row === undefined || row.superseded_by !== null || row.created_at === null || row.created_at < since) continue;
         if ((row.about !== null && row.about !== undefined && row.about !== "owner") || row.body.includes(FROM_ONBOARDING) || store.isHeld(id)) continue;
         recent.push({ id, body: row.body });
       }
-      return sameAnswerKept(answer, recent, textSimilarity);
+      return sameAnswerKept(answer, recent);
     } catch {
       return null;
     }

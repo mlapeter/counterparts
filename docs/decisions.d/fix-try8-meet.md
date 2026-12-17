@@ -5,20 +5,27 @@
 - **The name is cut back to the name in core** (`onboarding.ts#meetName`), for every host: a leading "their/my name
   is", "call me", "I'm", "it's", "they go by", the template's own "they like to be called", a greeting, the quotes
   and the trailing punctuation come off. A name of several words, or with a period inside ("Dr. Okafor"), stays
-  whole. "J.R." loses its last period, and the template's own period puts it back.
+  whole. "J.R." loses its last period, and the template's own period puts it back. What's left must be able to be a
+  name: when it is a function word or a greeting's object ("Hey there", "It's me"), the answer stays as said.
 - **One answer, one memory: the meet step skips, rather than the script telling the model to use meet instead of
   remember.** `meet`'s schema has no feelings or salience, and every host's tool list is held byte for byte (claude.ai's
   is at its ceiling), so "meet instead" would make the poorer memory the only one. Instead an open-question step
   (week, work, origin, saturday, the retired love; never name, style or address) whose answer says what a memory kept
   in the last 30 minutes already says keeps nothing new, records that memory as the step's answer (the second session's
   line reads it), and says so (`stored: 0`, `already: <id>`, "Nothing new stored: <id> ... ("<its words>") ... If their
-  answer is a different thing, keep it with remember."). Candidates: live, about the owner or unmarked, not a starter
-  note, not a meeting answer, not held. "Says" is the store's one lexical similarity (the one `updates` resolves by) at
-  0.45, against the best match or all of them together. Measured on invented pairs: the same week said again 0.47–0.55
-  (0.51 for a week kept as two memories and summed up in one answer); a related but different thing 0.13–0.39 (a long
-  Saturday run against their morning runs 0.33); unrelated 0.10. A false skip loses an answer, which is worse than a
-  copy, so the bar sits above the related ones; the demo's frame asks for the same words in both, which score near 1.
-  The window is the store's clock (`created_at`), not a session, because `remember` and `meet` can name different
+  answer is a different thing, keep it with remember."). Candidates: live and current (not replaced or settled over,
+  `headOf`), about the owner or unmarked, not a starter note, not a meeting answer (marked, or already recorded as
+  another step's answer), not held.
+- **"Says the same" is a cosine over content words only, at 0.8** (review of #1036, FIX FIRST). The first round used
+  the store's `updates` similarity at 0.45, which counts every word: the script's own "They're ..., and they're ..."
+  phrasing scored different things 0.48–0.66 (a teacher against two cats, a Japan trip against a mother's surgery),
+  and through Claude Code's door the work, week and origin answers were all skipped and lost. Now recall's
+  `STOPWORDS` and the tails of contractions are left out (`onboarding.ts#contentSimilarity`), one memory at a time
+  (the read-together check is gone). Measured on reconstructions of the review's pairs: 0.00 (teacher/cats), 0.00
+  (Japan/surgery), 0.45 (tired/looking forward, both "this week ... ready"), 0.00 (nurse/night shifts); the same week
+  retold 0.86; the same words 1.00 (what the demo's frame asks for). **A paraphrase under the bar is kept twice**
+  (a finished bathroom retold in other words scores 0.53): a copy is the safe side, a lost answer is not.
+- The window is the store's clock (`created_at`), not a session, because `remember` and `meet` can name different
   sessions on the same host. A skipped step's recorded answer is remember's row: it has no "(from onboarding)" mark and
   whatever `saidBy` the remember call gave.
 - **Not covered: meet first, then remember.** The script (every host) now says one memory per answer, not to keep it

@@ -25,7 +25,10 @@ import type { McpServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { serveHttp } from "../src/adapters/remote/http.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { FROM_ONBOARDING, answerIds, beginNewInstall, meetName, meetingInstructions } from "../src/core/onboarding.js";
+import { FROM_ONBOARDING, ONBOARDING_ANSWERS_KEY, answerIds, beginNewInstall, meetName, meetingInstructions } from "../src/core/onboarding.js";
+import { headOf } from "../src/core/recall/standing.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
+import { plantTold } from "../src/core/told.js";
 
 let root: string;
 let dir: string;
@@ -115,6 +118,11 @@ describe("the name as the name", () => {
       ["J.R.", "J.R"],
       ["Isabel", "Isabel"],
       ["Sam, but friends say Sammy", "Sam, but friends say Sammy"],
+      // A greeting comes off only when a name is left (review of #1036).
+      ["Hey Jude", "Jude"],
+      ["Hey there", "Hey there"],
+      ["Hi you!", "Hi you"],
+      ["It's me.", "It's me"],
     ];
     for (const [sent, kept] of cases) expect([sent, meetName(sent)]).toEqual([sent, kept]);
   });
@@ -161,16 +169,75 @@ describe("one answer, one memory", () => {
     expect(d.server.counterpart.store.list({ type: "memory", notSource: "told" }).map((id) => bodyOf(d, id)).filter((b) => /Miso/.test(b))).toHaveLength(1);
   });
 
-  test("a week told as two memories and summed up in one answer: kept once, recorded against the closer one", async () => {
-    const d = await webDoor();
-    const session = String((await d.call("wake", {})).structured["session"]);
-    const a = await d.call("remember", { text: "They got promoted to senior engineer at work this week; they're thrilled.", about: "owner", session });
-    const b = await d.call("remember", { text: "During the celebration for their promotion there was a fire drill and everyone stood outside holding cake.", about: "owner", session });
-    const before = memories(d);
-    const r = await d.call("meet", { step: "week", answer: "Their highlight of the week was getting promoted to senior engineer; the weird part was a fire drill during the celebration.", session });
-    expect(r.structured["stored"]).toBe(0);
-    expect([a.structured["id"], b.structured["id"]]).toContain(r.structured["already"]);
-    expect(memories(d)).toBe(before);
+  test("a paraphrase under the bar is kept twice: a copy is the safe side, a lost answer is not", async () => {
+    const d = codeDoor();
+    await d.call("remember", { text: "They finally finished tiling their bathroom this week, after putting it off for a month; they are relieved and proud.", about: "owner" });
+    const r = await d.call("meet", { step: "week", answer: "Sam finally finished the bathroom tile they had put off for a month." });
+    expect(r.structured["stored"]).toBe(1);
+  });
+
+  test("different things said the script's way (\"They're ..., and they're ...\") never swallow an answer (review of #1036)", async () => {
+    const d = codeDoor();
+    // Two unrelated memories kept just before, as the review's run had them.
+    await d.call("remember", { text: "They're a cat person, and they're looking after two cats called Miso and Tofu.", about: "owner" });
+    await d.call("remember", { text: "They're worried about their mother, and they're waiting on her surgery next week.", about: "owner" });
+    const answers: [string, string][] = [
+      ["work", "They're a teacher at a middle school, and they're tired by Friday."],
+      ["week", "They're going to Japan in the spring, and they're excited about it."],
+      ["origin", "They're into their brother's band lately, and they're at every gig."],
+      ["saturday", "They're working night shifts as a nurse, and they're happiest sleeping in on Saturday."],
+    ];
+    for (const [step, answer] of answers) {
+      const r = await d.call("meet", { step, answer });
+      expect([step, r.structured["stored"], r.structured["already"]]).toEqual([step, 1, undefined]);
+    }
+    const bodies = d.server.counterpart.store.list({ type: "memory", notSource: "told" }).map((id) => bodyOf(d, id));
+    for (const word of ["teacher", "Japan", "brother", "nurse"]) expect([word, bodies.some((b) => b.includes(word) && b.includes(FROM_ONBOARDING))]).toEqual([word, true]);
+  });
+
+  test("one memory is never the answer to two steps", async () => {
+    const d = codeDoor();
+    const words = "They adopted a rescue cat called Miso this week.";
+    const kept = String((await d.call("remember", { text: words, about: "owner" })).structured["id"]);
+    expect((await d.call("meet", { step: "week", answer: words })).structured["already"]).toBe(kept);
+    const work = await d.call("meet", { step: "work", answer: words });
+    expect(work.structured["stored"]).toBe(1);
+    const ids = answerIds(d.server.counterpart.store);
+    expect(ids.week).toBe(kept);
+    expect(ids.work).not.toBe(kept);
+  });
+
+  test("the filters, each alone: a meeting answer, a memory held for removal, a starter note, a replaced memory", async () => {
+    const d = codeDoor();
+    const store = d.server.counterpart.store;
+    const forget = (): void => store.setMeta(ONBOARDING_ANSWERS_KEY, "{}");
+    // A meeting answer (marked "from onboarding"), with no step recording it any more: only the mark keeps it out.
+    const answered = "They spent the week building a treehouse with their niece.";
+    expect((await d.call("meet", { step: "week", answer: answered })).structured["stored"]).toBe(1);
+    forget();
+    // (Not the very same words: those would be refused as a repeat by remember's own door, a different guard.)
+    const again = await d.call("meet", { step: "work", answer: `Sam ${answered.charAt(0).toLowerCase()}${answered.slice(1)}` });
+    expect([again.structured["stored"], again.structured["already"]]).toEqual([1, undefined]);
+    // Held for removal.
+    forget();
+    const heldWords = "They're learning the cello and practise every evening after dinner.";
+    const held = String((await d.call("remember", { text: heldWords, about: "owner" })).structured["id"]);
+    expect(holdForRemoval(store, held).ok).toBe(true);
+    expect((await d.call("meet", { step: "origin", answer: heldWords })).structured["stored"]).toBe(1);
+    // A starter note.
+    forget();
+    const told = plantTold(store, "local")[0]!;
+    expect((await d.call("meet", { step: "saturday", answer: store.row(told)!.body })).structured["stored"]).toBe(1);
+    // A replaced memory: its old words are no longer what is kept; the replacement's are.
+    forget();
+    const oldWords = "They're saving up for a trip to Lisbon in the autumn with their partner.";
+    const old = String((await d.call("remember", { text: oldWords, about: "owner" })).structured["id"]);
+    const newWords = "They booked the Lisbon trip for October with their partner, flights and all.";
+    const replaced = String((await d.call("remember", { text: newWords, about: "owner", updates: old })).structured["id"]);
+    expect(headOf(store, old)).toBe(replaced);
+    expect((await d.call("meet", { step: "love", answer: oldWords })).structured["stored"]).toBe(1);
+    forget();
+    expect((await d.call("meet", { step: "week", answer: newWords })).structured["already"]).toBe(replaced);
   });
 
   test("Claude Code: an unrelated memory kept in the same turn doesn't swallow the answer", async () => {
@@ -212,11 +279,14 @@ describe("one answer, one memory", () => {
     expect((await d.call("meet", { step: "week", answer: "They adopted a rescue cat called Miso this week." })).structured["stored"]).toBe(1);
   });
 
-  test("a name is never taken for a memory kept just before it", async () => {
+  test("a name is never taken for a memory kept just before it, even in the same words", async () => {
     const d = codeDoor();
-    await d.call("remember", { text: "They like to be called Sam by everyone at work.", about: "owner" });
-    const r = await d.call("meet", { step: "name", answer: "Sam" });
+    const words = "Sam is what everyone at the climbing gym calls them.";
+    const kept = String((await d.call("remember", { text: words, about: "owner" })).structured["id"]);
+    const r = await d.call("meet", { step: "name", answer: words });
     expect(r.structured["stored"]).toBe(1);
+    expect(r.structured["already"]).toBeUndefined();
+    expect(answerIds(d.server.counterpart.store).name).not.toBe(kept);
   });
 
   test("the script says one memory per answer, on every host", () => {

@@ -37,6 +37,7 @@
  * ordinary `remember` door, from the texts this file composes.
  */
 import { AUTO_RESET_KEY, DREAMING_SETTING_KEY } from "./dream/index.js";
+import { STOPWORDS } from "./recall/reference.js";
 import type { Store } from "./store/index.js";
 import { WAKE_SHAPE_KEY } from "./self/tunables.js";
 
@@ -497,8 +498,14 @@ export function meetName(answer: string): string {
   }
   // Trailing punctuation (the template adds its own period), and a doubled one inside.
   n = unquote(n.replace(/[\s.,;:!?…]+$/u, "")).replace(/\.{2,}/gu, ".");
-  return n.length > 0 ? n : raw.replace(/[\s.,;:!?…]+$/u, "") || raw;
+  // What's left must be able to be a name: "Hey there" or "It's me" is not "there" or "me" (review of #1036).
+  const asSaid = raw.replace(/[\s.,;:!?…]+$/u, "").replace(/\.{2,}/gu, ".") || raw;
+  if (n.length === 0 || NOT_A_NAME.has(n.toLowerCase())) return asSaid;
+  return n;
 }
+
+/** A word left over that is no one's name: the answer stays as it came. */
+const NOT_A_NAME: ReadonlySet<string> = new Set([...STOPWORDS, "everyone", "everybody", "folks", "friend", "friends", "y'all", "yall", "guys", "buddy", "mate", "pal"]);
 
 /** The name step's memory, in the template's words. */
 export function nameAnswerText(answer: string): string {
@@ -517,24 +524,51 @@ export function nameAnswerText(answer: string): string {
  *
  * "Moments ago" is `MEET_SAME_ANSWER_WINDOW_MS` on the store's clock (the
  * turn the answer came in, with room; the two tools may name different
- * sessions, so a session is not the test). "Says the same" is the store's one
- * lexical similarity (`remember/updates.ts#similarity`, the one `updates`
- * resolves by) at `MEET_SAME_ANSWER` or more, against the best single memory or
- * against all of them read together (a week told as two memories, summed up
- * in one answer). Measured 12-17 on invented pairs: a summary of the same
- * week 0.47–0.55 (single, or 0.51 joined for a week kept as two); a related
- * but different thing 0.13–0.39 (a long Saturday run against their morning
- * runs 0.33, getting ready to visit a sister against the visit 0.39); an
- * unrelated memory from the same message 0.10–0.11. A false skip loses an
- * answer, which is worse than a copy, so the bar sits above the related ones.
- * The demo's frame asks for the same words in both, which score near 1.
+ * sessions, so a session is not the test). "Says the same" is a cosine over
+ * CONTENT words only (`contentSimilarity`: recall's `STOPWORDS`, plus the
+ * tails of contractions, are left out) at `MEET_SAME_ANSWER` or more, against
+ * one memory at a time. The store's own `updates` similarity counts every
+ * word, so the script's "They're ..., and they're ..." phrasing scored two
+ * different things at 0.48–0.66 (review of #1036: a teacher against two cats,
+ * a Japan trip against a mother's surgery) and lost answers. On content words
+ * those pairs score 0–0.2 and a duplicate 0.86–1; the demo's frame asks for
+ * the same words in both, which score 1. A paraphrase under the bar is kept
+ * twice: a copy is the safe side, a lost answer is not.
  * Only the open questions skip (week, work, origin, saturday, the retired
- * love): the name's memory is the template's, the style's are bundles.
+ * love): the name's memory is the template's, the style's are bundles. A
+ * memory already recorded as another step's answer is never taken again.
  * Candidates are about the owner, or unmarked: on a local store the window
  * also holds other sessions' work notes.
  */
-export const MEET_SAME_ANSWER = 0.45;
+export const MEET_SAME_ANSWER = 0.8;
 export const MEET_SAME_ANSWER_WINDOW_MS = 30 * 60 * 1000;
+
+/** What a contraction leaves behind once split on the apostrophe ("they're" → "they", "re"). */
+const CONTRACTION_TAILS: ReadonlySet<string> = new Set(["re", "ve", "ll", "don", "doesn", "didn", "isn", "aren", "wasn", "weren", "won", "haven", "hasn", "hadn", "couldn", "wouldn", "shouldn"]);
+
+function contentCounts(text: string): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const t of text.toLowerCase().replace(/[’‘]/gu, "'").split(/[^\p{L}\p{N}]+/u)) {
+    if (t.length < 2 || STOPWORDS.has(t) || CONTRACTION_TAILS.has(t)) continue;
+    m.set(t, (m.get(t) ?? 0) + 1);
+  }
+  return m;
+}
+
+/** Cosine over content-word counts: 1 for the same words, 0 for none shared. */
+export function contentSimilarity(a: string, b: string): number {
+  const va = contentCounts(a);
+  const vb = contentCounts(b);
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (const [t, n] of va) {
+    na += n * n;
+    dot += n * (vb.get(t) ?? 0);
+  }
+  for (const n of vb.values()) nb += n * n;
+  return na === 0 || nb === 0 ? 0 : dot / Math.sqrt(na * nb);
+}
 
 /** The result's words when the answer was kept already: the memory's own words, and what to do if it is a different thing. */
 export function meetAlreadyKept(step: string, id: string, body: string): string {
@@ -543,16 +577,11 @@ export function meetAlreadyKept(step: string, id: string, body: string): string 
   return `Nothing new stored: ${id}, kept a moment ago, already says this ("${short}"), so it is recorded as the meeting's ${step} answer. If their answer is a different thing, keep it with remember. Otherwise go on with the next question.`;
 }
 
-/**
- * Which recent memory already holds this answer, if one does: the best
- * single match, when it or all of them together clear `MEET_SAME_ANSWER`.
- */
-export function sameAnswerKept(answer: string, recent: readonly { id: string; body: string }[], similarity: (a: string, b: string) => number): string | null {
+/** Which recent memory already holds this answer, if one does: the closest, when it clears `MEET_SAME_ANSWER`. */
+export function sameAnswerKept(answer: string, recent: readonly { id: string; body: string }[]): string | null {
   if (recent.length === 0 || answer.trim().length === 0) return null;
-  const scored = recent.map((r) => ({ id: r.id, score: similarity(answer, r.body) })).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
-  const best = scored[0]!;
-  const joined = recent.length > 1 ? similarity(answer, recent.map((r) => r.body).join(" ")) : best.score;
-  return Math.max(best.score, joined) >= MEET_SAME_ANSWER ? best.id : null;
+  const best = recent.map((r) => ({ id: r.id, score: contentSimilarity(answer, r.body) })).sort((x, y) => y.score - x.score || x.id.localeCompare(y.id))[0]!;
+  return best.score >= MEET_SAME_ANSWER ? best.id : null;
 }
 
 /** The option a person picks, as said in the dialog. */
