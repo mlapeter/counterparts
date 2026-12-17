@@ -302,6 +302,14 @@ with no change: `welcome`, `nudge`, one-off batches audited `mail.note.<name>` (
 outside the app with no audit row) or sign-in links and codes; a deleted account has no address left, so it shows by an
 8-character id prefix, and only if mail is on record for it.
 
+To see the backup's bucket operations (LS1, 2026-12-16), safe beside the running server:
+`railway ssh "node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts litestream-ops"`. It reads the Litestream
+sidecar's metrics on `127.0.0.1:9090` (loopback only: their labels name every database) and prints aggregates only:
+the sidecar's uptime, how many databases it replicates, syncs, and PUT and DELETE summed over all of them, with a
+per-day rate. The counters start over at every sidecar restart, and the sidecar restarts at every sign-up and delete,
+so the uptime line says what they cover. Litestream 0.5.17 doesn't count LIST: R2's Class A graph is the only count;
+the line printed for it is an estimate of the L0 retention check's LISTs, the ones that run whatever the traffic.
+
 ### The counts endpoint (CN1, 2026-11-17)
 
 For a script (the marketing seat's daily check-in), with `HOSTED_COUNTS_TOKEN` set on Railway:
