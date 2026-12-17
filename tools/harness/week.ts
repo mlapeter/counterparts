@@ -153,6 +153,11 @@ export interface WeekOptions {
    */
   readonly roots?: "one" | "each";
   /**
+   * THE WRITER TIER the session's server serves (P2, `writer-tier.ts`;
+   * `--writer-tier small`): absent, standard, today's words.
+   */
+  readonly writerTier?: "small" | "standard";
+  /**
    * A MODEL'S TURNS HONOUR `after` (2026-11-04, the developer week's long
    * sessions): a line that names `after` adds those minutes to the 3 a
    * model's turn already takes. Off by default, so Dana's and Robin's weeks
@@ -614,6 +619,7 @@ export function planTurn(opts: WeekOptions, t: TurnChild): ChildPlan & { ok: boo
       [SERVE_AT_ENV.session]: t.session,
       [SERVE_AT_ENV.scope]: t.scope,
       ...(t.scopesFile === undefined ? {} : { [SERVE_AT_ENV.scopes]: t.scopesFile }),
+      ...(opts.writerTier === "small" ? { [SERVE_AT_ENV.writerTier]: "small" } : {}),
       ...(opts.timeZone === undefined ? {} : { [SERVE_AT_ENV.timeZone]: opts.timeZone }),
       ...(settingsForChild() === "" ? {} : { [SETTINGS_ENV]: settingsForChild() }),
     },

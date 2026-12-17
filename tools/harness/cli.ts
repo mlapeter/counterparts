@@ -14,6 +14,7 @@ import { runPhysicsReplay } from "./replay.js";
 import { runWeek } from "./week.js";
 import type { WeekRecord } from "./week.js";
 import { OWNER_WEEK_MEANINGFUL } from "./owner-week.js";
+import { WRITER_OWNER, WRITER_WEEK } from "./writer-week.js";
 import { CHECKINS_OWNER, OWNER_WEEK_CHECKINS } from "./checkins-week.js";
 import { DEVELOPER_EXPECTATIONS, DEVELOPER_OWNER, DEVELOPER_WEEK } from "./developer-week.js";
 import { renderExpectations } from "./expectations.js";
@@ -228,7 +229,9 @@ async function main(argv: readonly string[]): Promise<number> {
     const days = flag(args, "--days");
     const scriptName = flag(args, "--script");
     // A bare --script is refused too: a paid run of the wrong week costs more than an error.
-    if (args.includes("--script") && scriptName !== "plain" && scriptName !== "meaningful" && scriptName !== "checkins" && scriptName !== "developer") throw new Error(`UNKNOWN_SCRIPT: ${scriptName ?? "(none)"} (plain, meaningful, checkins or developer)`);
+    if (args.includes("--script") && scriptName !== "plain" && scriptName !== "meaningful" && scriptName !== "checkins" && scriptName !== "developer" && scriptName !== "writer") throw new Error(`UNKNOWN_SCRIPT: ${scriptName ?? "(none)"} (plain, meaningful, checkins, developer or writer)`);
+    const writerTier = flag(args, "--writer-tier");
+    if (args.includes("--writer-tier") && writerTier !== "small" && writerTier !== "standard") throw new Error(`UNKNOWN_WRITER_TIER: ${writerTier ?? "(none)"} (small or standard)`);
     const seatName = flag(args, "--seat");
     if (args.includes("--seat") && seatName !== "model" && seatName !== "scripted") throw new Error(`UNKNOWN_SEAT: ${seatName ?? "(none)"} (model or scripted)`);
     // No model sits in a scripted seat, so naming one is a mistake, not a choice.
@@ -236,6 +239,9 @@ async function main(argv: readonly string[]): Promise<number> {
     const record = await runWeek({
       ...(scriptName === "meaningful" ? { script: OWNER_WEEK_MEANINGFUL, scriptName } : {}),
       ...(scriptName === "checkins" ? { script: OWNER_WEEK_CHECKINS, scriptName, owner: CHECKINS_OWNER } : {}),
+      // The writer's week (P2): no meeting, so the first session is the script's own lines.
+      ...(scriptName === "writer" ? { script: WRITER_WEEK, scriptName, owner: WRITER_OWNER, install: "without-meeting" as const } : {}),
+      ...(writerTier === "small" || writerTier === "standard" ? { writerTier: writerTier as "small" | "standard" } : {}),
       ...(scriptName === "developer" ? { script: DEVELOPER_WEEK, scriptName, owner: DEVELOPER_OWNER, expect: DEVELOPER_EXPECTATIONS, roots: "each" as const, modelAfter: true } : {}),
       ...(flag(args, "--roots") === "one" || flag(args, "--roots") === "each" ? { roots: flag(args, "--roots") as "one" | "each" } : {}),
       ...(seatName === "scripted" ? { seat: "scripted" as const } : {}),
@@ -293,7 +299,7 @@ async function main(argv: readonly string[]): Promise<number> {
         "       bun tools/harness/cli.ts compare --mode replay|night|week [--branch <ref>] [--base <ref>] [--set module.KEY=V]… [--base-set …] [--preset <name>] [--base-preset <name>] [--runs N] [--pages <dir>] -- <the mode's own flags>\n" +
         "       (replay, night and week also take --set module.KEY=V and --preset <name>, and night and week --page-out <file>)\n" +
         "       bun tools/harness/cli.ts corpus [--from <snapshot folder>] [--snapshots <dir>] [--out <dir>] [--json <out>]\n" +
-        "       bun tools/harness/cli.ts week [--script plain|meaningful|checkins|developer] [--seat model|scripted] [--days N] [--no-nights] [--no-told] [--wake-shape on|off] [--model <name>] [--out <week.sqlite>] [--trace <file.jsonl>] [--roots one|each] [--keep] [--json <out>]\n" +
+        "       bun tools/harness/cli.ts week [--script plain|meaningful|checkins|developer|writer] [--writer-tier small|standard] [--seat model|scripted] [--days N] [--no-nights] [--no-told] [--wake-shape on|off] [--model <name>] [--out <week.sqlite>] [--trace <file.jsonl>] [--roots one|each] [--keep] [--json <out>]\n" +
         "       bun tools/harness/cli.ts night --dir <night folder> | --source <pre-night copy> --outcome <after copy> --dream <transcript> --reflection <transcript> [--model [<name>]] [--time-zone Z] [--budget N] [--no-embed] [--keep] [--json <out>]\n",
     );
     return 2;
