@@ -1940,6 +1940,9 @@ export class Demo {
   }
 
   private async ask(v: VisitorRow, user: string, tools: readonly string[], appTools: readonly AppTool[] = []): Promise<TurnResult> {
+    // TRY5: the panel's states from the store before the model sees them (what a new conversation carries in, the
+    // block of memories kept since the wake), so a tab that never reloaded isn't one turn behind the store.
+    await this.healStates(v);
     const { session, wake } = await this.woken(v);
     const result = await this.loop(v, session, wake, user, tools, appTools);
     // The engine keeps a session live from its last tool call; so does the frame.

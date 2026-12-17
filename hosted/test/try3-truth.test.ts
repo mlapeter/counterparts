@@ -446,6 +446,27 @@ describe("TRY3 3: every outcome a remember can return, as a step", () => {
       shows: "mem_bbbb2222",
     },
     {
+      name: "TRY5: text with a settle already made beside it: the note says up to date",
+      input: { text: "They live in York now.", settle: { holds: "mem_bbbb2222", over: "mem_aaaa1111", how: "corrected" } },
+      structured: { stored: true, reason: "minted", id: "mem_bbbb2222", settle: { ok: false, reason: "already-settled", detail: PROSE } },
+      step: { tool: "remember", ok: true, summary: "They live in York now.", note: DEMO_STEP_WORDS.settleUpToDate },
+      shows: "mem_bbbb2222",
+    },
+    {
+      name: "TRY5: updates refused as already archived: kept, the note says up to date",
+      input: { text: "They live in York now.", updates: "mem_aaaa1111" },
+      structured: { stored: true, reason: "minted", id: "mem_bbbb2222", settled: { ok: false, reason: "archived", detail: PROSE } },
+      step: { tool: "remember", ok: true, summary: "They live in York now.", note: DEMO_STEP_WORDS.updateUpToDate },
+      shows: "mem_bbbb2222",
+    },
+    {
+      name: "updates refused otherwise: kept, the older one couldn't be updated",
+      input: { text: "They live in York now.", updates: "mem_aaaa1111" },
+      structured: { stored: true, reason: "minted", id: "mem_bbbb2222", settled: { ok: false, reason: "failed", detail: PROSE } },
+      step: { tool: "remember", ok: true, summary: "They live in York now.", note: DEMO_STEP_WORDS.updateRefused },
+      shows: "mem_bbbb2222",
+    },
+    {
       name: "remark-only",
       input: { remark: { id: "mem_aaaa1111", about: "us", why: "x" } },
       structured: { stored: false, reason: "remark-only", remark: { ok: true, id: "mem_aaaa1111", note: PROSE } },

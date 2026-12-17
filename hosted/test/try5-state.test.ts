@@ -102,11 +102,11 @@ class Visitor {
     return { status: res.status, body: text.length === 0 ? {} : (JSON.parse(text) as Record<string, unknown>) };
   }
 
-  async say(text: string): Promise<{ status: number; body: Record<string, unknown> }> {
-    if (this.cookie !== null) return this.go("/demo/turn", { text });
+  async say(text: string, extra: Record<string, unknown> = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+    if (this.cookie !== null) return this.go("/demo/turn", { text, ...extra });
     const c = await this.go("/demo/challenge");
     const token = c.body["token"] as string;
-    return this.go("/demo/turn", { text, proof: { token, nonce: solveProof(token, c.body["bits"] as number) } });
+    return this.go("/demo/turn", { text, ...extra, proof: { token, nonce: solveProof(token, c.body["bits"] as number) } });
   }
 }
 
@@ -233,6 +233,10 @@ describe("TRY5 1: the panel's states from the store, on /demo/state, with no tur
     const turn = await v.say("Anyway.");
     assert.equal(turn.status, 200, JSON.stringify(turn.body));
     assert.deepEqual(steps(turn.body), []);
+    // Before the model is asked, not after: the block of memories kept since the wake no longer offers it as current.
+    const sys = r.model.requests.at(-1)!.system.map((x) => x.text).join("\n");
+    assert.ok(sys.includes(`(id ${truth})`), "the block is there");
+    assert.ok(!sys.includes(`(id ${bob})`), "the corrected one isn't offered as current");
     const B = kept(turn.body).find((k) => k.id === bob)!;
     assert.deepEqual([B.state, B.stateBy], ["corrected", truth]);
   });
@@ -308,6 +312,41 @@ describe("TRY5 3: one way", () => {
     r.model.push(reply("Two kayaks!"));
     const turn = await v.say("Kayaks.");
     assert.deepEqual(kept(turn.body).find((k) => k.id === b)!.state, "corrected");
+  });
+});
+
+describe("TRY5 3: one way, through the doors", () => {
+  test("an update (the demo holds replaced; the store alone reads it as faded): still replaced, by the update, on /demo/state", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    const [a] = await three(r, v, ["They are planning a trip to Lisbon in May with their sister.", "They are learning Portuguese on the bus.", "They have a sister called Marta."]);
+    r.model.push(() => ({ tool: { name: "remember", input: { about: "owner", text: "They are planning a trip to Lisbon in June with their sister, not May.", updates: a } } }), reply("June, then."));
+    const two = await v.say("Actually June.");
+    assert.equal(two.status, 200, JSON.stringify(two.body));
+    const b = kept(two.body).at(-1)!.id;
+    const A = kept(two.body).find((k) => k.id === a)!;
+    assert.deepEqual([A.state, A.stateBy], ["replaced", b]);
+    const after = kept((await v.go("/demo/state?debug=1")).body).find((k) => k.id === a)!;
+    assert.ok((after.debug!["fade"] as number) < 1 && after.debug!["supersededBy"] === null, "the store alone would say faded");
+    assert.deepEqual([after.state, after.stateBy], ["replaced", b], "never down to faded");
+  });
+
+  test("an update naming a memory already corrected: the new one is kept, and nothing reads as a failure", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    const [truth, wrong] = await three(r, v, ["They have two sisters.", "They have three sisters.", "Their sister Ilse lives in Graz."]);
+    r.model.push(settle(truth, wrong, "corrected"), reply("Two, then."));
+    assert.equal((await v.say("Two sisters, not three.")).status, 200);
+    r.model.push(() => ({ tool: { name: "remember", input: { about: "owner", text: "They have three sisters after all, counting a half-sister.", updates: wrong } } }), reply("Three."));
+    const s = await v.say("Three, counting my half-sister.", { debug: true });
+    assert.equal(s.status, 200, JSON.stringify(s.body));
+    const step = steps(s.body)[0]! as DemoStep & { outcome?: unknown };
+    // The engine answers no `settled` here (it keeps the text and leaves the corrected one be): a plain keep, no note.
+    assert.equal(step.note, undefined);
+    assert.equal(step.ok, true, "kept");
+    assert.equal(step.replaced, undefined, "it replaced nothing");
+    assert.equal(failures(steps(s.body)), 0);
+    assert.equal(kept(s.body).find((k) => k.id === wrong)!.state, "corrected");
   });
 });
 
