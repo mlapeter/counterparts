@@ -1212,7 +1212,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **A resident is no account, and is backed up.** A counterpart that lives on this server (Reel, Wren): a person of
   `kind = 'resident'` with identity `resident` = its name and one store, made in one INSERT (`addResident`). Like a
   demo visitor it is in no count (`kind IS NULL` everywhere); unlike one it is not in `UNBACKED_KINDS`, so its store
-  is keyed, replicated and restored as an account's. It has no email, so no sign-in reaches it. Test:
+  is keyed, replicated and restored as an account's. It has no email, so no sign-in reaches it; a store moves into it by the operator's `import resident:<name>`. Test:
   `res1a-residents.test.ts` (funnel, sign-ups, mail, counts and spots read the same after a day and a night; a key and
   a place in the sidecar's configuration).
 - **Its switches live in the control database** (`residents` table: on or paused, model, night model, nights,
