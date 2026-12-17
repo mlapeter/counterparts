@@ -562,7 +562,10 @@ describe("the whole path as a process: main.ts serve, MAIL=log", () => {
     await tool(`${origin}/mcp`, "status", {}, bearer(c.access));
     assert.equal((await counts(origin)).status, 401);
     const body = (await (await counts(origin, TOKEN)).json()) as Record<string, unknown>;
-    assert.deepEqual({ ...body, at: "" }, { at: "", accounts: 1, used: 1, active7d: 1, spots: { total: 5, left: 4 }, sources: { reddit: 1 }, referrers: { "(none)": 1 }, landings: { "/claude-ai/": 1 }, otherBrowser7d: 0 });
+    // TRY-REVIEW: a served app has the demo wired (off without a key), so its counts carry the demo block, empty here.
+    const demoBlock = body["demo"] as { days: unknown[]; bySource: Record<string, number> };
+    assert.deepEqual([demoBlock.days, demoBlock.bySource], [[], {}]);
+    assert.deepEqual({ ...body, at: "", demo: null }, { at: "", accounts: 1, used: 1, active7d: 1, spots: { total: 5, left: 4 }, sources: { reddit: 1 }, referrers: { "(none)": 1 }, landings: { "/claude-ai/": 1 }, otherBrowser7d: 0, demo: null });
     for (const n of ["two", "three", "four"]) await signUpFrom(logRig, new Browser(origin), `${n}@example.com`, "");
     await waitFor(/alert\.sent which=spots-80/, "the 80% alert");
     const alerts = (): number => err.split(`an email for ${OPS}`).length - 1;

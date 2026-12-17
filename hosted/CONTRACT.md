@@ -1235,6 +1235,29 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   - The token is never in a log, event, count, email, error or debug field.
 
   Test: `try6d-share.test.ts`.
+- **The demo's counts are counted when they happen, names only (TRY-REVIEW parts 3 and 4, 12-17; `src/demo-counts.ts`).**
+  Day counts in the control database (`day_counts`, pot `demo`), never derived later from visitor rows (those go on
+  Clear, a save and at 14 days): visitors by source (`source:<name>` from a FIXED list, `DEMO_SOURCES`: bsky, x,
+  reddit, hn, threads, mastodon, linkedin, newsletter, github, google; any other tag is `source:other`, none is
+  `source:none`; so no visitor-chosen text is ever a count's name), lifetime messages reaching
+  1/2/5/10 (`reached:<n>`, on the day it happens), returns, the save chain (`offer-shown`, `keep-asked`,
+  `signup-keep`, `kept`, and `first-connect`: the first tool call or hooks wake ever of an account with
+  `signup_source = demo`, counted in `app.ts`'s use callback, never a gate), full / rest / off / refusal / empty /
+  timeout / error / limit hits, and a turn-time histogram (`turn-ms-le:<bound>`) read back as p50/p95 bounds. Read by
+  `/ops/counts`' `demo` block (the last 30 UTC days with any count, behind `HOSTED_COUNTS_TOKEN`, only with the demo
+  wired; a read that throws gives `demo: null`, never a failed route) and `main.ts demo-digest [--day]` (read-only, as
+  `signups`). No visitor words: every name is fixed words or a number. Test: `try-review-counts.test.ts`.
+- **A visitor's source label is a slug, taken once.** The site sends its stored `?r=` (else `utm_source`) tag as
+  `source` on the first `/demo/turn`; hosted keeps it on `visitors.source` only when that turn makes the visitor, through
+  `accounts.ts#cleanSource` (lowercase `[a-z0-9._-]`, starting with a letter or digit, at most 40, anything else
+  dropped whole; the site's `none` is none). Erased with the visitor row. Only that row keeps the slug itself; the
+  counts keep its fixed-list name.
+- **Each turn's codes, no words.** An answered turn's assistant line carries `ms` (what the visitor waited, the store
+  work after the model included, on a monotonic clock), `outcome` (ok, refusal, empty) and `verdict` (risk, unsure,
+  none); a known visitor's turn that wrote no line, or failed after it, gets a `turn_status` row (timeout; error: a model
+  call failed, a store locked, or a 500 after the model; rest, off, limit, limit-address, each noted once per visitor
+  a UTC day; with `ms` and `verdict` where a model ran). Erased with the visitor, aged out with the lines at 14 days. A new visitor refused (full, proof, an address cap) has no
+  row: only the day's count. An old demo file gains the columns at start, in one transaction (`visitors.messages` back-filled from its lines).
 
 ### Residents (RES1a, 2026-12-17: `src/residents.ts`, `src/resident-registry.ts`; core seam `McpServer#residentWake`)
 

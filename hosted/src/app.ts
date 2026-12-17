@@ -54,6 +54,7 @@ import { Alerts } from "./alerts.js";
 import { ErrorCounts, oauthKind } from "./errors.js";
 import type { AlertEvent, AlertsConfig } from "./alerts.js";
 import { countsRoute } from "./counts.js";
+import { DEMO_COUNT, DEMO_POT, demoCountsBlock } from "./demo-counts.js";
 import { seedSample } from "./sample.js";
 import type { LimitReason } from "./limits.js";
 import type { Readiness } from "./server.js";
@@ -1139,6 +1140,26 @@ export function createApp(opts: AppOptions): App {
     return { ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks };
   };
 
+  /**
+   * A use of the memory (a tool call, a hooks wake): the day in `last_seen_on` (CN1), and (TRY-REVIEW part 4) the
+   * demo's "first connect" count when it is the first use ever of an account whose sign-up came from the demo. A count,
+   * never a gate: nothing here can change the call.
+   */
+  const seen = (personId: string): void => {
+    let first = false;
+    try {
+      first = accounts.lastSeenOn(personId) === null;
+    } catch {
+      /* a count, not a gate */
+    }
+    if (!accounts.noteSeen(personId) || !first) return;
+    try {
+      if (accounts.attributionOf(personId).source === "demo") accounts.dayCounts.add(DEMO_POT, new Date((opts.now ?? Date.now)()).toISOString().slice(0, 10), DEMO_COUNT.firstConnect);
+    } catch {
+      /* a count, not a gate */
+    }
+  };
+
   // PLG1: the hooks door (wake only), with the hooks keys; only with `hooksDoor` on. Its own rate budget.
   const hooks =
     opts.hooksDoor === true
@@ -1151,7 +1172,7 @@ export function createApp(opts: AppOptions): App {
           // The day of the last wake (LW1), written when the hook says the wake was shown, not before.
           onWakeGiven: (personId) => void accounts.noteWake(personId),
           // A wake answered is a use of the memory, as `/mcp`'s tool call is (the onboarding nudge reads it).
-          onAnswered: (personId) => void accounts.noteSeen(personId),
+          onAnswered: (personId) => seen(personId),
           onError,
           // PL2: each wake request's one log line.
           ...(opts.onHooks === undefined ? {} : { onWakeDone: (e) => opts.onHooks?.({ what: "hooks.wake", ...e, at: (opts.now ?? Date.now)() }) }),
@@ -1213,7 +1234,7 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
+    routes: [...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
     limits,
     readiness,
     ...(opts.allowedOrigins === undefined ? {} : { allowedOrigins: opts.allowedOrigins }),
@@ -1221,7 +1242,7 @@ export function createApp(opts: AppOptions): App {
     // The day of each person's last wake (LW1): a read, and a write once a day at most.
     onWake: (personId) => void accounts.noteWake(personId),
     // The day of each person's last tool call (CN1): the counts' "used" and "active". A write once a day at most.
-    onToolCall: (personId) => void accounts.noteSeen(personId),
+    onToolCall: (personId) => seen(personId),
     onError,
     ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }),
     ...(opts.logForwardedFor === undefined ? {} : { logForwardedFor: opts.logForwardedFor }),

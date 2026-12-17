@@ -18,6 +18,7 @@
  *                                         welcome or day-two email, now or after a delete and sign-up again)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts signups   (people and sign-ups per week, counts only; reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts funnel [--include-ours]   (how far each sign-up got, per week, and which AI; counts only, reads, safe beside the running server)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo-digest [--day YYYY-MM-DD]   (TRY-REVIEW: one UTC day of the /try/ demo's counts, default today; counts only, reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts mail [--include-ours]   (MAIL1: per account, masked address, sign-up date, connected, opted out, every mail we sent it from the audit; reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts restore <storeId|control|--all> [--force]   (server stopped)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts start-over <storeId>   (a store that never reached the bucket)
@@ -113,6 +114,7 @@ import { RESIDENT_CALL_TIMEOUT_MS, residentCommand, residentStoreHooks } from ".
 import { residentWorkRoot } from "./resident-files.js";
 import type { ResidentsOptions } from "./residents.js";
 import { funnelCommand } from "./funnel.js";
+import { demoDigestCommand } from "./demo-counts.js";
 import { AnthropicModel } from "./model.js";
 import { mailCommand } from "./mail.js";
 import { signupsCommand } from "./signups.js";
@@ -1209,6 +1211,18 @@ async function main(): Promise<void> {
     // Before the backup checks on purpose: it reads one file, and needs no key
     // and no bucket. Nothing below this line runs for it (signups.ts).
     const out = signupsCommand(join(read.dataRoot, "control", "accounts.sqlite"));
+    if ("refusal" in out) {
+      process.stderr.write(`[hosted] ${out.refusal}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${out.text}\n`);
+    return;
+  }
+  if (command === "demo-digest") {
+    // TRY-REVIEW part 4: as `signups`, one control file read, no key, no bucket (demo-counts.ts). Counts only.
+    const day = rest.length === 0 ? new Date().toISOString().slice(0, 10) : rest.length === 2 && rest[0] === "--day" ? (rest[1] ?? "") : "";
+    const out = demoDigestCommand(join(read.dataRoot, "control", "accounts.sqlite"), day);
     if ("refusal" in out) {
       process.stderr.write(`[hosted] ${out.refusal}\n`);
       process.exitCode = 1;
