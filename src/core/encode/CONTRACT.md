@@ -65,6 +65,10 @@ a credential. It is a deliberate, non-ablatable addition.
 
 ## 4. Drops / simplifies
 
+- **Contact details are out of the secrets gate's scope.** The gate redacts credentials (keys,
+  tokens, private keys, passwords). Email addresses, phone numbers and other contact details
+  are not credentials and are kept as written; the person can forget any memory. Docs that
+  describe the gate say so plainly.
 - **The interpreter's closed operation vocabulary shrinks to what the experiencer can
   actually declare**: content, salience, kind, scope, feeling, aliases, handles,
   `updates:`, `unresolved`. Belief-supersede, protected-add, thread-open/close, and
