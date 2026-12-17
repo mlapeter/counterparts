@@ -59,9 +59,25 @@ export const DEMO_COUNT = {
   safetyUnsure: "safety-unsure",
 } as const;
 
-/** `source:<slug>`, one per new visitor, at creation; `source:none` when none came or it was dropped. */
+/**
+ * `source:<name>`, one per new visitor, at creation. Only names from this FIXED list are ever counted (the #1031
+ * review): any other tag counts as `other`, none (or one dropped) as `none`. So no visitor-chosen text becomes a
+ * count's name, and nothing in `day_counts`, `/ops/counts` or the digest outlives a visitor's own row. The raw slug
+ * lives only on `visitors.source`, erased with the visitor.
+ */
 export const DEMO_SOURCE_PREFIX = "source:";
 export const DEMO_SOURCE_NONE = "none";
+export const DEMO_SOURCE_OTHER = "other";
+export const DEMO_SOURCES = ["bsky", "x", "reddit", "hn", "threads", "mastodon", "linkedin", "newsletter", "github", "google"] as const;
+/** Other spellings of the same places. */
+const DEMO_SOURCE_ALIASES: Readonly<Record<string, (typeof DEMO_SOURCES)[number]>> = { bluesky: "bsky", twitter: "x", hackernews: "hn", ycombinator: "hn" };
+
+/** The name a visitor's source is counted under: one of `DEMO_SOURCES`, `other` or `none`. */
+export function sourceCountName(source: string | null): string {
+  if (source === null) return DEMO_SOURCE_NONE;
+  if ((DEMO_SOURCES as readonly string[]).includes(source)) return source;
+  return DEMO_SOURCE_ALIASES[source] ?? DEMO_SOURCE_OTHER;
+}
 
 /** `reached:<n>`: a visitor's lifetime messages reached n (each fires once per visitor, on the day it happens). */
 export const DEMO_REACHED = [1, 2, 5, 10] as const;
@@ -75,6 +91,8 @@ export const reachedName = (n: number): string => `reached:${String(n)}`;
 export const DEMO_TURN_MS_BOUNDS = [1000, 2000, 3000, 4000, 5000, 6000, 8000, 10_000, 15_000, 20_000, 30_000, 45_000, 60_000, 90_000, 120_000, 240_000, 480_000] as const;
 export const TURN_MS_PREFIX = "turn-ms-le:";
 export const TURN_MS_OVER = `${TURN_MS_PREFIX}over`;
+/** A p50 or p95 past the last bound reads as this: one millisecond past it. */
+export const TURN_MS_OVER_VALUE = DEMO_TURN_MS_BOUNDS[DEMO_TURN_MS_BOUNDS.length - 1]! + 1;
 
 export function turnMsName(ms: number): string {
   for (const b of DEMO_TURN_MS_BOUNDS) if (ms <= b) return `${TURN_MS_PREFIX}${String(b)}`;
@@ -132,8 +150,8 @@ function quantileBound(hist: ReadonlyMap<number, number>, n: number, q: number):
   let seen = 0;
   for (const b of [...DEMO_TURN_MS_BOUNDS, Number.POSITIVE_INFINITY]) {
     seen += hist.get(b) ?? 0;
-    // Past the last bound: reported as that bound (at least it).
-    if (seen >= want) return Number.isFinite(b) ? b : DEMO_TURN_MS_BOUNDS[DEMO_TURN_MS_BOUNDS.length - 1]!;
+    // Past the last bound: reported as one past it (`TURN_MS_OVER_VALUE`, the digest's ">480s").
+    if (seen >= want) return Number.isFinite(b) ? b : TURN_MS_OVER_VALUE;
   }
   return null;
 }
@@ -208,7 +226,7 @@ export function demoCountsBlock(dayCounts: DayCounts, spend: SpendLedger, now: n
 /** `main.ts demo-digest --day YYYY-MM-DD`: one day's counts, as lines, in DISTRIBUTION's order. No words. */
 export function demoDigestText(d: DemoDay): string {
   const src = Object.entries(d.bySource).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const ms = (v: number | null): string => (v === null ? "-" : `<=${(v / 1000).toFixed(v < 10_000 ? 1 : 0)}s`);
+  const ms = (v: number | null): string => (v === null ? "-" : v >= TURN_MS_OVER_VALUE ? `>${String((TURN_MS_OVER_VALUE - 1) / 1000)}s` : `<=${(v / 1000).toFixed(v < 10_000 ? 1 : 0)}s`);
   return [
     `demo digest ${d.day} (UTC day; counts only)`,
     `visitors: ${String(d.visitors)}${src.length === 0 ? "" : ` (by source: ${src.map(([k, v]) => `${k} ${String(v)}`).join(", ")})`}`,

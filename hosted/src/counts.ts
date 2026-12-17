@@ -57,7 +57,16 @@ export function countsRoute(opts: { accounts: Accounts; token: string | undefine
     }
     const at = now();
     // TRY-REVIEW part 4: the /try/ demo's counts by day and by source (`demo-counts.ts`), with the demo on this server.
-    const body = `${JSON.stringify({ at: new Date(at).toISOString(), ...opts.accounts.counts(), ...(opts.demo === undefined ? {} : { demo: opts.demo(at) }) })}\n`;
+    // A demo read that throws is `demo: null`, never the whole route failed (the #1031 review).
+    let demo: unknown = null;
+    if (opts.demo !== undefined) {
+      try {
+        demo = opts.demo(at);
+      } catch {
+        demo = null;
+      }
+    }
+    const body = `${JSON.stringify({ at: new Date(at).toISOString(), ...opts.accounts.counts(), ...(opts.demo === undefined ? {} : { demo }) })}\n`;
     res.writeHead(200, { ...base, "Content-Type": "application/json" });
     res.end(req.method === "HEAD" ? undefined : body);
     return true;

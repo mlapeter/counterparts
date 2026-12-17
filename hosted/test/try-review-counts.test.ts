@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import Anthropic from "@anthropic-ai/sdk";
 
 import { openDb } from "../../src/core/store/db.js";
-import { demoDigestCommand } from "../src/demo-counts.js";
+import { DEMO_SOURCES, TURN_MS_OVER, demoDay, demoDigestCommand, demoDigestText } from "../src/demo-counts.js";
 import { solveProof } from "../src/demo.js";
 import type { DemoOptions } from "../src/demo.js";
 import { ScriptedModel } from "../src/model.js";
@@ -98,7 +98,9 @@ const countsBody = async (r: Rig, token = TOKEN): Promise<{ status: number; text
 const wordsOf = (...texts: string[]): string[] => [...new Set(texts.flatMap((t) => t.toLowerCase().match(/[a-z]{5,}/g) ?? []))];
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const NAME = /^(source:[a-z0-9][a-z0-9._-]{0,39}|[a-z0-9]+(-[a-z0-9]+)*(:[a-z0-9.-]+)?)$/;
+/** A count's name: `source:` and a fixed-list name, or fixed words with a number or a model id after a colon. */
+const SOURCE_NAMES = new Set([...DEMO_SOURCES, "other", "none"].map((x) => `source:${x}`));
+const nameOk = (n: string): boolean => (n.startsWith("source:") ? SOURCE_NAMES.has(n) : /^[a-z0-9]+(-[a-z0-9]+)*(:[a-z0-9.-]+)?$/.test(n));
 
 describe("TRY-REVIEW part 3: the visitor's source label", () => {
   test("a good tag is kept on the visitor row and counted; junk, too long, a number and 'none' are dropped and the visitor is made all the same; a later turn can't change it; gone with the visitor", async () => {
@@ -112,6 +114,8 @@ describe("TRY-REVIEW part 3: the visitor's source label", () => {
       { sent: 42, kept: null },
       { sent: "none", kept: null },
       { sent: "-dash", kept: null },
+      // A name-like tag: kept on the row (erased with it), counted only as `other`.
+      { sent: "john.smith", kept: "john.smith" },
     ];
     const browsers: Browser[] = [];
     for (const c of cases) {
@@ -129,10 +133,21 @@ describe("TRY-REVIEW part 3: the visitor's source label", () => {
     assert.equal((await say(browsers[0]!, "Again.", "x")).status, 200);
     assert.deepEqual(demoRows<{ n: number }>("SELECT count(*) AS n FROM visitors WHERE source = 'bsky'"), [{ n: 1 }]);
     assert.deepEqual(demoRows<{ n: number }>("SELECT count(*) AS n FROM visitors WHERE source = 'x'"), [{ n: 0 }]);
-    // Counted by source at creation: bsky 1, reddit 1, none 5. The later message's tag counts nothing.
-    const block = JSON.parse((await countsBody(r)).text) as { demo: { bySource: Record<string, number>; days: { visitors: number }[] } };
-    assert.deepEqual(block.demo.bySource, { bsky: 1, none: 5, reddit: 1 });
-    assert.equal(block.demo.days[0]!.visitors, 7);
+    // Counted by source at creation, by fixed-list name only: bsky 1, reddit 1, none 5, and the name-like tag as other.
+    // The later message's tag counts nothing.
+    const raw = (await countsBody(r)).text;
+    const block = JSON.parse(raw) as { demo: { bySource: Record<string, number>; days: { visitors: number }[] } };
+    assert.deepEqual(block.demo.bySource, { bsky: 1, none: 5, other: 1, reddit: 1 });
+    assert.equal(block.demo.days[0]!.visitors, 8);
+    // No count name, and nothing in /ops/counts or the digest, carries the visitor-chosen tag.
+    const control = openDb(accountsFile(), { wal: true });
+    const names = control.all<{ name: string }>("SELECT name FROM day_counts WHERE pot = 'demo'").map((x) => x.name);
+    control.close();
+    for (const n of names) assert.ok(nameOk(n), `count name ${n}`);
+    assert.deepEqual(names.filter((n) => n.startsWith("source:")).sort(), ["source:bsky", "source:none", "source:other", "source:reddit"]);
+    const digest = demoDigestCommand(accountsFile(), new Date().toISOString().slice(0, 10));
+    assert.ok("text" in digest);
+    for (const text of [raw, digest.text, names.join(" ")]) assert.ok(!/john|smith/.test(text), "the tag's words appear nowhere in the counts");
     // Erased with the visitor.
     assert.equal((await demo(browsers[0]!, "/demo/erase", {})).status, 200);
     assert.deepEqual(demoRows<{ n: number }>("SELECT count(*) AS n FROM visitors WHERE source = 'bsky'"), [{ n: 0 }]);
@@ -223,7 +238,7 @@ describe("TRY-REVIEW part 4: the demo's day counts, no words", () => {
     const control = openDb(accountsFile(), { wal: true });
     const names = control.all<{ name: string }>("SELECT name FROM day_counts WHERE pot = 'demo'").map((x) => x.name);
     control.close();
-    for (const n of names) assert.match(n, NAME, `count name ${n}`);
+    for (const n of names) assert.ok(nameOk(n), `count name ${n}`);
     const words = wordsOf(...said, memory, ...replies);
     assert.ok(words.includes("ysolde") && words.includes("marjoram"));
     for (const [what, text] of [
@@ -234,6 +249,25 @@ describe("TRY-REVIEW part 4: the demo's day counts, no words", () => {
       for (const w of words) assert.ok(!text.includes(w), `"${w}" appears in ${what}`);
     }
     assert.ok(!body.text.includes("quince@"), "no address");
+  });
+
+  test("a demo read that throws is `demo: null`, and the rest of /ops/counts still answers", async () => {
+    const r = await started(new ScriptedModel([], "Noted."));
+    assert.equal((await say(new Browser(r.origin), "Hello.")).status, 200);
+    // The demo's table gone from under the running server: its read throws.
+    const control = openDb(accountsFile(), { wal: true });
+    control.exec("DROP TABLE day_counts");
+    control.close();
+    const res = await countsBody(r);
+    assert.equal(res.status, 200, res.text);
+    const body = JSON.parse(res.text) as Record<string, unknown>;
+    assert.equal(body["demo"], null);
+    assert.equal(typeof body["accounts"], "number");
+  });
+
+  test("a turn time past the last bound reads as >480s in the digest", () => {
+    const text = demoDigestText(demoDay("2026-12-17", [{ name: TURN_MS_OVER, n: 1 }], { spent: 0, calls: 0 }));
+    assert.match(text, /turn time: p50 >480s, p95 >480s, over 10s 1 of 1/);
   });
 
   test("the digest refuses a bad day and reads a day with nothing as zeros", async () => {
@@ -343,6 +377,46 @@ describe("TRY-REVIEW: each turn's codes, no words, erased with the visitor", () 
     // The counts stay.
     const after = (JSON.parse((await countsBody(r)).text) as { demo: { days: Record<string, number>[] } }).demo.days[0]!;
     assert.equal(after["timeouts"], 1);
+  });
+});
+
+describe("TRY-REVIEW: errors after the model, and the cap mid-turn", () => {
+  test("a 500 after the model answered is an error turn: counted, noted with its time; a turn cut off by the cap is noted once a day", async () => {
+    const model = new ScriptedModel([], "Noted.");
+    const r = await started(model);
+    const b = new Browser(r.origin);
+    assert.equal((await say(b, "First, fine.")).status, 200);
+    // The store work after the model fails: a table the answer needs, gone from under the running server.
+    const dropped = openDb(demoFile(), { wal: true });
+    dropped.exec("DROP TABLE step_log");
+    dropped.close();
+    const calls = model.requests.length;
+    assert.equal((await say(b, "Second, after the model.")).status, 500);
+    assert.ok(model.requests.length > calls, "the model answered before it failed");
+    const status = demoRows<{ outcome: string; ms: number | null }>("SELECT outcome, ms FROM turn_status");
+    assert.deepEqual(
+      status.map((x) => x.outcome),
+      ["error"],
+    );
+    assert.ok(Number.isInteger(status[0]!.ms));
+    const day = (JSON.parse((await countsBody(r)).text) as { demo: { days: Record<string, unknown>[] } }).demo.days[0]!;
+    assert.equal(day["errors"], 1);
+    assert.equal((day["turnMs"] as { n: number }).n, 2);
+  });
+
+  test("OverCap mid-turn: rest noted once per visitor a day, however often they send", async () => {
+    const r = await started(new ScriptedModel([], "Noted."));
+    const b = new Browser(r.origin);
+    assert.equal((await say(b, "Hello.")).status, 200);
+    // A cap above what's spent (so the demo is on) but below any call's worst case: each turn's first call is refused.
+    r.app.accounts.setDemoSwitch({ capCents: 1 });
+    for (let i = 0; i < 3; i++) assert.equal((await say(b, "Again.")).status, 503);
+    const rows = demoRows<{ outcome: string; ms: number | null }>("SELECT outcome, ms FROM turn_status");
+    assert.deepEqual(
+      rows.map((x) => x.outcome),
+      ["rest"],
+    );
+    assert.ok(Number.isInteger(rows[0]!.ms), "a turn that started: its time");
   });
 });
 

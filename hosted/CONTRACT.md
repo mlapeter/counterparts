@@ -1252,11 +1252,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   `accounts.ts#cleanSource` (lowercase `[a-z0-9._-]`, starting with a letter or digit, at most 40, anything else
   dropped whole; the site's `none` is none). Erased with the visitor row. Only that row keeps the slug itself; the
   counts keep its fixed-list name.
-- **Each turn's codes, no words.** An answered turn's assistant line carries `ms` (its wall time, a monotonic clock),
-  `outcome` (ok, refusal, empty) and `verdict` (risk, unsure, none); a known visitor's turn that wrote no line gets a
-  `turn_status` row (timeout, error, rest, off, limit, limit-address, with `ms` and `verdict` where a model ran). Erased
-  with the visitor, aged out with the lines at 14 days. A new visitor refused (full, proof, an address cap) has no
-  row: only the day's count. An old demo file gains the columns at start (`visitors.messages` back-filled from its lines).
+- **Each turn's codes, no words.** An answered turn's assistant line carries `ms` (what the visitor waited, the store
+  work after the model included, on a monotonic clock), `outcome` (ok, refusal, empty) and `verdict` (risk, unsure,
+  none); a known visitor's turn that wrote no line, or failed after it, gets a `turn_status` row (timeout; error: a model
+  call failed, a store locked, or a 500 after the model; rest, off, limit, limit-address, each noted once per visitor
+  a UTC day; with `ms` and `verdict` where a model ran). Erased with the visitor, aged out with the lines at 14 days. A new visitor refused (full, proof, an address cap) has no
+  row: only the day's count. An old demo file gains the columns at start, in one transaction (`visitors.messages` back-filled from its lines).
 
 ### Residents (RES1a, 2026-12-17: `src/residents.ts`, `src/resident-registry.ts`; core seam `McpServer#residentWake`)
 

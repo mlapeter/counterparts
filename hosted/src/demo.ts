@@ -152,7 +152,7 @@ import { MeteredModel, OverCap, SpendClosed } from "./spend.js";
 import { StoreLocked, tenantDir } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
 import { callsBeforeThrow, engineTools, runTurn } from "./turn.js";
-import { DEMO_COUNT, DEMO_REACHED, DEMO_SOURCE_NONE, DEMO_SOURCE_PREFIX, cleanDemoSource, reachedName, turnMsName } from "./demo-counts.js";
+import { DEMO_COUNT, DEMO_REACHED, DEMO_SOURCE_PREFIX, cleanDemoSource, reachedName, sourceCountName, turnMsName } from "./demo-counts.js";
 import type { AppTool, TurnResult } from "./turn.js";
 import { RateLimit, clientIp, cookie, parseCookies } from "./web.js";
 
@@ -1449,11 +1449,14 @@ export class Demo {
     // default is OFF, bun's FAST).
     this.db.get("PRAGMA secure_delete = ON");
     this.db.exec(DEMO_SCHEMA);
-    for (const c of DEMO_COLUMNS) {
-      if (this.db.all<{ name: string }>(`PRAGMA table_info(${c.table})`).some((x) => x.name === c.column)) continue;
-      this.db.exec(`ALTER TABLE ${c.table} ADD COLUMN ${c.column} ${c.type}`);
-      if (c.backfill !== undefined) this.db.exec(c.backfill);
-    }
+    // One transaction: every column and its back-fill, or none (a start cut off mid-way leaves the file as it was).
+    this.db.transaction(() => {
+      for (const c of DEMO_COLUMNS) {
+        if (this.db.all<{ name: string }>(`PRAGMA table_info(${c.table})`).some((x) => x.name === c.column)) continue;
+        this.db.exec(`ALTER TABLE ${c.table} ADD COLUMN ${c.column} ${c.type}`);
+        if (c.backfill !== undefined) this.db.exec(c.backfill);
+      }
+    });
     const dayMs = 24 * 60 * 60 * 1000;
     this.ipNew = new RateLimit(this.caps.newVisitorsPerIp, dayMs, this.now);
     this.ipMessages = new RateLimit(this.caps.messagesPerIp, dayMs, this.now);
@@ -1634,7 +1637,8 @@ export class Demo {
     this.db.run("INSERT INTO visitors (person_id, store_id, created_at, last_at, day, source) VALUES (?, ?, ?, ?, ?, ?)", made.personId, made.storeId, at, at, utcDay(at), source);
     res.setHeader("Set-Cookie", cookie(this.cookieName, token, { secure: this.secure, maxAgeS: DEMO_COOKIE_MAX_AGE_S }));
     this.count("visitors");
-    this.count(`${DEMO_SOURCE_PREFIX}${source ?? DEMO_SOURCE_NONE}`);
+    // Counted by its fixed-list name (`sourceCountName`): the slug itself stays on the row only.
+    this.count(`${DEMO_SOURCE_PREFIX}${sourceCountName(source)}`);
     return this.db.get<VisitorRow>("SELECT * FROM visitors WHERE person_id = ?", made.personId)!;
   }
 
@@ -1649,21 +1653,23 @@ export class Demo {
   }
 
   /** A line of the chat; an answered turn's assistant line carries its codes (TRY-REVIEW: `ms`, `outcome`, `verdict`). */
-  private addLine(v: VisitorRow, role: "user" | "assistant", text: string, codes: { ms: number; outcome: DemoTurnOutcome; verdict: DemoVerdictCode } | null = null): void {
+  private addLine(v: VisitorRow, role: "user" | "assistant", text: string, codes: { ms: number; outcome: DemoTurnOutcome; verdict: DemoVerdictCode } | null = null): number {
     const n = (this.db.get<{ n: number | null }>("SELECT max(n) AS n FROM lines WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)?.n ?? 0) + 1;
     this.db.run("INSERT INTO lines (person_id, conversation, n, role, text, at, ms, outcome, verdict) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", v.person_id, v.conversation, n, role, text, this.now(), codes?.ms ?? null, codes?.outcome ?? null, codes?.verdict ?? null);
+    return n;
   }
 
   /**
    * A turn of a known visitor that wrote no line (TRY-REVIEW): its code, wall time and the check's verdict, in
-   * `turn_status`; erased with the visitor and aged out with the lines. Never a gate. A refusal before any model call
-   * (no `ms`: a cap, rest, off) is noted once per visitor, code and UTC day, so a visitor sending at a cap can't grow
-   * the file; the day's count still counts every request.
+   * `turn_status`; erased with the visitor and aged out with the lines. Never a gate. A refusal (a cap, rest, off,
+   * before a model call or cut off by the cap mid-turn) is noted once per visitor, code and UTC day, so a visitor
+   * sending at a cap can't grow the file; the day's count still counts every request.
    */
   private noteStatus(v: VisitorRow, outcome: DemoTurnOutcome, ms: number | null = null, verdict: DemoVerdictCode | null = null): void {
     try {
       const dayStart = Date.parse(`${utcDay(this.now())}T00:00:00Z`);
-      if (ms === null && this.db.get<{ n: number }>("SELECT 1 AS n FROM turn_status WHERE person_id = ? AND outcome = ? AND ms IS NULL AND at >= ?", v.person_id, outcome, dayStart) !== undefined) return;
+      const refusal = outcome === "rest" || outcome === "off" || outcome === "limit" || outcome === "limit-address";
+      if (refusal && this.db.get<{ n: number }>("SELECT 1 AS n FROM turn_status WHERE person_id = ? AND outcome = ? AND at >= ?", v.person_id, outcome, dayStart) !== undefined) return;
       this.db.run("INSERT INTO turn_status (person_id, conversation, at, outcome, ms, verdict) VALUES (?, ?, ?, ?, ?, ?)", v.person_id, v.conversation, this.now(), outcome, ms, verdict);
     } catch {
       /* a note, not a gate */
@@ -2427,6 +2433,8 @@ export class Demo {
     // The turn's wall time (TRY-REVIEW): a monotonic clock, not `now` (a test's clock stands still).
     const started = performance.now();
     const took = (): number => Math.max(0, Math.round(performance.now() - started));
+    // A failure already noted with its code (the model call's catch below), so the outer catch doesn't note it twice.
+    let noted = false;
     try {
       const before = this.lines(v).at(-1);
       const check = this.crisisCheck(text, before?.role === "assistant" ? before.text : null);
@@ -2452,8 +2460,9 @@ export class Demo {
         }
         if (err instanceof SpendClosed) return this.count(DEMO_COUNT.off), this.noteStatus(v, "off", took(), verdictCode(failedVerdict)), this.json(req, res, 503, { state: "off", reply: DEMO_WORDS.off });
         if (err instanceof DemoGone) return this.json(req, res, 410, { error: "gone", reply: DEMO_WORDS.gone });
-        // A model call that failed (TRY-REVIEW): its code, time and verdict noted, then the 500 as before.
-        if (!(err instanceof StoreLocked)) {
+        // A model call that failed, or a store that was locked (TRY-REVIEW): its code, time and verdict noted, then
+        // the 500 as before.
+        {
           const ms = took();
           const outcome = timedOut(err) ? "timeout" : "error";
           this.count(outcome === "timeout" ? DEMO_COUNT.timeouts : DEMO_COUNT.errors);
@@ -2462,11 +2471,12 @@ export class Demo {
           if (failedVerdict === "unsure") this.count("safety-unsure");
           this.noteStatus(v, outcome, ms, verdictCode(failedVerdict));
         }
+        noted = true;
         throw err;
       }
       const verdict = await check;
+      // The wall time so far, on the line as it is written; set again to what the visitor waited, just before the answer.
       const ms = took();
-      this.count(turnMsName(ms));
       if (verdict === "risk") this.count("safety-risk");
       if (verdict === "unsure") this.count("safety-unsure");
       // From the next turn on, no word about saving in this conversation unless they ask (the wake says so). This turn's
@@ -2480,7 +2490,7 @@ export class Demo {
       const at = this.now();
       const today = utcDay(at);
       this.addLine(v, "user", text);
-      this.addLine(v, "assistant", reply, { ms, outcome: result.ended === "refusal" ? "refusal" : result.text.length === 0 ? "empty" : "ok", verdict: verdictCode(verdict) });
+      const replyLine = this.addLine(v, "assistant", reply, { ms, outcome: result.ended === "refusal" ? "refusal" : result.text.length === 0 ? "empty" : "ok", verdict: verdictCode(verdict) });
       // The message's number in this conversation: their lines so far, this one included (`nextTurn`).
       const turn = this.nextTurn(v);
       this.noteKept(v, result, turn);
@@ -2507,10 +2517,16 @@ export class Demo {
       }
       const after = this.db.get<VisitorRow>("SELECT * FROM visitors WHERE person_id = ?", v.person_id)!;
       this.slideCookie(req, res);
+      const keptNow = await this.keptFor(v, debug);
+      const forgottenNow = this.forgottenOf(v);
+      // TRY-REVIEW: the turn's time is what the visitor waited, the store work after the model included.
+      const waited = took();
+      this.db.run("UPDATE lines SET ms = ? WHERE person_id = ? AND conversation = ? AND n = ?", waited, v.person_id, v.conversation, replyLine);
+      this.count(turnMsName(waited));
       this.json(req, res, 200, {
         reply,
-        kept: await this.keptFor(v, debug),
-        forgotten: this.forgottenOf(v),
+        kept: keptNow,
+        forgotten: forgottenNow,
         steps,
         turn,
         conversation: after.conversation,
@@ -2519,6 +2535,15 @@ export class Demo {
         helpSoft: verdict === "unsure",
         ...(offerSave ? { offerSave: true } : {}),
       });
+    } catch (err) {
+      // A 500 after the model answered (the store work, the lines): an error turn all the same (the #1031 review).
+      if (!noted && !(err instanceof DemoGone)) {
+        const failedMs = took();
+        this.count(DEMO_COUNT.errors);
+        this.count(turnMsName(failedMs));
+        this.noteStatus(v, "error", failedMs, null);
+      }
+      throw err;
     } finally {
       release();
       this.busy.delete(v.person_id);
