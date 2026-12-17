@@ -1322,7 +1322,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   (the frame refuses it); unfinished, it is retried on the same back-off, and `sweep` runs one only after the owed day
   is over in the store's own day. Every night's session ends, however it went.
 - **Off without its key.** `RESIDENT_ANTHROPIC_API_KEY`, passed to `AnthropicModel` as an argument, never printed,
-  no server-side fallback. **No HTTP door yet** (RES1c): only the scheduler below starts a resident on the server.
+  no server-side fallback. On the server a resident is started by the scheduler below (RES1b) or a private chat (RES1c).
 
 ### Residents' hands and beats (RES1b, 2026-12-17: `src/resident-phone.ts`, `src/resident-files.ts`, `Residents#beat`, `#tick`)
 
@@ -1365,6 +1365,39 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   steward only, and told when a letter is waiting that wasn't told before (by id). Any other conversation that saw
   letters waiting (a send's thread check reads them, and the phone marks a shown letter read, which can put out
   Mike's unread light) sends the same digest at its close.
+
+### A private chat with a resident (RES1c, 2026-12-17: `src/resident-chat.ts`; `Residents#open({chat})`, `#say({from})`)
+
+- **Two people, one link each, per resident** (Mike and Étienne, `RESIDENT_CHAT_HOLDERS`). A link is 32 random bytes,
+  base64url, made only by `main.ts resident <name> chat-link mike|etienne [--rotate]` and printed there once; the
+  control database keeps its SHA-256 alone (`resident_chat_links`). A second `chat-link` for the same holder is
+  refused unless `--rotate`, which stops the old link at once. The link is the site's page
+  (`https://counterparts.ai/r/<name>/#k=<token>`): the token rides the fragment, and the page sends it in the POST
+  body (`k`) or the `x-counterparts-key` header, never a path or a query.
+- **Three doors, POST, JSON**: `/resident/<name>/state`, `/turn`, `/close`, for the browser origins in
+  `RESIDENT_ORIGINS` (exact origins only, never a wildcard or `null`; default https://counterparts.ai). The Origin
+  check is the CSRF guard; the link is the gate, from any origin. `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`,
+  `Referrer-Policy: no-referrer`. Per-link limits (60 messages and closes, 600 reads an hour).
+- **The same 404 by construction.** Residents off (no key), an unknown resident, a missing, malformed, wrong or
+  rotated token, another resident's token, a token only in the query, another origin, a GET: the route declines, so
+  the server's own 404 answers, word for word an unknown path's (no CORS headers). A preflight is answered only while
+  residents are on, and the same for any name. Test: `res1c-chat.test.ts`.
+- **Who is speaking.** The conversation's frame names the holder who opened it and both holders
+  (`residentChatWith`); every message starts with `[From Mike]` or `[From Étienne]`, so either may write in the same
+  conversation. The engine's `saidBy` can't name a person, so the frame asks the resident to say whose words a memory
+  holds in the memory itself.
+- **Memory tools only** (`RESIDENT_TOOLS.chat`: remember, which also settles; recall; delete_memory; self_page). No
+  phone and no work files, and no word of them, whatever keys or folders the resident has.
+- **No transcript.** The page's lines are held in memory only while the conversation is open; "end conversation"
+  drops them before its close runs, and the app's 10-minute timer closes a chat idle past `RESIDENT_IDLE_CLOSE_MS`
+  (an hour; never one whose message is being answered, which `state` says as `inFlight`) whatever `RESIDENT_SCHEDULE` says (`Residents#sweepConversations({chatOnly})`), and they go with it. A
+  conversation opens at its first message, never on a read (its wake claims as it is composed). One conversation at a
+  time per resident, as ever. The day is lived at the first answer, so a chat day owes a night (which runs only with
+  `RESIDENT_SCHEDULE=on`).
+- **Spend and the panel.** The resident's own pot and cap: resting refuses a new conversation with words, a
+  conversation that crosses the cap finishes. `state` gives the month's spend as a line, the open conversation's
+  lines and steps (the demo's `demoSteps`, plus `self_page`'s), and the panel read from its store in its queue: its 20
+  most recent memories, its page, its last dream's journal and last reflection.
 
 ## What it drops, for now
 

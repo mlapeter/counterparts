@@ -38,10 +38,11 @@ import type { HooksLimitsOptions } from "./hooks-door.js";
 import { Csrf, notFoundRoute } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
 import { STORE_ID, Tenants, startDemoStore, startNewStore, startResidentStore, storeTag, tenantDir } from "./tenants.js";
-import { DEMO_WAKE_BUDGET_BYTES, Demo } from "./demo.js";
+import { DEMO_SITE_ORIGIN, DEMO_WAKE_BUDGET_BYTES, Demo } from "./demo.js";
 import { adminAllowlist, adminDemoRoute } from "./admin-demo.js";
 import type { DemoEvent, DemoOptions } from "./demo.js";
 import { Residents, residentStoreHooks } from "./residents.js";
+import { ResidentChat } from "./resident-chat.js";
 import { residentWorkRoot } from "./resident-files.js";
 import type { ResidentEvent, ResidentsOptions } from "./residents.js";
 import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
@@ -358,6 +359,8 @@ export interface App {
   readonly demo: Demo | null;
   /** RES1a: the residents' frame when `AppOptions.residents` is set; else null. No HTTP door yet (RES1c). RES1b: its `tick` rides the 10-minute timer (off unless `schedule`). */
   readonly residents: Residents | null;
+  /** RES1c: the private chat's doors when residents are configured; else null. Its `sweep` rides the 10-minute timer. */
+  readonly residentChat: ResidentChat | null;
   close(): Promise<void>;
 }
 
@@ -1235,12 +1238,27 @@ export function createApp(opts: AppOptions): App {
           },
           opts.residents,
         );
+  // RES1c: the private chat's doors (`/resident/<name>/state|turn|close`), with the residents' frame. Every door
+  // answers as an unknown path while residents are off (no key), for a resident that doesn't exist, or without a link.
+  const residentChat =
+    residents === null || opts.residents === undefined
+      ? null
+      : new ResidentChat(
+          {
+            residents,
+            accounts,
+            on: () => opts.residents?.model != null,
+            ...(opts.now === undefined ? {} : { now: opts.now }),
+            onError: (err) => onError("route", null, err),
+          },
+          { origins: opts.residents.chat?.origins ?? [DEMO_SITE_ORIGIN], ...(opts.residents.chat?.turnsPerHour === undefined ? {} : { turnsPerHour: opts.residents.chat.turnsPerHour }), ...(opts.residents.chat?.readsPerHour === undefined ? {} : { readsPerHour: opts.residents.chat.readsPerHour }) },
+        );
   const server = createHostedServer({
     tenants,
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
+    routes: [...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), ...(residentChat === null ? [] : [residentChat.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
     limits,
     readiness,
     ...(opts.allowedOrigins === undefined ? {} : { allowedOrigins: opts.allowedOrigins }),
@@ -1407,6 +1425,8 @@ export function createApp(opts: AppOptions): App {
           void demo?.sweep().catch(() => undefined);
           // RES1b: the residents' tick (idle closes, owed nights, due beats). A no-op unless RESIDENT_SCHEDULE=on.
           void residents?.tick().catch(() => undefined);
+          // RES1c: idle private chats closed (their lines gone), whatever RESIDENT_SCHEDULE says.
+          void residentChat?.sweep().catch(() => undefined);
           try {
             o.store.sweepClients();
           } catch {
@@ -1436,6 +1456,7 @@ export function createApp(opts: AppOptions): App {
     sendDueNudges: () => onboard?.sweep() ?? Promise.resolve(0),
     demo,
     residents,
+    residentChat,
     async close(): Promise<void> {
       started = false;
       uploads?.stop();

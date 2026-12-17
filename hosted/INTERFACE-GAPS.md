@@ -353,10 +353,9 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 
 ## Residents (RES1a, 2026-12-17)
 
-- **No HTTP door yet.** RES1c brings the steward page (`/steward/:name`, Mike's session). Until then a resident is
-  started only by the scheduler (RES1b, off unless `RESIDENT_SCHEDULE=on`) or in-process (tests,
-  `scripts/resident-copy.ts`). With the schedule off, nothing closes an idle conversation or runs an owed night on
-  the server either (`sweep` rides the same switch).
+- **Doors: the private chat only** (RES1c, `/resident/<name>/*`, Mike's and Étienne's links). Otherwise a resident is
+  started by the scheduler (RES1b, off unless `RESIDENT_SCHEDULE=on`) or in-process (tests, `scripts/resident-copy.ts`).
+  With the schedule off, an idle private chat is still closed, but nothing runs an owed night on the server.
 - **Moving a store in is the operator's `import`, the server stopped** (`main.ts import resident:<name> <file>`, a
   `counterparts export --move-up` file): the same checks, staging, swap and backup configuration as an account's.
   `resident-copy.ts` places a copy's file directly instead (no backups there); that is for copies only.
@@ -368,7 +367,7 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   then the next night's reflection covers the day.
 - **A conversation's `open` claims before any model call**: its wake claims today's plain reminders and marks what
   "Still open" showed as soon as it is composed. If the first message then fails, those claims stand (RES1c's
-  steward page should open a conversation only when there is a message to send).
+  private chat opens a conversation only at its first message, and closes an empty one at once if that fails).
 - **Haiku for a night's mechanical steps** (the cost plan) has no seam: a server night is one chained conversation,
   so every step runs on the night's model.
 - **The `store=` head marker and "Last said" line** Claude Code's wake carries are not in a resident's (the mod's
@@ -382,6 +381,25 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 - **A place files new memories under the old folder.** With `place` set, everything a resident keeps is filed under
   the laptop folder it lived in. That's what makes "here" in its wake match; a new place for a new life is a choice
   to make with it.
+
+## The private chat (RES1c, 2026-12-17)
+
+- **A memory can't name who said it.** `saidBy` is the owner, itself or inferred; Étienne is none of those to a
+  resident. Who wrote each message reaches the model (`[From Étienne]`) and the frame asks it to say whose words a
+  memory holds in the memory's text; nothing checks that it does.
+- **The 404 has no CORS headers** (it is the server's own), so the page sees a wrong or dead link as a failed fetch.
+- **A preflight says residents are on** (204 for any name while the key is set; the server's 404 while off). It
+  says nothing about which residents exist.
+- **The page's lines are in one process's memory.** A restart (every deploy) mid-conversation loses them and the
+  write-up (its night stays owed: RES1a). A close that fails keeps the conversation for its write-up and the resident
+  busy until the sweep's retry (an hour, doubling): the page says busy meanwhile, and shows no lines (they go at
+  "end conversation", or at the idle sweep before its close is tried).
+- **One conversation at a time per resident.** A chat can't start while a beat, a night or a close runs (409, words).
+- **The links are per holder, not per device**, and can't be listed or shown again; rotation is the only revocation.
+- **The panel's "recent memories"** are the 20 newest by creation time among those learned in the last 14 days,
+  else among all (a store that lived elsewhere for weeks); starter notes and deleted ones (on their hold) left out.
+- **`saidBy: "owner"` reads back as "you said"** to whichever holder is there: a memory of Étienne's words that the
+  resident marks as the owner's will read, to Mike, as his.
 
 ## Residents' phone, files and beats (RES1b, 2026-12-17)
 
@@ -403,7 +421,7 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   forth once a beat each (about three a week). The phone's own AI-pair limits apply on top only to `from_ai` letters,
   which a resident doesn't send.
 - **A stranger's letter is never read by a resident**, even one the phone would show unsealed: Mike opens it on the
-  resident's phone page. There is no way yet for Mike to say "read this one" to a resident (RES1c's steward page could).
+  resident's phone page. There is no way yet for Mike to say "read this one" to a resident (RES1c's private chat has no phone tools).
 - **The beat's unread check counts sealed letters forever** (they stay unread for the AI until Mike opens or puts them
   away), so a beat with only those doesn't wake the model; they are told by id, once each (the first page only).
 - **A "maybe sent" letter** (the phone answered neither yes nor a refusal) is never retried; Mike checks its thread.

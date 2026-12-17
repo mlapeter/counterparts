@@ -10,6 +10,8 @@
  * host's own place), and which day lived still owes a night. No words: no frame,
  * no conversation, no memory text. Those live in its store, or nowhere (decision 3: no transcript).
  */
+import { createHash, randomBytes } from "node:crypto";
+
 import type { Db } from "../../src/core/store/db.js";
 
 /**
@@ -43,6 +45,40 @@ CREATE TABLE IF NOT EXISTS residents (
  * started on it has the table already. Each is added when missing (`ResidentRegistry`'s constructor), with the same
  * default a new table gets: beats OFF.
  */
+/**
+ * RES1c (2026-12-17): the private chat links. One row per resident and holder (Mike, Étienne): only the SHA-256 of
+ * the link's token, never the token (it is printed once, by `main.ts resident <name> chat-link`). Rotating replaces
+ * the row, so the old link stops at once. No words.
+ */
+export const RESIDENT_CHAT_LINKS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS resident_chat_links (
+  name TEXT NOT NULL,
+  holder TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (name, holder)
+);
+`;
+
+/** Who may hold a chat link (RES1c, Mike 12-17: "just me and you"), by the word the CLI takes, and the name the resident is told. */
+export const RESIDENT_CHAT_HOLDERS: Readonly<Record<string, string>> = { mike: "Mike", etienne: "Étienne" };
+export type ResidentChatHolder = keyof typeof RESIDENT_CHAT_HOLDERS;
+
+/** A new chat link's token: 32 random bytes (256 bits), base64url. Printed once by the CLI; only `chatTokenHash` is kept. */
+export function newChatToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+/** What the control database keeps of a chat link's token: its SHA-256, hex. */
+export function chatTokenHash(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+/** The site's page for a resident's private chat; the token rides the fragment (`#k=`), which a browser never sends. */
+export function residentChatUrl(siteOrigin: string, name: string, token: string): string {
+  return `${siteOrigin}/r/${name}/#k=${token}`;
+}
+
 export const RESIDENT_REGISTRY_RES1B_COLUMNS: readonly (readonly [string, string])[] = [
   ["beats", "TEXT NOT NULL DEFAULT 'off'"],
   ["last_beat_at", "INTEGER"],
@@ -162,6 +198,33 @@ export class ResidentRegistry {
     this.db.exec(RESIDENT_REGISTRY_SCHEMA);
     const have = new Set(this.db.all<{ name: string }>("PRAGMA table_info(residents)").map((c) => c.name));
     for (const [col, type] of RESIDENT_REGISTRY_RES1B_COLUMNS) if (!have.has(col)) this.db.exec(`ALTER TABLE residents ADD COLUMN ${col} ${type}`);
+    this.db.exec(RESIDENT_CHAT_LINKS_SCHEMA);
+  }
+
+  /** RES1c: a chat link's hash for a resident and holder, made or replaced (rotation: the old one stops at once). */
+  setChatLink(name: string, holder: string, tokenHash: string, at: number): void {
+    if (this.get(name) === null) throw new Error("no resident by that name");
+    if (!Object.hasOwn(RESIDENT_CHAT_HOLDERS, holder)) throw new Error(`a chat link's holder is ${Object.keys(RESIDENT_CHAT_HOLDERS).join(" or ")}`);
+    if (!/^[0-9a-f]{64}$/.test(tokenHash)) throw new Error("a chat link is kept as its SHA-256");
+    this.db.run(
+      "INSERT INTO resident_chat_links (name, holder, token_hash, at) VALUES (?, ?, ?, ?) ON CONFLICT (name, holder) DO UPDATE SET token_hash = excluded.token_hash, at = excluded.at",
+      name,
+      holder,
+      tokenHash,
+      at,
+    );
+  }
+
+  /** RES1c: whose link a token's hash is (a resident's name and a holder), or null. */
+  chatLinkByHash(tokenHash: string): { name: string; holder: string } | null {
+    const r = this.db.get<{ name: string; holder: string }>("SELECT name, holder FROM resident_chat_links WHERE token_hash = ?", tokenHash);
+    // A plain object (node:sqlite's rows have no prototype).
+    return r === undefined ? null : { name: r.name, holder: r.holder };
+  }
+
+  /** RES1c: the holders with a link to this resident, and when each was made. */
+  chatLinks(name: string): { holder: string; at: number }[] {
+    return this.db.all<{ holder: string; at: number }>("SELECT holder, at FROM resident_chat_links WHERE name = ? ORDER BY holder", name).map((r) => ({ holder: r.holder, at: r.at }));
   }
 
   add(row: { name: string; personId: string; model: string; nightModel?: string | null; capCents: number; nights?: ResidentNights; state?: ResidentState; at: number }): ResidentRow {

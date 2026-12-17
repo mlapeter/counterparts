@@ -13,6 +13,7 @@
  *   (RES1a: `import resident:<name> <file> --starter-notes keep|hosted` moves a store into a resident's, the server stopped, as for an account)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident [<name> add | on | pause | cap <dollars> | nights after-day|off | model <id> | night-model <id>|own]
  *                                         (RES1a: the residents' switches and monthly caps, default $20; at once, no restart)
+ *                                         (RES1c: `resident <name> chat-link mike|etienne [--rotate]` prints a private chat link once)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts quota <email> <MB|default>   (one store's size limit; default 100 MB)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts unsubscribe <email>   (EM2: a "please stop" reply honoured: that address gets no
  *                                         welcome or day-two email, now or after a delete and sign-up again)
@@ -116,6 +117,7 @@ import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE, dropDemoShar
 import { adminEnv, adminIdCommand } from "./admin-demo.js";
 import type { DemoOptions } from "./demo.js";
 import { RESIDENT_CALL_TIMEOUT_MS, residentCommand, residentStoreHooks } from "./residents.js";
+import { RESIDENT_ORIGIN } from "./resident-chat.js";
 import { residentWorkRoot } from "./resident-files.js";
 import type { ResidentsOptions } from "./residents.js";
 import { funnelCommand } from "./funnel.js";
@@ -176,6 +178,13 @@ export function demoEnv(env: Record<string, string | undefined>): { options: Dem
  *                                Unset: it has no phone tools. Never printed.
  *   RESIDENT_PHONE_ORIGIN        where AI Phone answers (default https://counterparts.ai)
  *   RESIDENT_STEWARD_EMAIL       where a beat's digest goes (default HOSTED_ALERT_EMAIL)
+ *
+ * RES1c (2026-12-17):
+ *   RESIDENT_ORIGINS             comma-separated browser origins the private chat's doors answer (CORS, and the Origin
+ *                                every POST must carry); default https://counterparts.ai. Exact origins only
+ *                                (scheme://host[:port]): a wildcard, `null` or a path is left out with a warning. A
+ *                                local copy of the site page (e.g. http://localhost:3100, the site's npm run dev) may be added for a while; a
+ *                                valid link is still needed from any origin.
  */
 export function residentsEnv(env: Record<string, string | undefined>): { options: ResidentsOptions; keySet: boolean; phones: string[]; schedule: boolean; warnings: string[] } {
   const key = (env["RESIDENT_ANTHROPIC_API_KEY"] ?? "").trim();
@@ -200,18 +209,28 @@ export function residentsEnv(env: Record<string, string | undefined>): { options
   }
   const schedule = (env["RESIDENT_SCHEDULE"] ?? "").trim() === "on";
   const steward = (env["RESIDENT_STEWARD_EMAIL"] ?? "").trim();
+  const chatOrigins = residentOrigins(env, warnings);
   return {
     options: {
       model: keySet ? new AnthropicModel({ apiKey: key, timeoutMs: RESIDENT_CALL_TIMEOUT_MS, maxRetries: 0, serverFallback: false }) : null,
       ...(keys.size === 0 ? {} : { phone: { origin, keys } }),
       ...(schedule ? { schedule: true } : {}),
       ...(steward === "" ? {} : { stewardTo: steward }),
+      chat: { origins: chatOrigins },
     },
     keySet,
     phones: [...keys.keys()].sort(),
     schedule,
     warnings,
   };
+}
+
+/** RES1c: `RESIDENT_ORIGINS`, exact origins only (never `*` or `null`); unset or nothing good: the site's own. */
+export function residentOrigins(env: Record<string, string | undefined>, warnings: string[] = []): string[] {
+  const raw = (env["RESIDENT_ORIGINS"] ?? "").split(",").map((o) => o.trim()).filter((o) => o.length > 0);
+  const good = raw.filter((o) => RESIDENT_ORIGIN.test(o));
+  if (good.length !== raw.length) warnings.push("RESIDENT_ORIGINS has an entry that isn't an exact origin (scheme://host[:port]; no wildcard, null or path); it is left out");
+  return good.length === 0 ? [DEMO_SITE_ORIGIN] : [...new Set(good)];
 }
 
 export function readEnv(env: Record<string, string | undefined>, command: string): { ok: true; dataRoot: string; origin: string; port: number; trustProxy: number } | { ok: false; refusal: string } {
@@ -1398,7 +1417,10 @@ async function main(): Promise<void> {
     // RES1a (2026-12-17): the residents' switches (`residents.ts#residentCommand`). Safe beside the running server.
     const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
     try {
-      const out = residentCommand(accounts, rest, Date.now(), { workRoot: residentWorkRoot(read.dataRoot) });
+      // RES1c: a chat link opens the site's page; the site's own origin when RESIDENT_ORIGINS names it, else its first.
+      const origins = residentOrigins(env);
+      const siteOrigin = origins.includes(DEMO_SITE_ORIGIN) ? DEMO_SITE_ORIGIN : (origins[0] ?? DEMO_SITE_ORIGIN);
+      const out = residentCommand(accounts, rest, Date.now(), { workRoot: residentWorkRoot(read.dataRoot), siteOrigin });
       (out.ok ? process.stdout : process.stderr).write(`${out.ok ? "" : "[hosted] "}${out.text}\n`);
       if (!out.ok) process.exitCode = 1;
     } finally {
@@ -1683,10 +1705,12 @@ async function main(): Promise<void> {
   // DEMO D1: the /try/ demo; off (its doors say so) without its own key.
   const demo = demoEnv(env);
   for (const w of demo.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
-  // RES1a: the residents; off without their own key. Nothing on this server starts one yet (no door, no scheduler).
+  // RES1a: the residents; off without their own key. RES1b: the scheduler (RESIDENT_SCHEDULE); RES1c: the private chat doors.
   const residents = residentsEnv(env);
   process.stderr.write(`[hosted] residents: ${residents.keySet ? "key set" : "off (RESIDENT_ANTHROPIC_API_KEY is not set)"}; schedule ${residents.schedule ? "on" : "off"}; phones: ${residents.phones.length === 0 ? "none" : residents.phones.join(", ")}\n`);
   for (const w of residents.warnings) process.stderr.write(`[hosted] ${w}\n`);
+  // RES1c: the private chat's origins (a localhost one only while a local site page is in use; remove it after).
+  process.stderr.write(`[hosted] resident chat origins: ${(residents.options.chat?.origins ?? []).join(", ")}\n`);
   process.stderr.write(`[hosted] demo: ${!demo.keySet ? "off (DEMO_ANTHROPIC_API_KEY is not set)" : demo.options.off === true ? "off (HOSTED_DEMO=off)" : "key set; on unless demo off"}; origins ${(demo.options.origins ?? []).join(", ")}\n`);
   if ("refusal" in allowedOrigins) {
     process.stderr.write(`[hosted] ${allowedOrigins.refusal}\n`);
@@ -1722,7 +1746,7 @@ async function main(): Promise<void> {
     ...(admin.adminAccounts === undefined ? {} : { adminAccounts: admin.adminAccounts }),
     // DEMO D1 (2026-12-15): the /try/ demo's doors, /demo/*.
     demo: demo.options,
-    // RES1a (2026-12-17): the residents' frame (no HTTP door yet).
+    // RES1a (2026-12-17): the residents' frame. RES1c: its private chat's doors answer RESIDENT_ORIGINS.
     residents: residents.options,
     // Uploads not landing in R2 while the sidecar runs (G3): every look while stale, and once when they land again.
     onUploads: (e) => process.stderr.write(uploadsLine(e)),

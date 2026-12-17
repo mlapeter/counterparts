@@ -1596,3 +1596,21 @@ before EM1 deploys.
 - **Recall quiet after a chapter that repeats a memory word for word**: in a test, a chapter whose text was the
   memory's own kept that memory out of the next turn's recall. Engine behaviour, noted, not changed.
 
+
+## RES1c (2026-12-17): a private chat with a resident
+
+- **The dry run** (`scripts/resident-copy.ts chat`, a copy of take3c's `store-day37` snapshot made with `sqlite3
+  'file:...?immutable=1' .backup`, its place set to the folder it lived in, starter notes kept), through the real
+  doors on a local app with a SCRIPTED model (no key, no tokens): state 200 as Étienne with the panel filled (20
+  recent memories, a 4,579-byte page, a last dream and reflection); a wrong token got the unknown path's 404 word for
+  word; Étienne's message round-tripped with a recall; the first ask's frame began "You are Reel", its wake was
+  Claude Code's shape (6,828 bytes; lanes Now, the head tag, Counterparts memory, Context, Who I am, Where this
+  folder stands, Since, Still open); the with-line named Étienne and Mike; the message began `[From Étienne]`; the
+  tools were remember, recall, delete_memory, self_page; Mike's message joined the same conversation; the close wrote
+  up (session_end, a chapter) and the lines were gone. The source file's hash was the same after, with no -wal or
+  -shm beside it; the copy was deleted. No real-model reply on a copy (plan v1.2): the first real conversation is in
+  the store that moves.
+- **The chat's text reaches no file.** A test sends a sentence the model doesn't keep, closes, and finds it in no
+  file under the data root: the per-turn recall and the close keep no message text in the store.
+- **One app timer, two switches.** The private chat's idle close runs on the 10-minute timer whatever
+  `RESIDENT_SCHEDULE` says, because the page promises its lines go; nights and beats stay behind the switch.
