@@ -1617,19 +1617,19 @@ before EM1 deploys.
 
 ## RES1e (2026-12-17): residents keep transcripts, once they agree
 
-- **A diary of its own, not the store's span buffer.** The first plan was the store's own `spans/`, so core's source (a)
-  would find the lines. Reading the store's other readers changed that. The worker's retention deletes spans 3 days
-  after a write-up (14 at most), and the wake's budget reserve, "Last said here", coverage, write-up debts and the crash
-  gate all walk every scope. So the lines go in core's format, in a `SpanBuffer` rooted at `<tenant>/diary/`. Core's
-  index, search and `transcriptsRecall` run over it unchanged. The store's files never hold a kept line (tested).
-- **The buffer keeps one copy of identical words per scope** (its content-hash dedup). So each conversation is its own
-  scope, and a repeated message in one conversation carries `again N` in its header. Without that, a second "Yes."
-  vanished and a restart's reload came back a line short.
-- **The fence is the forget.** A forgotten conversation's scope is `off` in the diary's own scopes file (`hidden.json`,
-  rewritten from the ledger before each search). Core's fence then refuses it at every read, with no core change. The
-  erase strikes through `cli/commands-delete.ts#deleteSessionsText` and rebuilds the index whole: a deleted FTS row's
-  words can linger in free pages.
+- **Where the lines live moved twice.** First, the store's own `spans/` (core's source a). Reading the store's other
+  readers ruled that out: the worker's retention deletes spans 3 days after a write-up, and the wake's budget reserve,
+  "Last said here", coverage, write-up debts and the crash gate all walk every scope. Next, a span buffer of its own
+  beside the store. Mike then decided (12-17 16:54) that resident transcripts are backed up. Now they are a table in
+  the store's own database, which Litestream already streams, read by core's search as a host's own source
+  (`TranscriptWiring.extra`, absent everywhere else).
+- **A span buffer keeps one copy of identical words per scope** (its content-hash dedup). A repeated "Yes." vanished
+  until each line carried a repeat count. The table's key is (conversation, position), so nothing is lost, and the
+  test stays.
+- **The fence is the forget.** A forgotten conversation's folder is `off` in the diary's own scopes file
+  (`hidden.json`, rewritten from the ledger before each search), so core's fence refuses it at every read with no core
+  change. The erase deletes the rows with `secure_delete`; a test checks the words are in no tenant file after a
+  checkpoint. It drops the search index whole too, since a deleted FTS row's words can linger in free pages.
 - **Consent is enforced, not only shown.** A speaker whose page hasn't acked the notice since the switch went on has
   nothing kept. An early version marked them told when hosted sent the notice, but a page from before the deploy
   ignores it, and the page drops some 200 answers. The ack (`told: <since>`) is what counts.
-- **Not backed up** (`spans/`' rule, Mike 2026-10-13). Whether residents are the exception is Mike's open question.

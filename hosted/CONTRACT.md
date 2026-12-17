@@ -1422,29 +1422,28 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **From switch-on only** (Reel's condition): a line is kept only when the switch is on as it is said; an open
   conversation's earlier lines are never written. The frame says so at the next message ("a diary ... It is not your
   memory"), and so does the chat's with-line (composed per ask, `keptWithWhom`).
-- **The diary**: core's span format (`remember/spans.ts#SpanBuffer`) in a buffer of the resident's own beside its store
-  (`<tenant>/diary/`), one scope per conversation, the conversation's id as the session, through the store's secrets
-  gate. Not the store's buffer: the wake, coverage, write-up debts and the worker's crash gate and 3-day retention never
-  see it, so the resident's memory works as before and a kept line stays until its conversation is forgotten. A line
-  that repeats one kept earlier in the conversation says `again N` (the buffer keeps one copy of identical words).
-  **Not in the backups**: Litestream streams `counterparts.sqlite` only, and conversation text is never backed up
-  (Mike, 2026-10-13); the diary survives a restart and a deploy, not the volume's loss. Whether residents' transcripts
-  are the exception is Mike's open question.
+- **The diary, backed up** (Mike 12-17: an exception to "backups never hold conversation text", for residents only; a
+  user's store keeps the rule): a table (`resident_transcript_lines`) in the resident's own `counterparts.sqlite`, which
+  Litestream already replicates under the store's key. No new backup path, and nothing in `spans/` (the wake,
+  coverage, write-up debts and the worker's 3-day retention never see a kept line). Kept until deleted. Each text goes
+  through the store's secrets gate. The search index is a rebuildable cache in `<tenant>/diary/`.
 - **The ledger** (`resident_conversations`, `resident_transcript_told` in the control database; no words): each kept
   conversation's id, opener, speakers, times and line count, and who was told since the switch last went on (per
   speaker). **Told means the page showed it**: `state` and a turn's answer carry the notice until the speaker's page
   acks it (`told: <since>` on a later call); sending it isn't telling, and nothing an untold speaker says is kept.
 - **Search**: in a private chat while the switch is on, `recall` is offered with its diary's `transcripts` mode in
   hosted's words (`withDiary`, a copy: every host's `tools/list` and the demo's are the same bytes), answered by core's
-  `transcriptsRecall` over the diary (every conversation, the one it is in left out, forgotten ones fenced off).
+  `transcriptsRecall` with the diary as a host's own source (`TranscriptWiring.extra`): every conversation, the one it
+  is in left out, forgotten ones fenced off.
 - **A restart keeps an open conversation** (switch on): at start each conversation the ledger holds open comes back
   with the same id, a fresh wake and its kept lines as history and page lines; a message, End (one write-up) and the
   idle sweep work as before. Switch off at the start: it is closed in the ledger, as today.
 - **Forget**: `resident <name> forget-conversation <id>` or the resident's own `forget_conversation` (an app tool,
   offered in a chat while the switch is on): hidden from search and the page at once, undone with
-  `unforget-conversation` inside a day, then erased on the app's timer through core's strike
-  (`cli/commands-delete.ts#deleteSessionsText`) with the search index dropped. `resident <name> conversations` lists
-  them (no words).
+  `unforget-conversation` inside a day, then its rows are deleted on the app's timer (`secure_delete`) and the search
+  index rebuilt. It leaves R2 as any deleted row does: snapshots every 12 h, kept 12 h (`backup.ts#SNAPSHOT_HOURS`),
+  the account page's "within 24 hours". In all: hidden at once, erased after a day, out of the backups within a day
+  after that. `resident <name> conversations` lists them (no words).
 - **Readers**: the resident, and the two link holders through `POST /resident/<name>/past` (`{k}` lists, `{k, id}`
   opens one read-only), behind the same gate and the same 404 as the other doors. The admin page reads none of it.
 

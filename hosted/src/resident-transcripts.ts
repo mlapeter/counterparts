@@ -14,38 +14,34 @@
  * an open conversation from before the switch went on are never written; a conversation flipped mid-way keeps only
  * its later lines (and only those come back after a restart).
  *
- * WHERE THE LINES LIVE: the resident's own DIARY, beside its store in its tenant folder (`<tenant>/diary/`): core's
- * span buffer (`remember/spans.ts`, the format Claude Code's capture writes) in a buffer of its own, one scope per
- * conversation (`/resident/<name>/conversations/<id>`, a name, never a real folder), the conversation's id as the
- * session. A buffer of its own, not the store's: nothing in the engine that reads the store's buffer (the wake's
- * "last said here", coverage and write-up debts, the worker's crash gate and its RETENTION, which deletes a store's
- * spans after 3 days) ever sees a kept line, so the resident's memory works exactly as it did, and the diary is kept
- * until a conversation is forgotten. Each kept line goes through the same secrets gate as the store's buffer.
+ * WHERE THE LINES LIVE (Mike 12-17 16:54: resident transcripts ARE backed up, an exception to "backups never hold
+ * conversation text", for residents only): a table in the resident's own store database (`DIARY_TABLE` in
+ * `counterparts.sqlite`), which Litestream already streams to R2 under that store's own key. Not the store's span
+ * buffer: nothing goes to `spans/` (never backed up, and its readers, the wake, coverage, write-up debts and the
+ * worker's 3-day retention, would act on it). Kept until deleted. Each kept text goes through the store's secrets gate.
+ * A store moved in again (`import resident:<name>`) replaces the database, and the diary with it.
  *
- * NOT IN THE BACKUPS (said plainly): Litestream streams each store's `counterparts.sqlite` only, and the store's own
- * `spans/` are never backed up ("backups never hold conversation text", Mike 2026-10-13). The diary is on the volume:
- * it survives a restart and a deploy, not the volume's loss or a restore from the bucket. Whether residents'
- * transcripts should be the exception is Mike's question (asked 12-17); a backed-up home would replace `ResidentDiary`
- * and nothing else.
- *
- * READERS: the resident (recall's `transcripts` mode, in a private chat only, over core's index and search,
- * `mcp/transcripts.ts#transcriptsRecall`, offered with this file's wording: a diary to look things up in, never its
- * memory), and the two link holders on the page (`resident-chat.ts`'s `past` door). Nobody else: the admin page never
- * reads it.
+ * READERS: the resident (recall's `transcripts` mode, in a private chat only), through core's index and search
+ * (`mcp/transcripts.ts#transcriptsRecall`, the diary handed in as a host's own source, `TranscriptWiring.extra`),
+ * offered with this file's wording: a diary to look things up in, never its memory. The two link holders read it on
+ * the page (`resident-chat.ts`'s `past` door). Nobody else: the admin page never reads it.
  *
  * FORGET (Reel's third condition): the steward's `main.ts resident <name> forget-conversation <id>`, or the resident's
- * own `forget_conversation` when someone asks it, marks it in the ledger (no words): hidden at once from its search
- * (the diary's fence refuses that conversation's scope) and from the page, erased when its day's hold runs out (the
- * app's timer, `Residents#eraseForgotten`, through core's strike, `cli/commands-delete.ts#deleteSessionsText`), and
- * the search index is dropped with it (a cache, rebuilt from what is left). Undone inside the day with
- * `unforget-conversation`, as a chat's delete is.
+ * own `forget_conversation` when someone asks it, marks it in the ledger (no words): hidden at once from its search (the
+ * fence refuses that conversation's folder) and from the page; undone with `unforget-conversation` inside a day; then
+ * its rows are DELETED on the app's timer (`Residents#eraseForgotten`, with `secure_delete`), and the search index is
+ * dropped and rebuilt. The deleted rows leave the R2 replica as any deleted row does: Litestream keeps snapshots 12 h,
+ * taken every 12 h (`backup.ts#SNAPSHOT_HOURS`, the config at `backup.ts` ~L1257), the same bound behind the account
+ * page's "purged from backups within 24 hours" (`pages.ts` AFTER_ERASE_WORDS). So: gone from the diary at once, erased a
+ * day later, gone from the backups within a day after that (`RESIDENT_BACKUP_PURGE_WORDS`). No faster purge exists for
+ * part of a store (an account delete removes its whole replica prefix). The host's own disk snapshots rotate on its
+ * own schedule, as the account page says.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import type Anthropic from "@anthropic-ai/sdk";
 
-import { deleteSessionsText } from "../../src/adapters/cli/commands-delete.js";
 import { toolDefinitions } from "../../src/adapters/mcp/index.js";
 import type { McpServer } from "../../src/adapters/mcp/server.js";
 import type { Privilege, ToolSpec } from "../../src/adapters/mcp/tools.js";
@@ -53,9 +49,12 @@ import { TRANSCRIPTS_HANDLE, TRANSCRIPTS_MODE, transcriptsAsk, transcriptsRecall
 import { refreshTranscripts } from "../../src/adapters/transcripts.js";
 import { scanSecrets } from "../../src/core/encode/index.js";
 import { SpanBuffer } from "../../src/core/remember/index.js";
-import type { Span, Turn } from "../../src/core/remember/spans.js";
+import { openDb } from "../../src/core/store/db.js";
+import type { Db } from "../../src/core/store/db.js";
+import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { TRANSCRIPT_WINDOW_TURNS } from "../../src/core/transcripts/search.js";
 import { transcriptIndexPath } from "../../src/core/transcripts/index.js";
+import type { TranscriptSession, TranscriptSource, TranscriptTurn } from "../../src/core/transcripts/index.js";
 import { tenantDir } from "./tenants.js";
 import { CHAT_HOST } from "./turn.js";
 
@@ -64,6 +63,9 @@ export const RESIDENT_FORGET_HOLD_MS = 24 * 60 * 60 * 1000;
 
 /** How long an erase may spend building the diary's search index again (on the app's timer, not a search's 150 ms). */
 export const RESIDENT_INDEX_BUILD_MS = 5_000;
+
+/** How long a forgotten conversation takes to leave the backups after it is erased (`backup.ts#SNAPSHOT_HOURS` 12 h + 12 h: the account page's bound). */
+export const RESIDENT_BACKUP_PURGE_WORDS = "gone from the backups within a day after that";
 
 /** The resident's own forget tool's name. */
 export const RESIDENT_FORGET_TOOL = "forget_conversation";
@@ -91,22 +93,45 @@ export function residentKeptTopLine(who: string, holders: readonly string[]): st
  * talking with it knows). Per speaker, never per holder only: a visitor or a letter later gets the same rule.
  */
 export function residentKeptNotice(who: string): string {
-  return `${who} now keeps a transcript of its private chats: what you write here from now on is saved, word for word, for ${who} to search later. Its memory is still what it chooses to keep. You can ask ${who} to forget any conversation, and it is erased a day later.`;
+  return `${who} now keeps a transcript of its private chats: what you write here from now on is saved, word for word, and backed up, for ${who} to search later. Its memory is still what it chooses to keep. You can ask ${who} to forget any conversation: it's hidden at once, erased a day later, and ${RESIDENT_BACKUP_PURGE_WORDS}.`;
 }
 
 // ── the diary ────────────────────────────────────────────────────────────────────────────────────
 
-/** The resident's diary folder: beside its store, inside its tenant folder (removed with it). */
+/** The table the lines live in, inside the resident's own `counterparts.sqlite` (replicated by Litestream with it). */
+export const DIARY_TABLE = "resident_transcript_lines";
+
+const DIARY_SCHEMA = `
+CREATE TABLE IF NOT EXISTS ${DIARY_TABLE} (
+  conversation TEXT NOT NULL,
+  pos INTEGER NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+  who TEXT NOT NULL,
+  text TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (conversation, pos)
+);
+`;
+
+/** This source's id, on every turn and in the search index. */
+export const DIARY_SOURCE = "resident";
+
+/** The diary's cache folder: its search index and the fence's file, beside the store (rebuildable; never backed up). */
 export function diaryDir(tenantsRoot: string, storeId: string): string {
   return join(tenantDir(tenantsRoot, storeId), "diary");
 }
 
-/** One conversation's scope in the diary: a name shaped like a path (the transcript fence needs one), never a folder. */
+/** The resident's store database (the diary's home). */
+export function diaryDatabase(tenantsRoot: string, storeId: string): string {
+  return join(tenantDir(tenantsRoot, storeId), "store", DATABASE_FILE);
+}
+
+/** One conversation's folder as the transcript fence sees it: a name shaped like a path, never a real folder. */
 export function conversationScope(name: string, conversation: string): string {
   return `/resident/${name}/conversations/${conversation}`;
 }
 
-/** The fence's file: the diary's scopes registry, where a forgotten conversation's scope is off. */
+/** The fence's file: a scopes registry where a forgotten conversation's folder is off. */
 function hiddenPath(dir: string): string {
   return join(dir, "hidden.json");
 }
@@ -118,108 +143,131 @@ export interface DiaryLine {
   readonly who: string;
   readonly text: string;
   readonly at: number;
-  /** Its place in the conversation's kept turns (from 0). */
+  /** Its place in the conversation's kept lines (from 0). */
   readonly pos: number;
 }
 
-const FROM_LINE = /^\[From ([^\]\n]+?)(?:, again (\d+))?\]\n/;
-const AGAIN_LINE = /^\[again (\d+)\]\n/;
-
-/**
- * A kept turn's text: a message starts with who wrote it (as the resident read it), and a line that repeats one kept
- * earlier in the same conversation says so (`again 2`), because the buffer keeps one copy of identical words per
- * scope and a repeated "Yes." must not vanish from the diary.
- */
-function keptText(role: "user" | "assistant", who: string, text: string, prior: readonly Turn[]): string {
-  const base = role === "user" ? `[From ${who}]\n${text}` : text;
-  const same = prior.filter((t) => t.source !== "plumbing" && t.role === role && stripAgain(t.text) === base).length;
-  if (same === 0) return base;
-  return role === "user" ? `[From ${who}, again ${String(same + 1)}]\n${text}` : `[again ${String(same + 1)}]\n${text}`;
+interface Row {
+  conversation: string;
+  pos: number;
+  role: string;
+  who: string;
+  text: string;
+  at: number;
 }
 
-/** A kept text without its repeat count (the header kept). */
-function stripAgain(text: string): string {
-  return text.replace(/^\[From ([^\]\n]+?), again \d+\]\n/, "[From $1]\n").replace(AGAIN_LINE, "");
-}
-
-/** A turn the diary only counts (a position nothing was kept for). */
-const GAP: Turn = { role: "user", text: "", source: "plumbing" };
+const lineOf = (r: Row): DiaryLine => ({ role: r.role === "assistant" ? "assistant" : "user", who: r.who, text: r.text, at: r.at, pos: r.pos });
 
 /**
- * A resident's diary: core's span buffer in the tenant folder, with the store's secrets gate. Opened per use (a few
- * files per conversation). Writes only through `keep`; erases only through `erase`.
+ * A resident's diary: a table in its own store database (so the store's Litestream replica, under its own key, holds
+ * it: Mike's 12-17 exception, residents only), and a cache folder for the search index. Each kept text crosses the
+ * store's secrets gate before it is written. Opened per use, in the store's queue (`Residents#inStore`).
  */
 export class ResidentDiary {
   readonly dir: string;
-  private readonly buffer: SpanBuffer;
+  private readonly dbPath: string;
+  private readonly now: () => number;
 
-  constructor(dir: string, now: () => number = (): number => Date.now()) {
+  constructor(dbPath: string, dir: string, now: () => number = (): number => Date.now()) {
+    this.dbPath = dbPath;
     this.dir = dir;
-    this.buffer = new SpanBuffer({ dir, now, redact: (text) => scanSecrets(text, "raw") });
+    this.now = now;
+  }
+
+  private with<T>(fn: (db: Db) => T): T {
+    // Never the one to make a store's database (a store that was never opened starts as a new store does).
+    if (!existsSync(this.dbPath)) throw new Error("residents: no store database to keep a diary in");
+    const db = openDb(this.dbPath, { busyTimeoutMs: 5_000 });
+    try {
+      // An erased line's bytes are zeroed in the file, not left in a free page for the next snapshot to copy.
+      db.exec("PRAGMA secure_delete = ON");
+      db.exec(DIARY_SCHEMA);
+      return fn(db);
+    } finally {
+      db.close();
+    }
+  }
+
+  /** One exchange kept: the message (with who wrote it) and the reply, after the conversation's last kept line. Returns the lines written. */
+  keep(conversation: string, line: { from: string; text: string; resident: string; reply: string }): number {
+    const at = this.now();
+    const clean = (t: string): string => scanSecrets(t, "raw").redacted;
+    return this.with((db) =>
+      db.transaction(() => {
+        const next = (db.get<{ n: number | null }>(`SELECT max(pos) AS n FROM ${DIARY_TABLE} WHERE conversation = ?`, conversation)?.n ?? -1) + 1;
+        db.run(`INSERT INTO ${DIARY_TABLE} (conversation, pos, role, who, text, at) VALUES (?, ?, 'user', ?, ?, ?)`, conversation, next, line.from, clean(line.text), at);
+        db.run(`INSERT INTO ${DIARY_TABLE} (conversation, pos, role, who, text, at) VALUES (?, ?, 'assistant', ?, ?, ?)`, conversation, next + 1, line.resident, clean(line.reply), at);
+        return 2;
+      }),
+    );
+  }
+
+  /** The lines a conversation kept, in order. Empty when it kept none or was erased. */
+  lines(conversation: string): DiaryLine[] {
+    return this.with((db) => db.all<Row>(`SELECT * FROM ${DIARY_TABLE} WHERE conversation = ? ORDER BY pos`, conversation).map(lineOf));
   }
 
   /**
-   * One exchange kept: the message (with who wrote it) and the reply, appended after what the conversation kept so
-   * far (`turns`, which this extends and returns). Never throws: a write that failed keeps the cursor where it was, and
-   * the next exchange carries both. Returns the turns as kept, and how many lines landed.
+   * The diary as a transcript source (core's interface, `core/transcripts/index.ts`), read whole when asked: a
+   * resident's conversations are few. A message's text starts with who wrote it, as the resident read it.
    */
-  keep(name: string, conversation: string, turns: readonly Turn[], line: { from: string; text: string; resident: string; reply: string }): { turns: Turn[]; landed: number } {
-    const user: Turn = { role: "user", text: keptText("user", line.from, line.text, turns), source: "conversation" };
-    const next = [...turns, user];
-    const reply: Turn = { role: "assistant", text: keptText("assistant", line.resident, line.reply, next), source: "conversation" };
-    next.push(reply);
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    const out = this.buffer.capture({ session: conversation, scope: conversationScope(name, conversation), turns: next });
-    return { turns: next, landed: out.reason === "APPENDED" ? 2 : 0 };
-  }
-
-  /** The turns a conversation kept, with gaps where nothing was (so the next `keep` lines up with the buffer's cursor). */
-  turns(name: string, conversation: string): Turn[] {
-    const scope = conversationScope(name, conversation);
-    const cursor = this.buffer.cursor(scope, conversation);
-    const out: Turn[] = Array.from({ length: cursor }, () => GAP);
-    for (const s of [...this.buffer.spans(scope), ...this.buffer.assistantSpans(scope)]) {
-      if (s.session !== conversation || (s.kind !== "conversation" && s.kind !== "assistant")) continue;
-      const pos = positionOf(s);
-      if (pos < cursor) out[pos] = { role: s.kind === "assistant" ? "assistant" : "user", text: s.text, source: "conversation" };
-    }
-    return out;
-  }
-
-  /** The lines a conversation kept, in order (who, words, when). Empty when it kept none or was erased. */
-  lines(name: string, conversation: string): DiaryLine[] {
-    const scope = conversationScope(name, conversation);
-    const resident = displayName(name);
-    const all = [...this.buffer.spans(scope), ...this.buffer.assistantSpans(scope)].filter((s) => s.session === conversation && (s.kind === "conversation" || s.kind === "assistant"));
-    const out: DiaryLine[] = [];
-    for (const s of all) {
-      if (s.kind === "conversation") {
-        // One span is one message, unless a failed write made the next exchange carry two: then each `[From` starts one.
-        const parts = s.text.split(/\n\n(?=\[From [^\]\n]+\]\n)/);
-        parts.forEach((p, i) => {
-          const m = FROM_LINE.exec(p);
-          out.push({ role: "user", who: m?.[1] ?? "", text: m === null ? p : p.slice(m[0].length), at: s.at, pos: positionOf(s) + i * 2 });
-        });
-      } else {
-        const m = AGAIN_LINE.exec(s.text);
-        out.push({ role: "assistant", who: resident, text: m === null ? s.text : s.text.slice(m[0].length), at: s.at, pos: positionOf(s) });
-      }
-    }
-    return out.sort((a, b) => a.pos - b.pos || (a.role === "user" ? -1 : 1));
+  source(name: string): TranscriptSource {
+    const rows = this.with((db) => db.all<Row>(`SELECT * FROM ${DIARY_TABLE} ORDER BY conversation, pos`));
+    const by = new Map<string, Row[]>();
+    for (const r of rows) by.set(r.conversation, [...(by.get(r.conversation) ?? []), r]);
+    const info = (id: string, rs: Row[]): TranscriptSession => {
+      const ats = rs.map((r) => r.at);
+      return { session: id, src: DIARY_SOURCE, folder: conversationScope(name, id), firstAt: Math.min(...ats), lastAt: Math.max(...ats), turns: rs.length, mark: `${String(rs.length)}:${String(rs.at(-1)?.pos ?? 0)}:${String(Math.max(...ats))}` };
+    };
+    const turn = (r: Row): TranscriptTurn => ({
+      session: r.conversation,
+      seq: r.pos,
+      at: r.at,
+      who: r.role === "assistant" ? "me" : "owner",
+      ...(r.role === "assistant" ? {} : { said: "typed" as const }),
+      text: r.role === "assistant" ? r.text : `[From ${r.who}]\n${r.text}`,
+      src: DIARY_SOURCE,
+    });
+    return {
+      id: DIARY_SOURCE,
+      sessions(window) {
+        return [...by.entries()]
+          .filter(([, rs]) => rs.some((r) => (window?.since === undefined || r.at >= window.since) && (window?.until === undefined || r.at < window.until)))
+          .map(([id, rs]) => info(id, rs))
+          .sort((a, b) => a.firstAt - b.firstAt || (a.session < b.session ? -1 : 1));
+      },
+      session(id) {
+        const rs = by.get(id);
+        return rs === undefined ? undefined : info(id, rs);
+      },
+      turns(session, read) {
+        const picked = (by.get(session) ?? [])
+          .filter(
+            (r) =>
+              (read?.fromSeq === undefined || r.pos >= read.fromSeq) &&
+              (read?.toSeq === undefined || r.pos <= read.toSeq) &&
+              (read?.since === undefined || r.at >= read.since) &&
+              (read?.until === undefined || r.at < read.until),
+          )
+          .map(turn);
+        return read?.limit === undefined ? picked : picked.slice(0, Math.max(0, read.limit));
+      },
+    };
   }
 
   /**
-   * Recall's `transcripts` mode over the diary, core's answer (`transcriptsRecall`): every kept conversation (none is
-   * in a folder), the asking conversation left out (it is in front of the resident already), the forgotten ones
-   * fenced off. The result in the engine's tool shape. Reads only (the index is a cache beside the diary).
+   * Recall's `transcripts` mode over the diary, core's answer (`transcriptsRecall`, the diary as a host's own source,
+   * no span buffer of its own): every kept conversation, the asking one left out (it is in front of the resident
+   * already), the forgotten ones fenced off. The result in the engine's tool shape. The index is a cache beside it.
    */
   recall(server: McpServer, args: Record<string, unknown>, o: { name: string; asker: string; hidden: readonly string[]; now: number }): { content: { type: "text"; text: string }[]; structuredContent: Record<string, unknown>; isError?: boolean } {
     this.writeHidden(o.name, o.hidden, o.now);
     const out = transcriptsRecall(
       {
-        option: { everywhere: true },
+        option: { everywhere: true, extra: () => [this.source(o.name)] },
         dataDir: this.dir,
-        buffer: this.buffer,
+        // No spans: an observer buffer over the cache folder, which holds none (it writes nothing, not even a folder).
+        buffer: new SpanBuffer({ dir: this.dir, observer: true }),
         store: server.counterpart.store,
         scopesFile: hiddenPath(this.dir),
         scope: null,
@@ -232,7 +280,7 @@ export class ResidentDiary {
     return { content: [{ type: "text", text: JSON.stringify(out.payload, null, 2) }], structuredContent: out.payload, ...(out.bad ? { isError: true } : {}) };
   }
 
-  /** The fence's registry: each forgotten (not yet erased) conversation's scope off. Rewritten whole, atomically. */
+  /** The fence's registry: each forgotten (not yet erased) conversation's folder off. Rewritten whole, atomically. */
   private writeHidden(name: string, hidden: readonly string[], now: number): void {
     const since = new Date(now).toISOString();
     const scopes: Record<string, { mode: "off"; since: string }> = {};
@@ -245,40 +293,24 @@ export class ResidentDiary {
   }
 
   /**
-   * A forgotten conversation's words erased: struck from the diary through core's one strike, and the search index
-   * dropped (a cache: rebuilt from what is left at the next search). True when nothing of it is left.
+   * A forgotten conversation's lines erased: deleted from the store database (secure_delete: their bytes zeroed in
+   * the file), so they leave the Litestream replica as any deleted row does (`RESIDENT_BACKUP_PURGE_WORDS`); and the
+   * search index dropped whole (a deleted FTS row's words can linger in free pages) and built again from what is left.
+   * True when nothing of it is left.
    */
   erase(name: string, conversation: string, o: { hidden: readonly string[]; now: number }): boolean {
-    const scope = conversationScope(name, conversation);
-    const struck = deleteSessionsText(this.buffer, scope, [conversation]);
-    // The index file goes whole (a deleted row's words can linger in a database file's free pages), then is built again
-    // now, on the timer's time, from what is left, so the next search isn't left indexing inside its short budget.
+    this.with((db) => db.run(`DELETE FROM ${DIARY_TABLE} WHERE conversation = ?`, conversation));
     const index = transcriptIndexPath(this.dir);
     for (const p of [index, `${index}-wal`, `${index}-shm`, `${index}-journal`]) rmSync(p, { force: true });
     this.writeHidden(name, o.hidden, o.now);
     try {
-      const built = refreshTranscripts({ dataDir: this.dir, wiring: { buffer: new SpanBuffer({ dir: this.dir, observer: true }), scopesFile: hiddenPath(this.dir) }, budgetMs: RESIDENT_INDEX_BUILD_MS, now: o.now });
+      const built = refreshTranscripts({ dataDir: this.dir, wiring: { buffer: new SpanBuffer({ dir: this.dir, observer: true }), scopesFile: hiddenPath(this.dir), extra: [this.source(name)] }, budgetMs: RESIDENT_INDEX_BUILD_MS, now: o.now });
       if (built.index !== null) built.index.close();
     } catch {
       /* the next search builds it */
     }
-    return struck.ok && this.lines(name, conversation).length === 0;
+    return this.lines(conversation).length === 0;
   }
-
-  /** Whether the diary folder exists at all (a resident that never kept a line has none). */
-  exists(): boolean {
-    return existsSync(this.dir);
-  }
-}
-
-/** A span's turn position: its cursor start (`from`), plus one for a reply. */
-function positionOf(s: Span): number {
-  const from = typeof s.from === "number" && Number.isFinite(s.from) ? Math.max(0, Math.floor(s.from)) : 0;
-  return from + (s.kind === "assistant" ? 1 : 0);
-}
-
-function displayName(name: string): string {
-  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
 
 /** Whether a recall call is a transcripts ask (search, the listing, or a `log:` window). */
@@ -340,7 +372,7 @@ export function diaryRecallTool(): Anthropic.Tool {
 export const RESIDENT_FORGET_DEF: Anthropic.Tool = {
   name: RESIDENT_FORGET_TOOL,
   description:
-    'Forget one of your kept conversations, when someone in it asks you to (or you choose to). Its words leave your diary\'s search and the page at once, and are erased a day later; your memories stay as they are (delete_memory is for those). Name it by its id from recall\'s "transcripts" listing (the <id> in log:<id>), or "this" for the conversation you are in.',
+    'Forget one of your kept conversations, when someone in it asks you to (or you choose to). Its words leave your diary\'s search and the page at once, are erased a day later and leave the backups within a day after that; your memories stay as they are (delete_memory is for those). Name it by its id from recall\'s "transcripts" listing (the <id> in log:<id>), or "this" for the conversation you are in.',
   input_schema: {
     type: "object",
     properties: { conversation: { type: "string", description: 'Its id (or the first 8 characters of it), or "this".' } },

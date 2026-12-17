@@ -25,6 +25,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { toolDefinitions } from "../../src/adapters/mcp/tools.js";
+import { openDb } from "../../src/core/store/db.js";
+import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
@@ -33,7 +35,7 @@ import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
 import type { ModelRequest, ScriptedStep } from "../src/model.js";
 import { RESIDENT_IDLE_CLOSE_MS, RESIDENT_TOOLS, residentCommand, residentFrame } from "../src/residents.js";
-import { RESIDENT_FORGET_HOLD_MS, RESIDENT_KEPT_FRAME, RESIDENT_KEPT_WITH, diaryDir, diaryRecallTool } from "../src/resident-transcripts.js";
+import { DIARY_TABLE, RESIDENT_FORGET_HOLD_MS, RESIDENT_KEPT_FRAME, RESIDENT_KEPT_WITH, diaryDir, diaryRecallTool } from "../src/resident-transcripts.js";
 import { engineTools } from "../src/turn.js";
 import { MAIN, freePort, listen, pressLink, tempRoot } from "./helpers.js";
 
@@ -204,6 +206,21 @@ function storeOf(r: Rig, name: string): string {
 }
 
 const diaryOf = (r: Rig, name: string): string => diaryDir(join(r.dataRoot, "tenants"), storeOf(r, name));
+const tenantOf = (r: Rig, name: string): string => join(r.dataRoot, "tenants", storeOf(r, name));
+
+/** Every kept text in the resident's store database (its diary table, which Litestream replicates with it), read as the test's own look; null: no such table. */
+function keptTexts(r: Rig, name = "reel"): string[] | null {
+  const path = join(tenantOf(r, name), "store", DATABASE_FILE);
+  if (!existsSync(path)) return null;
+  const db = openDb(path);
+  try {
+    if (db.get<{ one: number }>("SELECT 1 AS one FROM sqlite_master WHERE type = 'table' AND name = ?", DIARY_TABLE) === undefined) return null;
+    return db.all<{ text: string }>(`SELECT text FROM ${DIARY_TABLE}`).map((x) => x.text);
+  } finally {
+    db.close();
+  }
+}
+const kept = (r: Rig, words: string): boolean => (keptTexts(r) ?? []).some((t) => t.includes(words));
 
 /** The chapters (episodes) in the resident's store whose text holds `words`. */
 async function chapters(r: Rig, name: string, words: string): Promise<number> {
@@ -241,7 +258,8 @@ describe("RES1e: the switch", () => {
     assert.deepEqual((await readState(r, k))["transcripts"], { on: false, line: null, notice: null, past: 0, since: null }, "off: the page keeps its own line");
     r.model.push(...closeSteps("Mike told me about a cat."));
     assert.equal((await post(r, "/resident/reel/close", { k })).body["wroteUp"], true);
-    assert.equal(existsSync(diaryOf(r, "reel")), false, "no diary at all");
+    assert.equal(existsSync(diaryOf(r, "reel")), false, "no diary cache");
+    assert.equal(keptTexts(r), null, "no diary table in its store");
     assert.deepEqual(r.app.accounts.residents.conversations("reel"), [], "no ledger row");
     await r.close();
     assert.deepEqual(inAnyFile(tmp.root, said), [], "the chat's words are in no file");
@@ -279,12 +297,11 @@ describe("RES1e: the switch", () => {
     assert.deepEqual(recall, diaryRecallTool());
     assert.match(JSON.stringify(recall), /your diary, the words of your past private chats here/);
     // The page's lines are both, as ever; the diary holds the later only.
-    const dir = diaryOf(r, "reel");
-    assert.deepEqual(inAnyFile(dir, before), [], "no backfill: the earlier line is in no diary file");
-    assert.deepEqual(inAnyFile(dir, "Blue, noted."), []);
-    assert.ok(inAnyFile(dir, after).length > 0, "the later line is kept");
-    // In its diary only: the store's own folder (its span buffer, which the engine and the worker read) holds no kept line.
-    assert.deepEqual(inAnyFile(join(dir, "..", "store"), after), [], "the store is untouched by the diary");
+    assert.ok(!kept(r, before), "no backfill: the earlier line isn't kept");
+    assert.ok(!kept(r, "Blue, noted."));
+    assert.ok(kept(r, after), "the later line is kept, in the store's database (replicated with it)");
+    // Never in a span file (never backed up, and read by the wake, coverage and the worker's retention).
+    assert.deepEqual(inAnyFile(join(tenantOf(r, "reel"), "store", "spans"), after), [], "nothing in spans");
     const past = await post(r, "/resident/reel/past", { k });
     const list = past.body["conversations"] as { id: string; lines: number; opener: string; speakers: string[]; open: boolean }[];
     assert.equal(list.length, 1);
@@ -301,7 +318,7 @@ describe("RES1e: the switch", () => {
     assert.equal(cli(r, "reel", "transcripts", "off").status, 0);
     r.model.push(() => ({ text: "Third." }));
     await post(r, "/resident/reel/turn", { k, text: "A third line, while off." });
-    assert.deepEqual(inAnyFile(dir, "A third line, while off."), []);
+    assert.ok(!kept(r, "A third line, while off."));
     assert.ok(!systemText(r.model.requests.at(-1)!).includes(RESIDENT_KEPT_FRAME), "off: today's frame again");
     assert.equal(r.app.accounts.residents.conversations("reel")[0]!.lines, 2);
   });
@@ -333,10 +350,9 @@ describe("RES1e: the switch", () => {
     r.model.push(() => ({ text: "Noted." }));
     const t2 = await post(r, "/resident/reel/turn", { k: etienne, text: "Étienne, told now.", told: since });
     assert.equal((t2.body["transcripts"] as { notice: string | null }).notice, null);
-    const dir = diaryOf(r, "reel");
-    assert.ok(inAnyFile(dir, "Mike's kept line.").length > 0);
-    for (const never of ["Étienne, not yet told.", "Étienne, still not told.", "Étienne, a stale ack."]) assert.deepEqual(inAnyFile(dir, never), [], `never kept: ${never}`);
-    assert.ok(inAnyFile(dir, "Étienne, told now.").length > 0);
+    assert.ok(kept(r, "Mike's kept line."));
+    for (const never of ["Étienne, not yet told.", "Étienne, still not told.", "Étienne, a stale ack."]) assert.ok(!kept(r, never), `never kept: ${never}`);
+    assert.ok(kept(r, "Étienne, told now."));
     assert.deepEqual(r.app.accounts.residents.conversations("reel")[0]!.speakers, ["Mike", "Étienne"]);
   });
 
@@ -546,8 +562,18 @@ describe("RES1e: forget a conversation", () => {
     assert.equal(await r.app.residents!.eraseForgotten(), 0, "not before its day");
     r.clock.at += 120_000;
     assert.equal(await r.app.residents!.eraseForgotten(), 1);
-    assert.deepEqual(inAnyFile(diaryOf(r, "reel"), words), [], "its words are in no diary file (nor its index)");
+    assert.ok(!kept(r, words), "its rows are gone from the store's database");
+    assert.deepEqual(inAnyFile(diaryOf(r, "reel"), words), [], "nor in the search index");
     assert.notEqual(r.app.accounts.residents.conversation(id)!.erasedAt, null);
+    // Zeroed in the file, not left in a free page (secure_delete): after a checkpoint, in no file of its tenant folder.
+    const storeDb = join(tenantOf(r, "reel"), "store", DATABASE_FILE);
+    const db = openDb(storeDb);
+    try {
+      db.get("PRAGMA wal_checkpoint(TRUNCATE)");
+    } finally {
+      db.close();
+    }
+    assert.deepEqual(inAnyFile(tenantOf(r, "reel"), words), [], "its words are in no file of its tenant folder");
     const undo = cli(r, "reel", "unforget-conversation", id.slice(0, 8));
     assert.equal(undo.status, 1);
     assert.match(undo.err, /its day's hold ran out: it was erased/);
@@ -578,7 +604,7 @@ describe("RES1e: forget a conversation", () => {
     await post(r, "/resident/reel/turn", { k, text: "Forget this one too." });
     r.model.push(() => ({ text: "Not kept." }));
     await post(r, "/resident/reel/turn", { k, text: "This line is never kept." });
-    assert.deepEqual(inAnyFile(diaryOf(r, "reel"), "This line is never kept."), []);
+    assert.ok(!kept(r, "This line is never kept."));
     assert.notEqual(r.app.accounts.residents.conversation(current)!.forgottenAt, null);
   });
 });
@@ -604,9 +630,10 @@ describe("RES1e: who may read", () => {
     }
     assert.equal((await look("/admin/demo")).status, 200, "the admin page itself is served");
     const diary = diaryOf(r, "reel");
+    const store = join(tenantOf(r, "reel"), "store", DATABASE_FILE);
     await r.close();
-    const outside = inAnyFile(tmp.root, "quillmarsh").filter((f) => !f.startsWith(`${diary}/`));
-    assert.deepEqual(outside, [], "the kept words are in the diary only");
+    const outside = inAnyFile(tmp.root, "quillmarsh").filter((f) => !f.startsWith(`${diary}/`) && !f.startsWith(store));
+    assert.deepEqual(outside, [], "the kept words are in its store's database (and its search cache) only");
   });
 
   test("a wrong, missing or other resident's link reads no past conversation: the server's own 404", async () => {

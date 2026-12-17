@@ -73,9 +73,8 @@ import type { ResidentNights, ResidentRow } from "./resident-registry.js";
 import { MeteredModel, OverCap } from "./spend.js";
 import { copyWorkIn, workDirOf, workTools } from "./resident-files.js";
 import { PhoneSession, beatDigest } from "./resident-phone.js";
-import { RESIDENT_FORGET_DEF, RESIDENT_FORGET_HOLD_MS, RESIDENT_KEPT_FRAME, RESIDENT_KEPT_WITH, ResidentDiary, diaryDir, diaryRecallTool, isDiaryAsk } from "./resident-transcripts.js";
+import { RESIDENT_BACKUP_PURGE_WORDS, RESIDENT_FORGET_DEF, RESIDENT_FORGET_HOLD_MS, RESIDENT_KEPT_FRAME, RESIDENT_KEPT_WITH, ResidentDiary, diaryDatabase, diaryDir, diaryRecallTool, isDiaryAsk } from "./resident-transcripts.js";
 import type { DiaryLine } from "./resident-transcripts.js";
-import type { Turn } from "../../src/core/remember/spans.js";
 import type { PhoneLedger, PhoneUnread } from "./resident-phone.js";
 import type { AppTool } from "./turn.js";
 import { StoreLocked, startNewStore, startResidentStore } from "./tenants.js";
@@ -381,8 +380,7 @@ interface Conversation {
    * a switch flipped mid-conversation is told at the next message; null: `withWhom` whatever the switch says.
    */
   readonly keptWithWhom: string | null;
-  /** RES1e: the turns its diary kept so far (with gaps where nothing was), who wrote its first message, and whether it was asked to be forgotten before its first line was kept. */
-  kept: Turn[];
+  /** RES1e: who wrote its first message, and whether it was asked to be forgotten before its first line was kept. */
   firstFrom: string | null;
   forgetAsked: boolean;
   /** Its close failed and it waits for `sweep` to try again (its lines, the write-up, kept): tries so far and when. */
@@ -552,7 +550,6 @@ export class Residents {
         beat: o.beat === true,
         chat,
         keptWithWhom: o.keptWithWhom ?? null,
-        kept: [],
         firstFrom: null,
         forgetAsked: false,
       });
@@ -623,7 +620,7 @@ export class Residents {
           this.ceilingHit(c.name);
           c.history.push({ role: "user", text: sent }, { role: "assistant", text: RESIDENT_CEILING_NOTE });
           c.lastAt = this.now();
-          if (keeps) this.keepLines(c, from, text, RESIDENT_WORDS.ceiling);
+          if (keeps) await this.keepLines(c, from, text, RESIDENT_WORDS.ceiling);
           // What the turn did before the ceiling stopped it still happened (RES1d: the panel counts it).
           return { reply: RESIDENT_WORDS.ceiling, calls: callsBeforeThrow(err), ended: "ceiling", toldOverCap: over, cameToMind: surfaced };
         }
@@ -634,7 +631,7 @@ export class Residents {
       c.history.push({ role: "user", text: sent }, { role: "assistant", text: result.text.length === 0 ? "(no reply)" : result.text });
       c.lastAt = this.now();
       // RES1e: the page's words (not what the model was handed: no recall, no server notes), when the switch is on.
-      if (keeps) this.keepLines(c, from, text, result.text.length === 0 ? "(no reply)" : result.text);
+      if (keeps) await this.keepLines(c, from, text, result.text.length === 0 ? "(no reply)" : result.text);
       // The day is LIVED from its first answer, not its close: a close that fails, or a restart (every deploy) that
       // loses the conversation, still leaves its night owed.
       if (c.livedDay === null) {
@@ -770,7 +767,7 @@ export class Residents {
     try {
       where = this.where(r);
       const { session, wake } = await this.wakeOf(where, true);
-      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null, chapterLanded: false, phone: null, work: null, beat: false, chat: false, keptWithWhom: null, kept: [], firstFrom: null, forgetAsked: false };
+      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null, chapterLanded: false, phone: null, work: null, beat: false, chat: false, keptWithWhom: null, firstFrom: null, forgetAsked: false };
       let result: TurnResult;
       try {
         result = await this.ask(c, "night", c.modelId, RESIDENT_NIGHT_ASK, []);
@@ -1072,7 +1069,7 @@ export class Residents {
   }
 
   private diaryOf(storeId: string): ResidentDiary {
-    return new ResidentDiary(diaryDir(this.deps.tenants.root, storeId), this.now);
+    return new ResidentDiary(diaryDatabase(this.deps.tenants.root, storeId), diaryDir(this.deps.tenants.root, storeId), this.now);
   }
 
   /** The resident's conversations asked to be forgotten and not yet erased: hidden from its search and the page. */
@@ -1088,7 +1085,7 @@ export class Residents {
    * message was answered (`exchange` reads it once: from switch-on only, what was said before is never written). Not
    * for a conversation asked to be forgotten. Never throws: a turn never fails for its transcript.
    */
-  private keepLines(c: Conversation, from: string | undefined, text: string, reply: string): void {
+  private async keepLines(c: Conversation, from: string | undefined, text: string, reply: string): Promise<void> {
     if (!c.chat || from === undefined || c.forgetAsked) return;
     try {
       const reg = this.deps.accounts.residents;
@@ -1097,9 +1094,9 @@ export class Residents {
       if (!reg.toldOfTranscripts(c.name, from)) return;
       const led = reg.conversation(c.id);
       if (led !== null && (led.forgottenAt !== null || led.erasedAt !== null)) return;
-      const out = this.diaryOf(c.storeId).keep(c.name, c.id, c.kept, { from, text, resident: residentName(c.name), reply });
-      c.kept = out.turns;
-      if (out.landed > 0) reg.noteConversationKept({ id: c.id, name: c.name, opener: c.firstFrom ?? from, at: this.now(), lines: out.landed, speakers: [from], session: c.session });
+      // In the store's queue: the diary is a table in its database.
+      const landed = await this.inStore(c, async () => this.diaryOf(c.storeId).keep(c.id, { from, text, resident: residentName(c.name), reply }));
+      reg.noteConversationKept({ id: c.id, name: c.name, opener: c.firstFrom ?? from, at: this.now(), lines: landed, speakers: [from], session: c.session });
     } catch {
       this.event("resident.transcript.failed");
     }
@@ -1126,7 +1123,7 @@ export class Residents {
     if (row.erasedAt !== null) return { ok: true, words: "That conversation was erased already." };
     reg.noteConversationForgotten(row.id, by, this.now());
     if (isThis) current.forgetAsked = true;
-    return { ok: true, words: `Done: that conversation (${row.id.slice(0, 8)}) is out of your diary's search and the page now, and its words are erased in a day; until then the steward can undo it. Your memories are unchanged.` };
+    return { ok: true, words: `Done: that conversation (${row.id.slice(0, 8)}) is out of your diary's search and the page now; its words are erased in a day (until then the steward can undo it), and ${RESIDENT_BACKUP_PURGE_WORDS}. Your memories are unchanged.` };
   }
 
   /**
@@ -1176,7 +1173,7 @@ export class Residents {
     if (row === null || row.name !== name || row.forgottenAt !== null || row.erasedAt !== null) return null;
     const r = this.row(name);
     const where = this.where(r);
-    return this.inStore({ personId: r.personId, ...where }, async () => this.diaryOf(where.storeId).lines(name, id));
+    return this.inStore({ personId: r.personId, ...where }, async () => this.diaryOf(where.storeId).lines(id));
   }
 
   /**
@@ -1200,7 +1197,7 @@ export class Residents {
         }
         const where = this.where(r);
         const diary = this.diaryOf(where.storeId);
-        const lines = diary.lines(row.name, row.id);
+        const lines = await this.inStore({ personId: r.personId, ...where }, async () => diary.lines(row.id));
         if (lines.length === 0) {
           reg.noteConversationClosed(row.id, this.now());
           continue;
@@ -1239,7 +1236,6 @@ export class Residents {
             beat: false,
             chat: true,
             keptWithWhom: with_.keptWithWhom,
-            kept: diary.turns(row.name, row.id),
             firstFrom: row.opener,
             forgetAsked: false,
           });

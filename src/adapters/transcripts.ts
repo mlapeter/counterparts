@@ -227,6 +227,12 @@ export interface TranscriptWiring {
   readonly host?: (captured: readonly string[], aid: HostAid) => TranscriptSource | null;
   /** The store's meta, for the owner's delete-all moment (`TRANSCRIPTS_DELETED_KEY`). Absent: none. */
   readonly meta?: { getMeta(key: string): string | undefined };
+  /**
+   * A host's OWN sources (RES1e, 2026-12-17: a hosted resident's transcripts, kept in its store's database): sessions
+   * the host itself vouches for, so each session's folder counts as captured, and every one is read behind the same
+   * folder fence as the rest (the scopes file). Absent: none, and every answer is as before.
+   */
+  readonly extra?: readonly TranscriptSource[];
 }
 
 /** What a host source is handed beside the captured folders. */
@@ -267,7 +273,16 @@ export function cwdRule(scopesFile: string | undefined): (cwd: string) => boolea
 
 /** The sources, each behind the fence, Claude Code's first (it is fuller); the fence; and the per-turn folder rule. */
 export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { readonly sources: TranscriptSource[]; readonly fence: IndexFence; readonly allowCwd: (cwd: string) => boolean; readonly hostOn: boolean } {
-  const captured = capturedFolders(w.buffer);
+  const extra = w.extra ?? [];
+  // A host's own source vouches for its sessions' folders (`TranscriptWiring.extra`); the fence still reads the registry.
+  const vouched = extra.flatMap((src) => {
+    try {
+      return src.sessions().flatMap((x) => (x.folder === null || x.folder.length === 0 ? [] : [x.folder]));
+    } catch {
+      return [];
+    }
+  });
+  const captured = vouched.length === 0 ? capturedFolders(w.buffer) : [...capturedFolders(w.buffer), ...vouched];
   const fence = transcriptFence({ ...(w.scopesFile === undefined ? {} : { scopesFile: w.scopesFile }), captured });
   const allowCwd = cwdRule(w.scopesFile);
   const sources: TranscriptSource[] = [];
@@ -298,6 +313,7 @@ export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { rea
   // session falls back to its spans (above).
   const hostSees = host;
   sources.push(fenced(spanTranscripts(w.buffer), (s) => fence(s) && (hostSees === null || !marked(s.session) || hostSees.session(s.session) === undefined)));
+  for (const src of extra) sources.push(fenced(src, fence));
   return { sources, fence, allowCwd, hostOn: host !== null };
 }
 
