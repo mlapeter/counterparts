@@ -48,8 +48,11 @@
  *     resident's `beats` (default off) gives it beats. A beat is decided by the pace (slow: half as often; resting,
  *     paused or off: none) and runs one resident at a time.
  *
- * NOT HERE (RES1c): the steward page and any HTTP door. The model's key is read from `RESIDENT_ANTHROPIC_API_KEY` by
- * the entry point (`main.ts`); unset, residents are off.
+ * THE PRIVATE CHAT (RES1c, 2026-12-17): its doors are `resident-chat.ts`. Here: a `chat` conversation (`open` with
+ * `chat: true`: memory tools and its page, no hands), who wrote each message (`say`'s `from`), the conversation's end
+ * told to listeners (`onEnded`), the conversations' sweep on its own (`sweepConversations`), and store reads in the
+ * store's queue (`read`). The model's key is read from `RESIDENT_ANTHROPIC_API_KEY` by the entry point (`main.ts`);
+ * unset, residents are off.
  */
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
@@ -184,8 +187,9 @@ export function residentWithLine(withWhom: string): string {
  */
 export function residentChatWith(opener: string, holders: readonly string[], steward: string): string {
   const others = holders.map((h) => (h === steward ? `${h}, your steward` : h));
-  const both = others.length <= 1 ? (others[0] ?? opener) : `${others.slice(0, -1).join(", ")} and ${others.at(-1) ?? ""}`;
-  return `${opener}, through a private chat page on Counterparts' site. ${String(holders.length)} people hold a link to it: ${both}. Either may write in this conversation, and each message starts with who wrote it (${holders.map((h) => `[From ${h}]`).join(", ")}). When you keep something one of them told you, say in the memory whose words or news it is. Nothing of this chat is kept after it closes; what lasts is what you keep.`;
+  const all = others.length <= 1 ? (others[0] ?? opener) : `${others.slice(0, -1).join(", ")}, and ${others.at(-1) ?? ""}`;
+  // No closing period: `residentWithLine` adds it.
+  return `${opener}, through a private chat page on Counterparts' site. Only these people hold a link to it: ${all}. Any of them may write in this conversation, and each message starts with who wrote it (${holders.map((h) => `[From ${h}]`).join(", ")}). When you keep something one of them told you, say in the memory whose words or news it is. Nothing of this chat is kept after it closes; what lasts is what you keep`;
 }
 
 /** RES1c: the line each private-chat message starts with, so the resident knows who is speaking. */

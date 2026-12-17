@@ -22,6 +22,17 @@
  *     never printed. `--dry`: no key and no tokens: a scripted model launches the dream once and stops, to show a night
  *     is owed on that copy (the launch's first words, the engine's, are printed).
  *
+ *   bun hosted/scripts/resident-copy.ts chat --store <store.sqlite> --out <dir> [--zone <IANA>] [--name reel] [--place <folder>]
+ *                                                 [--starter-notes keep|hosted]
+ *     RES1c's dry run: the private chat THROUGH ITS REAL DOORS on the copy, with a SCRIPTED model only (no key, no
+ *     tokens: plan v1.2, no real-model conversation with a copy, ever). A local app listening on 127.0.0.1, a link
+ *     made as the CLI makes it (never printed), then `state`, Étienne's message, Mike's in the same conversation,
+ *     `end conversation`, and `state` again. Checks: the wake in the first ask is Reel's (its lanes), the frame names
+ *     who is speaking, the tools are memory tools only, the reply round-trips, the lines go at the close, a wrong
+ *     token gets the unknown path's 404, and the SOURCE is byte for byte as it was (its hash, and no -wal or -shm
+ *     beside it). Writes `<out>/wake-chat.txt` (the wake the chat opened with: for Mike and Étienne to read) and
+ *     `<out>/frame-chat.txt` (every system block of that ask); prints fixed headings, counts and bytes only.
+ *
  * `--place`: the folder it lived in (`ResidentRow.place`, its store's scope), so "here" in its wake is where it left
  * its handoffs and threads; for take3c's Reel, `<take3c>/cp/work/marquee` as the laptop named it.
  *
@@ -46,12 +57,14 @@ import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { openDb } from "../../src/core/store/db.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { TOLD_SET_KEY, TOLD_SURFACE_KEY } from "../../src/core/told.js";
+import type { AddressInfo } from "node:net";
+
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
 import { AnthropicModel, ScriptedModel } from "../src/model.js";
 import type { Model } from "../src/model.js";
-import { RESIDENT_CALL_TIMEOUT_MS, addResident, potOf, utcMonth } from "../src/residents.js";
+import { RESIDENT_CALL_TIMEOUT_MS, addResident, potOf, residentCommand, utcMonth } from "../src/residents.js";
 import { RESTORED_MARKER, tenantDir } from "../src/tenants.js";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -281,6 +294,101 @@ async function night(f: Map<string, string>): Promise<void> {
   }
 }
 
+/** The source's fingerprint: its bytes' hash, and whether a -wal or -shm is beside it (and theirs). */
+function fingerprint(source: string): string {
+  const h = createHash("sha256").update(readFileSync(source));
+  for (const side of ["-wal", "-shm"]) h.update(existsSync(`${source}${side}`) ? readFileSync(`${source}${side}`) : `no ${side}`);
+  return h.digest("hex");
+}
+
+async function chat(f: Map<string, string>): Promise<void> {
+  const { source, out } = checked(f.get("store"), f.get("out"));
+  const name = f.get("name") ?? "reel";
+  const zone = f.get("zone") ?? "America/Denver";
+  const before = fingerprint(source);
+  for (const side of ["-wal", "-shm"]) if (existsSync(`${source}${side}`)) process.stdout.write(`note: the source has a ${side} beside it already\n`);
+  // Scripted only: Étienne's message is answered after one recall; Mike's with a line; the close as the engine takes it.
+  const scripted = new ScriptedModel([
+    () => ({ tool: { name: "recall", input: { question: "Étienne", mode: "facts" } } }),
+    () => ({ text: "(dry run, scripted) Hello Étienne." }),
+    () => ({ text: "(dry run, scripted) Hello Mike." }),
+    () => ({ tool: { name: "session_end", input: { memories: [] } } }),
+    () => ({ tool: { name: "chapter", input: { text: "(dry run, scripted) A short test of the private chat." } } }),
+    () => ({ text: "Closed." }),
+  ]);
+  const { app } = await openCopy({ source, out, name, zone, clock: () => Date.now(), model: scripted, starterNotes: starterNotesOf(f), capCents: 100, ...(f.has("place") ? { place: f.get("place") ?? "" } : {}) });
+  try {
+    app.accounts.residents.set(name, { model: "claude-opus-5-5" });
+    await new Promise<void>((res) => app.server.listen(0, "127.0.0.1", () => res()));
+    const base = `http://127.0.0.1:${String((app.server.address() as AddressInfo).port)}`;
+    // Links made as `main.ts resident <name> chat-link` makes them; the tokens never printed.
+    const tokenOf = (holder: string): string => {
+      const made = residentCommand(app.accounts, [name, "chat-link", holder], Date.now());
+      const k = /#k=([A-Za-z0-9_-]{43})$/.exec(made.text)?.[1];
+      if (!made.ok || k === undefined) fail(`no link for ${holder}`);
+      return k;
+    };
+    const etienne = tokenOf("etienne");
+    const mike = tokenOf("mike");
+    const post = async (path: string, body: Record<string, unknown>): Promise<{ status: number; text: string; body: Record<string, unknown> }> => {
+      const res = await fetch(`${base}${path}`, { method: "POST", headers: { origin: "https://counterparts.ai", "content-type": "application/json" }, body: JSON.stringify(body) });
+      const text = await res.text();
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        /* the server's own 404 is text */
+      }
+      return { status: res.status, text, body: parsed };
+    };
+    const check = (ok: boolean, what: string): void => {
+      process.stdout.write(`${ok ? "ok  " : "FAIL"} ${what}\n`);
+      if (!ok) process.exitCode = 1;
+    };
+    const state = await post(`/resident/${name}/state`, { k: etienne });
+    const memories = (state.body["memories"] as unknown[] | undefined)?.length ?? 0;
+    const page = (state.body["page"] as { body?: string } | null | undefined)?.body ?? "";
+    const night = state.body["night"] as { dream: unknown; reflection: unknown } | undefined;
+    check(state.status === 200 && state.body["you"] === "Étienne" && state.body["open"] === false, `state: 200, as Étienne, no conversation open (pace ${String(state.body["pace"])}; panel: ${String(memories)} recent memories, a page of ${String(bytes(page))} bytes, last dream ${night?.dream == null ? "none" : "shown"}, reflection ${night?.reflection == null ? "none" : "shown"})`);
+    const wrong = await post(`/resident/${name}/state`, { k: `${etienne.slice(0, 42)}${etienne.endsWith("A") ? "B" : "A"}` });
+    const unknown = await post("/nope", { k: etienne });
+    check(wrong.status === 404 && wrong.text === unknown.text, "a wrong token: the unknown path's 404, word for word");
+    const t1 = await post(`/resident/${name}/turn`, { k: etienne, text: "(dry run) Hello. This is a test of the private chat, on a copy." });
+    check(t1.status === 200 && t1.body["reply"] === "(dry run, scripted) Hello Étienne." && t1.body["turn"] === 1, `Étienne's message: ${String(t1.status)}, the reply round-tripped, steps: ${JSON.stringify((t1.body["steps"] as { tool: string; ok: boolean }[] | undefined)?.map((x) => `${x.tool}${x.ok ? "" : " (refused)"}`) ?? [])}`);
+    const ask = scripted.requests[0];
+    if (ask === undefined) fail("the model was never asked");
+    const system = ask.system.map((x) => x.text);
+    const wake = /<your-wake>\n([\s\S]*)\n<\/your-wake>/.exec(system.join("\n"))?.[1] ?? "";
+    writeFileSync(join(out, "wake-chat.txt"), `${wake}\n`, { mode: 0o600 });
+    writeFileSync(join(out, "frame-chat.txt"), `${system.join("\n\n----- next system block -----\n\n")}\n`, { mode: 0o600 });
+    const called = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+    check(system[0]?.startsWith(`You are ${called}, a counterpart`) === true, `the frame: "You are ${called}, a counterpart ..."`);
+    check(wake.length > 0, `the wake (Claude Code's shape): ${String(bytes(wake))} bytes; lanes: ${shapeOf(wake).join(" | ")}`);
+    check(system.some((x) => x.includes("This conversation is with Étienne, through a private chat page")) && system.some((x) => x.includes("Mike, your steward")), "who is speaking: the frame names Étienne, and Mike as the other holder");
+    const firstUser = ask.messages.find((m) => m.role === "user");
+    check(typeof firstUser?.content === "string" && firstUser.content.startsWith("[From Étienne]\n"), "the message starts with [From Étienne]");
+    check(JSON.stringify(ask.tools.map((t) => t.name)) === JSON.stringify(["remember", "recall", "delete_memory", "self_page"]), `tools offered: ${ask.tools.map((t) => t.name).join(", ")}`);
+    const t2 = await post(`/resident/${name}/turn`, { k: mike, text: "(dry run) Mike here, in the same conversation." });
+    check(t2.status === 200 && t2.body["turn"] === 2, `Mike's message, the same conversation: turn ${String(t2.body["turn"])}`);
+    const mid = await post(`/resident/${name}/state`, { k: mike });
+    check((mid.body["lines"] as unknown[] | undefined)?.length === 4, "state: four lines while it is open");
+    const closed = await post(`/resident/${name}/close`, { k: mike });
+    check(closed.status === 200 && closed.body["closed"] === true && closed.body["wroteUp"] === true, "end conversation: closed, written up (session_end and a chapter, on the copy)");
+    const after = await post(`/resident/${name}/state`, { k: etienne });
+    check(after.body["open"] === false && (after.body["lines"] as unknown[] | undefined)?.length === 0, "state after: nothing open, no lines");
+    const spend = app.accounts.spend.row(potOf(name), utcMonth(Date.now()));
+    process.stdout.write(`model calls: ${String(scripted.requests.length)} (scripted: no key, no tokens); counted on the copy's pot: ${String(spend.calls)}\n`);
+    process.stdout.write(`files: ${join(out, "wake-chat.txt")}, ${join(out, "frame-chat.txt")}\n`);
+  } finally {
+    // The page's kept-alive connections, so the app's close doesn't wait on them.
+    app.server.closeAllConnections();
+    await cleanUp();
+    const after = fingerprint(source);
+    process.stdout.write(`${after === before ? "ok  " : "FAIL"} the source is byte for byte as it was (its hash; no -wal or -shm appeared beside it)\n`);
+    if (after !== before) process.exitCode = 1;
+  }
+}
+
 /** `--starter-notes keep|hosted` (default keep: the copy is checked as Reel would live, its own words). */
 function starterNotesOf(f: Map<string, string>): "keep" | "hosted" {
   const v = f.get("starter-notes") ?? "keep";
@@ -305,7 +413,8 @@ try {
   made.keep = f.has("keep");
   if (command === "wake-diff") await wakeDiff(f);
   else if (command === "night") await night(f);
-  else fail("commands: wake-diff, night (see the file's header)");
+  else if (command === "chat") await chat(f);
+  else fail("commands: wake-diff, night, chat (see the file's header)");
 } catch (err) {
   process.stderr.write(err instanceof Refused ? `[resident-copy] refused: ${err.message}\n` : `[resident-copy] failed: ${err instanceof Error ? err.message : String(err)}\n`);
   process.exitCode = 1;

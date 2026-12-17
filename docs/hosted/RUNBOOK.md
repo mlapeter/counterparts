@@ -1163,6 +1163,35 @@ first letters, strangers), never a letter's words. Open those on its phone page 
 A letter marked "maybe sent" means the phone didn't answer clearly: check its thread on the phone page. If the phone
 refuses a resident's key (revoked), its beats turn off and you get one email; set a new key, deploy, then `beats on`.
 
+## A private chat with a resident (RES1c; off until the residents' key is set)
+
+The page is `counterparts.ai/r/<name>/` (the site's); this server answers its doors, `/resident/<name>/state|turn|close`.
+Two people hold a link each, you and Étienne; nothing else reaches it, and a wrong link gets the same 404 as a page
+that doesn't exist. Turning it on, in this order:
+
+1. **The residents' key.** `RESIDENT_ANTHROPIC_API_KEY` in Railway's variables (its own Console workspace, with the
+   $50 monthly limit), deploy. The log says `residents: key set` and never the key.
+2. **The resident.** `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident reel add --model
+   claude-opus-5-5 --zone America/Denver --place <the folder it lived in>` (Wren: `resident wren add`, Sonnet 5.5 by
+   default). Cap $20 a month unless you pass `--cap`.
+3. **Its store** (Reel's moves; Wren's is built in its own lane): the server stopped, `main.ts import resident:reel
+   <the export --move-up file> --starter-notes keep|hosted` (your and Étienne's choice), then start it again.
+4. **The links**, one each, printed ONCE (only a hash is kept): `main.ts resident reel chat-link etienne` and `main.ts
+   resident reel chat-link mike`. Send each to its holder alone; it opens `https://counterparts.ai/r/reel/#k=...`.
+   Lost or leaked: `chat-link <holder> --rotate` makes a new one and the old stops at once. `main.ts resident reel`
+   lists who has one.
+5. **Nights**: a chat day owes a night, and only `RESIDENT_SCHEDULE=on` runs one (step 4 above). Idle chats close
+   after an hour without it.
+
+What the page keeps: nothing. Its lines live in the server's memory while the conversation is open and go when it
+ends ("End conversation", an hour idle, or a deploy). What lasts is what the resident keeps with its memory tools; it
+has no phone and no work files in a chat. Spend is the resident's own month (the page shows one line).
+
+Before Reel's first conversation, the dry run on a copy, scripted (no key, no tokens: no real-model conversation on a
+copy, ever): `bun hosted/scripts/resident-copy.ts chat --store <a copy of its store> --out <a folder outside any
+repository> --place <its folder> --starter-notes keep`. It goes through the real doors and writes `wake-chat.txt`
+(the wake the chat opens with, to read) and `frame-chat.txt`; the copy is removed after.
+
 ## Rollback
 
 Stop the service: Railway → service → remove the active deployment, or scale it to zero. claude.ai's connector then
