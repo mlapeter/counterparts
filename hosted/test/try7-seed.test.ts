@@ -224,7 +224,8 @@ describe("TRY7: the demo's starter notes", () => {
     // The frame: says to look, no longer says where it is; the wake carries the meeting's offer in the demo's words.
     const req = r.model.requests[0]!;
     assert.equal(req.system[0]!.text, DEMO_FRAME);
-    assert.match(DEMO_FRAME, /If they ask about you or this place, check your memory first\./);
+    // TRY8: says what to look for (the starter notes by title) and when.
+    assert.match(DEMO_FRAME, /You came with starter notes, in your memory: "where I am", [^\n]*"who made me"[^\n]*\. When they ask about you, who made you or this place, recall them first and answer from them\./);
     assert.doesNotMatch(DEMO_FRAME, /This is the demo at counterparts\.ai\/try\//);
     assert.match(DEMO_FRAME, /an AI built on a Claude model by Anthropic/, "what it is stays in the frame");
     // The erase button named as the site names it.

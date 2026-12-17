@@ -467,6 +467,83 @@ export function answerText(answer: string): string {
   return `${a} ${FROM_ONBOARDING}`;
 }
 
+/**
+ * THE NAME AS THE NAME (TRY8, 2026-12-17, ROADMAP's prod walk of the demo):
+ * the script asks for "just the name", but a model sent the sentence "Their
+ * name is Sam." and the template kept "They like to be called Their name is
+ * Sam..". So the answer is cut back to the name here, for every host: a
+ * leading "their name is" / "my name is" / "call me" / "I'm" / "it's" (and
+ * the template's own words echoed back), the quotes around it, the punctuation
+ * after it. A real name of several words ("Mary Ann", "Dr. Okafor") is left
+ * whole. If nothing would be left, the answer stays as it came, trimmed.
+ */
+const NAME_LEADS: readonly RegExp[] = [
+  /^(?:hi|hello|hey)[,!.]?\s+/iu,
+  /^(?:(?:they|he|she)(?:'d| would)? (?:like|likes|prefer|prefers) to be called|(?:they|he|she) (?:go|goes) by|i go by|(?:they|he|she|i) (?:am|is|are) called)\s+/iu,
+  /^(?:please\s+)?(?:just\s+)?call (?:me|them|him|her)\s+/iu,
+  /^(?:(?:their|his|her|my|the)\s+)?(?:first\s+)?name(?:'s| is)\s+/iu,
+  /^(?:i'm|i am|it's|it is|this is|they're|they are)\s+/iu,
+];
+
+export function meetName(answer: string): string {
+  const raw = answer.replace(/\s+/gu, " ").trim();
+  const unquote = (s: string): string => s.replace(/^["'“”‘’`]+|["'“”‘’`]+$/gu, "").trim();
+  let n = unquote(raw);
+  for (let pass = 0; pass < 3; pass++) {
+    const before = n;
+    for (const lead of NAME_LEADS) n = unquote(n.replace(lead, ""));
+    if (n === before) break;
+  }
+  // Trailing punctuation (the template adds its own period), and a doubled one inside.
+  n = unquote(n.replace(/[\s.,;:!?…]+$/u, "")).replace(/\.{2,}/gu, ".");
+  return n.length > 0 ? n : raw.replace(/[\s.,;:!?…]+$/u, "") || raw;
+}
+
+/** The name step's memory, in the template's words. */
+export function nameAnswerText(answer: string): string {
+  return `They like to be called ${meetName(answer)}.`;
+}
+
+/**
+ * ONE ANSWER, ONE MEMORY (TRY8, 2026-12-17, the same walk): the demo's frame
+ * says to keep what they tell you with `remember`, with feelings; the script
+ * says to send each answer to `meet`. A model did both, and the week answer
+ * became a second, plainer memory beside the one with feelings. `meet`'s schema
+ * can't carry feelings (every host's tool list is held byte for byte), so the
+ * richer memory is the one to keep: an answer step whose answer says what a
+ * memory kept moments ago already says keeps nothing new, and records that
+ * memory as the meeting's answer (the second session's line reads it).
+ *
+ * "Moments ago" is `MEET_SAME_ANSWER_WINDOW_MS` on the store's clock (the
+ * turn the answer came in, with room; the two tools may name different
+ * sessions, so a session is not the test). "Says the same" is the store's one
+ * lexical similarity (`remember/updates.ts#similarity`, the one `updates`
+ * resolves by) at `MEET_SAME_ANSWER` or more, against the best single memory or
+ * against all of them read together (a week told as two memories, summed up
+ * in one answer). Measured 12-17 on invented pairs: a summary of the same
+ * week 0.50–0.55, joined or single; an unrelated memory from the same message
+ * 0.10–0.11. The name step never skips: its memory is the template's.
+ */
+export const MEET_SAME_ANSWER = 0.35;
+export const MEET_SAME_ANSWER_WINDOW_MS = 30 * 60 * 1000;
+
+/** The result's words when the answer was kept already. */
+export function meetAlreadyKept(step: string, id: string): string {
+  return `Nothing new stored: ${id}, kept a moment ago, already says this, so it is recorded as the meeting's ${step} answer. Go on with the next question.`;
+}
+
+/**
+ * Which recent memory already holds this answer, if one does: the best
+ * single match, when it or all of them together clear `MEET_SAME_ANSWER`.
+ */
+export function sameAnswerKept(answer: string, recent: readonly { id: string; body: string }[], similarity: (a: string, b: string) => number): string | null {
+  if (recent.length === 0 || answer.trim().length === 0) return null;
+  const scored = recent.map((r) => ({ id: r.id, score: similarity(answer, r.body) })).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  const best = scored[0]!;
+  const joined = recent.length > 1 ? similarity(answer, recent.map((r) => r.body).join(" ")) : best.score;
+  return Math.max(best.score, joined) >= MEET_SAME_ANSWER ? best.id : null;
+}
+
 /** The option a person picks, as said in the dialog. */
 export const STYLE_LABELS: Readonly<Record<Exclude<StyleChoice, "character" | "other">, string>> = {
   straight: "Straight to it",
@@ -653,8 +730,8 @@ function firstDream(dreaming: MeetContext["dreaming"], web = false): string {
     : "When you're back on another day, I'll ask to have my first dream: I'll go over what we talked about and start building a sense of who I am with you.";
 }
 
-/** Step 1 of the first offer: the introduction, then the choice. */
-function firstStep(web: boolean): string[] {
+/** Step 1 of the first offer: the introduction, then the choice. Exported for the demo, whose own offer is the introduction (`hosted/src/demo.ts#demoMeetText`). */
+export function firstStep(web: boolean): string[] {
   return [
     "1. Introduce yourself in one warm line, close to this, and don't ask anything in it:",
     web
@@ -707,7 +784,7 @@ export function meetingInstructions(ctx: MeetContext): string {
   }
   lines.push(
     "",
-    `${ctx.folders ? "3" : "2"}. Getting to know each other. After each answer, call meet {step, answer} with the answer as ONE memory in your words, a sentence about them ("Sam is building a ..."); it is stored as theirs, said by them, marked from onboarding.`,
+    `${ctx.folders ? "3" : "2"}. Getting to know each other. After each answer, call meet {step, answer} with the answer as ONE memory in your words, a sentence about them ("Sam is building a ..."); it is stored as theirs, said by them, marked from onboarding. One memory per answer: if you already kept it with remember, still call meet (it records the step and keeps nothing twice), and don't keep it again with remember after meet has.`,
     ctx.name === null
       ? "   name: \"What should I call you?\" (the answer is just the name)"
       : `   name: already known (${ctx.name}); don't ask it.`,

@@ -108,11 +108,16 @@ import { sidebarBeside, versionCore } from "../host-wiring.js";
 import { coreNewer, newerStoreRemedy } from "../update-words.js";
 import type { NewerStoreInput } from "../update-words.js";
 import {
+  FROM_ONBOARDING,
+  MEET_SAME_ANSWER_WINDOW_MS,
   MEET_STEPS,
   MEET_NO_ANSWER,
   STYLE_CHOICES,
   addressMemory,
   answerText,
+  meetAlreadyKept,
+  nameAnswerText,
+  sameAnswerKept,
   finishText,
   isAnswerStep,
   meetState,
@@ -130,6 +135,7 @@ import {
   styleMemories,
 } from "../../core/onboarding.js";
 import type { AnswerStep, MeetStep, RetiredAnswerStep, StyleChoice } from "../../core/onboarding.js";
+import { similarity as textSimilarity } from "../../core/remember/updates.js";
 import type { RefusalPlace } from "../hosts.js";
 import { TUNABLES as ADAPTER_TUNABLES } from "../config.js";
 import type { AdapterConfig, WriterTier } from "../config.js";
@@ -1838,11 +1844,45 @@ export class McpServer {
       }
       default: {
         // An answer: name, week, work, origin, saturday, or the retired `love` (a bare one was answered above).
-        const text = step === "name" ? `They like to be called ${answer}.` : answer;
+        // ONE ANSWER, ONE MEMORY (TRY8): an answer a memory kept moments ago already says keeps nothing new.
+        if (step !== "name") {
+          const already = this.keptJustNow(answer);
+          if (already !== null) {
+            recordAnswer(store, step as AnswerStep | RetiredAnswerStep, already);
+            this.emit("mcp.meet.step", undefined, { step, stored: 0 });
+            const next = meetAlreadyKept(step, already);
+            return { content: [{ type: "text", text: next }], structuredContent: { recorded: step, ...onboardingView(store), stored: 0, already, next } };
+          }
+        }
+        // THE NAME AS THE NAME (TRY8): "Their name is Sam." is kept as "They like to be called Sam."
+        const text = step === "name" ? nameAnswerText(answer) : answer;
         const ids = await this.meetWrite([answerText(text)]);
         if (ids[0] !== undefined) recordAnswer(store, step as AnswerStep | RetiredAnswerStep, ids[0]);
         return done({ stored: ids.length, ...(ids[0] === undefined ? {} : { id: ids[0] }) });
       }
+    }
+  }
+
+  /**
+   * THE MEMORY THAT ALREADY HOLDS THIS ANSWER (TRY8, `onboarding.ts#sameAnswerKept`): among the live memories kept
+   * in the last `MEET_SAME_ANSWER_WINDOW_MS` on the store's clock, never a starter note, a meeting answer or one
+   * held for removal. Null when none says it, and on any error (an answer kept twice beats one lost).
+   */
+  private keptJustNow(answer: string): string | null {
+    try {
+      const store = this.counterpart.store;
+      const since = store.now() - MEET_SAME_ANSWER_WINDOW_MS;
+      const from = new Date(since - 36 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const recent: { id: string; body: string }[] = [];
+      for (const id of store.list({ type: "memory", archived: false, notSource: "told", learnedOnFrom: from })) {
+        const row = store.row(id);
+        if (row === undefined || row.superseded_by !== null || row.created_at === null || row.created_at < since) continue;
+        if (row.body.includes(FROM_ONBOARDING) || store.isHeld(id)) continue;
+        recent.push({ id, body: row.body });
+      }
+      return sameAnswerKept(answer, recent, textSimilarity);
+    } catch {
+      return null;
     }
   }
 
