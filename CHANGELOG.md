@@ -1,5 +1,107 @@
 # Changelog
 
+## 0.4.9 — 2026-12-15
+
+Feelings carry a strength again (faint, mild, strong, overwhelming), and the latest feeling recorded on a memory sets its weight, so an apology or new information can soften an old memory; a later feeling given no strength no longer lowers anything. Nothing is rewritten on upgrading, but a memory that already has a later feeling is read by it from now on, so a few memories carry less weight or stop counting as strongly felt. Fixed: transcript search, new in 0.4.8, could index nothing on the npm install: on a store with many captured turns, listing them ran past the background worker's time budget on every run (the author's indexed none). After upgrading, the worker catches up over its next several runs and uses more memory than usual while it does. Also: every old version of your counterpart's page is kept now, your rulings are no longer shown less after "no help" ratings, deleting a memory also takes its title off a chapter named after it, and recall reads a coming date as the coming one ("starting January 20", asked in December, is next month). Hosted: the online demo, clearer welcome and setup steps, and on claude.ai the factual starter notes only, plainer tool descriptions and a first meeting offered once. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.8 is a reinstall with no store restore: `counterparts disconnect`, 0.4.8's install, then `counterparts connect`. 0.4.8 reads feelings its old way again, and its nightly cleanup deletes page versions older than 90 days.
+
+- **Hosted: the welcome email says how big connecting is, and the claude.ai plugin is an optional step on the account page.** The welcome no longer says "the one thing left"; it says connecting takes a few short steps and that the account page walks through each one, for claude.ai, ChatGPT or Gemini (beta). On the account page the plugin's download moves out of the closed "Your account" fold to an optional step after those four, in plain words that it is web only and doesn't replace the connector or the instructions; it shows only the Download button. The keys, "Make a key" and revoke stay in the fold, under "Plugin keys", and say you can have up to 5 keys. After a download the page reloads a moment later so the key it made is in the list.
+- **A disagreement no longer takes the date of the memory it disputes.** Saving a memory that
+  disagrees with another (both kept) used to move that memory's date onto the new one. Now the
+  disputed memory keeps its date and still comes up on its day. Saying it is done, or dropping the
+  date, still closes it.
+- **"It moved to the 10th" no longer keeps the old day.** A revision that names a different day
+  in its words, without setting a date, used to inherit the old date and come up on the wrong day.
+  Now it is saved undated, the old date is retired, and the reply points at the day it names so
+  it can be set (as a plain reminder again, if it was one). A revision that names no other day, or
+  restates the old one, keeps the date as before.
+- **A date stated late in a long "during the ..." question is read.** "What happened during the
+  long quarterly budget review meeting on April 30?" searched for a meeting and dropped April 30;
+  it now asks about April 30.
+- **Hosted: after you click Allow, the pages say to come back to your account page for the next steps.** On a first connect from claude.ai, ChatGPT or Gemini, the Allow page has a line just above the Allow button saying to go back to the Counterparts page you came from for the next steps. On the account page, the connect steps for claude.ai, ChatGPT and Gemini say to keep the page open and come back after Allow, and their links out to the AI (and the Reconnect link) open in a new tab, so your place in the steps stays open.
+  A claude.ai step 1 also says what to do on a phone (add the connector from a computer, in a browser) and that on a Team or Enterprise plan an owner adds it first, then you click Connect (that sentence moved out of the Details fold).
+  The claude.ai steps now match what claude.ai shows today: paste the address, click Continue and Add (claude.ai fills in the name), then Allow; on the Permissions tab set both group dropdowns to Always allow and put Delete a memory back to Needs approval; and after pasting the instructions, click Save changes.
+- **Hosted: the setup steps stay until your AI makes its first call.** Once you click Allow, the account page used to switch to the connected view, and anyone who had lost the original tab could no longer find the last steps. Now, while an AI is connected but has not yet called Counterparts, the account page opens on that AI's steps (claude.ai, ChatGPT or Gemini; the first one if you connected more than one) past the Allow step, with "Connected to claude.ai ✓" above them and the other AIs under "Connect another AI". The dashboard shows one line at the top, "A few steps left to finish setup →", linking to it. The first call from any AI, a wake or not, brings the usual pages back. Sign-in now lands on the account page while those steps are unfinished. Nothing changes for anyone already using it, anyone who signed up before 24 November, or for Claude Code or other apps.
+- **Hosted: the home reads right after you move a memory in from your computer.** If you never connected an AI here, it asks you to connect it, not to "connect it again". The Day card now says the same day as your AI's wake and its page, in days of use (one less than before, for everyone, and hidden on day 1). The number `counterparts export --move-up` and the account page say moved in is now the number the home shows next (starter notes apart, people and project cards included).
+- **"New today" means written today on the calendar**, on the hosted home and locally (Home's headline, the Memories page): a store with no session today shows nothing new, not its last day's count, and a memory just moved in is never new.
+- **A footnote rating can say whether the line alone was enough.** Rating what a session was shown
+  (`session_end`'s `rated`) takes an optional yes/no beside each score: the footnote's line did its
+  work without opening it. It is recorded and changes nothing; `counterparts probe-oq4` counts it by
+  lane and score, and ratings from before it read unknown.
+- **Hosted (claude.ai): the tool descriptions say what each tool does, as facts, without "Do NOT" lines.** The
+  limits are still there, said about the tool (a duplicate is refused at the write; a delete is only what the person
+  asked for; `body` replaces the whole self page). A dream or reflection launch says what its `prompt` is and what
+  the hand-back carries, and the first chat's night line no longer says "without narrating the steps". The self page,
+  memory on/off and reflect tools carry the destructive hint, as tools that
+  can overwrite something. The list is about 800 bytes shorter. Claude Code's and Desktop's words are unchanged.
+- **Hosted: someone who signs up from Claude's connector directory, not through counterparts.ai, is told where the
+  setup steps are.** Their Allow page and welcome email point to the setup page's instructions for Claude, and to the
+  claude.ai plugin on the account page when it's offered to them. Sign-ups through the site see no change.
+- **Hosted: the server's error page points to support@counterparts.ai** instead of GitHub issues.
+- **Hosted: a new account starts with the factual starter notes only.** Seven notes on how the memory works and how
+  to check, change, delete or take it with you. The four that suggested how to behave ("tips to offer once", "show
+  memory, don't announce it", "notice, offer once", "I may have a life of my own") are no longer planted. Accounts
+  that already exist keep theirs, and local installs still start with all eleven.
+- **claude.ai: the night's launch opens with "You lived these memories."** It used to say "You are the same mind that
+  lived it — not an assistant doing a task". This applies on every claude.ai surface (hosted and the local claude.ai
+  door). Claude Code's and Desktop's nights are unchanged.
+- **claude.ai: the first meeting is offered once.** If you say "later" or let it pass, Claude doesn't ask again
+  unless you ask to meet. This applies on every claude.ai surface. Claude Code and Desktop still ask once more,
+  briefly, on a later day.
+- A way to send a night's launch steps and a recall answer once instead of twice is built in, but it ships off.
+  Every client still gets them twice, until a real-chat probe shows which copy each host reads.
+- **Deleting a memory takes its title off the chapter named after it.** A chat that saved
+  "Prefers morning flights" and wrote a chapter with the same title still listed that chat by the
+  title after the memory was deleted, so it looked as if the delete hadn't worked. Now the title
+  comes off the chapter and its summary at once, the chat is listed as an untitled chapter, and
+  "undo that" puts it back. A chapter's own
+  sentences about the deleted memory are now handled like the page's: the answer names the
+  chapter, the wake and recall leave those sentences out, and they're cut that night or at once on
+  "remove it now". A new memory store also finds sentences that quote the memory's title, where
+  before it only found ones that cited its id. And the answer to a delete now says that what the
+  conversation was shown before it (the wake's lines, a recall) is from before the delete.
+- **Hosted: the server can run the "talk to a counterpart" demo for counterparts.ai/try/.** It is off until its
+  own Anthropic key is set. A visitor gets a throwaway memory that is never backed up, never counted as an account,
+  and erased 14 days after their last message or at once on request. Their chat is kept apart from every account.
+  Spend is capped at $5 a day, moving to a cheaper model at 80% of the cap.
+- **Every old version of the self page is kept now.** The night's cleanup used to delete
+  versions of the page older than 90 days, the same as for any memory. The page's history is
+  now kept at any age, locally and on hosted stores; other memories' old versions still go
+  after 90 days. Versions already deleted aren't brought back by this.
+- **A ruling of yours is no longer shown less because it was rated "no help" before.** Memories that quiet down after being rated no use in two sessions no longer do so for what you said about yourself or about us. A note the assistant wrote or guessed about you still quiets down as before. The Feedback loop line in `counterparts doctor` says how many rulings this keeps in play.
+- **"Keep this one" in the online demo.** A visitor who likes their demo counterpart can sign up from it, through the
+  usual sign-up page and emailed link. The memories it kept come into the new account's own memory, backed up like
+  any account's; the demo conversation itself is deleted, and nothing of it reaches the account. An email that
+  already has an account signs in to it, and the demo's memories stay behind in the demo, as the account page says.
+- **Feelings say how strongly again, and the latest feeling sets the weight.** Since 0.3.10 a feeling's
+  strength could be left out, and since 0.4.0 the published form had no way to say it, so nearly every
+  feeling sat at its ordinary strength: "felt" and "very felt" weighed the same, and almost nothing new
+  reached the core on feeling. A feeling now takes a level, `"self: moved (strong) — …"` (faint, mild, strong,
+  overwhelming), or a number (`moved 0.8`, which used to drop the feeling); "deeply moved" is read as moved,
+  strong, instead of an unplaced word. The tools, the end-of-session ask and the chat write-up ask say to name a
+  level when a feeling was more or less than ordinary, and a write whose feelings were all left ordinary says
+  so. When a feeling is recorded later on a memory (how it feels now, a reflection's, a dream's), that latest
+  recording alone sets its weight and "strongly felt", so an apology or new information can bring an old
+  memory's weight down. A later feeling with no strength and no level no longer lowers anything: it keeps
+  the memory as strongly held as it was, and a dream can no longer raise a memory a later feeling softened.
+  A settle over a felt memory asks how it sits now whenever it carries any weight. Nothing is rewritten and
+  the store format is unchanged, but a memory that already has a feeling recorded later is read by that
+  feeling from now on: on the author's store that lowers the weight of 16 memories (5 of them already core,
+  which stays) and takes "strongly felt" from 10 others.
+- **Transcript search indexes again.** On the npm install, 0.4.8's background worker listed every captured
+  turn, with its secrets redacted, before reading any session, and that listing alone outlasted the run's
+  three-second budget on a store with many of them (about 10,000 on the author's), so the search copy stayed empty. The listing now reads what is stored and makes a
+  session's turns only when it is indexed. The backlog drains over the worker's next several runs, then a run
+  with nothing new costs about 50 ms.
+- **Recall reads coming dates and month anchors better.** A question about something planned or upcoming
+  reads a day or month with no year as the coming one when that is nearer. A past window with nothing in it
+  and nothing before it shows its best few from just after it, saying so. An event dated to a month or a
+  range anchors the whole of it. A chapter title that runs to a paragraph keeps its first clause as the
+  title, and the rest moves to the chapter's text.
+- **No more "See also:" lines brought along by a named id.** Since 0.3.41 a memory shown in a turn
+  whose text named another memory's id brought that one along as a "See also:" footnote, as an
+  experiment. Rated over two weeks, those lines helped less than the ordinary footnotes, so the
+  experiment is off; the memory naming the id still shows, and opening it reaches the other one.
+
 ## 0.4.8 — 2026-12-10
 
 Fixed: pause did not fully hold in Claude Code and Codex. Since 0.1.0, text typed while Counterparts was paused could be saved at the next write-up after you resumed. Paused text is now kept out when it's typed, turns the host starts during a pause are refused too, and after a resume the model is asked to leave the paused turns out. Hosted accounts were never affected. `!` commands are no longer captured at all. Still open: a host notice written during a pause, and a pause and resume inside one running turn.

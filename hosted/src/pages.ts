@@ -309,6 +309,15 @@ const SWITCH_MAX_AGE_S = 60 * 60;
 export const SIGN_UP_LINE = "Memory for the AI you already use. Your email is all it takes.";
 
 /*
+ * What happens next, under the line on the plain sign-up page (12-16: the site's "Sign up" buttons come straight here).
+ * Only the doors that work end to end on both the account page and the site's /claude-ai/ (Gemini is a beta on the
+ * account page only, so it isn't named). "Free while in beta" is the beta note's "a free beta". Not on the demo's
+ * keep page (`r=demo`), which has its own words, nor on a sign-in in the middle of connecting an AI.
+ */
+export const SIGN_UP_NEXT = "Free while in beta. We email you a sign-in link; then you connect Counterparts to claude.ai or ChatGPT (beta), with the steps shown next.";
+export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it instead", href: "https://counterparts.ai/claude-code/#install" } as const;
+
+/*
  * THE SETUP STEPS (leak 4 of the 11-25 funnel walk): a new account's /account opens with them, so nobody signs
  * up, adds the connector and sees nothing happen. Their facts follow counterparts-site features/claude-ai/
  * SetupPage.tsx and content.ts (SU2, 2026-12-02: claude.ai/plugins, every tool on Always allow except Delete a
@@ -317,7 +326,9 @@ export const SIGN_UP_LINE = "Memory for the AI you already use. Your email is al
  * well as the built-in memory, and no line asks to keep tool notices back, which could swallow a night question). WARM2 (Mike, 12-03) made them a small wizard: one step
  * at a time, each one or two lines with what to do, and the reasons and edge cases in a "Why?" or "Details" fold
  * beside it. The facts are still a SECOND COPY of the site's: when the site's steps or its instruction block
- * change, change these too (and the other way round).
+ * change, change these too (and the other way round). TRY3 (2026-12-16, Mike: emotion is one of the most important
+ * parts) changed point 3 here FIRST, in both blocks: it asks for how I seem to feel, a word with a level. The site's
+ * copies (counterparts-site features/claude-ai/content.ts INSTRUCTIONS, features/start/GetStarted.tsx) follow.
  */
 const CONNECTOR_NAME = "Counterparts";
 /** The one tool kept on Needs approval in claude.ai's Permissions tab, by the title claude.ai shows (`src/adapters/mcp/tools.ts`). */
@@ -325,7 +336,7 @@ const DELETE_TOOL = "Delete a memory";
 export const SETUP_INSTRUCTIONS = `I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.
 1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.
 2. If wake brings something for me (something due today, something left open between us, a question about last night), tell me briefly early on.
-3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember. You don't need to ask me each time.
+3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don't need to ask me each time.
 4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
 5. Use your built-in memory too. When I say "my memory" or ask what you remember, check Counterparts (recall) as well, and say which one an answer came from.`;
 
@@ -449,7 +460,7 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
 export const CHATGPT_INSTRUCTIONS = `I use Counterparts (the Counterparts connector) as my long-term memory, and as yours: it carries who you are and what we've done from one chat to the next.
 1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.
 2. If wake brings something for me (something due today, something left open between us), tell me briefly early on.
-3. When something worth keeping comes up (about me, a decision, how I like to work, a plan with its date), save it with remember. You don't need to ask me each time.
+3. When something worth keeping comes up (about me, a decision, how I like to work, a plan with its date), save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don't need to ask me each time.
 4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
 5. When I say "my memory" or ask what you remember, check Counterparts (recall) as well as ChatGPT's memory, and say which one an answer came from.`;
 
@@ -681,6 +692,7 @@ const BETA_NOTE_PARAGRAPHS: readonly string[] = [
   "Hosted Counterparts is a free beta. We store what Claude writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased).",
   "We also keep the day you last started a chat with Counterparts and the day you last used Counterparts' tools (just the dates), to tell quiet accounts from active ones and count them. If the link you signed up through carried it, we keep where you came from: a campaign tag, the referring site's address (no page or search terms) and the page you landed on. We keep no transcript of your chats.",
   "Our hosting provider encrypts its disks (AES-256 at rest), and backups of your memories that leave our server are encrypted with a key that belongs to your account. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.",
+  "Counterparts strips credentials (API keys, tokens, passwords) before a memory is saved. It does not remove email addresses, phone numbers or other contact details: those are kept if you or your AI save them, and you can forget any memory.",
   "You can delete a single memory by asking Claude, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe).",
 ];
 const BETA_NOTE_HTML =
@@ -910,7 +922,13 @@ export function accountPages(opts: PagesOptions): Pages {
 <div class="cp-hero">
 <h1>${signUp ? "Sign up or sign in" : "Sign in to Counterparts"}</h1>
 <p class="muted">${escapeHtml(SIGN_UP_LINE)}</p>
-</div>
+${
+  signUp && from.source !== "demo" && !next.startsWith("/oauth/") && notice.length === 0
+    ? `<p class="muted">${escapeHtml(SIGN_UP_NEXT)}</p>
+<p class="muted">${escapeHtml(SIGN_UP_CLAUDE_CODE.lead)} <a href="${SIGN_UP_CLAUDE_CODE.href}" rel="noopener">${escapeHtml(SIGN_UP_CLAUDE_CODE.link)}</a> &rarr;</p>
+`
+    : ""
+}</div>
 ${notice.length > 0 ? `<p>${escapeHtml(notice)}</p>` : ""}
 <form method="post" action="/login">
 <input type="hidden" name="csrf" value="${escapeHtml(csrf.token(browser))}">

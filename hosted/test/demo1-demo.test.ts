@@ -187,7 +187,8 @@ describe("the demo's doors (DEMO D1)", () => {
     const req0 = r.model.requests[0]!;
     assert.equal(req0.model, DEMO_PRIMARY_MODEL);
     assert.equal(req0.effort, "low");
-    assert.deepEqual(req0.tools.map((t) => t.name).sort(), ["delete_memory", "recall", "remember"]);
+    // The three chat tools, and the demo's own save-button signal (TRY2, `offer_save`).
+    assert.deepEqual(req0.tools.map((t) => t.name).sort(), ["delete_memory", "recall", "remember"], "no offer_save on their first message");
     assert.ok(req0.system.every((s) => s.cache));
 
     // A second message rides the cookie: no proof.
@@ -408,7 +409,7 @@ describe("the demo's doors (DEMO D1)", () => {
     assert.deepEqual([c.status, d.status].sort(), [200, 429]);
   });
 
-  test("a refusal gets a fixed line; a tool call past three is told no and the model answers", async () => {
+  test("a refusal gets a fixed line; a tool call past six is told no and the model answers", async () => {
     const r = await rig();
     const v = new Visitor(r);
     r.model.push(() => ({ stopReason: "refusal" }));
@@ -416,7 +417,8 @@ describe("the demo's doors (DEMO D1)", () => {
     assert.equal(refused.status, 200);
     assert.equal(refused.body["reply"], DEMO_WORDS.refusal);
     const recall = () => ({ tool: { name: "recall", input: { question: "anything", mode: "facts" } } });
-    r.model.push(recall, recall, recall, recall, () => ({ text: "Done looking." }));
+    // Seven: six answered (TRY3), the seventh told no.
+    r.model.push(recall, recall, recall, recall, recall, recall, recall, () => ({ text: "Done looking." }));
     const looked = await v.say("look it all up", false);
     assert.equal(looked.status, 200);
     assert.equal(looked.body["reply"], "Done looking.");

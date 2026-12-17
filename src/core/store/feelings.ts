@@ -119,7 +119,7 @@ export const FEELING_LEVELS = ["faint", "mild", "ordinary", "strong", "overwhelm
 export type FeelingLevel = (typeof FEELING_LEVELS)[number];
 
 /** The write-up asks' clause (MW1): the Stop ask, a chat's write-up ask, a write-up part. */
-export const LEVEL_ASK_CLAUSE = 'a feeling\'s level if more or less than ordinary: "moved (strong)"';
+export const LEVEL_ASK_CLAUSE = 'each feeling with its level, ordinary included: "moved (strong)"';
 
 /** Level words a writer reaches for, to the level they name. Whole word only. */
 const LEVEL_WORDS: Readonly<Record<string, FeelingLevel>> = {

@@ -682,6 +682,15 @@ dream having run.
     A self-close, its `reopen`, `close` and the night's write-ups reach a thread from any
     folder (the self-close since Mike's 2026-10-20 exception; the rest since the
     yours/guest split was removed, 2026-10-21).
+  - **Rules and facts that hold until something** (FL3, 2026-12-16, lightly held; switch
+    `remember.HOLDS_UNTIL`, off by default): `begin`'s `holdsOpen` holds at most `HOLDS_OPEN`
+    (6) live, not settled-over memories written before today whose `holdsUntil` is free text
+    (no version, pull request or date: those are the write's hint's and the reminder's), not
+    already marked, oldest first, rotated like `settlesOpen`; its prompt line is there only
+    when some are offered. **[M]** their ids go in `finish`'s `close` only (no new field):
+    each is marked "may have happened" on one store meta row (`holds.mayHaveEnded`, its
+    date), nothing on the memory changes, nothing rides in the share, and a marked one is
+    not offered again. `closeNow` refuses them (`not-offered`).
   - **Core questions that waited a week** (2026-10-20, an experiment, Mike's go: "i agree
     with your recs, lightly held, lets try it and see how it goes"; `core-ask.ts`): `begin`'s
     `reconsidering` holds only the core memories flagged "being reconsidered"

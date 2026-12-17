@@ -948,6 +948,57 @@ export function openItemHeads(
 }
 
 /**
+ * EVERY RULE OR FACT THAT HOLDS UNTIL SOMETHING, ITS HEAD (FL3, 2026-12-16):
+ * what a write's holds hint (`core/close-hint.ts#holdsHints`) matches a new
+ * memory against, in the shape `openItemHeads` gives. Live, ordinary, not
+ * superseded memories whose meta names a `holdsUntil`, with the same fences
+ * (never the night's own writing, a starter memory, an identity element, a
+ * protected row, a held or removed one). No index: a scan of the live rows'
+ * meta, run only for a write that says a version or a pull request was done.
+ * The caller confirms the phrase on the parsed meta.
+ */
+export function holdsUntilHeads(store: Store, bodyChars: number): ReturnType<typeof openItemHeads> {
+  return store["ops"]
+    .all<{
+      id: string;
+      type: string;
+      title: string | null;
+      body: string;
+      meta: string | null;
+      origin_scope: string | null;
+      origin_ref: string | null;
+      source: string | null;
+      status: string | null;
+      created_at: number | null;
+    }>(
+      `SELECT m.id AS id, m.type AS type, m.title AS title, substr(m.body, 1, ?) AS body, m.meta AS meta,
+              m.origin_scope AS origin_scope, m.origin_ref AS origin_ref, m.source AS source,
+              m.status AS status, m.created_at AS created_at
+         FROM memories m
+        WHERE m.archived = 0 AND m.meta LIKE '%"holdsUntil":%'
+          AND m.type = 'memory' AND m.superseded_by IS NULL AND m.band <> 'identity' AND m.protected = 0
+          AND COALESCE(m.source, '') <> 'told' AND NOT ${NIGHTLY_SQL}
+          AND m.id NOT IN (SELECT value FROM json_each(?))
+        ORDER BY COALESCE(m.created_at, 0) DESC, m.id DESC`,
+      Math.max(1, Math.floor(bodyChars)),
+      JSON.stringify(store.deniedIds()),
+    )
+    .map((r) => ({
+      id: r.id,
+      type: r.type,
+      title: r.title,
+      body: r.body,
+      meta: r.meta ?? "{}",
+      scope: r.origin_scope,
+      origin_scope: r.origin_scope,
+      origin_ref: r.origin_ref,
+      source: r.source,
+      status: r.status,
+      createdAt: r.created_at ?? 0,
+    }));
+}
+
+/**
  * THIS SESSION'S OWN OPEN THREADS (2026-10-22; the review of #592, F1): the
  * open memories it WROTE (`origin_session`) or USED — a return credited to
  * it of a real use, `awake` (a rating of 2–3, a quote, an open used, a

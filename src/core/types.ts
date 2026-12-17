@@ -109,6 +109,21 @@ export const WRITTEN_UP_BY_META_KEY = "writtenUpBy";
 export const SETTLES_WHEN_META_KEY = "settlesWhen";
 
 /**
+ * WHAT A RULE OR FACT HOLDS UNTIL (FL3, 2026-12-16, lightly held): the same
+ * phrase as `settlesWhen`, sent on a memory that is NOT open, so it names when
+ * this memory stops being true rather than what would close it. Its own key:
+ * readers treat any `settlesWhen` as an open item (`prospective/index.ts`).
+ * Written by `mint.ts` only while `remember/tunables.ts#HOLDS_UNTIL` is on.
+ */
+export const HOLDS_UNTIL_META_KEY = "holdsUntil";
+
+/** A memory's holds-until, read off its meta: the phrase, or null. */
+export function holdsUntilOf(meta: Readonly<Record<string, unknown>>): string | null {
+  const v = meta[HOLDS_UNTIL_META_KEY];
+  return typeof v === "string" && v.trim().length > 0 ? v.trim() : null;
+}
+
+/**
  * A phrase kept to `max` CODE POINTS (review of #665: an emoji is never split),
  * cut at a word when one ends past half way, with "…". Whitespace is folded to
  * single spaces and trimmed first. Shorter: as it is.

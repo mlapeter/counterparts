@@ -44,6 +44,7 @@ import { dirname } from "node:path";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import { HOOKS_KEYS_SCHEMA, HooksKeys } from "./hooks-keys.js";
+import { ResidentRegistry } from "./resident-registry.js";
 import { DayCounts, SpendLedger } from "./spend.js";
 
 export const LINK_MS = 15 * 60 * 1000;
@@ -65,8 +66,10 @@ export const DELETE_GRACE_MS = 24 * 60 * 60 * 1000;
 /**
  * DEMO D1 (2026-12-15): the kinds a person can be made as by `signUpWithIdentity` (`people.kind`). Anything with a
  * kind is left out of the spots, the counts, the funnel, the onboarding mail and the alerts a sign-up checks.
+ * `resident` (RES1a, 2026-12-17): a counterpart that lives on this server (`residents.ts`), out of every count like a
+ * demo visitor, but persistent and BACKED UP like an account (it is not in `UNBACKED_KINDS`).
  */
-export const PERSON_KINDS = ["demo"] as const;
+export const PERSON_KINDS = ["demo", "resident"] as const;
 export type PersonKind = (typeof PERSON_KINDS)[number];
 /** Kinds whose stores are never backed up (`liveStoreIds`): erased on a short clock, never replicated or restored. */
 export const UNBACKED_KINDS: readonly string[] = ["demo"];
@@ -481,6 +484,8 @@ export class Accounts {
   readonly spend: SpendLedger;
   /** DEMO D1: a product's daily counts (`spend.ts#DayCounts`), in this database. Aggregates only. */
   readonly dayCounts: DayCounts;
+  /** RES1a: the residents' rows (`resident-registry.ts`), in this database: switches and caps, no words. */
+  readonly residents: ResidentRegistry;
 
   constructor(opts: AccountsOptions) {
     mkdirSync(dirname(opts.path), { recursive: true, mode: 0o700 });
@@ -578,6 +583,7 @@ export class Accounts {
     this.hooksKeys = new HooksKeys(this.db, () => this.now(), (personId, action, detail) => this.audit(personId, null, action, detail));
     this.spend = new SpendLedger(this.db);
     this.dayCounts = new DayCounts(this.db);
+    this.residents = new ResidentRegistry(this.db);
   }
 
   // ── a new account's welcome and its one day-two nudge (EM1) ─────────────
@@ -1303,7 +1309,7 @@ export class Accounts {
    *
    * `personKind` (DEMO D1): what kind of person a NEW one is (`people.kind`), written in the
    * same INSERT, so no moment exists where they count as an account (the spots, the alerts a
-   * sign-up checks, the counts). `demo` is the only one so far; `reviewer` is `createReviewer`'s.
+   * sign-up checks, the counts). `demo` and `resident` (RES1a); `reviewer` is `createReviewer`'s.
    * Absent: an ordinary account (NULL). An existing person keeps theirs.
    */
   signUpWithIdentity(input: { kind: string; value: string; timeZone?: unknown; personKind?: PersonKind }): IdentitySignUp {
@@ -1459,6 +1465,11 @@ export class Accounts {
     return this.db
       .all<{ id: string }>(`SELECT s.id FROM stores s JOIN people p ON p.id = s.person_id WHERE s.state IN ('active', 'pending-delete') AND p.state != 'deleted' AND (p.kind IS NULL OR p.kind NOT IN (${UNBACKED_KINDS.map(() => "?").join(", ")}))`, ...UNBACKED_KINDS)
       .map((r) => r.id);
+  }
+
+  /** RES1a: `fn` in one transaction of this database (a savepoint inside another), for writes that span tables. */
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn);
   }
 
   /** The kind of the person who owns this store (`people.kind`): null for an ordinary account or an unknown store. */

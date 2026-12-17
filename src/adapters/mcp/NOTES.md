@@ -2774,3 +2774,13 @@ feeling with no strength and no level is stored at the memory's intensity now, n
 latest recording sets the weight, a default would lower it unasked. A dream's feeling-now is capped at that current
 intensity too, so a dream cannot raise a memory a later feeling softened. feelingsNow says `levelHint` when every
 feeling-now in a call was unweighed.
+
+## 2026-12-16 — C1: a retelling the engine settled, and the session's undo
+
+`remember` and each `session_end` entry carry `retold {pair, over, title, cosine}` and one line, `retoldNote`,
+when core deposit settled the new memory over a near-copy (`reconsolidation.ts#detectRetelling`); that older one
+is left out of `neighbours`. `settle {pair, undo: true}` (or `{holds, over, undo: true}`) undoes a settle, and
+only one the engine made that way (`retellSettleStands`): anything else answers `not-engine-settled` and stays.
+The server reads `undo` without the schema naming it (it reads the arguments it knows, the served schema aside),
+so tools/list is byte for byte as before; advertising it would change claude.ai's list, which is under directory
+review, so that is held for the coordinator.

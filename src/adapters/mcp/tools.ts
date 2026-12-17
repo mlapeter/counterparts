@@ -368,7 +368,7 @@ const FEELINGS_PROPERTY = {
   type: "array",
   items: { type: "string" },
   description:
-    "One per feeling: \"self: relieved — what carried it\" (or owner:). One feeling word, then what carried it; name a level when it was more or less than ordinary: \"relieved (strong) — …\" (faint, mild, strong, overwhelming); an unusual word takes its core: \"word (calm)\".",
+    "Record any feeling in what you keep, theirs or yours: one feeling word, then what carried it, with a level (faint, mild, ordinary, strong, overwhelming): \"owner: nervous (mild) — what carried it\" (or self:). An unusual word takes its core: \"word (calm)\".",
 } as const;
 
 /**
@@ -2173,12 +2173,8 @@ export const CLAUDE_AI_TRIM: Readonly<Partial<Record<ToolName, ClaudeAiTrim>>> =
   remember: {
     fields: {
       about: CLAUDE_AI_ABOUT_TEXT,
-      // MW1 (2026-12-15): the example already shows one word, then what carried it; the level ask is paid for here.
-      feelings: (was) => {
-        const now = was.replace("One feeling word, then what carried it; name", "Name");
-        if (now === was) throw new Error("CLAUDE_AI_TRIM: remember.feelings was reworded");
-        return now;
-      },
+      // TRY3 (2026-12-16, Mike: emotion is one of the most important parts): every host's feelings words ask for any
+      // feeling, with a level, in fewer words than MW1's trim of them; claude.ai serves them as they are.
     },
     // DIR1: delete from chat is its own tool here (`CLAUDE_AI_DELETE`), so `remember` only adds.
     drop: ["remove"],
@@ -2204,8 +2200,8 @@ export const CLAUDE_AI_TRIM: Readonly<Partial<Record<ToolName, ClaudeAiTrim>>> =
       // after the opus week eval of #822 (Claude Code and Desktop only).
       memories: "One idea each; `[]` only when nothing happened since you last wrote.",
       "memories[].about": CLAUDE_AI_ABOUT_TEXT,
-      // MW1 (2026-12-15): remember's feelings words, said once on this list; the level ask paid for here.
-      "memories[].feelings": 'As remember\'s feelings: "self: relieved (strong) — what carried it", a level when more or less than ordinary.',
+      // MW1 (2026-12-15): remember's feelings words, said once on this list; TRY3: any feeling, always with a level.
+      "memories[].feelings": 'As remember\'s feelings: any feeling, "owner: nervous (mild) — what carried it" (or self:), with its level.',
       handoff: 'Optional, not a memory: where open work stands and what the next conversation should pick up ("next: X (waiting on Y)"). "" retires it.',
     },
   },

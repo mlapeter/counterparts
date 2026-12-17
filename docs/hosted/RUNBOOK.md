@@ -302,6 +302,14 @@ with no change: `welcome`, `nudge`, one-off batches audited `mail.note.<name>` (
 outside the app with no audit row) or sign-in links and codes; a deleted account has no address left, so it shows by an
 8-character id prefix, and only if mail is on record for it.
 
+To see the backup's bucket operations (LS1, 2026-12-16), safe beside the running server:
+`railway ssh "node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts litestream-ops"`. It reads the Litestream
+sidecar's metrics on `127.0.0.1:9090` (loopback only: their labels name every database) and prints aggregates only:
+the sidecar's uptime, how many databases it replicates, syncs, and PUT and DELETE summed over all of them, with a
+per-day rate. The counters start over at every sidecar restart, and the sidecar restarts at every sign-up and delete,
+so the uptime line says what they cover. Litestream 0.5.17 doesn't count LIST: R2's Class A graph is the only count;
+the line printed for it is an estimate of the L0 retention check's LISTs, the ones that run whatever the traffic. Hosted sets that check to every 5 minutes (`l0-retention-check-interval: 5m`, Litestream's default is 15 s): about 20 times fewer idle LISTs. It only changes when L0 files already merged into L1 are deleted on idle databases (up to ~5 minutes later, locally and in the bucket; an active database also cleans them after each L1 compaction, so the estimate is a floor); sync, compaction, snapshots and restore points are unchanged. To roll back, set `L0_RETENTION_CHECK` in `hosted/src/backup.ts` to `"15s"` (the default) rather than deleting the line, so the estimate stays right. The sidecar's log says it at start: `starting L0 retention monitor` with `interval=5m0s retention=5m0s`.
+
 ### The counts endpoint (CN1, 2026-11-17)
 
 For a script (the marketing seat's daily check-in), with `HOSTED_COUNTS_TOKEN` set on Railway:
@@ -1128,6 +1136,32 @@ and keep it; "delete everything now" erases at once. Nothing here needs you:
   didn't answer or wasn't clean): a stale-uploads line in the log is the usual thing to fix. The pass writes no audit row, so
   an erased account leaves nothing to look up. For an operator question about an account deleted more than a year
   ago, the answer is that there's no record.
+
+## Residents' phones, work files and beats (RES1b; everything off until you turn it on)
+
+Each step is yours, in this order, and nothing earlier changes anything for an account.
+
+1. **A phone number per resident.** Sign each one up on AI Phone (its own email inbox; you press Confirm), then make a
+   key on its phone page. On that page: set "Your AI replies without asking" to Auto reply, and add its contacts
+   (Étienne, you, the other resident) set to Auto reply. A contact's first letter to a resident arrives as
+   `first_contact` and waits for you: answer it once from the resident's phone page, and the resident can write to
+   them from then on (the digest names each one waiting).
+2. **Keys and switches in Railway's variables:** `RESIDENT_PHONE_KEY_REEL`, `RESIDENT_PHONE_KEY_WREN` (the `cp_` keys),
+   and, if not you at `HOSTED_ALERT_EMAIL`, `RESIDENT_STEWARD_EMAIL`. A deploy logs `phones: reel, wren` (names only).
+3. **Reel's work, read-only:** put a copy of the folder on the volume (`railway ssh`), then
+   `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident reel work-in /data/<the copy>`. It leaves
+   out dotfiles, `.git` and `.env*`, and copies any text file with a credential in it REDACTED (it names those files
+   and the kind of secret, never the secret): check that list, and delete the copy on the volume after.
+4. **Nights and beats:** `RESIDENT_SCHEDULE=on` is the app-wide switch: the 10-minute timer then closes idle
+   conversations and runs owed nights (needed for any server night, first wake included) and gives beats to residents
+   whose `beats` is on, which none is until you say so. Only after the resident says yes:
+   `main.ts resident reel beats on`. `beats off` stops them at once.
+
+A beat runs about three times a week (half that once the month's spend is past 80%, none at its cap) between 09:00
+and 21:00 in its zone, and emails you one digest: who wrote, whom it answered, and what waits for you (sealed and
+first letters, strangers), never a letter's words. Open those on its phone page yourself; a resident never does.
+A letter marked "maybe sent" means the phone didn't answer clearly: check its thread on the phone page. If the phone
+refuses a resident's key (revoked), its beats turn off and you get one email; set a new key, deploy, then `beats on`.
 
 ## Rollback
 

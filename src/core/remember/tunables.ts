@@ -112,6 +112,21 @@ export const TUNABLES = {
    * (`retention.maxDays`); nothing here keeps text past it.
    */
   RETENTION_MAX_MS: 14 * 24 * 60 * 60_000,
+  /**
+   * A RULE OR FACT THAT HOLDS UNTIL SOMETHING (FL3, 2026-12-16; the fluid-memory
+   * proposal's part E, lightly held). The switch, OFF by default. On: a
+   * `settlesWhen` sent WITHOUT `unresolved: true` is kept as the memory's
+   * `meta.holdsUntil` instead of dropped ("until Gemini works", "until 0.4.9
+   * ships"). No new field: the tool surface is unchanged. A version or pull
+   * request it names is matched by the close hint's own matchers when a later
+   * write says it was done (`close-hint.ts#holdsHints`, the answer's
+   * `mayNoLongerHold`); a phrase that reads as a date ahead is sent on as the
+   * `eventDate` too, at the door (the MCP door's cleaning, `readHoldsDate`);
+   * anything else is listed for the nightly reflection
+   * (`dream/reflect.ts#holdsOpen`). Off: dropped, as before, and nothing reads
+   * a stored one but recall's line.
+   */
+  HOLDS_UNTIL: false as boolean,
 } as const;
 
 /**

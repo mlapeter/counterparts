@@ -49,7 +49,9 @@ import { headOf } from "./recall/standing.js";
 import { carriesOpen } from "./self/identity.js";
 import { projectFolder } from "./self/work.js";
 import type { Store } from "./store/index.js";
-import { SETTLES_WHEN_META_KEY } from "./types.js";
+import { holdsUntilOf, SETTLES_WHEN_META_KEY } from "./types.js";
+import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
+import { holdsUntilDate } from "./remember/proposals.js";
 import { INTERFERENCE_TUNABLES } from "./interference.js";
 
 /** Working defaults, held lightly (2026-11-07). Read at use. */
@@ -149,14 +151,47 @@ function reaches(named: SubjectKeys, done: SubjectKeys): { key: string; gap: num
 }
 
 /**
+ * A TRIGGER STATED ON PURPOSE, MET (the `settles-when` rule; since FL3,
+ * 2026-12-16, a rule or fact's `holdsUntil` too): the phrase names a version
+ * the entry's done version reaches, or — in the writer's own project only — a
+ * pull request the entry says was merged. The nearest match, or null. Pure.
+ */
+export function triggerMet(phrase: string, done: SubjectKeys, prs: ReadonlySet<number>, ownProject: boolean): { key: string; gap: number } | null {
+  const v = triggerVersion(phrase, done);
+  return v !== null && v.gap === 0 ? v : (triggerPr(phrase, prs, ownProject) ?? v);
+}
+
+/** `triggerMet`'s version half: the nearest version the phrase names that the done version reaches. Pure. */
+function triggerVersion(phrase: string, done: SubjectKeys): { key: string; gap: number } | null {
+  return done.versions.size > 0 ? reaches(subjectKeys(phrase, "any"), done) : null;
+}
+
+/** `triggerMet`'s pull-request half (own project only): the first merged PR the phrase names. Pure. */
+function triggerPr(phrase: string, prs: ReadonlySet<number>, ownProject: boolean): { key: string; gap: number } | null {
+  if (prs.size === 0 || !ownProject) return null;
+  for (const n of prKeys(phrase, "any")) if (prs.has(n)) return { key: `#${String(n)}`, gap: 0 };
+  return null;
+}
+
+/** Whether a headline says a version or a pull request was done. Pure. */
+function namesDone(title: unknown, text: unknown): boolean {
+  if (typeof text !== "string") return false;
+  const head = headline({ title: typeof title === "string" ? title : null, body: text });
+  return subjectKeys(head, "done").versions.size > 0 || prKeys(head, "done").size > 0;
+}
+
+/**
  * WHETHER A WRITE COULD LIST ANY, from the words as sent, before any store
  * read: its headline says a version or a pull request was done. False for
  * nearly every write, which then costs nothing. Pure.
  */
 export function mayCloseSubject(title: unknown, text: unknown): boolean {
-  if (!CLOSE_HINT_TUNABLES.ON || typeof text !== "string") return false;
-  const head = headline({ title: typeof title === "string" ? title : null, body: text });
-  return subjectKeys(head, "done").versions.size > 0 || prKeys(head, "done").size > 0;
+  return CLOSE_HINT_TUNABLES.ON && namesDone(title, text);
+}
+
+/** The same, for the holds hint (FL3): its own switch, `remember/tunables.ts#HOLDS_UNTIL`. Pure. */
+export function mayEndHolds(title: unknown, text: unknown): boolean {
+  return REMEMBER_TUNABLES.HOLDS_UNTIL && namesDone(title, text);
 }
 
 /**
@@ -193,18 +228,20 @@ export function closeHints(store: Store, entry: CloseHintEntry, opts: CloseHintO
       const take = (m: { rule: CloseHintRule; key: string; gap: number }): void => {
         if (match === null || m.gap < match.gap) match = m;
       };
+      // The order is the tie-break (first wins on an equal gap): version,
+      // settles-when's version, pr, settles-when's pr — as before the matcher
+      // was shared (review of #1022, F5).
       if (done.versions.size > 0) {
         const v = sameSubject(subjectKeys(itemHead, "step"), done);
         if (v !== null) take({ rule: "version", key: v.key, gap: v.gap });
-        if (settles !== null) {
-          const s = reaches(subjectKeys(settles, "any"), done);
-          if (s !== null) take({ rule: "settles-when", key: s.key, gap: s.gap });
-        }
       }
+      const sv = settles === null ? null : triggerVersion(settles, done);
+      if (sv !== null) take({ rule: "settles-when", key: sv.key, gap: sv.gap });
       if (prs.size > 0 && ownProject) {
         for (const n of prKeys(itemHead, "any")) if (prs.has(n)) take({ rule: "pr", key: `#${String(n)}`, gap: 0 });
-        if (settles !== null) for (const n of prKeys(settles, "any")) if (prs.has(n)) take({ rule: "settles-when", key: `#${String(n)}`, gap: 0 });
       }
+      const sp = settles === null ? null : triggerPr(settles, prs, ownProject);
+      if (sp !== null) take({ rule: "settles-when", key: sp.key, gap: sp.gap });
       if (match === null) continue;
       if (opts.closed?.(r) === true) continue;
       const m = match as { rule: CloseHintRule; key: string; gap: number };
@@ -245,16 +282,138 @@ export function closeHints(store: Store, entry: CloseHintEntry, opts: CloseHintO
   }
 }
 
+/** Each entry that listed any rule or fact that may no longer hold (FL3; ref: the entry). */
+export const HOLDS_HINT_SHOWN_EVENT = "holds.hint.shown";
+/** A revision of one a holds hint listed, within the window (FL3; ref: the rule or fact). */
+export const HOLDS_HINT_REVISED_EVENT = "holds.hint.revised";
+
+/** A rule or fact a write says may no longer hold (FL3). */
+export interface HoldsHint {
+  readonly id: string;
+  readonly title: string;
+  /** The folder that wrote it; absent when none was recorded. */
+  readonly folder?: string;
+  readonly holdsUntil: string;
+  /** What matched: `0.4.8→0.4.9`, `#1020`. */
+  readonly key: string;
+}
+
+/**
+ * THE RULES AND FACTS A WRITE SAYS MAY NO LONGER HOLD (FL3, 2026-12-16, the
+ * fluid-memory proposal's part E, lightly held; switch
+ * `remember/tunables.ts#HOLDS_UNTIL`). A memory that is not open may name what
+ * it holds until (`meta.holdsUntil`, sent as `settlesWhen`). When a write says
+ * the version or pull request it names was done, the very matcher an open
+ * item's `settlesWhen` gets (`triggerMet`) lists it, from any folder, nearest
+ * first, at most `CLOSE_HINT_TUNABLES.SHOWN`: the writing model decides
+ * whether to revise it. Nothing lapses here. The same fences as `closeHints`:
+ * none for an entry about owner, us or me or a plan; never the entry, what it
+ * revises, a settled-over memory, or one in a folder that is off, paused or
+ * observer; a pull request only in the writer's own project. Reads only;
+ * never throws.
+ */
+export function holdsHints(store: Store, entry: CloseHintEntry, opts: CloseHintOptions): HoldsHint[] {
+  if (!REMEMBER_TUNABLES.HOLDS_UNTIL || CLOSE_HINT_TUNABLES.SHOWN <= 0) return [];
+  if (entry.about !== null && PERSONAL.has(entry.about)) return [];
+  if (entry.status !== null && PLANS.has(entry.status)) return [];
+  try {
+    const head = headline({ title: entry.title, body: entry.body });
+    const done = subjectKeys(head, "done");
+    const prs = prKeys(head, "done");
+    if (done.versions.size === 0 && prs.size === 0) return [];
+    const exclude = new Set<string>([entry.id, ...(opts.exclude ?? [])]);
+    const found: { hint: HoldsHint; gap: number; createdAt: number }[] = [];
+    for (const r of store.holdsUntilHeads(INTERFERENCE_TUNABLES.HEADLINE_CHARS + 1)) {
+      if (exclude.has(r.id)) continue;
+      let meta: Record<string, unknown>;
+      try {
+        meta = JSON.parse(r.meta) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      const holds = holdsUntilOf(meta);
+      if (holds === null || meta["unresolved"] === true) continue;
+      const ownProject = r.scope !== null && opts.projectFolders?.has(projectFolder(r.scope)) === true;
+      const met = triggerMet(holds, done, prs, ownProject);
+      if (met === null || opts.closed?.(r) === true) continue;
+      const folder = r.scope === null ? "" : projectFolder(r.scope);
+      found.push({
+        hint: { id: r.id, title: short(headline({ title: r.title, body: r.body })), ...(folder === "" ? {} : { folder }), holdsUntil: holds, key: met.key },
+        gap: met.gap,
+        createdAt: r.createdAt,
+      });
+    }
+    found.sort((a, b) => a.gap - b.gap || b.createdAt - a.createdAt || (a.hint.id < b.hint.id ? 1 : -1));
+    const out: HoldsHint[] = [];
+    for (const f of found) {
+      if (out.length >= CLOSE_HINT_TUNABLES.SHOWN) break;
+      if (headOf(store, f.hint.id) !== null) continue;
+      out.push(f.hint);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * WHAT THE NIGHT THINKS MAY HAVE ENDED (FL3, 2026-12-16): a rule or fact
+ * whose free-text `holdsUntil` the reflection was offered (`holdsOpen`) and
+ * listed in its `close`, because a memory it read shows the condition
+ * happened. Nothing changes on the memory: one store meta row keeps
+ * `{id: the local date}`, newest `HOLDS_ENDED_MAX`, and recall's fact line says
+ * "may have happened". The writer, reading it, revises the rule or not.
+ */
+export const HOLDS_ENDED_META = "holds.mayHaveEnded";
+/** At most this many kept. CAL. */
+export const HOLDS_ENDED_MAX = 200;
+
+/** The rules the night marked, by id: the local date it did. Empty when none or unreadable. Never throws. */
+export function holdsMayHaveEnded(store: Store): Map<string, string> {
+  try {
+    const raw = store.getMeta(HOLDS_ENDED_META);
+    if (raw === undefined) return new Map();
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return new Map();
+    return new Map(Object.entries(parsed as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
+  } catch {
+    return new Map();
+  }
+}
+
+/** Mark these as may have ended on `date` (local), kept beside the earlier marks, newest first, at most `HOLDS_ENDED_MAX`. Never throws; false when nothing was written. */
+export function markHoldsMayHaveEnded(store: Store, ids: readonly string[], date: string): boolean {
+  if (ids.length === 0) return false;
+  try {
+    const all = holdsMayHaveEnded(store);
+    for (const id of ids) all.set(id, date);
+    const kept = [...all.entries()].sort((a, b) => (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0)).slice(0, HOLDS_ENDED_MAX);
+    store.setMeta(HOLDS_ENDED_META, JSON.stringify(Object.fromEntries(kept)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A HOLDS-UNTIL THE NIGHT READS (FL3): one a write's hint can't match and no
+ * date stands in for — free text ("until Gemini works"). A version or a pull
+ * request is the close hint's to read; a date is the reminder's. Pure.
+ */
+export function holdsForTheNight(phrase: string, today: string): boolean {
+  return subjectKeys(phrase, "any").versions.size === 0 && prKeys(phrase, "any").size === 0 && holdsUntilDate(phrase, today) === null;
+}
+
 /** One row for an entry that listed any (no row for none). Never throws; false when nothing was written. */
-export function noteCloseHintsShown(store: Store, entryId: string, hints: readonly CloseHint[], ms: number): boolean {
+export function noteCloseHintsShown(store: Store, entryId: string, hints: readonly (CloseHint | HoldsHint)[], ms: number, name: string = CLOSE_HINT_SHOWN_EVENT): boolean {
   if (hints.length === 0) return false;
   try {
     return (
       store.appendEvent({
-        name: CLOSE_HINT_SHOWN_EVENT,
+        name,
         day: store.livedDay(),
         ref: entryId,
-        payload: { ids: hints.map((h) => h.id), rules: hints.map((h) => h.rule), ms: Math.round(ms * 100) / 100 },
+        payload: { ids: hints.map((h) => h.id), ...(name === CLOSE_HINT_SHOWN_EVENT ? { rules: hints.map((h) => ("rule" in h ? h.rule : "holds-until")) } : { keys: hints.map((h) => h.key) }), ms: Math.round(ms * 100) / 100 },
       }) > 0
     );
   } catch {
@@ -268,11 +427,12 @@ export function noteCloseHintsShown(store: Store, entryId: string, hints: readon
  * how many lived days later. One bounded read of the hint rows (indexed by
  * name, from the window's first day). Never throws.
  */
-export function noteCloseHintTaken(store: Store, target: string, successor: string): boolean {
-  if (!CLOSE_HINT_TUNABLES.ON) return false;
+export function noteCloseHintTaken(store: Store, target: string, successor: string, kind: "close" | "holds" = "close"): boolean {
+  if (kind === "close" ? !CLOSE_HINT_TUNABLES.ON : !REMEMBER_TUNABLES.HOLDS_UNTIL) return false;
   try {
     const day = store.livedDay();
-    const rows = store.eventLog({ name: CLOSE_HINT_SHOWN_EVENT, sinceDay: day - CLOSE_HINT_TUNABLES.CLOSE_WINDOW_DAYS, order: "desc", limit: 1000 });
+    const shownName = kind === "close" ? CLOSE_HINT_SHOWN_EVENT : HOLDS_HINT_SHOWN_EVENT;
+    const rows = store.eventLog({ name: shownName, sinceDay: day - CLOSE_HINT_TUNABLES.CLOSE_WINDOW_DAYS, order: "desc", limit: 1000 });
     for (const row of rows) {
       let ids: unknown = null;
       try {
@@ -283,7 +443,7 @@ export function noteCloseHintTaken(store: Store, target: string, successor: stri
       if (!Array.isArray(ids) || !ids.includes(target)) continue;
       return (
         store.appendEvent({
-          name: CLOSE_HINT_CLOSED_EVENT,
+          name: kind === "close" ? CLOSE_HINT_CLOSED_EVENT : HOLDS_HINT_REVISED_EVENT,
           day,
           ref: target,
           payload: { entry: row.ref, successor, shownDay: row.day, daysAfter: day - row.day },
