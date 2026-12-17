@@ -127,7 +127,7 @@ describe("AS1: an answer is offered the open ask it answers", () => {
     expect(neighbours.slice(1).every((n) => n["openAsk"] === undefined)).toBe(true);
   });
 
-  test("session_end: a done entry beside the ask lists it as a neighbour, with no open-ask line (POLISH 12-17, option c)", async () => {
+  test("session_end: a done entry beside the ask gets no open-ask line (POLISH 12-17, option c)", async () => {
     const { ask } = await seed();
     const s = server("sess_later");
     const r = body(await s.call("session_end", { memories: [{ title: ANSWER.title, content: ANSWER.text, saidBy: "owner", status: "done" }] }));

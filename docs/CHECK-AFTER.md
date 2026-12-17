@@ -4350,8 +4350,9 @@ note. No wrong close came from a flag. The before/after share isn't measurable f
 already lists what is still open, with ids). `remember`'s line stays. **Re-read ~7 lived days after the release
 carrying it** (same two reads; dated reminder set at merge). If flags are still too wide, the next lever is (b): the
 ask's own "Ask …" line, or its title, must clear the word bar against the write, not only the row as a whole.
-**Revert the narrowing:** put back `|| row.said_by === "owner"` in `writeAnswers`, and drop the `false` passed to
-`neighboursOf` in `server-session-end.ts`.
+**Revert the narrowing:** restore `writeAnswers` as it was at ef0cbcf7 (a `done` OR owner-said write, not `proposed`,
+whose own `openAskOf(row, store.readProse(id).meta)` is null: putting back the owner arm alone would let owner-said rows
+that are themselves asks count as answers), and drop the `false` passed to `neighboursOf` in `server-session-end.ts`.
 
 ## Time windows (P1)
 
@@ -4368,10 +4369,11 @@ partly this, not a change in what was asked.
 **Checked 2026-12-16 (0.4.8 days 80–86 + 0.4.9 a few hours): keep.** `time: "thin"` 0 of 29 windowed facts recalls
 (26 on 0.4.8, 3 on 0.4.9), so the fallback never fired live and nothing misled. Hand-read 26: ranges, lists with a
 leading-zero date ("12-06 or 12-07"), month and day windows and "where did we leave off" all read right. One parser gap
-outside this row: "12-12 and 12-13" (also "12-12, 12-13" and "12-12 or 12-13") read as 12-12 alone on both builds,
+outside this row: "12-12 and 12-13" (also "12-12, 12-13") read as 12-12 alone on both builds, and the PR found
+"12-12 or 12-13" does too (the read's "or works" held only for leading-zero dates),
 against P1(c)'s "lists span every item": a bare `M-D` with no leading zero and a day of 12 or less was taken for a
 possible amount. **List gap fixed in the POLISH 12-17 PR** (`time-ask.ts#listedDates`: two bare pairs are dates when
-either reads as one alone or both name the same month; "3-4 and 5-6" stays an amount). The thin half re-reads only if
+either reads as one alone or both name the same month; "3-4 and 5-6" does not join a list). The thin half re-reads only if
 a thin row ever appears. Source: `~/counterparts-notes/2026-12-17-checks/reads-1217.md` §3.
 
 ## Owner rulings are not habituated (HB1)

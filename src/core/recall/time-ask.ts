@@ -1202,7 +1202,7 @@ function plainlyDate(cue: string): boolean {
  * reads as a date alone, or both name the same month (POLISH 12-17, the AS1/P1
  * read: "12-12 and 12-13" and "12-10, 12-11" were 12-12 and 12-10 alone,
  * since neither "12-12" nor "12-10" has a leading zero or a day past 12).
- * "3-4 and 5-6", two months and no plain date, stays an amount.
+ * "3-4 and 5-6", two months and no plain date, does not join a list.
  */
 function listedDates(a: string, b: string): boolean {
   if (plainlyDate(a) && plainlyDate(b)) return true;
