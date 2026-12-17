@@ -1219,7 +1219,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     then left to the 14-day erase.
   - Reuse is bounded by: tries per address a day, a global back-off after wrong tokens, joined browsers per
     visitor, rotation, the erase and the 14 days.
-  - Every guard keys on the visitor, so busy, the per-visitor limits, keep and erase hold across browsers.
+  - Every guard keys on the visitor, so busy, the per-visitor limits and erase hold across browsers.
+  - **Keep only from the first browser.** "Keep this one" reads the cookie that made the visitor and never a joined one:
+    its press, its pending check and its later move. Otherwise a link would make a stranger's press "the browser that
+    chatted" (#1005). A joined browser's Keep gets 409 `keep-first-browser`. Test: `demo2-keep.test.ts`.
   - The erase drops the link and every joined browser.
   - The token is never in a log, event, count, email, error or debug field.
 

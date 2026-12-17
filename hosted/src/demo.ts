@@ -106,8 +106,11 @@
  *     A browser with a demo counterpart of its OWN is asked first (409 `own-visitor`), and joins only with
  *     `replace: true`; its own one is then left to the 14-day erase, unreachable from here (its cookie replaced).
  *   - ONE VISITOR, TWO BROWSERS: everything keys on the visitor (`visitorOf`), so busy, the per-visitor message and
- *     new-conversation limits, keep and erase are the visitor's, whichever browser asks; the per-address caps count
- *     each address. The erase drops the link and every joined browser with the chat text.
+ *     new-conversation limits and erase are the visitor's, whichever browser asks; the per-address caps count each
+ *     address. The erase drops the link and every joined browser with the chat text.
+ *   - SAVE ONLY FROM THE FIRST BROWSER: "Keep this one" (its press, its pending check, its later move) reads the cookie
+ *     that made the visitor, never a joined one, so a link can't make a stranger's press "the browser that chatted"
+ *     (#1005). A joined browser's Keep is refused (409 `keep-first-browser`).
  *
  * THE CRISIS CHECK (plan §5, ported from the living journal's `safety.ts`): one small call
  * per message, raced against 3 seconds beside the turn; RISK returns the help lines with
@@ -262,6 +265,7 @@ export const DEMO_WORDS = {
   adoptAsk: "This browser has its own demo counterpart. Switch to the shared one? Your own one here is left as it is, and erased 14 days after its last message.",
   adoptLimit: "Too many tries just now. Wait a minute and open the link again.",
   devices: "This counterpart is already open on as many devices as the demo allows.",
+  keepFirstBrowser: "Save it from the browser you started this chat in: a counterpart opened from a link can't be saved here.",
 } as const;
 
 /** How long a "Keep this one" waits for the sign-up page to send a link; then as long as that link lives. */
@@ -1504,12 +1508,13 @@ export class Demo {
   }
 
   /** The visitor this request's cookie names, live (their store active), or null. */
-  private visitorOf(req: IncomingMessage): VisitorRow | null {
+  private visitorOf(req: IncomingMessage, joined = true): VisitorRow | null {
     const token = this.cookieToken(req);
     if (token === null) return null;
     const hash = sha256hex(token);
     // The cookie that made the visitor (an identity), or one a share link gave another browser (TRY6-D, `devices`).
-    const personId = this.deps.accounts.personByIdentity("demo", hash) ?? this.db.get<{ person_id: string }>("SELECT person_id FROM devices WHERE cookie_hash = ?", hash)?.person_id ?? null;
+    // Keep reads only the first (`joined` false): see `keep`.
+    const personId = this.deps.accounts.personByIdentity("demo", hash) ?? (joined ? (this.db.get<{ person_id: string }>("SELECT person_id FROM devices WHERE cookie_hash = ?", hash)?.person_id ?? null) : null);
     if (personId === null) return null;
     return this.liveVisitor(personId);
   }
@@ -2586,6 +2591,11 @@ export class Demo {
   private keep(req: IncomingMessage, res: ServerResponse): void {
     const v = this.visitorOf(req);
     if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
+    // TRY6-D: SAVE ONLY FROM THE BROWSER THAT STARTED IT. A browser a share link joined is anyone the link reached, so
+    // its press must never count as "the browser that chatted" (#1005): a visitor could otherwise send a stranger the
+    // link, keep with the stranger's address, and on the stranger's press move rows they steered into the stranger's
+    // new account. Keep, its pending check and its later move read the first browser's cookie only.
+    if (this.visitorOf(req, false) === null) return this.json(req, res, 409, { error: "keep-first-browser", reply: DEMO_WORDS.keepFirstBrowser });
     if (this.busy.has(v.person_id)) return this.json(req, res, 409, { error: "busy", reply: DEMO_WORDS.busy });
     this.db.run("INSERT INTO keeping (person_id, until) VALUES (?, ?) ON CONFLICT (person_id) DO UPDATE SET until = max(until, excluded.until)", v.person_id, this.now() + DEMO_KEEP_ASK_MS);
     this.count("keep-asked");
@@ -2594,7 +2604,7 @@ export class Demo {
 
   /** The visitor this request's demo cookie names, when they pressed "Keep this one" and it is still pending; else null. */
   keepPending(req: IncomingMessage): string | null {
-    const v = this.visitorOf(req);
+    const v = this.visitorOf(req, false);
     return v !== null && this.keepingNow(v.person_id) ? v.person_id : null;
   }
 
@@ -2661,7 +2671,7 @@ export class Demo {
    * press. Never into an account the keep didn't make. A visitor busy answering a turn waits for the next sign-in.
    */
   private async keepLater(req: IncomingMessage, personId: string): Promise<KeepOutcome | null> {
-    const v = this.visitorOf(req);
+    const v = this.visitorOf(req, false);
     if (v === null) return null;
     const later = this.db.get<{ account_id: string }>("SELECT account_id FROM keep_later WHERE person_id = ? AND until > ?", v.person_id, this.now());
     if (later === undefined || later.account_id !== personId || this.busy.has(v.person_id)) return null;
