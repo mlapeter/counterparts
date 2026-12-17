@@ -802,6 +802,7 @@ describe("a host's own per-tenant databases (backup.tenantDatabases)", () => {
       "  - interval: 5m",
       "  - interval: 5m",
       "  - interval: 1h",
+      "l0-retention-check-interval: 5m",
       "snapshot:",
       "  interval: 12h",
       "  retention: 12h",

@@ -89,7 +89,18 @@ export const METRICS_ADDR = "127.0.0.1:9090";
  */
 export const COMPACTION_LEVELS = ["5m", "5m", "1h"] as const;
 
-/** The lines both generated configurations start with after their comment: logging, metrics, levels, snapshots. */
+/**
+ * How often Litestream enforces L0 retention (LS1, 2026-12-16; 0.5.17's default 15s,
+ * `store.go#DefaultL0RetentionCheckInterval`). Each check LISTs the replica's L1 and
+ * then L0, per database, whatever the traffic (`db.go#EnforceL0RetentionByTime`): the
+ * idle LIST load. At 5m that's 20 times fewer. It changes only when L0 files already
+ * compacted into L1 are deleted (they live up to ~5m longer, locally and in the
+ * bucket); sync, compaction, snapshots and restore points are untouched.
+ * `l0-retention-check-interval`, a Go duration (`cmd/litestream/main.go`, L292).
+ */
+export const L0_RETENTION_CHECK = "5m";
+
+/** The lines both generated configurations start with after their comment: logging, metrics, levels, the L0 check, snapshots. */
 function globalLines(): string[] {
   return [
     "logging:",
@@ -97,6 +108,7 @@ function globalLines(): string[] {
     `addr: ${JSON.stringify(METRICS_ADDR)}`,
     "levels:",
     ...COMPACTION_LEVELS.map((i) => `  - interval: ${i}`),
+    `l0-retention-check-interval: ${L0_RETENTION_CHECK}`,
     "snapshot:",
     `  interval: ${SNAPSHOT_HOURS}h`,
     `  retention: ${SNAPSHOT_HOURS}h`,

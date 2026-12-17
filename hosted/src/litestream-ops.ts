@@ -16,7 +16,7 @@
  * isn't exported: R2's own graph is the only count. The estimate printed is
  * the L0 retention check's, the one LIST that runs whatever the traffic
  * (`db.go#EnforceL0RetentionByTime`: L1 then L0 listed, per database, every
- * `l0-retention-check-interval`, 15 s by default).
+ * `l0-retention-check-interval`: hosted sets it to 5 minutes, `backup.ts#L0_RETENTION_CHECK`).
  *
  * The counters are the sidecar process's: they start over at every restart,
  * and the sidecar restarts at every sign-up and delete (`backup.ts#refresh`).
@@ -26,8 +26,8 @@ import { METRICS_ADDR } from "./backup.js";
 import { localMetrics } from "./egress.js";
 
 export const METRICS_URL = `http://${METRICS_ADDR}/metrics`;
-/** Litestream 0.5.17's default `l0-retention-check-interval` (`store.go#DefaultL0RetentionCheckInterval`); hosted doesn't set it. */
-export const L0_CHECK_SECONDS = 15;
+/** Hosted's `l0-retention-check-interval` (`backup.ts#L0_RETENTION_CHECK`, 5m), in seconds: the estimate's period. */
+export const L0_CHECK_SECONDS = 300;
 
 /** One sample line of the Prometheus text format: name, labels, value. Null for a comment, a blank or anything else. */
 function sample(line: string): { name: string; labels: Map<string, string>; value: number } | null {

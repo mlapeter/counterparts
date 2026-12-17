@@ -19,7 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => tmp.remove());
 
-const LEVELS = 'addr: "127.0.0.1:9090"\nlevels:\n  - interval: 5m\n  - interval: 5m\n  - interval: 1h\nsnapshot:\n  interval: 12h\n  retention: 12h\ndbs:\n';
+const LEVELS = 'addr: "127.0.0.1:9090"\nlevels:\n  - interval: 5m\n  - interval: 5m\n  - interval: 1h\nl0-retention-check-interval: 5m\nsnapshot:\n  interval: 12h\n  retention: 12h\ndbs:\n';
 
 /** Bun's own YAML parser where there is one (the bun run in CI); under Node the text assertions stand alone. */
 const yamlParse = (globalThis as { Bun?: { YAML?: { parse: (s: string) => unknown } } }).Bun?.YAML?.parse;
@@ -44,8 +44,9 @@ describe("LS1: the levels and the metrics address in both generated configuratio
       assert.equal((yml.match(/9090/g) ?? []).length, 1, `${name}: 9090 once, with its host`);
       assert.doesNotMatch(yml, /addr: "?:9090/, `${name}: never a bare port`);
       if (yamlParse !== undefined) {
-        const doc = yamlParse(yml) as { addr: string; levels: { interval: string }[]; snapshot: { interval: string }; dbs: { path: string }[] };
+        const doc = yamlParse(yml) as { addr: string; "l0-retention-check-interval": string; levels: { interval: string }[]; snapshot: { interval: string }; dbs: { path: string }[] };
         assert.equal(doc.addr, "127.0.0.1:9090");
+        assert.equal(doc["l0-retention-check-interval"], "5m");
         assert.deepEqual(doc.levels, [{ interval: "5m" }, { interval: "5m" }, { interval: "1h" }]);
         assert.equal(doc.snapshot.interval, "12h");
         assert.ok(doc.dbs.length >= 2, `${name}: the databases still listed`);
@@ -83,7 +84,7 @@ describe("LS1: litestream-ops prints aggregates only", () => {
     assert.match(out, /^syncs \(all databases\): 100$/m);
     assert.match(out, /^PUT: 1,200, 2,400\/day \(errors: 2\)$/m);
     assert.match(out, /^DELETE: 300, 600\/day$/m);
-    assert.match(out, /^LIST: not counted .*R2's Class A graph.* up to 23,040\/day for 2 databases$/m);
+    assert.match(out, /^LIST: not counted .*R2's Class A graph.* up to 1,152\/day for 2 databases$/m);
   });
 
   test("a LIST counter, if a later Litestream exports one, is printed; an odd operation label is never echoed", () => {
