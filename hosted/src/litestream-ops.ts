@@ -23,6 +23,7 @@
  * The uptime printed is what they cover.
  */
 import { METRICS_ADDR } from "./backup.js";
+import { localMetrics } from "./egress.js";
 
 export const METRICS_URL = `http://${METRICS_ADDR}/metrics`;
 /** Litestream 0.5.17's default `l0-retention-check-interval` (`store.go#DefaultL0RetentionCheckInterval`); hosted doesn't set it. */
@@ -100,7 +101,7 @@ export function summarizeMetrics(body: string, now: number): string {
 }
 
 /** The command: fetch the metrics on loopback and print the aggregate. A failure says what failed, never the body. */
-export async function litestreamOpsCommand(get: (url: string) => Promise<Response> = (u) => fetch(u, { signal: AbortSignal.timeout(5000) }), now: () => number = () => Date.now() / 1000): Promise<{ text: string } | { refusal: string }> {
+export async function litestreamOpsCommand(get: (url: string) => Promise<Response> = (u) => localMetrics(u), now: () => number = () => Date.now() / 1000): Promise<{ text: string } | { refusal: string }> {
   let res: Response;
   try {
     res = await get(METRICS_URL);

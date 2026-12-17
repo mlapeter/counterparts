@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { Backups, CONTROL_KEY_ID, METRICS_ADDR } from "../src/backup.js";
-import { memoryObjectStore } from "../src/egress.js";
+import { localMetrics, memoryObjectStore } from "../src/egress.js";
 import type { KeyStore } from "../src/keys.js";
 import { METRICS_URL, litestreamOpsCommand, summarizeMetrics } from "../src/litestream-ops.js";
 import { RECOVERY, storeId, tempRoot } from "./helpers.js";
@@ -111,3 +111,21 @@ describe("LS1: litestream-ops prints aggregates only", () => {
     assert.ok("refusal" in down && !down.refusal.includes(tenant));
   });
 });
+
+describe("LS1: the metrics egress is loopback only", () => {
+  test("localMetrics refuses any host but 127.0.0.1 before a connection, and asks the loopback URL with no redirect", async () => {
+    let calls = 0;
+    const spy = (async (_u: string, init?: RequestInit) => {
+      calls++;
+      assert.equal(init?.redirect, "error");
+      return new Response("");
+    }) as unknown as typeof fetch;
+    for (const u of ["http://0.0.0.0:9090/metrics", "http://localhost.example.com:9090/metrics", "http://10.0.0.1:9090/metrics"]) {
+      await assert.rejects(localMetrics(u, spy), /loopback/);
+    }
+    assert.equal(calls, 0);
+    await localMetrics(METRICS_URL, spy);
+    assert.equal(calls, 1);
+  });
+});
+
