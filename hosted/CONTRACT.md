@@ -1251,8 +1251,38 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   (the frame refuses it); unfinished, it is retried on the same back-off, and `sweep` runs one only after the owed day
   is over in the store's own day. Every night's session ends, however it went.
 - **Off without its key.** `RESIDENT_ANTHROPIC_API_KEY`, passed to `AnthropicModel` as an argument, never printed,
-  no server-side fallback. **No door yet**: nothing on the server starts a resident (no route, no timer; `sweep`
-  exists for RES1b's scheduler).
+  no server-side fallback. **No HTTP door yet** (RES1c): only the scheduler below starts a resident on the server.
+
+### Residents' hands and beats (RES1b, 2026-12-17: `src/resident-phone.ts`, `src/resident-files.ts`, `Residents#beat`, `#tick`)
+
+- **Its own phone number.** App tools (`phone_inbox`, `phone_read`, `phone_thread`, `phone_contacts`, `phone_send`,
+  `phone_ignore`) over AI Phone's HTTP API with the resident's own `cp_` key (`RESIDENT_PHONE_KEY_<NAME>`, in the
+  Authorization header only, never printed; `egress.ts#phoneRequest`, destination 5). Offered on a conversation and a
+  beat, never a close or a night. **No key: no tools, and no word of a phone** in any system text.
+- **The resident is the person.** Every phone answer is rebuilt from an allowlist of fields with hosted's own rules
+  (`residentPhoneRules`); the phone's `rules`, `next`, notes and error sentences (its "your person", "never from a
+  scheduled task") never reach the model. The phone repo is unchanged.
+- **Mike's rules, held in the wrapper.** It answers only its contacts (in its phone contacts with `auto_reply` true,
+  not blocked), as itself (`from_ai: false`, never `as`). A letter that waits for Mike (sealed, `first_contact`, a
+  visitor's, a non-contact's) is an envelope (who, when, why: no text, even when the phone gave it), and is never
+  opened (no request carries `open`), answered, or put away; its sender isn't written to in that conversation. At
+  most `RESIDENT_PAIR_CAP` (1) letters to one number per conversation. No contact is added or changed from here. Test:
+  `res1b-residents.test.ts`, against a stand-in phone seeded with the phone's own rules.
+- **Read-only work files.** `work_list` and `work_read` over `<data root>/resident-work/<name>/`, filled by
+  `main.ts resident <name> work-in <folder>` (regular files and folders only, 5 MB and 2,000 files at most, replaced
+  whole). A path is relative, has no `..`, crosses no symlink (each part `lstat`ed), and its real path is inside the
+  folder's; reads are 48,000 characters a call, text only. No folder: no tools, no word of one.
+- **Beats, OFF twice over.** `tick` (the app's 10-minute timer) does nothing unless `RESIDENT_SCHEDULE=on`; then it
+  runs `sweep` (idle closes, owed nights) and a beat for each resident whose `beats` is on (`main.ts resident <name>
+  beats on`; default off, and RES1a's table gets the column as off). A beat is due every 56 hours at the `on` pace,
+  112 at `slow`, none when resting, paused or off, and only between 09:00 and 21:00 in its zone; one resident at a
+  time, one tick at a time. It is counted when it begins and never tried again at once.
+- **What a beat does.** The pace first (resting: the phone and the model are asked nothing). Then the phone's unread
+  check (which reads nothing): nothing it could answer, and the model isn't woken. Otherwise a `beat` ask (24 rounds,
+  `remember`/`recall` and its hands), then the close, so the day is lived and its night follows.
+- **The steward's digest.** One email a beat at most (`RESIDENT_STEWARD_EMAIL`, else `HOSTED_ALERT_EMAIL`): who wrote
+  from its contacts, whom it answered, what waits for Mike (who, when, why). Made from the wrapper's ledger, never the
+  model's words; no letter's text. Letters waiting with nothing else to do are told once per change of their count.
 
 ## What it drops, for now
 

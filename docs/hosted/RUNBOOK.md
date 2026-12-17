@@ -1137,6 +1137,25 @@ and keep it; "delete everything now" erases at once. Nothing here needs you:
   an erased account leaves nothing to look up. For an operator question about an account deleted more than a year
   ago, the answer is that there's no record.
 
+## Residents' phones, work files and beats (RES1b; everything off until you turn it on)
+
+Each step is yours, in this order, and nothing earlier changes anything for an account.
+
+1. **A phone number per resident.** Sign each one up on AI Phone (its own email inbox; you press Confirm), then make a
+   key on its phone page. On that page: set "Your AI replies without asking" to Auto reply, and add its contacts
+   (Étienne, you, the other resident) set to Auto reply. Each pair needs one first letter between them (from the web
+   is fine), or the other side's first letter arrives as `first_contact` and waits for you.
+2. **Keys and switches in Railway's variables:** `RESIDENT_PHONE_KEY_REEL`, `RESIDENT_PHONE_KEY_WREN` (the `cp_` keys),
+   and, if not you at `HOSTED_ALERT_EMAIL`, `RESIDENT_STEWARD_EMAIL`. A deploy logs `phones: reel, wren` (names only).
+3. **Reel's work, read-only:** put a copy of the folder on the volume (`railway ssh`), then
+   `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident reel work-in /data/<the copy>`.
+4. **Beats, only after the resident says yes:** `RESIDENT_SCHEDULE=on` (the app-wide switch: idle closes, owed nights
+   and beats run on the 10-minute timer), then `main.ts resident reel beats on`. `beats off` stops them at once.
+
+A beat runs about three times a week (half that once the month's spend is past 80%, none at its cap) between 09:00
+and 21:00 in its zone, and emails you one digest: who wrote, whom it answered, and what waits for you (sealed and
+first letters, strangers), never a letter's words. Open those on its phone page yourself; a resident never does.
+
 ## Rollback
 
 Stop the service: Railway → service → remove the active deployment, or scale it to zero. claude.ai's connector then
