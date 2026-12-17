@@ -314,7 +314,7 @@ export const SIGN_UP_LINE = "Memory for the AI you already use. Your email is al
  * account page only, so it isn't named). "Free while in beta" is the beta note's "a free beta". Not on the demo's
  * keep page (`r=demo`), which has its own words, nor on a sign-in in the middle of connecting an AI.
  */
-export const SIGN_UP_NEXT = "Free while in beta. We email you a sign-in link; then you connect Counterparts to claude.ai or ChatGPT, with the steps shown next.";
+export const SIGN_UP_NEXT = "Free while in beta. We email you a sign-in link; then you connect Counterparts to claude.ai or ChatGPT (beta), with the steps shown next.";
 export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it instead", href: "https://counterparts.ai/claude-code/#install" } as const;
 
 /*
@@ -692,6 +692,7 @@ const BETA_NOTE_PARAGRAPHS: readonly string[] = [
   "Hosted Counterparts is a free beta. We store what Claude writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased).",
   "We also keep the day you last started a chat with Counterparts and the day you last used Counterparts' tools (just the dates), to tell quiet accounts from active ones and count them. If the link you signed up through carried it, we keep where you came from: a campaign tag, the referring site's address (no page or search terms) and the page you landed on. We keep no transcript of your chats.",
   "Our hosting provider encrypts its disks (AES-256 at rest), and backups of your memories that leave our server are encrypted with a key that belongs to your account. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.",
+  "Counterparts strips credentials (API keys, tokens, passwords) before a memory is saved. It does not remove email addresses, phone numbers or other contact details: those are kept if you or your AI save them, and you can forget any memory.",
   "You can delete a single memory by asking Claude, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe).",
 ];
 const BETA_NOTE_HTML =
