@@ -17,7 +17,7 @@
  *
  * It is REAL MODEL TRAFFIC under the demo's daily dollar cap: the turn count (each /demo/turn and /demo/new) is printed.
  * The demo's per-address caps (`DEMO_CAPS`: 10 new visitors and 40 messages an address in 24 hours, held in memory)
- * allow about one full run (6 visitors, 17 model turns) per server process from one address; a second run before a
+ * allow about one full run (6 visitors, 13 messages and 1 opener: 14 model turns) per server process from one address; a second run before a
  * restart ends in ERROR `limit-address`, not a memory failure.
  *
  * Verdicts: PASS, WARN (worth a look, not a memory failure), FAIL (the memory did the wrong thing), ERROR (the run
