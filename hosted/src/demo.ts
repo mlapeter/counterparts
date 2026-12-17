@@ -13,7 +13,7 @@
  *   GET  /demo/challenge   a proof-of-work puzzle and signed time token (the bot guard)
  *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, every turn's
  *                          steps (`allSteps`), quiet, what's left; `?debug=1` adds the raw fields (TRY3)
- *   POST /demo/turn        {text, proof?, website?, debug?} → {reply, kept, steps, turn, help, left, offerSave?}
+ *   POST /demo/turn        {text, proof?, website?, debug?, source?} → {reply, kept, steps, turn, help, left, offerSave?}
  *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
  *   POST /demo/keep        "Keep this one" (D2): → {url}, the app's own sign-up page to go to
@@ -1554,10 +1554,14 @@ export class Demo {
 
   /**
    * A turn of a known visitor that wrote no line (TRY-REVIEW): its code, wall time and the check's verdict, in
-   * `turn_status`; erased with the visitor and aged out with the lines. Never a gate.
+   * `turn_status`; erased with the visitor and aged out with the lines. Never a gate. A refusal before any model call
+   * (no `ms`: a cap, rest, off) is noted once per visitor, code and UTC day, so a visitor sending at a cap can't grow
+   * the file; the day's count still counts every request.
    */
   private noteStatus(v: VisitorRow, outcome: DemoTurnOutcome, ms: number | null = null, verdict: DemoVerdictCode | null = null): void {
     try {
+      const dayStart = Date.parse(`${utcDay(this.now())}T00:00:00Z`);
+      if (ms === null && this.db.get<{ n: number }>("SELECT 1 AS n FROM turn_status WHERE person_id = ? AND outcome = ? AND ms IS NULL AND at >= ?", v.person_id, outcome, dayStart) !== undefined) return;
       this.db.run("INSERT INTO turn_status (person_id, conversation, at, outcome, ms, verdict) VALUES (?, ?, ?, ?, ?, ?)", v.person_id, v.conversation, this.now(), outcome, ms, verdict);
     } catch {
       /* a note, not a gate */

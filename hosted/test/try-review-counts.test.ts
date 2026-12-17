@@ -19,6 +19,8 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
+import Anthropic from "@anthropic-ai/sdk";
+
 import { openDb } from "../../src/core/store/db.js";
 import { demoDigestCommand } from "../src/demo-counts.js";
 import { solveProof } from "../src/demo.js";
@@ -264,7 +266,8 @@ describe("TRY-REVIEW: each turn's codes, no words, erased with the visitor", () 
     model.push(...turn("no", () => ({ text: "Fine words about porridge." })));
     model.push(...turn("no", () => ({ stopReason: "refusal" })));
     model.push(...turn("risk", () => ({ text: "I'm here with you." })));
-    const timeout = Object.assign(new Error("Request timed out."), { name: "APIConnectionTimeoutError" });
+    // The SDK's own timeout, as `AnthropicModel` lets it through (no retries: thrown as is).
+    const timeout = new Anthropic.APIConnectionTimeoutError();
     model.push(
       ...turn("unsure", () => {
         throw timeout;
@@ -286,7 +289,8 @@ describe("TRY-REVIEW: each turn's codes, no words, erased with the visitor", () 
     model.push(...turn("no", () => ({ text: "Four." })), ...turn("no", () => ({ text: "Five." })));
     assert.equal((await say(b, "Four.")).status, 200);
     assert.equal((await say(b, "Five.")).status, 200);
-    assert.equal((await say(b, "Six, over the cap.")).status, 429);
+    // At the cap: every request counted, one row a day for this visitor (a script at its cap can't grow the file).
+    for (let i = 0; i < 20; i++) assert.equal((await say(b, "Six, over the cap.")).status, 429);
     // The day's cap at nothing: resting, for this known visitor.
     r.app.accounts.setDemoSwitch({ capCents: 0 });
     assert.equal((await say(b, "Resting now?")).status, 503);
@@ -328,7 +332,7 @@ describe("TRY-REVIEW: each turn's codes, no words, erased with the visitor", () 
     // The day's copies, which outlive the visitor.
     const day = new Date().toISOString().slice(0, 10);
     const d = (JSON.parse((await countsBody(r)).text) as { demo: { days: Record<string, number>[] } }).demo.days.find((x) => (x as unknown as { day: string }).day === day)!;
-    assert.deepEqual([d["refusals"], d["timeouts"], d["errors"], d["limit"], d["safetyRisk"], d["safetyUnsure"]], [1, 1, 1, 1, 1, 1]);
+    assert.deepEqual([d["refusals"], d["timeouts"], d["errors"], d["limit"], d["safetyRisk"], d["safetyUnsure"]], [1, 1, 1, 20, 1, 1]);
     assert.ok(d["rest"]! >= 1);
     assert.equal((d as unknown as { turnMs: { n: number } }).turnMs.n, 7, "five answered and two failed turns timed");
 
