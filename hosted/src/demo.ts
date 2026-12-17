@@ -948,7 +948,7 @@ function keptDebug(store: Store, id: string, state: DemoKeptState | null, stateB
 }
 
 /** A kept memory's marks from its row in the visitor's own store, or null when it is no longer live there. */
-function keptMarks(store: Store, id: string, changedFrom: string | null, withCurve = false): DemoKeptMarks | null {
+export function keptMarks(store: Store, id: string, changedFrom: string | null, withCurve = false): DemoKeptMarks | null {
   const row = store.row(id);
   if (row === undefined || row.archived !== 0 || row.superseded_by !== null || store.isHeld(id)) return null;
   const phys = rowToPhysics(row, store.today());

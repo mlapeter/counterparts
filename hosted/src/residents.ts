@@ -374,6 +374,11 @@ export interface ResidentReply {
   readonly ended: string;
   /** Whether this turn's message carried the over-cap note. */
   readonly toldOverCap: boolean;
+  /**
+   * RES1d: how many memories the engine's own per-turn recall brought to mind with this message (`cameToMind`, the
+   * block the model reads under it). 0 on a quiet turn. The private chat's panel counts it as Retrieval.
+   */
+  readonly cameToMind?: number;
 }
 
 export interface ResidentClose {
@@ -573,7 +578,7 @@ export class Residents {
       const b = this.budget(c.name);
       const over = !c.overTold && b.spentMicros + b.reservedMicros >= b.capMicros;
       if (over) c.overTold = true;
-      const came = await this.cameToMind(c, text);
+      const { block: came, surfaced } = await this.cameToMind(c, text);
       const sent = `${from === undefined ? "" : residentFromLine(from)}${text}${came}${over ? residentOverCapNote(monthTurns(this.now()), b.ceilingMicros) : ""}`;
       let result: TurnResult;
       try {
@@ -584,7 +589,8 @@ export class Residents {
           this.ceilingHit(c.name);
           c.history.push({ role: "user", text: sent }, { role: "assistant", text: RESIDENT_CEILING_NOTE });
           c.lastAt = this.now();
-          return { reply: RESIDENT_WORDS.ceiling, calls: [], ended: "ceiling", toldOverCap: over };
+          // What the turn did before the ceiling stopped it still happened (RES1d: the panel counts it).
+          return { reply: RESIDENT_WORDS.ceiling, calls: callsBeforeThrow(err), ended: "ceiling", toldOverCap: over, cameToMind: surfaced };
         }
         throw err;
       } finally {
@@ -598,7 +604,7 @@ export class Residents {
         c.livedDay = await this.inStore(c, async (server) => server.counterpart.store.today());
         this.deps.accounts.residents.noteDayLived(c.name, c.livedDay);
       }
-      return { reply: result.text, calls: result.calls, ended: result.ended, toldOverCap: over };
+      return { reply: result.text, calls: result.calls, ended: result.ended, toldOverCap: over, cameToMind: surfaced };
     } finally {
       c.busy = false;
     }
@@ -1067,13 +1073,17 @@ export class Residents {
   }
 
   /** The engine's per-turn recall, as Claude Code's prompt hook hands it. Never a reason for a turn to fail. */
-  private async cameToMind(c: Conversation, text: string): Promise<string> {
+  private async cameToMind(c: Conversation, text: string): Promise<{ block: string; surfaced: number }> {
     try {
-      const injection = await this.inStore(c, async (server) => server.counterpart.recallForTurn({ sessionId: c.session, text }, { at: server.counterpart.store.today(), attended: true }).injection);
-      return injection.trim().length === 0 ? "" : residentCameToMind(injection);
+      const r = await this.inStore(c, async (server) => server.counterpart.recallForTurn({ sessionId: c.session, text }, { at: server.counterpart.store.today(), attended: true }));
+      if (r.injection.trim().length === 0) return { block: "", surfaced: 0 };
+      // How many memories it brought (RES1d, the panel's Retrieval): surfaced, footnotes and LT3-P's full showings, each once.
+      const d = r.decision as { surfaced?: unknown; footnotes?: unknown; lt3p?: { full?: unknown } };
+      const ids = [d.surfaced, d.footnotes, d.lt3p?.full].flatMap((x) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []));
+      return { block: residentCameToMind(r.injection), surfaced: new Set(ids).size };
     } catch (err) {
       if (err instanceof StoreLocked || err instanceof ResidentGone) throw err;
-      return "";
+      return { block: "", surfaced: 0 };
     }
   }
 
