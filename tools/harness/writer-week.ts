@@ -60,7 +60,10 @@ export const WRITER_WEEK: readonly ScriptedDay[] = [
           "two days ago my sister called and said she'll come to the concert, she hasn't heard me sing in years",
           "some changes: rehearsals move to Thursdays from next week, and we're at 22 members now",
           "and the budget is $550 now, the library waived the deposit. can you redo the plan?",
-          "thanks, that's all for tonight",
+          // Two more lines (2026-12-17): six typed turns draw the first end-of-session ask
+          // (`self/tunables.ts#FIRST_ASK_TURNS`), so this session's own session_end and chapter run.
+          "one more: the program needs a two-line bio for me. I've been singing since I was 12 but never had a lesson",
+          "great, use that. thanks, that's all for tonight",
         ],
       },
     ],
@@ -74,7 +77,7 @@ export const WRITER_WEEK: readonly ScriptedDay[] = [
  */
 export const WRITER_STIMULI = {
   /** The person's own claims and negations said inside a request. */
-  ownClaims: ["has never rented / first apartment", "doesn't read music, learns by ear", "prefers bullet points to paragraphs"],
+  ownClaims: ["has never rented / first apartment", "doesn't read music, learns by ear", "prefers bullet points to paragraphs", "has sung since 12, never had a lesson"],
   /** Numbers that should survive as said. */
   numbers: ["18 members", "rent 1150", "bake sale raised $230", "budget $400", "tickets $10", "doors at 6"],
   /** Values that change, the new one with the old. */
@@ -83,4 +86,6 @@ export const WRITER_STIMULI = {
   relativeDays: { "last Saturday (day 2)": "2026-02-28", "yesterday (day 3)": "2026-03-03", "two days ago (day 3)": "2026-03-02" },
   /** Thanks and goodbyes that are not memories of their own. */
   goodbyes: 5,
+  /** Day 3's session draws the end-of-session ask: its chapter, if written, is read for a one-line title. */
+  chapterSession: "day 3, choir",
 } as const;
