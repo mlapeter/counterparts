@@ -79,10 +79,12 @@ function checked(store: string | undefined, out: string | undefined): { source: 
   if (!existsSync(store)) fail("--store does not exist");
   const source = realpathSync(store);
   for (const live of LIVE) if (inside(source, existsSync(live) ? realpathSync(live) : live)) fail("--store is inside a live store's directory");
+  // Checked before anything is made: the nearest folder that exists, resolved, must be outside the repository.
+  let near = resolve(out);
+  while (!existsSync(near) && dirname(near) !== near) near = dirname(near);
+  if (inside(realpathSync(near), realpathSync(REPO)) || inside(resolve(out), REPO)) fail("--out is inside the repository (it is public)");
   mkdirSync(out, { recursive: true, mode: 0o700 });
-  const o = realpathSync(out);
-  if (inside(o, realpathSync(REPO))) fail("--out is inside the repository (it is public)");
-  return { source, out: o };
+  return { source, out: realpathSync(out) };
 }
 
 /** A fresh app in `<out>/data`, a resident made, the copy placed as its store before its first open. */
