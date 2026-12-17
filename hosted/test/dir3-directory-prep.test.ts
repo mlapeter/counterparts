@@ -141,6 +141,8 @@ describe("DIR3 B1: someone who arrives from the directory", () => {
     assert.ok(dir.text.indexOf(`${r.origin}/account\n`) < dir.text.indexOf(DIRECTORY_SETUP_URL) && dir.text.indexOf(DIRECTORY_SETUP_URL) < dir.text.indexOf("just reply"));
     assert.ok(dir.html!.includes(`href="${DIRECTORY_SETUP_URL}"`) && dir.html!.includes(`href="${r.origin}/account#plugin"`));
     assert.deepEqual({ text: dir.text, html: dir.html }, (({ text, html }) => ({ text, html }))(welcomeMail(r.origin, stopOf(dir.text), { plugin: true })));
+    // ONB 5: the claude.ai steps are for a sign-up that hasn't added the connector; a directory sign-up has.
+    assert.ok(!dir.text.includes("Add custom connector") && !dir.text.includes("Permissions tab"));
 
     const site = of("site-mail@example.com");
     const before = welcomeMail(r.origin, stopOf(site.text));

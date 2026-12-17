@@ -15,7 +15,7 @@ import { openDb } from "../../src/core/store/db.js";
 import type { AppOptions } from "../src/app.js";
 import type { Mail } from "../src/egress.js";
 import { RESEND_ENDPOINT, memoryMailer, resendMailer } from "../src/egress.js";
-import { SUPPORT_REPLY_TO, nudgeMail, welcomeMail } from "../src/email.js";
+import { SUPPORT_REPLY_TO, WELCOME_CLAUDE_STEPS, nudgeMail, welcomeMail } from "../src/email.js";
 import { eventLine } from "../src/main.js";
 import { formFields, pressLink, tempRoot } from "./helpers.js";
 import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
@@ -138,7 +138,12 @@ describe("EM1: the welcome", () => {
     assert.ok(w.includes("\n\nMike, Counterparts founder\n\nDon't want these emails? Stop them: "));
     assert.doesNotMatch(w, /about five minutes|Keep this email/, "WARM2: shorter");
     assert.deepEqual(oneLinkAndStop(w), [`${r.origin}/account`]);
-    assert.doesNotMatch(w, /\n\n[0-9]\. |Free plan|Pro plan|Max plan|Team plan|@Counterparts/, "no steps, no plan claim");
+    assert.doesNotMatch(w, /\n\n[0-9]\. |Free plan|Pro plan|Max plan|Team plan|@Counterparts/, "no numbered steps, no plan claim");
+    // ONB 5 (12-16, Mike's call; it overrides WARM1's "no steps"): claude.ai's three steps in words, right under the
+    // button, one paragraph each; still no link of their own (oneLinkAndStop above) and not the instruction block.
+    assert.ok(w.includes(`\n\n${r.origin}/account\n\n${WELCOME_CLAUDE_STEPS.join("\n\n")}\n\nIf anything gets stuck`), w);
+    assert.ok(w.includes("claude.ai/plugins") && w.includes("Permissions tab") && w.includes("Always allow") && w.includes("Delete a memory on Needs approval") && w.includes("Settings > Your Claude"));
+    assert.ok(!w.includes("call its wake tool"), "the block stays on the account page");
     partsAgree(welcome[0]!);
     const id = r.app.accounts.personByIdentity("email", "new@example.com")!;
     assert.deepEqual(r.app.accounts.auditOf(id).filter((a) => a.action.startsWith("mail.")).map((a) => a.action), ["mail.welcome"]);
