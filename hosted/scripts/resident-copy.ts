@@ -45,6 +45,7 @@ import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { openDb } from "../../src/core/store/db.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
+import { TOLD_SET_KEY, TOLD_SURFACE_KEY } from "../../src/core/told.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
@@ -150,11 +151,12 @@ async function openCopy(o: { source: string; out: string; name: string; zone: st
   writeFileSync(join(tenantDir(app.tenants.root, storeId), RESTORED_MARKER), `${new Date().toISOString()}\n`, { mode: 0o600 });
   // The starter notes ("told"), hashed before and after the first open: hosted opens every store with its own words
   // for them (`toldSurface: "hosted"`), and a store moved in from Claude Code holds local's. A count and a verdict.
-  const told = (): { n: number; hash: string } => {
+  const told = (): { n: number; hash: string; surface: string; set: string } => {
     const db = openDb(join(dir, DATABASE_FILE));
     try {
       const rows = db.all<{ id: string; body: string }>("SELECT id, body FROM memories WHERE source = 'told' ORDER BY id");
-      return { n: rows.length, hash: createHash("sha256").update(JSON.stringify(rows)).digest("hex") };
+      const meta = (key: string): string => db.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", key)?.value ?? "none";
+      return { n: rows.length, hash: createHash("sha256").update(JSON.stringify(rows)).digest("hex"), surface: meta(TOLD_SURFACE_KEY), set: meta(TOLD_SET_KEY) };
     } finally {
       db.close();
     }
@@ -164,7 +166,11 @@ async function openCopy(o: { source: string; out: string; name: string; zone: st
   const found = await app.tenants.withTenant(storeId, { timeZone: o.zone }, (t, server) => t.serial(async () => server.counterpart.store.search("the day", 10).length));
   process.stdout.write(`copy opened: the word index answers a plain search with ${String(found)} hits${found === 0 ? " (NOTHING: check the copy before spending on it)" : ""}\n`);
   const toldAfter = told();
-  process.stdout.write(`starter notes (--starter-notes ${o.starterNotes}): ${String(toldBefore.n)} before the first open, ${String(toldAfter.n)} after; their words ${toldBefore.hash === toldAfter.hash ? "unchanged" : "CHANGED by the open (hosted's starter words replaced the store's own)"}\n`);
+  // Which words: the surface (local or hosted) and the set's version, before and after. A change with the surface
+  // still local is an older set brought up to its own current wording; a change to hosted is hosted's words.
+  process.stdout.write(
+    `starter notes (--starter-notes ${o.starterNotes}): ${String(toldBefore.n)} before the first open, ${String(toldAfter.n)} after; ${toldBefore.surface} ${toldBefore.set} -> ${toldAfter.surface} ${toldAfter.set}; their words ${toldBefore.hash === toldAfter.hash ? "unchanged" : toldAfter.surface !== toldBefore.surface ? `CHANGED to ${toldAfter.surface}'s` : "reworded within their own surface (an older set's update)"}\n`,
+  );
   return { app, storeId, dataRoot };
 }
 

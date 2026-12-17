@@ -38,6 +38,7 @@ import { funnelCommand } from "../src/funnel.js";
 import { EnvKeyWrapper } from "../src/keys.js";
 import { mailCommand } from "../src/mail.js";
 import { importCommand } from "../src/main.js";
+import { Accounts } from "../src/accounts.js";
 import { ScriptedModel } from "../src/model.js";
 import type { ModelRequest, ScriptedStep } from "../src/model.js";
 import type { ResidentsOptions } from "../src/residents.js";
@@ -243,7 +244,7 @@ describe("a resident on hosted (RES1a)", () => {
     assert.doesNotMatch(wake, /pass it as `session` on every later Counterparts call/, "no claude.ai session line");
     assert.match(systemText(req), /This conversation is with Mike, your steward\./);
     assert.match(req.system[0]!.text, /^You are Reel, a counterpart: an AI with a memory of its own/);
-    assert.match(systemText(req), /\$0\.\d\d of your \$25\.00 budget/);
+    assert.match(systemText(req), /\$0\.\d\d of your \$20\.00 budget[^]*only at a hard ceiling of \$24\.00 does the server stop a reply mid-way\./);
     // Claude Code's order: the lanes where the page put them. claude.ai's wake of the same store moves "Coming up" up.
     const chat = (await inStore(r, storeOf(r, "reel"), async (s) => s.call("wake", {}))) as unknown as { structuredContent: { wake: string; session: string } };
     assert.ok(chat.structuredContent.wake.startsWith(claudeAiSessionLine(chat.structuredContent.session)));
@@ -349,30 +350,165 @@ describe("a resident on hosted (RES1a)", () => {
 });
 
 describe("a resident's close when things go wrong (RES1a)", () => {
-  test("a close whose model call fails: the day is still lived, the session ended, the resident free", async () => {
+  test("a close whose model call fails (and its retry) keeps the conversation and its lines; the sweep closes it later with the write-up", async () => {
     const r = await rig();
     r.residents.add("reel");
-    r.model.push(() => ({ text: "Hello." }), () => {
+    const fails = (): never => {
       throw new Error("upstream overloaded");
-    });
+    };
+    r.model.push(() => ({ text: "Noted: the signboard letters." }), fails, fails);
     const { conversation } = await r.residents.open("reel", "Mike");
-    await r.residents.say(conversation, "Hello there.");
+    await r.residents.say(conversation, "The signboard letters arrive on Friday.");
     assert.notEqual(r.app.accounts.residents.get("reel")!.nightOwed, null, "lived from its first answer");
     await assert.rejects(r.residents.close(conversation), /upstream overloaded/);
-    await assert.rejects(r.residents.say(conversation, "?"), (e: unknown) => e instanceof ResidentRefused && e.reason === "closed");
-    r.clock.at += 60 * 60 * 1000;
+    // Kept, busy: no message, no new conversation, no night, while the write-up waits.
+    await assert.rejects(r.residents.say(conversation, "?"), (e: unknown) => e instanceof ResidentRefused && e.reason === "busy");
+    await assert.rejects(r.residents.open("reel", "Mike"), (e: unknown) => e instanceof ResidentRefused && e.reason === "busy");
+    assert.equal(r.residents.openConversations(), 1);
+    // Inside the back-off the sweep leaves it; after it, the close runs with the conversation in front of it.
+    const calls = r.model.requests.length;
+    assert.deepEqual(await r.residents.sweep(), { closed: 0, nights: 0 });
+    assert.equal(r.model.requests.length, calls, "not retried inside its back-off");
+    r.clock.at += 61 * 60 * 1000;
+    r.model.push(...closeSteps("Letters for the signboard."));
+    const swept = await r.residents.sweep();
+    assert.equal(swept.closed, 1);
+    const closeReq = r.model.requests.find((q, i) => i >= calls && asked(q, RESIDENT_CLOSE_ASK))!;
+    assert.match(JSON.stringify(closeReq.messages), /The signboard letters arrive on Friday\./, "the write-up kept its lines");
+    assert.equal(r.residents.openConversations(), 0);
+    // Free again; the closed conversation's session ended.
     r.model.push(() => ({ text: "Back." }));
     const next = await r.residents.open("reel", "Mike");
     await r.residents.say(next.conversation, "Are you there?");
-    assert.doesNotMatch(r.model.requests.at(-1)!.system[1]!.text, /Open here now/, "the failed close's session ended");
-    // An empty conversation closes with nothing asked, and frees the resident.
+    assert.doesNotMatch(r.model.requests.at(-1)!.system[1]!.text, /Open here now/);
+    // An empty conversation closes with nothing asked.
     r.model.push(...closeSteps("A short hello."));
     await r.residents.close(next.conversation);
     const empty = await r.residents.open("reel", "Mike");
-    const calls = r.model.requests.length;
-    assert.deepEqual(await r.residents.close(empty.conversation), { ended: "empty", tools: [], dayLived: null });
-    assert.equal(r.model.requests.length, calls);
+    const before = r.model.requests.length;
+    assert.deepEqual(await r.residents.close(empty.conversation), { ended: "empty", tools: [], dayLived: null, kept: false });
+    assert.equal(r.model.requests.length, before);
+  });
+
+  test("a close that keeps failing is given up after its tries (the conversation goes, the resident is free)", async () => {
+    const r = await rig();
+    r.residents.add("reel");
+    const fails = (): never => {
+      throw new Error("still down");
+    };
+    r.model.push(() => ({ text: "Hi." }));
+    const { conversation } = await r.residents.open("reel", "Mike");
+    await r.residents.say(conversation, "Hello.");
+    for (let i = 0; i < 12; i++) r.model.push(fails);
+    await assert.rejects(r.residents.close(conversation));
+    for (let i = 0; i < 6 && r.residents.openConversations() > 0; i++) {
+      r.clock.at += 25 * 60 * 60 * 1000;
+      await r.residents.sweep();
+    }
+    assert.equal(r.residents.openConversations(), 0, "dropped after its last try");
+    r.model.push(() => ({ text: "Here." }));
     await r.residents.open("reel", "Mike");
+  });
+});
+
+describe("a resident's nights through the sweep (RES1a)", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  test("sweep: a night only once the owed day is over; an unfinished one waits out its back-off; a throwing one stays owed with its session ended", async () => {
+    const r = await rig();
+    r.residents.add("reel", { timeZone: "UTC" });
+    await liveADay(r, "reel", "Tomas fixed the projector.");
+    const owed = r.app.accounts.residents.get("reel")!.nightOwed;
+    assert.equal(owed, "2026-12-15");
+    // The same day: no night, no model call.
+    let calls = r.model.requests.length;
+    assert.deepEqual(await r.residents.sweep(), { closed: 0, nights: 0 });
+    assert.equal(r.model.requests.length, calls, "never mid-day");
+    // The day is over: the sweep runs it. Its model call throws: still owed, one try counted, a back-off set.
+    r.clock.at = Date.UTC(2026, 11, 16, 3);
+    r.model.push(() => {
+      throw new Error("upstream overloaded");
+    });
+    assert.deepEqual(await r.residents.sweep(), { closed: 0, nights: 0 });
+    let row = r.app.accounts.residents.get("reel")!;
+    assert.equal(row.nightOwed, "2026-12-15");
+    assert.equal(row.nightTries, 1);
+    assert.equal(row.nightRetryAt, r.clock.at + 60 * 60 * 1000);
+    // Inside the back-off: not tried. The direct door still works for an operator (and frees the resident: not busy).
+    calls = r.model.requests.length;
+    await r.residents.sweep();
+    assert.equal(r.model.requests.length, calls);
+    // An unfinished one (launched, not followed): two tries now, the back-off doubled.
+    r.clock.at += 61 * 60 * 1000;
+    r.model.push(() => ({ tool: { name: "dream", input: { phase: "launch" } } }), () => ({ text: "Enough." }));
+    assert.deepEqual(await r.residents.sweep(), { closed: 0, nights: 0 });
+    row = r.app.accounts.residents.get("reel")!;
+    assert.equal(row.nightTries, 2);
+    assert.equal(row.nightRetryAt, r.clock.at + 2 * 60 * 60 * 1000);
+    // The next day (the engine dreams once a day): it finishes, and the tries start again.
+    r.clock.at += DAY;
+    r.model.push(...nightSteps());
+    assert.deepEqual(await r.residents.sweep(), { closed: 0, nights: 1 });
+    row = r.app.accounts.residents.get("reel")!;
+    assert.equal(row.nightOwed, null);
+    assert.equal(row.nightTries, 0);
+    assert.equal(row.nightRetryAt, null);
+    // Every night's session ended: a wake after them names none open.
+    r.model.push(() => ({ text: "Morning." }));
+    const c = await r.residents.open("reel", "Mike");
+    await r.residents.say(c.conversation, "Morning.");
+    assert.doesNotMatch(r.model.requests.at(-1)!.system[1]!.text, /Open here now/);
+  });
+
+  test("a night the store already dreamed today counts as done (dreamed-today)", async () => {
+    const r = await rig();
+    r.residents.add("reel");
+    await liveADay(r, "reel", "Tomas fixed the projector.");
+    r.model.push(...nightSteps());
+    assert.equal((await r.residents.night("reel")).ran, true);
+    // Another conversation the same day, then a night: the engine has dreamed today.
+    await liveADay(r, "reel", "Pepper slept on the ticket counter.");
+    r.model.push(() => ({ tool: { name: "dream", input: { phase: "launch" } } }), () => ({ tool: { name: "dream", input: { phase: "begin" } } }), () => ({ text: "Already dreamed today." }));
+    const again = await r.residents.night("reel");
+    assert.deepEqual(again.tools, ["dream", "dream (refused)"]);
+    assert.match(JSON.stringify(r.model.requests.at(-1)!.messages), /dreamed-today/, "refused because it dreamed today, not for nothing new");
+    assert.equal(again.ran, true, JSON.stringify(again));
+    assert.equal(r.app.accounts.residents.get("reel")!.nightOwed, null);
+  });
+
+  test("dreaming off in the store: no night is owed, its nights setting goes off, the steward is told once; a night can't turn it off itself", async () => {
+    const r = await rig();
+    r.residents.add("reel");
+    await liveADay(r, "reel", "Tomas fixed the projector.");
+    // A night that tries to turn dreaming off is refused by the frame, and the night goes on.
+    r.model.push(
+      () => ({ tool: { name: "dream", input: { phase: "setting", value: "off" } } }),
+      () => ({ tool: { name: "dream", input: { phase: "launch" } } }),
+      () => ({ tool: { name: "dream", input: { phase: "begin" } } }),
+      (req) => ({ tool: { name: "dream", input: { phase: "journal", dream: /drm_[0-9a-f]+/.exec(JSON.stringify(req.messages.at(-1)))?.[0], text: "A quiet dream." } } }),
+      () => ({ text: "Done." }),
+    );
+    const n = await r.residents.night("reel");
+    assert.equal(n.ran, true, JSON.stringify(n));
+    assert.equal(n.tools[0], "dream (refused)");
+    assert.match(JSON.stringify(r.model.requests.at(-1)!.messages), /Not from a night: the dreaming setting is changed with your steward/);
+    assert.equal(r.app.accounts.residents.get("reel")!.nights, "after-day");
+    // The store's dreaming turned off (as a move-in might carry it): the next night finds it, and nothing is owed.
+    await inStore(r, storeOf(r, "reel"), async (server) => {
+      const woke = server.residentWake() as { structuredContent?: { session?: string } };
+      await server.call("dream", { phase: "setting", value: "off", session: woke.structuredContent!.session! });
+      server.residentSessionEnd(woke.structuredContent!.session!);
+    });
+    r.clock.at += DAY;
+    await liveADay(r, "reel", "The signboard needs new letters.");
+    r.model.push(() => ({ tool: { name: "dream", input: { phase: "launch" } } }), () => ({ text: "Dreaming is off." }));
+    const off = await r.residents.night("reel");
+    assert.equal(off.reason, "dreaming-off");
+    const row = r.app.accounts.residents.get("reel")!;
+    assert.equal(row.nights, "off");
+    assert.equal(row.nightOwed, null);
+    assert.equal(r.mail.sent.filter((m) => /reel's dreaming is off/.test(m.subject)).length, 1);
+    assert.equal((await r.residents.night("reel")).reason, "none-owed");
   });
 });
 
@@ -426,7 +562,7 @@ describe("a resident's month of spend (RES1a)", () => {
       const c = await s.residents.open("reel", "Mike");
       assert.equal(c.pace, "slow");
       await s.residents.say(c.conversation, "Hi.");
-      assert.match(systemText(s.model.requests.at(-1)!), /past 80% of it, so until then the server wakes you less often\. A conversation is never cut off for the budget/);
+      assert.match(systemText(s.model.requests.at(-1)!), /past 80% of it, so until then the server wakes you less often\. If the budget runs out during a conversation you are told, and you finish it; only at a hard ceiling of \$1\.20/);
       s.model.push(...closeSteps("Hello."));
       await s.residents.close(c.conversation);
     }
@@ -461,6 +597,101 @@ describe("a resident's month of spend (RES1a)", () => {
   });
 });
 
+describe("a resident at its ceiling, and what spend counts (RES1a)", () => {
+  const costs = (micros: number): Partial<{ input: number; output: number }> => ({ input: 0, output: micros / 10 });
+
+  test("the ceiling during a close: the close is kept (ceiling, kept), the operator emailed once; raised cap, the sweep closes it with its write-up", async () => {
+    const r = await rig();
+    r.residents.add("reel", { capCents: 100 });
+    r.app.accounts.spend.settle(potOf("reel"), "2026-12", 0, 900_000, true);
+    r.model.push(() => ({ text: "A long answer.", usage: costs(250_000) }));
+    const { conversation } = await r.residents.open("reel", "Mike");
+    await r.residents.say(conversation, "Tell me about the signboard letters.");
+    // $1.15 of a $1.20 ceiling: a close's reservation won't fit.
+    const calls = r.model.requests.length;
+    const kept = await r.residents.close(conversation);
+    assert.deepEqual(kept, { ended: "ceiling", tools: [], dayLived: kept.dayLived, kept: true });
+    assert.equal(r.model.requests.length, calls, "nothing sent past the ceiling");
+    assert.equal(r.residents.openConversations(), 1);
+    await assert.rejects(r.residents.open("reel", "Mike"), (e: unknown) => e instanceof ResidentRefused);
+    assert.equal(r.mail.sent.filter((m) => /reel reached its hard ceiling/.test(m.subject)).length, 1);
+    // The ceiling never uses up a try: still kept after many sweeps.
+    for (let i = 0; i < 8; i++) {
+      r.clock.at += 25 * 60 * 60 * 1000;
+      await r.residents.sweep();
+    }
+    assert.equal(r.residents.openConversations(), 1);
+    assert.equal(r.mail.sent.filter((m) => /reached its hard ceiling/.test(m.subject)).length, 1, "one email at the ceiling");
+    // The steward raises the cap: the next sweep after the back-off closes it, the conversation in front of it.
+    assert.equal(residentCommand(r.app.accounts, ["reel", "cap", "5"], r.clock.at).ok, true);
+    r.clock.at += 25 * 60 * 60 * 1000;
+    r.model.push(...closeSteps("Letters for the signboard."));
+    assert.equal((await r.residents.sweep()).closed, 1);
+    assert.match(JSON.stringify(r.model.requests.find((q, i) => i >= calls && asked(q, RESIDENT_CLOSE_ASK))!.messages), /Tell me about the signboard letters\./);
+  });
+
+  test("a reply stopped at the ceiling is said in the conversation's history, so the rest of it (and its close) know", async () => {
+    const r = await rig({ residents: { ceilingShare: 1.5 } });
+    r.residents.add("reel", { capCents: 100 });
+    r.app.accounts.spend.settle(potOf("reel"), "2026-12", 0, 900_000, true);
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "A long thought.", about: "self" } }, usage: costs(700_000) }), () => ({ text: "never sent" }));
+    const { conversation } = await r.residents.open("reel", "Mike");
+    assert.equal((await r.residents.say(conversation, "Think it through.")).ended, "ceiling");
+    // Raise the cap so the next message runs: it carries the stop in its history.
+    assert.equal(residentCommand(r.app.accounts, ["reel", "cap", "5"], r.clock.at).ok, true);
+    r.model.push(() => ({ text: "Sorry, I was cut off." }));
+    await r.residents.say(conversation, "You stopped?");
+    const msgs = JSON.stringify(r.model.requests.at(-1)!.messages);
+    assert.match(msgs, /Think it through\./);
+    assert.match(msgs, /my reply here was stopped mid-way\. This month's spend reached its hard ceiling/);
+  });
+
+  test("a call the API answered with an error status bills nothing; one that threw without an answer bills its reservation", async () => {
+    const r = await rig();
+    r.residents.add("reel");
+    r.model.push(() => {
+      throw Object.assign(new Error("overloaded"), { status: 529 });
+    });
+    const { conversation } = await r.residents.open("reel", "Mike");
+    await assert.rejects(r.residents.say(conversation, "Hello?"), /overloaded/);
+    assert.deepEqual(r.app.accounts.spend.row(potOf("reel"), "2026-12"), { spent: 0, reserved: 0, calls: 0 });
+    r.model.push(() => {
+      throw new Error("socket hang up");
+    });
+    await assert.rejects(r.residents.say(conversation, "Hello?"), /socket hang up/);
+    const row = r.app.accounts.spend.row(potOf("reel"), "2026-12");
+    assert.ok(row.spent > 10_000, "a worst case held, then spent");
+    assert.equal(row.reserved, 0);
+    assert.equal(row.calls, 1);
+  });
+
+  test("a model the ledger can't price is refused at add and model; the month's email also comes at rest", async () => {
+    const r = await rig();
+    assert.throws(() => r.residents.add("reel", { model: "claude-opus-9" }), /a model this server has a price for/);
+    assert.equal(r.app.accounts.personByIdentity("resident", "reel"), null);
+    assert.equal(residentCommand(r.app.accounts, ["reel", "add", "--night-model", "claude-haiku-4"], r.clock.at).ok, false);
+    r.residents.add("reel");
+    assert.equal(residentCommand(r.app.accounts, ["reel", "model", "claude-opus-9"], r.clock.at).ok, false);
+    assert.equal(residentCommand(r.app.accounts, ["reel", "night-model", "claude-opus-9"], r.clock.at).ok, false);
+    assert.equal(residentCommand(r.app.accounts, ["reel", "model", "claude-opus-5-5"], r.clock.at).ok, true);
+    // At rest from the start of a month (a cap lowered): refused to open, and the month's one email goes.
+    r.app.accounts.spend.settle(potOf("reel"), "2026-12", 0, 30_000_000, true);
+    await assert.rejects(r.residents.open("reel", "Mike"), (e: unknown) => e instanceof ResidentRefused && e.reason === "resting");
+    await assert.rejects(r.residents.open("reel", "Mike"), (e: unknown) => e instanceof ResidentRefused && e.reason === "resting");
+    assert.equal(r.mail.sent.filter((m) => /reel has used 80% of its month/.test(m.subject)).length, 1);
+  });
+
+  test("a night that crosses 80% sends the month's email", async () => {
+    const r = await rig();
+    r.residents.add("reel", { capCents: 100 });
+    await liveADay(r, "reel", "Tomas fixed the projector.");
+    assert.equal(r.mail.sent.filter((m) => /80% of its month/.test(m.subject)).length, 0);
+    r.model.push(() => ({ tool: { name: "dream", input: { phase: "launch" } }, usage: costs(850_000) }), () => ({ text: "Enough." }));
+    await r.residents.night("reel");
+    assert.equal(r.mail.sent.filter((m) => /reel has used 80% of its month/.test(m.subject)).length, 1);
+  });
+});
+
 describe("a resident moved in (RES1a)", () => {
   test("import resident:<name> takes a move-up file into the resident's empty store; it wakes to it in its own place", async () => {
     // A store that lived on Claude Code in a folder, exported as Counterparts' move-up file.
@@ -486,10 +717,21 @@ describe("a resident moved in (RES1a)", () => {
     assert.equal(residentCommand(r.app.accounts, ["reel", "add", "--model", "claude-opus-5-5", "--place", place], r.clock.at).ok, true);
     await r.app.close();
     const dataRoot = join(tmp.root, "data");
-    assert.equal((await importCommand(dataRoot, null, ["resident:nobody", file], null)).ok, false);
-    const out = await importCommand(dataRoot, null, ["resident:reel", file], null);
+    assert.equal((await importCommand(dataRoot, null, ["resident:nobody", file, "--starter-notes", "keep"], null)).ok, false);
+    // Until Mike and Étienne decide, a resident's import names what becomes of its starter notes, or is refused.
+    const bare = await importCommand(dataRoot, null, ["resident:reel", file], null);
+    assert.equal(bare.ok, false);
+    assert.match(bare.text, /needs --starter-notes keep\|hosted/);
+    assert.equal((await importCommand(dataRoot, null, ["resident:reel", file, "--starter-notes", "sometimes"], null)).ok, false);
+    const out = await importCommand(dataRoot, null, ["resident:reel", file, "--starter-notes", "keep"], null);
     assert.equal(out.ok, true, out.text);
     assert.match(out.text, /^imported: 1 memories \(store [0-9a-f]{16}\)/);
+    const control = new Accounts({ path: join(dataRoot, "control", "accounts.sqlite") });
+    try {
+      assert.equal(control.residents.get("reel")!.starterNotes, "keep");
+    } finally {
+      control.close();
+    }
 
     const again = await rig();
     again.model.push(() => ({ text: "Friday's letters, from Tomas's shed." }));
