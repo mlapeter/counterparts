@@ -28,6 +28,10 @@
   An id it puts in its existing `close` list is marked "may have happened" on one store meta row,
   and recall's line says so. No new reflect field (that would be a `tools/list` change). Nothing on
   the memory changes, and a marked rule is not offered again.
+- **The read has no index** (`Store#holdsUntilHeads`, a `meta LIKE` over live rows, on `memories_birth`). On a
+  read-only copy of the owner's store (16,001 live rows, 12-16) it took 12.9 ms p50 and 15.2 ms max. It runs only for
+  a write whose headline says a version or PR was done, with the switch on (the close hint saw 8 such writes in 9
+  days), and once a night. A partial index would be a schema change (batch store-format changes), so none was added.
 - **A revision does not carry `holdsUntil` over**, unlike a thread's `settlesWhen`: the revision
   that says the condition happened must not inherit it. A revision that only rewords a rule has to
   send it again.

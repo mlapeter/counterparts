@@ -4529,6 +4529,9 @@ SELECT count(*), sum(json_extract(payload, '$.daysAfter') = 0) FROM events WHERE
 SELECT value FROM meta WHERE key = 'holds.mayHaveEnded';
 ```
 
+Cost: p50 and max of `$.ms` on `holds.hint.shown`. The read alone was 12.9 ms p50 on a 16k-row copy (12-16), and
+above ~25 ms is worth an index in the next store-format batch.
+
 Also hand-read every holds-until phrase. How many are real conditions on a rule or fact, and how many are open items
 written without `unresolved: true` (the mistaken send the answer's `holdsUntilNote` warns about)? And read each
 night mark against the memory the reflection read.
