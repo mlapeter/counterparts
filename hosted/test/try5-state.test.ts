@@ -271,6 +271,29 @@ describe("TRY5 2: a settle already made is neutral, \"already up to date\"", () 
     ]);
   });
 
+  test("changed, then corrected over the same pair: the engine refuses (already settled), the memory stays faded, and the step is a failure, not up to date", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    const [truth, wrong] = await three(r, v, ["They work as a nurse at the county hospital.", "They work as a teacher at the middle school.", "Their dog is called Pepper."]);
+    r.model.push(settle(truth, wrong, "changed"), reply("Changed jobs, then."));
+    const a = await v.say("I'm a nurse now.");
+    assert.equal(a.status, 200, JSON.stringify(a.body));
+    assert.equal(kept(a.body).find((k) => k.id === wrong)!.state, "faded");
+    // "That was never true": asked as a correction of the same pair, which stands as changed.
+    r.model.push(settle(truth, wrong, "corrected"), reply("Fixed."));
+    const b = await v.say("Actually I was never a teacher; that was wrong.", { debug: true });
+    assert.equal(b.status, 200, JSON.stringify(b.body));
+    const s = steps(b.body) as (DemoStep & { outcome?: { settle?: { reason?: string } } })[];
+    assert.equal(s.length, 1);
+    assert.equal(s[0]!.outcome!.settle!.reason, "already-settled", "the engine's answer");
+    const { outcome: _o, ...step } = s[0]!;
+    assert.deepEqual(step, { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleOtherWay });
+    assert.equal(failures(s), 1, "a real failure");
+    assert.equal(kept(b.body).find((k) => k.id === wrong)!.state, "faded", "still only faded");
+    const W = kept((await v.go("/demo/state")).body).find((k) => k.id === wrong)!;
+    assert.deepEqual([W.state, W.stateBy], ["faded", truth]);
+  });
+
   test("a stale holder over a current memory is still a failure: it isn't up to date, the holder is gone", async () => {
     const r = await rig();
     const v = new Visitor(r);

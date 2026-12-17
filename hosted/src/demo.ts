@@ -522,6 +522,8 @@ export const DEMO_STEP_WORDS = {
    * replaced): nothing left to do, so a `neutral` step, not a failure.
    */
   settleUpToDate: "already up to date: that memory had already been changed",
+  /** TRY5 review: `already-settled` when the pair stands another way than asked (changed, then asked corrected). */
+  settleOtherWay: "couldn't change that: it was already settled another way",
   updateUpToDate: "kept as a new memory: the older one was already up to date",
   settleGuarded: "couldn't change that memory: it changes only slowly, over days",
   /** TRY3: a memory kept whose `updates` didn't happen. */
@@ -536,25 +538,43 @@ export const DEMO_STEP_WORDS = {
 } as const;
 
 /**
- * The refusals that mean the change had already happened (TRY5, Mike's 12-16 walk: two re-settles of the corrected Bob
- * memories read "didn't work"): the pair is settled (`already-settled`), or the memory is no longer current, corrected
- * or archived (`archived`) or replaced (`moved-on`). The last two are checked on both memories, so they count only when
- * the one it is over is the stale one (`demoStepsFull`'s `stale`).
+ * The refusals that can mean the change had already happened (TRY5, Mike's 12-16 walk: two re-settles of the corrected
+ * Bob memories read "didn't work"): the pair is settled (`already-settled`), or the memory is no longer current,
+ * archived (`archived`) or replaced (`moved-on`). None of them alone says so: `already-settled` is also the answer
+ * when the pair was settled another way (changed, then "never true" asked as corrected), when a reversal couldn't be
+ * undone, or when the owner settled it; `archived` and `moved-on` are checked on both memories. So each counts only
+ * when the panel's state of the memory it is over (`stateOf`, healed from the store before the steps are built)
+ * already is what was asked.
  */
 const SETTLE_ALREADY_PAIR = "already-settled";
 const SETTLE_ALREADY_MEMORY: readonly string[] = ["archived", "moved-on"];
 
-/** Is a settle refusal "already up to date"? `stale(over)`: false when the panel lists `over` as still current. */
-function settleUpToDate(reason: unknown, over: string | null, stale: (id: string) => boolean | null): boolean {
-  if (reason === SETTLE_ALREADY_PAIR) return true;
-  if (typeof reason !== "string" || !SETTLE_ALREADY_MEMORY.includes(reason)) return false;
-  return over === null || stale(over) !== false;
+/** Does a listed memory's state already meet a settle's `how`? corrected needs corrected; changed, any no-longer-current state. */
+function stateMeets(state: DemoKeptState | null, how: unknown): boolean {
+  if (state === null) return false;
+  if (how === "corrected") return state === "corrected";
+  if (how === "changed") return true;
+  return false;
+}
+
+/**
+ * Is a settle (or an update's) refusal "already up to date"? Only when the panel lists the memory it is over (`over`)
+ * in a state that already is what was asked (`how`; an update asks `changed`). Anything else stays a failure.
+ */
+function settleUpToDate(reason: unknown, over: string | null, how: unknown, stateOf: (id: string) => DemoKeptState | null): boolean {
+  if (over === null) return false;
+  const state = stateOf(over);
+  if (reason === SETTLE_ALREADY_PAIR) return stateMeets(state, how);
+  if (typeof reason === "string" && SETTLE_ALREADY_MEMORY.includes(reason)) return state === "replaced" || state === "corrected";
+  return false;
 }
 
 /** A settle refusal's fixed words (`reconsolidation.ts#SettleRefusal`). */
 function settleWords(reason: unknown, upToDate = false): string {
   if (upToDate) return DEMO_STEP_WORDS.settleUpToDate;
   switch (reason) {
+    case SETTLE_ALREADY_PAIR:
+      return DEMO_STEP_WORDS.settleOtherWay;
     case "unknown-memory":
     case "removed":
     case "not-a-memory":
@@ -821,9 +841,23 @@ export function storeKeptState(store: Store, id: string, listed: (id: string) =>
   const by = (x: string | null): string | null => (x !== null && x !== id && listed(x) ? x : null);
   if (row.archived !== 0 && row.archived_reason === CORRECTED_REASON) return { state: "corrected", by: by(holderOf("corrected")) };
   if (row.superseded_by !== null) return { state: "replaced", by: by(row.superseded_by) };
-  const changed = pairs.find((p) => p.state === "settled" && p.how === "changed" && p.over === id);
-  if (changed !== undefined && row.archived === 0 && (row.fade ?? 1) < 1) return { state: "faded", by: by(changed.holds) };
-  return null;
+  if (row.archived !== 0 || (row.fade ?? 1) >= 1) return null;
+  // The settled `changed` pair whose settle really cut it: the latest standing settle in the trail with a fade on it.
+  let cut: { seq: number; holds: string | null } | null = null;
+  for (const p of pairs) {
+    if (p.state !== "settled" || p.how !== "changed" || p.over !== id) continue;
+    for (const t of store.contradictionSettles({ pairId: p.id })) {
+      if (t.action !== "settle" || t.undone !== 0 || t.over !== id) continue;
+      let fadeId: unknown;
+      try {
+        fadeId = (JSON.parse(t.detail) as { fade?: { id?: unknown } }).fade?.id;
+      } catch {
+        fadeId = undefined;
+      }
+      if (fadeId === id && (cut === null || t.seq > cut.seq)) cut = { seq: t.seq, holds: p.holds };
+    }
+  }
+  return cut === null ? null : { state: "faded", by: by(cut.holds) };
 }
 
 /**
@@ -944,7 +978,7 @@ export function recallDelivered(s: Record<string, unknown>): string[] {
 }
 
 /** What a remember that kept something also did to an older memory: its `updates`, or a `settle` beside the text. */
-function keptAlso(c: Call, listed: (id: string) => string | null, stale: (id: string) => boolean | null): Pick<DemoStep, "replaced" | "settled" | "note"> {
+function keptAlso(c: Call, listed: (id: string) => string | null, stateOf: (id: string) => DemoKeptState | null): Pick<DemoStep, "replaced" | "settled" | "note"> {
   const up = obj(c.structured?.["settled"]);
   if (up !== null) {
     // Only when the engine says it settled the one the model named: an update it didn't make is no replacement.
@@ -955,12 +989,12 @@ function keptAlso(c: Call, listed: (id: string) => string | null, stale: (id: st
     }
     if (up["ok"] === true && up["how"] === "open") return { settled: "open" };
     if (up["held"] === true) return { note: DEMO_STEP_WORDS.updateHeld };
-    if (up["ok"] !== true) return { note: settleUpToDate(up["reason"], memId(c.input["updates"]), stale) ? DEMO_STEP_WORDS.updateUpToDate : DEMO_STEP_WORDS.updateRefused };
+    if (up["ok"] !== true) return { note: settleUpToDate(up["reason"], memId(c.input["updates"]), "changed", stateOf) ? DEMO_STEP_WORDS.updateUpToDate : DEMO_STEP_WORDS.updateRefused };
   }
   const st = obj(c.structured?.["settle"]);
   if (st !== null) {
     const done = settleDone(c);
-    if (done === null) return { note: settleWords(st["reason"], settleUpToDate(st["reason"], settleOverOf(c), stale)) };
+    if (done === null) return { note: settleWords(st["reason"], settleUpToDate(st["reason"], settleOverOf(c), obj(c.input["settle"])?.["how"], stateOf)) };
     if (done.how === "open") return { settled: "open" };
     const settled: DemoSettled = done.how === "corrected" ? "corrected" : obj(st["faded"]) !== null ? "faded" : "replaced";
     return done.over !== null && listed(done.over) !== null ? { replaced: done.over, settled } : { settled };
@@ -982,7 +1016,7 @@ export function demoStepsFull(
   result: TurnResult,
   session: string | null = null,
   listed: (id: string) => string | null = () => null,
-  stale: (id: string) => boolean | null = () => null,
+  stateOf: (id: string) => DemoKeptState | null = () => null,
 ): DemoStepFull[] {
   const out: DemoStepFull[] = [];
   for (const c of result.calls) {
@@ -995,7 +1029,7 @@ export function demoStepsFull(
       const text = c.input["text"];
       const reason = s["reason"];
       if (s["stored"] === true && typeof text === "string") {
-        push({ tool: "remember", ok: true, summary: text.slice(0, 1000), ...keptAlso(c, listed, stale) }, memId(s["id"]));
+        push({ tool: "remember", ok: true, summary: text.slice(0, 1000), ...keptAlso(c, listed, stateOf) }, memId(s["id"]));
       } else if (reason === "core-only" || reason === "remove-only") {
         continue;
       } else if (obj(s["settle"]) !== null) {
@@ -1005,7 +1039,7 @@ export function demoStepsFull(
         const refused = obj(s["settle"])?.["reason"];
         // TRY5: a settle the engine had already made (Mike's walk: the corrected Bob memories settled again) is not a
         // failure; nothing was left to do. `neutral`, `ok: false`, as TRY4's delete guard: counted nowhere.
-        const upToDate = done === null && settleUpToDate(refused, settleOverOf(c), stale);
+        const upToDate = done === null && settleUpToDate(refused, settleOverOf(c), obj(c.input["settle"])?.["how"], stateOf);
         const now = obj(s["feelingsNow"]);
         const felt = Number(now?.["recorded"] ?? 0) > 0 ? memId((Array.isArray(now?.["results"]) ? (now["results"] as unknown[]).map(obj).find((r) => r?.["ok"] === true) : undefined)?.["id"]) : undefined;
         if (done === null && felt !== undefined) {
@@ -1614,15 +1648,13 @@ export class Demo {
   }
 
   /**
-   * Is a listed memory no longer current on the panel (replaced or corrected)? Null when the panel doesn't list it. For
-   * a settle refused as `archived` or `moved-on` (`demoStepsFull`): "already up to date" only when the memory it is
-   * over is the stale one, not the one it holds by.
+   * A listed memory's state on the panel (replaced, faded, corrected), null when current or not listed. For a refused
+   * settle (`demoStepsFull`): "already up to date" only when the memory it is over already is what was asked.
    */
-  private staleOf(personId: string): (id: string) => boolean | null {
+  private stateOfListed(personId: string): (id: string) => DemoKeptState | null {
     return (id) => {
-      if (this.db.get<{ n: number }>("SELECT count(*) AS n FROM kept WHERE person_id = ? AND memory_id = ?", personId, id)!.n === 0) return null;
-      const st = this.db.get<{ state: string }>("SELECT state FROM kept_state WHERE person_id = ? AND memory_id = ?", personId, id)?.state;
-      return st === "replaced" || st === "corrected";
+      const st = this.db.get<{ state: string }>("SELECT s.state FROM kept_state s JOIN kept k ON k.person_id = s.person_id AND k.memory_id = s.memory_id WHERE s.person_id = ? AND s.memory_id = ?", personId, id)?.state;
+      return st === "replaced" || st === "faded" || st === "corrected" ? st : null;
     };
   }
 
@@ -1726,7 +1758,7 @@ export class Demo {
       const turn = this.nextTurn(v, 1);
       this.noteKept(v, result, turn);
       await this.refreshMarks(v, result, turn);
-      const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id), this.staleOf(v.person_id));
+      const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id), this.stateOfListed(v.person_id));
       if (full.length > 0) this.saveSteps(v, v.conversation, turn, full);
     } catch (err) {
       this.report(err);
@@ -2220,7 +2252,7 @@ export class Demo {
       const turn = this.nextTurn(v);
       this.noteKept(v, result, turn);
       await this.refreshMarks(v, result, turn);
-      const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id), this.staleOf(v.person_id));
+      const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id), this.stateOfListed(v.person_id));
       this.saveSteps(v, v.conversation, turn, full);
       // The turn's steps AS STORED (TRY3 review): after `forgetInLog`, so the answer and a reload say the same words, and
       // a memory this turn forgot is never quoted in either.

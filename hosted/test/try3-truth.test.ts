@@ -27,7 +27,7 @@ import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { DEMO_FRAME, DEMO_KEEP_MS, DEMO_MAX_ROUNDS, DEMO_MAX_TOOL_CALLS, DEMO_STEP_WORDS, demoStepsFull, solveProof } from "../src/demo.js";
-import type { DemoStep, DemoStepOutcome } from "../src/demo.js";
+import type { DemoKeptState, DemoStep, DemoStepOutcome } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { NO_USAGE, ScriptedModel } from "../src/model.js";
 import { OverCap } from "../src/spend.js";
@@ -348,13 +348,13 @@ describe("TRY3: Mike's 12-16 session, replayed", () => {
 describe("TRY3 3: every outcome a remember can return, as a step", () => {
   const LISTED: Record<string, string> = { mem_aaaa1111: "They used to live in Leeds.", mem_bbbb2222: "They live in York now." };
   const listed = (id: string): string | null => LISTED[id] ?? null;
-  const run = (structured: Record<string, unknown> | null, input: Record<string, unknown> = {}, ok = true, name = "remember") => {
+  const run = (structured: Record<string, unknown> | null, input: Record<string, unknown> = {}, ok = true, name = "remember", states: Record<string, DemoKeptState> = {}) => {
     const result: TurnResult = { text: "", calls: [{ name, input: { session: "sess-secret", ...input }, ok, result: "engine prose mem_zzzz9999 sess-secret", structured }], usage: NO_USAGE, ended: "end_turn" };
-    return demoStepsFull(result, "sess-secret", listed);
+    return demoStepsFull(result, "sess-secret", listed, (id) => states[id] ?? null);
   };
   const PROSE = "There is no memory mem_cccc3333 and a long note with words.";
 
-  const cases: { name: string; structured: Record<string, unknown> | null; input?: Record<string, unknown>; ok?: boolean; step: DemoStep | null; shows?: string | null }[] = [
+  const cases: { name: string; structured: Record<string, unknown> | null; input?: Record<string, unknown>; ok?: boolean; states?: Record<string, DemoKeptState>; step: DemoStep | null; shows?: string | null }[] = [
     {
       name: "settle-only corrected",
       structured: { stored: false, reason: "settle-only", settle: { ok: true, pair: "ctr_1", how: "corrected", holds: "mem_bbbb2222", over: "mem_aaaa1111", faded: null, archived: "mem_aaaa1111", closed: [], note: PROSE } },
@@ -399,8 +399,13 @@ describe("TRY3 3: every outcome a remember can return, as a step", () => {
       step: { tool: "remember", ok: true, summary: "kept both memories: it can't tell yet which one holds", settled: "open" },
     },
     { name: "settle refused: unknown", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "unknown-memory", detail: PROSE } }, step: { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleMissing } },
-    { name: "settle refused: already settled", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "already-settled", detail: PROSE } }, step: { tool: "remember", ok: false, neutral: true, summary: DEMO_STEP_WORDS.settleUpToDate } },
-    { name: "settle refused: archived", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "archived", detail: PROSE } }, step: { tool: "remember", ok: false, neutral: true, summary: DEMO_STEP_WORDS.settleUpToDate } },
+    // TRY5: "already up to date" only when the panel already shows the memory it is over as asked; else a failure.
+    { name: "settle refused: already settled, the panel shows it corrected as asked: neutral", ok: false, input: { settle: { holds: "mem_bbbb2222", over: "mem_aaaa1111", how: "corrected" } }, states: { mem_aaaa1111: "corrected" }, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "already-settled", detail: PROSE } }, step: { tool: "remember", ok: false, neutral: true, summary: DEMO_STEP_WORDS.settleUpToDate } },
+    { name: "settle refused: already settled, changed asked over a faded one: neutral", ok: false, input: { settle: { holds: "mem_bbbb2222", over: "mem_aaaa1111", how: "changed" } }, states: { mem_aaaa1111: "faded" }, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "already-settled", detail: PROSE } }, step: { tool: "remember", ok: false, neutral: true, summary: DEMO_STEP_WORDS.settleUpToDate } },
+    { name: "settle refused: already settled another way (faded, corrected asked): a failure", ok: false, input: { settle: { holds: "mem_bbbb2222", over: "mem_aaaa1111", how: "corrected" } }, states: { mem_aaaa1111: "faded" }, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "already-settled", detail: PROSE } }, step: { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleOtherWay } },
+    { name: "settle refused: already settled, the panel doesn't show it: a failure", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "already-settled", detail: PROSE } }, step: { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleOtherWay } },
+    { name: "settle refused: archived, the one it is over corrected: neutral", ok: false, input: { settle: { holds: "mem_bbbb2222", over: "mem_aaaa1111", how: "changed" } }, states: { mem_aaaa1111: "corrected" }, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "archived", detail: PROSE } }, step: { tool: "remember", ok: false, neutral: true, summary: DEMO_STEP_WORDS.settleUpToDate } },
+    { name: "settle refused: archived, the one it is over not listed: a failure", ok: false, input: { settle: { holds: "mem_bbbb2222", over: "mem_aaaa1111", how: "changed" } }, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "archived", detail: PROSE } }, step: { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleFailed } },
     { name: "settle refused: core", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "core-takes-pressure", detail: PROSE } }, step: { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleGuarded } },
     { name: "settle refused: anything else", ok: false, structured: { stored: false, reason: "settle-only", settle: { ok: false, reason: "threw", detail: PROSE } }, step: { tool: "remember", ok: false, summary: DEMO_STEP_WORDS.settleFailed } },
     {
@@ -448,6 +453,7 @@ describe("TRY3 3: every outcome a remember can return, as a step", () => {
     {
       name: "TRY5: text with a settle already made beside it: the note says up to date",
       input: { text: "They live in York now.", settle: { holds: "mem_bbbb2222", over: "mem_aaaa1111", how: "corrected" } },
+      states: { mem_aaaa1111: "corrected" },
       structured: { stored: true, reason: "minted", id: "mem_bbbb2222", settle: { ok: false, reason: "already-settled", detail: PROSE } },
       step: { tool: "remember", ok: true, summary: "They live in York now.", note: DEMO_STEP_WORDS.settleUpToDate },
       shows: "mem_bbbb2222",
@@ -455,6 +461,7 @@ describe("TRY3 3: every outcome a remember can return, as a step", () => {
     {
       name: "TRY5: updates refused as already archived: kept, the note says up to date",
       input: { text: "They live in York now.", updates: "mem_aaaa1111" },
+      states: { mem_aaaa1111: "corrected" },
       structured: { stored: true, reason: "minted", id: "mem_bbbb2222", settled: { ok: false, reason: "archived", detail: PROSE } },
       step: { tool: "remember", ok: true, summary: "They live in York now.", note: DEMO_STEP_WORDS.updateUpToDate },
       shows: "mem_bbbb2222",
@@ -490,7 +497,7 @@ describe("TRY3 3: every outcome a remember can return, as a step", () => {
 
   for (const c of cases) {
     test(c.name, () => {
-      const out = run(c.structured, c.input ?? {}, c.ok ?? true);
+      const out = run(c.structured, c.input ?? {}, c.ok ?? true, "remember", c.states ?? {});
       if (c.step === null) {
         assert.deepEqual(out, [], "no step");
         return;
