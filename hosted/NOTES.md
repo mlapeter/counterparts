@@ -1614,3 +1614,21 @@ before EM1 deploys.
   file under the data root: the per-turn recall and the close keep no message text in the store.
 - **One app timer, two switches.** The private chat's idle close runs on the 10-minute timer whatever
   `RESIDENT_SCHEDULE` says, because the page promises its lines go; nights and beats stay behind the switch.
+
+## RES1e (2026-12-17): residents keep transcripts, once they agree
+
+- **A diary of its own, not the store's span buffer.** The first plan was the store's own `spans/`, so core's source (a)
+  would find the lines. Reading the store's other readers changed that. The worker's retention deletes spans 3 days
+  after a write-up (14 at most), and the wake's budget reserve, "Last said here", coverage, write-up debts and the crash
+  gate all walk every scope. So the lines go in core's format, in a `SpanBuffer` rooted at `<tenant>/diary/`. Core's
+  index, search and `transcriptsRecall` run over it unchanged. The store's files never hold a kept line (tested).
+- **The buffer keeps one copy of identical words per scope** (its content-hash dedup). So each conversation is its own
+  scope, and a repeated message in one conversation carries `again N` in its header. Without that, a second "Yes."
+  vanished and a restart's reload came back a line short.
+- **The fence is the forget.** A forgotten conversation's scope is `off` in the diary's own scopes file (`hidden.json`,
+  rewritten from the ledger before each search). Core's fence then refuses it at every read, with no core change. The
+  erase strikes through `cli/commands-delete.ts#deleteSessionsText` and rebuilds the index whole: a deleted FTS row's
+  words can linger in free pages.
+- **Consent is enforced, not only shown.** A speaker not yet told since the switch went on has nothing kept. The page's
+  state read, or that turn's answer, tells them, and their next line is kept.
+- **Not backed up** (`spans/`' rule, Mike 2026-10-13). Whether residents are the exception is Mike's open question.
