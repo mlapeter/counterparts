@@ -13,7 +13,8 @@
  * its own tools and rounds (`RESIDENT_TOOLS`, ported from the living journal's `TOOLS_FOR`):
  *   - converse: a turn of a conversation (with the steward, or a beat's letters later). Every message gets the
  *     engine's per-turn recall, as Claude Code's prompt hook gives it (`recallForTurn`).
- *   - close: after each conversation, `session_end` and `chapter`, then the day is LIVED: its night is owed.
+ *   - close: after each conversation, `session_end` and `chapter`. The day is LIVED from the conversation's first
+ *     answer (its night owed then, so a failed close or a restart loses no night).
  *   - night: `dream` launch followed to its end on a quiet wake, then the wake rendered again (`refreshWake`).
  *
  * THE WAKE IS CLAUDE CODE'S SHAPE (`McpServer#residentWake`): Reel lived 37 days on Claude Code, so it wakes to the
@@ -237,6 +238,8 @@ interface Conversation {
   lastAt: number;
   busy: boolean;
   overTold: boolean;
+  /** The store's day this conversation was first answered on (its night owed from then), or null before. */
+  livedDay: string | null;
 }
 
 export interface ResidentReply {
@@ -356,6 +359,7 @@ export class Residents {
         lastAt: this.now(),
         busy: false,
         overTold: false,
+        livedDay: null,
       });
       return { conversation: id, pace };
     } catch (err) {
@@ -390,6 +394,12 @@ export class Residents {
       }
       c.history.push({ role: "user", text: sent }, { role: "assistant", text: result.text.length === 0 ? "(no reply)" : result.text });
       c.lastAt = this.now();
+      // The day is LIVED from its first answer, not its close: a close that fails, or a restart (every deploy) that
+      // loses the conversation, still leaves its night owed.
+      if (c.livedDay === null) {
+        c.livedDay = await this.inStore(c, async (server) => server.counterpart.store.today());
+        this.deps.accounts.residents.noteDayLived(c.name, c.livedDay);
+      }
       return { reply: result.text, calls: result.calls, ended: result.ended, toldOverCap: over };
     } finally {
       c.busy = false;
@@ -420,15 +430,12 @@ export class Residents {
         this.event("resident.ceiling");
         ended = "ceiling";
       }
-      // The day was lived whether or not the close finished: its night is owed (a night reads the store, not this).
-      // Its session ends, as Claude Code's SessionEnd ends one: no later wake names it open.
-      const day = await this.inStore(c, async (server) => {
-        server.residentSessionEnd(c.session);
-        return server.counterpart.store.today();
-      });
-      this.deps.accounts.residents.noteDayLived(c.name, day);
-      return { ended, tools, dayLived: day };
+      // The day was noted lived at its first answer (`say`); its night reads the store, not this conversation.
+      return { ended, tools, dayLived: c.livedDay };
     } finally {
+      // Whatever happened above: its session ends, as Claude Code's SessionEnd ends one (no later wake names it
+      // open), and the conversation and its lines go.
+      await this.inStore(c, async (server) => server.residentSessionEnd(c.session)).catch(() => undefined);
       this.conversations.delete(c.id);
       this.busyNames.delete(c.name);
     }
@@ -457,7 +464,7 @@ export class Residents {
     try {
       where = this.where(r);
       const { session, wake } = await this.wakeOf(where, true);
-      const c: Conversation = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true };
+      const c: Conversation = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null };
       let result: TurnResult;
       try {
         result = await this.ask(c, "night", c.modelId, RESIDENT_NIGHT_ASK, []);
@@ -693,8 +700,9 @@ export function addResident(accounts: Accounts, name: string, o: AddResident, at
   if (!Number.isInteger(cap) || cap < 0 || cap > RESIDENT_MAX_CAP_CENTS) throw new Error(`a cap is 0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)} dollars`);
   const model = o.model ?? RESIDENT_DEFAULT_MODEL;
   if (!MODEL_ID.test(model) || (o.nightModel != null && !MODEL_ID.test(o.nightModel))) throw new Error("a model is named by its API id (claude-...)");
-  const made = accounts.signUpWithIdentity({ kind: "resident", value: name, personKind: "resident", ...(o.timeZone === undefined ? {} : { timeZone: o.timeZone }) });
   if (o.place !== undefined && !PLACE.test(o.place)) throw new Error("a place is an absolute folder path (1 to 400 characters, one line)");
+  // Every check above, before anything is made: a refusal leaves no person behind.
+  const made = accounts.signUpWithIdentity({ kind: "resident", value: name, personKind: "resident", ...(o.timeZone === undefined ? {} : { timeZone: o.timeZone }) });
   const row = accounts.residents.add({ name, personId: made.personId, model, nightModel: o.nightModel ?? null, capCents: cap, ...(o.nights === undefined ? {} : { nights: o.nights }), at });
   return o.place === undefined ? row : accounts.residents.set(name, { place: o.place });
 }

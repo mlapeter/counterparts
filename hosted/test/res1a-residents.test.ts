@@ -165,7 +165,7 @@ describe("a resident on hosted (RES1a)", () => {
     const before = { funnel: funnelNow(), signups: signupsNow(), mail: mailNow(), counts: JSON.stringify(accounts.counts()), spots: accounts.spots().people };
 
     r.residents.add("reel", { model: "claude-opus-5-5" });
-    await liveADay(r, "reel", "Wren's birthday is on 20 December.");
+    await liveADay(r, "reel", "Odile's birthday is on 20 December.");
     r.model.push(...nightSteps());
     assert.equal((await r.residents.night("reel")).ran, true);
     await r.app.checkAlerts();
@@ -192,7 +192,7 @@ describe("a resident on hosted (RES1a)", () => {
   test("nights per store: a resident's runs host nights, an account's beside it keeps first-chat", async () => {
     const r = await rig();
     r.residents.add("reel");
-    await liveADay(r, "reel", "The marquee needs new letters.");
+    await liveADay(r, "reel", "The signboard needs new letters.");
     const account = r.app.accounts.signUpWithIdentity({ kind: "test", value: "someone" });
     const nightsOf = (storeId: string): Promise<string> => inStore(r, storeId, async (s) => (s as unknown as { nights: string }).nights);
     assert.equal(await nightsOf(storeOf(r, "reel")), "host");
@@ -210,7 +210,7 @@ describe("a resident on hosted (RES1a)", () => {
   test("the wake is Claude Code's shape, and each message carries per-turn recall", async () => {
     const r = await rig();
     r.residents.add("reel", { model: "claude-opus-5-5" });
-    await liveADay(r, "reel", "Wren's party is at the Starlite on 18 December.", { eventDate: "2026-12-18" });
+    await liveADay(r, "reel", "Odile's party is at the Orchard Hall on 18 December.", { eventDate: "2026-12-18" });
     // The first message kept a dated plan: "Coming up" has it. An hour on, a new conversation.
     r.clock.at += 60 * 60 * 1000;
     r.model.push(() => ({ text: "Hello, Mike." }));
@@ -237,16 +237,16 @@ describe("a resident on hosted (RES1a)", () => {
     const cw = chat.structuredContent.wake;
     assert.ok(at(cw, "Coming up:") < at(cw, "Where this folder stands:"), "claude.ai's moves Coming up first");
     // Per-turn recall rides the message, as Claude Code's prompt hook hands it.
-    assert.match(userText(req), /How is the party plan\?\n\n\[What came to mind as you read this\.[^\]]*\]\n[\s\S]*Starlite on 18 December/);
+    assert.match(userText(req), /How is the party plan\?\n\n\[What came to mind as you read this\.[^\]]*\]\n[\s\S]*Orchard Hall on 18 December/);
   });
 
   test("its place is its store's scope (an account's stays claude.ai's), and its handoffs ride its wake", async () => {
     const r = await rig();
-    const place = "/work/starlite/marquee";
+    const place = "/work/orchard/signboard";
     r.residents.add("reel", { place });
-    r.model.push(() => ({ text: "Hi." }), () => ({ tool: { name: "session_end", input: { memories: [], handoff: "next: the marquee letters for Friday (waiting on Hal)" } } }), () => ({ tool: { name: "chapter", input: { text: "Letters for the marquee." } } }), () => ({ text: "Closed." }));
+    r.model.push(() => ({ text: "Hi." }), () => ({ tool: { name: "session_end", input: { memories: [], handoff: "next: the signboard letters for Friday (waiting on Tomas)" } } }), () => ({ tool: { name: "chapter", input: { text: "Letters for the signboard." } } }), () => ({ text: "Closed." }));
     const first = await r.residents.open("reel", "Mike");
-    await r.residents.say(first.conversation, "The marquee needs letters for Friday.");
+    await r.residents.say(first.conversation, "The signboard needs letters for Friday.");
     assert.deepEqual((await r.residents.close(first.conversation)).tools, ["session_end", "chapter"]);
     const account = r.app.accounts.signUpWithIdentity({ kind: "test", value: "someone" });
     const scopeOf = (storeId: string): Promise<string> => inStore(r, storeId, async (s) => (s as unknown as { scope: string }).scope);
@@ -258,7 +258,7 @@ describe("a resident on hosted (RES1a)", () => {
     await r.residents.say(next.conversation, "Where were we?");
     const wake = r.model.requests.at(-1)!.system[1]!.text;
     assert.match(wake, /^Where this folder stands:$/m);
-    assert.match(wake, /Handoff, session [0-9a-f]{8}, [^\n]*\n {2}next: the marquee letters for Friday \(waiting on Hal\)/, "the handoff it left, as Claude Code shows it");
+    assert.match(wake, /Handoff, session [0-9a-f]{8}, [^\n]*\n {2}next: the signboard letters for Friday \(waiting on Tomas\)/, "the handoff it left, as Claude Code shows it");
     assert.doesNotMatch(wake, /Open here now/, "the closed conversation's session ended, as Claude Code's SessionEnd ends one");
     // claude.ai's wake of a host-nights store leaves handoffs out, as before.
     const chat = (await inStore(r, storeOf(r, "reel"), async (s) => s.call("wake", {}))) as unknown as { structuredContent: { wake: string } };
@@ -269,7 +269,7 @@ describe("a resident on hosted (RES1a)", () => {
     const r = await rig();
     r.residents.add("reel", { model: "claude-opus-5-5", nightModel: "claude-sonnet-5-5" });
     assert.deepEqual(await r.residents.night("reel"), { ran: false, reason: "none-owed", tools: [], rendered: null });
-    await liveADay(r, "reel", "Hal fixed the projector.");
+    await liveADay(r, "reel", "Tomas fixed the projector.");
     const owed = r.app.accounts.residents.get("reel")!.nightOwed;
     assert.match(owed ?? "", /^2026-12-1[45]$/, "the store's day is owed a night");
     // The close ran with the conversation in front of it, on the resident's own model.
@@ -297,7 +297,7 @@ describe("a resident on hosted (RES1a)", () => {
     assert.equal((await r.residents.night("reel")).reason, "none-owed");
 
     // A night that never launched the dream stays owed; so does one launched and not followed to its journal.
-    await liveADay(r, "reel", "Biscuit slept on the ticket counter.");
+    await liveADay(r, "reel", "Pepper slept on the ticket counter.");
     r.model.push(() => ({ text: "I didn't sleep." }));
     assert.deepEqual(await r.residents.night("reel"), { ran: false, reason: "unfinished (end_turn)", tools: [], rendered: "rendered" });
     assert.notEqual(r.app.accounts.residents.get("reel")!.nightOwed, null);
@@ -329,6 +329,34 @@ describe("a resident on hosted (RES1a)", () => {
     off.residents.add("wren");
     assert.equal(off.residents.pace("wren"), "off");
     await assert.rejects(off.residents.open("wren", "Mike"), (e: unknown) => e instanceof ResidentRefused && e.reason === "off");
+  });
+});
+
+describe("a resident's close when things go wrong (RES1a)", () => {
+  test("a close whose model call fails: the day is still lived, the session ended, the resident free", async () => {
+    const r = await rig();
+    r.residents.add("reel");
+    r.model.push(() => ({ text: "Hello." }), () => {
+      throw new Error("upstream overloaded");
+    });
+    const { conversation } = await r.residents.open("reel", "Mike");
+    await r.residents.say(conversation, "Hello there.");
+    assert.notEqual(r.app.accounts.residents.get("reel")!.nightOwed, null, "lived from its first answer");
+    await assert.rejects(r.residents.close(conversation), /upstream overloaded/);
+    await assert.rejects(r.residents.say(conversation, "?"), (e: unknown) => e instanceof ResidentRefused && e.reason === "closed");
+    r.clock.at += 60 * 60 * 1000;
+    r.model.push(() => ({ text: "Back." }));
+    const next = await r.residents.open("reel", "Mike");
+    await r.residents.say(next.conversation, "Are you there?");
+    assert.doesNotMatch(r.model.requests.at(-1)!.system[1]!.text, /Open here now/, "the failed close's session ended");
+    // An empty conversation closes with nothing asked, and frees the resident.
+    r.model.push(...closeSteps("A short hello."));
+    await r.residents.close(next.conversation);
+    const empty = await r.residents.open("reel", "Mike");
+    const calls = r.model.requests.length;
+    assert.deepEqual(await r.residents.close(empty.conversation), { ended: "empty", tools: [], dayLived: null });
+    assert.equal(r.model.requests.length, calls);
+    await r.residents.open("reel", "Mike");
   });
 });
 
@@ -420,11 +448,11 @@ describe("a resident's month of spend (RES1a)", () => {
 describe("a resident moved in (RES1a)", () => {
   test("import resident:<name> takes a move-up file into the resident's empty store; it wakes to it in its own place", async () => {
     // A store that lived on Claude Code in a folder, exported as Counterparts' move-up file.
-    const place = "/work/starlite/marquee";
+    const place = "/work/orchard/signboard";
     const dir = join(tmp.root, "laptop", "store");
     const local = openServer({ dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null, scope: place });
     try {
-      await local.call("remember", { session: "s1", title: "The marquee letters", text: "The marquee letters for Friday come from Hal's shed." });
+      await local.call("remember", { session: "s1", title: "The signboard letters", text: "The signboard letters for Friday come from Tomas's shed." });
     } finally {
       local.counterpart.close();
     }
@@ -448,13 +476,13 @@ describe("a resident moved in (RES1a)", () => {
     assert.match(out.text, /^imported: 1 memories \(store [0-9a-f]{16}\)/);
 
     const again = await rig();
-    again.model.push(() => ({ text: "Friday's letters, from Hal's shed." }));
+    again.model.push(() => ({ text: "Friday's letters, from Tomas's shed." }));
     const c = await again.residents.open("reel", "Mike");
-    await again.residents.say(c.conversation, "Where do the marquee letters come from?");
+    await again.residents.say(c.conversation, "Where do the signboard letters come from?");
     const req = again.model.requests.at(-1)!;
     // Its own memory, in the store it moved into, comes to mind. (This store never lived a boundary, so its wake has
     // no briefing yet; a store that did, Reel's, carries its published wake in the database: the render diff.)
-    assert.match(userText(req), /What came to mind[\s\S]*- The marquee letters \[mem_[0-9a-f]+\]/);
+    assert.match(userText(req), /What came to mind[\s\S]*- The signboard letters \[mem_[0-9a-f]+\]/);
     assert.equal(await inStore(again, storeOf(again, "reel"), async (s) => (s as unknown as { scope: string }).scope), place);
   });
 });
@@ -472,6 +500,9 @@ describe("main.ts resident (RES1a)", () => {
     assert.equal(run("Reel", "add").ok, false, "a malformed name");
     assert.equal(run("wren", "add", "--model", "sonnet").ok, false, "a model not spelled as its API id");
     assert.equal(run("wren", "add", "--cap", "1000").ok, false, "a cap past $200");
+    assert.equal(run("wren", "add", "--place", "relative/folder").ok, false, "a place that isn't an absolute folder");
+    assert.equal(r.app.accounts.personByIdentity("resident", "wren"), null, "a refused add leaves no person behind");
+    assert.equal(run("wren", "add").ok, true, "and the name is still free");
     assert.equal(run("nobody", "on").ok, false);
     assert.match(run("reel", "pause").text, /^reel: paused;/);
     assert.match(run("reel", "on").text, /^reel: on;/);
@@ -480,9 +511,9 @@ describe("main.ts resident (RES1a)", () => {
     assert.match(run("reel", "night-model", "claude-sonnet-5-5").text, /nights on claude-sonnet-5-5/);
     assert.doesNotMatch(run("reel", "night-model", "own").text, /nights on/);
     assert.match(run("reel", "nights", "off").text, /nights off/);
-    assert.match(run("reel", "place", "/work/starlite/marquee").text, /; its own place/);
-    assert.equal(r.app.accounts.residents.get("reel")!.place, "/work/starlite/marquee");
-    assert.equal(run("reel", "place", "marquee").ok, false, "an absolute folder only");
+    assert.match(run("reel", "place", "/work/orchard/signboard").text, /; its own place/);
+    assert.equal(r.app.accounts.residents.get("reel")!.place, "/work/orchard/signboard");
+    assert.equal(run("reel", "place", "signboard").ok, false, "an absolute folder only");
     assert.doesNotMatch(run("reel", "place", "host").text, /its own place/);
     assert.equal(r.app.accounts.residents.get("reel")!.place, null);
     assert.equal(run("reel", "nights", "sometimes").ok, false);
