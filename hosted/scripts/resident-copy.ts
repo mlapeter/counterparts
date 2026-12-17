@@ -22,6 +22,14 @@
  *     never printed. `--dry`: no key and no tokens: a scripted model launches the dream once and stops, to show a night
  *     is owed on that copy (the launch's first words, the engine's, are printed).
  *
+ *   bun hosted/scripts/resident-copy.ts wake --store <store.sqlite> --out <dir> --at <ISO instant>
+ *                                                 [--zone <IANA>] [--name wren] [--place <folder>] [--model <id>] [--with <who>]
+ *     RENDER ONLY (WREN-STORE, 2026-12-17): the resident's wake from the copy, and the system text the frame hands its
+ *     model around it (`residents.ts#residentFrame`, the wake block, the month's budget at nothing spent of the default
+ *     cap, and the with-line when `--with` names someone). Nobody lives it: no model, no key, no conversation. Writes
+ *     `<out>/wake-resident.txt` and `<out>/frame.txt`; prints each one's bytes and the wake's lanes (fixed headings only).
+ *     For a resident with no trace to compare with (Wren: her store was built, never woken).
+ *
  * `--place`: the folder it lived in (`ResidentRow.place`, its store's scope), so "here" in its wake is where it left
  * its handoffs and threads; for take3c's Reel, `<take3c>/cp/work/marquee` as the laptop named it.
  *
@@ -51,7 +59,7 @@ import type { App } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
 import { AnthropicModel, ScriptedModel } from "../src/model.js";
 import type { Model } from "../src/model.js";
-import { RESIDENT_CALL_TIMEOUT_MS, addResident, potOf, utcMonth } from "../src/residents.js";
+import { RESIDENT_CALL_TIMEOUT_MS, RESIDENT_CEILING_SHARE, RESIDENT_DEFAULT_CAP_CENTS, RESIDENT_DEFAULT_MODEL, addResident, monthTurns, potOf, residentBudgetLine, residentFrame, residentWakeBlock, residentWithLine, utcMonth } from "../src/residents.js";
 import { RESTORED_MARKER, tenantDir } from "../src/tenants.js";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -222,6 +230,35 @@ async function wakeDiff(f: Map<string, string>): Promise<void> {
   }
 }
 
+/** `wake`: the wake and the frame around it, rendered from the copy at one moment. No model, no key. */
+async function wakeOnly(f: Map<string, string>): Promise<void> {
+  const { source, out } = checked(f.get("store"), f.get("out"));
+  const at = Date.parse(f.get("at") ?? "");
+  if (!Number.isFinite(at)) fail("--at <ISO instant> is required: the moment the wake is rendered at");
+  const name = f.get("name") ?? "reel";
+  const zone = f.get("zone") ?? "America/Denver";
+  const modelId = f.get("model") ?? RESIDENT_DEFAULT_MODEL;
+  if (!/^claude-[a-z0-9-]{1,60}$/.test(modelId)) fail("--model is an API id (claude-...)");
+  const withWhom = f.get("with");
+  if (withWhom !== undefined && withWhom.trim() === "") fail("--with names who the conversation is with");
+  const { app, storeId } = await openCopy({ source, out, name, zone, clock: () => at, model: null, starterNotes: starterNotesOf(f), capCents: RESIDENT_DEFAULT_CAP_CENTS, ...(f.has("place") ? { place: f.get("place") ?? "" } : {}) });
+  try {
+    const woke = (await app.tenants.withTenant(storeId, { timeZone: zone }, (t, server) => t.serial(async () => server.residentWake()))) as { structuredContent?: { wake?: unknown } };
+    const wake = woke.structuredContent?.wake;
+    if (typeof wake !== "string") fail("the resident's wake came back empty");
+    const capMicros = RESIDENT_DEFAULT_CAP_CENTS * 10_000;
+    // The frame's system text in its order (`Residents#ask`): the frame and the wake (cached), then the month's budget and who it is with.
+    const tail = [residentBudgetLine({ committedMicros: 0, capMicros, ceilingMicros: Math.round(capMicros * RESIDENT_CEILING_SHARE), modelId, slow: false, turns: monthTurns(at) }), ...(withWhom === undefined ? [] : [residentWithLine(withWhom)])].join("\n\n");
+    const frame = [residentFrame(name), residentWakeBlock(wake), tail].join("\n\n");
+    writeFileSync(join(out, "wake-resident.txt"), `${wake}\n`, { mode: 0o600 });
+    writeFileSync(join(out, "frame.txt"), `${frame}\n`, { mode: 0o600 });
+    process.stdout.write(`resident wake (at ${new Date(at).toISOString()}): ${String(bytes(wake))} bytes; lanes: ${shapeOf(wake).join(" | ")}\n`);
+    process.stdout.write(`frame: ${String(bytes(frame))} bytes (frame, wake, budget${withWhom === undefined ? "" : ", with"}); files in ${out}\n`);
+  } finally {
+    await cleanUp();
+  }
+}
+
 async function night(f: Map<string, string>): Promise<void> {
   const { source, out } = checked(f.get("store"), f.get("out"));
   const at = Date.parse(f.get("at") ?? "");
@@ -304,8 +341,9 @@ try {
   const f = flags(rest);
   made.keep = f.has("keep");
   if (command === "wake-diff") await wakeDiff(f);
+  else if (command === "wake") await wakeOnly(f);
   else if (command === "night") await night(f);
-  else fail("commands: wake-diff, night (see the file's header)");
+  else fail("commands: wake-diff, wake, night (see the file's header)");
 } catch (err) {
   process.stderr.write(err instanceof Refused ? `[resident-copy] refused: ${err.message}\n` : `[resident-copy] failed: ${err instanceof Error ? err.message : String(err)}\n`);
   process.exitCode = 1;
