@@ -504,8 +504,14 @@ export function meetName(answer: string): string {
   return n;
 }
 
-/** A word left over that is no one's name: the answer stays as it came. */
-const NOT_A_NAME: ReadonlySet<string> = new Set([...STOPWORDS, "everyone", "everybody", "folks", "friend", "friends", "y'all", "yall", "guys", "buddy", "mate", "pal"]);
+/**
+ * A word left over that is no one's name: the answer stays as it came. A short list on purpose: recall's stopwords
+ * hold real names (Will, May), so they are not used here (delta review of #1036).
+ */
+const NOT_A_NAME: ReadonlySet<string> = new Set([
+  "me", "myself", "i", "it", "this", "that", "there", "here", "you", "ya", "yourself", "them", "him", "her", "us", "we", "they",
+  "everyone", "everybody", "all", "folks", "friend", "friends", "y'all", "yall", "guys", "buddy", "mate", "pal", "again",
+]);
 
 /** The name step's memory, in the template's words. */
 export function nameAnswerText(answer: string): string {

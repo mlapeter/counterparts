@@ -6,7 +6,8 @@
   is", "call me", "I'm", "it's", "they go by", the template's own "they like to be called", a greeting, the quotes
   and the trailing punctuation come off. A name of several words, or with a period inside ("Dr. Okafor"), stays
   whole. "J.R." loses its last period, and the template's own period puts it back. What's left must be able to be a
-  name: when it is a function word or a greeting's object ("Hey there", "It's me"), the answer stays as said.
+  name: when it is one of a short list of words that are never names ("Hey there", "It's me"; not recall's stopwords,
+  which hold Will and May), the answer stays as said.
 - **One answer, one memory: the meet step skips, rather than the script telling the model to use meet instead of
   remember.** `meet`'s schema has no feelings or salience, and every host's tool list is held byte for byte (claude.ai's
   is at its ceiling), so "meet instead" would make the poorer memory the only one. Instead an open-question step

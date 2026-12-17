@@ -120,6 +120,10 @@ describe("the name as the name", () => {
       ["Sam, but friends say Sammy", "Sam, but friends say Sammy"],
       // A greeting comes off only when a name is left (review of #1036).
       ["Hey Jude", "Jude"],
+      ["Call me Will", "Will"],
+      ["I'm May", "May"],
+      ["My name is Will.", "Will"],
+      ["It's May.", "May"],
       ["Hey there", "Hey there"],
       ["Hi you!", "Hi you"],
       ["It's me.", "It's me"],
@@ -260,17 +264,19 @@ describe("one answer, one memory", () => {
     expect(r.structured["already"]).toBeUndefined();
   });
 
-  test("the window is the store's clock: the same words kept 31 minutes ago are a new answer, 29 minutes ago the same one", async () => {
+  test("the window is the store's clock: the same words kept 29 minutes ago are the answer, 31 minutes ago a new one", async () => {
     let clock = Date.parse("2026-12-17T15:00:00Z");
     const d = codeDoor(() => clock);
-    const words = "They adopted a rescue cat called Miso this week.";
-    await d.call("remember", { text: words, about: "owner" });
+    const recent = "They adopted a rescue cat called Miso this week.";
+    const kept = String((await d.call("remember", { text: recent, about: "owner" })).structured["id"]);
     clock += 29 * 60 * 1000;
-    expect((await d.call("meet", { step: "week", answer: words })).structured["stored"]).toBe(0);
-    clock += 2 * 60 * 1000;
-    const late = await d.call("meet", { step: "week", answer: words });
-    expect(late.structured["stored"]).toBe(1);
-    expect(late.structured["already"]).toBeUndefined();
+    expect((await d.call("meet", { step: "week", answer: recent })).structured["already"]).toBe(kept);
+    // A fresh memory, never any step's answer: only its age keeps it out.
+    const older = "They are building a tide-chart app for sailors in their spare time.";
+    await d.call("remember", { text: older, about: "owner" });
+    clock += 31 * 60 * 1000;
+    const late = await d.call("meet", { step: "work", answer: older });
+    expect([late.structured["stored"], late.structured["already"]]).toEqual([1, undefined]);
   });
 
   test("a memory about something other than them (their work notes, marked) is never the answer", async () => {
