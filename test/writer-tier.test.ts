@@ -190,8 +190,9 @@ describe("small appends one block on Claude Code and Codex", () => {
       "One fact per memory",
       "one line naming the fact",
       "(earlier 2)",
-      "the day itself",
-      "not the day you were told",
+      "the day it means, from the day it was said",
+      "no such word, no date",
+      "not when you were told",
       '"prefers …"',
       "a line in the chapter",
     ]) {
@@ -210,8 +211,8 @@ describe("the small tier's lengths", () => {
     const lengths = Object.fromEntries(
       TOOLS.map((t) => smallWriterSpec(t)).filter((s, i) => s !== TOOLS[i]).map((s) => [s.name, renderDescription(s).length]),
     );
-    // remember 1,211 + 764, session_end 838 + 764 (the checklist and its blank line); chapter's description is unchanged.
-    expect(lengths).toEqual({ remember: 1975, session_end: 1602, chapter: 531 });
+    // remember 1,211 + 812, session_end 838 + 812 (the checklist and its blank line); chapter's description is unchanged.
+    expect(lengths).toEqual({ remember: 2023, session_end: 1650, chapter: 531 });
     for (const n of Object.values(lengths)) expect(n).toBeLessThanOrEqual(2_048);
   });
 });

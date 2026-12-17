@@ -46,7 +46,7 @@ export const SMALL_WRITER_CHECKLIST = [
   '- What they say about themselves (a number, a date, a "never" or "not") is its own memory, even inside a request: "help me plan the route, I don\'t drive" also keeps "Doesn\'t drive".',
   '- One fact per memory. Its title is one line naming the fact ("Rides the bus to work"), not the ask ("Asked about bus times").',
   '- A value that changed: the new one with the old, "now 3 times a week (earlier 2)", and `updates` with the old memory\'s id.',
-  '- Beside "yesterday" or "last week", the day itself: "yesterday (2026-03-04)". occurredOn is the day it happened, not the day you were told.',
+  '- Beside "yesterday" or "two days ago", the day it means, from the day it was said: "yesterday (2025-11-04)"; no such word, no date. occurredOn is when it happened, not when you were told.',
   '- A preference reads "prefers …".',
   "- A routine thanks or goodbye is not its own memory: how it felt is a line in the chapter. A moment that moved either of you still is.",
 ].join("\n");
@@ -60,11 +60,11 @@ export const SMALL_CHAPTER_TITLE_NOTE = " One short line, never the story: the s
 
 /** Appended to the chapter's `text`. */
 export const SMALL_CHAPTER_TEXT_NOTE =
-  ' Put the day itself beside "yesterday" or "last week". How it felt is a line here, not a memory per thanks or goodbye.';
+  ' Beside "yesterday" or "two days ago", the day it means, from the day it was said; no such word, no date. How it felt is a line here, not a memory per thanks or goodbye.';
 
 /** Appended to a settle hint a write's result carries (neighbours, slot, held). */
 export const SMALL_HINT_NOTE =
-  " Check before you skip: if the new memory gives a different number, date, place or choice for the same thing as one here, it is the newer state: settle it, how: changed.";
+  " Check before you skip: if the new memory gives a different number, date, place or choice for the same thing as one here, it is the newer state: settle it, how: changed; two different things, do nothing.";
 
 /** The hosts whose lists and hints carry the `small` words: Claude Code and Codex, by name. Any other host — Desktop's chat, claude.ai, hosted, one this build does not know — keeps today's. */
 export function writerTierServes(host: string): boolean {

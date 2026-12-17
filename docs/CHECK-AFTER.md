@@ -4562,7 +4562,10 @@ word is as before (sha-proven, `src/adapters/mcp/NOTES.md`). Hosted gets nothing
   weeks or a standard store: titles that name a request ("Asked about…", "User wants…"), the person's own numbers and
   negations kept as their own memories, memories per session and their length (thin floods), relative-date words in
   bodies with no absolute day beside them, `occurred_on` equal to the day written when the words say another day,
-  chapter titles over ~150 characters, and settles taken after a neighbours hint.
+  chapter titles over ~150 characters, settles taken after a neighbours hint, and telling-day dates written into
+  texts that have no relative word (the date line over-applied: one harness run wrote four, one wrong).
+- **Hand-read every wrong settle after a hint** on a small store: a settle `how: changed` between two different
+  things is the hint note's failure mode.
 
 **What would change it:** a re-ingest that moves neither benchmark beyond noise, or a real small store that reads
 the same by pattern: the checklist is not heard; try it in the Stop ask (where the end-of-session writes are asked

@@ -2805,9 +2805,12 @@ could be read at server start to pick the tier when none is declared; not built.
 
 **Where it reaches.** Claude Code and Codex only (`writerTierServes`, by host name). Desktop's chat (a server that
 becomes Desktop's at `initialize` drops back to the identity, the tier being applied per `tools/list` by host), claude.ai,
-hosted, and any other host keep today's words. Bytes: +764 characters on each of `remember` (1,975) and
-`session_end` (1,602), both inside the 2,048 cut (pins in `test/writer-tier.test.ts`), plus ~470 on the fields and
-their JSON: Claude Code's list 33,583 → 35,580 B (with transcripts), Codex's 32,725 → 34,722 B, on a `small` install only.
+hosted, and any other host keep today's words. Bytes: +812 characters on each of `remember` (2,023) and
+`session_end` (1,650), both inside the 2,048 cut (pins in `test/writer-tier.test.ts`), plus ~520 on the fields and
+their JSON: Claude Code's list 33,583 → 35,727 B (with transcripts), Codex's 32,725 → 34,869 B, on a `small` install only.
+The review round (2026-12-17) reworded the date line (the day it means, from the day it was said; no such word, no
+date; an example day off the harness calendar), the chapter text note to match, and ended the hint note on its guard
+(two different things, do nothing). The harness numbers below were measured on the earlier words.
 
 **Byte identity (2026-12-17).** sha256 of `tools/list` (first 16 hex) on origin/master 764b495d and on this branch
 with no `writer`, with `standard` and with an unknown word: Claude Code (with transcripts) 5a68fb6467d85955, Codex
