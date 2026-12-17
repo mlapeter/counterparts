@@ -796,6 +796,30 @@ describe("TRY3 review: forgetting holds whatever happens to the turn; states onl
     await nowhere(v, "Thaddeus");
   });
 
+  test("a memory the wake carried in, then forgotten: its words leave the stored wake and the next turn's prompt", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(remember({ text: "They keep bees on the roof of their flat in Gdansk." }), reply("Bees!"));
+    const id = kept((await v.say("I keep bees on my roof in Gdansk.")).body)[0]!.id;
+    r.model.push(reply("Hello again."));
+    assert.equal((await v.go("/demo/new", {})).status, 200);
+    assert.ok(r.model.requests.at(-1)!.system.map((x) => x.text).join("\n").includes(`(id ${id})`), "carried in");
+    r.model.push(() => ({ tool: { name: "recall", input: { ids: [id] } } }), () => ({ tool: { name: "delete_memory", input: { id } } }), reply("Forgotten."));
+    const gone = await v.say("Forget the bees.");
+    assert.equal(gone.status, 200, JSON.stringify(gone.body));
+    assert.equal(stepsOf(gone.body).at(-1)!.ok, true);
+    await nowhere(v, "Gdansk");
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    try {
+      assert.ok(!JSON.stringify(db.all("SELECT wake FROM visitors")).includes("Gdansk"), "the stored wake");
+    } finally {
+      db.close();
+    }
+    r.model.push(reply("What else is new?"));
+    assert.equal((await v.say("Anything else?")).status, 200);
+    assert.ok(!r.model.requests.at(-1)!.system.map((x) => x.text).join("\n").includes("Gdansk"), "the next turn's prompt");
+  });
+
   test("4 and 5: the uncached block is capped, and names what the wake carried in that is no longer current", async () => {
     const r = await rig();
     const v = new Visitor(r);

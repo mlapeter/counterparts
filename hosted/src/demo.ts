@@ -1630,6 +1630,10 @@ export class Demo {
     this.db.run("DELETE FROM kept_state WHERE person_id = ? AND memory_id = ?", personId, id);
     this.db.run("DELETE FROM kept_marks WHERE person_id = ? AND (memory_id = ? OR changed_from = ?)", personId, id, id);
     this.forgetInLog(personId, id);
+    // A memory the wake carried in (`woken`, "… (id <id>)") leaves it too: the stored wake goes, and the next turn wakes
+    // again, which leaves out what the store holds for deletion. Otherwise its words would stay in the row and in every
+    // later turn's system prompt until the session went stale.
+    this.db.run("UPDATE visitors SET wake = NULL, session = NULL WHERE person_id = ? AND instr(wake, ?) > 0", personId, `(id ${id})`);
   }
 
   /**
