@@ -670,7 +670,7 @@ export function createApp(opts: AppOptions): App {
     ...(opts.embedder === undefined ? {} : { embedder: opts.embedder }),
     ...(opts.spawner === undefined ? {} : { spawner: opts.spawner }),
     ...(opts.maxOpenStores === undefined ? {} : { maxOpen: opts.maxOpenStores }),
-    // A demo visitor's store starts with no starter notes (`startDemoStore`), a resident's too (`startResidentStore`,
+    // A demo visitor's store starts with the demo's starter notes (`startDemoStore`, TRY7), a resident's with none (`startResidentStore`,
     // RES1a); every other as the product says.
     newStore: (server, storeId) => {
       const kind = accounts.kindOfStore(storeId);

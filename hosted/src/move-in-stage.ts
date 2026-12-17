@@ -96,9 +96,10 @@ export function newerVersion(a: string, b: string): boolean {
 /** Every body a starter memory has been planted with, on either surface, in any set. */
 function plantedBodies(): Set<string> {
   const out = new Set<string>();
-  for (const surface of ["hosted", "local"] as const) {
+  // The demo's too (TRY7): a Save plants two of them into the account it makes (`told.ts#plantCarried`).
+  for (const surface of ["hosted", "local", "demo"] as const) {
     for (const m of toldSet(surface)) out.add(m.body);
-    for (const w of toldV1Words(surface)) for (const b of w.bodies) out.add(b);
+    if (surface !== "demo") for (const w of toldV1Words(surface)) for (const b of w.bodies) out.add(b);
   }
   for (const bodies of HOSTED_NIGHTS_V2_AUTO_WORDS.values()) for (const b of bodies) out.add(b);
   for (const bodies of LOCAL_V2_EARLIER_WORDS.values()) for (const b of bodies) out.add(b);
