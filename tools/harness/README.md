@@ -198,7 +198,7 @@ usage.
 ## A scripted owner's first week (`week`)
 
 ```sh
-bun tools/harness/cli.ts week [--script plain|meaningful|checkins|developer] [--seat model|scripted] [--days N] [--no-nights] [--no-told] [--model <name>] [--trace <file.jsonl>] --out <week.sqlite>
+bun tools/harness/cli.ts week [--script plain|meaningful|checkins|developer|writer] [--writer-tier small|standard] [--seat model|scripted] [--days N] [--no-nights] [--no-told] [--model <name>] [--trace <file.jsonl>] --out <week.sqlite>
 bun tools/harness/cli.ts replay --source <week.sqlite>      # then, under rule patches, compare
 ```
 
@@ -361,6 +361,21 @@ with the catch-up and the dream answered by the script:
 - "Last here" names the previous check-in every morning: no chapter, and its newest memory (a
   note it made) or "not written up yet" — the morning's wake comes before that night, which
   starts at its first prompt; the write-up is named from the next session start on.
+
+## A writer's week (`week --script writer`, P2)
+
+Jonah, three short days (`writer-week.ts`), written to put in front of the writer the patterns a smaller model
+gets wrong: the person's own claims and negations inside a request, numbers, values that change, relative past
+days and goodbyes, each listed in `WRITER_STIMULI` with its fixed denominator. No meeting. Run it once per writer
+tier and read the two stores by hand:
+
+```sh
+bun tools/harness/cli.ts week --script writer --model haiku --no-nights --writer-tier standard --out <std.sqlite> --trace <std.jsonl>
+bun tools/harness/cli.ts week --script writer --model haiku --no-nights --writer-tier small --out <small.sqlite> --trace <small.jsonl>
+```
+
+`--writer-tier small` sets `HARNESS_WRITER_TIER` on the session's server (`serve-at.ts`), which serves the `small`
+words (`src/adapters/mcp/writer-tier.ts`); absent or `standard`, today's. The nights' servers are not given it.
 
 ## A developer's week (`week --script developer`)
 
