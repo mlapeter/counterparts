@@ -40,7 +40,7 @@ import type { ErrorWhere, HostedCallRecord } from "./server.js";
 import { STORE_ID, Tenants, startDemoStore, startNewStore, startResidentStore, storeTag, tenantDir } from "./tenants.js";
 import { DEMO_WAKE_BUDGET_BYTES, Demo } from "./demo.js";
 import type { DemoEvent, DemoOptions } from "./demo.js";
-import { RESIDENT_WAKE_BUDGET_BYTES, Residents } from "./residents.js";
+import { Residents, residentStoreHooks } from "./residents.js";
 import type { ResidentEvent, ResidentsOptions } from "./residents.js";
 import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
 import { Store } from "../../src/core/store/index.js";
@@ -662,6 +662,8 @@ export function createApp(opts: AppOptions): App {
   });
   // PLG1: the hooks door is made after the tenants; until then a close has nothing of it to drop.
   let hooksForget: (storeId: string) => void = () => undefined;
+  // RES1a: how a resident's store opens (`residents.ts#residentStoreHooks`), the same for `main.ts import`.
+  const resident = residentStoreHooks(accounts);
   const tenants = new Tenants({
     root: join(opts.dataRoot, "tenants"),
     ...(opts.embedder === undefined ? {} : { embedder: opts.embedder }),
@@ -678,9 +680,11 @@ export function createApp(opts: AppOptions): App {
     ...(opts.nights === undefined ? {} : { nights: opts.nights }),
     // RES1a: a resident's store runs its own nights (`residents.ts`): the engine never tells its wake to run one.
     // Every other store keeps the app-wide setting.
-    nightsFor: (storeId) => (accounts.kindOfStore(storeId) === "resident" ? "host" : undefined),
-    // RES1a: a resident moved in from Claude Code opens in the folder it lived in (`ResidentRow.place`).
-    placeFor: (storeId) => (accounts.kindOfStore(storeId) === "resident" ? accounts.residents.placeOfPerson(accounts.personOfStore(storeId)) : undefined),
+    nightsFor: resident.nightsFor,
+    // RES1a: a resident moved in from Claude Code opens in the folder it lived in (`ResidentRow.place`), and keeps its
+    // own starter notes when the steward said so at its import.
+    placeFor: resident.placeFor,
+    keepToldWords: resident.keepToldWords,
     ...(opts.shares === undefined ? {} : { shares: opts.shares }),
     ...(opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: opts.sharesPerWeek }),
     ...(opts.storeClock === undefined ? {} : { storeClock: opts.storeClock }),
@@ -690,7 +694,7 @@ export function createApp(opts: AppOptions): App {
     // RES1a: a resident's too, at Claude Code's budget (`RESIDENT_WAKE_BUDGET_BYTES`), the wake it lived on.
     wakeBudgetFor: (storeId) => {
       const kind = accounts.kindOfStore(storeId);
-      return kind === "demo" ? DEMO_WAKE_BUDGET_BYTES : kind === "resident" ? RESIDENT_WAKE_BUDGET_BYTES : undefined;
+      return kind === "demo" ? DEMO_WAKE_BUDGET_BYTES : resident.wakeBudgetFor(storeId);
     },
     // A store that lived and lost its files waits for a restore rather than
     // starting over (and being replicated over its own backup).

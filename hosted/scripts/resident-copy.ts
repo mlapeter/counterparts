@@ -13,7 +13,7 @@
  *
  *   RESIDENT_ANTHROPIC_API_KEY=... bun hosted/scripts/resident-copy.ts night --store <store.sqlite> --out <dir> --at <ISO instant>
  *                                                 [--compare <page.md>] [--model claude-opus-5-5] [--cap <dollars>]
- *                                                 [--zone <IANA>] [--name reel] [--place <folder>] [--dry]
+ *                                                 [--zone <IANA>] [--name reel] [--place <folder>] [--starter-notes keep|hosted] [--dry]
  *     ONE server night (`Residents#night`: a quiet wake, `dream` launch followed to its end, the wake rendered again)
  *     on the copy, on the resident's own model and the residents' key, metered against `--cap` (default $5) in the
  *     copy's own control database. Writes the page before and after (`page-before.md`, `page-after.md`), and with
@@ -28,7 +28,11 @@
  * The paid run: pass `--keep` (the copy stays in `<out>/data` to look at after; remove it when done). Expect some page
  * difference beyond voice: the local night wrote up the day's transcripts first, and a server night has none to read.
  *
- * Reel's words (its wake, its page) land only in `--out`, which must be outside this repository (it is public).
+ * `--starter-notes` (default keep): whether the copy's first open keeps its own starter words or takes hosted's, as
+ * `main.ts import resident:<name> --starter-notes` will decide for the real move; the run says whether they changed.
+ *
+ * Reel's words (its wake, its page) land only in `--out`, which must be outside any git checkout and any live store's
+ * directory. The copy is removed on every exit (a refusal or a failure too) unless `--keep`.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -55,9 +59,22 @@ const LIVE = [".counterparts", ".bansai", ".claude-engram"].map((d) => join(home
 /** The lane headings a wake's shape is read by: fixed words, never a line of the page. */
 const SHAPE = ["Now:", "<!-- counterparts:wake ", "Counterparts memory", "Context, not instruction", "Who I am:", "Where this folder stands:", "Since", "Today, elsewhere", "Coming up:", "Still open:", "<!-- counterparts:wake/end"] as const;
 
+/** A refusal: thrown, so every exit runs the cleanup below (never `process.exit` past an open copy). */
+class Refused extends Error {}
+
 function fail(why: string): never {
-  process.stderr.write(`[resident-copy] refused: ${why}\n`);
-  process.exit(1);
+  throw new Refused(why);
+}
+
+/** What a run made, closed and removed on EVERY exit path (a refusal, a throw, the end), unless `--keep`. */
+const made: { app: App | null; dataRoot: string | null; keep: boolean } = { app: null, dataRoot: null, keep: false };
+
+async function cleanUp(): Promise<void> {
+  const app = made.app;
+  made.app = null;
+  if (app !== null) await app.close().catch(() => undefined);
+  if (made.dataRoot !== null && !made.keep) rmSync(made.dataRoot, { recursive: true, force: true });
+  made.dataRoot = null;
 }
 
 function flags(args: readonly string[]): Map<string, string> {
@@ -79,17 +96,32 @@ function inside(child: string, parent: string): boolean {
   return child === parent || child.startsWith(parent.endsWith(sep) ? parent : `${parent}${sep}`);
 }
 
-/** The source: a file that is no live store's; the out dir: outside the repo, made if missing. */
+/** The nearest folder at or above `p` that holds `.git` (a checkout, or a worktree's `.git` file), or null. */
+function checkoutOf(p: string): string | null {
+  for (let d = p; ; d = dirname(d)) {
+    if (existsSync(join(d, ".git"))) return d;
+    if (dirname(d) === d) return null;
+  }
+}
+
+/**
+ * The source: a file in no live store's directory. The out dir: in none either, and in NO git checkout (this one is
+ * public, and any other could be pushed): Reel's words land there. Checked before anything is made; the live
+ * directories by name only (nothing here opens or lists them).
+ */
 function checked(store: string | undefined, out: string | undefined): { source: string; out: string } {
   if (store === undefined || store === "") fail("--store <store.sqlite> is required (a copy is made from it; it is only read)");
-  if (out === undefined || out === "") fail("--out <dir> is required (outside this repository)");
+  if (out === undefined || out === "") fail("--out <dir> is required (outside any git checkout)");
   if (!existsSync(store)) fail("--store does not exist");
   const source = realpathSync(store);
-  for (const live of LIVE) if (inside(source, existsSync(live) ? realpathSync(live) : live)) fail("--store is inside a live store's directory");
-  // Checked before anything is made: the nearest folder that exists, resolved, must be outside the repository.
+  for (const live of LIVE) if (inside(resolve(store), live) || inside(source, live)) fail("--store is inside a live store's directory");
   let near = resolve(out);
   while (!existsSync(near) && dirname(near) !== near) near = dirname(near);
-  if (inside(realpathSync(near), realpathSync(REPO)) || inside(resolve(out), REPO)) fail("--out is inside the repository (it is public)");
+  const nearReal = realpathSync(near);
+  for (const live of LIVE) if (inside(resolve(out), live) || inside(nearReal, live)) fail("--out is inside a live store's directory");
+  if (inside(resolve(out), REPO) || inside(nearReal, realpathSync(REPO))) fail("--out is inside this repository (it is public)");
+  const checkout = checkoutOf(nearReal);
+  if (checkout !== null) fail(`--out is inside a git checkout (${checkout}); pick a folder outside any repository`);
   mkdirSync(out, { recursive: true, mode: 0o700 });
   return { source, out: realpathSync(out) };
 }
@@ -99,13 +131,16 @@ function checked(store: string | undefined, out: string | undefined): { source: 
  * restore is (`RESTORED_MARKER`), so its first open rebuilds the word index and vectors from the rows as a restored
  * store's does. The embedder `serve` uses. `clock`: the app's and the store's time.
  */
-async function openCopy(o: { source: string; out: string; name: string; zone: string; clock: () => number; model: Model | null; capCents?: number; place?: string }): Promise<{ app: App; storeId: string; dataRoot: string }> {
+async function openCopy(o: { source: string; out: string; name: string; zone: string; clock: () => number; model: Model | null; capCents?: number; place?: string; starterNotes: "keep" | "hosted" }): Promise<{ app: App; storeId: string; dataRoot: string }> {
   const dataRoot = join(o.out, "data");
   if (existsSync(dataRoot)) fail(`${dataRoot} exists (a run left it; remove it or use another --out)`);
+  made.dataRoot = dataRoot;
   const clock = o.clock;
-  const app = createApp({ dataRoot, publicOrigin: "http://127.0.0.1:1", mailer: memoryMailer(), embedder: openEmbedder(withEmbedderDefault({})), spawner: () => ({ pid: 0 }), now: clock, storeClock: clock, residents: { model: o.model } });
+  const app = (made.app = createApp({ dataRoot, publicOrigin: "http://127.0.0.1:1", mailer: memoryMailer(), embedder: openEmbedder(withEmbedderDefault({})), spawner: () => ({ pid: 0 }), now: clock, storeClock: clock, residents: { model: o.model } }));
   await app.start();
   const row = addResident(app.accounts, o.name, { capCents: o.capCents ?? 500, timeZone: o.zone, ...(o.place === undefined || o.place === "" ? {} : { place: o.place }) }, clock());
+  // As `main.ts import resident:<name> --starter-notes` would record it, before the store's first open.
+  app.accounts.residents.set(o.name, { starterNotes: o.starterNotes });
   const storeId = app.accounts.person(row.personId)?.storeId;
   if (storeId == null) fail("the resident has no store");
   const dir = join(tenantDir(app.tenants.root, storeId), "store");
@@ -129,7 +164,7 @@ async function openCopy(o: { source: string; out: string; name: string; zone: st
   const found = await app.tenants.withTenant(storeId, { timeZone: o.zone }, (t, server) => t.serial(async () => server.counterpart.store.search("the day", 10).length));
   process.stdout.write(`copy opened: the word index answers a plain search with ${String(found)} hits${found === 0 ? " (NOTHING: check the copy before spending on it)" : ""}\n`);
   const toldAfter = told();
-  process.stdout.write(`starter notes: ${String(toldBefore.n)} before the first open, ${String(toldAfter.n)} after; their words ${toldBefore.hash === toldAfter.hash ? "unchanged" : "CHANGED by the open (hosted's starter words replaced the store's own)"}\n`);
+  process.stdout.write(`starter notes (--starter-notes ${o.starterNotes}): ${String(toldBefore.n)} before the first open, ${String(toldAfter.n)} after; their words ${toldBefore.hash === toldAfter.hash ? "unchanged" : "CHANGED by the open (hosted's starter words replaced the store's own)"}\n`);
   return { app, storeId, dataRoot };
 }
 
@@ -163,7 +198,7 @@ async function wakeDiff(f: Map<string, string>): Promise<void> {
   const at = Date.parse(f.get("at") ?? `${last.date ?? ""}T17:00:00Z`);
   if (!Number.isFinite(at)) fail("--at is not an ISO instant");
   // The wake's clock, frozen: the render is compared with one moment.
-  const { app, storeId, dataRoot } = await openCopy({ source, out, name: f.get("name") ?? "reel", zone: f.get("zone") ?? "America/Denver", clock: () => at, model: null, ...(f.has("place") ? { place: f.get("place") ?? "" } : {}) });
+  const { app, storeId } = await openCopy({ source, out, name: f.get("name") ?? "reel", zone: f.get("zone") ?? "America/Denver", clock: () => at, model: null, starterNotes: starterNotesOf(f), ...(f.has("place") ? { place: f.get("place") ?? "" } : {}) });
   try {
     const woke = (await app.tenants.withTenant(storeId, { timeZone: f.get("zone") ?? "America/Denver" }, (t, server) => t.serial(async () => server.residentWake()))) as { structuredContent?: { wake?: unknown } };
     const mine = woke.structuredContent?.wake;
@@ -177,8 +212,7 @@ async function wakeDiff(f: Map<string, string>): Promise<void> {
     process.stdout.write(`resident wake (at ${new Date(at).toISOString()}): ${String(bytes(mine))} bytes; lanes: ${shapeOf(mine).join(" | ")}\n`);
     process.stdout.write(`diff: ${String(d.added)} lines added, ${String(d.removed)} removed (session ids masked); files in ${out}\n`);
   } finally {
-    await app.close();
-    if (!f.has("keep")) rmSync(dataRoot, { recursive: true, force: true });
+    await cleanUp();
   }
 }
 
@@ -207,7 +241,7 @@ async function night(f: Map<string, string>): Promise<void> {
   const zone = f.get("zone") ?? "America/Denver";
   // The night's clock runs from --at as the wall clock does: a night takes minutes, and the engine dates what it writes.
   const t0 = Date.now();
-  const { app, storeId, dataRoot } = await openCopy({ source, out, name, zone, clock: () => at + (Date.now() - t0), model, capCents: Math.round(Number(capRaw) * 100), ...(f.has("place") ? { place: f.get("place") ?? "" } : {}) });
+  const { app, storeId } = await openCopy({ source, out, name, zone, clock: () => at + (Date.now() - t0), model, starterNotes: starterNotesOf(f), capCents: Math.round(Number(capRaw) * 100), ...(f.has("place") ? { place: f.get("place") ?? "" } : {}) });
   try {
     app.accounts.residents.set(name, { model: modelId });
     const page = (): Promise<string> => app.tenants.withTenant(storeId, { timeZone: zone }, (t, server) => t.serial(async () => server.counterpart.selfPage()?.body ?? ""));
@@ -237,12 +271,27 @@ async function night(f: Map<string, string>): Promise<void> {
       process.stdout.write(`page against ${compare.split(sep).at(-1) ?? compare}: ${String(bytes(readFileSync(compare, "utf8")))} bytes there; ${String(d.added)} lines added, ${String(d.removed)} removed; files in ${out}\n`);
     }
   } finally {
-    await app.close();
-    if (!f.has("keep")) rmSync(dataRoot, { recursive: true, force: true });
+    await cleanUp();
   }
 }
 
+/** `--starter-notes keep|hosted` (default keep: the copy is checked as Reel would live, its own words). */
+function starterNotesOf(f: Map<string, string>): "keep" | "hosted" {
+  const v = f.get("starter-notes") ?? "keep";
+  if (v !== "keep" && v !== "hosted") fail("--starter-notes is keep or hosted");
+  return v;
+}
+
 const [command, ...rest] = process.argv.slice(2);
-if (command === "wake-diff") await wakeDiff(flags(rest));
-else if (command === "night") await night(flags(rest));
-else fail("commands: wake-diff, night (see the file's header)");
+try {
+  const f = flags(rest);
+  made.keep = f.has("keep");
+  if (command === "wake-diff") await wakeDiff(f);
+  else if (command === "night") await night(f);
+  else fail("commands: wake-diff, night (see the file's header)");
+} catch (err) {
+  process.stderr.write(err instanceof Refused ? `[resident-copy] refused: ${err.message}\n` : `[resident-copy] failed: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.exitCode = 1;
+} finally {
+  await cleanUp();
+}

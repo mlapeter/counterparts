@@ -46,11 +46,12 @@ import { CLAUDE_CODE_BUDGET_BYTES } from "../../src/adapters/config.js";
 import type { McpServer } from "../../src/adapters/mcp/server.js";
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
+import { PRICES } from "./model.js";
 import type { Model } from "./model.js";
 import { MODEL_ID, PLACE, RESIDENT_NAME } from "./resident-registry.js";
 import type { ResidentNights, ResidentRow } from "./resident-registry.js";
 import { MeteredModel, OverCap } from "./spend.js";
-import { StoreLocked } from "./tenants.js";
+import { StoreLocked, startNewStore, startResidentStore } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
 import { runTurn } from "./turn.js";
 import type { ToolCall, TurnResult } from "./turn.js";
@@ -59,8 +60,11 @@ import type { ToolCall, TurnResult } from "./turn.js";
 
 /** A resident's wake budget: Claude Code's (`config.ts#CLAUDE_CODE_BUDGET_BYTES`), the size it woke to there. */
 export const RESIDENT_WAKE_BUDGET_BYTES = CLAUDE_CODE_BUDGET_BYTES;
-/** A new resident's monthly cap: half of Mike's $50 a month for both (decision 1). */
-export const RESIDENT_DEFAULT_CAP_CENTS = 2500;
+/**
+ * A new resident's monthly cap: $20, so two residents' CEILINGS (120%: $24 each, $48 together) stay under the $50
+ * monthly limit set on the residents' key in the Console (decision 1). The key's limit is the backstop past them.
+ */
+export const RESIDENT_DEFAULT_CAP_CENTS = 2000;
 /** The most `resident <name> cap` takes ($200 a month): a typo of an extra digit is refused. */
 export const RESIDENT_MAX_CAP_CENTS = 20_000;
 /** From this share of the month's cap the resident is `slow`: told, the operator emailed once, beats less often (RES1b). */
@@ -77,6 +81,12 @@ export const RESIDENT_SESSION_FRESH_MS = 3 * 60 * 60 * 1000;
 export const RESIDENT_CALL_TIMEOUT_MS = 10 * 60 * 1000;
 /** `sweep`: a conversation idle this long is closed, and its day counted lived. */
 export const RESIDENT_IDLE_CLOSE_MS = 60 * 60 * 1000;
+/** A close that failed (not for the ceiling) is tried this many times in all, by `sweep` on its back-off, then given up. */
+export const RESIDENT_CLOSE_MAX_TRIES = 6;
+/** The back-off between tries of a failed close or an unfinished night: 1 hour, doubling, at most a day. */
+export function residentBackoffMs(tries: number): number {
+  return Math.min(24, 2 ** Math.max(0, tries - 1)) * 60 * 60 * 1000;
+}
 
 export type ResidentAsk = "converse" | "close" | "night";
 
@@ -130,13 +140,11 @@ export function utcMonth(ms: number): string {
 
 const dollars = (micros: number): string => `$${(micros / 1e6).toFixed(2)}`;
 
-/** The budget, told: what this month has spent of its cap, and what slow means. Uncached, after the wake. */
-export function residentBudgetLine(b: { committedMicros: number; capMicros: number; modelId: string; slow: boolean; turns: string }): string {
+/** The budget, told: what this month has spent of its cap, what slow means, and the one hard stop. Uncached, after the wake. */
+export function residentBudgetLine(b: { committedMicros: number; capMicros: number; ceilingMicros: number; modelId: string; slow: boolean; turns: string }): string {
   const lines = [`This conversation runs on ${b.modelId}. This month you have used ${dollars(b.committedMicros)} of your ${dollars(b.capMicros)} budget; it starts again on ${b.turns}.`];
-  if (b.slow)
-    lines.push(
-      `That is past ${String(Math.round(RESIDENT_SLOW_SHARE * 100))}% of it, so until then the server wakes you less often. A conversation is never cut off for the budget: if it runs out during one, you are told, and you finish it.`,
-    );
+  if (b.slow) lines.push(`That is past ${String(Math.round(RESIDENT_SLOW_SHARE * 100))}% of it, so until then the server wakes you less often.`);
+  lines.push(`If the budget runs out during a conversation you are told, and you finish it; only at a hard ceiling of ${dollars(b.ceilingMicros)} does the server stop a reply mid-way.`);
   return lines.join(" ");
 }
 
@@ -145,9 +153,15 @@ export function residentWithLine(withWhom: string): string {
 }
 
 /** Said once, in the message after the cap was crossed during a conversation. */
-export function residentOverCapNote(turns: string): string {
-  return `\n\n[From the server, not from them: this month's budget ran out during this conversation. Finish it as you would; you won't start another until ${turns}.]`;
+export function residentOverCapNote(turns: string, ceilingMicros: number): string {
+  return `\n\n[From the server, not from them: this month's budget ran out during this conversation. Finish it as you would; you won't start another until ${turns}. At ${dollars(ceilingMicros)} the server stops replies.]`;
 }
+
+/** What a conversation's history says in place of a reply the ceiling stopped: so its close (and it) knows. */
+export const RESIDENT_CEILING_NOTE = "[From the server: my reply here was stopped mid-way. This month's spend reached its hard ceiling; nothing more runs until the cap is raised or the month turns.]";
+
+/** A night's `dream` call that would change the dreaming setting: refused by the frame (the store's setting is the steward's to change). */
+export const RESIDENT_NO_SETTING = "Not from a night: the dreaming setting is changed with your steward, not during your memory work. Go on with the night.";
 
 /** The engine's per-turn recall, as it rides a message (the journal's words, `cameToMind`). */
 export function residentCameToMind(injection: string): string {
@@ -163,7 +177,7 @@ export const RESIDENT_WORDS = {
   off: "Residents are off on this server (no RESIDENT_ANTHROPIC_API_KEY).",
   paused: "This resident is paused (main.ts resident <name> on starts it again).",
   resting: (turns: string): string => `This resident has used this month's budget and rests until ${turns} (main.ts resident <name> cap <dollars> raises it).`,
-  busy: "This resident is in another conversation or its night; one thing at a time.",
+  busy: "This resident is in another conversation or its night (or a close waiting to be tried again); one thing at a time.",
   unknown: "No resident by that name.",
   closed: "That conversation is closed.",
   ceiling: "(The server stopped this reply: the month's spend reached its ceiling. Nothing more runs until the cap is raised or the month turns.)",
@@ -194,7 +208,18 @@ class ResidentGone extends Error {
   }
 }
 
-export type ResidentEvent = "resident.slow" | "resident.resting" | "resident.ceiling" | "resident.night" | "resident.night.failed" | "resident.alert.failed" | "resident.leftovers";
+export type ResidentEvent =
+  | "resident.slow"
+  | "resident.resting"
+  | "resident.ceiling"
+  | "resident.night"
+  | "resident.night.failed"
+  | "resident.night.cut"
+  | "resident.dreaming-off"
+  | "resident.close.failed"
+  | "resident.close.dropped"
+  | "resident.alert.failed"
+  | "resident.leftovers";
 
 export interface ResidentsOptions {
   /** The model behind every resident, unmetered (`AnthropicModel` on the residents' key; `ScriptedModel` in tests). Null: off. */
@@ -240,6 +265,8 @@ interface Conversation {
   overTold: boolean;
   /** The store's day this conversation was first answered on (its night owed from then), or null before. */
   livedDay: string | null;
+  /** Its close failed and it waits for `sweep` to try again (its lines, the write-up, kept): tries so far and when. */
+  pending: { tries: number; retryAt: number } | null;
 }
 
 export interface ResidentReply {
@@ -256,6 +283,8 @@ export interface ResidentClose {
   readonly tools: readonly string[];
   /** The store's day counted lived (its night owed), or null when nothing was said in the conversation. */
   readonly dayLived: string | null;
+  /** True: the close didn't run (the ceiling); the conversation is kept, and `sweep` tries it again. */
+  readonly kept: boolean;
 }
 
 export interface ResidentNight {
@@ -334,6 +363,8 @@ export class Residents {
     if (pace === "paused") throw new ResidentRefused("paused", RESIDENT_WORDS.paused);
     if (pace === "resting") {
       this.event("resident.resting");
+      // The month's email (once) when it is first met at rest, as well as when it is first slow.
+      this.slowed(name);
       throw new ResidentRefused("resting", RESIDENT_WORDS.resting(monthTurns(this.now())));
     }
     if (this.busyNames.has(name)) throw new ResidentRefused("busy", RESIDENT_WORDS.busy);
@@ -353,13 +384,14 @@ export class Residents {
         withWhom,
         modelId: r.model,
         wake,
-        budgetLine: residentBudgetLine({ committedMicros: b.spentMicros + b.reservedMicros, capMicros: b.capMicros, modelId: r.model, slow: pace === "slow", turns: monthTurns(this.now()) }),
+        budgetLine: residentBudgetLine({ committedMicros: b.spentMicros + b.reservedMicros, capMicros: b.capMicros, ceilingMicros: b.ceilingMicros, modelId: r.model, slow: pace === "slow", turns: monthTurns(this.now()) }),
         history: [],
         session,
         lastAt: this.now(),
         busy: false,
         overTold: false,
         livedDay: null,
+        pending: null,
       });
       return { conversation: id, pace };
     } catch (err) {
@@ -372,7 +404,7 @@ export class Residents {
   async say(conversation: string, text: string): Promise<ResidentReply> {
     const c = this.conversations.get(conversation);
     if (c === undefined) throw new ResidentRefused("closed", RESIDENT_WORDS.closed);
-    if (c.busy) throw new ResidentRefused("busy", RESIDENT_WORDS.busy);
+    if (c.busy || c.pending !== null) throw new ResidentRefused("busy", RESIDENT_WORDS.busy);
     c.busy = true;
     try {
       await this.freshSession(c);
@@ -381,16 +413,21 @@ export class Residents {
       const over = !c.overTold && b.spentMicros + b.reservedMicros >= b.capMicros;
       if (over) c.overTold = true;
       const came = await this.cameToMind(c, text);
-      const sent = `${text}${came}${over ? residentOverCapNote(monthTurns(this.now())) : ""}`;
+      const sent = `${text}${came}${over ? residentOverCapNote(monthTurns(this.now()), b.ceilingMicros) : ""}`;
       let result: TurnResult;
       try {
         result = await this.ask(c, "converse", c.modelId, sent, c.history);
       } catch (err) {
         if (err instanceof OverCap) {
-          this.event("resident.ceiling");
+          // The one cut-off there is: said in its history, so the rest of the conversation and its close know.
+          this.ceilingHit(c.name);
+          c.history.push({ role: "user", text: sent }, { role: "assistant", text: RESIDENT_CEILING_NOTE });
+          c.lastAt = this.now();
           return { reply: RESIDENT_WORDS.ceiling, calls: [], ended: "ceiling", toldOverCap: over };
         }
         throw err;
+      } finally {
+        this.afterSpend(c.name);
       }
       c.history.push({ role: "user", text: sent }, { role: "assistant", text: result.text.length === 0 ? "(no reply)" : result.text });
       c.lastAt = this.now();
@@ -407,37 +444,71 @@ export class Residents {
   }
 
   /**
-   * The conversation ends: the close ask (`session_end` and `chapter`) with the conversation in front of it, then
-   * its lines are dropped (no transcript) and, when anything was said, the store's day is LIVED: its night is owed.
-   * The close runs whatever the pace (it belongs to a conversation already under way), under the ceiling.
+   * The conversation ends: the close ask (`session_end` and `chapter`) with the conversation in front of it, then its
+   * session ends and its lines go (no transcript). The day was counted lived at its first answer (`say`). The close
+   * runs whatever the pace (it belongs to a conversation already under way), under the ceiling.
+   *
+   * A CLOSE THAT FAILS KEEPS THE WRITE-UP: a model call that throws is tried once more at once; if that fails too
+   * (or the ceiling stops it), the conversation is KEPT with its lines, the resident stays busy, and `sweep` tries the
+   * close again on a back-off (`residentBackoffMs`), so what the conversation held still reaches `session_end`. The
+   * ceiling never counts as a try (it lifts when the month turns or the cap rises); other failures give up after
+   * `RESIDENT_CLOSE_MAX_TRIES` (the conversation goes, `resident.close.dropped`). A failure is thrown to the caller
+   * (the conversation kept); the ceiling comes back as `kept: true`.
    */
   async close(conversation: string): Promise<ResidentClose> {
     const c = this.conversations.get(conversation);
     if (c === undefined) throw new ResidentRefused("closed", RESIDENT_WORDS.closed);
     if (c.busy) throw new ResidentRefused("busy", RESIDENT_WORDS.busy);
     c.busy = true;
+    let done = false;
     try {
-      if (c.history.length === 0) return { ended: "empty", tools: [], dayLived: null };
-      await this.freshSession(c);
-      let ended: string;
-      let tools: string[] = [];
-      try {
-        const result = await this.ask(c, "close", c.modelId, RESIDENT_CLOSE_ASK, c.history);
-        ended = result.ended;
-        tools = result.calls.map((k) => `${k.name}${k.ok ? "" : " (refused)"}`);
-      } catch (err) {
-        if (!(err instanceof OverCap)) throw err;
-        this.event("resident.ceiling");
-        ended = "ceiling";
+      if (c.history.length === 0) {
+        done = true;
+        return { ended: "empty", tools: [], dayLived: null, kept: false };
       }
-      // The day was noted lived at its first answer (`say`); its night reads the store, not this conversation.
-      return { ended, tools, dayLived: c.livedDay };
+      await this.freshSession(c);
+      let result: TurnResult | null = null;
+      let failure: unknown = null;
+      for (let attempt = 0; attempt < 2 && result === null; attempt++) {
+        try {
+          result = await this.ask(c, "close", c.modelId, RESIDENT_CLOSE_ASK, c.history);
+        } catch (err) {
+          failure = err;
+          if (err instanceof ResidentGone || err instanceof StoreLocked) {
+            done = true;
+            throw err;
+          }
+          if (err instanceof OverCap) {
+            this.ceilingHit(c.name);
+            break;
+          }
+        } finally {
+          this.afterSpend(c.name);
+        }
+      }
+      if (result !== null) {
+        done = true;
+        return { ended: result.ended, tools: result.calls.map((k) => `${k.name}${k.ok ? "" : " (refused)"}`), dayLived: c.livedDay, kept: false };
+      }
+      const ceiling = failure instanceof OverCap;
+      const tries = (c.pending?.tries ?? 0) + (ceiling ? 0 : 1);
+      if (tries >= RESIDENT_CLOSE_MAX_TRIES) {
+        done = true;
+        this.event("resident.close.dropped");
+        throw failure;
+      }
+      c.pending = { tries, retryAt: this.now() + residentBackoffMs(Math.max(1, tries)) };
+      this.event("resident.close.failed");
+      if (ceiling) return { ended: "ceiling", tools: [], dayLived: c.livedDay, kept: true };
+      throw failure;
     } finally {
-      // Whatever happened above: its session ends, as Claude Code's SessionEnd ends one (no later wake names it
-      // open), and the conversation and its lines go.
-      await this.inStore(c, async (server) => server.residentSessionEnd(c.session)).catch(() => undefined);
-      this.conversations.delete(c.id);
-      this.busyNames.delete(c.name);
+      c.busy = false;
+      if (done) {
+        // Its session ends, as Claude Code's SessionEnd ends one (no later wake names it open), and it goes.
+        await this.inStore(c, async (server) => server.residentSessionEnd(c.session)).catch(() => undefined);
+        this.conversations.delete(c.id);
+        this.busyNames.delete(c.name);
+      }
     }
   }
 
@@ -446,7 +517,15 @@ export class Residents {
    * `dream` launch followed to its end on the night's model, then the held page kept and the wake rendered again
    * (`refreshWake`), whatever the night got done, so the next conversation wakes to tonight's page. Runs only when
    * a day is owed, the resident's `nights` is `after-day`, it is not paused or busy, and the month is under the
-   * ceiling (resting is fine: the night belongs to the day already lived). A night that fails stays owed.
+   * ceiling (resting is fine: the night belongs to the day already lived). Its session ends however it went.
+   *
+   * DONE: the dream's journal written, a decline, or the engine saying there is nothing to do (`begin` refused
+   * `nothing-new`, or `dreamed-today`: this store dreamed today already). DREAMING OFF in the store (`dreaming-off`):
+   * no night is owed; the registry's `nights` goes `off` to match, and the steward is told (event, one email). The
+   * frame refuses a night's `dream` `setting` call, so a night never turns dreaming off by itself. Anything else is
+   * UNFINISHED: still owed, one more try counted, and the scheduler waits `residentBackoffMs` before the next
+   * (`nightRetryAt`). A night cut off by its rounds AFTER its journal counts as done, and is logged
+   * (`resident.night.cut`): its reflection and page are not resumed (INTERFACE-GAPS).
    */
   async night(name: string): Promise<ResidentNight> {
     const r = this.row(name);
@@ -461,61 +540,87 @@ export class Residents {
     this.busyNames.add(name);
     const began = this.now();
     let where: { storeId: string; timeZone: string | undefined } | null = null;
+    let c: Conversation | null = null;
     try {
       where = this.where(r);
       const { session, wake } = await this.wakeOf(where, true);
-      const c: Conversation = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null };
+      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null };
       let result: TurnResult;
       try {
         result = await this.ask(c, "night", c.modelId, RESIDENT_NIGHT_ASK, []);
       } catch (err) {
         if (err instanceof OverCap) {
-          this.event("resident.ceiling");
+          this.ceilingHit(name);
+          this.unfinished(name);
           return { ran: false, reason: "ceiling", tools: [], rendered: await this.renderAgain(where, began) };
         }
         throw err;
+      } finally {
+        this.afterSpend(name);
       }
       const tools = result.calls.map((k) => `${k.name}${k.ok ? "" : " (refused)"}`);
-      await this.inStore(c, async (server) => server.residentSessionEnd(c.session)).catch(() => undefined);
       const rendered = await this.renderAgain(where, began);
-      // Done when the dream's journal was written (its last step), or the engine said there was nothing new to dream
-      // (`begin` refused `nothing-new`), or the dream was declined ("not today"). Anything short of that (a launch the
-      // model didn't follow, a night cut off by its rounds) stays owed.
-      const finished = result.calls.some((k) => k.name === "dream" && (k.ok ? k.input["phase"] === "journal" || k.input["phase"] === "decline" : k.input["phase"] === "begin" && (k.structured?.["reason"] === "nothing-new" || k.result.includes('"nothing-new"'))));
+      const dream = result.calls.filter((k) => k.name === "dream");
+      const refusedFor = (k: ToolCall): string | null => {
+        if (k.ok) return null;
+        const v = k.structured?.["reason"];
+        return typeof v === "string" ? v : (/"reason":\s*"([a-z-]+)"/.exec(k.result)?.[1] ?? null);
+      };
+      if (dream.some((k) => refusedFor(k) === "dreaming-off")) {
+        this.deps.accounts.residents.set(name, { nights: "off" });
+        this.deps.accounts.residents.clearNightOwed(name);
+        this.dreamingOff(name);
+        return { ran: false, reason: "dreaming-off", tools, rendered };
+      }
+      const journaled = dream.some((k) => k.ok && k.input["phase"] === "journal");
+      const finished = journaled || dream.some((k) => k.ok && k.input["phase"] === "decline") || dream.some((k) => ["nothing-new", "dreamed-today"].includes(refusedFor(k) ?? ""));
       if (finished) {
         this.deps.accounts.residents.noteNight(name, this.now());
-        this.event("resident.night");
-      } else this.event("resident.night.failed");
-      return { ran: finished, reason: finished ? result.ended : `unfinished (${result.ended})`, tools, rendered };
+        this.event(journaled && result.ended === "rounds" ? "resident.night.cut" : "resident.night");
+        return { ran: true, reason: result.ended, tools, rendered };
+      }
+      this.unfinished(name);
+      this.event("resident.night.failed");
+      return { ran: false, reason: `unfinished (${result.ended})`, tools, rendered };
     } catch (err) {
       this.event("resident.night.failed");
+      this.unfinished(name);
       if (where !== null) await this.renderAgain(where, began);
-      if (err instanceof ResidentGone || err instanceof StoreLocked) return skip("gone");
+      if (err instanceof ResidentGone || err instanceof StoreLocked || err instanceof ResidentRefused) return skip("gone");
       throw err;
     } finally {
+      const ended = c;
+      if (ended !== null) await this.inStore(ended, async (server) => server.residentSessionEnd(ended.session)).catch(() => undefined);
       this.busyNames.delete(name);
     }
   }
 
   /**
-   * For the scheduler (RES1b; nothing calls it on a timer yet): conversations idle past `RESIDENT_IDLE_CLOSE_MS`
-   * are closed (their day lived), then every resident owed a night and not busy has it. Never throws.
+   * For the scheduler (RES1b; nothing calls it on a timer yet). Never throws.
+   *   - Conversations: a close waiting to be tried again whose back-off is over, and any idle past
+   *     `RESIDENT_IDLE_CLOSE_MS`, are closed (a failure keeps it for a later sweep, until its tries run out).
+   *   - Nights: each resident owed one, its back-off over, not busy, and only once the owed day is OVER in its
+   *     store's own day (never mid-day: a night follows the day it lived).
    */
   async sweep(): Promise<{ closed: number; nights: number }> {
     let closed = 0;
     let nights = 0;
     for (const c of [...this.conversations.values()]) {
-      if (c.busy || this.now() - c.lastAt < RESIDENT_IDLE_CLOSE_MS) continue;
+      if (c.busy) continue;
+      if (c.pending !== null ? this.now() < c.pending.retryAt : this.now() - c.lastAt < RESIDENT_IDLE_CLOSE_MS) continue;
       try {
-        await this.close(c.id);
-        closed += 1;
+        if (!(await this.close(c.id)).kept) closed += 1;
       } catch {
-        /* the next sweep */
+        /* kept for a later sweep on its back-off, or dropped after its last try (`close` decides) */
       }
     }
     for (const r of this.deps.accounts.residents.list()) {
-      if (r.nightOwed === null) continue;
+      if (r.nightOwed === null || r.nights !== "after-day" || r.state !== "on" || this.busyNames.has(r.name)) continue;
+      if (r.nightRetryAt !== null && this.now() < r.nightRetryAt) continue;
       try {
+        const where = this.where(r);
+        const today = await this.inStore({ personId: r.personId, ...where }, async (server) => server.counterpart.store.today());
+        if (r.nightOwed >= today) continue;
         if ((await this.night(r.name)).ran) nights += 1;
       } catch {
         /* the next sweep */
@@ -604,6 +709,8 @@ export class Residents {
       period: () => utcMonth(this.now()),
       // The ceiling, read at every call (a cap changed from another process takes effect at the next one).
       capMicros: () => this.budget(c.name).ceilingMicros,
+      // An error the API answered (a status) used nothing: settled at nothing, not at its reservation.
+      apiErrorsBillNothing: true,
     });
     const tail = [c.budgetLine, residentWithLine(c.withWhom)].filter((t) => t.length > 0).join("\n\n");
     return runTurn({
@@ -611,7 +718,11 @@ export class Residents {
       modelId,
       effort: RESIDENT_EFFORT,
       tools: RESIDENT_TOOLS[kind],
-      call: (name, args) => this.inStore(c, (server) => server.call(name, args)),
+      // A night never changes the dreaming setting itself (`RESIDENT_NO_SETTING`): refused here, the tool unchanged.
+      call: (name, args) =>
+        kind === "night" && name === "dream" && args["phase"] === "setting"
+          ? Promise.resolve({ content: [{ type: "text", text: RESIDENT_NO_SETTING }], isError: true })
+          : this.inStore(c, (server) => server.call(name, args)),
       session: c.session,
       fatal: (err) => err instanceof OverCap || err instanceof StoreLocked || err instanceof ResidentGone,
       system: [
@@ -646,26 +757,75 @@ export class Residents {
     }
   }
 
-  /** Past the slow share: told (in its frame), and one email a month to the operator, claimed first. */
-  private slowed(name: string): void {
-    this.event("resident.slow");
-    const to = this.deps.alertTo?.trim() ?? "";
-    if (to === "" || this.deps.mailer === undefined) return;
+  /** After any spend: past the slow share (or at rest), the month's one email, whatever spent it (a turn, a close, a night). */
+  private afterSpend(name: string): void {
+    try {
+      const b = this.budget(name);
+      if (b.spentMicros + b.reservedMicros >= b.capMicros * (this.opts.slowShare ?? RESIDENT_SLOW_SHARE)) this.slowed(name);
+    } catch {
+      /* an alert, never a failure */
+    }
+  }
+
+  /** One alert a month per resident and kind, claimed before it is sent; released when the send fails. */
+  private alertOnce(kind: string, name: string, subject: string, text: string): boolean {
     const month = utcMonth(this.now());
-    const key = `resident-slow:${name}`;
+    const key = `resident-${kind}:${name}`;
     const was = this.deps.accounts.alertState(key);
-    if (was === month || !this.deps.accounts.swapAlertState(key, was, month)) return;
-    const b = this.budget(name);
-    void this.deps.mailer
-      .send({
-        to,
-        subject: `Counterparts: ${name} has used ${String(Math.round(RESIDENT_SLOW_SHARE * 100))}% of its month`,
-        text: `${name} has used ${dollars(b.spentMicros + b.reservedMicros)} of its ${dollars(b.capMicros)} budget for ${month}. It is told, and wakes less often until ${monthTurns(this.now())}. At the cap it rests; a conversation under way is never cut off (the ceiling is ${dollars(b.ceilingMicros)}).\n\nTo raise the cap: main.ts resident ${name} cap <dollars>. To pause it: main.ts resident ${name} pause.\n`,
-      })
-      .catch(() => {
+    if (was === month || !this.deps.accounts.swapAlertState(key, was, month)) return false;
+    const to = this.deps.alertTo?.trim() ?? "";
+    if (to !== "" && this.deps.mailer !== undefined)
+      void this.deps.mailer.send({ to, subject, text }).catch(() => {
         this.deps.accounts.swapAlertState(key, month, was);
         this.event("resident.alert.failed");
       });
+    return true;
+  }
+
+  /** Past the slow share (or at rest): told in its frame; the operator emailed once a month. */
+  private slowed(name: string): void {
+    const b = this.budget(name);
+    const month = utcMonth(this.now());
+    const claimed = this.alertOnce(
+      "slow",
+      name,
+      `Counterparts: ${name} has used ${String(Math.round(RESIDENT_SLOW_SHARE * 100))}% of its month`,
+      `${name} has used ${dollars(b.spentMicros + b.reservedMicros)} of its ${dollars(b.capMicros)} budget for ${month}. It is told, and wakes less often until ${monthTurns(this.now())}. At the cap it rests: nothing new starts, and a conversation under way finishes. At the hard ceiling (${dollars(b.ceilingMicros)}) the server stops replies mid-way, and you get one more email.\n\nTo raise the cap: main.ts resident ${name} cap <dollars>. To pause it: main.ts resident ${name} pause.\n`,
+    );
+    if (claimed) this.event("resident.slow");
+  }
+
+  /** The ceiling stopped a call: logged every time, the operator emailed once a month. */
+  private ceilingHit(name: string): void {
+    this.event("resident.ceiling");
+    const b = this.budget(name);
+    this.alertOnce(
+      "ceiling",
+      name,
+      `Counterparts: ${name} reached its hard ceiling`,
+      `${name}'s spend for ${utcMonth(this.now())} reached its hard ceiling (${dollars(b.ceilingMicros)}, ${String(Math.round((this.opts.ceilingShare ?? RESIDENT_CEILING_SHARE) * 100))}% of its ${dollars(b.capMicros)} cap). A reply was stopped mid-way and it was told; a close waiting on it is kept and tried again later. Nothing more runs until ${monthTurns(this.now())} or a higher cap.\n\nTo raise the cap: main.ts resident ${name} cap <dollars>.\n`,
+    );
+  }
+
+  /** Dreaming is off in its store: logged, and the steward emailed once a month (its nights setting was set to off to match). */
+  private dreamingOff(name: string): void {
+    this.event("resident.dreaming-off");
+    this.alertOnce(
+      "dreaming-off",
+      name,
+      `Counterparts: ${name}'s dreaming is off`,
+      `${name}'s night found dreaming turned off in its own memory, so no night is owed and none is scheduled: its nights setting is now off. If that's not what it chose, ask it, and turn nights back on with main.ts resident ${name} nights after-day once its dreaming is back on.\n`,
+    );
+  }
+
+  /** A night that didn't finish: still owed, one more try counted, the scheduler's back-off set. */
+  private unfinished(name: string): void {
+    try {
+      const tries = (this.deps.accounts.residents.get(name)?.nightTries ?? 0) + 1;
+      this.deps.accounts.residents.noteNightUnfinished(name, this.now() + residentBackoffMs(tries));
+    } catch {
+      /* the next sweep tries without a back-off */
+    }
   }
 
   private event(name: ResidentEvent): void {
@@ -699,12 +859,45 @@ export function addResident(accounts: Accounts, name: string, o: AddResident, at
   const cap = o.capCents ?? RESIDENT_DEFAULT_CAP_CENTS;
   if (!Number.isInteger(cap) || cap < 0 || cap > RESIDENT_MAX_CAP_CENTS) throw new Error(`a cap is 0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)} dollars`);
   const model = o.model ?? RESIDENT_DEFAULT_MODEL;
-  if (!MODEL_ID.test(model) || (o.nightModel != null && !MODEL_ID.test(o.nightModel))) throw new Error("a model is named by its API id (claude-...)");
+  checkModel(model);
+  if (o.nightModel != null) checkModel(o.nightModel);
   if (o.place !== undefined && !PLACE.test(o.place)) throw new Error("a place is an absolute folder path (1 to 400 characters, one line)");
-  // Every check above, before anything is made: a refusal leaves no person behind.
-  const made = accounts.signUpWithIdentity({ kind: "resident", value: name, personKind: "resident", ...(o.timeZone === undefined ? {} : { timeZone: o.timeZone }) });
-  const row = accounts.residents.add({ name, personId: made.personId, model, nightModel: o.nightModel ?? null, capCents: cap, ...(o.nights === undefined ? {} : { nights: o.nights }), at });
-  return o.place === undefined ? row : accounts.residents.set(name, { place: o.place });
+  // Every check above, before anything is made, and the writes in one transaction: a refusal leaves no person behind.
+  return accounts.transaction((): ResidentRow => {
+    const made = accounts.signUpWithIdentity({ kind: "resident", value: name, personKind: "resident", ...(o.timeZone === undefined ? {} : { timeZone: o.timeZone }) });
+    const row = accounts.residents.add({ name, personId: made.personId, model, nightModel: o.nightModel ?? null, capCents: cap, ...(o.nights === undefined ? {} : { nights: o.nights }), at });
+    return o.place === undefined ? row : accounts.residents.set(name, { place: o.place });
+  });
+}
+
+/** A model the spend ledger can price (`model.ts#PRICES`): an id it would only guess at is refused, never metered as Opus. */
+export function checkModel(id: string): void {
+  if (!MODEL_ID.test(id) || PRICES[id] === undefined) throw new Error(`a model this server has a price for: ${Object.keys(PRICES).join(", ")}`);
+}
+
+/**
+ * The per-store hooks a resident's store opens with, for any `Tenants` that may open one (the app's, and
+ * `main.ts import`'s, so a store moved in opens as it will live): its nights the host's, its place, Claude Code's
+ * wake budget, its starter notes kept when the steward said so, and a new one started as a resident's. Each answers
+ * only for a resident's store and leaves every other store as it was.
+ */
+export function residentStoreHooks(accounts: Accounts): {
+  isResident: (storeId: string) => boolean;
+  nightsFor: (storeId: string) => "host" | undefined;
+  placeFor: (storeId: string) => string | undefined;
+  wakeBudgetFor: (storeId: string) => number | undefined;
+  keepToldWords: (storeId: string) => boolean;
+  newStore: (server: McpServer, storeId: string) => void;
+} {
+  const isResident = (storeId: string): boolean => accounts.kindOfStore(storeId) === "resident";
+  return {
+    isResident,
+    nightsFor: (storeId) => (isResident(storeId) ? "host" : undefined),
+    placeFor: (storeId) => (isResident(storeId) ? accounts.residents.placeOfPerson(accounts.personOfStore(storeId)) : undefined),
+    wakeBudgetFor: (storeId) => (isResident(storeId) ? RESIDENT_WAKE_BUDGET_BYTES : undefined),
+    keepToldWords: (storeId) => isResident(storeId) && accounts.residents.starterNotesOfPerson(accounts.personOfStore(storeId)) === "keep",
+    newStore: (server, storeId) => (isResident(storeId) ? startResidentStore(server) : startNewStore(server)),
+  };
 }
 
 const DOLLARS = /^\d{1,3}(\.\d{1,2})?$/;
@@ -762,8 +955,14 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
     if ((sub === "on" || sub === "pause") && rest.length === 0) return { text: show(accounts.residents.set(name, { state: sub === "on" ? "on" : "paused" })), ok: true };
     if (sub === "cap" && one !== undefined && DOLLARS.test(one) && Math.round(Number(one) * 100) <= RESIDENT_MAX_CAP_CENTS) return { text: show(accounts.residents.set(name, { capCents: Math.round(Number(one) * 100) })), ok: true };
     if (sub === "nights" && (one === "after-day" || one === "off")) return { text: show(accounts.residents.set(name, { nights: one })), ok: true };
-    if (sub === "model" && one !== undefined) return { text: show(accounts.residents.set(name, { model: one })), ok: true };
-    if (sub === "night-model" && one !== undefined) return { text: show(accounts.residents.set(name, { nightModel: one === "own" ? null : one })), ok: true };
+    if (sub === "model" && one !== undefined) {
+      checkModel(one);
+      return { text: show(accounts.residents.set(name, { model: one })), ok: true };
+    }
+    if (sub === "night-model" && one !== undefined) {
+      if (one !== "own") checkModel(one);
+      return { text: show(accounts.residents.set(name, { nightModel: one === "own" ? null : one })), ok: true };
+    }
     if (sub === "place" && one !== undefined) return { text: show(accounts.residents.set(name, { place: one === "host" ? null : one })), ok: true };
   } catch (err) {
     return refuse(err instanceof Error ? err.message : String(err));

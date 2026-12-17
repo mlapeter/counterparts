@@ -1212,7 +1212,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **A resident is no account, and is backed up.** A counterpart that lives on this server (Reel, Wren): a person of
   `kind = 'resident'` with identity `resident` = its name and one store, made in one INSERT (`addResident`). Like a
   demo visitor it is in no count (`kind IS NULL` everywhere); unlike one it is not in `UNBACKED_KINDS`, so its store
-  is keyed, replicated and restored as an account's. It has no email, so no sign-in reaches it; a store moves into it by the operator's `import resident:<name>`. Test:
+  is keyed, replicated and restored as an account's. It has no email, so no sign-in reaches it; a store moves into it by the operator's `import resident:<name> <file>
+  --starter-notes keep|hosted` (refused without the choice; `keep` opens it with no `toldSurface`, so its own starter
+  words stay), through the same resident hooks the server opens it with (`residentStoreHooks`). Test:
   `res1a-residents.test.ts` (funnel, sign-ups, mail, counts and spots read the same after a day and a night; a key and
   a place in the sidecar's configuration).
 - **Its switches live in the control database** (`residents` table: on or paused, model, night model, nights,
@@ -1233,11 +1235,21 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   lines are then dropped, and the day is lived: its night is owed), `night` (a quiet wake, `dream` launch followed
   to its journal on the night's model, then `refreshWake`). The conversation lives in memory only: no transcript.
   One thing at a time per resident.
-- **Spend: slow, never cut off, told.** One pot per resident (`resident:<name>`, the UTC month). The pace is decided
-  at a start: `slow` from 80% of the cap (said in the frame; one email a month to `HOSTED_ALERT_EMAIL`), `resting` at
-  the cap (no new conversation, with words saying until when; a night owed still runs). Inside a conversation every
-  call goes through up to 120% of the cap (a runaway guard); crossing the cap is told once, in the next message. A
-  reservation a crash left is counted spent at the next start (`SpendLedger#settleLeftovers`).
+- **Spend: slow, not cut off below a hard ceiling, told.** One pot per resident (`resident:<name>`, the UTC month;
+  default cap $20, so two residents' ceilings, $48, stay under the key's $50 Console limit). The pace is decided at a
+  start: `slow` from 80% of the cap, `resting` at the cap (no new conversation, with words saying until when; a night
+  owed still runs). One email a month when it is first met slow or at rest, whatever spent it (a turn, a close, a
+  night). Inside a conversation every call goes through up to the hard ceiling, 120% of the cap; crossing the cap is
+  told once, in the next message. At the ceiling a reply IS stopped: the resident's history says so, a close waiting
+  on it is kept and retried, and the operator gets one email. A call the API answered with an error status settles
+  at nothing; one that threw without an answer at its reservation; one a crash left is counted spent at the next
+  start (`SpendLedger#settleLeftovers`). A model the ledger can't price is refused at `add` and `model`.
+- **A failed close keeps the write-up.** Tried once more at once; then the conversation is kept with its lines (the
+  resident busy), and `sweep` retries it on a back-off (1 hour, doubling, at most a day), up to 6 tries (the ceiling
+  never counts). **Nights**: done at the dream's journal, a decline, `nothing-new` or `dreamed-today`; dreaming off in
+  the store means none is owed (its `nights` set `off`, the steward told); a night never changes the setting itself
+  (the frame refuses it); unfinished, it is retried on the same back-off, and `sweep` runs one only after the owed day
+  is over in the store's own day. Every night's session ends, however it went.
 - **Off without its key.** `RESIDENT_ANTHROPIC_API_KEY`, passed to `AnthropicModel` as an argument, never printed,
   no server-side fallback. **No door yet**: nothing on the server starts a resident (no route, no timer; `sweep`
   exists for RES1b's scheduler).

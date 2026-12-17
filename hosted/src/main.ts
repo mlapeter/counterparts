@@ -10,7 +10,7 @@
  *                                         EC1: `emails M`, the sign-in emails an hour; never set: 100)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo [on | off | cap <dollars>]   (DEMO D1: the /try/ demo's switch and
  *                                         daily cap, default $5; shows today's spend and counts; at once, no restart)
- *   (RES1a: `import resident:<name> <file>` moves a store into a resident's, the server stopped, as for an account)
+ *   (RES1a: `import resident:<name> <file> --starter-notes keep|hosted` moves a store into a resident's, the server stopped, as for an account)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident [<name> add | on | pause | cap <dollars> | nights after-day|off | model <id> | night-model <id>|own]
  *                                         (RES1a: the residents' switches and monthly caps, default $25; at once, no restart)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts quota <email> <MB|default>   (one store's size limit; default 100 MB)
@@ -109,7 +109,7 @@ import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestre
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
 import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE } from "./demo.js";
 import type { DemoOptions } from "./demo.js";
-import { RESIDENT_CALL_TIMEOUT_MS, residentCommand } from "./residents.js";
+import { RESIDENT_CALL_TIMEOUT_MS, residentCommand, residentStoreHooks } from "./residents.js";
 import type { ResidentsOptions } from "./residents.js";
 import { funnelCommand } from "./funnel.js";
 import { AnthropicModel } from "./model.js";
@@ -413,10 +413,23 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
 export async function importCommand(dataRoot: string, backup: AppBackupOptions | null, args: string[], embedder: SharedEmbedder): Promise<{ text: string; ok: boolean }> {
   // RES1a: `resident:<name>` names a resident (`main.ts resident <name> add` first), which has no email: Reel's
   // store moves in through the same checks, staging, swap and backup configuration as an account's.
+  // A resident's starter notes must be chosen (`--starter-notes keep|hosted`): hosted's first open would otherwise put
+  // its own words over the store's (Mike's and Étienne's call, not a default).
   const resident = /^resident:([a-z][a-z0-9-]{0,31})$/.exec(args[0] ?? "")?.[1] ?? null;
   const email = resident === null ? normalizeEmail(args[0]) : null;
   const file = args[1];
-  if ((email === null && resident === null) || file === undefined || args.length !== 2) return { text: "refused: import takes an account's email (or resident:<name>) and the path of a counterparts export --move-up file on this volume.", ok: false };
+  const notesAt = args.indexOf("--starter-notes");
+  const notes = notesAt === 2 ? args[3] : undefined;
+  const shapeOk = resident === null ? args.length === 2 : args.length === 4 && (notes === "keep" || notes === "hosted");
+  if ((email === null && resident === null) || file === undefined || !shapeOk) {
+    return {
+      text:
+        resident !== null && args.length === 2
+          ? "refused: a resident's import needs --starter-notes keep|hosted (keep: its own starter words stay; hosted: hosted's replace them at its first open). That choice is Mike's and Étienne's."
+          : "refused: import takes an account's email and the path of a counterparts export --move-up file on this volume (for a resident: resident:<name> <file> --starter-notes keep|hosted).",
+      ok: false,
+    };
+  }
   if (!existsSync(file) || !statSync(file).isFile()) return { text: "refused: there is no file at that path.", ok: false };
   // A running server holds stores open and would never see this process's hold (UP1 review M4).
   try {
@@ -428,8 +441,23 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
   if (!existsSync(accountsPath)) return { text: "refused: no accounts database here.", ok: false };
   const accounts = new Accounts({ path: accountsPath });
   const keys = backup === null ? null : new KeyStore({ path: join(dataRoot, "keys", "keys.sqlite"), wrapper: backup.wrapper });
-  const tenants = new Tenants({ root: join(dataRoot, "tenants"), embedder, spawner: () => ({ pid: 0 }), locked: (id) => accounts.storeLocked(id), openedBefore: (id) => accounts.wasOpened(id) });
+  // A resident's store opens here as it will on the server (`residentStoreHooks`): its nights, place, budget, starters.
+  const hooks = residentStoreHooks(accounts);
+  const tenants = new Tenants({
+    root: join(dataRoot, "tenants"),
+    embedder,
+    spawner: () => ({ pid: 0 }),
+    locked: (id) => accounts.storeLocked(id),
+    openedBefore: (id) => accounts.wasOpened(id),
+    newStore: hooks.newStore,
+    nightsFor: hooks.nightsFor,
+    placeFor: hooks.placeFor,
+    wakeBudgetFor: hooks.wakeBudgetFor,
+    keepToldWords: hooks.keepToldWords,
+  });
   try {
+    // The choice is recorded before anything opens the store, so the import's own open honours it.
+    if (resident !== null && accounts.residents.get(resident) !== null && (notes === "keep" || notes === "hosted")) accounts.residents.set(resident, { starterNotes: notes });
     const personId = resident === null ? accounts.personByIdentity("email", email as string) : accounts.residents.get(resident)?.personId ?? null;
     if (personId === null) return { text: resident === null ? "refused: no account has that email." : "refused: no resident by that name (main.ts resident <name> add first).", ok: false };
     const backups =

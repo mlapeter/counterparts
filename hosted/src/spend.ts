@@ -129,8 +129,16 @@ export class MeteredModel implements Model {
   /** Asked before every call, after the reservation's check (the switch, read again between a turn's rounds): false throws `SpendClosed`. */
   private readonly open: (() => boolean) | undefined;
 
-  constructor(opts: { inner: Model; ledger: SpendLedger; pot: string; period: () => string; capMicros: () => number; open?: () => boolean; onSpent?: (micros: number, servedBy: string) => void }) {
+  /**
+   * RES1a, opt-in: a call the API ANSWERED with an error status (4xx or 5xx: refused, rate-limited, overloaded) is
+   * settled at nothing, because the API says nothing was used. A call that threw without one (a timeout, a dropped
+   * connection) is still settled at its whole reservation. Off: every throw at its reservation (the demo's).
+   */
+  private readonly apiErrorsBillNothing: boolean;
+
+  constructor(opts: { inner: Model; ledger: SpendLedger; pot: string; period: () => string; capMicros: () => number; open?: () => boolean; onSpent?: (micros: number, servedBy: string) => void; apiErrorsBillNothing?: boolean }) {
     this.inner = opts.inner;
+    this.apiErrorsBillNothing = opts.apiErrorsBillNothing === true;
     this.open = opts.open;
     this.name = `metered(${opts.inner.name})`;
     this.ledger = opts.ledger;
@@ -150,7 +158,10 @@ export class MeteredModel implements Model {
       res = await this.inner.create(req);
     } catch (err) {
       // Spent at its worst case: a call cut off by a timeout or a dropped connection may have been billed in full.
-      this.ledger.settle(this.pot, period, held, held, true);
+      // With `apiErrorsBillNothing`, an error the API answered with a status was not billed: settled at nothing.
+      const status = err !== null && typeof err === "object" ? (err as { status?: unknown }).status : undefined;
+      const answered = this.apiErrorsBillNothing && typeof status === "number" && status >= 400 && status < 600;
+      this.ledger.settle(this.pot, period, held, answered ? 0 : held, !answered);
       throw err;
     }
     // Priced as the model that ANSWERED: a server-side fallback bills at its own rates.

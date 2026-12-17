@@ -145,6 +145,12 @@ export interface TenantsOptions {
    */
   readonly placeFor?: (storeId: string) => string | undefined;
   /**
+   * One store's starter notes, asked at each open (RES1a): true keeps the words the store holds (no `toldSurface`,
+   * so a store moved in from Claude Code is not switched to hosted's starter words). Absent or false: hosted's, as
+   * every account's.
+   */
+  readonly keepToldWords?: (storeId: string) => boolean;
+  /**
    * The morning share (2026-11-13, an experiment, lightly held;
    * `CounterpartOptions.shares` / `sharesPerWeek`): written into each store's
    * `config.json` for the worker's night and handed to its server. Absent:
@@ -496,8 +502,9 @@ export class Tenants {
       ...(tenant.timeZone === undefined ? {} : { timeZone: tenant.timeZone }),
       manifestVersion: () => null,
       // HOSTED'S WORDS for the starter memories (EX1): a local store moved up
-      // here gets them, as a hosted export opened locally gets local's.
-      toldSurface: "hosted",
+      // here gets them, as a hosted export opened locally gets local's. A store
+      // whose `keepToldWords` says so (a resident moved in, RES1a) keeps its own.
+      ...(this.opts.keepToldWords?.(storeId) === true ? {} : { toldSurface: "hosted" as const }),
       // A CHAT'S DELETE ON HOSTED (HD1): the answer promises the hosted
       // erase (the app's timer) and the backups' bound, and the hold is told
       // to the control database so the timer finds this store.

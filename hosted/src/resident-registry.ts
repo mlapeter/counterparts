@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS residents (
   place TEXT,
   cap_cents INTEGER NOT NULL,
   night_owed TEXT,
+  night_tries INTEGER NOT NULL DEFAULT 0,
+  night_retry_at INTEGER,
+  starter_notes TEXT,
   last_night_at INTEGER,
   created_at INTEGER NOT NULL
 );
@@ -37,6 +40,10 @@ export const PLACE = /^\/[^\n\r\0]{0,399}$/;
 /** Whether a night follows each day the resident lived (`after-day`), or none run (`off`). Per store. */
 export const RESIDENT_NIGHTS = ["after-day", "off"] as const;
 export type ResidentNights = (typeof RESIDENT_NIGHTS)[number];
+
+/** A moved-in store's starter notes: kept in its own words, or switched to hosted's (`TenantsOptions.toldSurfaceFor`). */
+export const RESIDENT_STARTER_NOTES = ["keep", "hosted"] as const;
+export type ResidentStarterNotes = (typeof RESIDENT_STARTER_NOTES)[number];
 
 /** On, or paused (the resident's own "no", or the steward's): a paused one starts no conversation and no night. */
 export const RESIDENT_STATES = ["on", "paused"] as const;
@@ -58,6 +65,11 @@ export interface ResidentRow {
   readonly capCents: number;
   /** The first day lived (`YYYY-MM-DD`, the store's day) whose night has not run yet, or null. */
   readonly nightOwed: string | null;
+  /** Unfinished nights since the last finished one, and when the scheduler may try again (the back-off). */
+  readonly nightTries: number;
+  readonly nightRetryAt: number | null;
+  /** A moved-in store's starter notes: `keep` its own words, or `hosted`'s (the default, every account's). */
+  readonly starterNotes: ResidentStarterNotes;
   readonly lastNightAt: number | null;
   readonly createdAt: number;
 }
@@ -72,6 +84,9 @@ interface Raw {
   place: string | null;
   cap_cents: number;
   night_owed: string | null;
+  night_tries: number;
+  night_retry_at: number | null;
+  starter_notes: string | null;
   last_night_at: number | null;
   created_at: number;
 }
@@ -88,6 +103,9 @@ function rowOf(r: Raw): ResidentRow {
     place: r.place,
     capCents: r.cap_cents,
     nightOwed: r.night_owed,
+    nightTries: r.night_tries,
+    nightRetryAt: r.night_retry_at,
+    starterNotes: r.starter_notes === "keep" ? "keep" : "hosted",
     lastNightAt: r.last_night_at,
     createdAt: r.created_at,
   };
@@ -124,6 +142,13 @@ export class ResidentRegistry {
     return r === undefined ? null : rowOf(r);
   }
 
+  /** The starter-notes choice of a store's person, when it is a resident's; else undefined (hosted's, every account's). */
+  starterNotesOfPerson(personId: string | null): ResidentStarterNotes | undefined {
+    if (personId === null) return undefined;
+    const v = this.db.get<{ starter_notes: string | null }>("SELECT starter_notes FROM residents WHERE person_id = ?", personId);
+    return v === undefined ? undefined : v.starter_notes === "keep" ? "keep" : "hosted";
+  }
+
   /** The place a store opens in, when its person is a resident with one; else undefined (the host's). */
   placeOfPerson(personId: string | null): string | undefined {
     if (personId === null) return undefined;
@@ -140,7 +165,7 @@ export class ResidentRegistry {
   }
 
   /** Change what is named; the rest stays. Unknown words are refused (thrown), never stored. */
-  set(name: string, patch: { state?: ResidentState; model?: string; nightModel?: string | null; nights?: ResidentNights; capCents?: number; place?: string | null }): ResidentRow {
+  set(name: string, patch: { state?: ResidentState; model?: string; nightModel?: string | null; nights?: ResidentNights; capCents?: number; place?: string | null; starterNotes?: ResidentStarterNotes }): ResidentRow {
     if (this.get(name) === null) throw new Error("no resident by that name");
     if (patch.state !== undefined && !(RESIDENT_STATES as readonly string[]).includes(patch.state)) throw new Error("a state is on or paused");
     if (patch.nights !== undefined && !(RESIDENT_NIGHTS as readonly string[]).includes(patch.nights)) throw new Error("nights is after-day or off");
@@ -148,7 +173,9 @@ export class ResidentRegistry {
     if (patch.nightModel != null && !MODEL_ID.test(patch.nightModel)) throw new Error("a model is named by its API id (claude-...)");
     if (patch.capCents !== undefined && (!Number.isInteger(patch.capCents) || patch.capCents < 0)) throw new Error("a cap is a whole number of cents");
     if (patch.place != null && !PLACE.test(patch.place)) throw new Error("a place is an absolute folder path (1 to 400 characters, one line)");
+    if (patch.starterNotes !== undefined && !(RESIDENT_STARTER_NOTES as readonly string[]).includes(patch.starterNotes)) throw new Error("starter notes are keep or hosted");
     this.db.transaction(() => {
+      if (patch.starterNotes !== undefined) this.db.run("UPDATE residents SET starter_notes = ? WHERE name = ?", patch.starterNotes, name);
       if (patch.place !== undefined) this.db.run("UPDATE residents SET place = ? WHERE name = ?", patch.place, name);
       if (patch.state !== undefined) this.db.run("UPDATE residents SET state = ? WHERE name = ?", patch.state, name);
       if (patch.model !== undefined) this.db.run("UPDATE residents SET model = ? WHERE name = ?", patch.model, name);
@@ -164,8 +191,18 @@ export class ResidentRegistry {
     this.db.run("UPDATE residents SET night_owed = coalesce(night_owed, ?) WHERE name = ?", day, name);
   }
 
-  /** The night ran: nothing is owed until the next day lived. */
+  /** The night ran: nothing is owed until the next day lived, and the back-off starts again. */
   noteNight(name: string, at: number): void {
-    this.db.run("UPDATE residents SET night_owed = NULL, last_night_at = ? WHERE name = ?", at, name);
+    this.db.run("UPDATE residents SET night_owed = NULL, night_tries = 0, night_retry_at = NULL, last_night_at = ? WHERE name = ?", at, name);
+  }
+
+  /** No night is owed after all (its store's dreaming is off): cleared, with no night counted. */
+  clearNightOwed(name: string): void {
+    this.db.run("UPDATE residents SET night_owed = NULL, night_tries = 0, night_retry_at = NULL WHERE name = ?", name);
+  }
+
+  /** A night that didn't finish: one more try counted, and the earliest the scheduler tries again. */
+  noteNightUnfinished(name: string, retryAt: number): void {
+    this.db.run("UPDATE residents SET night_tries = night_tries + 1, night_retry_at = ? WHERE name = ?", retryAt, name);
   }
 }

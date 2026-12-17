@@ -1467,6 +1467,11 @@ export class Accounts {
       .map((r) => r.id);
   }
 
+  /** RES1a: `fn` in one transaction of this database (a savepoint inside another), for writes that span tables. */
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn);
+  }
+
   /** The kind of the person who owns this store (`people.kind`): null for an ordinary account or an unknown store. */
   kindOfStore(storeId: string): string | null {
     return this.db.get<{ kind: string | null }>("SELECT p.kind FROM stores s JOIN people p ON p.id = s.person_id WHERE s.id = ?", storeId)?.kind ?? null;
