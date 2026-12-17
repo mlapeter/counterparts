@@ -15,7 +15,7 @@ import { moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { openDb } from "../../src/core/store/db.js";
 import { Store } from "../../src/core/store/index.js";
-import { extract, otherSaid } from "../../tools/resident-store/build.js";
+import { extract, otherSaid, readToldNote } from "../../tools/resident-store/build.js";
 import { tempRoot } from "./helpers.js";
 
 const BUILD = fileURLToPath(new URL("../../tools/resident-store/build.ts", import.meta.url));
@@ -76,6 +76,8 @@ describe("extract (WREN-STORE)", () => {
     assert.throws(() => extract(`${owner}\n${owner}\n`), /was answered/);
     assert.throws(() => extract(`${owner}\n${reply("b")}\n`), /another session/);
     assert.throws(() => extract(`${owner}\n`), /has no reply/);
+    assert.throws(() => readToldNote(JSON.stringify({ title: "About her", body: "Told, not lived: x" })), /title must start "Told: "/);
+    assert.throws(() => readToldNote(JSON.stringify({ title: "Told: about her", body: "x" })), /body must start "Told, not lived: "/);
   });
 });
 
@@ -88,9 +90,12 @@ describe("a resident's first store, through the real commands (WREN-STORE)", () 
     // 1. The build, through its command.
     const storeDir = join(tmp.root, "built");
     const reportPath = join(tmp.root, "report.json");
-    const built = spawnSync(process.execPath, [...scriptArgs(BUILD), "--transcript", transcript, "--dir", storeDir, "--scope", "/harbour", "--json", reportPath], { env, encoding: "utf8", timeout: 60_000 });
+    const toldPath = join(tmp.root, "told.json");
+    const toldBody = "Told, not lived: the story said she keeps the harbour light and feeds the lighthouse keeper's cat.";
+    writeFileSync(toldPath, JSON.stringify({ title: "Told: her life, as the story had it", body: toldBody }));
+    const built = spawnSync(process.execPath, [...scriptArgs(BUILD), "--transcript", transcript, "--dir", storeDir, "--scope", "/harbour", "--told", toldPath, "--json", reportPath], { env, encoding: "utf8", timeout: 60_000 });
     assert.equal(built.status, 0, String(built.stderr));
-    assert.match(String(built.stdout), /6 exchanges over 2 days, 3 sessions; written 4 of hers, 6 said to her; refused 2\n$/);
+    assert.match(String(built.stdout), /6 exchanges over 2 days, 3 sessions; written 4 of hers, 6 said to her, 1 told; refused 2\n$/);
     assert.ok(!String(built.stdout).includes("teal"), "counts only, never a word said");
     const report = JSON.parse(readFileSync(reportPath, "utf8")) as { linesPerDay: Record<string, number>; refused: { who: string; reason: string }[]; bySource: Record<string, number> };
     assert.deepEqual(report.linesPerDay, { "1 2026-09-28": 4, "3 2026-09-30": 2 });
@@ -103,7 +108,10 @@ describe("a resident's first store, through the real commands (WREN-STORE)", () 
     // What the store holds: hers as hers, the replies as said to her, each on her own day; none of the harness's words.
     const db = openDb(join(storeDir, "counterparts.sqlite"));
     try {
-      const mem = db.all<{ body: string; said_by: string | null; occurred_on: string | null; origin_scope: string | null; created_at: number }>("SELECT body, said_by, occurred_on, origin_scope, created_at FROM memories WHERE type = 'memory' ORDER BY created_at, rowid");
+      const told = db.all<{ body: string; kind: string; said_by: string | null; occurred_on: string | null; meta: string }>("SELECT body, kind, said_by, occurred_on, meta FROM memories WHERE source = 'told'");
+      assert.equal(told.length, 1);
+      assert.deepEqual({ ...told[0], meta: JSON.parse(told[0]?.meta ?? "{}").told }, { body: toldBody, kind: "fact", said_by: null, occurred_on: null, meta: "story" });
+      const mem = db.all<{ body: string; said_by: string | null; occurred_on: string | null; origin_scope: string | null; created_at: number }>("SELECT body, said_by, occurred_on, origin_scope, created_at FROM memories WHERE type = 'memory' AND source IS NOT 'told' ORDER BY created_at, rowid");
       assert.equal(mem.length, 10);
       const hers = mem.filter((m) => m.said_by === "self");
       const theirs = mem.filter((m) => m.body.startsWith("Reel said: "));
@@ -145,6 +153,14 @@ describe("a resident's first store, through the real commands (WREN-STORE)", () 
     const ids = readdirSync(tenants).filter((d) => existsSync(join(tenants, d, "store", "counterparts.sqlite")));
     assert.equal(ids.length, 1);
     const movedIn = join(tenants, ids[0] ?? "", "store", "counterparts.sqlite");
+    const moved = openDb(movedIn);
+    try {
+      // The told note travels as told, beside the ten lived memories.
+      assert.equal(moved.get<{ n: number }>("SELECT count(*) AS n FROM memories WHERE source = 'told' AND body = ?", toldBody)?.n, 1);
+      assert.equal(moved.get<{ n: number }>("SELECT count(*) AS n FROM memories WHERE type = 'memory' AND source IS NOT 'told'")?.n, 10);
+    } finally {
+      moved.close();
+    }
 
     // 3. Her wake, rendered through the resident frame from a copy of the moved-in store. Nobody lives it.
     const render = join(tmp.root, "render");

@@ -4,7 +4,8 @@
  * person (WREN-STORE, 2026-12-17; brief `2026-12-17-briefs/WREN-store-build.md`).
  *
  *   ~/.bun/bin/bun tools/resident-store/build.ts --transcript <transcript.jsonl> --dir <new store dir>
- *                                                [--other Reel] [--zone America/Boise] [--scope <folder>] [--json <report.json>]
+ *                                                [--other Reel] [--zone America/Boise] [--scope <folder>] [--told <note.json>]
+ *                                                [--json <report.json>]
  *
  * Wren lived 37 days in a simulated month as the PERSON (the harness's `owner` rows), talking with Reel (its `reply`
  * rows). She had no store of her own. This builds one from her words, the way the engine writes memories for anyone,
@@ -18,12 +19,17 @@
  *     and the other side is none of them): what was said TO her, never one of her own memories;
  *   - each harness session as a session, each day she spoke as the days the store lived, in order.
  * Nothing else: the harness's wakes, injections, tool calls, stop asks and their replies, and its own counts stay
- * behind. Nothing is planted from the story files; names and dates come only from what was said.
+ * behind. Names and dates in her memories come only from what was said.
+ *
+ * ONE TOLD NOTE, optional (`--told <note.json>`, `{ "title": "Told: ...", "body": "Told, not lived: ..." }`): what
+ * the story she was played from said about her life, written before her first day exactly as a starter memory is
+ * (`told.ts#plantTold`'s row: source `told`, kind `fact`, `TOLD_CLAIM`, never lived), its meta `told: "story"` so it
+ * reads apart from the starter set. Its words are the caller's, checked only for the two prefixes every told row has.
  *
  * THROUGH THE ENGINE'S DOORS, as `tools/demo/seed.ts` does: an injected clock, `advanceClock` per day, a wake per
  * session, each memory through `submitSessionEnd` (its gates, its idempotency by content, its screens), and a real
- * `sessionEnd` boundary after each session (decay, consolidation, the wake re-rendered). No SQL, no `store.put`, and
- * NO MODEL: nights are a later, separate step. A deposit a door refuses is counted with its reason, never hidden:
+ * `sessionEnd` boundary after each session (decay, consolidation, the wake re-rendered). No SQL, no `store.put` but the
+ * told note's (below), and NO MODEL: nights are a later, separate step. A deposit a door refuses is counted with its reason, never hidden:
  * written + refused = lines read.
  *
  * The target must be a new directory outside every live store (`tools/demo/seed.ts#assertDemoTarget`). The
@@ -36,6 +42,7 @@ import { fileURLToPath } from "node:url";
 import { CLAUDE_CODE_BUDGET_BYTES } from "../../src/adapters/config.js";
 import { Counterpart } from "../../src/core/counterpart.js";
 import { localDate } from "../../src/core/time.js";
+import { TOLD_BODY_PREFIX, TOLD_CLAIM, TOLD_SOURCE, TOLD_TITLE_PREFIX } from "../../src/core/told.js";
 import { assertDemoTarget } from "../demo/seed.js";
 
 /** One thing she said and the reply she was shown, as the transcript recorded them. */
@@ -137,6 +144,21 @@ export interface BuildOptions {
   readonly zone?: string;
   /** The folder the memories are filed under (default empty: a hosted store with no place). */
   readonly scope?: string;
+  /** One told note (`--told`): what the story said about her life. */
+  readonly told?: ToldNote;
+}
+
+export interface ToldNote {
+  readonly title: string;
+  readonly body: string;
+}
+
+/** A told note as `--told` reads it: a title and a body with the starter memories' prefixes. */
+export function readToldNote(json: string): ToldNote {
+  const o = JSON.parse(json) as { title?: unknown; body?: unknown };
+  if (typeof o.title !== "string" || !o.title.startsWith(TOLD_TITLE_PREFIX)) throw new Error(`the told note's title must start "${TOLD_TITLE_PREFIX}"`);
+  if (typeof o.body !== "string" || !o.body.startsWith(TOLD_BODY_PREFIX)) throw new Error(`the told note's body must start "${TOLD_BODY_PREFIX}"`);
+  return { title: o.title, body: o.body };
 }
 
 export interface Refusal {
@@ -155,7 +177,7 @@ export interface BuildReport {
   readonly bySource: Readonly<Record<string, number>>;
   readonly days: number;
   readonly sessions: number;
-  readonly written: { readonly self: number; readonly other: number };
+  readonly written: { readonly self: number; readonly other: number; readonly told: number };
   readonly refused: readonly Refusal[];
   readonly skipped: Readonly<Record<string, number>>;
 }
@@ -180,12 +202,28 @@ export async function build(opts: BuildOptions): Promise<BuildReport> {
   // Her starter notes in hosted's words: she has only ever lived on hosted.
   const c = Counterpart.open({ dir, budgetBytes, now, timeZone: zone, toldSurface: "hosted" });
   const refused: Refusal[] = [];
-  const written = { self: 0, other: 0 };
+  const written = { self: 0, other: 0, told: 0 };
   const linesPerDay: Record<string, number> = {};
   const bySource: Record<string, number> = {};
   const days = new Set<string>();
   const sessions = new Set<string>();
   try {
+    if (opts.told !== undefined) {
+      // As `plantTold` writes a starter memory: given before the first day, weak, never lived. The one written
+      // straight to the store, because a told row has no other door (`types.ts#MEMORY_SOURCES`: "told").
+      const day = c.store.livedDay();
+      c.store.put({
+        type: "memory",
+        kind: "fact",
+        title: opts.told.title,
+        body: opts.told.body,
+        salience: { novelty: null, relevance: TOLD_CLAIM, emotional: 0, predictive: TOLD_CLAIM, claimed: TOLD_CLAIM },
+        physics: { birthDay: day, lastUsedDay: day },
+        source: TOLD_SOURCE,
+        meta: { told: "story" },
+      });
+      written.told += 1;
+    }
     // Sessions in transcript order; each one's exchanges together.
     const order: string[] = [];
     const bySession = new Map<string, Exchange[]>();
@@ -269,12 +307,13 @@ if (isEntry()) {
       ...(f.has("other") ? { other: f.get("other") ?? "Reel" } : {}),
       ...(f.has("zone") ? { zone: f.get("zone") ?? "" } : {}),
       ...(f.has("scope") ? { scope: f.get("scope") ?? "" } : {}),
+      ...(f.has("told") ? { told: readToldNote(readFileSync(f.get("told") ?? "", "utf8")) } : {}),
     });
     const json = f.get("json");
     if (json !== undefined) writeFileSync(json, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
     // Counts only: never a word of what was said.
     process.stdout.write(
-      `built ${report.dir} (${report.zone}): ${String(report.exchanges)} exchanges over ${String(report.days)} days, ${String(report.sessions)} sessions; written ${String(report.written.self)} of hers, ${String(report.written.other)} said to her; refused ${String(report.refused.length)}\n`,
+      `built ${report.dir} (${report.zone}): ${String(report.exchanges)} exchanges over ${String(report.days)} days, ${String(report.sessions)} sessions; written ${String(report.written.self)} of hers, ${String(report.written.other)} said to her, ${String(report.written.told)} told; refused ${String(report.refused.length)}\n`,
     );
   } catch (err) {
     process.stderr.write(`[resident-store] ${err instanceof Error ? err.message : String(err)}\n`);
