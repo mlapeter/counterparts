@@ -10,6 +10,8 @@
  *                                         EC1: `emails M`, the sign-in emails an hour; never set: 100)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo [on | off | cap <dollars>]   (DEMO D1: the /try/ demo's switch and
  *                                         daily cap, default $5; shows today's spend and counts; at once, no restart)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident [<name> add | on | pause | cap <dollars> | nights after-day|off | model <id> | night-model <id>|own]
+ *                                         (RES1a: the residents' switches and monthly caps, default $25; at once, no restart)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts quota <email> <MB|default>   (one store's size limit; default 100 MB)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts unsubscribe <email>   (EM2: a "please stop" reply honoured: that address gets no
  *                                         welcome or day-two email, now or after a delete and sign-up again)
@@ -78,6 +80,7 @@
  *   DEMO_ANTHROPIC_API_KEY  the /try/ demo's own Anthropic key (DEMO D1; never printed). Unset: the demo is off
  *   HOSTED_DEMO        "off": the demo off, beside `main.ts demo off`
  *   HOSTED_DEMO_ORIGINS  comma-separated browser origins the demo answers; unset: https://counterparts.ai
+ *   RESIDENT_ANTHROPIC_API_KEY  the residents' own Anthropic key (RES1a; never printed). Unset: residents are off
  *   NEW_BUCKET         <R2_ENDPOINT's host>/<R2_BUCKET>: this volume has lived (a person or a store) and the
  *                      bucket has no control key ON PURPOSE (a move to a new bucket, or turning backups on after
  *                      BACKUPS=off). Without it such a start is refused (R7). One deploy, then unset
@@ -105,6 +108,8 @@ import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestre
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
 import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE } from "./demo.js";
 import type { DemoOptions } from "./demo.js";
+import { residentCommand } from "./residents.js";
+import type { ResidentsOptions } from "./residents.js";
 import { funnelCommand } from "./funnel.js";
 import { AnthropicModel } from "./model.js";
 import { mailCommand } from "./mail.js";
@@ -145,6 +150,23 @@ export function demoEnv(env: Record<string, string | undefined>): { options: Dem
     keySet,
     warnings,
   };
+}
+
+/** A resident's model call may be a night's long one (16k tokens on Opus): its own clock, no retries (one reservation, one request). */
+export const RESIDENT_CALL_TIMEOUT_MS = 10 * 60 * 1000;
+
+/**
+ * RES1a (2026-12-17): the residents' options from the environment. Never refuses a start. The key is read from its
+ * OWN variable (Mike's, in its own Console workspace with a monthly limit: decision 1) and handed to the model as an
+ * argument; never printed, and nothing else reads it. No server-side fallback: a resident's words are its own
+ * model's, never another's mid-conversation.
+ *
+ *   RESIDENT_ANTHROPIC_API_KEY   unset or empty: residents are off (nothing they start runs; `main.ts resident` still works)
+ */
+export function residentsEnv(env: Record<string, string | undefined>): { options: ResidentsOptions; keySet: boolean } {
+  const key = (env["RESIDENT_ANTHROPIC_API_KEY"] ?? "").trim();
+  const keySet = key.length > 0;
+  return { options: { model: keySet ? new AnthropicModel({ apiKey: key, timeoutMs: RESIDENT_CALL_TIMEOUT_MS, maxRetries: 0, serverFallback: false }) : null }, keySet };
 }
 
 export function readEnv(env: Record<string, string | undefined>, command: string): { ok: true; dataRoot: string; origin: string; port: number; trustProxy: number } | { ok: false; refusal: string } {
@@ -1149,7 +1171,7 @@ async function main(): Promise<void> {
     process.stdout.write(`${out.text}\n`);
     return;
   }
-  if (command === "invite" || command === "spots" || command === "demo" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota" || command === "unsubscribe" || command === "import") {
+  if (command === "invite" || command === "spots" || command === "demo" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota" || command === "unsubscribe" || command === "import" || command === "resident") {
     // None may make a control database on a volume that isn't the bucket's
     // (prepareVolume); `invite` needs the backups named or BACKUPS=off said
     // (the #653 review, L6), so it can never skip that check by accident.
@@ -1250,6 +1272,18 @@ async function main(): Promise<void> {
         `today (${day}): $${(spend.spent / 1e6).toFixed(4)} spent, $${(spend.reserved / 1e6).toFixed(4)} held by calls out, ${String(spend.calls)} model calls\n` +
         (counts.length === 0 ? "" : `${counts.map((c) => `  ${c.name}: ${String(c.n)}`).join("\n")}\n`),
     );
+    return;
+  }
+  if (command === "resident") {
+    // RES1a (2026-12-17): the residents' switches (`residents.ts#residentCommand`). Safe beside the running server.
+    const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
+    try {
+      const out = residentCommand(accounts, rest, Date.now());
+      (out.ok ? process.stdout : process.stderr).write(`${out.ok ? "" : "[hosted] "}${out.text}\n`);
+      if (!out.ok) process.exitCode = 1;
+    } finally {
+      accounts.close();
+    }
     return;
   }
   if (command === "unsubscribe") {
@@ -1365,7 +1399,7 @@ async function main(): Promise<void> {
     return;
   }
   if (command !== "serve" && command !== "migrate-keys" && command !== "recover-keys" && command !== "restore") {
-    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, mail, litestream-ops, restore, start-over, import, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold, demo${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
+    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, mail, litestream-ops, restore, start-over, import, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold, demo, resident${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
     process.exitCode = 1;
     return;
   }
@@ -1526,6 +1560,9 @@ async function main(): Promise<void> {
   // DEMO D1: the /try/ demo; off (its doors say so) without its own key.
   const demo = demoEnv(env);
   for (const w of demo.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
+  // RES1a: the residents; off without their own key. Nothing on this server starts one yet (no door, no scheduler).
+  const residents = residentsEnv(env);
+  process.stderr.write(`[hosted] residents: ${residents.keySet ? "key set" : "off (RESIDENT_ANTHROPIC_API_KEY is not set)"}\n`);
   process.stderr.write(`[hosted] demo: ${!demo.keySet ? "off (DEMO_ANTHROPIC_API_KEY is not set)" : demo.options.off === true ? "off (HOSTED_DEMO=off)" : "key set; on unless demo off"}; origins ${(demo.options.origins ?? []).join(", ")}\n`);
   if ("refusal" in allowedOrigins) {
     process.stderr.write(`[hosted] ${allowedOrigins.refusal}\n`);
@@ -1559,6 +1596,8 @@ async function main(): Promise<void> {
     ...hooks.options,
     // DEMO D1 (2026-12-15): the /try/ demo's doors, /demo/*.
     demo: demo.options,
+    // RES1a (2026-12-17): the residents' frame (no HTTP door yet).
+    residents: residents.options,
     // Uploads not landing in R2 while the sidecar runs (G3): every look while stale, and once when they land again.
     onUploads: (e) => process.stderr.write(uploadsLine(e)),
     // Every /mcp message, ids and codes only (CONTRACT §6), and every error that became a 500 or an

@@ -46,7 +46,7 @@ import type { McpServer } from "../../src/adapters/mcp/server.js";
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import type { Model } from "./model.js";
-import { RESIDENT_NAME } from "./resident-registry.js";
+import { MODEL_ID, RESIDENT_NAME } from "./resident-registry.js";
 import type { ResidentNights, ResidentRow } from "./resident-registry.js";
 import { MeteredModel, OverCap } from "./spend.js";
 import { StoreLocked } from "./tenants.js";
@@ -287,13 +287,8 @@ export class Residents {
    * same INSERT, so it is never counted), and its row. The store itself is made at its first open
    * (`startResidentStore`), or replaced whole by a store moved in. Refused (thrown) for a name taken or malformed.
    */
-  add(name: string, o: { model?: string; nightModel?: string | null; capCents?: number; nights?: ResidentNights; timeZone?: string } = {}): ResidentRow {
-    if (!RESIDENT_NAME.test(name)) throw new Error("a resident's name is lowercase letters, digits and hyphens, 1 to 32, starting with a letter");
-    if (this.deps.accounts.residents.get(name) !== null || this.deps.accounts.personByIdentity("resident", name) !== null) throw new Error("a resident by that name exists");
-    const cap = o.capCents ?? RESIDENT_DEFAULT_CAP_CENTS;
-    if (!Number.isInteger(cap) || cap < 0 || cap > RESIDENT_MAX_CAP_CENTS) throw new Error(`a cap is 0 to ${String(RESIDENT_MAX_CAP_CENTS)} cents`);
-    const made = this.deps.accounts.signUpWithIdentity({ kind: "resident", value: name, personKind: "resident", ...(o.timeZone === undefined ? {} : { timeZone: o.timeZone }) });
-    return this.deps.accounts.residents.add({ name, personId: made.personId, model: o.model ?? RESIDENT_DEFAULT_MODEL, nightModel: o.nightModel ?? null, capCents: cap, ...(o.nights === undefined ? {} : { nights: o.nights }), at: this.now() });
+  add(name: string, o: AddResident = {}): ResidentRow {
+    return addResident(this.deps.accounts, name, o, this.now());
   }
 
   /** The month's spend against the resident's cap. */
@@ -664,6 +659,92 @@ export class Residents {
       /* a log, not a gate */
     }
   }
+}
+
+export interface AddResident {
+  readonly model?: string;
+  readonly nightModel?: string | null;
+  readonly capCents?: number;
+  readonly nights?: ResidentNights;
+  readonly timeZone?: string;
+}
+
+/**
+ * A new resident (`Residents#add`, `main.ts resident <name> add`): a person of kind `resident`, an identity
+ * `resident` = its name, and one store, made in one INSERT (so never counted), then its row. The store's files are
+ * made at its first open (`startResidentStore`), or replaced whole by a store moved in. Thrown for a name taken or
+ * malformed, a model not spelled as an API id, or a cap out of range.
+ */
+export function addResident(accounts: Accounts, name: string, o: AddResident, at: number): ResidentRow {
+  if (!RESIDENT_NAME.test(name)) throw new Error("a resident's name is lowercase letters, digits and hyphens, 1 to 32, starting with a letter");
+  if (accounts.residents.get(name) !== null || accounts.personByIdentity("resident", name) !== null) throw new Error("a resident by that name exists");
+  const cap = o.capCents ?? RESIDENT_DEFAULT_CAP_CENTS;
+  if (!Number.isInteger(cap) || cap < 0 || cap > RESIDENT_MAX_CAP_CENTS) throw new Error(`a cap is 0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)} dollars`);
+  const model = o.model ?? RESIDENT_DEFAULT_MODEL;
+  if (!MODEL_ID.test(model) || (o.nightModel != null && !MODEL_ID.test(o.nightModel))) throw new Error("a model is named by its API id (claude-...)");
+  const made = accounts.signUpWithIdentity({ kind: "resident", value: name, personKind: "resident", ...(o.timeZone === undefined ? {} : { timeZone: o.timeZone }) });
+  return accounts.residents.add({ name, personId: made.personId, model, nightModel: o.nightModel ?? null, capCents: cap, ...(o.nights === undefined ? {} : { nights: o.nights }), at });
+}
+
+const DOLLARS = /^\d{1,3}(\.\d{1,2})?$/;
+
+/**
+ * `main.ts resident ...` (RES1a): the residents' switches, safe beside the running server (small writes to the
+ * control database, read by the server at the next start of anything). Says names, models, settings and dollars;
+ * never a person or store id, never a word of a store.
+ *
+ *   resident                                 every resident: state, models, nights, this month's spend of its cap
+ *   resident <name> add [--model <id>] [--night-model <id>] [--cap <dollars>] [--zone <IANA zone>]
+ *   resident <name> on | pause               starts it again / pauses it (nothing new starts; a conversation under way finishes)
+ *   resident <name> cap <dollars>            its monthly cap (0 to 200, cents allowed)
+ *   resident <name> nights after-day | off   whether a night follows each day it lived (this store only)
+ *   resident <name> model <id>               its model; `night-model <id>` the night's, `night-model own` its own
+ */
+export function residentCommand(accounts: Accounts, args: readonly string[], now: number): { text: string; ok: boolean } {
+  const refuse = (why: string): { text: string; ok: boolean } => ({ text: `refused: ${why}`, ok: false });
+  const month = utcMonth(now);
+  const show = (r: ResidentRow): string => {
+    const s = accounts.spend.row(potOf(r.name), month);
+    const cap = r.capCents * 10_000;
+    return `${r.name}: ${r.state}; model ${r.model}${r.nightModel === null ? "" : `, nights on ${r.nightModel}`}; nights ${r.nights}${r.nightOwed === null ? "" : ` (one owed, for ${r.nightOwed})`}; ${month}: ${dollars(s.spent)} spent${s.reserved > 0 ? ` and ${dollars(s.reserved)} held` : ""} of ${dollars(cap)} (${String(s.calls)} calls)`;
+  };
+  if (args.length === 0) {
+    const all = accounts.residents.list();
+    return { text: all.length === 0 ? "no residents" : all.map(show).join("\n"), ok: true };
+  }
+  const [name = "", sub, ...rest] = args;
+  if (!RESIDENT_NAME.test(name)) return refuse("a resident's name is lowercase letters, digits and hyphens, starting with a letter");
+  if (sub === "add") {
+    const o: { model?: string; nightModel?: string; capCents?: number; timeZone?: string } = {};
+    for (let i = 0; i < rest.length; i += 2) {
+      const flag = rest[i];
+      const v = rest[i + 1];
+      if (v === undefined) return refuse(`${flag ?? ""} needs a value`);
+      if (flag === "--model") o.model = v;
+      else if (flag === "--night-model") o.nightModel = v;
+      else if (flag === "--cap" && DOLLARS.test(v)) o.capCents = Math.round(Number(v) * 100);
+      else if (flag === "--zone") o.timeZone = v;
+      else return refuse("add takes --model <id>, --night-model <id>, --cap <dollars>, --zone <IANA zone>");
+    }
+    try {
+      return { text: `added ${show(addResident(accounts, name, o, now))}`, ok: true };
+    } catch (err) {
+      return refuse(err instanceof Error ? err.message : String(err));
+    }
+  }
+  if (accounts.residents.get(name) === null) return refuse("no resident by that name (add it first)");
+  const one = rest.length === 1 ? rest[0] : undefined;
+  try {
+    if (sub === undefined) return { text: show(accounts.residents.get(name) as ResidentRow), ok: true };
+    if ((sub === "on" || sub === "pause") && rest.length === 0) return { text: show(accounts.residents.set(name, { state: sub === "on" ? "on" : "paused" })), ok: true };
+    if (sub === "cap" && one !== undefined && DOLLARS.test(one) && Math.round(Number(one) * 100) <= RESIDENT_MAX_CAP_CENTS) return { text: show(accounts.residents.set(name, { capCents: Math.round(Number(one) * 100) })), ok: true };
+    if (sub === "nights" && (one === "after-day" || one === "off")) return { text: show(accounts.residents.set(name, { nights: one })), ok: true };
+    if (sub === "model" && one !== undefined) return { text: show(accounts.residents.set(name, { model: one })), ok: true };
+    if (sub === "night-model" && one !== undefined) return { text: show(accounts.residents.set(name, { nightModel: one === "own" ? null : one })), ok: true };
+  } catch (err) {
+    return refuse(err instanceof Error ? err.message : String(err));
+  }
+  return refuse(`resident <name> takes add, on, pause, cap <dollars> (0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)}), nights after-day|off, model <id>, night-model <id>|own`);
 }
 
 /** A resident's spend pot (`spend.ts`). */
