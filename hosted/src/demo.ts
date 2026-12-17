@@ -61,7 +61,9 @@
  * `kept_marks`. A forgotten one leaves a wordless row (TRY4): `forgotten`, `{ at, turn? }` only on the wire, keyed by
  * its id in the table so the reconcile can't count it twice and an undo takes it back. A recall's step counts what it
  * delivered on every path (`recallDelivered`), and a delete the engine's guard turned back (`not-shown`: shown first,
- * then forgotten) is a `neutral` step, not a failure. All of it carries chat-derived words or ids: erased with the visitor (and their orphans by the sweep);
+ * then forgotten) is a `neutral` step, not a failure, as is (TRY5) a settle of a change already made ("already up to
+ * date"). The states come from the store too (TRY5: `storeKeptState`, on every turn's reconcile and on the state door),
+ * however the engine got there, one way only (`markKept`). All of it carries chat-derived words or ids: erased with the visitor (and their orphans by the sweep);
  * the steps also age out with the lines at 14 days, the marks and states with their kept item. The frame (H2) knows
  * how saving works and offers it once, after it has kept something; since TRY3 it also asks for feelings with a
  * level, salience, `updates` instead of near-copies, and corrections by settle.
