@@ -558,6 +558,16 @@ describe("the taper, through the reflect door", () => {
     expect([...n1.offered, ...n2.offered, ...n3.offered, ...n4.offered]).not.toContain(old[0]);
   });
 
+  test("on-return's cap holds through the door: two came back, one offered at cap 1", async () => {
+    D.REWEIGH_TAPER = "on-return";
+    D.REWEIGH_PER_NIGHT = 1;
+    const back = seed(2, "glazed cups", 41);
+    seed(1, "cleaned the wheel");
+    const n1 = await night(41);
+    expect(n1.offered.length).toBe(1);
+    expect(back).toContain(n1.offered[0]!);
+  });
+
   test("could-cross: only what is spaced now (a reflection's citation counts), the rest as they come back; ends by time", async () => {
     D.REWEIGH_TAPER = "could-cross";
     D.REWEIGH_RETURN_DAYS = 3;

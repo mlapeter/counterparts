@@ -1,6 +1,7 @@
 /**
  * THE RE-WEIGH'S TAPER, SIMULATED (MW1b follow-up, 2026-12-17) — on a COPY of
- * a store, never the live one, and read-only. No model: the writer's answers
+ * a store, never the live one (it opens the store as any reader does, so it may
+ * write the open's own bookkeeping; it changes no memory). No model: the writer's answers
  * are noise, so this plays only the offer schedule each rule would make, night
  * by night, through the night's own planner (`dream/reweigh.ts#planReweigh`).
  * Prints counts only, never a memory's words or ids.

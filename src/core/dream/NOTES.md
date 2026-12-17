@@ -1678,7 +1678,7 @@ the MW1a read.
   28 lived days, at least 2 days after the making: 10 awake, 5 reflection, on 13 rows. Projection: any row returns
   at that per-row daily rate, mean of 200 seeded runs (`same`, the same rows again, in brackets):
 
-  | rule | ends on night | offered | could cross when offered | never offered |
+  | rule | ends on night | offered | could cross at the next consolidation | never offered |
   |---|---|---|---|---|
   | flat | 11 (11) | 118 | 19.2 (17) | 0 |
   | spaced-first | 20.8 (27) | 118 | 20.9 (17) | 0 |
@@ -1686,10 +1686,17 @@ the MW1a read.
   | could-cross | 29 (29) | 28.3 (17) | 28.3 | 89.7 |
 
   `flat` and `spaced-first` ask the same 118, so over the whole run they soften as much as each other: the taper
-  only spreads it out. Only `on-return` and `could-cross` change the balance, by never asking rows that don't come
-  back.
+  only spreads it out (and an unspaced raise under them still crosses at its next return, so their third column
+  undercounts what eventually crosses). Only `on-return` and `could-cross` change the balance, by never asking rows
+  that don't come back. Two edges: `spaced-first` goes back to 12 for a single returned row, so 11 unspaced ride with
+  it (`4/0, 12/1` in a run); `on-return` drops a row that came back on a night its cap was full (the next night's
+  "since" has moved past it), until it comes back again. The cap of 12 hardly binds there (at most 5 a night here).
 - **One real night, `could-cross`** (fresh copy, opus, the coordinator's night driver with `applySettings`, ~$1.09,
-  4 calls). Offered 12, all spaced (the simulation's night 1). Felt 2 (both "strong"), 10 silent passes, 0 ordinary.
+  4 calls). Night 1 is the same offer under `flat`, `spaced-first` and `could-cross` (the 12 most-used spaced rows),
+  so this is a third sample of that one condition, not a test of the taper: 12-16's copy runs gave 1 raised / 6
+  lowered and 2 raised / 4 softened on it. Still unmeasured by a model: a night of unspaced rows only, which is what
+  the tapers avoid (the only evidence is nights 2-3 of the first 3-night run). The setting reaching the night child
+  was checked by a `HARNESS_SET` round trip, not by the offer. Offered 12, all spaced. Felt 2 (both "strong"), 10 silent passes, 0 ordinary.
   Raised 2 (0.25→0.70, 0.55→0.70), softened 0; ΔI +0.60 / 0; crossed 0.6 up 2, down 0. Both raised rows were
   promoted at the next morning's consolidation (fast lane, `feelingRecordedLater`): identity 24 → 26, me/us at ≥0.6
   35 → 37. Set 118 → 106, spaced left 5.
