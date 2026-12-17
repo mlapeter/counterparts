@@ -17,7 +17,6 @@
  * (`model-seat.ts`). It refuses a data dir under the owner's live root.
  */
 import { openEmbedder } from "../../src/adapters/claude-code/index.js";
-import { readWriterTier } from "../../src/adapters/config.js";
 import { McpServer, serveStdio } from "../../src/adapters/mcp/index.js";
 import { Counterpart } from "../../src/core/counterpart.js";
 
@@ -67,7 +66,7 @@ async function main(): Promise<void> {
     ...(env[SERVE_AT_ENV.scope] === undefined ? {} : { scope: env[SERVE_AT_ENV.scope] }),
     ...(embedder === null ? {} : { embedder }),
     ...(env[SERVE_AT_ENV.scopes] === undefined || env[SERVE_AT_ENV.scopes] === "" ? {} : { scopesFile: env[SERVE_AT_ENV.scopes] }),
-    ...(readWriterTier({ tier: env[SERVE_AT_ENV.writerTier] }) === "small" ? { writerTier: "small" as const } : {}),
+    ...(env[SERVE_AT_ENV.writerTier]?.trim().toLowerCase() === "small" ? { writerTier: "small" as const } : {}),
     env: {
       ...(env[SERVE_AT_ENV.child] === undefined ? {} : { [SERVE_AT_ENV.child]: env[SERVE_AT_ENV.child] }),
       ...(env[SERVE_AT_ENV.run] === undefined ? {} : { [SERVE_AT_ENV.run]: env[SERVE_AT_ENV.run] }),
