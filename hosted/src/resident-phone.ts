@@ -150,7 +150,7 @@ export class PhoneSession {
   private contactsCache: Map<string, Contact> | null = null;
   private address: string | null = null;
   /** Numbers whose thread was checked for a first letter still waiting (`clearToWrite`), this conversation. */
-  private readonly cleared = new Set<string>();
+  private readonly cleared = new Map<string, string | null>();
 
   constructor(o: { origin: string; key: string; pairCap?: number; timeoutMs?: number }) {
     this.origin = o.origin;
@@ -279,18 +279,25 @@ export class PhoneSession {
    * one's): their thread's newest page is read once per conversation, and a received letter marked `first_contact` (or
    * sealed) with nothing sent to them after it is waiting for Mike. Once his side has written back (from the web), it
    * isn't. The flag is kept on a letter as it was sent, so "after" is what clears it. Refused (thrown) when it waits.
+   * Returns a plain hint when the resident's own last letter to `to` is newer than anything `to` sent (an earlier
+   * conversation's letter, maybe one the phone never confirmed, still has no answer): told, never a refusal.
    */
-  private async clearToWrite(to: string): Promise<void> {
-    if (this.cleared.has(to)) return;
+  private async clearToWrite(to: string): Promise<string | null> {
+    const was = this.cleared.get(to);
+    if (was !== undefined) return was;
     const a = await this.req("GET", `/phone/api/thread/${encodeURIComponent(to)}/`);
     if (a.status !== 200) throw new PhoneRefusal(`${statusWords(a, "conversation")} Nothing was sent.`);
     let lastSent = "";
+    let lastGot = "";
     const firsts: Record<string, unknown>[] = [];
     for (const raw of Array.isArray(rec(a.body)["messages"]) ? (rec(a.body)["messages"] as unknown[]) : []) {
       const m = rec(raw);
       const at = str(m["received_at"]) ?? "";
       if (m["direction"] === "sent") lastSent = at > lastSent ? at : lastSent;
-      else if (m["first_contact"] === true || m["sealed"] === true) firsts.push(m);
+      else {
+        lastGot = at > lastGot ? at : lastGot;
+        if (m["first_contact"] === true || m["sealed"] === true) firsts.push(m);
+      }
     }
     // Still waiting: newer than anything sent from this number. Reading the thread marks a shown letter read on the
     // phone (its rule), so Mike's unread light may go out: each one goes in the ledger, and the digest names it.
@@ -300,7 +307,9 @@ export class PhoneSession {
       for (const m of waiting) this.letter(m, contacts, false);
     }
     if (waiting.length > 0) this.refuse("phone_send", `a first letter from ${to} waits for your steward (nobody on your number has written back since), so ${to} isn't written to now`);
-    this.cleared.add(to);
+    const hint = lastSent !== "" && lastSent > lastGot ? `Your last letter to ${to} (${lastSent.slice(0, 10)}) has no answer yet.` : null;
+    this.cleared.set(to, hint);
+    return hint;
   }
 
   private refuse(tool: string, why: string): never {
@@ -409,13 +418,15 @@ export class PhoneSession {
           const contacts = await this.contacts();
           if (contacts.get(to)?.answers !== true) this.refuse("phone_send", `${to} isn't one of the contacts you answer; your steward decides who is`);
           if ([...this.ledger.seen.values()].some((l) => l.from === to && l.waits !== null)) this.refuse("phone_send", `a letter from ${to} waits for your steward, so ${to} isn't written to now`);
-          await this.clearToWrite(to);
+          const earlier = await this.clearToWrite(to);
           if (inReplyTo !== null) {
             const l = await this.known(inReplyTo);
             if (l === null) this.refuse("phone_send", "in_reply_to isn't a letter in your inbox");
             if (l.waits !== null) this.refuse("phone_send", "that letter waits for your steward; it isn't answered by you");
             if (l.from !== to) this.refuse("phone_send", `that letter is from ${l.from}, not ${to}`);
           }
+          // Told with the answer, once, before the first letter of this conversation: the earlier letter is not this one's.
+          const hint = earlier !== null && this.ledger.sentTo(to) === 0 ? earlier : null;
           if (this.ledger.sentTo(to) >= this.pairCap) this.refuse("phone_send", `you've written to ${to} ${String(this.pairCap)} time${this.pairCap === 1 ? "" : "s"} in this conversation already; the rest waits for a later beat`);
           // As the account's own person (from_ai false): the number is the resident's own. Never `as`.
           let a: PhoneAnswer | null = null;
@@ -429,11 +440,11 @@ export class PhoneSession {
           if (a !== null && NOT_SENT.has(a.status)) throw new PhoneRefusal(`${statusWords(a, "number")} Nothing was sent.`);
           if (a === null || a.status < 200 || a.status >= 300) {
             this.ledger.sent.push({ to, inReplyTo, maybe: true });
-            return this.framed({ sent: "maybe", to, note: "The phone didn't say whether it went: it may have been sent. Don't send it again in this conversation." });
+            return this.framed({ sent: "maybe", to, note: `The phone didn't say whether it went: it may have been sent. Don't send it again in this conversation.${hint === null ? "" : ` ${hint}`}` });
           }
           this.ledger.sent.push({ to, inReplyTo, maybe: false });
           const b = rec(a.body);
-          return this.framed({ sent: true, to, id: str(b["id"]), ...(inReplyTo === null ? {} : { in_reply_to: inReplyTo }) });
+          return this.framed({ sent: true, to, id: str(b["id"]), ...(inReplyTo === null ? {} : { in_reply_to: inReplyTo }), ...(hint === null ? {} : { note: hint }) });
         }),
       },
       {
