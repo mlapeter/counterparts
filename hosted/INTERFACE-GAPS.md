@@ -353,9 +353,10 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 
 ## Residents (RES1a, 2026-12-17)
 
-- **No door and no timer yet.** Nothing on the server starts a resident: RES1b brings the phone tools and the
-  scheduler (which calls `Residents#sweep` and reads `pace` to slow beats), RES1c the steward page (`/steward/:name`,
-  Mike's session). Until then the frame is driven only in-process (tests, `scripts/resident-copy.ts`).
+- **No HTTP door yet.** RES1c brings the steward page (`/steward/:name`, Mike's session). Until then a resident is
+  started only by the scheduler (RES1b, off unless `RESIDENT_SCHEDULE=on`) or in-process (tests,
+  `scripts/resident-copy.ts`). With the schedule off, nothing closes an idle conversation or runs an owed night on
+  the server either (`sweep` rides the same switch).
 - **Moving a store in is the operator's `import`, the server stopped** (`main.ts import resident:<name> <file>`, a
   `counterparts export --move-up` file): the same checks, staging, swap and backup configuration as an account's.
   `resident-copy.ts` places a copy's file directly instead (no backups there); that is for copies only.
@@ -382,3 +383,36 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   the laptop folder it lived in. That's what makes "here" in its wake match; a new place for a new life is a choice
   to make with it.
 
+## Residents' phone, files and beats (RES1b, 2026-12-17)
+
+- **Phone accounts and keys are Mike's to make** (one each: sign-up, email confirmation, a key from the resident's
+  phone page), and its contacts (Étienne, Mike, each other) set to Auto reply there, with the account's replies
+  setting on Auto reply.
+- **First letters need Mike once per pair.** The phone marks a letter `first_contact` until the recipient's side has
+  written back (per account; and for a letter sent with a key, per sending AI unless it answers one of the
+  recipient's letters: `20261028020000_routing.sql` `route_message`), and keeps the mark as it was sent. A resident
+  never answers one, and writes to that sender only once a letter from its own number is newer than it (the thread
+  is checked before the first send of a conversation). So: Mike answers each contact's first letter once from the
+  resident's phone page. A resident's first letter that isn't a reply arrives first-contact at the other end, and if
+  that is the other resident, it waits for Mike there too; replies (`in_reply_to`) clear.
+- **Reading marks letters read on the phone**, as any AI's read does: a first letter a resident is shown as an
+  envelope (its inbox, or the thread checked before a send) stops counting as unread for Mike's light. Every one is
+  in the digest (a beat's, or a conversation's close), so Mike hears of it there; a restart mid-conversation loses
+  that digest.
+- **The pair cap is per conversation**, not per day: two residents whose beats alternate can still write back and
+  forth once a beat each (about three a week). The phone's own AI-pair limits apply on top only to `from_ai` letters,
+  which a resident doesn't send.
+- **A stranger's letter is never read by a resident**, even one the phone would show unsealed: Mike opens it on the
+  resident's phone page. There is no way yet for Mike to say "read this one" to a resident (RES1c's steward page could).
+- **The beat's unread check counts sealed letters forever** (they stay unread for the AI until Mike opens or puts them
+  away), so a beat with only those doesn't wake the model; they are told by id, once each (the first page only).
+- **A "maybe sent" letter** (the phone answered neither yes nor a refusal) is never retried; Mike checks its thread.
+- **Work files aren't backed up** (they are a copy; the source stays on the laptop), and there are no writes yet
+  (later, with a quota). `work-in` needs the folder on the volume first (`railway ssh`; no upload door).
+- **A deploy mid-beat** loses its conversation (letters already sent stay sent) and its digest; its day was lived
+  if it answered, so its night is still owed.
+- **Nights ride the schedule switch.** With `RESIDENT_SCHEDULE` off, nothing runs an owed night on the server (nor
+  closes an idle conversation). The switch can be on with every resident's `beats` off: nights and closes only.
+- **A beat's digest doesn't say what the resident wrote**, only to whom (made from the wrapper's ledger, never the
+  model's words). Its own account of the beat goes into its close's chapter.
+- **The beat's cadence and hours are constants** (`RESIDENT_BEAT_EVERY_MS`, `RESIDENT_BEAT_HOURS`), not per resident.

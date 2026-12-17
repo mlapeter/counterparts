@@ -788,7 +788,7 @@ describe("main.ts resident (RES1a)", () => {
     assert.deepEqual(run(), { text: "no residents", ok: true });
     const added = run("reel", "add", "--model", "claude-opus-5-5", "--cap", "30", "--zone", "America/Denver");
     assert.equal(added.ok, true, added.text);
-    assert.match(added.text, /^added reel: on; model claude-opus-5-5; nights after-day; 2026-12: \$0\.00 spent of \$30\.00 \(0 calls\)$/);
+    assert.match(added.text, /^added reel: on; model claude-opus-5-5; nights after-day; beats off; 2026-12: \$0\.00 spent of \$30\.00 \(0 calls\)$/);
     assert.equal(r.app.accounts.person(r.app.accounts.residents.get("reel")!.personId)!.timeZone, "America/Denver");
     assert.equal(run("reel", "add").ok, false, "a name taken");
     assert.equal(run("Reel", "add").ok, false, "a malformed name");
@@ -813,7 +813,7 @@ describe("main.ts resident (RES1a)", () => {
     assert.equal(run("reel", "nights", "sometimes").ok, false);
     assert.equal(run("reel", "fly").ok, false);
     const list = run().text;
-    assert.match(list, /^reel: on; model claude-opus-5-5; nights off; 2026-12: \$0\.00 spent of \$12\.50/);
+    assert.match(list, /^reel: on; model claude-opus-5-5; nights off; beats off; 2026-12: \$0\.00 spent of \$12\.50/);
     const personId = r.app.accounts.residents.get("reel")!.personId;
     assert.ok(!list.includes(personId) && !list.includes(r.app.accounts.person(personId)!.storeId!), "no ids");
   });
@@ -826,15 +826,17 @@ describe("main.ts, spawned (RES1a)", () => {
     const run = (...args: string[]): ReturnType<typeof spawnSync> => spawnSync(process.execPath, [...scriptArgs(MAIN), "resident", ...args], { env, encoding: "utf8", timeout: 30_000 });
     const added = run("reel", "add", "--model", "claude-opus-5-5", "--cap", "20");
     assert.equal(added.status, 0, String(added.stderr));
-    assert.match(String(added.stdout), /^added reel: on; model claude-opus-5-5; nights after-day; \d{4}-\d{2}: \$0\.00 spent of \$20\.00 \(0 calls\)\n$/);
+    assert.match(String(added.stdout), /^added reel: on; model claude-opus-5-5; nights after-day; beats off; \d{4}-\d{2}: \$0\.00 spent of \$20\.00 \(0 calls\)\n$/);
     const refused = run("reel", "cap", "lots");
     assert.equal(refused.status, 1);
     assert.match(String(refused.stderr), /^\[hosted\] refused: resident <name> takes/m, String(refused.stderr));
     assert.match(String(run().stdout), /^reel: on; model claude-opus-5-5/);
 
     const key = `sk-ant-test-${randomBytes(12).toString("hex")}`;
+    // RES1b: a resident's phone key, named in the log by its resident only.
+    const phoneKey = `cp_test_${randomBytes(12).toString("hex")}`;
     const port = await freePort();
-    const child = spawn(process.execPath, [...scriptArgs(MAIN), "serve"], { env: { ...env, PUBLIC_ORIGIN: `http://127.0.0.1:${String(port)}`, PORT: String(port), RESIDENT_ANTHROPIC_API_KEY: key }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [...scriptArgs(MAIN), "serve"], { env: { ...env, PUBLIC_ORIGIN: `http://127.0.0.1:${String(port)}`, PORT: String(port), RESIDENT_ANTHROPIC_API_KEY: key, RESIDENT_PHONE_KEY_REEL: phoneKey }, stdio: ["ignore", "pipe", "pipe"] });
     closers.push(() => child.kill("SIGTERM"));
     let out = "";
     child.stdout!.on("data", (d: Buffer) => {
@@ -844,7 +846,8 @@ describe("main.ts, spawned (RES1a)", () => {
       out += d.toString();
     });
     for (let i = 0; i < 300 && !/serving/.test(out); i++) await new Promise((res) => setTimeout(res, 100));
-    assert.match(out, /\[hosted\] residents: key set\n/, out.slice(-2000));
+    assert.match(out, /\[hosted\] residents: key set; schedule off; phones: reel\n/, out.slice(-2000));
     assert.ok(!out.includes(key) && !out.includes(key.slice(-12)), "the key is never printed");
+    assert.ok(!out.includes(phoneKey) && !out.includes(phoneKey.slice(-12)), "nor the phone key");
   });
 });

@@ -36,11 +36,23 @@
  * A call's reservation is settled to the real cost after it (`MeteredModel`); one a crash left behind is counted
  * as spent at the next start (`SpendLedger#settleLeftovers`), so a month-long period never holds it for weeks.
  *
- * NOT HERE (RES1b, RES1c): phone numbers and tools, the work files, the scheduler (nothing wakes a resident on its
- * own yet: `sweep` exists, nothing calls it on a timer), the steward page and any HTTP door. The model's key is
- * read from `RESIDENT_ANTHROPIC_API_KEY` by the entry point (`main.ts`); unset, residents are off.
+ * HANDS AND A HEARTBEAT (RES1b, 2026-12-17; brief `2026-12-17-briefs/RES1b-build.md`):
+ *   - its own PHONE NUMBER (`resident-phone.ts`): app tools over AI Phone's HTTP API with its own key
+ *     (`RESIDENT_PHONE_KEY_<NAME>`), on a conversation or a beat, never a close or a night. Mike's rules are held there
+ *     (contacts only, as itself; sealed and first letters wait for him; a per-pair cap). No key: no tools, no words.
+ *   - its WORK FILES, read-only (`resident-files.ts`): a copy of its work in its own folder on the volume.
+ *   - BEATS (`beat`, `tick`): a few times a week the server wakes it to look after its letters (a `beat` ask), then
+ *     closes the conversation, so the day is lived and its night follows (`sweep`). The steward gets one digest a
+ *     beat at most: senders and counts, never a word of a letter. EVERYTHING SHIPS OFF: the app-wide switch
+ *     (`ResidentsOptions.schedule`, `RESIDENT_SCHEDULE=on`) runs `tick` at all (the sweep and the beats); each
+ *     resident's `beats` (default off) gives it beats. A beat is decided by the pace (slow: half as often; resting,
+ *     paused or off: none) and runs one resident at a time.
+ *
+ * NOT HERE (RES1c): the steward page and any HTTP door. The model's key is read from `RESIDENT_ANTHROPIC_API_KEY` by
+ * the entry point (`main.ts`); unset, residents are off.
  */
 import { randomUUID } from "node:crypto";
+import { existsSync, lstatSync } from "node:fs";
 
 import { CLAUDE_CODE_BUDGET_BYTES } from "../../src/adapters/config.js";
 import type { McpServer } from "../../src/adapters/mcp/server.js";
@@ -51,6 +63,10 @@ import type { Model } from "./model.js";
 import { MODEL_ID, PLACE, RESIDENT_NAME } from "./resident-registry.js";
 import type { ResidentNights, ResidentRow } from "./resident-registry.js";
 import { MeteredModel, OverCap } from "./spend.js";
+import { copyWorkIn, workDirOf, workTools } from "./resident-files.js";
+import { PhoneSession, beatDigest } from "./resident-phone.js";
+import type { PhoneLedger, PhoneUnread } from "./resident-phone.js";
+import type { AppTool } from "./turn.js";
 import { StoreLocked, startNewStore, startResidentStore } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
 import { callsBeforeThrow, runTurn } from "./turn.js";
@@ -88,20 +104,27 @@ export function residentBackoffMs(tries: number): number {
   return Math.min(24, 2 ** Math.max(0, tries - 1)) * 60 * 60 * 1000;
 }
 
-export type ResidentAsk = "converse" | "close" | "night";
+export type ResidentAsk = "converse" | "beat" | "close" | "night";
+
+/** RES1b: a beat every this long at the `on` pace (about three a week); `slow` waits `RESIDENT_SLOW_BEAT_FACTOR` times as long. */
+export const RESIDENT_BEAT_EVERY_MS = 56 * 60 * 60 * 1000;
+export const RESIDENT_SLOW_BEAT_FACTOR = 2;
+/** Beats begin only in these local hours of the resident's zone (from, to): letters answered at a person's hours. */
+export const RESIDENT_BEAT_HOURS: readonly [number, number] = [9, 21];
 
 /** Which engine tools each ask is offered (the living journal's `TOOLS_FOR`, 2026-11-12): only what it needs. */
 export const RESIDENT_TOOLS: Readonly<Record<ResidentAsk, readonly string[]>> = {
   converse: ["remember", "recall", "delete_memory"],
+  beat: ["remember", "recall"],
   close: ["session_end", "chapter", "remember", "recall"],
   night: ["dream", "reflect", "self_page", "recall", "remember"],
 };
 
 /** The most model calls in one ask (the journal's: chat 8, close 12, night 60). */
-export const RESIDENT_ROUNDS: Readonly<Record<ResidentAsk, number>> = { converse: 8, close: 12, night: 60 };
+export const RESIDENT_ROUNDS: Readonly<Record<ResidentAsk, number>> = { converse: 8, beat: 24, close: 12, night: 60 };
 
 /** Each call's cap on thinking plus reply. A night's dream journal and page are long. */
-export const RESIDENT_MAX_TOKENS: Readonly<Record<ResidentAsk, number>> = { converse: 8000, close: 8000, night: 16_000 };
+export const RESIDENT_MAX_TOKENS: Readonly<Record<ResidentAsk, number>> = { converse: 8000, beat: 8000, close: 8000, night: 16_000 };
 
 // ── the words (drafts: Étienne's and Mike's to rewrite before a first wake) ─────
 
@@ -151,6 +174,20 @@ export function residentBudgetLine(b: { committedMicros: number; capMicros: numb
 export function residentWithLine(withWhom: string): string {
   return `This conversation is with ${withWhom}.`;
 }
+
+/** RES1b: what its hands are, said only when it has them (uncached, beside the budget). */
+export function residentHandsLine(h: { phone: boolean; work: boolean }): string {
+  const lines: string[] = [];
+  if (h.phone) lines.push("You have a phone number of your own: the phone_ tools read the letters people send it and send yours, as yourself. Every read carries the rules for letters.");
+  if (h.work) lines.push("A read-only copy of your work is in your work folder: work_list and work_read. Nothing there can be changed from here yet.");
+  return lines.join(" ");
+}
+
+/** Who a beat is with. */
+export const RESIDENT_BEAT_WITH = "nobody: this is a beat, a time the server woke you on your own to look after your letters";
+
+/** A beat's ask: read, answer what's routine under the rules, keep what matters, stop. */
+export const RESIDENT_BEAT_ASK = `This is a beat: nobody is here. Read your unread letters (phone_inbox). Answer what is routine from your contacts, as yourself, if you want to; one letter to each is plenty. Leave anything marked waits_for_steward alone: the server tells Mike about it. Keep what matters with remember. Then stop, and answer with a few lines saying what came and what you did; nobody reads that but your own close.`;
 
 /** Said once, in the message after the cap was crossed during a conversation. */
 export function residentOverCapNote(turns: string, ceilingMicros: number): string {
@@ -222,13 +259,30 @@ export type ResidentEvent =
   | "resident.close.failed"
   | "resident.close.dropped"
   | "resident.alert.failed"
-  | "resident.leftovers";
+  | "resident.leftovers"
+  | "resident.beat"
+  | "resident.beat.failed"
+  | "resident.digest.failed"
+  | "resident.phone.refused";
 
 export interface ResidentsOptions {
   /** The model behind every resident, unmetered (`AnthropicModel` on the residents' key; `ScriptedModel` in tests). Null: off. */
   readonly model: Model | null;
   readonly slowShare?: number;
   readonly ceilingShare?: number;
+  /**
+   * RES1b: AI Phone. `origin` (`RESIDENT_PHONE_ORIGIN`) and one key per resident (`RESIDENT_PHONE_KEY_<NAME>`); a
+   * resident with no key has no phone tools. `pairCap`: letters to one number per conversation (`RESIDENT_PAIR_CAP`).
+   * `page`: where the steward opens a resident's letters (said in the digest), by name.
+   */
+  readonly phone?: { readonly origin: string; readonly keys: ReadonlyMap<string, string>; readonly pairCap?: number; readonly timeoutMs?: number; readonly page?: (name: string) => string };
+  /** RES1b: the app-wide switch (`RESIDENT_SCHEDULE=on`): `tick` runs the sweep and the beats. Default OFF. */
+  readonly schedule?: boolean;
+  /** RES1b: the beat's spacing at the `on` pace (`RESIDENT_BEAT_EVERY_MS`) and its local hours (`RESIDENT_BEAT_HOURS`). */
+  readonly beatEveryMs?: number;
+  readonly beatHours?: readonly [number, number];
+  /** RES1b: where a beat's digest goes (`RESIDENT_STEWARD_EMAIL`); absent: the operator's `alertTo`. */
+  readonly stewardTo?: string;
 }
 
 export interface ResidentsDeps {
@@ -237,6 +291,8 @@ export interface ResidentsDeps {
   readonly mailer?: Mailer;
   /** The operator's address for the one slow email a month per resident (`HOSTED_ALERT_EMAIL`). */
   readonly alertTo?: string;
+  /** RES1b: the folder that holds each resident's work folder (`<data root>/resident-work`); absent: no work files. */
+  readonly workRoot?: string;
   readonly now?: () => number;
   /** Told the frame's events, names only (no resident's name: a log line). A throw is swallowed. */
   readonly onEvent?: (name: ResidentEvent) => void;
@@ -268,6 +324,11 @@ interface Conversation {
   overTold: boolean;
   /** The store's day this conversation was first answered on (its night owed from then), or null before. */
   livedDay: string | null;
+  /** RES1b: its phone (null: no key) and its work folder (null: none), offered on its converse and beat asks. */
+  readonly phone: PhoneSession | null;
+  readonly work: string | null;
+  /** A beat's conversation: its digest is the beat's own (`beat`), not its close's. */
+  readonly beat: boolean;
   /** Its close failed and it waits for `sweep` to try again (its lines, the write-up, kept): tries so far and when. */
   pending: { tries: number; retryAt: number } | null;
   /**
@@ -305,6 +366,20 @@ export interface ResidentNight {
   readonly rendered: string | null;
 }
 
+/** What a beat did (`Residents#beat`). */
+export interface ResidentBeat {
+  /** Whether the model was woken for it. */
+  readonly ran: boolean;
+  /** Why not (`off`, `paused`, `resting`, `busy`, `no-phone`, `phone-unreachable`, `nothing-new`), or `done`, `ceiling`, `failed`. */
+  readonly reason: string;
+  /** Letters sent in it. */
+  readonly sent: number;
+  /** Letters waiting for the steward (sealed, first, a stranger's) as it ended. */
+  readonly waiting: number;
+  /** Whether a digest went to the steward. */
+  readonly digest: boolean;
+}
+
 export class Residents {
   private readonly deps: ResidentsDeps;
   private readonly opts: ResidentsOptions;
@@ -312,6 +387,8 @@ export class Residents {
   private readonly conversations = new Map<string, Conversation>();
   /** Residents in a conversation or a night: one thing at a time each. */
   private readonly busyNames = new Set<string>();
+  /** RES1b: a tick under way (a night outlasts the timer's 10 minutes): the next waits for the one after. */
+  private ticking = false;
 
   constructor(deps: ResidentsDeps, opts: ResidentsOptions) {
     this.deps = deps;
@@ -364,7 +441,7 @@ export class Residents {
    * resident's Claude Code-shaped wake is composed (`residentWake`), and the budget is read once for its frame.
    * `withWhom`: who it is with, in plain words ("Mike, your steward, here live").
    */
-  async open(name: string, withWhom: string): Promise<{ conversation: string; pace: ResidentPace }> {
+  async open(name: string, withWhom: string, o: { phone?: PhoneSession | null; beat?: boolean } = {}): Promise<{ conversation: string; pace: ResidentPace }> {
     const r = this.row(name);
     const pace = this.pace(name);
     if (pace === "off") throw new ResidentRefused("off", RESIDENT_WORDS.off);
@@ -383,6 +460,10 @@ export class Residents {
       const { session, wake } = await this.wakeOf(where, false);
       const b = this.budget(name);
       const id = randomUUID();
+      const phone = o.phone !== undefined ? o.phone : this.phoneOf(name);
+      const work = this.workOf(name);
+      const hands = residentHandsLine({ phone: phone !== null, work: work !== null });
+      const budget = residentBudgetLine({ committedMicros: b.spentMicros + b.reservedMicros, capMicros: b.capMicros, ceilingMicros: b.ceilingMicros, modelId: r.model, slow: pace === "slow", turns: monthTurns(this.now()) });
       this.conversations.set(id, {
         id,
         name,
@@ -392,7 +473,7 @@ export class Residents {
         withWhom,
         modelId: r.model,
         wake,
-        budgetLine: residentBudgetLine({ committedMicros: b.spentMicros + b.reservedMicros, capMicros: b.capMicros, ceilingMicros: b.ceilingMicros, modelId: r.model, slow: pace === "slow", turns: monthTurns(this.now()) }),
+        budgetLine: hands === "" ? budget : `${budget}\n\n${hands}`,
         history: [],
         session,
         lastAt: this.now(),
@@ -401,6 +482,9 @@ export class Residents {
         livedDay: null,
         pending: null,
         chapterLanded: false,
+        phone,
+        work,
+        beat: o.beat === true,
       });
       return { conversation: id, pace };
     } catch (err) {
@@ -413,6 +497,11 @@ export class Residents {
   async say(conversation: string, text: string): Promise<ResidentReply> {
     const c = this.conversations.get(conversation);
     if (c === undefined) throw new ResidentRefused("closed", RESIDENT_WORDS.closed);
+    return this.exchange(c, text, "converse");
+  }
+
+  /** One message of a conversation (`converse`) or a beat's ask (`beat`). */
+  private async exchange(c: Conversation, text: string, kind: "converse" | "beat"): Promise<ResidentReply> {
     if (c.busy || c.pending !== null) throw new ResidentRefused("busy", RESIDENT_WORDS.busy);
     c.busy = true;
     try {
@@ -425,7 +514,7 @@ export class Residents {
       const sent = `${text}${came}${over ? residentOverCapNote(monthTurns(this.now()), b.ceilingMicros) : ""}`;
       let result: TurnResult;
       try {
-        result = await this.ask(c, "converse", c.modelId, sent, c.history);
+        result = await this.ask(c, kind, c.modelId, sent, c.history);
       } catch (err) {
         if (err instanceof OverCap) {
           // The one cut-off there is: said in its history, so the rest of the conversation and its close know.
@@ -518,6 +607,9 @@ export class Residents {
     } finally {
       c.busy = false;
       if (done) {
+        // A conversation (not a beat: it sends its own) that saw letters waiting for the steward tells him: reading
+        // them may have put out his unread light on the phone.
+        if (!c.beat && c.phone !== null && c.phone.ledger.waiting().length > 0) this.sendDigest(c.name, c.phone.ledger, null, `a conversation with ${c.withWhom} saw letters that wait for you`);
         // Its session ends, as Claude Code's SessionEnd ends one (no later wake names it open), and it goes.
         await this.inStore(c, async (server) => server.residentSessionEnd(c.session)).catch(() => undefined);
         this.conversations.delete(c.id);
@@ -558,7 +650,7 @@ export class Residents {
     try {
       where = this.where(r);
       const { session, wake } = await this.wakeOf(where, true);
-      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null, chapterLanded: false };
+      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null, chapterLanded: false, phone: null, work: null, beat: false };
       let result: TurnResult;
       try {
         result = await this.ask(c, "night", c.modelId, RESIDENT_NIGHT_ASK, []);
@@ -610,7 +702,7 @@ export class Residents {
   }
 
   /**
-   * For the scheduler (RES1b; nothing calls it on a timer yet). Never throws.
+   * For the scheduler (`tick`, RES1b). Never throws.
    *   - Conversations: a close waiting to be tried again whose back-off is over, and any idle past
    *     `RESIDENT_IDLE_CLOSE_MS`, are closed (a failure keeps it for a later sweep, until its tries run out).
    *   - Nights: each resident owed one, its back-off over, not busy, and only once the owed day is OVER in its
@@ -641,6 +733,181 @@ export class Residents {
       }
     }
     return { closed, nights };
+  }
+
+  /**
+   * A BEAT (RES1b): the server wakes the resident on its own to look after its letters. Decided by the pace first, so a
+   * beat that can't run asks the phone nothing (resting, paused, off, busy). Then the phone's unread check (which
+   * reads nothing; counted as a beat only once it answers): with nothing it could answer (all sealed or first letters, or none), the model is not woken
+   * (`nothing-new`); the unread letters are read as envelopes for the steward only, and told when one is waiting that
+   * wasn't told before (by id). A 401 stops its beats and tells the steward once (`phoneKeyRefused`). Otherwise a `beat`
+   * conversation (its phone tools, its work files), then its close, so the day is lived and its night owed. The
+   * steward's digest goes once, whatever happened, made from the phone's ledger (never the model's words). A beat
+   * is counted when it begins and never tried again at once: letters can't be unsent.
+   */
+  async beat(name: string): Promise<ResidentBeat> {
+    const r = this.row(name);
+    const skip = (reason: string, waiting = 0, digest = false): ResidentBeat => ({ ran: false, reason, sent: 0, waiting, digest });
+    const pace = this.pace(name);
+    if (pace === "off" || pace === "paused" || pace === "resting") return skip(pace);
+    if (this.busyNames.has(name)) return skip("busy");
+    const phone = this.phoneOf(name);
+    if (phone === null) return skip("no-phone");
+    let before: PhoneUnread;
+    try {
+      before = await phone.unread();
+    } catch {
+      // A key the phone refused stops its beats (told once); anything else isn't counted as a beat: the next tick asks
+      // again (one cheap request, no model).
+      if (phone.ledger.keyRefused) return skip(this.phoneKeyRefused(name));
+      this.event("resident.beat.failed");
+      return skip("phone-unreachable");
+    }
+    this.deps.accounts.residents.noteBeat(name, this.now());
+    // The phone counts sealed and first letters apart over the same unread letters (a stranger's is usually both):
+    // the larger of the two is what certainly waits, never their sum, so a contact's letter beside a stranger's wakes it.
+    const waitingBefore = Math.max(before.sealed, before.firstContact);
+    if (before.unread - waitingBefore <= 0) {
+      if (waitingBefore === 0) return skip("nothing-new");
+      // Named for the steward (the model is woken for nothing): told when a letter is waiting that wasn't told before.
+      try {
+        await phone.envelopes();
+      } catch {
+        // Named at a later beat.
+        return skip(phone.ledger.keyRefused ? this.phoneKeyRefused(name) : "nothing-new", waitingBefore);
+      }
+      const ids = phone.ledger.waiting().map((l) => l.id);
+      const told = new Set(r.beatTold);
+      const digest = ids.some((id) => !told.has(id)) && this.sendDigest(name, phone.ledger, before, "nothing it could answer came, so it wasn't woken");
+      this.deps.accounts.residents.noteBeatTold(name, ids);
+      return skip("nothing-new", waitingBefore, digest);
+    }
+    let conversation: string;
+    try {
+      conversation = (await this.open(name, RESIDENT_BEAT_WITH, { phone, beat: true })).conversation;
+    } catch (err) {
+      if (err instanceof ResidentRefused) return skip(err.reason);
+      throw err;
+    }
+    let reason = "done";
+    try {
+      const c = this.conversations.get(conversation);
+      if (c === undefined) throw new ResidentRefused("closed", RESIDENT_WORDS.closed);
+      const reply = await this.exchange(c, RESIDENT_BEAT_ASK, "beat");
+      if (reply.ended === "ceiling") reason = "ceiling";
+    } catch {
+      reason = "failed";
+      this.event("resident.beat.failed");
+    } finally {
+      // Closed whatever happened: a close that fails is kept and tried again by `sweep`.
+      await this.close(conversation).catch(() => undefined);
+    }
+    const waiting = Math.max(waitingBefore, phone.ledger.waiting().length);
+    const outcome = reason === "done" ? "it read its letters" : reason === "ceiling" ? "the month's hard ceiling stopped it" : "it failed partway";
+    const digest = this.sendDigest(name, phone.ledger, before, outcome);
+    this.deps.accounts.residents.noteBeatTold(name, phone.ledger.waiting().map((l) => l.id));
+    if (phone.ledger.keyRefused) this.phoneKeyRefused(name);
+    this.event("resident.beat");
+    return { ran: true, reason, sent: phone.ledger.sent.length, waiting, digest };
+  }
+
+  /**
+   * THE SCHEDULER'S TICK (RES1b; the app's 10-minute timer calls it). OFF unless the app-wide switch is on
+   * (`ResidentsOptions.schedule`): then nothing at all runs. On: `sweep` (idle closes, owed nights), then a beat for
+   * each resident whose `beats` is on and whose beat is due (`beatDue`), one resident at a time. A tick under way makes
+   * the next one a no-op. Never throws.
+   */
+  async tick(): Promise<{ off: boolean; closed: number; nights: number; beats: number }> {
+    if (this.opts.schedule !== true || this.opts.model === null) return { off: true, closed: 0, nights: 0, beats: 0 };
+    if (this.ticking) return { off: false, closed: 0, nights: 0, beats: 0 };
+    this.ticking = true;
+    try {
+      const swept = await this.sweep();
+      let beats = 0;
+      for (const r of this.deps.accounts.residents.list()) {
+        try {
+          if (!this.beatDue(r)) continue;
+          if ((await this.beat(r.name)).ran) beats += 1;
+        } catch {
+          /* the next tick */
+        }
+      }
+      return { off: false, closed: swept.closed, nights: swept.nights, beats };
+    } finally {
+      this.ticking = false;
+    }
+  }
+
+  /** Whether a resident's beat is due now: beats on, the pace `on` (or `slow`, half as often), its spacing past, and its local hours. */
+  beatDue(r: ResidentRow): boolean {
+    if (r.beats !== "on" || r.state !== "on") return false;
+    const pace = this.pace(r.name);
+    if (pace !== "on" && pace !== "slow") return false;
+    const every = (this.opts.beatEveryMs ?? RESIDENT_BEAT_EVERY_MS) * (pace === "slow" ? RESIDENT_SLOW_BEAT_FACTOR : 1);
+    if (r.lastBeatAt !== null && this.now() - r.lastBeatAt < every) return false;
+    const [from, to] = this.opts.beatHours ?? RESIDENT_BEAT_HOURS;
+    let zone = "UTC";
+    try {
+      zone = this.where(r).timeZone ?? "UTC";
+    } catch {
+      return false;
+    }
+    const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: zone }).format(new Date(this.now())));
+    return hour >= from && hour < to;
+  }
+
+  /**
+   * The phone refused the resident's key (401: revoked or wrong): its beats stop (`beats off`, so no tick asks again)
+   * and the steward is told once a month. A new key in the environment and `resident <name> beats on` start them again.
+   */
+  private phoneKeyRefused(name: string): string {
+    try {
+      this.deps.accounts.residents.set(name, { beats: "off" });
+    } catch {
+      /* told all the same */
+    }
+    this.event("resident.phone.refused");
+    this.alertOnce(
+      "phone-key",
+      name,
+      `Counterparts: ${name}'s phone key was refused`,
+      `AI Phone refused ${name}'s key (401): revoked or wrong. Its beats are off now, so nothing asks the phone again.\n\nMake a new key on its phone page, set RESIDENT_PHONE_KEY_${name.toUpperCase().replace(/-/g, "_")} in Railway, deploy, then: main.ts resident ${name} beats on.\n`,
+    );
+    return "phone-key-refused";
+  }
+
+  /** A new phone for one conversation, when the resident has a key; else null (no tools, nothing said). */
+  private phoneOf(name: string): PhoneSession | null {
+    const p = this.opts.phone;
+    const key = p?.keys.get(name);
+    if (p === undefined || key === undefined || key === "") return null;
+    return new PhoneSession({ origin: p.origin, key, ...(p.pairCap === undefined ? {} : { pairCap: p.pairCap }), ...(p.timeoutMs === undefined ? {} : { timeoutMs: p.timeoutMs }) });
+  }
+
+  /** The resident's work folder, when one was copied in (a real folder, not a link); else null. */
+  private workOf(name: string): string | null {
+    const root = this.deps.workRoot;
+    if (root === undefined) return null;
+    const dir = workDirOf(root, name);
+    try {
+      return existsSync(dir) && lstatSync(dir).isDirectory() ? dir : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** One beat's digest to the steward, when there is something to say and somewhere to send it. Never throws. */
+  private sendDigest(name: string, ledger: PhoneLedger | null, before: PhoneUnread | null, outcome: string): boolean {
+    try {
+      const page = this.opts.phone?.page?.(name);
+      const d = beatDigest({ name, ledger, before, outcome, ...(page === undefined ? {} : { phonePage: page }) });
+      const to = (this.opts.stewardTo ?? this.deps.alertTo ?? "").trim();
+      if (d === null || to === "" || this.deps.mailer === undefined) return false;
+      void this.deps.mailer.send({ to, subject: d.subject, text: d.text }).catch(() => this.event("resident.digest.failed"));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Open conversations, for a status line. */
@@ -727,11 +994,14 @@ export class Residents {
       apiErrorsBillNothing: true,
     });
     const tail = [c.budgetLine, residentWithLine(c.withWhom)].filter((t) => t.length > 0).join("\n\n");
+    // Its hands on a conversation or a beat only: never on a close or a night.
+    const appTools: AppTool[] = kind === "converse" || kind === "beat" ? [...(c.phone?.tools() ?? []), ...(c.work === null ? [] : workTools(c.work))] : [];
     return runTurn({
       model: metered,
       modelId,
       effort: RESIDENT_EFFORT,
       tools,
+      appTools,
       // A night never changes the dreaming setting itself (`RESIDENT_NO_SETTING`): refused here, the tool unchanged.
       call: (name, args) =>
         kind === "night" && name === "dream" && args["phase"] === "setting"
@@ -928,14 +1198,18 @@ const DOLLARS = /^\d{1,3}(\.\d{1,2})?$/;
  *   resident <name> nights after-day | off   whether a night follows each day it lived (this store only)
  *   resident <name> model <id>               its model; `night-model <id>` the night's, `night-model own` its own
  *   resident <name> place <folder> | host    the folder it lived in (its store's scope, at its next open), or the host's
+ *   resident <name> beats on | off           RES1b: whether the scheduler gives it beats (default off; the app-wide
+ *                                            RESIDENT_SCHEDULE=on must be set too)
+ *   resident <name> work-in <folder>         RES1b: copies a folder on this volume in as its read-only work files
+ *                                            (regular files only, 5 MB at most), replacing what it had
  */
-export function residentCommand(accounts: Accounts, args: readonly string[], now: number): { text: string; ok: boolean } {
+export function residentCommand(accounts: Accounts, args: readonly string[], now: number, o: { workRoot?: string } = {}): { text: string; ok: boolean } {
   const refuse = (why: string): { text: string; ok: boolean } => ({ text: `refused: ${why}`, ok: false });
   const month = utcMonth(now);
   const show = (r: ResidentRow): string => {
     const s = accounts.spend.row(potOf(r.name), month);
     const cap = r.capCents * 10_000;
-    return `${r.name}: ${r.state}; model ${r.model}${r.nightModel === null ? "" : `, nights on ${r.nightModel}`}; nights ${r.nights}${r.place === null ? "" : "; its own place"}${r.nightOwed === null ? "" : ` (one owed, for ${r.nightOwed})`}; ${month}: ${dollars(s.spent)} spent${s.reserved > 0 ? ` and ${dollars(s.reserved)} held` : ""} of ${dollars(cap)} (${String(s.calls)} calls)`;
+    return `${r.name}: ${r.state}; model ${r.model}${r.nightModel === null ? "" : `, nights on ${r.nightModel}`}; nights ${r.nights}; beats ${r.beats}${r.place === null ? "" : "; its own place"}${r.nightOwed === null ? "" : ` (one owed, for ${r.nightOwed})`}; ${month}: ${dollars(s.spent)} spent${s.reserved > 0 ? ` and ${dollars(s.reserved)} held` : ""} of ${dollars(cap)} (${String(s.calls)} calls)`;
   };
   if (args.length === 0) {
     const all = accounts.residents.list();
@@ -978,10 +1252,17 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
       return { text: show(accounts.residents.set(name, { nightModel: one === "own" ? null : one })), ok: true };
     }
     if (sub === "place" && one !== undefined) return { text: show(accounts.residents.set(name, { place: one === "host" ? null : one })), ok: true };
+    if (sub === "beats" && (one === "on" || one === "off")) return { text: show(accounts.residents.set(name, { beats: one })), ok: true };
+    if (sub === "work-in" && one !== undefined) {
+      if (o.workRoot === undefined) return refuse("no work root on this server");
+      const done = copyWorkIn(o.workRoot, name, one);
+      const red = done.redacted.length === 0 ? "" : `\nsecrets redacted in ${String(done.redacted.length)} file(s): ${done.redacted.map((x) => `${x.path} (${x.families.join(", ")})`).join("; ")}`;
+      return { text: `${name}: work folder replaced (${String(done.files)} files, ${String(Math.round(done.bytes / 1024))} KB, read-only to it; ${String(done.skipped)} left out: dotfiles, .git, .env*, links)${red}`, ok: true };
+    }
   } catch (err) {
     return refuse(err instanceof Error ? err.message : String(err));
   }
-  return refuse(`resident <name> takes add, on, pause, cap <dollars> (0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)}), nights after-day|off, model <id>, night-model <id>|own, place <folder>|host`);
+  return refuse(`resident <name> takes add, on, pause, cap <dollars> (0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)}), nights after-day|off, model <id>, night-model <id>|own, place <folder>|host, beats on|off, work-in <folder>`);
 }
 
 /** A resident's spend pot (`spend.ts`). */

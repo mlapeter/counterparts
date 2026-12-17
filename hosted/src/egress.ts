@@ -16,6 +16,9 @@
  *      Litestream sidecar is a separate process and talks to R2 itself.
  *   4. the Litestream sidecar's own metrics, on LOOPBACK only (`localMetrics`, LS1):
  *      read by `main.ts litestream-ops` inside the container, never by the server.
+ *   5. AI Phone's HTTP API (`phoneRequest`, RES1b): a resident's own phone number, with its own `cp_` key in the
+ *      Authorization header only, to `RESIDENT_PHONE_ORIGIN` (https; plain http on loopback only, for tests). JSON
+ *      only, no redirects, a timeout. Only when a resident has a key (`RESIDENT_PHONE_KEY_<NAME>`); never otherwise.
  *
  * Nothing here logs a token, an address or a message body.
  */
@@ -71,6 +74,49 @@ export function memoryMailer(): Mailer & { readonly sent: Mail[] } {
 /** The CIMD fetch oidc-provider uses (its `fetch` option). It arrives with the library's options (signal, dispatcher, manual redirect) and passes them on unchanged. */
 export type CimdFetch = (input: string | URL, init?: RequestInit) => Promise<Response>;
 export const cimdFetch: CimdFetch = (input, init) => fetch(input, init);
+
+/** What `phoneRequest` answers: the status and the parsed JSON body (null when the body was not JSON). */
+export interface PhoneAnswer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+/** The phone's origin as configured: https, or http on loopback (a test's stand-in). Thrown otherwise. */
+export function phoneOrigin(origin: string): string {
+  const u = new URL(origin);
+  const loopback = u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "[::1]";
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && loopback)) throw new Error("RESIDENT_PHONE_ORIGIN is https (http only on loopback)");
+  if (u.pathname !== "/" || u.search !== "" || u.hash !== "" || u.username !== "" || u.password !== "") throw new Error("RESIDENT_PHONE_ORIGIN is an origin only (scheme, host, port)");
+  return u.origin;
+}
+
+/**
+ * One request to AI Phone's HTTP API (`/phone/api/...`) with a resident's key (RES1b). The key goes in the
+ * Authorization header only, never in a URL. JSON in and out; no redirects followed (a redirect answers as its status);
+ * a 15 s timeout by default; a body past 512 KB is refused. Throws only when the phone didn't answer.
+ */
+export async function phoneRequest(opts: { origin: string; key: string; method: "GET" | "POST"; path: string; body?: unknown; timeoutMs?: number }): Promise<PhoneAnswer> {
+  if (!opts.path.startsWith("/phone/api/")) throw new Error("not a phone API path");
+  let res: Response;
+  try {
+    res = await fetch(`${phoneOrigin(opts.origin)}${opts.path}`, {
+      method: opts.method,
+      headers: { authorization: `Bearer ${opts.key}`, accept: "application/json", ...(opts.body === undefined ? {} : { "content-type": "application/json" }) },
+      ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
+      redirect: "manual",
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
+    });
+  } catch (err) {
+    throw new Error(`the phone didn't answer: ${err instanceof Error ? err.name : "error"}`);
+  }
+  const text = await res.text();
+  if (text.length > 512 * 1024) return { status: res.status, body: null };
+  try {
+    return { status: res.status, body: JSON.parse(text) as unknown };
+  } catch {
+    return { status: res.status, body: null };
+  }
+}
 
 /** What the hosted server needs of an object store. Keys are `/`-separated paths, never starting with `/`. */
 /** `ObjectStore.readableWith`'s answer: it opens; the key doesn't open it; the token is refused (403); the object is gone. */

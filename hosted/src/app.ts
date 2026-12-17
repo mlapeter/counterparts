@@ -41,6 +41,7 @@ import { STORE_ID, Tenants, startDemoStore, startNewStore, startResidentStore, s
 import { DEMO_WAKE_BUDGET_BYTES, Demo } from "./demo.js";
 import type { DemoEvent, DemoOptions } from "./demo.js";
 import { Residents, residentStoreHooks } from "./residents.js";
+import { residentWorkRoot } from "./resident-files.js";
 import type { ResidentEvent, ResidentsOptions } from "./residents.js";
 import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
 import { Store } from "../../src/core/store/index.js";
@@ -348,7 +349,7 @@ export interface App {
   sendDueNudges(): Promise<number>;
   /** DEMO D1: the demo's frame when `AppOptions.demo` is set (its sweep, its state, for tests and the timer); else null. */
   readonly demo: Demo | null;
-  /** RES1a: the residents' frame when `AppOptions.residents` is set; else null. No HTTP door yet (RES1c). */
+  /** RES1a: the residents' frame when `AppOptions.residents` is set; else null. No HTTP door yet (RES1c). RES1b: its `tick` rides the 10-minute timer (off unless `schedule`). */
   readonly residents: Residents | null;
   close(): Promise<void>;
 }
@@ -1195,6 +1196,8 @@ export function createApp(opts: AppOptions): App {
             mailer: opts.mailer,
             ...(opts.alerts?.to === undefined ? {} : { alertTo: opts.alerts.to }),
             ...(opts.now === undefined ? {} : { now: opts.now }),
+            // RES1b: each resident's read-only work folder, on the volume.
+            workRoot: residentWorkRoot(opts.dataRoot),
             onEvent: (name) => {
               try {
                 opts.onEvent?.(name, "");
@@ -1375,6 +1378,8 @@ export function createApp(opts: AppOptions): App {
           void onboard?.sweep();
           // DEMO D1: visitors whose last message is 14 days old, erased.
           void demo?.sweep().catch(() => undefined);
+          // RES1b: the residents' tick (idle closes, owed nights, due beats). A no-op unless RESIDENT_SCHEDULE=on.
+          void residents?.tick().catch(() => undefined);
           try {
             o.store.sweepClients();
           } catch {

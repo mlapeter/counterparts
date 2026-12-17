@@ -13,9 +13,8 @@
 import type { Db } from "../../src/core/store/db.js";
 
 /**
- * The table, made if missing, with no migration: as of 2026-12-17 no server has made it yet (residents aren't
- * deployed), so every column here arrives with its first CREATE. A column added after a server has made it needs an
- * ALTER for the tables that exist by then.
+ * The table, made if missing. RES1a's columns arrived with its first CREATE; RES1b's are also added to a table made
+ * without them (`RESIDENT_REGISTRY_RES1B_COLUMNS`). A column added later needs the same.
  */
 export const RESIDENT_REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS residents (
@@ -32,9 +31,23 @@ CREATE TABLE IF NOT EXISTS residents (
   night_retry_at INTEGER,
   starter_notes TEXT,
   last_night_at INTEGER,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  beats TEXT NOT NULL DEFAULT 'off',
+  last_beat_at INTEGER,
+  beat_told TEXT
 );
 `;
+
+/**
+ * RES1b's columns (2026-12-17), added to a table RES1a made without them: RES1a was merged before them, so a server
+ * started on it has the table already. Each is added when missing (`ResidentRegistry`'s constructor), with the same
+ * default a new table gets: beats OFF.
+ */
+export const RESIDENT_REGISTRY_RES1B_COLUMNS: readonly (readonly [string, string])[] = [
+  ["beats", "TEXT NOT NULL DEFAULT 'off'"],
+  ["last_beat_at", "INTEGER"],
+  ["beat_told", "TEXT"],
+];
 
 /** A resident's name: what `main.ts resident <name>` and the identity's value use. Lowercase, short, no spaces. */
 export const RESIDENT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
@@ -49,6 +62,10 @@ export type ResidentNights = (typeof RESIDENT_NIGHTS)[number];
 /** A moved-in store's starter notes: kept in its own words, or switched to hosted's (`TenantsOptions.toldSurfaceFor`). */
 export const RESIDENT_STARTER_NOTES = ["keep", "hosted"] as const;
 export type ResidentStarterNotes = (typeof RESIDENT_STARTER_NOTES)[number];
+
+/** Whether the scheduler gives this resident beats (RES1b): off until the resident says yes and the steward turns them on. */
+export const RESIDENT_BEATS = ["on", "off"] as const;
+export type ResidentBeats = (typeof RESIDENT_BEATS)[number];
 
 /** On, or paused (the resident's own "no", or the steward's): a paused one starts no conversation and no night. */
 export const RESIDENT_STATES = ["on", "paused"] as const;
@@ -77,6 +94,10 @@ export interface ResidentRow {
   readonly starterNotes: ResidentStarterNotes;
   readonly lastNightAt: number | null;
   readonly createdAt: number;
+  /** RES1b: whether the scheduler gives it beats (default off), when its last beat began, and the ids of the letters waiting for the steward that were last told. */
+  readonly beats: ResidentBeats;
+  readonly lastBeatAt: number | null;
+  readonly beatTold: readonly string[];
 }
 
 interface Raw {
@@ -94,6 +115,19 @@ interface Raw {
   starter_notes: string | null;
   last_night_at: number | null;
   created_at: number;
+  beats: string | null;
+  last_beat_at: number | null;
+  beat_told: string | null;
+}
+
+/** The told ids, as stored (a JSON array of letter ids; nothing else). */
+function toldOf(v: string | null): string[] {
+  try {
+    const a = JSON.parse(v ?? "[]") as unknown;
+    return Array.isArray(a) ? a.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 function rowOf(r: Raw): ResidentRow {
@@ -113,6 +147,10 @@ function rowOf(r: Raw): ResidentRow {
     starterNotes: r.starter_notes === "keep" ? "keep" : "hosted",
     lastNightAt: r.last_night_at,
     createdAt: r.created_at,
+    // An unreadable word reads as the careful one: no beats.
+    beats: r.beats === "on" ? "on" : "off",
+    lastBeatAt: r.last_beat_at,
+    beatTold: toldOf(r.beat_told),
   };
 }
 
@@ -122,6 +160,8 @@ export class ResidentRegistry {
   constructor(db: Db) {
     this.db = db;
     this.db.exec(RESIDENT_REGISTRY_SCHEMA);
+    const have = new Set(this.db.all<{ name: string }>("PRAGMA table_info(residents)").map((c) => c.name));
+    for (const [col, type] of RESIDENT_REGISTRY_RES1B_COLUMNS) if (!have.has(col)) this.db.exec(`ALTER TABLE residents ADD COLUMN ${col} ${type}`);
   }
 
   add(row: { name: string; personId: string; model: string; nightModel?: string | null; capCents: number; nights?: ResidentNights; state?: ResidentState; at: number }): ResidentRow {
@@ -170,7 +210,7 @@ export class ResidentRegistry {
   }
 
   /** Change what is named; the rest stays. Unknown words are refused (thrown), never stored. */
-  set(name: string, patch: { state?: ResidentState; model?: string; nightModel?: string | null; nights?: ResidentNights; capCents?: number; place?: string | null; starterNotes?: ResidentStarterNotes }): ResidentRow {
+  set(name: string, patch: { state?: ResidentState; model?: string; nightModel?: string | null; nights?: ResidentNights; capCents?: number; place?: string | null; starterNotes?: ResidentStarterNotes; beats?: ResidentBeats }): ResidentRow {
     if (this.get(name) === null) throw new Error("no resident by that name");
     if (patch.state !== undefined && !(RESIDENT_STATES as readonly string[]).includes(patch.state)) throw new Error("a state is on or paused");
     if (patch.nights !== undefined && !(RESIDENT_NIGHTS as readonly string[]).includes(patch.nights)) throw new Error("nights is after-day or off");
@@ -178,8 +218,10 @@ export class ResidentRegistry {
     if (patch.nightModel != null && !MODEL_ID.test(patch.nightModel)) throw new Error("a model is named by its API id (claude-...)");
     if (patch.capCents !== undefined && (!Number.isInteger(patch.capCents) || patch.capCents < 0)) throw new Error("a cap is a whole number of cents");
     if (patch.place != null && !PLACE.test(patch.place)) throw new Error("a place is an absolute folder path (1 to 400 characters, one line)");
+    if (patch.beats !== undefined && !(RESIDENT_BEATS as readonly string[]).includes(patch.beats)) throw new Error("beats is on or off");
     if (patch.starterNotes !== undefined && !(RESIDENT_STARTER_NOTES as readonly string[]).includes(patch.starterNotes)) throw new Error("starter notes are keep or hosted");
     this.db.transaction(() => {
+      if (patch.beats !== undefined) this.db.run("UPDATE residents SET beats = ? WHERE name = ?", patch.beats, name);
       if (patch.starterNotes !== undefined) this.db.run("UPDATE residents SET starter_notes = ? WHERE name = ?", patch.starterNotes, name);
       if (patch.place !== undefined) this.db.run("UPDATE residents SET place = ? WHERE name = ?", patch.place, name);
       if (patch.state !== undefined) this.db.run("UPDATE residents SET state = ? WHERE name = ?", patch.state, name);
@@ -204,6 +246,16 @@ export class ResidentRegistry {
   /** No night is owed after all (its store's dreaming is off): cleared, with no night counted. */
   clearNightOwed(name: string): void {
     this.db.run("UPDATE residents SET night_owed = NULL, night_tries = 0, night_retry_at = NULL WHERE name = ?", name);
+  }
+
+  /** RES1b: a beat began (set before anything is read or sent: a beat is never tried again at once). */
+  noteBeat(name: string, at: number): void {
+    this.db.run("UPDATE residents SET last_beat_at = ? WHERE name = ?", at, name);
+  }
+
+  /** RES1b: the letters waiting for the steward that were last told, by id (so the same ones aren't told every beat). Ids only, at most 500. */
+  noteBeatTold(name: string, ids: readonly string[]): void {
+    this.db.run("UPDATE residents SET beat_told = ? WHERE name = ?", JSON.stringify([...ids].slice(0, 500)), name);
   }
 
   /** A night that didn't finish: one more try counted, and the earliest the scheduler tries again. */
