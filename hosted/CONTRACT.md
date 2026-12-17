@@ -1258,6 +1258,15 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   call failed, a store locked, or a 500 after the model; rest, off, limit, limit-address, each noted once per visitor
   a UTC day; with `ms` and `verdict` where a model ran). Erased with the visitor, aged out with the lines at 14 days. A new visitor refused (full, proof, an address cap) has no
   row: only the day's count. An old demo file gains the columns at start, in one transaction (`visitors.messages` back-filled from its lines).
+- **The owner reads the chats on the server, and nowhere else (TRY-REVIEW, Mike 12-17; `src/admin-demo.ts`).**
+  `GET /admin/demo` answers only a signed-in account `HOSTED_ADMIN_ACCOUNTS` names (person ids, which `main.ts admin-id
+  <email>` prints read-only, or emails; unset, nobody), by the account page's own session; anyone else, any other
+  method, a cross-site request that isn't a top-level navigation, or a path under it falls through to the unknown
+  path's 404. It is drawn from the live demo file on each load (`Demo#reviewRows`: live visitors, by default those
+  last active in the last 3 days; no line or step past 14 days; kept memories live as long as the visitor) and writes
+  nothing; the words go to no log, event, count or file, and an erased visitor is gone from the next load. A malformed
+  row is drawn as "(couldn't draw this row)", never a 500. Read-only, no script, `no-store`, `noindex`. Test:
+  `try-review-admin.test.ts`.
 
 ### Residents (RES1a, 2026-12-17: `src/residents.ts`, `src/resident-registry.ts`; core seam `McpServer#residentWake`)
 
