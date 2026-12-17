@@ -60,6 +60,86 @@ CREATE TABLE IF NOT EXISTS resident_chat_links (
 );
 `;
 
+/**
+ * RES1e (2026-12-17): the ledger of the conversations a resident KEPT (its transcripts switch on), and who has been
+ * told that a conversation is kept. No words: ids, names, times and counts. The lines themselves are in the resident's
+ * own diary (`resident-transcripts.ts`), beside its store. A conversation gets a row at its first kept line; one held
+ * on the switch's off side never gets one.
+ */
+export const RESIDENT_CONVERSATIONS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS resident_conversations (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  opener TEXT NOT NULL,
+  opened_at INTEGER NOT NULL,
+  last_at INTEGER NOT NULL,
+  closed_at INTEGER,
+  lines INTEGER NOT NULL DEFAULT 0,
+  speakers TEXT NOT NULL DEFAULT '[]',
+  forgotten_at INTEGER,
+  forgotten_by TEXT,
+  erased_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS resident_conversations_name ON resident_conversations (name, opened_at);
+CREATE TABLE IF NOT EXISTS resident_transcript_told (
+  name TEXT NOT NULL,
+  speaker TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (name, speaker)
+);
+`;
+
+/** RES1e: one kept conversation, as the ledger holds it (no words). */
+export interface ResidentConversationRow {
+  readonly id: string;
+  readonly name: string;
+  /** Who opened it (a holder's name, as the resident is told it). */
+  readonly opener: string;
+  readonly openedAt: number;
+  readonly lastAt: number;
+  /** Null while it is open. */
+  readonly closedAt: number | null;
+  /** Lines kept (each message and each reply is one). */
+  readonly lines: number;
+  /** Who spoke in it (holders' names), in the order they first spoke. */
+  readonly speakers: readonly string[];
+  /** Asked to be forgotten: hidden at once, erased when its day's hold runs out (null: kept). */
+  readonly forgottenAt: number | null;
+  readonly forgottenBy: string | null;
+  /** Its lines erased from the diary (null: still there). */
+  readonly erasedAt: number | null;
+}
+
+interface RawConversation {
+  id: string;
+  name: string;
+  opener: string;
+  opened_at: number;
+  last_at: number;
+  closed_at: number | null;
+  lines: number;
+  speakers: string;
+  forgotten_at: number | null;
+  forgotten_by: string | null;
+  erased_at: number | null;
+}
+
+function conversationOf(r: RawConversation): ResidentConversationRow {
+  return {
+    id: r.id,
+    name: r.name,
+    opener: r.opener,
+    openedAt: r.opened_at,
+    lastAt: r.last_at,
+    closedAt: r.closed_at,
+    lines: r.lines,
+    speakers: toldOf(r.speakers),
+    forgottenAt: r.forgotten_at,
+    forgottenBy: r.forgotten_by,
+    erasedAt: r.erased_at,
+  };
+}
+
 /** Who may hold a chat link (RES1c, Mike 12-17: "just me and you"), by the word the CLI takes, and the name the resident is told. */
 export const RESIDENT_CHAT_HOLDERS: Readonly<Record<string, string>> = { mike: "Mike", etienne: "Étienne" };
 export type ResidentChatHolder = keyof typeof RESIDENT_CHAT_HOLDERS;
@@ -84,6 +164,21 @@ export const RESIDENT_REGISTRY_RES1B_COLUMNS: readonly (readonly [string, string
   ["last_beat_at", "INTEGER"],
   ["beat_told", "TEXT"],
 ];
+
+/**
+ * RES1e's columns (2026-12-17): whether the resident keeps transcripts of its private chats (`transcripts`, OFF by
+ * default: Reel's letter promised nothing is kept unless it agrees), and since when it has been on
+ * (`transcripts_since`: a speaker's one-time notice is owed again after each off-to-on). Added to a table made without
+ * them, as RES1b's are.
+ */
+export const RESIDENT_REGISTRY_RES1E_COLUMNS: readonly (readonly [string, string])[] = [
+  ["transcripts", "TEXT NOT NULL DEFAULT 'off'"],
+  ["transcripts_since", "INTEGER"],
+];
+
+/** RES1e: whether a resident keeps transcripts of its private chats (default off; on only once it agreed). */
+export const RESIDENT_TRANSCRIPTS = ["on", "off"] as const;
+export type ResidentTranscripts = (typeof RESIDENT_TRANSCRIPTS)[number];
 
 /** A resident's name: what `main.ts resident <name>` and the identity's value use. Lowercase, short, no spaces. */
 export const RESIDENT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
@@ -134,6 +229,9 @@ export interface ResidentRow {
   readonly beats: ResidentBeats;
   readonly lastBeatAt: number | null;
   readonly beatTold: readonly string[];
+  /** RES1e: whether its private chats are kept as transcripts (default off), and since when it has been on (null: off). */
+  readonly transcripts: ResidentTranscripts;
+  readonly transcriptsSince: number | null;
 }
 
 interface Raw {
@@ -154,6 +252,8 @@ interface Raw {
   beats: string | null;
   last_beat_at: number | null;
   beat_told: string | null;
+  transcripts: string | null;
+  transcripts_since: number | null;
 }
 
 /** The told ids, as stored (a JSON array of letter ids; nothing else). */
@@ -187,6 +287,9 @@ function rowOf(r: Raw): ResidentRow {
     beats: r.beats === "on" ? "on" : "off",
     lastBeatAt: r.last_beat_at,
     beatTold: toldOf(r.beat_told),
+    // An unreadable word reads as the careful one: nothing kept.
+    transcripts: r.transcripts === "on" ? "on" : "off",
+    transcriptsSince: r.transcripts === "on" ? r.transcripts_since : null,
   };
 }
 
@@ -197,8 +300,94 @@ export class ResidentRegistry {
     this.db = db;
     this.db.exec(RESIDENT_REGISTRY_SCHEMA);
     const have = new Set(this.db.all<{ name: string }>("PRAGMA table_info(residents)").map((c) => c.name));
-    for (const [col, type] of RESIDENT_REGISTRY_RES1B_COLUMNS) if (!have.has(col)) this.db.exec(`ALTER TABLE residents ADD COLUMN ${col} ${type}`);
+    for (const [col, type] of [...RESIDENT_REGISTRY_RES1B_COLUMNS, ...RESIDENT_REGISTRY_RES1E_COLUMNS]) if (!have.has(col)) this.db.exec(`ALTER TABLE residents ADD COLUMN ${col} ${type}`);
     this.db.exec(RESIDENT_CHAT_LINKS_SCHEMA);
+    this.db.exec(RESIDENT_CONVERSATIONS_SCHEMA);
+  }
+
+  // ── RES1e: the kept conversations' ledger (no words) ─────────────────────
+
+  /** Lines were kept for a conversation: its row made at the first, its count and speakers kept up. */
+  noteConversationKept(c: { id: string; name: string; opener: string; at: number; lines: number; speakers: readonly string[] }): void {
+    const had = this.conversation(c.id);
+    if (had === null) {
+      this.db.run(
+        "INSERT INTO resident_conversations (id, name, opener, opened_at, last_at, lines, speakers) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        c.id,
+        c.name,
+        c.opener,
+        c.at,
+        c.at,
+        c.lines,
+        JSON.stringify([...new Set(c.speakers)]),
+      );
+      return;
+    }
+    const speakers = [...new Set([...had.speakers, ...c.speakers])];
+    this.db.run("UPDATE resident_conversations SET last_at = ?, lines = lines + ?, speakers = ? WHERE id = ?", c.at, c.lines, JSON.stringify(speakers), c.id);
+  }
+
+  /** The conversation ended (closed, or dropped after its close's last try). */
+  noteConversationClosed(id: string, at: number): void {
+    this.db.run("UPDATE resident_conversations SET closed_at = coalesce(closed_at, ?) WHERE id = ?", at, id);
+  }
+
+  conversation(id: string): ResidentConversationRow | null {
+    const r = this.db.get<RawConversation>("SELECT * FROM resident_conversations WHERE id = ?", id);
+    return r === undefined ? null : conversationOf(r);
+  }
+
+  /** A resident's kept conversations, newest first (forgotten and erased ones included: callers filter). */
+  conversations(name: string): ResidentConversationRow[] {
+    return this.db.all<RawConversation>("SELECT * FROM resident_conversations WHERE name = ? ORDER BY opened_at DESC, id", name).map(conversationOf);
+  }
+
+  /** Conversations still open in the ledger (kept lines, never closed, not forgotten): what a restart reloads. */
+  openKeptConversations(): ResidentConversationRow[] {
+    return this.db.all<RawConversation>("SELECT * FROM resident_conversations WHERE closed_at IS NULL AND forgotten_at IS NULL AND erased_at IS NULL AND lines > 0 ORDER BY opened_at").map(conversationOf);
+  }
+
+  /** One of this resident's conversations by its id or a unique prefix of it (8 characters at least), or null. */
+  conversationByPrefix(name: string, prefix: string): ResidentConversationRow | null {
+    if (!/^[0-9a-f-]{8,36}$/.test(prefix)) return null;
+    const hits = this.db.all<RawConversation>("SELECT * FROM resident_conversations WHERE name = ? AND substr(id, 1, ?) = ?", name, prefix.length, prefix);
+    return hits.length === 1 && hits[0] !== undefined ? conversationOf(hits[0]) : null;
+  }
+
+  /** Asked to be forgotten (by whom: the steward's CLI or the resident): hidden from now on. A second ask keeps the first time. */
+  noteConversationForgotten(id: string, by: string, at: number): void {
+    this.db.run("UPDATE resident_conversations SET forgotten_at = coalesce(forgotten_at, ?), forgotten_by = coalesce(forgotten_by, ?) WHERE id = ? AND erased_at IS NULL", at, by, id);
+  }
+
+  /** Undone inside its hold: kept again. False when it was erased already (or never forgotten). */
+  undoConversationForgotten(id: string): boolean {
+    const r = this.conversation(id);
+    if (r === null || r.forgottenAt === null || r.erasedAt !== null) return false;
+    this.db.run("UPDATE resident_conversations SET forgotten_at = NULL, forgotten_by = NULL WHERE id = ?", id);
+    return true;
+  }
+
+  /** Forgotten conversations whose hold ran out (forgotten at or before `before`) and not yet erased. */
+  forgottenDue(before: number): ResidentConversationRow[] {
+    return this.db.all<RawConversation>("SELECT * FROM resident_conversations WHERE forgotten_at IS NOT NULL AND forgotten_at <= ? AND erased_at IS NULL ORDER BY forgotten_at", before).map(conversationOf);
+  }
+
+  /** Its lines are gone from the diary. The row stays (no words) so the erase is on record. */
+  noteConversationErased(id: string, at: number): void {
+    this.db.run("UPDATE resident_conversations SET erased_at = ?, lines = 0, closed_at = coalesce(closed_at, ?) WHERE id = ?", at, at, id);
+  }
+
+  /** RES1e: whether `speaker` was told this resident keeps transcripts, since its switch last went on. */
+  toldOfTranscripts(name: string, speaker: string): boolean {
+    const r = this.get(name);
+    if (r === null || r.transcripts !== "on" || r.transcriptsSince === null) return false;
+    const t = this.db.get<{ at: number }>("SELECT at FROM resident_transcript_told WHERE name = ? AND speaker = ?", name, speaker);
+    return t !== undefined && t.at >= r.transcriptsSince;
+  }
+
+  /** RES1e: `speaker` was shown the notice now. */
+  noteToldOfTranscripts(name: string, speaker: string, at: number): void {
+    this.db.run("INSERT INTO resident_transcript_told (name, speaker, at) VALUES (?, ?, ?) ON CONFLICT (name, speaker) DO UPDATE SET at = excluded.at", name, speaker, at);
   }
 
   /** RES1c: a chat link's hash for a resident and holder, made or replaced (rotation: the old one stops at once). */
@@ -293,6 +482,19 @@ export class ResidentRegistry {
       if (patch.nights !== undefined) this.db.run("UPDATE residents SET nights = ? WHERE name = ?", patch.nights, name);
       if (patch.capCents !== undefined) this.db.run("UPDATE residents SET cap_cents = ? WHERE name = ?", patch.capCents, name);
     });
+    return this.get(name) as ResidentRow;
+  }
+
+  /**
+   * RES1e: transcripts on or off. Turning it on (from off) starts a new `since`, so every speaker is told again; on
+   * when on already changes nothing. Read at each turn by the server: no restart.
+   */
+  setTranscripts(name: string, value: ResidentTranscripts, at: number): ResidentRow {
+    const r = this.get(name);
+    if (r === null) throw new Error("no resident by that name");
+    if (!(RESIDENT_TRANSCRIPTS as readonly string[]).includes(value)) throw new Error("transcripts is on or off");
+    if (value === r.transcripts) return r;
+    this.db.run("UPDATE residents SET transcripts = ?, transcripts_since = ? WHERE name = ?", value, value === "on" ? at : null, name);
     return this.get(name) as ResidentRow;
   }
 

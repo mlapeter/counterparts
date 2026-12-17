@@ -68,6 +68,9 @@ import type { ResidentNights, ResidentRow } from "./resident-registry.js";
 import { MeteredModel, OverCap } from "./spend.js";
 import { copyWorkIn, workDirOf, workTools } from "./resident-files.js";
 import { PhoneSession, beatDigest } from "./resident-phone.js";
+import { RESIDENT_FORGET_DEF, RESIDENT_FORGET_HOLD_MS, RESIDENT_KEPT_FRAME, RESIDENT_KEPT_WITH, ResidentDiary, diaryDir, diaryRecallTool, isDiaryAsk } from "./resident-transcripts.js";
+import type { DiaryLine } from "./resident-transcripts.js";
+import type { Turn } from "../../src/core/remember/spans.js";
 import type { PhoneLedger, PhoneUnread } from "./resident-phone.js";
 import type { AppTool } from "./turn.js";
 import { StoreLocked, startNewStore, startResidentStore } from "./tenants.js";
@@ -137,12 +140,14 @@ export const RESIDENT_MAX_TOKENS: Readonly<Record<ResidentAsk, number>> = { conv
  * Who and where the model is: the stable part of the system text, cached. Plain and true, nothing a letter will
  * say better (the letters come first, in the first conversation). No claim about the past: Wren's is new.
  */
-export function residentFrame(name: string): string {
+export function residentFrame(name: string, kept = false): string {
   // The registry's name is lowercase (`reel`); the frame says it as a name (`Reel`).
   const called = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+  // RES1e: with its transcripts switch on, the one sentence about what is kept says so; off, today's words exactly.
+  const keeps = kept ? RESIDENT_KEPT_FRAME : "Nobody keeps a transcript of what is said here. What lasts is what you choose to keep with remember, and what you write when a conversation closes.";
   return `You are ${called}, a counterpart: an AI with a memory of its own, kept by Counterparts, a memory layer for AI. You live on Counterparts' own server. Nobody opened an app or a terminal for you: the server wakes you for a conversation, and between conversations your memory is what carries on. After a day you lived, a night runs your memory work (the dream, the reflection, your page).
 
-Nobody keeps a transcript of what is said here. What lasts is what you choose to keep with remember, and what you write when a conversation closes.
+${keeps}
 
 Your memory tools are the ones offered here. Each call already carries this conversation's session: you don't pass one.
 
@@ -185,11 +190,16 @@ export function residentWithLine(withWhom: string): string {
  * each message says who wrote it (`residentFromLine`). The memory's own fields can't name a person (`saidBy` is the
  * owner, itself, or inferred), so the frame asks it to say whose words a memory holds in the memory itself.
  */
-export function residentChatWith(opener: string, holders: readonly string[], steward: string): string {
+export function residentChatWith(opener: string, holders: readonly string[], steward: string, kept = false): string {
   const others = holders.map((h) => (h === steward ? `${h}, your steward` : h));
   const all = others.length <= 1 ? (others[0] ?? opener) : `${others.slice(0, -1).join(", ")}, and ${others.at(-1) ?? ""}`;
   // No closing period: `residentWithLine` adds it.
-  return `${opener}, through a private chat page on Counterparts' site. Only these people hold a link to it: ${all}. Any of them may write in this conversation, and each message starts with who wrote it (${holders.map((h) => `[From ${h}]`).join(", ")}). When you keep something one of them told you, say in the memory whose words or news it is. Nothing of this chat is kept after it closes; what lasts is what you keep`;
+  return `${opener}, through a private chat page on Counterparts' site. Only these people hold a link to it: ${all}. Any of them may write in this conversation, and each message starts with who wrote it (${holders.map((h) => `[From ${h}]`).join(", ")}). When you keep something one of them told you, say in the memory whose words or news it is. ${kept ? RESIDENT_KEPT_WITH : "Nothing of this chat is kept after it closes; what lasts is what you keep"}`;
+}
+
+/** "Reel" from `reel`: how a resident's name is said. */
+export function residentName(name: string): string {
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
 
 /** RES1c: the line each private-chat message starts with, so the resident knows who is speaking. */
@@ -285,7 +295,10 @@ export type ResidentEvent =
   | "resident.beat"
   | "resident.beat.failed"
   | "resident.digest.failed"
-  | "resident.phone.refused";
+  | "resident.phone.refused"
+  | "resident.transcript.failed"
+  | "resident.transcript.erased"
+  | "resident.reloaded";
 
 export interface ResidentsOptions {
   /** The model behind every resident, unmetered (`AnthropicModel` on the residents' key; `ScriptedModel` in tests). Null: off. */
@@ -358,6 +371,15 @@ interface Conversation {
   readonly beat: boolean;
   /** RES1c: a private-chat conversation: its messages are `chat` asks (memory tools and its page, no hands). */
   readonly chat: boolean;
+  /**
+   * RES1e: its with-line while the resident keeps transcripts (the chat's says the chat is kept), read at each ask so
+   * a switch flipped mid-conversation is told at the next message; null: `withWhom` whatever the switch says.
+   */
+  readonly keptWithWhom: string | null;
+  /** RES1e: the turns its diary kept so far (with gaps where nothing was), who wrote its first message, and whether it was asked to be forgotten before its first line was kept. */
+  kept: Turn[];
+  firstFrom: string | null;
+  forgetAsked: boolean;
   /** Its close failed and it waits for `sweep` to try again (its lines, the write-up, kept): tries so far and when. */
   pending: { tries: number; retryAt: number } | null;
   /**
@@ -472,7 +494,7 @@ export class Residents {
    * resident's Claude Code-shaped wake is composed (`residentWake`), and the budget is read once for its frame.
    * `withWhom`: who it is with, in plain words ("Mike, your steward, here live").
    */
-  async open(name: string, withWhom: string, o: { phone?: PhoneSession | null; beat?: boolean; chat?: boolean } = {}): Promise<{ conversation: string; pace: ResidentPace }> {
+  async open(name: string, withWhom: string, o: { phone?: PhoneSession | null; beat?: boolean; chat?: boolean; keptWithWhom?: string } = {}): Promise<{ conversation: string; pace: ResidentPace }> {
     const r = this.row(name);
     const pace = this.pace(name);
     if (pace === "off") throw new ResidentRefused("off", RESIDENT_WORDS.off);
@@ -519,6 +541,10 @@ export class Residents {
         work,
         beat: o.beat === true,
         chat,
+        keptWithWhom: o.keptWithWhom ?? null,
+        kept: [],
+        firstFrom: null,
+        forgetAsked: false,
       });
       return { conversation: id, pace };
     } catch (err) {
@@ -575,6 +601,7 @@ export class Residents {
       if (over) c.overTold = true;
       const came = await this.cameToMind(c, text);
       const sent = `${from === undefined ? "" : residentFromLine(from)}${text}${came}${over ? residentOverCapNote(monthTurns(this.now()), b.ceilingMicros) : ""}`;
+      if (c.firstFrom === null && from !== undefined) c.firstFrom = from;
       let result: TurnResult;
       try {
         result = await this.ask(c, kind, c.modelId, sent, c.history);
@@ -584,6 +611,7 @@ export class Residents {
           this.ceilingHit(c.name);
           c.history.push({ role: "user", text: sent }, { role: "assistant", text: RESIDENT_CEILING_NOTE });
           c.lastAt = this.now();
+          this.keepLines(c, from, text, RESIDENT_WORDS.ceiling);
           return { reply: RESIDENT_WORDS.ceiling, calls: [], ended: "ceiling", toldOverCap: over };
         }
         throw err;
@@ -592,6 +620,8 @@ export class Residents {
       }
       c.history.push({ role: "user", text: sent }, { role: "assistant", text: result.text.length === 0 ? "(no reply)" : result.text });
       c.lastAt = this.now();
+      // RES1e: the page's words (not what the model was handed: no recall, no server notes), when the switch is on.
+      this.keepLines(c, from, text, result.text.length === 0 ? "(no reply)" : result.text);
       // The day is LIVED from its first answer, not its close: a close that fails, or a restart (every deploy) that
       // loses the conversation, still leaves its night owed.
       if (c.livedDay === null) {
@@ -678,6 +708,12 @@ export class Residents {
         await this.inStore(c, async (server) => server.residentSessionEnd(c.session)).catch(() => undefined);
         this.conversations.delete(c.id);
         this.busyNames.delete(c.name);
+        // RES1e: a kept conversation is over in the ledger (a restart doesn't reload it). No row: nothing was kept.
+        try {
+          this.deps.accounts.residents.noteConversationClosed(c.id, this.now());
+        } catch {
+          /* a ledger line; the next start closes it */
+        }
         for (const fn of this.endListeners) {
           try {
             fn(c.id);
@@ -721,7 +757,7 @@ export class Residents {
     try {
       where = this.where(r);
       const { session, wake } = await this.wakeOf(where, true);
-      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null, chapterLanded: false, phone: null, work: null, beat: false, chat: false };
+      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null, chapterLanded: false, phone: null, work: null, beat: false, chat: false, keptWithWhom: null, kept: [], firstFrom: null, forgetAsked: false };
       let result: TurnResult;
       try {
         result = await this.ask(c, "night", c.modelId, RESIDENT_NIGHT_ASK, []);
@@ -1011,6 +1047,195 @@ export class Residents {
     return this.conversations.size;
   }
 
+  // ── RES1e: transcripts, once it agreed ─────────────────────────────────
+
+  /** Whether the resident keeps transcripts now (read at each message: the CLI flips it beside the running server). */
+  keeps(name: string): boolean {
+    try {
+      return this.deps.accounts.residents.get(name)?.transcripts === "on";
+    } catch {
+      return false;
+    }
+  }
+
+  private diaryOf(storeId: string): ResidentDiary {
+    return new ResidentDiary(diaryDir(this.deps.tenants.root, storeId), this.now);
+  }
+
+  /** The resident's conversations asked to be forgotten and not yet erased: hidden from its search and the page. */
+  private hiddenOf(name: string): string[] {
+    return this.deps.accounts.residents
+      .conversations(name)
+      .filter((r) => r.forgottenAt !== null && r.erasedAt === null)
+      .map((r) => r.id);
+  }
+
+  /**
+   * RES1e: one exchange of a private chat kept in the resident's diary, when its switch is on as it is said (from
+   * switch-on only: what was said before is never written). Not for a conversation asked to be forgotten. Never
+   * throws: a turn never fails for its transcript.
+   */
+  private keepLines(c: Conversation, from: string | undefined, text: string, reply: string): void {
+    if (!c.chat || from === undefined || c.forgetAsked) return;
+    try {
+      const reg = this.deps.accounts.residents;
+      if (reg.get(c.name)?.transcripts !== "on") return;
+      const led = reg.conversation(c.id);
+      if (led !== null && (led.forgottenAt !== null || led.erasedAt !== null)) return;
+      const out = this.diaryOf(c.storeId).keep(c.name, c.id, c.kept, { from, text, resident: residentName(c.name), reply });
+      c.kept = out.turns;
+      if (out.landed > 0) reg.noteConversationKept({ id: c.id, name: c.name, opener: c.firstFrom ?? from, at: this.now(), lines: out.landed, speakers: [from] });
+    } catch {
+      this.event("resident.transcript.failed");
+    }
+  }
+
+  /**
+   * RES1e: forget one kept conversation (by its id, a unique 8-character prefix, or `this`, the asking conversation):
+   * hidden from its search and the page at once, erased when its day's hold runs out (`eraseForgotten`). `by`: who
+   * asked (`resident`, `steward`). Words for whoever asked.
+   */
+  forgetConversation(name: string, which: string, by: string, current?: { readonly id: string; forgetAsked: boolean }): { ok: boolean; words: string } {
+    const reg = this.deps.accounts.residents;
+    const asked = which.trim().replace(/^log:/, "").replace(/#.*$/, "");
+    const isThis = current !== undefined && (asked === "this" || asked === current.id);
+    const row = isThis ? reg.conversation(current.id) : reg.conversationByPrefix(name, asked);
+    if (row === null || row.name !== name) {
+      if (isThis) {
+        // Nothing of it kept yet: nothing will be.
+        current.forgetAsked = true;
+        return { ok: true, words: "Done: nothing of this conversation will be kept in your diary." };
+      }
+      return { ok: false, words: `No kept conversation by that id. recall with handle "transcripts" lists them (the <id> in log:<id>).` };
+    }
+    if (row.erasedAt !== null) return { ok: true, words: "That conversation was erased already." };
+    reg.noteConversationForgotten(row.id, by, this.now());
+    if (isThis) current.forgetAsked = true;
+    return { ok: true, words: `Done: that conversation (${row.id.slice(0, 8)}) is out of your diary's search and the page now, and its words are erased in a day; until then the steward can undo it. Your memories are unchanged.` };
+  }
+
+  /**
+   * RES1e: the forgotten conversations whose day's hold ran out, erased from their diaries (core's strike), on the
+   * app's timer whatever the residents' switches say. A resident whose store is gone is skipped (its tenant folder,
+   * diary included, went with it). Never throws. Returns how many were erased.
+   */
+  async eraseForgotten(): Promise<number> {
+    let erased = 0;
+    const reg = this.deps.accounts.residents;
+    for (const row of reg.forgottenDue(this.now() - RESIDENT_FORGET_HOLD_MS)) {
+      try {
+        const r = reg.get(row.name);
+        if (r === null) continue;
+        const where = this.where(r);
+        // In the store's queue: one thing at a time per store, whatever touches its folder.
+        const done = await this.inStore({ personId: r.personId, ...where }, async () => this.diaryOf(where.storeId).erase(row.name, row.id));
+        if (!done) continue;
+        reg.noteConversationErased(row.id, this.now());
+        // An open conversation that was forgotten keeps nothing more.
+        const open = this.conversations.get(row.id);
+        if (open !== undefined) open.forgetAsked = true;
+        erased += 1;
+        this.event("resident.transcript.erased");
+      } catch {
+        /* the next tick */
+      }
+    }
+    return erased;
+  }
+
+  /**
+   * RES1e: the kept conversations a page may list (newest first): never one asked to be forgotten or erased. No words:
+   * date, who opened it, who spoke, a line count, whether it is still open.
+   */
+  pastConversations(name: string): { id: string; openedAt: number; lastAt: number; opener: string; speakers: readonly string[]; lines: number; open: boolean }[] {
+    return this.deps.accounts.residents
+      .conversations(name)
+      .filter((r) => r.forgottenAt === null && r.erasedAt === null && r.lines > 0)
+      .map((r) => ({ id: r.id, openedAt: r.openedAt, lastAt: r.lastAt, opener: r.opener, speakers: r.speakers, lines: r.lines, open: r.closedAt === null }));
+  }
+
+  /** RES1e: one kept conversation's lines, read-only, for a page; null when it isn't one this resident may show. */
+  async pastConversation(name: string, id: string): Promise<DiaryLine[] | null> {
+    const row = this.deps.accounts.residents.conversation(id);
+    if (row === null || row.name !== name || row.forgottenAt !== null || row.erasedAt !== null) return null;
+    const r = this.row(name);
+    const where = this.where(r);
+    return this.inStore({ personId: r.personId, ...where }, async () => this.diaryOf(where.storeId).lines(name, id));
+  }
+
+  /**
+   * RES1e: A RESTART NO LONGER LOSES AN OPEN CONVERSATION that kept its lines. At start, each conversation the ledger
+   * holds open (kept lines, never closed) is opened again with the same id: a fresh wake, its kept lines as its
+   * history, the resident busy with it as before, so a message, "end conversation" (its write-up) and the idle sweep
+   * all work as if nothing happened. Only the KEPT lines come back (from switch-on only). A resident whose switch is
+   * off now, or whose store is gone, has it closed in the ledger instead (today's behaviour: gone at a restart).
+   * `chatWith`: the with-lines for its opener (the chat's frame). Never throws.
+   */
+  async reopenKept(chatWith: (opener: string) => { withWhom: string; keptWithWhom: string }): Promise<{ name: string; conversation: string; lines: DiaryLine[] }[]> {
+    const out: { name: string; conversation: string; lines: DiaryLine[] }[] = [];
+    const reg = this.deps.accounts.residents;
+    for (const row of reg.openKeptConversations()) {
+      if (this.conversations.has(row.id)) continue;
+      try {
+        const r = reg.get(row.name);
+        if (r === null || r.transcripts !== "on" || this.opts.model === null || this.busyNames.has(row.name)) {
+          if (r === null || r.transcripts !== "on") reg.noteConversationClosed(row.id, this.now());
+          continue;
+        }
+        const where = this.where(r);
+        const diary = this.diaryOf(where.storeId);
+        const lines = diary.lines(row.name, row.id);
+        if (lines.length === 0) {
+          reg.noteConversationClosed(row.id, this.now());
+          continue;
+        }
+        this.busyNames.add(row.name);
+        try {
+          const { session, wake } = await this.wakeOf(where, false);
+          const b = this.budget(row.name);
+          const with_ = chatWith(row.opener);
+          const history = lines.map((l) => ({ role: l.role, text: l.role === "user" ? `${residentFromLine(l.who)}${l.text}` : l.text }));
+          const livedDay = await this.inStore({ personId: r.personId, ...where }, async (server) => server.counterpart.store.today());
+          this.conversations.set(row.id, {
+            id: row.id,
+            name: row.name,
+            personId: r.personId,
+            storeId: where.storeId,
+            timeZone: where.timeZone,
+            withWhom: with_.withWhom,
+            modelId: r.model,
+            wake,
+            budgetLine: residentBudgetLine({ committedMicros: b.spentMicros + b.reservedMicros, capMicros: b.capMicros, ceilingMicros: b.ceilingMicros, modelId: r.model, slow: this.pace(row.name) === "slow", turns: monthTurns(this.now()) }),
+            history,
+            session,
+            lastAt: this.now(),
+            busy: false,
+            overTold: false,
+            livedDay,
+            pending: null,
+            chapterLanded: false,
+            phone: null,
+            work: null,
+            beat: false,
+            chat: true,
+            keptWithWhom: with_.keptWithWhom,
+            kept: diary.turns(row.name, row.id),
+            firstFrom: row.opener,
+            forgetAsked: false,
+          });
+          out.push({ name: row.name, conversation: row.id, lines });
+          this.event("resident.reloaded");
+        } catch (err) {
+          this.busyNames.delete(row.name);
+          throw err;
+        }
+      } catch {
+        /* left in the ledger: the next start tries again */
+      }
+    }
+    return out;
+  }
+
   // ── inside ─────────────────────────────────────────────────────────────
 
   private row(name: string): ResidentRow {
@@ -1089,24 +1314,33 @@ export class Residents {
       // An error the API answered (a status) used nothing: settled at nothing, not at its reservation.
       apiErrorsBillNothing: true,
     });
-    const tail = [c.budgetLine, residentWithLine(c.withWhom)].filter((t) => t.length > 0).join("\n\n");
+    // RES1e: the switch, read at every ask (no restart): off, every word and tool below is today's.
+    const kept = this.keeps(c.name);
+    const diary = kept && kind === "chat";
+    const tail = [c.budgetLine, residentWithLine(kept && c.keptWithWhom !== null ? c.keptWithWhom : c.withWhom)].filter((t) => t.length > 0).join("\n\n");
     // Its hands on a conversation or a beat only: never on a close, a night or a private chat (RES1c: none were opened for it).
     const appTools: AppTool[] = kind === "converse" || kind === "beat" ? [...(c.phone?.tools() ?? []), ...(c.work === null ? [] : workTools(c.work))] : [];
+    // RES1e: a private chat while it keeps transcripts: its own forget (an app tool), and recall with its diary's mode.
+    if (diary) appTools.push({ def: RESIDENT_FORGET_DEF, run: (input) => this.forgetConversation(c.name, typeof input["conversation"] === "string" ? input["conversation"] : "", "resident", c).words });
     return runTurn({
       model: metered,
       modelId,
       effort: RESIDENT_EFFORT,
       tools,
       appTools,
+      ...(diary && tools.includes("recall") ? { toolDefs: [diaryRecallTool()] } : {}),
       // A night never changes the dreaming setting itself (`RESIDENT_NO_SETTING`): refused here, the tool unchanged.
+      // RES1e: recall's `transcripts` mode, in a chat that keeps transcripts, is answered from the resident's diary.
       call: (name, args) =>
         kind === "night" && name === "dream" && args["phase"] === "setting"
           ? Promise.resolve({ content: [{ type: "text", text: RESIDENT_NO_SETTING }], isError: true })
-          : this.inStore(c, (server) => server.call(name, args)),
+          : diary && name === "recall" && isDiaryAsk(args)
+            ? this.inStore(c, async (server) => this.diaryOf(c.storeId).recall(server, args, { name: c.name, asker: c.id, hidden: this.hiddenOf(c.name), now: this.now() }))
+            : this.inStore(c, (server) => server.call(name, args)),
       session: c.session,
       fatal: (err) => err instanceof OverCap || err instanceof StoreLocked || err instanceof ResidentGone,
       system: [
-        { text: residentFrame(c.name), cache: true },
+        { text: residentFrame(c.name, kept), cache: true },
         { text: residentWakeBlock(c.wake), cache: true },
         // After the cached blocks, uncached: the month's spend as it stood when the conversation opened.
         ...(tail.length === 0 ? [] : [{ text: tail, cache: false }]),
@@ -1302,6 +1536,12 @@ const DOLLARS = /^\d{1,3}(\.\d{1,2})?$/;
  *                                            RES1c: that holder's private chat link (`resident-chat.ts`), printed ONCE
  *                                            (only its hash is kept). One exists already: refused unless --rotate,
  *                                            which makes a new one and stops the old at once.
+ *   resident <name> transcripts on | off     RES1e: whether its private chats are kept as transcripts (default off; on
+ *                                            only once it agreed). Read at each message: no restart. On keeps lines
+ *                                            from now on only, never an open conversation's earlier ones.
+ *   resident <name> conversations            RES1e: its kept conversations (id, date, who, lines; no words)
+ *   resident <name> forget-conversation <id> RES1e: hidden at once, its words erased a day later (8 characters of the id do)
+ *   resident <name> unforget-conversation <id>  RES1e: undone, inside that day
  */
 export function residentCommand(accounts: Accounts, args: readonly string[], now: number, o: { workRoot?: string; siteOrigin?: string } = {}): { text: string; ok: boolean } {
   const refuse = (why: string): { text: string; ok: boolean } => ({ text: `refused: ${why}`, ok: false });
@@ -1310,7 +1550,7 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
     const s = accounts.spend.row(potOf(r.name), month);
     const cap = r.capCents * 10_000;
     const links = accounts.residents.chatLinks(r.name).map((l) => l.holder);
-    return `${r.name}: ${r.state}; model ${r.model}${r.nightModel === null ? "" : `, nights on ${r.nightModel}`}; nights ${r.nights}; beats ${r.beats}${links.length === 0 ? "" : `; chat links: ${links.join(", ")}`}${r.place === null ? "" : "; its own place"}${r.nightOwed === null ? "" : ` (one owed, for ${r.nightOwed})`}; ${month}: ${dollars(s.spent)} spent${s.reserved > 0 ? ` and ${dollars(s.reserved)} held` : ""} of ${dollars(cap)} (${String(s.calls)} calls)`;
+    return `${r.name}: ${r.state}; model ${r.model}${r.nightModel === null ? "" : `, nights on ${r.nightModel}`}; nights ${r.nights}; beats ${r.beats}${links.length === 0 ? "" : `; chat links: ${links.join(", ")}`}${r.transcripts === "on" ? "; transcripts on" : ""}${r.place === null ? "" : "; its own place"}${r.nightOwed === null ? "" : ` (one owed, for ${r.nightOwed})`}; ${month}: ${dollars(s.spent)} spent${s.reserved > 0 ? ` and ${dollars(s.reserved)} held` : ""} of ${dollars(cap)} (${String(s.calls)} calls)`;
   };
   if (args.length === 0) {
     const all = accounts.residents.list();
@@ -1354,6 +1594,34 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
     }
     if (sub === "place" && one !== undefined) return { text: show(accounts.residents.set(name, { place: one === "host" ? null : one })), ok: true };
     if (sub === "beats" && (one === "on" || one === "off")) return { text: show(accounts.residents.set(name, { beats: one })), ok: true };
+    if (sub === "transcripts" && (one === "on" || one === "off")) {
+      const was = accounts.residents.get(name)?.transcripts;
+      const row = accounts.residents.setTranscripts(name, one, now);
+      const said = one === "on" ? (was === "on" ? "already on" : "on from now: lines said from now on are kept (none from before); each speaker is told once") : was === "off" ? "already off" : "off from now: nothing more is kept; what was kept stays until forgotten";
+      return { text: `${show(row)}\ntranscripts ${said}`, ok: true };
+    }
+    if (sub === "conversations" && rest.length === 0) {
+      const rows = accounts.residents.conversations(name);
+      if (rows.length === 0) return { text: `${name}: no kept conversations`, ok: true };
+      const day = (ms: number): string => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+      return {
+        text: rows
+          .map((c) => `${c.id}  ${day(c.openedAt)}  opened by ${c.opener}${c.speakers.length > 1 ? ` (with ${c.speakers.filter((x) => x !== c.opener).join(", ")})` : ""}  ${String(c.lines)} lines${c.closedAt === null ? "  open" : ""}${c.erasedAt !== null ? "  erased" : c.forgottenAt !== null ? `  forgotten (by ${c.forgottenBy ?? "?"}; erased after ${day(c.forgottenAt + RESIDENT_FORGET_HOLD_MS)})` : ""}`)
+          .join("\n"),
+        ok: true,
+      };
+    }
+    if ((sub === "forget-conversation" || sub === "unforget-conversation") && one !== undefined) {
+      const c = accounts.residents.conversationByPrefix(name, one);
+      if (c === null) return refuse(`no kept conversation of ${name} by that id (resident ${name} conversations lists them; 8 characters of an id do)`);
+      if (sub === "unforget-conversation") {
+        if (!accounts.residents.undoConversationForgotten(c.id)) return refuse(c.erasedAt !== null ? "its day's hold ran out: it was erased" : "it wasn't forgotten");
+        return { text: `${name}: conversation ${c.id} kept again`, ok: true };
+      }
+      if (c.erasedAt !== null) return { text: `${name}: conversation ${c.id} was erased already`, ok: true };
+      accounts.residents.noteConversationForgotten(c.id, "steward", now);
+      return { text: `${name}: conversation ${c.id} forgotten: out of its search and the page now; its words are erased after ${new Date((accounts.residents.conversation(c.id)?.forgottenAt ?? now) + RESIDENT_FORGET_HOLD_MS).toISOString().slice(0, 16).replace("T", " ")} UTC (unforget-conversation undoes it until then)`, ok: true };
+    }
     if (sub === "chat-link" && (rest.length === 1 || (rest.length === 2 && rest[1] === "--rotate"))) {
       const holder = rest[0] ?? "";
       const holderName = Object.hasOwn(RESIDENT_CHAT_HOLDERS, holder) ? RESIDENT_CHAT_HOLDERS[holder] : undefined;
@@ -1376,7 +1644,7 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
   } catch (err) {
     return refuse(err instanceof Error ? err.message : String(err));
   }
-  return refuse(`resident <name> takes add, on, pause, cap <dollars> (0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)}), nights after-day|off, model <id>, night-model <id>|own, place <folder>|host, beats on|off, work-in <folder>, chat-link mike|etienne [--rotate]`);
+  return refuse(`resident <name> takes add, on, pause, cap <dollars> (0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)}), nights after-day|off, model <id>, night-model <id>|own, place <folder>|host, beats on|off, work-in <folder>, chat-link mike|etienne [--rotate], transcripts on|off, conversations, forget-conversation <id>, unforget-conversation <id>`);
 }
 
 /** A resident's spend pot (`spend.ts`). */

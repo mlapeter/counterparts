@@ -206,6 +206,50 @@ export class ResidentChat {
     return this.open.size;
   }
 
+  /**
+   * RES1e: at start, the open conversations that kept their lines come back (`Residents#reopenKept`) with their page
+   * lines, so the page shows them and "end conversation" still writes up. Never throws. Returns how many came back.
+   */
+  async reload(): Promise<number> {
+    if (!this.deps.on()) return 0;
+    try {
+      const holders = Object.values(RESIDENT_CHAT_HOLDERS);
+      const steward = RESIDENT_CHAT_HOLDERS[STEWARD] ?? "Mike";
+      const back = await this.deps.residents.reopenKept((opener) => ({ withWhom: residentChatWith(opener, holders, steward), keptWithWhom: residentChatWith(opener, holders, steward, true) }));
+      for (const b of back) {
+        const lines: ChatLine[] = [];
+        let turn = 0;
+        for (const l of b.lines) {
+          if (l.role === "user") turn += 1;
+          lines.push({ role: l.role, who: l.who, text: l.text, turn: Math.max(1, turn), at: l.at });
+        }
+        this.open.set(b.name, { conversation: b.conversation, lines, steps: [], turn, lastAt: this.now(), inFlight: false });
+      }
+      return back.length;
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
+   * RES1e: "Past conversations", for a link's holder only (the route's gate): the kept ones listed (date, who, a line
+   * count), or one of them read-only with `id`. Never a forgotten or erased one. A resident that never kept one lists
+   * none, whatever its switch says.
+   */
+  private async pastBody(name: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const kept = this.deps.residents.keeps(name);
+    const id = typeof body["id"] === "string" ? body["id"] : null;
+    if (id === null) return { resident: name, transcripts: kept, conversations: this.deps.residents.pastConversations(name) };
+    let lines: Awaited<ReturnType<Residents["pastConversation"]>> = null;
+    try {
+      lines = /^[0-9a-f-]{36}$/.test(id) ? await this.deps.residents.pastConversation(name, id) : null;
+    } catch (err) {
+      if (!(err instanceof ResidentRefused)) throw err;
+    }
+    if (lines === null) return { resident: name, transcripts: kept, conversation: null };
+    return { resident: name, transcripts: kept, conversation: { id, lines: lines.map((l) => ({ role: l.role, who: l.who, text: l.text, at: l.at })) } };
+  }
+
   // ── the doors ─────────────────────────────────────────────────────────────
 
   private headers(req: IncomingMessage): Record<string, string> {
@@ -230,7 +274,7 @@ export class ResidentChat {
   readonly route = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> => {
     if (!url.pathname.startsWith("/resident/")) return false;
     if (!this.deps.on()) return false;
-    const m = /^\/resident\/([^/]+)\/(state|turn|close)$/.exec(url.pathname);
+    const m = /^\/resident\/([^/]+)\/(state|turn|close|past)$/.exec(url.pathname);
     if (m === null || !RESIDENT_NAME.test(m[1] ?? "")) return false;
     const from = req.headers["origin"];
     if (typeof from !== "string" || !this.origins.has(from)) return false;
@@ -252,10 +296,11 @@ export class ResidentChat {
     const holder = this.holderOf(req, body, name);
     if (holder === null) return false;
     if (body === null) return this.json(req, res, 400, { error: "body" }), true;
-    const door = m[2] as "state" | "turn" | "close";
+    const door = m[2] as "state" | "turn" | "close" | "past";
     try {
-      if (!(door === "state" ? this.reads : this.turns).take(holder.hash)) return this.json(req, res, 429, { error: "slow-down", reply: RESIDENT_CHAT_WORDS.slowDown }), true;
-      if (door === "state") this.json(req, res, 200, await this.stateBody(name, holder.name));
+      if (!(door === "state" || door === "past" ? this.reads : this.turns).take(holder.hash)) return this.json(req, res, 429, { error: "slow-down", reply: RESIDENT_CHAT_WORDS.slowDown }), true;
+      if (door === "past") this.json(req, res, 200, await this.pastBody(name, body));
+      else if (door === "state") this.json(req, res, 200, await this.stateBody(name, holder.name));
       else if (door === "turn") await this.turn(req, res, name, holder.name, body);
       else await this.close(req, res, name);
     } catch (err) {
@@ -379,7 +424,9 @@ export class ResidentChat {
       // Opened only when there is a message to send (its wake claims as it is composed: INTERFACE-GAPS).
       try {
         const holders = Object.values(RESIDENT_CHAT_HOLDERS);
-        const { conversation } = await residents.open(name, residentChatWith(you, holders, RESIDENT_CHAT_HOLDERS[STEWARD] ?? "Mike"), { chat: true });
+        const steward = RESIDENT_CHAT_HOLDERS[STEWARD] ?? "Mike";
+        // RES1e: the with-line it gets while the switch is on (read at each message), beside today's.
+        const { conversation } = await residents.open(name, residentChatWith(you, holders, steward), { chat: true, keptWithWhom: residentChatWith(you, holders, steward, true) });
         o = { conversation, lines: [], steps: [], turn: 0, lastAt: this.now(), inFlight: false };
         this.open.set(name, o);
         opened = true;

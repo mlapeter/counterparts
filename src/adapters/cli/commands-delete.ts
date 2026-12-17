@@ -99,6 +99,22 @@ export function deleteConversationText(store: Store): { ok: boolean; lines: numb
   };
 }
 
+/**
+ * Strike whole sessions' text from ONE scope of a buffer, recorded `by: "owner"`
+ * (RES1e, 2026-12-17: a hosted resident's kept conversation, forgotten at its
+ * steward's or its own ask, erased when the day's hold ran out). The same door as
+ * `deleteConversationText`, naming sessions instead of everything. Never throws.
+ */
+export function deleteSessionsText(buffer: SpanBuffer, scope: string, sessions: readonly string[]): { ok: boolean; lines: number; reason: string } {
+  if (sessions.length === 0) return { ok: true, lines: 0, reason: "NOTHING" };
+  try {
+    const report = strikeSpans(buffer, { scope, sessions, by: "owner" });
+    return { ok: report.reason !== "OBSERVER" && report.reason !== "IO_FAILED", lines: report.struck, reason: report.reason };
+  } catch {
+    return { ok: false, lines: 0, reason: "IO_FAILED" };
+  }
+}
+
 // ── backups ─────────────────────────────────────────────────────────────────
 
 /** The configuration beside the store (`<base>/claude-code.json`), or none. */
