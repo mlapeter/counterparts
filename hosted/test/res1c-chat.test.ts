@@ -388,6 +388,45 @@ describe("the private chat's doors (RES1c)", () => {
     assert.equal((await post(r, "/resident/reel/state", { k })).body["open"], false);
   });
 
+  test("a second message while one is being answered is refused and leaves the first turn in flight: the sweep can't drop it", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    const mike = link(r, "reel", "mike");
+    const etienne = link(r, "reel", "etienne");
+    r.model.push(() => ({ text: "Hello Mike." }));
+    assert.equal((await post(r, "/resident/reel/turn", { k: mike, text: "Hello." })).status, 200);
+    r.clock.at += RESIDENT_IDLE_CLOSE_MS + 60_000;
+    // Hold the next model call open until released.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    const create = r.model.create.bind(r.model);
+    let held = false;
+    r.model.create = async (req) => {
+      if (!held) {
+        held = true;
+        await gate;
+      }
+      return create(req);
+    };
+    r.model.push(() => ({ text: "Still here." }));
+    const first = post(r, "/resident/reel/turn", { k: mike, text: "Are you there?" });
+    for (let i = 0; i < 200 && (await post(r, "/resident/reel/state", { k: mike })).body["inFlight"] !== true; i++) await new Promise((d) => setTimeout(d, 5));
+    const second = await post(r, "/resident/reel/turn", { k: etienne, text: "Me too." });
+    assert.equal(second.status, 409, second.text);
+    assert.equal((await post(r, "/resident/reel/state", { k: mike })).body["inFlight"], true, "the refused message didn't clear the first turn's flag");
+    assert.equal(await r.app.residentChat!.sweep(), 0, "nothing dropped mid-answer");
+    release();
+    assert.equal((await first).status, 200);
+    const s = await post(r, "/resident/reel/state", { k: mike });
+    assert.equal(s.body["open"], true);
+    assert.deepEqual(
+      (s.body["lines"] as { text: string }[]).map((l) => l.text),
+      ["Hello.", "Hello Mike.", "Are you there?", "Still here."],
+    );
+  });
+
   test("an idle close that fails: the page's lines go all the same, and a message waits for its retry", async () => {
     const r = await rig();
     r.app.residents!.add("reel");

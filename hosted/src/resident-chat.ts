@@ -45,7 +45,7 @@ import { demoSteps } from "./demo.js";
 import type { DemoStep } from "./demo.js";
 import { NO_USAGE } from "./model.js";
 import { RESIDENT_CHAT_HOLDERS, RESIDENT_NAME, chatTokenHash } from "./resident-registry.js";
-import { RESIDENT_CEILING_SHARE, RESIDENT_IDLE_CLOSE_MS, RESIDENT_SLOW_SHARE, ResidentRefused, monthTurns, residentChatWith } from "./residents.js";
+import { RESIDENT_CEILING_SHARE, RESIDENT_IDLE_CLOSE_MS, RESIDENT_SLOW_SHARE, RESIDENT_WORDS, ResidentRefused, monthTurns, residentChatWith } from "./residents.js";
 import type { ResidentPace, ResidentReply, Residents } from "./residents.js";
 import type { ToolCall } from "./turn.js";
 import { RateLimit } from "./web.js";
@@ -390,6 +390,9 @@ export class ResidentChat {
     }
     let reply: ResidentReply;
     const answering = o;
+    // A message while another is being answered is refused BEFORE the flag is touched, so only the turn that set
+    // `inFlight` clears it (a refused second message must not let the sweep drop a conversation mid-answer).
+    if (answering.inFlight) return this.refusal(req, res, name, new ResidentRefused("busy", RESIDENT_WORDS.busy));
     answering.inFlight = true;
     try {
       reply = await residents.say(o.conversation, text, { from: you });
