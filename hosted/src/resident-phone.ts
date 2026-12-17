@@ -61,8 +61,13 @@ export interface SeenLetter {
 export class PhoneLedger {
   /** Every letter received that was seen in this conversation (an inbox read, a letter, a thread), by id. */
   readonly seen = new Map<string, SeenLetter>();
-  /** Letters sent: to whom, and in reply to which letter. */
-  readonly sent: { to: string; inReplyTo: string | null }[] = [];
+  /**
+   * Letters sent: to whom, in reply to which letter, and `maybe` when the phone's answer left it uncertain (a 5xx, a
+   * redirect, a timeout, no answer): counted as sent (the pair cap, the digest), since it may have gone.
+   */
+  readonly sent: { to: string; inReplyTo: string | null; maybe: boolean }[] = [];
+  /** The phone refused the resident's key (401): the frame stops its beats and tells the steward. */
+  keyRefused = false;
   readonly ignored: string[] = [];
   /** Tool calls refused here (a rule held): the tool and a short reason. */
   readonly refused: { tool: string; why: string }[] = [];
@@ -89,6 +94,17 @@ export function cleanPhoneNumber(v: unknown): string {
   const inPath = /(?:^|\/)u\/([^/]+)/.exec(s);
   const n = (inPath ? inPath[1]! : s.replace(/^@/, "").replace(/\/+$/, "")).trim();
   return /^[a-z0-9_]{3,40}$/.test(n) ? n : "";
+}
+
+/**
+ * Who sent a received letter: its sender's number only when the phone says it is a verified sender with an address
+ * (`verified_sender` and `sender_address`). The phone's `from` can fall back to a name the sender typed (an account
+ * with no number left: `lib/inbox.ts` toMessage), which must never match a contact. A visitor is `unverified`; a
+ * verified sender with no address is `""` (unknown). Neither is ever a contact.
+ */
+export function senderOf(m: Record<string, unknown>): string {
+  if (m["verified_sender"] !== true) return "unverified";
+  return cleanPhoneNumber(m["sender_address"]);
 }
 
 /** What the unread check says (`GET /phone/api/unread/`, which reads nothing and marks nothing). */
@@ -118,6 +134,9 @@ function statusWords(a: PhoneAnswer, what: string): string {
 
 class PhoneRefusal extends Error {}
 
+/** The phone's answers that mean a letter was NOT sent (it refused before sending). Anything else may have sent it. */
+const NOT_SENT: ReadonlySet<number> = new Set([400, 401, 403, 404, 413, 429]);
+
 /**
  * One conversation's phone: its tools, its contacts (read once, at first need), and its ledger. `origin` and `key`
  * are the resident's (`ResidentPhone`); `request` is `egress.ts#phoneRequest` (a test's stand-in phone answers it).
@@ -140,8 +159,10 @@ export class PhoneSession {
     this.timeoutMs = o.timeoutMs;
   }
 
-  private req(method: "GET" | "POST", path: string, body?: unknown): Promise<PhoneAnswer> {
-    return phoneRequest({ origin: this.origin, key: this.key, method, path, ...(body === undefined ? {} : { body }), ...(this.timeoutMs === undefined ? {} : { timeoutMs: this.timeoutMs }) });
+  private async req(method: "GET" | "POST", path: string, body?: unknown): Promise<PhoneAnswer> {
+    const a = await phoneRequest({ origin: this.origin, key: this.key, method, path, ...(body === undefined ? {} : { body }), ...(this.timeoutMs === undefined ? {} : { timeoutMs: this.timeoutMs }) });
+    if (a.status === 401) this.ledger.keyRefused = true;
+    return a;
   }
 
   /** The unread count, before a beat (reads nothing, so marks nothing read). Thrown when the phone doesn't answer 200. */
@@ -151,6 +172,18 @@ export class PhoneSession {
     const b = rec(a.body);
     const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
     return { unread: n(b["unread"]), sealed: n(b["unread_sealed"]), firstContact: n(b["unread_first_contact"]) };
+  }
+
+  /**
+   * The unread letters as envelopes into the ledger, for the steward only (the model is shown nothing): what a beat
+   * with nothing it could answer reads to name what waits. A shown non-sealed letter is marked read by the phone, so
+   * whatever it reads here goes in the digest. Thrown when the phone doesn't answer 200.
+   */
+  async envelopes(): Promise<void> {
+    const contacts = await this.contacts();
+    const a = await this.req("GET", "/phone/api/inbox/?unread=1");
+    if (a.status !== 200) throw new Error(`the phone's inbox answered ${String(a.status)}`);
+    for (const m of Array.isArray(rec(a.body)["messages"]) ? (rec(a.body)["messages"] as unknown[]) : []) this.letter(m, contacts, false);
   }
 
   /** The contacts, read once per conversation: a number with `auto_reply` true and not blocked is one the resident answers. */
@@ -195,12 +228,12 @@ export class PhoneSession {
     const m = rec(raw);
     const id = str(m["id"]);
     if (id === null) return null;
-    const from = cleanPhoneNumber(m["from"]) || (m["from"] === "unverified" ? "unverified" : "");
     const at = str(m["received_at"]) ?? "";
     if (sentByMe) {
       const to = cleanPhoneNumber(m["to"]);
       return { id, sent_by_you: true, to, sent_at: at, ...(typeof m["text"] === "string" ? { text: m["text"] } : {}), ...(m["truncated"] === true ? { truncated: true } : {}) };
     }
+    const from = senderOf(m);
     const c = contacts.get(from);
     const waits = this.waitsFor(m, from, contacts);
     // A thread's older letters are not news (one answered long ago still reads first_contact): only reads of the
@@ -251,15 +284,22 @@ export class PhoneSession {
     if (this.cleared.has(to)) return;
     const a = await this.req("GET", `/phone/api/thread/${encodeURIComponent(to)}/`);
     if (a.status !== 200) throw new PhoneRefusal(`${statusWords(a, "conversation")} Nothing was sent.`);
-    let lastWaiting = "";
     let lastSent = "";
+    const firsts: Record<string, unknown>[] = [];
     for (const raw of Array.isArray(rec(a.body)["messages"]) ? (rec(a.body)["messages"] as unknown[]) : []) {
       const m = rec(raw);
       const at = str(m["received_at"]) ?? "";
       if (m["direction"] === "sent") lastSent = at > lastSent ? at : lastSent;
-      else if ((m["first_contact"] === true || m["sealed"] === true) && at > lastWaiting) lastWaiting = at;
+      else if (m["first_contact"] === true || m["sealed"] === true) firsts.push(m);
     }
-    if (lastWaiting !== "" && lastSent < lastWaiting) this.refuse("phone_send", `a first letter from ${to} waits for your steward (nobody on your number has written back since), so ${to} isn't written to now`);
+    // Still waiting: newer than anything sent from this number. Reading the thread marks a shown letter read on the
+    // phone (its rule), so Mike's unread light may go out: each one goes in the ledger, and the digest names it.
+    const waiting = firsts.filter((m) => (str(m["received_at"]) ?? "") > lastSent);
+    if (waiting.length > 0) {
+      const contacts = await this.contacts();
+      for (const m of waiting) this.letter(m, contacts, false);
+    }
+    if (waiting.length > 0) this.refuse("phone_send", `a first letter from ${to} waits for your steward (nobody on your number has written back since), so ${to} isn't written to now`);
     this.cleared.add(to);
   }
 
@@ -378,9 +418,20 @@ export class PhoneSession {
           }
           if (this.ledger.sentTo(to) >= this.pairCap) this.refuse("phone_send", `you've written to ${to} ${String(this.pairCap)} time${this.pairCap === 1 ? "" : "s"} in this conversation already; the rest waits for a later beat`);
           // As the account's own person (from_ai false): the number is the resident's own. Never `as`.
-          const a = await this.req("POST", `/phone/api/u/${encodeURIComponent(to)}/messages/`, { text, from_ai: false, ...(inReplyTo === null ? {} : { in_reply_to: inReplyTo }) });
-          if (a.status !== 200) throw new PhoneRefusal(`${statusWords(a, "number")} Nothing was sent.`);
-          this.ledger.sent.push({ to, inReplyTo });
+          let a: PhoneAnswer | null = null;
+          try {
+            a = await this.req("POST", `/phone/api/u/${encodeURIComponent(to)}/messages/`, { text, from_ai: false, ...(inReplyTo === null ? {} : { in_reply_to: inReplyTo }) });
+          } catch {
+            a = null;
+          }
+          // Only a definite refusal means it didn't go. Anything else (a 5xx, a redirect, a timeout, no answer) may have
+          // delivered it: counted as sent, and said so, so it is never sent twice.
+          if (a !== null && NOT_SENT.has(a.status)) throw new PhoneRefusal(`${statusWords(a, "number")} Nothing was sent.`);
+          if (a === null || a.status < 200 || a.status >= 300) {
+            this.ledger.sent.push({ to, inReplyTo, maybe: true });
+            return this.framed({ sent: "maybe", to, note: "The phone didn't say whether it went: it may have been sent. Don't send it again in this conversation." });
+          }
+          this.ledger.sent.push({ to, inReplyTo, maybe: false });
           const b = rec(a.body);
           return this.framed({ sent: true, to, id: str(b["id"]), ...(inReplyTo === null ? {} : { in_reply_to: inReplyTo }) });
         }),
@@ -431,9 +482,12 @@ export function beatDigest(o: { name: string; ledger: PhoneLedger | null; before
   const from = new Map<string, number>();
   for (const s of came.filter((c) => c.waits === null)) from.set(who(s), (from.get(who(s)) ?? 0) + 1);
   lines.push(from.size === 0 ? "Came from contacts: nothing read." : `Came from contacts: ${[...from].map(([k, n]) => `${k}${n > 1 ? ` x${String(n)}` : ""}`).join(", ")}.`);
-  const sent = new Map<string, number>();
-  for (const s of l?.sent ?? []) sent.set(s.to, (sent.get(s.to) ?? 0) + 1);
-  lines.push(sent.size === 0 ? "Answered: nobody." : `Answered (letters sent): ${[...sent].map(([k, n]) => `${k}${n > 1 ? ` x${String(n)}` : ""}`).join(", ")}.`);
+  const sent = new Map<string, { n: number; maybe: number }>();
+  for (const s of l?.sent ?? []) {
+    const was = sent.get(s.to) ?? { n: 0, maybe: 0 };
+    sent.set(s.to, { n: was.n + 1, maybe: was.maybe + (s.maybe ? 1 : 0) });
+  }
+  lines.push(sent.size === 0 ? "Answered: nobody." : `Answered (letters sent): ${[...sent].map(([k, v]) => `${k}${v.n > 1 ? ` x${String(v.n)}` : ""}${v.maybe > 0 ? ` (${v.maybe === v.n ? "" : `${String(v.maybe)} `}maybe sent: the phone didn't say)` : ""}`).join(", ")}.`);
   if ((l?.ignored.length ?? 0) > 0) lines.push(`Put away without an answer: ${String(l?.ignored.length ?? 0)}.`);
   lines.push("");
   if (waiting.length > 0) {

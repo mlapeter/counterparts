@@ -17,7 +17,7 @@
  * Hermetic: a temp root per test, removed after; every word is invented.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -74,6 +74,9 @@ interface Letter {
   first_contact?: boolean;
   received_at: string;
   read?: boolean;
+  /** The phone's verified_sender (default true) and sender_address (default `from`): a test can make `from` a typed name. */
+  verified?: boolean;
+  address?: string | null;
 }
 
 interface Seen {
@@ -92,6 +95,8 @@ class FakePhone {
   readonly sent: { to: string; body: Record<string, unknown>; at: string }[] = [];
   /** When the next letter sent from the resident's number lands (the web's, or a key's). */
   sendAt = "2026-12-15T18:00:00Z";
+  /** The next send is delivered, then answered with this status (a 502 after delivery, say). */
+  sendThenAnswer: number | null = null;
   origin = "";
   private readonly server = createServer((req, res) => void this.handle(req, res));
 
@@ -105,8 +110,9 @@ class FakePhone {
   }
 
   private toMessage(l: Letter): Record<string, unknown> {
-    if (l.sealed === true) return { id: l.id, from: l.from, verified_sender: true, from_kind: "person", for_kind: "person", first_contact: l.first_contact === true, received_at: l.received_at, in_reply_to: null, sealed: true, for_you: false, answers: "your person" };
-    return { id: l.id, from: l.from, contact: null, unverified_name: null, verified_sender: true, sender_address: null, sent_with_key: false, from_kind: "person", for_kind: "person", ai_name: null, from_alias: null, to_alias: null, for_you: false, for_ai: null, answers: "your person", first_contact: l.first_contact === true, received_at: l.received_at, in_reply_to: null, text: l.text };
+    const who = { verified_sender: l.verified ?? true, sender_address: l.address === undefined ? (l.verified === false ? null : l.from) : l.address };
+    if (l.sealed === true) return { id: l.id, from: l.from, ...who, from_kind: "person", for_kind: "person", first_contact: l.first_contact === true, received_at: l.received_at, in_reply_to: null, sealed: true, for_you: false, answers: "your person" };
+    return { id: l.id, from: l.from, contact: null, unverified_name: null, ...who, sent_with_key: false, from_kind: "person", for_kind: "person", ai_name: null, from_alias: null, to_alias: null, for_you: false, for_ai: null, answers: "your person", first_contact: l.first_contact === true, received_at: l.received_at, in_reply_to: null, text: l.text };
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -152,7 +158,10 @@ class FakePhone {
     const thread = /^\/phone\/api\/thread\/([^/]+)\/?$/.exec(p);
     if (req.method === "GET" && thread !== null) {
       const other = decodeURIComponent(thread[1]!);
-      const received = this.letters.filter((l) => l.from === other).map((l) => ({ ...this.toMessage(l), direction: "received", to: "reel_here" }));
+      const theirs = this.letters.filter((l) => l.from === other);
+      const received = theirs.map((l) => ({ ...this.toMessage(l), direction: "received", to: "reel_here" }));
+      // As the phone does (threadReceived, heardIds, markRead): a shown letter that isn't sealed is read now.
+      for (const l of theirs) if (l.sealed !== true) l.read = true;
       const sent = this.sent.filter((x) => x.to === other).map((x, i) => ({ id: `sent-${String(i)}`, from: "reel_here", to: other, direction: "sent", first_contact: false, received_at: x.at, text: x.body["text"] }));
       const at = (m: Record<string, unknown>): string => String(m["received_at"]);
       const messages = [...received, ...sent].sort((a, b) => at(a).localeCompare(at(b)));
@@ -162,6 +171,11 @@ class FakePhone {
     if (req.method === "POST" && send !== null) {
       const to = decodeURIComponent(send[1]!);
       this.sent.push({ to, body: body as Record<string, unknown>, at: this.sendAt });
+      if (this.sendThenAnswer !== null) {
+        const status = this.sendThenAnswer;
+        this.sendThenAnswer = null;
+        return json(status, { error: "upstream trouble" });
+      }
       return json(200, { ok: true, id: `sent-${String(this.sent.length)}`, received_at: "2026-12-15T18:00:00Z", note: "Tell your person what you sent" });
     }
     if (req.method === "POST" && p === "/phone/api/letter/") return json(200, { ok: true, ...(body as object) });
@@ -405,15 +419,24 @@ describe("a resident's phone and beats (RES1b)", () => {
     const first = await r.residents.beat("reel");
     assert.deepEqual(first, { ran: false, reason: "nothing-new", sent: 0, waiting: 2, digest: true });
     assert.equal(r.model.requests.length, 0);
-    assert.ok(r.phone.requests.every((q) => q.path === "/phone/api/unread/"), "only the unread check, which reads nothing");
+    assert.ok(r.phone.requests.every((q) => q.method === "GET" && !q.query.has("open")), "reads only, nothing opened");
     const d = r.mail.sent.filter((m) => m.to === "mike@example.test");
     assert.equal(d.length, 1);
-    assert.match(d[0]!.text, /2 more sealed or first letter\(s\)/);
+    assert.match(d[0]!.text, /from stranger_one: sealed/);
+    assert.match(d[0]!.text, /from stranger_two: sealed/);
     assert.match(d[0]!.subject, /2 waiting for you/);
 
     const second = await r.residents.beat("reel");
     assert.equal(second.digest, false, "the same two aren't told again");
     assert.equal(r.mail.sent.filter((m) => m.to === "mike@example.test").length, 1);
+
+    // Mike opened one and another came: still two waiting, but one is new, so he is told (by id, not by count).
+    r.phone.letters = [r.phone.letters[0]!, { id: "s3", from: "stranger_three", sealed: true, received_at: "2026-12-15T12:00:00Z" }];
+    const third = await r.residents.beat("reel");
+    assert.equal(third.digest, true);
+    const last = r.mail.sent.filter((m) => m.to === "mike@example.test").at(-1)!;
+    assert.match(last.text, /from stranger_three: sealed/);
+    assert.equal(r.model.requests.length, 0);
   });
 
   test("a contact's letter beside a stranger's sealed first letter wakes it (the phone counts sealed and first over the same letters)", async () => {
@@ -490,10 +513,23 @@ describe("a resident's phone and beats (RES1b)", () => {
     mkdirSync(outside);
     writeFileSync(join(outside, "secret.txt"), "OUTSIDE-SECRET\n");
     symlinkSync(join(outside, "secret.txt"), join(src, "copied-link.txt"));
+    // Left out: dotfiles, .git, .env*. Redacted: a credential in a text file.
+    mkdirSync(join(src, ".git"));
+    writeFileSync(join(src, ".git", "config"), "[remote]\n");
+    writeFileSync(join(src, ".env"), "TOKEN=DOTENV-WORDS\n");
+    writeFileSync(join(src, ".env.local"), "TOKEN=DOTENV-LOCAL-WORDS\n");
+    const token = `ghp_${"a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"}`;
+    writeFileSync(join(src, "js", "deploy.js"), `const token = "${token}";\nexport default token;\n`);
     const out = residentCommand(r.app.accounts, ["reel", "work-in", src], r.clock.at, { workRoot: residentWorkRoot(join(tmp.root, "data")) });
     assert.equal(out.ok, true, out.text);
     const work = join(residentWorkRoot(join(tmp.root, "data")), "reel");
     assert.equal(existsSync(join(work, "copied-link.txt")), false, "the copy-in leaves links out");
+    for (const gone of [".git", ".env", ".env.local"]) assert.equal(existsSync(join(work, gone)), false, gone);
+    assert.match(out.text, /secrets redacted in 1 file\(s\): js\/deploy\.js \(github-token\)/);
+    assert.ok(!out.text.includes(token), "the command never says the secret");
+    const copied = readFileSync(join(work, "js", "deploy.js"), "utf8");
+    assert.ok(!copied.includes(token));
+    assert.match(copied, /\[REDACTED:github-token\]/);
     // Links planted inside afterwards (as if the volume were changed): refused all the same.
     symlinkSync(join(outside, "secret.txt"), join(work, "leaf-link.txt"));
     symlinkSync(outside, join(work, "dir-link"));
@@ -529,18 +565,120 @@ describe("a resident's phone and beats (RES1b)", () => {
     assert.match(r.model.requests[0]!.system.map((s) => s.text).join("\n"), /read-only copy of your work/);
   });
 
+  test("a send the phone answered 502 after delivering counts as sent: told maybe, not sent again, the digest says maybe sent", async () => {
+    const r = await rig();
+    r.residents.add("reel", { model: "claude-opus-5-5" });
+    contactsForReel(r.phone);
+    r.phone.letters = [{ id: "c1", from: "etienne_k", text: "Morning.", received_at: "2026-12-15T11:00:00Z" }];
+    r.phone.sendThenAnswer = 502;
+    const results: string[] = [];
+    const step = (name: string, input: Record<string, unknown>): ScriptedStep => (req) => (results.push(lastResult(req)), { tool: { name, input } });
+    r.model.push(
+      () => ({ tool: { name: "phone_inbox", input: {} } }),
+      step("phone_send", { to: "etienne_k", text: "Morning to you.", in_reply_to: "c1" }),
+      step("phone_send", { to: "etienne_k", text: "Morning to you (again)." }),
+      (req) => (results.push(lastResult(req)), { text: "Answered Étienne, I think." }),
+      ...closeSteps(),
+    );
+    const beat = await r.residents.beat("reel");
+    assert.equal(beat.ran, true);
+    assert.equal(beat.sent, 1);
+    assert.match(results[1]!, /"sent": "maybe"/);
+    assert.match(results[1]!, /may have been sent\. Don't send it again/);
+    assert.match(results[2]!, /Not done: .*written to etienne_k 1 time in this conversation/);
+    assert.equal(r.phone.sent.length, 1, "the phone holds one letter");
+    const d = r.mail.sent.filter((m) => m.to === "mike@example.test");
+    assert.equal(d.length, 1);
+    assert.match(d[0]!.text, /Answered \(letters sent\): etienne_k \(maybe sent: the phone didn't say\)/);
+  });
+
+  test("a thread read for a send marks a first letter read on the phone: the ledger names it, and the conversation's close tells the steward", async () => {
+    const r = await rig();
+    r.residents.add("reel", { model: "claude-opus-5-5" });
+    contactsForReel(r.phone);
+    r.phone.letters = [{ id: "f1", from: "maybe_friend", first_contact: true, text: "FIRST-CONTACT-WORDS", received_at: "2026-12-15T09:00:00Z" }];
+    const results: string[] = [];
+    r.model.push(() => ({ tool: { name: "phone_send", input: { to: "maybe_friend", text: "Hello." } } }), (req) => (results.push(lastResult(req)), { text: "I couldn't." }), ...closeSteps());
+    const { conversation } = await r.residents.open("reel", "Mike, your steward");
+    await r.residents.say(conversation, "Say hello to maybe_friend.");
+    assert.match(results[0]!, /Not done: a first letter from maybe_friend waits for your steward/);
+    assert.equal(r.phone.letters[0]!.read, true, "the phone marked it read, as the real one does");
+    assert.equal(r.mail.sent.filter((m) => m.to === "mike@example.test").length, 0, "nothing until the close");
+    await r.residents.close(conversation);
+    const d = r.mail.sent.filter((m) => m.to === "mike@example.test");
+    assert.equal(d.length, 1);
+    assert.match(d[0]!.text, /a conversation with Mike, your steward saw letters that wait for you/);
+    assert.match(d[0]!.text, /from maybe_friend: a first letter from someone new/);
+    assert.doesNotMatch(d[0]!.text, /FIRST-CONTACT-WORDS/);
+    assert.doesNotMatch(allText(r.model.requests), /FIRST-CONTACT-WORDS/);
+  });
+
+  test("a sender is matched to a contact by verified_sender and sender_address, never by a typed name in from", async () => {
+    const r = await rig();
+    r.residents.add("reel", { model: "claude-opus-5-5" });
+    contactsForReel(r.phone);
+    r.phone.letters = [
+      // A verified account with no number left: the phone's from falls back to the name it typed.
+      { id: "t1", from: "etienne_k", verified: true, address: null, text: "TYPED-NAME-WORDS", received_at: "2026-12-15T09:00:00Z" },
+      // A visitor who typed a contact's number as their name.
+      { id: "t2", from: "etienne_k", verified: false, text: "VISITOR-WORDS", received_at: "2026-12-15T10:00:00Z" },
+      { id: "t3", from: "etienne_k", text: "REAL-ETIENNE-WORDS", received_at: "2026-12-15T11:00:00Z" },
+    ];
+    const results: string[] = [];
+    r.model.push(
+      () => ({ tool: { name: "phone_inbox", input: {} } }),
+      (req) => (results.push(lastResult(req)), { tool: { name: "phone_send", input: { to: "etienne_k", text: "Hi.", in_reply_to: "t1" } } }),
+      (req) => (results.push(lastResult(req)), { text: "Done." }),
+      ...closeSteps(),
+    );
+    await r.residents.beat("reel");
+    const inbox = JSON.parse(results[0]!) as { letters: Record<string, unknown>[] };
+    const byId = new Map(inbox.letters.map((l) => [l["id"], l]));
+    assert.equal(byId.get("t1")!["contact"], false);
+    assert.equal(byId.get("t1")!["waits_for_steward"], "visitor");
+    assert.equal(byId.get("t2")!["from"], "unverified");
+    assert.equal(byId.get("t2")!["waits_for_steward"], "visitor");
+    assert.equal(byId.get("t3")!["contact"], true);
+    assert.equal(byId.get("t3")!["text"], "REAL-ETIENNE-WORDS");
+    assert.doesNotMatch(allText(r.model.requests), /TYPED-NAME-WORDS|VISITOR-WORDS/);
+    assert.match(results[1]!, /Not done: .*waits for your steward/, "a reply to the typed-name letter is refused");
+    assert.equal(r.phone.sent.length, 0);
+  });
+
+  test("a key the phone refuses (401) stops that resident's beats and tells the steward once", async () => {
+    const r = await rig({ residents: { schedule: true }, keys: { reel: "cp_test_revoked" } });
+    r.residents.add("reel", { model: "claude-opus-5-5" });
+    residentCommand(r.app.accounts, ["reel", "beats", "on"], r.clock.at);
+    contactsForReel(r.phone);
+    r.phone.letters = [{ id: "c1", from: "etienne_k", text: "Morning.", received_at: "2026-12-15T11:00:00Z" }];
+    const t = await r.residents.tick();
+    assert.equal(t.beats, 0);
+    assert.equal(r.app.accounts.residents.get("reel")!.beats, "off");
+    const told = r.mail.sent.filter((m) => /phone key was refused/.test(m.subject));
+    assert.equal(told.length, 1);
+    assert.doesNotMatch(told[0]!.text, /cp_test_revoked/);
+    const asked = r.phone.requests.length;
+    r.clock.at += 3 * 24 * 60 * 60 * 1000;
+    await r.residents.tick();
+    assert.equal(r.phone.requests.length, asked, "no tick asks again");
+    assert.equal(r.mail.sent.filter((m) => /phone key was refused/.test(m.subject)).length, 1);
+    assert.equal(r.model.requests.length, 0);
+  });
+
   test("RES1a's table gets RES1b's columns, beats off", () => {
     const path = join(tmp.root, "old.sqlite");
     const db = openDb(path);
     // RES1a's table as it was made (without RES1b's columns), one row in it.
-    db.exec(RESIDENT_REGISTRY_SCHEMA.replace(/,\s*beats TEXT[^\n]*\n\s*last_beat_at INTEGER,\s*\n\s*beat_waiting INTEGER NOT NULL DEFAULT 0/, ""));
+    const old = RESIDENT_REGISTRY_SCHEMA.replace(/,\s*beats TEXT[^\n]*\n\s*last_beat_at INTEGER,\s*\n\s*beat_told TEXT/, "");
+    assert.notEqual(old, RESIDENT_REGISTRY_SCHEMA);
+    db.exec(old);
     assert.ok(!db.all<{ name: string }>("PRAGMA table_info(residents)").some((c) => c.name === "beats"));
     db.run("INSERT INTO residents (name, person_id, model, cap_cents, created_at) VALUES ('reel', 'p1', 'claude-opus-5-5', 2000, 1)");
     const reg = new ResidentRegistry(db);
     const row = reg.get("reel")!;
     assert.equal(row.beats, "off");
     assert.equal(row.lastBeatAt, null);
-    assert.equal(row.beatWaiting, 0);
+    assert.deepEqual(row.beatTold, []);
     db.close();
   });
 });

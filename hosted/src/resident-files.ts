@@ -9,10 +9,13 @@
  * No writes, no execution (writes later, with a quota).
  *
  * The folder is filled by the operator (`main.ts resident <name> work-in <folder>`, `copyWorkIn`): regular files and
- * folders only (symlinks and anything else left out), at most `WORK_QUOTA_BYTES` in all.
+ * folders only (symlinks, dotfiles, `.git` and `.env*` left out), every text file through the secrets gate (redacted
+ * when it fires), at most `WORK_QUOTA_BYTES` in all.
  */
-import { cpSync, existsSync, lstatSync, mkdirSync, openSync, readSync, closeSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
+
+import { scanSecrets } from "../../src/core/encode/secrets.js";
 
 import type { AppTool } from "./turn.js";
 
@@ -135,42 +138,74 @@ export function workTools(root: string): AppTool[] {
   ];
 }
 
+/** A name the copy-in leaves out: dotfiles and dot-folders (`.git`, `.env`, `.env.local`, `.DS_Store`, ...). */
+export function leftOutOfWork(name: string): boolean {
+  return name.startsWith(".");
+}
+
 /**
  * The operator's copy-in (`main.ts resident <name> work-in <folder>`): the folder's regular files and folders,
- * replacing whatever work folder the resident had, in one rename. Links and anything else are left out; refused (and
- * nothing changed) past `WORK_QUOTA_BYTES` or `WORK_MAX_FILES`. Returns what was copied.
+ * replacing whatever work folder the resident had, in one rename. Left out: links, anything not a file or folder, and
+ * every dotfile and dot-folder (`.git`, `.env*`). Each text file is run through the secrets gate
+ * (`core/encode/secrets.ts#scanSecrets`) and copied REDACTED when it fires (`[REDACTED:<family>]` in place of each
+ * credential), so a key in the work never reaches a model; which files were redacted is said (paths and families,
+ * never a secret). Refused (and nothing changed) past `WORK_QUOTA_BYTES` or `WORK_MAX_FILES`.
  */
-export function copyWorkIn(workRoot: string, name: string, from: string): { files: number; bytes: number } {
+export function copyWorkIn(workRoot: string, name: string, from: string): { files: number; bytes: number; skipped: number; redacted: { path: string; families: string[] }[] } {
   if (!isAbsolute(from)) throw new Error("work-in takes an absolute folder path on this volume");
   const st = lstatSync(from);
   if (!st.isDirectory()) throw new Error("work-in takes a folder");
-  let files = 0;
+  const take: string[] = [];
   let bytes = 0;
-  const count = (dir: string): void => {
+  let skipped = 0;
+  const walk = (dir: string): void => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, e.name);
-      if (e.isDirectory()) count(full);
-      else if (e.isFile()) {
-        files += 1;
-        bytes += lstatSync(full).size;
-        if (files > WORK_MAX_FILES) throw new Error(`more than ${String(WORK_MAX_FILES)} files: refused, nothing changed`);
-        if (bytes > WORK_QUOTA_BYTES) throw new Error(`more than ${String(WORK_QUOTA_BYTES / 1024 / 1024)} MB: refused, nothing changed`);
+      if (leftOutOfWork(e.name) || !(e.isDirectory() || e.isFile())) {
+        skipped += 1;
+        continue;
       }
+      if (e.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      take.push(full);
+      bytes += lstatSync(full).size;
+      if (take.length > WORK_MAX_FILES) throw new Error(`more than ${String(WORK_MAX_FILES)} files: refused, nothing changed`);
+      if (bytes > WORK_QUOTA_BYTES) throw new Error(`more than ${String(WORK_QUOTA_BYTES / 1024 / 1024)} MB: refused, nothing changed`);
     }
   };
-  count(from);
+  walk(from);
   mkdirSync(workRoot, { recursive: true });
   const dest = workDirOf(workRoot, name);
   const staging = `${dest}.incoming`;
   rmSync(staging, { recursive: true, force: true });
-  cpSync(from, staging, { recursive: true, dereference: false, verbatimSymlinks: true, filter: (src) => {
-    const s = lstatSync(src);
-    return s.isDirectory() || s.isFile();
-  } });
+  mkdirSync(staging, { recursive: true });
+  const redacted: { path: string; families: string[] }[] = [];
+  try {
+    for (const file of take) {
+      const rel = relative(from, file);
+      const out = join(staging, rel);
+      mkdirSync(dirname(out), { recursive: true });
+      const buf = readFileSync(file);
+      if (buf.subarray(0, 8192).includes(0)) {
+        writeFileSync(out, buf);
+        continue;
+      }
+      const scan = scanSecrets(buf.toString("utf8"), "work");
+      if (scan.fired) {
+        writeFileSync(out, scan.redacted);
+        redacted.push({ path: rel.split(sep).join("/"), families: [...new Set(scan.findings.map((f) => f.family))].sort() });
+      } else writeFileSync(out, buf);
+    }
+  } catch (err) {
+    rmSync(staging, { recursive: true, force: true });
+    throw err;
+  }
   const old = `${dest}.old`;
   rmSync(old, { recursive: true, force: true });
   if (existsSync(dest)) renameSync(dest, old);
   renameSync(staging, dest);
   rmSync(old, { recursive: true, force: true });
-  return { files, bytes };
+  return { files: take.length, bytes, skipped, redacted };
 }

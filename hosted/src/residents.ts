@@ -262,7 +262,8 @@ export type ResidentEvent =
   | "resident.leftovers"
   | "resident.beat"
   | "resident.beat.failed"
-  | "resident.digest.failed";
+  | "resident.digest.failed"
+  | "resident.phone.refused";
 
 export interface ResidentsOptions {
   /** The model behind every resident, unmetered (`AnthropicModel` on the residents' key; `ScriptedModel` in tests). Null: off. */
@@ -326,6 +327,8 @@ interface Conversation {
   /** RES1b: its phone (null: no key) and its work folder (null: none), offered on its converse and beat asks. */
   readonly phone: PhoneSession | null;
   readonly work: string | null;
+  /** A beat's conversation: its digest is the beat's own (`beat`), not its close's. */
+  readonly beat: boolean;
   /** Its close failed and it waits for `sweep` to try again (its lines, the write-up, kept): tries so far and when. */
   pending: { tries: number; retryAt: number } | null;
   /**
@@ -438,7 +441,7 @@ export class Residents {
    * resident's Claude Code-shaped wake is composed (`residentWake`), and the budget is read once for its frame.
    * `withWhom`: who it is with, in plain words ("Mike, your steward, here live").
    */
-  async open(name: string, withWhom: string, o: { phone?: PhoneSession | null } = {}): Promise<{ conversation: string; pace: ResidentPace }> {
+  async open(name: string, withWhom: string, o: { phone?: PhoneSession | null; beat?: boolean } = {}): Promise<{ conversation: string; pace: ResidentPace }> {
     const r = this.row(name);
     const pace = this.pace(name);
     if (pace === "off") throw new ResidentRefused("off", RESIDENT_WORDS.off);
@@ -481,6 +484,7 @@ export class Residents {
         chapterLanded: false,
         phone,
         work,
+        beat: o.beat === true,
       });
       return { conversation: id, pace };
     } catch (err) {
@@ -603,6 +607,9 @@ export class Residents {
     } finally {
       c.busy = false;
       if (done) {
+        // A conversation (not a beat: it sends its own) that saw letters waiting for the steward tells him: reading
+        // them may have put out his unread light on the phone.
+        if (!c.beat && c.phone !== null && c.phone.ledger.waiting().length > 0) this.sendDigest(c.name, c.phone.ledger, null, `a conversation with ${c.withWhom} saw letters that wait for you`);
         // Its session ends, as Claude Code's SessionEnd ends one (no later wake names it open), and it goes.
         await this.inStore(c, async (server) => server.residentSessionEnd(c.session)).catch(() => undefined);
         this.conversations.delete(c.id);
@@ -643,7 +650,7 @@ export class Residents {
     try {
       where = this.where(r);
       const { session, wake } = await this.wakeOf(where, true);
-      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null, chapterLanded: false, phone: null, work: null };
+      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null, chapterLanded: false, phone: null, work: null, beat: false };
       let result: TurnResult;
       try {
         result = await this.ask(c, "night", c.modelId, RESIDENT_NIGHT_ASK, []);
@@ -732,7 +739,8 @@ export class Residents {
    * A BEAT (RES1b): the server wakes the resident on its own to look after its letters. Decided by the pace first, so a
    * beat that can't run asks the phone nothing (resting, paused, off, busy). Then the phone's unread check (which
    * reads nothing; counted as a beat only once it answers): with nothing it could answer (all sealed or first letters, or none), the model is not woken
-   * (`nothing-new`), and letters waiting for the steward are told once per change of their count. Otherwise a `beat`
+   * (`nothing-new`); the unread letters are read as envelopes for the steward only, and told when one is waiting that
+   * wasn't told before (by id). A 401 stops its beats and tells the steward once (`phoneKeyRefused`). Otherwise a `beat`
    * conversation (its phone tools, its work files), then its close, so the day is lived and its night owed. The
    * steward's digest goes once, whatever happened, made from the phone's ledger (never the model's words). A beat
    * is counted when it begins and never tried again at once: letters can't be unsent.
@@ -749,7 +757,9 @@ export class Residents {
     try {
       before = await phone.unread();
     } catch {
-      // Not counted as a beat: the next tick asks again (one cheap request, no model).
+      // A key the phone refused stops its beats (told once); anything else isn't counted as a beat: the next tick asks
+      // again (one cheap request, no model).
+      if (phone.ledger.keyRefused) return skip(this.phoneKeyRefused(name));
       this.event("resident.beat.failed");
       return skip("phone-unreachable");
     }
@@ -758,16 +768,23 @@ export class Residents {
     // the larger of the two is what certainly waits, never their sum, so a contact's letter beside a stranger's wakes it.
     const waitingBefore = Math.max(before.sealed, before.firstContact);
     if (before.unread - waitingBefore <= 0) {
-      let digest = false;
-      if (waitingBefore !== r.beatWaiting) {
-        if (waitingBefore > 0) digest = this.sendDigest(name, null, before, "nothing it could answer came, so it wasn't woken");
-        this.deps.accounts.residents.noteBeatWaiting(name, waitingBefore);
+      if (waitingBefore === 0) return skip("nothing-new");
+      // Named for the steward (the model is woken for nothing): told when a letter is waiting that wasn't told before.
+      try {
+        await phone.envelopes();
+      } catch {
+        // Named at a later beat.
+        return skip(phone.ledger.keyRefused ? this.phoneKeyRefused(name) : "nothing-new", waitingBefore);
       }
+      const ids = phone.ledger.waiting().map((l) => l.id);
+      const told = new Set(r.beatTold);
+      const digest = ids.some((id) => !told.has(id)) && this.sendDigest(name, phone.ledger, before, "nothing it could answer came, so it wasn't woken");
+      this.deps.accounts.residents.noteBeatTold(name, ids);
       return skip("nothing-new", waitingBefore, digest);
     }
     let conversation: string;
     try {
-      conversation = (await this.open(name, RESIDENT_BEAT_WITH, { phone })).conversation;
+      conversation = (await this.open(name, RESIDENT_BEAT_WITH, { phone, beat: true })).conversation;
     } catch (err) {
       if (err instanceof ResidentRefused) return skip(err.reason);
       throw err;
@@ -788,7 +805,8 @@ export class Residents {
     const waiting = Math.max(waitingBefore, phone.ledger.waiting().length);
     const outcome = reason === "done" ? "it read its letters" : reason === "ceiling" ? "the month's hard ceiling stopped it" : "it failed partway";
     const digest = this.sendDigest(name, phone.ledger, before, outcome);
-    this.deps.accounts.residents.noteBeatWaiting(name, waitingBefore);
+    this.deps.accounts.residents.noteBeatTold(name, phone.ledger.waiting().map((l) => l.id));
+    if (phone.ledger.keyRefused) this.phoneKeyRefused(name);
     this.event("resident.beat");
     return { ran: true, reason, sent: phone.ledger.sent.length, waiting, digest };
   }
@@ -836,6 +854,26 @@ export class Residents {
     }
     const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: zone }).format(new Date(this.now())));
     return hour >= from && hour < to;
+  }
+
+  /**
+   * The phone refused the resident's key (401: revoked or wrong): its beats stop (`beats off`, so no tick asks again)
+   * and the steward is told once a month. A new key in the environment and `resident <name> beats on` start them again.
+   */
+  private phoneKeyRefused(name: string): string {
+    try {
+      this.deps.accounts.residents.set(name, { beats: "off" });
+    } catch {
+      /* told all the same */
+    }
+    this.event("resident.phone.refused");
+    this.alertOnce(
+      "phone-key",
+      name,
+      `Counterparts: ${name}'s phone key was refused`,
+      `AI Phone refused ${name}'s key (401): revoked or wrong. Its beats are off now, so nothing asks the phone again.\n\nMake a new key on its phone page, set RESIDENT_PHONE_KEY_${name.toUpperCase().replace(/-/g, "_")} in Railway, deploy, then: main.ts resident ${name} beats on.\n`,
+    );
+    return "phone-key-refused";
   }
 
   /** A new phone for one conversation, when the resident has a key; else null (no tools, nothing said). */
@@ -1218,7 +1256,8 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
     if (sub === "work-in" && one !== undefined) {
       if (o.workRoot === undefined) return refuse("no work root on this server");
       const done = copyWorkIn(o.workRoot, name, one);
-      return { text: `${name}: work folder replaced (${String(done.files)} files, ${String(Math.round(done.bytes / 1024))} KB, read-only to it)`, ok: true };
+      const red = done.redacted.length === 0 ? "" : `\nsecrets redacted in ${String(done.redacted.length)} file(s): ${done.redacted.map((x) => `${x.path} (${x.families.join(", ")})`).join("; ")}`;
+      return { text: `${name}: work folder replaced (${String(done.files)} files, ${String(Math.round(done.bytes / 1024))} KB, read-only to it; ${String(done.skipped)} left out: dotfiles, .git, .env*, links)${red}`, ok: true };
     }
   } catch (err) {
     return refuse(err instanceof Error ? err.message : String(err));

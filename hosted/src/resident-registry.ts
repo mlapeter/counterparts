@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS residents (
   created_at INTEGER NOT NULL,
   beats TEXT NOT NULL DEFAULT 'off',
   last_beat_at INTEGER,
-  beat_waiting INTEGER NOT NULL DEFAULT 0
+  beat_told TEXT
 );
 `;
 
@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS residents (
 export const RESIDENT_REGISTRY_RES1B_COLUMNS: readonly (readonly [string, string])[] = [
   ["beats", "TEXT NOT NULL DEFAULT 'off'"],
   ["last_beat_at", "INTEGER"],
-  ["beat_waiting", "INTEGER NOT NULL DEFAULT 0"],
+  ["beat_told", "TEXT"],
 ];
 
 /** A resident's name: what `main.ts resident <name>` and the identity's value use. Lowercase, short, no spaces. */
@@ -94,10 +94,10 @@ export interface ResidentRow {
   readonly starterNotes: ResidentStarterNotes;
   readonly lastNightAt: number | null;
   readonly createdAt: number;
-  /** RES1b: whether the scheduler gives it beats (default off), when its last beat began, and how many letters waiting for the steward were last told. */
+  /** RES1b: whether the scheduler gives it beats (default off), when its last beat began, and the ids of the letters waiting for the steward that were last told. */
   readonly beats: ResidentBeats;
   readonly lastBeatAt: number | null;
-  readonly beatWaiting: number;
+  readonly beatTold: readonly string[];
 }
 
 interface Raw {
@@ -117,7 +117,17 @@ interface Raw {
   created_at: number;
   beats: string | null;
   last_beat_at: number | null;
-  beat_waiting: number | null;
+  beat_told: string | null;
+}
+
+/** The told ids, as stored (a JSON array of letter ids; nothing else). */
+function toldOf(v: string | null): string[] {
+  try {
+    const a = JSON.parse(v ?? "[]") as unknown;
+    return Array.isArray(a) ? a.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 function rowOf(r: Raw): ResidentRow {
@@ -140,7 +150,7 @@ function rowOf(r: Raw): ResidentRow {
     // An unreadable word reads as the careful one: no beats.
     beats: r.beats === "on" ? "on" : "off",
     lastBeatAt: r.last_beat_at,
-    beatWaiting: r.beat_waiting ?? 0,
+    beatTold: toldOf(r.beat_told),
   };
 }
 
@@ -243,9 +253,9 @@ export class ResidentRegistry {
     this.db.run("UPDATE residents SET last_beat_at = ? WHERE name = ?", at, name);
   }
 
-  /** RES1b: how many letters waiting for the steward were last told (so an unchanged count isn't told again every beat). */
-  noteBeatWaiting(name: string, n: number): void {
-    this.db.run("UPDATE residents SET beat_waiting = ? WHERE name = ?", n, name);
+  /** RES1b: the letters waiting for the steward that were last told, by id (so the same ones aren't told every beat). Ids only, at most 500. */
+  noteBeatTold(name: string, ids: readonly string[]): void {
+    this.db.run("UPDATE residents SET beat_told = ? WHERE name = ?", JSON.stringify([...ids].slice(0, 500)), name);
   }
 
   /** A night that didn't finish: one more try counted, and the earliest the scheduler tries again. */
