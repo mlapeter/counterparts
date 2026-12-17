@@ -169,9 +169,15 @@ function cli(r: Rig, ...args: string[]): { status: number | null; out: string; e
   return { status: run.status, out: String(run.stdout), err: String(run.stderr) };
 }
 
-/** The page read (`state`), as a page loads: the speaker is told, once, that lines are kept from here. */
+/**
+ * The page read (`state`), as the page loads it: when it carries the notice, the page shows it and acks it on its next
+ * call (`told`: the switch's `since`), as the site does; from then this speaker's lines are kept. The first answer.
+ */
 async function readState(r: Rig, k: string): Promise<Record<string, unknown>> {
-  return (await post(r, "/resident/reel/state", { k })).body;
+  const body = (await post(r, "/resident/reel/state", { k })).body;
+  const t = body["transcripts"] as { notice: string | null; since: number | null } | undefined;
+  if (t?.notice !== null && t?.notice !== undefined) await post(r, "/resident/reel/state", { k, told: t.since });
+  return body;
 }
 
 const systemText = (req: ModelRequest): string => req.system.map((s) => s.text).join("\n");
@@ -232,7 +238,7 @@ describe("RES1e: the switch", () => {
     assert.ok(!systemText(req).includes(RESIDENT_KEPT_FRAME));
     assert.deepEqual(req.tools, engineTools(RESIDENT_TOOLS.chat), "the chat's tools, the same bytes");
     assert.deepEqual((await post(r, "/resident/reel/past", { k })).body, { resident: "reel", transcripts: false, conversations: [] });
-    assert.deepEqual((await readState(r, k))["transcripts"], { on: false, line: null, notice: null, past: 0 }, "off: the page keeps its own line");
+    assert.deepEqual((await readState(r, k))["transcripts"], { on: false, line: null, notice: null, past: 0, since: null }, "off: the page keeps its own line");
     r.model.push(...closeSteps("Mike told me about a cat."));
     assert.equal((await post(r, "/resident/reel/close", { k })).body["wroteUp"], true);
     assert.equal(existsSync(diaryOf(r, "reel")), false, "no diary at all");
@@ -300,7 +306,7 @@ describe("RES1e: the switch", () => {
     assert.equal(r.app.accounts.residents.conversations("reel")[0]!.lines, 2);
   });
 
-  test("a speaker who wasn't told has nothing kept: the turn's answer tells them, and their next line is kept", async () => {
+  test("a speaker whose page never showed the notice has nothing kept; their page's ack, and their next line is", async () => {
     const r = await rig();
     r.app.residents!.add("reel");
     const mike = link(r, "reel", "mike");
@@ -309,18 +315,27 @@ describe("RES1e: the switch", () => {
     await readState(r, mike);
     r.model.push(() => ({ text: "Hi Mike." }));
     await post(r, "/resident/reel/turn", { k: mike, text: "Mike's kept line." });
-    // Étienne's page was open from before the switch: no state read since.
-    r.model.push(() => ({ text: "Hi Étienne." }));
-    const t = await post(r, "/resident/reel/turn", { k: etienne, text: "Étienne, not yet told." });
-    const block = t.body["transcripts"] as { on: boolean; notice: string | null };
-    assert.equal(block.on, true);
-    assert.match(block.notice ?? "", /^Reel now keeps a transcript/);
+    // Étienne's page is one that never shows the notice (open from before the deploy): two turns, no ack.
+    let since: number | null = null;
+    for (const words of ["Étienne, not yet told.", "Étienne, still not told."]) {
+      r.model.push(() => ({ text: "Hi Étienne." }));
+      const t = await post(r, "/resident/reel/turn", { k: etienne, text: words });
+      const block = t.body["transcripts"] as { on: boolean; notice: string | null; since: number };
+      assert.equal(block.on, true);
+      assert.match(block.notice ?? "", /^Reel now keeps a transcript/, "the notice again: sending it isn't telling");
+      since = block.since;
+    }
+    assert.equal(r.app.accounts.residents.toldOfTranscripts("reel", "Étienne"), false);
+    // A stale ack (another `since`) counts for nothing.
+    r.model.push(() => ({ text: "Hm." }));
+    await post(r, "/resident/reel/turn", { k: etienne, text: "Étienne, a stale ack.", told: (since ?? 0) - 1 });
+    // The page showed it: the ack rides the next call, before its line is kept.
     r.model.push(() => ({ text: "Noted." }));
-    const t2 = await post(r, "/resident/reel/turn", { k: etienne, text: "Étienne, told now." });
+    const t2 = await post(r, "/resident/reel/turn", { k: etienne, text: "Étienne, told now.", told: since });
     assert.equal((t2.body["transcripts"] as { notice: string | null }).notice, null);
     const dir = diaryOf(r, "reel");
     assert.ok(inAnyFile(dir, "Mike's kept line.").length > 0);
-    assert.deepEqual(inAnyFile(dir, "Étienne, not yet told."), [], "never kept: they didn't know");
+    for (const never of ["Étienne, not yet told.", "Étienne, still not told.", "Étienne, a stale ack."]) assert.deepEqual(inAnyFile(dir, never), [], `never kept: ${never}`);
     assert.ok(inAnyFile(dir, "Étienne, told now.").length > 0);
     assert.deepEqual(r.app.accounts.residents.conversations("reel")[0]!.speakers, ["Mike", "Étienne"]);
   });

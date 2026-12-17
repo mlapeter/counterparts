@@ -30,9 +30,10 @@
  * (`RESIDENT_TOOLS.chat`: remember, which also settles; recall; delete_memory; self_page): no phone, no work files.
  *
  * TRANSCRIPTS ONLY ONCE IT AGREED (RES1e, `resident-transcripts.ts`): with the resident's `transcripts` switch on, each
- * line is also kept in its diary as it is said (from switch-on only, and only a speaker already told: `state` and a
- * turn's answer carry `transcripts`: on or off, the top line, the one-time notice, and how many kept conversations
- * there are), an open kept conversation comes back after a
+ * line is also kept in its diary as it is said (from switch-on only, and only a speaker whose page acknowledged the
+ * notice: `state` and a turn's answer carry `transcripts`, on or off, the top line, the notice until acked, `since`,
+ * and how many kept conversations there are; the page's `told: <since>` on a later call is the ack), an open kept
+ * conversation comes back after a
  * restart (`reload`), and `past` lists and opens the kept ones. With it off, everything below holds word for word.
  *
  * NO TRANSCRIPT (RES1 decision 3): the page's lines live in this process's memory only while the conversation is
@@ -457,6 +458,9 @@ export class ResidentChat {
     const door = m[2] as "state" | "turn" | "close" | "past";
     try {
       if (!(door === "state" || door === "past" ? this.reads : this.turns).take(holder.hash)) return this.json(req, res, 429, { error: "slow-down", reply: RESIDENT_CHAT_WORDS.slowDown }), true;
+      // RES1e: the page SHOWED this speaker the notice for the switch's current `since` (its ack rides every call after):
+      // told from now, before anything this call says is kept. An old page that never shows it never acks.
+      this.ackTold(name, holder.name, body["told"]);
       if (door === "past") this.json(req, res, 200, await this.pastBody(name, body));
       else if (door === "state") this.json(req, res, 200, await this.stateBody(name, holder.name));
       else if (door === "turn") await this.turn(req, res, name, holder.name, body);
@@ -589,18 +593,27 @@ export class ResidentChat {
   }
 
   /**
-   * RES1e: the transcripts block a page shows: off, `{on: false}` (its own line stays); on, the top line and, the first
-   * time this speaker reads it since the switch went on, the notice (marked told now: their lines are kept from here).
+   * RES1e: the transcripts block a page shows: off, `{on: false}` (its own line stays); on, the top line, `since` (the
+   * switch's current on, which the page's ack names) and, until this speaker's page acks it, the notice. A speaker is
+   * told only by that ack (`ackTold`), never by the notice being sent: a page that doesn't show it never acks, and
+   * nothing that speaker says is kept.
    */
-  private keptBlock(name: string, you: string): { on: boolean; line: string | null; notice: string | null; past: number } {
+  private keptBlock(name: string, you: string): { on: boolean; line: string | null; notice: string | null; past: number; since: number | null } {
     // How many kept conversations a "Past conversations" fold would list (a page shows the fold when there are any).
     const past = this.deps.residents.pastConversations(name).length;
-    if (!this.deps.residents.keeps(name)) return { on: false, line: null, notice: null, past };
-    const reg = this.deps.accounts.residents;
+    const row = this.deps.accounts.residents.get(name);
+    if (row === null || row.transcripts !== "on" || row.transcriptsSince === null) return { on: false, line: null, notice: null, past, since: null };
     const who = residentDisplayName(name);
-    const told = reg.toldOfTranscripts(name, you);
-    if (!told) reg.noteToldOfTranscripts(name, you, this.now());
-    return { on: true, line: residentKeptTopLine(who, Object.values(RESIDENT_CHAT_HOLDERS)), notice: told ? null : residentKeptNotice(who), past };
+    const told = this.deps.accounts.residents.toldOfTranscripts(name, you);
+    return { on: true, line: residentKeptTopLine(who, Object.values(RESIDENT_CHAT_HOLDERS)), notice: told ? null : residentKeptNotice(who), past, since: row.transcriptsSince };
+  }
+
+  /** RES1e: a page's ack (`told`: the `since` of the notice it showed); counted only for the switch's current `since`. */
+  private ackTold(name: string, you: string, told: unknown): void {
+    if (typeof told !== "number") return;
+    const row = this.deps.accounts.residents.get(name);
+    if (row === null || row.transcripts !== "on" || row.transcriptsSince !== told) return;
+    if (!this.deps.accounts.residents.toldOfTranscripts(name, you)) this.deps.accounts.residents.noteToldOfTranscripts(name, you, Math.max(this.now(), told));
   }
 
   private refusal(req: IncomingMessage, res: ServerResponse, name: string, err: ResidentRefused): void {

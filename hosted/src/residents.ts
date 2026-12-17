@@ -1092,8 +1092,8 @@ export class Residents {
     if (!c.chat || from === undefined || c.forgetAsked) return;
     try {
       const reg = this.deps.accounts.residents;
-      // Everyone talking with it knows (Reel's condition): a speaker not yet told since the switch went on has nothing
-      // kept; the page tells them (its state, or this turn's answer) and their next line is.
+      // Everyone talking with it knows (Reel's condition): a speaker whose page hasn't acknowledged the notice since the
+      // switch went on has nothing kept (`resident-chat.ts#ackTold`).
       if (!reg.toldOfTranscripts(c.name, from)) return;
       const led = reg.conversation(c.id);
       if (led !== null && (led.forgottenAt !== null || led.erasedAt !== null)) return;

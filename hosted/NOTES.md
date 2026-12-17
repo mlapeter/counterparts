@@ -1629,6 +1629,7 @@ before EM1 deploys.
   rewritten from the ledger before each search). Core's fence then refuses it at every read, with no core change. The
   erase strikes through `cli/commands-delete.ts#deleteSessionsText` and rebuilds the index whole: a deleted FTS row's
   words can linger in free pages.
-- **Consent is enforced, not only shown.** A speaker not yet told since the switch went on has nothing kept. The page's
-  state read, or that turn's answer, tells them, and their next line is kept.
+- **Consent is enforced, not only shown.** A speaker whose page hasn't acked the notice since the switch went on has
+  nothing kept. An early version marked them told when hosted sent the notice, but a page from before the deploy
+  ignores it, and the page drops some 200 answers. The ack (`told: <since>`) is what counts.
 - **Not backed up** (`spans/`' rule, Mike 2026-10-13). Whether residents are the exception is Mike's open question.

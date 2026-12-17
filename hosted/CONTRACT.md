@@ -1431,8 +1431,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   (Mike, 2026-10-13); the diary survives a restart and a deploy, not the volume's loss. Whether residents' transcripts
   are the exception is Mike's open question.
 - **The ledger** (`resident_conversations`, `resident_transcript_told` in the control database; no words): each kept
-  conversation's id, opener, speakers, times and line count, and who was told since the switch last went on (the
-  page's one-time notice, per speaker).
+  conversation's id, opener, speakers, times and line count, and who was told since the switch last went on (per
+  speaker). **Told means the page showed it**: `state` and a turn's answer carry the notice until the speaker's page
+  acks it (`told: <since>` on a later call); sending it isn't telling, and nothing an untold speaker says is kept.
 - **Search**: in a private chat while the switch is on, `recall` is offered with its diary's `transcripts` mode in
   hosted's words (`withDiary`, a copy: every host's `tools/list` and the demo's are the same bytes), answered by core's
   `transcriptsRecall` over the diary (every conversation, the one it is in left out, forgotten ones fenced off).
