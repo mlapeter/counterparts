@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| A rule or fact holds until something (FL3): `settlesWhen` without `unresolved` kept as `meta.holdsUntil`; a done version/PR lists it (`mayNoLongerHold`, close-hint matcher), a date phrase ahead is sent on as a quiet `eventDate`, free text goes to the night (`holdsOpen`, marked via `close`); switch `remember.HOLDS_UNTIL`, **off** | built (feat/fl3-holds-until), off until turned on | ~1 week after the release that turns it on: holds written, hints shown vs revised, night marks, mistaken sends | "A rule or fact holds until something (FL3)" below; `docs/decisions.d/feat-fl3-holds-until.md` |
 | Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder; neither dated, open, protected or core; ASCII only) that tells the same thing word by word (same negation, no substitution among pronouns, prepositions, quantifiers, modals, tense, kin, days or numbers, every other unshared word matched by root or word cos ≥ 0.79) is settled `changed` at the write by `detector`, source `retell`; the session can undo it. Narrower than "novelty under 0.1" on purpose: same-words retellings only | next release after 0.4.9 (feat/c1-dedupe); Mike 12-16: ship narrow, lightly held | about one week after C1 reaches hosted: (1) how many C1 settled (`retell` pairs, owner's store and a hosted sample); (2) how many near-copies it missed: low-novelty pairs (novelty under ~0.1) left unsettled side by side; (3) any wrong settles, found by hand-reading every `retell` pair. Then decide with Mike whether to move toward meaning-led gates (decision note, "For the review") | [below](#near-copies-settle-themselves-c1) |
 | Re-saving after a delete (1c): an awake write's words are no longer refused as a duplicate of a memory the person held or erased; archived and mint-failed priors still are; write-ups and the night still treat deleted words as said | next release after 0.4.9 (feat/c1-dedupe) | ~2026-12-26: `remember.proposal.duplicate` events whose hash matches a held or erased memory since release (expect 0); did a delete-then-re-save land on hosted? Settles when one is seen to land | [below](#re-saving-after-a-delete-1c) |
 | Feeling levels (MW1a): feelings take a level (`"self: moved (strong) — …"`, faint/mild/strong/overwhelming) or a number, the asks name it, a write with every feeling at default hears a hint; a later recording alone sets a memory's intensity and "strongly felt"; thresholds unchanged (0.6 fast lane, 0.7 affect) | 2026-12-15 (#1008) | a week after install: share of session feelings at strength ≥ 0.6 against days 0-9's 28% (days 10-52: 2%); share of writes with a level or number; fast-lane eligibles and promotions; `levelHint` count. Over ~50% strong: writers over-claim, tighten the ask or the floor; still ~2%: the ask isn't heard | [below](#feeling-levels-mw1a) |
@@ -4506,4 +4507,41 @@ result hint first). MW1b (the one-time capped re-weigh of days 10-85) waits on t
 
 **Revert:** the level reading is additive (strings without a level read as before). Latest-wins is one line in
 `physics.emotionalIntensity` (`feelingLater`) and one in `stronglyFelt`.
+
+## A rule or fact holds until something (FL3)
+
+**What:** the fluid-memory proposal's part E (FL3, 2026-12-16, lightly held). A `settlesWhen` sent on a memory that
+isn't open is kept as `meta.holdsUntil` instead of being dropped. A later write that says done the version or PR it names
+lists it in `mayNoLongerHold`. A date phrase ahead is sent on as a quiet `eventDate` by the door. Free text is offered to the reflection as
+`holdsOpen`, and an id it puts in `close` is marked "may have happened" (`holds.mayHaveEnded` meta row). Recall's
+fact line says `holds until …`. Switch `remember.HOLDS_UNTIL`, **off**: nothing below fires until a release turns it on.
+
+**Look at, ~1 week after the release that turns it on** (read-only, split by build):
+
+```sql
+-- rules and facts written with a holds-until, and how many are also dated
+SELECT count(*) AS holds, sum(event_date IS NOT NULL) AS dated FROM memories
+WHERE archived = 0 AND json_extract(meta, '$.holdsUntil') IS NOT NULL;
+-- hints shown against revisions made
+SELECT count(*) FROM events WHERE name = 'holds.hint.shown';
+SELECT count(*), sum(json_extract(payload, '$.daysAfter') = 0) FROM events WHERE name = 'holds.hint.revised';
+-- the night's marks
+SELECT value FROM meta WHERE key = 'holds.mayHaveEnded';
+```
+
+Cost: p50 and max of `$.ms` on `holds.hint.shown`. The read alone was 12.9 ms p50 on a 16k-row copy (12-16), and
+above ~25 ms is worth an index in the next store-format batch.
+
+Also hand-read every holds-until phrase. How many are real conditions on a rule or fact, and how many are open items
+written without `unresolved: true` (the mistaken send the answer's `holdsUntilNote` warns about)? And read each
+night mark against the memory the reflection read.
+
+**What would change it:** few or no holds written means the field isn't heard. Teach it (the field's words, the
+manual's Fields section, the Stop ask), which is a `tools/list` change and needs its own decision. More than about a
+third mistaken sends: drop the bare-`settlesWhen` reading and add a field of its own, or turn it off. A night mark
+the memory doesn't support: tighten the prompt line, or take the night leg out (`HOLDS_OPEN` 0). Hints shown and
+revised the same day: keep.
+
+**Revert:** `remember.HOLDS_UNTIL = false` (`src/core/remember/tunables.ts`). Phrases are dropped again and nothing
+is listed, offered or counted. Stored `holdsUntil` keys are inert apart from recall's line.
 

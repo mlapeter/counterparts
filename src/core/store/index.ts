@@ -5872,6 +5872,13 @@ export class Store {
     return memoryReads.openItemHeads(this, bodyChars);
   }
 
+  /** Every live rule or fact naming a `holdsUntil`, in `openItemHeads`'s shape
+   *  (FL3, 2026-12-16; `reads-memories.ts#holdsUntilHeads`): what a write's
+   *  holds hint matches against. READ-ONLY. */
+  holdsUntilHeads(bodyChars: number): ReturnType<typeof memoryReads.holdsUntilHeads> {
+    return memoryReads.holdsUntilHeads(this, bodyChars);
+  }
+
   /** The same rows for ONE session, in write order — the neighbours a newly
    *  written memory sits beside (2026-09-28). The nightly run's rows are left
    *  out, so a note made after the dream sits next to the note made before

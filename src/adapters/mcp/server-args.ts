@@ -23,9 +23,13 @@ import {
   statusOf,
   stemTerm,
 } from "../../core/store/index.js";
-import type { AboutMark, FeelingInput, FeelingLevel, MemoryStatus, SaidBy, TraitInput } from "../../core/store/index.js";
+import type { AboutMark, FeelingInput, FeelingLevel, MemoryStatus, SaidBy, Store, TraitInput } from "../../core/store/index.js";
 import { FEELING_LEVELS } from "../../core/store/index.js";
 import type { Kind } from "../../core/types.js";
+import { holdsUntilOf } from "../../core/types.js";
+import { holdsUntilDate } from "../../core/remember/proposals.js";
+import { TUNABLES as REMEMBER_TUNABLES } from "../../core/remember/tunables.js";
+import { HOLDS_UNTIL_NOTE } from "./server-words.js";
 import type { DeliberateResult } from "./deliberate.js";
 import type { QuestionEmbedder } from "./server-options.js";
 
@@ -536,6 +540,22 @@ export function ownPlumbingEcho(deposit: DepositResult): Record<string, unknown>
   };
 }
 
+/**
+ * WHAT A RULE OR FACT HOLDS UNTIL, said back (FL3, 2026-12-16, switch
+ * `remember.HOLDS_UNTIL`): a `settlesWhen` sent without `unresolved: true` is
+ * kept as `holdsUntil`, and the answer says so, so a writer who meant an open
+ * item learns it at once. Nothing when the memory names none.
+ */
+export function holdsEcho(store: Store, deposit: DepositResult): Record<string, unknown> {
+  if (!REMEMBER_TUNABLES.HOLDS_UNTIL || !deposit.deposited || deposit.memoryId === null) return {};
+  try {
+    const holds = holdsUntilOf(store.readProse(deposit.memoryId).meta);
+    return holds === null ? {} : { holdsUntil: holds, holdsUntilNote: HOLDS_UNTIL_NOTE };
+  } catch {
+    return {};
+  }
+}
+
 export function threadOf(deposit: DepositResult): Record<string, unknown> {
   const t = deposit.thread;
   if (t === undefined) return {};
@@ -948,6 +968,8 @@ export interface NormalizeContext {
   /** The store's zone: an instant sent as a date is read as its day there. */
   readonly zone?: string;
   readonly placeByMeaning?: MeaningPlacer | null;
+  /** Whether a memory is an open item (FL3's date leg leaves a revision of one alone). Absent: none is. */
+  readonly isOpen?: (id: string) => boolean;
 }
 
 // ── synonyms ────────────────────────────────────────────────────────────────
@@ -1235,6 +1257,7 @@ export async function normalizeMemoryFields(
 
   readEnum(rec, "saidBy", SAID_BY, SAID_BY_SYNONYMS, notes, { leaveUnknown: true });
   readEnum(rec, "status", STATUSES, STATUS_SYNONYMS, notes, { leaveUnknown: true });
+  readHoldsDate(rec, ctx, notes);
   readReminderFields(rec, ctx.today, notes, ctx.zone);
   // WHEN IT HAPPENED, in words too; one this cannot read is left for
   // `readWriteFacts`, which drops it and says so beside the memory (v12).
@@ -1289,6 +1312,41 @@ export async function normalizeMemoryFields(
  * happened); a synonym read; what cannot be read dropped and said. A repeat
  * beside a date that is not one day drops the repeat and keeps the date.
  */
+/**
+ * A RULE OR FACT THAT HOLDS UNTIL A DATE (FL3, 2026-12-16, switch
+ * `remember.HOLDS_UNTIL`): a `settlesWhen` on a memory not open, with no
+ * `eventDate` sent, that reads as a date not yet past (`holdsUntilDate`: the
+ * phrase whole or after until/till/through/by, words too) is sent on as the
+ * `eventDate` as well, and said (`readAs`), so the day it may stop holding
+ * comes back as a reminder (quiet unless `remind: "plain"`) through every
+ * door a sent date takes. Not for an open item (`unresolved` read as the
+ * cleaning reads it below, words too: the review of #1022, F1), a revision of
+ * one, followed as `carryThread` follows it (`openThreadOf`, F2: the thread is
+ * carried over, and its trigger stays a trigger), nor a `done` (F4). A date
+ * that is past, or beside a sent `eventDate`, is said and not used (F6).
+ */
+function readHoldsDate(rec: Record<string, unknown>, ctx: NormalizeContext, notes: WriteNotes): void {
+  if (!REMEMBER_TUNABLES.HOLDS_UNTIL || rec["status"] === "done") return;
+  const open = rec["unresolved"];
+  if (open === true || open === 1 || (typeof open === "string" && BOOLEAN_WORDS[wordForm(open)] === true)) return;
+  const phrase = rec["settlesWhen"];
+  if (typeof phrase !== "string" || phrase.trim() === "") return;
+  if (typeof rec["updates"] === "string" && ctx.isOpen?.(rec["updates"]) === true) return;
+  const day = holdsUntilDate(phrase, ctx.today, ctx.zone);
+  if (day === null) return;
+  if (rec["eventDate"] !== undefined) {
+    notes.read("settlesWhen", phrase, `what it holds until only: eventDate was sent, so ${day} sets no reminder`);
+    return;
+  }
+  const last = parseCalendarDate(day)?.last ?? null;
+  if (last === null || last < ctx.today) {
+    notes.read("settlesWhen", phrase, `what it holds until only: ${day} is past, so no reminder`);
+    return;
+  }
+  rec["eventDate"] = day;
+  notes.read("settlesWhen", phrase, `eventDate ${day}`);
+}
+
 function readReminderFields(rec: Record<string, unknown>, today: string, notes: WriteNotes, zone?: string): void {
   // `remind: true` is "say it on the day"; false, quiet.
   if (typeof rec["remind"] === "boolean") {

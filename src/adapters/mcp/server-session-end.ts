@@ -21,6 +21,7 @@ import {
   factsEcho,
   tagsEcho,
   threadOf,
+  holdsEcho,
 } from "./server-args.js";
 import { TITLE_ASKED_NOTE, chatWordsFor, threwDetail } from "./server-words.js";
 import {
@@ -458,6 +459,7 @@ export async function depositEntries(
       ...tagsEcho(result, tags),
       ...server["settledOf"](result, draft["how"] !== undefined),
       ...threadOf(result),
+      ...holdsEcho(server.counterpart.store, result),
       ...ownPlumbingEcho(result),
       ...(neighbours.length === 0 ? {} : { neighbours }),
       ...server["slotOf"](result),

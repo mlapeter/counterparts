@@ -317,6 +317,17 @@ export const STILL_DATED_HINT =
 export const MAY_CLOSE_HINT =
   "These open items look settled by what you just wrote. If one is, close it with updates: its id and unresolved: false; leave it if not.";
 
+/**
+ * Beside a write that says done the version or pull request a rule or fact
+ * holds until (FL3, 2026-12-16, `McpServer#mayCloseOf`, `core/close-hint.ts#holdsHints`).
+ */
+export const MAY_NO_LONGER_HOLD_HINT =
+  "These hold until what you just wrote says happened. If one no longer holds, revise it now: remember with updates: its id and what holds instead; leave it if it still holds.";
+
+/** Beside a memory kept with what it holds until (FL3, `server-args.ts#holdsEcho`). */
+export const HOLDS_UNTIL_NOTE =
+  "settlesWhen without unresolved: kept as what this holds until, not an open item. A later write saying it happened lists it. If it is open, update it with unresolved: true.";
+
 /** The note on a listed item that was asked of the owner (SO1 step 1b). */
 export function mayCloseAskedNote(owner: string | null): string {
   const who = owner === null || owner.trim() === "" ? "the owner" : owner.trim();

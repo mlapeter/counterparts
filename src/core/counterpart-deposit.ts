@@ -31,6 +31,8 @@ import { ownerNames } from "./sleep/index.js";
 import { isBeliefRow } from "./recall/index.js";
 import { headOf } from "./recall/standing.js";
 import { noteCloseHintTaken } from "./close-hint.js";
+import { holdsUntilOf } from "./types.js";
+import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
 import { namedOtherDays } from "./date-hint.js";
 import { READER_US_META_KEY, isCounterpartIdentityRow, isReaderHostRow, readerSelfOfRow, readerUsOfMeta, readerUsOfRow } from "./reader-note.js";
 import { PLAN_STATUSES, statusOf, inheritFrom, occurredOnOf, saidByOf } from "./store/index.js";
@@ -292,7 +294,15 @@ export async function deposit(
   const threaded: Proposal = threadCarry === null ? tagged : threadCarry.proposal;
   // What would settle it, a carried-on thread's kept when none was sent (S1).
   const settles = carrySettles(cp, threaded);
-  const minting: Proposal = settles === null ? threaded : { ...threaded, settlesWhen: settles };
+  const settled: Proposal = settles === null ? threaded : { ...threaded, settlesWhen: settles };
+  // NO HOLDS-UNTIL ON A CLOSE (FL3, review of #1022, F4): a write that is not
+  // open but revises an open item (carried closed, or closed by
+  // `unresolved: false`) or says `done` would keep the item's trigger as what
+  // it holds until. The phrase is the item's, not a condition on this memory.
+  const closesItem = !settled.unresolved && typeof settled.settlesWhen === "string" && (ctx.facts?.status === "done" || threadCarry !== null || revisesOpen(cp, settled));
+  const { settlesWhen: _itemTrigger, ...unheld } = settled;
+  void _itemTrigger;
+  const minting: Proposal = closesItem ? unheld : settled;
   // What it is about, a revision's carried over when none was sent (2026-10-11).
   const carriedAbout = cp["carryAbout"](carry.proposal, ctx.about);
   // THIS SYSTEM'S OWN PLUMBING (2026-11-04, TC1): a subject that is a refused
@@ -424,6 +434,16 @@ export async function deposit(
   // never corrects one at once.
   const awake = ctx.writeUp === undefined && ctx.night !== true;
   const revision = occurrence !== null ? null : cp["applyDeclaredRevision"](proposal, mint, source, ctx.session, awake);
+  // A RULE OR FACT REVISED AFTER A WRITE SAID IT MAY NO LONGER HOLD (FL3,
+  // `close-hint.ts#holdsHints`): counted, as a close after a close hint is.
+  const revisedId = revision?.targetId ?? null;
+  if (revisedId !== null && !cp.observer && REMEMBER_TUNABLES.HOLDS_UNTIL) {
+    try {
+      if (holdsUntilOf(cp.store.readProse(revisedId).meta) !== null) noteCloseHintTaken(cp.store, revisedId, mint.id, "holds");
+    } catch {
+      /* bookkeeping only */
+    }
+  }
   // THE MEMORY THE REMINDER LEFT STEPS BACK (2026-10-11, Group 2b; review 07
   // §4.3): after the declared revision, so the writer's own settle (its
   // `how`, its words) comes first; a row of its own only when the two are not
@@ -1093,6 +1113,12 @@ export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStat
   return closes !== null
     ? { proposal: { ...p, unresolved: false, threadSaid: true }, inherited: closes }
     : { proposal: { ...p, unresolved: true, threadSaid: true }, inherited: "open" };
+}
+
+/** Whether a proposal names (declared, resolved) an open item, as `carryThread` finds it (FL3, F4). */
+function revisesOpen(cp: Counterpart, p: Proposal): boolean {
+  const named = p.updates?.method === "declared" ? p.updates.resolved : null;
+  return named !== null && openThreadOf(cp, named) !== null;
 }
 
 /** Live: not archived, superseded or settled over (`recall/standing.ts#headOf` finds nothing past it). */

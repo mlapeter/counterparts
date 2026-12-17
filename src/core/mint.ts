@@ -65,7 +65,8 @@ import type { ReaderSelf } from "./reader-note.js";
 import { isDay, isRecurrence, localDate } from "./time.js";
 import type { AboutMark, AboutSetter, Store } from "./store/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
-import { SECOND_HAND_META_KEY, SETTLES_WHEN_META_KEY, settlesWhenOf, WRITTEN_UP_BY_META_KEY } from "./types.js";
+import { HOLDS_UNTIL_META_KEY, SECOND_HAND_META_KEY, SETTLES_WHEN_META_KEY, settlesWhenOf, WRITTEN_UP_BY_META_KEY } from "./types.js";
+import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
 import type { Band, Salience } from "./types.js";
 
 /** The canonical prose meta key. One spelling, read by `sleep/dedup.ts`. */
@@ -274,6 +275,11 @@ export function mintProposal(store: Store, proposal: Proposal, opts: MintOptions
   // bag: no schema bump.
   if (proposal.unresolved && typeof proposal.settlesWhen === "string" && proposal.settlesWhen.length > 0) {
     meta[SETTLES_WHEN_META_KEY] = proposal.settlesWhen;
+  }
+  // WHAT IT HOLDS UNTIL (FL3, 2026-12-16, switch `HOLDS_UNTIL`): the same
+  // phrase on a memory that is not open, under its own key (`types.ts`).
+  if (!proposal.unresolved && REMEMBER_TUNABLES.HOLDS_UNTIL && typeof proposal.settlesWhen === "string" && proposal.settlesWhen.length > 0) {
+    meta[HOLDS_UNTIL_META_KEY] = proposal.settlesWhen;
   }
   if (proposal.aliases.length > 0) meta["aliases"] = [...proposal.aliases];
   if (proposal.feeling !== null) meta["feeling"] = proposal.feeling.feeling;

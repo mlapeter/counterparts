@@ -6716,6 +6716,11 @@ export class Counterpart {
     return depositPart.carryReminder(this, p, sentStatus, writerDay);
   }
 
+  /** The open row a thread named by `id` lives on, as `carryThread` finds it (`counterpart-deposit.ts#openThreadOf`), or null. */
+  openThreadOf(id: string): string | null {
+    return depositPart.openThreadOf(this, id);
+  }
+
   private reminderHolder(target: string, followThread = true): string | null {
     return depositPart.reminderHolder(this, target, followThread);
   }
