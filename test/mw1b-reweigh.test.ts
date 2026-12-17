@@ -23,13 +23,18 @@ import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { holdForRemoval } from "../src/core/removal-hold.js";
 import { DREAM_TUNABLES } from "../src/core/dream/index.js";
-import { REWEIGH_DONE_KEY, REWEIGH_WINDOW, inReweighWindow, onlyDefaultFeelings, orderReweigh, reweighAsk } from "../src/core/dream/reweigh.js";
+import { REWEIGH_DONE_KEY, REWEIGH_WINDOW, inReweighWindow, onlyDefaultFeelings, orderReweigh, planReweigh, reweighAsk } from "../src/core/dream/reweigh.js";
+import type { ReweighCandidate, ReweighTaper } from "../src/core/dream/reweigh.js";
+import { TUNABLES as REMEMBER_TUNABLES } from "../src/core/remember/tunables.js";
 import { TUNABLES as PHYSICS, emotionalIntensity } from "../src/core/physics/index.js";
 import { stronglyFelt } from "../src/core/sleep/consolidate.js";
 import { defaultStrength } from "../src/core/store/index.js";
 
-const D = DREAM_TUNABLES as { REWEIGH_PER_NIGHT: number };
+const D = DREAM_TUNABLES as { REWEIGH_PER_NIGHT: number; REWEIGH_TAPER: ReweighTaper; REWEIGH_TAPER_CAP: number; REWEIGH_RETURN_DAYS: number };
 const CAP_WAS = D.REWEIGH_PER_NIGHT;
+const TAPER_WAS = { taper: D.REWEIGH_TAPER, cap: D.REWEIGH_TAPER_CAP, days: D.REWEIGH_RETURN_DAYS };
+const HOLDS = REMEMBER_TUNABLES as { HOLDS_UNTIL: boolean };
+const HOLDS_WAS = HOLDS.HOLDS_UNTIL;
 const DAY_MS = 86_400_000;
 const SESSION = "s-reweigh";
 let root: string;
@@ -49,6 +54,10 @@ beforeEach(() => {
 
 afterEach(() => {
   D.REWEIGH_PER_NIGHT = CAP_WAS;
+  D.REWEIGH_TAPER = TAPER_WAS.taper;
+  D.REWEIGH_TAPER_CAP = TAPER_WAS.cap;
+  D.REWEIGH_RETURN_DAYS = TAPER_WAS.days;
+  HOLDS.HOLDS_UNTIL = HOLDS_WAS;
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -380,5 +389,219 @@ describe("the offer, through the reflect door", () => {
     const n = await reflect();
     expect(n.bundle).not.toContain("## reweigh");
     expect(n.begin).not.toContain(reweighAsk(1).slice(0, 30));
+  });
+});
+
+/** Set the store's lived day (the reflection's `day`), and optionally act on the store first. */
+function onDay(day: number, act?: (c: Counterpart) => void): void {
+  const c = open();
+  try {
+    c.store.setMeta("livedDay", String(day));
+    act?.(c);
+  } finally {
+    c.close();
+  }
+}
+
+/** One night on lived day `day` (a calendar day each), finished with nothing felt: a pass on all. */
+async function night(day: number): Promise<{ rid: string; offered: string[]; begin: string; bundle: string }> {
+  dayN += 1;
+  onDay(day);
+  const n = await reflect(async (s, rid) => sc(await s.call("reflect", { phase: "finish", session: SESSION, reflection: rid, entry: "A quiet night." })));
+  return { rid: n.rid, offered: offeredIn(n.rid, n.bundle), begin: n.begin, bundle: n.bundle };
+}
+
+const detailAt = (rid: string): Record<string, unknown> => {
+  const c = open();
+  try {
+    return detailOf(c, rid);
+  } finally {
+    c.close();
+  }
+};
+const doneKey = (): string | null => {
+  const c = open();
+  try {
+    return c.store.getMeta(REWEIGH_DONE_KEY) ?? null;
+  } finally {
+    c.close();
+  }
+};
+
+describe("the taper (dream.REWEIGH_TAPER), pure", () => {
+  const cand = (id: string, spaced: boolean, extra: Partial<ReweighCandidate> = {}): ReweighCandidate => ({ id, spaced, uses: 0, createdAt: Number(id.slice(1)), birthDay: 5, ...extra });
+  const base = { cap: 3, taperCap: 1, returnDays: 5, gapDays: 2, heldBack: 0, today: 40, began: null, since: 39 } as const;
+
+  test("flat: the cap, spaced first; ends only when the set is exhausted", () => {
+    expect(planReweigh({ ...base, taper: "flat", pool: [cand("u1", false), cand("s2", true), cand("u3", false), cand("u4", false)] }).ids).toEqual(["s2", "u1", "u3"]);
+    expect(planReweigh({ ...base, taper: "flat", pool: [] })).toEqual({ ids: [], done: true, markEmpty: false });
+    expect(planReweigh({ ...base, taper: "flat", pool: [], heldBack: 1 }).done).toBe(false);
+  });
+
+  test("spaced-first: the full cap while a spaced one is left, then the smaller one", () => {
+    expect(planReweigh({ ...base, taper: "spaced-first", pool: [cand("u1", false), cand("s2", true), cand("u3", false)] }).ids).toEqual(["s2", "u1", "u3"]);
+    expect(planReweigh({ ...base, taper: "spaced-first", pool: [cand("u1", false), cand("u3", false)] }).ids).toEqual(["u1"]);
+    expect(planReweigh({ ...base, taper: "spaced-first", pool: [] }).done).toBe(true);
+  });
+
+  test("on-return: only an ordinary use since the last reflection, spaced from its making; ends by time or exhaustion", () => {
+    const pool = [cand("a1", true, { awakeReturnDay: 39 }), cand("a2", true, { awakeReturnDay: 20 }), cand("r3", true, { awakeReturnDay: null }), cand("n4", false, { birthDay: 39, awakeReturnDay: 40 })];
+    expect(planReweigh({ ...base, taper: "on-return", pool })).toEqual({ ids: ["a1"], done: false, markEmpty: true });
+    expect(planReweigh({ ...base, taper: "on-return", pool, began: 35 })).toEqual({ ids: [], done: true, markEmpty: false });
+    expect(planReweigh({ ...base, taper: "on-return", pool: [] }).done).toBe(true);
+  });
+
+  test("could-cross: only the spaced, any return the lane counts; ends by time or exhaustion", () => {
+    const pool = [cand("u1", false), cand("s2", true), cand("s3", true)];
+    expect(planReweigh({ ...base, taper: "could-cross", pool })).toEqual({ ids: ["s2", "s3"], done: false, markEmpty: true });
+    expect(planReweigh({ ...base, taper: "could-cross", pool: [cand("u1", false)] })).toEqual({ ids: [], done: false, markEmpty: true });
+    expect(planReweigh({ ...base, taper: "could-cross", pool, began: 35 }).done).toBe(true);
+  });
+});
+
+describe("the taper, through the reflect door", () => {
+  /** n memories in the window at birth day 5, returned on `back` (an ordinary use) when given. */
+  function seed(n: number, label: string, back?: number): string[] {
+    const ids: string[] = [];
+    onDay(40, (c) => {
+      for (let i = 0; i < n; i += 1) {
+        const id = put(c, `Wren and I ${label} on day ${String(i)} of the long winter.`);
+        if (back !== undefined) c.store.reinforce(id, back, "referenced", { cued: true });
+        ids.push(id);
+      }
+    });
+    return ids;
+  }
+  const spacedNow = (id: string): boolean => {
+    const c = open();
+    try {
+      const r = c.store.row(id)!;
+      return r.last_return_day !== null && r.last_return_day - r.birth_day >= PHYSICS.CORE_FAST_GAP_DAYS;
+    } finally {
+      c.close();
+    }
+  };
+
+  test("spaced-first: full cap while spaced remain, then the taper cap; a return restores the full cap; ends exhausted, none twice", async () => {
+    D.REWEIGH_TAPER = "spaced-first";
+    D.REWEIGH_PER_NIGHT = 3;
+    D.REWEIGH_TAPER_CAP = 1;
+    const spaced = seed(2, "glazed the big jar", 30);
+    const unspaced = seed(5, "swept the studio");
+    for (const id of spaced) expect(spacedNow(id)).toBe(true);
+    const n1 = await night(41);
+    expect(n1.offered.length).toBe(3);
+    expect(new Set(n1.offered.slice(0, 2))).toEqual(new Set(spaced));
+    const n2 = await night(42);
+    expect(n2.offered.length).toBe(1);
+    const left = unspaced.filter((x) => !n1.offered.includes(x) && !n2.offered.includes(x));
+    expect(left.length).toBe(3);
+    // One of the rest comes back in ordinary use: spaced now, it goes first and the full cap is back.
+    onDay(43, (c) => c.store.reinforce(left[2]!, 43, "referenced", { cued: true }));
+    const n3 = await night(43);
+    expect(n3.offered[0]).toBe(left[2]);
+    expect(new Set(n3.offered)).toEqual(new Set(left));
+    const all = [...n1.offered, ...n2.offered, ...n3.offered];
+    expect(new Set(all).size).toBe(all.length);
+    expect(doneKey()).toBeNull();
+    const n4 = await night(44);
+    expect(n4.offered).toEqual([]);
+    expect(detailAt(n4.rid)["reweigh"]).toBeUndefined();
+    expect(doneKey()).toBe("1");
+  });
+
+  test("on-return: only what came back in ordinary use since the last reflection; a quiet night still counts; a pass changes nothing; ends by time", async () => {
+    D.REWEIGH_TAPER = "on-return";
+    D.REWEIGH_RETURN_DAYS = 4;
+    const old = seed(1, "fired the test tiles", 20);
+    const rest = seed(3, "mixed slip");
+    const was = (() => {
+      const c = open();
+      try {
+        return rest.map((id) => intensity(c, id));
+      } finally {
+        c.close();
+      }
+    })();
+    // Night 1: nothing came back since yesterday — an empty offer, written, so the clock starts.
+    const n1 = await night(41);
+    expect(n1.offered).toEqual([]);
+    expect(n1.bundle).not.toContain("## reweigh");
+    expect(detailAt(n1.rid)["reweigh"]).toEqual({ offered: [], felt: [] });
+    // One comes back in use; another only by a reflection's citation (not an ordinary use).
+    onDay(42, (c) => {
+      c.store.reinforce(rest[0]!, 42, "referenced", { cued: true });
+      c.store.reflectReturn(rest[1]!, 42);
+    });
+    expect(spacedNow(rest[1]!)).toBe(true);
+    const n2 = await night(42);
+    expect(n2.offered).toEqual([rest[0]!]);
+    // Passed by: the weight is as it was.
+    const c2 = open();
+    try {
+      expect(intensity(c2, rest[0]!)).toBeCloseTo(was[0]!, 9);
+      expect(c2.store.feelingsFor(rest[0]!).length).toBe(1);
+    } finally {
+      c2.close();
+    }
+    // It came back again: not offered twice.
+    onDay(43, (c) => c.store.reinforce(rest[0]!, 43, "referenced", { cued: true }));
+    const n3 = await night(43);
+    expect(n3.offered).toEqual([]);
+    expect(doneKey()).toBeNull();
+    // Four lived days after the first night: it ends, though the set is not exhausted.
+    onDay(45, (c) => c.store.reinforce(rest[2]!, 45, "referenced", { cued: true }));
+    const n4 = await night(45);
+    expect(n4.offered).toEqual([]);
+    expect(detailAt(n4.rid)["reweigh"]).toBeUndefined();
+    expect(doneKey()).toBe("1");
+    expect([...n1.offered, ...n2.offered, ...n3.offered, ...n4.offered]).not.toContain(old[0]);
+  });
+
+  test("could-cross: only what is spaced now (a reflection's citation counts), the rest as they come back; ends by time", async () => {
+    D.REWEIGH_TAPER = "could-cross";
+    D.REWEIGH_RETURN_DAYS = 3;
+    const spaced = seed(1, "loaded the kiln", 30);
+    const rest = seed(2, "wedged clay");
+    const n1 = await night(41);
+    expect(n1.offered).toEqual(spaced);
+    onDay(42, (c) => c.store.reflectReturn(rest[0]!, 42));
+    const n2 = await night(42);
+    expect(n2.offered).toEqual([rest[0]!]);
+    const n3 = await night(43);
+    expect(n3.offered).toEqual([]);
+    expect(detailAt(n3.rid)["reweigh"]).toEqual({ offered: [], felt: [] });
+    expect(doneKey()).toBeNull();
+    const n4 = await night(44);
+    expect(n4.offered).toEqual([]);
+    expect(doneKey()).toBe("1");
+  });
+
+  test("beside FL3's holdsOpen: two sections, two caps, neither crowds the other", async () => {
+    HOLDS.HOLDS_UNTIL = true;
+    D.REWEIGH_PER_NIGHT = 12;
+    const rules: string[] = [];
+    onDay(40, (c) => {
+      for (let i = 0; i < 8; i += 1) {
+        rules.push(c.store.put({ type: "memory", kind: "fact", body: `Firing schedule ${String(i)} skips the north kiln.`, about: "work", meta: { holdsUntil: "the north kiln is relined" }, salience: { relevance: 0.6, emotional: 0, predictive: 0.5 }, physics: { birthDay: 5, lastUsedDay: 5 } }));
+      }
+    });
+    seed(15, "trimmed bowls");
+    const section = (bundle: string, head: string): number => {
+      const at = bundle.indexOf(`## ${head}`);
+      if (at < 0) return 0;
+      const lines = bundle.slice(at).split("\n").slice(1);
+      const end = lines.findIndex((l) => !l.startsWith("- "));
+      return end < 0 ? lines.length : end;
+    };
+    const on = await night(41);
+    expect(section(on.bundle, "reweigh")).toBe(12);
+    const holdsWith = section(on.bundle, "holdsOpen");
+    expect(holdsWith).toBe(6);
+    expect(on.begin).toContain("holdsOpen");
+    D.REWEIGH_PER_NIGHT = 0;
+    const off = await night(42);
+    expect(section(off.bundle, "reweigh")).toBe(0);
+    expect(section(off.bundle, "holdsOpen")).toBe(holdsWith);
   });
 });

@@ -4353,9 +4353,11 @@ export class Reflections {
    * `REWEIGH_WINDOW`, whose every feeling sits at its word's default, and not
    * already strong by a number of their own — never one a finished reflection
    * was offered before (a begun one left behind does not use its offer up:
-   * nothing was answered). Not tonight's look-back's either. The spaced
-   * first (`orderReweigh`), at most `REWEIGH_PER_NIGHT`; empty when off or
-   * when none are left.
+   * nothing was answered). Not tonight's look-back's either. Which and how
+   * many tonight is the taper's (`REWEIGH_TAPER`, `planReweigh`, 2026-12-17):
+   * by default the spaced first, at most `REWEIGH_PER_NIGHT`; empty when off,
+   * when none are left, or when a rule that waits for a return has run its
+   * `REWEIGH_RETURN_DAYS`.
    */
   private reweighOffer(id: string, see: (mid: string) => { row: MemoryRow; whole: string; line: string } | null, skip: ReadonlySet<string>): ReweighItem[] {
     this.reweighMarkEmpty = false;

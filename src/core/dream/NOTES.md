@@ -1649,3 +1649,53 @@ learned 2026-10-01..2026-12-15 whose every feeling sits at its word's default, a
   for rows written there with default feelings. That's harmless: at most one section a night until its own set runs
   out, the same as a real store would get. A run that must not see it passes `--set dream.REWEIGH_PER_NIGHT=0`. No
   "simulated clock" seam exists to key on, and I didn't add one.
+
+## The re-weigh's taper (MW1b follow-up, 2026-12-17)
+
+The PR's open question: once the spaced rows are used up, later nights can't promote and mostly soften. Built as
+options behind `dream.REWEIGH_TAPER` (`flat` default, unchanged), through one pure planner
+(`reweigh.ts#planReweigh`) that the night, `tools/audit/reweigh-taper-sim.ts` and the tests all call. Mike picks at
+the MW1a read.
+
+- **Could a non-spaced raise cross later? Yes.** A raise is a stored `feelings` row; `store.row()`'s `feeling_peak`
+  reads the latest later recording's strength raw (`store/reads-memories.ts:74-95`), and `stronglyFelt` reads the
+  same latest recording (`sleep/consolidate.ts:451-458`); `softenedFeeling` only feeds recall and mood, never the
+  lane. So it holds until another levelled feeling replaces it (an unlevelled one keeps the current strength,
+  `reflect.ts#laterFeeling`'s `kept`). The fast lane is felt AND `last_return_day − birth_day ≥ 2`
+  (`physics/index.ts:1833-1840`), and `last_return_day` counts `awake` and `reflection` returns
+  (`store/index.ts:2233-2262`). Every window row was born by 12-15, so its next return of either kind (an ordinary
+  use, or a reflection citing it, `reflect.ts` returns block → `Store#reflectReturn`) opens the lane, and the next
+  consolidation promotes it (3 a night). Recording a feeling alone credits no return. A non-spaced raise isn't
+  wasted, it waits.
+- **The rules.** `spaced-first`: 12 while any spaced row is left, then `REWEIGH_TAPER_CAP` 4 (a third of the
+  softenings a night; the ~100 unspaced end in ~20-27 nights rather than ~9); a row that comes back is spaced again
+  and restores 12 that night. `on-return`: only an `awake` return (spaced from the making) since the last finished
+  reflection; a reflection's citation doesn't count, so the night can't feed its own offer. `could-cross` (the
+  fourth, from the answer above: only a spaced row's raise acts now): only what is spaced now, by any return the lane
+  counts. The last two end `REWEIGH_RETURN_DAYS` (28) lived days after the first reflection that recorded an offer,
+  and record an empty offer so a quiet night counts; all four end when the set is exhausted.
+- **Simulated on a fresh copy (12-17, lived day 87; no model).** Set 118, spaced 17. Returns of set rows in the last
+  28 lived days, at least 2 days after the making: 10 awake, 5 reflection, on 13 rows. Projection: any row returns
+  at that per-row daily rate, mean of 200 seeded runs (`same`, the same rows again, in brackets):
+
+  | rule | ends on night | offered | could cross when offered | never offered |
+  |---|---|---|---|---|
+  | flat | 11 (11) | 118 | 19.2 (17) | 0 |
+  | spaced-first | 20.8 (27) | 118 | 20.9 (17) | 0 |
+  | on-return | 29 (29) | 9.1 (10) | 9.1 | 108.9 |
+  | could-cross | 29 (29) | 28.3 (17) | 28.3 | 89.7 |
+
+  `flat` and `spaced-first` ask the same 118, so over the whole run they soften as much as each other: the taper
+  only spreads it out. Only `on-return` and `could-cross` change the balance, by never asking rows that don't come
+  back.
+- **One real night, `could-cross`** (fresh copy, opus, the coordinator's night driver with `applySettings`, ~$1.09,
+  4 calls). Offered 12, all spaced (the simulation's night 1). Felt 2 (both "strong"), 10 silent passes, 0 ordinary.
+  Raised 2 (0.25→0.70, 0.55→0.70), softened 0; ΔI +0.60 / 0; crossed 0.6 up 2, down 0. Both raised rows were
+  promoted at the next morning's consolidation (fast lane, `feelingRecordedLater`): identity 24 → 26, me/us at ≥0.6
+  35 → 37. Set 118 → 106, spaced left 5.
+- **Human memory.** Reconsolidation happens when a memory is retrieved: it is reopened and re-stored with what is
+  felt now, and a memory not retrieved isn't rewritten, its feeling just fades. Rehearsal strengthens. `on-return`
+  is the closest: asked only on an ordinary retrieval. `could-cross` departs by treating an old retrieval (and a
+  reflection's citation, a deliberate revisit) as the reopening, which is looser in time. `flat` and `spaced-first`
+  depart most: they reopen memories nobody retrieved, which people don't do, and that's where the softening comes
+  from. Nothing here fades a feeling by time: weight fading unless re-lived is decay's job, not the re-weigh's.

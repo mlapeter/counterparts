@@ -4531,6 +4531,10 @@ cap never bound.
 or the words. Mostly lowered (most answers faint or mild): it is draining the me/us weights rather than restoring them;
 stop it, or offer only what could cross. Nearly all passed (or "ordinary", which is a pass): the ask isn't read.
 
+**The taper** (2026-12-17, `dream.REWEIGH_TAPER`, `flat` until Mike picks at the MW1a read): with `on-return` or
+`could-cross`, also read how many nights carried an empty offer (`json_array_length(...offered) = 0`) and whether
+`dream.reweigh.done` was set by the 28-lived-day end; with `spaced-first`, the nights at 4.
+
 **Revert:** turning it off everywhere means a release: `dream.REWEIGH_PER_NIGHT` is a code tunable, and no config
 or settings path the npm install or hosted reads can change it (only the harness's `--set`). One store (one hosted
 tenant) stops at once with its meta key `dream.reweigh.done` set to `1`, the key the offer writes itself when the set

@@ -751,6 +751,14 @@ dream having run.
   row keeps `detail.reweigh`: `offered` at begin, `felt` at finish, across finishes; a begun
   reflection left behind does not use its offer up. **[A]** The words ask for a level, say a
   feeling now sets the weight lower as well as higher, and that passing changes nothing.
+  **[M]** Which and how many a night is the taper's (`REWEIGH_TAPER`, `reweigh.ts#planReweigh`,
+  2026-12-17; `flat` by default): `flat` as above; `spaced-first` the full cap while a spaced one
+  is left, then `REWEIGH_TAPER_CAP`; `on-return` only what came back in ordinary use (an `awake`
+  return, spaced from its making) since the last finished reflection; `could-cross` only what is
+  spaced now. **[M]** Every rule ends: all when the set is exhausted (`dream.reweigh.done`), and
+  the two that wait for a return also `REWEIGH_RETURN_DAYS` lived days after the first reflection
+  that recorded an offer — for them an empty offer is recorded (`detail.reweigh.offered: []`), so
+  a quiet night still counts toward that end.
 - **A gist takes the writer's three fields** (v12, 2026-10-03): `occurredOn`, `saidBy`,
   `status`, read loose-first — **[M]** one that cannot be read is left off with a note and
   the gist is written; nothing is defaulted. A merge takes none; the store carries each
