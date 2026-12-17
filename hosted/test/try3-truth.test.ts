@@ -573,7 +573,7 @@ describe("TRY3 4: a forgotten memory leaves the panel, and its words leave the l
     // And in the file: no step row holds its words.
     const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
     try {
-      for (const t of ["step_log", "steps", "kept", "kept_marks", "kept_state"]) assert.ok(!JSON.stringify(db.all(`SELECT * FROM ${t}`)).includes("pet axolotl"), t);
+      for (const t of ["step_log", "steps", "kept", "kept_marks", "kept_state", "forgotten"]) assert.ok(!JSON.stringify(db.all(`SELECT * FROM ${t}`)).includes("pet axolotl"), t);
     } finally {
       db.close();
     }
@@ -675,7 +675,7 @@ describe("TRY3 review: forgetting holds whatever happens to the turn; states onl
     assert.ok(!said.includes(words), `the state door: ${said.slice(0, 400)}`);
     const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
     try {
-      for (const t of ["step_log", "steps", "kept", "kept_marks", "kept_state"]) assert.ok(!JSON.stringify(db.all(`SELECT * FROM ${t}`)).includes(words), t);
+      for (const t of ["step_log", "steps", "kept", "kept_marks", "kept_state", "forgotten"]) assert.ok(!JSON.stringify(db.all(`SELECT * FROM ${t}`)).includes(words), t);
     } finally {
       db.close();
     }

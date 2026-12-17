@@ -26,8 +26,11 @@ import {
   checkRisk,
   checkSaveOffer,
   demoCookie,
+  latency,
+  latencyLine,
   main,
   parseArgs,
+  percentile,
   report,
   reportName,
   runScenarios,
@@ -189,6 +192,33 @@ describe("TRY-HARNESS: the client's pieces and the arguments", () => {
     assert.equal(reportName(new Date(2026, 11, 16, 9, 5)), "2026-12-16-0905.md");
   });
 
+  test("TRY4 percentile: nearest rank; none is null; one value is every percentile; out-of-range p clamps; NaN is skipped", () => {
+    assert.equal(percentile([], 50), null);
+    assert.equal(percentile([Number.NaN], 50), null);
+    assert.equal(percentile([7], 50), 7);
+    assert.equal(percentile([7], 95), 7);
+    assert.equal(percentile([7], 0), 7);
+    const ten = [10, 1, 9, 2, 8, 3, 7, 4, 6, 5];
+    assert.equal(percentile(ten, 50), 5);
+    assert.equal(percentile(ten, 95), 10);
+    assert.equal(percentile(ten, 90), 9);
+    assert.equal(percentile(ten, 100), 10);
+    assert.equal(percentile(ten, 0), 1);
+    assert.equal(percentile(ten, 150), 10);
+    assert.equal(percentile(ten, -5), 1);
+    assert.equal(percentile([1, 2, 3, Number.NaN, 4], 50), 2);
+    const twenty = Array.from({ length: 20 }, (_, i) => (i + 1) * 100);
+    assert.equal(percentile(twenty, 95), 1900);
+    assert.deepEqual(ten, [10, 1, 9, 2, 8, 3, 7, 4, 6, 5], "the input isn't sorted in place");
+  });
+
+  test("TRY4 latency: per scenario its own first; overall the p50 of the firsts; the line says n/a or none", () => {
+    assert.deepEqual(latency([{ turnMs: [3000, 1000, 2000] }]), { n: 3, p50: 2000, p95: 3000, first: 3000 });
+    assert.deepEqual(latency([{ turnMs: [3000, 1000] }, { turnMs: [5000] }, { turnMs: [] }, { turnMs: [4000, 100] }]), { n: 5, p50: 3000, p95: 5000, first: 4000 });
+    assert.equal(latencyLine(latency([{ turnMs: [] }])), "no turns timed");
+    assert.equal(latencyLine({ n: 3, p50: 2000, p95: 3049, first: 3000 }, "first reply"), "p50 2.0s · p95 3.0s · first reply 3.0s");
+  });
+
   test("every scenario's first message carries the marker, and none sends more than four", () => {
     for (const s of SCENARIOS) {
       assert.ok(s.messages[0]!.startsWith(MARKER), s.name);
@@ -297,6 +327,10 @@ describe("TRY-HARNESS: a smoke run against a hosted started here", () => {
       SCENARIOS.map((s) => s.name),
     );
     assert.ok(runs.every((r) => r.erased === true));
+    // TRY4: every /demo/turn timed (not /demo/new), the first reply first.
+    for (const r of runs) assert.equal(r.turnMs.length, SCENARIOS.find((s) => s.name === r.name)!.messages.length, r.name);
+    assert.ok(runs.every((r) => r.turnMs.every((ms) => Number.isFinite(ms) && ms >= 0)));
+    assert.ok(lines.every((l) => /turns, p50 \d+\.\ds · p95 \d+\.\ds · first \d+\.\ds/.test(l)), lines.join("\n"));
     assert.equal(lines.length, SCENARIOS.length);
     // Turns: every message, and the recall scenario's new conversation.
     assert.equal(
@@ -309,6 +343,8 @@ describe("TRY-HARNESS: a smoke run against a hosted started here", () => {
     const text = readFileSync(file, "utf8");
     for (const s of SCENARIOS) assert.match(text, new RegExp(`## PASS: ${s.name}`));
     assert.match(text, /corrected: Their sister Ana lives in Lisbon/);
+    assert.match(text, /Latency of \/demo\/turn, \d+ timed: p50 \d+\.\ds · p95 \d+\.\ds · first reply \(p50 of each scenario's first\) \d+\.\ds\./);
+    assert.match(text, /\/demo\/turn times: /);
     assert.doesNotMatch(text, /cp_demo/);
   });
 
@@ -326,7 +362,7 @@ describe("TRY-HARNESS: a smoke run against a hosted started here", () => {
     assert.equal(files.length, 1);
     assert.match(readFileSync(join(out, files[0]!), "utf8"), /## PASS: feelings/);
     assert.match(said.join(""), /PASS\s+feelings/);
-    assert.match(said.join(""), /1 model turns/);
+    assert.match(said.join(""), /1 model turns\. \/demo\/turn latency: p50 \d+\.\ds · p95 \d+\.\ds · first reply \d+\.\ds\./);
   });
 
   test("an erased-before-state or missing door is ERROR, not FAIL: a server with the demo off", async () => {
