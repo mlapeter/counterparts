@@ -1,0 +1,401 @@
+/**
+ * RES1a (2026-12-17): residents, counterparts that live on this server, through their real doors (the frame's
+ * `open`/`say`/`close`/`night` on a running app, the engine's own tools in the store's queue, and `main.ts resident`)
+ * with a scripted model. No network, no key.
+ *
+ *   - A resident is in no count (spots, counts, funnel, sign-ups, mail, onboarding) after it has lived a day and a
+ *     night, and its store IS backed up (a key, a place in the sidecar's configuration).
+ *   - Nights per store: a resident's store runs `host` nights, an account beside it keeps the app's `first-chat`.
+ *   - The wake is Claude Code's shape (lanes where the page put them, no claude.ai session line), at Claude Code's
+ *     budget; a turn carries the engine's per-turn recall; a new resident's store has no starter notes.
+ *   - A day lived owes a night; the night launches the dream on the night's model and renders the wake again; nights
+ *     off, paused, none owed: no night.
+ *   - Spend: the month's pot; slow at 80% (told, one email a month); resting at the cap (nothing new starts, told
+ *     why); a conversation that crosses the cap finishes and is told once; the ceiling stops a runaway; a reservation
+ *     a crash left behind counts as spent at the next start.
+ *   - `main.ts resident`: add, on, pause, cap, nights, models, and refusals.
+ *
+ * Hermetic: a temp root per test, removed after; a stub spawner; every word is invented.
+ */
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+
+import { claudeAiSessionLine } from "../../src/adapters/mcp/chat-wake.js";
+import type { McpServer } from "../../src/adapters/mcp/server.js";
+import { createApp } from "../src/app.js";
+import type { App, AppOptions } from "../src/app.js";
+import { memoryMailer, memoryObjectStore } from "../src/egress.js";
+import { funnelCommand } from "../src/funnel.js";
+import { EnvKeyWrapper } from "../src/keys.js";
+import { mailCommand } from "../src/mail.js";
+import { ScriptedModel } from "../src/model.js";
+import type { ModelRequest, ScriptedStep } from "../src/model.js";
+import type { ResidentsOptions } from "../src/residents.js";
+import { RESIDENT_CLOSE_ASK, RESIDENT_NIGHT_ASK, RESIDENT_TOOLS, RESIDENT_WAKE_BUDGET_BYTES, RESIDENT_WORDS, ResidentRefused, Residents, potOf, residentCommand } from "../src/residents.js";
+import { signupsCommand } from "../src/signups.js";
+import { tenantDir } from "../src/tenants.js";
+import { RECOVERY, tempRoot } from "./helpers.js";
+
+let tmp: { root: string; remove: () => void };
+const closers: (() => unknown)[] = [];
+beforeEach(() => {
+  tmp = tempRoot("res1a");
+});
+afterEach(async () => {
+  for (const c of closers.splice(0).reverse()) {
+    try {
+      await c();
+    } catch {
+      /* closed */
+    }
+  }
+  tmp.remove();
+});
+
+interface Rig {
+  app: App;
+  residents: Residents;
+  model: ScriptedModel;
+  clock: { at: number };
+  mail: ReturnType<typeof memoryMailer>;
+}
+
+const DEC_15 = Date.UTC(2026, 11, 15, 18);
+
+async function rig(o: { app?: Partial<AppOptions>; model?: ScriptedModel | null; residents?: Partial<ResidentsOptions> } = {}): Promise<Rig> {
+  const clock = { at: DEC_15 };
+  const model = o.model ?? new ScriptedModel();
+  const mail = memoryMailer();
+  const app = createApp({
+    dataRoot: join(tmp.root, "data"),
+    publicOrigin: "http://127.0.0.1:1",
+    mailer: mail,
+    embedder: null,
+    spawner: () => ({ pid: 4242 }),
+    now: () => clock.at,
+    storeClock: () => clock.at,
+    alerts: { to: "ops@example.test", volume: () => ({ total: 1e12, used: 1 }) },
+    residents: { ...o.residents, model: o.model === null ? null : model },
+    ...o.app,
+  });
+  closers.push(() => app.close());
+  await app.start();
+  assert.ok(app.residents !== null);
+  return { app, residents: app.residents, model, clock, mail };
+}
+
+const backupOpts = (objects: ReturnType<typeof memoryObjectStore>): Partial<AppOptions> => ({
+  backup: {
+    wrapper: new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1"),
+    sealer: RECOVERY.sealer,
+    objects,
+    bucket: "bkt",
+    endpoint: "https://acct.r2.cloudflarestorage.com",
+    sidecar: { reload: () => undefined, stop: async () => undefined },
+  },
+});
+
+const systemText = (req: ModelRequest): string => req.system.map((s) => s.text).join("\n");
+/** Whether the ask's first message is `text` (a request's messages grow as its loop runs: the array is shared). */
+const asked = (req: ModelRequest, text: string): boolean => req.messages.some((m) => m.role === "user" && m.content === text);
+const userText = (req: ModelRequest): string => {
+  const last = req.messages.at(-1)!;
+  return typeof last.content === "string" ? last.content : JSON.stringify(last.content);
+};
+
+/** The model keeps one memory, then answers. */
+const keepThen = (input: Record<string, unknown>, reply: string): ScriptedStep[] => [() => ({ tool: { name: "remember", input } }), () => ({ text: reply })];
+/** A close the engine takes: session_end with nothing to keep, a chapter, a line. */
+const closeSteps = (chapter: string): ScriptedStep[] => [() => ({ tool: { name: "session_end", input: { memories: [] } } }), () => ({ tool: { name: "chapter", input: { text: chapter } } }), () => ({ text: "Closed." })];
+/** A night: the dream launched, then a line. */
+const nightSteps = (): ScriptedStep[] => [() => ({ tool: { name: "dream", input: { phase: "launch" } } }), () => ({ text: "The night went quietly." })];
+
+function storeOf(r: Rig, name: string): string {
+  const row = r.app.accounts.residents.get(name)!;
+  return r.app.accounts.person(row.personId)!.storeId!;
+}
+
+function inStore<T>(r: Rig, storeId: string, fn: (server: McpServer) => Promise<T>): Promise<T> {
+  return r.app.tenants.withTenant(storeId, {}, (t, server) => t.serial(() => fn(server)));
+}
+
+/** One whole day: open, one message that keeps a memory, close. */
+async function liveADay(r: Rig, name: string, memory: string, also: Record<string, unknown> = {}): Promise<void> {
+  r.model.push(...keepThen({ text: memory, about: "other", ...also }, "Kept."), ...closeSteps("A day with Mike, my steward."));
+  const { conversation } = await r.residents.open(name, "Mike, your steward");
+  await r.residents.say(conversation, memory);
+  await r.residents.close(conversation);
+}
+
+describe("a resident on hosted (RES1a)", () => {
+  test("in no count after a day and a night, and backed up like an account", async () => {
+    const objects = memoryObjectStore();
+    const r = await rig({ app: backupOpts(objects) });
+    const accounts = r.app.accounts;
+    const control = join(tmp.root, "data", "control");
+    const paths = { accounts: join(control, "accounts.sqlite"), oauth: join(control, "oauth.sqlite") };
+    const funnelNow = (): string => {
+      const f = funnelCommand(paths, { includeOurs: true, now: r.clock.at });
+      assert.ok("text" in f, JSON.stringify(f));
+      return f.text;
+    };
+    const signupsNow = (): string => {
+      const t = signupsCommand(paths.accounts, r.clock.at);
+      assert.ok("text" in t, JSON.stringify(t));
+      return t.text;
+    };
+    const mailNow = (): string => {
+      const m = mailCommand(paths, { includeOurs: true, now: r.clock.at });
+      assert.ok("text" in m, JSON.stringify(m));
+      return m.text;
+    };
+    accounts.setSpots(1);
+    const before = { funnel: funnelNow(), signups: signupsNow(), mail: mailNow(), counts: JSON.stringify(accounts.counts()), spots: accounts.spots().people };
+
+    r.residents.add("reel", { model: "claude-opus-5-5" });
+    await liveADay(r, "reel", "Wren's birthday is on 20 December.");
+    r.model.push(...nightSteps());
+    assert.equal((await r.residents.night("reel")).ran, true);
+    await r.app.checkAlerts();
+    await r.app.sendDueNudges();
+
+    assert.equal(funnelNow(), before.funnel, "the funnel reads the same");
+    assert.equal(signupsNow(), before.signups, "sign-ups read the same");
+    assert.equal(mailNow(), before.mail, "the mail command reads the same");
+    assert.equal(JSON.stringify(accounts.counts()), before.counts, "the operator's counts read the same");
+    assert.equal(accounts.spots().people, before.spots, "no spot taken");
+    assert.equal(r.mail.sent.filter((m) => m.to !== "ops@example.test").length, 0, "no welcome or nudge mail to anyone");
+    assert.equal(r.mail.sent.filter((m) => /spot/i.test(m.subject)).length, 0, "no spots alert");
+
+    // Backed up: in the live stores, keyed, in the sidecar's configuration.
+    const storeId = storeOf(r, "reel");
+    assert.equal(accounts.kindOfStore(storeId), "resident");
+    assert.ok(accounts.liveStoreIds().includes(storeId));
+    assert.equal(accounts.unbackedStore(storeId), false);
+    await new Promise((res) => setTimeout(res, 50));
+    assert.notEqual(r.app.keys!.wrapped(storeId), null, "a key");
+    assert.equal(r.app.backups!.inConfig(storeId), true, "in the sidecar's configuration");
+  });
+
+  test("nights per store: a resident's runs host nights, an account's beside it keeps first-chat", async () => {
+    const r = await rig();
+    r.residents.add("reel");
+    await liveADay(r, "reel", "The marquee needs new letters.");
+    const account = r.app.accounts.signUpWithIdentity({ kind: "test", value: "someone" });
+    const nightsOf = (storeId: string): Promise<string> => inStore(r, storeId, async (s) => (s as unknown as { nights: string }).nights);
+    assert.equal(await nightsOf(storeOf(r, "reel")), "host");
+    assert.equal(await nightsOf(account.storeId!), "first-chat");
+    // Each store's config: a resident's wake is assembled at Claude Code's budget; an account's is delivered as published.
+    const cfg = (storeId: string): Record<string, unknown> => JSON.parse(readFileSync(join(tenantDir(r.app.tenants.root, storeId), "config.json"), "utf8")) as Record<string, unknown>;
+    assert.equal(cfg(storeOf(r, "reel"))["injectionBudgetBytes"], RESIDENT_WAKE_BUDGET_BYTES);
+    assert.equal(cfg(account.storeId!)["injectionBudgetBytes"], undefined);
+    // A new resident's store has no starter notes (an account's has hosted's).
+    const told = (storeId: string): Promise<number> => inStore(r, storeId, async (s) => s.counterpart.store.countMemories({ type: "memory", archived: false, source: "told" }));
+    assert.equal(await told(storeOf(r, "reel")), 0);
+    assert.ok((await told(account.storeId!)) > 0, "an account's store has hosted's starters (the check can see them)");
+  });
+
+  test("the wake is Claude Code's shape, and each message carries per-turn recall", async () => {
+    const r = await rig();
+    r.residents.add("reel", { model: "claude-opus-5-5" });
+    await liveADay(r, "reel", "Wren's party is at the Starlite on 18 December.", { eventDate: "2026-12-18" });
+    // The first message kept a dated plan: "Coming up" has it. An hour on, a new conversation.
+    r.clock.at += 60 * 60 * 1000;
+    r.model.push(() => ({ text: "Hello, Mike." }));
+    const { conversation } = await r.residents.open("reel", "Mike, your steward");
+    await r.residents.say(conversation, "How is the party plan?");
+    const req = r.model.requests.at(-1)!;
+    assert.equal(req.model, "claude-opus-5-5");
+    assert.equal(req.effort, "medium");
+    assert.deepEqual(req.tools.map((t) => t.name).sort(), [...RESIDENT_TOOLS.converse].sort());
+    // The frame and the wake cached; the budget and who it is with after them, uncached.
+    assert.deepEqual(req.system.map((s) => s.cache), [true, true, false]);
+    const wake = req.system[1]!.text;
+    assert.match(wake, /^<your-wake>\nNow: /, "the clock first, as Claude Code's session start");
+    assert.doesNotMatch(wake, /pass it as `session` on every later Counterparts call/, "no claude.ai session line");
+    assert.match(systemText(req), /This conversation is with Mike, your steward\./);
+    assert.match(systemText(req), /\$0\.\d\d of your \$25\.00 budget/);
+    // Claude Code's order: the lanes where the page put them. claude.ai's wake of the same store moves "Coming up" up.
+    const chat = (await inStore(r, storeOf(r, "reel"), async (s) => s.call("wake", {}))) as unknown as { structuredContent: { wake: string; session: string } };
+    assert.ok(chat.structuredContent.wake.startsWith(claudeAiSessionLine(chat.structuredContent.session)));
+    const at = (text: string, heading: string): number => text.split("\n").findIndex((l) => l.startsWith(heading));
+    assert.ok(at(wake, "Coming up:") > 0 && at(wake, "Where this folder stands:") > 0);
+    assert.ok(at(wake, "Coming up:") > at(wake, "Where this folder stands:"), "a resident's lanes stay in place");
+    const cw = chat.structuredContent.wake;
+    assert.ok(at(cw, "Coming up:") < at(cw, "Where this folder stands:"), "claude.ai's moves Coming up first");
+    // Per-turn recall rides the message, as Claude Code's prompt hook hands it.
+    assert.match(userText(req), /How is the party plan\?\n\n\[What came to mind as you read this\.[^\]]*\]\n[\s\S]*Starlite on 18 December/);
+  });
+
+  test("a day lived owes a night; the night launches the dream on the night's model and renders the wake again", async () => {
+    const r = await rig();
+    r.residents.add("reel", { model: "claude-opus-5-5", nightModel: "claude-sonnet-5-5" });
+    assert.deepEqual(await r.residents.night("reel"), { ran: false, reason: "none-owed", tools: [], rendered: null });
+    await liveADay(r, "reel", "Hal fixed the projector.");
+    const owed = r.app.accounts.residents.get("reel")!.nightOwed;
+    assert.match(owed ?? "", /^2026-12-1[45]$/, "the store's day is owed a night");
+    // The close ran with the conversation in front of it, on the resident's own model.
+    const closeReq = r.model.requests.find((q) => asked(q, RESIDENT_CLOSE_ASK))!;
+    assert.equal(closeReq.model, "claude-opus-5-5");
+    assert.deepEqual(closeReq.tools.map((t) => t.name).sort(), [...RESIDENT_TOOLS.close].sort());
+    assert.ok(closeReq.messages.length >= 3, "the conversation, then the ask");
+
+    // Nights off for this store: nothing runs, the night stays owed.
+    assert.equal(residentCommand(r.app.accounts, ["reel", "nights", "off"], r.clock.at).ok, true);
+    assert.equal((await r.residents.night("reel")).reason, "nights-off");
+    assert.equal(residentCommand(r.app.accounts, ["reel", "nights", "after-day"], r.clock.at).ok, true);
+
+    const calls = r.model.requests.length;
+    r.model.push(...nightSteps());
+    const night = await r.residents.night("reel");
+    assert.equal(night.ran, true);
+    assert.deepEqual(night.tools, ["dream"]);
+    assert.equal(night.rendered, "rendered", "the wake rendered again after the night");
+    const nightReq = r.model.requests[calls]!;
+    assert.equal(nightReq.model, "claude-sonnet-5-5", "the night's model");
+    assert.equal(nightReq.messages[0]!.content, RESIDENT_NIGHT_ASK, "no conversation in front of a night");
+    assert.deepEqual(nightReq.tools.map((t) => t.name).sort(), [...RESIDENT_TOOLS.night].sort());
+    assert.equal(r.app.accounts.residents.get("reel")!.nightOwed, null);
+    assert.equal((await r.residents.night("reel")).reason, "none-owed");
+
+    // A night that never launched the dream stays owed.
+    await liveADay(r, "reel", "Biscuit slept on the ticket counter.");
+    r.model.push(() => ({ text: "I didn't sleep." }));
+    assert.equal((await r.residents.night("reel")).ran, false);
+    assert.notEqual(r.app.accounts.residents.get("reel")!.nightOwed, null);
+  });
+
+  test("paused: nothing starts, a conversation under way finishes; one thing at a time; off with no key", async () => {
+    const r = await rig();
+    r.residents.add("reel");
+    r.model.push(() => ({ text: "Hi." }), () => ({ text: "Still here." }), ...closeSteps("Paused mid-way."));
+    const { conversation } = await r.residents.open("reel", "Mike");
+    await assert.rejects(r.residents.open("reel", "Étienne"), (e: unknown) => e instanceof ResidentRefused && e.reason === "busy");
+    await r.residents.say(conversation, "Hello.");
+    assert.equal(residentCommand(r.app.accounts, ["reel", "pause"], r.clock.at).ok, true);
+    assert.equal((await r.residents.say(conversation, "Still there?")).reply, "Still here.", "pause takes effect at the next start");
+    await r.residents.close(conversation);
+    await assert.rejects(r.residents.open("reel", "Mike"), (e: unknown) => e instanceof ResidentRefused && e.reason === "paused" && e.words === RESIDENT_WORDS.paused);
+    assert.equal((await r.residents.night("reel")).reason, "paused");
+    await assert.rejects(r.residents.say(conversation, "?"), (e: unknown) => e instanceof ResidentRefused && e.reason === "closed");
+
+    const off = await rig({ model: null });
+    off.residents.add("wren");
+    assert.equal(off.residents.pace("wren"), "off");
+    await assert.rejects(off.residents.open("wren", "Mike"), (e: unknown) => e instanceof ResidentRefused && e.reason === "off");
+  });
+});
+
+describe("a resident's month of spend (RES1a)", () => {
+  // Sonnet 5.5 bills $10 per million output tokens: 10 micro-dollars a token. A $1 cap is 1,000,000 micro-dollars.
+  const costs = (micros: number): Partial<{ input: number; output: number }> => ({ input: 0, output: micros / 10 });
+
+  test("a conversation crossing the cap finishes and is told once; then it rests, told why; slow at 80% emails once", async () => {
+    // A ceiling with room for a night's worst case ($0.16 of output on Sonnet) after the cap is crossed.
+    const r = await rig({ residents: { ceilingShare: 1.5 } });
+    r.residents.add("wren", { capCents: 100 });
+    assert.equal(r.residents.pace("wren"), "on");
+    r.model.push(() => ({ text: "One.", usage: costs(850_000) }));
+    const { conversation, pace } = await r.residents.open("wren", "Étienne");
+    assert.equal(pace, "on");
+    const one = await r.residents.say(conversation, "First.");
+    assert.equal(one.toldOverCap, false);
+    assert.equal(r.residents.pace("wren"), "slow", "past 80% of the month");
+    r.model.push(() => ({ text: "Two.", usage: costs(200_000) }));
+    assert.equal((await r.residents.say(conversation, "Second.")).toldOverCap, false, "the cap was crossed by this one, not before it");
+    // Past the cap now, inside the ceiling: the next message goes through and carries the note, once.
+    r.model.push(() => ({ text: "Three." }), () => ({ text: "Four." }));
+    const three = await r.residents.say(conversation, "Third.");
+    assert.equal(three.reply, "Three.");
+    assert.equal(three.toldOverCap, true);
+    assert.match(userText(r.model.requests.at(-1)!), /this month's budget ran out during this conversation\. Finish it as you would; you won't start another until 1 January 2027\./);
+    const four = await r.residents.say(conversation, "Fourth.");
+    assert.equal(four.toldOverCap, false, "told once");
+    assert.doesNotMatch(userText(r.model.requests.at(-1)!), /budget ran out/);
+    r.model.push(...closeSteps("Talked with Étienne."));
+    assert.notEqual((await r.residents.close(conversation)).ended, "ceiling", "the close runs past the cap");
+    assert.equal(r.residents.pace("wren"), "resting");
+    await assert.rejects(r.residents.open("wren", "Mike"), (e: unknown) => e instanceof ResidentRefused && e.reason === "resting" && /rests until 1 January 2027/.test(e.words));
+    // A night owed still runs at rest (it belongs to the day lived), under the ceiling.
+    r.model.push(...nightSteps());
+    assert.equal((await r.residents.night("wren")).ran, true);
+    // The month turns: on again, from nothing.
+    r.clock.at = Date.UTC(2027, 0, 1, 1);
+    assert.equal(r.residents.pace("wren"), "on");
+
+    // Slow at the start of a conversation: told in its frame, and one email a month to the operator.
+    const s = await rig();
+    s.residents.add("reel", { capCents: 100 });
+    s.app.accounts.spend.settle(potOf("reel"), "2026-12", 0, 850_000, true);
+    for (let i = 0; i < 2; i++) {
+      s.model.push(() => ({ text: "Hello." }));
+      const c = await s.residents.open("reel", "Mike");
+      assert.equal(c.pace, "slow");
+      await s.residents.say(c.conversation, "Hi.");
+      assert.match(systemText(s.model.requests.at(-1)!), /past 80% of it, so until then the server wakes you less often\. A conversation is never cut off for the budget/);
+      s.model.push(...closeSteps("Hello."));
+      await s.residents.close(c.conversation);
+    }
+    const alerts = s.mail.sent.filter((m) => /reel has used 80% of its month/.test(m.subject));
+    assert.equal(alerts.length, 1, "one email a month");
+    assert.equal(alerts[0]!.to, "ops@example.test");
+  });
+
+  test("the ceiling stops a runaway inside a turn; a reservation a crash left behind counts as spent at the next start", async () => {
+    const r = await rig();
+    r.residents.add("reel", { capCents: 100 });
+    // Past the cap's 80%, under it: a conversation starts. One call bills past the ceiling (120%): the next is refused.
+    r.app.accounts.spend.settle(potOf("reel"), "2026-12", 0, 900_000, true);
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "A long thought.", about: "self" } }, usage: costs(400_000) }), () => ({ text: "never sent" }));
+    const { conversation } = await r.residents.open("reel", "Mike");
+    const calls = r.model.requests.length;
+    const out = await r.residents.say(conversation, "Think it all through.");
+    assert.equal(out.reply, RESIDENT_WORDS.ceiling);
+    assert.equal(out.ended, "ceiling");
+    assert.equal(r.model.requests.length, calls + 1, "the second call never reached the model");
+    const row = r.app.accounts.spend.row(potOf("reel"), "2026-12");
+    assert.ok(row.spent + row.reserved <= 1_300_000);
+
+    // A reservation left by a process that died mid-call: counted as spent when the frame starts again.
+    r.app.accounts.spend.reserve(potOf("wren-left"), "2026-12", 300_000, 10_000_000);
+    r.residents.add("wren-left");
+    const again = new Residents({ accounts: r.app.accounts, tenants: r.app.tenants, now: () => r.clock.at }, { model: r.model });
+    assert.ok(again);
+    const left = r.app.accounts.spend.row(potOf("wren-left"), "2026-12");
+    assert.equal(left.reserved, 0);
+    assert.equal(left.spent, 300_000);
+  });
+});
+
+describe("main.ts resident (RES1a)", () => {
+  test("add, show, switches, refusals; names, models and dollars only", async () => {
+    const r = await rig();
+    const run = (...args: string[]): { text: string; ok: boolean } => residentCommand(r.app.accounts, args, r.clock.at);
+    assert.deepEqual(run(), { text: "no residents", ok: true });
+    const added = run("reel", "add", "--model", "claude-opus-5-5", "--cap", "30", "--zone", "America/Denver");
+    assert.equal(added.ok, true, added.text);
+    assert.match(added.text, /^added reel: on; model claude-opus-5-5; nights after-day; 2026-12: \$0\.00 spent of \$30\.00 \(0 calls\)$/);
+    assert.equal(r.app.accounts.person(r.app.accounts.residents.get("reel")!.personId)!.timeZone, "America/Denver");
+    assert.equal(run("reel", "add").ok, false, "a name taken");
+    assert.equal(run("Reel", "add").ok, false, "a malformed name");
+    assert.equal(run("wren", "add", "--model", "sonnet").ok, false, "a model not spelled as its API id");
+    assert.equal(run("wren", "add", "--cap", "1000").ok, false, "a cap past $200");
+    assert.equal(run("nobody", "on").ok, false);
+    assert.match(run("reel", "pause").text, /^reel: paused;/);
+    assert.match(run("reel", "on").text, /^reel: on;/);
+    assert.match(run("reel", "cap", "12.50").text, /of \$12\.50/);
+    assert.equal(run("reel", "cap", "500").ok, false);
+    assert.match(run("reel", "night-model", "claude-sonnet-5-5").text, /nights on claude-sonnet-5-5/);
+    assert.doesNotMatch(run("reel", "night-model", "own").text, /nights on/);
+    assert.match(run("reel", "nights", "off").text, /nights off/);
+    assert.equal(run("reel", "nights", "sometimes").ok, false);
+    assert.equal(run("reel", "fly").ok, false);
+    const list = run().text;
+    assert.match(list, /^reel: on; model claude-opus-5-5; nights off; 2026-12: \$0\.00 spent of \$12\.50/);
+    const personId = r.app.accounts.residents.get("reel")!.personId;
+    assert.ok(!list.includes(personId) && !list.includes(r.app.accounts.person(personId)!.storeId!), "no ids");
+  });
+});
