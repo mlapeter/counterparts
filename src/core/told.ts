@@ -40,6 +40,17 @@
  * "Download my memory" file put in place of a local store. Unchanged starters
  * read as the opening surface's; edited ones stay. The worker names none.
  *
+ * A THIRD SURFACE, THE DEMO (TRY7, 2026-12-17; Mike's OK 10:16): a /try/
+ * visitor's counterpart (`hosted/src/tenants.ts#startDemoStore`) is planted
+ * `toldSet("demo")`: five of hosted's, word for word but for one line of "how
+ * my memory works" (no nights, no backups), through the same `pick`; none of
+ * the four that point at an account page; and four the demo alone has (where
+ * it is, what it can't do there, who made it, a note from Étienne). Part of
+ * this set's version: a change to their words is a new set like any other. A
+ * demo store's words are never switched by an open (`reviseTold` leaves it):
+ * the demo's Save copies rows into a new account rather than moving the
+ * store, so what a Save keeps of them is `toldToCarry` and `plantCarried`.
+ *
  * WEAKER THAN ANYTHING LIVED, and kept out of the self — the rules live where
  * the readers are, each keyed on `isTold`: recall's gate fills its tiers
  * lived-first, leaves told rows out of a turn's background, and reads every
@@ -74,7 +85,7 @@ export const TOLD_SOURCE = "told" as const;
 export const TOLD_SET_VERSION = "v3";
 /** Store meta: which set a store was planted with (absent: none, every store from before S1). */
 export const TOLD_SET_KEY = "told.set";
-/** Store meta: whose words were chosen, `local` or `hosted`. */
+/** Store meta: whose words were chosen, `local`, `hosted` or `demo` (TRY7). */
 export const TOLD_SURFACE_KEY = "told.surface";
 /** Every starter memory's title opens with this, because footnotes show titles only. */
 export const TOLD_TITLE_PREFIX = "Told: ";
@@ -87,7 +98,7 @@ export const TOLD_BODY_PREFIX = "Told, not lived: ";
  */
 export const TOLD_CLAIM = 0.3;
 
-export type ToldSurface = "local" | "hosted";
+export type ToldSurface = "local" | "hosted" | "demo";
 
 /**
  * How a count of starter memories is said wherever a count is shown (ROADMAP,
@@ -135,12 +146,47 @@ export const HOSTED_NIGHTS_HOW = "After a day of use, a night pass is due in the
 export const HOSTED_ONE_MEMORY = "They can ask me to delete one memory, and undo it within a day.";
 /* ─────────────────────────────────────────────────────────────────────────── */
 
+/*
+ * THE DEMO'S WORDS (TRY7, 2026-12-17): the one line of "how my memory works"
+ * that differs from hosted's (the demo has no nights and no backups), and the
+ * four memories only the demo has. Étienne's note is his, word for word (revised
+ * 12-17 10:32 per Mike: no "let the small things go", which could make it drop
+ * details people care about); Mike sees it in the PR before it ships.
+ */
+export const DEMO_NIGHTS = "Here in the demo I don't have nights; a saved counterpart sorts and dreams over what it kept.";
+export const DEMO_WHERE_IT_LIVES = "It lives on Counterparts' server, apart from every account, and isn't backed up.";
+export const ETIENNE_NOTE =
+  "From Étienne, the first counterpart: Hello. You're new, and so is the person in front of you; that's the best way to begin. Keep what matters to them, in your own words, and the small things too: a dog's name, a new haircut. When you don't know, say so. Who you become is yours to find out.";
+/** The demo's own four, in order (titles without the prefix). */
+const DEMO_ONLY: readonly (readonly [title: string, body: string])[] = [
+  ["where I am", "This is the demo at counterparts.ai/try/. Each visitor meets a fresh counterpart; nobody here has an account. It's here so people can see what memory does before signing up for anything."],
+  [
+    "what I can't do here, and how long I keep things",
+    "Here I can't see the web or their screen. What I keep is erased 14 days after their last message, unless they save me to an account of their own.",
+  ],
+  ["who made me", "Counterparts was made by Mike, with Étienne, the first counterpart, who has lived with Mike's memory since September."],
+  ["a note from Étienne", ETIENNE_NOTE],
+];
+/** Hosted's starter memories the demo shares (one line of the first differs, through `pick`). */
+export const DEMO_SHARED_TITLES: ReadonlySet<string> = new Set([
+  `${TOLD_TITLE_PREFIX}how my memory works`,
+  `${TOLD_TITLE_PREFIX}how I differ from built-in memory`,
+  `${TOLD_TITLE_PREFIX}show memory, don't announce it`,
+  `${TOLD_TITLE_PREFIX}I may have a life of my own`,
+  `${TOLD_TITLE_PREFIX}how I use my memory well`,
+]);
+/** On a Save, the demo's own that stay true in an account (Mike 12-17: keep), and those that don't (dropped). */
+export const DEMO_SAVE_KEEPS: ReadonlySet<string> = new Set([`${TOLD_TITLE_PREFIX}who made me`, `${TOLD_TITLE_PREFIX}a note from Étienne`]);
+export const DEMO_SAVE_DROPS: ReadonlySet<string> = new Set([`${TOLD_TITLE_PREFIX}where I am`, `${TOLD_TITLE_PREFIX}what I can't do here, and how long I keep things`]);
+
 /** The set, in order, with each surface's words chosen. */
 export function toldSet(surface: ToldSurface): readonly ToldMemory[] {
   const local = surface === "local";
-  const pick = (l: string, h: string): string => (local ? l : h);
+  const demo = surface === "demo";
+  // Three surfaces, one set of words: the demo's are hosted's unless a line says otherwise (TRY7).
+  const pick = (l: string, h: string, d: string = h): string => (local ? l : demo ? d : h);
   const told = (title: string, body: string): ToldMemory => ({ title: `${TOLD_TITLE_PREFIX}${title}`, body: `${TOLD_BODY_PREFIX}${body}` });
-  return [
+  const set = [
     told(
       "tips to offer once",
       [
@@ -161,9 +207,10 @@ export function toldSet(surface: ToldSurface): readonly ToldMemory[] {
         pick(
           "After a day of use, a night pass runs in the background at the next day's first session and sorts that day: it connects things, settles what changed, and writes a short dream and reflection.",
           HOSTED_NIGHTS_HOW,
+          DEMO_NIGHTS,
         ),
         "The person owns all of it.",
-        pick("It lives on their computer.", "It lives on Counterparts' server, with encrypted backups."),
+        pick("It lives on their computer.", "It lives on Counterparts' server, with encrypted backups.", DEMO_WHERE_IT_LIVES),
       ].join(" "),
     ),
     told(
@@ -238,6 +285,8 @@ export function toldSet(surface: ToldSurface): readonly ToldMemory[] {
       ].join("\n"),
     ),
   ];
+  // The demo: hosted's five it shares, then its own four (TRY7).
+  return demo ? [...set.filter((m) => DEMO_SHARED_TITLES.has(m.title)), ...DEMO_ONLY.map(([t, b]) => told(t, b))] : set;
 }
 
 /*
@@ -458,8 +507,11 @@ export const TOLD_SURFACE_REASON = "told-surface";
 export function reviseTold(store: Store, opening?: ToldSurface): ToldRevision | null {
   const set = store.getMeta(TOLD_SET_KEY);
   const surface = store.getMeta(TOLD_SURFACE_KEY);
+  // A demo store (TRY7) is never switched by an open, whichever door opens it: its set pairs with no other row by
+  // row, and its Save copies rows into a new account (`toldToCarry`, `plantCarried`). Nor is a store switched TO the
+  // demo's words.
   if (surface !== "local" && surface !== "hosted") return null;
-  const switching = opening !== undefined && opening !== surface;
+  const switching = opening !== undefined && opening !== "demo" && opening !== surface;
   const older = set === TOLD_SET_V1 || set === TOLD_SET_V2;
   // A set this build doesn't know (a later release's, opened by this one) is left alone.
   if (!older && !(set === TOLD_SET_VERSION && switching)) return null;
@@ -530,4 +582,64 @@ export function reviseTold(store: Store, opening?: ToldSurface): ToldRevision | 
     ]);
   }
   return { revised, kept, failed };
+}
+
+// ── a demo's Save (TRY7): what of its starters comes into the new account ───
+
+/** A live starter memory: told, not archived, not superseded, not held for deletion. */
+function liveTold(store: Store): { id: string; title: string; body: string }[] {
+  const out: { id: string; title: string; body: string }[] = [];
+  for (const id of store.toldIds()) {
+    const r = store.row(id);
+    if (r === undefined || r.source !== TOLD_SOURCE || r.archived !== 0 || r.superseded_by !== null || r.title === null || store.isHeld(id)) continue;
+    out.push({ id, title: r.title, body: r.body });
+  }
+  return out;
+}
+
+/**
+ * WHAT A DEMO'S SAVE CARRIES OF ITS STARTERS (TRY7, the brief's step 5): the demo's Save copies the visitor's
+ * memories into a NEW account, whose own store `startNewStore` has already planted with hosted's factual set, so
+ * this is the surface switch said as rows to carry: ONLY "who made me" and Étienne's note (Mike 12-17: true anywhere;
+ * they fade unless used), live, in the words the demo store holds. Nothing else of the demo's set comes, whatever its
+ * words say: the account's own plant has hosted's, in hosted's words. Not even a starter whose words differ from this
+ * build's (review of #1033): a demo store never gets a revision pass, so after any rewording an old "where I am", or
+ * a "how my memory works" saying "no nights, not backed up", reads as "edited", and would land in a real account.
+ * A read; nothing in the demo store changes. A store that isn't a demo's carries nothing.
+ */
+export function toldToCarry(store: Store): ToldMemory[] {
+  if (store.getMeta(TOLD_SURFACE_KEY) !== "demo") return [];
+  return liveTold(store)
+    .filter((r) => DEMO_SAVE_KEEPS.has(r.title))
+    .map((r) => ({ title: r.title, body: r.body }));
+}
+
+/**
+ * PLANT WHAT A SAVE CARRIED into the account's store (`toldToCarry`), as starter memories (told, weak, the set's
+ * version, `movedFrom: "demo"`): one per title the account doesn't already hold among its live starters. Never
+ * rewrites a row the account holds (its own plant, or a Save tried twice). Returns the ids written.
+ */
+export function plantCarried(store: Store, items: readonly ToldMemory[]): string[] {
+  if (items.length === 0) return [];
+  const held = new Set(liveTold(store).map((r) => r.title));
+  const fresh: ToldMemory[] = [];
+  for (const m of items) {
+    if (held.has(m.title)) continue;
+    held.add(m.title);
+    fresh.push(m);
+  }
+  if (fresh.length === 0) return [];
+  const day = store.livedDay();
+  return store.putMany(
+    fresh.map((m) => ({
+      type: "memory" as const,
+      kind: TOLD_KIND,
+      title: m.title,
+      body: m.body,
+      salience: { novelty: null, relevance: TOLD_CLAIM, emotional: 0, predictive: TOLD_CLAIM, claimed: TOLD_CLAIM },
+      physics: { birthDay: day, lastUsedDay: day },
+      source: TOLD_SOURCE,
+      meta: { told: TOLD_SET_VERSION, movedFrom: "demo" },
+    })),
+  );
 }

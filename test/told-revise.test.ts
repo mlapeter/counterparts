@@ -35,7 +35,9 @@ import {
   toldSet,
   toldV1Words,
 } from "../src/core/told.js";
-import type { ToldSurface } from "../src/core/told.js";
+import type { ToldSurface as AnySurface } from "../src/core/told.js";
+/** The two surfaces the frozen v1 and v2 sets had (the demo's, TRY7, came with v3). */
+type ToldSurface = Exclude<AnySurface, "demo">;
 import { plantTold as plantV1, toldSet as toldSetV1 } from "./fixtures/told-v1.js";
 import { plantTold as plantV2, toldSet as toldSetV2 } from "./fixtures/told-v2.js";
 

@@ -52,6 +52,7 @@ import { scriptArgs } from "../../src/adapters/runtime.js";
 import type { AdapterConfig } from "../../src/adapters/config.js";
 import { DATABASE_FILE, isWithin } from "../../src/core/store/paths.js";
 import { ONBOARDING_MEET_KEY, beginNewInstall } from "../../src/core/onboarding.js";
+import { DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
 import { plantTold } from "../../src/core/told.js";
 import { STATIC_WEIGHTS_ENV } from "../../src/core/embed/static.js";
 
@@ -650,12 +651,21 @@ export function startNewStore(server: McpServer): void {
 
 /**
  * HOW A DEMO VISITOR'S STORE STARTS (DEMO D1, 2026-12-15): a new install with no night
- * ask and NO starter notes. Hosted's starters tell how the account page, export and
- * delete work; a demo visitor has no account, and a model that read them would offer what
- * isn't there. The demo's own frame (`demo.ts`) says what the demo is.
+ * ask. Hosted's starters tell how the account page, export and delete work; a demo visitor
+ * has no account, and a model that read them would offer what isn't there.
+ *
+ * SINCE TRY7 (2026-12-17, Mike's OK 10:16): the DEMO's starter notes, `toldSet("demo")`
+ * (`src/core/told.ts`): five of hosted's and four of its own (where it is, what it can't do
+ * here, who made it, a note from Étienne), so the frame no longer has to say them. Its first
+ * meeting is `not_started`, as on hosted: the demo offers it (`demo.ts#woken`). And dreaming
+ * is OFF, which is true here (no night ever runs on a demo store), so the meeting's close
+ * promises no dream (`onboarding.ts#firstDream`).
  */
 export function startDemoStore(server: McpServer): void {
-  beginNewInstall(server.counterpart.store, { dreaming: false });
+  const store = server.counterpart.store;
+  beginNewInstall(store, { dreaming: false });
+  store.setMeta(DREAMING_SETTING_KEY, "off");
+  plantTold(store, "demo");
 }
 
 /**

@@ -1171,8 +1171,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   before and after a visitor.
 - **A demo store is never backed up.** It is not in `liveStoreIds` (`UNBACKED_KINDS`), and the tenants' `onCreated`
   gives it no key. Its erase lists nothing in the bucket and leaves no tombstone object there. `forgetDemo` drops
-  its tombstone rows at once: the bucket never held it, so there is nothing to guard. A new demo store plants no
-  starter notes (`startDemoStore`) and assembles every wake at session start (`TenantsOptions.wakeBudgetFor`).
+  its tombstone rows at once: the bucket never held it, so there is nothing to guard. A new demo store plants the
+  demo's starter notes (`startDemoStore`, TRY7: `toldSet("demo")`, dreaming off) and assembles every wake at session
+  start (`TenantsOptions.wakeBudgetFor`).
 - **Demo chat text is apart from every account (D6).** It lives in `demo/demo.sqlite` on the volume: visitors, lines,
   and what the panel shows as kept. It is never in a store, the control database or a backup. A visitor is erased 14
   days after their last message (the app's timer, `Demo#sweep`) or at once (`POST /demo/erase`), through the
@@ -1206,6 +1207,15 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   rows into its own store (backed up as any account's; marked `said_by = inferred`, `meta.movedFrom = "demo"`); then the visitor is erased as "Erase this now" erases them
   (chat text, demo store, person and kind rows). An address that already has an account is signed in to it and
   nothing of the demo moves or goes (Mike 12-15). Test: `demo2-keep.test.ts`.
+- **The demo's starter notes and first meeting (TRY7, 2026-12-17).** A demo store's starter notes are listed apart
+  from what it kept (`told` on `/demo/state`, `/demo/turn`, `/demo/new`; before a visitor has a store, the set's words),
+  so nothing that counts what it kept counts one. An open never switches them to hosted's words (`reviseTold` leaves a
+  `demo` store). The demo offers `meet` (hosted's script, unchanged); its offer rides the demo's wake block once ever,
+  only in a wake made for a turn that offers `meet`; each answer is a kept memory, listed and shown as an ordinary keep,
+  under the same quota; the meet tool's answer says the demo's keeping and leaving words, with no write-up
+  (`demoMeetText`); `meet` is offered only to a store TRY7 started. A Save carries only "who made me" and Étienne's note
+  into the new account as starter notes, beside the account's own (`told.ts#toldToCarry`, `plantCarried`): never two of
+  one title, never rewriting a row the account holds. Test: `try7-seed.test.ts`.
 - **"Continue on another device" is a share link, off by default (TRY6-D, Mike 12-16).** The setting is
   `settings.demo.share` (`main.ts demo share on|off`). While it is off, `/demo/share` and `/demo/adopt` answer as an
   unknown path does and `/demo/state` is unchanged.

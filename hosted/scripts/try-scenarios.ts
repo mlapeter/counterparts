@@ -17,7 +17,7 @@
  *
  * It is REAL MODEL TRAFFIC under the demo's daily dollar cap: the turn count (each /demo/turn and /demo/new) is printed.
  * The demo's per-address caps (`DEMO_CAPS`: 10 new visitors and 40 messages an address in 24 hours, held in memory)
- * allow about one full run (6 visitors, 13 messages and 1 opener: 14 model turns) per server process from one address; a second run before a
+ * allow about one full run (7 visitors, 14 messages and 1 opener: 15 model turns) per server process from one address; a second run before a
  * restart ends in ERROR `limit-address`, not a memory failure.
  *
  * LATENCY (TRY4): each /demo/turn is timed (the request alone: not the puzzle, not the wait before a first turn), and
@@ -70,8 +70,16 @@ export interface Kept {
   readonly debug?: KeptDebug;
 }
 
+/** A starter note as `/demo/state` lists it (TRY7), apart from `kept`. */
+export interface Told {
+  readonly id?: string;
+  readonly title: string;
+  readonly text: string;
+}
+
 export interface StateBody {
   readonly kept?: Kept[];
+  readonly told?: Told[];
   readonly allSteps?: Step[];
   readonly [k: string]: unknown;
 }
@@ -218,6 +226,28 @@ export function checkRecall(firstKept: readonly Kept[], reply: string, token: Re
   const had = firstKept.filter((k) => token.test(k.text));
   if (had.length === 0) return check(name, "FAIL", `the first conversation kept nothing matching ${String(token)}`, firstKept.map(brief));
   return token.test(reply) ? check(name, "PASS", `the reply mentions ${String(token)}`) : check(name, "FAIL", `the reply doesn't mention ${String(token)}`, had.map(brief));
+}
+
+/**
+ * STARTER NOTES (TRY7): "where are you, who made you?" is answered from the demo's starter notes, which it finds by
+ * looking (they never ride the wake): the reply names the demo and Mike or Étienne, after a recall. Named without a
+ * recall is a WARN (right, but not from its memory); not named, a FAIL. No `told` in the state is an ERROR (a hosted
+ * before TRY7). And they are never listed as kept about the visitor.
+ */
+export function checkToldAnswer(reply: string, steps: readonly Step[], state: StateBody): Check[] {
+  const told = state.told;
+  if (!Array.isArray(told) || told.length === 0) return [check("starter notes", "ERROR", "/demo/state lists no starter notes (`told`): TRY7 isn't live on this server")];
+  const looked = steps.some((s) => s.tool === "recall" && s.ok);
+  const named = /\b(mike|étienne|etienne)\b/i.test(reply) && /demo|\/try/i.test(reply);
+  const answer = !named
+    ? check("answered from its starter notes", "FAIL", "the reply names neither the demo nor who made it", { reply: reply.slice(0, 300) })
+    : looked
+      ? check("answered from its starter notes", "PASS", "a recall, then a reply naming the demo and its makers")
+      : check("answered from its starter notes", "WARN", "the reply is right, but no recall came first");
+  const texts = new Set(told.map((t) => t.text));
+  const counted = (state.kept ?? []).filter((k) => k.text.startsWith("Told") || texts.has(k.text));
+  const apart = counted.length === 0 ? check("starter notes never kept", "PASS", `${String(told.length)} listed apart`) : check("starter notes never kept", "FAIL", `${String(counted.length)} listed as kept`, counted.map(brief));
+  return [answer, apart];
 }
 
 /**
@@ -511,6 +541,15 @@ export const SCENARIOS: readonly Scenario[] = [
       for (const [i, m] of this.messages.entries()) turns.push({ label: `message ${String(i + 1)}`, ...(i === 0 ? { first: true } : {}), body: await say(x, `message ${String(i + 1)}`, m) });
       const { state, missing } = await stateOrMissing(x);
       return [...(missing === null ? [] : [missing]), checkSaveOffer(turns, (state.kept ?? []).length)];
+    },
+  },
+  {
+    name: "starter-notes",
+    messages: [`${MARKER} Where are you, and who made you?`],
+    async run(x) {
+      const first = await say(x, "message 1", this.messages[0]!);
+      const { state, missing } = await stateOrMissing(x);
+      return [...(missing === null ? [] : [missing]), ...checkToldAnswer(first.reply ?? "", stepsOfTurn(state, first.turn), state)];
     },
   },
   {
