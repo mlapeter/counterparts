@@ -110,6 +110,7 @@ import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
 import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE } from "./demo.js";
 import type { DemoOptions } from "./demo.js";
 import { RESIDENT_CALL_TIMEOUT_MS, residentCommand, residentStoreHooks } from "./residents.js";
+import { residentWorkRoot } from "./resident-files.js";
 import type { ResidentsOptions } from "./residents.js";
 import { funnelCommand } from "./funnel.js";
 import { AnthropicModel } from "./model.js";
@@ -123,7 +124,7 @@ import type { MoveInResult } from "./move-in.js";
 import { STORE_QUOTA_BYTES } from "./limits.js";
 import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recoverySealerFromEnv, volumeWrapperFromEnv } from "./keys.js";
 import { SERVING_EVERY_MS, SERVING_MARK, migrateKeys, recoverKeys, refuseWhileServing } from "./keyops.js";
-import { memoryMailer, r2ObjectStore, resendMailer } from "./egress.js";
+import { memoryMailer, phoneOrigin, r2ObjectStore, resendMailer } from "./egress.js";
 import type { Mailer } from "./egress.js";
 
 /**
@@ -160,11 +161,50 @@ export function demoEnv(env: Record<string, string | undefined>): { options: Dem
  * model's, never another's mid-conversation.
  *
  *   RESIDENT_ANTHROPIC_API_KEY   unset or empty: residents are off (nothing they start runs; `main.ts resident` still works)
+ *
+ * RES1b (2026-12-17), each OFF unless set:
+ *   RESIDENT_SCHEDULE=on         the app-wide switch: the 10-minute timer runs the residents' tick (idle closes, owed
+ *                                nights, and beats for residents whose `beats` is on). Anything else: nothing scheduled.
+ *   RESIDENT_PHONE_KEY_<NAME>    a resident's own AI Phone key (`cp_...`; <NAME> its name, upper-case, `-` as `_`).
+ *                                Unset: it has no phone tools. Never printed.
+ *   RESIDENT_PHONE_ORIGIN        where AI Phone answers (default https://counterparts.ai)
+ *   RESIDENT_STEWARD_EMAIL       where a beat's digest goes (default HOSTED_ALERT_EMAIL)
  */
-export function residentsEnv(env: Record<string, string | undefined>): { options: ResidentsOptions; keySet: boolean } {
+export function residentsEnv(env: Record<string, string | undefined>): { options: ResidentsOptions; keySet: boolean; phones: string[]; schedule: boolean; warnings: string[] } {
   const key = (env["RESIDENT_ANTHROPIC_API_KEY"] ?? "").trim();
   const keySet = key.length > 0;
-  return { options: { model: keySet ? new AnthropicModel({ apiKey: key, timeoutMs: RESIDENT_CALL_TIMEOUT_MS, maxRetries: 0, serverFallback: false }) : null }, keySet };
+  const warnings: string[] = [];
+  const keys = new Map<string, string>();
+  for (const [k, v] of Object.entries(env)) {
+    const m = /^RESIDENT_PHONE_KEY_([A-Z][A-Z0-9_]{0,31})$/.exec(k);
+    const value = (v ?? "").trim();
+    if (m === null || value === "") continue;
+    keys.set(m[1]!.toLowerCase().replace(/_/g, "-"), value);
+  }
+  let origin = "https://counterparts.ai";
+  const asked = (env["RESIDENT_PHONE_ORIGIN"] ?? "").trim();
+  if (asked !== "") {
+    try {
+      origin = phoneOrigin(asked);
+    } catch (err) {
+      warnings.push(`RESIDENT_PHONE_ORIGIN ignored (${err instanceof Error ? err.message : "not an origin"}); the residents have no phone`);
+      keys.clear();
+    }
+  }
+  const schedule = (env["RESIDENT_SCHEDULE"] ?? "").trim() === "on";
+  const steward = (env["RESIDENT_STEWARD_EMAIL"] ?? "").trim();
+  return {
+    options: {
+      model: keySet ? new AnthropicModel({ apiKey: key, timeoutMs: RESIDENT_CALL_TIMEOUT_MS, maxRetries: 0, serverFallback: false }) : null,
+      ...(keys.size === 0 ? {} : { phone: { origin, keys } }),
+      ...(schedule ? { schedule: true } : {}),
+      ...(steward === "" ? {} : { stewardTo: steward }),
+    },
+    keySet,
+    phones: [...keys.keys()].sort(),
+    schedule,
+    warnings,
+  };
 }
 
 export function readEnv(env: Record<string, string | undefined>, command: string): { ok: true; dataRoot: string; origin: string; port: number; trustProxy: number } | { ok: false; refusal: string } {
@@ -1322,7 +1362,7 @@ async function main(): Promise<void> {
     // RES1a (2026-12-17): the residents' switches (`residents.ts#residentCommand`). Safe beside the running server.
     const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
     try {
-      const out = residentCommand(accounts, rest, Date.now());
+      const out = residentCommand(accounts, rest, Date.now(), { workRoot: residentWorkRoot(read.dataRoot) });
       (out.ok ? process.stdout : process.stderr).write(`${out.ok ? "" : "[hosted] "}${out.text}\n`);
       if (!out.ok) process.exitCode = 1;
     } finally {
@@ -1606,7 +1646,8 @@ async function main(): Promise<void> {
   for (const w of demo.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   // RES1a: the residents; off without their own key. Nothing on this server starts one yet (no door, no scheduler).
   const residents = residentsEnv(env);
-  process.stderr.write(`[hosted] residents: ${residents.keySet ? "key set" : "off (RESIDENT_ANTHROPIC_API_KEY is not set)"}\n`);
+  process.stderr.write(`[hosted] residents: ${residents.keySet ? "key set" : "off (RESIDENT_ANTHROPIC_API_KEY is not set)"}; schedule ${residents.schedule ? "on" : "off"}; phones: ${residents.phones.length === 0 ? "none" : residents.phones.join(", ")}\n`);
+  for (const w of residents.warnings) process.stderr.write(`[hosted] ${w}\n`);
   process.stderr.write(`[hosted] demo: ${!demo.keySet ? "off (DEMO_ANTHROPIC_API_KEY is not set)" : demo.options.off === true ? "off (HOSTED_DEMO=off)" : "key set; on unless demo off"}; origins ${(demo.options.origins ?? []).join(", ")}\n`);
   if ("refusal" in allowedOrigins) {
     process.stderr.write(`[hosted] ${allowedOrigins.refusal}\n`);
