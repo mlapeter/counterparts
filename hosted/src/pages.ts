@@ -597,7 +597,7 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * THE WIZARD (WARM2, 3a): each AI's steps one at a time. "Done, next" opens the next and folds the last to its one
  * line with a tick; that line (a button to the keyboard too) opens it again. The tabs show one AI's steps: the
  * hash's (#chatgpt) or claude.ai's. No script: every step of both shows, as before.
- * WALK3 (4): on the setup page (any wizard outside `#connect-another`) the open step is kept in localStorage (`cp-wiz-setup`, `cp-wiz-chatgpt`),
+ * WALK3 (4): on the setup page (any wizard outside `#connect-another`) the open step is kept in localStorage (`cp-wiz-setup:<who>`, `cp-wiz-chatgpt:<who>` since ONB 4, below),
  * so a reload opens where the person was; the tab already rides in the hash. The connected page's "Connect another
  * AI" wizards start at step 1 and clear the kept step: once an AI is connected it has done its job.
  * WALK4 (3, the 12-03 walk5): what is kept is the furthest step reached, apart from the open one, so opening a done
@@ -938,7 +938,7 @@ ${
     ? `<p class="muted">${escapeHtml(SIGN_UP_NEXT)}</p>
 <p class="muted">${escapeHtml(SIGN_UP_CLAUDE_CODE.lead)} <a href="${SIGN_UP_CLAUDE_CODE.href}" rel="noopener">${escapeHtml(SIGN_UP_CLAUDE_CODE.link)}</a> &rarr;</p>
 `
-    : signUp && from.source === "demo" && !next.startsWith("/oauth/")
+    : signUp && from.source === "demo" && !next.startsWith("/oauth/") && (notice.length === 0 || notice === DEMO_KEEP_LOGIN_WORDS)
       ? `<p class="muted">${escapeHtml(SIGN_UP_FREE)}</p>
 `
       : ""

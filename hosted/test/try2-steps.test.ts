@@ -614,6 +614,15 @@ describe("the plain sign-up page says what's next (12-16)", () => {
     // Mid-connect (an Allow page's sign-in): not the sign-up story.
     assert.ok(!(await html(`/login?next=${encodeURIComponent("/oauth/allow/abc")}`)).includes(SIGN_UP_NEXT));
     assert.ok(!(await html(`/login?r=demo&next=${encodeURIComponent("/oauth/allow/abc")}`)).includes(SIGN_UP_FREE), "nor mid-connect from the demo");
+    // Nor under an error (the fresh review): a mistyped address sent from the demo's page gets its notice alone.
+    const g = await fetch(`${r.base}/login?r=demo`, { redirect: "manual", signal: AbortSignal.timeout(20_000) });
+    const jar = g.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    const csrf = /name="csrf" value="([^"]+)"/.exec(await g.text())![1]!;
+    const bad = await fetch(`${r.base}/login`, { method: "POST", redirect: "manual", headers: { cookie: jar, origin: "http://127.0.0.1:1", "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf, email: "not-an-address", r: "demo", next: "/account" }).toString(), signal: AbortSignal.timeout(20_000) });
+    assert.equal(bad.status, 400);
+    const badHtml = await bad.text();
+    assert.ok(badHtml.includes("look like an email address"), badHtml.slice(0, 300));
+    assert.ok(!badHtml.includes(SIGN_UP_FREE));
   });
 });
 

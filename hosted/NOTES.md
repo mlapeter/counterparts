@@ -1154,7 +1154,7 @@ before EM1 deploys.
   address is said back. `/mcp`, `/mcp/…`, `/.well-known/…`, other methods and any client that didn't ask for HTML
   fall through to server.ts's plain line, unchanged. Under `/dashboard/` a signed-in person's unknown page gets the
   same page; a file fetch stays JSON.
-- **Wizard step** in localStorage (`cp-wiz-setup`, `cp-wiz-chatgpt`), clamped, for wizards outside
+- **Wizard step** in localStorage (`cp-wiz-setup`, `cp-wiz-chatgpt`; per account since ONB 4, 12-16: `cp-wiz-setup:<who>`, `who` 12 hex of sha256(person id)), clamped, for wizards outside
   `#connect-another`; the connected page's copies clear it. The tab already rides in the hash.
 - **The wordmark** links to https://counterparts.ai on every app page (and on the hosted dashboard, by `app.js`,
   hosted only). web.test's "loads nothing" check takes that one link out before looking for URLs.

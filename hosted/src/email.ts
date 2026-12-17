@@ -263,9 +263,9 @@ function accountOf(origin: string): string {
  */
 export const WELCOME_CLAUDE_STEPS = [
   "On claude.ai, it comes down to three things:",
-  "First, add Counterparts as a connector at claude.ai/plugins (click Add, then Add custom connector).",
-  "Then, on its Permissions tab, set the tools to Always allow, leaving Delete a memory on Needs approval.",
-  "Last, copy the short instructions from your account page into Settings > Your Claude, and save.",
+  "First, add Counterparts as a connector at claude.ai/plugins: click Add, then Add custom connector, paste the address from your account page, and click Allow.",
+  "Then click Counterparts under Your plugins, open its Permissions tab, set the tools to Always allow, leaving Delete a memory on Needs approval.",
+  "Last, paste the instructions from your account page into Settings > Your Claude and click Save changes: one paste, about 30 seconds.",
 ] as const;
 
 export function welcomeMail(origin: string, unsubscribe: string, directory?: { readonly plugin: boolean }): { subject: string; text: string; html: string } {

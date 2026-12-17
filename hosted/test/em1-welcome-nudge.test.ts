@@ -143,6 +143,8 @@ describe("EM1: the welcome", () => {
     // button, one paragraph each; still no link of their own (oneLinkAndStop above) and not the instruction block.
     assert.ok(w.includes(`\n\n${r.origin}/account\n\n${WELCOME_CLAUDE_STEPS.join("\n\n")}\n\nIf anything gets stuck`), w);
     assert.ok(w.includes("claude.ai/plugins") && w.includes("Permissions tab") && w.includes("Always allow") && w.includes("Delete a memory on Needs approval") && w.includes("Settings > Your Claude"));
+    // The fresh review (12-16): each step can be done from the email: where the address is, Allow, the route to the tab, Save changes.
+    assert.ok(w.includes("paste the address from your account page, and click Allow") && w.includes("click Counterparts under Your plugins") && w.includes("click Save changes: one paste, about 30 seconds"));
     assert.ok(!w.includes("call its wake tool"), "the block stays on the account page");
     partsAgree(welcome[0]!);
     const id = r.app.accounts.personByIdentity("email", "new@example.com")!;
