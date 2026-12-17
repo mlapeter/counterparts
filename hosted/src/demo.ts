@@ -926,6 +926,7 @@ export function stepOutcome(c: Call): DemoStepOutcome {
         add(obj(st["faded"])?.["id"]);
       }
     }
+    add(retoldOver(c));
     const up = obj(s["settled"]);
     if (up !== null) {
       updates = {
@@ -977,6 +978,16 @@ export function recallDelivered(s: Record<string, unknown>): string[] {
   return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [];
 }
 
+/**
+ * C1 (2026-12-16): the older memory the ENGINE itself faded because this remember retold it (a near-copy), by its id as
+ * the engine's answer names it (`retold.over`). Only beside kept text, and only an id: `retold.title` and `retoldNote`
+ * are prose and never read here.
+ */
+export function retoldOver(c: { name: string; ok: boolean; structured: Record<string, unknown> | null }): string | null {
+  if (c.name !== "remember" || !c.ok || c.structured?.["stored"] !== true) return null;
+  return memId(obj(c.structured["retold"])?.["over"]);
+}
+
 /** What a remember that kept something also did to an older memory: its `updates`, or a `settle` beside the text. */
 function keptAlso(c: Call, listed: (id: string) => string | null, stateOf: (id: string) => DemoKeptState | null): Pick<DemoStep, "replaced" | "settled" | "note"> {
   const up = obj(c.structured?.["settled"]);
@@ -991,6 +1002,8 @@ function keptAlso(c: Call, listed: (id: string) => string | null, stateOf: (id: 
     if (up["held"] === true) return { note: DEMO_STEP_WORDS.updateHeld };
     if (up["ok"] !== true) return { note: settleUpToDate(up["reason"], memId(c.input["updates"]), "changed", stateOf) ? DEMO_STEP_WORDS.updateUpToDate : DEMO_STEP_WORDS.updateRefused };
   }
+  const retold = retoldOver(c);
+  if (retold !== null && obj(c.structured?.["settle"]) === null) return listed(retold) === null ? { settled: "faded" } : { replaced: retold, settled: "faded" };
   const st = obj(c.structured?.["settle"]);
   if (st !== null) {
     const done = settleDone(c);
@@ -1029,7 +1042,12 @@ export function demoStepsFull(
       const text = c.input["text"];
       const reason = s["reason"];
       if (s["stored"] === true && typeof text === "string") {
-        push({ tool: "remember", ok: true, summary: text.slice(0, 1000), ...keptAlso(c, listed, stateOf) }, memId(s["id"]));
+        const retold = retoldOver(c);
+        if (retold !== null && obj(s["settled"]) === null && obj(s["settle"]) === null) {
+          // C1: the engine faded the older near-copy itself; the step says so in fixed words, the older one's text as the panel lists it.
+          const was = listed(retold);
+          push({ tool: "remember", ok: true, summary: `faded: ${was === null ? "a memory" : oneLine(was, 200)}`, ...keptAlso(c, listed, stateOf) }, was === null ? null : retold);
+        } else push({ tool: "remember", ok: true, summary: text.slice(0, 1000), ...keptAlso(c, listed, stateOf) }, memId(s["id"]));
       } else if (reason === "core-only" || reason === "remove-only") {
         continue;
       } else if (obj(s["settle"]) !== null) {
@@ -2022,6 +2040,8 @@ export class Demo {
           // The earlier one is marked only when the engine says it settled it, not because the model asked; it stays
           // listed, replaced (or corrected) by this one (TRY3: it left the panel before).
           const updates = settledOver(c);
+          const retold = retoldOver(c);
+          if (retold !== null && updates === null && obj(c.structured?.["settle"]) === null) this.markKept(v.person_id, retold, "faded", id);
           if (updates !== null) this.markKept(v.person_id, updates, c.structured?.["settled"] !== null && (c.structured?.["settled"] as { how?: unknown }).how === "corrected" ? "corrected" : "replaced", id);
         }
         // A settle, alone or beside text (TRY3): what the engine says it did to the memory it is over.
