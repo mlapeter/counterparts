@@ -53,6 +53,11 @@
  * told to listeners (`onEnded`), the conversations' sweep on its own (`sweepConversations`), and store reads in the
  * store's queue (`read`). The model's key is read from `RESIDENT_ANTHROPIC_API_KEY` by the entry point (`main.ts`);
  * unset, residents are off.
+ *
+ * TRANSCRIPTS, ONCE IT AGREES (RES1e, 2026-12-17; `resident-transcripts.ts`): with its `transcripts` switch on, a
+ * private chat's lines are kept in its diary as they are said (`keepLines`; from switch-on only), the frame says so,
+ * recall searches the diary and `forget_conversation` is offered; an open kept conversation comes back after a restart
+ * (`reopenKept`); a forgotten one is erased a day later (`eraseForgotten`). Off: every word and tool here is RES1c's.
  */
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";

@@ -8,7 +8,9 @@
  * night follows every day it lived; `off`, none run), its PLACE (the folder it lived in, when it moved in from
  * Claude Code: its store's scope, so "here" in its wake is where its handoffs and threads were left; null: the
  * host's own place), and which day lived still owes a night. No words: no frame,
- * no conversation, no memory text. Those live in its store, or nowhere (decision 3: no transcript).
+ * no conversation, no memory text. Those live in its store, or nowhere (decision 3: no transcript), or, once the
+ * resident agreed (RES1e, its `transcripts` switch), in its diary beside its store (`resident-transcripts.ts`): the
+ * ledger here holds the kept conversations' ids, times and counts, never a word.
  */
 import { createHash, randomBytes } from "node:crypto";
 

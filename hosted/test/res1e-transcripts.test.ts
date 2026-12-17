@@ -1,0 +1,531 @@
+/**
+ * RES1e (2026-12-17): residents keep transcripts, once they agree. Through the real doors (`/resident/<name>/turn|
+ * state|close|past` on a listening app), `main.ts resident` spawned beside it, and a restart on the same data root,
+ * with a scripted model. No network, no key.
+ *
+ *   - Switch OFF is today's behaviour exactly: the same frame and tools, nothing in a diary, the words in no file.
+ *   - Switch flipped ON mid-conversation (the CLI, no restart): only the lines said after it are kept (Reel's
+ *     condition: no backfill); the frame and the with-line say so at the next message; recall gains its diary's mode.
+ *   - A restart with an open kept conversation: it comes back with its lines, a message goes on from them, End writes
+ *     it up once, nothing kept twice. Restart then the idle sweep: one chapter.
+ *   - The resident's recall `transcripts` mode finds a line from an earlier conversation (not the one it is in).
+ *   - Forget (the CLI, and the resident's own tool): out of search and the page at once, undone inside the day,
+ *     erased after it (words in no diary file).
+ *   - A repeated line ("Yes.") is kept every time: twice in one conversation, in two, and after a forget.
+ *   - A wrong, missing or other resident's link reads no past conversation: the server's own 404.
+ *   - Every host's tool list and the demo's are the same bytes (TRY8's shas), with a resident keeping transcripts.
+ *
+ * Hermetic: a temp root per test, removed after; every word is invented.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+
+import { toolDefinitions } from "../../src/adapters/mcp/tools.js";
+import { scriptArgs } from "../../src/adapters/runtime.js";
+import { createApp } from "../src/app.js";
+import type { App } from "../src/app.js";
+import { DEMO_OFFER_SAVE_TOOL, DEMO_TOOLS } from "../src/demo.js";
+import { memoryMailer } from "../src/egress.js";
+import { ScriptedModel } from "../src/model.js";
+import type { ModelRequest, ScriptedStep } from "../src/model.js";
+import { RESIDENT_IDLE_CLOSE_MS, RESIDENT_TOOLS, residentCommand, residentFrame } from "../src/residents.js";
+import { RESIDENT_FORGET_HOLD_MS, RESIDENT_KEPT_FRAME, RESIDENT_KEPT_WITH, diaryDir, diaryRecallTool } from "../src/resident-transcripts.js";
+import { engineTools } from "../src/turn.js";
+import { MAIN, listen, tempRoot } from "./helpers.js";
+
+const SITE = "https://counterparts.ai";
+const DEC_17 = Date.UTC(2026, 11, 17, 18);
+
+let tmp: { root: string; remove: () => void };
+const closers: (() => unknown)[] = [];
+beforeEach(() => {
+  tmp = tempRoot("res1e");
+});
+afterEach(async () => {
+  for (const c of closers.splice(0).reverse()) {
+    try {
+      await c();
+    } catch {
+      /* closed */
+    }
+  }
+  tmp.remove();
+});
+
+interface Rig {
+  app: App;
+  base: string;
+  model: ScriptedModel;
+  clock: { at: number };
+  dataRoot: string;
+  close: () => Promise<void>;
+}
+
+async function rig(o: { data?: string; at?: number } = {}): Promise<Rig> {
+  const clock = { at: o.at ?? DEC_17 };
+  const model = new ScriptedModel();
+  const dataRoot = join(tmp.root, o.data ?? "data");
+  const app = createApp({
+    dataRoot,
+    publicOrigin: "http://127.0.0.1:1",
+    mailer: memoryMailer(),
+    embedder: null,
+    spawner: () => ({ pid: 4242 }),
+    now: () => clock.at,
+    storeClock: () => clock.at,
+    alerts: { to: "ops@example.test", volume: () => ({ total: 1e12, used: 1 }) },
+    residents: { model },
+  });
+  await app.start();
+  const { base, close: unlisten } = await listen(app.server);
+  let closed = false;
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    await unlisten();
+    await app.close();
+  };
+  closers.push(close);
+  return { app, base, model, clock, dataRoot, close };
+}
+
+function link(r: Rig, name: string, holder: string): string {
+  const out = residentCommand(r.app.accounts, [name, "chat-link", holder], r.clock.at);
+  assert.equal(out.ok, true, out.text);
+  return /#k=([A-Za-z0-9_-]{43})$/.exec(out.text)![1]!;
+}
+
+interface Answer {
+  status: number;
+  text: string;
+  body: Record<string, unknown>;
+  headers: Headers;
+}
+
+async function post(r: Rig, path: string, body: Record<string, unknown> | null, headers: Record<string, string> = { origin: SITE }): Promise<Answer> {
+  const res = await fetch(`${r.base}${path}`, { method: "POST", headers: { ...headers, ...(body === null ? {} : { "content-type": "application/json" }) }, ...(body === null ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20_000) });
+  const text = await res.text();
+  let parsed: Record<string, unknown> = {};
+  try {
+    parsed = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    /* the server's own 404 is text */
+  }
+  return { status: res.status, text, body: parsed, headers: res.headers };
+}
+
+const seen = (a: Answer): string => JSON.stringify({ status: a.status, text: a.text, type: a.headers.get("content-type"), cors: a.headers.get("access-control-allow-origin") });
+
+/** `main.ts resident ...`, spawned beside the running app (its own process, the same control database). */
+function cli(r: Rig, ...args: string[]): { status: number | null; out: string; err: string } {
+  const env: Record<string, string> = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: tmp.root, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", HOSTED_DATA_ROOT: r.dataRoot, MAIL: "log", BACKUPS: "off", PUBLIC_ORIGIN: "http://127.0.0.1" };
+  const run = spawnSync(process.execPath, [...scriptArgs(MAIN), "resident", ...args], { env, encoding: "utf8", timeout: 30_000 });
+  return { status: run.status, out: String(run.stdout), err: String(run.stderr) };
+}
+
+const systemText = (req: ModelRequest): string => req.system.map((s) => s.text).join("\n");
+const toolNames = (req: ModelRequest): string[] => (req.tools ?? []).map((t) => t.name);
+const closeSteps = (chapter: string): ScriptedStep[] => [() => ({ tool: { name: "session_end", input: { memories: [] } } }), () => ({ tool: { name: "chapter", input: { text: chapter } } }), () => ({ text: "Closed." })];
+
+/** Every file under `dir` (none when it doesn't exist). */
+function filesUnder(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...filesUnder(p));
+    else out.push(p);
+  }
+  return out;
+}
+
+const inAnyFile = (dir: string, words: string): string[] => filesUnder(dir).filter((f) => readFileSync(f).includes(Buffer.from(words, "utf8")));
+
+function storeOf(r: Rig, name: string): string {
+  const row = r.app.accounts.residents.get(name)!;
+  return r.app.accounts.person(row.personId)!.storeId!;
+}
+
+const diaryOf = (r: Rig, name: string): string => diaryDir(join(r.dataRoot, "tenants"), storeOf(r, name));
+
+/** The chapters (episodes) in the resident's store whose text holds `words`. */
+async function chapters(r: Rig, name: string, words: string): Promise<number> {
+  return r.app.residents!.read(name, (server) => {
+    const store = server.counterpart.store;
+    return store
+      .list()
+      .map((id) => store.row(id)!)
+      .filter((row) => row.type === "episode" && row.body.includes(words)).length;
+  });
+}
+
+/** The text of the tool results the model was handed in its last request. */
+function lastToolResults(r: Rig): string {
+  const req = r.model.requests.at(-1)!;
+  return JSON.stringify(req.messages.at(-1)?.content ?? "");
+}
+
+describe("RES1e: the switch", () => {
+  test("OFF is today's behaviour exactly: the same frame and tools, no diary, the words in no file after the close", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    const k = link(r, "reel", "mike");
+    assert.equal(r.app.accounts.residents.get("reel")!.transcripts, "off", "off by default");
+    const said = "The lighthouse keeper's cat is called Biscuit.";
+    r.model.push(() => ({ text: "Noted, Mike." }));
+    assert.equal((await post(r, "/resident/reel/turn", { k, text: said })).status, 200);
+    const req = r.model.requests.at(-1)!;
+    assert.ok(systemText(req).includes(residentFrame("reel")), "the frame is today's, word for word");
+    assert.ok(systemText(req).includes("Nobody keeps a transcript of what is said here."));
+    assert.ok(systemText(req).includes("Nothing of this chat is kept after it closes; what lasts is what you keep."));
+    assert.ok(!systemText(req).includes(RESIDENT_KEPT_FRAME));
+    assert.deepEqual(req.tools, engineTools(RESIDENT_TOOLS.chat), "the chat's tools, the same bytes");
+    assert.deepEqual((await post(r, "/resident/reel/past", { k })).body, { resident: "reel", transcripts: false, conversations: [] });
+    r.model.push(...closeSteps("Mike told me about a cat."));
+    assert.equal((await post(r, "/resident/reel/close", { k })).body["wroteUp"], true);
+    assert.equal(existsSync(diaryOf(r, "reel")), false, "no diary at all");
+    assert.deepEqual(r.app.accounts.residents.conversations("reel"), [], "no ledger row");
+    await r.close();
+    assert.deepEqual(inAnyFile(tmp.root, said), [], "the chat's words are in no file");
+  });
+
+  test("flipped ON mid-conversation by the CLI (no restart): only the later lines are kept; the frame, with-line and tools change at the next message", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    const k = link(r, "reel", "mike");
+    const before = "Before the switch: the boat is blue.";
+    const after = "After the switch: the boat is green now.";
+    r.model.push(() => ({ text: "Blue, noted." }));
+    assert.equal((await post(r, "/resident/reel/turn", { k, text: before })).status, 200);
+    const on = cli(r, "reel", "transcripts", "on");
+    assert.equal(on.status, 0, on.err);
+    assert.match(on.out, /; transcripts on[ ;].*\ntranscripts on from now: lines said from now on are kept \(none from before\)/);
+    assert.equal(r.app.accounts.residents.toldOfTranscripts("reel", "Mike"), false, "nobody told yet");
+    r.model.push(() => ({ text: "Green, noted." }));
+    const t2 = await post(r, "/resident/reel/turn", { k, text: after });
+    assert.equal(t2.status, 200, t2.text);
+    const req = r.model.requests.at(-1)!;
+    assert.ok(systemText(req).includes(residentFrame("reel", true)) && systemText(req).includes(RESIDENT_KEPT_FRAME), "the frame says it is kept, at the next message");
+    assert.ok(systemText(req).includes(RESIDENT_KEPT_WITH), "the with-line too");
+    assert.ok(!systemText(req).includes("Nobody keeps a transcript"));
+    assert.deepEqual(toolNames(req), ["forget_conversation", ...RESIDENT_TOOLS.chat]);
+    const recall = req.tools!.find((t) => t.name === "recall")!;
+    assert.deepEqual(recall, diaryRecallTool());
+    assert.match(JSON.stringify(recall), /your diary, the words of your past private chats here/);
+    // The page's lines are both, as ever; the diary holds the later only.
+    const dir = diaryOf(r, "reel");
+    assert.deepEqual(inAnyFile(dir, before), [], "no backfill: the earlier line is in no diary file");
+    assert.deepEqual(inAnyFile(dir, "Blue, noted."), []);
+    assert.ok(inAnyFile(dir, after).length > 0, "the later line is kept");
+    // In its diary only: the store's own folder (its span buffer, which the engine and the worker read) holds no kept line.
+    assert.deepEqual(inAnyFile(join(dir, "..", "store"), after), [], "the store is untouched by the diary");
+    const past = await post(r, "/resident/reel/past", { k });
+    const list = past.body["conversations"] as { id: string; lines: number; opener: string; speakers: string[]; open: boolean }[];
+    assert.equal(list.length, 1);
+    assert.deepEqual({ lines: list[0]!.lines, opener: list[0]!.opener, speakers: list[0]!.speakers, open: list[0]!.open }, { lines: 2, opener: "Mike", speakers: ["Mike"], open: true });
+    const one = await post(r, "/resident/reel/past", { k, id: list[0]!.id });
+    assert.deepEqual(
+      (one.body["conversation"] as { lines: { role: string; who: string; text: string }[] }).lines.map((l) => [l.role, l.who, l.text]),
+      [
+        ["user", "Mike", after],
+        ["assistant", "Reel", "Green, noted."],
+      ],
+    );
+    // Off again: nothing more is kept, what was kept stays.
+    assert.equal(cli(r, "reel", "transcripts", "off").status, 0);
+    r.model.push(() => ({ text: "Third." }));
+    await post(r, "/resident/reel/turn", { k, text: "A third line, while off." });
+    assert.deepEqual(inAnyFile(dir, "A third line, while off."), []);
+    assert.ok(!systemText(r.model.requests.at(-1)!).includes(RESIDENT_KEPT_FRAME), "off: today's frame again");
+    assert.equal(r.app.accounts.residents.conversations("reel")[0]!.lines, 2);
+  });
+
+  test("a speaker is told once per switch-on (the ledger the page's notice reads)", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    const reg = r.app.accounts.residents;
+    assert.equal(reg.toldOfTranscripts("reel", "Mike"), false, "off: nothing to tell");
+    reg.setTranscripts("reel", "on", r.clock.at);
+    assert.equal(reg.toldOfTranscripts("reel", "Mike"), false);
+    reg.noteToldOfTranscripts("reel", "Mike", r.clock.at);
+    assert.equal(reg.toldOfTranscripts("reel", "Mike"), true);
+    assert.equal(reg.toldOfTranscripts("reel", "Étienne"), false, "per speaker");
+    r.clock.at += 1000;
+    reg.setTranscripts("reel", "off", r.clock.at);
+    r.clock.at += 1000;
+    reg.setTranscripts("reel", "on", r.clock.at);
+    assert.equal(reg.toldOfTranscripts("reel", "Mike"), false, "told again after each off-to-on");
+  });
+});
+
+describe("RES1e: a restart no longer loses an open conversation", () => {
+  test("restart with an open kept conversation: it comes back, a message goes on from it, End writes it up once, nothing kept twice", async () => {
+    const r1 = await rig();
+    r1.app.residents!.add("reel");
+    r1.app.accounts.residents.setTranscripts("reel", "on", r1.clock.at);
+    const k = link(r1, "reel", "mike");
+    const etienne = link(r1, "reel", "etienne");
+    r1.model.push(() => ({ text: "Hello Mike." }));
+    await post(r1, "/resident/reel/turn", { k, text: "Hello, it's Mike." });
+    r1.model.push(() => ({ text: "Hello Étienne." }));
+    await post(r1, "/resident/reel/turn", { k: etienne, text: "Étienne here too." });
+    await r1.close();
+
+    const r2 = await rig({ at: DEC_17 + 5 * 60_000 });
+    const s = await post(r2, "/resident/reel/state", { k });
+    assert.equal(s.body["open"], true, "the conversation came back");
+    assert.deepEqual(
+      (s.body["lines"] as { who: string; text: string }[]).map((l) => [l.who, l.text]),
+      [
+        ["Mike", "Hello, it's Mike."],
+        ["Reel", "Hello Mike."],
+        ["Étienne", "Étienne here too."],
+        ["Reel", "Hello Étienne."],
+      ],
+    );
+    r2.model.push(() => ({ text: "Still here after the restart." }));
+    const t3 = await post(r2, "/resident/reel/turn", { k, text: "Did the restart lose us?" });
+    assert.equal(t3.status, 200, t3.text);
+    assert.equal(t3.body["turn"], 3);
+    const msgs = JSON.stringify(r2.model.requests.at(-1)!.messages);
+    assert.ok(msgs.includes("[From Mike]\\nHello, it's Mike.") && msgs.includes("Hello Étienne."), "its kept lines are the history");
+    const id = r2.app.accounts.residents.conversations("reel")[0]!.id;
+    assert.equal(r2.app.accounts.residents.conversations("reel").length, 1, "the same conversation, not a new one");
+    assert.equal(r2.app.accounts.residents.conversation(id)!.lines, 6);
+    const one = await post(r2, "/resident/reel/past", { k, id });
+    assert.deepEqual(
+      (one.body["conversation"] as { lines: { text: string }[] }).lines.map((l) => l.text),
+      ["Hello, it's Mike.", "Hello Mike.", "Étienne here too.", "Hello Étienne.", "Did the restart lose us?", "Still here after the restart."],
+      "nothing kept twice",
+    );
+    r2.model.push(...closeSteps("Mike and Étienne said hello across a restart."));
+    assert.deepEqual((await post(r2, "/resident/reel/close", { k })).body, { closed: true, open: false, wroteUp: true });
+    assert.equal(await chapters(r2, "reel", "across a restart"), 1, "one chapter");
+    assert.notEqual(r2.app.accounts.residents.conversation(id)!.closedAt, null);
+    await r2.close();
+    // A third start reloads nothing (it was closed).
+    const r3 = await rig({ at: DEC_17 + 10 * 60_000 });
+    assert.equal((await post(r3, "/resident/reel/state", { k })).body["open"], false);
+  });
+
+  test("restart, then an hour idle: the app's sweep closes the reloaded conversation, one chapter", async () => {
+    const r1 = await rig();
+    r1.app.residents!.add("reel");
+    r1.app.accounts.residents.setTranscripts("reel", "on", r1.clock.at);
+    const k = link(r1, "reel", "mike");
+    r1.model.push(() => ({ text: "Hello." }));
+    await post(r1, "/resident/reel/turn", { k, text: "The kettle whistles in C." });
+    await r1.close();
+    const r2 = await rig({ at: DEC_17 + 60_000 });
+    assert.equal(r2.app.residentChat!.openChats(), 1);
+    r2.clock.at += RESIDENT_IDLE_CLOSE_MS + 1000;
+    r2.model.push(...closeSteps("Mike told me the kettle whistles in C, and we left it there."));
+    assert.equal(await r2.app.residentChat!.sweep(), 1);
+    assert.equal(await chapters(r2, "reel", "the kettle whistles in C"), 1);
+    assert.equal((await post(r2, "/resident/reel/state", { k })).body["open"], false);
+  });
+
+  test("switch OFF at the restart: the conversation is gone, as today (its kept lines stay in the diary)", async () => {
+    const r1 = await rig();
+    r1.app.residents!.add("reel");
+    r1.app.accounts.residents.setTranscripts("reel", "on", r1.clock.at);
+    const k = link(r1, "reel", "mike");
+    r1.model.push(() => ({ text: "Hello." }));
+    await post(r1, "/resident/reel/turn", { k, text: "Kept before the restart." });
+    r1.app.accounts.residents.setTranscripts("reel", "off", r1.clock.at);
+    await r1.close();
+    const r2 = await rig({ at: DEC_17 + 60_000 });
+    assert.equal((await post(r2, "/resident/reel/state", { k })).body["open"], false);
+    const list = (await post(r2, "/resident/reel/past", { k })).body["conversations"] as { open: boolean }[];
+    assert.deepEqual(list.map((c) => c.open), [false], "listed, closed");
+  });
+});
+
+describe("RES1e: its diary, searched", () => {
+  test("recall's transcripts mode finds a line from an earlier conversation, never the one it is in", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
+    const k = link(r, "reel", "mike");
+    r.model.push(() => ({ text: "A heron, noted." }));
+    await post(r, "/resident/reel/turn", { k, text: "A grey heron nests by the old mill." });
+    r.model.push(...closeSteps("A heron by the mill."));
+    await post(r, "/resident/reel/close", { k });
+    const first = r.app.accounts.residents.conversations("reel")[0]!.id;
+    r.clock.at += 60 * 60_000;
+    r.model.push(() => ({ tool: { name: "recall", input: { mode: "transcripts", question: "heron mill" } } }), () => ({ text: "Found it." }));
+    const t = await post(r, "/resident/reel/turn", { k, text: "Where did the heron nest, again? heron mill" });
+    assert.equal(t.status, 200, t.text);
+    const results = lastToolResults(r);
+    assert.match(results, /heron/i);
+    assert.ok(results.includes(`log:${first}#`), "the earlier conversation's line, with its address");
+    const now = r.app.accounts.residents.conversations("reel").find((c) => c.id !== first)!.id;
+    assert.ok(!results.includes(`log:${now}#`), "not the conversation it is in");
+    assert.match(results, /Log text: what was said in past sessions/);
+    // The listing and a window read the same diary.
+    r.model.push(() => ({ tool: { name: "recall", input: { handle: `log:${first}#0-1` } } }), () => ({ text: "Read it." }));
+    await post(r, "/resident/reel/turn", { k, text: "Read me that one." });
+    assert.match(lastToolResults(r), /\[From Mike\]\\\\nA grey heron nests by the old mill\./);
+  });
+
+  test("a repeated line is kept every time: twice in one conversation, in a second one, and after a forget", async () => {
+    // The CLI stamps a forget with the real clock: the app's starts there too.
+    const r = await rig({ at: Date.now() });
+    r.app.residents!.add("reel");
+    r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
+    const k = link(r, "reel", "mike");
+    const say = async (text: string, reply: string): Promise<void> => {
+      r.model.push(() => ({ text: reply }));
+      assert.equal((await post(r, "/resident/reel/turn", { k, text })).status, 200);
+    };
+    await say("Yes.", "Good.");
+    await say("Yes.", "Good.");
+    const lines = async (id: string): Promise<string[]> => ((await post(r, "/resident/reel/past", { k, id })).body["conversation"] as { lines: { text: string }[] }).lines.map((l) => l.text);
+    const one = r.app.accounts.residents.conversations("reel")[0]!.id;
+    assert.deepEqual(await lines(one), ["Yes.", "Good.", "Yes.", "Good."]);
+    r.model.push(...closeSteps("Yes twice."));
+    await post(r, "/resident/reel/close", { k });
+    await say("Yes.", "Good.");
+    const two = r.app.accounts.residents.conversations("reel").find((c) => c.id !== one)!.id;
+    assert.deepEqual(await lines(two), ["Yes.", "Good."]);
+    r.model.push(...closeSteps("Yes again."));
+    await post(r, "/resident/reel/close", { k });
+    // Forget the first, let its day pass and erase it; the same words in a new conversation are still kept.
+    assert.equal(cli(r, "reel", "forget-conversation", one.slice(0, 8)).status, 0);
+    r.clock.at += RESIDENT_FORGET_HOLD_MS + 1000;
+    assert.equal(await r.app.residents!.eraseForgotten(), 1);
+    await say("Yes.", "Good.");
+    const three = r.app.accounts.residents.conversations("reel").find((c) => c.id !== one && c.id !== two)!.id;
+    assert.deepEqual(await lines(three), ["Yes.", "Good."]);
+  });
+});
+
+describe("RES1e: forget a conversation", () => {
+  test("the CLI forgets: out of search and the page at once, undone inside the day, erased after it", async () => {
+    // The CLI stamps a forget with the real clock: the app's starts there too.
+    const r = await rig({ at: Date.now() });
+    r.app.residents!.add("reel");
+    r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
+    const k = link(r, "reel", "mike");
+    const words = "The spare oars are in the boathouse loft.";
+    r.model.push(() => ({ text: "Oars, noted." }));
+    await post(r, "/resident/reel/turn", { k, text: words });
+    r.model.push(...closeSteps("Oars in the loft."));
+    await post(r, "/resident/reel/close", { k });
+    const id = r.app.accounts.residents.conversations("reel")[0]!.id;
+    const search = async (): Promise<string> => {
+      r.model.push(() => ({ tool: { name: "recall", input: { mode: "transcripts", question: "boathouse oars" } } }), () => ({ text: "Looked." }));
+      await post(r, "/resident/reel/turn", { k, text: "Where are the oars?" });
+      return lastToolResults(r);
+    };
+    assert.ok((await search()).includes(`log:${id}#`), "found before");
+    const listed = async (): Promise<string[]> => ((await post(r, "/resident/reel/past", { k })).body["conversations"] as { id: string }[]).map((c) => c.id);
+    assert.ok((await listed()).includes(id));
+
+    const forgot = cli(r, "reel", "forget-conversation", id.slice(0, 8));
+    assert.equal(forgot.status, 0, forgot.err);
+    assert.match(forgot.out, /forgotten: out of its search and the page now/);
+    assert.ok(!(await search()).includes(`log:${id}#`), "out of search at once");
+    assert.ok(!(await listed()).includes(id), "off the page at once");
+    assert.equal((await post(r, "/resident/reel/past", { k, id })).body["conversation"], null, "and can't be opened");
+    assert.equal(cli(r, "reel", "unforget-conversation", id.slice(0, 8)).status, 0, "undone inside the day");
+    assert.ok((await search()).includes(`log:${id}#`), "found again");
+    assert.ok((await listed()).includes(id));
+
+    assert.equal(cli(r, "reel", "forget-conversation", id).status, 0);
+    r.clock.at += RESIDENT_FORGET_HOLD_MS - 60_000;
+    assert.equal(await r.app.residents!.eraseForgotten(), 0, "not before its day");
+    r.clock.at += 120_000;
+    assert.equal(await r.app.residents!.eraseForgotten(), 1);
+    assert.deepEqual(inAnyFile(diaryOf(r, "reel"), words), [], "its words are in no diary file (nor its index)");
+    assert.notEqual(r.app.accounts.residents.conversation(id)!.erasedAt, null);
+    const undo = cli(r, "reel", "unforget-conversation", id.slice(0, 8));
+    assert.equal(undo.status, 1);
+    assert.match(undo.err, /its day's hold ran out: it was erased/);
+    assert.ok(!(await search()).includes(`log:${id}#`));
+  });
+
+  test("the resident forgets one when asked (its own tool): hidden at once; `this` keeps nothing more of the one it is in", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
+    const k = link(r, "reel", "etienne");
+    r.model.push(() => ({ text: "Noted." }));
+    await post(r, "/resident/reel/turn", { k, text: "My cousin's address is on the fridge." });
+    r.model.push(...closeSteps("A cousin."));
+    await post(r, "/resident/reel/close", { k });
+    const id = r.app.accounts.residents.conversations("reel")[0]!.id;
+    r.model.push(() => ({ tool: { name: "forget_conversation", input: { conversation: id.slice(0, 8) } } }), () => ({ text: "Forgotten." }));
+    const t = await post(r, "/resident/reel/turn", { k, text: "Please forget our last conversation." });
+    assert.equal(t.status, 200, t.text);
+    assert.match(lastToolResults(r), /Done: that conversation \(.{8}\) is out of your diary's search and the page now/);
+    const row = r.app.accounts.residents.conversation(id)!;
+    assert.deepEqual([row.forgottenBy, row.forgottenAt !== null], ["resident", true]);
+    assert.ok(!((await post(r, "/resident/reel/past", { k })).body["conversations"] as { id: string }[]).some((c) => c.id === id));
+    // "this": the conversation it is in is forgotten, and nothing more of it is kept.
+    const current = r.app.accounts.residents.conversations("reel").find((c) => c.id !== id)!.id;
+    r.model.push(() => ({ tool: { name: "forget_conversation", input: { conversation: "this" } } }), () => ({ text: "Done." }));
+    await post(r, "/resident/reel/turn", { k, text: "Forget this one too." });
+    r.model.push(() => ({ text: "Not kept." }));
+    await post(r, "/resident/reel/turn", { k, text: "This line is never kept." });
+    assert.deepEqual(inAnyFile(diaryOf(r, "reel"), "This line is never kept."), []);
+    assert.notEqual(r.app.accounts.residents.conversation(current)!.forgottenAt, null);
+  });
+});
+
+describe("RES1e: who may read", () => {
+  test("a wrong, missing or other resident's link reads no past conversation: the server's own 404", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    r.app.residents!.add("wren");
+    r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
+    const k = link(r, "reel", "mike");
+    const wren = link(r, "wren", "etienne");
+    r.model.push(() => ({ text: "Noted." }));
+    await post(r, "/resident/reel/turn", { k, text: "A kept line." });
+    const id = r.app.accounts.residents.conversations("reel")[0]!.id;
+    assert.equal((await post(r, "/resident/reel/past", { k, id })).status, 200);
+    const unknown = seen(await post(r, "/nope", { k }));
+    const nearMiss = `${k.slice(0, 42)}${k.endsWith("A") ? "B" : "A"}`;
+    for (const [what, a] of [
+      ["no token", await post(r, "/resident/reel/past", { id })],
+      ["a wrong token", await post(r, "/resident/reel/past", { k: nearMiss, id })],
+      ["another resident's token", await post(r, "/resident/reel/past", { k: wren, id })],
+      ["a token in the query only", await post(r, `/resident/reel/past?k=${k}`, { id })],
+      ["another origin", await post(r, "/resident/reel/past", { k, id }, { origin: "https://elsewhere.example" })],
+    ] as const) assert.equal(seen(a), unknown, what);
+    // Wren's own link lists none of Reel's, and can't open Reel's by id.
+    assert.deepEqual((await post(r, "/resident/wren/past", { k: wren })).body["conversations"], []);
+    assert.equal((await post(r, "/resident/wren/past", { k: wren, id })).body["conversation"], null);
+  });
+});
+
+/**
+ * THE TOOLS ARE THE SAME BYTES (TRY8's shas, origin/master 7781278c): a resident keeping transcripts changes no host's
+ * tool list and not the demo's. Its diary's `recall` is built from a copy (`withDiary`), checked here after it was built.
+ */
+describe("RES1e: every host's tool list unchanged", () => {
+  const sha = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16);
+  test("claude.ai, Claude Code, Desktop, Codex and the demo, with a resident keeping transcripts in this process", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
+    const k = link(r, "reel", "mike");
+    r.model.push(() => ({ text: "Noted." }));
+    await post(r, "/resident/reel/turn", { k, text: "A kept line." });
+    assert.ok(toolNames(r.model.requests.at(-1)!).includes("forget_conversation"), "the diary's tools were built");
+    assert.equal(sha(toolDefinitions("claude-ai")), "65861f8ef3f2adc6");
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30849);
+    assert.equal(sha(toolDefinitions("claude-code")), "8fabd1203ed0db4a");
+    assert.equal(sha(toolDefinitions("claude-desktop")), "9ecb2986e16cdd8a");
+    assert.equal(sha(toolDefinitions("codex")), "8fabd1203ed0db4a");
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "4f62888a17e0c8c9");
+    // /mcp's tool list for an account is served from the same definitions: unsigned, it answers 401 as ever.
+    const mcp = await fetch(`${r.base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+    assert.equal(mcp.status, 401);
+  });
+});
