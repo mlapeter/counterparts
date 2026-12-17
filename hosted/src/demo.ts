@@ -17,6 +17,8 @@
  *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
  *   POST /demo/keep        "Keep this one" (D2): → {url}, the app's own sign-up page to go to
+ *   POST /demo/share       "Continue on another device" (TRY6-D): → {url}, a NEW share link (any older one dies)
+ *   POST /demo/adopt       {k, replace?}: this browser joins the visitor the link names (TRY6-D)
  *
  * WHO A VISITOR IS: a random cookie (HttpOnly, Secure, SameSite=Lax, 14 days, host-only on
  * app.counterparts.ai), and a person made by `Accounts#signUpWithIdentity` with identity
@@ -86,6 +88,27 @@
  * Moved rows are marked `meta.movedFrom = "demo"`, `said_by = inferred`, no claimed salience: never the owner's own words.
  *   - a demo erased meanwhile (or erasing): a plain new account; the page says so.
  *
+ * CONTINUE ON ANOTHER DEVICE (TRY6-D, Mike 12-16: an anonymous demo, so a plain link with a random token is fine;
+ * privacy comes with an account). Behind its own setting, `settings.demo.share` (`main.ts demo share on|off`), OFF
+ * until turned on: off, both doors answer as an unknown path does and `/demo/state` is as before.
+ *   - THE TOKEN: 32 random bytes (256 bits, `randomBytes`), base64url, made at the first ask, not with the visitor.
+ *     Only its SHA-256 is kept, in `share_links` beside the visitor; the token itself is in one answer
+ *     (`/demo/share`'s `url`, `https://counterparts.ai/try/#k=<token>`, the asking page's own origin) and nowhere else:
+ *     no log, event, count, email, debug field or error. The link carries it in the FRAGMENT, which a browser never
+ *     sends, and the page posts it in a BODY (`/demo/adopt {k}`), never a path or query, so no access log sees it.
+ *   - ASKED AGAIN, IT ROTATES: a new token, and the old link stops working (it can't be shown again: only its hash is
+ *     kept). A browser that already joined stays joined; only "Clear this counterpart" (the erase) unlinks them all.
+ *   - ADOPTING: a hash lookup (an unknown and a malformed token answer the same "no such link"). This browser gets a NEW
+ *     cookie of its own (`devices`, its SHA-256 beside the visitor's id; the first browser's cookie is untouched), so
+ *     either can stop without the other. The link stays good after use (several devices may open it); what bounds that:
+ *     `devicesPerVisitor` joined browsers, `adoptsPerIp` tries an address may make a day, a global back-off after
+ *     `adoptFailsPerMinute` wrong tokens in a minute, a new link (rotation), the erase, and the visitor's 14 days.
+ *     A browser with a demo counterpart of its OWN is asked first (409 `own-visitor`), and joins only with
+ *     `replace: true`; its own one is then left to the 14-day erase, unreachable from here (its cookie replaced).
+ *   - ONE VISITOR, TWO BROWSERS: everything keys on the visitor (`visitorOf`), so busy, the per-visitor message and
+ *     new-conversation limits, keep and erase are the visitor's, whichever browser asks; the per-address caps count
+ *     each address. The erase drops the link and every joined browser with the chat text.
+ *
  * THE CRISIS CHECK (plan §5, ported from the living journal's `safety.ts`): one small call
  * per message, raced against 3 seconds beside the turn; RISK returns the help lines with
  * the reply. Never a notifier: nothing is sent anywhere.
@@ -142,6 +165,12 @@ export interface DemoCaps {
    * remembers, before SQLite folds it back at about 4 MB. So the plan's 2 MB would refuse a busy first day.
    */
   readonly quotaBytes: number;
+  /** TRY6-D: share-link adopts one address may try in 24 hours, right or wrong. */
+  readonly adoptsPerIp: number;
+  /** TRY6-D: wrong share tokens, everyone together, in a minute before every adopt waits out `DEMO_ADOPT_BACKOFF_MS`. */
+  readonly adoptFailsPerMinute: number;
+  /** TRY6-D: browsers one visitor's share links may join (the first browser not counted). */
+  readonly devicesPerVisitor: number;
 }
 
 export const DEMO_CAPS: DemoCaps = {
@@ -152,7 +181,13 @@ export const DEMO_CAPS: DemoCaps = {
   messagesPerIp: 40,
   newVisitorsPerDay: 100,
   quotaBytes: 8 * 1024 * 1024,
+  adoptsPerIp: 20,
+  adoptFailsPerMinute: 30,
+  devicesPerVisitor: 5,
 };
+
+/** TRY6-D: how long every adopt waits once `adoptFailsPerMinute` wrong tokens came in a minute. */
+export const DEMO_ADOPT_BACKOFF_MS = 60 * 1000;
 
 /** The reply's model, and the cheaper one the day drops to near the cap (Mike 12-15: Sonnet first). */
 export const DEMO_PRIMARY_MODEL = "claude-sonnet-5-5";
@@ -221,6 +256,12 @@ export const DEMO_WORDS = {
   noVisitor: "There's no demo conversation here yet. Say something first.",
   keeping: "You're keeping this one: finish signing up from the email we sent, and your counterpart's memories come with you.",
   keepAsked: "Keeping this one: sign up on the next page, and your counterpart's memories come with you.",
+  // TRY6-D, the share link.
+  shareMade: "Anyone with this link can continue this chat. Making a new link stops this one working.",
+  noLink: "That link doesn't work any more. It may have been replaced, or the counterpart was cleared.",
+  adoptAsk: "This browser has its own demo counterpart. Switch to the shared one? Your own one here is left as it is, and erased 14 days after its last message.",
+  adoptLimit: "Too many tries just now. Wait a minute and open the link again.",
+  devices: "This counterpart is already open on as many devices as the demo allows.",
 } as const;
 
 /** How long a "Keep this one" waits for the sign-up page to send a link; then as long as that link lives. */
@@ -447,6 +488,17 @@ CREATE TABLE IF NOT EXISTS step_log (
   at INTEGER NOT NULL,
   PRIMARY KEY (person_id, conversation, turn, n)
 );
+CREATE TABLE IF NOT EXISTS share_links (
+  person_id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS devices (
+  cookie_hash TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS devices_person ON devices(person_id);
 `;
 
 /** One thing the memory did in a turn (TRY2 H1): which tool, whether it worked, and a short plain line about it. */
@@ -1289,6 +1341,10 @@ export class Demo {
   private readonly busy = new Set<string>();
   private readonly ipNew: RateLimit;
   private readonly ipMessages: RateLimit;
+  private readonly ipAdopts: RateLimit;
+  /** TRY6-D: when each wrong share token came (the last minute's), and until when every adopt waits. */
+  private adoptFails: number[] = [];
+  private adoptBackoffUntil = 0;
   private readonly metered: MeteredModel | null;
   private sweeping: Promise<number> | null = null;
 
@@ -1310,6 +1366,7 @@ export class Demo {
     const dayMs = 24 * 60 * 60 * 1000;
     this.ipNew = new RateLimit(this.caps.newVisitorsPerIp, dayMs, this.now);
     this.ipMessages = new RateLimit(this.caps.messagesPerIp, dayMs, this.now);
+    this.ipAdopts = new RateLimit(this.caps.adoptsPerIp, dayMs, this.now);
     this.metered =
       opts.model === null
         ? null
@@ -1450,8 +1507,15 @@ export class Demo {
   private visitorOf(req: IncomingMessage): VisitorRow | null {
     const token = this.cookieToken(req);
     if (token === null) return null;
-    const personId = this.deps.accounts.personByIdentity("demo", sha256hex(token));
+    const hash = sha256hex(token);
+    // The cookie that made the visitor (an identity), or one a share link gave another browser (TRY6-D, `devices`).
+    const personId = this.deps.accounts.personByIdentity("demo", hash) ?? this.db.get<{ person_id: string }>("SELECT person_id FROM devices WHERE cookie_hash = ?", hash)?.person_id ?? null;
     if (personId === null) return null;
+    return this.liveVisitor(personId);
+  }
+
+  /** This demo person's visitor row, when they are live (active, with a store); else null. */
+  private liveVisitor(personId: string): VisitorRow | null {
     const p = this.deps.accounts.person(personId);
     if (p === null || p.state !== "active" || p.storeId === null) return null;
     const row = this.db.get<VisitorRow>("SELECT * FROM visitors WHERE person_id = ?", personId) ?? null;
@@ -2135,6 +2199,8 @@ export class Demo {
       else if (url.pathname === "/demo/new") await this.newConversation(req, res);
       else if (url.pathname === "/demo/erase") await this.erase(req, res);
       else if (url.pathname === "/demo/keep") this.keep(req, res);
+      else if (url.pathname === "/demo/share" && this.shareOn()) this.share(req, res, from as string);
+      else if (url.pathname === "/demo/adopt" && this.shareOn()) this.adopt(req, res, body);
       else this.json(req, res, 404, { error: "not-found" });
       return true;
     } catch (err) {
@@ -2157,7 +2223,7 @@ export class Demo {
   private async stateBody(req: IncomingMessage, debug = false): Promise<Record<string, unknown>> {
     const state = this.state();
     const v = this.visitorOf(req);
-    if (v === null) return { state, visitor: false, ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
+    if (v === null) return { state, visitor: false, ...(this.shareOn() ? { share: true } : {}), ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
     const lines = this.lines(v);
     // TRY5: the panel's states from the store first, so a reload heals a visitor whose memories changed out of its sight.
     await this.healStates(v);
@@ -2173,6 +2239,8 @@ export class Demo {
       quiet: this.quietNow(v),
       left: this.left(v),
       keeping: this.keepingNow(v.person_id),
+      // TRY6-D: only while the share link is on (off, the body is as before): whether a link of theirs lives now.
+      ...(this.shareOn() ? { share: true, shared: this.shareExists(v.person_id) } : {}),
       ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }),
     };
   }
@@ -2403,12 +2471,88 @@ export class Demo {
       this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
       this.db.run("DELETE FROM keep_links WHERE person_id = ?", personId);
       this.db.run("DELETE FROM keep_later WHERE person_id = ?", personId);
+      // TRY6-D: the share link dies and every browser it joined is unlinked, before the store goes.
+      this.db.run("DELETE FROM share_links WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM devices WHERE person_id = ?", personId);
       this.db.run("UPDATE visitors SET wake = NULL, session = NULL WHERE person_id = ?", personId);
     });
     await this.deps.deleteAccount(personId);
     this.deps.accounts.forgetDemo(personId);
     this.db.run("DELETE FROM visitors WHERE person_id = ?", personId);
     this.event("demo.erased");
+  }
+
+  // ── continue on another device (TRY6-D) ─────────────────────────────────
+
+  /** The share link's setting (`main.ts demo share on|off`, default off), and the demo not off. Read on every request. */
+  private shareOn(): boolean {
+    return this.deps.accounts.demoSwitch().share && this.state() !== "off";
+  }
+
+  private shareExists(personId: string): boolean {
+    return this.db.get<{ n: number }>("SELECT 1 AS n FROM share_links WHERE person_id = ?", personId) !== undefined;
+  }
+
+  /**
+   * `POST /demo/share`: a new link for this visitor, replacing any older one (only its hash is kept, so it can't be
+   * shown again). The token goes into this answer and nowhere else. `origin` is the request's, already one of the
+   * demo's (every POST is checked), so the link opens the page that asked.
+   */
+  private share(req: IncomingMessage, res: ServerResponse, origin: string): void {
+    const v = this.visitorOf(req);
+    if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
+    const token = randomBytes(32).toString("base64url");
+    this.db.run(
+      "INSERT INTO share_links (person_id, token_hash, at) VALUES (?, ?, ?) ON CONFLICT (person_id) DO UPDATE SET token_hash = excluded.token_hash, at = excluded.at",
+      v.person_id,
+      sha256hex(token),
+      this.now(),
+    );
+    this.count("share-links");
+    this.json(req, res, 200, { url: `${origin}/try/#k=${token}`, said: DEMO_WORDS.shareMade });
+  }
+
+  /** A wrong share token: counted, and the global back-off once the last minute had `adoptFailsPerMinute` of them. */
+  private adoptFailed(): void {
+    const t = this.now();
+    this.adoptFails = this.adoptFails.filter((at) => at > t - 60_000);
+    this.adoptFails.push(t);
+    if (this.adoptFails.length >= this.caps.adoptFailsPerMinute) {
+      this.adoptBackoffUntil = t + DEMO_ADOPT_BACKOFF_MS;
+      this.adoptFails = [];
+    }
+    this.count("adopt-failed");
+  }
+
+  /**
+   * `POST /demo/adopt {k, replace?}`: this browser joins the visitor whose link this is, with a cookie of its own. The
+   * order: the address's cap, the global back-off, then the token (shape and hash: an unknown one and a malformed one
+   * answer alike, before anything about this browser is said). This browser's own visitor, if another, is asked about
+   * first (409) and kept unless `replace`. Already this visitor: nothing changes. Never needs the bot guard's puzzle:
+   * it makes no person and no store.
+   */
+  private adopt(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>): void {
+    if (!this.ipAdopts.take(this.ipKey(req))) return this.json(req, res, 429, { error: "slow-down", reply: DEMO_WORDS.adoptLimit });
+    if (this.now() < this.adoptBackoffUntil) return this.json(req, res, 429, { error: "slow-down", reply: DEMO_WORDS.adoptLimit });
+    const k = body["k"];
+    const personId =
+      typeof k === "string" && /^[A-Za-z0-9_-]{43}$/.test(k) ? (this.db.get<{ person_id: string }>("SELECT person_id FROM share_links WHERE token_hash = ?", sha256hex(k))?.person_id ?? null) : null;
+    const target = personId === null ? null : this.liveVisitor(personId);
+    if (target === null) {
+      this.adoptFailed();
+      return this.json(req, res, 404, { error: "no-link", reply: DEMO_WORDS.noLink });
+    }
+    const own = this.visitorOf(req);
+    if (own !== null && own.person_id === target.person_id) return this.json(req, res, 200, { adopted: true, same: true });
+    if (own !== null && body["replace"] !== true) return this.json(req, res, 409, { error: "own-visitor", ask: DEMO_WORDS.adoptAsk });
+    const joined = this.db.get<{ n: number }>("SELECT count(*) AS n FROM devices WHERE person_id = ?", target.person_id)?.n ?? 0;
+    if (joined >= this.caps.devicesPerVisitor) return this.json(req, res, 429, { error: "devices", reply: DEMO_WORDS.devices });
+    const cookieToken = randomBytes(32).toString("base64url");
+    this.db.run("INSERT INTO devices (cookie_hash, person_id, at) VALUES (?, ?, ?)", sha256hex(cookieToken), target.person_id, this.now());
+    this.count("adopted");
+    // A browser that had its own visitor: that one is left to the sweep (14 days after its last message), as any
+    // visitor whose cookie was lost is.
+    this.json(req, res, 200, { adopted: true }, { "Set-Cookie": cookie(this.cookieName, cookieToken, { secure: this.secure, maxAgeS: DEMO_COOKIE_MAX_AGE_S }) });
   }
 
   // ── keep this one (DEMO D2) ──────────────────────────────────────────────
@@ -2663,6 +2807,9 @@ export class Demo {
         this.db.run("DELETE FROM keeping WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
         this.db.run("DELETE FROM keep_links WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
         this.db.run("DELETE FROM keep_later WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
+        // TRY6-D: a link or a joined browser whose visitor is gone.
+        this.db.run("DELETE FROM share_links WHERE person_id NOT IN (SELECT person_id FROM visitors)");
+        this.db.run("DELETE FROM devices WHERE person_id NOT IN (SELECT person_id FROM visitors)");
       });
       let erased = 0;
       for (const personId of due) {

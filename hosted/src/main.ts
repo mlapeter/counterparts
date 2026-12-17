@@ -8,7 +8,7 @@
  *                                         people and spots left; `set` takes effect at once, no restart. Sign-up never closes
  *                                         (WARM2): N only drives the 80/95/100% alerts and the public count.
  *                                         EC1: `emails M`, the sign-in emails an hour; never set: 100)
- *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo [on | off | cap <dollars>]   (DEMO D1: the /try/ demo's switch and
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo [on | off | cap <dollars> | share on|off]   (DEMO D1: the /try/ demo's switch and
  *                                         daily cap, default $5; shows today's spend and counts; at once, no restart)
  *   (RES1a: `import resident:<name> <file> --starter-notes keep|hosted` moves a store into a resident's, the server stopped, as for an account)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident [<name> add | on | pause | cap <dollars> | nights after-day|off | model <id> | night-model <id>|own]
@@ -1335,16 +1335,19 @@ async function main(): Promise<void> {
     // DEMO D1 (2026-12-15): the /try/ demo's switch and daily cap. `demo` shows them, today's spend and counts;
     // `demo on`, `demo off`, `demo cap <dollars>` (e.g. 5 or 7.50) change them at the next request, no restart.
     // Safe beside the running server (one small write). HOSTED_DEMO=off, or no DEMO_ANTHROPIC_API_KEY, is off too.
+    // TRY6-D (12-17): `demo share on|off`, "Continue on another device" (the share link); off until turned on.
     const sub = rest[0];
     const dollars = sub === "cap" && rest.length === 2 && /^\d{1,3}(\.\d{1,2})?$/.test(rest[1] ?? "") ? Math.round(Number(rest[1]) * 100) : null;
-    if (!(rest.length === 0 || (rest.length === 1 && (sub === "on" || sub === "off")) || dollars !== null) || (dollars !== null && dollars > DEMO_MAX_CAP_CENTS)) {
-      process.stderr.write(`[hosted] refused: demo takes nothing (show), \`on\`, \`off\` or \`cap <dollars>\` (0 to ${String(DEMO_MAX_CAP_CENTS / 100)}, cents allowed).\n`);
+    const share = sub === "share" && rest.length === 2 && (rest[1] === "on" || rest[1] === "off") ? rest[1] === "on" : null;
+    if (!(rest.length === 0 || (rest.length === 1 && (sub === "on" || sub === "off")) || dollars !== null || share !== null) || (dollars !== null && dollars > DEMO_MAX_CAP_CENTS)) {
+      process.stderr.write(`[hosted] refused: demo takes nothing (show), \`on\`, \`off\`, \`cap <dollars>\` (0 to ${String(DEMO_MAX_CAP_CENTS / 100)}, cents allowed) or \`share on|off\`.\n`);
       process.exitCode = 1;
       return;
     }
     const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
     if (sub === "on" || sub === "off") accounts.setDemoSwitch({ on: sub === "on" });
     if (dollars !== null) accounts.setDemoSwitch({ capCents: dollars });
+    if (share !== null) accounts.setDemoSwitch({ share });
     const sw = accounts.demoSwitch();
     const day = new Date().toISOString().slice(0, 10);
     const spend = accounts.spend.row("demo", day);
@@ -1352,6 +1355,7 @@ async function main(): Promise<void> {
     accounts.close();
     process.stdout.write(
       `demo: ${sw.on ? "on" : "off"}${env["HOSTED_DEMO"] === "off" ? " (but HOSTED_DEMO=off on the server keeps it off)" : ""}\n` +
+        `share link (continue on another device): ${sw.share ? "on" : "off"}\n` +
         `cap: $${(sw.capCents / 100).toFixed(2)} a UTC day (the cheaper model from ${String(Math.round(DEMO_SWITCH_SHARE * 100))}% of it)\n` +
         `today (${day}): $${(spend.spent / 1e6).toFixed(4)} spent, $${(spend.reserved / 1e6).toFixed(4)} held by calls out, ${String(spend.calls)} model calls\n` +
         (counts.length === 0 ? "" : `${counts.map((c) => `  ${c.name}: ${String(c.n)}`).join("\n")}\n`),
