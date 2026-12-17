@@ -4,6 +4,7 @@ import { mintProposal, NOT_CARRIED_REMIND_META, settlesWhenOf, THREAD_MOVED_TO_M
 import { nightClosedOf, reopenNightClosed } from "./open-close.js";
 import type { MintResult } from "./mint.js";
 import { screenTags } from "./tag-screen.js";
+import { lineOf } from "./fit/index.js";
 import { cueModeOf, recurrenceOf, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
 import { errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
@@ -12,7 +13,10 @@ import {
   settleMovedReminder,
   expireUnanswerableSlots,
   detectSlot,
+  detectRetelling,
   proposeSlot,
+  settle as settlePair,
+  RETELL_SOURCE,
   updateRelatedness,
   guardBar,
   heldView,
@@ -436,7 +440,23 @@ export async function deposit(
   // THE SLOT DETECTOR (2026-10-11, Group 2), after the declared revision:
   // what the writer named is settled first, then arithmetic reads whether
   // this is the newer state of something it did not name.
-  const slot = cp["proposeSlotFor"](mint.id, proposal, ctx.session, ctx.siblings ?? []);
+  // A RETELLING (C1, 2026-12-16), after the declared revision and before the
+  // slot detector: the same thing said again is settled `changed` at once,
+  // by the engine, through the one door, so every guard holds and it can be
+  // undone. Nothing the write already settled or held is read again.
+  // What it is about as the door will mark it (the sent mark is written after
+  // the deposit, `recordAbout`), so "same about" reads the mark it will have.
+  const markedAbout = about !== null ? about.about : sentAbout === undefined || sentAbout === null || (readerOwn && (sentAbout === "me" || sentAbout === "us")) ? null : sentAbout;
+  const retold = retellFor(cp, mint.id, proposal, ctx, markedAbout, [
+    proposal.updates?.resolved,
+    mint.updates,
+    revision?.targetId,
+    held?.over,
+    readerHeld?.over,
+    carry.from,
+    reminder?.from,
+  ]);
+  const slot = cp["proposeSlotFor"](mint.id, proposal, ctx.session, retold === null ? (ctx.siblings ?? []) : [...(ctx.siblings ?? []), retold.over]);
   // THE WAKE IS BEHIND EVERY ACCEPTED MEMORY (2026-10-10), whatever door it
   // came through. Only `session_end` marked it before, so a `note` — the
   // most common write mid-session — left Still open, Nearby and Arriving as
@@ -463,12 +483,49 @@ export async function deposit(
     ...(titled.carried === undefined ? {} : { titleCarried: titled.carried }),
     ...(titled.asked ? { titleAsked: true as const } : {}),
     ...(slot === null ? {} : { slot }),
+    ...(retold === null ? {} : { retold }),
     ...(plumbing === null ? {} : { ownPlumbing: { cue: plumbing.cue, dropped: plumbing.dropped, aboutRefused: plumbing.aboutRefused } }),
     ...(readerSelf === undefined ? {} : { readerSelf }),
     ...(readerUs === undefined ? {} : { readerUs }),
     ...(readerHeld === null ? {} : { readerHeld }),
     ...(quieted ? { remindQuieted: true as const } : {}),
   };
+}
+
+/**
+ * THE RETELLING, SETTLED (C1): the older memory this one says again, settled
+ * `changed` under it by the detector, or null. Skips what the write itself
+ * touched (`touched`) and its siblings. A refused settle (a guard) is no
+ * retelling: the result says nothing and the neighbours show the pair as
+ * before. Never throws.
+ */
+function retellFor(cp: Counterpart, id: string, p: Proposal, ctx: SessionEndDepositContext, about: string | null, touched: readonly (string | null | undefined)[]): NonNullable<DepositResult["retold"]> | null {
+  if (cp.observer) return null;
+  try {
+    const exclude = [...touched.filter((x): x is string => typeof x === "string"), ...(ctx.siblings ?? [])];
+    const found = detectRetelling(cp.store, { id, exclude, session: ctx.session, about });
+    if (found === null) return null;
+    const out = settlePair(
+      cp.store,
+      {
+        holds: id,
+        over: found.over,
+        how: "changed",
+        actor: "detector",
+        actorId: ctx.session,
+        why: `retold: near-copy (cos ${found.cosine.toFixed(2)}, words ${found.words.toFixed(2)})`,
+        day: p.day,
+        ...(ctx.host === undefined ? {} : { readerHost: true }),
+      },
+      { source: RETELL_SOURCE, retarget: cp["retargetLinks"] },
+    );
+    if (!out.ok || out.how !== "changed") return null;
+    const row = cp.store.row(found.over);
+    const title = row === undefined ? null : (row.title ?? lineOf({ body: row.body }));
+    return { pair: out.pair, over: found.over, title, cosine: found.cosine };
+  } catch {
+    return null;
+  }
 }
 
 /**

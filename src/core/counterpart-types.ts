@@ -740,6 +740,14 @@ export interface DepositResult {
    */
   readonly slot?: Extract<SlotOutcome, { ok: true }>;
   /**
+   * THE OLDER MEMORY THIS ONE RETOLD (C1, 2026-12-16): a near-copy, so the
+   * engine settled it `changed` under this one (actor `detector`, source
+   * `retell`), recorded on the trail and undoable by the session
+   * (`reconsolidation.ts#detectRetelling`). Absent when none qualified or the
+   * settle was refused.
+   */
+  readonly retold?: { readonly pair: string; readonly over: string; readonly title: string | null; readonly cosine: number };
+  /**
    * What it is about, when the writer sent no mark and this revision took the
    * one of the memory it revises (2026-10-11, `Counterpart#carryAbout`).
    */

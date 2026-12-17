@@ -209,6 +209,23 @@ export const CONTRADICTION_TUNABLES = {
    * for the writer to settle it awake, short enough that cuts do not pile up. CAL.
    */
   SLOT_EXPIRY_DAYS: 14,
+  /**
+   * A RETELLING (C1, 2026-12-16, Mike's decision: at novelty under about 0.1
+   * the engine settles a near-copy itself). The embedder's cosine, pairwise
+   * against one identified live memory, at which a new memory reads as the
+   * same thing said again. 0.895, not 0.9: the /try/ pair the decision was
+   * made on measured 0.898 (novelty 0.10 as shown, two places) on the static
+   * table, body only. The slot detector was right on only 4 of 7 at 0.85 and
+   * right and wrong overlap in cosine, so this cuts higher, needs the words
+   * too (`RETELL_WORDS`), fades rather than archives, and can be undone. CAL.
+   */
+  RETELL_COSINE: 0.895,
+  /**
+   * And the words (token cosine, `remember/similarity`): `updates:`
+   * resolution's bar for "the same memory". A new state of the same thing
+   * says it in other words, and is the slot detector's. CAL.
+   */
+  RETELL_WORDS: 0.55,
 } as const;
 
 /** Where the store's guard bar is kept, with the lived day it was measured (`guardBar`). */
@@ -216,6 +233,9 @@ export const GUARD_BAR_META = "reconsolidation.guardBar";
 
 /** The `source` of a pair the slot detector proposed (no DDL: a TEXT value). */
 export const SLOT_SOURCE = "slot";
+
+/** The `source` of a pair the engine settled because the new memory retold an older one (C1, 2026-12-16). */
+export const RETELL_SOURCE = "retell";
 
 /** The archive reason a `corrected` memory carries. */
 export const CORRECTED_REASON = "corrected";
@@ -273,6 +293,14 @@ export const OPEN_ASK_DATED_NOTE =
 /** The line a write's result carries beside a slot the detector proposed (2026-10-11). */
 export const SLOT_HINT =
   "This reads as the newer state of the same thing as the memory in `slot`, so that one was marked as possibly out of date, provisionally; tonight's dream confirms or undoes it. If it is, settle it now: remember with only settle {holds, over, how: changed, why}; text beside it is stored as a separate memory. If they are two different things, do nothing.";
+
+/**
+ * The one line beside a retelling the engine settled (C1, 2026-12-16): what
+ * happened, that nothing is owed, and the session's undo.
+ */
+export function retoldNote(pair: string, over: string, title: string | null): string {
+  return `This was a near-copy of ${over}${title === null ? "" : ` (${title})`}, so it was settled for you: the new one holds and that one is shown as earlier. Nothing to do. If they are two different things, remember with settle {pair: "${pair}", undo: true}.`;
+}
 
 /** The same ask, for the memory a write named in `updates` that looked unrelated to it (2026-10-09). */
 export const HELD_HINT =
@@ -562,7 +590,9 @@ export function settle(store: Store, input: SettleInput, opts: { closeFlags?: bo
     const again =
       input.actor === "owner"
         ? `Undo it first — counterparts settle --undo ${pair.via ?? pair.id} — then settle again.`
-        : `If it is settled wrongly, tell the owner: undoing a settle is theirs (counterparts settle --undo ${pair.via ?? pair.id}).`;
+        : retellSettleStands(store, pair.id)
+          ? `The engine settled it as a near-copy. If they are two different things, remember with settle {pair: "${pair.id}", undo: true}.`
+          : `If it is settled wrongly, tell the owner: undoing a settle is theirs (counterparts settle --undo ${pair.via ?? pair.id}).`;
     // Which way it stands, so the writer knows what it would be asking.
     const stands = pair.holds !== null && pair.over !== null ? `: ${pair.holds} holds over ${pair.over}` : "";
     return refuse("already-settled", `${pair.id} is already settled (${pair.how ?? "settled"}${pair.via === null ? "" : `, through ${pair.via}`})${stands}. ${again}`);
@@ -1498,6 +1528,98 @@ export function detectSlot(store: Store, input: { id: string; exclude?: readonly
     return found[0] ?? null;
   } catch {
     return null;
+  }
+}
+
+/** What the retelling detector found: the older memory a new one says again. */
+export interface RetellCandidate {
+  readonly over: string;
+  /** The embedder's cosine between the two, rounded. */
+  readonly cosine: number;
+  /** The word overlap (`remember/similarity`), rounded. */
+  readonly words: number;
+}
+
+/**
+ * IS THIS NEW MEMORY THE SAME THING SAID AGAIN? (C1, 2026-12-16.) Arithmetic,
+ * no model call, modelled on `detectSlot` with its candidate filters: this
+ * session's own writes first, then the stored neighbours; older, same kind,
+ * same `about`, both written by a session, neither dated, not a reading or a
+ * world memory, not protected or core, not a handoff, not already settled
+ * over (`headOf`), never a pair before (an undone retell is not asked again),
+ * and not held or erased. Two differences: no window (a copy from last month
+ * is still a copy), and it needs BOTH the meaning (`RETELL_COSINE`) and the
+ * words (`RETELL_WORDS`). The nearest by cosine, the session's first. Null
+ * when nothing qualifies or there are no vectors. Pure read; never throws.
+ */
+export function detectRetelling(store: Store, input: { id: string; exclude?: readonly string[]; session?: string | null; about?: string | null }): RetellCandidate | null {
+  const T = CONTRADICTION_TUNABLES;
+  try {
+    const row = store.row(input.id);
+    if (row === undefined || row.type !== "memory" || row.archived === 1 || row.superseded_by !== null || rowTombstoned(row)) return null;
+    if (row.source !== "authored" || slotExempt(row) || row.created_at === null || row.event_date !== null) return null;
+    const vec = store.vectorOf(input.id);
+    if (vec === null) return null;
+    // The mark the door is about to write, when it is not on the row yet.
+    const about = row.about ?? input.about ?? null;
+    if (about === "world") return null;
+    const skip = new Set<string>([input.id, ...(input.exclude ?? [])]);
+    const session = input.session ?? null;
+    const own = session === null ? [] : store.memoriesOfSession(session).map((m) => m.id);
+    const near = store.neighbourReader()(input.id, T.SLOT_CANDIDATES) ?? [];
+    let denied: ReadonlySet<string> | null = null;
+    const found: (RetellCandidate & { sameSession: boolean })[] = [];
+    const seen = new Set<string>();
+    for (const id of [...own, ...near]) {
+      if (seen.has(id) || skip.has(id)) continue;
+      seen.add(id);
+      const c = store.row(id);
+      if (c === undefined || c.type !== "memory" || c.archived === 1 || c.superseded_by !== null || rowTombstoned(c)) continue;
+      if (c.source !== "authored" || c.kind !== row.kind || (c.about ?? null) !== about || slotExempt(c)) continue;
+      if (c.event_date !== null || c.created_at === null || c.created_at >= row.created_at) continue;
+      if (c.protected === 1 || c.band === "identity" || c.promoted_identity === 1) continue;
+      const other = store.vectorOf(id);
+      if (other === null || other.length !== vec.length) continue;
+      const cos = cosine(vec, other);
+      if (cos < T.RETELL_COSINE) continue;
+      const words = similarity(row.body, c.body);
+      if (words < T.RETELL_WORDS) continue;
+      try {
+        if (isHandoff(store.readProse(id))) continue;
+      } catch {
+        continue;
+      }
+      // Held or erased: not there for the person (the stored neighbour list may predate the hold).
+      denied ??= new Set(store.deniedIds());
+      if (denied.has(id)) continue;
+      if (headOf(store, id) !== null || store.contradictionEverBetween(input.id, id)) continue;
+      found.push({ over: id, cosine: round(cos), words: round(words), sameSession: c.origin_session !== null && c.origin_session === session });
+    }
+    found.sort((a, b) => Number(b.sameSession) - Number(a.sameSession) || b.cosine - a.cosine || (a.over < b.over ? -1 : 1));
+    const best = found[0];
+    return best === undefined ? null : { over: best.over, cosine: best.cosine, words: best.words };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Was this pair settled by the engine as a retelling, and does that settle
+ * still stand (its newest settle not undone, made by the detector)? The one
+ * kind of settle a session may undo (C1): the owner's, a writer's, a dream's
+ * stay theirs. Never throws.
+ */
+export function retellSettleStands(store: Pick<Store, "contradiction" | "contradictionSettles">, pairId: string): boolean {
+  try {
+    const pair = store.contradiction(pairId);
+    if (pair === undefined || pair.source !== RETELL_SOURCE || pair.state !== "settled" || pair.via !== null) return false;
+    const last = store
+      .contradictionSettles({ pairId })
+      .filter((x) => x.action === "settle" && x.undone === 0)
+      .pop();
+    return last?.actor === "detector";
+  } catch {
+    return false;
   }
 }
 

@@ -1,0 +1,285 @@
+/**
+ * C1 (2026-12-16, Mike's decision): THE ENGINE SETTLES A NEAR-COPY ITSELF.
+ *
+ * A new memory that says an older one again (the embedder's cosine at
+ * `RETELL_COSINE`, the words at `RETELL_WORDS`, same kind and `about`, neither
+ * dated, nothing protected or core) is settled `changed` over it at once: actor
+ * `detector`, source `retell`, on the trail, the result says so, and the
+ * session can undo it (`settle {pair, undo: true}`) — only that kind of settle.
+ *
+ * Through the real doors: `remember`, `session_end`, `recall`, and the console's
+ * `settle --undo`. On the real static table (potion-base-8M) except where a
+ * case needs a closeness the table can't be made to give (a fake embedder,
+ * said there). Hermetic: one temp dir per test.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { run } from "../src/adapters/cli/index.js";
+import type { Io } from "../src/adapters/cli/index.js";
+import { openStaticEmbedder } from "../src/adapters/claude-code/embed-client.js";
+import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
+import { openServer } from "../src/adapters/mcp/index.js";
+import type { McpServer, ToolResult } from "../src/adapters/mcp/index.js";
+import type { SpawnPlan } from "../src/adapters/spawn.js";
+import { CONTRADICTION_TUNABLES, RETELL_SOURCE } from "../src/core/reconsolidation.js";
+import { similarity } from "../src/core/remember/index.js";
+import { cosine } from "../src/core/physics/index.js";
+import { Store } from "../src/core/store/index.js";
+import type { Embedder } from "../src/core/store/index.js";
+
+const SCOPE = "/work/retell";
+const SESSION = "44444444-4444-4444-8444-444444444444";
+const TABLE = openStaticEmbedder({ env: {} });
+
+/** One word changed. */
+const A = "Their sister Ana lives in Lisbon and teaches piano to children at the conservatory.";
+const A_AGAIN = "Their sister Ana lives in Lisbon and teaches piano to kids at the conservatory.";
+
+/**
+ * Mike's live /try/ session, 12-16 (`TRY-diagnosis.md`), read off the page. The
+ * stored novelties were 0.44, 0.10 and 0.03: these reproduce them on the
+ * static table, body only — R→A1 0.44, A1→A2 0.10, A2→B2 0.03. The two the
+ * decision was made on are A1→A2 and A2→B2.
+ */
+const TRY = {
+  R: "They're trying to get back into running.",
+  A1: "They broke their ankle about four months ago (around August 2026) and haven't run since. They're trying to get back into running.",
+  A2: "They broke their ankle about four months ago and haven't run since. They're trying to get back into running.",
+  B2: "They're trying to get back into running after breaking their ankle four months ago; they haven't run since.",
+  BOB: "Their co-worker Bob was running with them when they broke their ankle.",
+};
+
+let root: string;
+let dir: string;
+const open: { close(): void }[] = [];
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "counterparts-retell-")));
+  dir = join(root, "store");
+});
+
+afterEach(() => {
+  for (const c of open.splice(0)) {
+    try {
+      c.close();
+    } catch {
+      /* already closed */
+    }
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+function server(opts: { host?: string; embed?: Embedder } = {}): McpServer {
+  const s = openServer({
+    dir,
+    env: {},
+    scope: SCOPE,
+    session: SESSION,
+    embed: opts.embed ?? TABLE.embed,
+    ...(opts.host === undefined ? {} : { host: opts.host }),
+    lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) },
+    manifestVersion: () => null,
+  });
+  open.push(s.counterpart);
+  return s;
+}
+
+const sc = (r: ToolResult): Record<string, unknown> => r.structuredContent;
+async function remember(s: McpServer, text: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  return sc(await s.call("remember", { text, ...extra }));
+}
+const idOf = (r: Record<string, unknown>): string => String(r["id"]);
+const neighbourIds = (r: Record<string, unknown>): string[] => ((r["neighbours"] as { id: string }[] | undefined) ?? []).map((n) => n.id);
+const fade = (s: McpServer, id: string): number => s.counterpart.store.row(id)?.fade ?? 1;
+
+describe("a near-copy is settled by the engine", () => {
+  test("one word changed: retold names the older, a settled changed pair (detector, retell), not a neighbour, and recall shows it as earlier", async () => {
+    const s = server();
+    const a = idOf(await remember(s, A));
+    const b = await remember(s, A_AGAIN);
+    expect(b["stored"]).toBe(true);
+    expect(b["retold"]).toMatchObject({ over: a });
+    expect(String(b["retoldNote"])).toContain(`near-copy of ${a}`);
+    expect(String(b["retoldNote"])).toContain("undo: true");
+    expect(neighbourIds(b)).not.toContain(a);
+    expect(b["neighboursHint"]).toBeUndefined();
+
+    const store = s.counterpart.store;
+    const pairId = String((b["retold"] as Record<string, unknown>)["pair"]);
+    const pair = store.contradiction(pairId);
+    expect(pair).toMatchObject({ state: "settled", how: "changed", source: RETELL_SOURCE, holds: idOf(b), over: a });
+    const trail = store.contradictionSettles({ pairId });
+    expect(trail.at(-1)).toMatchObject({ action: "settle", actor: "detector", undone: 0 });
+    expect(String(trail.at(-1)?.why)).toContain("retold: near-copy");
+    // Faded, not archived: its detail stays readable by id.
+    expect(fade(s, a)).toBeLessThan(1);
+    expect(store.row(a)?.archived).toBe(0);
+
+    const read = JSON.stringify(sc(await s.call("recall", { ids: [a] })));
+    expect(read).toContain("earlier");
+    expect(read).toContain(idOf(b));
+
+    // A writer settling the same pair hears it is settled, and how to undo.
+    const again = sc(await s.call("remember", { settle: { holds: idOf(b), over: a, how: "changed", why: "same" } }));
+    expect((again["settle"] as Record<string, unknown>)["reason"]).toBe("already-settled");
+    expect(String((again["settle"] as Record<string, unknown>)["detail"])).toContain("undo: true");
+  });
+
+  test("protected, or core: no settle, no retold, still a neighbour", async () => {
+    for (const how of ["protected", "core"] as const) {
+      const s = server();
+      const a = idOf(await remember(s, A));
+      if (how === "protected") s.counterpart.store.updatePhysics(a, { protected: true });
+      else s.counterpart.store.updatePhysics(a, { promotedIdentity: true });
+      const b = await remember(s, A_AGAIN);
+      expect(b["retold"]).toBeUndefined();
+      expect(neighbourIds(b)).toContain(a);
+      expect(s.counterpart.store.contradictionBetween(idOf(b), a)).toBeUndefined();
+      s.counterpart.close();
+      open.splice(open.indexOf(s.counterpart), 1);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a different about, or a different kind, at high cosine: no settle", async () => {
+    const s = server();
+    const a = idOf(await remember(s, A, { kind: "person" }));
+    const otherKind = await remember(s, A_AGAIN, { kind: "fact" });
+    expect(otherKind["retold"]).toBeUndefined();
+    const b = idOf(await remember(s, "Their brother Rui lives in Porto and teaches violin to children at the conservatory.", { kind: "person" }));
+    const otherAbout = await remember(s, "Their brother Rui lives in Porto and teaches violin to kids at the conservatory.", { kind: "person", about: "owner" });
+    expect(otherAbout["retold"]).toBeUndefined();
+    expect(s.counterpart.store.contradictionsOf([a, b]).get(a) ?? []).toEqual([]);
+  });
+
+  test("a new state in other words (meaning close, words apart) is not a retelling: the slot detector still proposes", async () => {
+    // A fake embedder, the slot detector's own kind: the static table cannot be made to give cos >= 0.9 at words < 0.55.
+    const TOPIC: Record<string, number> = { release: 0, published: 0, npm: 0, review: 0, waiting: 0 };
+    const fake: Embedder = (text: string) => {
+      const v = [0, 0, 0, 0.05];
+      for (const w of text.toLowerCase().split(/[^a-z]+/)) if (TOPIC[w] !== undefined) v[0] = (v[0] ?? 0) + 1;
+      return v;
+    };
+    const s = server({ embed: fake });
+    const old = "The release is waiting on review.";
+    const fresh = "Published to npm at last.";
+    expect(similarity(old, fresh)).toBeLessThan(CONTRADICTION_TUNABLES.RETELL_WORDS);
+    const a = idOf(await remember(s, old));
+    const b = await remember(s, fresh);
+    expect(b["retold"]).toBeUndefined();
+    expect(b["slot"]).toMatchObject({ over: a });
+  });
+
+  test("a dated memory and its near-copy are not settled", async () => {
+    const s = server();
+    const a = idOf(await remember(s, "Dentist cleaning with Dr Okafor at the Elm Street clinic, bring the insurance card.", { eventDate: "2027-01-12" }));
+    const b = await remember(s, "Dentist cleaning with Dr Okafor at the Elm Street clinic, bring the insurance card along.");
+    expect(b["retold"]).toBeUndefined();
+    expect(s.counterpart.store.contradictionBetween(idOf(b), a)).toBeUndefined();
+  });
+
+  test("through session_end: the second entry retells an older memory and settles", async () => {
+    const s = server();
+    const a = idOf(await remember(s, A));
+    const out = sc(
+      await s.call("session_end", {
+        memories: [
+          { content: "The studio's kiln shelf needs a new post before the next firing.", kind: "fact" },
+          { content: A_AGAIN, kind: "fact" },
+        ],
+      }),
+    );
+    const results = (out["results"] ?? out["outcomes"]) as Record<string, unknown>[];
+    expect(results[0]?.["retold"]).toBeUndefined();
+    expect(results[1]?.["retold"]).toMatchObject({ over: a });
+    expect(s.counterpart.store.contradictionBetween(String(results[1]?.["id"]), a)?.source).toBe(RETELL_SOURCE);
+  });
+
+  test("the /try/ pairs: A1→A2 (novelty 0.10) and A2→B2 (0.03) settle; the Bob memory does not", async () => {
+    // The numbers first, so a change of table shows here.
+    const v = (t: string): number[] => TABLE.embed(t) as number[];
+    expect(Math.round((1 - cosine(v(TRY.A1), v(TRY.A2))) * 100) / 100).toBe(0.1);
+    expect(Math.round((1 - cosine(v(TRY.A2), v(TRY.B2))) * 100) / 100).toBe(0.03);
+
+    const s = server();
+    const r = idOf(await remember(s, TRY.R));
+    const a1 = await remember(s, TRY.A1);
+    expect(a1["retold"]).toBeUndefined(); // novelty 0.44 against R: a different memory
+    const a2 = await remember(s, TRY.A2);
+    expect(a2["retold"]).toMatchObject({ over: idOf(a1) });
+    const b2 = await remember(s, TRY.B2);
+    expect(b2["retold"]).toMatchObject({ over: idOf(a2) });
+    const bob = await remember(s, TRY.BOB);
+    expect(bob["retold"]).toBeUndefined();
+    expect(s.counterpart.store.row(r)?.fade ?? 1).toBe(1);
+  });
+});
+
+describe("the session's undo", () => {
+  for (const host of [undefined, CLAUDE_AI_HOST]) {
+    test(`settle {pair, undo: true} restores the older's strength and standing (${host ?? "local"})`, async () => {
+      const s = server(host === undefined ? {} : { host });
+      const a = idOf(await remember(s, A));
+      const before = fade(s, a);
+      const b = await remember(s, A_AGAIN);
+      const pairId = String((b["retold"] as Record<string, unknown>)["pair"]);
+      expect(fade(s, a)).toBeLessThan(before);
+
+      const undone = sc(await s.call("remember", { settle: { pair: pairId, undo: true } }));
+      expect(undone["reason"]).toBe("settle-only");
+      const out = undone["settle"] as Record<string, unknown>;
+      expect(out).toMatchObject({ ok: true, undo: true, pair: pairId, restored: a, state: "withdrawn" });
+      expect(fade(s, a)).toBeCloseTo(before, 9);
+      const pair = s.counterpart.store.contradiction(pairId);
+      expect(pair?.state).toBe("withdrawn");
+      expect(s.counterpart.store.contradictionSettles({ pairId }).at(-1)?.actor).toBe("session");
+      expect(JSON.stringify(sc(await s.call("recall", { ids: [a] })))).not.toContain("earlier");
+
+      // A later write does not settle that pair again.
+      await remember(s, "Their sister Ana lives in Lisbon and teaches piano to young children at the conservatory.");
+      expect(s.counterpart.store.contradiction(pairId)?.state).toBe("withdrawn");
+      expect(s.counterpart.store.contradictionsOf([a]).get(a)?.filter((p) => (p.a === idOf(b) || p.b === idOf(b)) && p.state === "settled") ?? []).toEqual([]);
+    });
+  }
+
+  test("refused on a writer's settle and on the owner's; the console's settle --undo still works", async () => {
+    const s = server();
+    const x = idOf(await remember(s, "The garden shed roof leaks over the potting bench when it rains hard."));
+    const y = idOf(await remember(s, "The garden shed roof was patched with new felt on Saturday."));
+    const settled = sc(await s.call("remember", { settle: { holds: y, over: x, how: "changed", why: "patched" } }));
+    const pairId = String((settled["settle"] as Record<string, unknown>)["pair"]);
+    const refused = (sc(await s.call("remember", { settle: { pair: pairId, undo: true } }))["settle"]) as Record<string, unknown>;
+    expect(refused).toMatchObject({ ok: false, reason: "not-engine-settled" });
+    expect(s.counterpart.store.contradiction(pairId)?.state).toBe("settled");
+
+    // The engine's own, undone by the owner at the console.
+    const a = idOf(await remember(s, A));
+    const b = await remember(s, A_AGAIN);
+    const retell = String((b["retold"] as Record<string, unknown>)["pair"]);
+    s.counterpart.close();
+    open.splice(open.indexOf(s.counterpart), 1);
+    const out: string[] = [];
+    const io: Io = { out: (l) => out.push(l), err: (l) => out.push(l) };
+    expect(await run(["settle", "--undo", retell, "--dir", dir], { io })).toBe(0);
+    const r = Store.open({ dir, observer: true });
+    expect(r.contradiction(retell)?.state).toBe("withdrawn");
+    expect(r.row(a)?.fade ?? 1).toBe(1);
+    r.close();
+
+    // The owner's own settle, from the console: a session's undo is refused.
+    const p = idOf({ id: (await (async () => {
+      expect(await run(["settle", "--holds", idOf(b), "--against", a, "--how", "changed", "--why", "mine", "--dir", dir], { io })).toBe(0);
+      const q = Store.open({ dir, observer: true });
+      const id = q.contradictionBetween(idOf(b), a)?.id;
+      q.close();
+      return id;
+    })()) });
+    const again = server();
+    const owner = (sc(await again.call("remember", { settle: { pair: p, undo: true } }))["settle"]) as Record<string, unknown>;
+    expect(owner).toMatchObject({ ok: false, reason: "not-engine-settled" });
+    expect(again.counterpart.store.contradiction(p)?.state).toBe("settled");
+  });
+});
