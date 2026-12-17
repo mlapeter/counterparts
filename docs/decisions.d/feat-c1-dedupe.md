@@ -71,3 +71,12 @@
   not conflict. "Miles broke his arm skiing" and "my son fractured his arm on the slopes" would then
   merge, if Miles is known to be their son; son and daughter, or Tuesday and Thursday, never would.
   That replaces today's same-words safety layer with a referent layer.
+- **A third step: who it matters to** (Mike's essay: a memory system "needs to decide why it matters,
+  and who it matters to"; lightly held, for the design discussion, not built). In general "son" and
+  "daughter" are close words, but "my son" and "my daughter" are particular people, which is a
+  different thing. So after the gist by cosine and the referents agreeing, the referents are
+  resolved to the store's own people where possible: "my son", "Miles" and "he" (in context) reach
+  the same person memory, through kind `person`, the about-link and the edges; "my daughter" reaches
+  a different person memory, or none. Then people are compared, not words. Two memories about
+  different people never merge, whatever the cosine, and an unsure resolution means no merge. This
+  ties to weight: who it matters to is part of why it matters.
