@@ -1206,6 +1206,35 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   rows into its own store (backed up as any account's; marked `said_by = inferred`, `meta.movedFrom = "demo"`); then the visitor is erased as "Erase this now" erases them
   (chat text, demo store, person and kind rows). An address that already has an account is signed in to it and
   nothing of the demo moves or goes (Mike 12-15). Test: `demo2-keep.test.ts`.
+- **"Continue on another device" is a share link, off by default (TRY6-D, Mike 12-16).** The setting is
+  `settings.demo.share` (`main.ts demo share on|off`). While it is off, `/demo/share` and `/demo/adopt` answer as an
+  unknown path does and `/demo/state` is unchanged.
+  - `POST /demo/share` makes a 256-bit random token at the first ask, not with the visitor, and keeps only its
+    SHA-256 (`share_links` in `demo/demo.sqlite`). It answers `https://counterparts.ai/try/#k=<token>`, with the token
+    in the fragment. Asking again rotates the token, so the old link stops new browsers joining; browsers already
+    joined stay until the erase. It is refused while the visitor is busy (a turn or an erase).
+  - `POST /demo/adopt {k}` takes the token in the body only, never a path or query. It looks the token up by hash,
+    and an unknown token and a malformed one answer alike. A match gives this browser a cookie of its own (`devices`,
+    hashed), so the first browser keeps working.
+  - The page confirms before every adopt, because whoever sent the link can read the chat. `/demo/state` says
+    `joined: true` to a joined browser, while sharing is on.
+  - A browser with its own visitor is asked first (409) and switches only with `replace: true`. Its own visitor is
+    then left to the 14-day erase. If its old cookie was a joined one, that `devices` row goes.
+  - Reuse is bounded by: tries per address a day (a refused try isn't counted), joined browsers per visitor,
+    rotation, the erase, `share off` and the 14 days. There is no global back-off: a 256-bit token can't be guessed,
+    and one address could trip a global back-off for everyone.
+  - **`demo share off` ends every link and every join.** The CLI deletes every `share_links` and `devices` row as it
+    writes the setting (`dropDemoShares`). The server does the same at its next `/demo/*` request whenever it reads
+    sharing off, for a setting written any other way. Meanwhile `visitorOf` reads `devices` only while sharing is on.
+    Turning sharing on again revives nothing. Unlinking one browser without erasing isn't built; that's Mike's call.
+  - Every guard keys on the visitor, so busy, the per-visitor limits and erase hold across browsers.
+  - **Keep only from the first browser.** "Keep this one" reads the cookie that made the visitor and never a joined one:
+    its press, its pending check and its later move. Otherwise a link would make a stranger's press "the browser that
+    chatted" (#1005). A joined browser's Keep gets 409 `keep-first-browser`. Test: `demo2-keep.test.ts`.
+  - The erase drops the link and every joined browser.
+  - The token is never in a log, event, count, email, error or debug field.
+
+  Test: `try6d-share.test.ts`.
 
 ### Residents (RES1a, 2026-12-17: `src/residents.ts`, `src/resident-registry.ts`; core seam `McpServer#residentWake`)
 

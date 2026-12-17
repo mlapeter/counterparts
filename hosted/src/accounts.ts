@@ -82,6 +82,8 @@ export const DEMO_MAX_CAP_CENTS = 10_000;
 export interface DemoSwitch {
   readonly on: boolean;
   readonly capCents: number;
+  /** TRY6-D (12-17): "Continue on another device", the share link (`demo.ts#share`, `#adopt`). Never set: OFF. */
+  readonly share: boolean;
 }
 /** AR1 (Mike, 2026-11-10): an audit row, and a deleted account's tombstone, are kept this long (from the row's time; from the erase), then erased. */
 export const RETENTION_DAYS = 365;
@@ -1516,31 +1518,35 @@ export class Accounts {
 
   // ── the demo's switch (DEMO D1) ────────────────────────────────────────────
 
-  /** The demo's switch and daily cap, read from the database every time (`main.ts demo` writes from another process). Never set: on, `DEMO_DEFAULT_CAP_CENTS`. */
+  /** The demo's switch and daily cap, read from the database every time (`main.ts demo` writes from another process). Never set: on, `DEMO_DEFAULT_CAP_CENTS`, share off. */
   demoSwitch(): DemoSwitch {
     const raw = this.db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'demo'")?.value;
     let on = true;
     let capCents = DEMO_DEFAULT_CAP_CENTS;
+    let share = false;
     if (raw !== undefined) {
       try {
-        const v = JSON.parse(raw) as { on?: unknown; capCents?: unknown };
+        const v = JSON.parse(raw) as { on?: unknown; capCents?: unknown; share?: unknown };
         if (typeof v.on === "boolean") on = v.on;
+        // Only a plain true turns the share link on (TRY6-D): absent, or anything else, is off.
+        share = v.share === true;
         if (typeof v.capCents === "number" && Number.isInteger(v.capCents) && v.capCents >= 0 && v.capCents <= DEMO_MAX_CAP_CENTS) capCents = v.capCents;
       } catch {
         // An unreadable row reads as OFF: the switch fails closed.
         on = false;
+        share = false;
       }
     }
-    return { on, capCents };
+    return { on, capCents, share };
   }
 
-  /** `main.ts demo on|off|cap <dollars>`: takes effect at the next request, no restart. Audited. */
-  setDemoSwitch(change: { on?: boolean; capCents?: number }): DemoSwitch {
+  /** `main.ts demo on|off|cap <dollars>|share on|off`: takes effect at the next request, no restart. Audited. Each change keeps the others. */
+  setDemoSwitch(change: { on?: boolean; capCents?: number; share?: boolean }): DemoSwitch {
     const now = this.demoSwitch();
     if (change.capCents !== undefined && (!Number.isInteger(change.capCents) || change.capCents < 0 || change.capCents > DEMO_MAX_CAP_CENTS)) throw new Error(`demo cap: whole cents from 0 to ${String(DEMO_MAX_CAP_CENTS)}`);
-    const next = { on: change.on ?? now.on, capCents: change.capCents ?? now.capCents };
+    const next = { on: change.on ?? now.on, capCents: change.capCents ?? now.capCents, share: change.share ?? now.share };
     this.db.run("INSERT INTO settings (key, value, set_at) VALUES ('demo', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, set_at = excluded.set_at", JSON.stringify(next), this.now());
-    this.audit(null, null, "demo.switch", `${next.on ? "on" : "off"} ${String(next.capCents)}c`);
+    this.audit(null, null, "demo.switch", `${next.on ? "on" : "off"} ${String(next.capCents)}c${next.share ? " share" : ""}`);
     return next;
   }
 
