@@ -77,9 +77,9 @@ async function webDoor(): Promise<Door> {
   };
 }
 
-/** Claude Code's door: the same JSON-RPC the stdio transport hands the server. */
-function codeDoor(): Door {
-  const s = openServer({ dir, session: "sess-try8", env: { CLAUDE_CONFIG_DIR: join(root, "claude-config-none") }, lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null });
+/** Claude Code's door: the same JSON-RPC the stdio transport hands the server. `storeNow`: the store's clock, when a test moves it. */
+function codeDoor(storeNow?: () => number): Door {
+  const s = openServer({ dir, session: "sess-try8", env: { CLAUDE_CONFIG_DIR: join(root, "claude-config-none") }, lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null, ...(storeNow === undefined ? {} : { storeNow }) });
   closers.push(() => s.counterpart.close());
   return {
     server: s,
@@ -104,6 +104,7 @@ describe("the name as the name", () => {
       ["Call me Ishmael!", "Ishmael"],
       ["please just call me Bea", "Bea"],
       ["I'm Mary Ann.", "Mary Ann"],
+      ["I’m Sam", "Sam"],
       ["It's Jo", "Jo"],
       ['"Sam"', "Sam"],
       ["“Théo”.", "Théo"],
@@ -149,6 +150,9 @@ describe("one answer, one memory", () => {
     expect(r.isError).toBe(false);
     expect(r.text).toStartWith("Nothing new stored:");
     expect(r.text).toContain(keptId);
+    // It quotes what it matched, and says what to do if that is a different thing.
+    expect(r.text).toContain("rescue cat called Miso");
+    expect(r.text).toContain("If their answer is a different thing, keep it with remember.");
     expect(r.structured).toMatchObject({ recorded: "week", stored: 0, already: keptId });
     expect(r.structured["id"]).toBeUndefined();
     expect(memories(d)).toBe(before);
@@ -181,6 +185,33 @@ describe("one answer, one memory", () => {
     expect(answerIds(d.server.counterpart.store).week).toBe(String(r.structured["id"]));
   });
 
+  test("a related but different thing kept just before (morning runs) doesn't swallow the Saturday answer", async () => {
+    const d = codeDoor();
+    await d.call("remember", { text: "They run every morning before work, usually 5k along the river.", about: "owner" });
+    const r = await d.call("meet", { step: "saturday", answer: "A good Saturday for Sam is a long run along the river and then pancakes." });
+    expect(r.structured["stored"]).toBe(1);
+    expect(r.structured["already"]).toBeUndefined();
+  });
+
+  test("the window is the store's clock: the same words kept 31 minutes ago are a new answer, 29 minutes ago the same one", async () => {
+    let clock = Date.parse("2026-12-17T15:00:00Z");
+    const d = codeDoor(() => clock);
+    const words = "They adopted a rescue cat called Miso this week.";
+    await d.call("remember", { text: words, about: "owner" });
+    clock += 29 * 60 * 1000;
+    expect((await d.call("meet", { step: "week", answer: words })).structured["stored"]).toBe(0);
+    clock += 2 * 60 * 1000;
+    const late = await d.call("meet", { step: "week", answer: words });
+    expect(late.structured["stored"]).toBe(1);
+    expect(late.structured["already"]).toBeUndefined();
+  });
+
+  test("a memory about something other than them (their work notes, marked) is never the answer", async () => {
+    const d = codeDoor();
+    await d.call("remember", { text: "They adopted a rescue cat called Miso this week.", about: "work" });
+    expect((await d.call("meet", { step: "week", answer: "They adopted a rescue cat called Miso this week." })).structured["stored"]).toBe(1);
+  });
+
   test("a name is never taken for a memory kept just before it", async () => {
     const d = codeDoor();
     await d.call("remember", { text: "They like to be called Sam by everyone at work.", about: "owner" });
@@ -190,6 +221,6 @@ describe("one answer, one memory", () => {
 
   test("the script says one memory per answer, on every host", () => {
     const base = { name: null, uninstall: "x", home: "y", dreaming: "off" as const, folders: false, plugin: false, state: "not_started" as const };
-    for (const web of [false, true]) expect(meetingInstructions({ ...base, web })).toContain("One memory per answer: if you already kept it with remember, still call meet (it records the step and keeps nothing twice)");
+    for (const web of [false, true]) expect(meetingInstructions({ ...base, web })).toContain("One memory per answer: if you already kept a week, work, origin or saturday answer with remember, still call meet with it (meet records the step and doesn't keep a second copy); don't keep an answer again with remember after meet has, and send name and style to meet only.");
   });
 });

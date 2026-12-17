@@ -11,17 +11,20 @@
  * Hermetic: a temp root per test, removed after; a stub spawner; every word is invented.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
+import { toolDefinitions } from "../../src/adapters/mcp/tools.js";
 import { answerIds, firstStep } from "../../src/core/onboarding.js";
 import { TOLD_TITLE_PREFIX, toldSet } from "../../src/core/told.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { DEMO_FRAME, DEMO_MEET_FIRST_STEP, DEMO_TOLD_LINE, solveProof } from "../src/demo.js";
+import { DEMO_FRAME, DEMO_MEET_FIRST_STEP, DEMO_OFFER_SAVE_TOOL, DEMO_TOLD_LINE, DEMO_TOOLS, solveProof } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
 import type { ModelRequest } from "../src/model.js";
+import { engineTools } from "../src/turn.js";
 import { freePort, tempRoot } from "./helpers.js";
 
 const SITE = "https://counterparts.ai";
@@ -199,5 +202,44 @@ describe("TRY8: the starter notes named in the frame", () => {
     assert.equal((await b.say("Who made you?")).status, 200);
     assert.equal(r.model.requests.length, 2);
     for (const req of r.model.requests) assert.equal(req.system[0]!.text, DEMO_FRAME, "the frame is the same bytes on every call");
+  });
+});
+
+describe("TRY8: the name answer's other door in the demo", () => {
+  test("the name kept with remember and sent to meet: the name step never skips, and keeps the name clean", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(() => ({ text: "Hi! Want to take about five minutes to get to know each other?" }));
+    assert.equal((await b.say("Hi.")).status, 200);
+    r.model.push(() => ({ tool: { name: "meet", input: {} } }), () => ({ text: "What should I call you?" }));
+    assert.equal((await b.say("Sure.")).status, 200);
+    // A model that also remembers the name (the frame says name goes to meet only): the name is never skipped.
+    r.model.push(
+      () => ({ tool: { name: "remember", input: { text: "Their name is Sam, short for Samantha; nobody calls them Sammy.", about: "owner" } } }),
+      () => ({ tool: { name: "meet", input: { step: "name", answer: "Their name is Sam." } } }),
+      () => ({ text: "Sam it is." }),
+    );
+    const name = await b.say("I'm Sam.");
+    assert.equal(name.status, 200, JSON.stringify(name.body));
+    const kept = (name.body["kept"] as Kept[]).map((k) => k.text);
+    assert.deepEqual(kept.sort(), ["Their name is Sam, short for Samantha; nobody calls them Sammy.", "They like to be called Sam. (from onboarding)"].sort(), "the name step never skips; the template's name clean");
+    assert.match(DEMO_FRAME, /Their name and the style go to meet only\./);
+  });
+});
+
+/**
+ * THE TOOLS ARE THE SAME BYTES (TRY8, as TRY7 pinned the starter words): this round changes the meet tool's RESULT,
+ * the script it returns and the demo's frame, never a tool's description or schema. sha256 (first 16 hex) of each
+ * list as origin/master 7781278c serves it. A deliberate tool change updates these with its own proof.
+ */
+describe("TRY8: every host's tool list unchanged", () => {
+  const sha = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16);
+  test("claude.ai, Claude Code, Desktop, Codex and the demo", () => {
+    assert.equal(sha(toolDefinitions("claude-ai")), "65861f8ef3f2adc6");
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30849);
+    assert.equal(sha(toolDefinitions("claude-code")), "8fabd1203ed0db4a");
+    assert.equal(sha(toolDefinitions("claude-desktop")), "9ecb2986e16cdd8a");
+    assert.equal(sha(toolDefinitions("codex")), "8fabd1203ed0db4a");
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "4f62888a17e0c8c9");
   });
 });

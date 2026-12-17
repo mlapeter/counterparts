@@ -486,7 +486,8 @@ const NAME_LEADS: readonly RegExp[] = [
 ];
 
 export function meetName(answer: string): string {
-  const raw = answer.replace(/\s+/gu, " ").trim();
+  // A curly apostrophe ("I’m Sam") reads as a straight one.
+  const raw = answer.replace(/\s+/gu, " ").replace(/[’‘]/gu, "'").trim();
   const unquote = (s: string): string => s.replace(/^["'“”‘’`]+|["'“”‘’`]+$/gu, "").trim();
   let n = unquote(raw);
   for (let pass = 0; pass < 3; pass++) {
@@ -521,15 +522,25 @@ export function nameAnswerText(answer: string): string {
  * resolves by) at `MEET_SAME_ANSWER` or more, against the best single memory or
  * against all of them read together (a week told as two memories, summed up
  * in one answer). Measured 12-17 on invented pairs: a summary of the same
- * week 0.50–0.55, joined or single; an unrelated memory from the same message
- * 0.10–0.11. The name step never skips: its memory is the template's.
+ * week 0.47–0.55 (single, or 0.51 joined for a week kept as two); a related
+ * but different thing 0.13–0.39 (a long Saturday run against their morning
+ * runs 0.33, getting ready to visit a sister against the visit 0.39); an
+ * unrelated memory from the same message 0.10–0.11. A false skip loses an
+ * answer, which is worse than a copy, so the bar sits above the related ones.
+ * The demo's frame asks for the same words in both, which score near 1.
+ * Only the open questions skip (week, work, origin, saturday, the retired
+ * love): the name's memory is the template's, the style's are bundles.
+ * Candidates are about the owner, or unmarked: on a local store the window
+ * also holds other sessions' work notes.
  */
-export const MEET_SAME_ANSWER = 0.35;
+export const MEET_SAME_ANSWER = 0.45;
 export const MEET_SAME_ANSWER_WINDOW_MS = 30 * 60 * 1000;
 
-/** The result's words when the answer was kept already. */
-export function meetAlreadyKept(step: string, id: string): string {
-  return `Nothing new stored: ${id}, kept a moment ago, already says this, so it is recorded as the meeting's ${step} answer. Go on with the next question.`;
+/** The result's words when the answer was kept already: the memory's own words, and what to do if it is a different thing. */
+export function meetAlreadyKept(step: string, id: string, body: string): string {
+  const said = body.replace(/\s+/gu, " ").trim();
+  const short = said.length > 200 ? `${said.slice(0, 197)}…` : said;
+  return `Nothing new stored: ${id}, kept a moment ago, already says this ("${short}"), so it is recorded as the meeting's ${step} answer. If their answer is a different thing, keep it with remember. Otherwise go on with the next question.`;
 }
 
 /**
@@ -784,7 +795,7 @@ export function meetingInstructions(ctx: MeetContext): string {
   }
   lines.push(
     "",
-    `${ctx.folders ? "3" : "2"}. Getting to know each other. After each answer, call meet {step, answer} with the answer as ONE memory in your words, a sentence about them ("Sam is building a ..."); it is stored as theirs, said by them, marked from onboarding. One memory per answer: if you already kept it with remember, still call meet (it records the step and keeps nothing twice), and don't keep it again with remember after meet has.`,
+    `${ctx.folders ? "3" : "2"}. Getting to know each other. After each answer, call meet {step, answer} with the answer as ONE memory in your words, a sentence about them ("Sam is building a ..."); it is stored as theirs, said by them, marked from onboarding. One memory per answer: if you already kept a week, work, origin or saturday answer with remember, still call meet with it (meet records the step and doesn't keep a second copy); don't keep an answer again with remember after meet has, and send name and style to meet only.`,
     ctx.name === null
       ? "   name: \"What should I call you?\" (the answer is just the name)"
       : `   name: already known (${ctx.name}); don't ask it.`,

@@ -1850,7 +1850,7 @@ export class McpServer {
           if (already !== null) {
             recordAnswer(store, step as AnswerStep | RetiredAnswerStep, already);
             this.emit("mcp.meet.step", undefined, { step, stored: 0 });
-            const next = meetAlreadyKept(step, already);
+            const next = meetAlreadyKept(step, already, store.row(already)?.body ?? "");
             return { content: [{ type: "text", text: next }], structuredContent: { recorded: step, ...onboardingView(store), stored: 0, already, next } };
           }
         }
@@ -1865,8 +1865,9 @@ export class McpServer {
 
   /**
    * THE MEMORY THAT ALREADY HOLDS THIS ANSWER (TRY8, `onboarding.ts#sameAnswerKept`): among the live memories kept
-   * in the last `MEET_SAME_ANSWER_WINDOW_MS` on the store's clock, never a starter note, a meeting answer or one
-   * held for removal. Null when none says it, and on any error (an answer kept twice beats one lost).
+   * in the last `MEET_SAME_ANSWER_WINDOW_MS` on the store's clock (`created_at` is that clock's), about the owner or
+   * unmarked, never a starter note, a meeting answer or one held for removal. Null when none says it, and on any
+   * error (an answer kept twice beats one lost).
    */
   private keptJustNow(answer: string): string | null {
     try {
@@ -1877,7 +1878,7 @@ export class McpServer {
       for (const id of store.list({ type: "memory", archived: false, notSource: "told", learnedOnFrom: from })) {
         const row = store.row(id);
         if (row === undefined || row.superseded_by !== null || row.created_at === null || row.created_at < since) continue;
-        if (row.body.includes(FROM_ONBOARDING) || store.isHeld(id)) continue;
+        if ((row.about !== null && row.about !== undefined && row.about !== "owner") || row.body.includes(FROM_ONBOARDING) || store.isHeld(id)) continue;
         recent.push({ id, body: row.body });
       }
       return sameAnswerKept(answer, recent, textSimilarity);
