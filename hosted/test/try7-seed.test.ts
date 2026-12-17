@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
-import { answerIds, lastOffer, meetState } from "../../src/core/onboarding.js";
+import { ONBOARDING_MEET_KEY, answerIds, lastOffer, meetState } from "../../src/core/onboarding.js";
 import {
   DEMO_SAVE_DROPS,
   DEMO_SAVE_KEEPS,
@@ -38,7 +38,8 @@ import {
 import type { ToldMemory } from "../../src/core/told.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { DEMO_FRAME, solveProof } from "../src/demo.js";
+import { openStaticEmbedder } from "../../src/adapters/claude-code/embed-client.js";
+import { DEMO_FRAME, demoMeetOffer, solveProof } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { storeBytes } from "../src/limits.js";
 import { ScriptedModel } from "../src/model.js";
@@ -71,7 +72,7 @@ interface Rig {
   mail: ReturnType<typeof memoryMailer>;
 }
 
-async function rig(): Promise<Rig> {
+async function rig(o: { embedder?: boolean } = {}): Promise<Rig> {
   const port = await freePort();
   const origin = `http://127.0.0.1:${String(port)}`;
   const mail = memoryMailer();
@@ -80,7 +81,7 @@ async function rig(): Promise<Rig> {
     dataRoot: join(tmp.root, "data"),
     publicOrigin: origin,
     mailer: mail,
-    embedder: null,
+    embedder: o.embedder === true ? openStaticEmbedder({ env: {} }) : null,
     spawner: () => ({ pid: 4242 }),
     alerts: { to: "ops@example.test", volume: () => ({ total: 1e12, used: 1 }) },
     demo: { model, minSolveMs: 0, safetyModel: null },
@@ -225,6 +226,8 @@ describe("TRY7: the demo's starter notes", () => {
     assert.match(DEMO_FRAME, /If they ask about you or this place, check your memory first\./);
     assert.doesNotMatch(DEMO_FRAME, /This is the demo at counterparts\.ai\/try\//);
     assert.match(DEMO_FRAME, /an AI built on a Claude model by Anthropic/, "what it is stays in the frame");
+    // The meeting script's web lines about what's kept aren't true here: the frame says the demo's instead.
+    assert.match(DEMO_FRAME, /their chats here may be read, and are erased 14 days after their last message, or at once with "Clear this counterpart"/);
     assert.match(systemText(req), /<counterparts-meet>[\s\S]*came to this demo of Counterparts/);
     assert.doesNotMatch(systemText(req), /Told, not lived/, "the seeds never ride the wake");
 
@@ -276,6 +279,18 @@ describe("TRY7: the demo's starter notes", () => {
       (week.body["steps"] as Step[]).map((s) => [s.tool, s.ok]),
       [["remember", true]],
     );
+    // Style, a character: several memories from one call, each listed and each an ordinary keep.
+    r.model.push(() => ({ tool: { name: "meet", input: { step: "style", answer: "character", like: "Paddington", traits: ["polite", "hopeful", "a little clumsy"] } } }), () => ({ text: "Paddington it is." }));
+    const style = await b.say("Like Paddington, please.");
+    assert.equal(style.status, 200, JSON.stringify(style.body));
+    const afterStyle = style.body["kept"] as Kept[];
+    const styled = afterStyle.slice(2);
+    assert.ok(styled.length >= 2, `a style keeps several: ${JSON.stringify(styled)}`);
+    assert.ok(styled.some((k) => /Paddington/.test(k.text)));
+    assert.deepEqual(
+      (style.body["steps"] as Step[]).map((x) => [x.tool, x.ok, x.summary]),
+      styled.map((k) => ["remember", true, k.text]),
+    );
     // In the store: the visitor's own, about them, said by them, recorded as the meeting's answers.
     const storeId = demoStore(r.app);
     const got = await r.app.tenants.withTenant(storeId, {}, (t, server) =>
@@ -288,8 +303,8 @@ describe("TRY7: the demo's starter notes", () => {
     assert.ok(got.rows.every((row) => row.said_by === "owner" && row.about === "owner" && !isTold(row)));
     // The state door shows the same, every step of the conversation.
     const state = await b.demo("/demo/state");
-    assert.equal((state.body["kept"] as Kept[]).length, 2);
-    assert.equal((state.body["allSteps"] as Step[]).filter((s) => s.tool === "remember" && s.ok).length, 2);
+    assert.equal((state.body["kept"] as Kept[]).length, afterStyle.length);
+    assert.equal((state.body["allSteps"] as Step[]).filter((s) => s.tool === "remember" && s.ok).length, afterStyle.length);
 
     // A new conversation: carries what it kept; no second offer anywhere.
     r.model.push(() => ({ text: "Back again, Noor. How's Miso?" }));
@@ -297,6 +312,29 @@ describe("TRY7: the demo's starter notes", () => {
     r.model.push(() => ({ text: "Nice." }));
     assert.equal((await b.say("Miso is great.")).status, 200);
     assert.doesNotMatch(systemText(r.model.requests.at(-1)!), /<counterparts-meet>/);
+  });
+
+  test("a visitor from before TRY7 (no demo starter notes) is never offered the meeting", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(() => ({ text: "Hi." }));
+    assert.equal((await b.say("Hello.")).status, 200);
+    const out = await r.app.tenants.withTenant(demoStore(r.app), {}, (t, server) =>
+      t.serial(async () => {
+        const s = server.counterpart.store;
+        // As a store made before TRY7 reads: no surface, the meeting not started, no offer made yet.
+        s.setMetaMany([
+          [TOLD_SURFACE_KEY, ""],
+          [ONBOARDING_MEET_KEY, "not_started"],
+        ]);
+        const before = demoMeetOffer(s, "sess-old");
+        s.setMeta(TOLD_SURFACE_KEY, "demo");
+        return { before, after: demoMeetOffer(s, "sess-new") };
+      }),
+    );
+    assert.equal(out.before, "");
+    // The same store on TRY7's surface would be offered it (unless already offered, as here on the first turn).
+    assert.ok(out.after === "" || /<counterparts-meet>/.test(out.after));
   });
 
   test("later: the state moves, nothing is kept, no step", async () => {
@@ -429,5 +467,37 @@ describe("TRY7: the words", () => {
       ETIENNE_NOTE,
       "From Étienne, the first counterpart: Hello. You're new, and so is the person in front of you; that's the best way to begin. Keep what matters to them, in your own words, and the small things too: a dog's name, a new haircut. When you don't know, say so. Who you become is yours to find out.",
     );
+  });
+});
+
+describe("TRY7: found by meaning, as prod finds them (the static embedder)", () => {
+  test("natural phrasings find the starter note they ask about", async () => {
+    const r = await rig({ embedder: true });
+    const b = new Browser(r.origin);
+    const answers: Record<string, string[]> = {};
+    const asks = ["who made you", "where are you", "what can't you do here", "how long do you keep things"];
+    r.model.push(
+      ...asks.map((q, i) => (req: ModelRequest) => {
+        if (i > 0) answers[asks[i - 1]!] = (JSON.parse(JSON.parse(JSON.stringify(req.messages.at(-1)!.content))[0].content) as { ids: string[] }).ids;
+        return { tool: { name: "recall", input: { question: q, mode: "facts" } } };
+      }),
+      (req: ModelRequest) => {
+        answers[asks.at(-1)!] = (JSON.parse(JSON.parse(JSON.stringify(req.messages.at(-1)!.content))[0].content) as { ids: string[] }).ids;
+        return { text: "Here." };
+      },
+    );
+    const turn = await b.say("Tell me about yourself.");
+    assert.equal(turn.status, 200, JSON.stringify(turn.body));
+    const told = turn.body["told"] as Told[];
+    const id = (title: string): string => told.find((t) => t.title === title)!.id!;
+    const want: Record<string, string> = {
+      "who made you": id("who made me"),
+      "where are you": id("where I am"),
+      "what can't you do here": id("what I can't do here, and how long I keep things"),
+      "how long do you keep things": id("what I can't do here, and how long I keep things"),
+    };
+    const missed = asks.filter((q) => !(answers[q] ?? []).includes(want[q]!));
+    console.log(`[try7] natural phrasings with the static embedder: ${asks.map((q) => `"${q}" → ${(answers[q] ?? []).length} found${missed.includes(q) ? " (missed)" : ""}`).join("; ")}`);
+    assert.deepEqual(missed, []);
   });
 });
