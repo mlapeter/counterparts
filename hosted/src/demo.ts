@@ -13,6 +13,7 @@
  *   GET  /demo/challenge   a proof-of-work puzzle and signed time token (the bot guard)
  *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, every turn's
  *                          steps (`allSteps`), quiet, what's left; `?debug=1` adds the raw fields (TRY3)
+ *                          and (TRY7) `told`, its starter notes, apart from what it kept (the set's words before a store)
  *   POST /demo/turn        {text, proof?, website?, debug?} → {reply, kept, steps, turn, help, left, offerSave?}
  *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
