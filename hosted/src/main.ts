@@ -18,6 +18,9 @@
  *                                         welcome or day-two email, now or after a delete and sign-up again)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts signups   (people and sign-ups per week, counts only; reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts funnel [--include-ours]   (how far each sign-up got, per week, and which AI; counts only, reads, safe beside the running server)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts admin-id <email>   (TRY-REVIEW: that one account's person id, for
+ *                                         HOSTED_ADMIN_ACCOUNTS; nothing else printed; reads, safe beside the running server)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo-digest [--day YYYY-MM-DD]   (TRY-REVIEW: one UTC day of the /try/ demo's counts, default today; counts only, reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts mail [--include-ours]   (MAIL1: per account, masked address, sign-up date, connected, opted out, every mail we sent it from the audit; reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts restore <storeId|control|--all> [--force]   (server stopped)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts start-over <storeId>   (a store that never reached the bucket)
@@ -81,6 +84,8 @@
  *   DEMO_ANTHROPIC_API_KEY  the /try/ demo's own Anthropic key (DEMO D1; never printed). Unset: the demo is off
  *   HOSTED_DEMO        "off": the demo off, beside `main.ts demo off`
  *   HOSTED_DEMO_ORIGINS  comma-separated browser origins the demo answers; unset: https://counterparts.ai
+ *   HOSTED_ADMIN_ACCOUNTS  comma-separated person ids (main.ts admin-id <email> prints one) or emails: the accounts that may open /admin/demo, the demo's
+ *                      review page (admin-demo.ts; chat text, read on the server only). Unset: a 404 for everyone
  *   RESIDENT_ANTHROPIC_API_KEY  the residents' own Anthropic key (RES1a; never printed). Unset: residents are off
  *   NEW_BUCKET         <R2_ENDPOINT's host>/<R2_BUCKET>: this volume has lived (a person or a store) and the
  *                      bucket has no control key ON PURPOSE (a move to a new bucket, or turning backups on after
@@ -108,11 +113,13 @@ import type { HostedCallRecord } from "./server.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
 import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE, dropDemoShares } from "./demo.js";
+import { adminEnv, adminIdCommand } from "./admin-demo.js";
 import type { DemoOptions } from "./demo.js";
 import { RESIDENT_CALL_TIMEOUT_MS, residentCommand, residentStoreHooks } from "./residents.js";
 import { residentWorkRoot } from "./resident-files.js";
 import type { ResidentsOptions } from "./residents.js";
 import { funnelCommand } from "./funnel.js";
+import { demoDigestCommand } from "./demo-counts.js";
 import { AnthropicModel } from "./model.js";
 import { mailCommand } from "./mail.js";
 import { signupsCommand } from "./signups.js";
@@ -1217,6 +1224,29 @@ async function main(): Promise<void> {
     process.stdout.write(`${out.text}\n`);
     return;
   }
+  if (command === "admin-id") {
+    // TRY-REVIEW: the one account's person id for HOSTED_ADMIN_ACCOUNTS, read-only, as `signups` (admin-demo.ts).
+    const out = rest.length === 1 ? adminIdCommand(join(read.dataRoot, "control", "accounts.sqlite"), rest[0] ?? "") : { refusal: "usage: admin-id <email>" };
+    if ("refusal" in out) {
+      process.stderr.write(`[hosted] ${out.refusal}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${out.text}\n`);
+    return;
+  }
+  if (command === "demo-digest") {
+    // TRY-REVIEW part 4: as `signups`, one control file read, no key, no bucket (demo-counts.ts). Counts only.
+    const day = rest.length === 0 ? new Date().toISOString().slice(0, 10) : rest.length === 2 && rest[0] === "--day" ? (rest[1] ?? "") : "";
+    const out = demoDigestCommand(join(read.dataRoot, "control", "accounts.sqlite"), day);
+    if ("refusal" in out) {
+      process.stderr.write(`[hosted] ${out.refusal}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${out.text}\n`);
+    return;
+  }
   if (command === "funnel") {
     // The same place and the same reasons as `signups`: two control files read, no key, no bucket (funnel.ts).
     if (rest.some((a) => a !== "--include-ours")) {
@@ -1647,6 +1677,9 @@ async function main(): Promise<void> {
   for (const w of ops.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   const hooks = hooksEnv(env);
   for (const w of hooks.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
+  // TRY-REVIEW: who may open /admin/demo; unset, nobody (a 404).
+  const admin = adminEnv(env);
+  for (const w of admin.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   // DEMO D1: the /try/ demo; off (its doors say so) without its own key.
   const demo = demoEnv(env);
   for (const w of demo.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
@@ -1685,6 +1718,8 @@ async function main(): Promise<void> {
     // PLG1 (2026-12-03): the hooks keys and the hooks door, for the Claude plugin. Off unless set to 1.
     // PLG1-Q1 (2026-12-04): the cloud plugin's download with a key inside, for everyone or an allowlist, with the door only.
     ...hooks.options,
+    // TRY-REVIEW (2026-12-17): the demo's owner-only review page, for the accounts HOSTED_ADMIN_ACCOUNTS names.
+    ...(admin.adminAccounts === undefined ? {} : { adminAccounts: admin.adminAccounts }),
     // DEMO D1 (2026-12-15): the /try/ demo's doors, /demo/*.
     demo: demo.options,
     // RES1a (2026-12-17): the residents' frame (no HTTP door yet).
