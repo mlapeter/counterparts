@@ -40,7 +40,7 @@ check are in [CHECK-AFTER](CHECK-AFTER.md).*
 - The decisive memory staying quiet at the moment of action, with footnote noise
 
 **From the three-month journal test (11-12)**, a counterpart run for 93 simulated days in a plain chat, checked against
-a live store (notes: `~/counterparts-notes/2026-11-12-pepys-findings.md`; decided there: the loud bar is not lowered):
+a live store (decided: the loud bar is not lowered):
 - Fix: a footnote says why it matched when its title doesn't (a short snippet around the match). Titles are what get
   used; under 6% of footnotes are opened.
 - Fix: the stated target for showing a memory in full ("about one in four" turns, `recall/tunables.ts`) is stale; it
