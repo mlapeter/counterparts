@@ -22,12 +22,19 @@
  * and the sidecar restarts at every sign-up and delete (`backup.ts#refresh`).
  * The uptime printed is what they cover.
  */
-import { METRICS_ADDR } from "./backup.js";
+import { L0_RETENTION_CHECK, METRICS_ADDR } from "./backup.js";
 import { localMetrics } from "./egress.js";
 
 export const METRICS_URL = `http://${METRICS_ADDR}/metrics`;
 /** Hosted's `l0-retention-check-interval` (`backup.ts#L0_RETENTION_CHECK`, 5m), in seconds: the estimate's period. */
-export const L0_CHECK_SECONDS = 300;
+export const L0_CHECK_SECONDS = goSeconds(L0_RETENTION_CHECK);
+
+/** A simple Go duration ("15s", "5m", "1h") in seconds. */
+function goSeconds(d: string): number {
+  const m = /^(\d+)(s|m|h)$/.exec(d);
+  if (m === null) throw new Error(`litestream-ops: unreadable duration ${d}`);
+  return Number(m[1]) * (m[2] === "h" ? 3600 : m[2] === "m" ? 60 : 1);
+}
 
 /** One sample line of the Prometheus text format: name, labels, value. Null for a comment, a blank or anything else. */
 function sample(line: string): { name: string; labels: Map<string, string>; value: number } | null {
@@ -94,7 +101,7 @@ export function summarizeMetrics(body: string, now: number): string {
     const l0 = 2 * dbs.size * (86_400 / L0_CHECK_SECONDS);
     lines.push(
       `LIST: not counted (Litestream 0.5.17's S3 client counts PUT and DELETE only): R2's Class A graph is the count. ` +
-        `Estimate: its L0 retention check alone lists up to 2 times per database every ${String(L0_CHECK_SECONDS)} s, up to ${fmt(l0)}/day for ${String(dbs.size)} databases`,
+        `Estimate: its L0 retention check alone (idle databases; active ones list more) lists up to 2 times per database every ${String(L0_CHECK_SECONDS)} s, up to ${fmt(l0)}/day for ${String(dbs.size)} databases`,
     );
   }
   return lines.join("\n");

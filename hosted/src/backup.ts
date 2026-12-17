@@ -75,6 +75,7 @@ export const SNAPSHOT_HOURS = 12;
  * bare port would listen on every interface, one platform port mapping away from
  * public. Read inside the container by `main.ts litestream-ops` (`litestream-ops.ts`).
  */
+// Loopback is load-bearing: 0.5.17 also serves net/http/pprof (`/debug/pprof/*`) on this address.
 export const METRICS_ADDR = "127.0.0.1:9090";
 
 /**
@@ -94,9 +95,13 @@ export const COMPACTION_LEVELS = ["5m", "5m", "1h"] as const;
  * `store.go#DefaultL0RetentionCheckInterval`). Each check LISTs the replica's L1 and
  * then L0, per database, whatever the traffic (`db.go#EnforceL0RetentionByTime`): the
  * idle LIST load. At 5m that's 20 times fewer. It changes only when L0 files already
- * compacted into L1 are deleted (they live up to ~5m longer, locally and in the
- * bucket); sync, compaction, snapshots and restore points are untouched.
+ * compacted into L1 are deleted, on idle databases (an active one also cleans L0 after
+ * each L1 compaction, `db.go` ~L2916, two more LISTs per L1 tick); sync, compaction,
+ * snapshots and restore points are untouched. Equal to L1's interval here: upstream
+ * (`store.go` ~L69) wants it shorter for VFS read replicas, which hosted doesn't use.
  * `l0-retention-check-interval`, a Go duration (`cmd/litestream/main.go`, L292).
+ * To roll back, set this to "15s" (the default) rather than deleting the line: the
+ * `litestream-ops` estimate reads this constant.
  */
 export const L0_RETENTION_CHECK = "5m";
 
