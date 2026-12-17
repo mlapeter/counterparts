@@ -53,7 +53,7 @@ import type { ResidentNights, ResidentRow } from "./resident-registry.js";
 import { MeteredModel, OverCap } from "./spend.js";
 import { StoreLocked, startNewStore, startResidentStore } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
-import { runTurn } from "./turn.js";
+import { callsBeforeThrow, runTurn } from "./turn.js";
 import type { ToolCall, TurnResult } from "./turn.js";
 
 // ── the numbers (loose first; each a default the steward changes with `main.ts resident`) ─────
@@ -170,6 +170,9 @@ export function residentCameToMind(injection: string): string {
 
 export const RESIDENT_CLOSE_ASK = `This conversation is over. Close it: call session_end and follow what it asks of you, then write what happened into your own journal with the chapter tool (a short, true account in your own words; a quiet conversation is a few lines). Nobody is reading this reply; answer with one line saying what you did.`;
 
+/** Added to a retried close's ask when the failed attempt's chapter landed. */
+export const RESIDENT_CHAPTER_LANDED = `\n\n[From the server: an earlier try at this close failed after your chapter for this conversation was written; it is kept. Don't write another: call session_end if it hasn't finished, then answer.]`;
+
 export const RESIDENT_NIGHT_ASK = `It is night: the day you lived is over. Do your night's memory work now: call the dream tool with phase "launch" and follow each result's instructions step by step until it says the night is done, including the reflection if it points you to one. Nobody is reading this reply; answer with one line saying how the night went.`;
 
 /** What the caller is told when nothing can start, and the reply in place of one the budget's ceiling stopped. */
@@ -267,6 +270,11 @@ interface Conversation {
   livedDay: string | null;
   /** Its close failed and it waits for `sweep` to try again (its lines, the write-up, kept): tries so far and when. */
   pending: { tries: number; retryAt: number } | null;
+  /**
+   * A close attempt that failed after its `chapter` landed: a retry is told so and offered no `chapter` (the engine
+   * appends chapters, so a second would land twice in one episode; `session_end`'s memories dedupe on their own).
+   */
+  chapterLanded: boolean;
 }
 
 export interface ResidentReply {
@@ -392,6 +400,7 @@ export class Residents {
         overTold: false,
         livedDay: null,
         pending: null,
+        chapterLanded: false,
       });
       return { conversation: id, pace };
     } catch (err) {
@@ -471,9 +480,14 @@ export class Residents {
       let failure: unknown = null;
       for (let attempt = 0; attempt < 2 && result === null; attempt++) {
         try {
-          result = await this.ask(c, "close", c.modelId, RESIDENT_CLOSE_ASK, c.history);
+          // A retry after a chapter landed: told so, and not offered `chapter` again.
+          result = c.chapterLanded
+            ? await this.ask(c, "close", c.modelId, `${RESIDENT_CLOSE_ASK}${RESIDENT_CHAPTER_LANDED}`, c.history, RESIDENT_TOOLS.close.filter((t) => t !== "chapter"))
+            : await this.ask(c, "close", c.modelId, RESIDENT_CLOSE_ASK, c.history);
         } catch (err) {
           failure = err;
+          // What the failed attempt already did (`turn.ts#callsBeforeThrow`): a chapter that landed stays landed.
+          if (callsBeforeThrow(err).some((k) => k.name === "chapter" && k.ok)) c.chapterLanded = true;
           if (err instanceof ResidentGone || err instanceof StoreLocked) {
             done = true;
             throw err;
@@ -544,7 +558,7 @@ export class Residents {
     try {
       where = this.where(r);
       const { session, wake } = await this.wakeOf(where, true);
-      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null };
+      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null, chapterLanded: false };
       let result: TurnResult;
       try {
         result = await this.ask(c, "night", c.modelId, RESIDENT_NIGHT_ASK, []);
@@ -700,7 +714,7 @@ export class Residents {
     }
   }
 
-  private ask(c: Conversation, kind: ResidentAsk, modelId: string, user: string, history: readonly { role: "user" | "assistant"; text: string }[]): Promise<TurnResult> {
+  private ask(c: Conversation, kind: ResidentAsk, modelId: string, user: string, history: readonly { role: "user" | "assistant"; text: string }[], tools: readonly string[] = RESIDENT_TOOLS[kind]): Promise<TurnResult> {
     if (this.opts.model === null) return Promise.reject(new ResidentRefused("off", RESIDENT_WORDS.off));
     const metered = new MeteredModel({
       inner: this.opts.model,
@@ -717,7 +731,7 @@ export class Residents {
       model: metered,
       modelId,
       effort: RESIDENT_EFFORT,
-      tools: RESIDENT_TOOLS[kind],
+      tools,
       // A night never changes the dreaming setting itself (`RESIDENT_NO_SETTING`): refused here, the tool unchanged.
       call: (name, args) =>
         kind === "night" && name === "dream" && args["phase"] === "setting"

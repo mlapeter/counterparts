@@ -42,7 +42,7 @@ import { Accounts } from "../src/accounts.js";
 import { ScriptedModel } from "../src/model.js";
 import type { ModelRequest, ScriptedStep } from "../src/model.js";
 import type { ResidentsOptions } from "../src/residents.js";
-import { RESIDENT_CLOSE_ASK, RESIDENT_NIGHT_ASK, RESIDENT_TOOLS, RESIDENT_WAKE_BUDGET_BYTES, RESIDENT_WORDS, ResidentRefused, Residents, potOf, residentCommand } from "../src/residents.js";
+import { RESIDENT_CHAPTER_LANDED, RESIDENT_CLOSE_ASK, RESIDENT_NIGHT_ASK, RESIDENT_TOOLS, RESIDENT_WAKE_BUDGET_BYTES, RESIDENT_WORDS, ResidentRefused, Residents, potOf, residentCommand } from "../src/residents.js";
 import { signupsCommand } from "../src/signups.js";
 import { tenantDir } from "../src/tenants.js";
 import { RECOVERY, freePort, tempRoot } from "./helpers.js";
@@ -390,6 +390,38 @@ describe("a resident's close when things go wrong (RES1a)", () => {
     assert.equal(r.model.requests.length, before);
   });
 
+  test("a retried close writes no second chapter: the first attempt's landed, then a throw; the retry is told and offered none", async () => {
+    const r = await rig();
+    r.residents.add("reel");
+    r.model.push(
+      () => ({ text: "Noted." }),
+      () => ({ tool: { name: "session_end", input: { memories: [] } } }),
+      () => ({ tool: { name: "chapter", input: { text: "Letters for the signboard, first telling." } } }),
+      () => {
+        throw Object.assign(new Error("overloaded"), { status: 529 });
+      },
+      // The retry tries a chapter anyway: there is none on offer, and it answers.
+      () => ({ tool: { name: "chapter", input: { text: "Letters for the signboard, second telling." } } }),
+      () => ({ text: "Closed." }),
+    );
+    const { conversation } = await r.residents.open("reel", "Mike");
+    await r.residents.say(conversation, "The signboard letters arrive on Friday.");
+    const calls = r.model.requests.length;
+    const closed = await r.residents.close(conversation);
+    assert.deepEqual(closed.tools, [], "the retry's chapter was not on offer, so nothing ran");
+    assert.match(JSON.stringify(r.model.requests.at(-1)!.messages), /No tool named chapter is offered here\./);
+    const retry = r.model.requests[calls + 3]!;
+    assert.ok(!retry.tools.some((t) => t.name === "chapter"), "no chapter offered to the retry");
+    assert.ok(retry.tools.some((t) => t.name === "session_end"));
+    assert.ok(asked(retry, `${RESIDENT_CLOSE_ASK}${RESIDENT_CHAPTER_LANDED}`), "the retry is told its chapter landed");
+    const told = await inStore(r, storeOf(r, "reel"), async (server) => {
+      const store = server.counterpart.store;
+      const bodies = store.list().map((id) => store.row(id)!).filter((row) => row.type === "episode").map((row) => row.body).join("\n");
+      return { first: bodies.split("first telling").length - 1, second: bodies.split("second telling").length - 1 };
+    });
+    assert.deepEqual(told, { first: 1, second: 0 }, "one chapter for the conversation");
+  });
+
   test("a close that keeps failing is given up after its tries (the conversation goes, the resident is free)", async () => {
     const r = await rig();
     r.residents.add("reel");
@@ -726,6 +758,10 @@ describe("a resident moved in (RES1a)", () => {
     const out = await importCommand(dataRoot, null, ["resident:reel", file, "--starter-notes", "keep"], null);
     assert.equal(out.ok, true, out.text);
     assert.match(out.text, /^imported: 1 memories \(store [0-9a-f]{16}\)/);
+    // A refused import (the store isn't empty now) changes nothing: the choice the import made stays.
+    const refused = await importCommand(dataRoot, null, ["resident:reel", file, "--starter-notes", "hosted"], null);
+    assert.equal(refused.ok, false);
+    assert.match(refused.text, /^refused: /);
     const control = new Accounts({ path: join(dataRoot, "control", "accounts.sqlite") });
     try {
       assert.equal(control.residents.get("reel")!.starterNotes, "keep");

@@ -12,6 +12,11 @@
  */
 import type { Db } from "../../src/core/store/db.js";
 
+/**
+ * The table, made if missing, with no migration: as of 2026-12-17 no server has made it yet (residents aren't
+ * deployed), so every column here arrives with its first CREATE. A column added after a server has made it needs an
+ * ALTER for the tables that exist by then.
+ */
 export const RESIDENT_REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS residents (
   name TEXT PRIMARY KEY,
