@@ -1873,7 +1873,8 @@ export class McpServer {
     try {
       const store = this.counterpart.store;
       const since = store.now() - MEET_SAME_ANSWER_WINDOW_MS;
-      const from = new Date(since - 36 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      // `learned_on` is the store's own day: thirty minutes reach back at most into yesterday.
+      const from = addDays(store.today(), -1);
       const recent: { id: string; body: string }[] = [];
       for (const id of store.list({ type: "memory", archived: false, notSource: "told", learnedOnFrom: from })) {
         const row = store.row(id);
