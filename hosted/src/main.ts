@@ -13,6 +13,7 @@
  *   (RES1a: `import resident:<name> <file> --starter-notes keep|hosted` moves a store into a resident's, the server stopped, as for an account)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident [<name> add | on | pause | cap <dollars> | nights after-day|off | model <id> | night-model <id>|own]
  *                                         (RES1a: the residents' switches and monthly caps, default $20; at once, no restart)
+ *                                         (RES1c: `resident <name> chat-link mike|etienne [--rotate]` prints a private chat link once)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts quota <email> <MB|default>   (one store's size limit; default 100 MB)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts unsubscribe <email>   (EM2: a "please stop" reply honoured: that address gets no
  *                                         welcome or day-two email, now or after a delete and sign-up again)
@@ -1368,7 +1369,10 @@ async function main(): Promise<void> {
     // RES1a (2026-12-17): the residents' switches (`residents.ts#residentCommand`). Safe beside the running server.
     const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
     try {
-      const out = residentCommand(accounts, rest, Date.now(), { workRoot: residentWorkRoot(read.dataRoot) });
+      // RES1c: a chat link opens the site's page; the site's own origin when the demo's list names it, else its first.
+      const origins = demoEnv(env).options.origins ?? [DEMO_SITE_ORIGIN];
+      const siteOrigin = origins.includes(DEMO_SITE_ORIGIN) ? DEMO_SITE_ORIGIN : (origins[0] ?? DEMO_SITE_ORIGIN);
+      const out = residentCommand(accounts, rest, Date.now(), { workRoot: residentWorkRoot(read.dataRoot), siteOrigin });
       (out.ok ? process.stdout : process.stderr).write(`${out.ok ? "" : "[hosted] "}${out.text}\n`);
       if (!out.ok) process.exitCode = 1;
     } finally {
@@ -1650,7 +1654,7 @@ async function main(): Promise<void> {
   // DEMO D1: the /try/ demo; off (its doors say so) without its own key.
   const demo = demoEnv(env);
   for (const w of demo.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
-  // RES1a: the residents; off without their own key. Nothing on this server starts one yet (no door, no scheduler).
+  // RES1a: the residents; off without their own key. RES1b: the scheduler (RESIDENT_SCHEDULE); RES1c: the private chat doors.
   const residents = residentsEnv(env);
   process.stderr.write(`[hosted] residents: ${residents.keySet ? "key set" : "off (RESIDENT_ANTHROPIC_API_KEY is not set)"}; schedule ${residents.schedule ? "on" : "off"}; phones: ${residents.phones.length === 0 ? "none" : residents.phones.join(", ")}\n`);
   for (const w of residents.warnings) process.stderr.write(`[hosted] ${w}\n`);
@@ -1687,8 +1691,8 @@ async function main(): Promise<void> {
     ...hooks.options,
     // DEMO D1 (2026-12-15): the /try/ demo's doors, /demo/*.
     demo: demo.options,
-    // RES1a (2026-12-17): the residents' frame (no HTTP door yet).
-    residents: residents.options,
+    // RES1a (2026-12-17): the residents' frame. RES1c: its private chat's doors answer the demo's origins.
+    residents: { ...residents.options, chat: { origins: demo.options.origins ?? [DEMO_SITE_ORIGIN] } },
     // Uploads not landing in R2 while the sidecar runs (G3): every look while stale, and once when they land again.
     onUploads: (e) => process.stderr.write(uploadsLine(e)),
     // Every /mcp message, ids and codes only (CONTRACT §6), and every error that became a 500 or an

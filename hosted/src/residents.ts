@@ -60,7 +60,7 @@ import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import { PRICES } from "./model.js";
 import type { Model } from "./model.js";
-import { MODEL_ID, PLACE, RESIDENT_NAME } from "./resident-registry.js";
+import { MODEL_ID, PLACE, RESIDENT_CHAT_HOLDERS, RESIDENT_NAME, chatTokenHash, newChatToken, residentChatUrl } from "./resident-registry.js";
 import type { ResidentNights, ResidentRow } from "./resident-registry.js";
 import { MeteredModel, OverCap } from "./spend.js";
 import { copyWorkIn, workDirOf, workTools } from "./resident-files.js";
@@ -104,7 +104,7 @@ export function residentBackoffMs(tries: number): number {
   return Math.min(24, 2 ** Math.max(0, tries - 1)) * 60 * 60 * 1000;
 }
 
-export type ResidentAsk = "converse" | "beat" | "close" | "night";
+export type ResidentAsk = "converse" | "chat" | "beat" | "close" | "night";
 
 /** RES1b: a beat every this long at the `on` pace (about three a week); `slow` waits `RESIDENT_SLOW_BEAT_FACTOR` times as long. */
 export const RESIDENT_BEAT_EVERY_MS = 56 * 60 * 60 * 1000;
@@ -115,16 +115,18 @@ export const RESIDENT_BEAT_HOURS: readonly [number, number] = [9, 21];
 /** Which engine tools each ask is offered (the living journal's `TOOLS_FOR`, 2026-11-12): only what it needs. */
 export const RESIDENT_TOOLS: Readonly<Record<ResidentAsk, readonly string[]>> = {
   converse: ["remember", "recall", "delete_memory"],
+  // RES1c: the private chat. Memory tools only (settling is `remember`'s), and its page; no phone, no work files.
+  chat: ["remember", "recall", "delete_memory", "self_page"],
   beat: ["remember", "recall"],
   close: ["session_end", "chapter", "remember", "recall"],
   night: ["dream", "reflect", "self_page", "recall", "remember"],
 };
 
 /** The most model calls in one ask (the journal's: chat 8, close 12, night 60). */
-export const RESIDENT_ROUNDS: Readonly<Record<ResidentAsk, number>> = { converse: 8, beat: 24, close: 12, night: 60 };
+export const RESIDENT_ROUNDS: Readonly<Record<ResidentAsk, number>> = { converse: 8, chat: 8, beat: 24, close: 12, night: 60 };
 
 /** Each call's cap on thinking plus reply. A night's dream journal and page are long. */
-export const RESIDENT_MAX_TOKENS: Readonly<Record<ResidentAsk, number>> = { converse: 8000, beat: 8000, close: 8000, night: 16_000 };
+export const RESIDENT_MAX_TOKENS: Readonly<Record<ResidentAsk, number>> = { converse: 8000, chat: 8000, beat: 8000, close: 8000, night: 16_000 };
 
 // ── the words (drafts: Étienne's and Mike's to rewrite before a first wake) ─────
 
@@ -173,6 +175,22 @@ export function residentBudgetLine(b: { committedMicros: number; capMicros: numb
 
 export function residentWithLine(withWhom: string): string {
   return `This conversation is with ${withWhom}.`;
+}
+
+/**
+ * RES1c: who a private-chat conversation is with. Named for the one who opened it; either holder may write in it, and
+ * each message says who wrote it (`residentFromLine`). The memory's own fields can't name a person (`saidBy` is the
+ * owner, itself, or inferred), so the frame asks it to say whose words a memory holds in the memory itself.
+ */
+export function residentChatWith(opener: string, holders: readonly string[], steward: string): string {
+  const others = holders.map((h) => (h === steward ? `${h}, your steward` : h));
+  const both = others.length <= 1 ? (others[0] ?? opener) : `${others.slice(0, -1).join(", ")} and ${others.at(-1) ?? ""}`;
+  return `${opener}, through a private chat page on Counterparts' site. ${String(holders.length)} people hold a link to it: ${both}. Either may write in this conversation, and each message starts with who wrote it (${holders.map((h) => `[From ${h}]`).join(", ")}). When you keep something one of them told you, say in the memory whose words or news it is. Nothing of this chat is kept after it closes; what lasts is what you keep.`;
+}
+
+/** RES1c: the line each private-chat message starts with, so the resident knows who is speaking. */
+export function residentFromLine(who: string): string {
+  return `[From ${who}]\n`;
 }
 
 /** RES1b: what its hands are, said only when it has them (uncached, beside the budget). */
@@ -283,6 +301,11 @@ export interface ResidentsOptions {
   readonly beatHours?: readonly [number, number];
   /** RES1b: where a beat's digest goes (`RESIDENT_STEWARD_EMAIL`); absent: the operator's `alertTo`. */
   readonly stewardTo?: string;
+  /**
+   * RES1c: the private chat's doors (`resident-chat.ts`). `origins`: the browser origins they answer (absent: the
+   * demo's, else the site's); per-link limits an hour (absent: `RESIDENT_CHAT_TURNS_PER_HOUR`, `..._READS_PER_HOUR`).
+   */
+  readonly chat?: { readonly origins?: readonly string[]; readonly turnsPerHour?: number; readonly readsPerHour?: number };
 }
 
 export interface ResidentsDeps {
@@ -329,6 +352,8 @@ interface Conversation {
   readonly work: string | null;
   /** A beat's conversation: its digest is the beat's own (`beat`), not its close's. */
   readonly beat: boolean;
+  /** RES1c: a private-chat conversation: its messages are `chat` asks (memory tools and its page, no hands). */
+  readonly chat: boolean;
   /** Its close failed and it waits for `sweep` to try again (its lines, the write-up, kept): tries so far and when. */
   pending: { tries: number; retryAt: number } | null;
   /**
@@ -389,6 +414,8 @@ export class Residents {
   private readonly busyNames = new Set<string>();
   /** RES1b: a tick under way (a night outlasts the timer's 10 minutes): the next waits for the one after. */
   private ticking = false;
+  /** RES1c: told the id of each conversation that ENDED (closed, or dropped after its last try), so a door's lines go with it. */
+  private readonly endListeners = new Set<(conversation: string) => void>();
 
   constructor(deps: ResidentsDeps, opts: ResidentsOptions) {
     this.deps = deps;
@@ -441,7 +468,7 @@ export class Residents {
    * resident's Claude Code-shaped wake is composed (`residentWake`), and the budget is read once for its frame.
    * `withWhom`: who it is with, in plain words ("Mike, your steward, here live").
    */
-  async open(name: string, withWhom: string, o: { phone?: PhoneSession | null; beat?: boolean } = {}): Promise<{ conversation: string; pace: ResidentPace }> {
+  async open(name: string, withWhom: string, o: { phone?: PhoneSession | null; beat?: boolean; chat?: boolean } = {}): Promise<{ conversation: string; pace: ResidentPace }> {
     const r = this.row(name);
     const pace = this.pace(name);
     if (pace === "off") throw new ResidentRefused("off", RESIDENT_WORDS.off);
@@ -460,8 +487,10 @@ export class Residents {
       const { session, wake } = await this.wakeOf(where, false);
       const b = this.budget(name);
       const id = randomUUID();
-      const phone = o.phone !== undefined ? o.phone : this.phoneOf(name);
-      const work = this.workOf(name);
+      // RES1c: a private chat has no hands (no phone, no work files) and says none.
+      const chat = o.chat === true;
+      const phone = chat ? null : o.phone !== undefined ? o.phone : this.phoneOf(name);
+      const work = chat ? null : this.workOf(name);
       const hands = residentHandsLine({ phone: phone !== null, work: work !== null });
       const budget = residentBudgetLine({ committedMicros: b.spentMicros + b.reservedMicros, capMicros: b.capMicros, ceilingMicros: b.ceilingMicros, modelId: r.model, slow: pace === "slow", turns: monthTurns(this.now()) });
       this.conversations.set(id, {
@@ -485,6 +514,7 @@ export class Residents {
         phone,
         work,
         beat: o.beat === true,
+        chat,
       });
       return { conversation: id, pace };
     } catch (err) {
@@ -493,15 +523,40 @@ export class Residents {
     }
   }
 
-  /** One message in, one reply out: per-turn recall on the message, the over-cap note once, the budget's ceiling as a fixed line. */
-  async say(conversation: string, text: string): Promise<ResidentReply> {
+  /**
+   * One message in, one reply out: per-turn recall on the message, the over-cap note once, the budget's ceiling as a
+   * fixed line. `from` (RES1c, the private chat): who wrote it, said on the message's first line (`residentFromLine`);
+   * the per-turn recall reads the message alone.
+   */
+  async say(conversation: string, text: string, o: { from?: string } = {}): Promise<ResidentReply> {
     const c = this.conversations.get(conversation);
     if (c === undefined) throw new ResidentRefused("closed", RESIDENT_WORDS.closed);
-    return this.exchange(c, text, "converse");
+    return this.exchange(c, text, c.chat ? "chat" : "converse", o.from);
+  }
+
+  /** RES1c: whether a conversation is open (not yet closed, or kept for a close to be tried again). */
+  isOpen(conversation: string): boolean {
+    return this.conversations.has(conversation);
+  }
+
+  /** RES1c: told each conversation's id when it ends (closed, or dropped after its close's last try). Returns the unsubscribe. */
+  onEnded(fn: (conversation: string) => void): () => void {
+    this.endListeners.add(fn);
+    return () => this.endListeners.delete(fn);
+  }
+
+  /**
+   * RES1c: a read of the resident's store in its own queue (the private chat's panel: recent memories, its page, last
+   * night). Refused (thrown) as a conversation would be when its store isn't open to the server.
+   */
+  read<T>(name: string, fn: (server: McpServer) => T | Promise<T>): Promise<T> {
+    const r = this.row(name);
+    const where = this.where(r);
+    return this.inStore({ personId: r.personId, ...where }, async (server) => fn(server));
   }
 
   /** One message of a conversation (`converse`) or a beat's ask (`beat`). */
-  private async exchange(c: Conversation, text: string, kind: "converse" | "beat"): Promise<ResidentReply> {
+  private async exchange(c: Conversation, text: string, kind: "converse" | "chat" | "beat", from?: string): Promise<ResidentReply> {
     if (c.busy || c.pending !== null) throw new ResidentRefused("busy", RESIDENT_WORDS.busy);
     c.busy = true;
     try {
@@ -511,7 +566,7 @@ export class Residents {
       const over = !c.overTold && b.spentMicros + b.reservedMicros >= b.capMicros;
       if (over) c.overTold = true;
       const came = await this.cameToMind(c, text);
-      const sent = `${text}${came}${over ? residentOverCapNote(monthTurns(this.now()), b.ceilingMicros) : ""}`;
+      const sent = `${from === undefined ? "" : residentFromLine(from)}${text}${came}${over ? residentOverCapNote(monthTurns(this.now()), b.ceilingMicros) : ""}`;
       let result: TurnResult;
       try {
         result = await this.ask(c, kind, c.modelId, sent, c.history);
@@ -615,6 +670,13 @@ export class Residents {
         await this.inStore(c, async (server) => server.residentSessionEnd(c.session)).catch(() => undefined);
         this.conversations.delete(c.id);
         this.busyNames.delete(c.name);
+        for (const fn of this.endListeners) {
+          try {
+            fn(c.id);
+          } catch {
+            /* a listener, never a failure */
+          }
+        }
       }
     }
   }
@@ -651,7 +713,7 @@ export class Residents {
     try {
       where = this.where(r);
       const { session, wake } = await this.wakeOf(where, true);
-      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null, chapterLanded: false, phone: null, work: null, beat: false };
+      c = { id: randomUUID(), name, personId: r.personId, storeId: where.storeId, timeZone: where.timeZone, withWhom: "nobody: it is your night", modelId: r.nightModel ?? r.model, wake, budgetLine: "", history: [], session, lastAt: began, busy: true, overTold: true, livedDay: null, pending: null, chapterLanded: false, phone: null, work: null, beat: false, chat: false };
       let result: TurnResult;
       try {
         result = await this.ask(c, "night", c.modelId, RESIDENT_NIGHT_ASK, []);
@@ -710,17 +772,8 @@ export class Residents {
    *     store's own day (never mid-day: a night follows the day it lived).
    */
   async sweep(): Promise<{ closed: number; nights: number }> {
-    let closed = 0;
+    const closed = await this.sweepConversations();
     let nights = 0;
-    for (const c of [...this.conversations.values()]) {
-      if (c.busy) continue;
-      if (c.pending !== null ? this.now() < c.pending.retryAt : this.now() - c.lastAt < RESIDENT_IDLE_CLOSE_MS) continue;
-      try {
-        if (!(await this.close(c.id)).kept) closed += 1;
-      } catch {
-        /* kept for a later sweep on its back-off, or dropped after its last try (`close` decides) */
-      }
-    }
     for (const r of this.deps.accounts.residents.list()) {
       if (r.nightOwed === null || r.nights !== "after-day" || r.state !== "on" || this.busyNames.has(r.name)) continue;
       if (r.nightRetryAt !== null && this.now() < r.nightRetryAt) continue;
@@ -734,6 +787,25 @@ export class Residents {
       }
     }
     return { closed, nights };
+  }
+
+  /**
+   * The conversations' half of `sweep`: a close waiting to be tried again whose back-off is over, and any idle past
+   * `RESIDENT_IDLE_CLOSE_MS`, are closed. `chatOnly` (RES1c): only the private chat's, which the app's timer sweeps
+   * whatever the schedule switch says (its lines must not outlive an idle conversation). Never throws.
+   */
+  async sweepConversations(o: { chatOnly?: boolean } = {}): Promise<number> {
+    let closed = 0;
+    for (const c of [...this.conversations.values()]) {
+      if (c.busy || (o.chatOnly === true && !c.chat)) continue;
+      if (c.pending !== null ? this.now() < c.pending.retryAt : this.now() - c.lastAt < RESIDENT_IDLE_CLOSE_MS) continue;
+      try {
+        if (!(await this.close(c.id)).kept) closed += 1;
+      } catch {
+        /* kept for a later sweep on its back-off, or dropped after its last try (`close` decides) */
+      }
+    }
+    return closed;
   }
 
   /**
@@ -1010,7 +1082,7 @@ export class Residents {
       apiErrorsBillNothing: true,
     });
     const tail = [c.budgetLine, residentWithLine(c.withWhom)].filter((t) => t.length > 0).join("\n\n");
-    // Its hands on a conversation or a beat only: never on a close or a night.
+    // Its hands on a conversation or a beat only: never on a close, a night or a private chat (RES1c: none were opened for it).
     const appTools: AppTool[] = kind === "converse" || kind === "beat" ? [...(c.phone?.tools() ?? []), ...(c.work === null ? [] : workTools(c.work))] : [];
     return runTurn({
       model: metered,
@@ -1218,14 +1290,19 @@ const DOLLARS = /^\d{1,3}(\.\d{1,2})?$/;
  *                                            RESIDENT_SCHEDULE=on must be set too)
  *   resident <name> work-in <folder>         RES1b: copies a folder on this volume in as its read-only work files
  *                                            (regular files only, 5 MB at most), replacing what it had
+ *   resident <name> chat-link mike|etienne [--rotate]
+ *                                            RES1c: that holder's private chat link (`resident-chat.ts`), printed ONCE
+ *                                            (only its hash is kept). One exists already: refused unless --rotate,
+ *                                            which makes a new one and stops the old at once.
  */
-export function residentCommand(accounts: Accounts, args: readonly string[], now: number, o: { workRoot?: string } = {}): { text: string; ok: boolean } {
+export function residentCommand(accounts: Accounts, args: readonly string[], now: number, o: { workRoot?: string; siteOrigin?: string } = {}): { text: string; ok: boolean } {
   const refuse = (why: string): { text: string; ok: boolean } => ({ text: `refused: ${why}`, ok: false });
   const month = utcMonth(now);
   const show = (r: ResidentRow): string => {
     const s = accounts.spend.row(potOf(r.name), month);
     const cap = r.capCents * 10_000;
-    return `${r.name}: ${r.state}; model ${r.model}${r.nightModel === null ? "" : `, nights on ${r.nightModel}`}; nights ${r.nights}; beats ${r.beats}${r.place === null ? "" : "; its own place"}${r.nightOwed === null ? "" : ` (one owed, for ${r.nightOwed})`}; ${month}: ${dollars(s.spent)} spent${s.reserved > 0 ? ` and ${dollars(s.reserved)} held` : ""} of ${dollars(cap)} (${String(s.calls)} calls)`;
+    const links = accounts.residents.chatLinks(r.name).map((l) => l.holder);
+    return `${r.name}: ${r.state}; model ${r.model}${r.nightModel === null ? "" : `, nights on ${r.nightModel}`}; nights ${r.nights}; beats ${r.beats}${links.length === 0 ? "" : `; chat links: ${links.join(", ")}`}${r.place === null ? "" : "; its own place"}${r.nightOwed === null ? "" : ` (one owed, for ${r.nightOwed})`}; ${month}: ${dollars(s.spent)} spent${s.reserved > 0 ? ` and ${dollars(s.reserved)} held` : ""} of ${dollars(cap)} (${String(s.calls)} calls)`;
   };
   if (args.length === 0) {
     const all = accounts.residents.list();
@@ -1269,6 +1346,19 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
     }
     if (sub === "place" && one !== undefined) return { text: show(accounts.residents.set(name, { place: one === "host" ? null : one })), ok: true };
     if (sub === "beats" && (one === "on" || one === "off")) return { text: show(accounts.residents.set(name, { beats: one })), ok: true };
+    if (sub === "chat-link" && (rest.length === 1 || (rest.length === 2 && rest[1] === "--rotate"))) {
+      const holder = rest[0] ?? "";
+      const holderName = RESIDENT_CHAT_HOLDERS[holder];
+      if (holderName === undefined) return refuse(`chat-link takes ${Object.keys(RESIDENT_CHAT_HOLDERS).join(" or ")}`);
+      const had = accounts.residents.chatLinks(name).some((l) => l.holder === holder);
+      if (had && rest[1] !== "--rotate") return refuse(`${name} has a chat link for ${holder} already; it can't be shown again (only its hash is kept). --rotate makes a new one, and the old one stops at once.`);
+      const token = newChatToken();
+      accounts.residents.setChatLink(name, holder, chatTokenHash(token), now);
+      return {
+        text: `${name}: ${had ? "a NEW" : "a"} private chat link for ${holderName}${had ? " (the old one stopped)" : ""}. Shown this once (only its hash is kept); send it to ${holderName} alone:\n${residentChatUrl(o.siteOrigin ?? "https://counterparts.ai", name, token)}`,
+        ok: true,
+      };
+    }
     if (sub === "work-in" && one !== undefined) {
       if (o.workRoot === undefined) return refuse("no work root on this server");
       const done = copyWorkIn(o.workRoot, name, one);
@@ -1278,7 +1368,7 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
   } catch (err) {
     return refuse(err instanceof Error ? err.message : String(err));
   }
-  return refuse(`resident <name> takes add, on, pause, cap <dollars> (0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)}), nights after-day|off, model <id>, night-model <id>|own, place <folder>|host, beats on|off, work-in <folder>`);
+  return refuse(`resident <name> takes add, on, pause, cap <dollars> (0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)}), nights after-day|off, model <id>, night-model <id>|own, place <folder>|host, beats on|off, work-in <folder>, chat-link mike|etienne [--rotate]`);
 }
 
 /** A resident's spend pot (`spend.ts`). */
