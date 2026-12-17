@@ -230,10 +230,10 @@ describe("TRY4 2: the delete guard is a neutral step, not a failure", () => {
     assert.deepEqual(guard!.step, { tool: "delete_memory", ok: false, neutral: true, summary: DEMO_STEP_WORDS.deleteNotShown });
   });
 
-  test("the frame says to recall a memory before deleting it (carried in, or kept in this very message: the guard wants a recall in the same message)", () => {
+  test("the frame says to recall a memory before deleting it (carried in or just kept: the guard wants a recall in this conversation)", () => {
     assert.ok(
       DEMO_FRAME.includes(
-        "If they ask you to forget something, recall it by its id first, then delete it with delete_memory, and tell them it's done: delete_memory only takes a memory a recall showed you while answering this message, even one you carried in or kept a moment ago.",
+        "If they ask you to forget something, do it with delete_memory and tell them it's done. delete_memory only takes a memory a recall has shown you in this conversation (carrying it in or keeping it isn't enough), so if you haven't recalled it here yet, recall it by its id first, then delete it.",
       ),
     );
   });
