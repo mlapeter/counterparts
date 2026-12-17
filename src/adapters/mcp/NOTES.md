@@ -2824,9 +2824,23 @@ Gemini, any connector client). None of this reaches them. It stays open.
 writer-tier flag). The Claude Code Stop ask and the night's write-up prompt carry no tier words. The past-date hint
 (review P3(b′)) is not built: the harness run counted the need instead (CHECK-AFTER).
 
-**Measured (2026-12-17, `week --script writer --model haiku`, 3 days, nights on, two runs a tier; counts in PR
-#1032).** Standard vs small: memories with a title 3/31 vs 34/34; the day itself beside a relative word 2/6 vs 5/6;
-memories that record the ask 6 vs 3; the person's claims inside a request kept on their own 5/6 vs 6/6. Mixed:
-"(earlier X)" 4/6 vs 3/6, `updates` links 1/6 vs 2/6. Every authored memory came from the night's write-up (Haiku
-wrote nothing in the moment, and these short sessions drew no Stop ask), so no chapter was written in any run.
-One side effect: a small run wrote the telling day into four texts, one of them wrongly.
+**The night.** A real night's server is `serve.ts` with the configuration on its environment
+(`claude-code/night-run.ts#nightMcpConfig`), so its write-ups are served the `small` words from the file (checked:
+`COUNTERPARTS_CONFIG` with `writer.tier` small serves the same list as `--config`). A host's `--writer-tier` does
+not reach it: the night's registration is its own. Put the tier in the file when the night should have it.
+
+**Measured (2026-12-17, `week --script writer --model haiku`, 3 days, nights on, three runs a tier; the table is
+in PR #1032).** Standard vs small, summed over the three runs:
+- Clear moves: a title on 6/51 vs 46/52 memories; the person's claims inside a request kept on their own 8/10 vs
+  10/10; the day itself beside a relative word 5/9 vs 7/9.
+- No gain: the old value written beside a changed one 6/9 vs 4/9, `updates` links 4/9 vs 3/9, memories that record
+  the ask 8 vs 11.
+- occurredOn: set to the session's own day on 38/51 vs 27/52, left blank on 4/51 vs 16/52. The blanks were mostly
+  standing facts (a preference, a rent), where no event day is right. Both arms put every relative event on its
+  own day.
+- Chapters: one chapter a tier (the extended day 3): one line each (44 and 39 characters), the story in the text.
+  No hollow chapter either way.
+- Where the writes came from: most came from the night's write-up, some in the moment.
+- Not measured: whether a settle hint was shown, so the hint line is unmeasured. Every writer-side settle came with
+  `updates`, and the rest were the dream's.
+- One side effect: one small run wrote the telling day into four texts, and one of them was wrong.
