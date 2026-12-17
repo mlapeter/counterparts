@@ -1233,7 +1233,7 @@ export function demoSteps(result: TurnResult, session: string | null = null, lis
   return demoStepsFull(result, session, listed).map((x) => x.step);
 }
 
-interface VisitorRow {
+export interface VisitorRow {
   person_id: string;
   store_id: string;
   created_at: number;
@@ -1251,6 +1251,19 @@ interface VisitorRow {
   source: string | null;
   /** Messages answered, all conversations and days. */
   messages: number;
+}
+
+/** The review page's rows (`Demo#reviewRows`, TRY-REVIEW): this file's tables as kept, live visitors only. */
+export interface DemoReviewRows {
+  readonly now: number;
+  readonly visitors: readonly (VisitorRow & Record<string, unknown>)[];
+  readonly lines: readonly { person_id: string; conversation: number; n: number; role: string; text: string; at: number; [k: string]: unknown }[];
+  readonly steps: readonly { person_id: string; conversation: number; turn: number; n: number; step: string; outcome: string; at: number; [k: string]: unknown }[];
+  readonly kept: readonly { person_id: string; memory_id: string; text: string; at: number; marks: string | null; state: string | null; by: string | null }[];
+  readonly forgotten: readonly { person_id: string; conversation: number; turn: number | null; at: number }[];
+  readonly quiet: readonly { person_id: string; conversation: number }[];
+  readonly offers: readonly { person_id: string; conversation: number }[];
+  readonly keeping: readonly { person_id: string; until: number }[];
 }
 
 export interface DemoOptions {
@@ -1482,6 +1495,36 @@ export class Demo {
 
   close(): void {
     this.db.close();
+  }
+
+  // ── TRY-REVIEW (12-17): the owner's review page's reads (`admin-demo.ts`) ──
+
+  /**
+   * Every live visitor's rows, as this file keeps them, for the owner-only review page (`admin-demo.ts`). A READ, and
+   * nothing else: no store is opened, no state healed, `last_at` and the cookie untouched (a look never postpones an
+   * erase). Only visitors whose demo person is still active (an erase that began has left), and no row older than
+   * `DEMO_KEEP_MS` (what the next sweep takes is gone from the page already). Rows come whole (`SELECT *`), so a
+   * column added later reaches the page's adapter without a change here. Never logged, never counted, never sent.
+   */
+  reviewRows(): DemoReviewRows {
+    const cutoff = this.now() - DEMO_KEEP_MS;
+    const a = this.deps.accounts;
+    const visitors = this.db
+      .all<VisitorRow & Record<string, unknown>>("SELECT * FROM visitors WHERE last_at > ? ORDER BY created_at DESC, person_id", cutoff)
+      .filter((v) => a.kindOf(v.person_id) === "demo" && a.person(v.person_id)?.state === "active");
+    const live = new Set(visitors.map((v) => v.person_id));
+    const of = <T extends { person_id: string }>(sql: string, ...params: (string | number)[]): T[] => this.db.all<T>(sql, ...params).filter((r) => live.has(r.person_id));
+    return {
+      now: this.now(),
+      visitors,
+      lines: of("SELECT * FROM lines WHERE at > ? ORDER BY person_id, conversation, n", cutoff),
+      steps: of("SELECT * FROM step_log WHERE at > ? ORDER BY person_id, conversation, turn, n", cutoff),
+      kept: of("SELECT k.person_id, k.memory_id, k.text, k.at, m.marks, s.state, s.by FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id LEFT JOIN kept_state s ON s.person_id = k.person_id AND s.memory_id = k.memory_id ORDER BY k.person_id, k.at, k.rowid"),
+      forgotten: of("SELECT person_id, conversation, turn, at FROM forgotten ORDER BY person_id, at"),
+      quiet: of("SELECT person_id, conversation FROM quiet"),
+      offers: of("SELECT person_id, conversation FROM offers"),
+      keeping: of("SELECT person_id, until FROM keeping"),
+    };
   }
 
   // ── the switch and the day's spend ───────────────────────────────────────

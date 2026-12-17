@@ -82,6 +82,8 @@
  *   DEMO_ANTHROPIC_API_KEY  the /try/ demo's own Anthropic key (DEMO D1; never printed). Unset: the demo is off
  *   HOSTED_DEMO        "off": the demo off, beside `main.ts demo off`
  *   HOSTED_DEMO_ORIGINS  comma-separated browser origins the demo answers; unset: https://counterparts.ai
+ *   HOSTED_ADMIN_ACCOUNTS  comma-separated emails or person ids: the accounts that may open /admin/demo, the demo's
+ *                      review page (admin-demo.ts; chat text, read on the server only). Unset: a 404 for everyone
  *   RESIDENT_ANTHROPIC_API_KEY  the residents' own Anthropic key (RES1a; never printed). Unset: residents are off
  *   NEW_BUCKET         <R2_ENDPOINT's host>/<R2_BUCKET>: this volume has lived (a person or a store) and the
  *                      bucket has no control key ON PURPOSE (a move to a new bucket, or turning backups on after
@@ -109,6 +111,7 @@ import type { HostedCallRecord } from "./server.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
 import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE, dropDemoShares } from "./demo.js";
+import { adminEnv } from "./admin-demo.js";
 import type { DemoOptions } from "./demo.js";
 import { RESIDENT_CALL_TIMEOUT_MS, residentCommand, residentStoreHooks } from "./residents.js";
 import { residentWorkRoot } from "./resident-files.js";
@@ -1661,6 +1664,9 @@ async function main(): Promise<void> {
   for (const w of ops.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   const hooks = hooksEnv(env);
   for (const w of hooks.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
+  // TRY-REVIEW: who may open /admin/demo; unset, nobody (a 404).
+  const admin = adminEnv(env);
+  for (const w of admin.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   // DEMO D1: the /try/ demo; off (its doors say so) without its own key.
   const demo = demoEnv(env);
   for (const w of demo.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
@@ -1699,6 +1705,8 @@ async function main(): Promise<void> {
     // PLG1 (2026-12-03): the hooks keys and the hooks door, for the Claude plugin. Off unless set to 1.
     // PLG1-Q1 (2026-12-04): the cloud plugin's download with a key inside, for everyone or an allowlist, with the door only.
     ...hooks.options,
+    // TRY-REVIEW (2026-12-17): the demo's owner-only review page, for the accounts HOSTED_ADMIN_ACCOUNTS names.
+    ...(admin.adminAccounts === undefined ? {} : { adminAccounts: admin.adminAccounts }),
     // DEMO D1 (2026-12-15): the /try/ demo's doors, /demo/*.
     demo: demo.options,
     // RES1a (2026-12-17): the residents' frame (no HTTP door yet).

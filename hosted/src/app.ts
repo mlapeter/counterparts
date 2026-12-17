@@ -39,6 +39,7 @@ import { Csrf, notFoundRoute } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
 import { STORE_ID, Tenants, startDemoStore, startNewStore, startResidentStore, storeTag, tenantDir } from "./tenants.js";
 import { DEMO_WAKE_BUDGET_BYTES, Demo } from "./demo.js";
+import { adminAllowlist, adminDemoRoute } from "./admin-demo.js";
 import type { DemoEvent, DemoOptions } from "./demo.js";
 import { Residents, residentStoreHooks } from "./residents.js";
 import { residentWorkRoot } from "./resident-files.js";
@@ -219,6 +220,11 @@ export interface AppOptions {
    * button, and the form is a 404 that makes no key.
    */
   readonly hooksPluginOnly?: readonly string[];
+  /**
+   * TRY-REVIEW (2026-12-17): the accounts that may open `/admin/demo`, the demo's review page (`admin-demo.ts`):
+   * emails or person ids (`HOSTED_ADMIN_ACCOUNTS`). Absent or naming nobody: that page is a 404 for everyone.
+   */
+  readonly adminAccounts?: readonly string[];
   /**
    * PL2 (2026-12-09): one event per hooks-door wake request (every outcome: its status, or `aborted`) and per
    * plugin zip made, each with the account's `storeTag` (`none` when no key named one) and the time (`now`).
@@ -1234,7 +1240,7 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
+    routes: [...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), rows: demo === null ? null : () => demo.reviewRows(), publicOrigin }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
     limits,
     readiness,
     ...(opts.allowedOrigins === undefined ? {} : { allowedOrigins: opts.allowedOrigins }),
