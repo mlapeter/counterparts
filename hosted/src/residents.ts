@@ -306,8 +306,8 @@ export interface ResidentsOptions {
   /** RES1b: where a beat's digest goes (`RESIDENT_STEWARD_EMAIL`); absent: the operator's `alertTo`. */
   readonly stewardTo?: string;
   /**
-   * RES1c: the private chat's doors (`resident-chat.ts`). `origins`: the browser origins they answer (absent: the
-   * demo's, else the site's); per-link limits an hour (absent: `RESIDENT_CHAT_TURNS_PER_HOUR`, `..._READS_PER_HOUR`).
+   * RES1c: the private chat's doors (`resident-chat.ts`). `origins`: the browser origins they answer
+   * (`RESIDENT_ORIGINS`; absent: the site's); per-link limits an hour (absent: `RESIDENT_CHAT_TURNS_PER_HOUR`, `..._READS_PER_HOUR`).
    */
   readonly chat?: { readonly origins?: readonly string[]; readonly turnsPerHour?: number; readonly readsPerHour?: number };
 }

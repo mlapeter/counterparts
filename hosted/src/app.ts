@@ -1224,7 +1224,7 @@ export function createApp(opts: AppOptions): App {
             ...(opts.now === undefined ? {} : { now: opts.now }),
             onError: (err) => onError("route", null, err),
           },
-          { origins: opts.residents.chat?.origins ?? opts.demo?.origins ?? [DEMO_SITE_ORIGIN], ...(opts.residents.chat?.turnsPerHour === undefined ? {} : { turnsPerHour: opts.residents.chat.turnsPerHour }), ...(opts.residents.chat?.readsPerHour === undefined ? {} : { readsPerHour: opts.residents.chat.readsPerHour }) },
+          { origins: opts.residents.chat?.origins ?? [DEMO_SITE_ORIGIN], ...(opts.residents.chat?.turnsPerHour === undefined ? {} : { turnsPerHour: opts.residents.chat.turnsPerHour }), ...(opts.residents.chat?.readsPerHour === undefined ? {} : { readsPerHour: opts.residents.chat.readsPerHour }) },
         );
   const server = createHostedServer({
     tenants,

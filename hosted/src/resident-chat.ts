@@ -13,7 +13,8 @@
  * THE TOKEN: 32 random bytes (256 bits), base64url, made by the CLI only (`main.ts resident <name> chat-link
  * mike|etienne [--rotate]`) and printed there once; only its SHA-256 is kept, in the control database
  * (`resident_chat_links`). It travels in the URL's FRAGMENT, which a browser never sends, and the page posts it in
- * the BODY (`k`) or a header (`x-counterparts-key`), never a path or a query, so no access log sees it. Nothing here
+ * the BODY (`k`) or a header (`x-counterparts-key`), never a path or a query, so no access log sees it. The Origin
+ * check (`RESIDENT_ORIGINS`, exact origins only) is the CSRF guard beside it, never a way in. Nothing here
  * writes it anywhere: no log, event, error or answer.
  *
  * THE SAME 404 BY CONSTRUCTION: a missing, malformed, wrong or rotated token, another resident's token, a token only
@@ -62,6 +63,9 @@ export const RESIDENT_CHAT_MEMORIES = 20;
 export const RESIDENT_CHAT_KEY_HEADER = "x-counterparts-key";
 /** A token's shape: 32 bytes, base64url, no padding. */
 export const RESIDENT_CHAT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+/** An origin the doors may answer: exact, `scheme://host[:port]`. Never a wildcard, `null` or a path. */
+export const RESIDENT_ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/;
+
 /** The steward among the holders (named so in the frame). */
 const STEWARD = "mike";
 
@@ -82,7 +86,7 @@ export const RESIDENT_CHAT_WORDS = {
 } as const;
 
 export interface ResidentChatOptions {
-  /** Browser origins the doors answer (CORS, and the Origin every POST must carry): the demo's (`HOSTED_DEMO_ORIGINS`), else the site's. */
+  /** Browser origins the doors answer (CORS, and the Origin every POST must carry): `RESIDENT_ORIGINS`, else the site's. Only exact ones are kept. */
   readonly origins: readonly string[];
   readonly turnsPerHour?: number;
   readonly readsPerHour?: number;
@@ -170,7 +174,7 @@ export class ResidentChat {
 
   constructor(deps: ResidentChatDeps, opts: ResidentChatOptions) {
     this.deps = deps;
-    this.origins = new Set(opts.origins);
+    this.origins = new Set(opts.origins.filter((o) => RESIDENT_ORIGIN.test(o)));
     this.now = deps.now ?? ((): number => Date.now());
     this.turns = new RateLimit(opts.turnsPerHour ?? RESIDENT_CHAT_TURNS_PER_HOUR, 60 * 60 * 1000, this.now);
     this.reads = new RateLimit(opts.readsPerHour ?? RESIDENT_CHAT_READS_PER_HOUR, 60 * 60 * 1000, this.now);

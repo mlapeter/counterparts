@@ -33,6 +33,7 @@ import { RESIDENT_IDLE_CLOSE_MS, potOf, residentCommand, utcMonth } from "../src
 import type { ResidentsOptions } from "../src/residents.js";
 import { chatTokenHash } from "../src/resident-registry.js";
 import { residentWorkRoot, workDirOf } from "../src/resident-files.js";
+import { residentOrigins, residentsEnv } from "../src/main.js";
 import { MAIN, listen, tempRoot } from "./helpers.js";
 
 const SITE = "https://counterparts.ai";
@@ -193,6 +194,37 @@ describe("the private chat's doors (RES1c)", () => {
     assert.equal(pre.status, 204);
     assert.match(pre.headers.get("access-control-allow-headers") ?? "", /x-counterparts-key/);
     assert.equal(r.model.requests.length, 0, "nothing reached the model");
+  });
+
+  test("RESIDENT_ORIGINS: an added localhost origin works with a valid link only; a wildcard, null or unlisted origin is refused", async () => {
+    // The env: exact origins only, the site's by default.
+    assert.deepEqual(residentOrigins({}), ["https://counterparts.ai"]);
+    const warnings: string[] = [];
+    assert.deepEqual(residentOrigins({ RESIDENT_ORIGINS: "https://counterparts.ai, http://localhost:3000, *, null, https://x.example/path" }, warnings), ["https://counterparts.ai", "http://localhost:3000"]);
+    assert.equal(warnings.length, 1);
+    assert.deepEqual(residentOrigins({ RESIDENT_ORIGINS: "*" }), ["https://counterparts.ai"], "nothing good: the site's own");
+    assert.deepEqual(residentsEnv({ RESIDENT_ORIGINS: "http://localhost:3000" }).options.chat, { origins: ["http://localhost:3000"] });
+
+    const local = "http://localhost:3000";
+    // A wildcard and null handed in directly are dropped too.
+    const r = await rig({ residents: { chat: { origins: ["https://counterparts.ai", local, "*", "null"] } } });
+    r.app.residents!.add("reel");
+    const k = link(r, "reel", "mike");
+    const unknown = seen(await post(r, "/nope", { k }));
+    const fromLocal = await post(r, "/resident/reel/state", { k }, { origin: local });
+    assert.equal(fromLocal.status, 200, fromLocal.text);
+    assert.equal(fromLocal.headers.get("access-control-allow-origin"), local);
+    assert.equal(seen(await post(r, "/resident/reel/state", {}, { origin: local })), unknown, "the token is still the gate");
+    assert.equal(seen(await post(r, "/resident/reel/state", { k: `${k.slice(0, 42)}${k.endsWith("A") ? "B" : "A"}` }, { origin: local })), unknown);
+    for (const origin of ["http://localhost:3001", "null", "*", "https://evil.example"]) assert.equal(seen(await post(r, "/resident/reel/state", { k }, { origin })), unknown, origin);
+    const pre = await fetch(`${r.base}/resident/reel/state`, { method: "OPTIONS", headers: { origin: "null", "access-control-request-method": "POST" } });
+    assert.equal(pre.status, 404, "no preflight for null");
+    // The default (nothing configured): the site's own only.
+    const plain = await rig({ data: "plain" });
+    plain.app.residents!.add("reel");
+    const k2 = link(plain, "reel", "mike");
+    assert.equal((await post(plain, "/resident/reel/state", { k: k2 })).status, 200);
+    assert.equal((await post(plain, "/resident/reel/state", { k: k2 }, { origin: local })).status, 404);
   });
 
   test("everything is off without the residents' key: a good link and a preflight answer as an unknown path", async () => {

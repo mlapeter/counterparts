@@ -1332,8 +1332,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   refused unless `--rotate`, which stops the old link at once. The link is the site's page
   (`https://counterparts.ai/r/<name>/#k=<token>`): the token rides the fragment, and the page sends it in the POST
   body (`k`) or the `x-counterparts-key` header, never a path or a query.
-- **Three doors, POST, JSON**: `/resident/<name>/state`, `/turn`, `/close`, for the demo's browser origins
-  (`HOSTED_DEMO_ORIGINS`, else counterparts.ai). `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`,
+- **Three doors, POST, JSON**: `/resident/<name>/state`, `/turn`, `/close`, for the browser origins in
+  `RESIDENT_ORIGINS` (exact origins only, never a wildcard or `null`; default https://counterparts.ai). The Origin
+  check is the CSRF guard; the link is the gate, from any origin. `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`,
   `Referrer-Policy: no-referrer`. Per-link limits (60 messages and closes, 600 reads an hour).
 - **The same 404 by construction.** Residents off (no key), an unknown resident, a missing, malformed, wrong or
   rotated token, another resident's token, a token only in the query, another origin, a GET: the route declines, so
