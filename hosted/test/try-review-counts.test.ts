@@ -116,6 +116,8 @@ describe("TRY-REVIEW part 3: the visitor's source label", () => {
       { sent: "-dash", kept: null },
       // A name-like tag: kept on the row (erased with it), counted only as `other`.
       { sent: "john.smith", kept: "john.smith" },
+      // An inherited object key must not leak through the alias lookup: counted as `other`.
+      { sent: "constructor", kept: "constructor" },
     ];
     const browsers: Browser[] = [];
     for (const c of cases) {
@@ -137,8 +139,8 @@ describe("TRY-REVIEW part 3: the visitor's source label", () => {
     // The later message's tag counts nothing.
     const raw = (await countsBody(r)).text;
     const block = JSON.parse(raw) as { demo: { bySource: Record<string, number>; days: { visitors: number }[] } };
-    assert.deepEqual(block.demo.bySource, { bsky: 1, none: 5, other: 1, reddit: 1 });
-    assert.equal(block.demo.days[0]!.visitors, 8);
+    assert.deepEqual(block.demo.bySource, { bsky: 1, none: 5, other: 2, reddit: 1 });
+    assert.equal(block.demo.days[0]!.visitors, 9);
     // No count name, and nothing in /ops/counts or the digest, carries the visitor-chosen tag.
     const control = openDb(accountsFile(), { wal: true });
     const names = control.all<{ name: string }>("SELECT name FROM day_counts WHERE pot = 'demo'").map((x) => x.name);
@@ -147,7 +149,7 @@ describe("TRY-REVIEW part 3: the visitor's source label", () => {
     assert.deepEqual(names.filter((n) => n.startsWith("source:")).sort(), ["source:bsky", "source:none", "source:other", "source:reddit"]);
     const digest = demoDigestCommand(accountsFile(), new Date().toISOString().slice(0, 10));
     assert.ok("text" in digest);
-    for (const text of [raw, digest.text, names.join(" ")]) assert.ok(!/john|smith/.test(text), "the tag's words appear nowhere in the counts");
+    for (const text of [raw, digest.text, names.join(" ")]) assert.ok(!/john|smith|function|native/.test(text), "the tag's words appear nowhere in the counts");
     // Erased with the visitor.
     assert.equal((await demo(browsers[0]!, "/demo/erase", {})).status, 200);
     assert.deepEqual(demoRows<{ n: number }>("SELECT count(*) AS n FROM visitors WHERE source = 'bsky'"), [{ n: 0 }]);

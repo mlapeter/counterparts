@@ -76,7 +76,8 @@ const DEMO_SOURCE_ALIASES: Readonly<Record<string, (typeof DEMO_SOURCES)[number]
 export function sourceCountName(source: string | null): string {
   if (source === null) return DEMO_SOURCE_NONE;
   if ((DEMO_SOURCES as readonly string[]).includes(source)) return source;
-  return DEMO_SOURCE_ALIASES[source] ?? DEMO_SOURCE_OTHER;
+  // Own keys only: a slug such as `constructor` must not reach Object.prototype (review of #1031).
+  return Object.hasOwn(DEMO_SOURCE_ALIASES, source) ? DEMO_SOURCE_ALIASES[source]! : DEMO_SOURCE_OTHER;
 }
 
 /** `reached:<n>`: a visitor's lifetime messages reached n (each fires once per visitor, on the day it happens). */
