@@ -18,6 +18,8 @@
  *                                         welcome or day-two email, now or after a delete and sign-up again)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts signups   (people and sign-ups per week, counts only; reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts funnel [--include-ours]   (how far each sign-up got, per week, and which AI; counts only, reads, safe beside the running server)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts admin-id <email>   (TRY-REVIEW: that one account's person id, for
+ *                                         HOSTED_ADMIN_ACCOUNTS; nothing else printed; reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo-digest [--day YYYY-MM-DD]   (TRY-REVIEW: one UTC day of the /try/ demo's counts, default today; counts only, reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts mail [--include-ours]   (MAIL1: per account, masked address, sign-up date, connected, opted out, every mail we sent it from the audit; reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts restore <storeId|control|--all> [--force]   (server stopped)
@@ -82,7 +84,7 @@
  *   DEMO_ANTHROPIC_API_KEY  the /try/ demo's own Anthropic key (DEMO D1; never printed). Unset: the demo is off
  *   HOSTED_DEMO        "off": the demo off, beside `main.ts demo off`
  *   HOSTED_DEMO_ORIGINS  comma-separated browser origins the demo answers; unset: https://counterparts.ai
- *   HOSTED_ADMIN_ACCOUNTS  comma-separated emails or person ids: the accounts that may open /admin/demo, the demo's
+ *   HOSTED_ADMIN_ACCOUNTS  comma-separated person ids (main.ts admin-id <email> prints one) or emails: the accounts that may open /admin/demo, the demo's
  *                      review page (admin-demo.ts; chat text, read on the server only). Unset: a 404 for everyone
  *   RESIDENT_ANTHROPIC_API_KEY  the residents' own Anthropic key (RES1a; never printed). Unset: residents are off
  *   NEW_BUCKET         <R2_ENDPOINT's host>/<R2_BUCKET>: this volume has lived (a person or a store) and the
@@ -111,7 +113,7 @@ import type { HostedCallRecord } from "./server.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
 import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE, dropDemoShares } from "./demo.js";
-import { adminEnv } from "./admin-demo.js";
+import { adminEnv, adminIdCommand } from "./admin-demo.js";
 import type { DemoOptions } from "./demo.js";
 import { RESIDENT_CALL_TIMEOUT_MS, residentCommand, residentStoreHooks } from "./residents.js";
 import { residentWorkRoot } from "./resident-files.js";
@@ -1214,6 +1216,17 @@ async function main(): Promise<void> {
     // Before the backup checks on purpose: it reads one file, and needs no key
     // and no bucket. Nothing below this line runs for it (signups.ts).
     const out = signupsCommand(join(read.dataRoot, "control", "accounts.sqlite"));
+    if ("refusal" in out) {
+      process.stderr.write(`[hosted] ${out.refusal}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${out.text}\n`);
+    return;
+  }
+  if (command === "admin-id") {
+    // TRY-REVIEW: the one account's person id for HOSTED_ADMIN_ACCOUNTS, read-only, as `signups` (admin-demo.ts).
+    const out = rest.length === 1 ? adminIdCommand(join(read.dataRoot, "control", "accounts.sqlite"), rest[0] ?? "") : { refusal: "usage: admin-id <email>" };
     if ("refusal" in out) {
       process.stderr.write(`[hosted] ${out.refusal}\n`);
       process.exitCode = 1;

@@ -35,6 +35,7 @@
  * their outcome, what it kept with its marks and state, forgotten, quiet) and draws it in plain server HTML.
  */
 import { createHmac, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { normalizeEmail } from "./accounts.js";
@@ -42,7 +43,9 @@ import { allowlistEntries } from "./cloud-plugin.js";
 import { DEMO_STEP_WORDS, DEMO_WORDS } from "./demo.js";
 import type { DemoKeptMarks, DemoReviewRows, DemoStep, DemoStepOutcome } from "./demo.js";
 import type { Route } from "./server.js";
+import { BUSY_WAIT_MS, openReadOnly } from "./signups.js";
 import { escapeHtml, page } from "./web.js";
+import { isLocked } from "../../src/core/store/db.js";
 
 export const ADMIN_DEMO_PATH = "/admin/demo";
 /** The env var naming the review page's accounts. */
@@ -79,6 +82,33 @@ export function adminAllowlist(entries: readonly string[] | undefined, emailOf: 
     const email = normalizeEmail(emailOf(personId));
     return email !== null && emails.has(email);
   };
+}
+
+/**
+ * `main.ts admin-id <email>`: the person id of the one account with that email, and nothing else, so the operator can
+ * name it in `HOSTED_ADMIN_ACCOUNTS` (an id, not an email: an email entry would follow the address to a new account
+ * after a delete and re-sign-up). Read-only, as `signups`: never makes, changes or migrates anything. No account, or
+ * a closed one: fixed words, never a hint about other accounts.
+ */
+export function adminIdCommand(path: string, email: string): { text: string } | { refusal: string } {
+  const wanted = normalizeEmail(email);
+  if (wanted === null) return { refusal: "usage: admin-id <email>" };
+  if (!existsSync(path)) return { refusal: "admin-id: there is no accounts database on this volume (control/accounts.sqlite under HOSTED_DATA_ROOT). Nothing was made." };
+  const wal = existsSync(`${path}-wal`);
+  if (wal !== existsSync(`${path}-shm`)) return { refusal: "admin-id: control/accounts.sqlite has only one of its -wal and -shm files, and reading it would make the other. Nothing was changed. Run it again once any start or restore has finished." };
+  try {
+    const db = openReadOnly(path, !wal);
+    try {
+      db.exec(`PRAGMA busy_timeout = ${String(BUSY_WAIT_MS)}`);
+      const rows = db.prepare("SELECT p.id AS id FROM identities i JOIN people p ON p.id = i.person_id WHERE i.kind = 'email' AND i.value = ? AND p.state = 'active' AND p.kind IS NULL").all(wanted) as { id: string }[];
+      const row = rows[0];
+      return row === undefined ? { refusal: "admin-id: no active account has that email. Nothing was changed." } : { text: row.id };
+    } finally {
+      db.close();
+    }
+  } catch (err) {
+    return { refusal: isLocked(err) ? "admin-id: control/accounts.sqlite is busy just now. Try again in a minute." : "admin-id: control/accounts.sqlite couldn't be read. Nothing was changed." };
+  }
 }
 
 // ── the per-turn codes (TRY-REVIEW parts 3+4, `feat/try-review-counts`) ──────
@@ -120,7 +150,7 @@ type LineRow = DemoReviewRows["lines"][number];
 type StepRow = DemoReviewRows["steps"][number];
 type StatusRow = DemoReviewRows["statuses"][number];
 
-export type FlagKind = "refusal" | "error" | "slow" | "risk" | "pushback" | "settle-failed" | "delete-refused" | "long" | "returned" | "bot";
+export type FlagKind = "refusal" | "error" | "slow" | "risk" | "pushback" | "settle-failed" | "delete-refused" | "long" | "returned" | "one-message" | "bot";
 
 /** Each flag's plain name and its rule, as the page says them. */
 export const FLAG_WORDS: Readonly<Record<FlagKind, { label: string; rule: string }>> = {
@@ -128,12 +158,13 @@ export const FLAG_WORDS: Readonly<Record<FlagKind, { label: string; rule: string
   error: { label: "error or timeout", rule: "a turn errored or timed out (its code); steps it logged before it failed show beside it" },
   slow: { label: "slow turn", rule: "a turn over 10s (its own wall time)" },
   risk: { label: "crisis check", rule: "the crisis check said risk or unsure on a turn (or marked a conversation, on lines from before the per-turn codes)" },
-  pushback: { label: "pushback", rule: "a message that starts with no, or says that's wrong / you're wrong / you forgot / I didn't say, right after a turn with memory steps" },
+  pushback: { label: "pushback", rule: "a message that starts with no (not \"no worries\", \"no problem\", \"no thanks\"), or says that's wrong / you're wrong / you forgot / I didn't say, right after a turn with memory steps" },
   "settle-failed": { label: "settle didn't land", rule: "a correction, settle or update the engine turned back (not 'already up to date')" },
   "delete-refused": { label: "delete turned back", rule: "a delete refused: the not-shown guard, or a failed forget" },
   long: { label: "long chat", rule: "10 or more messages" },
   returned: { label: "came back", rule: "a message on a later day than they came" },
-  bot: { label: "bot or spam?", rule: "one message only (then 30 min quiet), the same first message (12+ characters) as 2+ other visitors, gibberish (a keyboard mash or mostly symbols, in 2+ messages or half of them), or 2+ messages of 20+ characters typed faster than 25 characters a second (the time from the last reply to this one, less this turn's own time)" },
+  "one-message": { label: "one message, then gone", rule: "one message in its life, then 30 minutes quiet (a bounce, not a verdict)" },
+  bot: { label: "bot or spam?", rule: "the same first message (12+ characters, not one of the page's starter chips) as 2+ other live visitors, gibberish in 2+ messages (a keyboard-row run like asdfg, a 6+ letter word with no vowel that isn't an acronym, one letter 8+ times, or mostly odd symbols; emoji, dates, times and code don't count), or 2+ messages of 20+ characters typed faster than 25 characters a second (the time from the last reply to this one, less this turn's own time)" },
 };
 
 export interface ReviewFlag {
@@ -183,6 +214,8 @@ export interface ReviewVisitor {
   readonly turns: readonly ReviewTurn[];
   readonly keptItems: readonly { text: string; at: number; state: string | null; marks: DemoKeptMarks | null }[];
   readonly forgotten: number;
+  /** A row this page couldn't read: drawn as "(couldn't draw this row)". */
+  readonly broken?: true;
 }
 
 const ONE_MESSAGE_QUIET_MS = 30 * 60 * 1000;
@@ -203,32 +236,102 @@ const parse = <T>(s: string | null): T | null => {
   }
 };
 
+const obj = (x: unknown): Record<string, unknown> | null => (x !== null && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : null);
+const str = (x: unknown): string | undefined => (typeof x === "string" ? x : undefined);
+
+/** A logged step as the page may trust it: every field checked, a missing summary an empty one; not an object: null. */
+function stepOf(raw: string | null): DemoStep | null {
+  const o = obj(parse<unknown>(raw));
+  if (o === null) return null;
+  const tool = str(o["tool"]);
+  const settled = str(o["settled"]);
+  return {
+    tool: (tool === "remember" || tool === "recall" || tool === "delete_memory" ? tool : "remember") as DemoStep["tool"],
+    ok: o["ok"] === true,
+    summary: str(o["summary"]) ?? "",
+    ...(str(o["replaced"]) === undefined ? {} : { replaced: str(o["replaced"])! }),
+    ...(settled === "replaced" || settled === "faded" || settled === "corrected" || settled === "open" ? { settled } : {}),
+    ...(str(o["note"]) === undefined ? {} : { note: str(o["note"])! }),
+    ...(o["neutral"] === true ? { neutral: true as const } : {}),
+  };
+}
+
+/** A step's outcome, codes only, checked the same way. */
+function outcomeOf(raw: string | null): DemoStepOutcome | null {
+  const o = obj(parse<unknown>(raw));
+  if (o === null) return null;
+  const part = (x: unknown): { ok: boolean; how?: string; reason?: string; held?: boolean } | undefined => {
+    const p = obj(x);
+    if (p === null) return undefined;
+    return { ok: p["ok"] === true, ...(str(p["how"]) === undefined ? {} : { how: str(p["how"])! }), ...(str(p["reason"]) === undefined ? {} : { reason: str(p["reason"])! }), ...(p["held"] === true ? { held: true } : {}) };
+  };
+  const settle = part(o["settle"]);
+  const updates = part(o["updates"]);
+  return {
+    tool: str(o["tool"]) ?? "",
+    ok: o["ok"] === true,
+    ...(str(o["reason"]) === undefined ? {} : { reason: str(o["reason"])! }),
+    ...(settle === undefined ? {} : { settle }),
+    ...(updates === undefined ? {} : { updates }),
+    ids: Array.isArray(o["ids"]) ? (o["ids"] as unknown[]).filter((x): x is string => typeof x === "string") : [],
+  };
+}
+
+/** A kept item's marks: an object, or null. Each field is checked again where it is drawn. */
+const marksOf = (raw: string | null): DemoKeptMarks | null => obj(parse<unknown>(raw)) as DemoKeptMarks | null;
+
 /** Pushback words (the brief's: "no", "that's wrong", "you forgot", "I didn't say"), as a hint to read first, never a verdict. */
-const PUSHBACK = /^\s*(no|nope|nah)\b|\bthat[’']?s (not right|wrong|not true|incorrect|not what i said)\b|\bthat (is|was) (wrong|not right|not true)\b|\bthat isn[’']?t (right|true)\b|\b(you[’']?re|you are) wrong\b|\b(got|have) (it|that) wrong\b|\byou forgot\b|\bi (didn[’']?t|did not|never) (say|said|tell|told)\b|\bnot what i (said|meant)\b/i;
+const PUSHBACK = /^\s*(no|nope|nah)\b(?![\s,.!]*(worries|worry|problems?|prob|probs|thanks|thank|thx|rush|big deal|biggie)\b)|\bthat[’']?s (not right|wrong|not true|incorrect|not what i said)\b|\bthat (is|was) (wrong|not right|not true)\b|\bthat isn[’']?t (right|true)\b|\b(you[’']?re|you are) wrong\b|\b(got|have) (it|that) wrong\b|\byou forgot\b|\bi (didn[’']?t|did not|never) (say|said|tell|told)\b|\bnot what i (said|meant)\b/i;
+
+/** Does this message push back (`PUSHBACK`)? Thanks that start with "no" ("no worries", "no thanks") don't. */
+export const pushback = (text: string): boolean => PUSHBACK.test(text);
+
+/** Keyboard rows, for a mash's runs ("asdfg", "poiuy"). */
+const KEY_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+const ROW_RUN = 5;
+
+/** Does this word run 5+ keys along one keyboard row, either way? */
+function rowRun(w: string): boolean {
+  for (let i = 0; i + ROW_RUN <= w.length; i += 1) {
+    const piece = w.slice(i, i + ROW_RUN);
+    if (KEY_ROWS.some((row) => row.includes(piece) || [...row].reverse().join("").includes(piece))) return true;
+  }
+  return false;
+}
 
 /**
- * Is this message gibberish (a keyboard mash)? A run of 6+ Latin consonants (English tops out at 5: "strengths"; y
- * counts as a vowel), a Latin word of 25+ letters, one letter 8+ times in a row, or mostly symbols and digits.
+ * Is this message gibberish (a keyboard mash)? A run of 5+ keys along a keyboard row ("asdfg"), a Latin word of 6+
+ * letters with no vowel (aeiouy, or an umlaut) that isn't all capitals (an acronym), one letter 8+ times in a row, or
+ * mostly odd symbols. Emoji, digits, dates and times, ordinary punctuation and code's brackets aren't odd; a long German
+ * compound has its vowels. A hint to read first, never a verdict.
  */
 export function gibberish(text: string): boolean {
   const t = text.trim();
   if (t.length === 0) return false;
-  for (const w of t.toLowerCase().match(/[a-z]+/g) ?? []) {
-    if (/[b-df-hj-np-tv-xz]{6}/.test(w)) return true;
-    if (w.length >= 25) return true;
+  for (const raw of t.match(/[A-Za-zÄÖÜäöüß]+/g) ?? []) {
+    const w = raw.toLowerCase();
+    if (rowRun(w)) return true;
+    if (w.length >= 6 && !/[aeiouyäöü]/.test(w) && raw !== raw.toUpperCase()) return true;
   }
   if (/(\p{L})\1{7,}/u.test(t)) return true;
-  if (t.length >= 8) {
-    const wordy = (t.match(/[\p{L}\s]/gu) ?? []).length;
-    if (wordy / t.length < 0.5) return true;
-  }
-  return false;
+  // Odd symbols: whatever is left once letters, digits, spaces, emoji (and their joiners and modifiers) and everyday
+  // punctuation are taken out.
+  const odd = t.replace(/[\p{L}\p{N}\p{M}\s\p{Extended_Pictographic}\u200d\ufe0f\u{1F3FB}-\u{1F3FF}.,:;!?'"’‘“”()\[\]{}\/\\_=<>+*-]/gu, "");
+  const dense = t.replace(/\s/g, "").length;
+  return odd.length >= 6 && odd.length * 2 > dense;
 }
 
 /** A turn's place, for the flags: "conversation.turn", or "conversation.@time" for one the log has no number for. */
 const turnKey = (t: { conversation: number; turn: number | null; at: number }): string => `${String(t.conversation)}.${t.turn === null ? `@${String(t.at)}` : String(t.turn)}`;
 
 const openerKey = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * The /try/ page's starter chips (the site's `features/try/TryChat.tsx#STARTERS`, 12-17): a visitor who taps one sends
+ * its exact text, so many visitors open the same way and none of them is a bot for it. Keep in step with the site.
+ */
+export const DEMO_STARTERS: readonly string[] = ["My sister is visiting this weekend.", "I’m trying to get back into running.", "Work has been a lot this week."];
+const STARTER_KEYS = new Set(DEMO_STARTERS.map(openerKey));
 
 /** Every live visitor, newest first, with turns, counts and flags: from the rows alone, on each load. */
 export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => string): ReviewVisitor[] {
@@ -250,19 +353,27 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
   const keeping = new Set(rows.keeping.filter((k) => k.until > rows.now).map((k) => k.person_id));
   const statuses = group(rows.statuses);
 
-  // The same opener across visitors: computed here, per load, and never kept.
+  // The same opener across every live visitor (`rows.openers`, whatever the window): computed here, per load, never
+  // kept. A starter chip's text is no opener of anyone's own.
   const openers = new Map<string, number>();
   const firstOf = new Map<string, string>();
-  for (const v of rows.visitors) {
-    const first = (lines.get(v.person_id) ?? []).find((l) => l.role === "user");
-    if (first === undefined) continue;
-    const key = openerKey(first.text);
-    if (key.length < SAME_OPENER_MIN_CHARS) continue;
-    firstOf.set(v.person_id, key);
+  for (const o of rows.openers) {
+    const key = typeof o.text === "string" ? openerKey(o.text) : "";
+    if (key.length < SAME_OPENER_MIN_CHARS || STARTER_KEYS.has(key)) continue;
+    firstOf.set(o.person_id, key);
     openers.set(key, (openers.get(key) ?? 0) + 1);
   }
 
   return rows.visitors.map((v): ReviewVisitor => {
+    try {
+      return oneVisitor(v);
+    } catch {
+      // A row this page can't read never takes the page down: it says so in its place.
+      return { tag: tagOf(v.person_id), createdAt: Number(v.created_at) || 0, lastAt: Number(v.last_at) || 0, messages: 0, conversations: 0, returnedOn: null, source: null, kept: 0, counts: { corrections: 0, settles: 0, deletes: 0, retold: 0 }, offered: false, keepPressed: false, quietConversations: [], flags: [], turns: [], keptItems: [], forgotten: 0, broken: true };
+    }
+  });
+
+  function oneVisitor(v: DemoReviewRows["visitors"][number]): ReviewVisitor {
     const vLines = lines.get(v.person_id) ?? [];
     const vSteps = steps.get(v.person_id) ?? [];
     const turns = pairTurns(vLines, vSteps, statuses.get(v.person_id) ?? []);
@@ -300,7 +411,7 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
       "pushback",
       userTurns
         .filter((t) => {
-          if (!PUSHBACK.test(t.user ?? "")) return false;
+          if (!pushback(t.user ?? "")) return false;
           const i = turns.indexOf(t);
           const before = turns.slice(0, i).reverse().find((p) => p.conversation === t.conversation && (p.reply !== null || p.steps.length > 0));
           return before !== undefined && before.steps.length > 0;
@@ -329,13 +440,15 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
     if (messages >= LONG_CHAT) flag("long", [], [`${String(messages)} messages`]);
     if (v.returned_on !== null) flag("returned", [], [`last came back ${v.returned_on}`]);
 
+    // A bounce: mild, apart from the bot flag.
+    if (messages === 1 && rows.now - v.last_at > ONE_MESSAGE_QUIET_MS) flag("one-message", [], ["one message, then gone"]);
+
     // The bot or spam flag: fixed reasons, never the words.
     const why: string[] = [];
-    if (messages === 1 && rows.now - v.last_at > ONE_MESSAGE_QUIET_MS) why.push("one message, then gone");
     const opener = firstOf.get(v.person_id);
     if (opener !== undefined && (openers.get(opener) ?? 0) >= SAME_OPENER_MIN_VISITORS) why.push(`same first message as ${String((openers.get(opener) ?? 1) - 1)} other visitors`);
     const mashed = userTurns.filter((t) => gibberish(t.user ?? "")).length;
-    if (mashed >= 2 || (mashed > 0 && mashed * 2 >= userTurns.length)) why.push(`${String(mashed)} of ${String(userTurns.length)} messages look like gibberish`);
+    if (mashed >= 2) why.push(`${String(mashed)} of ${String(userTurns.length)} messages look like gibberish`);
     const fast = userTurns.filter((t) => {
       if (t.gapMs === null) return false;
       const chars = (t.user ?? "").length;
@@ -363,10 +476,10 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
       quietConversations: quietOf,
       flags,
       turns,
-      keptItems: vKept.map((k) => ({ text: k.text, at: k.at, state: k.state, marks: parse<DemoKeptMarks>(k.marks) })),
+      keptItems: vKept.map((k) => ({ text: String(k.text), at: Number(k.at) || 0, state: typeof k.state === "string" ? k.state : null, marks: marksOf(k.marks) })),
       forgotten: (forgotten.get(v.person_id) ?? []).length,
     };
-  });
+  }
 }
 
 /** How long after its line a turn's steps may be logged (the reconcile reads the store between): see `pairTurns`. */
@@ -404,8 +517,8 @@ function pairTurns(lines: readonly LineRow[], steps: readonly StepRow[], statuse
         : (groups.get(turn) ?? [])
             .sort((a, b) => a.n - b.n)
             .flatMap((r) => {
-              const step = parse<DemoStep>(r.step);
-              return step === null ? [] : [{ step, outcome: parse<DemoStepOutcome>(r.outcome) }];
+              const step = stepOf(r.step);
+              return step === null ? [] : [{ step, outcome: outcomeOf(r.outcome) }];
             });
     let i = 0;
     // The opener: an assistant line first.
@@ -470,6 +583,7 @@ interface Filters {
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const utcDayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+const safeWhen = (ms: number): string => (Number.isFinite(ms) && Math.abs(ms) < 8.64e15 ? new Date(ms).toISOString().replace("T", " ").slice(0, 16) : "?");
 
 function filtersOf(q: URLSearchParams): Filters {
   const flagRaw = q.get("flag");
@@ -496,10 +610,18 @@ function keep(v: ReviewVisitor, f: Filters): boolean {
   if (f.saved && !v.offered && !v.keepPressed) return false;
   if (f.returned && v.returnedOn === null) return false;
   if (f.source !== null && v.source !== f.source) return false;
-  const day = utcDayOf(v.createdAt);
-  if (f.from !== null && day < f.from) return false;
-  if (f.to !== null && day > f.to) return false;
   return true;
+}
+
+/** The list's default window: visitors last active in the last 3 UTC days (today and the two before). */
+export const ADMIN_DEFAULT_DAYS = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The window the list reads (`Demo#reviewRows`' since and until), by the day of each visitor's last message. */
+function windowOf(f: Filters, now: number): { since: number; until: number; from: string; to: string | null } {
+  const from = f.from ?? utcDayOf(now - (ADMIN_DEFAULT_DAYS - 1) * DAY_MS);
+  // `since` is exclusive (`last_at > since`): one ms before the day starts.
+  return { since: Date.parse(`${from}T00:00:00Z`) - 1, until: f.to === null ? Number.MAX_SAFE_INTEGER : Date.parse(`${f.to}T00:00:00Z`) + DAY_MS - 1, from, to: f.to };
 }
 
 function query(f: Filters, change: Partial<Record<keyof Filters, string | null>>): string {
@@ -539,8 +661,18 @@ ol.ad-kept li+li{border:0}
 .ad-muted{color:var(--ink-2);font-size:.8rem}
 `;
 
-const when = (ms: number): string => escapeHtml(new Date(ms).toISOString().replace("T", " ").slice(0, 16));
-const mild = new Set<FlagKind>(["long", "returned"]);
+const when = (ms: number): string => escapeHtml(safeWhen(ms));
+const mild = new Set<FlagKind>(["long", "returned", "one-message"]);
+const BROKEN = "(couldn't draw this row)";
+
+/** Draw one piece; a piece that throws (a malformed row) is drawn as fixed words, never a 500. */
+function guarded(draw: () => string, fallback: string): string {
+  try {
+    return draw();
+  } catch {
+    return fallback;
+  }
+}
 
 function flagChips(flags: readonly ReviewFlag[]): string {
   return flags.map((f) => `<span class="ad-flag${mild.has(f.kind) ? " ad-mild" : ""}" title="${escapeHtml(FLAG_WORDS[f.kind].rule)}">${escapeHtml(FLAG_WORDS[f.kind].label)}${f.at.length > 0 ? ` ×${String(f.at.length)}` : ""}</span>`).join("");
@@ -548,7 +680,8 @@ function flagChips(flags: readonly ReviewFlag[]): string {
 
 const yes = (b: boolean): string => (b ? "yes" : "");
 
-function listHtml(all: readonly ReviewVisitor[], f: Filters): string {
+function listHtml(all: readonly ReviewVisitor[], f: Filters, now: number): string {
+  const w = windowOf(f, now);
   const shown = all.filter((v) => keep(v, f));
   const pages = Math.max(1, Math.ceil(shown.length / ADMIN_PAGE_SIZE));
   const pageNo = Math.min(f.page, pages);
@@ -557,8 +690,10 @@ function listHtml(all: readonly ReviewVisitor[], f: Filters): string {
   const flagLinks = [link("all", { flag: null }, f.flag === null), link("any flag", { flag: "any" }, f.flag === "any"), ...(Object.keys(FLAG_WORDS) as FlagKind[]).map((k) => link(FLAG_WORDS[k].label, { flag: k }, f.flag === k))].join(" ");
   const sources = [...new Set(all.map((v) => v.source).filter((s): s is string => s !== null))].sort();
   const rows = slice
-    .map(
-      (v) => `<tr>
+    .map((v) =>
+      guarded(() => {
+        if (v.broken === true) throw new Error("broken");
+        return `<tr>
 <td><a href="${escapeHtml(`${ADMIN_DEMO_PATH}?v=${encodeURIComponent(v.tag)}`)}">${when(v.createdAt)}</a></td>
 <td>${when(v.lastAt)}</td>
 <td>${String(v.messages)}</td><td>${String(v.conversations)}</td><td>${escapeHtml(v.returnedOn ?? "")}</td>
@@ -567,13 +702,14 @@ function listHtml(all: readonly ReviewVisitor[], f: Filters): string {
 <td>${String(v.counts.corrections)} / ${String(v.counts.settles)} / ${String(v.counts.deletes)} / ${String(v.counts.retold)}</td>
 <td>${yes(v.offered)}</td><td>${yes(v.keepPressed)}</td>
 <td>${flagChips(v.flags)}</td>
-</tr>`,
+</tr>`;
+      }, `<tr><td><a href="${escapeHtml(`${ADMIN_DEMO_PATH}?v=${encodeURIComponent(v.tag)}`)}">${when(v.createdAt)}</a></td><td colspan="10" class="ad-muted">${BROKEN}</td></tr>`),
     )
     .join("\n");
   return `<h1>Demo conversations</h1>
-<p class="ad-muted">Live from the demo's database: only conversations still kept (14 days from the last message; saved and cleared ones are erased at once). Nothing here is copied anywhere. ${String(all.length)} visitors live; ${String(shown.length)} match.</p>
+<p class="ad-muted">Live from the demo's database: only conversations still kept (14 days from the last message; saved and cleared ones are erased at once). Nothing here is copied anywhere. Visitors last active ${escapeHtml(w.to === null ? `since ${w.from}` : `${w.from} to ${w.to}`)} (UTC): ${String(all.length)}; ${String(shown.length)} match. ${link("last 3 days", { from: null, to: null }, f.from === null && f.to === null)} ${link("all 14 days", { from: utcDayOf(now - 14 * DAY_MS), to: null }, false)}</p>
 <p class="ad-filters">Flags: ${flagLinks}</p>
-<p class="ad-filters">${link("save offered or keep pressed", { saved: f.saved ? null : "1" }, f.saved)} ${link("came back", { returned: f.returned ? null : "1" }, f.returned)} ${sources.length === 0 ? '<span class="ad-muted">source: none recorded yet</span>' : `source: ${[link("any", { source: null }, f.source === null), ...sources.map((s) => link(s, { source: s }, f.source === s))].join(" ")}`}${f.from !== null || f.to !== null ? ` ${link("any date", { from: null, to: null }, false)}` : ""}</p>
+<p class="ad-filters">${link("save offered or keep pressed", { saved: f.saved ? null : "1" }, f.saved)} ${link("came back", { returned: f.returned ? null : "1" }, f.returned)} ${sources.length === 0 ? '<span class="ad-muted">source: none recorded yet</span>' : `source: ${[link("any", { source: null }, f.source === null), ...sources.map((s) => link(s, { source: s }, f.source === s))].join(" ")}`}</p>
 <table class="ad-table"><thead><tr><th>started (UTC)</th><th>last</th><th>msgs</th><th>convs</th><th>returned</th><th>source</th><th>kept</th><th title="corrections / settles / deletes / retold">corr / settle / del / retold</th><th>offer</th><th>keep</th><th>flags</th></tr></thead>
 <tbody>
 ${rows}
@@ -583,28 +719,41 @@ ${rows}
 }
 
 function stepHtml(s: ReviewStep): string {
+  return guarded(() => stepHtmlUnguarded(s), `<li class="ad-muted">${BROKEN}</li>`);
+}
+
+function stepHtmlUnguarded(s: ReviewStep): string {
   const o = s.outcome;
   const codes = o === null ? "" : [o.reason, o.settle === undefined ? null : `settle ${o.settle.ok ? "ok" : "no"}${o.settle.how === undefined ? "" : ` ${o.settle.how}`}${o.settle.reason === undefined ? "" : ` ${o.settle.reason}`}`, o.updates === undefined ? null : `updates ${o.updates.ok ? "ok" : "no"}${o.updates.held === true ? " held" : ""}${o.updates.reason === undefined ? "" : ` ${o.updates.reason}`}`].filter((x): x is string => typeof x === "string" && x !== "").join(" · ");
   const status = s.step.neutral === true ? "turned back" : s.step.ok ? "ok" : "didn't work";
-  return `<li><b>${escapeHtml(s.step.tool)}</b> (${escapeHtml(status)}${s.step.settled === undefined ? "" : `, ${escapeHtml(s.step.settled)}`}): ${escapeHtml(s.step.summary)}${s.step.note === undefined ? "" : ` <i>${escapeHtml(s.step.note)}</i>`}${codes === "" ? "" : ` <span class="ad-code">${escapeHtml(codes)}</span>`}</li>`;
+  return `<li><b>${escapeHtml(String(s.step.tool))}</b> (${escapeHtml(status)}${s.step.settled === undefined ? "" : `, ${escapeHtml(String(s.step.settled))}`}): ${escapeHtml(String(s.step.summary ?? ""))}${s.step.note === undefined ? "" : ` <i>${escapeHtml(String(s.step.note))}</i>`}${codes === "" ? "" : ` <span class="ad-code">${escapeHtml(codes)}</span>`}</li>`;
 }
 
 function marksHtml(m: DemoKeptMarks | null): string {
   if (m === null) return "";
+  const r = m as unknown as Record<string, unknown>;
+  const num = (k: string): string | null => (typeof r[k] === "number" ? String(r[k]) : null);
+  const text = (k: string): string | null => (typeof r[k] === "string" ? (r[k] as string) : null);
   const bits: string[] = [];
-  if (m.salience !== undefined) bits.push(`salience ${String(m.salience)}`);
-  if (m.weight !== undefined) bits.push(`weight ${String(m.weight)}`);
-  if (m.feelings !== undefined && m.feelings.length > 0) bits.push(`feels ${m.feelings.join(", ")}`);
-  if (m.saidBy !== undefined) bits.push(`said by ${m.saidBy}`);
-  if (m.kind !== undefined) bits.push(`kind ${m.kind}`);
-  if (m.status !== undefined) bits.push(`status ${m.status}`);
-  if (m.eventDate !== undefined) bits.push(`comes back ${m.eventDate}`);
-  if (m.strengthToday !== undefined) bits.push(`strength ${String(m.strengthToday)}`);
-  if (m.changed !== undefined) bits.push(`updated from: ${m.changed.was}`);
+  const add = (label: string, v: string | null): void => {
+    if (v !== null) bits.push(`${label} ${v}`);
+  };
+  add("salience", num("salience"));
+  add("weight", num("weight"));
+  const feelings = Array.isArray(r["feelings"]) ? (r["feelings"] as unknown[]).filter((x): x is string => typeof x === "string") : [];
+  if (feelings.length > 0) bits.push(`feels ${feelings.join(", ")}`);
+  add("said by", text("saidBy"));
+  add("kind", text("kind"));
+  add("status", text("status"));
+  add("comes back", text("eventDate"));
+  add("strength", num("strengthToday"));
+  const changed = r["changed"];
+  if (changed !== null && typeof changed === "object" && typeof (changed as { was?: unknown }).was === "string") bits.push(`updated from: ${(changed as { was: string }).was}`);
   return bits.length === 0 ? "" : ` <span class="ad-code">${escapeHtml(bits.join(" · "))}</span>`;
 }
 
 function visitorHtml(v: ReviewVisitor): string {
+  if (v.broken === true) return `<p><a href="${ADMIN_DEMO_PATH}">All visitors</a></p><h1>Visitor since ${when(v.createdAt)}</h1><p class="ad-muted">${BROKEN}</p>`;
   const hits = new Map<string, FlagKind[]>();
   for (const f of v.flags) for (const at of f.at) hits.set(at, [...(hits.get(at) ?? []), f.kind]);
   const turnHtml = (t: ReviewTurn): string => {
@@ -624,9 +773,9 @@ ${t.reply === null ? "" : `<div class="ad-who">counterpart</div><p class="ad-sai
 <p class="ad-muted">Last message ${when(v.lastAt)} · ${String(v.messages)} messages · ${String(v.conversations)} conversations${v.returnedOn === null ? "" : ` · came back ${escapeHtml(v.returnedOn)}`}${v.source === null ? "" : ` · source ${escapeHtml(v.source)}`} · save offered: ${v.offered ? "yes" : "no"} · keep pressed: ${v.keepPressed ? "yes" : "no"}${v.quietConversations.length === 0 ? "" : ` · crisis check flagged conversation ${escapeHtml(v.quietConversations.join(", "))}`}</p>
 <p>${flagChips(v.flags)}${bot === undefined ? "" : ` <span class="ad-muted">(${escapeHtml(bot.why.join("; "))})</span>`}</p>
 <h2>Conversation</h2>
-${v.turns.map(turnHtml).join("\n")}
+${v.turns.map((t) => guarded(() => turnHtml(t), `<div class="ad-turn ad-muted">${BROKEN}</div>`)).join("\n")}
 <h2>What it kept</h2>
-${v.keptItems.length === 0 ? '<p class="ad-muted">Nothing kept.</p>' : `<ol class="ad-kept">${v.keptItems.map((k) => `<li>${escapeHtml(k.text)}${k.state === null ? "" : ` <b>(${escapeHtml(k.state)})</b>`}${marksHtml(k.marks)}</li>`).join("")}</ol>`}
+${v.keptItems.length === 0 ? '<p class="ad-muted">Nothing kept.</p>' : `<ol class="ad-kept">${v.keptItems.map((k) => guarded(() => `<li>${escapeHtml(k.text)}${k.state === null ? "" : ` <b>(${escapeHtml(k.state)})</b>`}${marksHtml(k.marks)}</li>`, `<li class="ad-muted">${BROKEN}</li>`)).join("")}</ol>`}
 ${v.forgotten === 0 ? "" : `<p class="ad-muted">${String(v.forgotten)} forgotten (their words are gone).</p>`}`;
 }
 
@@ -637,10 +786,12 @@ export interface AdminDemoRouteOptions {
   readonly personOf: (req: IncomingMessage) => string | null;
   /** `adminAllowlist(...)`: fail-closed. */
   readonly isAdmin: (personId: string) => boolean;
-  /** The demo's reads, or null when the demo isn't wired (then the page is a 404 too). */
-  readonly rows: (() => DemoReviewRows) | null;
+  /** The demo's reads (`Demo#reviewRows`, `Demo#reviewPeople`), or null when the demo isn't wired (then a 404 too). */
+  readonly demo: { reviewRows(scope?: { since?: number; until?: number; personId?: string }): DemoReviewRows; reviewPeople(): { personId: string }[] } | null;
   /** The app's own origin: a request naming another (`Origin`) falls through. */
   readonly publicOrigin: string;
+  /** The app's clock (the list's default window). */
+  readonly now?: () => number;
 }
 
 /**
@@ -652,7 +803,8 @@ export function adminDemoRoute(opts: AdminDemoRouteOptions): Route {
   const key = randomBytes(32);
   const tagOf = (personId: string): string => createHmac("sha256", key).update(personId).digest("base64url").slice(0, 22);
   return (req: IncomingMessage, res: ServerResponse, url: URL): boolean => {
-    if (url.pathname !== ADMIN_DEMO_PATH || opts.rows === null) return false;
+    const demo = opts.demo;
+    if (url.pathname !== ADMIN_DEMO_PATH || demo === null) return false;
     if (req.method !== "GET" && req.method !== "HEAD") return false;
     // Same-origin, typed, or a top-level navigation from a link elsewhere (the session cookie is SameSite=Lax, and the
     // page can't be framed or read cross-origin); any other cross-site request (a fetch, an image, a frame) falls through.
@@ -664,13 +816,15 @@ export function adminDemoRoute(opts: AdminDemoRouteOptions): Route {
     const personId = opts.personOf(req);
     if (personId === null || !opts.isAdmin(personId)) return false;
     req.resume();
-    const all = reviewModel(opts.rows(), tagOf);
     const headers = { "X-Robots-Tag": "noindex, nofollow, noarchive", "Referrer-Policy": "no-referrer" };
     const nonce = randomBytes(16).toString("base64");
     const head = `<meta name="robots" content="noindex, nofollow">\n<style nonce="${nonce}">${STYLE}</style>`;
     const v = url.searchParams.get("v");
     if (v !== null) {
-      const one = all.find((x) => x.tag === v);
+      // The tag's person from the visitors table alone (one HMAC a row), then that one visitor's rows.
+      const who = demo.reviewPeople().find((p) => tagOf(p.personId) === v);
+      const rows = who === undefined ? null : demo.reviewRows({ personId: who.personId });
+      const one = rows === null ? undefined : reviewModel(rows, tagOf)[0];
       if (one === undefined) {
         page(res, 404, { title: "Demo visitor", nonce, head, headers, body: `<p><a href="${ADMIN_DEMO_PATH}">All visitors</a></p><h1>Not here</h1><p>This visitor was erased (cleared, saved, or 14 days quiet), or the server restarted since the link was made.</p>` });
         return true;
@@ -678,7 +832,9 @@ export function adminDemoRoute(opts: AdminDemoRouteOptions): Route {
       page(res, 200, { title: "Demo visitor", nonce, head, headers, body: visitorHtml(one) });
       return true;
     }
-    page(res, 200, { title: "Demo conversations", nonce, head, headers, body: listHtml(all, filtersOf(url.searchParams)) });
+    const f = filtersOf(url.searchParams);
+    const rows = demo.reviewRows(windowOf(f, (opts.now ?? Date.now)()));
+    page(res, 200, { title: "Demo conversations", nonce, head, headers, body: listHtml(reviewModel(rows, tagOf), f, rows.now) });
     return true;
   };
 }

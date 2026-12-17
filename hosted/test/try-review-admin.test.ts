@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { openDb } from "../../src/core/store/db.js";
-import { adminAllowlist, adminEnv, gibberish } from "../src/admin-demo.js";
+import { adminAllowlist, adminEnv, adminIdCommand, gibberish, pushback } from "../src/admin-demo.js";
 import { createApp } from "../src/app.js";
 import type { App, AppOptions } from "../src/app.js";
 import { solveProof } from "../src/demo.js";
@@ -75,7 +75,8 @@ async function rig(app: Partial<AppOptions> = {}): Promise<Rig> {
     embedder: null,
     spawner: () => ({ pid: 4242 }),
     now: () => clock.at,
-    demo: { model, minSolveMs: 0, safetyModel: null },
+    // Loose address caps: every visitor here comes from one address.
+    demo: { model, minSolveMs: 0, safetyModel: null, caps: { newVisitorsPerIp: 1000, messagesPerIp: 10_000 } },
     onEvent: (name, store, detail) => logged.push(`${name} ${store} ${JSON.stringify(detail ?? "")}`),
     onError: (where, store, err) => logged.push(`${where} ${String(store)} ${err instanceof Error ? `${err.name} ${err.message} ${err.stack ?? ""}` : String(err)}`),
     onCall: (r) => logged.push(JSON.stringify(r)),
@@ -331,13 +332,41 @@ describe("TRY-REVIEW: /admin/demo", () => {
     assert.ok(chip(ph, "refusal"), "refusal");
     assert.equal(chip(ph, "bot or spam"), false, "a real chat is not a bot");
 
-    // 2. Gibberish.
+    // 2. Gibberish: one mashed message is not enough; two are.
     r.clock.at += 60_000;
     const g = new Browser(r.origin);
     await g.say("xkcdqwrtz bnmvcxzlk pqwrtsdfg");
+    assert.equal(chip(await flagsOf(g), "bot or spam"), false, "one mashed message is no bot");
+    r.clock.at += 60_000;
+    await g.say("asdfghjkl asdf");
     const gh = await flagsOf(g);
     assert.ok(chip(gh, "bot or spam"), "gibberish is a bot flag");
-    assert.match(gh, /look like gibberish/);
+    assert.match(gh, /2 of 2 messages look like gibberish/);
+
+    // Emoji, a date and a time, code, a German compound: no gibberish.
+    r.clock.at += 60_000;
+    const e = new Browser(r.origin);
+    for (const text of ["😂😂😂😂😂😂😂😂", "Donaudampfschifffahrtsgesellschaftskapitän!", "2026-12-17 14:30", "const x = foo(bar[0]) => { return y; }"]) {
+      r.clock.at += 60_000;
+      await e.say(text);
+    }
+    assert.equal(chip(await flagsOf(e), "bot or spam"), false, "emoji, a compound, a date, code: no bot");
+
+    // Three visitors tapping the same starter chip: no bot.
+    for (let i = 0; i < 3; i += 1) {
+      r.clock.at += 60_000;
+      await new Browser(r.origin).say("I’m trying to get back into running.");
+    }
+    const starter = await flagsOf(new Browser(r.origin));
+    assert.equal(/same first message/.test(starter), false, "a starter chip is nobody's opener");
+    // Pushback words that are thanks, not pushback, after a memory step.
+    const thanks = new Browser(r.origin);
+    r.model.push(tool("remember", { text: "They are training for a 10k in the spring", about: "owner" }), say("Good luck!"), say("Sure."));
+    r.clock.at += 60_000;
+    await thanks.say("I'm training for a 10k in the spring.");
+    r.clock.at += 60_000;
+    await thanks.say("No worries, thanks for keeping that.");
+    assert.equal(chip(await flagsOf(thanks), "pushback"), false, "no worries is not pushback");
 
     // 3. The same opener from three visitors; one message then 30 minutes quiet.
     for (let i = 0; i < 3; i += 1) {
@@ -347,7 +376,8 @@ describe("TRY-REVIEW: /admin/demo", () => {
     r.clock.at += 31 * 60_000;
     const sh = await flagsOf(new Browser(r.origin));
     assert.match(sh, /same first message as 2 other visitors/);
-    assert.match(sh, /one message, then gone/);
+    // A bounce is a mild chip, apart from the bot flag.
+    assert.match(sh, /<span class="ad-flag ad-mild"[^>]*>one message, then gone/);
 
     // 4. Typing faster than a person: two long messages with no time between replies (the clock stands still).
     const f = new Browser(r.origin);
@@ -383,9 +413,11 @@ describe("TRY-REVIEW: /admin/demo", () => {
   test("a long chat, a return, a turn that failed part-way, and early lines aged out", async () => {
     const r = await rig({ adminAccounts: [ADMIN] });
     const owner = await signIn(r, ADMIN);
-    const page = async (): Promise<string> => (await owner.look(visitorLinks((await owner.look("/admin/demo")).body)[0]!)).body;
-    const chip = (html: string, label: string): boolean => new RegExp(`<span class="ad-flag[^"]*"[^>]*>${label}`).test(html);
     const day = 24 * 60 * 60 * 1000;
+    // The whole 14 days (the list's default is the last 3).
+    const all = (): string => `/admin/demo?from=${new Date(r.clock.at - 14 * day).toISOString().slice(0, 10)}`;
+    const page = async (): Promise<string> => (await owner.look(visitorLinks((await owner.look(all())).body)[0]!)).body;
+    const chip = (html: string, label: string): boolean => new RegExp(`<span class="ad-flag[^"]*"[^>]*>${label}`).test(html);
 
     // A visitor keeps something on day 0 (two messages), comes back on day 10 and keeps more; a look on day 15, when
     // day 0's lines and steps are past 14 days and day 10's are not.
@@ -401,6 +433,8 @@ describe("TRY-REVIEW: /admin/demo", () => {
     let html = await page();
     assert.ok(chip(html, "came back"), "came back");
     r.clock.at += 5 * day;
+    // Five days quiet: not on the default list (the last 3 days), there over all 14.
+    assert.equal(visitorLinks((await owner.look("/admin/demo")).body).length, 0, "the default window is 3 days");
     html = await page();
     assert.equal(html.includes("My first message"), false, "day 0's words are past 14 days");
     assert.ok(html.includes("Back again with a later thing."));
@@ -435,6 +469,45 @@ describe("TRY-REVIEW: /admin/demo", () => {
     assert.ok(chip(await page(), "long chat"), "long chat");
   });
 
+  test("a malformed row never takes a page down; admin-id prints one account's id and nothing else", async () => {
+    const r = await rig({ adminAccounts: [ADMIN] });
+    const owner = await signIn(r, ADMIN);
+    const v = new Browser(r.origin);
+    r.model.push(tool("remember", { text: "They grow tomatoes on a balcony in the city", about: "owner" }), say("Tomatoes!"));
+    await v.say("I grow tomatoes on my balcony.");
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    try {
+      const pid = db.get<{ person_id: string }>("SELECT person_id FROM visitors LIMIT 1")!.person_id;
+      // A step missing its summary, one that isn't an object, an outcome that isn't JSON, marks of the wrong shapes.
+      db.run("INSERT INTO step_log (person_id, conversation, turn, n, step, outcome, shows, at) VALUES (?, 1, 1, 5, ?, ?, NULL, ?)", pid, JSON.stringify({ tool: "recall", ok: true }), "{not json", r.clock.at);
+      db.run("INSERT INTO step_log (person_id, conversation, turn, n, step, outcome, shows, at) VALUES (?, 1, 1, 6, ?, ?, NULL, ?)", pid, "5", "null", r.clock.at);
+      db.run("INSERT INTO step_log (person_id, conversation, turn, n, step, outcome, shows, at) VALUES (?, 1, 1, 7, ?, ?, NULL, ?)", pid, JSON.stringify({ tool: 42, ok: "yes", summary: { x: 1 }, settled: 3 }), JSON.stringify({ settle: "no", updates: [1] }), r.clock.at);
+      db.run("UPDATE kept_marks SET marks = ? WHERE person_id = ?", JSON.stringify({ feelings: "not a list", changed: { was: 7 }, salience: "high" }), pid);
+      db.run("INSERT INTO kept (person_id, memory_id, text, at) VALUES (?, 'mem_x', 'a kept line with odd marks', ?)", pid, r.clock.at);
+      db.run("INSERT INTO kept_marks (person_id, memory_id, marks) VALUES (?, 'mem_x', '[1,2')", pid);
+    } finally {
+      db.close();
+    }
+    const list = await owner.look("/admin/demo");
+    assert.equal(list.status, 200);
+    const one = await owner.look(visitorLinks(list.body)[0]!);
+    assert.equal(one.status, 200);
+    assert.ok(one.body.includes("I grow tomatoes on my balcony."));
+    assert.match(one.body, /<b>recall<\/b> \(ok\): <\/li>/, "a step with no summary drawn with an empty one");
+    assert.ok(one.body.includes("a kept line with odd marks"));
+    assert.ok(one.body.includes("They grow tomatoes on a balcony in the city"));
+
+    // admin-id: read-only, the one account's id; an unknown address, fixed words.
+    const control = join(tmp.root, "data", "control", "accounts.sqlite");
+    const id = r.app.accounts.sessionPerson(owner.jar.get("cp_session") ?? null)!;
+    assert.deepEqual(adminIdCommand(control, "Owner@Example.test"), { text: id });
+    const none = adminIdCommand(control, "nobody@example.test");
+    assert.ok("refusal" in none && !none.refusal.includes("nobody"), "never echoes the address");
+    assert.ok("refusal" in adminIdCommand(control, "not an email"));
+    // Its id in the list opens the page as the email did.
+    assert.equal(adminEnv({ HOSTED_ADMIN_ACCOUNTS: id }).adminAccounts?.[0], id);
+  });
+
   test("the list names accounts fail-closed, and the gibberish rule spares ordinary words", () => {
     assert.deepEqual(adminEnv({}), { warnings: [] });
     assert.deepEqual(adminEnv({ HOSTED_ADMIN_ACCOUNTS: " " }), { warnings: [] });
@@ -450,7 +523,31 @@ describe("TRY-REVIEW: /admin/demo", () => {
     assert.equal(adminAllowlist(ok.adminAccounts, emailOf)("p1"), true);
     assert.equal(adminAllowlist(ok.adminAccounts, emailOf)("p2"), false);
     assert.equal(adminAllowlist(ok.adminAccounts, emailOf)("0123456789abcdef0123456789abcdef"), true);
-    for (const fine of ["Hi there, how are you?", "I'm rhythm-obsessed, honestly", "こんにちは、元気ですか", "Let's try strengths", "hahahaha nooooo"]) assert.equal(gibberish(fine), false, fine);
-    for (const mash of ["asdfghjkl sdfg", "zzzzzzzzzz", "$$%%^^&&**((!!@@", "qwertyuiopasdfghjklzxcvbnmqwe"]) assert.equal(gibberish(mash), true, mash);
+    for (const fine of [
+      "Hi there, how are you?",
+      "I'm rhythm-obsessed, honestly",
+      "こんにちは、元気ですか",
+      "Let's try strengths",
+      "hahahaha nooooo",
+      // emoji only, emoji heavy (with skin tones and joiners)
+      "😂😂😂😂😂😂😂😂",
+      "ok 🎉🎉🎉🎉🎉🎉 👍🏽👍🏽 👨‍👩‍👧",
+      // German compounds
+      "Donaudampfschifffahrtsgesellschaftskapitän",
+      "Angstschweiß und Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz",
+      // dates and times
+      "2026-12-17 14:30",
+      "12/17/2026 at 3:45pm, then 18:00",
+      // code-ish
+      "const x = foo(bar[0]) => { return y; }",
+      "if (a && b) { x[i] = y * 2; }",
+      "git commit -m 'fix' && npm run build",
+      // acronyms
+      "NASA HTTPS CSRF SQL",
+    ])
+      assert.equal(gibberish(fine), false, fine);
+    for (const mash of ["asdfghjkl sdfg", "zzzzzzzzzz", "$$%%^^&&@@##~~", "qwrtzp", "lkjhgfd", "xkcdqwrtz bnmvcxzlk"]) assert.equal(gibberish(mash), true, mash);
+    for (const thanks of ["no worries", "No problem!", "no thanks", "No, thanks", "no thank you", "No problems at all"]) assert.equal(pushback(thanks), false, thanks);
+    for (const no of ["No, it was Tuesday", "no that's not it", "That's wrong", "you forgot my sister", "I didn't say that"]) assert.equal(pushback(no), true, no);
   });
 });

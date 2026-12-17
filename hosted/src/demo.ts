@@ -1253,7 +1253,7 @@ export interface VisitorRow {
   messages: number;
 }
 
-/** The review page's rows (`Demo#reviewRows`, TRY-REVIEW): this file's tables as kept, live visitors only. */
+/** The review page's rows (`Demo#reviewRows`, TRY-REVIEW): this file's tables as kept, live visitors in a window only. */
 export interface DemoReviewRows {
   readonly now: number;
   readonly visitors: readonly (VisitorRow & Record<string, unknown>)[];
@@ -1266,6 +1266,8 @@ export interface DemoReviewRows {
   readonly keeping: readonly { person_id: string; until: number }[];
   /** Turns that wrote no line (`turn_status`): their codes only. */
   readonly statuses: readonly { person_id: string; conversation: number; at: number; outcome: string; ms: number | null; verdict: string | null }[];
+  /** Every live visitor's first message (conversation 1), whatever the window: for the same-opener flag only. */
+  readonly openers: readonly { person_id: string; text: string }[];
 }
 
 export interface DemoOptions {
@@ -1502,31 +1504,55 @@ export class Demo {
   // ── TRY-REVIEW (12-17): the owner's review page's reads (`admin-demo.ts`) ──
 
   /**
-   * Every live visitor's rows, as this file keeps them, for the owner-only review page (`admin-demo.ts`). A READ, and
-   * nothing else: no store is opened, no state healed, `last_at` and the cookie untouched (a look never postpones an
-   * erase). Only visitors whose demo person is still active (an erase that began has left), and no row older than
-   * `DEMO_KEEP_MS` (what the next sweep takes is gone from the page already). Rows come whole (`SELECT *`), so a
-   * column added later reaches the page's adapter without a change here. Never logged, never counted, never sent.
+   * The live visitors' ids and times, from the visitors table and ONE query of the demo people (`peopleOfKind`): the
+   * review page maps a visitor's link to its person with this alone, before reading that one visitor's rows.
    */
-  reviewRows(): DemoReviewRows {
+  reviewPeople(): { personId: string; createdAt: number; lastAt: number }[] {
     const cutoff = this.now() - DEMO_KEEP_MS;
-    const a = this.deps.accounts;
-    const visitors = this.db
-      .all<VisitorRow & Record<string, unknown>>("SELECT * FROM visitors WHERE last_at > ? ORDER BY created_at DESC, person_id", cutoff)
-      .filter((v) => a.kindOf(v.person_id) === "demo" && a.person(v.person_id)?.state === "active");
-    const live = new Set(visitors.map((v) => v.person_id));
-    const of = <T extends { person_id: string }>(sql: string, ...params: (string | number)[]): T[] => this.db.all<T>(sql, ...params).filter((r) => live.has(r.person_id));
+    const live = new Set(this.deps.accounts.peopleOfKind("demo").filter((p) => p.state === "active").map((p) => p.personId));
+    return this.db
+      .all<{ person_id: string; created_at: number; last_at: number }>("SELECT person_id, created_at, last_at FROM visitors WHERE last_at > ?", cutoff)
+      .filter((v) => live.has(v.person_id))
+      .map((v) => ({ personId: v.person_id, createdAt: v.created_at, lastAt: v.last_at }));
+  }
+
+  /**
+   * Live visitors' rows, as this file keeps them, for the owner-only review page (`admin-demo.ts`): those last active
+   * in `[since, until]`, or the one `personId`. A READ, and nothing else: no store is opened, no state healed,
+   * `last_at` and the cookie untouched (a look never postpones an erase). Only visitors whose demo person is still
+   * active (an erase that began has left: one `peopleOfKind` query), and no line, step or turn code past
+   * `DEMO_KEEP_MS` (what the next sweep takes is gone from the page already); kept memories live as long as the visitor.
+   * `openers`: the first message of every live visitor (for the same-opener flag), whatever the window. Rows come whole
+   * (`SELECT *`), so a column added later reaches the page without a change here. Never logged, counted or sent.
+   */
+  reviewRows(scope: { since?: number; until?: number; personId?: string } = {}): DemoReviewRows {
+    const cutoff = this.now() - DEMO_KEEP_MS;
+    const alive = new Set(this.deps.accounts.peopleOfKind("demo").filter((p) => p.state === "active").map((p) => p.personId));
+    const since = Math.max(cutoff, scope.since ?? cutoff);
+    const until = scope.until ?? Number.MAX_SAFE_INTEGER;
+    const visitors = (
+      scope.personId === undefined
+        ? this.db.all<VisitorRow & Record<string, unknown>>("SELECT * FROM visitors WHERE last_at > ? AND last_at <= ? ORDER BY created_at DESC, person_id", since, until)
+        : this.db.all<VisitorRow & Record<string, unknown>>("SELECT * FROM visitors WHERE person_id = ? AND last_at > ?", scope.personId, cutoff)
+    ).filter((v) => alive.has(v.person_id));
+    const ids = JSON.stringify(visitors.map((v) => v.person_id));
+    const IN = "person_id IN (SELECT value FROM json_each(?))";
+    const all = <T>(sql: string, ...params: (string | number)[]): T[] => this.db.all<T>(sql, ...params);
     return {
       now: this.now(),
       visitors,
-      lines: of("SELECT * FROM lines WHERE at > ? ORDER BY person_id, conversation, n", cutoff),
-      steps: of("SELECT * FROM step_log WHERE at > ? ORDER BY person_id, conversation, turn, n", cutoff),
-      kept: of("SELECT k.person_id, k.memory_id, k.text, k.at, m.marks, s.state, s.by FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id LEFT JOIN kept_state s ON s.person_id = k.person_id AND s.memory_id = k.memory_id ORDER BY k.person_id, k.at, k.rowid"),
-      forgotten: of("SELECT person_id, conversation, turn, at FROM forgotten ORDER BY person_id, at"),
-      quiet: of("SELECT person_id, conversation FROM quiet"),
-      offers: of("SELECT person_id, conversation FROM offers"),
-      keeping: of("SELECT person_id, until FROM keeping"),
-      statuses: of("SELECT * FROM turn_status WHERE at > ? ORDER BY person_id, at", cutoff),
+      lines: all(`SELECT * FROM lines WHERE ${IN} AND at > ? ORDER BY person_id, conversation, n`, ids, cutoff),
+      steps: all(`SELECT * FROM step_log WHERE ${IN} AND at > ? ORDER BY person_id, conversation, turn, n`, ids, cutoff),
+      kept: all(`SELECT k.person_id, k.memory_id, k.text, k.at, m.marks, s.state, s.by FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id LEFT JOIN kept_state s ON s.person_id = k.person_id AND s.memory_id = k.memory_id WHERE k.${IN} ORDER BY k.person_id, k.at, k.rowid`, ids),
+      forgotten: all(`SELECT person_id, conversation, turn, at FROM forgotten WHERE ${IN} ORDER BY person_id, at`, ids),
+      quiet: all(`SELECT person_id, conversation FROM quiet WHERE ${IN}`, ids),
+      offers: all(`SELECT person_id, conversation FROM offers WHERE ${IN}`, ids),
+      keeping: all(`SELECT person_id, until FROM keeping WHERE ${IN}`, ids),
+      statuses: all(`SELECT * FROM turn_status WHERE ${IN} AND at > ? ORDER BY person_id, at`, ids, cutoff),
+      openers: all<{ person_id: string; text: string }>(
+        "SELECT l.person_id, l.text FROM lines l JOIN (SELECT person_id, min(n) AS n FROM lines WHERE conversation = 1 AND role = 'user' AND at > ? GROUP BY person_id) f ON f.person_id = l.person_id AND f.n = l.n WHERE l.conversation = 1",
+        cutoff,
+      ).filter((o) => alive.has(o.person_id)),
     };
   }
 
