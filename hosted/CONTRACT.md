@@ -1398,6 +1398,20 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   conversation that crosses the cap finishes. `state` gives the month's spend as a line, the open conversation's
   lines and steps (the demo's `demoSteps`, plus `self_page`'s), and the panel read from its store in its queue: its 20
   most recent memories, its page, its last dream's journal and last reflection.
+- **The panel's memories (RES1d, 2026-12-17)** are `/demo/state`'s kept shape, so the site's inspector takes either:
+  each memory's marks (`demo.ts#keptMarks`: importance, feelings with levels, weight, said by, kind, status, novelty,
+  strength today, and `changed` for one that settled an older one), a `state` and `stateBy` for one no longer current
+  (`storeKeptState`), and the forgetting curve on the newest it lived only. `housekeeping: true` marks one it didn't
+  live in a conversation: the night's (reflection, dream), a chapter's copy, or a note whose words name a memory by id
+  (the note a settle or a tidy-up leaves); the site never shows one as "on its mind". No memory id reaches any words
+  (memories, steps, the reply, its page, the night): each is named by that memory's title or the start of its words,
+  an unknown one, a fragment of one, and a memory it forgot (held, its hold claimed, or erased: `deniedIds`) dropped
+  (`withoutIds`). Lines and steps are kept as said and named at answer time, so a memory forgotten since is never
+  named later; the list and `changed` leave a forgotten memory out the same way. What the engine's per-turn recall
+  brought to mind with a message is a recall step ("came to mind: N memories": surfaced, footnotes and LT3-P's full
+  showings, none at 0), so the panel counts it. A turn whose later model call fails (the live server makes each once)
+  keeps the steps of the calls that landed, as a turn with no lines, and its conversation stays open; so does a turn
+  the ceiling stops. `state` stays store reads only: no model call, no claim, no day lived. Test: `res1d-panel.test.ts`.
 
 ### Residents keep transcripts, once they agree (RES1e, 2026-12-17: `src/resident-transcripts.ts`; `Residents#keepLines`, `#reopenKept`, `#forgetConversation`, `#eraseForgotten`)
 

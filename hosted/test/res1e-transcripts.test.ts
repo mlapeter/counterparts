@@ -169,6 +169,11 @@ function cli(r: Rig, ...args: string[]): { status: number | null; out: string; e
   return { status: run.status, out: String(run.stdout), err: String(run.stderr) };
 }
 
+/** The page read (`state`), as a page loads: the speaker is told, once, that lines are kept from here. */
+async function readState(r: Rig, k: string): Promise<Record<string, unknown>> {
+  return (await post(r, "/resident/reel/state", { k })).body;
+}
+
 const systemText = (req: ModelRequest): string => req.system.map((s) => s.text).join("\n");
 const toolNames = (req: ModelRequest): string[] => (req.tools ?? []).map((t) => t.name);
 const closeSteps = (chapter: string): ScriptedStep[] => [() => ({ tool: { name: "session_end", input: { memories: [] } } }), () => ({ tool: { name: "chapter", input: { text: chapter } } }), () => ({ text: "Closed." })];
@@ -227,6 +232,7 @@ describe("RES1e: the switch", () => {
     assert.ok(!systemText(req).includes(RESIDENT_KEPT_FRAME));
     assert.deepEqual(req.tools, engineTools(RESIDENT_TOOLS.chat), "the chat's tools, the same bytes");
     assert.deepEqual((await post(r, "/resident/reel/past", { k })).body, { resident: "reel", transcripts: false, conversations: [] });
+    assert.deepEqual((await readState(r, k))["transcripts"], { on: false, line: null, notice: null }, "off: the page keeps its own line");
     r.model.push(...closeSteps("Mike told me about a cat."));
     assert.equal((await post(r, "/resident/reel/close", { k })).body["wroteUp"], true);
     assert.equal(existsSync(diaryOf(r, "reel")), false, "no diary at all");
@@ -236,7 +242,8 @@ describe("RES1e: the switch", () => {
   });
 
   test("flipped ON mid-conversation by the CLI (no restart): only the later lines are kept; the frame, with-line and tools change at the next message", async () => {
-    const r = await rig();
+    // The CLI stamps the switch with the real clock: the app's starts there too.
+    const r = await rig({ at: Date.now() });
     r.app.residents!.add("reel");
     const k = link(r, "reel", "mike");
     const before = "Before the switch: the boat is blue.";
@@ -247,6 +254,13 @@ describe("RES1e: the switch", () => {
     assert.equal(on.status, 0, on.err);
     assert.match(on.out, /; transcripts on[ ;].*\ntranscripts on from now: lines said from now on are kept \(none from before\)/);
     assert.equal(r.app.accounts.residents.toldOfTranscripts("reel", "Mike"), false, "nobody told yet");
+    r.clock.at = Date.now();
+    // The page reads its state: the top line says so, and Mike is told once.
+    const st = (await readState(r, k))["transcripts"] as { on: boolean; line: string; notice: string | null };
+    assert.equal(st.on, true);
+    assert.equal(st.line, "Private: for Mike and Étienne. This conversation is kept as a transcript Reel can search, and you can ask it to forget any of it.");
+    assert.match(st.notice ?? "", /^Reel now keeps a transcript of its private chats: what you write here from now on is saved/);
+    assert.equal(((await readState(r, k))["transcripts"] as { notice: string | null }).notice, null, "once");
     r.model.push(() => ({ text: "Green, noted." }));
     const t2 = await post(r, "/resident/reel/turn", { k, text: after });
     assert.equal(t2.status, 200, t2.text);
@@ -286,6 +300,31 @@ describe("RES1e: the switch", () => {
     assert.equal(r.app.accounts.residents.conversations("reel")[0]!.lines, 2);
   });
 
+  test("a speaker who wasn't told has nothing kept: the turn's answer tells them, and their next line is kept", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    const mike = link(r, "reel", "mike");
+    const etienne = link(r, "reel", "etienne");
+    r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
+    await readState(r, mike);
+    r.model.push(() => ({ text: "Hi Mike." }));
+    await post(r, "/resident/reel/turn", { k: mike, text: "Mike's kept line." });
+    // Étienne's page was open from before the switch: no state read since.
+    r.model.push(() => ({ text: "Hi Étienne." }));
+    const t = await post(r, "/resident/reel/turn", { k: etienne, text: "Étienne, not yet told." });
+    const block = t.body["transcripts"] as { on: boolean; notice: string | null };
+    assert.equal(block.on, true);
+    assert.match(block.notice ?? "", /^Reel now keeps a transcript/);
+    r.model.push(() => ({ text: "Noted." }));
+    const t2 = await post(r, "/resident/reel/turn", { k: etienne, text: "Étienne, told now." });
+    assert.equal((t2.body["transcripts"] as { notice: string | null }).notice, null);
+    const dir = diaryOf(r, "reel");
+    assert.ok(inAnyFile(dir, "Mike's kept line.").length > 0);
+    assert.deepEqual(inAnyFile(dir, "Étienne, not yet told."), [], "never kept: they didn't know");
+    assert.ok(inAnyFile(dir, "Étienne, told now.").length > 0);
+    assert.deepEqual(r.app.accounts.residents.conversations("reel")[0]!.speakers, ["Mike", "Étienne"]);
+  });
+
   test("a speaker is told once per switch-on (the ledger the page's notice reads)", async () => {
     const r = await rig();
     r.app.residents!.add("reel");
@@ -310,7 +349,9 @@ describe("RES1e: a restart no longer loses an open conversation", () => {
     r1.app.residents!.add("reel");
     r1.app.accounts.residents.setTranscripts("reel", "on", r1.clock.at);
     const k = link(r1, "reel", "mike");
+    await readState(r1, k);
     const etienne = link(r1, "reel", "etienne");
+    await readState(r1, etienne);
     r1.model.push(() => ({ text: "Hello Mike." }));
     await post(r1, "/resident/reel/turn", { k, text: "Hello, it's Mike." });
     r1.model.push(() => ({ text: "Hello Étienne." }));
@@ -359,6 +400,7 @@ describe("RES1e: a restart no longer loses an open conversation", () => {
     r1.app.residents!.add("reel");
     r1.app.accounts.residents.setTranscripts("reel", "on", r1.clock.at);
     const k = link(r1, "reel", "mike");
+    await readState(r1, k);
     r1.model.push(() => ({ text: "Hello." }));
     await post(r1, "/resident/reel/turn", { k, text: "The kettle whistles in C." });
     await r1.close();
@@ -376,6 +418,7 @@ describe("RES1e: a restart no longer loses an open conversation", () => {
     r1.app.residents!.add("reel");
     r1.app.accounts.residents.setTranscripts("reel", "on", r1.clock.at);
     const k = link(r1, "reel", "mike");
+    await readState(r1, k);
     r1.model.push(() => ({ text: "Hello." }));
     await post(r1, "/resident/reel/turn", { k, text: "Kept before the restart." });
     r1.app.accounts.residents.setTranscripts("reel", "off", r1.clock.at);
@@ -393,6 +436,7 @@ describe("RES1e: its diary, searched", () => {
     r.app.residents!.add("reel");
     r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
     const k = link(r, "reel", "mike");
+    await readState(r, k);
     r.model.push(() => ({ text: "A heron, noted." }));
     await post(r, "/resident/reel/turn", { k, text: "A grey heron nests by the old mill." });
     r.model.push(...closeSteps("A heron by the mill."));
@@ -420,6 +464,7 @@ describe("RES1e: its diary, searched", () => {
     r.app.residents!.add("reel");
     r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
     const k = link(r, "reel", "mike");
+    await readState(r, k);
     const say = async (text: string, reply: string): Promise<void> => {
       r.model.push(() => ({ text: reply }));
       assert.equal((await post(r, "/resident/reel/turn", { k, text })).status, 200);
@@ -453,6 +498,7 @@ describe("RES1e: forget a conversation", () => {
     r.app.residents!.add("reel");
     r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
     const k = link(r, "reel", "mike");
+    await readState(r, k);
     const words = "The spare oars are in the boathouse loft.";
     r.model.push(() => ({ text: "Oars, noted." }));
     await post(r, "/resident/reel/turn", { k, text: words });
@@ -496,6 +542,7 @@ describe("RES1e: forget a conversation", () => {
     r.app.residents!.add("reel");
     r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
     const k = link(r, "reel", "etienne");
+    await readState(r, k);
     r.model.push(() => ({ text: "Noted." }));
     await post(r, "/resident/reel/turn", { k, text: "My cousin's address is on the fridge." });
     r.model.push(...closeSteps("A cousin."));
@@ -526,6 +573,7 @@ describe("RES1e: who may read", () => {
     r.app.residents!.add("reel");
     r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
     const k = link(r, "reel", "mike");
+    await readState(r, k);
     const words = "quillmarsh lanterns over the estuary";
     r.model.push(() => ({ text: "Lanterns, noted: quillmarsh." }));
     await post(r, "/resident/reel/turn", { k, text: words });
@@ -550,6 +598,7 @@ describe("RES1e: who may read", () => {
     r.app.residents!.add("wren");
     r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
     const k = link(r, "reel", "mike");
+    await readState(r, k);
     const wren = link(r, "wren", "etienne");
     r.model.push(() => ({ text: "Noted." }));
     await post(r, "/resident/reel/turn", { k, text: "A kept line." });
@@ -581,6 +630,7 @@ describe("RES1e: every host's tool list unchanged", () => {
     r.app.residents!.add("reel");
     r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
     const k = link(r, "reel", "mike");
+    await readState(r, k);
     r.model.push(() => ({ text: "Noted." }));
     await post(r, "/resident/reel/turn", { k, text: "A kept line." });
     assert.ok(toolNames(r.model.requests.at(-1)!).includes("forget_conversation"), "the diary's tools were built");
