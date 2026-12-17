@@ -31,7 +31,8 @@
  *
  * TRANSCRIPTS ONLY ONCE IT AGREED (RES1e, `resident-transcripts.ts`): with the resident's `transcripts` switch on, each
  * line is also kept in its diary as it is said (from switch-on only, and only a speaker already told: `state` and a
- * turn's answer carry the top line and the one-time notice, `transcripts`), an open kept conversation comes back after a
+ * turn's answer carry `transcripts`: on or off, the top line, the one-time notice, and how many kept conversations
+ * there are), an open kept conversation comes back after a
  * restart (`reload`), and `past` lists and opens the kept ones. With it off, everything below holds word for word.
  *
  * NO TRANSCRIPT (RES1 decision 3): the page's lines live in this process's memory only while the conversation is
@@ -591,13 +592,15 @@ export class ResidentChat {
    * RES1e: the transcripts block a page shows: off, `{on: false}` (its own line stays); on, the top line and, the first
    * time this speaker reads it since the switch went on, the notice (marked told now: their lines are kept from here).
    */
-  private keptBlock(name: string, you: string): { on: boolean; line: string | null; notice: string | null } {
-    if (!this.deps.residents.keeps(name)) return { on: false, line: null, notice: null };
+  private keptBlock(name: string, you: string): { on: boolean; line: string | null; notice: string | null; past: number } {
+    // How many kept conversations a "Past conversations" fold would list (a page shows the fold when there are any).
+    const past = this.deps.residents.pastConversations(name).length;
+    if (!this.deps.residents.keeps(name)) return { on: false, line: null, notice: null, past };
     const reg = this.deps.accounts.residents;
     const who = residentDisplayName(name);
     const told = reg.toldOfTranscripts(name, you);
     if (!told) reg.noteToldOfTranscripts(name, you, this.now());
-    return { on: true, line: residentKeptTopLine(who, Object.values(RESIDENT_CHAT_HOLDERS)), notice: told ? null : residentKeptNotice(who) };
+    return { on: true, line: residentKeptTopLine(who, Object.values(RESIDENT_CHAT_HOLDERS)), notice: told ? null : residentKeptNotice(who), past };
   }
 
   private refusal(req: IncomingMessage, res: ServerResponse, name: string, err: ResidentRefused): void {

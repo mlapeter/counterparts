@@ -232,7 +232,7 @@ describe("RES1e: the switch", () => {
     assert.ok(!systemText(req).includes(RESIDENT_KEPT_FRAME));
     assert.deepEqual(req.tools, engineTools(RESIDENT_TOOLS.chat), "the chat's tools, the same bytes");
     assert.deepEqual((await post(r, "/resident/reel/past", { k })).body, { resident: "reel", transcripts: false, conversations: [] });
-    assert.deepEqual((await readState(r, k))["transcripts"], { on: false, line: null, notice: null }, "off: the page keeps its own line");
+    assert.deepEqual((await readState(r, k))["transcripts"], { on: false, line: null, notice: null, past: 0 }, "off: the page keeps its own line");
     r.model.push(...closeSteps("Mike told me about a cat."));
     assert.equal((await post(r, "/resident/reel/close", { k })).body["wroteUp"], true);
     assert.equal(existsSync(diaryOf(r, "reel")), false, "no diary at all");
