@@ -1740,7 +1740,7 @@ export class Demo {
 
   /**
    * The visitor's starter notes as their store holds them now (TRY7): live ones only (one let go, corrected or held for
-   * deletion leaves the list), in planted order. A store that can't be read lists none.
+   * deletion leaves the list), in the set's order. A store that can't be read lists none.
    */
   private async toldFor(v: VisitorRow): Promise<DemoTold[]> {
     if (!this.live(v)) return [];
@@ -1755,7 +1755,10 @@ export class Demo {
             if (r === undefined || !isTold(r) || r.archived !== 0 || r.superseded_by !== null || store.isHeld(id)) continue;
             out.push(toldItem({ title: r.title ?? "", body: r.body }, id));
           }
-          return out;
+          // In the set's own order (the store's ids are random): one it doesn't know goes last.
+          const order = toldSet("demo").map((m) => toldItem(m).title);
+          const at = (t: DemoTold): number => (order.includes(t.title) ? order.indexOf(t.title) : order.length);
+          return out.sort((a, b) => at(a) - at(b));
         }),
       );
     } catch {
