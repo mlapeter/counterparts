@@ -1211,14 +1211,20 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   unknown path does and `/demo/state` is unchanged.
   - `POST /demo/share` makes a 256-bit random token at the first ask, not with the visitor, and keeps only its
     SHA-256 (`share_links` in `demo/demo.sqlite`). It answers `https://counterparts.ai/try/#k=<token>`, with the token
-    in the fragment. Asking again rotates the token, so the old link dies.
+    in the fragment. Asking again rotates the token, so the old link stops new browsers joining; browsers already
+    joined stay until the erase. It is refused while the visitor is busy (a turn or an erase).
   - `POST /demo/adopt {k}` takes the token in the body only, never a path or query. It looks the token up by hash,
     and an unknown token and a malformed one answer alike. A match gives this browser a cookie of its own (`devices`,
     hashed), so the first browser keeps working.
+  - The page confirms before every adopt, because whoever sent the link can read the chat. `/demo/state` says
+    `joined: true` to a joined browser, while sharing is on.
   - A browser with its own visitor is asked first (409) and switches only with `replace: true`. Its own visitor is
-    then left to the 14-day erase.
-  - Reuse is bounded by: tries per address a day, a global back-off after wrong tokens, joined browsers per
-    visitor, rotation, the erase and the 14 days.
+    then left to the 14-day erase. If its old cookie was a joined one, that `devices` row goes.
+  - Reuse is bounded by: tries per address a day (a refused try isn't counted), joined browsers per visitor,
+    rotation, the erase, `share off` and the 14 days. There is no global back-off: a 256-bit token can't be guessed,
+    and one address could trip a global back-off for everyone.
+  - **`demo share off` is a kill switch:** `visitorOf` reads `devices` only while sharing is on, so every joined
+    browser stops at once. Unlinking one browser without erasing isn't built; that's Mike's call.
   - Every guard keys on the visitor, so busy, the per-visitor limits and erase hold across browsers.
   - **Keep only from the first browser.** "Keep this one" reads the cookie that made the visitor and never a joined one:
     its press, its pending check and its later move. Otherwise a link would make a stranger's press "the browser that

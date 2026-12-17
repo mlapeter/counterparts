@@ -8,8 +8,11 @@
  *     token's hash is kept. Asked again, the link rotates (the old one dies; a joined browser stays).
  *   - A browser with its own counterpart is asked first, and joins only with `replace`; its own is left as it is.
  *   - "Clear this counterpart" (the erase) kills the link and unlinks every browser.
- *   - The limits: an unknown and a malformed token answer alike, the token is never read from the query, the
- *     per-address cap, the global back-off on wrong tokens, the cap on joined browsers.
+ *   - The limits: an unknown and a malformed token answer alike, the token is never read from the query, wrong
+ *     tokens block no one (no global back-off), the per-address cap (a refused try isn't counted), the cap on joined
+ *     browsers.
+ *   - `demo share off` is a kill switch for joined browsers; `joined: true` tells a joined browser it's a shared chat;
+ *     a switch with `replace` ends this browser's earlier join; no link while the visitor is busy.
  *   - One visitor on two browsers keeps one visitor's guards: busy (one concurrent turn), the per-visitor message
  *     limit, and spend.
  *   - The token is in no file under the data root (databases and WALs), no event, error, email, stderr line or
@@ -27,7 +30,7 @@ import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App, AppOptions } from "../src/app.js";
 import { Accounts } from "../src/accounts.js";
-import { DEMO_ADOPT_BACKOFF_MS, DEMO_WORDS, solveProof } from "../src/demo.js";
+import { DEMO_WORDS, solveProof } from "../src/demo.js";
 import type { DemoOptions } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
@@ -225,6 +228,8 @@ describe("the share link (TRY6-D)", () => {
     assert.match(adopted.setCookie ?? "", /HttpOnly; SameSite=Lax; Max-Age=1209600/);
     const sb = await b.state();
     assert.equal(sb.body["visitor"], true);
+    assert.equal(sb.body["joined"], true, "a joined browser is told it's a shared chat");
+    assert.equal("joined" in (await a.state()).body, false, "the first browser isn't");
     assert.deepEqual(userLines(sb.body), ["My sister Odile is visiting from Lyon."]);
     assert.deepEqual(
       (sb.body["kept"] as { text: string }[]).map((x) => x.text),
@@ -313,8 +318,8 @@ describe("the share link (TRY6-D)", () => {
     assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
   });
 
-  test("the limits: wrong tokens answer alike, the per-address cap, the global back-off, the cap on joined browsers", async () => {
-    const r = await rig({ demo: { caps: { adoptsPerIp: 6, adoptFailsPerMinute: 3, devicesPerVisitor: 1 } } });
+  test("the limits: wrong tokens answer alike and block no one, the per-address cap counts only tries it reads, the cap on joined browsers", async () => {
+    const r = await rig({ demo: { caps: { adoptsPerIp: 5, devicesPerVisitor: 1 } } });
     const a = new Browser(r);
     assert.equal((await a.say("Work has been a lot this week.")).status, 200);
     const k = await a.shareToken();
@@ -324,23 +329,57 @@ describe("the share link (TRY6-D)", () => {
     assert.equal(unknown.status, 404);
     assert.deepEqual(malformed, unknown, "an unknown token and a malformed one answer alike");
     assert.deepEqual(unknown.body, { error: "no-link", reply: DEMO_WORDS.noLink });
-    // The third wrong token in a minute: every adopt waits, the right token too.
     assert.equal((await x.go("/demo/adopt", {})).status, 404);
-    const waiting = await x.go("/demo/adopt", { k });
-    assert.equal(waiting.status, 429);
-    assert.equal(waiting.body["reply"], DEMO_WORDS.adoptLimit);
-    r.clock.at += DEMO_ADOPT_BACKOFF_MS + 1;
-    assert.equal((await x.go("/demo/adopt", { k })).status, 200, "after the back-off, the right token works");
-    // One joined browser is this visitor's cap.
+    // Wrong tokens trip no global back-off: the right one works at once.
+    assert.equal((await x.go("/demo/adopt", { k })).status, 200, "no back-off after wrong tokens");
+    // One joined browser is this visitor's cap (the fifth try from this address).
     const y = new Browser(r);
     const full = await y.go("/demo/adopt", { k });
     assert.equal(full.status, 429);
     assert.equal(full.body["error"], "devices");
-    // Six tries from this address in a day (the waiting one counted): the seventh is refused before the token is read.
-    const capped = await y.go("/demo/adopt", { k });
-    assert.equal(capped.status, 429);
-    assert.equal(capped.body["error"], "slow-down");
+    // The sixth and seventh are refused before the token is read, and a refusal isn't counted: a day after the five
+    // tries that were read, the address may try again (and the try is read: the device cap answers, not the address's).
+    for (let i = 0; i < 2; i++) {
+      const capped = await y.go("/demo/adopt", { k });
+      assert.equal(capped.status, 429);
+      assert.deepEqual(capped.body, { error: "slow-down", reply: DEMO_WORDS.adoptLimit });
+    }
+    r.clock.at += 24 * 60 * 60 * 1000 + 1;
+    const read = await y.go("/demo/adopt", { k });
+    assert.equal(read.body["error"], "devices", "read again a day later: the refusals added nothing");
     assert.equal(r.app.accounts.dayCounts.get("demo", "2026-12-17", "adopt-failed"), 3);
+  });
+
+  test("share off is a kill switch for joined browsers; a switch with replace ends this browser's earlier join", async () => {
+    const r = await rig();
+    const a = new Browser(r);
+    assert.equal((await a.say("Work has been a lot this week.")).status, 200);
+    const k = await a.shareToken();
+    const b = new Browser(r);
+    assert.equal((await b.go("/demo/adopt", { k })).status, 200);
+    assert.equal((await b.state()).body["visitor"], true);
+    r.app.accounts.setDemoSwitch({ share: false });
+    const off = await b.state();
+    assert.equal(off.body["visitor"], false, "a joined cookie stops at once");
+    assert.equal("joined" in off.body, false);
+    assert.equal((await b.go("/demo/turn", { text: "Still here?" })).status, 403, "no turn: it's a stranger again, with no proof");
+    assert.equal((await a.state()).body["visitor"], true, "the first browser goes on");
+    assert.equal((await a.say("Still here.")).status, 200);
+    r.app.accounts.setDemoSwitch({ share: true });
+
+    // B switches to another visitor's link: its join to A's ends (its devices row goes), the new one is its only one.
+    const c = new Browser(r);
+    assert.equal((await c.say("I'm trying to get back into running.")).status, 200);
+    const k2 = await c.shareToken();
+    assert.equal((await b.state()).body["visitor"], true, "B joined to A again, while sharing is on");
+    assert.equal((await b.go("/demo/adopt", { k: k2 })).status, 409);
+    assert.equal((await b.go("/demo/adopt", { k: k2, replace: true })).status, 200);
+    assert.equal(rows("SELECT person_id FROM devices").length, 1, "B's earlier join to A ended; only the new one is left");
+    assert.deepEqual(userLines((await b.state()).body), ["I'm trying to get back into running."]);
+    // Off again: the joined browser can't clear the shared counterpart either.
+    r.app.accounts.setDemoSwitch({ share: false });
+    assert.equal((await b.go("/demo/erase", {})).body["erased"], false);
+    assert.equal((await c.state()).body["visitor"], true);
   });
 
   test("one visitor on two browsers keeps one visitor's guards: busy, the per-visitor limit, spend", async () => {
@@ -379,6 +418,9 @@ describe("the share link (TRY6-D)", () => {
     const refused = await b.say("Me too.");
     assert.equal(refused.status, 429);
     assert.equal(refused.body["reply"], DEMO_WORDS.busy);
+    const noLink = await b.go("/demo/share", {});
+    assert.equal(noLink.status, 409, "no new link while a turn answers (or an erase runs)");
+    assert.equal(noLink.body["error"], "busy");
     gate();
     assert.equal((await turn).status, 200);
 

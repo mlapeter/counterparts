@@ -96,15 +96,20 @@
  *     (`/demo/share`'s `url`, `https://counterparts.ai/try/#k=<token>`, the asking page's own origin) and nowhere else:
  *     no log, event, count, email, debug field or error. The link carries it in the FRAGMENT, which a browser never
  *     sends, and the page posts it in a BODY (`/demo/adopt {k}`), never a path or query, so no access log sees it.
- *   - ASKED AGAIN, IT ROTATES: a new token, and the old link stops working (it can't be shown again: only its hash is
- *     kept). A browser that already joined stays joined; only "Clear this counterpart" (the erase) unlinks them all.
+ *   - ASKED AGAIN, IT ROTATES: a new token, and the old link stops working for NEW browsers (it can't be shown again:
+ *     only its hash is kept). A browser that already joined stays joined; only "Clear this counterpart" (the erase)
+ *     unlinks them all, or `demo share off`, which stops every joined cookie at once (`visitorOf` reads `devices` only
+ *     while sharing is on). Unlinking a browser without erasing is not built (Mike's call).
  *   - ADOPTING: a hash lookup (an unknown and a malformed token answer the same "no such link"). This browser gets a NEW
  *     cookie of its own (`devices`, its SHA-256 beside the visitor's id; the first browser's cookie is untouched), so
  *     either can stop without the other. The link stays good after use (several devices may open it); what bounds that:
- *     `devicesPerVisitor` joined browsers, `adoptsPerIp` tries an address may make a day, a global back-off after
- *     `adoptFailsPerMinute` wrong tokens in a minute, a new link (rotation), the erase, and the visitor's 14 days.
- *     A browser with a demo counterpart of its OWN is asked first (409 `own-visitor`), and joins only with
- *     `replace: true`; its own one is then left to the 14-day erase, unreachable from here (its cookie replaced).
+ *     `devicesPerVisitor` joined browsers, `adoptsPerIp` tries an address may make a day (counted only when the try is
+ *     read; 256 random bits can't be guessed, so there is no global back-off one address could trip for everyone), a
+ *     new link (rotation), the erase, `share off`, and the visitor's 14 days. The page confirms before EVERY adopt
+ *     (whoever sent the link can read the chat). A browser with a demo counterpart of its OWN is asked first (409
+ *     `own-visitor`), and joins only with `replace: true`; its own one is then left to the 14-day erase, unreachable
+ *     from here (its cookie replaced; a joined browser's old `devices` row goes). `/demo/state` says `joined: true` to
+ *     a browser a link joined, so the page can say it's a shared chat.
  *   - ONE VISITOR, TWO BROWSERS: everything keys on the visitor (`visitorOf`), so busy, the per-visitor message and
  *     new-conversation limits and erase are the visitor's, whichever browser asks; the per-address caps count each
  *     address. The erase drops the link and every joined browser with the chat text.
@@ -170,8 +175,6 @@ export interface DemoCaps {
   readonly quotaBytes: number;
   /** TRY6-D: share-link adopts one address may try in 24 hours, right or wrong. */
   readonly adoptsPerIp: number;
-  /** TRY6-D: wrong share tokens, everyone together, in a minute before every adopt waits out `DEMO_ADOPT_BACKOFF_MS`. */
-  readonly adoptFailsPerMinute: number;
   /** TRY6-D: browsers one visitor's share links may join (the first browser not counted). */
   readonly devicesPerVisitor: number;
 }
@@ -185,12 +188,9 @@ export const DEMO_CAPS: DemoCaps = {
   newVisitorsPerDay: 100,
   quotaBytes: 8 * 1024 * 1024,
   adoptsPerIp: 20,
-  adoptFailsPerMinute: 30,
   devicesPerVisitor: 5,
 };
 
-/** TRY6-D: how long every adopt waits once `adoptFailsPerMinute` wrong tokens came in a minute. */
-export const DEMO_ADOPT_BACKOFF_MS = 60 * 1000;
 
 /** The reply's model, and the cheaper one the day drops to near the cap (Mike 12-15: Sonnet first). */
 export const DEMO_PRIMARY_MODEL = "claude-sonnet-5-5";
@@ -260,10 +260,10 @@ export const DEMO_WORDS = {
   keeping: "You're keeping this one: finish signing up from the email we sent, and your counterpart's memories come with you.",
   keepAsked: "Keeping this one: sign up on the next page, and your counterpart's memories come with you.",
   // TRY6-D, the share link.
-  shareMade: "Anyone with this link can continue this chat. Making a new link stops this one working.",
+  shareMade: "Anyone with this link can read and continue this chat, and clear it. A new link stops new devices joining; devices already joined stay until you clear.",
   noLink: "That link doesn't work any more. It may have been replaced, or the counterpart was cleared.",
   adoptAsk: "This browser has its own demo counterpart. Switch to the shared one? Your own one here is left as it is, and erased 14 days after its last message.",
-  adoptLimit: "Too many tries just now. Wait a minute and open the link again.",
+  adoptLimit: "Too many tries from this network today. Try the link again tomorrow.",
   devices: "This counterpart is already open on as many devices as the demo allows.",
   keepFirstBrowser: "Save it from the browser you started this chat in: a counterpart opened from a link can't be saved here.",
 } as const;
@@ -1346,9 +1346,6 @@ export class Demo {
   private readonly ipNew: RateLimit;
   private readonly ipMessages: RateLimit;
   private readonly ipAdopts: RateLimit;
-  /** TRY6-D: when each wrong share token came (the last minute's), and until when every adopt waits. */
-  private adoptFails: number[] = [];
-  private adoptBackoffUntil = 0;
   private readonly metered: MeteredModel | null;
   private sweeping: Promise<number> | null = null;
 
@@ -1514,7 +1511,8 @@ export class Demo {
     const hash = sha256hex(token);
     // The cookie that made the visitor (an identity), or one a share link gave another browser (TRY6-D, `devices`).
     // Keep reads only the first (`joined` false): see `keep`.
-    const personId = this.deps.accounts.personByIdentity("demo", hash) ?? (joined ? (this.db.get<{ person_id: string }>("SELECT person_id FROM devices WHERE cookie_hash = ?", hash)?.person_id ?? null) : null);
+    // A joined cookie works only while sharing is on: `demo share off` is a kill switch for every joined browser.
+    const personId = this.deps.accounts.personByIdentity("demo", hash) ?? (joined && this.shareOn() ? (this.db.get<{ person_id: string }>("SELECT person_id FROM devices WHERE cookie_hash = ?", hash)?.person_id ?? null) : null);
     if (personId === null) return null;
     return this.liveVisitor(personId);
   }
@@ -2245,7 +2243,7 @@ export class Demo {
       left: this.left(v),
       keeping: this.keepingNow(v.person_id),
       // TRY6-D: only while the share link is on (off, the body is as before): whether a link of theirs lives now.
-      ...(this.shareOn() ? { share: true, shared: this.shareExists(v.person_id) } : {}),
+      ...(this.shareOn() ? { share: true, shared: this.shareExists(v.person_id), ...(this.joinedHere(req) ? { joined: true } : {}) } : {}),
       ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }),
     };
   }
@@ -2506,6 +2504,8 @@ export class Demo {
   private share(req: IncomingMessage, res: ServerResponse, origin: string): void {
     const v = this.visitorOf(req);
     if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
+    // Not while a turn answers or an erase runs (both hold `busy`): a link minted mid-erase would outlive nothing.
+    if (this.busy.has(v.person_id)) return this.json(req, res, 409, { error: "busy", reply: DEMO_WORDS.busy });
     const token = randomBytes(32).toString("base64url");
     this.db.run(
       "INSERT INTO share_links (person_id, token_hash, at) VALUES (?, ?, ?) ON CONFLICT (person_id) DO UPDATE SET token_hash = excluded.token_hash, at = excluded.at",
@@ -2517,34 +2517,30 @@ export class Demo {
     this.json(req, res, 200, { url: `${origin}/try/#k=${token}`, said: DEMO_WORDS.shareMade });
   }
 
-  /** A wrong share token: counted, and the global back-off once the last minute had `adoptFailsPerMinute` of them. */
-  private adoptFailed(): void {
-    const t = this.now();
-    this.adoptFails = this.adoptFails.filter((at) => at > t - 60_000);
-    this.adoptFails.push(t);
-    if (this.adoptFails.length >= this.caps.adoptFailsPerMinute) {
-      this.adoptBackoffUntil = t + DEMO_ADOPT_BACKOFF_MS;
-      this.adoptFails = [];
-    }
-    this.count("adopt-failed");
+  /** Did a share link join this browser (its cookie is a `devices` one, not the identity that made the visitor)? */
+  private joinedHere(req: IncomingMessage): boolean {
+    const token = this.cookieToken(req);
+    if (token === null) return false;
+    const hash = sha256hex(token);
+    return this.deps.accounts.personByIdentity("demo", hash) === null && this.db.get<{ n: number }>("SELECT 1 AS n FROM devices WHERE cookie_hash = ?", hash) !== undefined;
   }
 
   /**
    * `POST /demo/adopt {k, replace?}`: this browser joins the visitor whose link this is, with a cookie of its own. The
-   * order: the address's cap, the global back-off, then the token (shape and hash: an unknown one and a malformed one
-   * answer alike, before anything about this browser is said). This browser's own visitor, if another, is asked about
+   * order: the address's cap (a refusal there records nothing: `RateLimit#take` counts only what it lets through), then
+   * the token (shape and hash: an unknown one and a malformed one answer alike, before anything about this browser is
+   * said). This browser's own visitor, if another, is asked about
    * first (409) and kept unless `replace`. Already this visitor: nothing changes. Never needs the bot guard's puzzle:
    * it makes no person and no store.
    */
   private adopt(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>): void {
     if (!this.ipAdopts.take(this.ipKey(req))) return this.json(req, res, 429, { error: "slow-down", reply: DEMO_WORDS.adoptLimit });
-    if (this.now() < this.adoptBackoffUntil) return this.json(req, res, 429, { error: "slow-down", reply: DEMO_WORDS.adoptLimit });
     const k = body["k"];
     const personId =
       typeof k === "string" && /^[A-Za-z0-9_-]{43}$/.test(k) ? (this.db.get<{ person_id: string }>("SELECT person_id FROM share_links WHERE token_hash = ?", sha256hex(k))?.person_id ?? null) : null;
     const target = personId === null ? null : this.liveVisitor(personId);
     if (target === null) {
-      this.adoptFailed();
+      this.count("adopt-failed");
       return this.json(req, res, 404, { error: "no-link", reply: DEMO_WORDS.noLink });
     }
     const own = this.visitorOf(req);
@@ -2553,7 +2549,12 @@ export class Demo {
     const joined = this.db.get<{ n: number }>("SELECT count(*) AS n FROM devices WHERE person_id = ?", target.person_id)?.n ?? 0;
     if (joined >= this.caps.devicesPerVisitor) return this.json(req, res, 429, { error: "devices", reply: DEMO_WORDS.devices });
     const cookieToken = randomBytes(32).toString("base64url");
-    this.db.run("INSERT INTO devices (cookie_hash, person_id, at) VALUES (?, ?, ?)", sha256hex(cookieToken), target.person_id, this.now());
+    const was = this.cookieToken(req);
+    this.db.transaction(() => {
+      // Switching from a visitor a link had joined: that join ends here (its cookie is replaced below).
+      if (own !== null && was !== null) this.db.run("DELETE FROM devices WHERE cookie_hash = ?", sha256hex(was));
+      this.db.run("INSERT INTO devices (cookie_hash, person_id, at) VALUES (?, ?, ?)", sha256hex(cookieToken), target.person_id, this.now());
+    });
     this.count("adopted");
     // A browser that had its own visitor: that one is left to the sweep (14 days after its last message), as any
     // visitor whose cookie was lost is.
