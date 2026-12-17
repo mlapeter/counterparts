@@ -58,7 +58,7 @@ import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, 
 import { closeHints, mayCloseSubject, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
-import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, contentWords, retellSettleStands, retoldNote } from "../../core/reconsolidation.js";
+import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, contentWords, retellSettleStands, retoldNote } from "../../core/reconsolidation.js";
 import type { Neighbour } from "../../core/reconsolidation.js";
 import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
@@ -2627,6 +2627,9 @@ export class McpServer {
       if (pairId === undefined) return { ok: false, undo: true, reason: "pair-required", detail: "Name the pair to undo: settle {pair: <its ctr_ id>, undo: true}." };
       const pair = store.contradiction(pairId);
       if (pair === undefined) return { ok: false, undo: true, reason: "pair-unknown", detail: `There is no contradiction ${pairId}.` };
+      if (pair.source === RETELL_SOURCE && pair.state !== "settled") {
+        return { ok: false, undo: true, reason: "already-undone", detail: `${pair.id} was already undone: the two stand as separate memories.` };
+      }
       if (!retellSettleStands(store, pair.id)) {
         return {
           ok: false,

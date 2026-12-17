@@ -226,6 +226,15 @@ export const CONTRADICTION_TUNABLES = {
    * says it in other words, and is the slot detector's. CAL.
    */
   RETELL_WORDS: 0.55,
+  /**
+   * Two different words count as the same word in a retelling at this word
+   * cosine (the embedder's, one word each; `sameTelling`). Between the
+   * synonyms that must pass (children/kids 0.87, photo/picture 0.80,
+   * broke/breaking 0.72, month/months 0.66) and the different things that
+   * must not (son/daughter 0.31, two/three 0.24, mother/father 0.23,
+   * kitchen/bathroom 0.15); Tuesday/Thursday (0.70) is a particular instead. CAL.
+   */
+  RETELL_WORD_MATCH: 0.6,
 } as const;
 
 /** Where the store's guard bar is kept, with the lived day it was measured (`guardBar`). */
@@ -1547,12 +1556,15 @@ export interface RetellCandidate {
  * same `about`, both written by a session, neither dated, not a reading or a
  * world memory, not protected or core, not a handoff, not already settled
  * over (`headOf`), never a pair before (an undone retell is not asked again),
- * and not held or erased, nor waiting as the older of a slot proposal. Two
- * differences: no window (a copy from last month is still a copy), and it
- * needs BOTH the meaning (`RETELL_COSINE`) and the words (`RETELL_WORDS`), and
- * not two different particulars (`twoParticulars`: two people, two days, two
- * numbers). The nearest by cosine, the session's first. Null
- * when nothing qualifies or there are no vectors. Pure read; never throws.
+ * not held or erased, nor waiting as the older of a slot proposal. Beyond
+ * those: no window (a copy from last month is still a copy); the same folder
+ * (`origin_scope`: a project's note is not another project's); neither an
+ * open thread (an open task is not faded off Still open by its twin); BOTH
+ * the meaning (`RETELL_COSINE`) and the words (`RETELL_WORDS`); and the two
+ * tellings say the same thing word by word (`sameTelling`). The nearest by
+ * cosine, the session's own on a tie. Null when nothing qualifies or there
+ * are no vectors. Pure read (the word vectors are the store's embedder's);
+ * never throws.
  */
 export function detectRetelling(store: Store, input: { id: string; exclude?: readonly string[]; session?: string | null; about?: string | null }): RetellCandidate | null {
   const T = CONTRADICTION_TUNABLES;
@@ -1560,6 +1572,7 @@ export function detectRetelling(store: Store, input: { id: string; exclude?: rea
     const row = store.row(input.id);
     if (row === undefined || row.type !== "memory" || row.archived === 1 || row.superseded_by !== null || rowTombstoned(row)) return null;
     if (row.source !== "authored" || slotExempt(row) || row.created_at === null || row.event_date !== null) return null;
+    if (openItem(store, input.id)) return null;
     const vec = store.vectorOf(input.id);
     if (vec === null) return null;
     // The mark the door is about to write, when it is not on the row yet.
@@ -1570,6 +1583,7 @@ export function detectRetelling(store: Store, input: { id: string; exclude?: rea
     const own = session === null ? [] : store.memoriesOfSession(session).map((m) => m.id);
     const near = store.neighbourReader()(input.id, T.SLOT_CANDIDATES) ?? [];
     let denied: ReadonlySet<string> | null = null;
+    const wordVector = wordVectors(store);
     const found: (RetellCandidate & { sameSession: boolean })[] = [];
     const seen = new Set<string>();
     for (const id of [...own, ...near]) {
@@ -1578,6 +1592,7 @@ export function detectRetelling(store: Store, input: { id: string; exclude?: rea
       const c = store.row(id);
       if (c === undefined || c.type !== "memory" || c.archived === 1 || c.superseded_by !== null || rowTombstoned(c)) continue;
       if (c.source !== "authored" || c.kind !== row.kind || (c.about ?? null) !== about || slotExempt(c)) continue;
+      if ((c.origin_scope ?? null) !== (row.origin_scope ?? null)) continue;
       if (c.event_date !== null || c.created_at === null || c.created_at >= row.created_at) continue;
       if (c.protected === 1 || c.band === "identity" || c.promoted_identity === 1) continue;
       const other = store.vectorOf(id);
@@ -1586,12 +1601,13 @@ export function detectRetelling(store: Store, input: { id: string; exclude?: rea
       if (cos < T.RETELL_COSINE) continue;
       const words = similarity(row.body, c.body);
       if (words < T.RETELL_WORDS) continue;
-      if (twoParticulars(row.body, c.body)) continue;
+      if (!sameTelling(row.body, c.body, wordVector)) continue;
       try {
         if (isHandoff(store.readProse(id))) continue;
       } catch {
         continue;
       }
+      if (openItem(store, id)) continue;
       // Held or erased: not there for the person (the stored neighbour list may predate the hold).
       denied ??= new Set(store.deniedIds());
       if (denied.has(id)) continue;
@@ -1600,7 +1616,8 @@ export function detectRetelling(store: Store, input: { id: string; exclude?: rea
       if ((store.contradictionsOf([id]).get(id) ?? []).some((p) => p.state === "unsettled" && p.source === SLOT_SOURCE && p.a === id)) continue;
       found.push({ over: id, cosine: round(cos), words: round(words), sameSession: c.origin_session !== null && c.origin_session === session });
     }
-    found.sort((a, b) => Number(b.sameSession) - Number(a.sameSession) || b.cosine - a.cosine || (a.over < b.over ? -1 : 1));
+    // The closest copy wins; the session's own only breaks a tie.
+    found.sort((a, b) => b.cosine - a.cosine || Number(b.sameSession) - Number(a.sameSession) || (a.over < b.over ? -1 : 1));
     const best = found[0];
     return best === undefined ? null : { over: best.over, cosine: best.cosine, words: best.words };
   } catch {
@@ -1608,44 +1625,112 @@ export function detectRetelling(store: Store, input: { id: string; exclude?: rea
   }
 }
 
-/** Capitalised words that open sentences or stand for nobody, never a particular. */
-const RETELL_COMMON: ReadonlySet<string> = new Set(
-  "a an the and but or so if as at in on of to for by with from this that these those there here then when while it its it's they they're their them he he's his him she she's her we we're our us you you're your i i'm my me".split(" "),
+/** An open item: its prose says `unresolved: true` (`self/identity.ts#openThread`'s flag). Unreadable is not. */
+function openItem(store: Store, id: string): boolean {
+  try {
+    return store.readProse(id).meta[UNRESOLVED_META_KEY] === true;
+  } catch {
+    return false;
+  }
+}
+
+/** One word's vector by the store's own embedder, read once per word per call. */
+function wordVectors(store: Pick<Store, "textVector">): (word: string) => number[] | null {
+  const cache = new Map<string, number[] | null>();
+  return (word) => {
+    if (!cache.has(word)) cache.set(word, store.textVector(word));
+    return cache.get(word) ?? null;
+  };
+}
+
+/** Words that carry no content of their own: articles, pronouns, auxiliaries, prepositions, conjunctions. */
+const RETELL_STOP: ReadonlySet<string> = new Set(
+  (
+    "a an the and or but so if as than then that this these those there here it its they them their theirs they're they've they'll he him his she her hers we us our ours you your yours i me my mine " +
+    "is are was were be been being am do does did done have has had having will would shall should can could may might must " +
+    "of to in on at for with from by about around after before into onto over under up down out off again also just very still too " +
+    "some any all each every both either other another such same own more most much many few lot lots"
+  ).split(" "),
 );
 
-/** A text's lowercase words, a possessive's `'s` dropped. */
+/** Two word vectors this close are one vector (`sameTelling`). */
+const SAME_VECTOR = 0.99999;
+
+/** Saying it is not so: a word that turns a telling round. */
+const NEGATION = /^(?:not|no|never|none|nobody|nothing|nowhere|neither|nor|without|cannot|.+n't)$/;
+
+/** Days, months and counts: a difference in one is a different occasion, however close the words read. */
+const PARTICULAR_WORDS: ReadonlySet<string> = new Set(
+  (
+    "monday tuesday wednesday thursday friday saturday sunday " +
+    "january february march april june july august september october november december " +
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty " +
+    "thirty forty fifty sixty seventy eighty ninety hundred thousand million billion once twice thrice " +
+    "first second third fourth fifth sixth seventh eighth ninth tenth last"
+  ).split(" "),
+);
+
+/** A text's words, lowercase, a possessive's `'s` dropped, the curly apostrophe read as straight. */
 function wordsOf(text: string): string[] {
   return text
-    .split(/[^A-Za-z0-9']+/)
-    .map((w) => w.replace(/^'+|'+$/g, "").replace(/'s$/i, ""))
+    .replace(/[‘’]/g, "'")
+    .toLowerCase()
+    .split(/[^a-z0-9']+/)
+    .map((w) => w.replace(/^'+|'+$/g, "").replace(/'s$/, ""))
     .filter((w) => w.length > 0);
 }
 
 /**
- * TWO DIFFERENT PARTICULARS (C1, 2026-12-16; the builder's gate, lightly
- * held): each text names something the other does not — a capitalised word
- * (a person, a place, a day, a month) or a number. "Anna renewed the
- * registration" and "Ben renewed the registration", Tuesday's meeting and
- * Thursday's, morning 3 and morning 4 read as copies by meaning and by words
- * (cos 0.95–0.99 on the static table) but are two things. One-sided is still
- * a retelling: a shorter telling that drops "(around August 2026)", or a
- * longer one that adds a place. Lowercase differences ("children", "kids")
- * are the words' own. Pure.
+ * DO THE TWO TELL THE SAME THING, WORD BY WORD? (C1 fix round, 2026-12-16,
+ * the review of #1016; lightly held.) Meaning and overlap alone settled
+ * son/daughter, mother/father, kitchen/bathroom, like/don't like and
+ * Tuesday/Thursday pairs at cos 0.90–0.98. Three readings, each enough to
+ * say no:
+ *
+ *   - NEGATION differs: one says "don't", "isn't", "cannot", "never", "no
+ *     longer" where the other doesn't (counted, so the same "haven't" on both
+ *     sides is the same telling);
+ *   - TWO PARTICULARS: each side has a day, a month or a number (in digits or
+ *     words, "first" and "second" too) the other lacks. One-sided is still a
+ *     retelling: the newer dropping "(around August 2026)";
+ *   - an UNMATCHED WORD: every content word on either side that the other
+ *     lacks must have a near-synonym there, by the embedder's word cosine at
+ *     `RETELL_WORD_MATCH` (children/kids 0.87, photo/picture 0.80,
+ *     broke/breaking 0.72 pass; son/daughter 0.31, kitchen/bathroom 0.15,
+ *     blue/green 0.06 do not). A name is a content word: Anna/Ben 0.09.
+ *
+ * Without word vectors only an exact word matches, and so with an embedder
+ * that gives two different words one vector. Pure.
  */
-export function twoParticulars(a: string, b: string): boolean {
-  const lower = (t: string): Set<string> => new Set(wordsOf(t).map((w) => w.toLowerCase()));
-  const particular = (t: string): Set<string> =>
-    new Set(
-      wordsOf(t)
-        .filter((w) => /\d/.test(w) || /^[A-Z]/.test(w))
-        .map((w) => w.toLowerCase())
-        .filter((w) => !RETELL_COMMON.has(w)),
-    );
-  const la = lower(a);
-  const lb = lower(b);
-  const onlyA = [...particular(a)].some((w) => !lb.has(w));
-  const onlyB = [...particular(b)].some((w) => !la.has(w));
-  return onlyA && onlyB;
+export function sameTelling(a: string, b: string, wordVector: (word: string) => number[] | null = () => null): boolean {
+  const wa = wordsOf(a);
+  const wb = wordsOf(b);
+  const negations = (ws: readonly string[]): number => ws.filter((w) => NEGATION.test(w)).length;
+  if (negations(wa) !== negations(wb)) return false;
+  const particular = (w: string): boolean => /\d/.test(w) || PARTICULAR_WORDS.has(w);
+  const sa = new Set(wa);
+  const sb = new Set(wb);
+  const onlyA = [...sa].filter((w) => particular(w) && !sb.has(w));
+  const onlyB = [...sb].filter((w) => particular(w) && !sa.has(w));
+  if (onlyA.length > 0 && onlyB.length > 0) return false;
+  const content = (ws: Set<string>): string[] => [...ws].filter((w) => !RETELL_STOP.has(w) && !NEGATION.test(w) && !particular(w));
+  const ca = content(sa);
+  const cb = content(sb);
+  const matched = (w: string, others: readonly string[]): boolean => {
+    const v = wordVector(w);
+    if (v === null) return false;
+    return others.some((o) => {
+      const u = wordVector(o);
+      if (u === null || u.length !== v.length) return false;
+      // Two different words with the same vector: the embedder knows neither
+      // (a stand-in, or both off its table), which is no evidence they mean one thing.
+      const c = cosine(v, u);
+      return c >= CONTRADICTION_TUNABLES.RETELL_WORD_MATCH && c < SAME_VECTOR;
+    });
+  };
+  for (const w of ca) if (!sb.has(w) && !matched(w, cb)) return false;
+  for (const w of cb) if (!sa.has(w) && !matched(w, ca)) return false;
+  return true;
 }
 
 /**

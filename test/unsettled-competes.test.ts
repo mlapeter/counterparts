@@ -28,7 +28,6 @@ import { CONTRADICTION_TUNABLES, SLOT_SOURCE } from "../src/core/reconsolidation
 import { TUNABLES, standingOf, unsettledCompetition } from "../src/core/recall/index.js";
 import type { RecallTunables } from "../src/core/recall/index.js";
 import type { Embedder } from "../src/core/store/index.js";
-import { useRetellOff } from "./retell-fixture.js";
 import { findable } from "./store-fixture.js";
 
 const SCOPE = "/work/garage";
@@ -270,32 +269,26 @@ describe("E3 — an unsettled pair competes", () => {
     return { older: d.verdicts.find((v) => v.id === older)?.verdict, newer: d.verdicts.find((v) => v.id === newer)?.verdict };
   }
 
-  describe("one word apart", () => {
-    // C1 (2026-12-16) settles a near-copy one word apart at the write, before
-    // the slot detector reads it; this case is about the proposal, so C1 is off.
-    useRetellOff();
-
-    test("near-duplicates by words: a competing pair is not each other's copy — both show, the newer first, the older labelled", async () => {
-      // Two texts one word apart are near-duplicates (`NEAR_DUPLICATE`), and the
-      // gate shows only the stronger. Off, the older is the stronger here, so the
-      // outdated one shows and hides the newer as its copy. On, the two members
-      // of a competing pair are exempt from that rule between themselves: both
-      // show, the newer first, the older with its label.
-      const a = adapter();
-      const base = "Mike renewed the car registration for driving at the county office downtown on Monday morning, paying the fee with the";
-      const { older, newer } = await nearDuplicates(a, `${base} blue card.`, `${base} green card.`);
-      const ask = "when was the car registration renewed at the county office?";
-      tune(a, { UNSETTLED_COMPETES: false });
-      expect(verdictsOf(a, "probe-off", ask, older, newer)).toEqual({ older: "footnoted", newer: "inhibited" });
-      tune(a, { UNSETTLED_COMPETES: true });
-      expect(verdictsOf(a, "probe-on", ask, older, newer)).toEqual({ older: "footnoted", newer: "footnoted" });
-      const t = prompt(a, "sess-dup", ask);
-      const ids = shown(t);
-      expect(ids).toContain(older);
-      expect(ids.indexOf(newer)).toBeGreaterThanOrEqual(0);
-      expect(ids.indexOf(newer)).toBeLessThan(ids.indexOf(older));
-      expect(t.injection).toContain(`Unsettled — may be out of date, see [${newer}]`);
-    });
+  test("near-duplicates by words: a competing pair is not each other's copy — both show, the newer first, the older labelled", async () => {
+    // Two texts one word apart are near-duplicates (`NEAR_DUPLICATE`), and the
+    // gate shows only the stronger. Off, the older is the stronger here, so the
+    // outdated one shows and hides the newer as its copy. On, the two members
+    // of a competing pair are exempt from that rule between themselves: both
+    // show, the newer first, the older with its label.
+    const a = adapter();
+    const base = "Mike renewed the car registration for driving at the county office downtown on Monday morning, paying the fee with the";
+    const { older, newer } = await nearDuplicates(a, `${base} blue card.`, `${base} green card.`);
+    const ask = "when was the car registration renewed at the county office?";
+    tune(a, { UNSETTLED_COMPETES: false });
+    expect(verdictsOf(a, "probe-off", ask, older, newer)).toEqual({ older: "footnoted", newer: "inhibited" });
+    tune(a, { UNSETTLED_COMPETES: true });
+    expect(verdictsOf(a, "probe-on", ask, older, newer)).toEqual({ older: "footnoted", newer: "footnoted" });
+    const t = prompt(a, "sess-dup", ask);
+    const ids = shown(t);
+    expect(ids).toContain(older);
+    expect(ids.indexOf(newer)).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf(newer)).toBeLessThan(ids.indexOf(older));
+    expect(t.injection).toContain(`Unsettled — may be out of date, see [${newer}]`);
   });
 
   test("a WRONG near-duplicate pair (two people, one name apart) never hides the older the turn asked about", async () => {

@@ -24,7 +24,7 @@ import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer, ToolResult } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
-import { CONTRADICTION_TUNABLES, RETELL_SOURCE, twoParticulars } from "../src/core/reconsolidation.js";
+import { CONTRADICTION_TUNABLES, RETELL_SOURCE, sameTelling } from "../src/core/reconsolidation.js";
 import { similarity } from "../src/core/remember/index.js";
 import { cosine } from "../src/core/physics/index.js";
 import { Store } from "../src/core/store/index.js";
@@ -173,26 +173,104 @@ describe("a near-copy is settled by the engine", () => {
     expect(b["slot"]).toMatchObject({ over: a });
   });
 
-  test("two people, two days, two mornings: copies by meaning and words, but each names what the other does not — not settled", async () => {
-    const s = server();
-    const base = "renewed the car registration at the county office downtown on Monday morning, paying the fee with the blue card.";
-    const pairs: [string, string][] = [
-      [`Anna ${base}`, `Ben ${base}`],
-      ["Met with Sarah about the Q3 budget on Tuesday afternoon.", "Met with Sarah about the Q3 budget on Thursday afternoon."],
-      ["The survey crew walked the alder path on morning number 3 of the autumn count.", "The survey crew walked the alder path on morning number 4 of the autumn count."],
-    ];
-    for (const [first, second] of pairs) {
-      const v = (t: string): number[] => TABLE.embed(t) as number[];
-      // Both gates pass: only the particulars tell them apart.
-      expect(cosine(v(first), v(second))).toBeGreaterThanOrEqual(CONTRADICTION_TUNABLES.RETELL_COSINE);
-      expect(similarity(first, second)).toBeGreaterThanOrEqual(CONTRADICTION_TUNABLES.RETELL_WORDS);
+  /**
+   * Different facts that read as copies by meaning AND by words (cos 0.90–0.99 on
+   * the static table, words ≥ 0.55): the review of #1016's list, and the
+   * builder's. Each must be kept as its own memory, the older not faded.
+   */
+  const DIFFERENT: [string, string][] = [
+    ["Their son plays soccer every Saturday morning at the park near the school.", "Their daughter plays soccer every Saturday morning at the park near the school."],
+    ["Their mother is allergic to peanuts and carries an epipen everywhere.", "Their father is allergic to peanuts and carries an epipen everywhere."],
+    ["Weekly standup meeting with the design team every tuesday.", "Weekly standup meeting with the design team every thursday."],
+    ["They like coffee in the morning.", "They don't like coffee in the morning."],
+    ["They will attend the wedding in June.", "They won't attend the wedding in June."],
+    ["They can drive a manual car.", "They cannot drive a manual car."],
+    ["Their sister is pregnant with her first child.", "Their sister isn't pregnant with her first child."],
+    ["They have two kids in elementary school.", "They have three kids in elementary school."],
+    ["This is their first time visiting Japan.", "This is their second time visiting Japan."],
+    // Done, then a plan: the done must not fade under the plan.
+    ["They ran the half marathon in the spring.", "They plan to run the half marathon in the spring."],
+    ["Anna renewed the car registration at the county office downtown on Monday morning, paying the fee with the blue card.", "Ben renewed the car registration at the county office downtown on Monday morning, paying the fee with the blue card."],
+    ["Met with Sarah about the Q3 budget on Tuesday afternoon.", "Met with Sarah about the Q3 budget on Thursday afternoon."],
+    ["The survey crew walked the alder path on morning number 3 of the autumn count.", "The survey crew walked the alder path on morning number 4 of the autumn count."],
+    ["Mike renewed the car registration at the county office downtown on Monday morning, paying the fee with the blue card.", "Mike renewed the car registration at the county office downtown on Monday morning, paying the fee with the green card."],
+  ];
+
+  test("different facts that read as copies (son/daughter, mother/father, tuesday/thursday, like/don't, two/three, done/plan, Anna/Ben…): none settled", async () => {
+    const v = (t: string): number[] => TABLE.embed(t) as number[];
+    const T = CONTRADICTION_TUNABLES;
+    for (const [first, second] of DIFFERENT) {
+      // Both numeric gates pass: only the word-by-word reading tells them apart.
+      expect(cosine(v(first), v(second))).toBeGreaterThanOrEqual(T.RETELL_COSINE);
+      expect(similarity(first, second)).toBeGreaterThanOrEqual(T.RETELL_WORDS);
+      expect(sameTelling(first, second, (w) => TABLE.embed(w) as number[] | null)).toBe(false);
+      const s = server();
       const a = idOf(await remember(s, first));
       const b = await remember(s, second);
-      expect(b["retold"]).toBeUndefined();
+      expect([second, b["retold"]]).toEqual([second, undefined]);
       expect(fade(s, a)).toBe(1);
+      s.counterpart.close();
+      open.splice(open.indexOf(s.counterpart), 1);
+      rmSync(dir, { recursive: true, force: true });
     }
-    // One-sided is still a retelling: the newer drops the date the older had.
-    expect(twoParticulars(TRY.A1, TRY.A2)).toBe(false);
+  });
+
+  test("mother/father with titles of their own: still two memories", async () => {
+    const s = server();
+    const a = idOf(await remember(s, DIFFERENT[1]?.[0] as string, { title: "Mother's peanut allergy" }));
+    const b = await remember(s, DIFFERENT[1]?.[1] as string, { title: "Father's peanut allergy" });
+    expect(b["retold"]).toBeUndefined();
+    expect(fade(s, a)).toBe(1);
+  });
+
+  test("two open tasks, kitchen and bathroom: neither fades the other off Still open", async () => {
+    const s = server();
+    const a = idOf(await remember(s, "Need to call the plumber about the kitchen sink leak this week.", { unresolved: true }));
+    const b = await remember(s, "Need to call the plumber about the bathroom sink leak this week.", { unresolved: true });
+    expect(b["retold"]).toBeUndefined();
+    expect(fade(s, a)).toBe(1);
+    // An open item is never settled this way, even by a copy that differs in one small word,
+    // which settles when neither is open.
+    const copy = "Need to call the plumber about the kitchen sink leak this week too.";
+    const c = await remember(s, copy, { unresolved: true });
+    expect(c["retold"]).toBeUndefined();
+    expect(fade(s, a)).toBe(1);
+    const t = server();
+    const d = idOf(await remember(t, "Need to call the electrician about the porch light this week."));
+    const e = await remember(t, "Need to call the electrician about the porch light this week too.");
+    expect((e["retold"] as Record<string, unknown> | undefined)?.["over"]).toBe(d);
+  });
+
+  test("the same project note in another folder: each folder keeps its own", async () => {
+    const text = "The deploy script needs the staging key rotated before the next release.";
+    const alpha = openServer({ dir, env: {}, scope: "/work/alpha", session: SESSION, embed: TABLE.embed, lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null });
+    open.push(alpha.counterpart);
+    const a = idOf(await remember(alpha, text, { kind: "project" }));
+    alpha.counterpart.close();
+    open.splice(open.indexOf(alpha.counterpart), 1);
+    const beta = openServer({ dir, env: {}, scope: "/work/beta", session: "66666666-6666-4666-8666-666666666666", embed: TABLE.embed, lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null });
+    open.push(beta.counterpart);
+    const b = await remember(beta, `${text} `, { kind: "project" });
+    expect(b["stored"]).toBe(true);
+    expect(b["retold"]).toBeUndefined();
+    expect(beta.counterpart.store.row(a)?.fade ?? 1).toBe(1);
+  });
+
+  test("still settled: kids/children, photo/picture, broke/breaking", async () => {
+    const pairs: [string, string][] = [
+      ["Kids love the lake cabin in summer.", "Children love the lake cabin in summer."],
+      ["They framed a photo of the lake cabin for the hallway.", "They framed a picture of the lake cabin for the hallway."],
+      ["They broke their wrist skiing last winter.", "They were breaking their wrist skiing last winter."],
+    ];
+    for (const [first, second] of pairs) {
+      const s = server();
+      const a = idOf(await remember(s, first));
+      const b = await remember(s, second);
+      expect([second, (b["retold"] as Record<string, unknown> | undefined)?.["over"]]).toEqual([second, a]);
+      s.counterpart.close();
+      open.splice(open.indexOf(s.counterpart), 1);
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("no window: a copy from weeks ago still settles", async () => {
@@ -300,6 +378,10 @@ describe("the session's undo", () => {
       expect(pair?.state).toBe("withdrawn");
       expect(s.counterpart.store.contradictionSettles({ pairId }).at(-1)?.actor).toBe("session");
       expect(JSON.stringify(sc(await s.call("recall", { ids: [a] })))).not.toContain("earlier");
+
+      // A second undo says it is done already.
+      const twice = (sc(await s.call("remember", { settle: { pair: pairId, undo: true } }))["settle"]) as Record<string, unknown>;
+      expect(twice).toMatchObject({ ok: false, reason: "already-undone" });
 
       // A later write does not settle that pair again.
       await remember(s, "Their sister Ana lives in Lisbon and teaches piano to young children at the conservatory.");
