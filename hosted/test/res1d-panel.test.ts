@@ -21,6 +21,7 @@ import { memoryMailer } from "../src/egress.js";
 import { AnthropicModel, ScriptedModel } from "../src/model.js";
 import type { Model } from "../src/model.js";
 import { residentCommand } from "../src/residents.js";
+import { claimHold } from "../../src/core/removal-hold.js";
 import { nameOfRow, withoutIds } from "../src/resident-chat.js";
 import { listen, tempRoot } from "./helpers.js";
 
@@ -180,6 +181,82 @@ describe("the private chat's panel (RES1d)", () => {
     assert.deepEqual((await r.post("state"))["memories"], [], "not listed");
   });
 
+  test("a forgotten memory whose hold an erase has claimed: never named, never listed, never what another changed from", async () => {
+    const r = await rig();
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "The screening is on Friday at seven.", about: "world" } } }), () => ({ text: "Seven." }));
+    const older = ((await r.post("turn", { text: "Friday at seven." }))["memories"] as Memory[])[0]!.id;
+    r.clock.at += 60_000;
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "The screening moved to Friday at eight.", about: "world" } } }), () => ({ text: "Eight." }));
+    const newer = ((await r.post("turn", { text: "Now eight." }))["memories"] as Memory[]).find((m) => m.text.includes("eight"))!.id;
+    r.clock.at += 60_000;
+    r.model.push(() => ({ tool: { name: "remember", input: { settle: { holds: newer, over: older, how: "changed", why: "the time moved" } } } }), () => ({ text: "Settled." }));
+    const t3 = await r.post("turn", { text: "Eight, not seven." });
+    assert.deepEqual((t3["memories"] as Memory[]).find((m) => m.id === newer)?.changed, { was: "The screening is on Friday at seven." }, "before the forget");
+    r.clock.at += 60_000;
+    r.model.push(() => ({ tool: { name: "recall", input: { ids: [older] } } }), () => ({ tool: { name: "delete_memory", input: { id: older } } }), () => ({ text: "Forgot it." }));
+    await r.post("turn", { text: "Forget the seven o'clock one." });
+    // The erase claims the hold (an erase under way, or one that failed): `isHeld` is false from here.
+    const claimed = await r.app.residents!.read("reel", (server) => {
+      const store = server.counterpart.store;
+      claimHold(store, older, r.clock.at, { console: true });
+      return !store.isHeld(older) && store.deniedIds().includes(older);
+    });
+    assert.ok(claimed, "the hold is claimed, and the memory denied");
+    r.clock.at += 60_000;
+    r.model.push(() => ({ text: `About ${older}: gone.` }));
+    const t5 = await r.post("turn", { text: "Is it gone?" });
+    assert.equal(t5["reply"], "About: gone.");
+    const s = await r.post("state");
+    // (This open conversation's own lines and log still hold its words, as they did before RES1d: not the panel's.)
+    assert.doesNotMatch(JSON.stringify(s["memories"]), /seven/, "its words are in no memory, name or changed");
+    assert.equal((s["memories"] as Memory[]).find((m) => m.id === newer)?.changed, undefined);
+    assert.ok(!(s["memories"] as Memory[]).some((m) => m.id === older));
+  });
+
+  test("a reply that named a memory forgets its name once the memory is forgotten (named at answer time, kept as said)", async () => {
+    const r = await rig();
+    r.model.push(() => ({ tool: { name: "remember", input: { text: "Odile's locker is number forty.", about: "other" } } }), () => ({ text: "Kept." }));
+    const id = ((await r.post("turn", { text: "Odile's locker is forty." }))["memories"] as Memory[])[0]!.id;
+    r.clock.at += 60_000;
+    r.model.push(() => ({ text: `I have ${id} on that.` }));
+    const t2 = await r.post("turn", { text: "What's her locker?" });
+    assert.equal(t2["reply"], "I have “Odile's locker is number forty.” on that.");
+    r.clock.at += 60_000;
+    r.model.push(() => ({ tool: { name: "recall", input: { ids: [id] } } }), () => ({ tool: { name: "delete_memory", input: { id } } }), () => ({ text: "Forgot it." }));
+    await r.post("turn", { text: "Forget the locker." });
+    const lines = (await r.post("state"))["lines"] as { role: string; text: string }[];
+    assert.equal(lines[3]?.text, "I have on that.", JSON.stringify(lines));
+  });
+
+  test("a turn whose later model call fails still shows the calls that landed (the live server makes each call once)", async () => {
+    const r = await rig();
+    r.model.push(
+      () => ({ tool: { name: "remember", input: { text: "Mike decided the screening goes ahead.", about: "owner" } } }),
+      () => {
+        throw new Error("overloaded");
+      },
+    );
+    let failed = false;
+    try {
+      await r.post("turn", { text: "Go ahead with the screening." });
+    } catch {
+      failed = true;
+    }
+    assert.ok(failed, "the turn answered 500");
+    const s = await r.post("state");
+    assert.equal(s["open"], true, "kept open: its memory work landed");
+    assert.deepEqual(
+      (s["allSteps"] as Step[]).map((x) => [x.tool, x.ok, x.summary, x.turn]),
+      [["remember", true, "Mike decided the screening goes ahead.", 1]],
+    );
+    assert.deepEqual(s["lines"], [], "the message itself failed: no lines");
+    // The message sent again: the next turn.
+    r.model.push(() => ({ text: "It's kept." }));
+    const t = await r.post("turn", { text: "Go ahead with the screening." });
+    assert.equal(t["turn"], 2);
+    assert.equal(((await r.post("state"))["allSteps"] as Step[]).length, 1);
+  });
+
   test("a memory that changed an older one says what it was", async () => {
     const r = await rig();
     r.model.push(() => ({ tool: { name: "remember", input: { text: "The screening is on Friday at seven.", about: "world" } } }), () => ({ text: "Seven." }));
@@ -209,7 +286,7 @@ describe("the private chat's panel (RES1d)", () => {
     r.model.push(() => ({ text: "She does." }));
     const t2 = await r.post("turn", { text: "Does Odile still play the cello in the Marquee orchestra?" });
     const steps = t2["steps"] as Step[];
-    assert.match(steps[0]?.summary ?? "", /^came to mind: \d+ memor(y|ies)$/, JSON.stringify(steps));
+    assert.equal(steps[0]?.summary, "came to mind: 1 memory", JSON.stringify(steps));
     assert.equal(steps[0]?.tool, "recall");
     assert.equal(steps[0]?.ok, true);
     const s = await r.post("state");
@@ -287,5 +364,9 @@ describe("withoutIds (RES1d)", () => {
     assert.equal(nameOfRow({ title: null, body: "  A long body that goes on and on well past the sixty characters a name may have.  " }), "A long body that goes on and on well past the sixty charact…");
     assert.equal(nameOfRow({ title: " Friday ", body: "x" }), "Friday");
     assert.equal(nameOfRow({ title: null, body: "mem_aaaa1111" }), null);
+    assert.equal(nameOfRow({ title: "See mem_aaaa1111 again", body: "x" }), "See again");
+    // A fragment a truncation left (`changed.was` is cut at 300 characters) is dropped too.
+    assert.equal(withoutIds("It was tied to mem_c3…", names), "It was tied to …");
+    assert.equal(withoutIds("mem_ alone", names), "alone");
   });
 });

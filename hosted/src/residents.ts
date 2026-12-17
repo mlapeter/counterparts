@@ -589,7 +589,8 @@ export class Residents {
           this.ceilingHit(c.name);
           c.history.push({ role: "user", text: sent }, { role: "assistant", text: RESIDENT_CEILING_NOTE });
           c.lastAt = this.now();
-          return { reply: RESIDENT_WORDS.ceiling, calls: [], ended: "ceiling", toldOverCap: over, cameToMind: surfaced };
+          // What the turn did before the ceiling stopped it still happened (RES1d: the panel counts it).
+          return { reply: RESIDENT_WORDS.ceiling, calls: callsBeforeThrow(err), ended: "ceiling", toldOverCap: over, cameToMind: surfaced };
         }
         throw err;
       } finally {
@@ -1076,15 +1077,15 @@ export class Residents {
     try {
       const r = await this.inStore(c, async (server) => server.counterpart.recallForTurn({ sessionId: c.session, text }, { at: server.counterpart.store.today(), attended: true }));
       if (r.injection.trim().length === 0) return { block: "", surfaced: 0 };
-      // How many memories it brought (RES1d, the panel's Retrieval): the ones surfaced, at least one when a block rides.
-      const surfaced = Array.isArray(r.decision.surfaced) ? r.decision.surfaced.length : 0;
-      return { block: residentCameToMind(r.injection), surfaced: Math.max(1, surfaced) };
+      // How many memories it brought (RES1d, the panel's Retrieval): surfaced, footnotes and LT3-P's full showings, each once.
+      const d = r.decision as { surfaced?: unknown; footnotes?: unknown; lt3p?: { full?: unknown } };
+      const ids = [d.surfaced, d.footnotes, d.lt3p?.full].flatMap((x) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []));
+      return { block: residentCameToMind(r.injection), surfaced: new Set(ids).size };
     } catch (err) {
       if (err instanceof StoreLocked || err instanceof ResidentGone) throw err;
       return { block: "", surfaced: 0 };
     }
   }
-
 
   private ask(c: Conversation, kind: ResidentAsk, modelId: string, user: string, history: readonly { role: "user" | "assistant"; text: string }[], tools: readonly string[] = RESIDENT_TOOLS[kind]): Promise<TurnResult> {
     if (this.opts.model === null) return Promise.reject(new ResidentRefused("off", RESIDENT_WORDS.off));

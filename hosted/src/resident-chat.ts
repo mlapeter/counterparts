@@ -49,6 +49,7 @@ import { NO_USAGE } from "./model.js";
 import { RESIDENT_CHAT_HOLDERS, RESIDENT_NAME, chatTokenHash } from "./resident-registry.js";
 import { RESIDENT_CEILING_SHARE, RESIDENT_IDLE_CLOSE_MS, RESIDENT_SLOW_SHARE, RESIDENT_WORDS, ResidentRefused, monthTurns, residentChatWith } from "./residents.js";
 import type { ResidentPace, ResidentReply, Residents } from "./residents.js";
+import { callsBeforeThrow } from "./turn.js";
 import type { ToolCall } from "./turn.js";
 import { RateLimit } from "./web.js";
 
@@ -177,6 +178,8 @@ export function chatSteps(calls: readonly ToolCall[], session: string | null, ca
 
 /** A memory id inside words (the engine's shape, `demo.ts#MEM_ID`): never shown to a person. */
 const MEM_ID_IN_TEXT = /\bmem_[0-9a-z]{4,40}\b/gi;
+/** Anything that starts like one, a fragment cut short by a truncation included: dropped when it isn't named. */
+const MEM_ID_ANY = /\bmem_[0-9a-z]*/gi;
 /** Characters of a memory's words that name it in place of its id, when it has no title. */
 export const RESIDENT_ID_NAME_CHARS = 60;
 
@@ -184,7 +187,7 @@ export const RESIDENT_ID_NAME_CHARS = 60;
  * Sources of memories the resident didn't live in a conversation (RES1d): its night's (the reflection's, a dream's),
  * a chapter's copy (the note it writes when a conversation closes) and a starter note. Listed, never "on its mind".
  */
-const NOT_LIVED_SOURCES: ReadonlySet<string> = new Set(["reflection", "dream", "dreamed", "dream-merge", "episode", "told"]);
+const NOT_LIVED_SOURCES: ReadonlySet<string> = new Set(["reflection", "dreamed", "episode", "accommodation", "told"]);
 
 /** The ids a text names, lowercased. */
 export function idsIn(text: string): string[] {
@@ -193,22 +196,23 @@ export function idsIn(text: string): string[] {
 
 /** How a memory is named in place of its id: its title, else the start of its words. */
 export function nameOfRow(row: Pick<MemoryRow, "title" | "body">): string | null {
-  const title = (row.title ?? "").replace(/\s+/g, " ").trim();
+  // Ids out before the cut, so no fragment of one is left at the end.
+  const title = (row.title ?? "").replace(MEM_ID_ANY, "").replace(/\s+/g, " ").trim();
   if (title.length > 0) return title.length <= RESIDENT_ID_NAME_CHARS ? title : `${title.slice(0, RESIDENT_ID_NAME_CHARS - 1).trimEnd()}…`;
-  const body = row.body.replace(/\s+/g, " ").replace(MEM_ID_IN_TEXT, "").replace(/\s+/g, " ").trim();
+  const body = row.body.replace(MEM_ID_ANY, "").replace(/\s+/g, " ").trim();
   if (body.length === 0) return null;
   return body.length <= RESIDENT_ID_NAME_CHARS ? body : `${body.slice(0, RESIDENT_ID_NAME_CHARS - 1).trimEnd()}…`;
 }
 
 /**
  * Words with every memory id taken out (RES1d, Mike's 12-17 chat: "Duplicate of mem_c3c50ff97694, …" on the page): each
- * id the store knows becomes that memory's name in quotes (`nameOfRow`), any other is dropped and the spacing mended.
- * Words with no id come back exactly as they were.
+ * id in `names` becomes that memory's name in quotes (`nameOfRow`); any other, and a fragment of one a truncation left,
+ * is dropped and the spacing mended. Words with no `mem_` come back exactly as they were.
  */
 export function withoutIds(text: string, names: ReadonlyMap<string, string>): string {
-  if (idsIn(text).length === 0) return text;
+  if (!/\bmem_/i.test(text)) return text;
   return text
-    .replace(MEM_ID_IN_TEXT, (id) => {
+    .replace(MEM_ID_ANY, (id) => {
       const n = names.get(id.toLowerCase());
       return n === undefined ? "" : `“${n}”`;
     })
@@ -235,10 +239,11 @@ export type ResidentChatMemory = {
   readonly housekeeping?: true;
 } & DemoKeptMarks;
 
-/** The memory this one changed (a settled `changed` pair it holds, over another), or null. */
-function changedFromOf(store: Store, id: string): string | null {
+/** The memory this one changed (a settled `changed` pair it holds, over another), or null; never one it forgot (`denied`). */
+function changedFromOf(store: Store, id: string, denied: ReadonlySet<string>): string | null {
   const pairs = store.contradictionsOf([id]).get(id) ?? [];
-  return pairs.find((p) => p.state === "settled" && p.how === "changed" && p.holds === id && typeof p.over === "string" && p.over !== id)?.over ?? null;
+  const over = pairs.find((p) => p.state === "settled" && p.how === "changed" && p.holds === id && typeof p.over === "string" && p.over !== id)?.over ?? null;
+  return over === null || denied.has(over) ? null : over;
 }
 
 /**
@@ -246,13 +251,14 @@ function changedFromOf(store: Store, id: string): string | null {
  * feelings, weight, said by, kind, status, novelty, strength today, what it changed) and state (`storeKeptState`), the
  * forgetting curve on the newest it lived only, and ids in its words named. Store reads only: no model call.
  */
-export function panelMemories(store: Store, rows: readonly MemoryRow[]): { memories: ResidentChatMemory[]; name: (id: string) => string | null } {
+export function panelMemories(store: Store, rows: readonly MemoryRow[], denied: ReadonlySet<string>): { memories: ResidentChatMemory[]; name: (id: string) => string | null } {
   const listed = new Set(rows.map((r) => r.id));
   const named = new Map<string, string | null>();
   const name = (id: string): string | null => {
     if (!named.has(id)) {
-      // A memory it deleted (on its undo hold) is never named: its words went when it forgot it.
-      const r = store.isHeld(id) ? undefined : store.row(id);
+      // A memory it forgot is never named: on its undo hold, its hold claimed by an erase (`isHeld` turns false then),
+      // or erased (`deniedIds`, read once per panel). Its words went when it forgot it.
+      const r = denied.has(id) || store.isHeld(id) ? undefined : store.row(id);
       named.set(id, r === undefined ? null : nameOfRow(r));
     }
     return named.get(id) ?? null;
@@ -262,7 +268,7 @@ export function panelMemories(store: Store, rows: readonly MemoryRow[]): { memor
     const st = storeKeptState(store, r.id, (x) => listed.has(x));
     const housekeeping = NOT_LIVED_SOURCES.has(r.source ?? "") || idsIn(r.body).length > 0;
     const lived = st === null && !housekeeping;
-    const marks = keptMarks(store, r.id, changedFromOf(store, r.id), lived && !curveGiven) ?? {};
+    const marks = keptMarks(store, r.id, changedFromOf(store, r.id, denied), lived && !curveGiven) ?? {};
     if (lived) curveGiven = true;
     return {
       id: r.id,
@@ -289,6 +295,12 @@ function namesFor(texts: readonly string[], name: (id: string) => string | null)
     }
   }
   return out;
+}
+
+/** A step with the memory ids in its words named. */
+function namedStep(x: ResidentChatStep, names: ReadonlyMap<string, string>): ResidentChatStep {
+  const summary = withoutIds(x.summary, names);
+  return summary === x.summary ? x : { ...x, summary };
 }
 
 /** A memory's words (its text, its title, what it changed) with ids named. */
@@ -452,17 +464,19 @@ export class ResidentChat {
         const since = new Date(Date.parse(`${today}T12:00:00Z`) - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const recentIds = store.list({ type: "memory", archived: false, notSource: "told", learnedOnFrom: since });
         const ids = recentIds.length >= RESIDENT_CHAT_MEMORIES ? recentIds : store.list({ type: "memory", archived: false, notSource: "told" });
-        // A memory it deleted is on a hold (undoable for a while): not listed, as the engine's own reads don't.
+        // A memory it deleted is on a hold (undoable for a while): not listed, as the engine's own reads don't; nor one
+        // whose hold an erase has claimed, or that is erased (the deny-list).
         const held = new Set(store.holds().map((h) => h.id));
+        const denied = new Set(store.deniedIds());
         const rows = ids
           .flatMap((id) => {
-            if (held.has(id)) return [];
+            if (held.has(id) || denied.has(id)) return [];
             const r = store.row(id);
             return r === undefined ? [] : [r];
           })
           .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0) || (a.id < b.id ? 1 : -1))
           .slice(0, RESIDENT_CHAT_MEMORIES);
-        const listed = panelMemories(store, rows);
+        const listed = panelMemories(store, rows, denied);
         const page = c.selfPage();
         const dream = store.dreams({ limit: 5 }).find((d) => d.state !== "undone" && d.journal !== null) ?? null;
         const reflection = store.reflections({ limit: 5 }).find((x) => x.entry !== null) ?? null;
@@ -496,6 +510,11 @@ export class ResidentChat {
   private async stateBody(name: string, you: string): Promise<Record<string, unknown>> {
     const pace = this.deps.residents.pace(name);
     const o = this.openOf(name);
+    // The lines and steps are kept as said; memory ids are named now, so one forgotten since is dropped (RES1d).
+    const said = o === null ? [] : o.lines.filter((l) => l.role === "assistant").map((l) => l.text);
+    const stepWords = o === null ? [] : o.steps.flatMap((t) => t.steps.map((x) => x.summary));
+    const panel = await this.panel(name, [...said, ...stepWords]);
+    const step = (x: ResidentChatStep): ResidentChatStep => namedStep(x, panel.names);
     return {
       resident: name,
       name: residentDisplayName(name),
@@ -505,10 +524,10 @@ export class ResidentChat {
       open: o !== null,
       // A message is being answered now (the page can hold a resend).
       inFlight: o?.inFlight ?? false,
-      lines: o === null ? [] : o.lines.map((l) => ({ role: l.role, who: l.who, text: l.text, turn: l.turn })),
-      steps: o === null ? [] : (o.steps.at(-1)?.steps ?? []),
-      allSteps: o === null ? [] : o.steps.flatMap((t) => t.steps.map((s) => ({ ...s, turn: t.turn }))),
-      ...(await this.panel(name)).body,
+      lines: o === null ? [] : o.lines.map((l) => ({ role: l.role, who: l.who, text: l.role === "assistant" ? withoutIds(l.text, panel.names) : l.text, turn: l.turn })),
+      steps: o === null ? [] : (o.steps.at(-1)?.steps ?? []).map(step),
+      allSteps: o === null ? [] : o.steps.flatMap((t) => t.steps.map((s) => ({ ...step(s), turn: t.turn }))),
+      ...panel.body,
     };
   }
 
@@ -549,8 +568,17 @@ export class ResidentChat {
     try {
       reply = await residents.say(o.conversation, text, { from: you });
     } catch (err) {
+      // RES1d: a turn that failed after some of its tool calls landed (a later model call refused or overloaded: the
+      // live server makes each call once) still did them: they are this conversation's steps, so the panel shows and
+      // counts what its memory really did. The message gets no lines (it failed: the page puts it back in the box).
+      const landed = callsBeforeThrow(err);
+      if (landed.length > 0) {
+        o.turn += 1;
+        o.steps.push({ turn: o.turn, steps: chatSteps(landed, null, 0) });
+        o.lastAt = this.now();
+      }
       // A conversation this message opened that has nothing in it is closed at once (no model call): never left busy.
-      if (opened && o.lines.length === 0) await residents.close(o.conversation).catch(() => undefined);
+      if (opened && o.lines.length === 0 && landed.length === 0) await residents.close(o.conversation).catch(() => undefined);
       if (err instanceof ResidentRefused) return this.refusal(req, res, name, err);
       throw err;
     } finally {
@@ -562,18 +590,14 @@ export class ResidentChat {
     const turn = o.turn;
     const who = residentDisplayName(name);
     const said = reply.reply.length === 0 ? "(no reply)" : reply.reply;
-    const line: ChatLine = { role: "assistant", who, text: said, turn, at };
-    o.lines.push({ role: "user", who: you, text, turn, at }, line);
-    const entry = { turn, steps: chatSteps(reply.calls, null, reply.cameToMind ?? 0) };
-    o.steps.push(entry);
-    // Its reply and its steps with memory ids named as the panel names them (RES1d), in place once the panel is read:
-    // a step's words stay the same as its memory's (the page matches them by their words).
-    const panel = await this.panel(name, [said, ...entry.steps.map((x) => x.summary)]);
-    entry.steps = entry.steps.map((x): ResidentChatStep => (idsIn(x.summary).length === 0 ? x : { ...x, summary: withoutIds(x.summary, panel.names) }));
+    // Kept as said (RES1d): memory ids are named only in an answer, so a memory forgotten since is never named later.
+    o.lines.push({ role: "user", who: you, text, turn, at }, { role: "assistant", who, text: said, turn, at });
+    const raw = chatSteps(reply.calls, null, reply.cameToMind ?? 0);
+    o.steps.push({ turn, steps: raw });
+    // Named as the panel names them: a step's words stay the same as its memory's (the page matches them by words).
+    const panel = await this.panel(name, [said, ...raw.map((x) => x.summary)]);
     const named = withoutIds(said, panel.names);
-    const i = o.lines.indexOf(line);
-    if (named !== said && i >= 0) o.lines[i] = { ...line, text: named };
-    const steps = entry.steps;
+    const steps = raw.map((x) => namedStep(x, panel.names));
     const pace = residents.pace(name);
     this.json(req, res, 200, {
       reply: named,

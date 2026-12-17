@@ -1405,9 +1405,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   live in a conversation: the night's (reflection, dream), a chapter's copy, or a note whose words name a memory by id
   (the note a settle or a tidy-up leaves); the site never shows one as "on its mind". No memory id reaches any words
   (memories, steps, the reply, its page, the night): each is named by that memory's title or the start of its words,
-  an unknown one dropped (`withoutIds`). What the engine's per-turn recall brought to mind with a message is a recall
-  step ("came to mind: N memories"), so the panel counts it. `state` stays store reads only: no model call, no claim,
-  no day lived. Test: `res1d-panel.test.ts`.
+  an unknown one, a fragment of one, and a memory it forgot (held, its hold claimed, or erased: `deniedIds`) dropped
+  (`withoutIds`). Lines and steps are kept as said and named at answer time, so a memory forgotten since is never
+  named later; the list and `changed` leave a forgotten memory out the same way. What the engine's per-turn recall
+  brought to mind with a message is a recall step ("came to mind: N memories": surfaced, footnotes and LT3-P's full
+  showings, none at 0), so the panel counts it. A turn whose later model call fails (the live server makes each once)
+  keeps the steps of the calls that landed, as a turn with no lines, and its conversation stays open; so does a turn
+  the ceiling stops. `state` stays store reads only: no model call, no claim, no day lived. Test: `res1d-panel.test.ts`.
 
 ## What it drops, for now
 
