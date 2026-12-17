@@ -110,8 +110,13 @@ const userText = (req: ModelRequest): string => {
 const keepThen = (input: Record<string, unknown>, reply: string): ScriptedStep[] => [() => ({ tool: { name: "remember", input } }), () => ({ text: reply })];
 /** A close the engine takes: session_end with nothing to keep, a chapter, a line. */
 const closeSteps = (chapter: string): ScriptedStep[] => [() => ({ tool: { name: "session_end", input: { memories: [] } } }), () => ({ tool: { name: "chapter", input: { text: chapter } } }), () => ({ text: "Closed." })];
-/** A night: the dream launched, then a line. */
-const nightSteps = (): ScriptedStep[] => [() => ({ tool: { name: "dream", input: { phase: "launch" } } }), () => ({ text: "The night went quietly." })];
+/** A night the engine counts finished: the dream launched, begun, its journal written (with the id `begin` gave), then a line. */
+const nightSteps = (): ScriptedStep[] => [
+  () => ({ tool: { name: "dream", input: { phase: "launch" } } }),
+  () => ({ tool: { name: "dream", input: { phase: "begin" } } }),
+  (req) => ({ tool: { name: "dream", input: { phase: "journal", dream: /drm_[0-9a-f]+/.exec(JSON.stringify(req.messages.at(-1)))?.[0], title: "A projector", text: "I dreamt of a projector that hummed." } } }),
+  () => ({ text: "The night went quietly." }),
+];
 
 function storeOf(r: Rig, name: string): string {
   const row = r.app.accounts.residents.get(name)!;
@@ -277,7 +282,7 @@ describe("a resident on hosted (RES1a)", () => {
     r.model.push(...nightSteps());
     const night = await r.residents.night("reel");
     assert.equal(night.ran, true);
-    assert.deepEqual(night.tools, ["dream"]);
+    assert.deepEqual(night.tools, ["dream", "dream", "dream"]);
     assert.equal(night.rendered, "rendered", "the wake rendered again after the night");
     const nightReq = r.model.requests[calls]!;
     assert.equal(nightReq.model, "claude-sonnet-5-5", "the night's model");
@@ -286,11 +291,19 @@ describe("a resident on hosted (RES1a)", () => {
     assert.equal(r.app.accounts.residents.get("reel")!.nightOwed, null);
     assert.equal((await r.residents.night("reel")).reason, "none-owed");
 
-    // A night that never launched the dream stays owed.
+    // A night that never launched the dream stays owed; so does one launched and not followed to its journal.
     await liveADay(r, "reel", "Biscuit slept on the ticket counter.");
     r.model.push(() => ({ text: "I didn't sleep." }));
+    assert.deepEqual(await r.residents.night("reel"), { ran: false, reason: "unfinished (end_turn)", tools: [], rendered: "rendered" });
+    assert.notEqual(r.app.accounts.residents.get("reel")!.nightOwed, null);
+    r.model.push(() => ({ tool: { name: "dream", input: { phase: "launch" } } }), () => ({ text: "Enough for tonight." }));
     assert.equal((await r.residents.night("reel")).ran, false);
     assert.notEqual(r.app.accounts.residents.get("reel")!.nightOwed, null);
+    // The next night (the engine dreams once a day) finishes it.
+    r.clock.at += 24 * 60 * 60 * 1000;
+    r.model.push(...nightSteps());
+    assert.equal((await r.residents.night("reel")).ran, true);
+    assert.equal(r.app.accounts.residents.get("reel")!.nightOwed, null);
   });
 
   test("paused: nothing starts, a conversation under way finishes; one thing at a time; off with no key", async () => {
@@ -344,9 +357,13 @@ describe("a resident's month of spend (RES1a)", () => {
     assert.notEqual((await r.residents.close(conversation)).ended, "ceiling", "the close runs past the cap");
     assert.equal(r.residents.pace("wren"), "resting");
     await assert.rejects(r.residents.open("wren", "Mike"), (e: unknown) => e instanceof ResidentRefused && e.reason === "resting" && /rests until 1 January 2027/.test(e.words));
-    // A night owed still runs at rest (it belongs to the day lived), under the ceiling.
-    r.model.push(...nightSteps());
-    assert.equal((await r.residents.night("wren")).ran, true);
+    // A night owed still runs at rest (it belongs to the day lived), under the ceiling. Nothing was kept that day: the
+    // engine's `begin` says nothing is new, and that finishes the night too.
+    r.model.push(() => ({ tool: { name: "dream", input: { phase: "launch" } } }), () => ({ tool: { name: "dream", input: { phase: "begin" } } }), () => ({ text: "Nothing new to dream." }));
+    const restNight = await r.residents.night("wren");
+    assert.equal(restNight.ran, true, JSON.stringify(restNight));
+    assert.deepEqual(restNight.tools, ["dream", "dream (refused)"]);
+    assert.equal(r.app.accounts.residents.get("wren")!.nightOwed, null);
     // The month turns: on again, from nothing.
     r.clock.at = Date.UTC(2027, 0, 1, 1);
     assert.equal(r.residents.pace("wren"), "on");

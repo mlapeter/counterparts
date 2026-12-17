@@ -254,8 +254,9 @@ export interface ResidentClose {
 }
 
 export interface ResidentNight {
+  /** Whether the night finished: the dream's journal written (or declined). Not: it stays owed. */
   readonly ran: boolean;
-  /** Why it didn't run, or how it ended (`end_turn`, `rounds`, `ceiling`, `failed`). */
+  /** Why it didn't run (`none-owed`, `nights-off`, `paused`, `ceiling`, ...), `unfinished (<how>)`, or how it ended (`end_turn`). */
   readonly reason: string;
   readonly tools: readonly string[];
   /** The wake rendered again after it (`refreshWake`'s reason), or null when nothing ran. */
@@ -468,13 +469,15 @@ export class Residents {
       const tools = result.calls.map((k) => `${k.name}${k.ok ? "" : " (refused)"}`);
       await this.inStore(c, async (server) => server.residentSessionEnd(c.session)).catch(() => undefined);
       const rendered = await this.renderAgain(where, began);
-      // Owed until a dream was launched and the loop ended on its own: a night cut off by its rounds runs again.
-      const launched = result.calls.some((k) => k.name === "dream" && k.ok);
-      if (launched && result.ended !== "rounds") {
+      // Done when the dream's journal was written (its last step), or the engine said there was nothing new to dream
+      // (`begin` refused `nothing-new`), or the dream was declined ("not today"). Anything short of that (a launch the
+      // model didn't follow, a night cut off by its rounds) stays owed.
+      const finished = result.calls.some((k) => k.name === "dream" && (k.ok ? k.input["phase"] === "journal" || k.input["phase"] === "decline" : k.input["phase"] === "begin" && (k.structured?.["reason"] === "nothing-new" || k.result.includes('"nothing-new"'))));
+      if (finished) {
         this.deps.accounts.residents.noteNight(name, this.now());
         this.event("resident.night");
       } else this.event("resident.night.failed");
-      return { ran: launched, reason: result.ended, tools, rendered };
+      return { ran: finished, reason: finished ? result.ended : `unfinished (${result.ended})`, tools, rendered };
     } catch (err) {
       this.event("resident.night.failed");
       if (where !== null) await this.renderAgain(where, began);
