@@ -12,6 +12,7 @@
  * Hermetic: a temp root per test, removed after; a stub spawner; every word is invented.
  */
 import assert from "node:assert/strict";
+import { request } from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
@@ -132,6 +133,21 @@ class Browser {
   }
 }
 
+/**
+ * A GET with exactly these headers, over plain `node:http`: `fetch` sets its own `Sec-Fetch-*` under Node (undici), so
+ * a browser's navigation headers are sent this way.
+ */
+function rawStatus(b: Browser, base: string, path: string, headers: Record<string, string>): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request(new URL(path, base), { method: "GET", headers: { ...headers, cookie: [...b.jar].map(([k, v]) => `${k}=${v}`).join("; ") } }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 async function signIn(r: Rig, email: string): Promise<Browser> {
   const b = new Browser(r.origin);
   const { code } = r.app.accounts.createInvite();
@@ -196,8 +212,13 @@ describe("TRY-REVIEW: /admin/demo", () => {
     assert.equal(post.status, unknownPost.status);
     assert.equal(post.body, unknownPost.body);
     assert.equal((await owner.look("/admin/demo/x")).status, 404);
-    assert.equal((await owner.look("/admin/demo", { ...HTML, "sec-fetch-site": "cross-site" })).status, 404);
-    assert.equal((await owner.look("/admin/demo", { ...HTML, "sec-fetch-site": "same-site" })).status, 404);
+    assert.equal(await rawStatus(owner, r.origin, "/admin/demo", { ...HTML, "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" }), 404);
+    assert.equal(await rawStatus(owner, r.origin, "/admin/demo", { ...HTML, "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" }), 404);
+    assert.equal(await rawStatus(owner, r.origin, "/admin/demo", { ...HTML, "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" }), 404);
+    assert.equal(await rawStatus(owner, r.origin, "/admin/demo", { ...HTML, "sec-fetch-site": "same-site", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" }), 404);
+    // A link clicked elsewhere (a note, a mail): a top-level navigation opens it; typed, too.
+    assert.equal(await rawStatus(owner, r.origin, "/admin/demo", { ...HTML, "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" }), 200);
+    assert.equal(await rawStatus(owner, r.origin, "/admin/demo", { ...HTML, "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" }), 200);
     assert.equal((await owner.look("/admin/demo", { ...HTML, origin: SITE })).status, 404);
 
     // The admin: the list, then the visitor.
@@ -357,6 +378,61 @@ describe("TRY-REVIEW: /admin/demo", () => {
     assert.equal(visitorLinks(filtered.body).length, 1);
     // Nothing of any of it in a log line.
     for (const line of r.logged) for (const w of [KEPT, "wasps", "xkcdqwrtz"]) assert.equal(line.includes(w), false);
+  });
+
+  test("a long chat, a return, a turn that failed part-way, and early lines aged out", async () => {
+    const r = await rig({ adminAccounts: [ADMIN] });
+    const owner = await signIn(r, ADMIN);
+    const page = async (): Promise<string> => (await owner.look(visitorLinks((await owner.look("/admin/demo")).body)[0]!)).body;
+    const chip = (html: string, label: string): boolean => new RegExp(`<span class="ad-flag[^"]*"[^>]*>${label}`).test(html);
+    const day = 24 * 60 * 60 * 1000;
+
+    // A visitor keeps something on day 0 (two messages), comes back on day 10 and keeps more; a look on day 15, when
+    // day 0's lines and steps are past 14 days and day 10's are not.
+    const a = new Browser(r.origin);
+    // (Every reply scripted: a turn on the fallback reply would leave the next pushed step out of line.)
+    r.model.push(tool("remember", { text: `They keep an early garden called ${KEPT}`, about: "owner" }), say("Kept."), say("Noted."));
+    await a.say("My first message, about early things.");
+    r.clock.at += 60_000;
+    await a.say("A second one on the first day.");
+    r.clock.at += 10 * day;
+    r.model.push(tool("remember", { text: "They came back to say the garden now has a pond", about: "owner" }), say("Kept that too."));
+    await a.say("Back again with a later thing.");
+    let html = await page();
+    assert.ok(chip(html, "came back"), "came back");
+    r.clock.at += 5 * day;
+    html = await page();
+    assert.equal(html.includes("My first message"), false, "day 0's words are past 14 days");
+    assert.ok(html.includes("Back again with a later thing."));
+    assert.match(html, /<p class="ad-said">Back again with a later thing.<\/p>\s*<ul class="ad-steps"><li><b>remember<\/b> \(ok\): They came back to say the garden now has a pond/, "day 10's step under its message");
+    assert.equal(chip(html, "error or timeout"), false, "no false error from aged-out lines");
+    assert.equal(html.includes("no reply line"), false);
+    assert.equal(/one message, then gone/.test(html), false, "three messages in its life, not one");
+
+    // A turn that fails after a call: its code flags it, and the step it logged shows beside it.
+    const e = new Browser(r.origin);
+    r.model.push(say("Hi."));
+    await e.say("Hello there, first.");
+    r.clock.at += 60_000;
+    r.model.push(tool("remember", { text: "They told it something kept before the failure", about: "owner" }), () => {
+      throw new Error("model down");
+    }, say("Back."));
+    assert.equal((await e.say("This one fails part-way.")).status, 500);
+    r.clock.at += 60_000;
+    await e.say("And this one works again.");
+    html = await page();
+    assert.ok(chip(html, "error or timeout"), "error");
+    assert.match(html, /no reply line \(the turn failed part-way\)/);
+    assert.match(html, /no reply line \(the turn failed part-way\)<\/div>\s*<ul class="ad-steps"><li><b>remember<\/b> \(ok\): They told it something kept before the failure/);
+    assert.ok(html.includes("And this one works again."));
+
+    // A long chat: ten messages.
+    const l = new Browser(r.origin);
+    for (let i = 0; i < 10; i += 1) {
+      r.clock.at += 60_000;
+      assert.equal((await l.say(`Message number ${String(i)} in a long chat.`)).status, 200);
+    }
+    assert.ok(chip(await page(), "long chat"), "long chat");
   });
 
   test("the list names accounts fail-closed, and the gibberish rule spares ordinary words", () => {

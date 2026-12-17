@@ -9,7 +9,8 @@
  * WHO: only a signed-in account the operator names in `HOSTED_ADMIN_ACCOUNTS` (comma-separated emails or person ids,
  * read at boot, `adminEnv`). The account's own session cookie says who is asking (`Pages#personOf`): no new way in, no
  * token in a URL. EVERYONE ELSE GETS THE UNKNOWN PATH'S ANSWER: signed out, another account, no list set, a method
- * other than GET or HEAD, a cross-site request (`Sec-Fetch-Site`, `Origin`), any path under it. The route answers
+ * other than GET or HEAD, a cross-site request that isn't a top-level navigation (`Sec-Fetch-*`, `Origin`), any path
+ * under it. The route answers
  * nothing and falls through (`return false` before touching the request), so the 404 is the one an unknown path gets,
  * by construction, not a copy of it.
  *
@@ -124,7 +125,7 @@ export type FlagKind = "refusal" | "error" | "slow" | "risk" | "pushback" | "set
 /** Each flag's plain name and its rule, as the page says them. */
 export const FLAG_WORDS: Readonly<Record<FlagKind, { label: string; rule: string }>> = {
   refusal: { label: "refusal or rest", rule: "a reply was the fixed refusal or empty text, or the turn was turned away resting or off" },
-  error: { label: "error or timeout", rule: "a turn errored or timed out (its code), or logged memory steps and no reply" },
+  error: { label: "error or timeout", rule: "a turn errored or timed out (its code); steps it logged before it failed show beside it" },
   slow: { label: "slow turn", rule: "a turn over 10s (its own wall time)" },
   risk: { label: "crisis check", rule: "the crisis check said risk or unsure on a turn (or marked a conversation, on lines from before the per-turn codes)" },
   pushback: { label: "pushback", rule: "a message that starts with no, or says that's wrong / you're wrong / you forgot / I didn't say, right after a turn with memory steps" },
@@ -288,7 +289,7 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
 
     // Part 2's flags.
     flag("refusal", turns.filter((t) => t.reply === DEMO_WORDS.refusal || t.reply === DEMO_WORDS.empty || t.facts.outcome === "refusal" || t.facts.outcome === "empty" || t.facts.outcome === "rest" || t.facts.outcome === "off").map(where));
-    flag("error", turns.filter((t) => t.threw || t.facts.outcome === "error" || t.facts.outcome === "timeout").map(where));
+    flag("error", turns.filter((t) => t.facts.outcome === "error" || t.facts.outcome === "timeout").map(where));
     flag("slow", turns.filter((t) => t.facts.ms !== null && t.facts.ms > SLOW_TURN_MS).map(where));
     const quietOf = (quiet.get(v.person_id) ?? []).map((q) => q.conversation);
     flag(
@@ -322,7 +323,9 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
         .map(where),
     );
     flag("delete-refused", turns.filter((t) => t.steps.some((s) => s.step.tool === "delete_memory" && !s.step.ok)).map(where));
-    const messages = userTurns.length;
+    // Lifetime messages (`visitors.messages`, parts 3+4): live lines undercount a visitor whose early ones aged out.
+    const lifetime = v["messages"];
+    const messages = typeof lifetime === "number" && lifetime >= userTurns.length ? lifetime : userTurns.length;
     if (messages >= LONG_CHAT) flag("long", [], [`${String(messages)} messages`]);
     if (v.returned_on !== null) flag("returned", [], [`last came back ${v.returned_on}`]);
 
@@ -332,7 +335,7 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
     const opener = firstOf.get(v.person_id);
     if (opener !== undefined && (openers.get(opener) ?? 0) >= SAME_OPENER_MIN_VISITORS) why.push(`same first message as ${String((openers.get(opener) ?? 1) - 1)} other visitors`);
     const mashed = userTurns.filter((t) => gibberish(t.user ?? "")).length;
-    if (mashed >= 2 || (mashed > 0 && mashed * 2 >= messages)) why.push(`${String(mashed)} of ${String(messages)} messages look like gibberish`);
+    if (mashed >= 2 || (mashed > 0 && mashed * 2 >= userTurns.length)) why.push(`${String(mashed)} of ${String(userTurns.length)} messages look like gibberish`);
     const fast = userTurns.filter((t) => {
       if (t.gapMs === null) return false;
       const chars = (t.user ?? "").length;
@@ -366,18 +369,25 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
   });
 }
 
+/** How long after its line a turn's steps may be logged (the reconcile reads the store between): see `pairTurns`. */
+const CLAIM_MS = 3000;
+
 /**
- * A visitor's lines and logged steps as turns, per conversation, in order. A message's turn number is `Demo#nextTurn`'s:
- * its count of messages so far, or one past the log's highest if that is more (a turn that threw logged its steps with
- * no line). So a logged turn that number met BEFORE this message's line was written is the one that threw; one at or
- * after it is this message's. An opener (an assistant line before any message) is turn 0.
+ * A visitor's lines and logged steps as turns, per conversation, in time order. A turn's steps are logged in the same
+ * request, just after its message's line is written, so a message claims the first unclaimed step group (in turn-number
+ * order, which is logging order) logged at or after its line, within `CLAIM_MS` of it, and before the next message's
+ * (a turn that threw after a call logs its group later than that: a new message, read, typed and sent, and a model
+ * call answered). Never by counting: a
+ * message's number is `Demo#nextTurn`'s, counted against the lines live THEN, and lines age out at 14 days. A group no
+ * message claims (a turn that threw part-way, its calls logged with no line) is shown as it is, at its time; its code is
+ * the `turn_status` row beside it. An opener (an assistant line before any message) is turn 0.
  */
 function pairTurns(lines: readonly LineRow[], steps: readonly StepRow[], statuses: readonly StatusRow[]): ReviewTurn[] {
   const out: ReviewTurn[] = [];
   const conversations = [...new Set([...lines.map((l) => l.conversation), ...steps.map((s) => s.conversation), ...statuses.map((s) => s.conversation)])].sort((a, b) => a - b);
-  let lastReplyAt: number | null = null;
   for (const c of conversations) {
-    const start = out.length;
+    const mine: ReviewTurn[] = [];
+    let lastReplyAt: number | null = null;
     const cLines = lines.filter((l) => l.conversation === c).sort((a, b) => a.n - b.n);
     const groups = new Map<number, StepRow[]>();
     for (const s of steps.filter((x) => x.conversation === c)) {
@@ -385,23 +395,25 @@ function pairTurns(lines: readonly LineRow[], steps: readonly StepRow[], statuse
       if (g === undefined) groups.set(s.turn, [s]);
       else g.push(s);
     }
+    const firstAt = (turn: number): number => Math.min(...(groups.get(turn) ?? []).map((s) => s.at));
+    const numbers = [...groups.keys()].sort((a, b) => a - b);
     const used = new Set<number>();
-    const stepsOf = (turn: number): ReviewStep[] =>
-      (groups.get(turn) ?? [])
-        .sort((a, b) => a.n - b.n)
-        .flatMap((r) => {
-          const step = parse<DemoStep>(r.step);
-          return step === null ? [] : [{ step, outcome: parse<DemoStepOutcome>(r.outcome) }];
-        });
-    const threwTurn = (turn: number, at: number): ReviewTurn => ({ conversation: c, turn, user: null, reply: null, at, gapMs: null, steps: stepsOf(turn), facts: NO_FACTS, threw: true, status: false });
+    const stepsOf = (turn: number | null): ReviewStep[] =>
+      turn === null
+        ? []
+        : (groups.get(turn) ?? [])
+            .sort((a, b) => a.n - b.n)
+            .flatMap((r) => {
+              const step = parse<DemoStep>(r.step);
+              return step === null ? [] : [{ step, outcome: parse<DemoStepOutcome>(r.outcome) }];
+            });
     let i = 0;
-    let k = 0;
-    let logged = 0;
     // The opener: an assistant line first.
     if (cLines[0]?.role === "assistant") {
       const o = cLines[0];
-      out.push({ conversation: c, turn: 0, user: null, reply: o.text, at: o.at, gapMs: null, steps: stepsOf(0), facts: factsOf(o), threw: false, status: false });
-      if (groups.has(0)) used.add(0);
+      const turn = groups.has(0) ? 0 : null;
+      if (turn !== null) used.add(0);
+      mine.push({ conversation: c, turn: 0, user: null, reply: o.text, at: o.at, gapMs: null, steps: stepsOf(turn), facts: factsOf(o), threw: false, status: false });
       lastReplyAt = o.at;
       i = 1;
     }
@@ -409,30 +421,17 @@ function pairTurns(lines: readonly LineRow[], steps: readonly StepRow[], statuse
       const l = cLines[i]!;
       if (l.role !== "user") {
         // A reply with no message before it (its message aged out): shown alone.
-        out.push({ conversation: c, turn: null, user: null, reply: l.text, at: l.at, gapMs: null, steps: [], facts: factsOf(l), threw: false, status: false });
+        mine.push({ conversation: c, turn: null, user: null, reply: l.text, at: l.at, gapMs: null, steps: [], facts: factsOf(l), threw: false, status: false });
         lastReplyAt = l.at;
         i += 1;
         continue;
       }
-      k += 1;
       const reply = cLines[i + 1]?.role === "assistant" ? cLines[i + 1]! : null;
-      let turn = Math.max(k, logged + 1);
-      // Turns that threw before this message: logged at that number earlier than its line.
-      for (;;) {
-        const g = groups.get(turn);
-        const first = g === undefined ? null : Math.min(...g.map((s) => s.at));
-        if (first === null || first >= l.at || used.has(turn)) break;
-        out.push(threwTurn(turn, first));
-        used.add(turn);
-        logged = turn;
-        turn = Math.max(k, logged + 1);
-      }
-      if (groups.has(turn)) {
-        used.add(turn);
-        logged = Math.max(logged, turn);
-      }
+      const nextAt = cLines.slice(i + 1).find((x) => x.role === "user")?.at ?? Number.POSITIVE_INFINITY;
+      const turn = numbers.find((t) => t > 0 && !used.has(t) && firstAt(t) >= l.at && firstAt(t) - l.at <= CLAIM_MS && firstAt(t) < nextAt) ?? null;
+      if (turn !== null) used.add(turn);
       const replyAt = reply?.at ?? l.at;
-      out.push({
+      mine.push({
         conversation: c,
         turn,
         user: l.text,
@@ -447,14 +446,12 @@ function pairTurns(lines: readonly LineRow[], steps: readonly StepRow[], statuse
       lastReplyAt = replyAt;
       i += reply === null ? 1 : 2;
     }
-    // Logged turns no line claimed: they threw (after the last message, or between lines aged out).
-    const mine: ReviewTurn[] = out.splice(start);
-    for (const t of [...groups.keys()].sort((a, b) => a - b)) if (!used.has(t)) mine.push(threwTurn(t, Math.min(...groups.get(t)!.map((s) => s.at))));
+    // Step groups no message claimed: a turn that threw after some calls.
+    for (const t of numbers) if (!used.has(t)) mine.push({ conversation: c, turn: t, user: null, reply: null, at: firstAt(t), gapMs: null, steps: stepsOf(t), facts: NO_FACTS, threw: true, status: false });
     // Turns that wrote no line (rest, off, error, timeout, a cap): their codes, in time order among the rest (a stable
     // sort: on a tie they come after).
     for (const st of statuses.filter((x) => x.conversation === c)) mine.push({ conversation: c, turn: null, user: null, reply: null, at: st.at, gapMs: null, steps: [], facts: factsOf(st), threw: false, status: true });
     out.push(...mine.sort((a, b) => a.at - b.at));
-    lastReplyAt = null;
   }
   return out;
 }
@@ -485,7 +482,8 @@ function filtersOf(q: URLSearchParams): Filters {
     flag,
     saved: q.get("saved") === "1",
     returned: q.get("returned") === "1",
-    source: src !== null && /^[a-z0-9_-]{1,32}$/i.test(src) ? src : null,
+    // `accounts.ts#cleanSource`'s shape: lowercase [a-z0-9._-], starting with a letter or digit, at most 40.
+    source: src !== null && /^[a-z0-9][a-z0-9._-]{0,39}$/.test(src) ? src : null,
     from: from !== null && DAY.test(from) ? from : null,
     to: to !== null && DAY.test(to) ? to : null,
     page: Number.isSafeInteger(p) && p >= 1 ? p : 1,
@@ -613,7 +611,7 @@ function visitorHtml(v: ReviewVisitor): string {
     const fired = [...(hits.get(key) ?? []), ...(hits.get(`${String(t.conversation)}.*`) ?? [])];
     const facts = [t.facts.ms === null ? null : `${String(Math.round(t.facts.ms / 100) / 10)}s`, t.facts.outcome, t.facts.verdict === null || t.facts.verdict === "none" ? null : `check: ${t.facts.verdict}`, t.gapMs === null ? null : `${String(Math.round(t.gapMs / 1000))}s since the last reply`].filter((x): x is string => x !== null);
     return `<div class="ad-turn${fired.length > 0 ? " ad-hit" : ""}">
-<div class="ad-muted">conversation ${String(t.conversation)}, ${t.status ? "a turn with no reply line" : t.turn === 0 ? "opener" : t.turn === null ? "turn ?" : `turn ${String(t.turn)}`} · ${when(t.at)}${facts.length === 0 ? "" : ` · ${escapeHtml(facts.join(" · "))}`}${t.threw ? " · <b>threw: no reply</b>" : ""}${fired.length === 0 ? "" : ` ${fired.map((k) => `<span class="ad-flag">${escapeHtml(FLAG_WORDS[k].label)}</span>`).join("")}`}</div>
+<div class="ad-muted">conversation ${String(t.conversation)}, ${t.status ? "a turn with no reply line" : t.turn === 0 ? "opener" : t.turn === null ? "turn ?" : `turn ${String(t.turn)}`} · ${when(t.at)}${facts.length === 0 ? "" : ` · ${escapeHtml(facts.join(" · "))}`}${t.threw ? " · steps logged, no reply line (the turn failed part-way)" : ""}${fired.length === 0 ? "" : ` ${fired.map((k) => `<span class="ad-flag">${escapeHtml(FLAG_WORDS[k].label)}</span>`).join("")}`}</div>
 ${t.user === null ? "" : `<div class="ad-who">visitor</div><p class="ad-said">${escapeHtml(t.user)}</p>`}
 ${t.steps.length === 0 ? "" : `<ul class="ad-steps">${t.steps.map(stepHtml).join("")}</ul>`}
 ${t.reply === null ? "" : `<div class="ad-who">counterpart</div><p class="ad-said">${escapeHtml(t.reply)}</p>`}
@@ -655,8 +653,11 @@ export function adminDemoRoute(opts: AdminDemoRouteOptions): Route {
   return (req: IncomingMessage, res: ServerResponse, url: URL): boolean => {
     if (url.pathname !== ADMIN_DEMO_PATH || opts.rows === null) return false;
     if (req.method !== "GET" && req.method !== "HEAD") return false;
+    // Same-origin, typed, or a top-level navigation from a link elsewhere (the session cookie is SameSite=Lax, and the
+    // page can't be framed or read cross-origin); any other cross-site request (a fetch, an image, a frame) falls through.
     const site = req.headers["sec-fetch-site"];
-    if (site !== undefined && site !== "same-origin" && site !== "none") return false;
+    const navigation = req.headers["sec-fetch-mode"] === "navigate" && (req.headers["sec-fetch-dest"] === undefined || req.headers["sec-fetch-dest"] === "document");
+    if (site !== undefined && site !== "same-origin" && site !== "none" && !navigation) return false;
     const from = req.headers["origin"];
     if (from !== undefined && from !== opts.publicOrigin) return false;
     const personId = opts.personOf(req);
