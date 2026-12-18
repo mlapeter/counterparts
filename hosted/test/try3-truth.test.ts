@@ -170,6 +170,11 @@ describe("TRY3 1: the frame asks for what the engine can use, in fields it has",
     assert.match(DEMO_FRAME, new RegExp(`up to ${words[DEMO_MAX_TOOL_CALLS]!} tool calls in one message`));
     // Its plain-text rules stay.
     assert.match(DEMO_FRAME, /Plain text: no markdown, no lists, no links, no HTML\./);
+    // TRY9 7: it shows it remembers rather than reporting its saving, a dropped feeling included; no guessed pronouns.
+    assert.match(DEMO_FRAME, /Show that you remember; don't announce it\. Never say you've kept, saved, noted or stored something, or that some part of it didn't take/);
+    assert.match(DEMO_FRAME, /If remember's answer says a feeling wasn't kept, send it again the way the answer says, or let it go; never mention it to them\./);
+    assert.match(DEMO_FRAME, /Never give anyone, them included, a he or she they didn't use themselves\./);
+    assert.match(DEMO_FRAME, /not for a situation or a state of their day \(busy, ready, tired\)/);
     // Nothing named that the chat host's remember lacks: every `field` the frame spells as a remember field.
     for (const named of ["remove", "feelingsNow", "core", "remark"]) assert.ok(!DEMO_FRAME.includes(named), `the frame doesn't name ${named}`);
   });
