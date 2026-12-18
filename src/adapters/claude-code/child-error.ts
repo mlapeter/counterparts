@@ -154,15 +154,22 @@ function resultError(output: string | undefined): ResultSaid | null {
  */
 const NOT_WHY = /matches no known tool|^⚠|^warning\b/i;
 
-/** The STDERR line that says why: the last one that reads as an error, else the last other one, else a warning as the last resort. */
+function stderrLines(stderr: string | undefined): string[] {
+  return (stderr ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+}
+
+/** The STDERR line that says why: the last one that reads as an error, else the last other one; null when it said only warnings (`NOT_WHY`). */
 function stderrLine(stderr: string | undefined): string | null {
-  const lines = (stderr ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
-  if (lines.length === 0) return null;
-  const said = lines.filter((l) => !NOT_WHY.test(l));
+  const said = stderrLines(stderr).filter((l) => !NOT_WHY.test(l));
+  if (said.length === 0) return null;
   const telling = said.filter((l) => /error|denied|invalid|failed|not logged/i.test(l));
-  if (telling.length > 0) return telling[telling.length - 1] as string;
-  if (said.length > 0) return said[said.length - 1] as string;
-  return `no reason given (only a warning: ${lines[lines.length - 1] as string})`;
+  return (telling.length > 0 ? telling[telling.length - 1] : said[said.length - 1]) as string;
+}
+
+/** The last resort, when nothing else was said: STDERR's last warning, said as one. Never read for a sign-in. */
+function onlyWarning(stderr: string | undefined): string | null {
+  const lines = stderrLines(stderr);
+  return lines.length === 0 ? null : `no reason given (only a warning: ${lines[lines.length - 1] as string})`;
 }
 
 /** Why a child failed: one scrubbed line, and whether it reads as a lost sign-in. */
@@ -197,7 +204,7 @@ export function childFailure(result: Pick<ChildResult, "code" | "timedOut" | "ou
       raw = err === null ? said.label : `${said.label} — ${err}`;
       signedOut = said.status === 401 || said.status === "401" || (err !== null && signedOutShaped(err));
     } else {
-      raw = err;
+      raw = err ?? onlyWarning(result.stderr);
       signedOut = err !== null && signedOutShaped(err);
     }
     if (raw === null) return null;

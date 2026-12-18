@@ -230,6 +230,9 @@ describe("the line itself: read from what the child said, one line, bounded, scr
     // Nothing but warnings: said as what it is, not as the reason.
     expect(childErrorText({ code: 1, timedOut: false, stderr: `${unknown}\n` })).toBe(`no reason given (only a warning: ${unknown})`);
     expect(childFailure({ code: 1, timedOut: false, stderr: `${ends}\n` })?.signedOut).toBe(false);
+    // Beside an error result's own label, a warning adds nothing.
+    const maxTurns = JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true, result: "the model's words" });
+    expect(childErrorText({ code: 1, timedOut: false, output: maxTurns, stderr: `${unknown}\n${warn}\n` })).toBe("error_max_turns");
     // The host's own result still wins over any of it.
     const result = JSON.stringify({ type: "result", subtype: "success", is_error: true, terminal_reason: "api_error", api_error_status: 401, result: "Invalid API key · Fix external API key" });
     expect(childFailure({ code: 1, timedOut: false, output: result, stderr: `${unknown}\n${warn}\n` })).toEqual({ line: "api_error 401: Invalid API key · Fix external API key", signedOut: true });

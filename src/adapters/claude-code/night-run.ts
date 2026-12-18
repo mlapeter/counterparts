@@ -1184,7 +1184,8 @@ export function hostToolName(tool: SeatTool): string {
 /**
  * CLAUDE CODE IN THE SEAT (2026-10-20): each ask is a `claude -p` child,
  * locked down as this file's header says, answering through the counterparts
- * MCP server. A write-up owed (`catch-up`) is a plain child; the dream and the
+ * MCP server. A write-up owed (`catch-up`) is a plain child whose one `result`
+ * object is kept for why it failed (`--output-format json`); the dream and the
  * reflection run under their own session id with their output read for the
  * host's cut, retried plain once when the host refused those arguments
  * (`runNightChild`). Refused, with nothing started, when the child could not
