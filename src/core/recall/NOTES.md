@@ -2494,3 +2494,28 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   baseline (a preference that used to fade after two 0s now keeps showing as a title). Read LT3-P's table with it.
 - `habituationExempted` counts the ones held out (would be habituated but for the switch); the doctor's Feedback loop
   line says it ("N owner rulings exempt"), for HB1's CHECK-AFTER read.
+
+## 2026-12-18 — LT3-P's marker narrowed to standing rulings (Mike 08:35; HB1 narrows with it)
+
+`owner-preference.ts#standingShape`, read by `aboutOwnerPreference`, so LT3-P's pick and HB1's habituation exemption
+both narrow. The arm and its assignment are unchanged.
+
+- **Why.** The first LT3-P read (12-18, private notes) hand-read 45 of the 180 distinct memories shown: about half
+  were not rulings: dated events, thanks, family news, other people's words, the counterpart's own self notes, stale
+  one-offs.
+- **What the fields can say, measured on a read-only copy of the owner's store (12-18), over the 272 distinct picks
+  logged 12-15 to 12-18.** Each filter's drops were read by hand:
+  - `event_date` set (7): reminders and dated events ahead; no ruling.
+  - `status` planned / proposed / asked (25): one-off plans, ideas, questions; about 3 rulings lost (a standing go
+    marked planned, a ruling marked asked).
+  - `said_by` empty while `status` or `occurred_on` is set (12): written since v12 but not marked as the owner's
+    words; every one an event, another person's words or the counterpart's own.
+  - `kind` self unless `said_by` owner: the counterpart's chapters and self notes. Kind `self` said by the owner
+    stays: the motivating ruling (paste-ready text never in a quote block) is one.
+  - A title that records a thanks (`THANKS_TITLE`, 3): the only word cue, because no field marks it.
+  - Together: 45 of 272 distinct picks (17%), 69 of 543 picks counted per turn (13%).
+- **What the fields can't say.** `occurred_on` is the day a ruling was said as much as the day an event happened
+  (most owner rulings since October carry it), so it is not a filter. `status` done is mixed (rulings are marked as
+  said with it). `memory_subjects` and feelings were checked too; neither separates. What still passes: owner-said
+  family news, his views, and one-off events with no status, which no field tells from a ruling. A ruling marker
+  at write time would be the root fix; this is the cheap step before the 12-22 read.

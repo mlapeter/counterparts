@@ -292,7 +292,8 @@ export interface RecallTunables {
   HABITUATION_BAR_LIFT: number;
   /** Owner rulings are never habituated (Mike, 12-15, board #183 item 2 option a):
    *  a memory LT3-P's marker picks (`owner-preference.ts#aboutOwnerPreference`:
-   *  about the owner or us, not said by the counterpart or inferred) is left out
+   *  about the owner or us, not said by the counterpart or inferred, and since
+   *  2026-12-18 a standing ruling's shape, `standingShape`) is left out
    *  of who is habituated, however often it was rated 0. TURN OFF: set this to
    *  `false` here (a release), or in a test `recallTunables: { HABITUATION_EXEMPT_RULINGS: false }`;
    *  habituation then reads every memory as before. */

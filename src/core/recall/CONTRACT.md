@@ -198,7 +198,8 @@ reply actually used reconsolidates, where in humans every retrieval does.
   by `HABITUATION_BAR_LIFT` (×1.5), after the floor, in both tiers, until those ratings age
   out or a later rating of 2 or more clears them (`habituation.ts`). A penalty on its
   chance to show, never on its strength; never a veto; quiet pointers and deliberate
-  questions untouched; an owner ruling (`aboutOwnerPreference`, LT3-P's marker) is never
+  questions untouched; an owner ruling (`aboutOwnerPreference`, LT3-P's marker, narrowed to
+  a standing ruling's shape 2026-12-18) is never
   habituated while `HABITUATION_EXEMPT_RULINGS` is on (HB1, 2026-12-15). The count is read from a derived note in box 3, rebuilt from the
   `recall.rated` rows whenever it is behind them. The rating row now also records what its
   call credited and linked.
@@ -781,7 +782,7 @@ preferences are ONE definition, `owner-preference.ts#ownerPreference`, read by b
   to `LT3D_HOLD_DAYS`; an owner ruling or preference never is.
 - **LT3-P, owner preferences in full (`prefs.ts`). AN EXPERIMENT THAT BYPASSES THE LOUD
   TIER'S FLOOR** (`FLOOR_STRONG_DEFAULT_UNITS`, 4.5 units) for these memories: an owner
-  preference about the owner or us in the owner's words (`aboutOwnerPreference`: never `said_by` self or inferred) the gate footnoted from the turn (today's quiet-tier candidacy: words, meaning, spreading, priming, a date; not a quiet
+  preference about the owner or us in the owner's words (`aboutOwnerPreference`: never `said_by` self or inferred; since 2026-12-18 also a standing ruling's shape, `standingShape`: no `event_date`, no `status` planned / proposed / asked, no `said_by`-empty row carrying `status` or `occurred_on`, no `kind` self unless the owner said it, no thanks title) the gate footnoted from the turn (today's quiet-tier candidacy: words, meaning, spreading, priming, a date; not a quiet
   pointer or a see-also) is shown in full, with its id, in its own block, at most
   `LT3P_MAX_PER_TURN` a turn, and recorded as a full showing (gate-state tier `surfaced`,
   `via: "preference"`; the decision row's `surfaced` stays loud only, the picks are `lt3p`). The gate's
