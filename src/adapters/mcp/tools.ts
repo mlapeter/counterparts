@@ -959,8 +959,10 @@ const DREW_ON_PRIVILEGE = {
  * it was shown, 0–3, so every footnote gets a feedback signal. The anchors are
  * `core/recall/rated.ts#RATING_ANCHORS`, word for word; what a score does is
  * the engine's row below (and the Stop ask's `RATE_CLAUSE` asks for it).
- * `lineEnough` (FR2 part A, 2026-12-15) is asked only here, in the item's own
- * words, not in the Stop ask (paid every turn); it is recorded, never acted on.
+ * `lineEnough` (FR2 part A, 2026-12-15) is described here, in the item's own
+ * words; since 2026-12-18 both ask clauses name it too (`RATE_CLAUSE`,
+ * `RATE_ASK_CLAUSE`: 12% of ratings answered it from the item alone). It is
+ * recorded, never acted on.
  */
 const RATED_PROPERTY = {
   type: "array",

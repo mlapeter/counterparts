@@ -191,7 +191,7 @@ export const NO_DESKTOP_SESSION =
  * the Claude Code Stop ask carries (`claude-code/hooks.ts#RATE_CLAUSE`; the
  * adapters do not import each other, so a test holds the two equal).
  */
-export const RATE_ASK_CLAUSE = "`rated` 0–3 each footnote shown since you last wrote, and each `drewOn` id";
+export const RATE_ASK_CLAUSE = "`rated` 0–3 and `lineEnough` true/false each footnote shown since you last wrote, and each `drewOn` id";
 
 /** The write-up ask a Desktop tool result carries once the session is due one. */
 export function desktopWriteUpAsk(session: string): string {

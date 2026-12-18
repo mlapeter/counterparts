@@ -2494,3 +2494,13 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   baseline (a preference that used to fade after two 0s now keeps showing as a title). Read LT3-P's table with it.
 - `habituationExempted` counts the ones held out (would be habituated but for the switch); the doctor's Feedback loop
   line says it ("N owner rulings exempt"), for HB1's CHECK-AFTER read.
+
+## 2026-12-18 — FR2: both ask clauses name `lineEnough` (Mike 08:35)
+
+- The read (12-18, 0.4.9, 701 ratings over 6 sessions): 12% answered `lineEnough` (footnotes 10.6%, loud 18.2%),
+  every answer a yes, no 0-rated memory answered. Under the ~30% bar the 12-15 entry set, so the fix it named:
+  `RATE_CLAUSE` (Stop ask) and `RATE_ASK_CLAUSE` (Desktop write-up ask) now read "`rated` 0–3 and `lineEnough`
+  true/false each footnote …". "true/false" asks for both answers, not only the easy yes. +28 characters per ask;
+  the Stop ask's pinned ceiling goes from 970 to 1,000 characters.
+- Check in `docs/CHECK-AFTER.md` ("FR2: `lineEnough` in the ask"): about a week after the release carrying it,
+  target 30% or more answered; revert the words if it doesn't move.
