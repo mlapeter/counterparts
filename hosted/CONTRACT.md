@@ -1443,7 +1443,16 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   `unforget-conversation` inside a day, then its rows are deleted on the app's timer (`secure_delete`) and the search
   index rebuilt. It leaves R2 as any deleted row does: snapshots every 12 h, kept 12 h (`backup.ts#SNAPSHOT_HOURS`),
   the account page's "within 24 hours". In all: hidden at once, erased after a day, out of the backups within a day
-  after that. `resident <name> conversations` lists them (no words).
+  after that. `resident <name> conversations` lists them (no words). A forgotten conversation is fenced off for good
+  (erased or not), and an erase deletes again any rows a restore from before it brought back. The same exposure a
+  deleted memory has: a pre-migration copy (`VACUUM INTO`, taken before a schema change, kept 14 days on the volume,
+  `snapshots.ts#PRE_MIGRATION_KEEP_DAYS`) taken before the erase still holds its rows until it ages out.
+- **Switch off with earlier kept conversations** (the coordinator's call, 12-17): nothing new is kept, and in a private
+  chat its diary stays searchable and `forget_conversation` stays offered, with a frame sentence that says both
+  (`RESIDENT_EARLIER_FRAME`). Off with none left (never on, or all forgotten): RES1c/RES1d exactly.
+- **A close cut by a restart** (its close began: `closing_at`) is never brought back to the page; the next sweep
+  finishes it, told its chapter landed when it did (`chapter_at`), so one chapter. A forgotten conversation is closed at
+  start, so an unforget days later never reopens it.
 - **Readers**: the resident, and the two link holders through `POST /resident/<name>/past` (`{k}` lists, `{k, id}`
   opens one read-only), behind the same gate and the same 404 as the other doors. The admin page reads none of it.
 

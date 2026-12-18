@@ -1203,7 +1203,7 @@ on ask, its memory still the main record.
 1. **On:** `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident reel transcripts on`, beside the
    running server. No restart: it takes effect at the next message. Lines are kept from then on only, and only from a
    speaker whose page has shown the one-time notice. **Off:** `transcripts off` stops keeping; what was kept stays
-   until forgotten.
+   until forgotten, still searchable by the resident and forgettable on its ask.
 2. **Where the lines go:** a table (`resident_transcript_lines`) in that resident's own `counterparts.sqlite`, which
    Litestream already streams to R2 under the store's own key. There is no new backup path and nothing in `spans/`.
    The search index is a cache in `<tenant>/diary/`, and it is rebuilt after a restore.
@@ -1217,6 +1217,10 @@ on ask, its memory still the main record.
      24 hours".
    - In all: hidden at once, erased after a day, out of the backups within a day after that. Railway's own disk
      snapshots rotate on their own schedule.
+   - A pre-migration copy of the store (taken before a schema change, kept 14 days on the volume) made before the erase
+     still holds the rows until it ages out. Deleted memories have the same exposure.
+   - A restore from before an erase brings the rows back: they stay fenced off, and the next timer tick deletes them
+     again.
 4. **A restart keeps an open kept conversation** (switch on): it comes back at start, and End still writes it up. For
    a resident with the switch on, "no push while a conversation is open" no longer applies, except for the first
    deploy of this change. Keep the rule for residents with it off.

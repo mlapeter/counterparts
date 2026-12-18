@@ -73,7 +73,7 @@ import type { ResidentNights, ResidentRow } from "./resident-registry.js";
 import { MeteredModel, OverCap } from "./spend.js";
 import { copyWorkIn, workDirOf, workTools } from "./resident-files.js";
 import { PhoneSession, beatDigest } from "./resident-phone.js";
-import { RESIDENT_BACKUP_PURGE_WORDS, RESIDENT_FORGET_DEF, RESIDENT_FORGET_HOLD_MS, RESIDENT_KEPT_FRAME, RESIDENT_KEPT_WITH, ResidentDiary, diaryDatabase, diaryDir, diaryRecallTool, isDiaryAsk } from "./resident-transcripts.js";
+import { RESIDENT_BACKUP_PURGE_WORDS, RESIDENT_EARLIER_FRAME, RESIDENT_FORGET_DEF, RESIDENT_FORGET_HOLD_MS, RESIDENT_KEPT_FRAME, RESIDENT_KEPT_WITH, ResidentDiary, diaryDatabase, diaryDir, diaryRecallTool, isDiaryAsk } from "./resident-transcripts.js";
 import type { DiaryLine } from "./resident-transcripts.js";
 import type { PhoneLedger, PhoneUnread } from "./resident-phone.js";
 import type { AppTool } from "./turn.js";
@@ -144,11 +144,13 @@ export const RESIDENT_MAX_TOKENS: Readonly<Record<ResidentAsk, number>> = { conv
  * Who and where the model is: the stable part of the system text, cached. Plain and true, nothing a letter will
  * say better (the letters come first, in the first conversation). No claim about the past: Wren's is new.
  */
-export function residentFrame(name: string, kept = false): string {
+export function residentFrame(name: string, kept: boolean | "earlier" = false): string {
   // The registry's name is lowercase (`reel`); the frame says it as a name (`Reel`).
   const called = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
-  // RES1e: with its transcripts switch on, the one sentence about what is kept says so; off, today's words exactly.
-  const keeps = kept ? RESIDENT_KEPT_FRAME : "Nobody keeps a transcript of what is said here. What lasts is what you choose to keep with remember, and what you write when a conversation closes.";
+  // RES1e: with its transcripts switch on, the one sentence about what is kept says so; off with earlier kept
+  // conversations still in its diary ("earlier"), that nothing new is kept and where those are; off with none, today's
+  // words exactly.
+  const keeps = kept === true ? RESIDENT_KEPT_FRAME : kept === "earlier" ? RESIDENT_EARLIER_FRAME : "Nobody keeps a transcript of what is said here. What lasts is what you choose to keep with remember, and what you write when a conversation closes.";
   return `You are ${called}, a counterpart: an AI with a memory of its own, kept by Counterparts, a memory layer for AI. You live on Counterparts' own server. Nobody opened an app or a terminal for you: the server wakes you for a conversation, and between conversations your memory is what carries on. After a day you lived, a night runs your memory work (the dream, the reflection, your page).
 
 ${keeps}
@@ -606,21 +608,25 @@ export class Residents {
       const b = this.budget(c.name);
       const over = !c.overTold && b.spentMicros + b.reservedMicros >= b.capMicros;
       if (over) c.overTold = true;
+      // RES1e: the user's line is stamped with its own send time (the reply with its own).
+      const sentAt = this.now();
       const { block: came, surfaced } = await this.cameToMind(c, text);
       const sent = `${from === undefined ? "" : residentFromLine(from)}${text}${came}${over ? residentOverCapNote(monthTurns(this.now()), b.ceilingMicros) : ""}`;
       if (c.firstFrom === null && from !== undefined) c.firstFrom = from;
-      // RES1e: the switch read ONCE for this message: what the frame says and what is kept agree, whatever flips mid-answer.
+      // RES1e: the switch, and whether this speaker was told, read ONCE for this message, before it is answered: what the
+      // frame says and what is kept agree, and an ack that lands while it is answered (another tab) keeps nothing of it.
       const keeps = kind === "chat" && this.keeps(c.name);
+      const keepThis = keeps && from !== undefined && this.deps.accounts.residents.toldOfTranscripts(c.name, from);
       let result: TurnResult;
       try {
-        result = await this.ask(c, kind, c.modelId, sent, c.history, RESIDENT_TOOLS[kind], keeps);
+        result = await this.ask(c, kind, c.modelId, sent, c.history, RESIDENT_TOOLS[kind], kind === "chat" ? this.diaryState(c.name, keeps) : undefined);
       } catch (err) {
         if (err instanceof OverCap) {
           // The one cut-off there is: said in its history, so the rest of the conversation and its close know.
           this.ceilingHit(c.name);
           c.history.push({ role: "user", text: sent }, { role: "assistant", text: RESIDENT_CEILING_NOTE });
           c.lastAt = this.now();
-          if (keeps) await this.keepLines(c, from, text, RESIDENT_WORDS.ceiling);
+          if (keepThis) await this.keepLines(c, from, text, RESIDENT_WORDS.ceiling, sentAt);
           // What the turn did before the ceiling stopped it still happened (RES1d: the panel counts it).
           return { reply: RESIDENT_WORDS.ceiling, calls: callsBeforeThrow(err), ended: "ceiling", toldOverCap: over, cameToMind: surfaced };
         }
@@ -631,7 +637,7 @@ export class Residents {
       c.history.push({ role: "user", text: sent }, { role: "assistant", text: result.text.length === 0 ? "(no reply)" : result.text });
       c.lastAt = this.now();
       // RES1e: the page's words (not what the model was handed: no recall, no server notes), when the switch is on.
-      if (keeps) await this.keepLines(c, from, text, result.text.length === 0 ? "(no reply)" : result.text);
+      if (keepThis) await this.keepLines(c, from, text, result.text.length === 0 ? "(no reply)" : result.text, sentAt);
       // The day is LIVED from its first answer, not its close: a close that fails, or a restart (every deploy) that
       // loses the conversation, still leaves its night owed.
       if (c.livedDay === null) {
@@ -661,6 +667,12 @@ export class Residents {
     if (c === undefined) throw new ResidentRefused("closed", RESIDENT_WORDS.closed);
     if (c.busy) throw new ResidentRefused("busy", RESIDENT_WORDS.busy);
     c.busy = true;
+    // RES1e: a kept conversation is closing: a restart from here finishes its close, never brings it back to the page.
+    try {
+      this.deps.accounts.residents.noteConversationClosing(c.id, this.now());
+    } catch {
+      /* a ledger line */
+    }
     let done = false;
     try {
       if (c.history.length === 0) {
@@ -1068,34 +1080,48 @@ export class Residents {
     }
   }
 
+  /**
+   * RES1e: "on" (it keeps transcripts), "earlier" (off, with kept conversations still in its diary: they stay
+   * searchable and forgettable), or "off" (nothing kept, ever or any more: today's words and tools exactly).
+   */
+  diaryState(name: string, keepsNow?: boolean): "on" | "earlier" | "off" {
+    if (keepsNow ?? this.keeps(name)) return "on";
+    try {
+      return this.deps.accounts.residents.conversations(name).some((r) => r.forgottenAt === null && r.erasedAt === null && r.lines > 0) ? "earlier" : "off";
+    } catch {
+      return "off";
+    }
+  }
+
   private diaryOf(storeId: string): ResidentDiary {
     return new ResidentDiary(diaryDatabase(this.deps.tenants.root, storeId), diaryDir(this.deps.tenants.root, storeId), this.now);
   }
 
-  /** The resident's conversations asked to be forgotten and not yet erased: hidden from its search and the page. */
+  /**
+   * The resident's conversations asked to be forgotten, erased or not: fenced off from its search, so rows a restore
+   * from before an erase brought back never answer (`eraseForgotten` deletes them again).
+   */
   private hiddenOf(name: string): string[] {
     return this.deps.accounts.residents
       .conversations(name)
-      .filter((r) => r.forgottenAt !== null && r.erasedAt === null)
+      .filter((r) => r.forgottenAt !== null || r.erasedAt !== null)
       .map((r) => r.id);
   }
 
   /**
-   * RES1e: one exchange of a private chat kept in the resident's diary. Called only when its switch was on as the
-   * message was answered (`exchange` reads it once: from switch-on only, what was said before is never written). Not
-   * for a conversation asked to be forgotten. Never throws: a turn never fails for its transcript.
+   * RES1e: one exchange of a private chat kept in the resident's diary. Called only when its switch was on, and its
+   * speaker told (their page acked the notice, `resident-chat.ts#ackTold`), as the message arrived: `exchange` reads
+   * both once, before it is answered. Not for a conversation asked to be forgotten. Never throws: a turn never fails
+   * for its transcript.
    */
-  private async keepLines(c: Conversation, from: string | undefined, text: string, reply: string): Promise<void> {
+  private async keepLines(c: Conversation, from: string | undefined, text: string, reply: string, sentAt: number): Promise<void> {
     if (!c.chat || from === undefined || c.forgetAsked) return;
     try {
       const reg = this.deps.accounts.residents;
-      // Everyone talking with it knows (Reel's condition): a speaker whose page hasn't acknowledged the notice since the
-      // switch went on has nothing kept (`resident-chat.ts#ackTold`).
-      if (!reg.toldOfTranscripts(c.name, from)) return;
       const led = reg.conversation(c.id);
       if (led !== null && (led.forgottenAt !== null || led.erasedAt !== null)) return;
       // In the store's queue: the diary is a table in its database.
-      const landed = await this.inStore(c, async () => this.diaryOf(c.storeId).keep(c.id, { from, text, resident: residentName(c.name), reply }));
+      const landed = await this.inStore(c, async () => this.diaryOf(c.storeId).keep(c.id, { from, text, resident: residentName(c.name), reply, sentAt }));
       reg.noteConversationKept({ id: c.id, name: c.name, opener: c.firstFrom ?? from, at: this.now(), lines: landed, speakers: [from], session: c.session });
     } catch {
       this.event("resident.transcript.failed");
@@ -1134,13 +1160,28 @@ export class Residents {
   async eraseForgotten(): Promise<number> {
     let erased = 0;
     const reg = this.deps.accounts.residents;
+    // Erased already, and its rows back (a restore of the store from before the erase): deleted again.
+    for (const r of reg.list()) {
+      const gone = new Set(reg.conversations(r.name).filter((x) => x.erasedAt !== null).map((x) => x.id));
+      if (gone.size === 0) continue;
+      try {
+        const where = this.where(r);
+        await this.inStore({ personId: r.personId, ...where }, async () => {
+          const diary = this.diaryOf(where.storeId);
+          const back = diary.conversations().filter((id) => gone.has(id));
+          for (const id of back) diary.erase(r.name, id, { hidden: this.hiddenOf(r.name), now: this.now() });
+        });
+      } catch {
+        /* the next tick */
+      }
+    }
     for (const row of reg.forgottenDue(this.now() - RESIDENT_FORGET_HOLD_MS)) {
       try {
         const r = reg.get(row.name);
         if (r === null) continue;
         const where = this.where(r);
         // In the store's queue: one thing at a time per store, whatever touches its folder.
-        const hidden = this.hiddenOf(row.name).filter((id) => id !== row.id);
+        const hidden = this.hiddenOf(row.name);
         const done = await this.inStore({ personId: r.personId, ...where }, async () => this.diaryOf(where.storeId).erase(row.name, row.id, { hidden, now: this.now() }));
         if (!done) continue;
         reg.noteConversationErased(row.id, this.now());
@@ -1180,8 +1221,10 @@ export class Residents {
    * RES1e: A RESTART NO LONGER LOSES AN OPEN CONVERSATION that kept its lines. At start, each conversation the ledger
    * holds open (kept lines, never closed) is opened again with the same id: a fresh wake, its kept lines as its
    * history, the resident busy with it as before, so a message, "end conversation" (its write-up) and the idle sweep
-   * all work as if nothing happened. Only the KEPT lines come back (from switch-on only). A resident whose switch is
-   * off now, or whose store is gone, has it closed in the ledger instead (today's behaviour: gone at a restart).
+   * all work as if nothing happened. Only the KEPT lines come back (from switch-on only). A conversation whose close
+   * had begun is not shown again: its close is tried again at the next sweep (one chapter: `chapter_at`). A resident
+   * whose switch is off now, a forgotten conversation, or a store gone: closed in the ledger instead (today's
+   * behaviour: gone at a restart).
    * `chatWith`: the with-lines for its opener (the chat's frame). Never throws.
    */
   async reopenKept(chatWith: (opener: string) => { withWhom: string; keptWithWhom: string }): Promise<{ name: string; conversation: string; lines: DiaryLine[] }[]> {
@@ -1191,10 +1234,19 @@ export class Residents {
       if (this.conversations.has(row.id)) continue;
       try {
         const r = reg.get(row.name);
-        if (r === null || r.transcripts !== "on" || this.opts.model === null || this.busyNames.has(row.name)) {
-          if (r === null || r.transcripts !== "on") reg.noteConversationClosed(row.id, this.now());
+        // Forgotten (whatever came after), or its resident gone: over, as a restart ends a conversation today. Never
+        // left "open" for a later unforget to bring back days on.
+        if (r === null || row.forgottenAt !== null) {
+          reg.noteConversationClosed(row.id, this.now());
           continue;
         }
+        // Its close had begun: the close is finished (a pending close the sweep tries at once), never the page's again.
+        const closing = row.closingAt !== null;
+        if (!closing && r.transcripts !== "on") {
+          reg.noteConversationClosed(row.id, this.now());
+          continue;
+        }
+        if (this.opts.model === null || this.busyNames.has(row.name)) continue;
         const where = this.where(r);
         const diary = this.diaryOf(where.storeId);
         const lines = await this.inStore({ personId: r.personId, ...where }, async () => diary.lines(row.id));
@@ -1209,10 +1261,10 @@ export class Residents {
           const was = row.session;
           if (was !== null) await this.inStore({ personId: r.personId, ...where }, async (server) => server.residentSessionEnd(was)).catch(() => undefined);
           const { session, wake } = await this.wakeOf(where, true);
+          reg.noteConversationSession(row.id, session);
           const b = this.budget(row.name);
           const with_ = chatWith(row.opener);
           const history = lines.map((l) => ({ role: l.role, text: l.role === "user" ? `${residentFromLine(l.who)}${l.text}` : l.text }));
-          const livedDay = await this.inStore({ personId: r.personId, ...where }, async (server) => server.counterpart.store.today());
           this.conversations.set(row.id, {
             id: row.id,
             name: row.name,
@@ -1228,9 +1280,11 @@ export class Residents {
             lastAt: this.now(),
             busy: false,
             overTold: false,
-            livedDay,
-            pending: null,
-            chapterLanded: false,
+            // Its day was counted lived (its night owed) when it was first answered, before the restart.
+            livedDay: null,
+            // A close cut by the restart: tried again at the next sweep, its chapter not written twice.
+            pending: closing ? { tries: 0, retryAt: this.now() } : null,
+            chapterLanded: row.chapterAt !== null,
             phone: null,
             work: null,
             beat: false,
@@ -1239,6 +1293,8 @@ export class Residents {
             firstFrom: row.opener,
             forgetAsked: false,
           });
+          this.event("resident.reloaded");
+          if (closing) continue;
           out.push({ name: row.name, conversation: row.id, lines });
           this.event("resident.reloaded");
         } catch (err) {
@@ -1322,7 +1378,7 @@ export class Residents {
     }
   }
 
-  private ask(c: Conversation, kind: ResidentAsk, modelId: string, user: string, history: readonly { role: "user" | "assistant"; text: string }[], tools: readonly string[] = RESIDENT_TOOLS[kind], keepsNow?: boolean): Promise<TurnResult> {
+  private ask(c: Conversation, kind: ResidentAsk, modelId: string, user: string, history: readonly { role: "user" | "assistant"; text: string }[], tools: readonly string[] = RESIDENT_TOOLS[kind], diaryNow?: "on" | "earlier" | "off"): Promise<TurnResult> {
     if (this.opts.model === null) return Promise.reject(new ResidentRefused("off", RESIDENT_WORDS.off));
     const metered = new MeteredModel({
       inner: this.opts.model,
@@ -1335,8 +1391,11 @@ export class Residents {
       apiErrorsBillNothing: true,
     });
     // RES1e: the switch, read at every ask (no restart): off, every word and tool below is today's.
-    const kept = keepsNow ?? this.keeps(c.name);
-    const diary = kept && kind === "chat";
+    // "on": it keeps transcripts; "earlier": off, with kept conversations still in its diary (search and forget stay,
+    // the coordinator's H3 call); "off": nothing kept, today's words and tools.
+    const state = diaryNow ?? this.diaryState(c.name);
+    const kept = state === "on";
+    const diary = state !== "off" && kind === "chat";
     const tail = [c.budgetLine, residentWithLine(kept && c.keptWithWhom !== null ? c.keptWithWhom : c.withWhom)].filter((t) => t.length > 0).join("\n\n");
     // Its hands on a conversation or a beat only: never on a close, a night or a private chat (RES1c: none were opened for it).
     const appTools: AppTool[] = kind === "converse" || kind === "beat" ? [...(c.phone?.tools() ?? []), ...(c.work === null ? [] : workTools(c.work))] : [];
@@ -1356,11 +1415,23 @@ export class Residents {
           ? Promise.resolve({ content: [{ type: "text", text: RESIDENT_NO_SETTING }], isError: true })
           : diary && name === "recall" && isDiaryAsk(args)
             ? this.inStore(c, async (server) => this.diaryOf(c.storeId).recall(server, args, { name: c.name, asker: c.id, hidden: this.hiddenOf(c.name), now: this.now() }))
-            : this.inStore(c, (server) => server.call(name, args)),
+            : this.inStore(c, async (server) => {
+                const out = await server.call(name, args);
+                // RES1e: a kept conversation's close wrote its chapter: on record, so a close cut by a restart and tried
+                // again (`reopenKept`) is told so and writes no second one.
+                if (kind === "close" && name === "chapter" && (out as { isError?: boolean } | null)?.isError !== true) {
+                  try {
+                    this.deps.accounts.residents.noteConversationChapter(c.id, this.now());
+                  } catch {
+                    /* a ledger line */
+                  }
+                }
+                return out;
+              }),
       session: c.session,
       fatal: (err) => err instanceof OverCap || err instanceof StoreLocked || err instanceof ResidentGone,
       system: [
-        { text: residentFrame(c.name, kept), cache: true },
+        { text: residentFrame(c.name, state === "on" ? true : state === "earlier" ? "earlier" : false), cache: true },
         { text: residentWakeBlock(c.wake), cache: true },
         // After the cached blocks, uncached: the month's spend as it stood when the conversation opened.
         ...(tail.length === 0 ? [] : [{ text: tail, cache: false }]),

@@ -49,7 +49,7 @@ import { TRANSCRIPTS_HANDLE, TRANSCRIPTS_MODE, transcriptsAsk, transcriptsRecall
 import { refreshTranscripts } from "../../src/adapters/transcripts.js";
 import { scanSecrets } from "../../src/core/encode/index.js";
 import { SpanBuffer } from "../../src/core/remember/index.js";
-import { openDb } from "../../src/core/store/db.js";
+import { foldWal, openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { TRANSCRIPT_WINDOW_TURNS } from "../../src/core/transcripts/search.js";
@@ -78,6 +78,12 @@ export const RESIDENT_FORGET_TOOL = "forget_conversation";
  * up in, never taken for memory.
  */
 export const RESIDENT_KEPT_FRAME = `Your private chats here are kept as a transcript: a diary of what was said, word for word, that you agreed to keep. It is not your memory. What lasts as memory is still what you choose to keep with remember, and what you write when a conversation closes; in a private chat you can search the diary with recall's "transcripts" mode when it would help, and when someone asks you to forget a conversation, forget_conversation does it.`;
+
+/**
+ * The frame's sentence when the switch is OFF but conversations it kept earlier are still in its diary (the
+ * coordinator's H3, 12-17): nothing new is kept; the earlier ones stay searchable and forgettable.
+ */
+export const RESIDENT_EARLIER_FRAME = `No transcript is kept of what is said here now. Private chats you agreed to keep earlier are still in your diary, word for word: it is not your memory, which is what you keep with remember and what you write when a conversation closes. In a private chat you can search the diary with recall's "transcripts" mode when it would help, and when someone asks you to forget one of those conversations, forget_conversation does it.`;
 
 /** The end of a private chat's with-line when the switch is on (off: "Nothing of this chat is kept after it closes"). */
 export const RESIDENT_KEPT_WITH = "This chat is kept as a transcript you can search later, and anyone in it can ask you to forget it; what lasts as memory is still what you keep";
@@ -189,17 +195,23 @@ export class ResidentDiary {
   }
 
   /** One exchange kept: the message (with who wrote it) and the reply, after the conversation's last kept line. Returns the lines written. */
-  keep(conversation: string, line: { from: string; text: string; resident: string; reply: string }): number {
+  keep(conversation: string, line: { from: string; text: string; resident: string; reply: string; sentAt?: number }): number {
     const at = this.now();
+    const sentAt = line.sentAt ?? at;
     const clean = (t: string): string => scanSecrets(t, "raw").redacted;
     return this.with((db) =>
       db.transaction(() => {
         const next = (db.get<{ n: number | null }>(`SELECT max(pos) AS n FROM ${DIARY_TABLE} WHERE conversation = ?`, conversation)?.n ?? -1) + 1;
-        db.run(`INSERT INTO ${DIARY_TABLE} (conversation, pos, role, who, text, at) VALUES (?, ?, 'user', ?, ?, ?)`, conversation, next, line.from, clean(line.text), at);
+        db.run(`INSERT INTO ${DIARY_TABLE} (conversation, pos, role, who, text, at) VALUES (?, ?, 'user', ?, ?, ?)`, conversation, next, line.from, clean(line.text), sentAt);
         db.run(`INSERT INTO ${DIARY_TABLE} (conversation, pos, role, who, text, at) VALUES (?, ?, 'assistant', ?, ?, ?)`, conversation, next + 1, line.resident, clean(line.reply), at);
         return 2;
       }),
     );
+  }
+
+  /** The conversations with rows in the diary now (an erase re-checks these: a restore can bring rows back). */
+  conversations(): string[] {
+    return this.with((db) => db.all<{ conversation: string }>(`SELECT DISTINCT conversation FROM ${DIARY_TABLE}`).map((r) => r.conversation));
   }
 
   /** The lines a conversation kept, in order. Empty when it kept none or was erased. */
@@ -299,7 +311,12 @@ export class ResidentDiary {
    * True when nothing of it is left.
    */
   erase(name: string, conversation: string, o: { hidden: readonly string[]; now: number }): boolean {
-    this.with((db) => db.run(`DELETE FROM ${DIARY_TABLE} WHERE conversation = ?`, conversation));
+    this.with((db) => {
+      db.run(`DELETE FROM ${DIARY_TABLE} WHERE conversation = ?`, conversation);
+      // The zeroed pages folded into the file now, the log emptied, never waiting (a reader, Litestream's, may hold it:
+      // then SQLite's own checkpoint folds it later), as a writer's close does (`db.ts#foldWal`).
+      foldWal(db);
+    });
     const index = transcriptIndexPath(this.dir);
     for (const p of [index, `${index}-wal`, `${index}-shm`, `${index}-journal`]) rmSync(p, { force: true });
     this.writeHidden(name, o.hidden, o.now);

@@ -598,14 +598,18 @@ export class ResidentChat {
    * told only by that ack (`ackTold`), never by the notice being sent: a page that doesn't show it never acks, and
    * nothing that speaker says is kept.
    */
-  private keptBlock(name: string, you: string): { on: boolean; line: string | null; notice: string | null; past: number; since: number | null } {
-    // How many kept conversations a "Past conversations" fold would list (a page shows the fold when there are any).
+  private keptBlock(name: string, you: string): { on: boolean; line: string | null; notice: string | null; past: number; since: number | null; keptHere: boolean } {
+    // How many kept conversations a "Past conversations" fold would list (a page shows the fold when there are any),
+    // and whether the open conversation kept any line (the page's end words say the transcript stays only then).
     const past = this.deps.residents.pastConversations(name).length;
+    const o = this.openOf(name);
+    const here = o === null ? null : this.deps.accounts.residents.conversation(o.conversation);
+    const keptHere = here !== null && here.lines > 0 && here.forgottenAt === null && here.erasedAt === null;
     const row = this.deps.accounts.residents.get(name);
-    if (row === null || row.transcripts !== "on" || row.transcriptsSince === null) return { on: false, line: null, notice: null, past, since: null };
+    if (row === null || row.transcripts !== "on" || row.transcriptsSince === null) return { on: false, line: null, notice: null, past, since: null, keptHere };
     const who = residentDisplayName(name);
     const told = this.deps.accounts.residents.toldOfTranscripts(name, you);
-    return { on: true, line: residentKeptTopLine(who, Object.values(RESIDENT_CHAT_HOLDERS)), notice: told ? null : residentKeptNotice(who), past, since: row.transcriptsSince };
+    return { on: true, line: residentKeptTopLine(who, Object.values(RESIDENT_CHAT_HOLDERS)), notice: told ? null : residentKeptNotice(who), past, since: row.transcriptsSince, keptHere };
   }
 
   /** RES1e: a page's ack (`told`: the `since` of the notice it showed); counted only for the switch's current `since`. */

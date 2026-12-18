@@ -1633,3 +1633,15 @@ before EM1 deploys.
 - **Consent is enforced, not only shown.** A speaker whose page hasn't acked the notice since the switch went on has
   nothing kept. An early version marked them told when hosted sent the notice, but a page from before the deploy
   ignores it, and the page drops some 200 answers. The ack (`told: <since>`) is what counts.
+- **Review round (12-17).**
+  - The told check moved to the message's arrival: an ack from another tab while a message is answered keeps
+    nothing of it.
+  - A close cut by a restart is finished, never reopened, with one chapter (`closing_at`, `chapter_at`).
+  - Off with earlier kept conversations keeps search and forget.
+  - The erase folds the log itself (`foldWal`). Forgotten conversations are fenced for good, and rows a restore
+    brings back are deleted again.
+  - A reload records its new session and doesn't recount the day.
+  - A user's line carries its own send time.
+- **Still to measure (H5):** how long a deleted row really takes to leave R2. The 24-hour bound is Litestream's
+  config (12 h snapshots, 12 h retention) plus its enforcement lag, which its docs don't state. A drill on a test
+  bucket should time it once, as LS1 timed L0 retention.

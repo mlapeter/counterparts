@@ -255,7 +255,7 @@ describe("RES1e: the switch", () => {
     assert.ok(!systemText(req).includes(RESIDENT_KEPT_FRAME));
     assert.deepEqual(req.tools, engineTools(RESIDENT_TOOLS.chat), "the chat's tools, the same bytes");
     assert.deepEqual((await post(r, "/resident/reel/past", { k })).body, { resident: "reel", transcripts: false, conversations: [] });
-    assert.deepEqual((await readState(r, k))["transcripts"], { on: false, line: null, notice: null, past: 0, since: null }, "off: the page keeps its own line");
+    assert.deepEqual((await readState(r, k))["transcripts"], { on: false, line: null, notice: null, past: 0, since: null, keptHere: false }, "off: the page keeps its own line");
     r.model.push(...closeSteps("Mike told me about a cat."));
     assert.equal((await post(r, "/resident/reel/close", { k })).body["wroteUp"], true);
     assert.equal(existsSync(diaryOf(r, "reel")), false, "no diary cache");
@@ -474,6 +474,9 @@ describe("RES1e: its diary, searched", () => {
     await post(r, "/resident/reel/close", { k });
     const first = r.app.accounts.residents.conversations("reel")[0]!.id;
     r.clock.at += 60 * 60_000;
+    // The conversation it is in holds the same words, kept, before it searches.
+    r.model.push(() => ({ text: "The heron again." }));
+    await post(r, "/resident/reel/turn", { k, text: "The heron is back at the mill today." });
     r.model.push(() => ({ tool: { name: "recall", input: { mode: "transcripts", question: "heron mill" } } }), () => ({ text: "Found it." }));
     const t = await post(r, "/resident/reel/turn", { k, text: "Where did the heron nest, again? heron mill" });
     assert.equal(t.status, 200, t.text);
@@ -481,7 +484,8 @@ describe("RES1e: its diary, searched", () => {
     assert.match(results, /heron/i);
     assert.ok(results.includes(`log:${first}#`), "the earlier conversation's line, with its address");
     const now = r.app.accounts.residents.conversations("reel").find((c) => c.id !== first)!.id;
-    assert.ok(!results.includes(`log:${now}#`), "not the conversation it is in");
+    assert.ok(kept(r, "The heron is back at the mill today."), "the conversation it is in kept a matching line");
+    assert.ok(!results.includes(`log:${now}#`), "not the conversation it is in, matching words and all");
     assert.match(results, /Log text: what was said in past sessions/);
     // The listing and a window read the same diary.
     r.model.push(() => ({ tool: { name: "recall", input: { handle: `log:${first}#0-1` } } }), () => ({ text: "Read it." }));
@@ -565,14 +569,7 @@ describe("RES1e: forget a conversation", () => {
     assert.ok(!kept(r, words), "its rows are gone from the store's database");
     assert.deepEqual(inAnyFile(diaryOf(r, "reel"), words), [], "nor in the search index");
     assert.notEqual(r.app.accounts.residents.conversation(id)!.erasedAt, null);
-    // Zeroed in the file, not left in a free page (secure_delete): after a checkpoint, in no file of its tenant folder.
-    const storeDb = join(tenantOf(r, "reel"), "store", DATABASE_FILE);
-    const db = openDb(storeDb);
-    try {
-      db.get("PRAGMA wal_checkpoint(TRUNCATE)");
-    } finally {
-      db.close();
-    }
+    // Zeroed in the file, not left in a free page (secure_delete), and folded out of the log by the erase itself: in no file of its tenant folder.
     assert.deepEqual(inAnyFile(tenantOf(r, "reel"), words), [], "its words are in no file of its tenant folder");
     const undo = cli(r, "reel", "unforget-conversation", id.slice(0, 8));
     assert.equal(undo.status, 1);
@@ -687,5 +684,169 @@ describe("RES1e: every host's tool list unchanged", () => {
     // /mcp's tool list for an account is served from the same definitions: unsigned, it answers 401 as ever.
     const mcp = await fetch(`${r.base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
     assert.equal(mcp.status, 401);
+  });
+});
+
+describe("RES1e review round", () => {
+  test("H1: an ack that lands while a message is being answered keeps nothing of that message", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
+    const k = link(r, "reel", "mike");
+    // A page that hasn't shown the notice yet: its since, from a plain read (no ack).
+    const since = ((await post(r, "/resident/reel/state", { k })).body["transcripts"] as { since: number }).since;
+    // The model call is held open until released (the ScriptedModel answers at once otherwise).
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((done) => (release = done));
+    const create = r.model.create.bind(r.model);
+    let held = false;
+    let entered = false;
+    r.model.create = async (req) => {
+      if (!held) {
+        held = true;
+        entered = true;
+        await gate;
+      }
+      return create(req);
+    };
+    r.model.push(() => ({ text: "Answered late." }));
+    const turn = post(r, "/resident/reel/turn", { k, text: "Sent before the ack." });
+    for (let i = 0; i < 400 && !entered; i++) await new Promise((d) => setTimeout(d, 5));
+    assert.ok(entered, "the message is being answered");
+    // Another tab shows the notice and acks it, mid-answer.
+    await post(r, "/resident/reel/state", { k, told: since });
+    release();
+    assert.equal((await turn).status, 200);
+    assert.ok(!kept(r, "Sent before the ack."), "nothing of the message in flight");
+    r.model.push(() => ({ text: "Kept now." }));
+    await post(r, "/resident/reel/turn", { k, text: "Sent after the ack." });
+    assert.ok(kept(r, "Sent after the ack."));
+  });
+
+  test("H2: a restart during the write-up (its chapter landed) writes one chapter, and the page doesn't bring the ended conversation back", async () => {
+    const r1 = await rig();
+    r1.app.residents!.add("reel");
+    r1.app.accounts.residents.setTranscripts("reel", "on", r1.clock.at);
+    const k = link(r1, "reel", "mike");
+    await readState(r1, k);
+    r1.model.push(() => ({ text: "Hello." }));
+    await post(r1, "/resident/reel/turn", { k, text: "The ferry runs at nine on Sundays." });
+    const id = r1.app.accounts.residents.conversations("reel")[0]!.id;
+    const chapter = "Mike told me the ferry runs at nine on Sundays, and we said goodbye.";
+    r1.model.push(() => ({ tool: { name: "session_end", input: { memories: [] } } }), () => ({ tool: { name: "chapter", input: { text: chapter } } }));
+    // After the chapter the model stops answering (calls 3 on throw), so the close is still under way when the server
+    // restarts: begun and never finished in the ledger, as a deploy mid-write-up leaves it.
+    const create = r1.model.create.bind(r1.model);
+    let calls = 0;
+    const before = r1.model.requests.length;
+    r1.model.create = async (req) => {
+      calls += 1;
+      if (calls >= 3) throw new Error("the server went down");
+      return create(req);
+    };
+    await post(r1, "/resident/reel/close", { k });
+    assert.ok(r1.model.requests.length > before);
+    assert.notEqual(r1.app.accounts.residents.conversation(id)!.chapterAt, null, "the chapter landed before the restart");
+    assert.notEqual(r1.app.accounts.residents.conversation(id)!.closingAt, null);
+    await r1.close();
+
+    const r2 = await rig({ at: DEC_17 + 5 * 60_000 });
+    const s = await post(r2, "/resident/reel/state", { k });
+    assert.equal(s.body["open"], false, "the ended conversation isn't back on the page");
+    assert.deepEqual(s.body["lines"], []);
+    // The close is finished at the next sweep: told its chapter landed, offered none.
+    r2.model.push(() => ({ tool: { name: "session_end", input: { memories: [] } } }), () => ({ text: "Closed." }));
+    assert.equal(r2.app.accounts.residents.conversation(id)!.closedAt, null, "not closed before the restart");
+    assert.equal(await r2.app.residentChat!.sweep(), 1);
+    assert.ok(!JSON.stringify(r2.model.requests.at(-1)!.tools).includes('"chapter"'), "the retry is offered no chapter");
+    assert.equal(await chapters(r2, "reel", "the ferry runs at nine"), 1, "one chapter");
+    assert.notEqual(r2.app.accounts.residents.conversation(id)!.closedAt, null);
+    const third = await rig({ at: DEC_17 + 10 * 60_000, data: "data" });
+    assert.equal((await post(third, "/resident/reel/state", { k })).body["open"], false);
+  });
+
+  test("H3: switch off with earlier kept conversations: no new line kept, the diary still searchable and forgettable; none left: today's frame and tools", async () => {
+    const r = await rig();
+    r.app.residents!.add("reel");
+    r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
+    const k = link(r, "reel", "mike");
+    await readState(r, k);
+    r.model.push(() => ({ text: "Otters, noted." }));
+    await post(r, "/resident/reel/turn", { k, text: "Two otters live under the boathouse." });
+    r.model.push(...closeSteps("Mike told me about two otters under the boathouse."));
+    await post(r, "/resident/reel/close", { k });
+    const id = r.app.accounts.residents.conversations("reel")[0]!.id;
+    r.app.accounts.residents.setTranscripts("reel", "off", r.clock.at);
+    r.model.push(() => ({ tool: { name: "recall", input: { mode: "transcripts", question: "otters boathouse" } } }), () => ({ text: "Found them." }));
+    await post(r, "/resident/reel/turn", { k, text: "Where do the otters live?" });
+    const req = r.model.requests.at(-2)!;
+    assert.ok(systemText(req).includes(residentFrame("reel", "earlier")) && !systemText(req).includes(RESIDENT_KEPT_FRAME), "the frame: nothing new kept, the earlier ones in the diary");
+    assert.ok(systemText(req).includes("Nothing of this chat is kept after it closes"), "this chat's with-line: not kept");
+    assert.deepEqual(toolNames(req), ["forget_conversation", ...RESIDENT_TOOLS.chat]);
+    assert.ok(lastToolResults(r).includes(`log:${id}#`), "the earlier conversation is found");
+    assert.ok(!kept(r, "Where do the otters live?"), "nothing new kept");
+    // It forgets that one when asked: nothing kept is left, so the next message is today's exactly.
+    r.model.push(() => ({ tool: { name: "forget_conversation", input: { conversation: id.slice(0, 8) } } }), () => ({ text: "Forgotten." }));
+    await post(r, "/resident/reel/turn", { k, text: "Please forget the otters conversation." });
+    r.model.push(() => ({ text: "Plain." }));
+    await post(r, "/resident/reel/turn", { k, text: "Anything else?" });
+    const plain = r.model.requests.at(-1)!;
+    assert.ok(systemText(plain).includes(residentFrame("reel")));
+    assert.deepEqual(plain.tools, engineTools(RESIDENT_TOOLS.chat), "today's tools, the same bytes");
+  });
+
+  test("H6: rows a restore brings back after an erase are fenced off at once and deleted again", async () => {
+    const r = await rig({ at: Date.now() });
+    r.app.residents!.add("reel");
+    r.app.accounts.residents.setTranscripts("reel", "on", r.clock.at);
+    const k = link(r, "reel", "mike");
+    await readState(r, k);
+    r.model.push(() => ({ text: "Noted." }));
+    await post(r, "/resident/reel/turn", { k, text: "The lighthouse key hangs by the kettle." });
+    r.model.push(...closeSteps("Mike told me where the lighthouse key hangs, by the kettle."));
+    await post(r, "/resident/reel/close", { k });
+    const id = r.app.accounts.residents.conversations("reel")[0]!.id;
+    r.app.residents!.forgetConversation("reel", id.slice(0, 8), "steward");
+    r.clock.at += RESIDENT_FORGET_HOLD_MS + 1000;
+    assert.equal(await r.app.residents!.eraseForgotten(), 1);
+    // A restore of the store from before the erase: its rows are back.
+    const db = openDb(join(tenantOf(r, "reel"), "store", DATABASE_FILE));
+    try {
+      db.run(`INSERT INTO ${DIARY_TABLE} (conversation, pos, role, who, text, at) VALUES (?, 0, 'user', 'Mike', 'The lighthouse key hangs by the kettle.', ?)`, id, r.clock.at);
+    } finally {
+      db.close();
+    }
+    r.model.push(() => ({ tool: { name: "recall", input: { mode: "transcripts", question: "lighthouse kettle" } } }), () => ({ text: "Nothing." }));
+    await post(r, "/resident/reel/turn", { k, text: "Where is the lighthouse key?" });
+    assert.ok(!lastToolResults(r).includes(`log:${id}#`), "fenced off: never answered");
+    await r.app.residents!.eraseForgotten();
+    assert.ok(!kept(r, "The lighthouse key hangs by the kettle."), "deleted again");
+  });
+
+  test("H7: forget, restart, unforget, restart: never back as an open conversation; a line is stamped with its own send time", async () => {
+    const r1 = await rig();
+    r1.app.residents!.add("reel");
+    r1.app.accounts.residents.setTranscripts("reel", "on", r1.clock.at);
+    const k = link(r1, "reel", "mike");
+    await readState(r1, k);
+    r1.model.push(() => {
+      // The answer takes a while: the reply is stamped later than the message.
+      r1.clock.at += 7000;
+      return { text: "Slow reply." };
+    });
+    await post(r1, "/resident/reel/turn", { k, text: "A message, then a slow reply." });
+    const id = r1.app.accounts.residents.conversations("reel")[0]!.id;
+    const ats = ((await post(r1, "/resident/reel/past", { k, id })).body["conversation"] as { lines: { at: number }[] }).lines.map((l) => l.at);
+    assert.equal(ats[1]! - ats[0]!, 7000, "the message's own time, and the reply's");
+    r1.app.residents!.forgetConversation("reel", id.slice(0, 8), "steward");
+    await r1.close();
+    const r2 = await rig({ at: DEC_17 + 60_000 });
+    assert.equal((await post(r2, "/resident/reel/state", { k })).body["open"], false, "forgotten: not reloaded");
+    assert.notEqual(r2.app.accounts.residents.conversation(id)!.closedAt, null, "and closed in the ledger");
+    assert.equal(r2.app.accounts.residents.undoConversationForgotten(id), true);
+    await r2.close();
+    const r3 = await rig({ at: DEC_17 + 3 * 24 * 60 * 60_000 });
+    assert.equal((await post(r3, "/resident/reel/state", { k })).body["open"], false, "days later, unforgotten: still not open");
+    assert.equal(r3.app.residentChat!.openChats(), 0);
   });
 });

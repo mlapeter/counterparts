@@ -81,7 +81,9 @@ CREATE TABLE IF NOT EXISTS resident_conversations (
   forgotten_at INTEGER,
   forgotten_by TEXT,
   erased_at INTEGER,
-  session TEXT
+  session TEXT,
+  closing_at INTEGER,
+  chapter_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS resident_conversations_name ON resident_conversations (name, opened_at);
 CREATE TABLE IF NOT EXISTS resident_transcript_told (
@@ -113,6 +115,10 @@ export interface ResidentConversationRow {
   readonly erasedAt: number | null;
   /** The engine session its last kept line was said in (ended at a restart, which opens a new one); null before. */
   readonly session: string | null;
+  /** Its close began (null: not yet): a restart finishes the close, never reopens it. */
+  readonly closingAt: number | null;
+  /** Its close's chapter landed (null: not yet): a close tried again writes no second one. */
+  readonly chapterAt: number | null;
 }
 
 interface RawConversation {
@@ -128,6 +134,8 @@ interface RawConversation {
   forgotten_by: string | null;
   erased_at: number | null;
   session: string | null;
+  closing_at: number | null;
+  chapter_at: number | null;
 }
 
 function conversationOf(r: RawConversation): ResidentConversationRow {
@@ -144,6 +152,8 @@ function conversationOf(r: RawConversation): ResidentConversationRow {
     forgottenBy: r.forgotten_by,
     erasedAt: r.erased_at,
     session: r.session,
+    closingAt: r.closing_at ?? null,
+    chapterAt: r.chapter_at ?? null,
   };
 }
 
@@ -350,9 +360,24 @@ export class ResidentRegistry {
     return this.db.all<RawConversation>("SELECT * FROM resident_conversations WHERE name = ? ORDER BY opened_at DESC, id", name).map(conversationOf);
   }
 
-  /** Conversations still open in the ledger (kept lines, never closed, not forgotten): what a restart reloads. */
+  /** Conversations never closed in the ledger (kept lines, not erased; forgotten ones too, so a start closes them): what a restart looks at. */
   openKeptConversations(): ResidentConversationRow[] {
-    return this.db.all<RawConversation>("SELECT * FROM resident_conversations WHERE closed_at IS NULL AND forgotten_at IS NULL AND erased_at IS NULL AND lines > 0 ORDER BY opened_at").map(conversationOf);
+    return this.db.all<RawConversation>("SELECT * FROM resident_conversations WHERE closed_at IS NULL AND erased_at IS NULL AND lines > 0 ORDER BY opened_at").map(conversationOf);
+  }
+
+  /** Its close began. */
+  noteConversationClosing(id: string, at: number): void {
+    this.db.run("UPDATE resident_conversations SET closing_at = coalesce(closing_at, ?) WHERE id = ?", at, id);
+  }
+
+  /** Its close's chapter landed. */
+  noteConversationChapter(id: string, at: number): void {
+    this.db.run("UPDATE resident_conversations SET chapter_at = coalesce(chapter_at, ?) WHERE id = ?", at, id);
+  }
+
+  /** The engine session it goes on in (a restart's new one). */
+  noteConversationSession(id: string, session: string): void {
+    this.db.run("UPDATE resident_conversations SET session = ? WHERE id = ?", session, id);
   }
 
   /** One of this resident's conversations by its id or a unique prefix of it (8 characters at least), or null. */
