@@ -393,8 +393,9 @@ read counts those as picks.
 
 **Narrowed 2026-12-18** (Mike 08:35, after the first look): the pick now also needs a standing ruling's shape
 (`owner-preference.ts#standingShape`: no reminder date, no `status` planned / proposed / asked, no unattributed
-v12-era row, no counterpart self note unless the owner said it, no thanks title). On the 12-18 copy that drops 17%
-of distinct picks (13% of picks per turn); owner-said family news and one-off events with no status still pass. The
+v12-era row, no counterpart self note unless the owner said it, no thanks title). On the 12-18 copy that drops 19%
+of distinct picks (15% of picks per turn), against about half that were not rulings: owner-said family news and
+one-off events with no status still pass, so expect roughly 40% of "new" picks still not rulings. The
 arm and its assignment are unchanged. It reaches the live store only with the release that carries it: for the 12-22
 read, split each arm's rows at that install and compare like with like (picks before it are the wider set).
 

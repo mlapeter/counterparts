@@ -86,8 +86,10 @@ describe("the pick, pure", () => {
     // A ruling marked as said (`done`), and an owner's ruling about the counterpart (kind self, his words), stay.
     expect(aboutOwnerPreference({ ...ruling, status: "done" })).toBe(true);
     expect(aboutOwnerPreference({ ...ruling, kind: "self" })).toBe(true);
-    // A pre-said_by row (none of the v12 marks) still passes.
-    expect(aboutOwnerPreference({ said_by: null, about: "owner", kind: "person", status: null, occurred_on: null, event_date: null })).toBe(true);
+    // A row learned before said_by existed (none of the v12 marks) still passes; the same row learned since does not.
+    const old = { said_by: null, about: "owner", kind: "person", status: null, occurred_on: null, event_date: null, learned_on: "2026-09-30" };
+    expect(aboutOwnerPreference(old)).toBe(true);
+    expect(aboutOwnerPreference({ ...old, learned_on: "2026-12-17" })).toBe(false);
     // Out: a reminder date, a plan / idea / question, an unattributed v12-era row, the counterpart's own self note, a thanks.
     expect(aboutOwnerPreference({ ...ruling, event_date: "2027-03-03" })).toBe(false);
     for (const status of ["planned", "proposed", "asked"]) expect(aboutOwnerPreference({ ...ruling, status })).toBe(false);

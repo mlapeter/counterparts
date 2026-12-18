@@ -2506,16 +2506,25 @@ both narrow. The arm and its assignment are unchanged.
 - **What the fields can say, measured on a read-only copy of the owner's store (12-18), over the 272 distinct picks
   logged 12-15 to 12-18.** Each filter's drops were read by hand:
   - `event_date` set (7): reminders and dated events ahead; no ruling.
-  - `status` planned / proposed / asked (25): one-off plans, ideas, questions; about 3 rulings lost (a standing go
-    marked planned, a ruling marked asked).
-  - `said_by` empty while `status` or `occurred_on` is set (12): written since v12 but not marked as the owner's
-    words; every one an event, another person's words or the counterpart's own.
+  - `status` planned / proposed / asked (26): mostly one-off plans, ideas, questions; 5-6 standing instructions
+    lost with them (a standing go marked planned, a ruling marked asked, a design principle marked planned).
+  - `said_by` empty while `status` or `occurred_on` is set, or learned on or after `SAID_BY_SINCE` (2026-10-08,
+    0.3.12, store v12) (18): unattributed rows written since `said_by` existed; all but one an event, another
+    person's words or the counterpart's own. A row learned before v12 with no marks still passes (about 35 picks,
+    most of them early rulings).
   - `kind` self unless `said_by` owner: the counterpart's chapters and self notes. Kind `self` said by the owner
     stays: the motivating ruling (paste-ready text never in a quote block) is one.
   - A title that records a thanks (`THANKS_TITLE`, 3): the only word cue, because no field marks it.
-  - Together: 45 of 272 distinct picks (17%), 69 of 543 picks counted per turn (13%).
+  - Together: 51 of 272 distinct picks (19%), 81 of 543 picks counted per turn (15%).
+- **It removes only part of the junk.** The read found about half the picks were not rulings; this drops about a
+  fifth, so roughly 40% of what is still picked is not a ruling. Of the 14 non-rulings the read named, 6 still pass
+  (owner-said events, thanks with no "thanks" in the title, family news, a project goal, his words about a family
+  member).
 - **What the fields can't say.** `occurred_on` is the day a ruling was said as much as the day an event happened
   (most owner rulings since October carry it), so it is not a filter. `status` done is mixed (rulings are marked as
-  said with it). `memory_subjects` and feelings were checked too; neither separates. What still passes: owner-said
-  family news, his views, and one-off events with no status, which no field tells from a ruling. A ruling marker
+  said with it). Two more were scored and left out: a non-owner person among `memory_subjects` (it flags rulings that
+  name a partner or a tool as often as news about other people) and the feelings count (the motivating ruling
+  carries the most feelings of any pick). So "memories about other people" is not filtered when the owner said
+  them. What still passes: owner-said family news, his views, and one-off events with no status, which no field
+  tells from a ruling. A ruling marker
   at write time would be the root fix; this is the cheap step before the 12-22 read.

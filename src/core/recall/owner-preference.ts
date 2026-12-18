@@ -72,6 +72,7 @@ export interface PreferenceRow {
   readonly status?: string | null;
   readonly event_date?: string | null;
   readonly occurred_on?: string | null;
+  readonly learned_on?: string | null;
   readonly title?: string | null;
 }
 
@@ -86,10 +87,11 @@ export interface PreferenceRow {
  *   - no `status` of `planned`, `proposed` or `asked`: a one-off plan, idea or
  *     question (`done` stays: writers mark a ruling as said with it);
  *   - not an unattributed row written since `said_by` existed: `said_by` empty
- *     while `status` or `occurred_on` is set (the v12 marks) means the writer
- *     did not mark it as the owner's words; on the 12-18 copy every such pick
- *     was an event, another person's words or the counterpart's own. A pre-v12
- *     row (none of the marks) still passes, as its rulings do;
+ *     while `status` or `occurred_on` is set (the v12 marks), or learned on or
+ *     after `SAID_BY_SINCE`, means the writer did not mark it as the owner's
+ *     words; on the 12-18 copy nearly every such pick was an event, another
+ *     person's words or the counterpart's own. A row learned before v12 with
+ *     none of the marks still passes, as its rulings do;
  *   - not kind `self` unless the owner said it: the counterpart's own chapters
  *     and self notes go; an owner's ruling about the counterpart (kind `self`,
  *     `said_by` owner) stays;
@@ -106,11 +108,14 @@ export function standingShape(row: PreferenceRow): boolean {
   const status = row.status ?? null;
   if (status === "planned" || status === "proposed" || status === "asked") return false;
   const saidBy = row.said_by ?? null;
-  if (saidBy === null && (status !== null || (row.occurred_on ?? null) !== null)) return false;
+  if (saidBy === null && (status !== null || (row.occurred_on ?? null) !== null || (row.learned_on ?? "") >= SAID_BY_SINCE)) return false;
   if ((row.kind ?? null) === "self" && saidBy !== "owner") return false;
   if (THANKS_TITLE.test(row.title ?? "")) return false;
   return true;
 }
+
+/** The day `said_by` came in (0.3.12, store v12): an empty `said_by` on a row learned since is unattributed, not old. */
+export const SAID_BY_SINCE = "2026-10-08";
 
 /** A title that records a thanks ("… with thanks", "thanked me"): the one word cue the pick keeps. */
 export const THANKS_TITLE = /\b(thanks|thanked|thank you)\b/i;
