@@ -2499,8 +2499,9 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
 
 - The read (12-18, 0.4.9, 701 ratings over 6 sessions): 12% answered `lineEnough` (footnotes 10.6%, loud 18.2%),
   every answer a yes, no 0-rated memory answered. Under the ~30% bar the 12-15 entry set, so the fix it named:
-  `RATE_CLAUSE` (Stop ask) and `RATE_ASK_CLAUSE` (Desktop write-up ask) now read "`rated` 0–3 and `lineEnough`
-  true/false each footnote …". "true/false" asks for both answers, not only the easy yes. +28 characters per ask;
+  `RATE_CLAUSE` (Stop ask) and `RATE_ASK_CLAUSE` (Desktop write-up ask) now read "`rated` 0–3 each footnote shown
+  since you last wrote, each with `lineEnough` true/false, …". "true/false" asks for both answers, not only the
+  easy yes. +35 characters per ask;
   the Stop ask's pinned ceiling goes from 970 to 1,000 characters.
 - Check in `docs/CHECK-AFTER.md` ("FR2: `lineEnough` in the ask"): about a week after the release carrying it,
   target 30% or more answered; revert the words if it doesn't move.

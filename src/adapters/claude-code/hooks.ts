@@ -568,10 +568,10 @@ export const PAGE_WRITER_TOOL = "counterparts self_page";
  * session to score the footnotes shown since it last wrote, and every `drewOn`
  * id — `session_end`'s `rated` field says the anchors and the rest. Since
  * 2026-12-18 it also names `lineEnough` true/false (FR2: 12% of ratings
- * answered it when only the item schema asked; +28 characters). The ids
+ * answered it when only the item schema asked; +35 characters). The ids
  * are not listed here: every Stop's injection is noise someone pays for.
  */
-export const RATE_CLAUSE = "`rated` 0–3 and `lineEnough` true/false each footnote shown since you last wrote, and each `drewOn` id";
+export const RATE_CLAUSE = "`rated` 0–3 each footnote shown since you last wrote, each with `lineEnough` true/false, and each `drewOn` id";
 
 /**
  * WHAT OPEN MEANS, IN THE ASK (2026-10-22, the open-threads brief): the same
