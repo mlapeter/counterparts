@@ -3408,3 +3408,31 @@ whose words and the hook's differed). (7) A transcript-only notification (no tur
 that lands while paused after an on turn is still captured into that turn's stretch
 (measured: its text enters capture as `injected`); host words, a task's summary, never the
 person's. (8) The one-turn gap stands: a pause and a resume inside one running turn.
+
+## 2026-12-18 — an unknown deny rule is a warning; the catch-up's real reason was on STDOUT (board card #215)
+
+A user on 0.4.9 with Claude Code 2.1.322 saw every night's catch-up fail with
+`Permission deny rule "REPL" matches no known tool — check for typos`, and their AI read it
+as the host refusing an unknown name in `NIGHT_DENIED_TOOLS`. Measured here against the
+2.1.322 npm build, with the planner's own args and a temp store:
+
+- **The unknown name is not fatal.** 2.1.322 has no `REPL` and warns on STDERR (text mode
+  only; under `--output-format json` it prints nothing), then runs and exits 0. 2.1.352 knows
+  `REPL` and warns of none of the list. `REPL` has been in the list since the first lockdown
+  (`1aee7ffd`, owner decision B); it stays, as does every name: the list is the second fence
+  for a host that ignores `--tools ""`, and names come and go by build. No version is parsed.
+- **The reason was lost, not the run refused.** In text mode a failing `claude -p` writes its
+  reason to STDOUT (`Not logged in · Please run /login`, `Invalid API key · …`) and STDERR
+  holds only warnings. The catch-up child kept no STDOUT, and `stderrLine` fell back to the
+  last STDERR line — the warning. So the user's real failure is still unknown (a lost sign-in
+  is the likeliest, by the 10-27 precedent).
+- **The fix.** The catch-up child now runs with `--output-format json` (`readResult`): one
+  `result` object, kept and read by `childFailure` like the night children's — its text only
+  when it is the host's API error, never the model's prose. Measured on 2.1.322 and 2.1.352:
+  `{type:"result", subtype:"success", is_error:true, terminal_reason:"api_error",
+  api_error_status:401, result:"Invalid API key · …"}`, exit 1. And `stderrLine` no longer
+  takes a "matches no known tool" line or a `⚠` / `Warning:` notice as the reason; with
+  nothing else said it reads "no reason given (only a warning: …)".
+- **Left open.** The night children's plain retry (a host that refused `--session-id` or
+  `stream-json`) still keeps no STDOUT, so its failure is read from STDERR alone. The
+  json flag was not given a plain retry of its own: `--output-format json` is as old as `-p`.
