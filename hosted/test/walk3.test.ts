@@ -271,7 +271,7 @@ describe("WALK3 3: the 404", () => {
     assert.equal(res.status, 404);
     assert.match(res.headers.get("content-type")!, /^text\/html/);
     const csp = res.headers.get("content-security-policy")!;
-    assert.match(csp, /^default-src 'none'; style-src 'nonce-[^']+'; script-src 'nonce-[^']+';/);
+    assert.match(csp, /^default-src 'none'; img-src 'self'; style-src 'nonce-[^']+'; script-src 'nonce-[^']+';/);
     const html = await res.text();
     assert.match(html, /<h1>We can&rsquo;t find that page<\/h1>/);
     assert.match(html, /<a class="cp-button" href="\/">Take me home<\/a>/);

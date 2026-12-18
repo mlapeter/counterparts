@@ -17,7 +17,7 @@ import { PAGE_STYLE } from "../src/web.js";
 import { formFields, listen, pressLink, tempRoot } from "./helpers.js";
 
 const CSP = (nonce: string): string =>
-  `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+  `default-src 'none'; img-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 
 const tmp = tempRoot("lp1");
 const mail = memoryMailer();
@@ -69,7 +69,9 @@ describe("the pages' look (LP1, WARM1)", () => {
     const scripts = html.match(/<script\b[^>]*>/g) ?? [];
     assert.ok(scripts.length >= 2);
     for (const s of scripts) assert.equal(s, `<script nonce="${nonce}">`);
-    for (const banned of [/<link\b/i, /<img\b/i, /\ssrc=/i, /\sstyle=/i, /url\(/i, /@import/i, /\son[a-z]+=/i]) assert.doesNotMatch(html, banned);
+    // The three same-origin icon links (card 221) are not a load of anything else; favicon.test.ts checks them.
+    const bare = html.replace(/<link rel="(?:icon|apple-touch-icon)"[^>]*>\n?/g, "");
+    for (const banned of [/<link\b/i, /<img\b/i, /\ssrc=/i, /\sstyle=/i, /url\(/i, /@import/i, /\son[a-z]+=/i]) assert.doesNotMatch(bare, banned);
     // WARM2 (01b): the heading, one line, the email box and the button; the invite field only at ?invite=1.
     assert.match(html, /<h1>Sign up or sign in<\/h1>\n<p class="muted">Memory for the AI you already use\. Your email is all it takes\.<\/p>/);
     assert.match(html, /<button type="submit">Email me a link<\/button>/);

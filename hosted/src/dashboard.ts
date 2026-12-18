@@ -45,6 +45,7 @@ import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import type { Accounts } from "./accounts.js";
 import { neverConnectedOf, unfinishedSetupOf } from "./pages.js";
 import type { ConnectionView, Pages } from "./pages.js";
+import { ICON_LINKS } from "./favicon.js";
 import type { Route } from "./server.js";
 import { StoreLocked, StoreNeedsRestore, tenantDir } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
@@ -209,7 +210,7 @@ export function dashboardRoute(opts: DashboardRouteOptions): Route {
           const hello = helloFor(ai, parseCookies(req).has(name));
           // FIN1: connected and no tool call yet (pages.ts#unfinishedSetupOf): the page adds one line linking to /account.
           const tags = `<meta name="counterparts-ai" content="${ai}">\n${hello ? `<meta name="counterparts-welcome" content="hello">\n` : ""}${unfinished ? `<meta name="counterparts-setup" content="unfinished">\n` : ""}${first ? `<meta name="counterparts-connect" content="first">\n` : ""}`;
-          const body = asset.body.replace("</head>", `${tags}</head>`);
+          const body = asset.body.replace("</head>", `${ICON_LINKS}\n${tags}</head>`);
           const headers: Record<string, string | string[]> = { ...asset.headers };
           if (hello) headers["Set-Cookie"] = cookie(name, "1", { secure, maxAgeS: WELCOME_MAX_AGE_S });
           send(res, { ...asset, body, headers: headers as Record<string, string> }, head);

@@ -230,7 +230,7 @@ describe("TRY-REVIEW: /admin/demo", () => {
     assert.match(list.headers.get("x-robots-tag") ?? "", /noindex/);
     assert.match(list.headers.get("content-security-policy") ?? "", /default-src 'none'/);
     // No script, no outside asset; the list shows no words.
-    assert.equal(/<script|<img|<link|<iframe|src=/i.test(list.body), false);
+    assert.equal(/<script|<img|<link|<iframe|src=/i.test(list.body.replace(/<link rel="(?:icon|apple-touch-icon)"[^>]*>\n?/g, "")), false); // the icon links (card 221) are checked in favicon.test.ts
     assert.equal(list.body.includes(SAID), false);
     const links = visitorLinks(list.body);
     assert.equal(links.length, 1);
@@ -249,7 +249,7 @@ describe("TRY-REVIEW: /admin/demo", () => {
     assert.match(one.body, /What it kept[\s\S]*marigoldquarry/, "the kept memory");
     assert.equal(one.body.includes("<script>"), false, "no raw script tag");
     assert.ok(one.body.includes("&lt;script&gt;alert(&quot;plumsentinel&quot;)&lt;/script&gt;"), "escaped");
-    assert.equal(/<script|<img|<link|<iframe|src=/i.test(one.body), false);
+    assert.equal(/<script|<img|<link|<iframe|src=/i.test(one.body.replace(/<link rel="(?:icon|apple-touch-icon)"[^>]*>\n?/g, "")), false); // the icon links (card 221) are checked in favicon.test.ts
     // Another account can't open a visitor's link either.
     const otherOne = await other.look(links[0]!);
     assert.equal(otherOne.status, 404);

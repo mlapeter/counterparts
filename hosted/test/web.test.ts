@@ -85,7 +85,7 @@ describe("the page frame's style (gate S: the site's look, under the same CSP)",
   test("exactly one <style>, carrying the nonce the CSP names, and the CSP is unchanged", () => {
     const { headers, html } = render({ nonce: "abc123" });
     const csp = headers["Content-Security-Policy"]!;
-    assert.equal(csp, "default-src 'none'; style-src 'nonce-abc123'; script-src 'nonce-abc123'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    assert.equal(csp, "default-src 'none'; img-src 'self'; style-src 'nonce-abc123'; script-src 'nonce-abc123'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     const styles = html.match(/<style\b[^>]*>/g) ?? [];
     assert.deepEqual(styles, ['<style nonce="abc123">']);
     const fresh = render();
@@ -95,7 +95,10 @@ describe("the page frame's style (gate S: the site's look, under the same CSP)",
 
   test("the frame loads nothing from anywhere: no link, image, src, style attribute, url() or @import", () => {
     // The wordmark's link to the site (WALK3) is a link a person follows, not a load: it alone is taken out first.
-    const html = render().html.replace('<a class="cp-mark" href="https://counterparts.ai">', '<a class="cp-mark">');
+    // The three icon links (card 221) are our own origin's, taken out too; they are checked in favicon.test.ts.
+    const html = render()
+      .html.replace('<a class="cp-mark" href="https://counterparts.ai">', '<a class="cp-mark">')
+      .replace(/<link rel="(?:icon|apple-touch-icon)"[^>]*>\n?/g, "");
     for (const banned of [/<link\b/i, /<img\b/i, /\ssrc=/i, /\sstyle=/i, /url\(/i, /@import/i, /https?:\/\//i, /\/\/[a-z0-9.-]+\.[a-z]{2,}/i]) {
       assert.doesNotMatch(html, banned);
     }

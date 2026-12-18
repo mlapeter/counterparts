@@ -6,6 +6,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { ICON_LINKS } from "./favicon.js";
 import { foxHtml } from "./fox.js";
 
 export const MAX_FORM_BYTES = 8 * 1024;
@@ -248,7 +249,7 @@ export const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEa
  * (UP1, the account page's upload alone): its script may send a request to our own origin, nowhere else.
  */
 export function pageCsp(nonce: string, connectSelf = false): string {
-  return ["default-src 'none'", `style-src 'nonce-${nonce}'`, `script-src 'nonce-${nonce}'`, ...(connectSelf ? ["connect-src 'self'"] : []), "form-action 'self'", "frame-ancestors 'none'", "base-uri 'none'"].join("; ");
+  return ["default-src 'none'", "img-src 'self'", `style-src 'nonce-${nonce}'`, `script-src 'nonce-${nonce}'`, ...(connectSelf ? ["connect-src 'self'"] : []), "form-action 'self'", "frame-ancestors 'none'", "base-uri 'none'"].join("; ");
 }
 
 /** The site's home: the "Counterparts" at the top of every page links there (WALK3, 2026-12-03). */
@@ -269,7 +270,7 @@ function navHtml(at: AppNav | undefined): string {
 export function pageHtml(opts: { title: string; body: string; nonce: string; head?: string; nav?: AppNav }): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(opts.title)} · Counterparts</title>${opts.head === undefined ? "" : `\n${opts.head}`}
+<title>${escapeHtml(opts.title)} · Counterparts</title>\n${ICON_LINKS}${opts.head === undefined ? "" : `\n${opts.head}`}
 <style nonce="${opts.nonce}">${PAGE_STYLE}</style>
 </head><body>
 <header class="cp-top"><a class="cp-mark" href="${SITE_URL}">Counterparts</a>${navHtml(opts.nav)}</header>
