@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { createApp } from "../src/app.js";
+import { memoryMailer } from "../src/egress.js";
 import { freePort, tempRoot } from "./helpers.js";
 
 let tmp: { root: string; remove: () => void };
@@ -29,7 +30,7 @@ afterEach(async () => {
 async function origin(): Promise<string> {
   const port = await freePort();
   const base = `http://127.0.0.1:${String(port)}`;
-  const app = createApp({ dataRoot: join(tmp.root, "data"), publicOrigin: base, embedder: null, spawner: () => ({ pid: 1 }) });
+  const app = createApp({ dataRoot: join(tmp.root, "data"), publicOrigin: base, mailer: memoryMailer(), embedder: null, spawner: () => ({ pid: 1 }) });
   closers.push(() => app.close());
   await app.start();
   await new Promise<void>((r) => app.server.listen(port, "127.0.0.1", () => r()));
