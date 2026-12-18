@@ -14,8 +14,8 @@
  *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, every turn's
  *                          steps (`allSteps`), quiet, what's left; `?debug=1` adds the raw fields (TRY3)
  *                          and (TRY7) `told`, its starter notes, apart from what it kept (the set's words before a store)
- *   POST /demo/turn        {text, proof?, website?, debug?, source?} → {reply, kept, told, steps, turn, help, left, offerSave?}
- *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, left})
+ *   POST /demo/turn        {text, proof?, website?, debug?, source?} → {reply, kept, told, steps, cameToMind, turn, help, left, offerSave?}
+ *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, cameToMind, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
  *   POST /demo/keep        "Keep this one" (D2): → {url}, the app's own sign-up page to go to
  *   POST /demo/share       "Continue on another device" (TRY6-D): → {url}, a NEW share link (any older one dies)
@@ -2367,6 +2367,32 @@ export class Demo {
       });
   }
 
+  /**
+   * TRY9 (item 6, the panel's Subconscious): what recall brought to mind in one turn, by id: the memories the turn's
+   * recalls that worked DELIVERED (`recallDelivered`, kept in `step_log`'s outcome), each once, in order. Ids only; the
+   * site shows the ones its list has and says nothing came up when there are none. The demo has no per-turn recall of
+   * its own, so this is the model's recall calls.
+   */
+  private cameToMind(v: VisitorRow, conversation: number, turn: number): string[] {
+    const ids = new Set<string>();
+    for (const r of this.db.all<{ outcome: string }>("SELECT outcome FROM step_log WHERE person_id = ? AND conversation = ? AND turn = ? ORDER BY n", v.person_id, conversation, turn)) {
+      try {
+        const o = JSON.parse(r.outcome) as Partial<DemoStepOutcome>;
+        if (o.tool === "recall" && o.ok === true && Array.isArray(o.ids)) for (const id of o.ids) if (typeof id === "string") ids.add(id);
+      } catch {
+        // A row that doesn't parse brought nothing.
+      }
+    }
+    return [...ids].slice(0, 20);
+  }
+
+  /** `cameToMind` for this conversation's last turn (the state door's), or none before its first. */
+  private lastCameToMind(v: VisitorRow): string[] {
+    if (this.lastSteps(v).length === 0) return [];
+    const last = this.db.get<{ turn: number | null }>("SELECT MAX(turn) AS turn FROM step_log WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)?.turn;
+    return last === null || last === undefined ? [] : this.cameToMind(v, v.conversation, last);
+  }
+
   /** The steps of this conversation's last turn, or none (a new conversation's, before its first). */
   private lastSteps(v: VisitorRow): DemoStep[] {
     const row = this.db.get<{ conversation: number; steps: string }>("SELECT conversation, steps FROM steps WHERE person_id = ?", v.person_id);
@@ -2659,6 +2685,7 @@ export class Demo {
       forgotten: this.forgottenOf(v),
       steps: this.lastSteps(v),
       allSteps: this.conversationSteps(v, debug),
+      cameToMind: this.lastCameToMind(v),
       quiet: this.quietNow(v),
       left: this.left(v),
       keeping: this.keepingNow(v.person_id),
@@ -2829,6 +2856,7 @@ export class Demo {
         told: await this.toldFor(v),
         forgotten: forgottenNow,
         steps,
+        cameToMind: this.cameToMind(v, v.conversation, turn),
         turn,
         conversation: after.conversation,
         left: this.left(after),
@@ -2891,7 +2919,7 @@ export class Demo {
       this.saveSteps(fresh, fresh.conversation, 0, full);
       const steps = this.turnSteps(fresh, fresh.conversation, 0, false);
       this.slideCookie(req, res);
-      this.json(req, res, 200, { opener, conversation: fresh.conversation, kept: this.kept(v.person_id), told: await this.toldFor(fresh), forgotten: this.forgottenOf(fresh), steps, quiet: this.quietNow(fresh), left: this.left(fresh) });
+      this.json(req, res, 200, { opener, conversation: fresh.conversation, kept: this.kept(v.person_id), told: await this.toldFor(fresh), forgotten: this.forgottenOf(fresh), steps, cameToMind: this.cameToMind(fresh, fresh.conversation, 0), quiet: this.quietNow(fresh), left: this.left(fresh) });
     } finally {
       this.busy.delete(v.person_id);
     }
