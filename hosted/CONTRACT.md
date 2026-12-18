@@ -1304,7 +1304,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **The frame around the generic loop.** `open` (pace decided, wake composed), `say` (the engine's per-turn recall
   on each message), `close` (`session_end` and `chapter` with the conversation in front of it; the conversation's
   lines are then dropped, and the day is lived: its night is owed), `night` (a quiet wake, `dream` launch followed
-  to its journal on the night's model, then `refreshWake`). The conversation lives in memory only: no transcript.
+  to its journal on the night's model, then `refreshWake`). The conversation lives in memory only: no transcript (unless the resident keeps them: RES1e, below).
   One thing at a time per resident.
 - **Spend: slow, not cut off below a hard ceiling, told.** One pot per resident (`resident:<name>`, the UTC month;
   default cap $20, so two residents' ceilings, $48, stay under the key's $50 Console limit). The pace is decided at a
@@ -1388,7 +1388,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   holds in the memory itself.
 - **Memory tools only** (`RESIDENT_TOOLS.chat`: remember, which also settles; recall; delete_memory; self_page). No
   phone and no work files, and no word of them, whatever keys or folders the resident has.
-- **No transcript.** The page's lines are held in memory only while the conversation is open; "end conversation"
+- **No transcript** (with the resident's `transcripts` switch off; on: RES1e, below). The page's lines are held in memory only while the conversation is open; "end conversation"
   drops them before its close runs, and the app's 10-minute timer closes a chat idle past `RESIDENT_IDLE_CLOSE_MS`
   (an hour; never one whose message is being answered, which `state` says as `inFlight`) whatever `RESIDENT_SCHEDULE` says (`Residents#sweepConversations({chatOnly})`), and they go with it. A
   conversation opens at its first message, never on a read (its wake claims as it is composed). One conversation at a
@@ -1412,6 +1412,49 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   showings, none at 0), so the panel counts it. A turn whose later model call fails (the live server makes each once)
   keeps the steps of the calls that landed, as a turn with no lines, and its conversation stays open; so does a turn
   the ceiling stops. `state` stays store reads only: no model call, no claim, no day lived. Test: `res1d-panel.test.ts`.
+
+### Residents keep transcripts, once they agree (RES1e, 2026-12-17: `src/resident-transcripts.ts`; `Residents#keepLines`, `#reopenKept`, `#forgetConversation`, `#eraseForgotten`)
+
+- **A switch per resident, OFF by default** (`transcripts` in `residents`; `main.ts resident <name> transcripts on|off`),
+  read at every message: no restart. **Off is RES1c exactly**: the same frame and with-line words, the same tools
+  (`engineTools(RESIDENT_TOOLS.chat)`), no diary, no ledger row, the chat's words in no file after its close. Test:
+  `res1e-transcripts.test.ts`.
+- **From switch-on only** (Reel's condition): a line is kept only when the switch is on as it is said; an open
+  conversation's earlier lines are never written. The frame says so at the next message ("a diary ... It is not your
+  memory"), and so does the chat's with-line (composed per ask, `keptWithWhom`).
+- **The diary, backed up** (Mike 12-17: an exception to "backups never hold conversation text", for residents only; a
+  user's store keeps the rule): a table (`resident_transcript_lines`) in the resident's own `counterparts.sqlite`, which
+  Litestream already replicates under the store's key. No new backup path, and nothing in `spans/` (the wake,
+  coverage, write-up debts and the worker's 3-day retention never see a kept line). Kept until deleted. Each text goes
+  through the store's secrets gate. The search index is a rebuildable cache in `<tenant>/diary/`.
+- **The ledger** (`resident_conversations`, `resident_transcript_told` in the control database; no words): each kept
+  conversation's id, opener, speakers, times and line count, and who was told since the switch last went on (per
+  speaker). **Told means the page showed it**: `state` and a turn's answer carry the notice until the speaker's page
+  acks it (`told: <since>` on a later call); sending it isn't telling, and nothing an untold speaker says is kept.
+- **Search**: in a private chat while the switch is on, `recall` is offered with its diary's `transcripts` mode in
+  hosted's words (`withDiary`, a copy: every host's `tools/list` and the demo's are the same bytes), answered by core's
+  `transcriptsRecall` with the diary as a host's own source (`TranscriptWiring.extra`): every conversation, the one it
+  is in left out, forgotten ones fenced off.
+- **A restart keeps an open conversation** (switch on): at start each conversation the ledger holds open comes back
+  with the same id, a fresh wake and its kept lines as history and page lines; a message, End (one write-up) and the
+  idle sweep work as before. Switch off at the start: it is closed in the ledger, as today.
+- **Forget**: `resident <name> forget-conversation <id>` or the resident's own `forget_conversation` (an app tool,
+  offered in a chat while the switch is on): hidden from search and the page at once, undone with
+  `unforget-conversation` inside a day, then its rows are deleted on the app's timer (`secure_delete`) and the search
+  index rebuilt. It leaves R2 as any deleted row does: snapshots every 12 h, kept 12 h (`backup.ts#SNAPSHOT_HOURS`),
+  the account page's "within 24 hours". In all: hidden at once, erased after a day, out of the backups within a day
+  after that. `resident <name> conversations` lists them (no words). A forgotten conversation is fenced off for good
+  (erased or not), and an erase deletes again any rows a restore from before it brought back. The same exposure a
+  deleted memory has: a pre-migration copy (`VACUUM INTO`, taken before a schema change, kept 14 days on the volume,
+  `snapshots.ts#PRE_MIGRATION_KEEP_DAYS`) taken before the erase still holds its rows until it ages out.
+- **Switch off with earlier kept conversations** (the coordinator's call, 12-17): nothing new is kept, and in a private
+  chat its diary stays searchable and `forget_conversation` stays offered, with a frame sentence that says both
+  (`RESIDENT_EARLIER_FRAME`). Off with none left (never on, or all forgotten): RES1c/RES1d exactly.
+- **A close cut by a restart** (its close began: `closing_at`) is never brought back to the page; the next sweep
+  finishes it, told its chapter landed when it did (`chapter_at`), so one chapter. A forgotten conversation is closed at
+  start, so an unforget days later never reopens it.
+- **Readers**: the resident, and the two link holders through `POST /resident/<name>/past` (`{k}` lists, `{k, id}`
+  opens one read-only), behind the same gate and the same 404 as the other doors. The admin page reads none of it.
 
 ## What it drops, for now
 

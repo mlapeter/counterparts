@@ -1401,6 +1401,8 @@ export function createApp(opts: AppOptions): App {
       }
       const clientsSwept = o.store.sweepClients();
       endExpiredReviewers();
+      // RES1e: open conversations that kept their lines come back after a restart (a resident with transcripts on).
+      await residentChat?.reload();
       if (retryTimer === null) {
         retryTimer = setInterval(() => {
           void finishPendingDeletes();
@@ -1427,6 +1429,8 @@ export function createApp(opts: AppOptions): App {
           void residents?.tick().catch(() => undefined);
           // RES1c: idle private chats closed (their lines gone), whatever RESIDENT_SCHEDULE says.
           void residentChat?.sweep().catch(() => undefined);
+          // RES1e: kept conversations forgotten a day ago, erased from their residents' diaries.
+          void residents?.eraseForgotten().catch(() => undefined);
           try {
             o.store.sweepClients();
           } catch {

@@ -1614,3 +1614,34 @@ before EM1 deploys.
   file under the data root: the per-turn recall and the close keep no message text in the store.
 - **One app timer, two switches.** The private chat's idle close runs on the 10-minute timer whatever
   `RESIDENT_SCHEDULE` says, because the page promises its lines go; nights and beats stay behind the switch.
+
+## RES1e (2026-12-17): residents keep transcripts, once they agree
+
+- **Where the lines live moved twice.** First, the store's own `spans/` (core's source a). Reading the store's other
+  readers ruled that out: the worker's retention deletes spans 3 days after a write-up, and the wake's budget reserve,
+  "Last said here", coverage, write-up debts and the crash gate all walk every scope. Next, a span buffer of its own
+  beside the store. Mike then decided (12-17 16:54) that resident transcripts are backed up. Now they are a table in
+  the store's own database, which Litestream already streams, read by core's search as a host's own source
+  (`TranscriptWiring.extra`, absent everywhere else).
+- **A span buffer keeps one copy of identical words per scope** (its content-hash dedup). A repeated "Yes." vanished
+  until each line carried a repeat count. The table's key is (conversation, position), so nothing is lost, and the
+  test stays.
+- **The fence is the forget.** A forgotten conversation's folder is `off` in the diary's own scopes file
+  (`hidden.json`, rewritten from the ledger before each search), so core's fence refuses it at every read with no core
+  change. The erase deletes the rows with `secure_delete`; a test checks the words are in no tenant file after a
+  checkpoint. It drops the search index whole too, since a deleted FTS row's words can linger in free pages.
+- **Consent is enforced, not only shown.** A speaker whose page hasn't acked the notice since the switch went on has
+  nothing kept. An early version marked them told when hosted sent the notice, but a page from before the deploy
+  ignores it, and the page drops some 200 answers. The ack (`told: <since>`) is what counts.
+- **Review round (12-17).**
+  - The told check moved to the message's arrival: an ack from another tab while a message is answered keeps
+    nothing of it.
+  - A close cut by a restart is finished, never reopened, with one chapter (`closing_at`, `chapter_at`).
+  - Off with earlier kept conversations keeps search and forget.
+  - The erase folds the log itself (`foldWal`). Forgotten conversations are fenced for good, and rows a restore
+    brings back are deleted again.
+  - A reload records its new session and doesn't recount the day.
+  - A user's line carries its own send time.
+- **Still to measure (H5):** how long a deleted row really takes to leave R2. The 24-hour bound is Litestream's
+  config (12 h snapshots, 12 h retention) plus its enforcement lag, which its docs don't state. A drill on a test
+  bucket should time it once, as LS1 timed L0 retention.

@@ -9,6 +9,7 @@
  *                                              (recent memories, its page, last night's dream and reflection), the spend
  *   POST /resident/<name>/turn    {k, text}    one message, as its holder: opens a conversation when none is open
  *   POST /resident/<name>/close   {k}          "end conversation": the lines go now, then the close runs
+ *   POST /resident/<name>/past    {k[, id]}    RES1e: its kept conversations (date, who, lines), or one read-only
  *
  * THE TOKEN: 32 random bytes (256 bits), base64url, made by the CLI only (`main.ts resident <name> chat-link
  * mike|etienne [--rotate]`) and printed there once; only its SHA-256 is kept, in the control database
@@ -27,6 +28,13 @@
  * may write in the same conversation. The engine's `saidBy` can't name a person (owner, itself, inferred), so the
  * frame asks it to say whose words a memory holds in the memory itself. Its tools are memory tools only
  * (`RESIDENT_TOOLS.chat`: remember, which also settles; recall; delete_memory; self_page): no phone, no work files.
+ *
+ * TRANSCRIPTS ONLY ONCE IT AGREED (RES1e, `resident-transcripts.ts`): with the resident's `transcripts` switch on, each
+ * line is also kept in its diary as it is said (from switch-on only, and only a speaker whose page acknowledged the
+ * notice: `state` and a turn's answer carry `transcripts`, on or off, the top line, the notice until acked, `since`,
+ * and how many kept conversations there are; the page's `told: <since>` on a later call is the ack), an open kept
+ * conversation comes back after a
+ * restart (`reload`), and `past` lists and opens the kept ones. With it off, everything below holds word for word.
  *
  * NO TRANSCRIPT (RES1 decision 3): the page's lines live in this process's memory only while the conversation is
  * open, and go when it ends: "end conversation" drops them at once (before the close runs), and an idle conversation
@@ -47,6 +55,7 @@ import { demoSteps, keptMarks, storeKeptState } from "./demo.js";
 import type { DemoKeptMarks, DemoKeptState, DemoStep } from "./demo.js";
 import { NO_USAGE } from "./model.js";
 import { RESIDENT_CHAT_HOLDERS, RESIDENT_NAME, chatTokenHash } from "./resident-registry.js";
+import { residentKeptNotice, residentKeptTopLine } from "./resident-transcripts.js";
 import { RESIDENT_CEILING_SHARE, RESIDENT_IDLE_CLOSE_MS, RESIDENT_SLOW_SHARE, RESIDENT_WORDS, ResidentRefused, monthTurns, residentChatWith } from "./residents.js";
 import type { ResidentPace, ResidentReply, Residents } from "./residents.js";
 import { callsBeforeThrow } from "./turn.js";
@@ -354,6 +363,52 @@ export class ResidentChat {
     return this.open.size;
   }
 
+  /**
+   * RES1e: at start, the open conversations that kept their lines come back (`Residents#reopenKept`) with their page
+   * lines, so the page shows them and "end conversation" still writes up. Never throws. Returns how many came back.
+   */
+  async reload(): Promise<number> {
+    if (!this.deps.on()) return 0;
+    try {
+      const holders = Object.values(RESIDENT_CHAT_HOLDERS);
+      const steward = RESIDENT_CHAT_HOLDERS[STEWARD] ?? "Mike";
+      const back = await this.deps.residents.reopenKept((opener) => ({ withWhom: residentChatWith(opener, holders, steward), keptWithWhom: residentChatWith(opener, holders, steward, true) }));
+      for (const b of back) {
+        const lines: ChatLine[] = [];
+        let turn = 0;
+        for (const l of b.lines) {
+          if (l.role === "user") turn += 1;
+          lines.push({ role: l.role, who: l.who, text: l.text, turn: Math.max(1, turn), at: l.at });
+        }
+        this.open.set(b.name, { conversation: b.conversation, lines, steps: [], turn, lastAt: this.now(), inFlight: false });
+      }
+      return back.length;
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
+   * RES1e: "Past conversations", for a link's holder only (the route's gate): the kept ones listed (date, who, a line
+   * count), or one of them read-only with `id`. Never a forgotten or erased one. A resident that never kept one lists
+   * none, whatever its switch says.
+   */
+  private async pastBody(name: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const kept = this.deps.residents.keeps(name);
+    const id = typeof body["id"] === "string" ? body["id"] : null;
+    if (id === null) return { resident: name, transcripts: kept, conversations: this.deps.residents.pastConversations(name) };
+    let lines: Awaited<ReturnType<Residents["pastConversation"]>> = null;
+    try {
+      lines = /^[0-9a-f-]{36}$/.test(id) ? await this.deps.residents.pastConversation(name, id) : null;
+    } catch (err) {
+      if (!(err instanceof ResidentRefused)) throw err;
+    }
+    if (lines === null) return { resident: name, transcripts: kept, conversation: null };
+    // Kept as said; memory ids named now, as the open conversation's are (RES1d), so a memory forgotten since is never named.
+    const names = (await this.panel(name, lines.filter((l) => l.role === "assistant").map((l) => l.text))).names;
+    return { resident: name, transcripts: kept, conversation: { id, lines: lines.map((l) => ({ role: l.role, who: l.who, text: l.role === "assistant" ? withoutIds(l.text, names) : l.text, at: l.at })) } };
+  }
+
   // ── the doors ─────────────────────────────────────────────────────────────
 
   private headers(req: IncomingMessage): Record<string, string> {
@@ -378,7 +433,7 @@ export class ResidentChat {
   readonly route = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> => {
     if (!url.pathname.startsWith("/resident/")) return false;
     if (!this.deps.on()) return false;
-    const m = /^\/resident\/([^/]+)\/(state|turn|close)$/.exec(url.pathname);
+    const m = /^\/resident\/([^/]+)\/(state|turn|close|past)$/.exec(url.pathname);
     if (m === null || !RESIDENT_NAME.test(m[1] ?? "")) return false;
     const from = req.headers["origin"];
     if (typeof from !== "string" || !this.origins.has(from)) return false;
@@ -400,10 +455,14 @@ export class ResidentChat {
     const holder = this.holderOf(req, body, name);
     if (holder === null) return false;
     if (body === null) return this.json(req, res, 400, { error: "body" }), true;
-    const door = m[2] as "state" | "turn" | "close";
+    const door = m[2] as "state" | "turn" | "close" | "past";
     try {
-      if (!(door === "state" ? this.reads : this.turns).take(holder.hash)) return this.json(req, res, 429, { error: "slow-down", reply: RESIDENT_CHAT_WORDS.slowDown }), true;
-      if (door === "state") this.json(req, res, 200, await this.stateBody(name, holder.name));
+      if (!(door === "state" || door === "past" ? this.reads : this.turns).take(holder.hash)) return this.json(req, res, 429, { error: "slow-down", reply: RESIDENT_CHAT_WORDS.slowDown }), true;
+      // RES1e: the page SHOWED this speaker the notice for the switch's current `since` (its ack rides every call after):
+      // told from now, before anything this call says is kept. An old page that never shows it never acks.
+      this.ackTold(name, holder.name, body["told"]);
+      if (door === "past") this.json(req, res, 200, await this.pastBody(name, body));
+      else if (door === "state") this.json(req, res, 200, await this.stateBody(name, holder.name));
       else if (door === "turn") await this.turn(req, res, name, holder.name, body);
       else await this.close(req, res, name);
     } catch (err) {
@@ -528,7 +587,37 @@ export class ResidentChat {
       steps: o === null ? [] : (o.steps.at(-1)?.steps ?? []).map(step),
       allSteps: o === null ? [] : o.steps.flatMap((t) => t.steps.map((s) => ({ ...step(s), turn: t.turn }))),
       ...panel.body,
+      // RES1e: whether this resident keeps transcripts, the page's top line when it does, and the one-time notice.
+      transcripts: this.keptBlock(name, you),
     };
+  }
+
+  /**
+   * RES1e: the transcripts block a page shows: off, `{on: false}` (its own line stays); on, the top line, `since` (the
+   * switch's current on, which the page's ack names) and, until this speaker's page acks it, the notice. A speaker is
+   * told only by that ack (`ackTold`), never by the notice being sent: a page that doesn't show it never acks, and
+   * nothing that speaker says is kept.
+   */
+  private keptBlock(name: string, you: string): { on: boolean; line: string | null; notice: string | null; past: number; since: number | null; keptHere: boolean } {
+    // How many kept conversations a "Past conversations" fold would list (a page shows the fold when there are any),
+    // and whether the open conversation kept any line (the page's end words say the transcript stays only then).
+    const past = this.deps.residents.pastConversations(name).length;
+    const o = this.openOf(name);
+    const here = o === null ? null : this.deps.accounts.residents.conversation(o.conversation);
+    const keptHere = here !== null && here.lines > 0 && here.forgottenAt === null && here.erasedAt === null;
+    const row = this.deps.accounts.residents.get(name);
+    if (row === null || row.transcripts !== "on" || row.transcriptsSince === null) return { on: false, line: null, notice: null, past, since: null, keptHere };
+    const who = residentDisplayName(name);
+    const told = this.deps.accounts.residents.toldOfTranscripts(name, you);
+    return { on: true, line: residentKeptTopLine(who, Object.values(RESIDENT_CHAT_HOLDERS)), notice: told ? null : residentKeptNotice(who), past, since: row.transcriptsSince, keptHere };
+  }
+
+  /** RES1e: a page's ack (`told`: the `since` of the notice it showed); counted only for the switch's current `since`. */
+  private ackTold(name: string, you: string, told: unknown): void {
+    if (typeof told !== "number") return;
+    const row = this.deps.accounts.residents.get(name);
+    if (row === null || row.transcripts !== "on" || row.transcriptsSince !== told) return;
+    if (!this.deps.accounts.residents.toldOfTranscripts(name, you)) this.deps.accounts.residents.noteToldOfTranscripts(name, you, Math.max(this.now(), told));
   }
 
   private refusal(req: IncomingMessage, res: ServerResponse, name: string, err: ResidentRefused): void {
@@ -550,7 +639,9 @@ export class ResidentChat {
       // Opened only when there is a message to send (its wake claims as it is composed: INTERFACE-GAPS).
       try {
         const holders = Object.values(RESIDENT_CHAT_HOLDERS);
-        const { conversation } = await residents.open(name, residentChatWith(you, holders, RESIDENT_CHAT_HOLDERS[STEWARD] ?? "Mike"), { chat: true });
+        const steward = RESIDENT_CHAT_HOLDERS[STEWARD] ?? "Mike";
+        // RES1e: the with-line it gets while the switch is on (read at each message), beside today's.
+        const { conversation } = await residents.open(name, residentChatWith(you, holders, steward), { chat: true, keptWithWhom: residentChatWith(you, holders, steward, true) });
         o = { conversation, lines: [], steps: [], turn: 0, lastAt: this.now(), inFlight: false };
         this.open.set(name, o);
         opened = true;
@@ -608,6 +699,8 @@ export class ResidentChat {
       ...(reply.ended === "ceiling" ? { ceiling: true } : {}),
       spend: this.spend(name, pace),
       memories: panel.body["memories"],
+      // RES1e: as `state` gives it (a speaker who wasn't told yet is told here; their next line is kept).
+      transcripts: this.keptBlock(name, you),
     });
   }
 

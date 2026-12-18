@@ -80,6 +80,11 @@ export interface TurnInput {
   /** Whose words the tool descriptions are in. Default `CHAT_HOST`. */
   readonly host?: string;
   /**
+   * An engine tool's definition offered in place of the host's own, by name (RES1e: a resident's `recall` with its
+   * diary's `transcripts` mode). Only tools named in `tools` are replaced; absent: the host's definitions, unchanged.
+   */
+  readonly toolDefs?: readonly Anthropic.Tool[];
+  /**
    * One engine tool call. The caller runs each inside the store's own queue (hosted's
    * `target.serial`), one at a time, holding the store for the call only, never the turn.
    */
@@ -141,7 +146,8 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
 
 async function runTurnInto(input: TurnInput, calls: ToolCall[]): Promise<TurnResult> {
   const mine = new Map((input.appTools ?? []).map((t) => [t.def.name, t]));
-  const tools = [...(input.appTools ?? []).map((t) => t.def), ...engineTools(input.tools, input.host ?? CHAT_HOST)];
+  const replaced = new Map((input.toolDefs ?? []).map((t) => [t.name, t]));
+  const tools = [...(input.appTools ?? []).map((t) => t.def), ...engineTools(input.tools, input.host ?? CHAT_HOST).map((t) => replaced.get(t.name) ?? t)];
   const allowed = new Set(tools.map((t) => t.name));
   const messages: Anthropic.MessageParam[] = [...input.history.map((h) => ({ role: h.role, content: h.text })), { role: "user" as const, content: input.user }];
   let usage = NO_USAGE;
