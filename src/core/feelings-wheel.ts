@@ -573,6 +573,8 @@ const THESAURUS_WORDS: Readonly<Record<CoreEmotion, readonly string[]>> = {
     "determined", "immersed", "in the zone", "in flow", "flow", "focused", "accomplishment", "achievement",
     "successful", "chipper", "bubbly", "high-spirited", "jazzed", "eager to start", "satisfied with myself",
     "proud of myself", "pleased with myself", "uplifted", "hopefulness", "elevated", "bright", "zestful", "joyous", "heartened", "cheered", "overjoyous",
+    // What a writer reaches for about something coming (TRY9, a /try/ chat 12-18: a trip to see family).
+    "anticipatory", "expectant", "looking forward", "festive",
   ],
   // Feeling toward someone.
   warm: [
@@ -643,6 +645,8 @@ const THESAURUS_WORDS: Readonly<Record<CoreEmotion, readonly string[]>> = {
     "uneasiness", "unease", "anxiety", "worry", "nervousness", "stress", "tension", "concern", "antsy",
     "strained", "fretful", "fretting", "frazzled", "harried", "hassled", "insecurity", "self-doubt",
     "doubt", "dread-filled", "queasy", "squeamish", "wobbly", "skittish", "anxiousness", "on tenterhooks", "stressful", "unnerving", "nerve-wracking",
+    // Short of time (TRY9): the pressure, not the tiredness (tired and its kin stay unplaced, above).
+    "hurried", "rushed", "pressed for time", "time-pressed", "frantic", "jitters", "obligated",
   ],
   // Something is wrong and shouldn't be.
   angry: [
