@@ -84,8 +84,10 @@ export interface PreferenceRow {
  *
  *   - no `event_date`: a date to be reminded on is a dated event or deadline,
  *     not a standing way of working;
- *   - no `status` of `planned`, `proposed` or `asked`: a one-off plan, idea or
- *     question (`done` stays: writers mark a ruling as said with it);
+ *   - no `status` of `proposed`: an idea, not a ruling. `planned` and `asked`
+ *     are NOT filters: on the 12-18 copy they dropped 6 real rulings for 8
+ *     non-rulings (writers mark rulings with them too), and a ruling dropped
+ *     here also loses HB1's exemption and can fade (review of #1042);
  *   - not an unattributed row written since `said_by` existed: `said_by` empty
  *     while `status` or `occurred_on` is set (the v12 marks), or learned on or
  *     after `SAID_BY_SINCE`, means the writer did not mark it as the owner's
@@ -106,7 +108,7 @@ export interface PreferenceRow {
 export function standingShape(row: PreferenceRow): boolean {
   if ((row.event_date ?? null) !== null) return false;
   const status = row.status ?? null;
-  if (status === "planned" || status === "proposed" || status === "asked") return false;
+  if (status === "proposed") return false;
   const saidBy = row.said_by ?? null;
   if (saidBy === null && (status !== null || (row.occurred_on ?? null) !== null || (row.learned_on ?? "") >= SAID_BY_SINCE)) return false;
   if ((row.kind ?? null) === "self" && saidBy !== "owner") return false;

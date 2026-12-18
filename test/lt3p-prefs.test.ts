@@ -92,7 +92,8 @@ describe("the pick, pure", () => {
     expect(aboutOwnerPreference({ ...old, learned_on: "2026-12-17" })).toBe(false);
     // Out: a reminder date, a plan / idea / question, an unattributed v12-era row, the counterpart's own self note, a thanks.
     expect(aboutOwnerPreference({ ...ruling, event_date: "2027-03-03" })).toBe(false);
-    for (const status of ["planned", "proposed", "asked"]) expect(aboutOwnerPreference({ ...ruling, status })).toBe(false);
+    expect(aboutOwnerPreference({ ...ruling, status: "proposed" })).toBe(false);
+    for (const status of ["planned", "asked", "done"]) expect(aboutOwnerPreference({ ...ruling, status })).toBe(true);
     expect(aboutOwnerPreference({ ...ruling, said_by: null, status: "done" })).toBe(false);
     expect(aboutOwnerPreference({ ...ruling, said_by: null })).toBe(false);
     expect(aboutOwnerPreference({ ...ruling, said_by: null, occurred_on: null, kind: "self" })).toBe(false);
@@ -319,7 +320,7 @@ describe("through the UserPromptSubmit hook", () => {
     const RULING = "Mike: the rotary compost tumbler again: lead with one decision, then the reasons.";
     const cases: [string, string, Record<string, unknown>][] = [
       ["Tumbler delivery due", "The rotary compost tumbler again: delivery is due that Friday.", { saidBy: "owner", about: "owner", eventDate: "2026-12-30" }],
-      ["Mike plans a tumbler test run", "Mike plans a rotary compost tumbler test run again this weekend.", { saidBy: "owner", status: "planned", occurredOn: "2026-12-14" }],
+      ["Idea: a tumbler test run", "An idea: run the rotary compost tumbler test again this weekend.", { saidBy: "owner", status: "proposed", occurredOn: "2026-12-14" }],
       ["Posted: the tumbler photos", "Posted the rotary compost tumbler photos again on the forum.", { status: "done", occurredOn: "2026-12-15" }],
       ["Our tumbler afternoon, chapter 3", "The rotary compost tumbler again, and how the afternoon went.", { kind: "self" }],
       ["Mike signed off with thanks", "Mike signed off after the rotary compost tumbler again, with thanks.", { saidBy: "owner", occurredOn: "2026-12-15" }],

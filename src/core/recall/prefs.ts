@@ -35,8 +35,8 @@
  *
  * NARROWED 2026-12-18 (Mike 08:35, after the first read found about half the
  * picks were not rulings): the marker now also asks for a standing ruling's
- * shape (`owner-preference.ts#standingShape`: no reminder date, no plan, idea
- * or question, no unattributed v12-era row, no counterpart self note, no
+ * shape (`owner-preference.ts#standingShape`: no reminder date, no idea
+ * (`proposed`), no unattributed v12-era row, no counterpart self note, no
  * thanks). The arm and its assignment are unchanged.
  *
  * Pure: the caller hands the gate's footnotes and the test.
