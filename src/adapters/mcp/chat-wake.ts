@@ -21,6 +21,10 @@
  *      first (`ask`): claude.ai's own words (`server-words.ts#claudeAiNightLine`),
  *      after the notices, so the person's things come first. A client that
  *      can't hold the chain (GW1, Gemini) gets one plain line there, unclaimed.
+ *   1b. THE FEELINGS ASK (WK-feel, 2026-12-17): one line under the session line
+ *      (`server-words.ts#CHAT_FEELINGS_LINE`), for the people whose setup
+ *      instructions predate the ask; never in a night's own wake (the demo's,
+ *      the night routine's), nor the hooks door's.
  *   4. "THE SAME YOU" ONLY WHEN IT IS TRUE (`sameYouLine`): one line naming
  *      the hosts that share this store. None does yet — a claude.ai store is
  *      its own — so the server hands it nothing and the line is never printed.
@@ -92,6 +96,8 @@ export function sameYouLine(owner: string | null, sharedWith: readonly string[])
 /** What a claude.ai wake is made of, in the order it is said. */
 export interface ClaudeAiWakeParts {
   readonly session: string;
+  /** The feelings ask (WK-feel, `server-words.ts#CHAT_FEELINGS_LINE`), under the session line; null in a night's own wake. Absent: none. */
+  readonly feelings?: string | null;
   /** The morning share, carried (OL1a's): empty until that lands. */
   readonly share: readonly string[];
   /** The clock, the tag line when it rides apart, and today's plain reminders. */
@@ -109,6 +115,7 @@ export interface ClaudeAiWakeParts {
 export function claudeAiWakeText(p: ClaudeAiWakeParts): string {
   const parts = [
     claudeAiSessionLine(p.session),
+    ...(p.feelings === undefined || p.feelings === null ? [] : [p.feelings]),
     ...(p.sameYou === null ? [] : [p.sameYou]),
     ...(p.share.length === 0 ? [] : [p.share.join("\n")]),
     `${p.lead}\n${chatLanesFirst(p.wake)}`.trimEnd(),
@@ -231,6 +238,7 @@ export function fitClaudeAiWake(p: ClaudeAiWakeParts, maxBytes: number): HookWak
   const horizon: number[] = [];
 
   part(claudeAiSessionLine(p.session), null);
+  if (p.feelings !== undefined && p.feelings !== null) part(p.feelings, null);
   if (p.sameYou !== null) part(p.sameYou, null);
   if (p.share.length > 0) part(p.share.join("\n"), null);
   // The lead and the wake are one part, joined by one newline (`claudeAiWakeText`): the lead's lines are kept.

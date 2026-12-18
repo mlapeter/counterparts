@@ -323,6 +323,7 @@ import {
   deletedNote,
   claudeAiNightLine,
   NO_CHAIN_NIGHT_LINE,
+  CHAT_FEELINGS_LINE,
 } from "./server-words.js";
 import { resolveScope, SEEN_SESSIONS, EVENT_RING } from "./server-options.js";
 import type {
@@ -4542,6 +4543,8 @@ export class McpServer {
     // that cuts a long tool result cuts from the end — so it rides first.
     const parts: ClaudeAiWakeParts = {
       session: input.sessionId,
+      // WK-feel: the feelings ask, in a daytime chat's wake; not a night's own (the demo's), nor the hooks door's.
+      feelings: night || defer ? null : CHAT_FEELINGS_LINE,
       share: share === null ? [] : [share],
       lead,
       wake: `${ONE_TAG_LINE ? tags : ""}${woke.text}`,
