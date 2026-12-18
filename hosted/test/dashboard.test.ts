@@ -193,7 +193,9 @@ describe("HD2: the dashboard on hosted, through the real door", () => {
     assert.match(html, /<meta name="counterparts-action-token" content="">/);
     // Every reference is under the base, and every script is a file (none inline).
     assert.match(html, /<script type="module" src="\/dashboard\/app\.js"><\/script>/);
-    assert.doesNotMatch(html, /(href|src)="\/(?!dashboard\/)/);
+    // (Card 221: the three icon links are at the origin's root, where /favicon.ico lives.)
+    assert.doesNotMatch(html, /(href|src)="\/(?!dashboard\/|favicon\.ico"|icon-512\.png"|apple-touch-icon\.png")/);
+    assert.match(html, /<link rel="icon" href="\/favicon\.ico"/);
     for (const m of html.matchAll(/<script\b([^>]*)>/g)) assert.match(m[1]!, /\bsrc="/);
     assert.doesNotMatch(html, /\son[a-z]+=/i);
 
