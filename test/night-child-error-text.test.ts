@@ -220,6 +220,24 @@ describe("the line itself: read from what the child said, one line, bounded, scr
     expect(childErrorText({ code: 1, timedOut: false, stderr: "error: cannot read /home/alice/notes" })).toBe("error: cannot read ~/notes");
   });
 
+  test("STDERR: a deny rule the host does not know, and its warnings, are never why (board card #215)", () => {
+    // Measured on 2.1.322: STDERR held only these while the reason went to STDOUT.
+    const unknown = 'Permission deny rule "REPL" matches no known tool — check for typos.';
+    const warn = "⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set";
+    const ends = "Warning: this sign-in ends between 2026-12-25 and 2026-12-28 (in 7 days at the earliest).";
+    expect(childErrorText({ code: 1, timedOut: false, stderr: `${unknown}\nrequest failed: ECONNRESET\n${warn}\n` })).toBe("request failed: ECONNRESET");
+    expect(childErrorText({ code: 1, timedOut: false, stderr: `${unknown}\nstarting\n${ends}\n` })).toBe("starting");
+    // Nothing but warnings: said as what it is, not as the reason.
+    expect(childErrorText({ code: 1, timedOut: false, stderr: `${unknown}\n` })).toBe(`no reason given (only a warning: ${unknown})`);
+    expect(childFailure({ code: 1, timedOut: false, stderr: `${ends}\n` })?.signedOut).toBe(false);
+    // Beside an error result's own label, a warning adds nothing.
+    const maxTurns = JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true, result: "the model's words" });
+    expect(childErrorText({ code: 1, timedOut: false, output: maxTurns, stderr: `${unknown}\n${warn}\n` })).toBe("error_max_turns");
+    // The host's own result still wins over any of it.
+    const result = JSON.stringify({ type: "result", subtype: "success", is_error: true, terminal_reason: "api_error", api_error_status: 401, result: "Invalid API key · Fix external API key" });
+    expect(childFailure({ code: 1, timedOut: false, output: result, stderr: `${unknown}\n${warn}\n` })).toEqual({ line: "api_error 401: Invalid API key · Fix external API key", signedOut: true });
+  });
+
   test("scrubbed: JSON and quoted values, labels with no separator, Basic auth, every cookie, pw=, and digitless prefixed keys (review of #656)", () => {
     const cases: [string, string][] = [
       ['{"token":"v1secretvalue"}', "v1secretvalue"],
@@ -429,5 +447,51 @@ describe("the write-up runner, failing mid-batch", () => {
     expect(payload["detail"]).toBe(said);
     expect(JSON.stringify(events)).not.toContain("abcd1234wxyz5678");
     expect(JSON.stringify(payload)).not.toContain("abcd1234wxyz5678");
+  });
+
+  /**
+   * A stand-in for 2.1.322 (measured 12-18, board card #215): it has no `REPL`,
+   * warns of the deny rule on STDERR, and writes why it failed to STDOUT — as
+   * one `result` object under `--output-format json`, else as a bare line.
+   */
+  function host322(result: Record<string, unknown> | null, code: number, name: string): string {
+    const text = result === null ? "" : String(result["result"]);
+    return stub(
+      [
+        `echo 'Permission deny rule "REPL" matches no known tool — check for typos.' >&2`,
+        ...(result === null
+          ? []
+          : [`case " $* " in *" --output-format json "*) printf '%s\\n' '${JSON.stringify(result).replace(/'/g, "'\\''")}' ;; *) printf '%s\\n' '${text}' ;; esac`]),
+        `echo '⚠ claude.ai connectors are disabled because another auth source is set' >&2`,
+        `exit ${String(code)}`,
+      ],
+      name,
+    );
+  }
+
+  test("its real child warns of an unknown deny rule and fails signed out: the row says signed out, not the warning (board card #215)", async () => {
+    const proj = join(root, "proj");
+    mkdirSync(proj);
+    owed("old-1", proj);
+    const host = host322({ type: "result", subtype: "success", is_error: true, terminal_reason: "api_error", api_error_status: null, result: "Not logged in · Please run /login" }, 1, "claude-322");
+    const events: CounterpartEvent[] = [];
+    // The real seat, planner and starter: only the command is the stand-in.
+    const out = await runNight(nightOf(host, events, { kind: { kind: "night", dreamSkipped: "too-little-new" } }));
+    const said = "api_error: Not logged in · Please run /login";
+    expect(out).toMatchObject({ state: "could-not-start", reason: "signed-out", code: 1, detail: `catch-up: ${said}` });
+    const row = catchUpOf(opened().store, "nrn_r4");
+    expect(row).toMatchObject({ state: "failed", code: 1, detail: said });
+    expect(JSON.stringify(out)).not.toContain("matches no known tool");
+  });
+
+  test("its real child warns of an unknown deny rule and exits 0: the warning is no failure (board card #215)", async () => {
+    const proj = join(root, "proj");
+    mkdirSync(proj);
+    owed("old-1", proj);
+    const host = host322({ type: "result", subtype: "success", is_error: false, result: "done" }, 0, "claude-322-ok");
+    const events: CounterpartEvent[] = [];
+    const out = await runNight(nightOf(host, events, { kind: { kind: "night", dreamSkipped: "too-little-new" } }));
+    expect(out.state).toBe("done");
+    expect(out.detail ?? null).toBeNull();
   });
 });

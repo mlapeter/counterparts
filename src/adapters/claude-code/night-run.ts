@@ -162,6 +162,13 @@ export const NIGHT_TOOLS = [
  * tool at all (`--tools ""`, `planNightChild`), so this list only matters on
  * a host that ignores that flag. The last eight were found still offered to a
  * child on 2.1.309 (its `init` line, 10-23) and are denied for that case.
+ *
+ * A NAME THE HOST DOES NOT HAVE IS ONLY A WARNING (2026-12-18, board card
+ * #215): 2.1.322 has no `REPL` and says so on STDERR ("Permission deny rule
+ * "REPL" matches no known tool — check for typos"), then runs and exits 0;
+ * 2.1.352 knows `REPL` and warns of none of these. So the list keeps every
+ * name, the warning is never read as why a child failed
+ * (`child-error.ts#stderrLine`), and no host version is parsed.
  */
 export const NIGHT_DENIED_TOOLS = [
   "Bash",
@@ -477,9 +484,18 @@ export interface NightChildInput {
    * --verbose`, kept by the starter (`ChildPlan.captureOutput`), so what the
    * host cut is read from what the child said (the host keeps no transcript
    * of a night child, `--no-session-persistence`). Absent, its output is
-   * ignored (the catch-up child and the plain retry).
+   * ignored (the plain retry).
    */
   readonly readOutput?: boolean;
+  /**
+   * Read the child's last word only (2026-12-18, board card #215):
+   * `--output-format json`, one `result` object kept (`ChildPlan.captureOutput`),
+   * so a failure is read from the host's own words (`child-error.ts#childFailure`)
+   * rather than from whatever warning was last on STDERR. The catch-up child's:
+   * in text mode the host writes its reason for failing ("Not logged in",
+   * "Invalid API key") to STDOUT, which was not kept. `readOutput` wins when both are set.
+   */
+  readonly readResult?: boolean;
 }
 
 /**
@@ -541,7 +557,7 @@ export function planNightChild(input: NightChildInput): NightChildPlan {
     ...(model === undefined ? [] : ["--model", model]),
     ...(input.hostSession === undefined || input.hostSession.length === 0 ? [] : ["--session-id", input.hostSession]),
     // `stream-json` with `-p` is refused without `--verbose` (measured on 2.1.296).
-    ...(input.readOutput === true ? ["--output-format", "stream-json", "--verbose"] : []),
+    ...(input.readOutput === true ? ["--output-format", "stream-json", "--verbose"] : input.readResult === true ? ["--output-format", "json"] : []),
   ];
   const plan = (ok: boolean, reason: NightChildRefusal | "ready"): NightChildPlan => ({
     ok,
@@ -551,7 +567,7 @@ export function planNightChild(input: NightChildInput): NightChildPlan {
     stdin: input.prompt,
     env,
     timeoutMs,
-    ...(input.readOutput === true ? { captureOutput: true } : {}),
+    ...(input.readOutput === true || input.readResult === true ? { captureOutput: true } : {}),
     // A NEUTRAL DIRECTORY, the store's own (owner decision B): no project's
     // CLAUDE.md, hooks or MCP servers load in the child.
     ...(dataDir.trim().length === 0 ? {} : { cwd: dataDir }),
@@ -1168,7 +1184,8 @@ export function hostToolName(tool: SeatTool): string {
 /**
  * CLAUDE CODE IN THE SEAT (2026-10-20): each ask is a `claude -p` child,
  * locked down as this file's header says, answering through the counterparts
- * MCP server. A write-up owed (`catch-up`) is a plain child; the dream and the
+ * MCP server. A write-up owed (`catch-up`) is a plain child whose one `result`
+ * object is kept for why it failed (`--output-format json`); the dream and the
  * reflection run under their own session id with their output read for the
  * host's cut, retried plain once when the host refused those arguments
  * (`runNightChild`). Refused, with nothing started, when the child could not
@@ -1196,7 +1213,9 @@ export function claudeCodeSeat(input: ClaudeCodeSeatInput): Seat<ClaudeCodeAnswe
         ...(input.baseEnv === undefined ? {} : { baseEnv: input.baseEnv }),
         ...(input.command === undefined ? {} : { command: input.command }),
       };
-      const check = planNightChild(childInput);
+      // The catch-up's child keeps its one `result` object, so a failure is
+      // read from what the host said, not from a warning on STDERR (#215).
+      const check = planNightChild(ask.act === "catch-up" ? { ...childInput, readResult: true } : childInput);
       if (!check.ok) {
         return { refused: check.reason, started: false, code: null, timedOut: false, error: null, ms: 0, result: { code: null, timedOut: false, error: null }, spill: null };
       }
@@ -1204,7 +1223,9 @@ export function claudeCodeSeat(input: ClaudeCodeSeatInput): Seat<ClaudeCodeAnswe
         const at = now();
         const result = await (input.startCatchUp ?? ((p: ChildPlan) => startChild(p)))(check);
         const neverStarted = neverStartedOf(result);
-        // Its output is not kept (it is prose): what it said of a failure is its STDERR.
+        // What it said of a failure: its one `result` object when that is the
+        // host's error (`--output-format json`; the model's own words never),
+        // else a line of its STDERR (`childFailure`).
         const failure = neverStarted ? null : childFailure(result);
         return {
           refused: null,

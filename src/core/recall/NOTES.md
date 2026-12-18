@@ -2508,6 +2508,9 @@ both narrow. The arm and its assignment are unchanged.
   - `event_date` set (7): reminders and dated events ahead; no ruling.
   - `status` planned / proposed / asked (26): mostly one-off plans, ideas, questions; 5-6 standing instructions
     lost with them (a standing go marked planned, a ruling marked asked, a design principle marked planned).
+    **Review cut it to `proposed` only** (5 dropped, all ideas, 0 rulings): planned/asked dropped 6 real rulings
+    for 8 non-rulings, and a ruling dropped here also loses HB1's exemption and can fade. With that: ~32 of 272
+    distinct picks (12%), ~51 of 543 per-turn picks (9%), about 1 ruling lost.
   - `said_by` empty while `status` or `occurred_on` is set, or learned on or after `SAID_BY_SINCE` (2026-10-08,
     0.3.12, store v12) (18): unattributed rows written since `said_by` existed; all but one an event, another
     person's words or the counterpart's own. A row learned before v12 with no marks still passes (about 35 picks,
@@ -2515,7 +2518,7 @@ both narrow. The arm and its assignment are unchanged.
   - `kind` self unless `said_by` owner: the counterpart's chapters and self notes. Kind `self` said by the owner
     stays: the motivating ruling (paste-ready text never in a quote block) is one.
   - A title that records a thanks (`THANKS_TITLE`, 3): the only word cue, because no field marks it.
-  - Together: 51 of 272 distinct picks (19%), 81 of 543 picks counted per turn (15%).
+  - Together, as first built: 51 of 272 distinct picks (19%), 81 of 543 picks counted per turn (15%).
 - **It removes only part of the junk.** The read found about half the picks were not rulings; this drops about a
   fifth, so roughly 40% of what is still picked is not a ruling. Of the 14 non-rulings the read named, 6 still pass
   (owner-said events, thanks with no "thanks" in the title, family news, a project goal, his words about a family
@@ -2528,3 +2531,14 @@ both narrow. The arm and its assignment are unchanged.
   them. What still passes: owner-said family news, his views, and one-off events with no status, which no field
   tells from a ruling. A ruling marker
   at write time would be the root fix; this is the cheap step before the 12-22 read.
+
+## 2026-12-18 — FR2: both ask clauses name `lineEnough` (Mike 08:35)
+
+- The read (12-18, 0.4.9, 701 ratings over 6 sessions): 12% answered `lineEnough` (footnotes 10.6%, loud 18.2%),
+  every answer a yes, no 0-rated memory answered. Under the ~30% bar the 12-15 entry set, so the fix it named:
+  `RATE_CLAUSE` (Stop ask) and `RATE_ASK_CLAUSE` (Desktop write-up ask) now read "`rated` 0–3 each footnote shown
+  since you last wrote, each with `lineEnough` true/false, …". "true/false" asks for both answers, not only the
+  easy yes. +35 characters per ask;
+  the Stop ask's pinned ceiling goes from 970 to 1,000 characters.
+- Check in `docs/CHECK-AFTER.md` ("FR2: `lineEnough` in the ask"): about a week after the release carrying it,
+  target 30% or more answered; revert the words if it doesn't move.

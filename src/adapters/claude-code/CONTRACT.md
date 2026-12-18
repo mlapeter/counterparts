@@ -929,8 +929,9 @@ install registers it (`nightMcpConfig`); `--max-turns` (`NIGHT_MAX_TURNS` 60,
 UUID the waiting process chose (2026-10-09), which keeps the children apart; and
 `--output-format stream-json --verbose` (2026-10-12; `-p` refuses `stream-json` without
 `--verbose`, measured on 2.1.296), its STDOUT kept in memory to 64 MiB
-(`child.ts#OUTPUT_MAX_BYTES`) and read once for the host's cut. The catch-up child's
-output is ignored. Every child, the plain retry included, also passes
+(`child.ts#OUTPUT_MAX_BYTES`) and read once for the host's cut. The catch-up child runs
+with `--output-format json` (2026-12-18, board card #215): its one `result` object is kept
+and read only for why it failed, never for the model's words. Every child, the plain retry included, also passes
 `--no-session-persistence` (2026-10-21; checked on 2.1.306 with `--session-id` and
 `stream-json`), so the host keeps no transcript of it under `~/.claude/projects`: its
 words — memories it read, the conversation it wrote up — do not outlive this package's own

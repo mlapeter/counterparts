@@ -20,7 +20,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-nrn_golden\",\"COUNTERPARTS_SCOPE\":\"<root>/launch\",\"COUNTERPARTS_NIGHT_RUN\":\"nrn_golden\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-nrn_golden\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-one: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -35,7 +37,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       },
       {
         "command": "claude",
@@ -216,7 +218,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-nrn_golden\",\"COUNTERPARTS_SCOPE\":\"<root>/launch\",\"COUNTERPARTS_NIGHT_RUN\":\"nrn_golden\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-nrn_golden\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-one: lived 2026-03-09; part 1 of 1.\n- owed-two: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -231,7 +235,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       }
     ],
     "row": {
@@ -385,7 +389,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-nrn_golden\",\"COUNTERPARTS_SCOPE\":\"<root>/launch\",\"COUNTERPARTS_NIGHT_RUN\":\"nrn_golden\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-nrn_golden\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-one: lived 2026-03-09; part 1 of 1.\n- owed-two: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -400,7 +406,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       },
       {
         "command": "claude",
@@ -584,7 +590,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-nrn_golden\",\"COUNTERPARTS_SCOPE\":\"<root>/launch\",\"COUNTERPARTS_NIGHT_RUN\":\"nrn_golden\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-nrn_golden\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-one: lived 2026-03-09; part 1 of 1.\n- owed-two: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -599,7 +607,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       },
       {
         "command": "claude",
@@ -708,7 +716,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-nrn_golden\",\"COUNTERPARTS_SCOPE\":\"<root>/launch\",\"COUNTERPARTS_NIGHT_RUN\":\"nrn_golden\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-nrn_golden\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-one: lived 2026-03-09; part 1 of 1.\n- owed-two: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -723,7 +733,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       },
       {
         "command": "claude",
@@ -887,7 +897,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-nrn_golden\",\"COUNTERPARTS_SCOPE\":\"<root>/launch\",\"COUNTERPARTS_NIGHT_RUN\":\"nrn_golden\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-nrn_golden\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-one: lived 2026-03-09; part 1 of 1.\n- owed-two: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -902,7 +914,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       },
       {
         "command": "claude",
@@ -1071,7 +1083,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-nrn_golden\",\"COUNTERPARTS_SCOPE\":\"<root>/launch\",\"COUNTERPARTS_NIGHT_RUN\":\"nrn_golden\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-nrn_golden\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-four: lived 2026-03-09; part 1 of 1.\n- owed-one: lived 2026-03-09; part 1 of 1.\n- owed-two: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -1086,7 +1100,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       },
       {
         "command": "claude",
@@ -1267,7 +1281,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-nrn_golden\",\"COUNTERPARTS_SCOPE\":\"<root>/launch\",\"COUNTERPARTS_NIGHT_RUN\":\"nrn_golden\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-nrn_golden\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-four: lived 2026-03-09; part 1 of 1.\n- owed-one: lived 2026-03-09; part 1 of 1.\n- owed-two: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -1282,7 +1298,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       },
       {
         "command": "claude",
@@ -1463,7 +1479,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-nrn_golden\",\"COUNTERPARTS_SCOPE\":\"<root>/launch\",\"COUNTERPARTS_NIGHT_RUN\":\"nrn_golden\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-nrn_golden\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-four: lived 2026-03-09; part 1 of 1.\n- owed-one: lived 2026-03-09; part 1 of 1.\n- owed-two: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -1478,7 +1496,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       },
       {
         "command": "claude",
@@ -1659,7 +1677,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-nrn_golden\",\"COUNTERPARTS_SCOPE\":\"<root>/launch\",\"COUNTERPARTS_NIGHT_RUN\":\"nrn_golden\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-nrn_golden\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-four: lived 2026-03-09; part 1 of 1.\n- owed-one: lived 2026-03-09; part 1 of 1.\n- owed-two: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -1674,7 +1694,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       },
       {
         "command": "claude",
@@ -1857,7 +1877,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-nrn_golden\",\"COUNTERPARTS_SCOPE\":\"<root>/launch\",\"COUNTERPARTS_NIGHT_RUN\":\"nrn_golden\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-nrn_golden\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-four: lived 2026-03-09; part 1 of 1.\n- owed-one: lived 2026-03-09; part 1 of 1.\n- owed-two: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -1872,7 +1894,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       },
       {
         "command": "claude",
@@ -2092,7 +2114,9 @@
           "48",
           "--mcp-config",
           "{\"mcpServers\":{\"counterparts\":{\"type\":\"stdio\",\"command\":\"<runtime>\",\"args\":[\"--no-env-file\",\"--config=<repo>/src/adapters/empty-bunfig.toml\",\"run\",\"<repo>/src/adapters/mcp/bin/serve.ts\"],\"env\":{\"COUNTERPARTS_DATA_DIR\":\"<root>/store\",\"COUNTERPARTS_CONFIG\":\"<root>/claude-code.json\",\"COUNTERPARTS_SESSION\":\"writeup-cup_<id>\",\"COUNTERPARTS_SCOPE\":\"<root>/store\",\"COUNTERPARTS_NIGHT_RUN\":\"cup_<id>\"}}}}",
-          "--strict-mcp-config"
+          "--strict-mcp-config",
+          "--output-format",
+          "json"
         ],
         "stdin": "You are catching up, in a windowless session of your own: some conversations ended before they were written up, and you write them up now — second-hand, from what was said and what that session said back.\nUse only the counterparts session_end tool, always with session: \"writeup-cup_<id>\". For each session below, in order:\n1. Call session_end with writeUp: <its id> and no memories. It returns one part of that conversation.\n2. Call session_end with writeUp: <its id>, part: <that part>, memories: [...] — what caught your attention in it, one idea each, in your own words. Do not write again what is marked as already written up. If nothing that is not marked so is worth keeping, send memories: [] with nothing: \"<one line: why>\"; an empty answer without that line is refused while the part holds words not yet written up.\n3. Fetch again for its next part, until the answer is \"written-up\" or the door says this run's allowance for it is spent. Then the next session.\nPermission prompts, refused tool calls and this memory system's own notices (saving, marking, the nightly run) are plumbing, not events between you and them: write nothing about them, even where a reply mentions one, unless the person talked about them.\n\nSessions:\n- owed-four: lived 2026-03-09; part 1 of 1.\n- owed-one: lived 2026-03-09; part 1 of 1.\n- owed-three: lived 2026-03-09; part 1 of 1.\n- owed-two: lived 2026-03-09; part 1 of 1.\n\nWhen every session above is done, stop. Nothing else is needed.",
         "env": {
@@ -2107,7 +2131,7 @@
         },
         "cwd": "<root>/store",
         "timeoutMs": 600000,
-        "captureOutput": false
+        "captureOutput": true
       }
     ],
     "code": 3,

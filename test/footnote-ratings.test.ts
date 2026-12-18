@@ -470,7 +470,9 @@ describe("the asks carry one short clause", () => {
     expect(stopAsk("s1", 2)).toContain(RATE_CLAUSE);
     expect(desktopWriteUpAsk("s1")).toContain(RATE_ASK_CLAUSE);
     expect(stopAsk("s1", 2)).not.toContain("mem_");
-    expect(RATE_CLAUSE.length).toBeLessThanOrEqual(80);
+    // FR2 (2026-12-18): the clause asks for `lineEnough` beside each score, plainly, both ways.
+    expect(RATE_CLAUSE).toContain("`lineEnough` true/false");
+    expect(RATE_CLAUSE.length).toBeLessThanOrEqual(110);
   });
 });
 
