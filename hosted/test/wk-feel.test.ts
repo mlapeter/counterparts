@@ -4,11 +4,12 @@
  * served fresh every conversation, so the line reaches them without a new paste.
  *
  *   - through hosted's real door (`createApp`, real OAuth, real `/mcp`): claude.ai's connector and ChatGPT's (its own
- *     client id document and `clientInfo`) both get the line, under the session line;
+ *     client id document; `openai-mcp` stands in for its `clientInfo.name`, which the server doesn't read) both get the line, under the session line;
  *   - a night's own wake (`wake {night: true}`, what the demo and the night routine call) does not, and the demo's
  *     model, through `/demo/turn`, never sees it;
  *   - every other wake is byte-identical to master's on a fixed fixture: Claude Code's and Codex's session start,
- *     Desktop's `wake`, claude.ai's night wake (sha256, first 16 hex; clock pinned, session ids normalised);
+ *     Desktop's `wake`, claude.ai's night wake (sha256, first 16 hex; clocks and zone pinned, ids and the session
+ *     registry's real-time span normalised);
  *   - `tools/list` is unchanged on every host (TRY7/TRY8's pins).
  *
  * Hermetic: a temp data root per test, removed after; an in-memory mailer; a stub spawner; no network.
@@ -54,16 +55,16 @@ afterEach(async () => {
 
 const sha = (v: unknown): string => createHash("sha256").update(typeof v === "string" ? v : JSON.stringify(v)).digest("hex").slice(0, 16);
 /** A fixed local noon: every clock line reads the same. */
-const NOON = new Date("2026-09-26T12:00:00").getTime();
+const NOON = Date.UTC(2026, 8, 26, 12, 0, 0);
 const noon = (): number => NOON;
 const TODAY = "2026-09-26";
+/** The store's zone, named: the clock line and every date read the same on any machine. */
+const ZONE = "UTC";
 /** Session ids and memory ids differ run to run; the words around them don't. */
 const normal = (t: string): string => t.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<uuid>").replace(/\bmem_[A-Za-z0-9_-]+/g, "mem_<id>").replace(/\bst_[0-9a-f]+/g, "st_<id>").replace(/\bsession [0-9a-f]{8}\b/g, "session <id>").replace(/[A-Z][a-z]{2} \d{1,2} \d\d:\d\d–\d\d:\d\d/g, "<span>")
-    // What the seed's tools wrote is dated by the real clock (the day it ran), and the byte counts follow its length.
-    .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}\b/g, "<date>").replace(/\bbytes=\d+/g, "bytes=<n>");
 
 function server(dir: string, host: string): McpServer {
-  const s = openServer({ dir, host, env: {}, lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null, now: noon });
+  const s = openServer({ dir, host, env: {}, lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null, now: noon, storeNow: noon, timeZone: ZONE });
   closers.push(() => s.counterpart.close());
   return s;
 }
@@ -72,7 +73,9 @@ const text = (r: unknown): string => String((r as { content: { text: string }[] 
 
 /** A store with a page, a thread, a reminder due today and an ordinary memory, published, seeded through Desktop's tools. */
 async function seed(dir: string): Promise<void> {
-  const s = openServer({ dir, host: DESKTOP_HOST, env: {}, lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null, now: noon });
+  let t = NOON;
+  // A second a write: one order to every list, whatever the machine's speed.
+  const s = openServer({ dir, host: DESKTOP_HOST, env: {}, lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null, now: noon, storeNow: () => (t += 1_000), timeZone: ZONE });
   try {
     const session = String(((await s.call("wake", {})) as { structuredContent: Record<string, unknown> }).structuredContent["session"]);
     await s.call("remember", { session, kind: "person", title: "Quiet mornings", text: "Wren likes quiet mornings before any planning." });
@@ -96,12 +99,12 @@ async function otherWakes(): Promise<Record<string, string>> {
   out["claude-ai night"] = normal(text(await server(night, CLAUDE_AI_HOST).call("wake", { night: true })));
   const code = join(tmp.root, "code");
   await seed(code);
-  const a = openAdapter({ dataDir: code, injectionBudgetBytes: 9000 }, { command: "/bin/true", args: ["runner"], spawner: () => ({ pid: 4242 }), now: noon, embedder: null });
+  const a = openAdapter({ dataDir: code, injectionBudgetBytes: 9000, timeZone: ZONE }, { command: "/bin/true", args: ["runner"], spawner: () => ({ pid: 4242 }), now: noon, embedder: null });
   closers.push(() => a.counterpart.close());
   out["claude-code"] = normal(String(a.sessionStart({ sessionId: "s1", scope: "proj", turns: [], at: TODAY }).injection));
   const cx = join(tmp.root, "codex");
   await seed(cx);
-  const c = openCodexAdapter({ dataDir: cx, injectionBudgetBytes: 9000 }, { spawner: () => ({ pid: 4242 }), now: noon, embedder: null });
+  const c = openCodexAdapter({ dataDir: cx, injectionBudgetBytes: 9000, timeZone: ZONE }, { spawner: () => ({ pid: 4242 }), now: noon, embedder: null });
   closers.push(() => c.counterpart.close());
   out["codex"] = normal(c.sessionStart({ sessionId: "s1", scope: "proj", at: TODAY }).injection);
   return out;
@@ -190,8 +193,8 @@ describe("WK-feel: claude.ai's and ChatGPT's wake ask for feelings", () => {
 
 /** Master 833662bf's wakes on this fixture (normalised), sha256 first 16 hex. */
 const MASTER_WAKES: Record<string, string> = {
-  desktop: "586cee4d81e7c51c",
-  "claude-ai night": "ec28cfaa06aa6856",
-  "claude-code": "eb115ca8c4927ef3",
-  codex: "295ab5e16ff71d21",
+  desktop: "b951f0e00861ab2c",
+  "claude-ai night": "bd121d1111d86d7f",
+  "claude-code": "1527a990415f671d",
+  codex: "0ec779b62b837009",
 };
