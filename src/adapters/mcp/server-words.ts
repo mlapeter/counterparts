@@ -450,8 +450,10 @@ export const NO_CHAIN_NIGHT_LINE = "Last night's memory sorting will run the nex
  * (`chat-wake.ts#claudeAiWakeText`), never in a night's own wake. Setup instructions pasted into claude.ai or
  * ChatGPT before 12-16 never asked for feelings; the wake is served fresh every conversation, so this reaches them
  * without a new paste. Theirs and the counterpart's own (as session_end asks), only when one shows, always a level.
+ * Each example carries its owner: or self: prefix, as remember's description does: an unprefixed feeling is filed
+ * as the counterpart's own (`server-args.ts#parseFeelingStrings`).
  */
-export const CHAT_FEELINGS_LINE = 'When a feeling shows in what you keep with remember, add it to feelings as a word and a level, like "nervous (mild)": theirs, and yours if it lands with you.';
+export const CHAT_FEELINGS_LINE = 'When a feeling shows in what you keep with remember, add it to feelings with a level: "owner: nervous (mild)" for theirs, "self: proud (strong)" for yours.';
 
 /**
  * THE WORDS A HOOKLESS CHAT HOST'S RESULTS SAY ABOUT IT, by host. Desktop's

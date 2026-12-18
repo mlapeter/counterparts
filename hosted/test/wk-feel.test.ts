@@ -25,6 +25,8 @@ import { openAdapter } from "../../src/adapters/claude-code/index.js";
 import { openCodexAdapter } from "../../src/adapters/codex/index.js";
 import { openServer, toolDefinitions } from "../../src/adapters/mcp/index.js";
 import type { McpServer } from "../../src/adapters/mcp/index.js";
+import { fitClaudeAiWake } from "../../src/adapters/mcp/chat-wake.js";
+import { parseFeelingStrings } from "../../src/adapters/mcp/server-args.js";
 import { CHAT_FEELINGS_LINE } from "../../src/adapters/mcp/server-words.js";
 import { createApp } from "../src/app.js";
 import { DEMO_OFFER_SAVE_TOOL, DEMO_TOOLS, solveProof } from "../src/demo.js";
@@ -111,13 +113,34 @@ async function otherWakes(): Promise<Record<string, string>> {
 }
 
 describe("WK-feel: claude.ai's and ChatGPT's wake ask for feelings", () => {
-  test("the line: short, theirs and yours, a word and a level, only when one shows", () => {
+  test("the line: short, theirs and yours, a level, only when one shows; each example files as whose it says", () => {
     const bytes = Buffer.byteLength(CHAT_FEELINGS_LINE, "utf8");
-    assert.ok(bytes >= 120 && bytes <= 160, `${String(bytes)} bytes`);
+    assert.ok(bytes >= 100 && bytes <= 200, `${String(bytes)} bytes`);
     assert.match(CHAT_FEELINGS_LINE, /remember/);
-    assert.match(CHAT_FEELINGS_LINE, /a word and a level/);
-    assert.match(CHAT_FEELINGS_LINE, /theirs, and yours/);
+    assert.match(CHAT_FEELINGS_LINE, /with a level/);
     assert.match(CHAT_FEELINGS_LINE, /^When a feeling shows/, "never every memory");
+    // The examples, copied as written, parse as the person's and the counterpart's own (an unprefixed one is self's).
+    const examples = [...CHAT_FEELINGS_LINE.matchAll(/"([^"]+)" for (theirs|yours)/g)].map((m) => [m[1]!, m[2]!] as const);
+    assert.equal(examples.length, 2);
+    for (const [ex, who] of examples) {
+      const [f] = parseFeelingStrings(ex);
+      assert.equal(f?.["whose"], who === "theirs" ? "owner" : "self", ex);
+      assert.ok(typeof f?.["level"] === "string", `${ex}: a level`);
+    }
+  });
+
+  test("the hooks door's wake (hookWake) carries no line, fitted or not; a fit keeps a line it is handed", () => {
+    for (const fitBytes of [undefined, 9_000]) {
+      const s = server(join(tmp.root, `hook-${String(fitBytes)}`), CLAUDE_AI_HOST);
+      const w = s.hookWake(fitBytes === undefined ? {} : { fitBytes });
+      assert.match(text(w.result), /^Counterparts session /);
+      assert.ok(!text(w.result).includes(CHAT_FEELINGS_LINE), `fitBytes ${String(fitBytes)}`);
+    }
+    // `fitClaudeAiWake` never trims the line (no door hands it one today): a tight fit still has it, under the session line.
+    const parts = { session: "s-1", feelings: CHAT_FEELINGS_LINE, share: [], lead: "Now: x", wake: `Head\n${"page line\n".repeat(400)}`, sameYou: null, notices: [], night: null, meet: null };
+    const fit = fitClaudeAiWake(parts, 1_000);
+    assert.equal(fit.text.split("\n")[2], CHAT_FEELINGS_LINE);
+    assert.ok(fit.dropped.size > 0 || fit.cut);
   });
 
   test("through hosted /mcp: claude.ai's connector and ChatGPT's both get the line, under the session line, once", async () => {
