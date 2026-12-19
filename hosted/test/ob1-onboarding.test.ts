@@ -80,7 +80,7 @@ describe("the sign-in email (OB1)", () => {
       const link = /https?:\/\/\S+/.exec(mail.text)![0];
       const code = /in that same browser: (\S+)/.exec(mail.text)![1]!;
       assert.ok(mail.text.startsWith(`Counterparts\n\nYou asked to ${signUp ? "sign up for" : "sign in to"} Counterparts, the memory for your AI.\n\n${signUp ? "To finish signing up" : "To sign in"}, open this link on the device you want to use. It works once, for 15 minutes.\n\n${link}\n\n`));
-      assert.match(mail.text, /\n\nIf you didn't ask for this, you can ignore this email\.\n$/);
+      assert.match(mail.text, /\n\nIf you didn't ask for this, you can ignore this email\. The link signs in whoever opens it, so keep it to yourself\.\n$/);
       assert.doesNotMatch(mail.text + mail.html!, /anyone|never share/i, "no alarm lines (CALM1)");
       assert.ok(link.startsWith(`${r.origin}/login/link?token=`));
 

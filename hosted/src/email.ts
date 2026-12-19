@@ -162,7 +162,8 @@ ${footer}
  * CALM1 (2026-12-18): Gmail put it in spam ("similar to messages identified as spam") with SPF, DKIM and DMARC all
  * passing, so the words, not the sending: a link, a code and "don't give this to anyone" is the phishing shape.
  * Now it reads as a plain note: who it's from and why it came first ("Counterparts", what was asked for), the
- * link, the code, and "If you didn't ask for this, you can ignore this email." No alarm lines; the subject names
+ * link, the code, and "If you didn't ask for this, you can ignore this email. The link signs in whoever opens it, so
+ * keep it to yourself." (the #860 review's point, said calmly: the link is a key). No alarm lines; the subject names
  * what it is. The expiry is still said once, true to `LINK_MS` (the caller's `minutes`). The dusk strip (WARM1) is
  * off it again: the mail Gmail put in Primary (hosted 697a96f1, 12-02) had none, so the HTML is back to that shape.
  */
@@ -173,7 +174,7 @@ export function signInMail(opts: { readonly signUp: boolean; readonly link: stri
   // DEMO D2: a line after the lead when the caller has one (a link tied to the demo's "Keep this one").
   const lead = `${signUp ? "To finish signing up" : "To sign in"}, open this link on the device you want to use. It works once, for ${minutes} minutes.${opts.note === undefined ? "" : ` ${opts.note}`}`;
   const codeLine = "Or type this code on the page where you asked, in that same browser:";
-  const foot = "If you didn't ask for this, you can ignore this email.";
+  const foot = "If you didn't ask for this, you can ignore this email. The link signs in whoever opens it, so keep it to yourself.";
   const text = `Counterparts\n\n${why}\n\n${lead}\n\n${link}\n\n${codeLine} ${code}\n\n${foot}\n`;
   const html = layout({
     preheader: why,
