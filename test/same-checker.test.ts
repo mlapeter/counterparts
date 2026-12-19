@@ -99,7 +99,7 @@ describe("keep apart: the particular differs, however close the words", () => {
     const b = mem("Robin doesn't like the new trail map on 11-03.", { createdAt: T0 + 5 * MIN });
     const v = sameVerdict(pair(a, b, 0.95));
     expect(v.verdict).toBe("apart");
-    expect(v.decidedBy).toBe("yes-no:negation");
+    expect(v.decidedBy).toBe("yes-no:attitude");
   });
 
   test("2 of 3 vs 3 of 3", () => {
@@ -382,5 +382,227 @@ describe("tools/same-eval.ts (read-only, ids only)", () => {
       .split("\n")
       .map((l) => JSON.parse(l) as { a: string; b: string; verdict: string });
     expect(rows.map((x) => [x.a, x.b, x.verdict])).toEqual([["mem_000000000001", "mem_000000000002", "merge"]]);
+  });
+});
+
+/**
+ * The lap-1 adversary's invented cases (gauntlet lap 2). Each names a kind of
+ * particular the first checker did not read: clock times, money, counts and
+ * number words, years, run letters and week numbers, places and rooms,
+ * antonyms without a negator, an owner statement beside an agent's inference,
+ * "No X", "stopped", plan then done, a quote reworded minutes later, and a
+ * yes/no flip about a different object. Cosines are the static embedder's.
+ */
+describe("adversary lap 1: invented cases", () => {
+  const H = 3_600_000;
+  function two(
+    a: [string, string],
+    b: [string, string],
+    over: { gapMin: number; cos: number; seat?: "same"; saidByA?: string; saidByB?: string },
+  ): SamePairInput {
+    const ma = mem(a[1], { title: a[0], saidBy: over.saidByA ?? "self", session: over.seat === "same" ? "seat-one" : "seat-a" });
+    const mb = mem(b[1], {
+      title: b[0],
+      saidBy: over.saidByB ?? "self",
+      session: over.seat === "same" ? "seat-one" : "seat-b",
+      createdAt: T0 + over.gapMin * MIN,
+    });
+    return pair(ma, mb, over.cos);
+  }
+  const cases: Array<{ name: string; p: () => SamePairInput; want: "apart" | "newer"; by: string }> = [
+    {
+      name: "two letters from one sender, two arrival times",
+      p: () =>
+        two(
+          ["Sealed letter from gull_31 waiting, 11-12", "11-12 06:40 a sealed letter from gull_31 reached the phone inbox. I told the owner and asked whether to open it. Not opened."],
+          ["gull_31 wrote again 11-12; sealed, owner asked", "A new letter from gull_31 landed 11-12 at 08:15, sealed, after our reply went out. Owner told; it waits on his word."],
+          { gapMin: 100, cos: 0.8747 },
+        ),
+      want: "apart",
+      by: "when:time",
+    },
+    {
+      name: "two prices for one job",
+      p: () =>
+        two(
+          ["Plumber quote for the kitchen sink", "Plumber quoted $45 to replace the kitchen sink trap on 11-12; owner said go ahead."],
+          ["Kitchen sink trap: plumber's price", "Plumber quoted $60 on 11-12 to replace the trap under the kitchen sink, by text; the owner said go ahead."],
+          { gapMin: 30, cos: 0.9467 },
+        ),
+      want: "apart",
+      by: "how-many:money",
+    },
+    {
+      name: "3 nights vs 4 nights",
+      p: () =>
+        two(
+          ["Cabin trip booked", "Booked the lake cabin for 3 nights starting 12-18 for the family; deposit paid."],
+          ["Lake cabin reservation for the family", "The family's lake cabin reservation runs 4 nights from 12-18; deposit is paid and the host sent the door code."],
+          { gapMin: 25, cos: 0.8645 },
+        ),
+      want: "apart",
+      by: "how-many:count",
+    },
+    {
+      name: "two tickets vs three tickets (number words)",
+      p: () =>
+        two(
+          ["Concert tickets bought", "The owner bought two tickets for the symphony on 12-05, seats in the balcony."],
+          ["Symphony 12-05 tickets", "Three tickets for the 12-05 symphony are bought, balcony seating, paid by card."],
+          { gapMin: 15, cos: 0.8799 },
+        ),
+      want: "apart",
+      by: "how-many:count",
+    },
+    {
+      name: "the 2024 return vs the 2025 return",
+      p: () =>
+        two(
+          ["Tax return filed", "The 2024 tax return was filed electronically by the accountant on 11-12; refund expected in three weeks."],
+          ["Accountant filed the tax return", "Accountant e-filed the 2025 return 11-12, owner signed the consent form; a refund should arrive in about three weeks."],
+          { gapMin: 60, cos: 0.8748 },
+        ),
+      want: "apart",
+      by: "when:year",
+    },
+    {
+      name: "loves vs hates (no negator)",
+      p: () =>
+        two(
+          ["Daughter and swimming", "The owner's daughter loves her Saturday swimming lessons at the rec center since 11-07."],
+          ["Saturday swim lessons", "Since 11-07 the owner's daughter hates her Saturday swimming lessons at the rec center; the water is too cold for her."],
+          { gapMin: 40, cos: 0.8644 },
+        ),
+      want: "apart",
+      by: "yes-no:antonym",
+    },
+    {
+      name: "planned, then done",
+      p: () =>
+        two(
+          ["Fence repair", "The owner plans to repair the back fence this weekend with the neighbour's help."],
+          ["Back fence repaired", "Back fence got repaired with the neighbour's help over the weekend; two posts replaced."],
+          { gapMin: 150, cos: 0.8621 },
+        ),
+      want: "newer",
+      by: "yes-no:plan-done",
+    },
+    {
+      name: "kitchen leak vs bathroom leak",
+      p: () =>
+        two(
+          ["Leak found", "Found a slow leak under the kitchen sink on 11-12; put a bucket under it and called the plumber."],
+          ["Slow leak 11-12", "A slow drip under the bathroom sink showed up 11-12; bucket in place, plumber called."],
+          { gapMin: 30, cos: 0.875 },
+        ),
+      want: "apart",
+      by: "where:place",
+    },
+    {
+      name: "a trip to one city vs another",
+      p: () =>
+        two(
+          ["Work trip booked", "Booked the owner's work trip to Denver for 12-08, flight out at dawn, back 12-10."],
+          ["12-08 work trip flights", "Flights for the 12-08 work trip to Boise are booked, early departure, return 12-10."],
+          { gapMin: 10, cos: 0.8539 },
+        ),
+      want: "apart",
+      by: "where:place",
+    },
+    {
+      name: "doesn't like one lesson vs likes another (same seat): not a newer",
+      p: () =>
+        two(
+          ["Daughter's after-school lessons", "The owner's daughter doesn't like her piano lessons on Wednesdays; she asks to skip them."],
+          ["Daughter's after-school lessons", "The owner's daughter likes her swimming lessons on Wednesdays; she asks to go more often."],
+          { gapMin: 120, cos: 0.8553, seat: "same" },
+        ),
+      want: "apart",
+      by: "yes-no:attitude",
+    },
+    {
+      name: "the owner said it vs an agent inferred it, across seats",
+      p: () =>
+        two(
+          ["Owner prefers morning meetings", "Owner said 11-12: book his meetings before noon, afternoons are for deep work."],
+          ["Owner seems to prefer morning meetings", "Guess from his calendar 11-12, not asked: he books meetings before noon and keeps afternoons for deep work."],
+          { gapMin: 60, cos: 0.8888, saidByA: "owner", saidByB: "inferred" },
+        ),
+      want: "apart",
+      by: "source:owner-vs-inferred",
+    },
+    {
+      name: "\"No reply\" then a reply",
+      p: () =>
+        two(
+          ["Landlord and the 11-12 lease renewal", "No reply from the landlord about the lease renewal sent 11-12; the owner is waiting."],
+          ["Landlord replied about the 11-12 lease renewal", "The landlord replied about the lease renewal sent 11-12: same rent, sign by Friday."],
+          { gapMin: 90, cos: 0.9554 },
+        ),
+      want: "newer",
+      by: "yes-no:status-moved",
+    },
+    {
+      name: "takes a pill, then stopped it",
+      p: () =>
+        two(
+          ["Owner's evening medication", "Owner takes the blood pressure pill every evening since 11-02, prescribed by his doctor."],
+          ["Owner's evening medication changed", "Owner stopped the evening blood pressure pill from 11-02 on his doctor's advice; side effects."],
+          { gapMin: 120, cos: 0.8482 },
+        ),
+      want: "newer",
+      by: "yes-no:status-moved",
+    },
+    {
+      name: "a quoted tagline reworded minutes later",
+      p: () =>
+        two(
+          ["Tagline picked 11-12", "The owner picked the tagline 'Plan less, live more' for the 11-12 newsletter header; the designer is setting it."],
+          ["Final newsletter tagline 11-12", "Owner's final words for the 11-12 newsletter header: 'Plan less, rest more'. His first pick said live; I flagged it. Designer setting it now."],
+          { gapMin: 8, cos: 0.8173 },
+        ),
+      want: "newer",
+      by: "which:quote-reworded",
+    },
+    {
+      name: "a weekly report template, week N vs week N+1 (shared baseline)",
+      p: () =>
+        two(
+          ["Weekly shop report", "Weekly shop report for week 12, from the sales export, refunds excluded: 340 orders against the 300 baseline, 52 new customers, 7 returns, 19 repeat buyers. Most orders came from the newsletter. Next read in a week, same export."],
+          ["Weekly shop report", "Weekly shop report for week 13, from the sales export, refunds excluded: 365 orders against the 300 baseline, 61 new customers, 9 returns, 22 repeat buyers. Most orders came from the newsletter. Next read in a week, same export."],
+          { gapMin: 7 * 24 * 60, cos: 0.982 },
+        ),
+      want: "apart",
+      by: "which:run",
+    },
+    {
+      name: "one evening's runs, Run C vs Run D (same template)",
+      p: () =>
+        two(
+          ["Tuning run result", "Tuning run result on the ten recipes, two tries each: Run C scored 41 against the 38 baseline at low heat, 52 minutes in all. The soups lost again; the breads held."],
+          ["Tuning run result", "Tuning run result on the ten recipes, two tries each: Run D scored 44 against the 38 baseline at high heat, 67 minutes in all. The soups lost again; the breads held."],
+          { gapMin: 90, cos: 0.9881 },
+        ),
+      want: "apart",
+      by: "which:run",
+    },
+  ];
+  for (const c of cases) {
+    test(c.name, () => {
+      const p = c.p();
+      const v = sameVerdict(p);
+      expect(v.verdict).toBe(c.want);
+      expect(v.decidedBy).toBe(c.by);
+      if (c.want === "newer") expect(v.keep).toBe(p.b.id);
+    });
+  }
+
+  test("a near-copy a week apart is not merged on cosine alone", () => {
+    const a = mem("Nightly backup of the photo drive finished without errors; 3 folders synced.", { session: "seat-a" });
+    const b = mem("Nightly backup of the photo drive finished without errors; 3 folders synced.", {
+      session: "seat-b",
+      createdAt: T0 + 7 * 24 * H,
+    });
+    expect(sameVerdict(pair(a, b, 0.99)).verdict).toBe("apart");
   });
 });

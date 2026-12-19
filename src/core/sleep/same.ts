@@ -69,6 +69,8 @@ export interface SamePairInput {
   /** How the store already links the pair (e.g. "updates", "dream-merge",
    *  "contradiction", "superseded"); null when it does not. */
   readonly linkedBy: string | null;
+  /** A judge's opinion, applied only when arithmetic leaves the pair judgeable. */
+  readonly judge?: SameJudgeOpinion | null;
 }
 
 export type SameVerdictName = "merge" | "newer" | "apart" | "skip";
@@ -80,6 +82,19 @@ export interface SameVerdict {
   /** merge only: the kinds of particular only the other side holds. */
   readonly carry: string | null;
   /** The deciding particular or rule, short, never memory text. */
+  readonly decidedBy: string;
+  /** True when no hard particular decided it and a judge may read the pair
+   *  (a soft guard kept it apart, or a looser merge tier merged it). */
+  readonly judgeable?: boolean;
+}
+
+/** A model judge's opinion on one pair (injected; the checker does no I/O). */
+export interface SameJudgeOpinion {
+  readonly verdict: "merge" | "newer" | "apart";
+  readonly confidence: "high" | "low";
+  /** The side to keep (merge), one of the pair's ids, or null. */
+  readonly keep: string | null;
+  /** The deciding particular, as a KIND (e.g. "same-event", "which:instance"), never memory text. */
   readonly decidedBy: string;
 }
 
@@ -123,6 +138,29 @@ export interface Particulars {
   /** Status: "done" markers present / "open" markers present. */
   readonly done: boolean;
   readonly open: boolean;
+  /** Four-digit years not part of a date. */
+  readonly years: ReadonlySet<string>;
+  /** Money amounts ("$45", "$1,200.50"), digits only. */
+  readonly money: ReadonlySet<string>;
+  /** Counted things: "unit:value" ("night:3", "ticket:2", "activ:212"), number words read as digits. */
+  readonly quantities: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Named places after a preposition ("to Denver") and rooms (kitchen, bathroom...). */
+  readonly places: ReadonlySet<string>;
+  /** Trade and service roles (plumber, accountant, doctor...). */
+  readonly roles: ReadonlySet<string>;
+  /** Polar words: "axis:+" / "axis:-" (likes/hates, passed/failed, approved/rejected...). */
+  readonly poles: ReadonlySet<string>;
+  /** Quoted phrases, lower-cased. */
+  readonly quotes: ReadonlySet<string>;
+  /** Verbs the text plans ("plans to repair" -> repair), stemmed. */
+  readonly planned: ReadonlySet<string>;
+  /** Past-tense verbs the text reports ("repaired" -> repair), stemmed. */
+  readonly past: ReadonlySet<string>;
+  /** The first two content words after a negated / affirmed word: what the yes/no is about. */
+  readonly negObject: ReadonlyMap<string, readonly string[]>;
+  readonly affObject: ReadonlyMap<string, readonly string[]>;
+  /** Hedged: a guess or inference ("seems", "probably", "guess", "not asked"). */
+  readonly hedged: boolean;
   /** Every content word (stemmed) and every number, digits or words: the swap guard's alphabet. */
   readonly tokens: ReadonlySet<string>;
 }
@@ -150,9 +188,58 @@ const MONTHS: Readonly<Record<string, number>> = {
 
 const NUMBER_WORDS: Readonly<Record<string, string>> = {
   one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10",
+  eleven: "11", twelve: "12", twenty: "20", thirty: "30", hundred: "100",
 };
 
-const NEGATORS = /\b(?:not|never|no longer|isn't|aren't|wasn't|weren't|don't|doesn't|didn't|won't|can't|cannot|hasn't|haven't|hadn't|shouldn't|wouldn't|couldn't)\s+(?:yet\s+|been\s+|be\s+|really\s+|actually\s+|a\s+|an\s+|the\s+)?([a-z]+)/g;
+/** Rooms and named-place cues: a slot for WHERE. */
+const ROOMS = new Set([
+  "kitchen", "bathroom", "bedroom", "garage", "basement", "attic", "hallway", "porch", "patio", "laundry", "yard",
+  "backyard", "driveway", "upstairs", "downstairs", "cellar", "loft", "shed", "barn",
+]);
+
+/** Trade and service roles: a slot for WHO when no person card resolves. */
+const ROLES = new Set([
+  "plumber", "electrician", "accountant", "doctor", "dentist", "landlord", "lawyer", "contractor", "mechanic",
+  "therapist", "vet", "nurse", "teacher", "tutor", "coach", "realtor", "banker", "roofer", "painter", "carpenter",
+  "babysitter", "nanny", "pharmacist", "surgeon", "pediatrician", "optometrist", "architect", "inspector",
+]);
+
+/** Polar words: each maps to an axis and a sign. Two sides on opposite poles of one axis disagree. */
+const POLES: Readonly<Record<string, string>> = {
+  love: "like:+", loves: "like:+", loved: "like:+", likes: "like:+", liked: "like:+", enjoys: "like:+",
+  hate: "like:-", hates: "like:-", hated: "like:-", dislikes: "like:-", disliked: "like:-", loathes: "like:-",
+  passed: "pass:+", passes: "pass:+", failed: "pass:-", fails: "pass:-",
+  approved: "approve:+", approves: "approve:+", accepted: "approve:+", accepts: "approve:+",
+  rejected: "approve:-", rejects: "approve:-", declined: "approve:-", declines: "approve:-", denied: "approve:-",
+  won: "win:+", wins: "win:+", loses: "win:-",
+  increased: "rise:+", rose: "rise:+", decreased: "rise:-", fell: "rise:-",
+  enabled: "on:+", disabled: "on:-",
+  available: "free:+", unavailable: "free:-",
+  healthy: "well:+", sick: "well:-",
+};
+
+/** Singular units a count may name. */
+const UNITS =
+  "night|day|hour|minute|week|month|year|ticket|person|people|user|dollar|mile|kid|child|children|guest|seat|room|bed|bath|item|time";
+
+/** Words that never name a counted thing ("3 of", "2 and"). */
+const UNIT_SKIP = new Set([
+  "of", "and", "or", "to", "in", "on", "at", "by", "for", "the", "a", "an", "is", "was", "are", "were", "am", "pm",
+  "x", "vs", "than", "more", "less", "with", "from", "as", "per", "into", "out", "times", "then", "after", "before",
+]);
+
+const PLACE_STOP = new Set([
+  "the", "a", "an", "i", "my", "our", "his", "her", "this", "that", "mike", "it", "claude", "pr", "ci", "npm", "github",
+]);
+
+const HEDGES = /\b(?:seems?|seemingly|guess(?:ed|ing)?|probably|presumably|likely|maybe|perhaps|not asked|inferred|appears? to|might|i think|assum(?:e|ed|ing))\b/;
+
+/** "stopped the evening pill": what follows (up to four words) is no longer so. */
+const STOP_CLAUSE =
+  /\b(?:stopped|quit|ceased|discontinued|gave up|dropped)\s+(?:taking\s+|using\s+|doing\s+)?(?:the\s+|his\s+|her\s+|their\s+|my\s+|our\s+)?((?:[a-z]+\s+){0,3}[a-z]+)/g;
+/** Attitudes (likes, wants): a flip is two opinions, not a later state of one thing. */
+const ATTITUDES = new Set(["lik", "lov", "want", "prefer", "enjoy", "car", "mind", "trust", "agr", "agre", "hat", "need"]);
+const NEGATORS = /\b(?:not|never|no longer|no|isn't|aren't|wasn't|weren't|don't|doesn't|didn't|won't|can't|cannot|hasn't|haven't|hadn't|shouldn't|wouldn't|couldn't)\s+(?:yet\s+|been\s+|be\s+|really\s+|actually\s+|a\s+|an\s+|the\s+)?([a-z]+)/g;
 const UN_WORDS = /\b(?:un|in)(played|read|done|resolved|answered|merged|published|sent|seen|tested|finished|checked|verified|opened|shipped|reviewed|signed|paid|confirmed|wired|released)\b/g;
 const DONE_MARKERS = /\b(?:done|merged|shipped|published|closed|fixed|landed|deployed|finished|completed|answered|resolved|approved|released|installed|pushed|sent|went live|is live|now live)\b/;
 const OPEN_MARKERS = /\b(?:pending|waiting|wait(?:s)? on|not yet|no answer yet|todo|to do|planned|will|next step|blocked|queued|draft|unread|unanswered|asked|proposed|open question|in progress|running)\b/;
@@ -166,11 +253,32 @@ const STOP = new Set([
 function stem(w: string): string {
   let s = w;
   if (s.length > 4 && s.endsWith("ies")) s = `${s.slice(0, -3)}y`;
+  else if (s.length > 4 && s.endsWith("ied")) s = `${s.slice(0, -3)}y`;
   else if (s.length > 5 && s.endsWith("ing")) s = s.slice(0, -3);
   else if (s.length > 3 && s.endsWith("ed")) s = s.slice(0, -2);
   else if (s.length > 3 && s.endsWith("s") && !s.endsWith("ss")) s = s.slice(0, -1);
   // "like", "likes", "liked" -> "lik": drop a final e so the forms meet.
   return s.length > 3 && s.endsWith("e") ? s.slice(0, -1) : s;
+}
+
+/** Marks a word negated by "stopped ..." (the object is the stopped thing itself). */
+const STOPPED = "*stopped";
+
+/** Words skipped when looking for what a yes/no is about. */
+const OBJ_SKIP = new Set([
+  "about", "into", "over", "under", "after", "before", "any", "all", "some", "more", "much", "very", "just", "still",
+  "really", "even", "also", "only", "here", "there", "out", "off", "up", "down", "back", "again", "one", "both",
+]);
+
+/** The first two content words at or after `from` (same sentence): what a negated or affirmed word is about. */
+function firstObject(text: string, from: number): string[] {
+  const clause = text.slice(from, from + 80).split(/[.;:!?\n]/)[0] ?? "";
+  const out: string[] = [];
+  for (const w of (clause.match(/[a-z]+/g) ?? []).slice(0, 6)) {
+    if (w.length > 2 && !STOP.has(w) && !OBJ_SKIP.has(w)) out.push(stem(w));
+    if (out.length === 2) break;
+  }
+  return out;
 }
 
 function pad2(n: number): string {
@@ -195,6 +303,17 @@ export function extractParticulars(text: string): Particulars {
   const paths = new Set<string>();
   const negated = new Set<string>();
   const words = new Set<string>();
+  const years = new Set<string>();
+  const money = new Set<string>();
+  const quantities = new Map<string, Set<string>>();
+  const places = new Set<string>();
+  const roles = new Set<string>();
+  const poles = new Set<string>();
+  const quotes = new Set<string>();
+  const planned = new Set<string>();
+  const past = new Set<string>();
+  const negObject = new Map<string, string[]>();
+  const affObject = new Map<string, string[]>();
 
   // Work on a copy we blank out as particulars are consumed, so a version's
   // digits are not read again as a decimal and a number.
@@ -234,22 +353,72 @@ export function extractParticulars(text: string): Particulars {
     const ap = (m[3] ?? "").toLowerCase();
     if (ap === "pm" && h < 12) h += 12;
     if (ap === "am" && h === 12) h = 0;
-    times.add(`${pad2(h)}:${m[2]}`);
+    if (h <= 23 && Number(m[2]) <= 59) times.add(`${pad2(h)}:${m[2]}`);
   });
   take(/(?:#|\bPR\s*#?|\bpull\/|\bissue\s*#?|\bcard\s*#?)(\d{1,6})\b/gi, (m) => refs.add(m[1] ?? m[0]));
   take(/\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, (m) => shas.add(m[0].slice(0, 7)));
-  take(/\b(run|lap|round|attempt|wave|phase|step|seed|batch|trial)\s*-?\s*(\d+[a-z]?)\b/gi, (m) => runs.add(`${(m[1] ?? "").toLowerCase()}${(m[2] ?? "").toLowerCase()}`));
+  take(/\b(run|lap|round|attempt|wave|phase|step|seed|batch|trial|week|wk|sprint|cohort|episode|season)\s*-?\s*(\d+[a-z]?)\b/gi, (m) => {
+    const k = (m[1] ?? "").toLowerCase();
+    runs.add(`${k === "wk" ? "week" : k}${(m[2] ?? "").toLowerCase()}`);
+  });
+  // "Run C", "Lap B": a capital letter names the run.
+  take(/\b(Run|Lap|Round|Wave|Phase|Trial|Batch|Arm|Variant|Option|Plan)\s+([A-Z])\b/g, (m) => runs.add(`${(m[1] ?? "").toLowerCase()}${(m[2] ?? "").toLowerCase()}`));
   take(/\b(\d+)\s*(?:of|out of)\s*(\d+)\b/gi, (m) => fractions.add(`${m[1]}/${m[2]}`));
   take(/\b(\d+)\/(\d+)\b/g, (m) => fractions.add(`${m[1]}/${m[2]}`));
   take(/\b(\d+(?:\.\d+)?)\s*%/g, (m) => percents.add(m[1] ?? m[0]));
-  take(/\$?\b(\d+\.\d+)\b/g, (m) => decimals.add(m[1] ?? m[0]));
+  take(/\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k|m|million|thousand)?\b/gi, (m) => {
+    const v = (m[1] ?? "").replace(/,/g, "").replace(/\.0+$/, "");
+    money.add(`${v}${(m[2] ?? "").toLowerCase().charAt(0)}`);
+  });
+  take(/\b((?:19|20)\d\d)\b(?![.,]\d)/g, (m) => years.add(m[1] ?? m[0]));
+  take(/\b(\d+\.\d+)\b/g, (m) => decimals.add(m[1] ?? m[0]));
   take(/\b(\d{1,3}(?:,\d{3})+|\d{2,})\b/g, (m) => numbers.add((m[1] ?? m[0]).replace(/,/g, "")));
 
   const lower = text.toLowerCase();
   for (const w of lower.match(/[a-z']+/g) ?? []) {
     const k = KIN[w];
     if (k !== undefined) kin.add(k);
+    if (ROOMS.has(w)) places.add(w);
+    const r = ROLES.has(w) ? w : w.endsWith("s") && ROLES.has(w.slice(0, -1)) ? w.slice(0, -1) : null;
+    if (r !== null) roles.add(r);
+    const pole = POLES[w];
+    if (pole !== undefined) poles.add(pole);
   }
+  // Counted things: a number (digits or a word) and the word it counts.
+  const numWord = Object.keys(NUMBER_WORDS).join("|");
+  // The counted word is a plural noun ("3 nights", "212 active users") or a
+  // unit ("1 night", "45 minutes"), one adjective allowed between.
+  const qre = new RegExp(
+    `(?:^|[^\\w.:/#$-])(\\d{1,3}(?:,\\d{3})+|\\d+|${numWord})\\s+(?:[a-z-]+\\s+)??((?:[a-z-]+[^s\\W]s)|${UNITS})\\b`,
+    "g",
+  );
+  for (const m of lower.matchAll(qre)) {
+    const raw = m[1] ?? "";
+    const unitWord = m[2] ?? "";
+    if (UNIT_SKIP.has(unitWord) || STOP.has(unitWord) || MONTHS[unitWord] !== undefined) continue;
+    if (/^(?:19|20)\d\d$/.test(raw)) continue;
+    const v = NUMBER_WORDS[raw] ?? raw.replace(/,/g, "");
+    const unit = stem(unitWord.replace(/-.*$/, ""));
+    const set = (quantities.get(unit) as Set<string> | undefined) ?? new Set<string>();
+    set.add(v);
+    quantities.set(unit, set);
+  }
+  // Named places: a capitalised word after a place preposition ("to Denver", "in Boise").
+  for (const m of text.matchAll(/\b(?:to|in|at|from|near|visit(?:ing|ed)?)\s+([A-Z][a-z]{2,})\b/g)) {
+    const w = (m[1] ?? "").toLowerCase();
+    if (PLACE_STOP.has(w) || MONTHS[w] !== undefined || WEEKDAYS[w] !== undefined) continue;
+    places.add(w);
+  }
+  // Quoted phrases (straight or curly); an apostrophe inside a word (i'll) does not close one.
+  for (const m of text.matchAll(/(?:^|[\s(:\[])['"\u2018\u201c]((?:[^'"\u2019\u201d\n]|['\u2019](?=[a-z]))[^\n]{2,160}?)['"\u2019\u201d](?=[\s.,;:)!?\]]|$)/g)) {
+    const q = (m[1] ?? "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+    if (q.split(" ").length >= 2) quotes.add(q);
+  }
+  for (const m of lower.matchAll(/\b(?:plan(?:s|ned|ning)?|going|intends?|aims?|wants?|needs?|will|to-do:?)\s+(?:to\s+)?(?:be\s+)?([a-z]{3,})/g)) {
+    const w = m[1] ?? "";
+    if (!STOP.has(w)) planned.add(stem(w));
+  }
+  for (const w of lower.match(/\b[a-z]{3,}ed\b/g) ?? []) past.add(stem(w));
   for (const w of text.match(/\b[A-Za-z]+\b/g) ?? []) {
     const l = w.toLowerCase();
     const day = WEEKDAYS[l];
@@ -261,13 +430,31 @@ export function extractParticulars(text: string): Particulars {
 
   for (const m of lower.matchAll(NEGATORS)) {
     const w = m[1] ?? "";
-    if (w.length > 2 && !STOP.has(w)) negated.add(stem(w));
+    if (w.length > 2 && !STOP.has(w)) {
+      const sw = stem(w);
+      negated.add(sw);
+      if (!negObject.has(sw)) negObject.set(sw, firstObject(lower, (m.index ?? 0) + m[0].length));
+    }
+  }
+  // "stopped the evening pill": the thing stopped is negated, word by word.
+  for (const m of lower.matchAll(STOP_CLAUSE)) {
+    const ws = (m[1] ?? "").split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w) && !OBJ_SKIP.has(w));
+    for (const w of ws) {
+      const sw = stem(w);
+      negated.add(sw);
+      if (!negObject.has(sw)) negObject.set(sw, [STOPPED]);
+    }
   }
   for (const m of lower.matchAll(UN_WORDS)) negated.add(stem(m[1] ?? ""));
   // Affirmed words: every content word, minus the slots that were negated.
-  const negSpans = lower.replace(NEGATORS, " ").replace(UN_WORDS, " ");
-  for (const w of negSpans.match(/[a-z]+/g) ?? []) {
-    if (w.length > 2 && !STOP.has(w)) words.add(stem(w));
+  const negSpans = lower.replace(NEGATORS, " ").replace(UN_WORDS, " ").replace(STOP_CLAUSE, " ");
+  for (const m of negSpans.matchAll(/[a-z]+/g)) {
+    const w = m[0];
+    if (w.length > 2 && !STOP.has(w)) {
+      const sw = stem(w);
+      words.add(sw);
+      if (!affObject.has(sw)) affObject.set(sw, firstObject(negSpans, (m.index ?? 0) + w.length));
+    }
     const n = NUMBER_WORDS[w];
     if (n !== undefined && n.length >= 2) numbers.add(n);
   }
@@ -286,6 +473,8 @@ export function extractParticulars(text: string): Particulars {
     negated, words,
     done: DONE_MARKERS.test(lower),
     open: OPEN_MARKERS.test(lower),
+    years, money, quantities, places, roles, poles, quotes, planned, past, negObject, affObject,
+    hedged: HEDGES.test(lower),
   };
 }
 
@@ -307,6 +496,10 @@ function disjoint<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
 export interface Comparison {
   /** The first slot both sides fill differently, or null. */
   readonly conflict: string | null;
+  /** Every slot both sides fill differently, in the order checked. */
+  readonly conflicts: readonly string[];
+  /** Words negated on one side and affirmed on the other (the yes/no slot). */
+  readonly flipped: readonly string[];
   /** Strong shared anchors (ids, shas, refs, versions, paths, runs). */
   readonly sharedStrong: number;
   /** All shared particular tokens (strong + days, times, numbers...). */
@@ -335,9 +528,9 @@ function slotSize(p: Particulars, s: Slot): number {
  * is a union (carry it), not a conflict.
  */
 export function compareParticulars(pa: Particulars, pb: Particulars): Comparison {
-  let conflict: string | null = null;
+  const conflicts: string[] = [];
   const flag = (name: string): void => {
-    if (conflict === null) conflict = name;
+    if (!conflicts.includes(name)) conflicts.push(name);
   };
   // who
   if (disjoint(pa.kin, pb.kin)) flag("who:kin");
@@ -353,19 +546,40 @@ export function compareParticulars(pa: Particulars, pb: Particulars): Comparison
   if (disjoint(pa.shas, pb.shas)) flag("which:commit");
   if (disjoint(pa.decimals, pb.decimals)) flag("how-many:value");
   if (disjoint(pa.percents, pb.percents)) flag("how-many:percent");
-  // yes / no: a word negated on one side and affirmed on the other.
-  for (const w of pa.negated) {
-    if (pb.words.has(w) && !pb.negated.has(w) && !pa.words.has(w)) {
-      flag("yes-no:negation");
+  if (disjoint(pa.money, pb.money)) flag("how-many:money");
+  if (disjoint(pa.years, pb.years)) flag("when:year");
+  if (disjoint(pa.times, pb.times)) flag("when:time");
+  // Counted things: the same unit with different counts, however many other
+  // values the two sides share ("212 active users" vs "236 active users"
+  // stays a conflict next to a shared "180 baseline").
+  for (const [unit, va] of pa.quantities) {
+    const vb = pb.quantities.get(unit);
+    if (vb !== undefined && disjoint(va, vb)) {
+      flag("how-many:count");
       break;
     }
+  }
+  // where / who (roles)
+  if (disjoint(pa.places, pb.places)) flag("where:place");
+  if (disjoint(pa.roles, pb.roles)) flag("who:role");
+  // yes / no without a negator: opposite poles of one axis (loves / hates).
+  for (const x of pa.poles) {
+    const axis = x.slice(0, -1);
+    const other = `${axis}${x.endsWith("+") ? "-" : "+"}`;
+    if (pb.poles.has(other) && !pb.poles.has(x) && !pa.poles.has(other)) {
+      flag("yes-no:antonym");
+      break;
+    }
+  }
+  // yes / no: a word negated on one side and affirmed on the other.
+  const flipped: string[] = [];
+  for (const w of pa.negated) {
+    if (pb.words.has(w) && !pb.negated.has(w) && !pa.words.has(w)) flipped.push(w);
   }
   for (const w of pb.negated) {
-    if (pa.words.has(w) && !pa.negated.has(w) && !pb.words.has(w)) {
-      flag("yes-no:negation");
-      break;
-    }
+    if (pa.words.has(w) && !pa.negated.has(w) && !pb.words.has(w)) flipped.push(w);
   }
+  if (flipped.length > 0) flag("yes-no:negation");
 
   let sharedStrong = 0;
   let onlyStrongA = 0;
@@ -390,7 +604,9 @@ export function compareParticulars(pa: Particulars, pb: Particulars): Comparison
   }
   const small = Math.min(sizeA, sizeB);
   return {
-    conflict,
+    conflict: conflicts[0] ?? null,
+    conflicts,
+    flipped,
     sharedStrong,
     sharedAll,
     coverage: small === 0 ? 0 : sharedAll / small,
@@ -429,14 +645,25 @@ export const SAME_TUNABLES = {
   COVERAGE_ANCHORED: 0.75,
   ANCHORED_WINDOW_MS: 3_600_000,
   ANCHORED_LEN_RATIO: 2,
-  /** Near-identical text: merges across any gap, still subject to every conflict rule. */
+  /** Near-identical text: merges inside a day, still subject to every conflict rule
+   *  (a templated weekly or per-run row is near-identical a week apart). */
   COS_NEAR_COPY: 0.95,
+  NEAR_COPY_WINDOW_MS: 24 * 3_600_000,
+  /** Quoted words reworded this soon, this close: the earlier wording is now wrong (newer). */
+  COS_QUOTE_REWRITE: 0.8,
+  /** Clock times this close (minutes) may be one event seen twice; further apart they decide. */
+  TIME_DRIFT_MIN: 60,
+  /** A judge reads only pairs written within this gap. */
+  JUDGE_WINDOW_MS: 24 * 3_600_000,
+  QUOTE_SWAP_MAX: 2,
   /** A same-seat rewrite (headline reworded minutes later): newer, not merge. */
   COS_REWRITE: 0.9,
   REWRITE_WINDOW_MS: 30 * 60_000,
   /** A same-seat yes/no flip ("not done" -> "done") this close and this soon is a later state. */
-  COS_FLIP: 0.85,
+  COS_FLIP: 0.8,
   FLIP_WINDOW_MS: 2 * 86_400_000,
+  /** Longer texts carry negators about other things; their flips go to judgement. */
+  FLIP_MAX_CHARS: 600,
   /** One-for-one swap guard: at most this many unshared tokens on each side, against at least this many shared. */
   SWAP_MAX: 2,
   SWAP_MIN_SHARED: 4,
@@ -473,6 +700,30 @@ function fuller(a: SameMemory, b: SameMemory): SameMemory {
  *   4. otherwise                         -> apart
  */
 export function sameVerdict(input: SamePairInput, pa?: Particulars, pb?: Particulars): SameVerdict {
+  const base = arithmeticVerdict(input, pa, pb);
+  if (input.judge === undefined || input.judge === null || base.judgeable !== true) return base;
+  return applyJudge(base, input.judge, input.a, input.b);
+}
+
+/**
+ * Fold a judge's opinion into a judgeable arithmetic verdict. The judge can
+ * keep apart, confirm or refuse a merge, or call a newer; it never sees a
+ * pair a hard particular already decided (those are not judgeable). A merge
+ * needs the judge's high confidence; a newer always keeps the later side.
+ */
+export function applyJudge(base: SameVerdict, j: SameJudgeOpinion, a: SameMemory, b: SameMemory): SameVerdict {
+  const tag = (s: string): string => `judge:${s}`;
+  if (j.verdict === "merge" && j.confidence === "high") {
+    const keep = j.keep === a.id || j.keep === b.id ? j.keep : fuller(a, b).id;
+    return { verdict: "merge", keep, carry: base.verdict === "merge" ? base.carry : null, decidedBy: tag(j.decidedBy), judgeable: true };
+  }
+  if (j.verdict === "newer" && j.confidence === "high") {
+    return { verdict: "newer", keep: later(a, b).id, carry: null, decidedBy: tag(j.decidedBy), judgeable: true };
+  }
+  return { verdict: "apart", keep: null, carry: null, decidedBy: tag(j.decidedBy), judgeable: true };
+}
+
+function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particulars): SameVerdict {
   const { a, b, cosine } = input;
   const T = SAME_TUNABLES;
   const apart = (decidedBy: string): SameVerdict => ({ verdict: "apart", keep: null, carry: null, decidedBy });
@@ -491,6 +742,15 @@ export function sameVerdict(input: SamePairInput, pa?: Particulars, pb?: Particu
   const gap = a.createdAt !== null && b.createdAt !== null ? Math.abs(a.createdAt - b.createdAt) : Number.POSITIVE_INFINITY;
   const sameSeat = a.session !== null && a.session === b.session;
   const newer = (decidedBy: string): SameVerdict => ({ verdict: "newer", keep: later(a, b).id, carry: null, decidedBy });
+  // A soft guard: arithmetic keeps the pair apart, a judge may read it (only
+  // when the two were written within a day of each other).
+  const soft = (decidedBy: string): SameVerdict => ({
+    verdict: "apart",
+    keep: null,
+    carry: null,
+    decidedBy,
+    judgeable: gap <= T.JUDGE_WINDOW_MS,
+  });
 
   // --- who, from the store: resolved people on both sides that never meet.
   if (a.people.length > 0 && b.people.length > 0 && !a.people.some((p) => b.people.includes(p))) {
@@ -506,20 +766,62 @@ export function sameVerdict(input: SamePairInput, pa?: Particulars, pb?: Particu
   if (sameSeat && a.saidBy !== null && b.saidBy !== null && (a.saidBy === "owner") !== (b.saidBy === "owner")) {
     return apart("source:said-by");
   }
+  // --- source, across seats: what the owner said and what an agent inferred
+  //     stay two memories, whoever wrote them down.
+  if ((a.saidBy === "owner" && b.saidBy === "inferred") || (b.saidBy === "owner" && a.saidBy === "inferred")) {
+    return apart("source:owner-vs-inferred");
+  }
   // --- batch siblings: one seat writing several rows a moment apart, each
   //     about its own item (each declares a different update target).
   if (sameSeat && gap <= T.BATCH_GAP_MS && a.updates !== null && b.updates !== null && a.updates !== b.updates) {
     return apart("which:batch-sibling");
   }
-  // --- yes/no flip on one seat, soon, about the same thing: a later state.
-  if (cmp.conflict === "yes-no:negation" && sameSeat && gap <= T.FLIP_WINDOW_MS && cos >= T.COS_FLIP) {
-    return newer("yes-no:status-moved");
+  // --- every other conflicting particular (count, money, year, place, role,
+  //     antonym, version, run...) keeps the pair apart; nothing overrides it.
+  //     Clock times are the one slot relays drift on: two sightings minutes
+  //     apart can be one event, so a small drift is left to judgement.
+  let timeDrift = false;
+  const hard = cmp.conflicts.filter((c) => {
+    if (c === "yes-no:negation") return false;
+    if (c === "when:time" && minTimeGap(A.times, B.times) <= T.TIME_DRIFT_MIN) {
+      timeDrift = true;
+      return false;
+    }
+    return true;
+  });
+  if (hard.length > 0) return apart(hard[0] ?? "conflict");
+  // --- yes/no flip, soon, close, and about the same thing: a later state.
+  //     "doesn't like piano" vs "likes swimming" is not a flip of one thing;
+  //     a negator far from the shared subject is left to judgement.
+  if (cmp.flipped.length > 0) {
+    const short = Math.max(fullText(a).length, fullText(b).length) <= T.FLIP_MAX_CHARS;
+    if (cmp.flipped.some((w) => ATTITUDES.has(w))) return apart("yes-no:attitude");
+    if (short && flipIsSameThing(cmp.flipped, A, B, sameSeat)) {
+      if (gap <= T.FLIP_WINDOW_MS && cos >= T.COS_FLIP) return newer("yes-no:status-moved");
+      return apart("yes-no:negation");
+    }
+    return soft("yes-no:negation-elsewhere");
   }
-  if (cmp.conflict !== null) return apart(cmp.conflict);
-
-  // --- a strong anchor (commit, PR, version, path, run, memory id) only one
-  //     side names: a second topic rides along. Merging would mix two things.
-  if (cmp.onlyStrongA + cmp.onlyStrongB > 0) return apart("which:second-topic");
+  // --- planned, then done: "plans to repair" then "repaired", same thing.
+  const [pe, pl] = (a.createdAt ?? 0) <= (b.createdAt ?? 0) ? [A, B] : [B, A];
+  const doneNow = [...pe.planned].filter((v) => pl.past.has(v) && !pe.past.has(v) && !pl.planned.has(v));
+  if (doneNow.length > 0 && a.createdAt !== b.createdAt) {
+    if (gap <= T.FLIP_WINDOW_MS && cos >= T.COS_FLIP) return newer("yes-no:plan-done");
+    return apart("yes-no:plan-done");
+  }
+  if (timeDrift) return soft("when:time-drift");
+  // --- quoted words: both sides quote, and each quotes something the other
+  //     does not. A reworded quote minutes later replaces the old one; other
+  //     quotes may be one event quoted in parts, or two things said.
+  const qa = [...A.quotes].filter((q) => !B.quotes.has(q));
+  const qb = [...B.quotes].filter((q) => !A.quotes.has(q));
+  if (qa.length > 0 && qb.length > 0) {
+    const variant = qa.some((x) => qb.some((y) => quoteVariant(x, y)));
+    if (variant && gap <= T.REWRITE_WINDOW_MS && cos >= T.COS_QUOTE_REWRITE) return newer("which:quote-reworded");
+    return soft("which:quote");
+  }
+  // --- a guess beside a plain statement: may be the same fact, may not.
+  if (A.hedged !== B.hedged) return soft("source:hedged");
 
   // --- a one-for-one swap: the two texts are the same but for one or two
   //     words or numbers on each side (two vs three, kitchen vs bathroom,
@@ -528,14 +830,19 @@ export function sameVerdict(input: SamePairInput, pa?: Particulars, pb?: Particu
   const swap = oneForOneSwap(A.tokens, B.tokens);
   if (swap !== null && !(sameSeat && gap <= T.REWRITE_WINDOW_MS)) return apart(swap);
 
+  // --- a strong anchor (commit, PR, version, path, run, memory id) only one
+  //     side names: a second topic rides along (a bundle), or one side adds
+  //     detail (a union). Arithmetic cannot tell which.
+  if (cmp.onlyStrongA + cmp.onlyStrongB > 0) return soft("which:second-topic");
+
   // --- one seat writing it again within minutes: the old wording is now wrong.
   if (sameSeat) {
     if (gap <= T.REWRITE_WINDOW_MS && cos >= T.COS_REWRITE) return newer("same-seat-rewrite");
-    return apart("same-seat:not-a-copy");
+    return soft("same-seat:not-a-copy");
   }
 
   let reason: string | null = null;
-  if (cos >= T.COS_NEAR_COPY && cmp.sharedAll >= 1) reason = "near-copy";
+  if (cos >= T.COS_NEAR_COPY && cmp.sharedAll >= 1 && gap <= T.NEAR_COPY_WINDOW_MS) reason = "near-copy";
   else if (gap <= T.MERGE_WINDOW_MS && cos >= T.COS_CLOSE && cmp.sharedAll >= 1 && cmp.coverage >= T.COVERAGE_CLOSE) {
     reason = "close-and-shared";
   } else if (
@@ -548,17 +855,75 @@ export function sameVerdict(input: SamePairInput, pa?: Particulars, pb?: Particu
   ) {
     reason = "anchored";
   }
-  if (reason === null) return apart(gap > T.MERGE_WINDOW_MS ? "when:written-apart" : "not-enough-shared");
+  if (reason === null) return soft(gap > T.MERGE_WINDOW_MS ? "when:written-apart" : "not-enough-shared");
 
   // --- a prose bundle: one side carries a sentence the other side does not
   //     touch at all (a second topic told in words, with no anchor to see).
   if (strayClause(fullText(a), B.tokens) || strayClause(fullText(b), A.tokens)) {
-    return apart("which:second-topic-prose");
+    return soft("which:second-topic-prose");
   }
 
   const keep = fuller(a, b);
   const other = keep === a ? cmp.onlyB : cmp.onlyA;
-  return { verdict: "merge", keep: keep.id, carry: other.length > 0 ? other.join(",") : null, decidedBy: reason };
+  return {
+    verdict: "merge",
+    keep: keep.id,
+    carry: other.length > 0 ? other.join(",") : null,
+    decidedBy: reason,
+    // A near-copy written the same day stands on arithmetic; the looser
+    // tiers are confirmed by the judge when one is present.
+    judgeable: reason !== "near-copy" && gap <= T.JUDGE_WINDOW_MS,
+  };
+}
+
+/** Closest distance, in minutes of the day, between any time on one side and any on the other. */
+function minTimeGap(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  const mins = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  let best = Number.POSITIVE_INFINITY;
+  for (const x of a) {
+    for (const y of b) {
+      const d = Math.abs(mins(x) - mins(y));
+      best = Math.min(best, d, 1440 - d);
+    }
+  }
+  return best;
+}
+
+/**
+ * A yes/no flip is about the same thing when what one side's word is about
+ * (its first content word after it, same clause) is what the other side's
+ * word is about too.
+ */
+function flipIsSameThing(flipped: readonly string[], A: Particulars, B: Particulars, sameSeat: boolean): boolean {
+  for (const w of flipped) {
+    const [neg, aff] = A.negated.has(w) && B.words.has(w) ? [A, B] : [B, A];
+    const on = neg.negObject.get(w) ?? [];
+    const oa = aff.affObject.get(w) ?? [];
+    // A stopped thing ("stopped the evening pill") names its object in full.
+    if (on[0] === STOPPED) continue;
+    // Nothing after the word on either side ("the drill is not done." /
+    // "the drill is done."): the subject comes before it, as in a status line
+    // one seat keeps. Across seats that is too little to tie the two together.
+    if (on.length === 0 && oa.length === 0 && sameSeat) continue;
+    // Nothing after it on one side only: about what, unknown.
+    if (on.length === 0 || oa.length === 0) return false;
+    // Otherwise the first thing one side's word is about must be what the
+    // other side's word is about too (within its next two content words).
+    const n0 = on[0] ?? "";
+    const a0 = oa[0] ?? "";
+    if (!(oa.includes(n0) || on.includes(a0))) return false;
+  }
+  return true;
+}
+
+/** Two quotes that are one wording edited: the same words but one or two swapped. */
+function quoteVariant(x: string, y: string): boolean {
+  const xs = new Set(x.split(" "));
+  const ys = new Set(y.split(" "));
+  const i = inter(xs, ys);
+  const ox = xs.size - i;
+  const oy = ys.size - i;
+  return i >= 2 && ox >= 1 && oy >= 1 && ox <= SAME_TUNABLES.QUOTE_SWAP_MAX && oy <= SAME_TUNABLES.QUOTE_SWAP_MAX;
 }
 
 /**
