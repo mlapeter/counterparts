@@ -278,7 +278,9 @@ describe("the private chat's panel (RES1d)", () => {
   test("what came to mind with a message is a recall step: counted as Retrieval, live and from allSteps", async () => {
     const r = await rig();
     r.model.push(() => ({ tool: { name: "remember", input: { text: "Étienne's sister Odile plays the cello in the Marquee orchestra.", about: "other" } } }), () => ({ text: "Lovely." }));
-    await r.post("turn", { text: "Odile plays the cello." });
+    const t1 = await r.post("turn", { text: "Odile plays the cello." });
+    const odile = (t1["memories"] as Memory[]).find((m) => /Odile/.test(m.text))!.id;
+    assert.deepEqual(t1["cameToMind"], [], "TRY10: what it kept this conversation is never handed back to it");
     // Another conversation (what a conversation kept is never handed back to it): closed, and a day later.
     r.model.push(() => ({ tool: { name: "session_end", input: { memories: [] } } }), () => ({ tool: { name: "chapter", input: { text: "Odile and the cello." } } }), () => ({ text: "Closed." }));
     await r.post("close");
@@ -287,6 +289,9 @@ describe("the private chat's panel (RES1d)", () => {
     const t2 = await r.post("turn", { text: "Does Odile still play the cello in the Marquee orchestra?" });
     const steps = t2["steps"] as Step[];
     assert.equal(steps[0]?.summary, "came to mind: 1 memory", JSON.stringify(steps));
+    // TRY10: the same memory by id, for the page's Subconscious.
+    assert.deepEqual(t2["cameToMind"], [odile]);
+    assert.deepEqual((await r.post("state"))["cameToMind"], [odile], "the state door: the last turn's");
     assert.equal(steps[0]?.tool, "recall");
     assert.equal(steps[0]?.ok, true);
     const s = await r.post("state");

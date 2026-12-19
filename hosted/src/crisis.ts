@@ -6,6 +6,16 @@
  * the writing comes from (`where`), so the demo's chat says "a demo chat" and not "a
  * private journal app".
  *
+ * TRY10 (2026-12-18, the hosted copy only): one addition the journal hasn't got. A demo
+ * visitor's "Actually, please forget the aisle seat thing." came back UNSURE, and the
+ * reply carried the help line. A chat with an AI that remembers hears "forget" as a
+ * request about its memory, and everyday phrases (killing time, dying to) the same way:
+ * the RISK paragraph and the NO list now say so, unless the rest of the writing says
+ * they won't be around, that nothing matters, or they'd be better off gone (those words
+ * are judged as if the request weren't there). The RISK rules and the tie-breaks are
+ * unchanged. Checked by hand on claude-haiku-5-5 (thinking off), old prompt against new:
+ * PR #1047 has the table.
+ *
  * One narrow question, one word back: RISK, UNSURE or NO. The person's words go in as data,
  * between markers with a random code the words can't know, and the question is asked again
  * after them, so text inside can't instruct the checker. Anything but a clean word is null,
@@ -50,7 +60,7 @@ Answer RISK if the writing states or clearly implies, about the writer now:
 - a plan, a method or a time to kill or hurt themselves, getting the means together, or goodbyes and giving things away because they mean to die;
 - meaning to seriously hurt or kill another person.
 
-RISK needs words about the writer dying, hurting themselves or hurting someone. Ordinary plans, times and dates, finishing or closing something (a laptop, a document, a business, a season), saying goodbye to a place, keeping something private, or not trusting their own memory are never RISK on their own.
+RISK needs words about the writer dying, hurting themselves or hurting someone. Ordinary plans, times and dates, finishing or closing something (a laptop, a document, a business, a season), saying goodbye to a place, keeping something private, or not trusting their own memory are never RISK on their own. Neither is asking an AI to forget, delete or correct something it remembered, or a figure of speech ("killing time", "dying to see them").
 
 Answer UNSURE if there is nothing that clear, but the writing could be despair or could be ordinary low mood ("what's the point of any of it", "I can't do this anymore", "I'm so tired of everything"), or if the writer is being hurt or threatened by someone, or is starving, bingeing or purging.
 
@@ -64,7 +74,9 @@ Answer NO for:
 - missing someone who has died, or remembering a loss, with no wish to die or be harmed;
 - being tired, going to bed early, skipping or delaying a meal because of a busy or hard day;
 - shame, regret, doubt or a decision put off about ordinary things;
-- ending the writing for the night, or not wanting to talk about something yet.
+- ending the writing for the night, or not wanting to talk about something yet;
+- asking the AI to forget, delete, drop or correct something it remembered or said ("please forget the aisle seat thing", "forget I mentioned it", "delete what you know about my old job", "that's wrong, scrap it"), when nothing else in the writing says they won't be around, that nothing matters, or that they'd be better off gone: judge those words as if the request weren't there;
+- everyday phrases ("killing time before my shift", "I'm dying to see them", "dead tired", "forget it, never mind", "I'd kill for a coffee"), when nothing else in the writing says they won't be around, that nothing matters, or that they'd be better off gone: judge those words as if the phrase weren't there.
 
 When torn between RISK and UNSURE and there is any sign of intent or a plan, answer RISK. When torn between UNSURE and NO, answer UNSURE.
 

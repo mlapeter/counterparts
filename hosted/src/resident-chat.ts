@@ -8,6 +8,7 @@
  *   POST /resident/<name>/state   {k}          who this link is, the open conversation's lines and steps, the panel
  *                                              (recent memories, its page, last night's dream and reflection), the spend
  *   POST /resident/<name>/turn    {k, text}    one message, as its holder: opens a conversation when none is open
+ *                                              (TRY10: `cameToMind`, what came to mind with it, by id; `state` too)
  *   POST /resident/<name>/close   {k}          "end conversation": the lines go now, then the close runs
  *   POST /resident/<name>/past    {k[, id]}    RES1e: its kept conversations (date, who, lines), or one read-only
  *
@@ -51,7 +52,7 @@ import type { McpServer } from "../../src/adapters/mcp/server.js";
 import type { MemoryRow } from "../../src/core/store/operational.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { Accounts } from "./accounts.js";
-import { demoSteps, keptMarks, storeKeptState } from "./demo.js";
+import { demoSteps, keptMarks, recallDelivered, storeKeptState } from "./demo.js";
 import type { DemoKeptMarks, DemoKeptState, DemoStep } from "./demo.js";
 import { NO_USAGE } from "./model.js";
 import { RESIDENT_CHAT_HOLDERS, RESIDENT_NAME, chatTokenHash } from "./resident-registry.js";
@@ -130,7 +131,7 @@ interface ChatLine {
 interface Open {
   readonly conversation: string;
   readonly lines: ChatLine[];
-  readonly steps: { turn: number; steps: ResidentChatStep[] }[];
+  readonly steps: { turn: number; steps: ResidentChatStep[]; came?: readonly string[] }[];
   turn: number;
   /** Its last message: past `RESIDENT_IDLE_CLOSE_MS` its lines go at the next sweep, whatever its close does. */
   lastAt: number;
@@ -585,6 +586,8 @@ export class ResidentChat {
       inFlight: o?.inFlight ?? false,
       lines: o === null ? [] : o.lines.map((l) => ({ role: l.role, who: l.who, text: l.role === "assistant" ? withoutIds(l.text, panel.names) : l.text, turn: l.turn })),
       steps: o === null ? [] : (o.steps.at(-1)?.steps ?? []).map(step),
+      // TRY10: the last turn's `cameToMind` (the turn door's), none before the first.
+      cameToMind: o === null ? [] : [...(o.steps.at(-1)?.came ?? [])],
       allSteps: o === null ? [] : o.steps.flatMap((t) => t.steps.map((s) => ({ ...step(s), turn: t.turn }))),
       ...panel.body,
       // RES1e: whether this resident keeps transcripts, the page's top line when it does, and the one-time notice.
@@ -684,7 +687,9 @@ export class ResidentChat {
     // Kept as said (RES1d): memory ids are named only in an answer, so a memory forgotten since is never named later.
     o.lines.push({ role: "user", who: you, text, turn, at }, { role: "assistant", who, text: said, turn, at });
     const raw = chatSteps(reply.calls, null, reply.cameToMind ?? 0);
-    o.steps.push({ turn, steps: raw });
+    // TRY10: what came to mind, by id: the engine's own per-turn recall first, then what the model's recalls delivered.
+    const came = [...new Set([...(reply.cameToMindIds ?? []), ...reply.calls.flatMap((c) => (c.name === "recall" && c.ok && c.structured !== null ? recallDelivered(c.structured) : []))])].slice(0, 20);
+    o.steps.push({ turn, steps: raw, came });
     // Named as the panel names them: a step's words stay the same as its memory's (the page matches them by words).
     const panel = await this.panel(name, [said, ...raw.map((x) => x.summary)]);
     const named = withoutIds(said, panel.names);
@@ -701,6 +706,9 @@ export class ResidentChat {
       memories: panel.body["memories"],
       // RES1e: as `state` gives it (a speaker who wasn't told yet is told here; their next line is kept).
       transcripts: this.keptBlock(name, you),
+      // TRY10: what came to mind with this message, by id (its own store's, ids only): the page's Subconscious shows the
+      // ones its list has, and is quiet when there are none. The state door gives the last turn's.
+      cameToMind: came,
     });
   }
 

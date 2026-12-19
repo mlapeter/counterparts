@@ -576,6 +576,21 @@ export function contentSimilarity(a: string, b: string): number {
   return na === 0 || nb === 0 ? 0 : dot / Math.sqrt(na * nb);
 }
 
+/**
+ * How much of `answer` a memory holds (TRY10, the demo's same-turn meeting answer): the share of the answer's distinct
+ * content words (`contentSimilarity`'s) that appear in `memory`. 1 when every one does, 0 when none or no content words.
+ * One-sided on purpose: a memory that holds only part of an answer ("a nurse on nights" against "a nurse on nights,
+ * learning Spanish for a Peru trip") scores low, so the rest isn't lost.
+ */
+export function contentCovered(answer: string, memory: string): number {
+  const a = contentCounts(answer);
+  if (a.size === 0) return 0;
+  const m = contentCounts(memory);
+  let held = 0;
+  for (const t of a.keys()) if (m.has(t)) held++;
+  return held / a.size;
+}
+
 /** The result's words when the answer was kept already: the memory's own words, and what to do if it is a different thing. */
 export function meetAlreadyKept(step: string, id: string, body: string): string {
   const said = body.replace(/\s+/gu, " ").trim();
