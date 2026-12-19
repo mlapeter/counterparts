@@ -123,6 +123,9 @@ import type { JoinProposal } from "./project-ask.js";
 import type { CoreAsk, CoreDecided } from "./core-ask.js";
 import { settlesWhenOf, THREAD_CLOSED_BY_META_KEY, THREAD_REOPENED_BY_META_KEY, UNRESOLVED_META_KEY } from "../mint.js";
 import { nightClosedOf, reopenNightClosed, reopenedFromNight } from "../open-close.js";
+import { holdsForTheNight, holdsMayHaveEnded, markHoldsMayHaveEnded } from "../close-hint.js";
+import { TUNABLES as REMEMBER_TUNABLES } from "../remember/tunables.js";
+import { holdsUntilOf } from "../types.js";
 import type { SettleOutcome } from "../reconsolidation.js";
 import { isTold } from "../told.js";
 
@@ -265,6 +268,13 @@ export const REFLECT_TUNABLES = {
    * #665): on top of `STALE_OPEN`'s, counted apart from them. CAL.
    */
   SETTLES_CLOSE: 3,
+  /**
+   * RULES AND FACTS THAT HOLD UNTIL SOMETHING (FL3, 2026-12-16, lightly held;
+   * switch `remember.HOLDS_UNTIL`): at most this many with a free-text
+   * `holdsUntil` shown a night (`holdsOpen`), rotated like `settlesOpen`. Their
+   * ids go in `close` only, and are marked "may have happened", never changed. CAL.
+   */
+  HOLDS_OPEN: 6,
   /** The characters of one self-close's why (2026-10-20); longer is kept to it, and said. */
   CLOSE_WHY_CHARS: 300,
   /** Feelings shown per memory, and the characters of each one's carried_by. */
@@ -492,6 +502,13 @@ export interface ReflectBundle {
    * shows the trigger happened, asked when unsure. Absent when none.
    */
   readonly settlesOpen?: readonly { readonly id: string; readonly text: string; readonly settlesWhen: string; readonly untouched: number; readonly reopened?: true }[];
+  /**
+   * RULES AND FACTS THAT HOLD UNTIL SOMETHING (FL3, 2026-12-16): a line each
+   * and the phrase, for a free-text `holdsUntil` (`close-hint.ts#holdsForTheNight`)
+   * not already marked. `close` takes their ids: marked "may have happened",
+   * nothing changed. Absent when none, and always while the switch is off.
+   */
+  readonly holdsOpen?: readonly { readonly id: string; readonly text: string; readonly holdsUntil: string }[];
   /**
    * THE LOOK-BACK (A, 2026-12-04, `look-back.ts`; the host's `"lookBack":
    * true`): on a look-back night, a few older memories not on the page now,
@@ -1025,7 +1042,7 @@ export class Reflections {
     // offered to mark, an empty list included — until then an empty offer
     // wrote no key, and 10-10 to 10-23 read as silence, not as "offered 0".
     this.store.updateReflection(id, {
-      detail: { ...(packed.later.length > 0 ? { parts: packed.later } : {}), fit: fitRecord, lanes, ...(composed.chaptersAs === undefined ? {} : { chaptersAs: composed.chaptersAs }), ...beliefsDetail(composed.beliefs ?? null), ...(composed.spine === undefined ? {} : { spine: composed.spine.map((b) => b.id) }), unmarked: composed.unmarked, ...(composed.staleOpen.length > 0 ? { staleOpen: composed.staleOpen.map((x) => x.id) } : {}), ...((composed.settlesOpen ?? []).length > 0 ? { settlesOpen: (composed.settlesOpen ?? []).map((x) => x.id) } : {}), ...(fitted.notCarried.length > 0 ? { notCarried: fitted.notCarried } : {}), ...(composed.reconsidering.length > 0 ? { coreOffered: composed.reconsidering.map((x) => x.id) } : {}), ...(composed.lookBack === undefined ? {} : { lookBack: { offered: composed.lookBack.map((x) => x.id) } }) },
+      detail: { ...(packed.later.length > 0 ? { parts: packed.later } : {}), fit: fitRecord, lanes, ...(composed.chaptersAs === undefined ? {} : { chaptersAs: composed.chaptersAs }), ...beliefsDetail(composed.beliefs ?? null), ...(composed.spine === undefined ? {} : { spine: composed.spine.map((b) => b.id) }), unmarked: composed.unmarked, ...(composed.staleOpen.length > 0 ? { staleOpen: composed.staleOpen.map((x) => x.id) } : {}), ...((composed.settlesOpen ?? []).length > 0 ? { settlesOpen: (composed.settlesOpen ?? []).map((x) => x.id) } : {}), ...((composed.holdsOpen ?? []).length > 0 ? { holdsOpen: (composed.holdsOpen ?? []).map((x) => x.id) } : {}), ...(fitted.notCarried.length > 0 ? { notCarried: fitted.notCarried } : {}), ...(composed.reconsidering.length > 0 ? { coreOffered: composed.reconsidering.map((x) => x.id) } : {}), ...(composed.lookBack === undefined ? {} : { lookBack: { offered: composed.lookBack.map((x) => x.id) } }) },
     });
     writeIndex(this.store, "reflection", { ref: id, at: this.store.now(), offered: fitted.offered, looked: [], lineCap: fitted.lineCap, ...(aliases === null ? {} : { aliases: aliases.toJSON() }) });
     this.record("reflection.begun", id, { dream: dreamId, shown: shown.length, ...fitRecord });
@@ -1365,6 +1382,12 @@ export class Reflections {
       ...((bundle.settlesOpen ?? []).length > 0
         ? [
             `- settlesOpen (optional; the same closeNow and close take these ids): ${String((bundle.settlesOpen ?? []).length)} open ${(bundle.settlesOpen ?? []).length === 1 ? "item names" : "items name"} what would settle ${(bundle.settlesOpen ?? []).length === 1 ? "it" : "them"} (settlesWhen) — an answer someone owes, a decision, an event. If a memory you have read plainly shows that it happened (the answer came, the decision was made, the event it waited on is past), closeNow it: {id, why: what happened, shows: the memory that shows it — a later one, not the item itself}. At most ${String(REFLECT_TUNABLES.SETTLES_CLOSE)} of these close or are asked a night. If it may have happened and you are not sure, put its id in close: it is listed as "may be done", and nobody is asked. If nothing shows it, leave it open: a trigger not yet met is no reason to close, and age is none either.${(bundle.settlesOpen ?? []).some((x) => x.reopened === true) ? ` One marked reopened was reopened by ${who}: list it, never close.` : ""}`,
+          ]
+        : []),
+      // WHAT A RULE HOLDS UNTIL (FL3, 2026-12-16): only when some are offered.
+      ...((bundle.holdsOpen ?? []).length > 0
+        ? [
+            `- holdsOpen (optional; ids go in close only, never closeNow): ${String((bundle.holdsOpen ?? []).length)} ${(bundle.holdsOpen ?? []).length === 1 ? "rule or fact holds" : "rules or facts hold"} only until something (holdsUntil). If a memory you have read plainly shows that it happened, put its id in close: nothing changes, and where it is recalled it says it may no longer hold. If nothing shows it, leave it.`,
           ]
         : []),
       // NO LONGER CARRIED (2026-10-22, the open-threads brief): the count, once, never the list.
@@ -2129,8 +2152,19 @@ export class Reflections {
       if (weak !== null) closeNotes.push(`${cid}: closed, but ${weak}; the share says so.`);
       toClose.push({ id: cid, why: why.text.replace(/\s+/g, " "), ...(shows === null ? {} : { shows }), ...(weak === null ? {} : { weak }) });
     }
+    // A RULE THAT MAY NO LONGER HOLD (FL3): an id from `holdsOpen` in `close`
+    // is marked "may have happened" (`close-hint.ts#markHoldsMayHaveEnded`),
+    // whatever the share's state: it rides in no share. Nothing else changes.
+    const offeredHolds = new Set(stringIds(parseDetail(row.detail)["holdsOpen"]));
+    const holdsMarked: string[] = [];
     for (const cid of [...new Set(input.close ?? [])]) {
       if (typeof cid !== "string") continue;
+      if (offeredHolds.has(cid) && !offeredStale.has(cid)) {
+        const r = this.store.row(cid);
+        if (r === undefined || r.archived !== 0 || r.superseded_by !== null || headOf(this.store, cid) !== null) closeRefused.push({ id: cid, reason: "no-longer-live" });
+        else holdsMarked.push(cid);
+        continue;
+      }
       if (proposed.includes(cid) || isClosed(cid)) continue;
       if (!offeredStale.has(cid)) {
         closeRefused.push({ id: cid, reason: "not-offered" });
@@ -2150,6 +2184,7 @@ export class Reflections {
       }
       proposed.push(cid);
     }
+    if (holdsMarked.length > 0) markHoldsMayHaveEnded(this.store, holdsMarked, this.store.today());
     const priorCloseLine = typeof prior["closeLine"] === "string" ? prior["closeLine"] : null;
     // What the share says it closed: one reopened since is not said again.
     const reopenedSince = new Set(stringIds(parseDetail(row.detail)["reopened"]));
@@ -2338,6 +2373,10 @@ export class Reflections {
     // And the open items offered for what would settle them (S1): the next nights' rotation reads it.
     const offeredSettlesList = parseDetail(row.detail)["settlesOpen"];
     if (Array.isArray(offeredSettlesList)) detail["settlesOpen"] = offeredSettlesList;
+    // And the rules offered for what they hold until (FL3), and which it marked.
+    const offeredHoldsList = parseDetail(row.detail)["holdsOpen"];
+    if (Array.isArray(offeredHoldsList)) detail["holdsOpen"] = offeredHoldsList;
+    if (holdsMarked.length > 0 || Array.isArray(prior["holdsMarked"])) detail["holdsMarked"] = [...new Set([...stringIds(prior["holdsMarked"]), ...holdsMarked])];
     // The open threads not carried that night (2026-10-22): the next night counts only what is new.
     const notCarriedList = parseDetail(row.detail)["notCarried"];
     if (Array.isArray(notCarriedList)) detail["notCarried"] = notCarriedList;
@@ -3534,6 +3573,8 @@ export class Reflections {
     const staleOpen = this.staleOpen(id, day, see);
     // And the open items that name what would settle them (S1, 2026-10-27).
     const settlesOpen = this.settlesOpen(id, day, see, new Set(staleOpen.map((x) => x.id)));
+    // And the rules and facts that hold until something only the night can read (FL3).
+    const holdsOpen = this.holdsOpen(id, day, see);
     const uncarried = this.noLongerCarried(id, day);
     // THE LOOK-BACK (A, `look-back.ts`): on a look-back night only, and only
     // while the host has it on. Off: undefined, and nothing below changes.
@@ -3650,6 +3691,7 @@ export class Reflections {
       dreamSaw.reduce((n, s) => n + wireChars(s.text) + 30, 0) +
       staleOpen.reduce((n, s) => n + wireChars(s.text) + wireChars(s.settlesWhen ?? "") + 40, 0) +
       settlesOpen.reduce((n, s) => n + wireChars(s.text) + wireChars(s.settlesWhen) + 40, 0) +
+      holdsOpen.reduce((n, s) => n + wireChars(s.text) + wireChars(s.holdsUntil) + 30, 0) +
       (lookBack ?? []).reduce((n, s) => n + wireChars(s.text) + 60, 0) +
       (beliefs === null ? 0 : wireChars(JSON.stringify(beliefs))) +
       (spine === null ? 0 : wireChars(JSON.stringify(spine)));
@@ -3753,6 +3795,7 @@ export class Reflections {
       unmarked: unmarkedIds.filter(kept),
       staleOpen,
       ...(settlesOpen.length > 0 ? { settlesOpen } : {}),
+      ...(holdsOpen.length > 0 ? { holdsOpen } : {}),
       ...(lookBack === undefined ? {} : { lookBack }),
       ...(uncarried.fresh > 0 ? { noLongerCarried: uncarried.fresh } : {}),
       // Off, the bundle is as it was before beliefs: no key at all.
@@ -4279,7 +4322,7 @@ export class Reflections {
   }
 
   /** What the last few reflections were offered under `key` waits behind the rest (the unmarked offer's rotation). */
-  private rotated<X extends { id: string }>(id: string, key: "staleOpen" | "settlesOpen", found: readonly X[]): X[] {
+  private rotated<X extends { id: string }>(id: string, key: "staleOpen" | "settlesOpen" | "holdsOpen", found: readonly X[]): X[] {
     const T = REFLECT_TUNABLES;
     const lately = new Set(
       this.store
@@ -4330,6 +4373,42 @@ export class Reflections {
     }
     found.sort((a, b) => b.untouched - a.untouched || (a.id < b.id ? -1 : 1));
     return this.rotated(id, "settlesOpen", found).slice(0, T.SETTLES_OPEN);
+  }
+
+  /**
+   * RULES AND FACTS THAT HOLD UNTIL SOMETHING (FL3, 2026-12-16, switch
+   * `remember.HOLDS_UNTIL`): live, not settled over, showable here, written
+   * before today's lived day, whose `holdsUntil` only the night can read
+   * (free text: `close-hint.ts#holdsForTheNight`), not already marked "may
+   * have happened". The oldest first, rotated like `settlesOpen`; at most
+   * `HOLDS_OPEN`. Empty while the switch is off.
+   */
+  private holdsOpen(id: string, day: number, see: (mid: string) => { row: MemoryRow; whole: string; line: string } | null): { id: string; text: string; holdsUntil: string }[] {
+    if (!REMEMBER_TUNABLES.HOLDS_UNTIL || REFLECT_TUNABLES.HOLDS_OPEN <= 0) return [];
+    const marked = holdsMayHaveEnded(this.store);
+    const found: { id: string; text: string; holdsUntil: string; born: number }[] = [];
+    try {
+      for (const r of this.store.holdsUntilHeads(1)) {
+        // Settled over (a default `how: changed` revision leaves the old row live): the head holds now (review of #1022, F3).
+        if (marked.has(r.id) || headOf(this.store, r.id) !== null) continue;
+        let holds: string | null;
+        try {
+          holds = holdsUntilOf(JSON.parse(r.meta) as Record<string, unknown>);
+        } catch {
+          continue;
+        }
+        if (holds === null || !holdsForTheNight(holds, this.store.today())) continue;
+        const v = see(r.id);
+        if (v === null || v.row.birth_day >= day) continue;
+        found.push({ id: r.id, text: v.line, holdsUntil: holds, born: v.row.birth_day });
+      }
+    } catch {
+      return [];
+    }
+    found.sort((a, b) => a.born - b.born || (a.id < b.id ? -1 : 1));
+    return this.rotated(id, "holdsOpen", found)
+      .slice(0, REFLECT_TUNABLES.HOLDS_OPEN)
+      .map((x) => ({ id: x.id, text: x.text, holdsUntil: x.holdsUntil }));
   }
 
   /**
@@ -5120,6 +5199,11 @@ function leanReflectLines(b: ReflectBundle, aliases: AliasMap): string[] {
     out.push("## settlesOpen");
     for (const x of b.settlesOpen ?? []) out.push(`- ${s(x.id)} · untouched ${String(x.untouched)}${x.reopened === true ? " · reopened" : ""} · ${x.text} · settlesWhen: ${x.settlesWhen}`);
   }
+  // Rules and facts that hold until something (FL3); no heading when none.
+  if ((b.holdsOpen ?? []).length > 0) {
+    out.push("## holdsOpen");
+    for (const x of b.holdsOpen ?? []) out.push(`- ${s(x.id)} · ${x.text} · holdsUntil: ${x.holdsUntil}`);
+  }
   // The look-back (A): only on a look-back night; no heading otherwise.
   if (b.lookBack !== undefined && b.lookBack.length > 0) {
     out.push("## lookBack: older memories not on your page now (see the lookBack line of how)");
@@ -5150,6 +5234,7 @@ export function reflectBundleIds(b: ReflectBundle): string[] {
     // Named outside `memories`: the open threads offered to close, and what a dream's belief candidate cites.
     ...b.staleOpen.map((x) => x.id),
     ...(b.settlesOpen ?? []).map((x) => x.id),
+    ...(b.holdsOpen ?? []).map((x) => x.id),
     ...(b.lookBack ?? []).map((x) => x.id),
     ...(b.beliefs?.candidates ?? []).flatMap((c) => c.sources),
     ...b.chapters.map((c) => c.id),

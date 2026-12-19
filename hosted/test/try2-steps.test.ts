@@ -595,6 +595,7 @@ describe("the plain sign-up page says what's next (12-16)", () => {
     };
     const plain = await html("/login");
     assert.ok(plain.includes(SIGN_UP_NEXT));
+    assert.ok(plain.includes("connect Counterparts to claude.ai or ChatGPT (beta), with the steps shown next."), "ChatGPT is named as beta");
     assert.ok(plain.includes(`${SIGN_UP_CLAUDE_CODE.lead} <a href="https://counterparts.ai/claude-code/#install" rel="noopener">${SIGN_UP_CLAUDE_CODE.link}</a> &rarr;`));
     assert.doesNotMatch(SIGN_UP_NEXT, /Gemini/, "only the doors both the account page and the site's /claude-ai/ list");
     assert.ok((await html("/login?r=site")).includes(SIGN_UP_NEXT), "the site's door is the plain page");

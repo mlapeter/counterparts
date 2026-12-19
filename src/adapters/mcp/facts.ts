@@ -196,7 +196,9 @@ import type { ContradictionRow, RecallRow } from "../../core/store/index.js";
 import { addDays, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
-import { UNBOUND_SESSION } from "../../core/types.js";
+import { holdsUntilOf, UNBOUND_SESSION } from "../../core/types.js";
+import { holdsMayHaveEnded } from "../../core/close-hint.js";
+import { holdsUntilDate } from "../../core/remember/proposals.js";
 import {
   RECALL_EXCERPT_CHARS,
   RECALL_MAX_IDS,
@@ -595,6 +597,12 @@ export interface FactItem {
   readonly correctedShown?: readonly CorrectedVersion[];
   /** Pair labels besides earlier/corrected: disagrees with, unsettled. */
   readonly standing: readonly string[];
+  /** What this rule or fact holds until, as written (FL3, 2026-12-16, `meta.holdsUntil`); absent when it names none. */
+  readonly holdsUntil?: string;
+  /** A holds-until in date words, the date it named when written ("next Friday" → `2026-09-04`); absent otherwise. */
+  readonly holdsUntilOn?: string;
+  /** The day the night thought what it holds until may have happened (FL3, `close-hint.ts#holdsMayHaveEnded`); absent when it did not. */
+  readonly holdsEnded?: string;
   readonly ways: readonly FactWay[];
   /**
    * Under a time window: whether its event date, its reminder date (a window
@@ -2119,6 +2127,17 @@ function factItem(
     corrected,
     ...(correctedShown.length === 0 ? {} : { correctedShown }),
     standing: standing.slice(0, 2),
+    // A RULE OR FACT THAT HOLDS UNTIL SOMETHING (FL3): said on its fact line, so the reader can check it still holds.
+    ...((): { holdsUntil?: string; holdsEnded?: string } => {
+      const h = journal ? null : safe(() => holdsUntilOf(JSON.parse(store.row(row.id)?.meta ?? "{}") as Record<string, unknown>), null);
+      if (h === null) return {};
+      const ended = safe(() => holdsMayHaveEnded(store).get(row.id) ?? null, null);
+      // A date in words is said as the day it named, read against the day it was written (F7):
+      // the door read it the same way, so this is the date the reminder got.
+      const on = learned === null ? null : safe(() => holdsUntilDate(h, learned, zone), null);
+      const shown = on === null || h.replace(/^(?:until|till|through|by)\s+/iu, "").trim() === on ? {} : { holdsUntilOn: on };
+      return { holdsUntil: h, ...shown, ...(ended === null ? {} : { holdsEnded: ended }) };
+    })(),
     ways: (["words", "meaning", "subject", "session", "time"] as const).filter((x) => c.ways.has(x)),
     ...(c.timeBy === undefined ? {} : { timeBy: c.timeBy }),
     score: Math.round(c.score * 1000) / 1000,
@@ -2299,7 +2318,7 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     // Said only when it isn't the learned day (review of #958): the same day twice says nothing.
     const updated = m.updated === undefined || m.updated === m.learned ? "" : ` · updated ${shortDate(m.updated, today)}`;
     const standing = m.current ? "CURRENT" : m.folded === true ? `folded into ${m.now ?? "?"}` : `earlier — now ${m.now ?? "?"}`;
-    const extra = m.standing.length === 0 ? "" : ` · ${m.standing.join(" · ")}`;
+    const extra = `${m.standing.length === 0 ? "" : ` · ${m.standing.join(" · ")}`}${m.holdsUntil === undefined ? "" : ` · ${holdsWords(m.holdsUntil)}${m.holdsUntilOn === undefined ? "" : ` (${shortDate(m.holdsUntilOn, today)})`}${m.holdsEnded === undefined ? "" : ` (the night read that it may have happened, ${shortDate(m.holdsEnded, today)})`}`}`;
     const by = m.timeBy === "learned" && m.occurredOn === null ? " (in the window by this date)" : "";
     const at = time === undefined ? "" : ` ${time}`;
     out.push(`   learned ${m.learned === null ? "date unknown" : `${shortDate(m.learned, today)}${at}`}${by}${where}${who}${updated} · ${standing}${extra}`);
@@ -2646,4 +2665,9 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
   if (foot.length > 0) lines.push(`${foot.join(" · ")}.`);
   if (r.memories.some((m) => m.journal) || (tail.length > 0 && r.tail.some((t) => t.journal)) || shownBefore.some((m) => m.journal)) lines.push(FACTS_JOURNAL_GLOSS);
   return lines.join("\n").trimEnd();
+}
+
+/** "holds until <phrase>", or "holds <phrase>" when the phrase already says until, till, through or by (FL3). */
+export function holdsWords(phrase: string): string {
+  return /^(?:until|till|through|by)\b/iu.test(phrase.trim()) ? `holds ${phrase.trim()}` : `holds until ${phrase.trim()}`;
 }

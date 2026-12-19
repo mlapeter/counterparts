@@ -185,6 +185,13 @@ export interface ToolSpec {
    * Code-tab sessions are a possible follow-up, unmeasured). `recall` only.
    */
   readonly alwaysLoad?: true;
+  /**
+   * THE WRITER TIER'S CHECKLIST (P2, 2026-12-17, `writer-tier.ts`): set only
+   * on the spec a `small` tier serves, never in the registry. Rendered after
+   * the Do NOT lines, before any guarantees list; absent, the description is
+   * exactly what it was.
+   */
+  readonly writerNote?: string;
 }
 
 /** The `_meta` key Claude Code reads to load a tool up front (`ToolSpec.alwaysLoad`). */
@@ -952,8 +959,10 @@ const DREW_ON_PRIVILEGE = {
  * it was shown, 0–3, so every footnote gets a feedback signal. The anchors are
  * `core/recall/rated.ts#RATING_ANCHORS`, word for word; what a score does is
  * the engine's row below (and the Stop ask's `RATE_CLAUSE` asks for it).
- * `lineEnough` (FR2 part A, 2026-12-15) is asked only here, in the item's own
- * words, not in the Stop ask (paid every turn); it is recorded, never acted on.
+ * `lineEnough` (FR2 part A, 2026-12-15) is described here, in the item's own
+ * words; since 2026-12-18 both ask clauses name it too (`RATE_CLAUSE`,
+ * `RATE_ASK_CLAUSE`: 12% of ratings answered it from the item alone). It is
+ * recorded, never acted on.
  */
 const RATED_PROPERTY = {
   type: "array",
@@ -2449,6 +2458,7 @@ export function toolSpec(name: string, desktop: boolean | string = false): ToolS
 export function renderDescription(spec: ToolSpec): string {
   const lines: string[] = [spec.summary, "", `When: ${spec.admission}`];
   for (const negative of spec.negativeExamples) lines.push(negative);
+  if (spec.writerNote !== undefined) lines.push("", spec.writerNote);
   // claude.ai's copies serve no claims (`withClaimsAsEngine`, DIR1): no list, so no heading over one.
   if (spec.privileges.length === 0) return lines.join("\n");
   lines.push("", "What this tool guarantees (each of these is enforced by the engine, not by this text):");

@@ -1517,6 +1517,8 @@ before EM1 deploys.
   daily cap's worth of stores for cents. Now: 100 new visitors a day (14 days: about 2 GB at most), none while the
   volume has under 1 GB free (`DEMO_MIN_FREE_BYTES`, `statfs` as the alerts read it), and a store only after a first
   call's worth of spend is reserved (so a day at its cap makes none). The storage alert at 70% still stands behind it.
+  (Update 12-17: the daily cap is 400 for launch, not 100. At the full rate it reaches the 1 GB free floor in about 6
+  days. Lower it after launch week.)
 - **Erase and a turn never overlap.** A visitor is held `busy` through a turn and through an erase: "Erase this now"
   answers 409 (still answering) during a turn, and the sweep leaves them to the next tick. Every store call also checks,
   before the open and again in the store's queue, that the store is still that visitor's live demo store: a forgotten
@@ -1573,3 +1575,73 @@ before EM1 deploys.
   sweep finishes the erase.
 - **A crash between the copy and the erase** leaves the memories in both: the account has them, and the demo is
   swept at 14 days as any.
+
+## RES1a (2026-12-17): residents' core
+
+- **The render diff** (`scripts/resident-copy.ts wake-diff`, a copy of take3c's `store-day37` snapshot against the
+  trace's last `wake`, clock at 2026-11-04 10:00 Denver). Three steps, each measured:
+  1. claude.ai's shape vs Claude Code's: `chatLanesFirst` moves "Coming up" and "Still open" above the page; the
+     resident's wake doesn't (the seam).
+  2. With claude.ai's place as its scope, "here" is a folder it never lived in: the handoff lane read "No handoff
+     here" and "Still open" had 1 thread of 5. With its place set to the folder it lived in (`ResidentRow.place`),
+     "Still open" had all 5.
+  3. A `nights: "host"` store's wake leaves handoffs out (journal finding 18). A resident's keeps them; with that,
+     the render had the same 11 elements and lanes, 7,036 bytes against 7,100.
+  What still differs: the head tag's `store=` marker (the mod's), "Last said" (the transcript index), and the date
+  wording of overdue and open items, which today's master writes for every host ("Was 10-31", "(updated 10-23)").
+  The final `store.sqlite` is not like-for-like: it already holds the night that ran at day 38's start.
+- **When is a night done?** A launch that the model doesn't follow is not a night. Done: the dream's `journal`
+  written, or `begin` refused `nothing-new`, or a `decline`. The engine dreams once a day, so a night that stopped
+  after its launch is tried again the next day.
+- **Recall quiet after a chapter that repeats a memory word for word**: in a test, a chapter whose text was the
+  memory's own kept that memory out of the next turn's recall. Engine behaviour, noted, not changed.
+
+
+## RES1c (2026-12-17): a private chat with a resident
+
+- **The dry run** (`scripts/resident-copy.ts chat`, a copy of take3c's `store-day37` snapshot made with `sqlite3
+  'file:...?immutable=1' .backup`, its place set to the folder it lived in, starter notes kept), through the real
+  doors on a local app with a SCRIPTED model (no key, no tokens): state 200 as Étienne with the panel filled (20
+  recent memories, a 4,579-byte page, a last dream and reflection); a wrong token got the unknown path's 404 word for
+  word; Étienne's message round-tripped with a recall; the first ask's frame began "You are Reel", its wake was
+  Claude Code's shape (6,828 bytes; lanes Now, the head tag, Counterparts memory, Context, Who I am, Where this
+  folder stands, Since, Still open); the with-line named Étienne and Mike; the message began `[From Étienne]`; the
+  tools were remember, recall, delete_memory, self_page; Mike's message joined the same conversation; the close wrote
+  up (session_end, a chapter) and the lines were gone. The source file's hash was the same after, with no -wal or
+  -shm beside it; the copy was deleted. No real-model reply on a copy (plan v1.2): the first real conversation is in
+  the store that moves.
+- **The chat's text reaches no file.** A test sends a sentence the model doesn't keep, closes, and finds it in no
+  file under the data root: the per-turn recall and the close keep no message text in the store.
+- **One app timer, two switches.** The private chat's idle close runs on the 10-minute timer whatever
+  `RESIDENT_SCHEDULE` says, because the page promises its lines go; nights and beats stay behind the switch.
+
+## RES1e (2026-12-17): residents keep transcripts, once they agree
+
+- **Where the lines live moved twice.** First, the store's own `spans/` (core's source a). Reading the store's other
+  readers ruled that out: the worker's retention deletes spans 3 days after a write-up, and the wake's budget reserve,
+  "Last said here", coverage, write-up debts and the crash gate all walk every scope. Next, a span buffer of its own
+  beside the store. Mike then decided (12-17 16:54) that resident transcripts are backed up. Now they are a table in
+  the store's own database, which Litestream already streams, read by core's search as a host's own source
+  (`TranscriptWiring.extra`, absent everywhere else).
+- **A span buffer keeps one copy of identical words per scope** (its content-hash dedup). A repeated "Yes." vanished
+  until each line carried a repeat count. The table's key is (conversation, position), so nothing is lost, and the
+  test stays.
+- **The fence is the forget.** A forgotten conversation's folder is `off` in the diary's own scopes file
+  (`hidden.json`, rewritten from the ledger before each search), so core's fence refuses it at every read with no core
+  change. The erase deletes the rows with `secure_delete`; a test checks the words are in no tenant file after a
+  checkpoint. It drops the search index whole too, since a deleted FTS row's words can linger in free pages.
+- **Consent is enforced, not only shown.** A speaker whose page hasn't acked the notice since the switch went on has
+  nothing kept. An early version marked them told when hosted sent the notice, but a page from before the deploy
+  ignores it, and the page drops some 200 answers. The ack (`told: <since>`) is what counts.
+- **Review round (12-17).**
+  - The told check moved to the message's arrival: an ack from another tab while a message is answered keeps
+    nothing of it.
+  - A close cut by a restart is finished, never reopened, with one chapter (`closing_at`, `chapter_at`).
+  - Off with earlier kept conversations keeps search and forget.
+  - The erase folds the log itself (`foldWal`). Forgotten conversations are fenced for good, and rows a restore
+    brings back are deleted again.
+  - A reload records its new session and doesn't recount the day.
+  - A user's line carries its own send time.
+- **Still to measure (H5):** how long a deleted row really takes to leave R2. The 24-hour bound is Litestream's
+  config (12 h snapshots, 12 h retention) plus its enforcement lag, which its docs don't state. A drill on a test
+  bucket should time it once, as LS1 timed L0 retention.

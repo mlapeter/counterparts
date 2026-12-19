@@ -21,6 +21,7 @@ import {
   factsEcho,
   tagsEcho,
   threadOf,
+  holdsEcho,
 } from "./server-args.js";
 import { TITLE_ASKED_NOTE, chatWordsFor, threwDetail } from "./server-words.js";
 import {
@@ -243,7 +244,7 @@ export async function sessionEndTool(server: McpServer, args: Record<string, unk
       refused: entries.length - deposited,
       outcomes,
       // One line for the whole dump, when any entry came back with neighbours.
-      ...(outcomes.some((o) => o["neighbours"] !== undefined) ? { neighboursHint: NEIGHBOURS_HINT } : {}),
+      ...(outcomes.some((o) => o["neighbours"] !== undefined) ? { neighboursHint: server.settleHint(NEIGHBOURS_HINT) } : {}),
       // MW1: once for the dump, when every feeling stored in it was left at its ordinary strength.
       ...(allAtDefault(outcomes) ? { levelHint: LEVEL_HINT } : {}),
       ...(handoff === null ? {} : { handoff }),
@@ -427,7 +428,10 @@ export async function depositEntries(
     // the kinds that exist.
     const malformed = result.malformed ?? null;
     // Bounded per dump (M1): a long dump shares NEIGHBOURS_PER_CALL between its entries.
-    const neighbours = server["neighboursOf"](result, batch, Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed), session);
+    // No open-ask line here (AS1 narrowed, POLISH 12-17): it landed as the
+    // session closed, where no one acted on it, and this call's own ask
+    // already lists what is still open, with ids to close.
+    const neighbours = server["neighboursOf"](result, batch, Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed), session, false);
     listed += neighbours.length;
     if (result.memoryId !== null) batch.push(result.memoryId);
     outcomes.push({
@@ -455,9 +459,11 @@ export async function depositEntries(
       ...tagsEcho(result, tags),
       ...server["settledOf"](result, draft["how"] !== undefined),
       ...threadOf(result),
+      ...holdsEcho(server.counterpart.store, result),
       ...ownPlumbingEcho(result),
       ...(neighbours.length === 0 ? {} : { neighbours }),
       ...server["slotOf"](result),
+      ...server["retoldOf"](result),
       ...server["stillDatedNear"](result, dated, facts.sent.status, batch, session),
       ...server["mayCloseOf"](result, { title: draft["title"], text: draft["content"], status: facts.sent.status }, batch),
       ...server["answersReminder"](result, facts.sent, neighbours),

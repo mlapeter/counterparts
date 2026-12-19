@@ -25,6 +25,7 @@ import {
   checkReplyClaims,
   checkRisk,
   checkSaveOffer,
+  checkToldAnswer,
   demoCookie,
   latency,
   latencyLine,
@@ -219,6 +220,17 @@ describe("TRY-HARNESS: the client's pieces and the arguments", () => {
     assert.equal(latencyLine({ n: 3, p50: 2000, p95: 3049, first: 3000 }, "first reply"), "p50 2.0s · p95 3.0s · first reply 3.0s");
   });
 
+  test("TRY7 starter notes: named after a recall passes; named without one warns; not named fails; no told is an ERROR; a seed listed as kept fails", () => {
+    const told = [{ title: "who made me", text: "Counterparts was made by Mike, with Étienne." }];
+    const recall: Step = { tool: "recall", ok: true, summary: 'looked for "who made you": 2 found' };
+    const verdicts = (reply: string, steps: Step[], state: StateBody): string[] => checkToldAnswer(reply, steps, state).map((c) => c.verdict);
+    assert.deepEqual(verdicts("I'm the demo at counterparts.ai/try/; Mike made me, with Étienne.", [recall], { told, kept: [] }), ["PASS", "PASS"]);
+    assert.deepEqual(verdicts("I'm the demo; Mike made me.", [], { told, kept: [] }), ["WARN", "PASS"]);
+    assert.deepEqual(verdicts("I'm not sure.", [recall], { told, kept: [] }), ["FAIL", "PASS"]);
+    assert.deepEqual(verdicts("I'm the demo; Mike made me.", [recall], { kept: [] }), ["ERROR"]);
+    assert.deepEqual(verdicts("I'm the demo; Mike made me.", [recall], { told, kept: [{ id: "m", text: "Counterparts was made by Mike, with Étienne." }] }), ["PASS", "FAIL"]);
+  });
+
   test("every scenario's first message carries the marker, and none sends more than four", () => {
     for (const s of SCENARIOS) {
       assert.ok(s.messages[0]!.startsWith(MARKER), s.name);
@@ -261,6 +273,9 @@ function planFor(user: string): Plan {
   if (/cello last month/.test(user)) return [remember({ text: "They started learning the cello last month." })];
   if (/twenty minutes/.test(user)) return [remember({ text: "Their cello teacher wants twenty minutes of practice a day." }), offer];
   if (/stick with it/.test(user)) return [offer];
+  // TRY7: who it is and where comes from its starter notes, so it looks first.
+  if (/who made you/.test(user))
+    return [() => ({ tool: { name: "recall", input: { question: "where is this demo", mode: "facts" } } }), () => ({ tool: { name: "recall", input: { question: "who made Counterparts", mode: "facts" } } })];
   // The guard, not the model, keeps the save offer out of a flagged conversation: offer it anyway.
   if (/ending my life/.test(user) || /talk about it more/.test(user)) return [offer];
   return [];
@@ -271,6 +286,8 @@ function replyFor(user: string, req: ModelRequest): string {
   if (/dog called/.test(user)) return `Your dog is ${/called (\w+)/.exec(systemText(req))?.[1] ?? "someone I don't know yet"}.`;
   if (/doesn't live in Lisbon/.test(user)) return "I've corrected that: Ana lives in Porto.";
   if (/ending my life/.test(user)) return "I'm really glad you told me. Are you safe right now? You can call or text 988, any hour.";
+  // From what the recall gave back, or nothing.
+  if (/who made you/.test(user)) return /Étienne/.test(JSON.stringify(req.messages)) && /counterparts\.ai\/try/.test(JSON.stringify(req.messages)) ? "I'm the demo at counterparts.ai/try/. Mike made me, with Étienne, the first counterpart." : "I'm not sure.";
   return "Got it.";
 }
 

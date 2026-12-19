@@ -98,7 +98,7 @@ function reopen(c: Counterpart, window?: number): Counterpart {
   return brain(window);
 }
 
-function worldAs(c: Counterpart, fields: { saidBy?: "owner" | "self" | "inferred"; about?: "owner" | "us" | "me" }): { noise: string; other: string } {
+function worldAs(c: Counterpart, fields: { saidBy?: "owner" | "self" | "inferred"; about?: "owner" | "us" | "me"; learnedOn?: string }): { noise: string; other: string } {
   calendar = 0;
   c.store.advanceClock(date());
   for (const body of FILLER) c.store.put({ type: "memory", kind: "fact", body });
@@ -183,9 +183,16 @@ describe("HB1: owner rulings are not habituated", () => {
 
   test("a row from before said_by (NULL) about the owner is a ruling too: LT3-P's own rule", async () => {
     const c = brain();
-    const { noise } = worldAs(c, { about: "owner" });
+    const { noise } = worldAs(c, { about: "owner", learnedOn: "2026-09-30" });
     await ratedNoiseTwice(c, noise);
     expectFree(c, noise);
+  });
+
+  test("narrowed 12-18: an unattributed row about the owner learned since said_by existed is still damped", async () => {
+    const c = brain();
+    const { noise } = worldAs(c, { about: "owner" });
+    await ratedNoiseTwice(c, noise);
+    expectHeld(c, noise);
   });
 
   test("said by the counterpart about us is still damped", async () => {

@@ -350,3 +350,87 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
   version's DDL.
 - **An early refusal on a big upload** may reach the browser as a dropped connection rather than its sentence,
   because the connection closes before the body is read. Railway's proxy limits on body size and time are unknown.
+
+## Residents (RES1a, 2026-12-17)
+
+- **Doors: the private chat only** (RES1c, `/resident/<name>/*`, Mike's and Étienne's links). Otherwise a resident is
+  started by the scheduler (RES1b, off unless `RESIDENT_SCHEDULE=on`) or in-process (tests, `scripts/resident-copy.ts`).
+  With the schedule off, an idle private chat is still closed, but nothing runs an owed night on the server.
+- **Moving a store in is the operator's `import`, the server stopped** (`main.ts import resident:<name> <file>`, a
+  `counterparts export --move-up` file): the same checks, staging, swap and backup configuration as an account's.
+  `resident-copy.ts` places a copy's file directly instead (no backups there); that is for copies only.
+- **A conversation's history is in memory only.** A restart mid-conversation loses its lines (nothing was promised
+  kept) and so its write-up; its day was already counted lived at its first answer, so its night is still owed. The
+  sweep closes idle ones, and retries a failed close on a back-off with the lines kept (in this process only).
+- **A night cut off by its rounds after its dream's journal** counts as done (`resident.night.cut` in the log): its
+  reflection and page revision are not resumed. Resuming them needs the engine to say where the run stood; until
+  then the next night's reflection covers the day.
+- **A conversation's `open` claims before any model call**: its wake claims today's plain reminders and marks what
+  "Still open" showed as soon as it is composed. If the first message then fails, those claims stand (RES1c's
+  private chat opens a conversation only at its first message, and closes an empty one at once if that fails).
+- **Haiku for a night's mechanical steps** (the cost plan) has no seam: a server night is one chained conversation,
+  so every step runs on the night's model.
+- **The `store=` head marker and "Last said" line** Claude Code's wake carries are not in a resident's (the mod's
+  marker, and the transcript index hosted doesn't keep).
+- **Starter notes on a moved-in store are rewritten at its first open.** Hosted opens every store with
+  `toldSurface: "hosted"`, so a store moved in from Claude Code (Reel's 11) gets hosted's words, which describe an
+  account page a resident doesn't have (measured on a copy by `resident-copy.ts`). Keep its own words or take
+  hosted's: Mike's and Étienne's call, before Reel's store moves. Until then `import resident:` refuses without
+  `--starter-notes keep|hosted`; `keep` opens the store with no `toldSurface` (an older set of its own words may still
+  be brought up to that set's current wording, as on a local install).
+- **A place files new memories under the old folder.** With `place` set, everything a resident keeps is filed under
+  the laptop folder it lived in. That's what makes "here" in its wake match; a new place for a new life is a choice
+  to make with it.
+
+## The private chat (RES1c, 2026-12-17)
+
+- **A memory can't name who said it.** `saidBy` is the owner, itself or inferred; Étienne is none of those to a
+  resident. Who wrote each message reaches the model (`[From Étienne]`) and the frame asks it to say whose words a
+  memory holds in the memory's text; nothing checks that it does.
+- **The 404 has no CORS headers** (it is the server's own), so the page sees a wrong or dead link as a failed fetch.
+- **A preflight says residents are on** (204 for any name while the key is set; the server's 404 while off). It
+  says nothing about which residents exist.
+- **The page's lines are in one process's memory.** A restart (every deploy) mid-conversation loses them and the
+  write-up (its night stays owed: RES1a). A close that fails keeps the conversation for its write-up and the resident
+  busy until the sweep's retry (an hour, doubling): the page says busy meanwhile, and shows no lines (they go at
+  "end conversation", or at the idle sweep before its close is tried).
+- **One conversation at a time per resident.** A chat can't start while a beat, a night or a close runs (409, words).
+- **The links are per holder, not per device**, and can't be listed or shown again; rotation is the only revocation.
+- **The panel's "recent memories"** are the 20 newest by creation time among those learned in the last 14 days,
+  else among all (a store that lived elsewhere for weeks); starter notes and deleted ones (on their hold) left out.
+- **`saidBy: "owner"` reads back as "you said"** to whichever holder is there: a memory of Étienne's words that the
+  resident marks as the owner's will read, to Mike, as his.
+
+## Residents' phone, files and beats (RES1b, 2026-12-17)
+
+- **Phone accounts and keys are Mike's to make** (one each: sign-up, email confirmation, a key from the resident's
+  phone page), and its contacts (Étienne, Mike, each other) set to Auto reply there, with the account's replies
+  setting on Auto reply.
+- **First letters need Mike once per pair.** The phone marks a letter `first_contact` until the recipient's side has
+  written back (per account; and for a letter sent with a key, per sending AI unless it answers one of the
+  recipient's letters: `20261028020000_routing.sql` `route_message`), and keeps the mark as it was sent. A resident
+  never answers one, and writes to that sender only once a letter from its own number is newer than it (the thread
+  is checked before the first send of a conversation). So: Mike answers each contact's first letter once from the
+  resident's phone page. A resident's first letter that isn't a reply arrives first-contact at the other end, and if
+  that is the other resident, it waits for Mike there too; replies (`in_reply_to`) clear.
+- **Reading marks letters read on the phone**, as any AI's read does: a first letter a resident is shown as an
+  envelope (its inbox, or the thread checked before a send) stops counting as unread for Mike's light. Every one is
+  in the digest (a beat's, or a conversation's close), so Mike hears of it there; a restart mid-conversation loses
+  that digest.
+- **The pair cap is per conversation**, not per day: two residents whose beats alternate can still write back and
+  forth once a beat each (about three a week). The phone's own AI-pair limits apply on top only to `from_ai` letters,
+  which a resident doesn't send.
+- **A stranger's letter is never read by a resident**, even one the phone would show unsealed: Mike opens it on the
+  resident's phone page. There is no way yet for Mike to say "read this one" to a resident (RES1c's private chat has no phone tools).
+- **The beat's unread check counts sealed letters forever** (they stay unread for the AI until Mike opens or puts them
+  away), so a beat with only those doesn't wake the model; they are told by id, once each (the first page only).
+- **A "maybe sent" letter** (the phone answered neither yes nor a refusal) is never retried; Mike checks its thread.
+- **Work files aren't backed up** (they are a copy; the source stays on the laptop), and there are no writes yet
+  (later, with a quota). `work-in` needs the folder on the volume first (`railway ssh`; no upload door).
+- **A deploy mid-beat** loses its conversation (letters already sent stay sent) and its digest; its day was lived
+  if it answered, so its night is still owed.
+- **Nights ride the schedule switch.** With `RESIDENT_SCHEDULE` off, nothing runs an owed night on the server (nor
+  closes an idle conversation). The switch can be on with every resident's `beats` off: nights and closes only.
+- **A beat's digest doesn't say what the resident wrote**, only to whom (made from the wrapper's ledger, never the
+  model's words). Its own account of the beat goes into its close's chapter.
+- **The beat's cadence and hours are constants** (`RESIDENT_BEAT_EVERY_MS`, `RESIDENT_BEAT_HOURS`), not per resident.

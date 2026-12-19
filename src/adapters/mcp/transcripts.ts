@@ -61,6 +61,8 @@ export interface TranscriptsOption {
   readonly fts?: () => boolean;
   /** The home folder the project rule reads (`transcripts.ts#folderRule`); absent: this machine's. A test's seam. */
   readonly home?: string;
+  /** A host's own sources (`transcripts.ts#TranscriptWiring.extra`; RES1e: a hosted resident's), built at each ask. Absent: none. */
+  readonly extra?: () => readonly TranscriptSource[];
 }
 
 /** What one call needs from the server. */
@@ -221,6 +223,7 @@ export function transcriptsRecall(ctx: TranscriptsContext, args: Record<string, 
     meta: ctx.store,
     ...(ctx.scopesFile === undefined ? {} : { scopesFile: ctx.scopesFile }),
     ...(ctx.option.host === undefined ? {} : { host: ctx.option.host }),
+    ...(ctx.option.extra === undefined ? {} : { extra: ctx.option.extra() }),
   };
   if (ask === "search") {
     // The one search path (`transcripts.ts#searchLogs`), which an unasked caller may use later.

@@ -2271,7 +2271,11 @@ the coordinator's downside review (12-10) shaped b, d, e and a.
   11-07", "in November and December") is one window from the first to the last (`listOf`): a window is one
   stretch, so the days between come too. Yearless items roll forward from the item before (within
   `RANGE_ROLL_DAYS`); a cutoff, anchor, soft word or clock is never an item. **Changed:** "12 October and 18
-  October" was the 12th alone (a test said so); it is now the 12th to the 18th. **20q17** ("from July through
+  October" was the 12th alone (a test said so); it is now the 12th to the 18th. **Bare `M-D` lists (POLISH 12-17, the
+  12-16 live read):** "12-12 and 12-13", "12-12, 12-13" and "12-12 or 12-13" read as 12-12 alone, because a bare
+  number pair joined a list only when it read as a date by itself (a leading zero or a day past 12), and "12-12"
+  doesn't. Two bare pairs now join when either reads as a date alone or both name the same month
+  (`listedDates`), so "12-10, 12-11 and 12-12" spans all three; "3-4 and 5-6" is still an amount. **20q17** ("from July through
   September 2024") already read whole on master since S2; no change.
 - **d. A landmark, not a fence.** In "how long … after I had saved $1,200 by early June" (16q19) the window cut the
   later event. A question about the time between two things (`INTERVAL_ASK`: how long / how many days / how much
@@ -2490,3 +2494,51 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   baseline (a preference that used to fade after two 0s now keeps showing as a title). Read LT3-P's table with it.
 - `habituationExempted` counts the ones held out (would be habituated but for the switch); the doctor's Feedback loop
   line says it ("N owner rulings exempt"), for HB1's CHECK-AFTER read.
+
+## 2026-12-18 — LT3-P's marker narrowed to standing rulings (Mike 08:35; HB1 narrows with it)
+
+`owner-preference.ts#standingShape`, read by `aboutOwnerPreference`, so LT3-P's pick and HB1's habituation exemption
+both narrow. The arm and its assignment are unchanged.
+
+- **Why.** The first LT3-P read (12-18, private notes) hand-read 45 of the 180 distinct memories shown: about half
+  were not rulings: dated events, thanks, family news, other people's words, the counterpart's own self notes, stale
+  one-offs.
+- **What the fields can say, measured on a read-only copy of the owner's store (12-18), over the 272 distinct picks
+  logged 12-15 to 12-18.** Each filter's drops were read by hand:
+  - `event_date` set (7): reminders and dated events ahead; no ruling.
+  - `status` planned / proposed / asked (26): mostly one-off plans, ideas, questions; 5-6 standing instructions
+    lost with them (a standing go marked planned, a ruling marked asked, a design principle marked planned).
+    **Review cut it to `proposed` only** (5 dropped, all ideas, 0 rulings): planned/asked dropped 6 real rulings
+    for 8 non-rulings, and a ruling dropped here also loses HB1's exemption and can fade. With that: ~32 of 272
+    distinct picks (12%), ~51 of 543 per-turn picks (9%), about 1 ruling lost.
+  - `said_by` empty while `status` or `occurred_on` is set, or learned on or after `SAID_BY_SINCE` (2026-10-08,
+    0.3.12, store v12) (18): unattributed rows written since `said_by` existed; all but one an event, another
+    person's words or the counterpart's own. A row learned before v12 with no marks still passes (about 35 picks,
+    most of them early rulings).
+  - `kind` self unless `said_by` owner: the counterpart's chapters and self notes. Kind `self` said by the owner
+    stays: the motivating ruling (paste-ready text never in a quote block) is one.
+  - A title that records a thanks (`THANKS_TITLE`, 3): the only word cue, because no field marks it.
+  - Together, as first built: 51 of 272 distinct picks (19%), 81 of 543 picks counted per turn (15%).
+- **It removes only part of the junk.** The read found about half the picks were not rulings; this drops about a
+  fifth, so roughly 40% of what is still picked is not a ruling. Of the 14 non-rulings the read named, 6 still pass
+  (owner-said events, thanks with no "thanks" in the title, family news, a project goal, his words about a family
+  member).
+- **What the fields can't say.** `occurred_on` is the day a ruling was said as much as the day an event happened
+  (most owner rulings since October carry it), so it is not a filter. `status` done is mixed (rulings are marked as
+  said with it). Two more were scored and left out: a non-owner person among `memory_subjects` (it flags rulings that
+  name a partner or a tool as often as news about other people) and the feelings count (the motivating ruling
+  carries the most feelings of any pick). So "memories about other people" is not filtered when the owner said
+  them. What still passes: owner-said family news, his views, and one-off events with no status, which no field
+  tells from a ruling. A ruling marker
+  at write time would be the root fix; this is the cheap step before the 12-22 read.
+
+## 2026-12-18 — FR2: both ask clauses name `lineEnough` (Mike 08:35)
+
+- The read (12-18, 0.4.9, 701 ratings over 6 sessions): 12% answered `lineEnough` (footnotes 10.6%, loud 18.2%),
+  every answer a yes, no 0-rated memory answered. Under the ~30% bar the 12-15 entry set, so the fix it named:
+  `RATE_CLAUSE` (Stop ask) and `RATE_ASK_CLAUSE` (Desktop write-up ask) now read "`rated` 0–3 each footnote shown
+  since you last wrote, each with `lineEnough` true/false, …". "true/false" asks for both answers, not only the
+  easy yes. +35 characters per ask;
+  the Stop ask's pinned ceiling goes from 970 to 1,000 characters.
+- Check in `docs/CHECK-AFTER.md` ("FR2: `lineEnough` in the ask"): about a week after the release carrying it,
+  target 30% or more answered; revert the words if it doesn't move.

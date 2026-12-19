@@ -313,8 +313,8 @@ describe("signing up and signing in", () => {
     const { code } = r.accounts.createInvite();
     const a = await askLink(r, new Browser(r.base), "words@example.com", code);
     const text = r.mail.sent.at(-1)!.text;
-    assert.match(text, /Open this link on the device you want to sign in on\. It works once, for 15 minutes\./);
-    assert.match(text, /Don't give this code or link to anyone, a person or an AI\./);
+    assert.match(text, /open this link on the device you want to use\. It works once, for 15 minutes\./);
+    assert.match(text, /If you didn't ask for this, you can ignore this email\./);
     assert.doesNotMatch(text, /Open this link in the same browser/);
     assert.match(a.body, /It works once, for 15 minutes, and signs in whichever device opens it\./);
     assert.doesNotMatch(a.body, /once, in this browser/);
@@ -724,7 +724,7 @@ describe("G4: the beta note, and the bare address", () => {
   // Mike's paragraph (2026-11-06), copied here by hand: importing the page's
   // constant would let a changed word through.
   const NOTE =
-    "Hosted Counterparts is a free beta. We store what Claude writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased). We also keep the day you last started a chat with Counterparts and the day you last used Counterparts' tools (just the dates), to tell quiet accounts from active ones and count them. If the link you signed up through carried it, we keep where you came from: a campaign tag, the referring site's address (no page or search terms) and the page you landed on. We keep no transcript of your chats. Our hosting provider encrypts its disks (AES-256 at rest), and backups of your memories that leave our server are encrypted with a key that belongs to your account. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule. You can delete a single memory by asking Claude, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe). Found a bug? Open an issue at https://github.com/mlapeter/counterparts/issues (please don't paste memories into it). For anything else, write to support@counterparts.ai.";
+    "Hosted Counterparts is a free beta. We store what Claude writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased). We also keep the day you last started a chat with Counterparts and the day you last used Counterparts' tools (just the dates), to tell quiet accounts from active ones and count them. If the link you signed up through carried it, we keep where you came from: a campaign tag, the referring site's address (no page or search terms) and the page you landed on. We keep no transcript of your chats. Our hosting provider encrypts its disks (AES-256 at rest), and backups of your memories that leave our server are encrypted with a key that belongs to your account. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule. Counterparts strips credentials (API keys, tokens, passwords) before a memory is saved. It does not remove email addresses, phone numbers or other contact details: those are kept if you or your AI save them, and you can forget any memory. You can delete a single memory by asking Claude, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe). Found a bug? Open an issue at https://github.com/mlapeter/counterparts/issues (please don't paste memories into it). For anything else, write to support@counterparts.ai.";
   // The page splits the note into short paragraphs at sentence ends (11-25): the words
   // between tags are compared with runs of whitespace made one space.
   const visible = (html: string): string =>
@@ -798,7 +798,8 @@ describe("PR B: the 6-digit code, only in the browser that asked", () => {
     assert.match(asked.body, /The code works only here, in this browser\. The link works on any device\./);
     assert.match(asked.body, /It works once, for 15 minutes/);
     const code = codeOf(r);
-    assert.match(r.mail.sent.at(-1)!.text, /Don't give this code or link to anyone/);
+    assert.match(r.mail.sent.at(-1)!.text, /If you didn't ask for this, you can ignore this email\./);
+    assert.match(asked.body, /If it isn&#39;t there in a minute, check your spam folder\./);
     const res = await typeCode(me, asked.body, `${code.slice(0, 3)} ${code.slice(3)}`);
     assert.equal(res.status, 303);
     assert.equal(res.headers.get("location"), "/account");

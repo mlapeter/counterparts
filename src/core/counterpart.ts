@@ -5433,10 +5433,11 @@ export class Counterpart {
    * The nearest few live memories of one just written (`reconsolidation.ts
    * #writeNeighbours`), for the write's result — minus the memory it updates.
    */
-  writeNeighbours(id: string, opts: { exclude?: readonly string[]; session?: string | null; limit?: number }): Neighbour[] {
+  writeNeighbours(id: string, opts: { exclude?: readonly string[]; session?: string | null; limit?: number; openAsk?: boolean }): Neighbour[] {
     try {
       return writeNeighbours(this.store, {
         id,
+        ...(opts.openAsk === undefined ? {} : { openAsk: opts.openAsk }),
         ...(opts.limit === undefined ? {} : { limit: opts.limit }),
         ...(opts.exclude === undefined ? {} : { exclude: opts.exclude }),
         ...(opts.session === undefined ? {} : { session: opts.session }),
@@ -6713,6 +6714,11 @@ export class Counterpart {
 
   private carryReminder(p: Proposal, sentStatus?: MemoryStatus | null, writerDay?: string | null): ReminderCarryPlan {
     return depositPart.carryReminder(this, p, sentStatus, writerDay);
+  }
+
+  /** The open row a thread named by `id` lives on, as `carryThread` finds it (`counterpart-deposit.ts#openThreadOf`), or null. */
+  openThreadOf(id: string): string | null {
+    return depositPart.openThreadOf(this, id);
   }
 
   private reminderHolder(target: string, followThread = true): string | null {

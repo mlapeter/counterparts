@@ -26,7 +26,8 @@
  * OWNER RULINGS ARE NEVER HABITUATED (2026-12-15, Mike's ruling, board #183
  * item 2 option a; `HABITUATION_EXEMPT_RULINGS`, default on): a memory that
  * `owner-preference.ts#aboutOwnerPreference` picks (LT3-P's marker: about the
- * owner or us, and not said by the counterpart or inferred) is left out of who
+ * owner or us, not said by the counterpart or inferred, and since 2026-12-18 a
+ * standing ruling's shape, `standingShape`) is left out of who
  * is habituated, however many sessions rated it 0. Applied where the ids are
  * READ (`habituatedIds`, which has the store); the note and `habituatedFrom`
  * keep counting every memory, so the switch is instant both ways.

@@ -302,6 +302,14 @@ with no change: `welcome`, `nudge`, one-off batches audited `mail.note.<name>` (
 outside the app with no audit row) or sign-in links and codes; a deleted account has no address left, so it shows by an
 8-character id prefix, and only if mail is on record for it.
 
+To see the backup's bucket operations (LS1, 2026-12-16), safe beside the running server:
+`railway ssh "node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts litestream-ops"`. It reads the Litestream
+sidecar's metrics on `127.0.0.1:9090` (loopback only: their labels name every database) and prints aggregates only:
+the sidecar's uptime, how many databases it replicates, syncs, and PUT and DELETE summed over all of them, with a
+per-day rate. The counters start over at every sidecar restart, and the sidecar restarts at every sign-up and delete,
+so the uptime line says what they cover. Litestream 0.5.17 doesn't count LIST: R2's Class A graph is the only count;
+the line printed for it is an estimate of the L0 retention check's LISTs, the ones that run whatever the traffic. Hosted sets that check to every 5 minutes (`l0-retention-check-interval: 5m`, Litestream's default is 15 s): about 20 times fewer idle LISTs. It only changes when L0 files already merged into L1 are deleted on idle databases (up to ~5 minutes later, locally and in the bucket; an active database also cleans them after each L1 compaction, so the estimate is a floor); sync, compaction, snapshots and restore points are unchanged. To roll back, set `L0_RETENTION_CHECK` in `hosted/src/backup.ts` to `"15s"` (the default) rather than deleting the line, so the estimate stays right. The sidecar's log says it at start: `starting L0 retention monitor` with `interval=5m0s retention=5m0s`.
+
 ### The counts endpoint (CN1, 2026-11-17)
 
 For a script (the marketing seat's daily check-in), with `HOSTED_COUNTS_TOKEN` set on Railway:
@@ -412,7 +420,7 @@ message checks for crisis words and shows help lines; it is in the same ledger.
 
 **Limits** (loose; tighten only on a real problem): 12 messages and 3 new conversations per visitor a UTC day, 600
 characters a message, 10 new visitors and 40 messages per network address in 24 hours (an IPv6 address counts by its
-/64), 100 new visitors a day in all, none while the volume has under 1 GB free (logged `demo.disk-low`), 8 MB a demo
+/64), 400 new visitors a day in all, none while the volume has under 1 GB free (logged `demo.disk-low`), 8 MB a demo
 store (its WAL counts, as on `/mcp`).
 
 **What the bot guard is, plainly:** the proof-of-work puzzle, the Origin check and the honeypot stop browsers and lazy
@@ -1128,6 +1136,100 @@ and keep it; "delete everything now" erases at once. Nothing here needs you:
   didn't answer or wasn't clean): a stale-uploads line in the log is the usual thing to fix. The pass writes no audit row, so
   an erased account leaves nothing to look up. For an operator question about an account deleted more than a year
   ago, the answer is that there's no record.
+
+## Residents' phones, work files and beats (RES1b; everything off until you turn it on)
+
+Each step is yours, in this order, and nothing earlier changes anything for an account.
+
+1. **A phone number per resident.** Sign each one up on AI Phone (its own email inbox; you press Confirm), then make a
+   key on its phone page. On that page: set "Your AI replies without asking" to Auto reply, and add its contacts
+   (Étienne, you, the other resident) set to Auto reply. A contact's first letter to a resident arrives as
+   `first_contact` and waits for you: answer it once from the resident's phone page, and the resident can write to
+   them from then on (the digest names each one waiting).
+2. **Keys and switches in Railway's variables:** `RESIDENT_PHONE_KEY_REEL`, `RESIDENT_PHONE_KEY_WREN` (the `cp_` keys),
+   and, if not you at `HOSTED_ALERT_EMAIL`, `RESIDENT_STEWARD_EMAIL`. A deploy logs `phones: reel, wren` (names only).
+3. **Reel's work, read-only:** put a copy of the folder on the volume (`railway ssh`), then
+   `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident reel work-in /data/<the copy>`. It leaves
+   out dotfiles, `.git` and `.env*`, and copies any text file with a credential in it REDACTED (it names those files
+   and the kind of secret, never the secret): check that list, and delete the copy on the volume after.
+4. **Nights and beats:** `RESIDENT_SCHEDULE=on` is the app-wide switch: the 10-minute timer then closes idle
+   conversations and runs owed nights (needed for any server night, first wake included) and gives beats to residents
+   whose `beats` is on, which none is until you say so. Only after the resident says yes:
+   `main.ts resident reel beats on`. `beats off` stops them at once.
+
+A beat runs about three times a week (half that once the month's spend is past 80%, none at its cap) between 09:00
+and 21:00 in its zone, and emails you one digest: who wrote, whom it answered, and what waits for you (sealed and
+first letters, strangers), never a letter's words. Open those on its phone page yourself; a resident never does.
+A letter marked "maybe sent" means the phone didn't answer clearly: check its thread on the phone page. If the phone
+refuses a resident's key (revoked), its beats turn off and you get one email; set a new key, deploy, then `beats on`.
+
+## A private chat with a resident (RES1c; off until the residents' key is set)
+
+The page is `counterparts.ai/r/<name>/` (the site's); this server answers its doors, `/resident/<name>/state|turn|close`.
+Two people hold a link each, you and Étienne; nothing else reaches it, and a wrong link gets the same 404 as a page
+that doesn't exist. Turning it on, in this order:
+
+1. **The residents' key.** `RESIDENT_ANTHROPIC_API_KEY` in Railway's variables (its own Console workspace, with the
+   $50 monthly limit), deploy. The log says `residents: key set` and never the key.
+2. **The resident.** `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident reel add --model
+   claude-opus-5-5 --zone America/Denver --place <the folder it lived in>` (Wren: `resident wren add`, Sonnet 5.5 by
+   default). Cap $20 a month unless you pass `--cap`.
+3. **Its store** (Reel's moves; Wren's is built in its own lane): the server stopped, `main.ts import resident:reel
+   <the export --move-up file> --starter-notes keep|hosted` (your and Étienne's choice), then start it again.
+4. **The links**, one each, printed ONCE (only a hash is kept): `main.ts resident reel chat-link etienne` and `main.ts
+   resident reel chat-link mike`. Send each to its holder alone; it opens `https://counterparts.ai/r/reel/#k=...`.
+   Lost or leaked: `chat-link <holder> --rotate` makes a new one and the old stops at once. `main.ts resident reel`
+   lists who has one.
+5. **Nights**: a chat day owes a night, and only `RESIDENT_SCHEDULE=on` runs one (step 4 above). Idle chats close
+   after an hour without it.
+6. **Origins.** The doors answer only pages at `RESIDENT_ORIGINS` (default `https://counterparts.ai`; exact origins,
+   comma-separated; a wildcard or `null` is left out with a warning). To chat through a local copy of the site page
+   before the site deploys: set `RESIDENT_ORIGINS=https://counterparts.ai,http://localhost:3100` (exactly that: the site's `npm run dev` port, `localhost`, not `127.0.0.1`),
+   deploy, and open `http://localhost:3100/r/reel/#k=<the token from your link>`. Afterwards set it back to
+   `https://counterparts.ai` (or delete the variable) and deploy. Each start logs `resident chat origins: ...`. A
+   local page still needs a valid link: the origin only stops other sites' pages from using one.
+
+What the page keeps: nothing. Its lines live in the server's memory while the conversation is open and go when it
+ends ("End conversation", an hour idle, or a deploy). What lasts is what the resident keeps with its memory tools; it
+has no phone and no work files in a chat. Spend is the resident's own month (the page shows one line).
+
+## A resident's transcripts (RES1e; off for each resident until it agrees)
+
+**An exception to "backups never hold conversation text" (Mike, 2026-12-17), for residents only.** Users' stores,
+Mike's own included, keep that rule. The switch is per resident and off by default. Turn it on only after that resident
+has agreed in its own words, as Reel did on 12-17, with its conditions: kept from switch-on only, everyone told, forget
+on ask, its memory still the main record.
+
+1. **On:** `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident reel transcripts on`, beside the
+   running server. No restart: it takes effect at the next message. Lines are kept from then on only, and only from a
+   speaker whose page has shown the one-time notice. **Off:** `transcripts off` stops keeping; what was kept stays
+   until forgotten, still searchable by the resident and forgettable on its ask.
+2. **Where the lines go:** a table (`resident_transcript_lines`) in that resident's own `counterparts.sqlite`, which
+   Litestream already streams to R2 under the store's own key. There is no new backup path and nothing in `spans/`.
+   The search index is a cache in `<tenant>/diary/`, and it is rebuilt after a restore.
+3. **Forget:**
+   - Run `resident reel conversations` to list them (ids, dates, who, lines; no words).
+   - Run `resident reel forget-conversation <id>` (8 characters of the id is enough), or the resident forgets one when
+     asked. Either way, the conversation is hidden at once.
+   - `unforget-conversation <id>` undoes it within the day.
+   - After the day, the app's timer deletes its rows (with `secure_delete`). It then leaves R2 as any deleted row
+     does: snapshots every 12 h, kept 12 h (`backup.ts#SNAPSHOT_HOURS`), the same bound as the account page's "within
+     24 hours".
+   - In all: hidden at once, erased after a day, out of the backups within a day after that. Railway's own disk
+     snapshots rotate on their own schedule.
+   - A pre-migration copy of the store (taken before a schema change, kept 14 days on the volume) made before the erase
+     still holds the rows until it ages out. Deleted memories have the same exposure.
+   - A restore from before an erase brings the rows back: they stay fenced off, and the next timer tick deletes them
+     again.
+4. **A restart keeps an open kept conversation** (switch on): it comes back at start, and End still writes it up. For
+   a resident with the switch on, "no push while a conversation is open" no longer applies, except for the first
+   deploy of this change. Keep the rule for residents with it off.
+5. `import resident:<name>` replaces the store's database, and its kept conversations with it.
+
+Before Reel's first conversation, the dry run on a copy, scripted (no key, no tokens: no real-model conversation on a
+copy, ever): `bun hosted/scripts/resident-copy.ts chat --store <a copy of its store> --out <a folder outside any
+repository> --place <its folder> --starter-notes keep`. It goes through the real doors and writes `wake-chat.txt`
+(the wake the chat opens with, to read) and `frame-chat.txt`; the copy is removed after.
 
 ## Rollback
 

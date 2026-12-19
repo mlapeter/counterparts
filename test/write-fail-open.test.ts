@@ -712,6 +712,23 @@ describe("review of #818", () => {
     for (const [w, core] of Object.entries(cores)) expect({ w, core: placeFeelingWord(w)?.core }).toEqual({ w, core });
   });
 
+  test("TRY9: the words a writer uses about a trip coming up are placed through the door; non-feelings still go unplaced", async () => {
+    // A /try/ chat (12-18, "we leave tomorrow to visit my wife's family"): one of two feelings was dropped as unplaced.
+    const s = server();
+    const sent: [string, CoreEmotion][] = [
+      ["anticipatory", "happy"], ["expectant", "happy"], ["looking forward", "happy"], ["festive", "happy"],
+      ["hurried", "uneasy"], ["rushed", "uneasy"], ["pressed for time", "uneasy"], ["frantic", "uneasy"], ["obligated", "uneasy"],
+    ];
+    for (const [word, core] of sent) {
+      const out = body(await s.call("remember", { text: `They leave tomorrow to visit their wife's family (${word}).`, feelings: ["owner: excited (mild)", `owner: ${word} (mild)`] }));
+      expect({ word, dropped: out["dropped"] }).toEqual({ word, dropped: undefined });
+      const rows = s.counterpart.store.feelingsFor(out["id"] as string).map((f) => [f.whose, f.core, f.other_word ?? f.emotion]);
+      expect(rows).toContainEqual(["owner", core, word]);
+      expect(rows.length).toBe(2);
+    }
+    for (const w of ["busy", "ready", "tired"]) expect({ w, placed: placeFeelingWord(w) }).toEqual({ w, placed: null });
+  });
+
   test("9. commas, labels and notes: 'happy, because x'; 'self: happy, sad' is two; 'Note: happy'; every drop says what to resend", async () => {
     expect(parseFeelingString("happy, because it shipped")).toEqual({ whose: "self", emotion: "happy", carried_by: "it shipped" });
     expect(parseFeelingString("Note: happy")).toEqual({ whose: "self", emotion: "happy" });

@@ -191,7 +191,7 @@ export const NO_DESKTOP_SESSION =
  * the Claude Code Stop ask carries (`claude-code/hooks.ts#RATE_CLAUSE`; the
  * adapters do not import each other, so a test holds the two equal).
  */
-export const RATE_ASK_CLAUSE = "`rated` 0–3 each footnote shown since you last wrote, and each `drewOn` id";
+export const RATE_ASK_CLAUSE = "`rated` 0–3 each footnote shown since you last wrote, each with `lineEnough` true/false, and each `drewOn` id";
 
 /** The write-up ask a Desktop tool result carries once the session is due one. */
 export function desktopWriteUpAsk(session: string): string {
@@ -317,6 +317,17 @@ export const STILL_DATED_HINT =
 export const MAY_CLOSE_HINT =
   "These open items look settled by what you just wrote. If one is, close it with updates: its id and unresolved: false; leave it if not.";
 
+/**
+ * Beside a write that says done the version or pull request a rule or fact
+ * holds until (FL3, 2026-12-16, `McpServer#mayCloseOf`, `core/close-hint.ts#holdsHints`).
+ */
+export const MAY_NO_LONGER_HOLD_HINT =
+  "These hold until what you just wrote says happened. If one no longer holds, revise it now: remember with updates: its id and what holds instead; leave it if it still holds.";
+
+/** Beside a memory kept with what it holds until (FL3, `server-args.ts#holdsEcho`). */
+export const HOLDS_UNTIL_NOTE =
+  "settlesWhen without unresolved: kept as what this holds until, not an open item. A later write saying it happened lists it. If it is open, update it with unresolved: true.";
+
 /** The note on a listed item that was asked of the owner (SO1 step 1b). */
 export function mayCloseAskedNote(owner: string | null): string {
   const who = owner === null || owner.trim() === "" ? "the owner" : owner.trim();
@@ -433,6 +444,16 @@ export function claudeAiNightLine(p: { readonly session: string; readonly settin
  * day stays unclaimed, so another host's first chat today still runs the night.
  */
 export const NO_CHAIN_NIGHT_LINE = "Last night's memory sorting will run the next time you use Counterparts in claude.ai or ChatGPT.";
+
+/**
+ * THE FEELINGS ASK, FOR A CHAT'S WAKE (WK-feel, 2026-12-17): one line under the claude.ai shape's session line
+ * (`chat-wake.ts#claudeAiWakeText`), never in a night's own wake. Setup instructions pasted into claude.ai or
+ * ChatGPT before 12-16 never asked for feelings; the wake is served fresh every conversation, so this reaches them
+ * without a new paste. Theirs and the counterpart's own (as session_end asks), only when one shows, always a level.
+ * Each example carries its owner: or self: prefix, as remember's description does: an unprefixed feeling is filed
+ * as the counterpart's own (`server-args.ts#parseFeelingStrings`).
+ */
+export const CHAT_FEELINGS_LINE = 'When a feeling shows in what you keep with remember, add it to feelings with a level: "owner: nervous (mild)" for theirs, "self: proud (strong)" for yours.';
 
 /**
  * THE WORDS A HOOKLESS CHAT HOST'S RESULTS SAY ABOUT IT, by host. Desktop's

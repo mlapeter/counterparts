@@ -8,13 +8,20 @@
  *                                         people and spots left; `set` takes effect at once, no restart. Sign-up never closes
  *                                         (WARM2): N only drives the 80/95/100% alerts and the public count.
  *                                         EC1: `emails M`, the sign-in emails an hour; never set: 100)
- *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo [on | off | cap <dollars>]   (DEMO D1: the /try/ demo's switch and
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo [on | off | cap <dollars> | share on|off]   (DEMO D1: the /try/ demo's switch and
  *                                         daily cap, default $5; shows today's spend and counts; at once, no restart)
+ *   (RES1a: `import resident:<name> <file> --starter-notes keep|hosted` moves a store into a resident's, the server stopped, as for an account)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident [<name> add | on | pause | cap <dollars> | nights after-day|off | model <id> | night-model <id>|own]
+ *                                         (RES1a: the residents' switches and monthly caps, default $20; at once, no restart)
+ *                                         (RES1c: `resident <name> chat-link mike|etienne [--rotate]` prints a private chat link once)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts quota <email> <MB|default>   (one store's size limit; default 100 MB)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts unsubscribe <email>   (EM2: a "please stop" reply honoured: that address gets no
  *                                         welcome or day-two email, now or after a delete and sign-up again)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts signups   (people and sign-ups per week, counts only; reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts funnel [--include-ours]   (how far each sign-up got, per week, and which AI; counts only, reads, safe beside the running server)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts admin-id <email>   (TRY-REVIEW: that one account's person id, for
+ *                                         HOSTED_ADMIN_ACCOUNTS; nothing else printed; reads, safe beside the running server)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo-digest [--day YYYY-MM-DD]   (TRY-REVIEW: one UTC day of the /try/ demo's counts, default today; counts only, reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts mail [--include-ours]   (MAIL1: per account, masked address, sign-up date, connected, opted out, every mail we sent it from the audit; reads, safe beside the running server)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts restore <storeId|control|--all> [--force]   (server stopped)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts start-over <storeId>   (a store that never reached the bucket)
@@ -29,6 +36,8 @@
  *                                         set: the keys onto the volume KEK, the bucket's sealed, control re-keyed)
  *   … main.ts recover-keys [--dry-run] [--key-file <path>] [--control-aside <label>] [--adopt-unproven]   (after a volume is lost:
  *                                         the private key from stdin, not shown, or the file; never from the environment)
+ *   … main.ts litestream-ops   (LS1: the sidecar's bucket ops, summed over every database, from its metrics on
+ *                                         127.0.0.1:9090; aggregates only, never a path or a store id; litestream-ops.ts)
  *   … main.ts hold   (a start-command override: answers /readyz and nothing else, so `railway ssh` reaches a stopped server)
  *
  * Everything comes from the environment, and nothing falls back to a default:
@@ -76,6 +85,9 @@
  *   DEMO_ANTHROPIC_API_KEY  the /try/ demo's own Anthropic key (DEMO D1; never printed). Unset: the demo is off
  *   HOSTED_DEMO        "off": the demo off, beside `main.ts demo off`
  *   HOSTED_DEMO_ORIGINS  comma-separated browser origins the demo answers; unset: https://counterparts.ai
+ *   HOSTED_ADMIN_ACCOUNTS  comma-separated person ids (main.ts admin-id <email> prints one) or emails: the accounts that may open /admin/demo, the demo's
+ *                      review page (admin-demo.ts; chat text, read on the server only). Unset: a 404 for everyone
+ *   RESIDENT_ANTHROPIC_API_KEY  the residents' own Anthropic key (RES1a; never printed). Unset: residents are off
  *   NEW_BUCKET         <R2_ENDPOINT's host>/<R2_BUCKET>: this volume has lived (a person or a store) and the
  *                      bucket has no control key ON PURPOSE (a move to a new bucket, or turning backups on after
  *                      BACKUPS=off). Without it such a start is refused (R7). One deploy, then unset
@@ -101,12 +113,19 @@ import { errorLine } from "./server.js";
 import type { HostedCallRecord } from "./server.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
-import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE } from "./demo.js";
+import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE, dropDemoShares } from "./demo.js";
+import { adminEnv, adminIdCommand } from "./admin-demo.js";
 import type { DemoOptions } from "./demo.js";
+import { RESIDENT_CALL_TIMEOUT_MS, residentCommand, residentStoreHooks } from "./residents.js";
+import { RESIDENT_ORIGIN } from "./resident-chat.js";
+import { residentWorkRoot } from "./resident-files.js";
+import type { ResidentsOptions } from "./residents.js";
 import { funnelCommand } from "./funnel.js";
+import { demoDigestCommand } from "./demo-counts.js";
 import { AnthropicModel } from "./model.js";
 import { mailCommand } from "./mail.js";
 import { signupsCommand } from "./signups.js";
+import { litestreamOpsCommand } from "./litestream-ops.js";
 import { STORE_ID, Tenants, storeTag } from "./tenants.js";
 import type { SharedEmbedder } from "./tenants.js";
 import { MoveIn } from "./move-in.js";
@@ -114,7 +133,7 @@ import type { MoveInResult } from "./move-in.js";
 import { STORE_QUOTA_BYTES } from "./limits.js";
 import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recoverySealerFromEnv, volumeWrapperFromEnv } from "./keys.js";
 import { SERVING_EVERY_MS, SERVING_MARK, migrateKeys, recoverKeys, refuseWhileServing } from "./keyops.js";
-import { memoryMailer, r2ObjectStore, resendMailer } from "./egress.js";
+import { memoryMailer, phoneOrigin, r2ObjectStore, resendMailer } from "./egress.js";
 import type { Mailer } from "./egress.js";
 
 /**
@@ -142,6 +161,76 @@ export function demoEnv(env: Record<string, string | undefined>): { options: Dem
     keySet,
     warnings,
   };
+}
+
+/**
+ * RES1a (2026-12-17): the residents' options from the environment. Never refuses a start. The key is read from its
+ * OWN variable (Mike's, in its own Console workspace with a monthly limit: decision 1) and handed to the model as an
+ * argument; never printed, and nothing else reads it. No server-side fallback: a resident's words are its own
+ * model's, never another's mid-conversation.
+ *
+ *   RESIDENT_ANTHROPIC_API_KEY   unset or empty: residents are off (nothing they start runs; `main.ts resident` still works)
+ *
+ * RES1b (2026-12-17), each OFF unless set:
+ *   RESIDENT_SCHEDULE=on         the app-wide switch: the 10-minute timer runs the residents' tick (idle closes, owed
+ *                                nights, and beats for residents whose `beats` is on). Anything else: nothing scheduled.
+ *   RESIDENT_PHONE_KEY_<NAME>    a resident's own AI Phone key (`cp_...`; <NAME> its name, upper-case, `-` as `_`).
+ *                                Unset: it has no phone tools. Never printed.
+ *   RESIDENT_PHONE_ORIGIN        where AI Phone answers (default https://counterparts.ai)
+ *   RESIDENT_STEWARD_EMAIL       where a beat's digest goes (default HOSTED_ALERT_EMAIL)
+ *
+ * RES1c (2026-12-17):
+ *   RESIDENT_ORIGINS             comma-separated browser origins the private chat's doors answer (CORS, and the Origin
+ *                                every POST must carry); default https://counterparts.ai. Exact origins only
+ *                                (scheme://host[:port]): a wildcard, `null` or a path is left out with a warning. A
+ *                                local copy of the site page (e.g. http://localhost:3100, the site's npm run dev) may be added for a while; a
+ *                                valid link is still needed from any origin.
+ */
+export function residentsEnv(env: Record<string, string | undefined>): { options: ResidentsOptions; keySet: boolean; phones: string[]; schedule: boolean; warnings: string[] } {
+  const key = (env["RESIDENT_ANTHROPIC_API_KEY"] ?? "").trim();
+  const keySet = key.length > 0;
+  const warnings: string[] = [];
+  const keys = new Map<string, string>();
+  for (const [k, v] of Object.entries(env)) {
+    const m = /^RESIDENT_PHONE_KEY_([A-Z][A-Z0-9_]{0,31})$/.exec(k);
+    const value = (v ?? "").trim();
+    if (m === null || value === "") continue;
+    keys.set(m[1]!.toLowerCase().replace(/_/g, "-"), value);
+  }
+  let origin = "https://counterparts.ai";
+  const asked = (env["RESIDENT_PHONE_ORIGIN"] ?? "").trim();
+  if (asked !== "") {
+    try {
+      origin = phoneOrigin(asked);
+    } catch (err) {
+      warnings.push(`RESIDENT_PHONE_ORIGIN ignored (${err instanceof Error ? err.message : "not an origin"}); the residents have no phone`);
+      keys.clear();
+    }
+  }
+  const schedule = (env["RESIDENT_SCHEDULE"] ?? "").trim() === "on";
+  const steward = (env["RESIDENT_STEWARD_EMAIL"] ?? "").trim();
+  const chatOrigins = residentOrigins(env, warnings);
+  return {
+    options: {
+      model: keySet ? new AnthropicModel({ apiKey: key, timeoutMs: RESIDENT_CALL_TIMEOUT_MS, maxRetries: 0, serverFallback: false }) : null,
+      ...(keys.size === 0 ? {} : { phone: { origin, keys } }),
+      ...(schedule ? { schedule: true } : {}),
+      ...(steward === "" ? {} : { stewardTo: steward }),
+      chat: { origins: chatOrigins },
+    },
+    keySet,
+    phones: [...keys.keys()].sort(),
+    schedule,
+    warnings,
+  };
+}
+
+/** RES1c: `RESIDENT_ORIGINS`, exact origins only (never `*` or `null`); unset or nothing good: the site's own. */
+export function residentOrigins(env: Record<string, string | undefined>, warnings: string[] = []): string[] {
+  const raw = (env["RESIDENT_ORIGINS"] ?? "").split(",").map((o) => o.trim()).filter((o) => o.length > 0);
+  const good = raw.filter((o) => RESIDENT_ORIGIN.test(o));
+  if (good.length !== raw.length) warnings.push("RESIDENT_ORIGINS has an entry that isn't an exact origin (scheme://host[:port]; no wildcard, null or path); it is left out");
+  return good.length === 0 ? [DEMO_SITE_ORIGIN] : [...new Set(good)];
 }
 
 export function readEnv(env: Record<string, string | undefined>, command: string): { ok: true; dataRoot: string; origin: string; port: number; trustProxy: number } | { ok: false; refusal: string } {
@@ -388,9 +477,25 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
  * Says a store's tag, never its id or the address; never the file's contents.
  */
 export async function importCommand(dataRoot: string, backup: AppBackupOptions | null, args: string[], embedder: SharedEmbedder): Promise<{ text: string; ok: boolean }> {
-  const email = normalizeEmail(args[0]);
+  // RES1a: `resident:<name>` names a resident (`main.ts resident <name> add` first), which has no email: Reel's
+  // store moves in through the same checks, staging, swap and backup configuration as an account's.
+  // A resident's starter notes must be chosen (`--starter-notes keep|hosted`): hosted's first open would otherwise put
+  // its own words over the store's (Mike's and Étienne's call, not a default).
+  const resident = /^resident:([a-z][a-z0-9-]{0,31})$/.exec(args[0] ?? "")?.[1] ?? null;
+  const email = resident === null ? normalizeEmail(args[0]) : null;
   const file = args[1];
-  if (email === null || file === undefined || args.length !== 2) return { text: "refused: import takes an account's email and the path of a counterparts export --move-up file on this volume.", ok: false };
+  const notesAt = args.indexOf("--starter-notes");
+  const notes = notesAt === 2 ? args[3] : undefined;
+  const shapeOk = resident === null ? args.length === 2 : args.length === 4 && (notes === "keep" || notes === "hosted");
+  if ((email === null && resident === null) || file === undefined || !shapeOk) {
+    return {
+      text:
+        resident !== null && args.length === 2
+          ? "refused: a resident's import needs --starter-notes keep|hosted (keep: its own starter words stay; hosted: hosted's replace them at its first open). That choice is Mike's and Étienne's."
+          : "refused: import takes an account's email and the path of a counterparts export --move-up file on this volume (for a resident: resident:<name> <file> --starter-notes keep|hosted).",
+      ok: false,
+    };
+  }
   if (!existsSync(file) || !statSync(file).isFile()) return { text: "refused: there is no file at that path.", ok: false };
   // A running server holds stores open and would never see this process's hold (UP1 review M4).
   try {
@@ -402,10 +507,32 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
   if (!existsSync(accountsPath)) return { text: "refused: no accounts database here.", ok: false };
   const accounts = new Accounts({ path: accountsPath });
   const keys = backup === null ? null : new KeyStore({ path: join(dataRoot, "keys", "keys.sqlite"), wrapper: backup.wrapper });
-  const tenants = new Tenants({ root: join(dataRoot, "tenants"), embedder, spawner: () => ({ pid: 0 }), locked: (id) => accounts.storeLocked(id), openedBefore: (id) => accounts.wasOpened(id) });
+  // A resident's store opens here as it will on the server (`residentStoreHooks`): its nights, place, budget, starters.
+  const hooks = residentStoreHooks(accounts);
+  let putBack = (): void => undefined;
+  let kept = false;
+  const tenants = new Tenants({
+    root: join(dataRoot, "tenants"),
+    embedder,
+    spawner: () => ({ pid: 0 }),
+    locked: (id) => accounts.storeLocked(id),
+    openedBefore: (id) => accounts.wasOpened(id),
+    newStore: hooks.newStore,
+    nightsFor: hooks.nightsFor,
+    placeFor: hooks.placeFor,
+    wakeBudgetFor: hooks.wakeBudgetFor,
+    keepToldWords: hooks.keepToldWords,
+  });
   try {
-    const personId = accounts.personByIdentity("email", email);
-    if (personId === null) return { text: "refused: no account has that email.", ok: false };
+    // The choice is in effect before anything opens the store, so the import's own open honours it, and put back as
+    // it was if the import is refused or fails (`kept` stays false): a refused import changes nothing.
+    const was = resident === null ? undefined : accounts.residents.get(resident)?.starterNotes;
+    if (resident !== null && was !== undefined && (notes === "keep" || notes === "hosted")) {
+      accounts.residents.set(resident, { starterNotes: notes });
+      putBack = () => accounts.residents.set(resident, { starterNotes: was });
+    }
+    const personId = resident === null ? accounts.personByIdentity("email", email as string) : accounts.residents.get(resident)?.personId ?? null;
+    if (personId === null) return { text: resident === null ? "refused: no account has that email." : "refused: no resident by that name (main.ts resident <name> add first).", ok: false };
     const backups =
       backup === null || keys === null
         ? null
@@ -417,10 +544,18 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
     const pre = await moveIn.precheck(personId, size);
     if (pre !== null) return { text: said(pre), ok: false };
     const r = await moveIn.take(personId, createReadStream(file) as AsyncIterable<Buffer>, size);
+    kept = r.ok;
     const storeId = accounts.person(personId)?.storeId;
     return { text: `${said(r)}${r.ok && storeId !== null && storeId !== undefined ? ` (store ${storeTag(storeId)}); start the server to replicate it` : ""}`, ok: r.ok };
   } finally {
     await tenants.closeAll();
+    if (!kept) {
+      try {
+        putBack();
+      } catch {
+        /* the row is as the import left it; said nowhere, so nothing claims otherwise */
+      }
+    }
     keys?.close();
     accounts.close();
   }
@@ -1078,6 +1213,18 @@ async function main(): Promise<void> {
   const env = process.env as Record<string, string | undefined>;
   const [command = "serve", ...rest] = process.argv.slice(2);
   if (await keyCommand(command, rest, env)) return;
+  if (command === "litestream-ops") {
+    // Before everything else on purpose: it reads the sidecar's metrics on loopback, no file, no key,
+    // no bucket, and prints aggregates only (litestream-ops.ts).
+    const out = await litestreamOpsCommand();
+    if ("refusal" in out) {
+      process.stderr.write(`[hosted] ${out.refusal}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${out.text}\n`);
+    return;
+  }
   const read = readEnv(env, command);
   if (!read.ok) {
     process.stderr.write(`[hosted] ${read.refusal}\n`);
@@ -1088,6 +1235,29 @@ async function main(): Promise<void> {
     // Before the backup checks on purpose: it reads one file, and needs no key
     // and no bucket. Nothing below this line runs for it (signups.ts).
     const out = signupsCommand(join(read.dataRoot, "control", "accounts.sqlite"));
+    if ("refusal" in out) {
+      process.stderr.write(`[hosted] ${out.refusal}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${out.text}\n`);
+    return;
+  }
+  if (command === "admin-id") {
+    // TRY-REVIEW: the one account's person id for HOSTED_ADMIN_ACCOUNTS, read-only, as `signups` (admin-demo.ts).
+    const out = rest.length === 1 ? adminIdCommand(join(read.dataRoot, "control", "accounts.sqlite"), rest[0] ?? "") : { refusal: "usage: admin-id <email>" };
+    if ("refusal" in out) {
+      process.stderr.write(`[hosted] ${out.refusal}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${out.text}\n`);
+    return;
+  }
+  if (command === "demo-digest") {
+    // TRY-REVIEW part 4: as `signups`, one control file read, no key, no bucket (demo-counts.ts). Counts only.
+    const day = rest.length === 0 ? new Date().toISOString().slice(0, 10) : rest.length === 2 && rest[0] === "--day" ? (rest[1] ?? "") : "";
+    const out = demoDigestCommand(join(read.dataRoot, "control", "accounts.sqlite"), day);
     if ("refusal" in out) {
       process.stderr.write(`[hosted] ${out.refusal}\n`);
       process.exitCode = 1;
@@ -1134,7 +1304,7 @@ async function main(): Promise<void> {
     process.stdout.write(`${out.text}\n`);
     return;
   }
-  if (command === "invite" || command === "spots" || command === "demo" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota" || command === "unsubscribe" || command === "import") {
+  if (command === "invite" || command === "spots" || command === "demo" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota" || command === "unsubscribe" || command === "import" || command === "resident") {
     // None may make a control database on a volume that isn't the bucket's
     // (prepareVolume); `invite` needs the backups named or BACKUPS=off said
     // (the #653 review, L6), so it can never skip that check by accident.
@@ -1214,16 +1384,21 @@ async function main(): Promise<void> {
     // DEMO D1 (2026-12-15): the /try/ demo's switch and daily cap. `demo` shows them, today's spend and counts;
     // `demo on`, `demo off`, `demo cap <dollars>` (e.g. 5 or 7.50) change them at the next request, no restart.
     // Safe beside the running server (one small write). HOSTED_DEMO=off, or no DEMO_ANTHROPIC_API_KEY, is off too.
+    // TRY6-D (12-17): `demo share on|off`, "Continue on another device" (the share link); off until turned on.
     const sub = rest[0];
     const dollars = sub === "cap" && rest.length === 2 && /^\d{1,3}(\.\d{1,2})?$/.test(rest[1] ?? "") ? Math.round(Number(rest[1]) * 100) : null;
-    if (!(rest.length === 0 || (rest.length === 1 && (sub === "on" || sub === "off")) || dollars !== null) || (dollars !== null && dollars > DEMO_MAX_CAP_CENTS)) {
-      process.stderr.write(`[hosted] refused: demo takes nothing (show), \`on\`, \`off\` or \`cap <dollars>\` (0 to ${String(DEMO_MAX_CAP_CENTS / 100)}, cents allowed).\n`);
+    const share = sub === "share" && rest.length === 2 && (rest[1] === "on" || rest[1] === "off") ? rest[1] === "on" : null;
+    if (!(rest.length === 0 || (rest.length === 1 && (sub === "on" || sub === "off")) || dollars !== null || share !== null) || (dollars !== null && dollars > DEMO_MAX_CAP_CENTS)) {
+      process.stderr.write(`[hosted] refused: demo takes nothing (show), \`on\`, \`off\`, \`cap <dollars>\` (0 to ${String(DEMO_MAX_CAP_CENTS / 100)}, cents allowed) or \`share on|off\`.\n`);
       process.exitCode = 1;
       return;
     }
     const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
     if (sub === "on" || sub === "off") accounts.setDemoSwitch({ on: sub === "on" });
     if (dollars !== null) accounts.setDemoSwitch({ capCents: dollars });
+    if (share !== null) accounts.setDemoSwitch({ share });
+    // Off ends every share link and every joined browser now (the server also does at its next request); on revives none.
+    const dropped = share === false ? dropDemoShares(read.dataRoot) : null;
     const sw = accounts.demoSwitch();
     const day = new Date().toISOString().slice(0, 10);
     const spend = accounts.spend.row("demo", day);
@@ -1231,10 +1406,26 @@ async function main(): Promise<void> {
     accounts.close();
     process.stdout.write(
       `demo: ${sw.on ? "on" : "off"}${env["HOSTED_DEMO"] === "off" ? " (but HOSTED_DEMO=off on the server keeps it off)" : ""}\n` +
+        `share link (continue on another device): ${sw.share ? "on" : "off"}${dropped === null ? "" : ` (${String(dropped)} link and joined-browser rows deleted)`}\n` +
         `cap: $${(sw.capCents / 100).toFixed(2)} a UTC day (the cheaper model from ${String(Math.round(DEMO_SWITCH_SHARE * 100))}% of it)\n` +
         `today (${day}): $${(spend.spent / 1e6).toFixed(4)} spent, $${(spend.reserved / 1e6).toFixed(4)} held by calls out, ${String(spend.calls)} model calls\n` +
         (counts.length === 0 ? "" : `${counts.map((c) => `  ${c.name}: ${String(c.n)}`).join("\n")}\n`),
     );
+    return;
+  }
+  if (command === "resident") {
+    // RES1a (2026-12-17): the residents' switches (`residents.ts#residentCommand`). Safe beside the running server.
+    const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
+    try {
+      // RES1c: a chat link opens the site's page; the site's own origin when RESIDENT_ORIGINS names it, else its first.
+      const origins = residentOrigins(env);
+      const siteOrigin = origins.includes(DEMO_SITE_ORIGIN) ? DEMO_SITE_ORIGIN : (origins[0] ?? DEMO_SITE_ORIGIN);
+      const out = residentCommand(accounts, rest, Date.now(), { workRoot: residentWorkRoot(read.dataRoot), siteOrigin });
+      (out.ok ? process.stdout : process.stderr).write(`${out.ok ? "" : "[hosted] "}${out.text}\n`);
+      if (!out.ok) process.exitCode = 1;
+    } finally {
+      accounts.close();
+    }
     return;
   }
   if (command === "unsubscribe") {
@@ -1350,7 +1541,7 @@ async function main(): Promise<void> {
     return;
   }
   if (command !== "serve" && command !== "migrate-keys" && command !== "recover-keys" && command !== "restore") {
-    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, mail, restore, start-over, import, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold, demo${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
+    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, mail, litestream-ops, restore, start-over, import, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold, demo, resident${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
     process.exitCode = 1;
     return;
   }
@@ -1508,9 +1699,18 @@ async function main(): Promise<void> {
   for (const w of ops.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   const hooks = hooksEnv(env);
   for (const w of hooks.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
+  // TRY-REVIEW: who may open /admin/demo; unset, nobody (a 404).
+  const admin = adminEnv(env);
+  for (const w of admin.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   // DEMO D1: the /try/ demo; off (its doors say so) without its own key.
   const demo = demoEnv(env);
   for (const w of demo.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
+  // RES1a: the residents; off without their own key. RES1b: the scheduler (RESIDENT_SCHEDULE); RES1c: the private chat doors.
+  const residents = residentsEnv(env);
+  process.stderr.write(`[hosted] residents: ${residents.keySet ? "key set" : "off (RESIDENT_ANTHROPIC_API_KEY is not set)"}; schedule ${residents.schedule ? "on" : "off"}; phones: ${residents.phones.length === 0 ? "none" : residents.phones.join(", ")}\n`);
+  for (const w of residents.warnings) process.stderr.write(`[hosted] ${w}\n`);
+  // RES1c: the private chat's origins (a localhost one only while a local site page is in use; remove it after).
+  process.stderr.write(`[hosted] resident chat origins: ${(residents.options.chat?.origins ?? []).join(", ")}\n`);
   process.stderr.write(`[hosted] demo: ${!demo.keySet ? "off (DEMO_ANTHROPIC_API_KEY is not set)" : demo.options.off === true ? "off (HOSTED_DEMO=off)" : "key set; on unless demo off"}; origins ${(demo.options.origins ?? []).join(", ")}\n`);
   if ("refusal" in allowedOrigins) {
     process.stderr.write(`[hosted] ${allowedOrigins.refusal}\n`);
@@ -1542,8 +1742,12 @@ async function main(): Promise<void> {
     // PLG1 (2026-12-03): the hooks keys and the hooks door, for the Claude plugin. Off unless set to 1.
     // PLG1-Q1 (2026-12-04): the cloud plugin's download with a key inside, for everyone or an allowlist, with the door only.
     ...hooks.options,
+    // TRY-REVIEW (2026-12-17): the demo's owner-only review page, for the accounts HOSTED_ADMIN_ACCOUNTS names.
+    ...(admin.adminAccounts === undefined ? {} : { adminAccounts: admin.adminAccounts }),
     // DEMO D1 (2026-12-15): the /try/ demo's doors, /demo/*.
     demo: demo.options,
+    // RES1a (2026-12-17): the residents' frame. RES1c: its private chat's doors answer RESIDENT_ORIGINS.
+    residents: residents.options,
     // Uploads not landing in R2 while the sidecar runs (G3): every look while stale, and once when they land again.
     onUploads: (e) => process.stderr.write(uploadsLine(e)),
     // Every /mcp message, ids and codes only (CONTRACT §6), and every error that became a 500 or an

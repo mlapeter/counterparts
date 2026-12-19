@@ -36,6 +36,8 @@ export const SERVE_AT_ENV = {
   embed: "HARNESS_EMBED",
   /** The folder registry a session's server reads, when the harness keeps one. */
   scopes: "HARNESS_SCOPES_FILE",
+  /** The writer tier the server serves (P2, `writer-tier.ts`): "small", or absent for standard. */
+  writerTier: "HARNESS_WRITER_TIER",
 } as const;
 
 async function main(): Promise<void> {
@@ -64,6 +66,7 @@ async function main(): Promise<void> {
     ...(env[SERVE_AT_ENV.scope] === undefined ? {} : { scope: env[SERVE_AT_ENV.scope] }),
     ...(embedder === null ? {} : { embedder }),
     ...(env[SERVE_AT_ENV.scopes] === undefined || env[SERVE_AT_ENV.scopes] === "" ? {} : { scopesFile: env[SERVE_AT_ENV.scopes] }),
+    ...(env[SERVE_AT_ENV.writerTier]?.trim().toLowerCase() === "small" ? { writerTier: "small" as const } : {}),
     env: {
       ...(env[SERVE_AT_ENV.child] === undefined ? {} : { [SERVE_AT_ENV.child]: env[SERVE_AT_ENV.child] }),
       ...(env[SERVE_AT_ENV.run] === undefined ? {} : { [SERVE_AT_ENV.run]: env[SERVE_AT_ENV.run] }),

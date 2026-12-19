@@ -27,7 +27,7 @@ import { CLAUDE_AI_TOOLS, TOOLS, openServer, renderDescription, toolDefinitions 
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import { CLAUDE_AI_DELETE, CLAUDE_AI_SCOPE, CLAUDE_AI_TRIM, CLAUDE_AI_WAKE, CLAUDE_AI_WORDS, DESKTOP_TOOLS } from "../src/adapters/mcp/tools.js";
 import { chatLanesFirst, claudeAiSessionLine, sameYouLine } from "../src/adapters/mcp/chat-wake.js";
-import { CLAUDE_AI_DREAM_LAUNCH_HOW, CLAUDE_AI_DREAM_NOTE, CLAUDE_AI_INSTRUCTIONS, claudeAiNightLine, CLAUDE_AI_REFLECT_LAUNCH_HOW, CLAUDE_AI_START_PROMPT, DESKTOP_DREAM_LAUNCH_HOW, DESKTOP_DREAM_NOTE, DESKTOP_REFLECT_LAUNCH_HOW, START_PROMPT } from "../src/adapters/mcp/server-words.js";
+import { CHAT_FEELINGS_LINE, CLAUDE_AI_DREAM_LAUNCH_HOW, CLAUDE_AI_DREAM_NOTE, CLAUDE_AI_INSTRUCTIONS, claudeAiNightLine, CLAUDE_AI_REFLECT_LAUNCH_HOW, CLAUDE_AI_START_PROMPT, DESKTOP_DREAM_LAUNCH_HOW, DESKTOP_DREAM_NOTE, DESKTOP_REFLECT_LAUNCH_HOW, START_PROMPT } from "../src/adapters/mcp/server-words.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { serveHttp } from "../src/adapters/remote/http.js";
 import type { RunningHttp } from "../src/adapters/remote/http.js";
@@ -117,7 +117,9 @@ describe("2. claude.ai's wake, through the door", () => {
     expect(lines[0]).toBe(claudeAiSessionLine(session));
     expect(text).not.toContain("Pass session:");
     expect(text).not.toContain("on session_end, chapter, dream and reflect");
-    expect(lines[2]?.startsWith("Now: ")).toBe(true);
+    // WK-feel (2026-12-17): the feelings ask under the session line, then the clock.
+    expect(lines[2]).toBe(CHAT_FEELINGS_LINE);
+    expect(lines[4]?.startsWith("Now: ")).toBe(true);
     expect(text).toContain("Their reminder");
     const framing = lines.indexOf(FRAMING.context);
     const coming = lines.indexOf(FRAMING.horizon);

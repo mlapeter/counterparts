@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { resendMailer } from "../src/egress.js";
 import { connectionName } from "../src/oauth.js";
+import { signInMail } from "../src/email.js";
 import { connectionTimes } from "../src/pages.js";
 import { formFields, rpc, tempRoot } from "./helpers.js";
 import { Browser, bearer, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
@@ -49,6 +50,21 @@ async function open(): Promise<Rig> {
 const unescape = (s: string): string => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 describe("the sign-in email (OB1)", () => {
+  test("CALM1: a plain text part with the link and the code, both kinds; a plain subject; no alarm lines", () => {
+    const link = "https://app.counterparts.ai/login/link?token=cpl_example&next=%2Faccount";
+    for (const signUp of [true, false]) {
+      const mail = signInMail({ signUp, link, code: "482913", minutes: "15" });
+      assert.equal(mail.subject, signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link");
+      assert.ok(mail.text.length > 0 && !mail.text.includes("<"), "a real text/plain part, not HTML");
+      assert.ok(mail.text.startsWith("Counterparts\n\n"), "who it's from, first");
+      assert.ok(mail.text.includes(`\n${link}\n`), "the link on its own line");
+      assert.ok(mail.text.includes("482913"), "the code");
+      assert.match(mail.text, /works once, for 15 minutes/);
+      assert.doesNotMatch(mail.text + mail.html, /anyone|never share|don't give/i);
+    }
+  });
+
+
   test("POST /login mails styled HTML (button + raw link + code) beside the same plain text; the button's link signs in", async () => {
     const r = await open();
     for (const signUp of [true, false]) {
@@ -60,14 +76,15 @@ describe("the sign-in email (OB1)", () => {
       const mail = r.mail.sent.at(-1)!;
       assert.equal(mail.subject, signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link");
 
-      // The plain text (WARM2: shorter): the long link on its own line, the code, the warning.
+      // The plain text (WARM2: shorter; CALM1: who and why first, no warning): the long link on its own line, the code.
       const link = /https?:\/\/\S+/.exec(mail.text)![0];
       const code = /in that same browser: (\S+)/.exec(mail.text)![1]!;
-      assert.match(mail.text, /^Open this link on the device you want to sign in on\. It works once, for 15 minutes\.\n\n/);
-      assert.match(mail.text, /\n\nDidn't ask\? Ignore this email\. Don't give this code or link to anyone, a person or an AI\.\n$/);
+      assert.ok(mail.text.startsWith(`Counterparts\n\nYou asked to ${signUp ? "sign up for" : "sign in to"} Counterparts, the memory for your AI.\n\n${signUp ? "To finish signing up" : "To sign in"}, open this link on the device you want to use. It works once, for 15 minutes.\n\n${link}\n\n`));
+      assert.match(mail.text, /\n\nIf you didn't ask for this, you can ignore this email\. The link signs in whoever opens it, so keep it to yourself\.\n$/);
+      assert.doesNotMatch(mail.text + mail.html!, /anyone|never share/i, "no alarm lines (CALM1)");
       assert.ok(link.startsWith(`${r.origin}/login/link?token=`));
 
-      // The HTML (WARM2: one link): the button; the code; the warning.
+      // The HTML (WARM2: one link): the button; the code; the ignore line.
       const html = mail.html!;
       assert.ok(html.startsWith("<!doctype html>"));
       const hrefs = [...html.matchAll(/<a href="([^"]+)"/g)].map((m) => unescape(m[1]!));
@@ -75,7 +92,7 @@ describe("the sign-in email (OB1)", () => {
       assert.match(html, new RegExp(`>${signUp ? "Finish signing up" : "Sign in to Counterparts"}</a>`));
       assert.ok(html.includes(`>${code}</div>`), "the code, exactly");
       assert.match(html, /It works once, for 15 minutes/);
-      assert.match(html, /Don&#39;t give this code or link to anyone, a person or an AI\./);
+      assert.match(html, /If you didn&#39;t ask for this, you can ignore this email\./);
       assert.doesNotMatch(html, /<script|<img|<link /i, "no scripts, images or fetched stylesheets");
 
       // The button's link is the one that signs in.

@@ -218,6 +218,13 @@ actually wrote (chapter), the written self page or the version a write to it pro
    examples carry no "Do NOT" (each said as a fact about the tool, the test holds it),
    remember's reading sentence there drops "word for word", and `self_page`, `scope` and
    `reflect` carry `destructiveHint` too. Every other host's words are unchanged.
+   **A declared writer tier can serve more (P2, 2026-12-17).** An install that declares
+   `"writer": {"tier": "small"}` (or a host's `--writer-tier small`) is served, on Claude Code
+   and Codex only, today's words plus one appended block (`writer-tier.ts`: a checklist after
+   `remember`'s and `session_end`'s Do NOT lines, notes on `how` and the chapter's `title` and
+   `text`, a line after the settle hints). It adds words, never claims: no privilege or engine
+   row changes. Without the key, and on Desktop's chat, claude.ai and hosted always, every
+   list is byte for byte what it was (`test/writer-tier.test.ts`).
    **`recall` loads up front on Claude Code (2026-11-13).** Claude Code defers MCP tools behind
    its tool search unless a `tools/list` entry carries `"_meta": {"anthropic/alwaysLoad":
    true}`, and cuts an up-front tool's description at 4,096 characters (its docs, MCP page,
@@ -584,6 +591,22 @@ carries `note: "asked of <name>: close only if this is <name>'s answer"`. Nothin
 closed here: the writing model decides. Counted: `open.close-hint.shown` (ref the entry:
 ids, ms) and, for a close of a listed id through `updates` within seven lived days,
 `open.close-hint.closed` (ref the item).
+
+**[M] A rule or fact that holds until something** (FL3, 2026-12-16, lightly held; switch
+`remember.HOLDS_UNTIL`, off by default; `core/close-hint.ts#holdsHints`). No new field: a
+`settlesWhen` sent without `unresolved: true` is kept as `meta.holdsUntil`, and the answer says
+so (`holdsUntil`, `holdsUntilNote`). One that reads as a date not yet past is sent on as the
+`eventDate` too, by the cleaning (`server-args.ts#readHoldsDate`, said in `readAs`), unless an
+`eventDate` was sent, the write is `done`, or it revises an open item (`openThreadOf`); a past or
+unused date is said in `readAs`. No `holdsUntil` is kept on a write that closes an open item or
+is `done`. A later stored entry whose headline says done the version or
+pull request it names (the `settles-when` rule's own matcher, `triggerMet`) comes back with
+`mayNoLongerHold: [{id, title, folder?, holdsUntil}]` and `mayNoLongerHoldHint`, at most three,
+with `mayClose`'s fences (never owner/us/me or a plan, the entry or what it revises, a settled-over
+memory, a closed folder; a PR in the writer's own project only). Nothing lapses: the writer
+revises it or not. Counted: `holds.hint.shown` (ref the entry) and `holds.hint.revised` (ref the
+rule, a revision within seven lived days). Recall's fact line says `holds until …`, and "(the night
+read that it may have happened, <date>)" once the reflection marked it. `tools/list` is unchanged.
 
 **[M] A day ahead an undated write names is said** (P8 lane P0, 2026-12-06, lightly held;
 `core/date-hint.ts`, `McpServer#dateHintOf`). A stored `remember` or `session_end` entry that

@@ -683,7 +683,8 @@ function filings(store: ReadOnlyStore, stance: "support" | "contrary", sinceDay:
  * (`dreamMerged`), under neither settle proof.
  */
 function detectedDoor(p: Payload): boolean {
-  return p["source"] === "slot";
+  // A retelling the engine settled at the write (C1, 2026-12-16) is a detected door too: nobody declared it.
+  return p["source"] === "slot" || p["source"] === "retell";
 }
 
 /**

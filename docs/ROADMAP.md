@@ -1,6 +1,6 @@
 # Roadmap
 
-*Updated 2026-10-20. A plan for now, not a rule. Change it when it stops fitting. Details: [WORKLIST](WORKLIST.md).*
+*Updated 2026-12-16. A plan for now, not a rule. Change it when it stops fitting. Details: [WORKLIST](WORKLIST.md).*
 *Earlier rounds: [roadmap-history.md](roadmap-history.md). What shipped when: [CHANGELOG](../CHANGELOG.md).*
 
 **The aim:** memory that follows how human memory works, with a dashboard that shows whether
@@ -14,7 +14,7 @@ each mechanism is working. It should run in whatever AI host people use.
 |---|---|
 | **On npm** | 0.4.9 (Dec 15) |
 | **On master, not released** | nothing yet |
-| **Hosts** | Claude Code; the Desktop app's Code tab (verified live 10-02); Claude Desktop chat (0.3.9) |
+| **Hosts** | Claude Code; the Desktop app's Code tab; Claude Desktop chat (0.3.9); Codex (0.4.0); claude.ai, ChatGPT and Gemini through hosted Counterparts (a beta with limited spots) |
 | **Platforms** | Mac and Linux, under bun or Node 22.15+ (0.3.11); the plugin with neither, as one downloaded program (0.3.14). Not Windows. |
 
 ---
@@ -24,19 +24,23 @@ each mechanism is working. It should run in whatever AI host people use.
 *One line each; the details, and where each stands, are in [WORKLIST](WORKLIST.md). Experiments waiting on a
 check are in [CHECK-AFTER](CHECK-AFTER.md).*
 
-**Next:** follow-ups in [WORKLIST](WORKLIST.md) (scopes off for folders kept apart, the plugin-split messages, same-session
-neighbours after the bench measures the tail)
+**Next:**
+- **A try-it page on the site** (`/try/`): talk to a counterpart in the browser before installing anything.
+- **Feelings with levels**: a feeling that comes in degrees (a little, a lot) rather than only present or not, on top of the seven-core wheel.
+- **Near-copy settling**: memories that say nearly the same thing settled into one, so recall isn't spent on repeats.
+- **Hosted for claude.ai and ChatGPT**: more people connected, and the first nights and first returns smoothed out.
+- **The connector directory listing**: Counterparts submitted to Anthropic's connector directory, then the same for other AI apps' directories.
+- Follow-ups in [WORKLIST](WORKLIST.md) (scopes off for folders kept apart, same-session neighbours after the bench measures the tail).
 
-**Checks coming up:** 0.3.27's seven experiments ~10-22 · lists vs attachments 10-22 · F4 ~10-23 · F1 ~10-24 · personal news across folders ~10-24 ·
-10-18's benchmark-motivated changes ~10-25 · F6 10-27 · emotion's weight 11-01 · forgetting resumes late October
+**Checks coming up:** the open experiments and when each is read are in [CHECK-AFTER](CHECK-AFTER.md).
 
 **Needs a talk:**
-- Notes and schemas, designed together (brief: `~/counterparts-notes/2026-10-20-notes-and-schemas-brief.md`), with lists vs attachments
-- Dream throughput (after ~10-22)
-- The decisive memory staying quiet at the moment of action, with footnote noise (F3, at the ~10-22 check)
+- Notes and schemas, designed together, with lists vs attachments
+- Dream throughput
+- The decisive memory staying quiet at the moment of action, with footnote noise
 
 **From the three-month journal test (11-12)**, a counterpart run for 93 simulated days in a plain chat, checked against
-a live store (notes: `~/counterparts-notes/2026-11-12-pepys-findings.md`; decided there: the loud bar is not lowered):
+a live store (decided: the loud bar is not lowered):
 - Fix: a footnote says why it matched when its title doesn't (a short snippet around the match). Titles are what get
   used; under 6% of footnotes are opened.
 - Fix: the stated target for showing a memory in full ("about one in four" turns, `recall/tunables.ts`) is stale; it
@@ -46,13 +50,13 @@ a live store (notes: `~/counterparts-notes/2026-11-12-pepys-findings.md`; decide
 - Question for the next hosted read: do chat-host counterparts rate and open footnotes at all? The test's rated twice
   in 93 days.
 
-**Elsewhere:** the plugin directory approval and whether to post without it (10-21) · the site's SEO push
+**Elsewhere:** the plugin directory approval · the site's SEO push
 
 ---
 
 ## Later
 
-1. **More hosts**: claude.ai, if it's doable (see Under discussion).
+1. **More hosts**: claude.ai and ChatGPT run on hosted Counterparts today; next is their directories (see Next), then others.
 2. **Emotion, what's left**: watch feelings over weeks and re-feeling awake in real use (both built, 0.3.12). Coverage is no longer a thread: about 11% of memories carry a feeling, and that is expected.
 3. **Mechanisms**, one at a time, each talked through before it's built: the notes module, dream throughput, then schemas with gist. (What counts as use and association went into 0.3.27 as experiments.)
 4. **Dashboard**: finish the walk (Health, Flow, mobile).
@@ -106,7 +110,7 @@ Rethinking (owner, 2026-10-19, lightly held): "shown strengthens nothing" was a 
 
 ## Under discussion
 
-- **claude.ai**: it reaches only remote servers, so it needs a tunnel or a hosted piece. Desktop chat shipped in 0.3.9, so this is the next host to decide on.
+- **claude.ai and ChatGPT**: they reach only remote servers, so they use hosted Counterparts (see Recently done, 0.4.0 and after). Open: how many people connect, and how many come back.
 - **The site as public roadmap**: counterparts.ai should mirror this page. Not set up yet.
 - **Dates written into memories' words**: why it happens, and whether to fix it at write time.
 
@@ -137,6 +141,14 @@ Decided for now:
 ---
 
 ## Recently done
+
+- **0.4.9 (12-15)**: a disagreement no longer takes the date of the memory it disputes, and "it moved to the 10th" no longer keeps the old day; hosted: the welcome email says how big connecting is
+- **0.4.8 (12-10)**: pause and delete privacy fixes, export no longer teaches the passphrase on the command line, a single-binary manifest; hosted: Gemini no longer hangs on "hi", the claude.ai instructions block updated
+- **0.4.5 to 0.4.7 (12-02 to 12-05)**: take your hosted memory home with `counterparts import <file>`; `counterparts status --json`; a memory written by a newer Counterparts is said in words; reading an old id credits the memory standing for it now; moving one occurrence of a repeating reminder moves only that one; the wake says a moment once
+- **0.4.2 to 0.4.4 (11-30 to 12-02)**: quicker prompts (reminder, recurring-date and already-done checks, compaction after a pause); facts questions: "as of <date>" includes that day, a time window shows its best earlier matches, a long memory's excerpt shows the part your question reached; `"sessionArms": true` for measuring recall changes
+- **0.4.0 (11-26)**: Codex can use the same memory (`counterparts connect --host codex`); hosted claude.ai with a lighter, plainer tool list ready for Anthropic's connector directory; an hourly cap on hosted sign-up emails while spots are open; the tool schemas are plain enough for Gemini (0.4.6)
+- **0.3.46 to 0.3.54 (11-03 to 11-10)**: hosted: sign up with just an email while spots are open, a read-only dashboard, write-only backups; a password said in a sentence is stripped, in the memories and in the raw conversation text; the self page says what it sets down and tells stories of growth; doctor says where recall's time goes; the plugin downloads its program once on Ubuntu 26.04
+- **0.3.35 to 0.3.45 (10-24 to 11-01)**: notes not tied to a conversation go by their own age (0.3.45); the rest in the [CHANGELOG](../CHANGELOG.md)
 
 - **10-23 (evening)**: 0.3.34 on npm: the nightly page writer is called day's end, runs first in its own child, reads the day by its chapters' summaries and 12 strongest memories, writes Lately and How I work while the reflection writes Core (#603, #605); day's end leaves a short day summary the dream reads first, and the reflection sees the last 21 days a line a day (#606); the reflection's room fills long view first, so it sees core, candidates and the most felt again (#605); night children start slim (#601) and the bundles are lean, plain lines and short ids (#602); each night child's tokens on `dream.night`, shown by `night last` and doctor, and a dev-only `debug` switch (#604); decisions backfill (#600); no store-format change, nothing to run after upgrading from 0.3.33
 - **10-23**: 0.3.33 on npm: same-name twin cards merged once on the first night, `dream --undo-twins` to put them back, cards filed as a person or place by birth handed back to the kinds question, `note --tags`, `dream --undo-tags`, a weekly reminder closed through `remember` on the session's day (#593); the dream takes in more new memories a night, a 16k fresh list and 4 neighbours, an experiment checked 10-29 (#598); `counterparts mechanisms` says how often a settled thing comes back (#596); night children carry their own session ids, host seams exported (#594); the harness corpus and physics-off, dev-only (#595); no store-format change, nothing to run after upgrading from 0.3.32

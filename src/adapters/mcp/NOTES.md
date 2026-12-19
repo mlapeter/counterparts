@@ -2774,3 +2774,76 @@ feeling with no strength and no level is stored at the memory's intensity now, n
 latest recording sets the weight, a default would lower it unasked. A dream's feeling-now is capped at that current
 intensity too, so a dream cannot raise a memory a later feeling softened. feelingsNow says `levelHint` when every
 feeling-now in a call was unweighed.
+
+## 2026-12-16 — C1: a retelling the engine settled, and the session's undo
+
+`remember` and each `session_end` entry carry `retold {pair, over, title, cosine}` and one line, `retoldNote`,
+when core deposit settled the new memory over a near-copy (`reconsolidation.ts#detectRetelling`); that older one
+is left out of `neighbours`. `settle {pair, undo: true}` (or `{holds, over, undo: true}`) undoes a settle, and
+only one the engine made that way (`retellSettleStands`): anything else answers `not-engine-settled` and stays.
+The server reads `undo` without the schema naming it (it reads the arguments it knows, the served schema aside),
+so tools/list is byte for byte as before; advertising it would change claude.ai's list, which is under directory
+review, so that is held for the coordinator.
+
+## 2026-12-17 — P2: the writer tier, a checklist for a smaller model
+
+`writer-tier.ts` holds the `small` tier's words: one checklist appended to `remember`'s and `session_end`'s
+descriptions (`ToolSpec.writerNote`, rendered after the Do NOT lines), one note on `how` on both, two on the
+chapter's `title` and `text`, and one line after the three settle hints (neighbours, slot, held). One source plus an
+appended block: the small text is today's text with these added, by a pure transform at `tools/list` time
+(`withWriterTier`, composed after `withTranscripts`) and at the four hint sites (`McpServer#settleHint`). The
+registry and the shared `*_PROPERTY` objects are never mutated (claude.ai's list spreads them). The core's hint
+constants are unchanged: core is host-agnostic, and the bench bridge reads them live.
+
+**The key.** `"writer": {"tier": "small"}` in the configuration (read leniently and quietly: only `small` is kept;
+`standard`, an unknown word or another shape is standard, and never stands the file down), or `--writer-tier
+small|standard` in one host's server registration, which beats the file (Codex on a mini beside Claude Code on
+Opus). Named `writer.tier`, not `model`: it says who writes, and a block leaves room for what a later writer
+setting needs. `small`, not `weak`: it names the model, not a judgement of it. Declared, never detected: the model is unknown when
+`tools/list` is served. **Later refinement:** Claude Code's model id is known at write from the hook registry and
+could be read at server start to pick the tier when none is declared; not built.
+
+**Where it reaches.** Claude Code and Codex only (`writerTierServes`, by host name). Desktop's chat (a server that
+becomes Desktop's at `initialize` drops back to the identity, the tier being applied per `tools/list` by host), claude.ai,
+hosted, and any other host keep today's words. Bytes: +812 characters on each of `remember` (2,023) and
+`session_end` (1,650), both inside the 2,048 cut (pins in `test/writer-tier.test.ts`), plus ~520 on the fields and
+their JSON: Claude Code's list 33,583 → 35,727 B (with transcripts), Codex's 32,725 → 34,869 B, on a `small` install only.
+The review round (2026-12-17) reworded the date line (the day it means, from the day it was said; no such word, no
+date; an example day off the harness calendar), the chapter text note to match, and ended the hint note on its guard
+(two different things, do nothing). The harness numbers below were measured on the earlier words.
+
+**Byte identity (2026-12-17).** sha256 of `tools/list` (first 16 hex) on origin/master 764b495d and on this branch
+with no `writer`, with `standard` and with an unknown word: Claude Code (with transcripts) 5a68fb6467d85955, Codex
+8fabd1203ed0db4a, Desktop 9ecb2986e16cdd8a, claude.ai 65861f8ef3f2adc6 — the same on both, through the real stdio
+server and through `toolDefinitions` for every host, with and without transcripts. With `small`, Desktop's and
+claude.ai's are still those.
+
+**THE HOSTED GAP, said plainly.** Hosted gets no variant. claude.ai's list is at its byte ceiling (30,842 B,
+DIR3/DIR3b) with no room for ~1.9 KB, and the hosted server serves one list to every client (one host id), so it
+has no tier to key and does not know the model. Hosted is exactly where weaker writers may already be (ChatGPT,
+Gemini, any connector client). None of this reaches them. It stays open.
+
+**Not here.** The bench bridge port (the benchmarks seat ports the words word for word after merge, behind its own
+writer-tier flag). The Claude Code Stop ask and the night's write-up prompt carry no tier words. The past-date hint
+(review P3(b′)) is not built: the harness run counted the need instead (CHECK-AFTER).
+
+**The night.** A real night's server is `serve.ts` with the configuration on its environment
+(`claude-code/night-run.ts#nightMcpConfig`), so its write-ups are served the `small` words from the file (checked:
+`COUNTERPARTS_CONFIG` with `writer.tier` small serves the same list as `--config`). A host's `--writer-tier` does
+not reach it: the night's registration is its own. Put the tier in the file when the night should have it.
+
+**Measured (2026-12-17, `week --script writer --model haiku`, 3 days, nights on, three runs a tier; the table is
+in PR #1032).** Standard vs small, summed over the three runs:
+- Clear moves: a title on 6/51 vs 46/52 memories; the person's claims inside a request kept on their own 8/10 vs
+  10/10; the day itself beside a relative word 5/9 vs 7/9.
+- No gain: the old value written beside a changed one 6/9 vs 4/9, `updates` links 4/9 vs 3/9, memories that record
+  the ask 8 vs 11.
+- occurredOn: set to the session's own day on 38/51 vs 27/52, left blank on 4/51 vs 16/52. The blanks were mostly
+  standing facts (a preference, a rent), where no event day is right. Both arms put every relative event on its
+  own day.
+- Chapters: one chapter a tier (the extended day 3): one line each (44 and 39 characters), the story in the text.
+  No hollow chapter either way.
+- Where the writes came from: most came from the night's write-up, some in the moment.
+- Not measured: whether a settle hint was shown, so the hint line is unmeasured. Every writer-side settle came with
+  `updates`, and the rest were the dream's.
+- One side effect: one small run wrote the telling day into four texts, and one of them was wrong.

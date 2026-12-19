@@ -80,6 +80,27 @@ describe("the pick, pure", () => {
     expect(aboutOwnerPreference(undefined)).toBe(false);
   });
 
+  test("narrowed 12-18: a standing ruling's shape, by the store's fields", () => {
+    const ruling = { said_by: "owner", about: "us", kind: "fact", status: null, event_date: null, occurred_on: "2026-11-04", title: "Mike: set an effort level" };
+    expect(aboutOwnerPreference(ruling)).toBe(true);
+    // A ruling marked as said (`done`), and an owner's ruling about the counterpart (kind self, his words), stay.
+    expect(aboutOwnerPreference({ ...ruling, status: "done" })).toBe(true);
+    expect(aboutOwnerPreference({ ...ruling, kind: "self" })).toBe(true);
+    // A row learned before said_by existed (none of the v12 marks) still passes; the same row learned since does not.
+    const old = { said_by: null, about: "owner", kind: "person", status: null, occurred_on: null, event_date: null, learned_on: "2026-09-30" };
+    expect(aboutOwnerPreference(old)).toBe(true);
+    expect(aboutOwnerPreference({ ...old, learned_on: "2026-12-17" })).toBe(false);
+    // Out: a reminder date, a plan / idea / question, an unattributed v12-era row, the counterpart's own self note, a thanks.
+    expect(aboutOwnerPreference({ ...ruling, event_date: "2027-03-03" })).toBe(false);
+    expect(aboutOwnerPreference({ ...ruling, status: "proposed" })).toBe(false);
+    for (const status of ["planned", "asked", "done"]) expect(aboutOwnerPreference({ ...ruling, status })).toBe(true);
+    expect(aboutOwnerPreference({ ...ruling, said_by: null, status: "done" })).toBe(false);
+    expect(aboutOwnerPreference({ ...ruling, said_by: null })).toBe(false);
+    expect(aboutOwnerPreference({ ...ruling, said_by: null, occurred_on: null, kind: "self" })).toBe(false);
+    expect(aboutOwnerPreference({ ...ruling, title: "Mike signed off with thanks" })).toBe(false);
+    expect(aboutOwnerPreference({ ...ruling, title: "Mike thanked me for the day" })).toBe(false);
+  });
+
   test("the arm starts 12-15, after OQ4's last day, and ends 12-29", () => {
     const a = ARMS.find((x) => x.name === LT3P_ARM);
     expect(a?.start).toBe("2026-12-15");
@@ -292,6 +313,36 @@ describe("through the UserPromptSubmit hook", () => {
     const t = prompt(a, s, TURN);
     expect(t.footnotes).toContain(work);
     expect(((decisionRow(a, s)["lt3p"] as { picks?: string[] } | undefined)?.picks ?? []).includes(work)).toBe(false);
+  });
+
+  test("narrowed 12-18: a dated event, a plan, an unattributed event, the counterpart's own chapter and a thanks stay titles beside a ruling shown in full", () => {
+    // A modern ruling: his words, the day he said it, marked as said. Kept.
+    const RULING = "Mike: the rotary compost tumbler again: lead with one decision, then the reasons.";
+    const cases: [string, string, Record<string, unknown>][] = [
+      ["Tumbler delivery due", "The rotary compost tumbler again: delivery is due that Friday.", { saidBy: "owner", about: "owner", eventDate: "2026-12-30" }],
+      ["Idea: a tumbler test run", "An idea: run the rotary compost tumbler test again this weekend.", { saidBy: "owner", status: "proposed", occurredOn: "2026-12-14" }],
+      ["Posted: the tumbler photos", "Posted the rotary compost tumbler photos again on the forum.", { status: "done", occurredOn: "2026-12-15" }],
+      ["Our tumbler afternoon, chapter 3", "The rotary compost tumbler again, and how the afternoon went.", { kind: "self" }],
+      ["Mike signed off with thanks", "Mike signed off after the rotary compost tumbler again, with thanks.", { saidBy: "owner", occurredOn: "2026-12-15" }],
+    ];
+    for (const [i, [title, body, extra]] of cases.entries()) {
+      const a = adapter({ sessionArms: true, dataDir: join(dir, `narrow-${String(i)}`) });
+      world(a);
+      const put = (t: string, b: string, x: Record<string, unknown>) =>
+        a.counterpart.store.put({ type: "memory", kind: "fact", title: t, body: b, about: "us", ...x } as Parameters<typeof a.counterpart.store.put>[0]);
+      const ruling = put("Mike: tumbler answers lead with one decision", RULING, { saidBy: "owner", status: "done", occurredOn: "2026-12-10" });
+      const junk = put(title, body, extra);
+      const s = sessionOn("new", `narrow-${String(i)}`);
+      const t = prompt(a, s, TURN);
+      const l = decisionRow(a, s)["lt3p"] as { picks: string[]; full: string[]; capped: string[] };
+      expect(l.full).toContain(ruling);
+      expect(t.injection).toContain(RULING);
+      // Cued (it reached the footnotes), and a title: never picked, shown in full or capped.
+      expect(t.footnotes).toContain(junk);
+      expect(t.injection).not.toContain(body);
+      expect(l.picks).not.toContain(junk);
+      expect(l.capped).not.toContain(junk);
+    }
   });
 
   test("before 12-15 the arm isn't live: today's path, nothing written", () => {

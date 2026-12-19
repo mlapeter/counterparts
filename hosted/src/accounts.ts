@@ -44,6 +44,7 @@ import { dirname } from "node:path";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import { HOOKS_KEYS_SCHEMA, HooksKeys } from "./hooks-keys.js";
+import { ResidentRegistry } from "./resident-registry.js";
 import { DayCounts, SpendLedger } from "./spend.js";
 
 export const LINK_MS = 15 * 60 * 1000;
@@ -65,8 +66,10 @@ export const DELETE_GRACE_MS = 24 * 60 * 60 * 1000;
 /**
  * DEMO D1 (2026-12-15): the kinds a person can be made as by `signUpWithIdentity` (`people.kind`). Anything with a
  * kind is left out of the spots, the counts, the funnel, the onboarding mail and the alerts a sign-up checks.
+ * `resident` (RES1a, 2026-12-17): a counterpart that lives on this server (`residents.ts`), out of every count like a
+ * demo visitor, but persistent and BACKED UP like an account (it is not in `UNBACKED_KINDS`).
  */
-export const PERSON_KINDS = ["demo"] as const;
+export const PERSON_KINDS = ["demo", "resident"] as const;
 export type PersonKind = (typeof PERSON_KINDS)[number];
 /** Kinds whose stores are never backed up (`liveStoreIds`): erased on a short clock, never replicated or restored. */
 export const UNBACKED_KINDS: readonly string[] = ["demo"];
@@ -79,6 +82,8 @@ export const DEMO_MAX_CAP_CENTS = 10_000;
 export interface DemoSwitch {
   readonly on: boolean;
   readonly capCents: number;
+  /** TRY6-D (12-17): "Continue on another device", the share link (`demo.ts#share`, `#adopt`). Never set: OFF. */
+  readonly share: boolean;
 }
 /** AR1 (Mike, 2026-11-10): an audit row, and a deleted account's tombstone, are kept this long (from the row's time; from the erase), then erased. */
 export const RETENTION_DAYS = 365;
@@ -481,6 +486,8 @@ export class Accounts {
   readonly spend: SpendLedger;
   /** DEMO D1: a product's daily counts (`spend.ts#DayCounts`), in this database. Aggregates only. */
   readonly dayCounts: DayCounts;
+  /** RES1a: the residents' rows (`resident-registry.ts`), in this database: switches and caps, no words. */
+  readonly residents: ResidentRegistry;
 
   constructor(opts: AccountsOptions) {
     mkdirSync(dirname(opts.path), { recursive: true, mode: 0o700 });
@@ -578,6 +585,7 @@ export class Accounts {
     this.hooksKeys = new HooksKeys(this.db, () => this.now(), (personId, action, detail) => this.audit(personId, null, action, detail));
     this.spend = new SpendLedger(this.db);
     this.dayCounts = new DayCounts(this.db);
+    this.residents = new ResidentRegistry(this.db);
   }
 
   // ── a new account's welcome and its one day-two nudge (EM1) ─────────────
@@ -1303,7 +1311,7 @@ export class Accounts {
    *
    * `personKind` (DEMO D1): what kind of person a NEW one is (`people.kind`), written in the
    * same INSERT, so no moment exists where they count as an account (the spots, the alerts a
-   * sign-up checks, the counts). `demo` is the only one so far; `reviewer` is `createReviewer`'s.
+   * sign-up checks, the counts). `demo` and `resident` (RES1a); `reviewer` is `createReviewer`'s.
    * Absent: an ordinary account (NULL). An existing person keeps theirs.
    */
   signUpWithIdentity(input: { kind: string; value: string; timeZone?: unknown; personKind?: PersonKind }): IdentitySignUp {
@@ -1461,6 +1469,11 @@ export class Accounts {
       .map((r) => r.id);
   }
 
+  /** RES1a: `fn` in one transaction of this database (a savepoint inside another), for writes that span tables. */
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn);
+  }
+
   /** The kind of the person who owns this store (`people.kind`): null for an ordinary account or an unknown store. */
   kindOfStore(storeId: string): string | null {
     return this.db.get<{ kind: string | null }>("SELECT p.kind FROM stores s JOIN people p ON p.id = s.person_id WHERE s.id = ?", storeId)?.kind ?? null;
@@ -1505,31 +1518,35 @@ export class Accounts {
 
   // ── the demo's switch (DEMO D1) ────────────────────────────────────────────
 
-  /** The demo's switch and daily cap, read from the database every time (`main.ts demo` writes from another process). Never set: on, `DEMO_DEFAULT_CAP_CENTS`. */
+  /** The demo's switch and daily cap, read from the database every time (`main.ts demo` writes from another process). Never set: on, `DEMO_DEFAULT_CAP_CENTS`, share off. */
   demoSwitch(): DemoSwitch {
     const raw = this.db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'demo'")?.value;
     let on = true;
     let capCents = DEMO_DEFAULT_CAP_CENTS;
+    let share = false;
     if (raw !== undefined) {
       try {
-        const v = JSON.parse(raw) as { on?: unknown; capCents?: unknown };
+        const v = JSON.parse(raw) as { on?: unknown; capCents?: unknown; share?: unknown };
         if (typeof v.on === "boolean") on = v.on;
+        // Only a plain true turns the share link on (TRY6-D): absent, or anything else, is off.
+        share = v.share === true;
         if (typeof v.capCents === "number" && Number.isInteger(v.capCents) && v.capCents >= 0 && v.capCents <= DEMO_MAX_CAP_CENTS) capCents = v.capCents;
       } catch {
         // An unreadable row reads as OFF: the switch fails closed.
         on = false;
+        share = false;
       }
     }
-    return { on, capCents };
+    return { on, capCents, share };
   }
 
-  /** `main.ts demo on|off|cap <dollars>`: takes effect at the next request, no restart. Audited. */
-  setDemoSwitch(change: { on?: boolean; capCents?: number }): DemoSwitch {
+  /** `main.ts demo on|off|cap <dollars>|share on|off`: takes effect at the next request, no restart. Audited. Each change keeps the others. */
+  setDemoSwitch(change: { on?: boolean; capCents?: number; share?: boolean }): DemoSwitch {
     const now = this.demoSwitch();
     if (change.capCents !== undefined && (!Number.isInteger(change.capCents) || change.capCents < 0 || change.capCents > DEMO_MAX_CAP_CENTS)) throw new Error(`demo cap: whole cents from 0 to ${String(DEMO_MAX_CAP_CENTS)}`);
-    const next = { on: change.on ?? now.on, capCents: change.capCents ?? now.capCents };
+    const next = { on: change.on ?? now.on, capCents: change.capCents ?? now.capCents, share: change.share ?? now.share };
     this.db.run("INSERT INTO settings (key, value, set_at) VALUES ('demo', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, set_at = excluded.set_at", JSON.stringify(next), this.now());
-    this.audit(null, null, "demo.switch", `${next.on ? "on" : "off"} ${String(next.capCents)}c`);
+    this.audit(null, null, "demo.switch", `${next.on ? "on" : "off"} ${String(next.capCents)}c${next.share ? " share" : ""}`);
     return next;
   }
 

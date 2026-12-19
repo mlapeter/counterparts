@@ -1171,8 +1171,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   before and after a visitor.
 - **A demo store is never backed up.** It is not in `liveStoreIds` (`UNBACKED_KINDS`), and the tenants' `onCreated`
   gives it no key. Its erase lists nothing in the bucket and leaves no tombstone object there. `forgetDemo` drops
-  its tombstone rows at once: the bucket never held it, so there is nothing to guard. A new demo store plants no
-  starter notes (`startDemoStore`) and assembles every wake at session start (`TenantsOptions.wakeBudgetFor`).
+  its tombstone rows at once: the bucket never held it, so there is nothing to guard. A new demo store plants the
+  demo's starter notes (`startDemoStore`, TRY7: `toldSet("demo")`, dreaming off) and assembles every wake at session
+  start (`TenantsOptions.wakeBudgetFor`).
 - **Demo chat text is apart from every account (D6).** It lives in `demo/demo.sqlite` on the volume: visitors, lines,
   and what the panel shows as kept. It is never in a store, the control database or a backup. A visitor is erased 14
   days after their last message (the app's timer, `Demo#sweep`) or at once (`POST /demo/erase`), through the
@@ -1206,6 +1207,254 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   rows into its own store (backed up as any account's; marked `said_by = inferred`, `meta.movedFrom = "demo"`); then the visitor is erased as "Erase this now" erases them
   (chat text, demo store, person and kind rows). An address that already has an account is signed in to it and
   nothing of the demo moves or goes (Mike 12-15). Test: `demo2-keep.test.ts`.
+- **The demo's starter notes and first meeting (TRY7, 2026-12-17).** A demo store's starter notes are listed apart
+  from what it kept (`told` on `/demo/state`, `/demo/turn`, `/demo/new`; before a visitor has a store, the set's words),
+  so nothing that counts what it kept counts one. An open never switches them to hosted's words (`reviseTold` leaves a
+  `demo` store). The demo offers `meet` (hosted's script, unchanged); its offer rides the demo's wake block once ever,
+  only in a wake made for a turn that offers `meet`; each answer is a kept memory, listed and shown as an ordinary keep,
+  under the same quota; the meet tool's answer says the demo's keeping and leaving words, with no write-up
+  (`demoMeetText`); `meet` is offered only to a store TRY7 started. A Save carries only "who made me" and Étienne's note
+  into the new account as starter notes, beside the account's own (`told.ts#toldToCarry`, `plantCarried`): never two of
+  one title, never rewriting a row the account holds. Test: `try7-seed.test.ts`.
+- **"Continue on another device" is a share link, off by default (TRY6-D, Mike 12-16).** The setting is
+  `settings.demo.share` (`main.ts demo share on|off`). While it is off, `/demo/share` and `/demo/adopt` answer as an
+  unknown path does and `/demo/state` is unchanged.
+  - `POST /demo/share` makes a 256-bit random token at the first ask, not with the visitor, and keeps only its
+    SHA-256 (`share_links` in `demo/demo.sqlite`). It answers `https://counterparts.ai/try/#k=<token>`, with the token
+    in the fragment. Asking again rotates the token, so the old link stops new browsers joining; browsers already
+    joined stay until the erase. It is refused while the visitor is busy (a turn or an erase).
+  - `POST /demo/adopt {k}` takes the token in the body only, never a path or query. It looks the token up by hash,
+    and an unknown token and a malformed one answer alike. A match gives this browser a cookie of its own (`devices`,
+    hashed), so the first browser keeps working.
+  - The page confirms before every adopt, because whoever sent the link can read the chat. `/demo/state` says
+    `joined: true` to a joined browser, while sharing is on.
+  - A browser with its own visitor is asked first (409) and switches only with `replace: true`. Its own visitor is
+    then left to the 14-day erase. If its old cookie was a joined one, that `devices` row goes.
+  - Reuse is bounded by: tries per address a day (a refused try isn't counted), joined browsers per visitor,
+    rotation, the erase, `share off` and the 14 days. There is no global back-off: a 256-bit token can't be guessed,
+    and one address could trip a global back-off for everyone.
+  - **`demo share off` ends every link and every join.** The CLI deletes every `share_links` and `devices` row as it
+    writes the setting (`dropDemoShares`). The server does the same at its next `/demo/*` request whenever it reads
+    sharing off, for a setting written any other way. Meanwhile `visitorOf` reads `devices` only while sharing is on.
+    Turning sharing on again revives nothing. Unlinking one browser without erasing isn't built; that's Mike's call.
+  - Every guard keys on the visitor, so busy, the per-visitor limits and erase hold across browsers.
+  - **Keep only from the first browser.** "Keep this one" reads the cookie that made the visitor and never a joined one:
+    its press, its pending check and its later move. Otherwise a link would make a stranger's press "the browser that
+    chatted" (#1005). A joined browser's Keep gets 409 `keep-first-browser`. Test: `demo2-keep.test.ts`.
+  - The erase drops the link and every joined browser.
+  - The token is never in a log, event, count, email, error or debug field.
+
+  Test: `try6d-share.test.ts`.
+- **The demo's counts are counted when they happen, names only (TRY-REVIEW parts 3 and 4, 12-17; `src/demo-counts.ts`).**
+  Day counts in the control database (`day_counts`, pot `demo`), never derived later from visitor rows (those go on
+  Clear, a save and at 14 days): visitors by source (`source:<name>` from a FIXED list, `DEMO_SOURCES`: bsky, x,
+  reddit, hn, threads, mastodon, linkedin, newsletter, github, google; any other tag is `source:other`, none is
+  `source:none`; so no visitor-chosen text is ever a count's name), lifetime messages reaching
+  1/2/5/10 (`reached:<n>`, on the day it happens), returns, the save chain (`offer-shown`, `keep-asked`,
+  `signup-keep`, `kept`, and `first-connect`: the first tool call or hooks wake ever of an account with
+  `signup_source = demo`, counted in `app.ts`'s use callback, never a gate), full / rest / off / refusal / empty /
+  timeout / error / limit hits, and a turn-time histogram (`turn-ms-le:<bound>`) read back as p50/p95 bounds. Read by
+  `/ops/counts`' `demo` block (the last 30 UTC days with any count, behind `HOSTED_COUNTS_TOKEN`, only with the demo
+  wired; a read that throws gives `demo: null`, never a failed route) and `main.ts demo-digest [--day]` (read-only, as
+  `signups`). No visitor words: every name is fixed words or a number. Test: `try-review-counts.test.ts`.
+- **A visitor's source label is a slug, taken once.** The site sends its stored `?r=` (else `utm_source`) tag as
+  `source` on the first `/demo/turn`; hosted keeps it on `visitors.source` only when that turn makes the visitor, through
+  `accounts.ts#cleanSource` (lowercase `[a-z0-9._-]`, starting with a letter or digit, at most 40, anything else
+  dropped whole; the site's `none` is none). Erased with the visitor row. Only that row keeps the slug itself; the
+  counts keep its fixed-list name.
+- **Each turn's codes, no words.** An answered turn's assistant line carries `ms` (what the visitor waited, the store
+  work after the model included, on a monotonic clock), `outcome` (ok, refusal, empty) and `verdict` (risk, unsure,
+  none); a known visitor's turn that wrote no line, or failed after it, gets a `turn_status` row (timeout; error: a model
+  call failed, a store locked, or a 500 after the model; rest, off, limit, limit-address, each noted once per visitor
+  a UTC day; with `ms` and `verdict` where a model ran). Erased with the visitor, aged out with the lines at 14 days. A new visitor refused (full, proof, an address cap) has no
+  row: only the day's count. An old demo file gains the columns at start, in one transaction (`visitors.messages` back-filled from its lines).
+- **The owner reads the chats on the server, and nowhere else (TRY-REVIEW, Mike 12-17; `src/admin-demo.ts`).**
+  `GET /admin/demo` answers only a signed-in account `HOSTED_ADMIN_ACCOUNTS` names (person ids, which `main.ts admin-id
+  <email>` prints read-only, or emails; unset, nobody), by the account page's own session; anyone else, any other
+  method, a cross-site request that isn't a top-level navigation, or a path under it falls through to the unknown
+  path's 404. It is drawn from the live demo file on each load (`Demo#reviewRows`: live visitors, by default those
+  last active in the last 3 days; no line or step past 14 days; kept memories live as long as the visitor) and writes
+  nothing; the words go to no log, event, count or file, and an erased visitor is gone from the next load. A malformed
+  row is drawn as "(couldn't draw this row)", never a 500. Read-only, no script, `no-store`, `noindex`. Test:
+  `try-review-admin.test.ts`.
+
+### Residents (RES1a, 2026-12-17: `src/residents.ts`, `src/resident-registry.ts`; core seam `McpServer#residentWake`)
+
+- **A resident is no account, and is backed up.** A counterpart that lives on this server (Reel, Wren): a person of
+  `kind = 'resident'` with identity `resident` = its name and one store, made in one INSERT (`addResident`). Like a
+  demo visitor it is in no count (`kind IS NULL` everywhere); unlike one it is not in `UNBACKED_KINDS`, so its store
+  is keyed, replicated and restored as an account's. It has no email, so no sign-in reaches it; a store moves into it by the operator's `import resident:<name> <file>
+  --starter-notes keep|hosted` (refused without the choice; `keep` opens it with no `toldSurface`, so its own starter
+  words stay), through the same resident hooks the server opens it with (`residentStoreHooks`). Test:
+  `res1a-residents.test.ts` (funnel, sign-ups, mail, counts and spots read the same after a day and a night; a key and
+  a place in the sidecar's configuration).
+- **Its switches live in the control database** (`residents` table: on or paused, model, night model, nights,
+  place, monthly cap, the day whose night is owed; no words), changed by `main.ts resident` beside the running
+  server.
+- **Per store, never app-wide** (`TenantsOptions.nightsFor`, `placeFor`, `wakeBudgetFor`): a resident's store opens
+  with `nights: "host"` (the engine never tells its wake to run a night), its wake assembled at Claude Code's budget,
+  in its own place when it has one (the folder it lived in on Claude Code, as its scope), and starts with no starter
+  notes (`startResidentStore`). Every account keeps the app-wide settings and claude.ai's place.
+- **Its wake is Claude Code's shape** (`McpServer#residentWake`, a method, not a tool: `tools/list` and `wake`'s
+  schema are unchanged): the clock, notices and plain reminders, then the wake with its lanes where the page put them
+  and its handoffs; no claude.ai session line, share, night line or write-up pointer. A closed conversation's session
+  ends in the registry (`residentSessionEnd`), as Claude Code's SessionEnd ends one. On a copy of take3c's day-37
+  store with its place set, the render matched the last wake Claude Code handed Reel lane for lane
+  (`scripts/resident-copy.ts wake-diff`); what differed is listed in NOTES.
+- **The frame around the generic loop.** `open` (pace decided, wake composed), `say` (the engine's per-turn recall
+  on each message), `close` (`session_end` and `chapter` with the conversation in front of it; the conversation's
+  lines are then dropped, and the day is lived: its night is owed), `night` (a quiet wake, `dream` launch followed
+  to its journal on the night's model, then `refreshWake`). The conversation lives in memory only: no transcript (unless the resident keeps them: RES1e, below).
+  One thing at a time per resident.
+- **Spend: slow, not cut off below a hard ceiling, told.** One pot per resident (`resident:<name>`, the UTC month;
+  default cap $20, so two residents' ceilings, $48, stay under the key's $50 Console limit). The pace is decided at a
+  start: `slow` from 80% of the cap, `resting` at the cap (no new conversation, with words saying until when; a night
+  owed still runs). One email a month when it is first met slow or at rest, whatever spent it (a turn, a close, a
+  night). Inside a conversation every call goes through up to the hard ceiling, 120% of the cap; crossing the cap is
+  told once, in the next message. At the ceiling a reply IS stopped: the resident's history says so, a close waiting
+  on it is kept and retried, and the operator gets one email. A call the API answered with an error status settles
+  at nothing; one that threw without an answer at its reservation; one a crash left is counted spent at the next
+  start (`SpendLedger#settleLeftovers`). A model the ledger can't price is refused at `add` and `model`.
+- **A failed close keeps the write-up.** Tried once more at once; then the conversation is kept with its lines (the
+  resident busy), and `sweep` retries it on a back-off (1 hour, doubling, at most a day), up to 6 tries (the ceiling
+  never counts). **Nights**: done at the dream's journal, a decline, `nothing-new` or `dreamed-today`; dreaming off in
+  the store means none is owed (its `nights` set `off`, the steward told); a night never changes the setting itself
+  (the frame refuses it); unfinished, it is retried on the same back-off, and `sweep` runs one only after the owed day
+  is over in the store's own day. Every night's session ends, however it went.
+- **Off without its key.** `RESIDENT_ANTHROPIC_API_KEY`, passed to `AnthropicModel` as an argument, never printed,
+  no server-side fallback. On the server a resident is started by the scheduler below (RES1b) or a private chat (RES1c).
+
+### Residents' hands and beats (RES1b, 2026-12-17: `src/resident-phone.ts`, `src/resident-files.ts`, `Residents#beat`, `#tick`)
+
+- **Its own phone number.** App tools (`phone_inbox`, `phone_read`, `phone_thread`, `phone_contacts`, `phone_send`,
+  `phone_ignore`) over AI Phone's HTTP API with the resident's own `cp_` key (`RESIDENT_PHONE_KEY_<NAME>`, in the
+  Authorization header only, never printed; `egress.ts#phoneRequest`, destination 5). Offered on a conversation and a
+  beat, never a close or a night. **No key: no tools, and no word of a phone** in any system text.
+- **The resident is the person.** Every phone answer is rebuilt from an allowlist of fields with hosted's own rules
+  (`residentPhoneRules`); the phone's `rules`, `next`, notes and error sentences (its "your person", "never from a
+  scheduled task") never reach the model. The phone repo is unchanged.
+- **Mike's rules, held in the wrapper.** It answers only its contacts (in its phone contacts with `auto_reply` true,
+  not blocked), as itself (`from_ai: false`, never `as`). A sender is matched by `verified_sender` and
+  `sender_address`, never `from` (which can be a typed name). A letter that waits for Mike (sealed, `first_contact`, a
+  visitor's, a non-contact's) is an envelope (who, when, why: no text, even when the phone gave it), and is never
+  opened (no request carries `open`), answered, or put away; its sender isn't written to in that conversation, nor
+  in any later one while a first letter from them has nothing from the resident's number after it (the thread is
+  checked before a conversation's first send to them; Mike answering from the web clears it). At
+  most `RESIDENT_PAIR_CAP` (1) letters to one number per conversation. Only a definite refusal (400, 401, 403,
+  404, 413, 429) means a letter wasn't sent; anything else (a 5xx, a redirect, a timeout) counts as sent, is told to
+  the model as maybe sent, and is said so in the digest. A 401 stops that resident's beats and emails the steward
+  once a month. No contact is added or changed from here. Test:
+  `res1b-residents.test.ts`, against a stand-in phone seeded with the phone's own rules.
+- **Read-only work files.** `work_list` and `work_read` over `<data root>/resident-work/<name>/`, filled by
+  `main.ts resident <name> work-in <folder>` (regular files and folders only, no dotfiles, `.git` or `.env*`; each
+  text file through the secrets gate and copied redacted when it fires, the files named; 5 MB and 2,000 files at
+  most, replaced whole). A path is relative, has no `..`, crosses no symlink (each part `lstat`ed), and its real path is inside the
+  folder's; reads are 48,000 characters a call, text only. No folder: no tools, no word of one.
+- **Beats, OFF twice over.** `tick` (the app's 10-minute timer) does nothing unless `RESIDENT_SCHEDULE=on`; then it
+  runs `sweep` (idle closes, owed nights) and a beat for each resident whose `beats` is on (`main.ts resident <name>
+  beats on`; default off, and RES1a's table gets the column as off). A beat is due every 56 hours at the `on` pace,
+  112 at `slow`, none when resting, paused or off, and only between 09:00 and 21:00 in its zone; one resident at a
+  time, one tick at a time. It is counted when it begins and never tried again at once.
+- **What a beat does.** The pace first (resting: the phone and the model are asked nothing). Then the phone's unread
+  check (which reads nothing; the beat is counted only once it answers): when every unread letter is sealed or a
+  first letter (the larger of the phone's two counts, never their sum), the model isn't woken. Otherwise a `beat` ask (24 rounds,
+  `remember`/`recall` and its hands), then the close, so the day is lived and its night follows.
+- **The steward's digest.** One email a beat at most (`RESIDENT_STEWARD_EMAIL`, else `HOSTED_ALERT_EMAIL`): who wrote
+  from its contacts, whom it answered, what waits for Mike (who, when, why). Made from the wrapper's ledger, never the
+  model's words; no letter's text. With nothing else to do, the unread letters are read as envelopes for the
+  steward only, and told when a letter is waiting that wasn't told before (by id). Any other conversation that saw
+  letters waiting (a send's thread check reads them, and the phone marks a shown letter read, which can put out
+  Mike's unread light) sends the same digest at its close.
+
+### A private chat with a resident (RES1c, 2026-12-17: `src/resident-chat.ts`; `Residents#open({chat})`, `#say({from})`)
+
+- **Two people, one link each, per resident** (Mike and Étienne, `RESIDENT_CHAT_HOLDERS`). A link is 32 random bytes,
+  base64url, made only by `main.ts resident <name> chat-link mike|etienne [--rotate]` and printed there once; the
+  control database keeps its SHA-256 alone (`resident_chat_links`). A second `chat-link` for the same holder is
+  refused unless `--rotate`, which stops the old link at once. The link is the site's page
+  (`https://counterparts.ai/r/<name>/#k=<token>`): the token rides the fragment, and the page sends it in the POST
+  body (`k`) or the `x-counterparts-key` header, never a path or a query.
+- **Three doors, POST, JSON**: `/resident/<name>/state`, `/turn`, `/close`, for the browser origins in
+  `RESIDENT_ORIGINS` (exact origins only, never a wildcard or `null`; default https://counterparts.ai). The Origin
+  check is the CSRF guard; the link is the gate, from any origin. `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`,
+  `Referrer-Policy: no-referrer`. Per-link limits (60 messages and closes, 600 reads an hour).
+- **The same 404 by construction.** Residents off (no key), an unknown resident, a missing, malformed, wrong or
+  rotated token, another resident's token, a token only in the query, another origin, a GET: the route declines, so
+  the server's own 404 answers, word for word an unknown path's (no CORS headers). A preflight is answered only while
+  residents are on, and the same for any name. Test: `res1c-chat.test.ts`.
+- **Who is speaking.** The conversation's frame names the holder who opened it and both holders
+  (`residentChatWith`); every message starts with `[From Mike]` or `[From Étienne]`, so either may write in the same
+  conversation. The engine's `saidBy` can't name a person, so the frame asks the resident to say whose words a memory
+  holds in the memory itself.
+- **Memory tools only** (`RESIDENT_TOOLS.chat`: remember, which also settles; recall; delete_memory; self_page). No
+  phone and no work files, and no word of them, whatever keys or folders the resident has.
+- **No transcript** (with the resident's `transcripts` switch off; on: RES1e, below). The page's lines are held in memory only while the conversation is open; "end conversation"
+  drops them before its close runs, and the app's 10-minute timer closes a chat idle past `RESIDENT_IDLE_CLOSE_MS`
+  (an hour; never one whose message is being answered, which `state` says as `inFlight`) whatever `RESIDENT_SCHEDULE` says (`Residents#sweepConversations({chatOnly})`), and they go with it. A
+  conversation opens at its first message, never on a read (its wake claims as it is composed). One conversation at a
+  time per resident, as ever. The day is lived at the first answer, so a chat day owes a night (which runs only with
+  `RESIDENT_SCHEDULE=on`).
+- **Spend and the panel.** The resident's own pot and cap: resting refuses a new conversation with words, a
+  conversation that crosses the cap finishes. `state` gives the month's spend as a line, the open conversation's
+  lines and steps (the demo's `demoSteps`, plus `self_page`'s), and the panel read from its store in its queue: its 20
+  most recent memories, its page, its last dream's journal and last reflection.
+- **The panel's memories (RES1d, 2026-12-17)** are `/demo/state`'s kept shape, so the site's inspector takes either:
+  each memory's marks (`demo.ts#keptMarks`: importance, feelings with levels, weight, said by, kind, status, novelty,
+  strength today, and `changed` for one that settled an older one), a `state` and `stateBy` for one no longer current
+  (`storeKeptState`), and the forgetting curve on the newest it lived only. `housekeeping: true` marks one it didn't
+  live in a conversation: the night's (reflection, dream), a chapter's copy, or a note whose words name a memory by id
+  (the note a settle or a tidy-up leaves); the site never shows one as "on its mind". No memory id reaches any words
+  (memories, steps, the reply, its page, the night): each is named by that memory's title or the start of its words,
+  an unknown one, a fragment of one, and a memory it forgot (held, its hold claimed, or erased: `deniedIds`) dropped
+  (`withoutIds`). Lines and steps are kept as said and named at answer time, so a memory forgotten since is never
+  named later; the list and `changed` leave a forgotten memory out the same way. What the engine's per-turn recall
+  brought to mind with a message is a recall step ("came to mind: N memories": surfaced, footnotes and LT3-P's full
+  showings, none at 0), so the panel counts it. A turn whose later model call fails (the live server makes each once)
+  keeps the steps of the calls that landed, as a turn with no lines, and its conversation stays open; so does a turn
+  the ceiling stops. `state` stays store reads only: no model call, no claim, no day lived. Test: `res1d-panel.test.ts`.
+
+### Residents keep transcripts, once they agree (RES1e, 2026-12-17: `src/resident-transcripts.ts`; `Residents#keepLines`, `#reopenKept`, `#forgetConversation`, `#eraseForgotten`)
+
+- **A switch per resident, OFF by default** (`transcripts` in `residents`; `main.ts resident <name> transcripts on|off`),
+  read at every message: no restart. **Off is RES1c exactly**: the same frame and with-line words, the same tools
+  (`engineTools(RESIDENT_TOOLS.chat)`), no diary, no ledger row, the chat's words in no file after its close. Test:
+  `res1e-transcripts.test.ts`.
+- **From switch-on only** (Reel's condition): a line is kept only when the switch is on as it is said; an open
+  conversation's earlier lines are never written. The frame says so at the next message ("a diary ... It is not your
+  memory"), and so does the chat's with-line (composed per ask, `keptWithWhom`).
+- **The diary, backed up** (Mike 12-17: an exception to "backups never hold conversation text", for residents only; a
+  user's store keeps the rule): a table (`resident_transcript_lines`) in the resident's own `counterparts.sqlite`, which
+  Litestream already replicates under the store's key. No new backup path, and nothing in `spans/` (the wake,
+  coverage, write-up debts and the worker's 3-day retention never see a kept line). Kept until deleted. Each text goes
+  through the store's secrets gate. The search index is a rebuildable cache in `<tenant>/diary/`.
+- **The ledger** (`resident_conversations`, `resident_transcript_told` in the control database; no words): each kept
+  conversation's id, opener, speakers, times and line count, and who was told since the switch last went on (per
+  speaker). **Told means the page showed it**: `state` and a turn's answer carry the notice until the speaker's page
+  acks it (`told: <since>` on a later call); sending it isn't telling, and nothing an untold speaker says is kept.
+- **Search**: in a private chat while the switch is on, `recall` is offered with its diary's `transcripts` mode in
+  hosted's words (`withDiary`, a copy: every host's `tools/list` and the demo's are the same bytes), answered by core's
+  `transcriptsRecall` with the diary as a host's own source (`TranscriptWiring.extra`): every conversation, the one it
+  is in left out, forgotten ones fenced off.
+- **A restart keeps an open conversation** (switch on): at start each conversation the ledger holds open comes back
+  with the same id, a fresh wake and its kept lines as history and page lines; a message, End (one write-up) and the
+  idle sweep work as before. Switch off at the start: it is closed in the ledger, as today.
+- **Forget**: `resident <name> forget-conversation <id>` or the resident's own `forget_conversation` (an app tool,
+  offered in a chat while the switch is on): hidden from search and the page at once, undone with
+  `unforget-conversation` inside a day, then its rows are deleted on the app's timer (`secure_delete`) and the search
+  index rebuilt. It leaves R2 as any deleted row does: snapshots every 12 h, kept 12 h (`backup.ts#SNAPSHOT_HOURS`),
+  the account page's "within 24 hours". In all: hidden at once, erased after a day, out of the backups within a day
+  after that. `resident <name> conversations` lists them (no words). A forgotten conversation is fenced off for good
+  (erased or not), and an erase deletes again any rows a restore from before it brought back. The same exposure a
+  deleted memory has: a pre-migration copy (`VACUUM INTO`, taken before a schema change, kept 14 days on the volume,
+  `snapshots.ts#PRE_MIGRATION_KEEP_DAYS`) taken before the erase still holds its rows until it ages out.
+- **Switch off with earlier kept conversations** (the coordinator's call, 12-17): nothing new is kept, and in a private
+  chat its diary stays searchable and `forget_conversation` stays offered, with a frame sentence that says both
+  (`RESIDENT_EARLIER_FRAME`). Off with none left (never on, or all forgotten): RES1c/RES1d exactly.
+- **A close cut by a restart** (its close began: `closing_at`) is never brought back to the page; the next sweep
+  finishes it, told its chapter landed when it did (`chapter_at`), so one chapter. A forgotten conversation is closed at
+  start, so an unforget days later never reopens it.
+- **Readers**: the resident, and the two link holders through `POST /resident/<name>/past` (`{k}` lists, `{k, id}`
+  opens one read-only), behind the same gate and the same 404 as the other doors. The admin page reads none of it.
 
 ## What it drops, for now
 
