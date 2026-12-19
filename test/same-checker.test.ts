@@ -118,6 +118,21 @@ describe("keep apart: the particular differs, however close the words", () => {
     expect(v.decidedBy).toBe("which:version");
   });
 
+  test.each([
+    ["two vs three", "On 11-03 two volunteers cleared the river trail after lunch.", "On 11-03 three volunteers cleared the river trail after lunch."],
+    ["12 vs 14", "Weekly metrics 11-03: 12 people active on the board this week.", "Weekly metrics 11-03: 14 people active on the board this week."],
+    ["3 vs 4", "Nightly checks on 11-03: 3 passed and the report went to the board.", "Nightly checks on 11-03: 4 passed and the report went to the board."],
+    ["kitchen vs bathroom", "On 11-03 the kitchen sink started leaking again overnight.", "On 11-03 the bathroom sink started leaking again overnight."],
+    ["planned vs published", "The 11-03 newsletter about the trail opening is planned for the morning.", "The 11-03 newsletter about the trail opening is published for the morning."],
+    ["one name for another", "On 11-03 Avery confirmed the venue booking for the spring dinner.", "On 11-03 Robin confirmed the venue booking for the spring dinner."],
+    ["2pm vs 4pm", "Dentist appointment on 11-03 at 2pm, the downtown office, bring the form.", "Dentist appointment on 11-03 at 4pm, the downtown office, bring the form."],
+  ])("a one-for-one swap stays apart: %s", (_name, x, y) => {
+    const a = mem(x, { session: "seat-a" });
+    const b = mem(y, { session: "seat-b", createdAt: T0 + 5 * MIN });
+    const v = sameVerdict(pair(a, b, 0.96));
+    expect(v.verdict).toBe("apart");
+  });
+
   test("two different days named", () => {
     const a = mem("Weekly metrics 11-03: 12 active.");
     const b = mem("Weekly metrics 11-10: 12 active.", { createdAt: T0 + 5 * MIN });
@@ -138,6 +153,17 @@ describe("keep apart: the particular differs, however close the words", () => {
     const v = sameVerdict(pair(a, b, 0.93));
     expect(v.verdict).toBe("apart");
     expect(v.decidedBy).toBe("which:second-topic");
+  });
+
+  test("a second topic told in words (a prose bundle) keeps the pair apart", () => {
+    const a = mem("On 11-03 at 14:05 Avery approved the spring dinner menu and the venue booking.", { session: "seat-a" });
+    const b = mem(
+      "On 11-03 at 14:05 Avery approved the spring dinner menu and venue booking. Separately, the garage door opener needs new batteries before winter weather arrives.",
+      { session: "seat-b", createdAt: T0 + 4 * MIN },
+    );
+    const v = sameVerdict(pair(a, b, 0.9));
+    expect(v.verdict).toBe("apart");
+    expect(v.decidedBy).toBe("which:second-topic-prose");
   });
 
   test("one seat writing sibling rows a moment apart, each about its own item", () => {

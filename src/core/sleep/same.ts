@@ -123,6 +123,8 @@ export interface Particulars {
   /** Status: "done" markers present / "open" markers present. */
   readonly done: boolean;
   readonly open: boolean;
+  /** Every content word (stemmed) and every number, digits or words: the swap guard's alphabet. */
+  readonly tokens: ReadonlySet<string>;
 }
 
 const KIN: Readonly<Record<string, string>> = {
@@ -220,6 +222,13 @@ export function extractParticulars(text: string): Particulars {
     const d = Number(m[2]);
     if (mo !== undefined && d >= 1 && d <= 31) days.add(`${pad2(mo)}-${pad2(d)}`);
   });
+  take(/\b(\d{1,2})\s*(am|pm)\b/gi, (m) => {
+    let h = Number(m[1]);
+    const ap = (m[2] ?? "").toLowerCase();
+    if (ap === "pm" && h < 12) h += 12;
+    if (ap === "am" && h === 12) h = 0;
+    times.add(`${pad2(h)}:00`);
+  });
   take(/\b(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?\b/gi, (m) => {
     let h = Number(m[1]);
     const ap = (m[3] ?? "").toLowerCase();
@@ -263,7 +272,16 @@ export function extractParticulars(text: string): Particulars {
     if (n !== undefined && n.length >= 2) numbers.add(n);
   }
 
+  const tokens = new Set<string>();
+  for (const w of lower.match(/[a-z]+|\d+(?:[.:]\d+)*/g) ?? []) {
+    const num = NUMBER_WORDS[w];
+    if (num !== undefined) tokens.add(num);
+    else if (/^\d/.test(w)) tokens.add(w);
+    else if (w.length > 2 && !STOP.has(w)) tokens.add(stem(w));
+  }
+
   return {
+    tokens,
     kin, days, weekdays, times, versions, refs, shas, storeIds, runs, fractions, decimals, percents, numbers, paths,
     negated, words,
     done: DONE_MARKERS.test(lower),
@@ -419,6 +437,12 @@ export const SAME_TUNABLES = {
   /** A same-seat yes/no flip ("not done" -> "done") this close and this soon is a later state. */
   COS_FLIP: 0.85,
   FLIP_WINDOW_MS: 2 * 86_400_000,
+  /** One-for-one swap guard: at most this many unshared tokens on each side, against at least this many shared. */
+  SWAP_MAX: 2,
+  SWAP_MIN_SHARED: 4,
+  /** Prose bundle guard: a sentence of at least this many content words sharing under this fraction with the other side. */
+  STRAY_MIN_WORDS: 6,
+  STRAY_MAX_OVERLAP: 0.15,
   /** Same-batch siblings: one seat writing several rows inside this gap. */
   BATCH_GAP_MS: 90_000,
 } as const;
@@ -497,6 +521,13 @@ export function sameVerdict(input: SamePairInput, pa?: Particulars, pb?: Particu
   //     side names: a second topic rides along. Merging would mix two things.
   if (cmp.onlyStrongA + cmp.onlyStrongB > 0) return apart("which:second-topic");
 
+  // --- a one-for-one swap: the two texts are the same but for one or two
+  //     words or numbers on each side (two vs three, kitchen vs bathroom,
+  //     planned vs published, one name for another). Whatever kind of
+  //     particular the swapped word is, it is the thing that differs.
+  const swap = oneForOneSwap(A.tokens, B.tokens);
+  if (swap !== null && !(sameSeat && gap <= T.REWRITE_WINDOW_MS)) return apart(swap);
+
   // --- one seat writing it again within minutes: the old wording is now wrong.
   if (sameSeat) {
     if (gap <= T.REWRITE_WINDOW_MS && cos >= T.COS_REWRITE) return newer("same-seat-rewrite");
@@ -519,9 +550,57 @@ export function sameVerdict(input: SamePairInput, pa?: Particulars, pb?: Particu
   }
   if (reason === null) return apart(gap > T.MERGE_WINDOW_MS ? "when:written-apart" : "not-enough-shared");
 
+  // --- a prose bundle: one side carries a sentence the other side does not
+  //     touch at all (a second topic told in words, with no anchor to see).
+  if (strayClause(fullText(a), B.tokens) || strayClause(fullText(b), A.tokens)) {
+    return apart("which:second-topic-prose");
+  }
+
   const keep = fuller(a, b);
   const other = keep === a ? cmp.onlyB : cmp.onlyA;
   return { verdict: "merge", keep: keep.id, carry: other.length > 0 ? other.join(",") : null, decidedBy: reason };
+}
+
+/**
+ * Small unshared sets on BOTH sides against a large shared set: a word was
+ * swapped, not added. A retelling by another seat differs in many words on
+ * both sides; a union (one side adds detail) has an empty unshared set on the
+ * other side.
+ */
+function oneForOneSwap(a: ReadonlySet<string>, b: ReadonlySet<string>): string | null {
+  const onlyA = [...a].filter((x) => !b.has(x));
+  const onlyB = [...b].filter((x) => !a.has(x));
+  const shared = a.size - onlyA.length;
+  if (onlyA.length === 0 || onlyB.length === 0) return null;
+  if (onlyA.length > SAME_TUNABLES.SWAP_MAX || onlyB.length > SAME_TUNABLES.SWAP_MAX) return null;
+  if (shared < SAME_TUNABLES.SWAP_MIN_SHARED) return null;
+  const numeric = [...onlyA, ...onlyB].some((x) => /^\d/.test(x));
+  return numeric ? "swap:number" : "swap:word";
+}
+
+function contentTokens(text: string): string[] {
+  const out: string[] = [];
+  for (const w of text.toLowerCase().match(/[a-z]+|\d+(?:[.:]\d+)*/g) ?? []) {
+    const num = NUMBER_WORDS[w];
+    if (num !== undefined) out.push(num);
+    else if (/^\d/.test(w)) out.push(w);
+    else if (w.length > 2 && !STOP.has(w)) out.push(stem(w));
+  }
+  return out;
+}
+
+/**
+ * True when some sentence of `text` with enough content words shares almost
+ * none of them with the other side's tokens.
+ */
+function strayClause(text: string, other: ReadonlySet<string>): boolean {
+  for (const sentence of text.split(/(?<=[.;!?])\s+|\n+/)) {
+    const toks = contentTokens(sentence);
+    if (toks.length < SAME_TUNABLES.STRAY_MIN_WORDS) continue;
+    const hit = toks.filter((t) => other.has(t)).length;
+    if (hit / toks.length < SAME_TUNABLES.STRAY_MAX_OVERLAP) return true;
+  }
+  return false;
 }
 
 function lengthRatio(a: SameMemory, b: SameMemory): number {
