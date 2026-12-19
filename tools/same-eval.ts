@@ -5,6 +5,13 @@
  *
  *   bun tools/same-eval.ts --store-dir <dir> --pairs <ids.jsonl> --out <preds.jsonl>
  *   bun tools/same-eval.ts --store-dir <dir> --all [--since YYYY-MM-DD] --out <verdicts.jsonl>
+ *   either mode: [--judge off|haiku] [--judge-cache <cache.jsonl>] [--judge-limit N]
+ *
+ * --judge haiku asks a small model about the pairs arithmetic left judgeable
+ * (no hard particular decided them) and the candidate source nominated. It
+ * runs `claude -p --model haiku` one process at a time from an empty temp dir,
+ * several pairs per call. The cache keeps verdict, a deciding KIND, tokens and
+ * cost per pair, keyed by the pair ids and the prompt version; never text.
  *
  * <dir> holds counterparts.sqlite (+ cache.sqlite for neighbours/vectors).
  * Opened with bun:sqlite `{ readonly: true }`, never through the repo's store
@@ -14,6 +21,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { JudgeCache, runJudge, type JudgeAsk } from "./same-judge.js";
 import {
   SAME_TUNABLES,
   compareParticulars,
@@ -35,6 +43,9 @@ interface Args {
   all: boolean;
   since: string | null;
   out: string;
+  judge: "off" | "haiku";
+  judgeCache: string | null;
+  judgeLimit: number | null;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -48,7 +59,22 @@ function parseArgs(argv: string[]): Args {
     console.error("usage: same-eval --store-dir <dir> (--pairs <ids.jsonl> | --all [--since YYYY-MM-DD]) --out <file>");
     process.exit(2);
   }
-  return { storeDir, out, pairs: get("--pairs"), all: argv.includes("--all"), since: get("--since") };
+  const judge = get("--judge") ?? "off";
+  if (judge !== "off" && judge !== "haiku") {
+    console.error("--judge takes off or haiku");
+    process.exit(2);
+  }
+  const limit = get("--judge-limit");
+  return {
+    storeDir,
+    out,
+    pairs: get("--pairs"),
+    all: argv.includes("--all"),
+    since: get("--since"),
+    judge,
+    judgeCache: get("--judge-cache"),
+    judgeLimit: limit === null ? null : Number(limit),
+  };
 }
 
 interface Row {
@@ -261,20 +287,27 @@ interface OutRow {
   cos: number | null;
 }
 
-function judge(s: StoreReader, a: string, b: string, nominated: boolean | null): OutRow {
+function evaluate(s: StoreReader, a: string, b: string, nominated: boolean | null, judges: JudgeCache | null): Evaluated {
   const ma = s.memory(a);
   const mb = s.memory(b);
   if (ma === null || mb === null) {
-    return { a, b, verdict: "skip", keep: null, carry: null, decided_by: "missing-row", nominated: false, cos: null };
+    return { row: { a, b, verdict: "skip", keep: null, carry: null, decided_by: "missing-row", nominated: false, cos: null }, ask: null };
   }
   const cos = s.cosine(a, b);
   const pa = s.particulars(ma);
   const pb = s.particulars(mb);
-  const v = sameVerdict({ a: ma, b: mb, cosine: cos, linkedBy: s.linkedBy(a, b) }, pa, pb);
+  const linkedBy = s.linkedBy(a, b);
   const gap =
     ma.createdAt !== null && mb.createdAt !== null ? Math.abs(ma.createdAt - mb.createdAt) : Number.POSITIVE_INFINITY;
   const nom =
     nominated ?? (s.isNeighbour(a, b) || (gap <= SAME_TUNABLES.MERGE_WINDOW_MS && sharesAnchor(pa, pb)));
+  const opinion = judges?.get(a, b) ?? null;
+  const v = sameVerdict({ a: ma, b: mb, cosine: cos, linkedBy, judge: nom ? opinion : null }, pa, pb);
+  // A judgeable, nominated pair with no cached opinion: ask the judge (when on).
+  const ask: JudgeAsk | null =
+    judges !== null && nom && v.judgeable === true && opinion === null
+      ? { a: ma, b: mb, pa, pb, cos, arithmetic: v.decidedBy }
+      : null;
   const dbg = DEBUG
     ? (() => {
         const c = compareParticulars(pa, pb);
@@ -305,32 +338,57 @@ function judge(s: StoreReader, a: string, b: string, nominated: boolean | null):
       })()
     : {};
   return {
-    ...dbg,
-    a,
-    b,
-    verdict: v.verdict,
-    keep: v.keep,
-    carry: v.carry,
-    decided_by: v.decidedBy,
-    nominated: nom,
-    cos: cos === null ? null : Math.round(cos * 10000) / 10000,
+    row: {
+      ...dbg,
+      a,
+      b,
+      verdict: v.verdict,
+      keep: v.keep,
+      carry: v.carry,
+      decided_by: v.decidedBy,
+      nominated: nom,
+      cos: cos === null ? null : Math.round(cos * 10000) / 10000,
+    },
+    ask,
   };
 }
 
-function runPairs(s: StoreReader, pairsPath: string, out: string): void {
-  const rows: OutRow[] = [];
+interface Evaluated {
+  row: OutRow;
+  ask: JudgeAsk | null;
+}
+
+/**
+ * Evaluate every pair; with a judge on, ask it about the judgeable pairs it
+ * has no cached opinion on (up to the limit), then evaluate those again.
+ */
+function evaluateAll(s: StoreReader, pairs: Array<{ a: string; b: string; nominated: boolean | null }>, args: Args): OutRow[] {
+  const judges = args.judge === "haiku" ? new JudgeCache(args.judgeCache) : null;
+  const first = pairs.map((p) => evaluate(s, p.a, p.b, p.nominated, judges));
+  if (judges === null) return first.map((e) => e.row);
+  let asks = first.map((e) => e.ask).filter((x): x is JudgeAsk => x !== null);
+  if (args.judgeLimit !== null) asks = asks.slice(0, args.judgeLimit);
+  runJudge(asks, judges);
+  const second = pairs.map((p, i) => ((first[i]?.ask ?? null) === null ? first[i]! : evaluate(s, p.a, p.b, p.nominated, judges)));
+  judges.report(pairs.length);
+  return second.map((e) => e.row);
+}
+
+function runPairs(s: StoreReader, pairsPath: string, out: string, args: Args): void {
+  const input: Array<{ a: string; b: string; nominated: boolean | null }> = [];
   for (const line of readFileSync(pairsPath, "utf8").split("\n")) {
     if (line.trim().length === 0) continue;
     const p = JSON.parse(line) as { a: string; b: string };
-    rows.push(judge(s, p.a, p.b, null));
+    input.push({ a: p.a, b: p.b, nominated: null });
   }
+  const rows = evaluateAll(s, input, args);
   writeFileSync(out, rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length > 0 ? "\n" : ""));
   const counts: Record<string, number> = {};
   for (const r of rows) counts[r.verdict] = (counts[r.verdict] ?? 0) + 1;
   console.error(`pairs ${rows.length}: ${JSON.stringify(counts)} -> ${out}`);
 }
 
-function runAll(s: StoreReader, since: string | null, out: string): void {
+function runAll(s: StoreReader, since: string | null, out: string, args: Args): void {
   const sinceMs = since === null ? 0 : Date.parse(`${since}T00:00:00Z`);
   const ids = s.db
     .query<{ id: string }, [number]>(
@@ -392,8 +450,7 @@ function runAll(s: StoreReader, since: string | null, out: string): void {
   }
   const rows: OutRow[] = [];
   const counts: Record<string, number> = {};
-  for (const p of pairs.values()) {
-    const r = judge(s, p.a, p.b, true);
+  for (const r of evaluateAll(s, [...pairs.values()].map((p) => ({ ...p, nominated: true })), args)) {
     counts[r.verdict] = (counts[r.verdict] ?? 0) + 1;
     if (r.verdict === "merge" || r.verdict === "newer") rows.push(r);
   }
@@ -406,8 +463,8 @@ function runAll(s: StoreReader, since: string | null, out: string): void {
 const DEBUG = process.argv.includes("--debug");
 const args = parseArgs(process.argv.slice(2));
 const reader = new StoreReader(args.storeDir);
-if (args.pairs !== null) runPairs(reader, args.pairs, args.out);
-else if (args.all) runAll(reader, args.since, args.out);
+if (args.pairs !== null) runPairs(reader, args.pairs, args.out, args);
+else if (args.all) runAll(reader, args.since, args.out, args);
 else {
   console.error("give --pairs <file> or --all");
   process.exit(2);

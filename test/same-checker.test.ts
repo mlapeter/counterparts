@@ -606,3 +606,87 @@ describe("adversary lap 1: invented cases", () => {
     expect(sameVerdict(pair(a, b, 0.99)).verdict).toBe("apart");
   });
 });
+
+/**
+ * The judge is injected: the pure checker takes an opinion and applies it
+ * only where arithmetic left the pair judgeable. No model is called here.
+ */
+describe("judge: injected, never over a hard particular", () => {
+  const relayA = () =>
+    mem("Owner asked to move the team lunch to the patio; the cafe confirmed the booking by phone.", { session: "seat-a" });
+  const relayB = (over: Partial<SameMemory> = {}) =>
+    mem("Lunch for the team is moved outside to the patio at the owner's request.", {
+      session: "seat-b",
+      createdAt: T0 + 4 * MIN,
+      ...over,
+    });
+
+  test("a soft guard keeps apart with the judge off, and is marked judgeable", () => {
+    const v = sameVerdict(pair(relayA(), relayB(), 0.8));
+    expect(v.verdict).toBe("apart");
+    expect(v.judgeable).toBe(true);
+  });
+
+  test("a high-confidence judge merge turns a judgeable apart into a merge", () => {
+    const a = relayA();
+    const b = relayB();
+    const v = sameVerdict({
+      ...pair(a, b, 0.8),
+      judge: { verdict: "merge", confidence: "high", keep: a.id, decidedBy: "same-event" },
+    });
+    expect(v.verdict).toBe("merge");
+    expect(v.keep).toBe(a.id);
+    expect(v.decidedBy).toBe("judge:same-event");
+  });
+
+  test("a low-confidence judge merge stays apart", () => {
+    const v = sameVerdict({
+      ...pair(relayA(), relayB(), 0.8),
+      judge: { verdict: "merge", confidence: "low", keep: null, decidedBy: "unsure" },
+    });
+    expect(v.verdict).toBe("apart");
+  });
+
+  test("a judge newer always keeps the later side", () => {
+    const a = relayA();
+    const b = relayB();
+    const v = sameVerdict({
+      ...pair(a, b, 0.8),
+      judge: { verdict: "newer", confidence: "high", keep: a.id, decidedBy: "status-moved" },
+    });
+    expect(v.verdict).toBe("newer");
+    expect(v.keep).toBe(b.id);
+  });
+
+  test("the judge cannot merge over a conflicting particular", () => {
+    const a = mem("Booked the lake cabin for 3 nights from 12-18.", { session: "seat-a" });
+    const b = mem("The lake cabin is booked for 4 nights from 12-18.", { session: "seat-b", createdAt: T0 + 5 * MIN });
+    const v = sameVerdict({ ...pair(a, b, 0.9), judge: { verdict: "merge", confidence: "high", keep: a.id, decidedBy: "same-event" } });
+    expect(v.verdict).toBe("apart");
+    expect(v.decidedBy).toBe("how-many:count");
+    expect(v.judgeable).toBeFalsy();
+  });
+
+  test("the judge can refuse a looser-tier arithmetic merge", () => {
+    const a = mem("Release 0.4.8 went out to npm on 11-03 at 14:05; Avery said it is published.", { session: "seat-a" });
+    const b = mem("11-03 14:05: npm publish of 0.4.8 done (Avery confirmed it is published) and the smoke install passed.", {
+      session: "seat-b",
+      createdAt: T0 + 6 * MIN,
+    });
+    const off = sameVerdict(pair(a, b, 0.88));
+    expect(off.verdict).toBe("merge");
+    const on = sameVerdict({ ...pair(a, b, 0.88), judge: { verdict: "apart", confidence: "high", keep: null, decidedBy: "which-instance" } });
+    expect(on.verdict).toBe("apart");
+  });
+
+  test("the judge's answer parser keeps only kinds from its list and refuses a short batch", async () => {
+    const { parseAnswer } = await import("../tools/same-judge.js");
+    const ok = parseAnswer(
+      'Here: [{"pair":1,"verdict":"merge","confidence":"high","keep":"A","decided_by":"same-event"},{"pair":2,"verdict":"apart","confidence":"low","keep":null,"decided_by":"the owner said lunch"}]',
+      2,
+    );
+    expect(ok?.map((x) => x.decidedBy)).toEqual(["same-event", "other"]);
+    expect(parseAnswer('[{"pair":1,"verdict":"merge","confidence":"high","keep":"A","decided_by":"same-event"}]', 2)).toBeNull();
+    expect(parseAnswer("not json", 1)).toBeNull();
+  });
+});
