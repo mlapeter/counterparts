@@ -1,5 +1,7 @@
 # Counterparts
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-mlapeter-counterparts-3fae5dbe/badge.svg)](https://www.tensorblock.co/mcp/servers/github-mlapeter-counterparts-3fae5dbe)
+
 **Long-term memory for Claude Code, written by Claude itself.**
 
 Agents are great. What you're missing is a counterpart.
