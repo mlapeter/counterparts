@@ -8,6 +8,7 @@
  *   POST /resident/<name>/state   {k}          who this link is, the open conversation's lines and steps, the panel
  *                                              (recent memories, its page, last night's dream and reflection), the spend
  *   POST /resident/<name>/turn    {k, text}    one message, as its holder: opens a conversation when none is open
+ *                                              (TRY10: `cameToMind`, what its own per-turn recall brought, by id)
  *   POST /resident/<name>/close   {k}          "end conversation": the lines go now, then the close runs
  *   POST /resident/<name>/past    {k[, id]}    RES1e: its kept conversations (date, who, lines), or one read-only
  *
