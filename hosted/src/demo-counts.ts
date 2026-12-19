@@ -57,6 +57,8 @@ export const DEMO_COUNT = {
   errors: "turn-errors",
   safetyRisk: "safety-risk",
   safetyUnsure: "safety-unsure",
+  /** CRISIS-DOWN: a crisis check that was configured and gave no answer (an error, its clock, an unreadable answer, the spend refusing it). */
+  safetyFailed: "safety-failed",
 } as const;
 
 /**
@@ -138,6 +140,7 @@ export interface DemoDay {
   readonly errors: number;
   readonly safetyRisk: number;
   readonly safetyUnsure: number;
+  readonly safetyFailed: number;
   /** Turns timed, and the bucket bounds (ms) holding the median and the 95th; null with no turns. `over10s`: turns past 10 seconds. */
   readonly turnMs: { readonly n: number; readonly p50: number | null; readonly p95: number | null; readonly over10s: number };
   /** Micro-dollars settled from real usage (the spend ledger), and the model calls that ran. */
@@ -196,6 +199,7 @@ export function demoDay(day: string, rows: readonly { name: string; n: number }[
     errors: n(c.errors),
     safetyRisk: n(c.safetyRisk),
     safetyUnsure: n(c.safetyUnsure),
+    safetyFailed: n(c.safetyFailed),
     turnMs: { n: timed, p50: quantileBound(hist, timed, 0.5), p95: quantileBound(hist, timed, 0.95), over10s },
     spentMicros: ledger.spent,
     calls: ledger.calls,
@@ -236,7 +240,7 @@ export function demoDigestText(d: DemoDay): string {
     `save offer shown -> keep pressed -> sign-up finished -> first connect: ${String(d.offerShown)} -> ${String(d.keepPressed)} -> ${String(d.signupFromKeep)} -> ${String(d.firstConnect)} (moved: ${String(d.moved)}; first connect counts every demo-born account, Make your own too)`,
     `turn time: p50 ${ms(d.turnMs.p50)}, p95 ${ms(d.turnMs.p95)}, over 10s ${String(d.turnMs.over10s)} of ${String(d.turnMs.n)}`,
     `full: ${String(d.full)}, rest: ${String(d.rest)}, off: ${String(d.off)}, refusal: ${String(d.refusals)}, empty: ${String(d.empty)}, timeout: ${String(d.timeouts)}, error: ${String(d.errors)}, limit: ${String(d.limit)}, address limit: ${String(d.limitAddress)}`,
-    `safety: risk ${String(d.safetyRisk)}, unsure ${String(d.safetyUnsure)}`,
+    `safety: risk ${String(d.safetyRisk)}, unsure ${String(d.safetyUnsure)}, check failed ${String(d.safetyFailed)}`,
     `messages: ${String(d.messages)}, new conversations: ${String(d.newConversations)}`,
     `spend: $${(d.spentMicros / 1e6).toFixed(4)} (${String(d.calls)} model calls)`,
   ].join("\n");

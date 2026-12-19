@@ -1204,13 +1204,15 @@ export function createApp(opts: AppOptions): App {
             ...(opts.alerts?.to === undefined ? {} : { alertTo: opts.alerts.to }),
             ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
             ...(opts.now === undefined ? {} : { now: opts.now }),
-            onEvent: (name) => {
+            onEvent: (name, detail) => {
               try {
-                opts.onEvent?.(name, "");
+                opts.onEvent?.(name, "", detail);
               } catch {
                 /* a log, not a gate */
               }
             },
+            // CRISIS-DOWN: a failed crisis check, by reason, in ERR1's counts (the digest, and the hourly line).
+            countError: (kind) => errors.count(kind),
             onError: (err) => onError("route", null, err),
           },
           opts.demo,
