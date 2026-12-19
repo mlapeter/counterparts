@@ -12,9 +12,9 @@
  *
  *   GET  /demo/challenge   a proof-of-work puzzle and signed time token (the bot guard)
  *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, every turn's
- *                          steps (`allSteps`), quiet, what's left; `?debug=1` adds the raw fields (TRY3)
+ *                          steps (`allSteps`), quiet (and `quietWhy`, QUIET1), what's left; `?debug=1` adds the raw fields (TRY3)
  *                          and (TRY7) `told`, its starter notes, apart from what it kept (the set's words before a store)
- *   POST /demo/turn        {text, proof?, website?, debug?, source?} → {reply, kept, told, steps, cameToMind, turn, help, left, offerSave?}
+ *   POST /demo/turn        {text, proof?, website?, debug?, source?} → {reply, kept, told, steps, cameToMind, turn, help, left, quiet, quietWhy?, offerSave?}
  *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, cameToMind, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
  *   POST /demo/keep        "Keep this one" (D2): → {url}, the app's own sign-up page to go to
@@ -456,7 +456,8 @@ Saving what you've kept (these are the facts; say only these):
  * THE SAVE BUTTON'S SIGNAL (TRY2, Mike's walk 12-16): the demo's own tool, no arguments. The counterpart calls it when
  * it offers saving, or when they ask how to save it; the turn's answer then says `offerSave: true` and the site shows
  * its save box under the chat. Offered only in a turn of a conversation (never an opener) that the crisis check hasn't
- * flagged (`quiet`) and where it hasn't been called before (`offers`); without it the counterpart answers in words.
+ * holds quiet (`quietOf`: a risk for the whole conversation, an unsure until three clean turns, QUIET1) and where it
+ * hasn't been called before (`offers`); without it the counterpart answers in words.
  * A turn the check flags never carries `offerSave`, whatever the model did.
  */
 export const DEMO_OFFER_SAVE = "offer_save";
@@ -477,6 +478,8 @@ function flagged(verdict: Verdict): boolean {
 
 /** The wake block's lines about saving (TRY2 review): a later conversation, and one the crisis check flagged. */
 export const DEMO_SAVING_LATER = "This isn't your first conversation with them: don't bring up saving unless they ask about it.";
+/** QUIET1: an unsure verdict holds saving until this many of their messages have passed with no further flag. */
+export const DEMO_UNSURE_CLEAN_TURNS = 3;
 export const DEMO_SAVING_QUIET = "Don't bring up saving in this conversation; answer about it only if they ask.";
 
 /**
@@ -698,6 +701,23 @@ const DEMO_COLUMNS: readonly { table: string; column: string; type: string; back
   { table: "lines", column: "ms", type: "INTEGER" },
   { table: "lines", column: "outcome", type: "TEXT" },
   { table: "lines", column: "verdict", type: "TEXT" },
+  // QUIET1 (12-19): what held a conversation quiet, and at which of their messages (`quietOf`). A row made before
+  // these columns is read as its lines say: 'risk' where an assistant line of that conversation carries a risk verdict
+  // (recorded since 12-17), otherwise 'unsure' (those rows came from builds whose false positives, TRY9's "please
+  // forget", are fixed since TRY10); its count starts at their messages so far, so it needs three clean turns after
+  // this deploy. Each back-fill runs once, when its column is added, after `lines.verdict` above.
+  {
+    table: "quiet",
+    column: "verdict",
+    type: "TEXT",
+    backfill: "UPDATE quiet SET verdict = CASE WHEN EXISTS (SELECT 1 FROM lines l WHERE l.person_id = quiet.person_id AND l.conversation = quiet.conversation AND l.verdict = 'risk') THEN 'risk' ELSE 'unsure' END",
+  },
+  {
+    table: "quiet",
+    column: "turn",
+    type: "INTEGER",
+    backfill: "UPDATE quiet SET turn = (SELECT count(*) FROM lines l WHERE l.person_id = quiet.person_id AND l.conversation = quiet.conversation AND l.role = 'user')",
+  },
 ];
 
 /**
@@ -2350,9 +2370,53 @@ export class Demo {
     return Math.max(this.lines(v).filter((l) => l.role === "user").length + pending, logged + 1);
   }
 
-  /** Did the crisis check flag a turn of this conversation (risk or unsure)? Then the counterpart doesn't bring up saving in it. */
+  /**
+   * Is saving held in this conversation now, and why? Then the counterpart doesn't bring it up (the wake's
+   * `DEMO_SAVING_QUIET`), offer_save isn't offered, and the site hides its save button and says saving is paused.
+   *
+   * WHY (QUIET1, 12-19): wellbeing first (ROADMAP 12-16): don't put sign-up in front of someone who may be in crisis.
+   * Until 12-19 any flag held the whole conversation, and that was a dead end: Mike, a returning visitor, had a turn
+   * flagged unsure (most likely TRY9's false positive on "please forget …", fixed in TRY10) and lost the save button
+   * for good, with no reason shown and no way back. So now:
+   *   - a "risk" verdict holds saving for the whole conversation, as before;
+   *   - an "unsure" holds it until three of their messages have passed with no further flag; a later unsure starts the
+   *     count again, and a later risk makes it a whole-conversation hold (`noteQuiet`).
+   * The count is their messages in this conversation (user lines), the turn's number when it was flagged.
+   */
+  private quietOf(v: VisitorRow): "risk" | "unsure" | null {
+    const row = this.db.get<{ verdict: string | null; turn: number | null }>("SELECT verdict, turn FROM quiet WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation);
+    if (row === undefined || row === null) return null;
+    if (row.verdict === "risk") return "risk";
+    return this.theirMessages(v) - (row.turn ?? 0) < DEMO_UNSURE_CLEAN_TURNS ? "unsure" : null;
+  }
+
   private quietNow(v: VisitorRow): boolean {
-    return this.db.get<{ n: number }>("SELECT count(*) AS n FROM quiet WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)!.n > 0;
+    return this.quietOf(v) !== null;
+  }
+
+  /** The body's `quiet` (true while saving is held) and, while it is, `quietWhy` (QUIET1). */
+  private quietBody(v: VisitorRow): { quiet: boolean; quietWhy?: "risk" | "unsure" } {
+    const why = this.quietOf(v);
+    return why === null ? { quiet: false } : { quiet: true, quietWhy: why };
+  }
+
+  /** Their messages in this conversation so far (the user lines): the count an unsure hold waits on. */
+  private theirMessages(v: VisitorRow): number {
+    return this.db.get<{ n: number }>("SELECT count(*) AS n FROM lines WHERE person_id = ? AND conversation = ? AND role = 'user'", v.person_id, v.conversation)!.n;
+  }
+
+  /**
+   * A flagged turn, noted after its line is written (QUIET1): a risk is kept for good (never lowered by a later unsure);
+   * an unsure starts, or starts again, the count from this message.
+   */
+  private noteQuiet(v: VisitorRow, verdict: "risk" | "unsure"): void {
+    this.db.run(
+      "INSERT INTO quiet (person_id, conversation, verdict, turn) VALUES (?, ?, ?, ?) ON CONFLICT (person_id, conversation) DO UPDATE SET verdict = CASE WHEN quiet.verdict = 'risk' THEN 'risk' ELSE excluded.verdict END, turn = excluded.turn",
+      v.person_id,
+      v.conversation,
+      verdict,
+      this.theirMessages(v),
+    );
   }
 
   /** Has the save button been shown in this conversation (`offer_save`)? Then it isn't offered again in it. */
@@ -2871,7 +2935,7 @@ export class Demo {
       steps: this.lastSteps(v),
       allSteps: this.conversationSteps(v, debug),
       cameToMind: this.lastCameToMind(v),
-      quiet: this.quietNow(v),
+      ...this.quietBody(v),
       left: this.left(v),
       keeping: this.keepingNow(v.person_id),
       // TRY6-D: only while the share link is on (off, the body is as before): whether a link of theirs lives now.
@@ -2997,9 +3061,6 @@ export class Demo {
       const ms = took();
       if (verdict === "risk") this.count("safety-risk");
       if (verdict === "unsure") this.count("safety-unsure");
-      // From the next turn on, no word about saving in this conversation unless they ask (the wake says so). This turn's
-      // reply was written beside the check, never after it, so the frame's own "never while they're upset" is its guard.
-      if (verdict === "risk" || verdict === "unsure") this.db.run("INSERT OR IGNORE INTO quiet (person_id, conversation) VALUES (?, ?)", v.person_id, v.conversation);
       // The save button: never beside the help lines (a turn the check flags drops it); once shown, once a conversation.
       const offerSave = !flagged(verdict) && result.calls.some((c) => c.name === DEMO_OFFER_SAVE && c.ok);
       if (offerSave) this.db.run("INSERT OR IGNORE INTO offers (person_id, conversation) VALUES (?, ?)", v.person_id, v.conversation);
@@ -3009,6 +3070,11 @@ export class Demo {
       const today = utcDay(at);
       this.addLine(v, "user", text);
       const replyLine = this.addLine(v, "assistant", reply, { ms, outcome: result.ended === "refusal" ? "refusal" : result.text.length === 0 ? "empty" : "ok", verdict: verdictCode(verdict) });
+      // From the next turn on, no word about saving in this conversation unless they ask (the wake says so), for the
+      // whole conversation after a risk, for three clean messages after an unsure (`quietOf`, QUIET1). After the line
+      // is written, so the count starts at this message. This turn's reply was written beside the check, never after
+      // it, so the frame's own "never while they're upset" is its guard.
+      if (verdict === "risk" || verdict === "unsure") this.noteQuiet(v, verdict);
       // The message's number in this conversation: their lines so far, this one included (`nextTurn`).
       const turn = this.nextTurn(v);
       // Every turn leaves its row, empty or not, so a reload names this turn's (`lastCameToMind`).
@@ -3055,6 +3121,8 @@ export class Demo {
         left: this.left(after),
         help: verdict === "risk" ? DEMO_HELP : null,
         helpSoft: verdict === "unsure",
+        // QUIET1: whether saving is held now, after this turn's verdict (the site hides its button and says it's paused).
+        ...this.quietBody(after),
         ...(offerSave ? { offerSave: true } : {}),
       });
     } catch (err) {
@@ -3113,7 +3181,7 @@ export class Demo {
       this.saveSteps(fresh, fresh.conversation, 0, full);
       const steps = this.turnSteps(fresh, fresh.conversation, 0, false);
       this.slideCookie(req, res);
-      this.json(req, res, 200, { opener, conversation: fresh.conversation, kept: this.kept(v.person_id), told: await this.toldFor(fresh), forgotten: this.forgottenOf(fresh), steps, cameToMind: this.cameToMind(fresh, fresh.conversation, 0), quiet: this.quietNow(fresh), left: this.left(fresh) });
+      this.json(req, res, 200, { opener, conversation: fresh.conversation, kept: this.kept(v.person_id), told: await this.toldFor(fresh), forgotten: this.forgottenOf(fresh), steps, cameToMind: this.cameToMind(fresh, fresh.conversation, 0), ...this.quietBody(fresh), left: this.left(fresh) });
     } finally {
       this.busy.delete(v.person_id);
     }
