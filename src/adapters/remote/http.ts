@@ -118,6 +118,12 @@ export class ConnectionClients {
 export interface McpCallContext {
   readonly client?: string | null;
   readonly unknownConnection?: boolean;
+  /**
+   * GAUNTLET-R1: which AI this call's sign-in belongs to, when the door knows it for sure (hosted: the OAuth
+   * grant's client, `oauth.ts#connectionKind`), as `hosts.ts` names it (`chatgpt`, `gemini`, `claude-ai`). Only
+   * what wake tells the model (`hosts.ts#REMOTE_CLIENT_HOSTS`); absent ⇒ the connection's client name decides.
+   */
+  readonly host?: string;
 }
 
 /** What the transport needs of the server: `handle`, and who the client said it was. */

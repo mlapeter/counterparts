@@ -197,6 +197,25 @@ export function hostOfClient(clientName: unknown): string | null {
  */
 export const NO_NIGHT_CHAIN_CLIENTS: ReadonlySet<string> = new Set(["Gemini"]);
 
+/**
+ * WHICH AI A CALL ON THE REMOTE DOOR CAME FROM, AS WAKE NAMES IT (GAUNTLET-R1, 2026-12-19). The remote door's
+ * server is `claude-ai` whoever calls it (`CLAUDE_AI_HOST`: one place, one set of chat sessions, one night for
+ * every AI on the account), and that stays. But wake also told the model its `host`, and ChatGPT read
+ * "claude-ai" there and told the person it was connected as claude.ai. So wake names the calling AI instead:
+ * the door's word when it knows it for sure (hosted: the sign-in's client, `McpCallContext.host`), else this
+ * connection's `clientInfo.name` from this table, else `claude-ai`. The names were read from the live call log
+ * (12-19: ChatGPT sends "openai-mcp" 1.0.0, claude.ai "Anthropic/ClaudeAI"; Gemini's "Gemini" is GW1's).
+ * Only what wake SAYS: the scope, the sessions and the nights still key on `CLAUDE_AI_HOST`.
+ */
+export const CHATGPT_HOST = "chatgpt";
+export const GEMINI_HOST = "gemini";
+export const REMOTE_CLIENT_HOSTS: Readonly<Record<string, string>> = { "openai-mcp": CHATGPT_HOST, Gemini: GEMINI_HOST };
+
+/** The AI a remote client's `clientInfo.name` says it is (`REMOTE_CLIENT_HOSTS`), or null. */
+export function remoteHostOf(clientName: string | null | undefined): string | null {
+  return typeof clientName === "string" && Object.hasOwn(REMOTE_CLIENT_HOSTS, clientName) ? (REMOTE_CLIENT_HOSTS[clientName] as string) : null;
+}
+
 /** The store meta key set once at the first `initialize` from such a client (GW1): it survives a deploy. */
 export const NO_NIGHT_CHAIN_SEEN_KEY = "adapter.hosts.noNightChainSeen";
 

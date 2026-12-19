@@ -49,6 +49,12 @@ export interface Caller {
   readonly storeId: string;
   /** IANA zone (`people.time_zone`). */
   readonly timeZone?: string;
+  /**
+   * GAUNTLET-R1: which AI this token was issued to, when its client is known for sure (`oauth.ts#connectionKind`),
+   * as `src/adapters/hosts.ts` names it (`chatgpt`, `claude-ai`). Handed to each call (`McpCallContext.host`) so
+   * wake names the AI that called it, not the door's `claude-ai`. Absent: the connection's client name decides.
+   */
+  readonly host?: string;
 }
 
 /** Token → caller, or null. The token is never logged by anything here. */
@@ -320,7 +326,21 @@ export function createHostedServer(opts: HostedServerOptions): Server {
               if (now === null || now.personId !== caller.personId || now.storeId !== caller.storeId) throw new TokenRevoked();
               return call();
             });
-          const mcpServer = limits === undefined ? target.server : limits.wrap(target.server, caller.personId, caller.storeId, (reason) => event(`limit.${reason}`, store));
+          const limited = limits === undefined ? target.server : limits.wrap(target.server, caller.personId, caller.storeId, (reason) => event(`limit.${reason}`, store));
+          // GAUNTLET-R1: each message carries the AI its token was issued to, for what wake names (`Caller.host`).
+          const host = caller.host;
+          const mcpServer: typeof limited =
+            host === undefined
+              ? limited
+              : {
+                  handle: (request, context) => limited.handle(request, { ...context, host }),
+                  get clientName() {
+                    return limited.clientName ?? null;
+                  },
+                  get clientVersion() {
+                    return limited.clientVersion ?? null;
+                  },
+                };
           handleMcpPost(req, res, { serial, server: mcpServer }, {
             clients,
             ...(opts.maxBodyBytes === undefined ? {} : { maxBodyBytes: opts.maxBodyBytes }),

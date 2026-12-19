@@ -131,6 +131,8 @@ export const MAX_VIEWS_IN_FLIGHT = 2;
  * `counterparts-setup` = `unfinished`, has the top block add one line linking to /account, where the steps are.
  * MV1 (12-14): while nothing is connected and nothing ever was (`pages.ts#neverConnectedOf`), a fourth tag,
  * `counterparts-connect` = `first`, has the line under a count ask for a first connect, not "again" (a move-in).
+ * GAUNTLET-R1 (12-19): once the connected AI has made a tool call (`last_seen_on`), a fifth tag, `counterparts-called`
+ * = `yes`, has a count of none say "connected, nothing kept yet" rather than "say hi" to someone who already talked.
  */
 export type ConnectedAi = "none" | "claude" | "chatgpt" | "gemini" | "other";
 export const WELCOME_COOKIE = "cp_welcomed";
@@ -198,18 +200,21 @@ export function dashboardRoute(opts: DashboardRouteOptions): Route {
         let ai: ConnectedAi | null = null;
         let unfinished = false;
         let first = false;
+        let called = false;
         try {
           const live = await opts.connections(personId);
           ai = aiFor(live);
           unfinished = unfinishedSetupOf(accounts, personId, live) !== null;
           first = ai === "none" && neverConnectedOf(accounts, personId, live);
+          // GAUNTLET-R1: an AI has made a tool call (FIN1's `last_seen_on`), so "say hi" is behind them.
+          called = ai !== "none" && !unfinished && accounts.lastSeenOn(personId) !== null;
         } catch {
           ai = null;
         }
         if (ai !== null) {
           const hello = helloFor(ai, parseCookies(req).has(name));
           // FIN1: connected and no tool call yet (pages.ts#unfinishedSetupOf): the page adds one line linking to /account.
-          const tags = `<meta name="counterparts-ai" content="${ai}">\n${hello ? `<meta name="counterparts-welcome" content="hello">\n` : ""}${unfinished ? `<meta name="counterparts-setup" content="unfinished">\n` : ""}${first ? `<meta name="counterparts-connect" content="first">\n` : ""}`;
+          const tags = `<meta name="counterparts-ai" content="${ai}">\n${hello ? `<meta name="counterparts-welcome" content="hello">\n` : ""}${unfinished ? `<meta name="counterparts-setup" content="unfinished">\n` : ""}${first ? `<meta name="counterparts-connect" content="first">\n` : ""}${called ? `<meta name="counterparts-called" content="yes">\n` : ""}`;
           const body = asset.body.replace("</head>", `${ICON_LINKS}\n${tags}</head>`);
           const headers: Record<string, string | string[]> = { ...asset.headers };
           if (hello) headers["Set-Cookie"] = cookie(name, "1", { secure, maxAgeS: WELCOME_MAX_AGE_S });

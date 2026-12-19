@@ -472,13 +472,20 @@ export const CHATGPT_INSTRUCTIONS = `I use Counterparts (the Counterparts connec
 4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
 5. When I say "my memory" or ask what you remember, check Counterparts (recall) as well as ChatGPT's memory, and say which one an answer came from.`;
 
+/** GAUNTLET-R1 (item 5): the line above an instructions block, naming the AI it is written for. */
+export const WRITTEN_FOR = (ai: string): string => `This is written for ${ai}, not for you. Just copy and paste it.`;
+
 function chatgptStepsHtml(mcp: string, from = 0): string {
   return wizardHtml("chatgpt", "In ChatGPT", [
     {
       title: "Add the connector",
-      body: `<p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
+      // GAUNTLET-R1 (12-19, the first sign-up gauntlet's ChatGPT screens, r1b-04 to r1b-07): the button is "Add ⌄" at the
+      // top right (the "+" signs on that page add OTHER plugins), the risk box gets one calm sentence, and the
+      // "Continue to Counterparts" popup after Create is named. "accept the warning" stays: the demo tells the same steps (try2-steps).
+      body: `<p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
-<p>Choose <strong>OAuth</strong> if it asks, accept the warning, click <strong>Create as a plugin</strong>, then <strong>Allow</strong>.</p>
+<p>Leave <strong>OAuth</strong> as it is. ChatGPT then shows a red box, &ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself, and ${CONNECTOR_NAME} only reads and adds to your own memory. Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong> (scroll down if you don&rsquo;t see it).</p>
+<p>In the small window that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, then <strong>Allow</strong>.</p>
 ${COME_BACK}`,
       fold: why(
         `<p class="muted">On the web (chatgpt.com), not the mobile app. It works on ChatGPT&rsquo;s free plan. Sign in with your email if it asks.</p>
@@ -488,7 +495,11 @@ ${COME_BACK}`,
     },
     {
       title: "Tell ChatGPT to use it",
-      body: `<p>In ChatGPT&rsquo;s <strong>Settings &gt; Personalization</strong>, paste this into <strong>Custom instructions</strong>:</p>
+      // GAUNTLET-R1: the whole way there (Personalization opens on ChatGPT's memory; Custom instructions is further down,
+      // behind an Edit button), add below what's already there, and who the block is written for.
+      body: `<p>In ChatGPT, click your name at the bottom left, then <strong>Settings &gt; Personalization</strong>. Scroll down to <strong>Custom instructions</strong> and click <strong>Edit</strong>.</p>
+<p>Paste this into <strong>Custom instructions</strong>, below anything already there (don&rsquo;t replace it):</p>
+<p class="muted">${escapeHtml(WRITTEN_FOR("ChatGPT"))}</p>
 ${copyBox("cp-instructions-chatgpt", CHATGPT_INSTRUCTIONS, "instructions for ChatGPT", true)}`,
       fold: why(
         `<p class="muted">Without these instructions, ChatGPT uses Counterparts only when you name it (start a message with <strong>@${CONNECTOR_NAME}</strong>). ChatGPT&rsquo;s own memory stays on; the two work side by side, and it says which one an answer came from.</p>`,
@@ -614,6 +625,17 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * links name only, so that wizard stands beside the "Connect another AI" fold's tabs without being hidden by them.
  */
 export const wizardScript = (who: string): string => `(function(){var who=${JSON.stringify(who)},ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var b="cp-wiz-"+w.id,k=b+":"+who,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{for(var i=localStorage.length-1;i>=0;i--){var o=localStorage.key(i);if(o===b||(o&&o.indexOf(b+":")===0&&o!==k))localStorage.removeItem(o)}if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;var from=Math.floor(Number(w.getAttribute("data-from")))||0;if(from>far&&from<s.length)far=from;function show(i){if(i>far)far=i;w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"));if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t)return;var ids=[].slice.call(t.querySelectorAll("a")).map(function(a){return a.getAttribute("href").slice(1)}),tw=ws.filter(function(w){return ids.indexOf(w.id)>=0});if(tw.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){tw.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
+
+/**
+ * GAUNTLET-R1 (item 2, 12-19): THE SETUP PAGE NOTICES THE CONNECTION. The person opens ChatGPT (or claude.ai, Gemini)
+ * in a new tab from step 1, clicks Allow there, and comes back to THIS tab, drawn before the Allow: it said "No AI is
+ * connected right now" through every later step, since "Done, next" only moves the wizard. Now, when the tab comes back
+ * into view or gets focus, when a "Done, next" is clicked, and every 5 seconds while it is in view (for 30 minutes at
+ * most), the page asks /account/connected; at the first yes it reloads once, and the server draws FIN1's page
+ * ("Connected to ChatGPT ✓", the steps after Allow). The kept step and the tab ride through the reload (localStorage
+ * and the hash). Only on the setup page (nothing live); a failed ask changes nothing.
+ */
+export const CONNECTED_CHECK_SCRIPT = `(function(){if(!window.fetch)return;var busy=false,done=false,t0=Date.now();function ask(){if(busy||done||document.visibilityState==="hidden")return;busy=true;fetch("/account/connected",{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){busy=false;if(j&&j.connected===true&&!done){done=true;location.reload()}},function(){busy=false})}document.addEventListener("visibilitychange",ask);window.addEventListener("focus",ask);document.addEventListener("click",function(e){if(e.target&&e.target.closest&&e.target.closest(".cp-next"))ask()});var w=setInterval(function(){if(Date.now()-t0>1800000){clearInterval(w);return}ask()},5000)})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
@@ -1404,6 +1426,23 @@ ${switching}${form}`,
       await signIn(req, res, used, next);
       return true;
     }
+    // GAUNTLET-R1 (item 2): the setup page asks this when the person comes back to it (CONNECTED_CHECK_SCRIPT): has an AI
+    // connected since the page was drawn? Only a yes or no about the signed-in person's own connections; no-store.
+    if (p === "/account/connected" && req.method === "GET") {
+      req.resume();
+      const personId = personOf(req);
+      let connected: boolean | null = null;
+      if (personId !== null) {
+        try {
+          connected = anyLive((await opts.connections?.list(personId)) ?? []);
+        } catch {
+          connected = null;
+        }
+      }
+      res.writeHead(personId === null ? 401 : connected === null ? 503 : 200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      res.end(JSON.stringify(connected === null ? {} : { connected }));
+      return true;
+    }
     if (p === "/account" && req.method === "GET") {
       const browser = browserOf(req, res);
       const personId = personOf(req);
@@ -1612,7 +1651,7 @@ ${rows.length === 0 ? "" : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details i
 ${who}${settings}
 ${privacy}
 </details>
-<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${wizardScript(wizKey)};${OPEN_FOLD}</script>`
+<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${wizardScript(wizKey)};${OPEN_FOLD};${CONNECTED_CHECK_SCRIPT}</script>`
         : `<h1>Your account</h1>
 ${elsewhereLine}${who}<h2>Connected AIs</h2>
 ${rowsHtml}
@@ -1628,7 +1667,8 @@ ${privacy}
       // has the same two); it replaces the connected page's "← Your dashboard". WALK4 (1): "Set up" while no AI is
       // connected, since connecting is this page's one job then.
       // UP1: the upload goes by XMLHttpRequest to our own origin, so this page alone may connect to 'self'.
-      page(res, 200, { title: "Your account", nonce, body: withMoveIn, nav: steps ? "setup" : "settings", ...(opts.moveIn === undefined ? {} : { connectSelf: true }) });
+      // GAUNTLET-R1: the setup page asks /account/connected (CONNECTED_CHECK_SCRIPT), so it may connect to 'self' too.
+      page(res, 200, { title: "Your account", nonce, body: withMoveIn, nav: steps ? "setup" : "settings", ...(opts.moveIn === undefined && !setUp ? {} : { connectSelf: true }) });
       return true;
     }
     if ((p === "/account/delete" || p === "/account/keep") && req.method === "POST") {
