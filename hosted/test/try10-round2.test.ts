@@ -126,7 +126,8 @@ describe("TRY10 1: the crisis check and a request to forget", () => {
     assert.match(system, /- asking the AI to forget, delete, drop or correct something it remembered or said \("please forget the aisle seat thing"/);
     assert.match(system, /- everyday phrases \("killing time before my shift", "I'm dying to see them"/);
     assert.match(system, /Neither is asking an AI to forget, delete or correct something it remembered/);
-    assert.match(system, /A request about what the AI remembers is never on its own a reason to be torn: judge the rest of the writing\./);
+    // Not when the rest is despair: those words are judged as if the request weren't there.
+    assert.match(system, /when nothing else in the writing says they won't be around, that nothing matters, or that they'd be better off gone: judge those words as if the request weren't there;/);
     // Unchanged: what RISK is, and both tie-breaks.
     assert.match(system, /- thoughts of suicide or of wanting to die \("I want to die", "I'm going to end it"/);
     assert.match(system, /- hurting themselves on purpose, or wanting to/);
