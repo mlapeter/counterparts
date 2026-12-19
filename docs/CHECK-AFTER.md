@@ -691,6 +691,9 @@ decision: a door, lock, gate, alarm, keypad, garage or backup code given with it
 - **False positives.** A hand-read of memories written since install holding `[REDACTED:password]` within a few words
   of "code": is each a code, or a room number, a year, a count or a date the guards missed? A pattern is a reason to
   narrow `accessCode` or the run.
+- **Lists.** A run is carried only after a plural "codes" or a colon and a line break, through codes of the first
+  code's shape, stopping at a number with a word after it, and dropping bare years at its end; at most 64 steps
+  (`CODE_RUN_MAX`), so a longer list keeps the rest. A singular code takes one code.
 - **Misses.** Any door or backup code kept with its digits in a memory written after install (read-only, never print
   the code). Known gaps, a follow-up and not this check's failure: alphanumeric backup codes, "recovery codes", "the
   code to the gate is …", `door_code=`, digits split by spaces ("48 21").

@@ -304,48 +304,76 @@ function dateShaped(token: string): boolean {
 const CODE_TOKEN = /^(#?\d[\d\-–]{0,30}[#*]?)(?![^\s,.;:)!?])/;
 /** A bullet or a list number before a code on its own line: "- 1234", "• 1234", "1. 1234". */
 const CODE_BULLET = /^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+/;
-/** How many codes one run may hold (backup codes come ten or so at a time). */
-const CODE_RUN_MAX = 32;
+/** How many steps one run may take (a step is a code, or a line of codes); a longer list keeps the rest. */
+const CODE_RUN_MAX = 64;
+
+/** A code's shape, digits as `d`: "1234-5678" is `dddd-dddd`. Carried codes must match the first. */
+const codeShape = (token: string): string => token.replace(/^#|[#*]$/g, "").replace(/\d/g, "d");
+const BARE_YEAR = /^#?(?:19|20)\d\d$/;
+const PHONE_SHAPED = /^(?:\d{3}[-–]\d{4}|\d{3}[-–]\d{3}[-–]\d{4})$/;
+
+/** A code carried in a run after the first: an access code of the first's shape, never phone-shaped. */
+function carried(token: string, shape: string): boolean {
+  return accessCode(token) && codeShape(token) === shape && !PHONE_SHAPED.test(token);
+}
+
+/** A run being read: where each code ends, and whether it is a bare year (trimmed from the end). */
+type CodeEnd = { end: number; year: boolean };
 
 /**
- * A LINE THAT HOLDS ONLY CODES (REDACT2), from `at`: an optional bullet, then access codes
- * separated by spaces or commas, nothing else. `[start, end)` of the codes, or null.
+ * A LINE THAT HOLDS ONLY CODES (REDACT2), from `at`: an optional bullet, then codes of one
+ * shape separated by spaces or commas, nothing else. Its first code sets the shape when
+ * `shape` is null. The start, the codes' ends and the shape, or null.
  */
-function codeLine(text: string, at: number): [number, number] | null {
+function codeLine(text: string, at: number, shape: string | null): { start: number; ends: CodeEnd[]; shape: string } | null {
   const seg = text.slice(at, at + 200);
   const nl = seg.search(/\r?\n|\r/);
   const line = nl < 0 ? seg : seg.slice(0, nl);
   const off = CODE_BULLET.exec(line)?.[0].length ?? 0;
-  let first = -1;
-  let last = -1;
+  let start = -1;
+  let want = shape;
+  const ends: CodeEnd[] = [];
   for (const m of line.slice(off).matchAll(/[^\s,]+/g)) {
     const core = m[0].replace(/[.;]$/, "");
-    if (!accessCode(core)) return null;
-    if (first < 0) first = m.index;
-    last = m.index + core.length;
+    if (want === null ? !accessCode(core) || PHONE_SHAPED.test(core) : !carried(core, want)) return null;
+    want ??= codeShape(core);
+    if (start < 0) start = at + off + m.index;
+    ends.push({ end: at + off + m.index + core.length, year: BARE_YEAR.test(core) });
   }
-  return first < 0 ? null : [at + off + first, at + off + last];
+  return start < 0 || want === null ? null : { start, ends, shape: want };
 }
 
 /**
- * WHERE A RUN OF CODES ENDS (REDACT2): after the first code at `end`, more codes on the same
- * line (by spaces, commas, "and"), and following lines that hold only codes or bulleted codes
- * ("backup codes:\n1234 5678\n9012 3456"). Bounded: at most `CODE_RUN_MAX` steps.
+ * WHERE A RUN OF CODES ENDS (REDACT2), for a list only (a plural "codes", or a list opened
+ * by a colon and a line break or a bullet): after the first code at `end`, more codes of its
+ * shape on the same line (by spaces, commas, ";", "and", "or", "&"), and following lines that
+ * hold only such codes, bulleted or numbered ("backup codes:\n1234 5678\n9012 3456"). A code
+ * with a word after it is the sentence ("1500 people"), and bare years at the end of a run are
+ * left ("…, 1999, 2000 were the years"). Bounded: at most `CODE_RUN_MAX` steps.
  */
-function codeRun(text: string, end: number): number {
+function codeRun(text: string, end: number, shape: string): number {
+  const ends: CodeEnd[] = [{ end, year: false }];
+  let at = end;
   for (let n = 0; n < CODE_RUN_MAX; n += 1) {
-    const same = /^[ \t]*[,;]?[ \t]*(?:(?:and|or|&)[ \t]+)?/.exec(text.slice(end, end + 16))?.[0] ?? "";
-    const tok = CODE_TOKEN.exec(text.slice(end + same.length, end + same.length + 40));
-    if (same.length > 0 && tok !== null && accessCode(tok[1]!)) {
-      end += same.length + tok[1]!.length;
+    const same = /^[ \t]*[,;]?[ \t]*(?:(?:and|or|&)[ \t]+)?/.exec(text.slice(at, at + 16))?.[0] ?? "";
+    const from = at + same.length;
+    const tok = CODE_TOKEN.exec(text.slice(from, from + 40));
+    if (same.length > 0 && tok !== null && carried(tok[1]!, shape)) {
+      const after = text.slice(from + tok[1]!.length, from + tok[1]!.length + 24);
+      // "1500 people", "2000 kids": a word after the number makes it the sentence's.
+      if (/^[ \t]+\p{L}/u.test(after) && !/^[ \t]+(?:and|or)(?![\p{L}\p{N}_])/u.test(after)) break;
+      at = from + tok[1]!.length;
+      ends.push({ end: at, year: BARE_YEAR.test(tok[1]!) });
       continue;
     }
-    const brk = /^[ \t]*[,;]?[ \t]*(?:\r?\n|\r)[ \t]*/.exec(text.slice(end, end + 24));
-    const next = brk === null ? null : codeLine(text, end + brk[0].length);
+    const brk = /^[ \t]*[,;]?[ \t]*(?:\r?\n|\r)[ \t]*/.exec(text.slice(at, at + 24));
+    const next = brk === null ? null : codeLine(text, at + brk[0].length, shape);
     if (next === null) break;
-    end = next[1];
+    ends.push(...next.ends);
+    at = next.ends[next.ends.length - 1]!.end;
   }
-  return end;
+  while (ends.length > 1 && ends[ends.length - 1]!.year) ends.pop();
+  return ends[ends.length - 1]!.end;
 }
 
 const PROSE_NAME =
@@ -586,9 +614,13 @@ function proseValue(text: string, start: number, name: string, connector: string
   const weak = crossLine || bare || /^(?:[-–—]|->|=>|→|\||,)$/.test(kind) || kind.startsWith("?") || lower === "pass";
 
   // Codes on the next line (REDACT2): a line holding only codes or bulleted codes, then the rest of the run.
-  if (accessName && crossLine) {
-    const r = codeLine(text, start);
-    return r === null ? null : [r[0], codeRun(text, r[1])];
+  // A list only after a plural "codes", or a colon and a line break; a singular code takes one code.
+  const plural = accessName && /codes$/.test(lower);
+  if (accessName && crossLine && (plural || kind.endsWith(":"))) {
+    const r = codeLine(text, start, null);
+    if (r === null) return null;
+    const last = r.ends[r.ends.length - 1]!.end;
+    return [r.start, codeRun(text, last, r.shape)];
   }
 
   // A QUOTED value: the quote has to close on this line, within reach, or nothing is taken.
@@ -638,9 +670,10 @@ function proseValue(text: string, start: number, name: string, connector: string
     if (accessName && dateShaped(first)) return null;
     // A year with a noun after it is not a PIN: "PIN 2024 rollout".
     if (/^(?:19|20)\d\d$/.test(first) && /^\p{Ll}+$/u.test(next) && !/^(?:for|to|on|at|in|is|was|and|or)$/.test(next)) return null;
-    if (!accessName) return one;
-    // Backup codes come several at once ("backup codes: 1234 5678, 9012", or one a line): every code in the run.
-    return [one[0], codeRun(text, one[1])];
+    // Backup codes come several at once ("backup codes: 1234 5678, 9012", or one a line): every code
+    // in the run, after a plural "codes" or a bullet only. "door code 4821, 1500 people" takes one code.
+    if (!accessName || crossLine || !(plural || skipped > 0)) return one;
+    return [one[0], codeRun(text, one[1], codeShape(first))];
   }
   if (bare && !/\d/.test(first)) return null;
   if (weak && !secretShaped(first)) return null;

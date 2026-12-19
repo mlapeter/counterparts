@@ -137,6 +137,55 @@ describe("REDACT2: access codes with their digits are credentials", () => {
     });
   }
 
+  // A singular code takes one code; a list's run stops at numbers that are the sentence's (delta review of #1054).
+  const ONE_CODE_ONLY: readonly string[] = [
+    "door code 4821, 1500 people came",
+    "the gate code is 4821 and 2 kids",
+    "the gate code is 4821 and 2000 kids came",
+    "door code: 1234\n1. call mom\n2. buy 2000 nails",
+    "door code: 1234\n2024\n2025\nnotes",
+    "door code: 1234\n1500\n1600\nmore text",
+    "door code 4821 and 1500 people",
+    "door code 4821 or 2000 bucks",
+    "door code 4821 & 2000",
+    "door code 4821, 1999, 2000 were the years",
+    "door code 4821\n- 1500 nails\n- 2000 screws",
+    "door code 4821\n1. 1500\n2. 2000",
+    "| door code | 4821 |\n| 1500 | 2000 |",
+    "door code 4821\n| 1500 | 2000 |",
+    "door code 4821\n\n1500 people came",
+    "door code is 4821\n555-1234\n406-555-1212",
+    "door code 4821, 2024-2025 season",
+    "door code 4821 on 2026-12-19",
+    "door code 4821; 1500 total",
+    "door code 4821. 1500 came",
+    "door code 4821\n12:30 lunch",
+    "door code 4821\n$1500",
+    "door code 4821, 15:00 checkin",
+    "door code 4821 or 5512",
+    // Plural, but the numbers after are the sentence's: a word after, a year at the end, another shape, a phone.
+    "backup codes 4821, 1500 people came",
+    "backup codes: 4821, 1999, 2000 were the years",
+    "backup codes:\n4821\n2024\n2025\nnotes",
+    "backup codes: 4821 2024",
+    "backup codes:\n4821-5678\n555-1234",
+    "backup codes are 4821\n1. 15\n",
+    "backup codes:\n4821\nThen we went home",
+  ];
+  for (const text of ONE_CODE_ONLY) {
+    test(`takes the one code and keeps the rest: ${JSON.stringify(text)}`, () => {
+      const code = /4821(?:-5678)?|1234/.exec(text)![0];
+      expect(redactSecrets(text)).toBe(text.replace(code, "[REDACTED:password]"));
+    });
+  }
+
+  test("a list of backup codes is taken whole, years inside it included", () => {
+    const codes = Array.from({ length: 35 }, (_, i) => String(1000 + i * 241)).join(" ");
+    expect(redactSecrets(`backup codes: ${codes} 1999 2020 4545`)).toBe("backup codes: [REDACTED:password]");
+    expect(redactSecrets("door codes 4821 & 5512")).toBe("door codes [REDACTED:password]");
+    expect(redactSecrets("backup codes: 1234; 5678")).toBe("backup codes: [REDACTED:password]");
+  });
+
   test("a run of codes stops where the codes do", () => {
     expect(redactSecrets("backup codes:\n1234 5678\n9012 3456\nThat's all.")).toBe("backup codes:\n[REDACTED:password]\nThat's all.");
     expect(redactSecrets("door code 4821\n2025 plans: more units")).toBe("door code [REDACTED:password]\n2025 plans: more units");
