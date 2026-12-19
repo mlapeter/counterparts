@@ -207,8 +207,8 @@ describe("GAUNTLET-R1 (site lane, counterparts-site#23): already signed in, then
     await wakeAs(r, gpt.access, CHATGPT_CLIENT_INFO);
     assert.equal((await b.go("/login")).headers.get("location"), "/dashboard/?from=signed-in");
     const home = await (await b.go("/dashboard/?from=signed-in")).text();
-    assert.match(home, /<meta name="counterparts-from" content="signed-in">/);
-    assert.doesNotMatch(await (await b.go("/dashboard/")).text(), /counterparts-from/);
+    assert.match(home, /<meta name="counterparts-arrival" content="signed-in">/);
+    assert.doesNotMatch(await (await b.go("/dashboard/")).text(), /counterparts-arrival/);
     assert.equal(start.startWords({ ai: "chatgpt", hello: false, count: 0, called: true, already: true } as never).eyebrow, "You're already signed in, so this is your account.");
   });
 });

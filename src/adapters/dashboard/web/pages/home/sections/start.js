@@ -34,7 +34,7 @@ const OPEN = { claude: "https://claude.ai/new", chatgpt: "https://chatgpt.com/",
  *   first: the connect tag said "first" (nothing was ever connected here; only counts while nothing is)
  *   called: the called tag said "yes" (the AI has made a tool call: GAUNTLET-R1, 12-19); with no memories, the
  *           words say it is connected and nothing is kept yet, not "say hi" to someone who already talked
- *   already: the from tag said "signed-in" (a plain sign-up found this browser signed in: GAUNTLET-R1); the top line says so
+ *   already: the arrival tag said "signed-in" (a plain sign-up found this browser signed in: GAUNTLET-R1); the top line says so
  */
 export function startWords({ ai, hello, count, setup, first, called, already }) {
   const n = Math.max(0, Number(count) || 0);
@@ -99,7 +99,7 @@ export function mount() {
 /** Draw the block: `count` and `newest` from `/api/overview` (or 0 and none with no store yet). */
 export function paint({ count, newest }) {
   const ai = meta("counterparts-ai");
-  const w = startWords({ ai, hello: meta("counterparts-welcome") === "hello", count, setup: meta("counterparts-setup") === "unfinished", first: meta("counterparts-connect") === "first", called: meta("counterparts-called") === "yes", already: meta("counterparts-from") === "signed-in" });
+  const w = startWords({ ai, hello: meta("counterparts-welcome") === "hello", count, setup: meta("counterparts-setup") === "unfinished", first: meta("counterparts-connect") === "first", called: meta("counterparts-called") === "yes", already: meta("counterparts-arrival") === "signed-in" });
   byId("ws-finish-link").textContent = w.finish ? w.finish.label : "";
   byId("ws-finish").hidden = !w.finish;
   text("ws-eyebrow", w.eyebrow);
