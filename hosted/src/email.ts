@@ -159,21 +159,27 @@ ${footer}
  * The sign-in (or sign-up) email (WARM2, Mike 12-03: shorter, one link, no repeats): the link as the one button,
  * then the code. The plain text says the same, with the link as its address. NX1's "Next: connect…" line and the
  * raw-link fallback under the button went with WARM2 (the plain text part still carries the link as text).
+ * CALM1 (2026-12-18): Gmail put it in spam ("similar to messages identified as spam") with SPF, DKIM and DMARC all
+ * passing, so the words, not the sending: a link, a code and "don't give this to anyone" is the phishing shape.
+ * Now it reads as a plain note: who it's from and why it came first ("Counterparts", what was asked for), the
+ * link, the code, and "If you didn't ask for this, you can ignore this email." No alarm lines; the subject names
+ * what it is. The expiry is still said once, true to `LINK_MS` (the caller's `minutes`).
  */
 export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string; readonly note?: string }): { subject: string; text: string; html: string } {
   const { signUp, link, code, minutes } = opts;
-  const subject = signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link";
+  const subject = signUp ? "Your Counterparts sign-up link" : "Your Counterparts sign-in link";
+  const why = signUp ? "You asked to sign up for Counterparts, the memory for your AI." : "You asked to sign in to Counterparts, the memory for your AI.";
   // DEMO D2: a line after the lead when the caller has one (a link tied to the demo's "Keep this one").
-  const lead = `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes.${opts.note === undefined ? "" : ` ${opts.note}`}`;
+  const lead = `${signUp ? "To finish signing up" : "To sign in"}, open this link on the device you want to use. It works once, for ${minutes} minutes.${opts.note === undefined ? "" : ` ${opts.note}`}`;
   const codeLine = "Or type this code on the page where you asked, in that same browser:";
-  const foot = "Didn't ask? Ignore this email. Don't give this code or link to anyone, a person or an AI.";
-  const text = `${lead}\n\n${link}\n\n${codeLine} ${code}\n\n${foot}\n`;
+  const foot = "If you didn't ask for this, you can ignore this email.";
+  const text = `Counterparts\n\n${why}\n\n${lead}\n\n${link}\n\n${codeLine} ${code}\n\n${foot}\n`;
   const html = layout({
-    preheader: `Your link works once, for ${minutes} minutes.`,
+    preheader: why,
     label: signUp ? "Sign up" : "Sign in",
-    title: signUp ? "Finish signing up" : "Your sign-in link",
+    title: signUp ? "Your sign-up link" : "Your sign-in link",
     strip: true,
-    body: [esc(lead)],
+    body: [esc(why), esc(lead)],
     button: { text: signUp ? "Finish signing up" : "Sign in to Counterparts", href: link },
     after: [esc(codeLine), exact(code)],
     footer: [esc(foot)],

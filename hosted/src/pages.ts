@@ -284,6 +284,8 @@ const tooManyLead = (email: string, resend: boolean): string =>
   `<p>Too many emails were asked for in the last hour, so we didn&rsquo;t send one to ${addressHtml(email)} just now. ${resend ? "Use the newest one you have, or try again in an hour." : "Try again in an hour."}</p>`;
 /** The check-your-email page's fold (WARM2): where the code works, and where the link does. */
 const CODE_HERE_WORDS = "The code works only here, in this browser. The link works on any device.";
+/** CALM1 (2026-12-18): the sign-in email can land in spam; said in view under the lead, on every check-your-email page. */
+export const SPAM_FOLDER_WORDS = "If it isn't there in a minute, check your spam folder.";
 /** The code box's caps (PR B), on top of a code's own 5 tries: per IP and per address an hour, and per address a day. */
 export const CODE_LIMITS = { perIpHour: 20, perEmailHour: 10, perEmailDay: 20 } as const;
 
@@ -1007,7 +1009,7 @@ ${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.
         : ""
     }${resend}
 ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtml(CODE_HERE_WORDS)}</p>`, "Details")}`;
-    page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}\n${codeForm}` });
+    page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}\n<p class="muted">${escapeHtml(SPAM_FOLDER_WORDS)}</p>\n${codeForm}` });
   };
 
   /**

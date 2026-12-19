@@ -313,8 +313,8 @@ describe("signing up and signing in", () => {
     const { code } = r.accounts.createInvite();
     const a = await askLink(r, new Browser(r.base), "words@example.com", code);
     const text = r.mail.sent.at(-1)!.text;
-    assert.match(text, /Open this link on the device you want to sign in on\. It works once, for 15 minutes\./);
-    assert.match(text, /Don't give this code or link to anyone, a person or an AI\./);
+    assert.match(text, /open this link on the device you want to use\. It works once, for 15 minutes\./);
+    assert.match(text, /If you didn't ask for this, you can ignore this email\./);
     assert.doesNotMatch(text, /Open this link in the same browser/);
     assert.match(a.body, /It works once, for 15 minutes, and signs in whichever device opens it\./);
     assert.doesNotMatch(a.body, /once, in this browser/);
@@ -798,7 +798,8 @@ describe("PR B: the 6-digit code, only in the browser that asked", () => {
     assert.match(asked.body, /The code works only here, in this browser\. The link works on any device\./);
     assert.match(asked.body, /It works once, for 15 minutes/);
     const code = codeOf(r);
-    assert.match(r.mail.sent.at(-1)!.text, /Don't give this code or link to anyone/);
+    assert.match(r.mail.sent.at(-1)!.text, /If you didn't ask for this, you can ignore this email\./);
+    assert.match(asked.body, /If it isn&#39;t there in a minute, check your spam folder\./);
     const res = await typeCode(me, asked.body, `${code.slice(0, 3)} ${code.slice(3)}`);
     assert.equal(res.status, 303);
     assert.equal(res.headers.get("location"), "/account");

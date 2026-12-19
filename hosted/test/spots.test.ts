@@ -168,7 +168,7 @@ describe("the production default: spots never set", () => {
     const lead = sent.indexOf("<p>Click the link in the email we sent to <strong>stranger@example.com</strong>, or type its 6-digit code here.</p>");
     assert.ok(lead > sent.indexOf("<h1>Check your email</h1>") && lead < sent.indexOf('<form method="post" action="/login/code">') && sent.indexOf('<form method="post" action="/login/code">') < sent.indexOf("If that address can sign in or sign up"));
     assert.ok(stranger.asked.link !== null, "emailed");
-    assert.equal(r.mail.sent.at(-1)!.subject, "Finish signing up for Counterparts");
+    assert.equal(r.mail.sent.at(-1)!.subject, "Your Counterparts sign-up link");
     assert.ok(stranger.click !== null);
     assert.equal(stranger.click.status, 303);
     assert.equal(stranger.click.headers.get("location"), "/account");
@@ -199,7 +199,7 @@ describe("spots left", () => {
     assert.match(asked.body, /Check your email/);
     assert.ok(asked.link !== null, "a link was emailed");
     assert.equal(r.mail.sent.at(-1)!.to, "new@example.com");
-    assert.equal(r.mail.sent.at(-1)!.subject, "Finish signing up for Counterparts");
+    assert.equal(r.mail.sent.at(-1)!.subject, "Your Counterparts sign-up link");
     // Asked, not clicked: nothing taken.
     assert.equal(r.accounts.spots().left, 2);
     // An unclicked link that expires takes nothing either.

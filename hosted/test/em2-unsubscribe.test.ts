@@ -110,7 +110,7 @@ describe("EM2: the link in both emails", () => {
     }
     assert.equal(ofSubject(r, WELCOME).length + ofSubject(r, NUDGE).length, 2);
     // The sign-up's own email is transactional: no link, no headers.
-    const signIn = r.mail.sent.find((m) => m.subject === "Finish signing up for Counterparts")!;
+    const signIn = r.mail.sent.find((m) => m.subject === "Your Counterparts sign-up link")!;
     assert.ok(!signIn.text.includes("/unsubscribe") && signIn.headers === undefined);
     assert.equal(r.app.accounts.mailOptedOut(id), false);
   });

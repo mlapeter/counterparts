@@ -216,7 +216,7 @@ try {
     writeFileSync(join(dir, "emails", `${name}.txt`), `Subject: ${m.subject}\n\n${m.text}`);
     emails.push(`emails/${name}.html`);
   };
-  keep("1-sign-up", mail.sent.find((m) => m.subject === "Finish signing up for Counterparts")!);
+  keep("1-sign-up", mail.sent.find((m) => m.subject === "Your Counterparts sign-up link")!);
   keep("2-sign-in", mail.sent.find((m) => m.subject === "Your Counterparts sign-in link")!);
   keep("3-welcome", welcome);
   keep("4-nudge", nudgeMail(origin, stop));
