@@ -78,6 +78,24 @@ const GARDEN_ASK =
 const CAT_ANSWER =
   "Found why the cat keeps sleeping in the laundry basket: the radiator behind it runs warm all night, she started the habit when the heating came back on, and the vet says nothing is wrong with her, so she can keep it every morning.";
 
+/** The review of #1056's shape: a long question, answered in substance with no word in common. */
+const CACHE_ASK =
+  "Open: which cache should the API use for session storage, given the latency budget we agreed and the ops team's preference for fully managed services over self-hosting?";
+const CACHE_ANSWERS = [
+  "Went with Redis on Upstash: p99 under three milliseconds, zero maintenance, and it costs about twelve dollars monthly.",
+  "Decidimos usar Redis en Upstash: rápido, barato, sin mantenimiento, y el equipo quedó contento con la elección final.",
+];
+
+async function answersClose(s: McpServer, how?: "open"): Promise<void> {
+  const store = s.counterpart.store;
+  for (const answer of CACHE_ANSWERS) {
+    const ask = String(payload(await s.call("remember", { text: `${CACHE_ASK} (${String(CACHE_ANSWERS.indexOf(answer))})`, unresolved: true }))["id"]);
+    const r = payload(await s.call("remember", { text: answer, updates: ask, status: "done", ...(how === undefined ? {} : { how }) }));
+    expect(r["thread"]).toMatchObject({ closed: ask });
+  }
+  expect(store.eventLog({ name: CONTRADICTION_HELD_EVENT })).toHaveLength(0);
+}
+
 /** The open item is exactly as it was: still open, live, unfaded, in no pair. */
 function stillOpen(store: Store, id: string): void {
   expect(store.readProse(id).meta["unresolved"]).toBe(true);
@@ -108,26 +126,18 @@ describe("a close whose target shares nothing is held", () => {
     expect(JSON.parse(held[0]?.payload ?? "{}")).toMatchObject({ over: ask, how: "open", by: "words", shared: 1 });
   });
 
-  test("the same through remember, with the default how (changed) and status done", async () => {
+  test("the same through the write-up door: a batch writer's hold stays a hold", async () => {
     const s = server();
     const store = s.counterpart.store;
     aged(store);
     const ask = String(payload(await s.call("remember", { text: GARDEN_ASK, unresolved: true }))["id"]);
-    const r = payload(await s.call("remember", { text: CAT_ANSWER, updates: ask, status: "done" }));
-    expect(r["stored"]).toBe(true);
-    expect(r["thread"]).toBeUndefined();
-    expect(r["settled"]).toMatchObject({ held: true, how: "changed", over: ask });
+    const out = await s.counterpart.submitSessionEnd(
+      { content: CAT_ANSWER, kind: "fact", updates: ask, how: "open" },
+      { session: SESSION, scope: "/scope/one", facts: { status: "done" }, writeUp: { session: "sess_ended_earlier", happenedOn: null } },
+    );
+    expect(out.memoryId).not.toBeNull();
+    expect(out.held).toMatchObject({ over: ask, how: "open" });
     stillOpen(store, ask);
-  });
-
-  test("a plain changed at a memory that is not open: one incidental word in common is not enough", async () => {
-    const s = server();
-    const store = s.counterpart.store;
-    aged(store);
-    const plan = String(payload(await s.call("remember", { text: GARDEN_ASK }))["id"]);
-    const r = payload(await s.call("remember", { text: CAT_ANSWER, updates: plan }));
-    expect(r["settled"]).toMatchObject({ held: true, how: "changed", over: plan });
-    expect(store.physicsOf(plan).fade ?? 1).toBe(1);
   });
 
   test("the writer that meant it overrides with settle {holds, over, how}: the ask closes under the answer", async () => {
@@ -143,6 +153,19 @@ describe("a close whose target shares nothing is held", () => {
     // Out of Still open: settled under its answer, as the engine reads an open item.
     expect(openThreadOf(s.counterpart, ask)).toBeNull();
     expect(headOf(store, ask)).toBe(String(r["id"]));
+  });
+
+  test("settling a held close with how: open keeps the item open, as the hint says", async () => {
+    const s = server();
+    const store = s.counterpart.store;
+    aged(store);
+    const ask = String(payload(await s.call("remember", { text: GARDEN_ASK, unresolved: true }))["id"]);
+    const r = payload(await s.call("remember", { text: CAT_ANSWER, updates: ask, how: "open", status: "done" }));
+    const settled = r["settled"] as Record<string, unknown>;
+    expect(String(settled["detail"])).toContain("To close an open item anyway, settle with how: changed");
+    const kept = payload(await s.call("remember", { settle: { holds: settled["holds"], over: ask, how: "open", why: "both stand" } }));
+    expect(kept["settle"]).toMatchObject({ ok: true, how: "open" });
+    expect(openThreadOf(s.counterpart, ask)).toBe(ask);
   });
 });
 
@@ -203,14 +226,30 @@ describe("real closes with little in common go through", () => {
     expect(store.eventLog({ name: CONTRADICTION_HELD_EVENT })).toHaveLength(0);
   });
 
-  test("two substantive memories with no word in common but a shared tag", async () => {
+  test("how open + done: two substantive memories sharing a tag go through", async () => {
     const s = server();
     const store = s.counterpart.store;
     aged(store);
     const ask = String(payload(await s.call("remember", { text: GARDEN_ASK, unresolved: true, tags: ["garden"] }))["id"]);
-    const r = payload(await s.call("remember", { text: CAT_ANSWER, updates: ask, status: "done", tags: ["garden"] }));
+    const r = payload(await s.call("remember", { text: CAT_ANSWER, updates: ask, how: "open", status: "done", tags: ["garden"] }));
     expect(r["thread"]).toMatchObject({ closed: ask });
     expect(store.eventLog({ name: CONTRADICTION_HELD_EVENT })).toHaveLength(0);
+  });
+
+  test("a plain done (how left out) at an open item is not read for sameness, however unrelated", async () => {
+    const s = server();
+    const store = s.counterpart.store;
+    aged(store);
+    const ask = String(payload(await s.call("remember", { text: GARDEN_ASK, unresolved: true }))["id"]);
+    const r = payload(await s.call("remember", { text: CAT_ANSWER, updates: ask, status: "done" }));
+    expect(r["thread"]).toMatchObject({ closed: ask });
+    expect(store.eventLog({ name: CONTRADICTION_HELD_EVENT })).toHaveLength(0);
+  });
+
+  test("a long question answered in substance, in English or Spanish, with a plain done", async () => {
+    const s = server();
+    aged(s.counterpart.store);
+    await answersClose(s);
   });
 
   test("how: open with no close at an open item moves nothing and is not read", async () => {
@@ -258,5 +297,12 @@ describe.skipIf(WEIGHTS === null)("the real table (potion-base-8M)", () => {
     );
     expect(ok["thread"]).toMatchObject({ closed: relay });
     expect(store.eventLog({ name: CONTRADICTION_HELD_EVENT })).toHaveLength(1);
+  });
+
+  test("the review's Redis shape closes on the real table, in English and Spanish, with a plain done", async () => {
+    const table = openStaticEmbedder({ env: {} });
+    const s = server(table.embed);
+    aged(s.counterpart.store);
+    await answersClose(s);
   });
 });

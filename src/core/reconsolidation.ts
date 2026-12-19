@@ -173,7 +173,9 @@ export const CONTRADICTION_TUNABLES = {
    * (owner's store, 12-19, numbers only): the 12-14 wrong pair shared 1 of
    * 42 (0.024); the 67 real declared updates shared 0.158 or more, and of
    * all 366 pairs read as one thing (newer state or the same), one fell
-   * under 0.1 and none was held by the whole read. CAL.
+   * under 0.1 and none was held by the whole read. Those were `changed`
+   * pairs; an answer closing a longer question shares less (review of #1056),
+   * which is why the read is confined to `how: open` closes. CAL.
    */
   SAMENESS_SHARED_SHARE: 0.1,
   /**
@@ -339,7 +341,7 @@ export function retoldNote(pair: string, over: string, title: string | null): st
 
 /** The same ask, for the memory a write named in `updates` that looked unrelated to it (2026-10-09). */
 export const HELD_HINT =
-  "The memory you named in updates looks unrelated to what you just wrote (few words in common, not close in meaning), so it was left as it was: not changed, not corrected, not closed, not linked. Its title and text are here. If the new memory does change or correct it, settle it now: remember with only settle {holds, over, how, why}; text beside it is stored as a separate memory. If not, do nothing.";
+  "The memory you named in updates looks unrelated to what you just wrote (few words in common, not close in meaning), so it was left as it was: not changed, not corrected, not closed, not linked. Its title and text are here. If the new memory does change, correct or answer it, settle it now: remember with only settle {holds, over, how, why}; text beside it is stored as a separate memory. To close an open item anyway, settle with how: changed (open keeps both, so the item stays open). If not, do nothing.";
 
 export type SettleRefusal =
   | "observer"
@@ -2407,10 +2409,9 @@ export function updateRelatedness(input: {
 
 /**
  * DO THESE TWO SHARE ANYTHING AT ALL? (2026-12-19, #245) A looser read than
- * `updateRelatedness`, and the only one for a write that CLOSES, REDATES or
- * changes the STATUS of the memory it names (`Counterpart#closesOrRedates`),
- * whose words ("done", "Redis") need share nothing with what they close. It
- * holds only the clearly unrelated pair: both say enough to judge
+ * `updateRelatedness`, for one shape only: a `how: open` write that closes
+ * an open item (`counterpart-deposit.ts#guardOpenClose`). It holds only the
+ * clearly unrelated pair: both say enough to judge
  * (`SAMENESS_MIN_WORDS` content words each), they share under
  * `SAMENESS_SHARED_SHARE` of the shorter one's content words and no tag, and,
  * when there are two vectors, they are not close in meaning (under the
