@@ -14,6 +14,9 @@
  *     (`TypeError`, `SqliteError`: an identifier ending in Error or Exception), else `Other`. Never its message
  *     or the route's path (a path can carry an id or a link's token). The container log's `[hosted] error` line
  *     has the code and the code locations.
+ *   - `demo.crisis.<reason>` (CRISIS-DOWN, 12-19): the /try/ demo's crisis check failed, `reason` one of
+ *     `DEMO_CHECK_REASONS` (timeout, error, unreadable). The demo calls it down and emails on its own streak
+ *     (`demo.ts#checkFailed`); here it is in the digest, and past the hourly line like any kind.
  *
  * `count` takes only a kind `isKind` accepts, and holds at most `MAX_KINDS` a day: anything else is counted
  * as `other`. So no email address, token, query string, body or memory text can be stored or sent, whatever
@@ -73,9 +76,13 @@ const SERVER_WHERE: ReadonlySet<string> = new Set(["call", "door", "tenant", "ro
 const CLASS_NAME = /^[A-Z][A-Za-z0-9]{0,50}(?:Error|Exception)$/;
 const OAUTH_ENDPOINTS: ReadonlySet<string> = new Set(Object.values(OAUTH_EVENTS));
 
+/** CRISIS-DOWN: why the demo's crisis check failed, as counted (`demo.crisis.<reason>`). */
+export const DEMO_CHECK_REASONS: ReadonlySet<string> = new Set(["timeout", "error", "unreadable"]);
+
 /**
  * Whether `kind` is one this module builds: `other`, `oauth.<one of four endpoints>.<one of OAUTH_KINDS or other>`,
- * or `server.<one of six places>.<a class name or Other>`. The last gate: everything else is counted as `other`.
+ * `server.<one of six places>.<a class name or Other>`, or `demo.crisis.<one of DEMO_CHECK_REASONS>`. The last gate:
+ * everything else is counted as `other`.
  */
 export function isKind(kind: string): boolean {
   if (kind === "other") return true;
@@ -84,6 +91,7 @@ export function isKind(kind: string): boolean {
   const [head, place, last] = parts as [string, string, string];
   if (head === "oauth") return OAUTH_ENDPOINTS.has(place) && (last === "other" || OAUTH_KINDS.has(last));
   if (head === "server") return SERVER_WHERE.has(place) && (last === "Other" || CLASS_NAME.test(last));
+  if (head === "demo") return place === "crisis" && DEMO_CHECK_REASONS.has(last);
   return false;
 }
 /** Distinct kinds kept a day; past it, `other`. */

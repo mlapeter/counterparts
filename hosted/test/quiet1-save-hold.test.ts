@@ -239,11 +239,13 @@ describe("QUIET1: the save hold after a crisis-check flag", () => {
     assert.equal((await v.say("Clean 3."))["quiet"], false);
   });
 
-  test("a check that fails during an unsure hold is no clean message: the count starts again; outside a hold, nothing", async () => {
+  test("a check that fails during an unsure hold is no clean message: the count starts again; outside a hold it holds too (CRISIS-DOWN)", async () => {
     const r = await rig();
     const v = new Visitor(r);
     const outside = await v.say("Hi.", "ERR");
-    assert.equal(outside["quiet"], false, "outside a hold a failed check changes nothing");
+    // CRISIS-DOWN (12-19) changed this: a failed check fails closed for saving, in or out of a hold.
+    assert.equal(outside["quiet"], true, "outside a hold a failed check holds as an unsure");
+    assert.equal(outside["quietWhy"], "unsure");
     await v.say("Hmm.", "UNSURE");
     await v.say("Clean 1.");
     await v.say("Clean 2.");
