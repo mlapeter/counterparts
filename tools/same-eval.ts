@@ -367,6 +367,8 @@ function evaluateAll(s: StoreReader, pairs: Array<{ a: string; b: string; nomina
   const first = pairs.map((p) => evaluate(s, p.a, p.b, p.nominated, judges));
   if (judges === null) return first.map((e) => e.row);
   let asks = first.map((e) => e.ask).filter((x): x is JudgeAsk => x !== null);
+  // Closest in meaning first, so a --judge-limit spends on the likeliest pairs.
+  asks.sort((x, y) => (y.cos ?? 0) - (x.cos ?? 0));
   const judgeable = asks.length;
   if (args.judgeLimit !== null) asks = asks.slice(0, args.judgeLimit);
   console.error(`judge: ${judgeable} judgeable nominated pairs without a cached opinion; asking ${asks.length}`);
