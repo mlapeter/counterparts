@@ -732,9 +732,9 @@ const BETA_NOTE_PARAGRAPHS: readonly string[] = [
   "You can delete a single memory by asking Claude, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe).",
 ];
 /**
- * GAUNTLET-R1 (12-19): the AI the account page's words name. Mike's note above stays word for word, but for the AI's
- * name: "Claude" (as written) unless every live connection we know for sure is ChatGPT's, or Gemini's. A ChatGPT-only
- * account read "We store what Claude writes" and "asking Claude". Mixed, unknown or none: as written.
+ * GAUNTLET-R1 (12-19): the AI the account page's delete words name: "Claude" (as written) unless every live
+ * connection we know for sure is ChatGPT's, or Gemini's. A ChatGPT-only account read "To delete a single memory, ask
+ * Claude". Mixed, unknown or none: as written.
  */
 export function aiNameOf(connections: readonly ConnectionView[]): "Claude" | "ChatGPT" | "Gemini" {
   const kinds = new Set(connections.filter((c) => c.active).map((c) => c.kind));
@@ -743,8 +743,10 @@ export function aiNameOf(connections: readonly ConnectionView[]): "Claude" | "Ch
 }
 /** The words with the AI's name in place of "Claude" (unchanged for Claude). */
 const naming = (words: string, ai: string): string => (ai === "Claude" ? words : words.replace(/\bClaude\b/g, ai));
-const betaNoteHtml = (ai: string): string =>
-  BETA_NOTE_PARAGRAPHS.map((t) => `<p class="muted">${escapeHtml(naming(t, ai))}</p>`).join("\n") +
+// Mike's note stays word for word for every account (it changes only with him); `aiNameOf` names the AI in the
+// delete words only. Naming it here too waits on him (fix/beta-note-ai-name).
+const BETA_NOTE_HTML =
+  BETA_NOTE_PARAGRAPHS.map((t) => `<p class="muted">${escapeHtml(t)}</p>`).join("\n") +
   `\n<p class="muted">${escapeHtml("Found a bug? Open an issue at ")}` +
   `<a href="${ISSUES_URL}">${ISSUES_URL}</a>` +
   escapeHtml(" (please don't paste memories into it). For anything else, write to ") +
@@ -1514,9 +1516,9 @@ ${switching}${form}`,
       const who = `<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="${token}"><button type="submit">Sign out</button></form></div>
 `;
-      // GAUNTLET-R1: the privacy note and the delete words name the AI connected (`aiNameOf`).
+      // GAUNTLET-R1: the delete words name the AI connected (`aiNameOf`); the beta note below them doesn't change.
       const aiName = aiNameOf(connections);
-      const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${betaNoteHtml(aiName)}`;
+      const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
       // DEMO D2: what became of the demo a "Keep this one" sign-in was tied to (`signIn`).
       const demoFrom = /^demo-(moved|left|elsewhere|gone|failed)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
       const alreadyIn = url.searchParams.get("from") === ALREADY_SIGNED_IN_FROM;

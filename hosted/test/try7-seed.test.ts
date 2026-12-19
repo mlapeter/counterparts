@@ -482,7 +482,7 @@ describe("TRY7: Save carries what stays true", () => {
 describe("TRY7: the words", () => {
   const sha = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16);
 
-  test("hosted's and local's starter words are unchanged (snapshot of origin/master 764b495d)", () => {
+  test("hosted's and local's starter words are as expected (snapshot of origin/master 764b495d; hosted's reworded by GAUNTLET-R1)", () => {
     assert.equal(sha(toldSet("local")), "b3673cccaefc93eb");
     // GAUNTLET-R1 (12-19) reworded hosted's "how I differ from built-in memory" on purpose (it named Claude alone): was 5a051cf01b3c53a6.
     assert.equal(sha(toldSet("hosted")), "2a23eaa7fb20e8da");

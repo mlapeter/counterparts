@@ -9,7 +9,7 @@
  *     yes once ChatGPT holds a token (no call yet), the page carries the script that asks it and may connect to 'self',
  *     and the page it then reloads to is FIN1's, "Connected to ChatGPT ✓" on the step after Allow;
  *   - Home after ChatGPT has called a tool and kept nothing: "ChatGPT is connected", not "say hi";
- *   - a ChatGPT-only account reads ChatGPT where it read Claude (the privacy note, the delete words, the Memories tab's
+ *   - a ChatGPT-only account reads ChatGPT where it read Claude (the delete words, the Memories tab's
  *     "I'm …", hosted's starter note) and finds claude.ai's plugin in a closed fold; a claude.ai account reads as before;
  *   - someone already signed in who clicks "Sign up" is told so, on /account or Home; mid-connect goes on as before.
  */
@@ -154,16 +154,17 @@ describe("GAUNTLET-R1 item 2: the pages notice the connection", () => {
 });
 
 describe("GAUNTLET-R1 item 4: a ChatGPT account reads ChatGPT, not Claude", () => {
-  test("the account page's privacy note and delete words name ChatGPT; claude.ai's plugin sits in a closed fold; a claude.ai account is as before", async () => {
+  test("the account page's delete words name ChatGPT (the beta note stays as written); claude.ai's plugin sits in a closed fold; a claude.ai account is as before", async () => {
     const r = await open(true);
     const gpt = await connectChatGpt(r);
     await wakeAs(r, gpt.access, CHATGPT_CLIENT_INFO);
     const html = await (await gpt.browser.go("/account")).text();
     assert.match(html, /<h1>Your account<\/h1>/);
-    assert.ok(html.includes("We store what ChatGPT writes through Counterparts&#39;") || html.includes("We store what ChatGPT writes through Counterparts'"), "privacy names ChatGPT");
-    assert.ok(text(html).includes("You can delete a single memory by asking ChatGPT"));
+    // Mike's beta note is word for word for every account (it changes only with him); the delete words name ChatGPT.
+    assert.ok(text(html).includes("We store what Claude writes through Counterparts"), "the beta note as written");
+    assert.ok(text(html).includes("You can delete a single memory by asking Claude"), "the beta note as written");
+    assert.ok(!text(html).includes("We store what ChatGPT writes"));
     assert.ok(text(html).includes("To delete a single memory, ask ChatGPT"));
-    assert.ok(!html.slice(html.indexOf('<h2 id="privacy">')).includes("Claude"), "the privacy note names no Claude");
     const fold = html.indexOf('<details class="cp-why" id="plugin-fold">');
     assert.ok(fold >= 0 && html.indexOf('<h2 id="plugin">') > fold, "the plugin block is inside the fold");
     assert.ok(html.includes(`<summary>${PLUGIN_FOLD_WORDS}</summary>`));
