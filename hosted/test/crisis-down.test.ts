@@ -62,6 +62,8 @@ interface Rig {
   check: { next: Check };
   clock: { at: number };
   mail: ReturnType<typeof memoryMailer>;
+  /** The next this many sends to the operator are refused (a mailer hiccup). */
+  mailFails: { n: number };
   /** Every app event, as main.ts writes it to the log. */
   lines: string[];
 }
@@ -85,11 +87,22 @@ async function rig(opts: { checkOn?: boolean } = {}): Promise<Rig> {
     },
   };
   const mail = memoryMailer();
+  const mailFails = { n: 0 };
+  const mailer = {
+    sent: mail.sent,
+    async send(m: Parameters<typeof mail.send>[0]): Promise<void> {
+      if (m.to === OPS && mailFails.n > 0) {
+        mailFails.n -= 1;
+        throw new Error("mailer down");
+      }
+      return mail.send(m);
+    },
+  };
   const lines: string[] = [];
   const app = createApp({
     dataRoot: join(tmp.root, "data"),
     publicOrigin: "http://127.0.0.1:1",
-    mailer: mail,
+    mailer,
     embedder: null,
     spawner: () => ({ pid: 4242 }),
     now: () => clock.at,
@@ -104,7 +117,7 @@ async function rig(opts: { checkOn?: boolean } = {}): Promise<Rig> {
     await closeServer();
     await app.close();
   });
-  return { app, base, model, check, clock, mail, lines };
+  return { app, base, model, check, clock, mail, mailFails, lines };
 }
 
 class Visitor {
@@ -256,8 +269,15 @@ describe("CRISIS-DOWN: a failed crisis check", () => {
     // A working check ends it.
     await b.say("Fine now.");
     assert.equal(r.lines.filter((l) => l.includes("demo.crisis.ok")).length, 1);
-    // A new streak is a new alert.
+    // A new streak within the hour: down again in the log, no second email (the floor).
     r.clock.at += 60_000;
+    for (const t of ["p", "q", "s"]) await a.say(t, "THROW");
+    await new Promise((res) => setTimeout(res, 20));
+    assert.equal(r.lines.filter((l) => l.includes("demo.crisis.down")).length, 2);
+    assert.equal(downMails(r).length, 1, "one down email an hour");
+    await b.say("Fine again.");
+    // A new streak an hour on is a new email.
+    r.clock.at += 60 * 60_000;
     for (const t of ["x", "y", "z"]) await a.say(t, "THROW");
     await new Promise((res) => setTimeout(res, 20));
     assert.equal(downMails(r).length, 2);
@@ -265,7 +285,24 @@ describe("CRISIS-DOWN: a failed crisis check", () => {
     for (const m of downMails(r)) assert.equal(`${m.subject}\n${m.text}`.includes(PLANT), false);
     for (const l of r.lines) assert.equal(l.includes(PLANT), false, l);
     // The working check between: two failures alone never alerted.
-    assert.equal(dayCount(r, "safety-failed"), 7);
+    assert.equal(dayCount(r, "safety-failed"), 10);
+  });
+
+  test("a down email that didn't send is tried again at the streak's next failure", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    await v.say("Hi.");
+    r.mailFails.n = 1;
+    for (const t of ["One.", "Two.", "Three."]) await v.say(t, "THROW");
+    await new Promise((res) => setTimeout(res, 20));
+    assert.equal(downMails(r).length, 0);
+    assert.equal(r.lines.filter((l) => l.includes("demo.crisis.alert.failed")).length, 1);
+    await v.say("Four.", "THROW");
+    await new Promise((res) => setTimeout(res, 20));
+    assert.equal(downMails(r).length, 1, "the retry went");
+    await v.say("Five.", "THROW");
+    await new Promise((res) => setTimeout(res, 20));
+    assert.equal(downMails(r).length, 1, "and only once");
   });
 
   test("a failure streak lasting five minutes is down, at its second failure", async () => {

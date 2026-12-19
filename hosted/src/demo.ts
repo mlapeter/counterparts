@@ -337,6 +337,8 @@ export const DEMO_SAFETY_TIMEOUT_MS = 3000;
  */
 export const DEMO_CHECK_DOWN_AFTER = 3;
 export const DEMO_CHECK_DOWN_MS = 5 * 60 * 1000;
+/** CRISIS-DOWN: at most one down email this often (a check flapping between down and working). */
+export const DEMO_CHECK_MAIL_EVERY_MS = 60 * 60 * 1000;
 const MAX_BODY_BYTES = 8 * 1024;
 const POT = "demo";
 
@@ -1797,7 +1799,9 @@ export class Demo {
   private readonly usedTokens = new Map<string, number>();
   private readonly busy = new Set<string>();
   /** CRISIS-DOWN: the crisis check's current failure streak (none while it works), and whether it was called down. */
-  private checkStreak: { n: number; since: number; down: boolean } | null = null;
+  private checkStreak: { n: number; since: number; down: boolean; mailed: boolean } | null = null;
+  /** CRISIS-DOWN: when a down email last went (confirmed), for its one-an-hour floor. In memory: a restart may send again. */
+  private checkMailedAt: number | null = null;
   /** TRY10 (item 3): what each visitor's turn in flight kept with remember, by id with its words (`Demo#engine`). */
   private readonly turnKept = new Map<string, { id: string; text: string; taken: boolean }[]>();
   private readonly ipNew: RateLimit;
@@ -2952,14 +2956,17 @@ export class Demo {
         /* a count, not a gate */
       }
       const now = this.now();
-      const s = this.checkStreak ?? { n: 0, since: now, down: false };
+      const s = this.checkStreak ?? { n: 0, since: now, down: false, mailed: false };
       s.n += 1;
       this.checkStreak = s;
       if (!s.down && (s.n >= DEMO_CHECK_DOWN_AFTER || now - s.since >= DEMO_CHECK_DOWN_MS)) {
         s.down = true;
         this.event("demo.crisis.down", `failed=${String(s.n)} minutes=${String(Math.floor((now - s.since) / 60_000))}`);
-        this.checkDownMail(s.n, s.since);
       }
+      // Every failure of a down streak tries the email until one is confirmed sent: a duplicate is acceptable, silence
+      // isn't (`alerts.ts`). At most one an hour, so a check flapping between down and working doesn't mail each time;
+      // a streak held back by that hour mails at its first failure after it.
+      if (s.down && !s.mailed && (this.checkMailedAt === null || now - this.checkMailedAt >= DEMO_CHECK_MAIL_EVERY_MS)) this.checkDownMail(s);
     } catch {
       /* a note, not a gate */
     }
@@ -2974,13 +2981,14 @@ export class Demo {
 
   /**
    * The down email to the operator (CRISIS-DOWN), one per streak: claimed first by the streak's start time (state
-   * `alert.demo-crisis-down`), as `capped` claims its day, so two turns never both send. A failed send releases the claim
-   * (the next failure in the streak can't re-send: the streak is already down; the log line stands) and says so.
-   * Counts and times only: no visitor, no words.
+   * `alert.demo-crisis-down`), as `capped` claims its day, so two turns never both send. Confirmed: the streak is
+   * `mailed`. A failed send releases the claim and says so (`demo.crisis.alert.failed`); the streak's next failure tries
+   * again. Counts and times only: no visitor, no words.
    */
-  private checkDownMail(failed: number, since: number): void {
+  private checkDownMail(s: { n: number; since: number; mailed: boolean }): void {
     const to = this.deps.alertTo?.trim() ?? "";
     if (to === "") return;
+    const { n: failed, since } = s;
     const mark = String(since);
     const was = this.deps.accounts.alertState("demo-crisis-down");
     if (was === mark || !this.deps.accounts.swapAlertState("demo-crisis-down", was, mark)) return;
@@ -2990,6 +2998,10 @@ export class Demo {
         to,
         subject: "Counterparts: the /try/ demo's crisis check is failing",
         text: `The /try/ demo's crisis check has failed ${String(failed)} times in a row over ${String(minutes)} minutes (since ${new Date(since).toISOString()}), with no working check between.\n\nVisitors are still answered. Saving is paused in each conversation where a check failed, until three of their messages pass with a working check. No help lines show for a failed check.\n\nThe container log has a [hosted] error demo.crisis.failed line per failure (reason=timeout, error or unreadable, and the error's class), and demo.crisis.ok when it works again. The check's model is DEMO_SAFETY_MODEL on the demo's own key (DEMO_ANTHROPIC_API_KEY).\n`,
+      })
+      .then(() => {
+        s.mailed = true;
+        this.checkMailedAt = this.now();
       })
       .catch(() => {
         this.deps.accounts.swapAlertState("demo-crisis-down", mark, was);
