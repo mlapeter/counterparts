@@ -122,7 +122,7 @@ describe("DIR3 B1: someone who arrives from the directory", () => {
     assert.ok(!html.includes(DIRECTORY_WORDS.instructions) && !html.includes(DIRECTORY_WORDS.plugin));
   });
 
-  test("welcome: a directory sign-up (inside the OAuth sign-in) gets the instructions' and the plugin's lines; a site sign-up's is as it was, byte for byte", async () => {
+  test("welcome: a directory sign-up (inside the OAuth sign-in) gets the instructions' and the plugin's lines; a site sign-up's is the plain welcome, byte for byte", async () => {
     const r = await open(PLUGIN_ON);
     await allowPage(r, new Browser(r.origin), "dir-mail@example.com", null);
     await allowPage(r, new Browser(r.origin), "site-mail@example.com", "/claude-ai/");
@@ -141,6 +141,8 @@ describe("DIR3 B1: someone who arrives from the directory", () => {
     assert.ok(dir.text.indexOf(`${r.origin}/account\n`) < dir.text.indexOf(DIRECTORY_SETUP_URL) && dir.text.indexOf(DIRECTORY_SETUP_URL) < dir.text.indexOf("just reply"));
     assert.ok(dir.html!.includes(`href="${DIRECTORY_SETUP_URL}"`) && dir.html!.includes(`href="${r.origin}/account#plugin"`));
     assert.deepEqual({ text: dir.text, html: dir.html }, (({ text, html }) => ({ text, html }))(welcomeMail(r.origin, stopOf(dir.text), { plugin: true })));
+    // ONB 5: the claude.ai steps are for a sign-up that hasn't added the connector; a directory sign-up has.
+    assert.ok(!dir.text.includes("Add custom connector") && !dir.text.includes("Permissions tab"));
 
     const site = of("site-mail@example.com");
     const before = welcomeMail(r.origin, stopOf(site.text));
@@ -149,7 +151,7 @@ describe("DIR3 B1: someone who arrives from the directory", () => {
     assert.ok(!site.text.includes(DIRECTORY_SETUP_URL) && !site.text.includes("#plugin"));
   });
 
-  test("a plain sign-up outside a claude.ai connect (no site, no connect): the welcome as it was, AI-neutral", async () => {
+  test("a plain sign-up outside a claude.ai connect (no site, no connect): the plain welcome (claude.ai's steps since ONB 5, no directory lines)", async () => {
     const r = await open(PLUGIN_ON);
     await signInByLink(r, new Browser(r.origin), "plain@example.com", r.app.accounts.createInvite().code, "/account");
     await settle();

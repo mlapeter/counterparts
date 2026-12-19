@@ -20,7 +20,7 @@ import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { wheelEntry } from "../../src/core/feelings-wheel.js";
 import { TUNABLES, strength } from "../../src/core/physics/index.js";
-import { SIGN_UP_CLAUDE_CODE, SIGN_UP_NEXT } from "../src/pages.js";
+import { SIGN_UP_CLAUDE_CODE, SIGN_UP_FREE, SIGN_UP_NEXT } from "../src/pages.js";
 import { DEMO_CURVE_DAYS, DEMO_FRAME, DEMO_KEEP_LOGIN_WORDS, DEMO_KEEP_MS, DEMO_SAVING_LATER, DEMO_SAVING_QUIET, DEMO_STEP_WORDS, solveProof } from "../src/demo.js";
 import type { DemoStep } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
@@ -608,9 +608,22 @@ describe("the plain sign-up page says what's next (12-16)", () => {
     const keep = await html("/login?r=demo&keep=1", v.cookie!);
     assert.ok(DEMO_KEEP_LOGIN_WORDS.includes("memories from the demo come with you") && keep.includes("memories from the demo come with you"), "its own words");
     assert.ok(!keep.includes(SIGN_UP_NEXT) && !keep.includes("Install it instead"));
+    // ONB 6a (walk10 #3): only "Free while in beta." of it, under the line.
+    assert.ok(keep.includes(`<p class="muted">${SIGN_UP_FREE}</p>`) && SIGN_UP_NEXT.startsWith(SIGN_UP_FREE));
+    assert.ok(!plain.includes(`<p class="muted">${SIGN_UP_FREE}</p>`), "the plain page has it once, in SIGN_UP_NEXT");
     assert.ok(!(await html("/login?r=demo&keep=1")).includes(SIGN_UP_NEXT));
     // Mid-connect (an Allow page's sign-in): not the sign-up story.
     assert.ok(!(await html(`/login?next=${encodeURIComponent("/oauth/allow/abc")}`)).includes(SIGN_UP_NEXT));
+    assert.ok(!(await html(`/login?r=demo&next=${encodeURIComponent("/oauth/allow/abc")}`)).includes(SIGN_UP_FREE), "nor mid-connect from the demo");
+    // Nor under an error (the fresh review): a mistyped address sent from the demo's page gets its notice alone.
+    const g = await fetch(`${r.base}/login?r=demo`, { redirect: "manual", signal: AbortSignal.timeout(20_000) });
+    const jar = g.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    const csrf = /name="csrf" value="([^"]+)"/.exec(await g.text())![1]!;
+    const bad = await fetch(`${r.base}/login`, { method: "POST", redirect: "manual", headers: { cookie: jar, origin: "http://127.0.0.1:1", "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf, email: "not-an-address", r: "demo", next: "/account" }).toString(), signal: AbortSignal.timeout(20_000) });
+    assert.equal(bad.status, 400);
+    const badHtml = await bad.text();
+    assert.ok(badHtml.includes("look like an email address"), badHtml.slice(0, 300));
+    assert.ok(!badHtml.includes(SIGN_UP_FREE));
   });
 });
 

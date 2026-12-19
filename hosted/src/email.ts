@@ -264,6 +264,17 @@ function accountOf(origin: string): string {
  * person's "stop these emails" link (`unsubscribe.ts#UnsubscribeTokens.url`), required: the welcome needs it most,
  * since the one reminder is the only other email.
  */
+/**
+ * ONB 5: the welcome's claude.ai steps, one paragraph each, after the button (a site or plain sign-up's welcome only).
+ * DRAFT wording for Mike to read before it ships (his signed email).
+ */
+export const WELCOME_CLAUDE_STEPS = [
+  "On claude.ai, it comes down to three things:",
+  "First, add Counterparts as a connector at claude.ai/plugins: click Add, then Add custom connector, paste the address from your account page, and click Allow.",
+  "Then click Counterparts under Your plugins, open its Permissions tab, set the tools to Always allow, leaving Delete a memory on Needs approval.",
+  "Last, paste the instructions from your account page into Settings > Your Claude and click Save changes: one paste, about 30 seconds.",
+] as const;
+
 export function welcomeMail(origin: string, unsubscribe: string, directory?: { readonly plugin: boolean }): { subject: string; text: string; html: string } {
   // DIR3 (12-15): a sign-up that didn't come through the site (`directory-arrival.ts`) also gets where the
   // instructions block is and, when it's offered to them, the plugin: one line each, after the button. That breaks
@@ -275,6 +286,11 @@ export function welcomeMail(origin: string, unsubscribe: string, directory?: { r
           [`${DIRECTORY_WORDS.instructions} `, { link: DIRECTORY_SETUP_URL }],
           ...(directory.plugin ? [[`${DIRECTORY_WORDS.plugin} `, { link: pluginStepUrl(origin) }] as Para] : []),
         ];
+  // ONB 5 (12-16, walk7 #8, walk8 #13; Mike's call): claude.ai's three steps in plain words under the button, for a
+  // sign-up that hasn't connected yet. No link and no numbers (the account page stays the note's one link, WARM1),
+  // and not the instruction block itself (it lives on the account page). A directory sign-up (`directory`) has
+  // already added the connector inside claude.ai, so its welcome keeps DIR3's two lines instead, as it was.
+  const steps: Para[] = directory === undefined ? WELCOME_CLAUDE_STEPS.map((line) => [line]) : [];
   return note({
     subject: "Welcome to Counterparts",
     preheader: "A few short steps to connect it to the AI you use.",
@@ -283,6 +299,7 @@ export function welcomeMail(origin: string, unsubscribe: string, directory?: { r
       ["Hi,"],
       ["Thanks for signing up for Counterparts. Your memory is ready. Connecting it to the AI you use takes a few short steps, and your account page walks you through each one, for claude.ai, ChatGPT or Gemini (beta):"],
       [{ link: accountOf(origin), button: "Connect your AI" }],
+      ...steps,
       ...pointer,
       ["If anything gets stuck, just reply to this email."],
     ],
