@@ -153,6 +153,7 @@ import { parseSafetyAnswer, safetyPrompt } from "./crisis.js";
 import type { Verdict } from "./crisis.js";
 import { volumeUsage } from "./alerts.js";
 import { MeteredModel, OverCap, SpendClosed } from "./spend.js";
+import { residentCameToMind } from "./residents.js";
 import { StoreLocked, tenantDir } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
 import { callsBeforeThrow, engineTools, runTurn } from "./turn.js";
@@ -243,6 +244,11 @@ export const DEMO_CHALLENGE_TTL_MS = 10 * 60 * 1000;
 export const DEMO_SITE_ORIGIN = "https://counterparts.ai";
 /** Each model call's own clock (no retry: one reservation covers one request), so a stuck call can't hold a visitor's turn for the SDK's 10 minutes. */
 export const DEMO_CALL_TIMEOUT_MS = 60_000;
+/**
+ * TRY10: the room the engine's per-turn recall gets on a visitor's message, in bytes: recall's own default (2 KB, as
+ * Claude Code's hook gives it), at most ~500 input tokens a turn; most turns bring less or nothing.
+ */
+export const DEMO_AMBIENT_BYTES = 2048;
 /** The crisis check's clock. */
 export const DEMO_SAFETY_TIMEOUT_MS = 3000;
 const MAX_BODY_BYTES = 8 * 1024;
@@ -573,6 +579,14 @@ CREATE TABLE IF NOT EXISTS step_log (
   shows TEXT,
   at INTEGER NOT NULL,
   PRIMARY KEY (person_id, conversation, turn, n)
+);
+CREATE TABLE IF NOT EXISTS came (
+  person_id TEXT NOT NULL,
+  conversation INTEGER NOT NULL,
+  turn INTEGER NOT NULL,
+  ids TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (person_id, conversation, turn)
 );
 CREATE TABLE IF NOT EXISTS turn_status (
   person_id TEXT NOT NULL,
@@ -2383,6 +2397,16 @@ export class Demo {
    */
   private cameToMind(v: VisitorRow, conversation: number, turn: number): string[] {
     const ids = new Set<string>();
+    // TRY10: what the engine's own per-turn recall brought (`came`), first; then the model's recalls.
+    const came = this.db.get<{ ids: string }>("SELECT ids FROM came WHERE person_id = ? AND conversation = ? AND turn = ?", v.person_id, conversation, turn);
+    if (came !== undefined) {
+      try {
+        const listed = JSON.parse(came.ids) as unknown;
+        if (Array.isArray(listed)) for (const id of listed) if (typeof id === "string") ids.add(id);
+      } catch {
+        // A row that doesn't parse brought nothing.
+      }
+    }
     for (const r of this.db.all<{ outcome: string }>("SELECT outcome FROM step_log WHERE person_id = ? AND conversation = ? AND turn = ? ORDER BY n", v.person_id, conversation, turn)) {
       try {
         const o = JSON.parse(r.outcome) as Partial<DemoStepOutcome>;
@@ -2391,14 +2415,18 @@ export class Demo {
         // A row that doesn't parse brought nothing.
       }
     }
-    return [...ids].slice(0, 20);
+    // A memory forgotten since never comes back as having come to mind.
+    const gone = new Set(this.db.all<{ memory_id: string }>("SELECT memory_id FROM forgotten WHERE person_id = ?", v.person_id).map((r) => r.memory_id));
+    return [...ids].filter((id) => !gone.has(id)).slice(0, 20);
   }
 
   /** `cameToMind` for this conversation's last turn (the state door's), or none before its first. */
   private lastCameToMind(v: VisitorRow): string[] {
-    if (this.lastSteps(v).length === 0) return [];
-    const last = this.db.get<{ turn: number | null }>("SELECT MAX(turn) AS turn FROM step_log WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)?.turn;
-    return last === null || last === undefined ? [] : this.cameToMind(v, v.conversation, last);
+    // The last turn's number as the turn door counted it (`nextTurn`): every turn since TRY10 leaves a `came` row.
+    const max = (table: "step_log" | "came"): number => this.db.get<{ t: number | null }>(`SELECT MAX(turn) AS t FROM ${table} WHERE person_id = ? AND conversation = ?`, v.person_id, v.conversation)?.t ?? 0;
+    const last = Math.max(this.lines(v).filter((l) => l.role === "user").length, max("step_log"), max("came"));
+    // Turn 0 is a new conversation's opener: its recalls, or none before it.
+    return this.cameToMind(v, v.conversation, last);
   }
 
   /** The steps of this conversation's last turn, or none (a new conversation's, before its first). */
@@ -2483,7 +2511,7 @@ export class Demo {
     return { session, wake };
   }
 
-  private async ask(v: VisitorRow, user: string, tools: readonly string[], appTools: readonly AppTool[] = []): Promise<TurnResult> {
+  private async ask(v: VisitorRow, user: string, tools: readonly string[], appTools: readonly AppTool[] = [], came?: { ids: string[] }): Promise<TurnResult> {
     // TRY5: the panel's states from the store before the model sees them (what a new conversation carries in, the
     // block of memories kept since the wake), so a tab that never reloaded isn't one turn behind the store.
     await this.healStates(v);
@@ -2491,7 +2519,11 @@ export class Demo {
     // unset: its meeting would promise a dream and a write-up the demo doesn't have).
     const offered = tools.includes("meet") && !(await this.seeded(v)) ? tools.filter((t) => t !== "meet") : tools;
     const { session, wake } = await this.woken(v, offered.includes("meet"));
-    const result = await this.loop(v, session, wake, user, offered, appTools);
+    // TRY10 (item 4): a visitor's message gets the engine's own per-turn recall, as Claude Code's prompt hook gives it
+    // (`came`: a turn, never an opener). Only the model's copy of the message carries it; the lines keep their words.
+    const ambient = came === undefined ? null : await this.ambient(v, session, user);
+    if (came !== undefined && ambient !== null) came.ids.push(...ambient.ids);
+    const result = await this.loop(v, session, wake, ambient === null || ambient.block.length === 0 ? user : `${user}${ambient.block}`, offered, appTools);
     // The engine keeps a session live from its last tool call; so does the frame.
     if (result.calls.length > 0) this.db.run("UPDATE visitors SET session_at = ? WHERE person_id = ?", this.now(), v.person_id);
     // TRY7 review: once a meet call is made (the meeting read, answered or put off), the cached wake stops offering it.
@@ -2499,6 +2531,35 @@ export class Demo {
       this.db.run("UPDATE visitors SET wake = ? WHERE person_id = ? AND wake = ?", withoutMeetOffer(wake), v.person_id, wake);
     }
     return result;
+  }
+
+  /**
+   * TRY10 (item 4): THE ENGINE'S PER-TURN RECALL on a visitor's message, as Claude Code's prompt hook and a resident's
+   * message get it (`Counterpart#recallForTurn`: arithmetic and the store's embeddings, no model call), in the
+   * visitor's store queue, with the conversation's session. What it brings is handed to the model under their message
+   * (`residentCameToMind`'s words) and named by id for the panel's Subconscious. What this conversation kept is in the
+   * chat already and never handed back (the engine's echo skip), so a first conversation is often quiet. Never a
+   * reason for a turn to fail: a store that is gone or locked fails the turn as before, anything else is quiet.
+   */
+  private async ambient(v: VisitorRow, session: string, text: string): Promise<{ block: string; ids: string[] }> {
+    if (!this.live(v)) throw new DemoGone();
+    try {
+      return await this.deps.tenants.withTenant(v.store_id, {}, (t, server) =>
+        t.serial(async () => {
+          if (!this.live(v)) throw new DemoGone();
+          const c = server.counterpart;
+          const r = c.recallForTurn({ sessionId: session, text, budgetBytes: DEMO_AMBIENT_BYTES }, { at: c.store.today(), attended: true });
+          if (r.injection.trim().length === 0) return { block: "", ids: [] };
+          const d = r.decision as { surfaced?: unknown; footnotes?: unknown; lt3p?: { full?: unknown } };
+          const ids = [d.surfaced, d.footnotes, d.lt3p?.full].flatMap((x) => (Array.isArray(x) ? x.filter((id): id is string => typeof id === "string") : []));
+          return { block: residentCameToMind(r.injection), ids: [...new Set(ids)] };
+        }),
+      );
+    } catch (err) {
+      if (err instanceof DemoGone || err instanceof StoreLocked) throw err;
+      this.report(err);
+      return { block: "", ids: [] };
+    }
   }
 
   /** A counterpart TRY7 started: its starter notes are the demo's (`told.surface`). A store that can't be read: no. */
@@ -2773,6 +2834,8 @@ export class Demo {
     try {
       const before = this.lines(v).at(-1);
       const check = this.crisisCheck(text, before?.role === "assistant" ? before.text : null);
+      // TRY10 (item 4): what the engine's per-turn recall brings with this message, by id (`ask` fills it).
+      const came: { ids: string[] } = { ids: [] };
       let reply: string;
       let result: TurnResult | null = null;
       try {
@@ -2782,7 +2845,7 @@ export class Demo {
         // TRY10 (item 2): the tool's answer waits for this turn's crisis check (already running beside the model; its
         // own clock, `DEMO_SAFETY_TIMEOUT_MS`), so it never says the button shows on a turn the check flags and drops it.
         // Only a turn that calls offer_save waits; the answer and `offerSave` below read the same verdict.
-        result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: async () => (flagged(await check) ? DEMO_OFFER_SAVE_HELD : DEMO_OFFER_SAVE_ANSWER) }] : []);
+        result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: async () => (flagged(await check) ? DEMO_OFFER_SAVE_HELD : DEMO_OFFER_SAVE_ANSWER) }] : [], came);
         reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : result.text;
         if (result.ended === "refusal") this.count("refusals");
         else if (result.text.length === 0) this.count(DEMO_COUNT.empty);
@@ -2831,6 +2894,8 @@ export class Demo {
       const replyLine = this.addLine(v, "assistant", reply, { ms, outcome: result.ended === "refusal" ? "refusal" : result.text.length === 0 ? "empty" : "ok", verdict: verdictCode(verdict) });
       // The message's number in this conversation: their lines so far, this one included (`nextTurn`).
       const turn = this.nextTurn(v);
+      // Every turn leaves its row, empty or not, so a reload names this turn's (`lastCameToMind`).
+      this.db.run("INSERT OR REPLACE INTO came (person_id, conversation, turn, ids, at) VALUES (?, ?, ?, ?, ?)", v.person_id, v.conversation, turn, JSON.stringify(came.ids.slice(0, 20)), at);
       this.noteKept(v, result, turn);
       await this.refreshMarks(v, result, turn);
       const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id), this.stateOfListed(v.person_id));
@@ -2975,6 +3040,7 @@ export class Demo {
       this.db.run("DELETE FROM lines WHERE person_id = ?", personId);
       this.db.run("DELETE FROM steps WHERE person_id = ?", personId);
       this.db.run("DELETE FROM step_log WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM came WHERE person_id = ?", personId);
       this.db.run("DELETE FROM turn_status WHERE person_id = ?", personId);
       this.db.run("DELETE FROM quiet WHERE person_id = ?", personId);
       this.db.run("DELETE FROM offers WHERE person_id = ?", personId);
@@ -3339,11 +3405,13 @@ export class Demo {
         // The steps carry chat-derived words (a recall's question, a kept sentence): the lines' rules.
         this.db.run("DELETE FROM steps WHERE at <= ?", cutoff);
         this.db.run("DELETE FROM step_log WHERE at <= ?", cutoff);
+        this.db.run("DELETE FROM came WHERE at <= ?", cutoff);
         this.db.run("DELETE FROM turn_status WHERE at <= ?", cutoff);
         // Chat text whose visitor row is gone (an erase cut off between its writes).
         this.db.run("DELETE FROM lines WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM steps WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM step_log WHERE person_id NOT IN (SELECT person_id FROM visitors)");
+        this.db.run("DELETE FROM came WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM turn_status WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM quiet WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM offers WHERE person_id NOT IN (SELECT person_id FROM visitors)");
