@@ -261,6 +261,26 @@ function keyShaped(value: string): boolean {
  * Every group is bounded, and nothing crosses a line except a value that starts
  * on the next line and looks like a secret (two O(n²) incidents above).
  */
+/**
+ * WHAT A CODE OPENS (REDACT2, 2026-12-19): a door, lock, gate, alarm, keypad, garage or
+ * backup code given with its digits is a credential. Shared by the name in a sentence
+ * ("the door code is 4821") and the value said first ("4821 is the gate code"). `area`,
+ * `zip`, `error`, `promo` and `status` are not here: those codes are not keys.
+ */
+const ACCESS_CODE_WORDS =
+  "door|gate|garage|alarm|lock|lockbox|lock[ -]box|safe|entry|access|building|keypad|locker|backup|back-up";
+
+/**
+ * AN ACCESS CODE'S VALUE (REDACT2): digits, maybe in groups ("7731-22", "1-2-3-4",
+ * "55.21.09"), maybe after a `#` or before a `#` / `*` (keypads have both), four to
+ * sixteen digits in all. Letters are not taken: "promo code SAVE20" is not a lock.
+ */
+function accessCode(token: string): boolean {
+  if (!/^#?\d{1,12}(?:[-–.]\d{1,8}){0,5}[#*]?$/.test(token)) return false;
+  const digits = token.replace(/\D/g, "").length;
+  return digits >= 4 && digits <= 16;
+}
+
 const PROSE_NAME =
   "(password|passwd|pasword|passwrod|passowrd|passcode|" +
   // seed and recovery phrases: the highest-value secret a crypto user says
@@ -272,7 +292,7 @@ const PROSE_NAME =
   "pwd(?<=(?:my|our|your|his|her|their|the)[ \\t]+(?:[\\p{L}\\p{N}'’-]{1,20}[ \\t]+)?pwd)|" +
   // `pass:` only where a field starts (a line, or after `,` `;` `/` `|` `(`): "first pass: 74%" is prose.
   "pass(?<=(?:^|[\\n,;/|(])[ \\t]{0,8}pass)(?=[ \\t]*:)|" +
-  "(?:door|gate|garage|alarm|lock|safe|entry|access|building|keypad|locker)[ -]code|" +
+  `(?:${ACCESS_CODE_WORDS})[ -]codes?|` +
   "(?:locker|lock|safe|bike)[ -]comb(?:o|ination)|wi-?fi[ -]key|" +
   "contraseña|contrasena|mot de passe|mdp|passwort|kennwort|senha)";
 const PROSE_BEFORE = "(?<![\\p{L}\\p{N}_])";
@@ -487,8 +507,10 @@ function proseValue(text: string, start: number, name: string, connector: string
   const nl = reach.search(/\r?\n|\r/);
   const line = nl < 0 ? reach : reach.slice(0, nl);
   // A PIN, a door code or a lock combination is digits. Not a passcode, which may be letters.
-  const combo = /comb(?:o|ination)$/.test(lower) || (/code$/.test(lower) && !/^pass/.test(lower));
-  const digitsOnly = /^pin/.test(lower) || combo;
+  const combo = /comb(?:o|ination)$/.test(lower);
+  // A door, gate, alarm, keypad, garage or backup code (REDACT2): digits, grouped or not.
+  const accessName = /codes?$/.test(lower) && !/^pass/.test(lower) && !/^pin/.test(lower);
+  const digitsOnly = /^pin/.test(lower) || combo || accessName;
   const seed = /^(?:seed|recovery|mnemonic|backup|secret)[ -]|^mnemonic$/.test(lower);
   // After a value on the NEXT line, a bare name, a dash, an arrow, a cell, a comma, a question
   // or `pass:`, only a value that looks like a secret on its own.
@@ -503,7 +525,7 @@ function proseValue(text: string, start: number, name: string, connector: string
     if (at < 0) return null;
     const inner = line.slice(1, at + 1).trim();
     if (inner.length < 4 || inner.startsWith(REDACTION_MARK) || codeShaped(inner)) return null;
-    if (digitsOnly ? !/^\d{4,12}[#*]?$/.test(inner) : weak && !secretShaped(inner)) return null;
+    if (digitsOnly ? !(/^\d{4,12}[#*]?$/.test(inner) || (accessName && accessCode(inner))) : weak && !secretShaped(inner)) return null;
     if (!/\s/.test(inner) && isProseWord(inner)) return null;
     return [start, start + at + 2];
   }
@@ -537,10 +559,22 @@ function proseValue(text: string, start: number, name: string, connector: string
   if (crossLine && (tokens.length !== 1 || skipped > 0)) return null;
   if (digitsOnly) {
     const digits = /^\d{4,12}[#*]?$/.test(first) && !(/^pin/.test(lower) && /[#*]$/.test(first));
-    if (!digits && !(combo && /^\d{1,4}(?:[-–]\d{1,4}){2,5}$/.test(first))) return null;
+    if (!digits && !(combo && /^\d{1,4}(?:[-–]\d{1,4}){2,5}$/.test(first)) && !(accessName && accessCode(first))) return null;
     // A year with a noun after it is not a PIN: "PIN 2024 rollout".
     if (/^(?:19|20)\d\d$/.test(first) && /^\p{Ll}+$/u.test(next) && !/^(?:for|to|on|at|in|is|was|and|or)$/.test(next)) return null;
-    return one;
+    if (!accessName || crossLine) return one;
+    // Backup codes come several at once ("backup codes: 1234 5678 9012"): every code in the run.
+    let end = one[1];
+    let at = clause.indexOf(raw) + raw.length;
+    for (let i = 1; i < tokens.length; i += 1) {
+      const t = tokens[i] ?? "";
+      const pos = clause.indexOf(t, at);
+      const core = t.replace(TOKEN_TRAIL, "");
+      if (pos < 0 || !accessCode(core)) break;
+      end = vstart + pos + core.length;
+      at = pos + t.length;
+    }
+    return [one[0], end];
   }
   if (bare && !/\d/.test(first)) return null;
   if (weak && !secretShaped(first)) return null;
@@ -963,6 +997,20 @@ export const SECRET_FAMILIES: readonly SecretPattern[] = [
     propagate: true,
     propagateIf: secretShaped,
     why: "A password said before its name.",
+  },
+  {
+    family: "password",
+    // 5. The code first (REDACT2): "4821 is the door code", "#1234 was our gate code". Digits
+    //    only (`accessCode`: four digits or more), with a code word from the same list.
+    re: new RegExp(
+      `(?<![^\\s"'(])#?\\d[\\d.\\-–]{0,30}[#*]?(?=[ \\t]+(?:is|was)[ \\t]+(?:my|our|the|your|his|her|their)[ \\t]+(?:[\\p{L}-]{1,20}[ \\t]+){0,2}(?:${ACCESS_CODE_WORDS})[ -]code(?![\\p{L}\\p{N}_]))`,
+      "giu",
+    ),
+    value: 0,
+    extent: (m) => (accessCode(m[0]) ? [m.index, m.index + m[0].length] : null),
+    propagate: true,
+    propagateIf: secretShaped,
+    why: "A door, gate, alarm, keypad, garage or backup code said before its name.",
   },
   {
     family: "named-credential",
