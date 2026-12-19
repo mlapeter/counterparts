@@ -709,8 +709,19 @@ const BETA_NOTE_PARAGRAPHS: readonly string[] = [
   "Counterparts strips credentials (API keys, tokens, passwords) before a memory is saved. It does not remove email addresses, phone numbers or other contact details: those are kept if you or your AI save them, and you can forget any memory.",
   "You can delete a single memory by asking Claude, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe).",
 ];
-const BETA_NOTE_HTML =
-  BETA_NOTE_PARAGRAPHS.map((t) => `<p class="muted">${escapeHtml(t)}</p>`).join("\n") +
+/**
+ * THE NOTE NAMES THE CONNECTED AI (GAUNTLET-R1 split, 12-19; WAITS ON MIKE: his note changes only with him). Every
+ * sentence stays word for word but for the AI's name: "Claude" (as written) unless every live connection we know for
+ * sure is ChatGPT's, or Gemini's. A ChatGPT-only account read "We store what Claude writes" and "by asking Claude".
+ * Mixed, unknown or none: byte for byte as written.
+ */
+export function betaNoteAi(connections: readonly ConnectionView[]): "Claude" | "ChatGPT" | "Gemini" {
+  const kinds = new Set(connections.filter((c) => c.active).map((c) => c.kind));
+  if (kinds.size !== 1) return "Claude";
+  return kinds.has("chatgpt") ? "ChatGPT" : kinds.has("gemini") ? "Gemini" : "Claude";
+}
+const betaNoteHtml = (ai: string): string =>
+  BETA_NOTE_PARAGRAPHS.map((t) => `<p class="muted">${escapeHtml(ai === "Claude" ? t : t.replace(/\bClaude\b/g, ai))}</p>`).join("\n") +
   `\n<p class="muted">${escapeHtml("Found a bug? Open an issue at ")}` +
   `<a href="${ISSUES_URL}">${ISSUES_URL}</a>` +
   escapeHtml(" (please don't paste memories into it). For anything else, write to ") +
@@ -1443,7 +1454,7 @@ ${switching}${form}`,
       const who = `<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="${token}"><button type="submit">Sign out</button></form></div>
 `;
-      const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
+      const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${betaNoteHtml(betaNoteAi(connections))}`;
       // DEMO D2: what became of the demo a "Keep this one" sign-in was tied to (`signIn`).
       const demoFrom = /^demo-(moved|left|elsewhere|gone|failed)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
       const elsewhereLine = elsewhere
