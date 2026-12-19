@@ -31,7 +31,7 @@
  * never spends a link, only the page's own CSRF-bound POST does.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, statSync } from "node:fs";
 import { pipeline } from "node:stream/promises";
 
@@ -316,7 +316,9 @@ export const SIGN_UP_LINE = "Memory for the AI you already use. Your email is al
  * account page only, so it isn't named). "Free while in beta" is the beta note's "a free beta". Not on the demo's
  * keep page (`r=demo`), which has its own words, nor on a sign-in in the middle of connecting an AI.
  */
-export const SIGN_UP_NEXT = "Free while in beta. We email you a sign-in link; then you connect Counterparts to claude.ai or ChatGPT (beta), with the steps shown next.";
+/** ONB 6a (12-16, walk10 #3): the demo's keep page (`r=demo`) says this much of it too, and nothing else of it. */
+export const SIGN_UP_FREE = "Free while in beta.";
+export const SIGN_UP_NEXT = `${SIGN_UP_FREE} We email you a sign-in link; then you connect Counterparts to claude.ai or ChatGPT (beta), with the steps shown next.`;
 export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it instead", href: "https://counterparts.ai/claude-code/#install" } as const;
 
 /*
@@ -413,7 +415,7 @@ function setupStepsHtml(mcp: string, optionalStep = "", from = 0): string {
       body: `<p>Open <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Paste this address, then click <strong>Continue</strong>:</p>
 ${copyBox("cp-mcp", mcp, "connector address")}
 <p>claude.ai fills in the name <strong>${CONNECTOR_NAME}</strong> itself. Click <strong>Add</strong>.</p>
-<p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>
+<p>Sign in with your email if it asks, then click <strong>Allow</strong>. Then click <strong>${CONNECTOR_NAME}</strong> under <strong>Your plugins</strong>.</p>
 ${COME_BACK}
 <p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>`,
       fold: why(
@@ -425,12 +427,16 @@ ${COME_BACK}
     },
     {
       title: CLAUDE_STEP_TITLES[1],
-      body: `<p>On the connector&rsquo;s <strong>Permissions</strong> tab, every tool starts at <strong>Needs approval</strong>. Set both group dropdowns, <strong>Read-only tools</strong> and <strong>Write/delete tools</strong>, to <strong>Always allow</strong>. Then set <strong>${DELETE_TOOL}</strong> back to <strong>Needs approval</strong>.</p>`,
+      // ONB (12-16, walks 7-10): the way from Allow to the Permissions tab (Mike's 12-11 walk, shot c08), the site's words.
+      body: `<p>After Allow you land back on <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>. Under <strong>Your plugins</strong>, click <strong>${CONNECTOR_NAME}</strong>, then open its <strong>Permissions</strong> tab.</p>
+<p>There, every tool starts at <strong>Needs approval</strong>. Set both group dropdowns, <strong>Read-only tools</strong> and <strong>Write/delete tools</strong>, to <strong>Always allow</strong>. Then set <strong>${DELETE_TOOL}</strong> back to <strong>Needs approval</strong>.</p>`,
       fold: why(`<p class="muted">Otherwise Claude stops to ask before each tool, and usually won&rsquo;t read its memory. <strong>${DELETE_TOOL}</strong> stays on <strong>Needs approval</strong>, so nothing is deleted without you.</p>`),
     },
     {
       title: CLAUDE_STEP_TITLES[2],
-      body: `<p>In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:</p>
+      // ONB (Mike, 12-16): the block stays as it is, with this line to say how small a job it is.
+      body: `<p>One paste; it takes about 30 seconds.</p>
+<p>In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:</p>
 ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true)}
 <p>Then click <strong>Save changes</strong>. The button only appears once you have pasted.</p>`,
       fold: why(
@@ -586,22 +592,28 @@ export const PLUGIN_SCRIPT = `(function(){var f=document.querySelector('form[act
  * SU3 (H): a link to the closed "Your account" fold (/account#your-account, or any id in it) opens the fold, at load
  * and when the hash changes on the page. Browsers that open a <details> for a fragment by themselves do it without this.
  */
+/** ONB 4: the account's part of the wizard's localStorage key: not the id itself, 12 hex of its sha256. */
+export const wizardKey = (personId: string): string => createHash("sha256").update(`cp-wiz:${personId}`).digest("hex").slice(0, 12);
 const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1&&document.getElementById(location.hash.slice(1)),f=t&&t.closest("details");if(f){f.open=true;t.scrollIntoView()}}catch(e){}};o();window.addEventListener("hashchange",o)})()`;
 /**
  * THE WIZARD (WARM2, 3a): each AI's steps one at a time. "Done, next" opens the next and folds the last to its one
  * line with a tick; that line (a button to the keyboard too) opens it again. The tabs show one AI's steps: the
  * hash's (#chatgpt) or claude.ai's. No script: every step of both shows, as before.
- * WALK3 (4): on the setup page (any wizard outside `#connect-another`) the open step is kept in localStorage (`cp-wiz-setup`, `cp-wiz-chatgpt`),
+ * WALK3 (4): on the setup page (any wizard outside `#connect-another`) the open step is kept in localStorage (`cp-wiz-setup:<who>`, `cp-wiz-chatgpt:<who>` since ONB 4, below),
  * so a reload opens where the person was; the tab already rides in the hash. The connected page's "Connect another
  * AI" wizards start at step 1 and clear the kept step: once an AI is connected it has done its job.
  * WALK4 (3, the 12-03 walk5): what is kept is the furthest step reached, apart from the open one, so opening a done
  * step again (to copy the address again) keeps the later ticks, and its "Done, next" goes back to the furthest step.
  * Still per browser: a phone and a laptop each keep their own. Any wizard's id in the hash picks its tab.
+ * ONB 4 (12-16, walk7 #7, walk8 #11): the kept step is per account too: its key is `cp-wiz-<id>:<who>`, `who` a short
+ * hash of the person's id (`wizardKey`), so a second account in the same browser starts at step 1 (signing out
+ * clears nothing, and couldn't: it's a POST and a redirect). The page drops the old key without `:<who>` and any other
+ * account's, so one browser keeps one account's place.
  * FIN1 (12-11): a wizard with `data-from="N"` opens on step N at least, the steps before it done (the connected page
  * while no tool call has come: the AI is connected, its steps after Allow are left). The tabs act on the wizards their
  * links name only, so that wizard stands beside the "Connect another AI" fold's tabs without being hidden by them.
  */
-const WIZARD_SCRIPT = `(function(){var ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var k="cp-wiz-"+w.id,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;var from=Math.floor(Number(w.getAttribute("data-from")))||0;if(from>far&&from<s.length)far=from;function show(i){if(i>far)far=i;w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"));if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t)return;var ids=[].slice.call(t.querySelectorAll("a")).map(function(a){return a.getAttribute("href").slice(1)}),tw=ws.filter(function(w){return ids.indexOf(w.id)>=0});if(tw.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){tw.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
+export const wizardScript = (who: string): string => `(function(){var who=${JSON.stringify(who)},ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var b="cp-wiz-"+w.id,k=b+":"+who,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{for(var i=localStorage.length-1;i>=0;i--){var o=localStorage.key(i);if(o===b||(o&&o.indexOf(b+":")===0&&o!==k))localStorage.removeItem(o)}if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;var from=Math.floor(Number(w.getAttribute("data-from")))||0;if(from>far&&from<s.length)far=from;function show(i){if(i>far)far=i;w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"));if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t)return;var ids=[].slice.call(t.querySelectorAll("a")).map(function(a){return a.getAttribute("href").slice(1)}),tw=ws.filter(function(w){return ids.indexOf(w.id)>=0});if(tw.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){tw.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
@@ -929,7 +941,10 @@ ${
     ? `<p class="muted">${escapeHtml(SIGN_UP_NEXT)}</p>
 <p class="muted">${escapeHtml(SIGN_UP_CLAUDE_CODE.lead)} <a href="${SIGN_UP_CLAUDE_CODE.href}" rel="noopener">${escapeHtml(SIGN_UP_CLAUDE_CODE.link)}</a> &rarr;</p>
 `
-    : ""
+    : signUp && from.source === "demo" && !next.startsWith("/oauth/") && (notice.length === 0 || notice === DEMO_KEEP_LOGIN_WORDS)
+      ? `<p class="muted">${escapeHtml(SIGN_UP_FREE)}</p>
+`
+      : ""
 }</div>
 ${notice.length > 0 ? `<p>${escapeHtml(notice)}</p>` : ""}
 <form method="post" action="/login">
@@ -1402,6 +1417,7 @@ ${switching}${form}`,
         return true;
       }
       const person = opts.accounts.person(personId)!;
+      const wizKey = wizardKey(personId);
       const connections = (await opts.connections?.list(personId)) ?? [];
       const token = escapeHtml(csrf.token(browser));
       // Date AND time, in the person's own zone (OB1): two connections made the same day must differ.
@@ -1583,7 +1599,7 @@ ${connectSteps(mcp, "", others)}
 ${who}${settings}
 ${privacy}
 </details>
-<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`;
+<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${wizardScript(wizKey)};${OPEN_FOLD}</script>`;
       const body = unfinished !== null
         ? finishing
         : setUp
@@ -1596,7 +1612,7 @@ ${rows.length === 0 ? "" : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details i
 ${who}${settings}
 ${privacy}
 </details>
-<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`
+<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${wizardScript(wizKey)};${OPEN_FOLD}</script>`
         : `<h1>Your account</h1>
 ${elsewhereLine}${who}<h2>Connected AIs</h2>
 ${rowsHtml}
@@ -1606,7 +1622,7 @@ ${connectSteps(mcp)}
 </details>
 ${settings}
 ${privacy}
-<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${WIZARD_SCRIPT};${OPEN_FOLD}</script>`;
+<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${wizardScript(wizKey)};${OPEN_FOLD}</script>`;
       const withMoveIn = opts.moveIn === undefined ? body : `${body}\n<script nonce="${nonce}">${MOVE_IN_SCRIPT}</script>`;
       // WALK3 (2): the header's Home · Settings on both pages, so the setup page reaches the home too (WARM3's nav
       // has the same two); it replaces the connected page's "← Your dashboard". WALK4 (1): "Set up" while no AI is

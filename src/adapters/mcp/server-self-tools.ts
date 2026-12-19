@@ -13,7 +13,6 @@ import {
   NO_PAGE_VERSION,
   SELF_TUNABLES,
   STORY_RESERVE_FIRST_CUT,
-  pageCraftRule,
   pageFormOf,
   pageSections,
   pageTooLargeDetail,
@@ -976,11 +975,13 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
       ...toldAnswer,
       ...notReadAnswer,
       detail: PAGE_REFUSAL_DETAIL[written.reason] ?? "The page was not written.",
-      // THE CRAFT RULE AT THE CUT (D-CRAFT, 2026-12-04): on a full page the
-      // writer decides what leaves at this refusal, not in the block it read
-      // first. Day's end on an own-form store hears the same rule again here,
-      // word for word and no wider (`stories.ts#pageCraftRule`).
-      ...(written.reason === "past-room" && common.by === "writer" && pageFormOf(server.counterpart.store) === "own" ? { beforeYouCut: firstCutToo(server, pageCraftRule("`setDown`")) } : {}),
+      // THE FIRST CUT AT THE REFUSAL (A, review of #946): the night the story
+      // reserve's base is taken, day's end hears where to cut first here too.
+      // The craft rule that rode this field (D-CRAFT, #941) was dropped
+      // 2026-12-19 by its CHECK-AFTER rule: nothing moved to a skill after a refusal.
+      ...(written.reason === "past-room" && common.by === "writer" && pageFormOf(server.counterpart.store) === "own"
+        ? firstCutAtRefusal(server)
+        : {}),
     });
   }
   return server["result"](
@@ -1535,14 +1536,15 @@ function recordNightLists(server: McpServer, tool: string, phase: string, receiv
 /**
  * THE FIRST CUT AT THE REFUSAL (A, review of #946): the night the story
  * reserve's base is taken, the refusal day's end chooses its cuts at says where
- * to cut first, as its block did. The reserve off, or not newly held: the rule alone.
+ * to cut first, as its block did. The reserve off, or not newly held: nothing.
+ * (Until 2026-12-19 this rode on the craft rule, D-CRAFT, now dropped.)
  */
-function firstCutToo(server: McpServer, rule: string): string {
+function firstCutAtRefusal(server: McpServer): { beforeYouCut?: string } {
   try {
     const r = server.counterpart.self.storyReserve();
-    return r !== null && r.first && r.held > 0 ? `${rule} ${STORY_RESERVE_FIRST_CUT}` : rule;
+    return r !== null && r.first && r.held > 0 ? { beforeYouCut: STORY_RESERVE_FIRST_CUT } : {};
   } catch {
-    return rule;
+    return {};
   }
 }
 

@@ -60,7 +60,8 @@ describe("BACK1: come back after Allow", () => {
 
     const claude = section(html, "setup");
     assert.ok(claude.includes('<a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>, click <strong>Add</strong>'));
-    assert.ok(claude.includes(`<p>Sign in with your email if it asks, then click <strong>Allow</strong>.</p>\n${KEEP_OPEN}`));
+    // ONB (12-16): step 1 ends by naming where Counterparts is after Allow.
+    assert.ok(claude.includes(`<p>Sign in with your email if it asks, then click <strong>Allow</strong>. Then click <strong>Counterparts</strong> under <strong>Your plugins</strong>.</p>\n${KEEP_OPEN}`));
     assert.ok(claude.indexOf(KEEP_OPEN) < claude.indexOf("Let Claude use it without asking"), "under step 1");
     // The phone line follows the keep-open paragraph, muted, still under step 1; no Free-plan limit, no phone-app claim.
     const PHONE = '<p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>';

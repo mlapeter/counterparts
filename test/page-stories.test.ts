@@ -261,9 +261,10 @@ describe("PS1: the page's stories, on an own-form store", () => {
     }
   });
 
-  // D-CRAFT (2026-12-04): on a full page day's end decides what leaves at the
-  // past-room refusal, so the craft rule is said again there, word for word.
-  test("a first send past the room is answered with the craft rule, and the resend that moves the practice makes a skill memory its set-down names", async () => {
+  // D-CRAFT (2026-12-04) said the craft rule again at day's end's past-room
+  // refusal; dropped 2026-12-19 by its CHECK-AFTER rule (nothing moved to a
+  // skill after a refusal). The rule stays in the block; the move still works.
+  test("a first send past the room is not answered with the craft rule (D-CRAFT dropped), and the resend that moves the practice makes a skill memory its set-down names", async () => {
     await yesterday(true);
     const room = SELF_TUNABLES.PAGE_ROOM_BYTES;
     // Over the room by a paragraph about the day: what has to be cut.
@@ -277,12 +278,10 @@ describe("PS1: the page's stories, on an own-form store", () => {
       refusedText = text(first);
       wrote = sc(await s.call("self_page", { body: WRITTEN, reason: "day's end", session: SESSION, ifVersion, setDown: [{ line: CRAFT.slice(2), why: "moved to a skill", skill: SKILL }] }));
     });
-    // The refusal, at the cut: the rule as the block said it, and no wider.
+    // The refusal: past the room, and the craft rule is not said again there.
     expect(JSON.stringify(refused)).toContain("past-room");
-    expect(refused["beforeYouCut"]).toBe(pageCraftRule("`setDown`"));
-    expect(String(refused["beforeYouCut"])).toContain("not about honesty or about the owner");
-    // And in the text a host that reads only the text hands the model.
-    expect(has(refusedText, pageCraftRule("`setDown`"))).toBe(true);
+    expect(refused["beforeYouCut"]).toBeUndefined();
+    expect(has(refusedText, pageCraftRule("`setDown`"))).toBe(false);
     // The resend: the practice left the page for a skill memory, said "moved to a skill".
     expect(wrote["stored"]).toBe(true);
     const c = open();
