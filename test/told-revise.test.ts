@@ -471,6 +471,18 @@ describe("v2 → v3: local #10 no longer teaches the passphrase on the command l
     });
   });
 
+  test("hosted: GAUNTLET-R1's reworded \"how I differ\" reaches a v1 account with the rest of the set (a v2/v3 one keeps its words)", () => {
+    plantedBeforeHd1("hosted");
+    const old = withStore((s) => toldRow(s, DIFFER).body);
+    expect(old).toContain("Claude's built-in memory");
+    Counterpart.open({ dir: store }).close();
+    withStore((s) => {
+      expect(s.getMeta(TOLD_SET_KEY)).toBe("v3");
+      expect(toldRow(s, DIFFER).body).toBe(v2Body("hosted", DIFFER));
+      expect(s.versions(toldRow(s, DIFFER).id).map((v) => v.body)).toEqual([old]);
+    });
+  });
+
   test("hosted: a v2 account keeps #1 and #2 as planted before DIR2 (and everything else); only its meta moves to v3", () => {
     withStore((s) => {
       expect(plantV2(s, "hosted")).toHaveLength(11);

@@ -18,4 +18,4 @@
   claude.ai's plugin offer sits in a closed "Use claude.ai too?" fold. Hosted's starter note on built-in memory names
   no one AI, for new accounts (an account that exists keeps its words). Claude accounts read as before.
 - **Already signed in.** Someone already signed in who clicks Sign up lands on their account page (or Home) with a
-  line saying so and whose account it is. Mid-connect sign-ins go on as before.
+  line saying so (the account page also names the email). Mid-connect sign-ins go on as before.

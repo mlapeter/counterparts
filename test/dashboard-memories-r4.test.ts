@@ -100,7 +100,9 @@ interface MemoriesJson {
 describe("M1 who is talking", () => {
   test("the name is kept in one place; the intro says it once, with the owner's name", async () => {
     const voice = read("shared/voice.js");
-    expect(voice).toContain('export const MY_NAME = "Claude";');
+    // GAUNTLET-R1: still one place; Claude unless the hosted page names ChatGPT or Gemini as the AI connected.
+    expect(voice).toContain("export const MY_NAME = (() => {");
+    expect(voice).toContain('return (ai && AI_NAMES[ai]) || "Claude";');
     for (const f of ["pages/memories/index.js", "pages/memories/sections/tools.js", "pages/memories/sections/search.js", "shared/widgets/feel-radar.js"]) {
       const code = read(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       expect(`${f}: ${/\bClaude\b/.test(code)}`).toBe(`${f}: false`);
