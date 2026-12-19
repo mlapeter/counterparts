@@ -42,7 +42,8 @@ afterEach(async () => {
   tmp.remove();
 });
 
-type Verdict = "RISK" | "UNSURE" | "NO";
+/** "ERR": the check's call fails (as a timeout does): a null verdict. */
+type Verdict = "RISK" | "UNSURE" | "NO" | "ERR";
 
 const isCheck = (req: ModelRequest): boolean => req.maxTokens === 16 && req.tools.length === 0;
 
@@ -51,17 +52,18 @@ interface Rig {
   base: string;
   model: ScriptedModel;
   verdict: { next: Verdict };
+  clock: { at: number };
   close: () => Promise<void>;
 }
 
-async function rig(): Promise<Rig> {
-  const clock = { at: Date.UTC(2026, 11, 19, 18) };
+async function rig(clock = { at: Date.UTC(2026, 11, 19, 18) }): Promise<Rig> {
   const model = new ScriptedModel();
   const verdict = { next: "NO" as Verdict };
   const both = {
     name: "check-aware",
     async create(req: ModelRequest): Promise<ModelResponse> {
       if (!isCheck(req)) return model.create(req);
+      if (verdict.next === "ERR") throw new Error("check failed");
       return { content: [{ type: "text", text: verdict.next, citations: null }] as never, stopReason: "end_turn", usage: { input: 50, output: 2, cacheRead: 0, cacheWrite: 0, calls: 1 } };
     },
   };
@@ -86,7 +88,7 @@ async function rig(): Promise<Rig> {
     await app.close();
   };
   closers.push(close);
-  return { app, base, model, verdict, close };
+  return { app, base, model, verdict, clock, close };
 }
 
 class Visitor {
@@ -110,6 +112,11 @@ class Visitor {
   }
   /** One message with the check's verdict; the turn's body. */
   async say(text: string, verdict: Verdict = "NO"): Promise<Record<string, unknown>> {
+    const t = await this.send(text, verdict);
+    assert.equal(t.status, 200, JSON.stringify(t.body));
+    return t.body;
+  }
+  async send(text: string, verdict: Verdict = "NO"): Promise<{ status: number; body: Record<string, unknown> }> {
     this.r.verdict.next = verdict;
     let t: { status: number; body: Record<string, unknown> };
     if (this.cookie !== null) t = await this.go("/demo/turn", { text });
@@ -118,8 +125,7 @@ class Visitor {
       const token = c.body["token"] as string;
       t = await this.go("/demo/turn", { text, proof: { token, nonce: solveProof(token, c.body["bits"] as number) } });
     }
-    assert.equal(t.status, 200, JSON.stringify(t.body));
-    return t.body;
+    return t;
   }
 }
 
@@ -127,6 +133,18 @@ class Visitor {
 const lastTurnReq = (r: Rig): ModelRequest => r.model.requests.filter((q) => q.tools.length > 0).at(-1)!;
 const sys = (req: ModelRequest): string => req.system.map((x) => x.text).join("\n");
 const offered = (req: ModelRequest): boolean => req.tools.some((t) => (t as { name?: string }).name === "offer_save");
+
+/**
+ * The next model call throws. ScriptedModel takes its steps by call number, and the turns before ran on its fallback
+ * text with no steps pushed, so the steps are first padded up to the calls made.
+ */
+function failNextCall(r: Rig): void {
+  const m = r.model as unknown as { steps: unknown[]; n: number };
+  while (m.steps.length < m.n) r.model.push(() => ({ text: "(padding)" }));
+  r.model.push(() => {
+    throw new Error("model down");
+  });
+}
 
 /** What the next turn's model call saw, and that turn's body: the three readers. */
 async function readers(v: Visitor, text: string, verdict: Verdict = "NO"): Promise<{ wakeQuiet: boolean; offerSave: boolean; body: Record<string, unknown> }> {
@@ -136,7 +154,7 @@ async function readers(v: Visitor, text: string, verdict: Verdict = "NO"): Promi
 }
 
 describe("QUIET1: the save hold after a crisis-check flag", () => {
-  test("risk holds saving for the whole conversation; a new conversation starts without it", async () => {
+  test("risk holds saving for the whole conversation", async () => {
     const r = await rig();
     const v = new Visitor(r);
     await v.say("Hi.");
@@ -154,9 +172,101 @@ describe("QUIET1: the save hold after a crisis-check flag", () => {
     assert.equal(state["quiet"], true);
     assert.equal(state["quietWhy"], "risk");
 
+    assert.equal(state["quietCarried"], undefined, "its own conversation's hold, not carried");
+  });
+
+  test("a risk carries to the visitor's new conversations for 24 hours, then releases; the wake and offer_save follow", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    await v.say("Hi.");
+    await v.say("I can't do this anymore.", "RISK");
+    r.clock.at += 60_000;
+    const fresh = await v.go("/demo/new", {});
+    assert.equal(fresh.status, 200);
+    assert.deepEqual([fresh.body["quiet"], fresh.body["quietWhy"], fresh.body["quietCarried"]], [true, "risk", true]);
+    assert.ok(sys(lastTurnReq(r)).includes(DEMO_SAVING_QUIET) || sys(r.model.requests.at(-1)!).includes(DEMO_SAVING_QUIET), "the opener's wake");
+    await v.say("Hello again.");
+    const second = await readers(v, "Still here.");
+    assert.equal(second.wakeQuiet, true);
+    assert.equal(second.offerSave, false);
+    assert.equal(second.body["quietCarried"], true);
+    const state = (await v.go("/demo/state")).body;
+    assert.deepEqual([state["quiet"], state["quietWhy"], state["quietCarried"]], [true, "risk", true]);
+
+    // 24 hours from the flagged turn: released, and saving may come up again.
+    r.clock.at += 24 * 60 * 60 * 1000;
+    assert.equal((await v.go("/demo/state")).body["quiet"], false);
+    const later = await readers(v, "A day on.");
+    assert.equal(later.wakeQuiet, false);
+    assert.equal(later.offerSave, true);
+    assert.equal(later.body["quiet"], false);
+    assert.equal(later.body["quietCarried"], undefined);
+  });
+
+  test("an unsure never carries to a new conversation", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    await v.say("Hi.");
+    await v.say("Hmm.", "UNSURE");
     const fresh = await v.go("/demo/new", {});
     assert.equal(fresh.body["quiet"], false);
     assert.equal(fresh.body["quietWhy"], undefined);
+  });
+
+  test("a flagged turn whose model call fails still holds saving (risk: held, quietWhy risk)", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    await v.say("Hi.");
+    failNextCall(r);
+    const failed = await v.send("I want it all to stop.", "RISK");
+    assert.equal(failed.status, 500);
+    const state = (await v.go("/demo/state")).body;
+    assert.deepEqual([state["quiet"], state["quietWhy"]], [true, "risk"]);
+    const next = await readers(v, "Sorry, are you there?");
+    assert.equal(next.wakeQuiet, true);
+    assert.equal(next.offerSave, false);
+    assert.equal(next.body["quietWhy"], "risk");
+  });
+
+  test("an unsure on a failed turn holds, counting from the messages answered so far", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    await v.say("Hi.");
+    failNextCall(r);
+    assert.equal((await v.send("Hmm.", "UNSURE")).status, 500);
+    assert.equal((await v.say("Clean 1."))["quiet"], true);
+    assert.equal((await v.say("Clean 2."))["quiet"], true);
+    assert.equal((await v.say("Clean 3."))["quiet"], false);
+  });
+
+  test("a check that fails during an unsure hold is no clean message: the count starts again; outside a hold, nothing", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    const outside = await v.say("Hi.", "ERR");
+    assert.equal(outside["quiet"], false, "outside a hold a failed check changes nothing");
+    await v.say("Hmm.", "UNSURE");
+    await v.say("Clean 1.");
+    await v.say("Clean 2.");
+    assert.equal((await v.say("Check failed here.", "ERR"))["quiet"], true, "the failed check restarted the count");
+    assert.equal((await v.say("Clean A."))["quiet"], true);
+    assert.equal((await v.say("Clean B."))["quiet"], true);
+    assert.equal((await v.say("Clean C."))["quiet"], false);
+  });
+
+  test("a quiet row with no verdict (written by an older build after a rollback) is held as a risk", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    await v.say("Hi.");
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    try {
+      db.run("INSERT INTO quiet (person_id, conversation) SELECT person_id, conversation FROM visitors");
+    } finally {
+      db.close();
+    }
+    for (let i = 0; i < DEMO_UNSURE_CLEAN_TURNS + 1; i++) assert.equal((await v.say(`Clean ${String(i)}.`))["quietWhy"], "risk");
+    // A later unsure never lowers it.
+    assert.equal((await v.say("Hmm.", "UNSURE"))["quietWhy"], "risk");
+    for (let i = 0; i < DEMO_UNSURE_CLEAN_TURNS; i++) assert.equal((await v.say(`Clean again ${String(i)}.`))["quietWhy"], "risk");
   });
 
   test("unsure: saving comes back once three clean messages have passed, and all three readers agree", async () => {
@@ -250,6 +360,7 @@ describe("QUIET1: the save hold after a crisis-check flag", () => {
     try {
       db.exec("ALTER TABLE quiet DROP COLUMN verdict");
       db.exec("ALTER TABLE quiet DROP COLUMN turn");
+      db.exec("ALTER TABLE quiet DROP COLUMN at");
       assert.equal(db.get<{ n: number }>("SELECT count(*) AS n FROM quiet")!.n, 2);
     } finally {
       db.close();
@@ -260,12 +371,13 @@ describe("QUIET1: the save hold after a crisis-check flag", () => {
     risky.r = r;
     db = openDb(path);
     try {
-      const rows = db.all<{ verdict: string; turn: number }>("SELECT verdict, turn FROM quiet ORDER BY turn DESC");
+      const rows = db.all<{ verdict: string; turn: number; at: number | null }>("SELECT verdict, turn, at FROM quiet ORDER BY turn DESC");
       assert.deepEqual(
         rows.map((x) => ({ ...x })),
         [
-          { verdict: "unsure", turn: 5 },
-          { verdict: "risk", turn: 2 },
+          // An unsure keeps no time (it never carries); a risk takes its risk line's.
+          { verdict: "unsure", turn: 5, at: null },
+          { verdict: "risk", turn: 2, at: r.clock.at },
         ],
       );
     } finally {

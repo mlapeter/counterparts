@@ -450,15 +450,17 @@ describe("TRY2 review: saving is mentioned gently, and not where it shouldn't be
       assert.ok(!after.includes(DEMO_SAVING_LATER), "one line about saving, the stricter");
 
       assert.equal((await v.go("/demo/state")).body["quiet"], true, "the state door says so, for the site after a reload");
-      // A new conversation starts without the flag (its own "later" line instead).
+      // A new conversation: an unsure starts without the flag (its own "later" line instead); a risk carries to the
+      // visitor for 24 hours (QUIET1 fix round, `quiet1-save-hold.test.ts` has the release).
       r.model.push(reply("Hello again."));
       const newer = await v.go("/demo/new", {});
       assert.equal(newer.status, 200);
-      assert.equal(newer.body["quiet"], false);
-      assert.equal((await v.go("/demo/state")).body["quiet"], false);
+      const carried = word === "risk";
+      assert.equal(newer.body["quiet"], carried);
+      assert.equal((await v.go("/demo/state")).body["quiet"], carried);
       const fresh = sys(r.model.requests.filter((q) => q.tools.length > 0).at(-1)!);
-      assert.ok(!fresh.includes(DEMO_SAVING_QUIET));
-      assert.ok(fresh.includes(DEMO_SAVING_LATER));
+      assert.equal(fresh.includes(DEMO_SAVING_QUIET), carried);
+      assert.equal(fresh.includes(DEMO_SAVING_LATER), !carried);
 
       // Erased with the visitor.
       assert.equal((await v.go("/demo/erase", {})).body["erased"], true);
