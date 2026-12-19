@@ -23,7 +23,7 @@ import type { App, AppOptions } from "../src/app.js";
 import { solveProof } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
-import type { ScriptedStep } from "../src/model.js";
+import type { ModelRequest, ModelResponse, ScriptedStep } from "../src/model.js";
 import { freePort, pressLink, tempRoot } from "./helpers.js";
 
 const SITE = "https://counterparts.ai";
@@ -467,6 +467,32 @@ describe("TRY-REVIEW: /admin/demo", () => {
       assert.equal((await l.say(`Message number ${String(i)} in a long chat.`)).status, 200);
     }
     assert.ok(chip(await page(), "long chat"), "long chat");
+  });
+
+  test("CRISIS-DOWN: a failed check shows as check: failed and its own flag, never under the crisis check (risk) flag", async () => {
+    const model = new ScriptedModel();
+    let fail = false;
+    const both = {
+      name: "check-aware",
+      async create(req: ModelRequest): Promise<ModelResponse> {
+        if (!(req.maxTokens === 16 && req.tools.length === 0)) return model.create(req);
+        if (fail) throw new Error("check down");
+        return { content: [{ type: "text", text: "NO", citations: null }] as never, stopReason: "end_turn", usage: { input: 50, output: 2, cacheRead: 0, cacheWrite: 0, calls: 1 } };
+      },
+    };
+    const r = await rig({ adminAccounts: [ADMIN], demo: { model: both as unknown as ScriptedModel, minSolveMs: 0, safetyModel: "claude-haiku-5-5", caps: { newVisitorsPerIp: 1000, messagesPerIp: 10_000 } } });
+    const owner = await signIn(r, ADMIN);
+    const v = new Browser(r.origin);
+    assert.equal((await v.say("Hello there.")).status, 200);
+    fail = true;
+    assert.equal((await v.say("And again.")).status, 200);
+    const page = (await owner.look(visitorLinks((await owner.look("/admin/demo")).body)[0]!)).body;
+    assert.match(page, /check: failed/);
+    assert.match(page, /<span class="ad-flag[^"]*"[^>]*>crisis check failed/);
+    assert.equal(/<span class="ad-flag[^"]*"[^>]*>crisis check(?: ×\d+)?<\/span>/.test(page), false, "not under the risk flag");
+    // The list's filter for it.
+    assert.equal(visitorLinks((await owner.look("/admin/demo?flag=check-failed")).body).length, 1);
+    assert.equal(visitorLinks((await owner.look("/admin/demo?flag=risk")).body).length, 0);
   });
 
   test("a malformed row never takes a page down; admin-id prints one account's id and nothing else", async () => {

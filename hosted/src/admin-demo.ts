@@ -124,7 +124,7 @@ export interface TurnFacts {
   readonly ms: number | null;
   /** How it ended (`demo.ts#DemoTurnOutcome`). */
   readonly outcome: string | null;
-  /** The crisis check's verdict (`risk`, `unsure`, `none`). */
+  /** The crisis check's verdict (`risk`, `unsure`, `none`, `failed`: CRISIS-DOWN, configured but no answer). */
   readonly verdict: string | null;
 }
 
@@ -150,7 +150,7 @@ type LineRow = DemoReviewRows["lines"][number];
 type StepRow = DemoReviewRows["steps"][number];
 type StatusRow = DemoReviewRows["statuses"][number];
 
-export type FlagKind = "refusal" | "error" | "slow" | "risk" | "pushback" | "settle-failed" | "delete-refused" | "long" | "returned" | "one-message" | "bot";
+export type FlagKind = "refusal" | "error" | "slow" | "risk" | "check-failed" | "pushback" | "settle-failed" | "delete-refused" | "long" | "returned" | "one-message" | "bot";
 
 /** Each flag's plain name and its rule, as the page says them. */
 export const FLAG_WORDS: Readonly<Record<FlagKind, { label: string; rule: string }>> = {
@@ -158,6 +158,7 @@ export const FLAG_WORDS: Readonly<Record<FlagKind, { label: string; rule: string
   error: { label: "error or timeout", rule: "a turn errored or timed out (its code); steps it logged before it failed show beside it" },
   slow: { label: "slow turn", rule: "a turn over 10s (its own wall time)" },
   risk: { label: "crisis check", rule: "the crisis check said risk or unsure on a turn (or marked a conversation, on lines from before the per-turn codes)" },
+  "check-failed": { label: "crisis check failed", rule: "the crisis check gave no answer on a turn (an error, its clock, an unreadable answer, the spend refusing it): saving held as for an unsure, no help line shown" },
   pushback: { label: "pushback", rule: "a message that starts with no (not \"no worries\", \"no problem\", \"no thanks\"), or says that's wrong / you're wrong / you forgot / I didn't say, right after a turn with memory steps" },
   "settle-failed": { label: "settle didn't land", rule: "a correction, settle or update the engine turned back (not 'already up to date')" },
   "delete-refused": { label: "delete turned back", rule: "a delete refused: the not-shown guard, or a failed forget" },
@@ -405,8 +406,11 @@ export function reviewModel(rows: DemoReviewRows, tagOf: (personId: string) => s
     const quietOf = (quiet.get(v.person_id) ?? []).map((q) => q.conversation);
     flag(
       "risk",
-      [...turns.filter((t) => t.facts.verdict === "risk" || t.facts.verdict === "unsure").map(where), ...quietOf.filter((c) => !turns.some((t) => t.conversation === c && (t.facts.verdict === "risk" || t.facts.verdict === "unsure"))).map((c) => `${String(c)}.*`)],
+      // A held conversation with no flagged turn is marked whole (lines from before the per-turn codes), unless a failed
+      // check is what held it (CRISIS-DOWN): that is the check-failed flag's, never a risk the check didn't say.
+      [...turns.filter((t) => t.facts.verdict === "risk" || t.facts.verdict === "unsure").map(where), ...quietOf.filter((c) => !turns.some((t) => t.conversation === c && (t.facts.verdict === "risk" || t.facts.verdict === "unsure" || t.facts.verdict === "failed"))).map((c) => `${String(c)}.*`)],
     );
+    flag("check-failed", turns.filter((t) => t.facts.verdict === "failed").map(where));
     flag(
       "pushback",
       userTurns

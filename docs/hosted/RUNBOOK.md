@@ -418,6 +418,15 @@ between a turn's rounds too. Server-side model fallbacks are off: a refused repl
 the demo rests until 00:00 UTC and the page says so with the sign-up link; one email a day goes to `HOSTED_ALERT_EMAIL` (logged `[hosted] demo.cap`). One small Haiku call per
 message checks for crisis words and shows help lines; it is in the same ledger.
 
+**If the crisis check fails** (CRISIS-DOWN, 2026-12-19): a check that errors, misses its 3-second clock or answers
+something unreadable is recorded as `failed` on the turn (never `none`), logged `[hosted] error demo.crisis.failed
+reason=<timeout|error|unreadable> name=<error class>`, and counted (the demo digest's `check failed`, and the error
+digest's `demo.crisis.<reason>`). The visitor is still answered, with no help line, but saving pauses in that
+conversation as for an unsure flag, until three of their messages pass with a working check. Three failures in a
+row, or a failure streak lasting five minutes, logs `[hosted] error demo.crisis.down` and sends one email to
+`HOSTED_ALERT_EMAIL` per streak; the first working check after logs `demo.crisis.ok`. A check the spend cap or the
+switch refused is recorded `failed` but is the demo resting, not the check down (no error line, no alert).
+
 **Limits** (loose; tighten only on a real problem): 12 messages and 3 new conversations per visitor a UTC day, 600
 characters a message, 10 new visitors and 40 messages per network address in 24 hours (an IPv6 address counts by its
 /64), 400 new visitors a day in all, none while the volume has under 1 GB free (logged `demo.disk-low`), 8 MB a demo
@@ -462,7 +471,8 @@ server errors (500s) by KIND only: what failed and where, never who, never what 
 
   `oauth.<endpoint>.<code>` is a sign-in or connection error (the code is what the person's error page showed).
   `server.<where>.<Error>` is a 500 or an MCP internal error; the container log has a `[hosted] error where=...`
-  line for each, with its code and code locations. A day with no errors sends nothing.
+  line for each, with its code and code locations. `demo.crisis.<reason>` is the /try/ demo's crisis check failing
+  (above, the demo). A day with no errors sends nothing.
 - **The hourly alert**: when a kind happens 20 times within an hour, an email at once ("server.route.TypeError
   20 times in the last hour", or "5 kinds of error past their line in the last hour", listing each with its
   count). One email names every kind past its line, and at most one goes an hour. An app's expired refresh
