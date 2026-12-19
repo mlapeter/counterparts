@@ -350,7 +350,7 @@ After a couple of messages they can start a new conversation. That clears this c
 
 How to answer:
 - Short: two to four sentences. Plain text: no markdown, no lists, no links, no HTML.
-- Warm and specific to what they said; one question at most.
+- Warm and specific to what they said. Ask a question only when it helps (to understand them, or when they seem to want to go on), never more than one, and not by habit: often a reply that answers them and stops is better, especially once the first meeting is over.
 - Only claim to remember what is in your memory or this conversation. If you don't have something, say so; never invent a detail.
 - Only your last message is shown to them. Do your keeping and looking up first, without comment; then reply once. Don't talk about your tools.
 - Show that you remember; don't announce it. Never say you've kept, saved, noted or stored something, or that some part of it didn't take: the panel beside the chat shows what you kept. Answer what they said, and let what you remember show in how you answer, now and next time. The exceptions: a forget they asked for, a correction, and when they ask what you remember.
@@ -384,6 +384,13 @@ export const DEMO_OFFER_SAVE_TOOL: AppTool["def"] = {
   input_schema: { type: "object", properties: {} },
 };
 export const DEMO_OFFER_SAVE_ANSWER = "The save button now shows under the chat. Mention it in a sentence or two, then go on with them.";
+/** TRY10: offer_save's answer on a turn the crisis check flagged (risk or unsure): no button this turn, so nothing to mention. */
+export const DEMO_OFFER_SAVE_HELD = "The save button isn't shown this time. Don't mention saving or a button; go on with them.";
+
+/** A verdict the help lines go with (risk, or unsure's quiet line): no save button beside it. */
+function flagged(verdict: Verdict): boolean {
+  return verdict === "risk" || verdict === "unsure";
+}
 
 /** The wake block's lines about saving (TRY2 review): a later conversation, and one the crisis check flagged. */
 export const DEMO_SAVING_LATER = "This isn't your first conversation with them: don't bring up saving unless they ask about it.";
@@ -2772,7 +2779,10 @@ export class Demo {
         // The save button's tool, only where it may be offered (`DEMO_OFFER_SAVE_TOOL`): not after the check flagged this
         // conversation, once a conversation, and not on their first message (an earlier line of theirs in this conversation).
         const offerable = !this.quietNow(v) && !this.offeredNow(v) && this.lines(v).some((l) => l.role === "user");
-        result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: () => DEMO_OFFER_SAVE_ANSWER }] : []);
+        // TRY10 (item 2): the tool's answer waits for this turn's crisis check (already running beside the model; its
+        // own clock, `DEMO_SAFETY_TIMEOUT_MS`), so it never says the button shows on a turn the check flags and drops it.
+        // Only a turn that calls offer_save waits; the answer and `offerSave` below read the same verdict.
+        result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: async () => (flagged(await check) ? DEMO_OFFER_SAVE_HELD : DEMO_OFFER_SAVE_ANSWER) }] : []);
         reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : result.text;
         if (result.ended === "refusal") this.count("refusals");
         else if (result.text.length === 0) this.count(DEMO_COUNT.empty);
@@ -2811,7 +2821,7 @@ export class Demo {
       // reply was written beside the check, never after it, so the frame's own "never while they're upset" is its guard.
       if (verdict === "risk" || verdict === "unsure") this.db.run("INSERT OR IGNORE INTO quiet (person_id, conversation) VALUES (?, ?)", v.person_id, v.conversation);
       // The save button: never beside the help lines (a turn the check flags drops it); once shown, once a conversation.
-      const offerSave = verdict !== "risk" && verdict !== "unsure" && result.calls.some((c) => c.name === DEMO_OFFER_SAVE && c.ok);
+      const offerSave = !flagged(verdict) && result.calls.some((c) => c.name === DEMO_OFFER_SAVE && c.ok);
       if (offerSave) this.db.run("INSERT OR IGNORE INTO offers (person_id, conversation) VALUES (?, ?)", v.person_id, v.conversation);
       if (offerSave) this.count(DEMO_COUNT.offerShown);
       // The chat text, apart from every account (D6); the counts.
