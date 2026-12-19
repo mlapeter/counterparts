@@ -233,10 +233,14 @@ describe("newer: a later state, never a blind merge", () => {
   test("not done, then done (same seat)", () => {
     const a = mem("The 11-03 restore drill is not done yet.", { session: "seat-a" });
     const b = mem("The 11-03 restore drill is done.", { session: "seat-a", createdAt: T0 + 2 * 3_600_000 });
+    // Arithmetic finds the moved yes/no and marks the pair; never a merge.
     const v = sameVerdict(pair(a, b, 0.9));
-    expect(v.verdict).toBe("newer");
-    expect(v.keep).toBe(b.id);
+    expect(v.verdict).toBe("apart");
+    expect(v.judgeable).toBe(true);
     expect(v.decidedBy).toBe("yes-no:status-moved");
+    const on = sameVerdict({ ...pair(a, b, 0.9), judge: { verdict: "newer", confidence: "high", keep: null, decidedBy: "status-moved" } });
+    expect(on.verdict).toBe("newer");
+    expect(on.keep).toBe(b.id);
   });
 
   test("a headline reworded minutes later by the same seat", () => {
@@ -591,9 +595,21 @@ describe("adversary lap 1: invented cases", () => {
     test(c.name, () => {
       const p = c.p();
       const v = sameVerdict(p);
-      expect(v.verdict).toBe(c.want);
       expect(v.decidedBy).toBe(c.by);
-      if (c.want === "newer") expect(v.keep).toBe(p.b.id);
+      if (c.want === "apart") {
+        expect(v.verdict).toBe("apart");
+        expect(v.judgeable).toBeFalsy();
+        return;
+      }
+      // A later-state candidate: arithmetic keeps it apart and marks it; a
+      // judge may call it newer (keeping the later side) but never merge it.
+      expect(v.verdict).toBe("apart");
+      expect(v.judgeable).toBe(true);
+      const on = sameVerdict({ ...p, judge: { verdict: "newer", confidence: "high", keep: null, decidedBy: "status-moved" } });
+      expect(on.verdict).toBe("newer");
+      expect(on.keep).toBe(p.b.id);
+      const merged = sameVerdict({ ...p, judge: { verdict: "merge", confidence: "high", keep: p.a.id, decidedBy: "same-event" } });
+      expect(merged.verdict).toBe("apart");
     });
   }
 

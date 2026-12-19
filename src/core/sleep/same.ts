@@ -234,7 +234,7 @@ const UNIT_SKIP = new Set([
 ]);
 
 const PLACE_STOP = new Set([
-  "the", "a", "an", "i", "my", "our", "his", "her", "this", "that", "mike", "it", "claude", "pr", "ci", "npm", "github",
+  "the", "a", "an", "i", "my", "our", "his", "her", "this", "that", "it", "claude", "pr", "ci", "npm", "github",
 ]);
 
 const HEDGES = /\b(?:seems?|seemingly|guess(?:ed|ing)?|probably|presumably|likely|maybe|perhaps|not asked|inferred|appears? to|might|i think|assum(?:e|ed|ing))\b/;
@@ -724,6 +724,10 @@ export function applyJudge(base: SameVerdict, j: SameJudgeOpinion, a: SameMemory
   if (j.verdict === "merge" && BUNDLE_RISK.has(base.decidedBy) && j.decidedBy !== "same-event") {
     return { verdict: "apart", keep: null, carry: null, decidedBy: tag("union-over-second-topic"), judgeable: true };
   }
+  // A later-state candidate has a particular that moved: newer or apart, never merge.
+  if (j.verdict === "merge" && LATER_STATE.has(base.decidedBy)) {
+    return { verdict: "apart", keep: null, carry: null, decidedBy: tag("no-merge-over-a-moved-particular"), judgeable: true };
+  }
   if (j.verdict === "merge" && j.confidence === "high") {
     const keep = j.keep === a.id || j.keep === b.id ? j.keep : fuller(a, b).id;
     return { verdict: "merge", keep, carry: base.verdict === "merge" ? base.carry : null, decidedBy: tag(j.decidedBy), judgeable: true };
@@ -736,6 +740,8 @@ export function applyJudge(base: SameVerdict, j: SameJudgeOpinion, a: SameMemory
 
 /** Soft guards that mean one side may carry a second topic of its own. */
 const BUNDLE_RISK = new Set(["which:second-topic", "which:second-topic-prose", "which:quote"]);
+/** Later-state candidates: a particular moved, so the judge may say newer or apart only. */
+const LATER_STATE = new Set(["yes-no:status-moved", "yes-no:plan-done", "which:quote-reworded"]);
 
 function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particulars): SameVerdict {
   const { a, b, cosine } = input;
@@ -756,6 +762,17 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
   const gap = a.createdAt !== null && b.createdAt !== null ? Math.abs(a.createdAt - b.createdAt) : Number.POSITIVE_INFINITY;
   const sameSeat = a.session !== null && a.session === b.session;
   const newer = (decidedBy: string): SameVerdict => ({ verdict: "newer", keep: later(a, b).id, carry: null, decidedBy });
+  // A later-state candidate (a yes/no flip about the same thing, planned then
+  // done, a quote reworded): the particular differs, so never a merge; on the
+  // whole store these read as relays as often as real moves, so arithmetic
+  // keeps apart and only a judge may call it newer.
+  const laterState = (decidedBy: string): SameVerdict => ({
+    verdict: "apart",
+    keep: null,
+    carry: null,
+    decidedBy,
+    judgeable: true,
+  });
   // A soft guard: arithmetic keeps the pair apart, a judge may read it (only
   // when the two were written within a day of each other).
   const soft = (decidedBy: string): SameVerdict => ({
@@ -782,7 +799,8 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
   }
   // --- source, across seats: what the owner said and what an agent inferred
   //     stay two memories, whoever wrote them down.
-  if ((a.saidBy === "owner" && b.saidBy === "inferred") || (b.saidBy === "owner" && a.saidBy === "inferred")) {
+  const guessed = (m: SameMemory, p: Particulars): boolean => m.saidBy === "inferred" || (m.saidBy !== "owner" && p.hedged);
+  if ((a.saidBy === "owner" && guessed(b, B)) || (b.saidBy === "owner" && guessed(a, A))) {
     return apart("source:owner-vs-inferred");
   }
   // --- batch siblings: one seat writing several rows a moment apart, each
@@ -811,7 +829,7 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
     const short = Math.max(fullText(a).length, fullText(b).length) <= T.FLIP_MAX_CHARS;
     if (cmp.flipped.some((w) => ATTITUDES.has(w))) return apart("yes-no:attitude");
     if (short && flipIsSameThing(cmp.flipped, A, B, sameSeat)) {
-      if (gap <= T.FLIP_WINDOW_MS && cos >= T.COS_FLIP) return newer("yes-no:status-moved");
+      if (gap <= T.FLIP_WINDOW_MS && cos >= T.COS_FLIP) return laterState("yes-no:status-moved");
       return apart("yes-no:negation");
     }
     return soft("yes-no:negation-elsewhere");
@@ -820,7 +838,7 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
   const [pe, pl] = (a.createdAt ?? 0) <= (b.createdAt ?? 0) ? [A, B] : [B, A];
   const doneNow = [...pe.planned].filter((v) => pl.past.has(v) && !pe.past.has(v) && !pl.planned.has(v));
   if (doneNow.length > 0 && a.createdAt !== b.createdAt) {
-    if (gap <= T.FLIP_WINDOW_MS && cos >= T.COS_FLIP) return newer("yes-no:plan-done");
+    if (gap <= T.FLIP_WINDOW_MS && cos >= T.COS_FLIP) return laterState("yes-no:plan-done");
     return apart("yes-no:plan-done");
   }
   if (timeDrift) return soft("when:time-drift");
@@ -831,7 +849,7 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
   const qb = [...B.quotes].filter((q) => !A.quotes.has(q));
   if (qa.length > 0 && qb.length > 0) {
     const variant = qa.some((x) => qb.some((y) => quoteVariant(x, y)));
-    if (variant && gap <= T.REWRITE_WINDOW_MS && cos >= T.COS_QUOTE_REWRITE) return newer("which:quote-reworded");
+    if (variant && gap <= T.REWRITE_WINDOW_MS && cos >= T.COS_QUOTE_REWRITE) return laterState("which:quote-reworded");
     return soft("which:quote");
   }
   // --- a guess beside a plain statement: may be the same fact, may not.
