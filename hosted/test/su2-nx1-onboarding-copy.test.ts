@@ -147,7 +147,7 @@ describe("NX1 after WARM2: no 'Next: connect' line before the account page", () 
       assert.match(sent, /<h1>Check your email<\/h1>/);
       assert.ok(!sent.includes("Next: connect"));
       const mail = r.mail.sent.at(-1)!;
-      assert.equal(mail.subject, "Your Counterparts sign-up link");
+      assert.equal(mail.subject, "Finish signing up for Counterparts");
       assert.ok(!mail.text.includes("Next: connect") && !mail.html!.includes("Next: connect") && !mail.text.includes(CONNECT) && !mail.html!.includes(CONNECT));
       // One link in the email: the sign-in link, the button in the HTML.
       assert.equal(mail.html!.match(/<a href=/g)?.length, 1);

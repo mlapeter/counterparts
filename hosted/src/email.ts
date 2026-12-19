@@ -3,7 +3,7 @@
  * (counterparts-site app/_components/paper.css): the cream page, a white card with a soft rule, the ink and
  * the fox orange, headings heavy and tight. Table layout, inline CSS, no images, no web fonts fetched, light
  * scheme. Two shapes:
- *   - the sign-in email: the dusk strip on top (the site's bg_dusk.png sky as solid colour bands, below), an
+ *   - the sign-in email: (until CALM1, 12-18, the dusk strip on top: the site's bg_dusk.png sky as solid colour bands, below), an
  *     eyebrow and a heading, one orange pill button;
  *   - a note (the welcome and the nudge, WARM1): words, like a letter; since WALK4 (12-03) the account page is its
  *     one pill button and the stop line links the words "Stop them".
@@ -163,11 +163,12 @@ ${footer}
  * passing, so the words, not the sending: a link, a code and "don't give this to anyone" is the phishing shape.
  * Now it reads as a plain note: who it's from and why it came first ("Counterparts", what was asked for), the
  * link, the code, and "If you didn't ask for this, you can ignore this email." No alarm lines; the subject names
- * what it is. The expiry is still said once, true to `LINK_MS` (the caller's `minutes`).
+ * what it is. The expiry is still said once, true to `LINK_MS` (the caller's `minutes`). The dusk strip (WARM1) is
+ * off it again: the mail Gmail put in Primary (hosted 697a96f1, 12-02) had none, so the HTML is back to that shape.
  */
 export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string; readonly note?: string }): { subject: string; text: string; html: string } {
   const { signUp, link, code, minutes } = opts;
-  const subject = signUp ? "Your Counterparts sign-up link" : "Your Counterparts sign-in link";
+  const subject = signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link";
   const why = signUp ? "You asked to sign up for Counterparts, the memory for your AI." : "You asked to sign in to Counterparts, the memory for your AI.";
   // DEMO D2: a line after the lead when the caller has one (a link tied to the demo's "Keep this one").
   const lead = `${signUp ? "To finish signing up" : "To sign in"}, open this link on the device you want to use. It works once, for ${minutes} minutes.${opts.note === undefined ? "" : ` ${opts.note}`}`;
@@ -177,8 +178,7 @@ export function signInMail(opts: { readonly signUp: boolean; readonly link: stri
   const html = layout({
     preheader: why,
     label: signUp ? "Sign up" : "Sign in",
-    title: signUp ? "Your sign-up link" : "Your sign-in link",
-    strip: true,
+    title: signUp ? "Finish signing up" : "Your sign-in link",
     body: [esc(why), esc(lead)],
     button: { text: signUp ? "Finish signing up" : "Sign in to Counterparts", href: link },
     after: [esc(codeLine), exact(code)],

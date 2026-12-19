@@ -54,7 +54,7 @@ describe("the sign-in email (OB1)", () => {
     const link = "https://app.counterparts.ai/login/link?token=cpl_example&next=%2Faccount";
     for (const signUp of [true, false]) {
       const mail = signInMail({ signUp, link, code: "482913", minutes: "15" });
-      assert.equal(mail.subject, signUp ? "Your Counterparts sign-up link" : "Your Counterparts sign-in link");
+      assert.equal(mail.subject, signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link");
       assert.ok(mail.text.length > 0 && !mail.text.includes("<"), "a real text/plain part, not HTML");
       assert.ok(mail.text.startsWith("Counterparts\n\n"), "who it's from, first");
       assert.ok(mail.text.includes(`\n${link}\n`), "the link on its own line");
@@ -74,7 +74,7 @@ describe("the sign-in email (OB1)", () => {
       await browser.form("/login", { csrf: csrfOf(form), email: "mail@example.com", invite: signUp ? r.app.accounts.createInvite().code : "", tz: "America/Denver", next: "/account" });
       assert.equal(r.mail.sent.length, before + 1, "one email");
       const mail = r.mail.sent.at(-1)!;
-      assert.equal(mail.subject, signUp ? "Your Counterparts sign-up link" : "Your Counterparts sign-in link");
+      assert.equal(mail.subject, signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link");
 
       // The plain text (WARM2: shorter; CALM1: who and why first, no warning): the long link on its own line, the code.
       const link = /https?:\/\/\S+/.exec(mail.text)![0];

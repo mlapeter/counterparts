@@ -116,7 +116,7 @@ describe("EM1: the welcome", () => {
     // Only the sign-in link so far: the welcome waits for the account to exist.
     assert.deepEqual(
       r.mail.sent.map((m) => m.subject),
-      ["Your Counterparts sign-up link"],
+      ["Finish signing up for Counterparts"],
     );
     const link = /https?:\/\/\S+/.exec(r.mail.sent[0]!.text)![0];
     await pressLink(browser, link);
