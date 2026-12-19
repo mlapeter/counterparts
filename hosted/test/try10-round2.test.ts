@@ -19,8 +19,9 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
+import { FROM_ONBOARDING, answerIds, contentSimilarity } from "../../src/core/onboarding.js";
 import { safetyPrompt } from "../src/crisis.js";
-import { DEMO_FRAME, DEMO_OFFER_SAVE_ANSWER, DEMO_OFFER_SAVE_HELD, solveProof } from "../src/demo.js";
+import { DEMO_FRAME, DEMO_MEET_SAME_TURN, DEMO_OFFER_SAVE_ANSWER, DEMO_OFFER_SAVE_HELD, solveProof } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
 import type { ModelRequest, ModelResponse } from "../src/model.js";
@@ -200,6 +201,72 @@ describe("TRY10 2: the save tool's answer and the check agree", () => {
     const { toolSaid, body } = await offerTurn("NO");
     assert.equal(toolSaid, DEMO_OFFER_SAVE_ANSWER);
     assert.equal(body["offerSave"], true);
+  });
+});
+
+type Kept = { id: string; text: string };
+
+/** A visitor at the meeting's first answer: the offer, a yes (the script), their name. */
+async function atTheMeeting(r: Rig, v: Visitor): Promise<void> {
+  r.model.push(() => ({ text: "Hi! Want to take five minutes to get to know each other?" }));
+  assert.equal((await v.say("Hi.")).status, 200);
+  r.model.push(() => ({ tool: { name: "meet", input: {} } }), () => ({ text: "What should I call you?" }));
+  assert.equal((await v.say("Sure.")).status, 200);
+  r.model.push(() => ({ tool: { name: "meet", input: { step: "name", answer: "Dana" } } }), () => ({ text: "Dana it is. How's your week?" }));
+  assert.equal((await v.say("Dana.")).status, 200);
+}
+
+function storeOf(r: Rig): string {
+  const p = r.app.accounts.peopleOfKind("demo")[0]!;
+  return r.app.accounts.person(p.personId)!.storeId!;
+}
+
+describe("TRY10 3: the meeting's answers, once and about them", () => {
+  const theirs = "Survive until Friday mostly. Nervous about Thursday: my review with the new boss.";
+  const written = "Their week is about getting through to Friday; they're nervous about Thursday's performance review with their new boss.";
+
+  test("an answer kept with remember this turn, then sent to meet in their own words: one memory, the meeting's answer", async () => {
+    // The pair is the walk's shape: under the engine's 30-minute bar, over the turn's.
+    const score = contentSimilarity(theirs, written);
+    assert.ok(score < 0.8 && score >= DEMO_MEET_SAME_TURN, String(score));
+    const r = await rig();
+    const v = new Visitor(r);
+    await atTheMeeting(r, v);
+    let meetSaid = "";
+    r.model.push(
+      () => ({ tool: { name: "remember", input: { text: written, about: "owner", feelings: ["owner: nervous (mild)"], salience: 0.5 } } }),
+      () => ({ tool: { name: "meet", input: { step: "week", answer: theirs } } }),
+      (req) => {
+        meetSaid = lastResult(req);
+        return { text: "Thursday will come and go." };
+      },
+    );
+    const t = await v.say(theirs);
+    assert.equal(t.status, 200, JSON.stringify(t.body));
+    const kept = t.body["kept"] as Kept[];
+    const week = kept.filter((k) => /Friday/.test(k.text));
+    assert.deepEqual(week.map((k) => k.text), [written], "one memory for the week, remember's");
+    assert.match(meetSaid, /^Nothing new stored:/);
+    const ids = await r.app.tenants.withTenant(storeOf(r), {}, (tt, server) => tt.serial(async () => answerIds(server.counterpart.store)));
+    assert.equal(ids.week, week[0]!.id, "the remembered memory is the meeting's week answer");
+  });
+
+  test("an answer only meet keeps is written about them; something else kept this turn is never taken for it", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    await atTheMeeting(r, v);
+    const sister = "Their sister Odile is visiting from Lyon next month.";
+    r.model.push(
+      () => ({ tool: { name: "remember", input: { text: sister, about: "owner" } } }),
+      () => ({ tool: { name: "meet", input: { step: "work", answer: "I'm a nurse on nights, and we fly to my wife's family tomorrow." } } }),
+      () => ({ text: "Safe travels." }),
+    );
+    const t = await v.say("I'm a nurse on nights, and we fly to my wife's family tomorrow. Oh, and Odile visits next month.");
+    assert.equal(t.status, 200, JSON.stringify(t.body));
+    const texts = (t.body["kept"] as Kept[]).map((k) => k.text);
+    assert.ok(texts.includes(sister), JSON.stringify(texts));
+    assert.ok(texts.includes(`They're a nurse on nights, and they fly to their wife's family tomorrow. ${FROM_ONBOARDING}`), JSON.stringify(texts));
+    assert.ok(!texts.some((x) => /\b(I'm|my|we)\b/.test(x)), "nothing in their first person");
   });
 });
 

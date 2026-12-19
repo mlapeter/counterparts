@@ -120,6 +120,7 @@ import {
   meetAlreadyKept,
   nameAnswerText,
   sameAnswerKept,
+  aboutThem,
   finishText,
   isAnswerStep,
   meetState,
@@ -1857,7 +1858,8 @@ export class McpServer {
           }
         }
         // THE NAME AS THE NAME (TRY8): "Their name is Sam." is kept as "They like to be called Sam."
-        const text = step === "name" ? nameAnswerText(answer) : answer;
+        // AN ANSWER ABOUT THEM (TRY10): "I'm a nurse" is kept as "They're a nurse" (`onboarding.ts#aboutThem`).
+        const text = step === "name" ? nameAnswerText(answer) : aboutThem(answer);
         const ids = await this.meetWrite([answerText(text)]);
         if (ids[0] !== undefined) recordAnswer(store, step as AnswerStep | RetiredAnswerStep, ids[0]);
         return done({ stored: ids.length, ...(ids[0] === undefined ? {} : { id: ids[0] }) });

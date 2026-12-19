@@ -513,6 +513,55 @@ const NOT_A_NAME: ReadonlySet<string> = new Set([
   "everyone", "everybody", "all", "folks", "friend", "friends", "y'all", "yall", "guys", "buddy", "mate", "pal", "again",
 ]);
 
+/**
+ * AN ANSWER WRITTEN ABOUT THEM (TRY10, 2026-12-18, ROADMAP's prod walk of the
+ * demo): the script asks for the answer "in your words, a sentence about
+ * them", but a model sent the person's own words ("I'm a nurse... We leave
+ * tomorrow to visit my wife's family"), and the memory read in their first
+ * person beside everything else written about them. So an answer step's words
+ * are turned to the third person here, for every host: I, me, my, mine,
+ * myself, we, us, our, ours, ourselves (and their contractions) become they,
+ * them, their, theirs, themselves; "I am" / "I was" take "are" / "were". An
+ * answer already about them has none of these words and comes through as it
+ * was; a fragment with no person in it ("Survive until Friday mostly.") too.
+ * Words only: no verb but am/was is touched ("I teach" → "they teach").
+ */
+const FIRST_PERSON: Readonly<Record<string, string>> = {
+  "i'm": "they're",
+  "i've": "they've",
+  "i'd": "they'd",
+  "i'll": "they'll",
+  "we're": "they're",
+  "we've": "they've",
+  "we'd": "they'd",
+  "we'll": "they'll",
+  i: "they",
+  me: "them",
+  my: "their",
+  mine: "theirs",
+  myself: "themselves",
+  we: "they",
+  us: "them",
+  our: "their",
+  ours: "theirs",
+  ourselves: "themselves",
+};
+
+export function aboutThem(answer: string): string {
+  const text = answer.replace(/[’‘]/gu, "'");
+  // "I am" / "I was" first, so the verb agrees; then each word on its own. "US" (the country) is left alone: only "us".
+  const agreed = text.replace(/\bI am\b/gu, "I'm").replace(/\b(I|we) was\b/giu, (_m, who: string) => `${who} were`);
+  const swapped = agreed.replace(/\b(?:I'm|I've|I'd|I'll|[Ww]e're|[Ww]e've|[Ww]e'd|[Ww]e'll|I|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself|[Ww]e|us|Us|[Oo]ur|[Oo]urs|[Oo]urselves)\b/gu, (word: string, at: number, all: string) => {
+    const said = FIRST_PERSON[word.toLowerCase()];
+    if (said === undefined) return word;
+    // A capital where a sentence starts (or the answer does); lower case elsewhere, "I" included.
+    const before = all.slice(0, at).trimEnd();
+    const starts = before.length === 0 || /[.!?]["')\]]*$/u.test(before);
+    return starts ? said.charAt(0).toUpperCase() + said.slice(1) : said;
+  });
+  return swapped === agreed ? answer : swapped;
+}
+
 /** The name step's memory, in the template's words. */
 export function nameAnswerText(answer: string): string {
   return `They like to be called ${meetName(answer)}.`;
