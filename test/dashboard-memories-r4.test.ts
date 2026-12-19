@@ -100,7 +100,8 @@ interface MemoriesJson {
 describe("M1 who is talking", () => {
   test("the name is kept in one place; the intro says it once, with the owner's name", async () => {
     const voice = read("shared/voice.js");
-    expect(voice).toContain('export const MY_NAME = "Claude";');
+    // GAUNTLET-R1: still one place, and neutral: one counterpart across every AI, no host's name.
+    expect(voice).toContain('export const MY_NAME = "your counterpart";');
     for (const f of ["pages/memories/index.js", "pages/memories/sections/tools.js", "pages/memories/sections/search.js", "shared/widgets/feel-radar.js"]) {
       const code = read(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       expect(`${f}: ${/\bClaude\b/.test(code)}`).toBe(`${f}: false`);
@@ -109,8 +110,8 @@ describe("M1 who is talking", () => {
       intro(o: string | null): string;
       count(d: { total: number; newToday: number }): string;
     };
-    expect(intro("Mike")).toBe("I'm Claude. This is what I've kept from working with Mike.");
-    expect(intro(null)).toBe("I'm Claude. This is what I've kept from working with you.");
+    expect(intro("Mike")).toBe("I'm your counterpart. This is what I've kept from working with Mike.");
+    expect(intro(null)).toBe("I'm your counterpart. This is what I've kept from working with you.");
     // M9: the count once, like Home's headline.
     expect(count({ total: 320, newToday: 23 })).toBe("320 memories · 23 new today");
     expect(count({ total: 1, newToday: 0 })).toBe("1 memory");

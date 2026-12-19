@@ -472,13 +472,20 @@ export const CHATGPT_INSTRUCTIONS = `I use Counterparts (the Counterparts connec
 4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
 5. When I say "my memory" or ask what you remember, check Counterparts (recall) as well as ChatGPT's memory, and say which one an answer came from.`;
 
+/** GAUNTLET-R1 (item 5): the line above an instructions block, naming the AI it is written for (the site's /get-started/ says the same, counterparts-site#23). */
+export const WRITTEN_FOR = (ai: string): string => `This is written for ${ai}, not for you: copy it and paste it in.`;
+
 function chatgptStepsHtml(mcp: string, from = 0): string {
   return wizardHtml("chatgpt", "In ChatGPT", [
     {
       title: "Add the connector",
-      body: `<p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
+      // GAUNTLET-R1 (12-19, the first sign-up gauntlet's ChatGPT screens, r1b-04 to r1b-07): the button is "Add ⌄" at the
+      // top right (the "+" signs on that page add OTHER plugins), the risk box gets one calm sentence, and the
+      // "Continue to Counterparts" popup after Create is named. "accept the warning" stays: the demo tells the same steps (try2-steps).
+      body: `<p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
-<p>Choose <strong>OAuth</strong> if it asks, accept the warning, click <strong>Create as a plugin</strong>, then <strong>Allow</strong>.</p>
+<p>Leave <strong>OAuth</strong> as it is. ChatGPT then shows a red box, &ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself, and ${CONNECTOR_NAME} only reads and adds to your own memory. Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong> (scroll down if you don&rsquo;t see it).</p>
+<p>In the small window that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, then <strong>Allow</strong>.</p>
 ${COME_BACK}`,
       fold: why(
         `<p class="muted">On the web (chatgpt.com), not the mobile app. It works on ChatGPT&rsquo;s free plan. Sign in with your email if it asks.</p>
@@ -488,7 +495,11 @@ ${COME_BACK}`,
     },
     {
       title: "Tell ChatGPT to use it",
-      body: `<p>In ChatGPT&rsquo;s <strong>Settings &gt; Personalization</strong>, paste this into <strong>Custom instructions</strong>:</p>
+      // GAUNTLET-R1: the whole way there (Personalization opens on ChatGPT's memory; Custom instructions is further down,
+      // behind an Edit button), add below what's already there, and who the block is written for.
+      body: `<p>In ChatGPT, click your name at the bottom left, then <strong>Settings &gt; Personalization</strong>. Scroll down to <strong>Custom instructions</strong> and click <strong>Edit</strong>.</p>
+<p>Paste this into <strong>Custom instructions</strong>. If something is already written there, add this below it; don&rsquo;t replace it.</p>
+<p class="muted">${escapeHtml(WRITTEN_FOR("ChatGPT"))}</p>
 ${copyBox("cp-instructions-chatgpt", CHATGPT_INSTRUCTIONS, "instructions for ChatGPT", true)}`,
       fold: why(
         `<p class="muted">Without these instructions, ChatGPT uses Counterparts only when you name it (start a message with <strong>@${CONNECTOR_NAME}</strong>). ChatGPT&rsquo;s own memory stays on; the two work side by side, and it says which one an answer came from.</p>`,
@@ -587,7 +598,7 @@ const connectSteps = (mcp: string, optionalStep = "", hosts: readonly SetupHost[
  * leaves none. No mark within thirty seconds: the page stays as it was, the button back.
  */
 export const PLUGIN_ZIP_COOKIE = "cp_plugin_zip";
-export const PLUGIN_SCRIPT = `(function(){var f=document.querySelector('form[action="/account/hooks-plugin"]');if(!f)return;var k="cp-plugin-dl",c="${PLUGIN_ZIP_COOKIE}",gone=c+"=; Path=/account; Max-Age=0",b=f.querySelector("button");try{var t=Number(sessionStorage.getItem(k));sessionStorage.removeItem(k);var m=document.getElementById("cp-plugin-said");if(t>0&&Date.now()-t<60000&&m)m.hidden=false}catch(e){}function on(){if(b&&!b.hasAttribute("data-cap"))b.disabled=false}window.addEventListener("pageshow",function(e){if(e.persisted)on()});f.addEventListener("submit",function(){if(b)setTimeout(function(){b.disabled=true},0);document.cookie=gone;var n=0,w=setInterval(function(){n++;if(document.cookie.indexOf(c+"=1")>=0){clearInterval(w);document.cookie=gone;try{sessionStorage.setItem(k,String(Date.now()))}catch(e){}location.reload()}else if(n>100){clearInterval(w);on()}},300)})})()`;
+export const PLUGIN_SCRIPT = `(function(){var f=document.querySelector('form[action="/account/hooks-plugin"]');if(!f)return;var k="cp-plugin-dl",c="${PLUGIN_ZIP_COOKIE}",gone=c+"=; Path=/account; Max-Age=0",b=f.querySelector("button");try{var t=Number(sessionStorage.getItem(k));sessionStorage.removeItem(k);var m=document.getElementById("cp-plugin-said");if(t>0&&Date.now()-t<60000&&m){m.hidden=false;var d=m.closest("details");if(d)d.open=true}}catch(e){}function on(){if(b&&!b.hasAttribute("data-cap"))b.disabled=false}window.addEventListener("pageshow",function(e){if(e.persisted)on()});f.addEventListener("submit",function(){if(b)setTimeout(function(){b.disabled=true},0);document.cookie=gone;var n=0,w=setInterval(function(){n++;if(document.cookie.indexOf(c+"=1")>=0){clearInterval(w);document.cookie=gone;try{sessionStorage.setItem(k,String(Date.now()))}catch(e){}location.reload()}else if(n>100){clearInterval(w);on()}},300)})})()`;
 /**
  * SU3 (H): a link to the closed "Your account" fold (/account#your-account, or any id in it) opens the fold, at load
  * and when the hash changes on the page. Browsers that open a <details> for a fragment by themselves do it without this.
@@ -614,6 +625,17 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * links name only, so that wizard stands beside the "Connect another AI" fold's tabs without being hidden by them.
  */
 export const wizardScript = (who: string): string => `(function(){var who=${JSON.stringify(who)},ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var b="cp-wiz-"+w.id,k=b+":"+who,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{for(var i=localStorage.length-1;i>=0;i--){var o=localStorage.key(i);if(o===b||(o&&o.indexOf(b+":")===0&&o!==k))localStorage.removeItem(o)}if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;var from=Math.floor(Number(w.getAttribute("data-from")))||0;if(from>far&&from<s.length)far=from;function show(i){if(i>far)far=i;w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"));if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t)return;var ids=[].slice.call(t.querySelectorAll("a")).map(function(a){return a.getAttribute("href").slice(1)}),tw=ws.filter(function(w){return ids.indexOf(w.id)>=0});if(tw.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){tw.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
+
+/**
+ * GAUNTLET-R1 (item 2, 12-19): THE SETUP PAGE NOTICES THE CONNECTION. The person opens ChatGPT (or claude.ai, Gemini)
+ * in a new tab from step 1, clicks Allow there, and comes back to THIS tab, drawn before the Allow: it said "No AI is
+ * connected right now" through every later step, since "Done, next" only moves the wizard. Now, when the tab comes back
+ * into view or gets focus, when a "Done, next" is clicked, and every 5 seconds while it is in view (for 30 minutes at
+ * most), the page asks /account/connected; at the first yes it reloads once, and the server draws FIN1's page
+ * ("Connected to ChatGPT ✓", the steps after Allow). The kept step and the tab ride through the reload (localStorage
+ * and the hash). Only on the setup page (nothing live); a failed ask changes nothing.
+ */
+export const CONNECTED_CHECK_SCRIPT = `(function(){if(!window.XMLHttpRequest)return;var busy=false,done=false,t0=Date.now();function ask(){if(busy||done||document.visibilityState==="hidden")return;busy=true;var x=new XMLHttpRequest();x.open("GET","/account/connected");x.setRequestHeader("Cache-Control","no-store");x.onload=function(){busy=false;var j=null;try{j=x.status===200?JSON.parse(x.responseText):null}catch(e){}if(j&&j.connected===true&&!done){done=true;location.reload()}};x.onerror=function(){busy=false};x.send()}document.addEventListener("visibilitychange",ask);window.addEventListener("focus",ask);document.addEventListener("click",function(e){if(e.target&&e.target.closest&&e.target.closest(".cp-next"))ask()});var w=setInterval(function(){if(Date.now()-t0>1800000){clearInterval(w);return}ask()},5000)})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
@@ -709,6 +731,20 @@ const BETA_NOTE_PARAGRAPHS: readonly string[] = [
   "Counterparts strips credentials (API keys, tokens, passwords) before a memory is saved. It does not remove email addresses, phone numbers or other contact details: those are kept if you or your AI save them, and you can forget any memory.",
   "You can delete a single memory by asking Claude, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe).",
 ];
+/**
+ * GAUNTLET-R1 (12-19): the AI the account page's delete words name: "Claude" (as written) unless every live
+ * connection we know for sure is ChatGPT's, or Gemini's. A ChatGPT-only account read "To delete a single memory, ask
+ * Claude". Mixed, unknown or none: as written.
+ */
+export function aiNameOf(connections: readonly ConnectionView[]): "Claude" | "ChatGPT" | "Gemini" {
+  const kinds = new Set(connections.filter((c) => c.active).map((c) => c.kind));
+  if (kinds.size !== 1) return "Claude";
+  return kinds.has("chatgpt") ? "ChatGPT" : kinds.has("gemini") ? "Gemini" : "Claude";
+}
+/** The words with the AI's name in place of "Claude" (unchanged for Claude). */
+const naming = (words: string, ai: string): string => (ai === "Claude" ? words : words.replace(/\bClaude\b/g, ai));
+// Mike's note stays word for word for every account (it changes only with him); `aiNameOf` names the AI in the
+// delete words only. Naming it here too waits on him (fix/beta-note-ai-name).
 const BETA_NOTE_HTML =
   BETA_NOTE_PARAGRAPHS.map((t) => `<p class="muted">${escapeHtml(t)}</p>`).join("\n") +
   `\n<p class="muted">${escapeHtml("Found a bug? Open an issue at ")}` +
@@ -805,6 +841,18 @@ export function unfinishedSetup(connections: readonly ConnectionView[], lastSeen
  * `created_at`), not the connection.
  */
 export const LAST_SEEN_SINCE = Date.UTC(2026, 10, 24);
+
+/** GAUNTLET-R1: the plugin block's fold for an account with no claude.ai connection. */
+export const PLUGIN_FOLD_WORDS = "Use claude.ai too? Add the Counterparts plugin there";
+/** GAUNTLET-R1: the query a plain sign-up by someone already signed in lands with (`/account` or the dashboard). */
+export const ALREADY_SIGNED_IN_FROM = "signed-in";
+/** The words /account shows for it, before the "Signed in as" line it already has. */
+export const ALREADY_SIGNED_IN_WORDS = "You're already signed in, so this is your account.";
+/** `/account` (with any hash) or `/dashboard/` gets `?from=signed-in`; anything else (an Allow page, a section link with a query) is left alone. */
+export function alreadySignedInTarget(to: string): string {
+  const m = /^(\/account|\/dashboard\/)(#[a-z][a-z-]{0,19})?$/.exec(to);
+  return m === null ? to : `${m[1]!}?from=${ALREADY_SIGNED_IN_FROM}${m[2] ?? ""}`;
+}
 
 /** The one door to `unfinishedSetup` for the account page, the dashboard and the sign-in landing: the person's own facts included. */
 export function unfinishedSetupOf(accounts: Pick<Accounts, "person" | "lastSeenOn">, personId: string, connections: readonly ConnectionView[]): ReturnType<typeof unfinishedSetup> {
@@ -1180,7 +1228,15 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const keeping = url.searchParams.get("keep") === "1" && keepOf(req) !== null;
       const signedIn = personOf(req);
       if (signedIn !== null && !keeping) {
-        redirect(res, await landing(signedIn, safeNext(url.searchParams.get("next"))));
+        // GAUNTLET-R1 (round 1, 1c): someone already signed in who clicks "Sign up" used to land in that account with no
+        // word. A plain sign-up or sign-in (no `next`, or `next` of /account or the dashboard) now carries
+        // `?from=signed-in`, and the page it lands on says whose account this is. Mid-connect (an Allow page's `next`)
+        // and every other `next` go on exactly as before.
+        const raw = url.searchParams.get("next");
+        const to = await landing(signedIn, safeNext(raw));
+        // Only a plain arrival: no `next`, or one naming /account (a section of it) or the dashboard as is.
+        const plain = raw === null || raw === "" || raw === "/dashboard/" || /^\/account(#[a-z][a-z-]{0,19})?$/.test(raw);
+        redirect(res, plain ? alreadySignedInTarget(to) : to);
         return true;
       }
       if (pendingOf(req) !== null) {
@@ -1404,6 +1460,23 @@ ${switching}${form}`,
       await signIn(req, res, used, next);
       return true;
     }
+    // GAUNTLET-R1 (item 2): the setup page asks this when the person comes back to it (CONNECTED_CHECK_SCRIPT): has an AI
+    // connected since the page was drawn? Only a yes or no about the signed-in person's own connections; no-store.
+    if (p === "/account/connected" && req.method === "GET") {
+      req.resume();
+      const personId = personOf(req);
+      let connected: boolean | null = null;
+      if (personId !== null) {
+        try {
+          connected = anyLive((await opts.connections?.list(personId)) ?? []);
+        } catch {
+          connected = null;
+        }
+      }
+      res.writeHead(personId === null ? 401 : connected === null ? 503 : 200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      res.end(JSON.stringify(connected === null ? {} : { connected }));
+      return true;
+    }
     if (p === "/account" && req.method === "GET") {
       const browser = browserOf(req, res);
       const personId = personOf(req);
@@ -1443,14 +1516,21 @@ ${switching}${form}`,
       const who = `<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="${token}"><button type="submit">Sign out</button></form></div>
 `;
+      // GAUNTLET-R1: the delete words name the AI connected (`aiNameOf`); the beta note below them doesn't change.
+      const aiName = aiNameOf(connections);
       const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
       // DEMO D2: what became of the demo a "Keep this one" sign-in was tied to (`signIn`).
       const demoFrom = /^demo-(moved|left|elsewhere|gone|failed)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
+      const alreadyIn = url.searchParams.get("from") === ALREADY_SIGNED_IN_FROM;
       const elsewhereLine = elsewhere
         ? `<p><strong>Signed in here. To finish connecting, go back to the browser where you started.</strong></p>\n`
-        : demoFrom === undefined
-          ? ""
-          : `<p><strong>${escapeHtml(DEMO_KEEP_WORDS[demoFrom])}</strong></p>\n`;
+        : demoFrom !== undefined
+          ? `<p><strong>${escapeHtml(DEMO_KEEP_WORDS[demoFrom])}</strong></p>\n`
+          : alreadyIn
+            ? // The setup pages keep "Signed in as" and Sign out in the closed "Your account" fold, so the line names the
+              // email itself; the connected page shows them right under it.
+              `<p><strong>${escapeHtml(ALREADY_SIGNED_IN_WORDS)}</strong>${steps ? ` Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>; to use another email, sign out under <a href="#your-account">Your account</a>.` : ""}</p>\n`
+            : "";
       const hooksKeys = opts.hooksKeys === undefined ? [] : opts.hooksKeys.list(personId);
       // WALK6 (12-11): the plugin is an optional step AFTER the four claude.ai steps, with only the Download button;
       // "Make a key" and the keys stay in the closed "Your account" fold (under "Plugin keys"). A connected person has no
@@ -1470,10 +1550,15 @@ ${switching}${form}`,
 <p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.fallback)}</p>
 <p class="muted"><small>${escapeHtml(HOOKS_KEYS_WORDS.limits)}</small></p>
 `;
+      // GAUNTLET-R1: the plugin is claude.ai's. For an account with no claude.ai connection (ChatGPT or Gemini only) it
+      // stays where the FIN1 review put it, in settings, but in a closed fold saying whose it is, so it no longer leads
+      // the page with words about claude.ai and a key. `#plugin` still opens it (OPEN_FOLD).
+      const hasClaudeAi = connections.some((c) => c.active && c.kind === "claude" && c.client === "claude.ai");
+      const pluginFold = (html: string): string => (hasClaudeAi ? html : `<details class="cp-why" id="plugin-fold"><summary>${escapeHtml(PLUGIN_FOLD_WORDS)}</summary>\n${html}</details>`);
       const keysSection =
         opts.hooksKeys === undefined
           ? ""
-          : `${pluginOffered && !pluginInWizard ? `${pluginHtml("h2")}\n` : ""}<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.keysHeading)}</h2>
+          : `${pluginOffered && !pluginInWizard ? `${pluginFold(pluginHtml("h2"))}\n` : ""}<h2 id="hooks-keys">${escapeHtml(HOOKS_KEYS_WORDS.keysHeading)}</h2>
 ${pluginOffered && pluginInWizard ? `<p class="muted">${linked(HOOKS_KEYS_WORDS.keysBack, HOOKS_KEYS_WORDS.keysBackLink, "#setup")}</p>\n` : ""}<p class="muted">${escapeHtml(HOOKS_KEYS_WORDS.keysLead)} ${escapeHtml(HOOKS_KEYS_WORDS.keysMax)}</p>
 ${
   hooksKeys.length === 0
@@ -1541,13 +1626,13 @@ ${
     ? `<p class="muted">${escapeHtml(`Everything now: ${DELETE_NOW_WORDS}`)}</p>
 <label>Type your email address to confirm<br><input type="email" name="confirm" autocomplete="off"></label>
 <button type="submit" name="when" value="now">Delete everything now</button>
-${why(`<p class="muted">${escapeHtml(AFTER_ERASE_WORDS)} ${escapeHtml(FORGET_WORDS)}</p>`, "Details")}`
+${why(`<p class="muted">${escapeHtml(AFTER_ERASE_WORDS)} ${escapeHtml(naming(FORGET_WORDS, aiName))}</p>`, "Details")}`
     : `<p class="muted">${escapeHtml(DELETE_LINE)}</p>
 <label>Type your email address to confirm<br><input type="email" name="confirm" autocomplete="off"></label>
 <button type="submit" name="when" value="later">Delete my account</button>
 ${why(
   `<p class="muted">${escapeHtml(DELETE_LATER_WORDS)}</p>
-<p class="muted">${escapeHtml(AFTER_ERASE_WORDS)} ${escapeHtml(FORGET_WORDS)}</p>
+<p class="muted">${escapeHtml(AFTER_ERASE_WORDS)} ${escapeHtml(naming(FORGET_WORDS, aiName))}</p>
 <p class="muted">Or delete everything now: ${escapeHtml(DELETE_NOW_WORDS)}</p>
 <button type="submit" name="when" value="now">Delete everything now</button>`,
   "Details",
@@ -1612,7 +1697,7 @@ ${rows.length === 0 ? "" : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details i
 ${who}${settings}
 ${privacy}
 </details>
-<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${wizardScript(wizKey)};${OPEN_FOLD}</script>`
+<script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${wizardScript(wizKey)};${OPEN_FOLD};${CONNECTED_CHECK_SCRIPT}</script>`
         : `<h1>Your account</h1>
 ${elsewhereLine}${who}<h2>Connected AIs</h2>
 ${rowsHtml}
@@ -1628,7 +1713,8 @@ ${privacy}
       // has the same two); it replaces the connected page's "← Your dashboard". WALK4 (1): "Set up" while no AI is
       // connected, since connecting is this page's one job then.
       // UP1: the upload goes by XMLHttpRequest to our own origin, so this page alone may connect to 'self'.
-      page(res, 200, { title: "Your account", nonce, body: withMoveIn, nav: steps ? "setup" : "settings", ...(opts.moveIn === undefined ? {} : { connectSelf: true }) });
+      // GAUNTLET-R1: the setup page asks /account/connected (CONNECTED_CHECK_SCRIPT), so it may connect to 'self' too.
+      page(res, 200, { title: "Your account", nonce, body: withMoveIn, nav: steps ? "setup" : "settings", ...(opts.moveIn === undefined && !setUp ? {} : { connectSelf: true }) });
       return true;
     }
     if ((p === "/account/delete" || p === "/account/keep") && req.method === "POST") {

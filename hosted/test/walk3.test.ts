@@ -236,7 +236,7 @@ describe("WALK3 2: which page is home", () => {
     const landed = await signInByLink(r, me, "new@example.com", "", "/account");
     assert.equal(landed.headers.get("location"), "/account");
     assert.equal((await me.go("/")).headers.get("location"), "/account");
-    assert.equal((await me.go("/login")).headers.get("location"), "/account");
+    assert.equal((await me.go("/login")).headers.get("location"), "/account?from=signed-in");
     const account = await (await me.go("/account")).text();
     assert.match(account, /<h1>Connect your AI<\/h1>/);
     assert.ok(account.includes(`<header class="cp-top">${WORDMARK}<nav class="cp-nav" aria-label="Your pages"><a href="/dashboard/">Home</a><a href="/account" aria-current="page">Set up</a></nav></header>`), "WALK4 (1): Set up until an AI is connected");
@@ -254,7 +254,7 @@ describe("WALK3 2: which page is home", () => {
     await signInByLink(r, me, "back@example.com", "", "/account");
     await firstCall(r, await connect(r, { browser: me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") }));
     assert.equal((await me.go("/")).headers.get("location"), "/dashboard/");
-    assert.equal((await me.go("/login")).headers.get("location"), "/dashboard/");
+    assert.equal((await me.go("/login")).headers.get("location"), "/dashboard/?from=signed-in");
     // A fresh browser signing in by link lands on the dashboard too.
     const other = new Browser(r.origin);
     assert.equal((await signInByLink(r, other, "back@example.com", "", "/account")).headers.get("location"), "/dashboard/");

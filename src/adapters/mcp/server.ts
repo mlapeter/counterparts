@@ -100,7 +100,7 @@ import { homedir } from "node:os";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -455,6 +455,8 @@ export class McpServer {
   private onceField: string | null = null;
   /** This call carried a connection id the door doesn't know (GW1 review: after a deploy): no night line, no claim. */
   private callUnknownConnection = false;
+  /** This call's AI as the door knows it for sure (GAUNTLET-R1, `McpCallContext.host`); set for one `handle`. */
+  private callHost: string | undefined = undefined;
   /** The claude.ai trial's canary, said in `instructions` only (`McpServerOptions.canary`). */
   private readonly canary: string | undefined;
 
@@ -701,15 +703,29 @@ export class McpServer {
    * One request in, one response out — or `null` for a notification, which is
    * answered with nothing at all.
    */
-  async handle(request: Request, context: { readonly client?: string | null; readonly unknownConnection?: boolean } = {}): Promise<Response | null> {
+  async handle(request: Request, context: { readonly client?: string | null; readonly unknownConnection?: boolean; readonly host?: string } = {}): Promise<Response | null> {
     this.callClient = context.client;
     this.callUnknownConnection = context.unknownConnection === true;
+    this.callHost = typeof context.host === "string" && context.host.length > 0 ? context.host : undefined;
     try {
       return await this.handleRequest(request);
     } finally {
       this.callClient = undefined;
       this.callUnknownConnection = false;
+      this.callHost = undefined;
     }
+  }
+
+  /**
+   * THE HOST WAKE NAMES (GAUNTLET-R1, 2026-12-19): this server's host, except on the remote door, where one
+   * `claude-ai` server serves every AI on the account: there, the AI this call came from (`hosts.ts#remoteHostOf`).
+   * The door's word first (the sign-in's client), then this call's own connection's client name; never
+   * `clientName`, which is whoever initialized last (`resultOnce` keeps the same rule).
+   */
+  private wokenHost(): string {
+    if (this.host !== CLAUDE_AI_HOST) return this.host;
+    if (this.callHost !== undefined) return this.callHost;
+    return (this.callUnknownConnection ? null : remoteHostOf(this.callClient)) ?? this.host;
   }
 
   private async handleRequest(request: Request): Promise<Response | null> {
@@ -4614,7 +4630,7 @@ export class McpServer {
     const payload: Record<string, unknown> = {
       session: input.sessionId,
       scope: this.scope,
-      host: this.host,
+      host: this.wokenHost(),
       wake: text,
     };
     // THE BRIEFING AS TEXT, not as JSON: whichever of the two a host hands the

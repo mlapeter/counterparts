@@ -278,7 +278,7 @@ describe("FIN1: the steps stay until the first tool call", () => {
     const c = await connect(r, { clientId: CLAUDE_AI_ID, email, invite: r.app.accounts.createInvite().code });
     // Signed in, the bare address and /login: the account page, where the steps are.
     assert.equal((await c.browser.go("/")).headers.get("location"), "/account");
-    assert.equal((await c.browser.go("/login")).headers.get("location"), "/account");
+    assert.equal((await c.browser.go("/login")).headers.get("location"), "/account?from=signed-in");
     // A fresh browser signing in by link lands there too.
     const other = new Browser(r.origin);
     assert.equal((await signInByLink(r, other, email, "", "/account")).headers.get("location"), "/account");

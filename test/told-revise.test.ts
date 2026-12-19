@@ -46,6 +46,8 @@ const TIPS = "Told: tips to offer once";
 const NINE = "Told: seeing and changing what I keep";
 const HOW = "Told: how my memory works";
 const TAKE = "Told: taking the memory with them";
+/** Hosted's, which GAUNTLET-R1 (12-19) reworded for new stores only (no set version): it named Claude's memory alone. */
+const DIFFER = "Told: how I differ from built-in memory";
 
 let root: string;
 let store: string;
@@ -194,7 +196,7 @@ describe("the frozen v1 words are the words 0.3.46 planted", () => {
       const now = toldSet(surface);
       expect(now.map((m) => m.title)).toEqual(v1.map((m) => m.title));
       const changed = now.filter((m, i) => m.body !== v1[i]!.body).map((m) => m.title);
-      expect(changed).toEqual(surface === "local" ? [TIPS, NINE, TAKE] : expected);
+      expect(changed).toEqual(surface === "local" ? [TIPS, NINE, TAKE] : [TIPS, HOW, DIFFER, NINE]);
     }
   });
 });
@@ -396,7 +398,9 @@ describe("v2 → v3: local #10 no longer teaches the passphrase on the command l
       const was = toldSetV2(surface);
       const now = toldSet(surface);
       expect(now.map((m) => m.title)).toEqual(was.map((m) => m.title));
-      expect(now.filter((m, i) => m.body !== was[i]!.body).map((m) => m.title)).toEqual(surface === "local" ? [TAKE] : []);
+      // GAUNTLET-R1 reworded hosted's "how I differ" for new stores, keeping the old words as "as planted" (below).
+      expect(now.filter((m, i) => m.body !== was[i]!.body).map((m) => m.title)).toEqual(surface === "local" ? [TAKE] : [DIFFER]);
+      if (surface === "hosted") expect(HOSTED_NIGHTS_V2_AUTO_WORDS.get(DIFFER)).toEqual([was.find((m) => m.title === DIFFER)!.body]);
     }
     const take = toldSet("local").find((m) => m.title === TAKE)!.body;
     expect(take).not.toContain("--passphrase <");
@@ -464,6 +468,18 @@ describe("v2 → v3: local #10 no longer teaches the passphrase on the command l
     withStore((s) => {
       expect(s.getMeta(TOLD_SET_KEY)).toBe("v3");
       for (const title of [TIPS, NINE, TAKE]) expect(toldRow(s, title).body).toBe(v2Body("local", title));
+    });
+  });
+
+  test("hosted: GAUNTLET-R1's reworded \"how I differ\" reaches a v1 account with the rest of the set (a v2/v3 one keeps its words)", () => {
+    plantedBeforeHd1("hosted");
+    const old = withStore((s) => toldRow(s, DIFFER).body);
+    expect(old).toContain("Claude's built-in memory");
+    Counterpart.open({ dir: store }).close();
+    withStore((s) => {
+      expect(s.getMeta(TOLD_SET_KEY)).toBe("v3");
+      expect(toldRow(s, DIFFER).body).toBe(v2Body("hosted", DIFFER));
+      expect(s.versions(toldRow(s, DIFFER).id).map((v) => v.body)).toEqual([old]);
     });
   });
 

@@ -97,8 +97,11 @@ describe("SU2: the account page with nothing connected", () => {
     assert.ok(gpt.includes(`<pre class="cp-paste cp-addr" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
     assert.ok(gpt.includes("It works on ChatGPT&rsquo;s free plan."));
     assert.doesNotMatch(gpt, /\bPro\b|Plus|developer mode/i);
-    assert.ok(gpt.includes('On <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>Counterparts</strong> and paste this address:'));
-    assert.ok(gpt.includes("Choose <strong>OAuth</strong> if it asks, accept the warning, click <strong>Create as a plugin</strong>, then <strong>Allow</strong>."));
+    // GAUNTLET-R1: ChatGPT's own button ("Add"), the risk box in one calm sentence, and the "Continue to Counterparts" popup.
+    assert.ok(gpt.includes('On <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>Counterparts</strong> and paste this address:'));
+    assert.ok(gpt.includes("&ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself"));
+    assert.ok(gpt.includes("Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong>"));
+    assert.ok(gpt.includes("click <strong>Continue to Counterparts</strong>, then <strong>Allow</strong>."));
     // CG3 (board #87): the block tested 12-05, word for word (escaped), in its own scrolling box, after the connector.
     const esc = CHATGPT_INSTRUCTIONS.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     assert.ok(gpt.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions-chatgpt" tabindex="0" aria-label="instructions for ChatGPT">${esc}</pre>`));
@@ -108,7 +111,11 @@ describe("SU2: the account page with nothing connected", () => {
     assert.match(CHATGPT_INSTRUCTIONS, /\n5\. When I say "my memory" or ask what you remember, check Counterparts \(recall\) as well as ChatGPT's memory, and say which one an answer came from\.$/);
     assert.equal(html.split('id="cp-instructions-chatgpt"').length, 2, "one box with that id on the page");
     assert.equal(html.split('data-copy="cp-instructions-chatgpt"').length, 2, "one Copy button for it");
-    assert.ok(at(gpt, "<strong>Settings &gt; Personalization</strong>, paste this into <strong>Custom instructions</strong>") > at(gpt, 'id="cp-mcp-chatgpt"'));
+    assert.ok(at(gpt, "<strong>Settings &gt; Personalization</strong>. Scroll down to <strong>Custom instructions</strong> and click <strong>Edit</strong>.") > at(gpt, 'id="cp-mcp-chatgpt"'));
+    assert.ok(gpt.includes("Paste this into <strong>Custom instructions</strong>. If something is already written there, add this below it; don&rsquo;t replace it."));
+    // GAUNTLET-R1 (item 5): the line above the block names who it is written for; claude.ai's block has none.
+    assert.ok(at(gpt, "This is written for ChatGPT, not for you: copy it and paste it in.") < at(gpt, 'id="cp-instructions-chatgpt"'));
+    assert.ok(!html.slice(at(html, '<section class="cp-wiz" id="setup"'), at(html, '<section class="cp-wiz" id="chatgpt">')).includes("This is written for"));
     assert.ok(at(gpt, '<span class="cp-num">2</span> Tell ChatGPT to use it</h3>') < at(gpt, '<span class="cp-num">3</span> Say hi</h3>'));
     assert.ok(gpt.includes("Without these instructions, ChatGPT uses Counterparts only when you name it"));
     assert.doesNotMatch(gpt, /Name it when you want it|Start a message with <strong>@Counterparts<\/strong>/);
@@ -131,7 +138,7 @@ describe("SU2: the account page with nothing connected", () => {
     const pressed = await again.form("/login/link", { csrf: csrfOf(opened), token: new URL(link).searchParams.get("token")!, next: "/account" });
     assert.equal(pressed.headers.get("location"), "/dashboard/");
     assert.equal((await again.go("/")).headers.get("location"), "/dashboard/", "the bare address too");
-    assert.equal((await again.go("/login")).headers.get("location"), "/dashboard/", "and /login while signed in");
+    assert.equal((await again.go("/login")).headers.get("location"), "/dashboard/?from=signed-in", "and /login while signed in");
   });
 });
 
