@@ -2847,3 +2847,11 @@ in PR #1032).** Standard vs small, summed over the three runs:
 - Not measured: whether a settle hint was shown, so the hint line is unmeasured. Every writer-side settle came with
   `updates`, and the rest were the dream's.
 - One side effect: one small run wrote the telling day into four texts, and one of them was wrong.
+
+## 2026-12-19 — D-CRAFT dropped: `beforeYouCut` carries the first cut only
+
+The craft rule no longer rides `self_page`'s past-room refusal (`pageCraftRule` is gone from this file; the writer's
+block and the reflection still say it). Its CHECK-AFTER rule said drop it if nothing moved to a skill over two weeks
+of refusals, and nothing did (`docs/CHECK-AFTER.md`, D-CRAFT). `beforeYouCut` stays for the story reserve's
+`STORY_RESERVE_FIRST_CUT` (A, review of #946), under the same gate (day's end, own form, past-room) and only the night
+the reserve is newly held (`firstCutAtRefusal`, was `firstCutToo`); otherwise the field is absent.
