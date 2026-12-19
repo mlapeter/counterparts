@@ -110,7 +110,7 @@ export interface Particulars {
   readonly days: ReadonlySet<string>;
   /** Weekday names (mon..sun). */
   readonly weekdays: ReadonlySet<string>;
-  /** HH:MM clock times. */
+  /** HH:MM clock times; "HH:MMz" when the text names a zone (converted to UTC). */
   readonly times: ReadonlySet<string>;
   /** Semantic versions (x.y.z). */
   readonly versions: ReadonlySet<string>;
@@ -141,9 +141,10 @@ export interface Particulars {
   readonly open: boolean;
   /** Four-digit years not part of a date. */
   readonly years: ReadonlySet<string>;
-  /** Money amounts ("$45", "$1,200.50"), digits only. */
+  /** Money amounts as numbers ("$1.2k" -> "1200~50"; "~tol" marks a rounded or "about" value). */
   readonly money: ReadonlySet<string>;
-  /** Counted things: "unit:value" ("night:3", "ticket:2", "activ:212"), number words read as digits. */
+  /** Counted things keyed by their noun and its modifier ("new volunteer" -> {"22"}), number words read as digits;
+   *  "about 140" is "140~7". */
   readonly quantities: ReadonlyMap<string, ReadonlySet<string>>;
   /** Named places after a preposition ("to Denver") and rooms (kitchen, bathroom...). */
   readonly places: ReadonlySet<string>;
@@ -162,6 +163,23 @@ export interface Particulars {
   readonly affObject: ReadonlyMap<string, readonly string[]>;
   /** Hedged: a guess or inference ("seems", "probably", "guess", "not asked"). */
   readonly hedged: boolean;
+  /** Animals (dog, cat...): a slot for WHO when the subject is a pet. */
+  readonly pets: ReadonlySet<string>;
+  /** First names in subject or possessive position ("Ondrel starts", "Ondrel's"), lower-cased. */
+  readonly names: ReadonlySet<string>;
+  /** Relative days the text names: -1 yesterday / last night, 0 today / this morning, 1 tomorrow. */
+  readonly relDays: ReadonlySet<number>;
+  /** Shares: percents and "N of M" counts as a percent ("9 of 10" -> 90). */
+  readonly shares: ReadonlySet<string>;
+  /** "this session" / "this seat": the text is about the seat that wrote it. */
+  readonly thisSession: boolean;
+  /** A discourse cue for a separate item ("separately", "unrelated", "in other news"). */
+  readonly separateItem: boolean;
+  /** What "another X" / "X again" counts again (stemmed nouns): a second instance. */
+  readonly another: ReadonlySet<string>;
+  /** Scheduled / booked (a planned event) vs happened / took place (it occurred). */
+  readonly scheduled: boolean;
+  readonly happened: boolean;
   /** Every content word (stemmed) and every number, digits or words: the swap guard's alphabet. */
   readonly tokens: ReadonlySet<string>;
 }
@@ -194,8 +212,48 @@ const MONTHS: Readonly<Record<string, number>> = table({
 
 const NUMBER_WORDS: Readonly<Record<string, string>> = table({
   one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10",
-  eleven: "11", twelve: "12", twenty: "20", thirty: "30", hundred: "100",
+  eleven: "11", twelve: "12", thirteen: "13", fourteen: "14", fifteen: "15", sixteen: "16", seventeen: "17",
+  eighteen: "18", nineteen: "19", twenty: "20", thirty: "30", forty: "40", fifty: "50", sixty: "60", seventy: "70",
+  eighty: "80", ninety: "90", hundred: "100",
 });
+
+/** Pets and animals, normalised (puppy -> dog). */
+const PETS: Readonly<Record<string, string>> = table({
+  dog: "dog", dogs: "dog", puppy: "dog", pup: "dog", cat: "cat", cats: "cat", kitten: "cat", kitty: "cat",
+  horse: "horse", pony: "horse", rabbit: "rabbit", bunny: "rabbit", hamster: "hamster", parrot: "bird", bird: "bird",
+  goldfish: "fish", turtle: "turtle", tortoise: "turtle", lizard: "lizard", snake: "snake", goat: "goat",
+  chicken: "chicken", chickens: "chicken", hen: "chicken", hens: "chicken",
+});
+
+/** Time zones a clock time may name, minutes east of UTC. */
+const ZONES: Readonly<Record<string, number>> = table({
+  utc: 0, gmt: 0, z: 0, est: -300, edt: -240, cst: -360, cdt: -300, mst: -420, mdt: -360, pst: -480, pdt: -420,
+});
+
+/** "about 140", "~$1,200": a rounded value. */
+const APPROX = "about|around|roughly|approximately|approx|nearly|almost|some|~";
+
+/** Value strings: "1200" exact or "1200~50" (within 50). */
+function numVal(v: number, tol: number): string {
+  const r = (x: number): number => Math.round(x * 100) / 100;
+  return tol > 0 ? `${r(v)}~${r(tol)}` : `${r(v)}`;
+}
+function parseVal(s: string): [number, number] {
+  const i = s.indexOf("~");
+  return i < 0 ? [Number(s), 0] : [Number(s.slice(0, i)), Number(s.slice(i + 1))];
+}
+/** Two values agree when they are within the larger stated rounding. */
+function valuesAgree(x: string, y: string): boolean {
+  const [a, ta] = parseVal(x);
+  const [b, tb] = parseVal(y);
+  if (Number.isNaN(a) || Number.isNaN(b)) return x === y;
+  return Math.abs(a - b) <= Math.max(ta, tb) + 1e-9;
+}
+/** Half a unit of the last digit given ("1.2" -> 0.05, "140" -> 0.5). */
+function halfUnit(raw: string): number {
+  const d = raw.includes(".") ? raw.length - raw.indexOf(".") - 1 : 0;
+  return 0.5 / 10 ** d;
+}
 
 /** Rooms and named-place cues: a slot for WHERE. */
 const ROOMS = new Set([
@@ -217,7 +275,10 @@ const POLES: Readonly<Record<string, string>> = table({
   passed: "pass:+", passes: "pass:+", failed: "pass:-", fails: "pass:-",
   approved: "approve:+", approves: "approve:+", accepted: "approve:+", accepts: "approve:+",
   rejected: "approve:-", rejects: "approve:-", declined: "approve:-", declines: "approve:-", denied: "approve:-",
-  won: "win:+", wins: "win:+", loses: "win:-",
+  won: "win:+", wins: "win:+", loses: "win:-", lost: "win:-", lose: "win:-",
+  bought: "buy:+", buys: "buy:+", purchased: "buy:+", sold: "buy:-", sells: "buy:-",
+  hired: "hire:+", hires: "hire:+", fired: "hire:-", fires: "hire:-",
+  opened: "open:+", reopened: "open:+", closed: "open:-",
   increased: "rise:+", rose: "rise:+", decreased: "rise:-", fell: "rise:-",
   enabled: "on:+", disabled: "on:-",
   available: "free:+", unavailable: "free:-",
@@ -236,9 +297,42 @@ const UNIT_SKIP = new Set([
 
 const PLACE_STOP = new Set([
   "the", "a", "an", "i", "my", "our", "his", "her", "this", "that", "it", "claude", "pr", "ci", "npm", "github",
+  // product and service names read like places after "in" / "at" / "from"
+  "chrome", "safari", "firefox", "railway", "vercel", "slack", "discord", "reddit", "twitter", "gmail", "google",
+  "docs", "drive", "notion", "figma", "linear", "cursor", "codex", "chatgpt", "openai", "anthropic", "haiku",
+  "sonnet", "opus", "fable", "desktop", "code", "terminal", "finder", "xcode", "vscode", "macos", "linux", "windows",
+  "ios", "android", "iphone", "ipad", "mac", "stripe", "cloudflare", "supabase", "postgres", "sqlite", "bun", "node",
+  "typescript", "python", "markdown", "json", "html", "zoom", "teams", "telegram", "whatsapp", "messages", "mail",
+  "calendar", "photos", "spotify", "youtube", "amazon", "ebay", "etsy", "airbnb", "uber", "lyft", "excel", "word",
+  "sheets", "dropbox", "icloud", "testflight", "app", "store", "web", "api", "cli", "mcp", "sdk",
 ]);
 
-const HEDGES = /\b(?:seems?|seemingly|guess(?:ed|ing)?|probably|presumably|likely|maybe|perhaps|not asked|inferred|appears? to|might|i think|assum(?:e|ed|ing))\b/;
+/** Motion before "to": "flies to Denver" names a place; "mailed the card to Dana" names a recipient. */
+const MOTION_TO =
+  /\b(?:fl(?:y|ies|ew|ying|ight)|dr(?:ive|ives|ove|iving)|went|go(?:es|ing)?|mov(?:e|es|ed|ing)|travel(?:s|ed|led|ing)?|trip|head(?:s|ed|ing)?|return(?:s|ed|ing)?|relocat(?:e|es|ed|ing)|arriv(?:e|es|ed|ing)|walk(?:s|ed|ing)?|commut(?:e|es|ed|ing))\s+(?:back\s+|out\s+|over\s+|down\s+|up\s+)?(?:to|into)\s+([A-Z][a-z]{2,})/g;
+/** A named place with a place word after it ("Elm Street", "Oak clinic"). */
+const NAMED_PLACE =
+  /\b([A-Z][a-z]{2,})\s+(?:Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Boulevard|Blvd|Park|Lake|Clinic|clinic|Hospital|hospital|School|school|Mall|Center|Centre|Square|Station|station|Airport|airport|Beach|Valley|Hill|Hills)\b/g;
+
+/** Capitalised words that are not names when they lead a clause. */
+const NAME_STOP = new Set([
+  "the", "a", "an", "this", "that", "these", "those", "he", "she", "they", "we", "it", "his", "her", "our", "their",
+  "my", "your", "its", "owner", "user", "assistant", "everyone", "someone", "nobody", "today", "yesterday",
+  "tomorrow", "tonight", "then", "now", "also", "separately", "after", "before", "from", "first", "next", "last",
+  "both", "each", "every", "all", "some", "no", "not", "none", "one", "two", "three", "there", "here", "when",
+  "while", "what", "who", "why", "how", "and", "but", "or", "so", "if", "it's", "i", "i'm", "release", "build",
+  "test", "tests", "run", "runs", "ci", "pr", "prs", "session", "seat", "seats", "note", "memory", "memories",
+]);
+const NAME_VERB =
+  /^(?:is|was|has|had|will|would|can|could|did|does|said|says|told|tells|asked|asks|wants|wanted|starts|started|begins|began|got|gets|went|goes|came|comes|made|makes|took|takes|saw|sees|wrote|writes|sent|sends|left|leaves|turned|turns|moved|moves|loves|likes|hates|needs|[a-z]{3,}(?:ed|es))$/;
+
+/** Weekdays a relay names for itself ("relayed Tuesday"): the day it was told, not the day it happened. */
+const RELAY_DAY = /(?:relayed|written|noted|logged|posted|reported|recorded|told|passed on)\s+(?:on\s+)?$/i;
+
+const HEDGES =
+  /\b(?:seems?|seemingly|guess(?:ed|ing)?|probably|presumably|likely|maybe|perhaps|not asked|inferred|appears? to|might|i think|assum(?:e|ed|ing)|judging (?:by|from)|suggests?|looks like|apparently|from (?:his|her|their|the) (?:[a-z]+ ){0,2}(?:pattern|patterns|history|habits|behaviou?r))\b/;
+/** Words before a polar word that flip it ("none of the parts failed" is a pass). */
+const POLE_FLIP = /\b(?:none|no|not|never|nothing|nobody|zero|neither|nor|without)\b|n't\b/;
 
 /** "stopped the evening pill": what follows (up to four words) is no longer so. */
 const STOP_CLAUSE =
@@ -347,19 +441,30 @@ export function extractParticulars(text: string): Particulars {
     const d = Number(m[2]);
     if (mo !== undefined && d >= 1 && d <= 31) days.add(`${pad2(mo)}-${pad2(d)}`);
   });
-  take(/\b(\d{1,2})\s*(am|pm)\b/gi, (m) => {
+  // A clock time; with a zone named ("21:30 UTC", "14:30 MST") it is kept in UTC, marked z.
+  const addTime = (h: number, mi: number, zone: string | undefined): void => {
+    const off = zone === undefined ? undefined : ZONES[zone.toLowerCase()];
+    if (off === undefined) {
+      times.add(`${pad2(h)}:${pad2(mi)}`);
+      return;
+    }
+    const t = (((h * 60 + mi - off) % 1440) + 1440) % 1440;
+    times.add(`${pad2(Math.floor(t / 60))}:${pad2(t % 60)}z`);
+  };
+  const ZONE_RE = "(?:\\s*(UTC|GMT|Z|[ECMP][SD]T)\\b)?";
+  take(new RegExp(`\\b(\\d{1,2})\\s*(am|pm)\\b${ZONE_RE}`, "gi"), (m) => {
     let h = Number(m[1]);
     const ap = (m[2] ?? "").toLowerCase();
     if (ap === "pm" && h < 12) h += 12;
     if (ap === "am" && h === 12) h = 0;
-    times.add(`${pad2(h)}:00`);
+    addTime(h, 0, m[3]);
   });
-  take(/\b(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?\b/gi, (m) => {
+  take(new RegExp(`\\b(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*(am|pm)?\\b${ZONE_RE}`, "gi"), (m) => {
     let h = Number(m[1]);
     const ap = (m[3] ?? "").toLowerCase();
     if (ap === "pm" && h < 12) h += 12;
     if (ap === "am" && h === 12) h = 0;
-    if (h <= 23 && Number(m[2]) <= 59) times.add(`${pad2(h)}:${m[2]}`);
+    if (h <= 23 && Number(m[2]) <= 59) addTime(h, Number(m[2]), m[4]);
   });
   take(/(?:#|\bPR\s*#?|\bpull\/|\bissue\s*#?|\bcard\s*#?)(\d{1,6})\b/gi, (m) => refs.add(m[1] ?? m[0]));
   take(/\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, (m) => shas.add(m[0].slice(0, 7)));
@@ -372,48 +477,90 @@ export function extractParticulars(text: string): Particulars {
   take(/\b(\d+)\s*(?:of|out of)\s*(\d+)\b/gi, (m) => fractions.add(`${m[1]}/${m[2]}`));
   take(/\b(\d+)\/(\d+)\b/g, (m) => fractions.add(`${m[1]}/${m[2]}`));
   take(/\b(\d+(?:\.\d+)?)\s*%/g, (m) => percents.add(m[1] ?? m[0]));
-  take(/\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k|m|million|thousand)?\b/gi, (m) => {
-    const v = (m[1] ?? "").replace(/,/g, "").replace(/\.0+$/, "");
-    money.add(`${v}${(m[2] ?? "").toLowerCase().charAt(0)}`);
+  // Money as a number: "$1.2k" and "$1,200" are one amount; "$1.2k" is rounded
+  // to its last digit, "about $140" to 5%.
+  take(new RegExp(`(?:\\b(${APPROX})\\s*)?\\$\\s?(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)\\s*(k|m|million|thousand|bn|billion)?\\b`, "gi"), (m) => {
+    const raw = (m[2] ?? "").replace(/,/g, "");
+    const unit = (m[3] ?? "").toLowerCase();
+    const mult = unit === "k" || unit === "thousand" ? 1e3 : unit === "m" || unit === "million" ? 1e6 : unit === "bn" || unit === "billion" ? 1e9 : 1;
+    const v = Number(raw) * mult;
+    let tol = mult > 1 ? halfUnit(raw) * mult : 0;
+    if (m[1] !== undefined) tol = Math.max(tol, 0.05 * v);
+    money.add(numVal(v, tol));
   });
   take(/\b((?:19|20)\d\d)\b(?![.,]\d)/g, (m) => years.add(m[1] ?? m[0]));
   take(/\b(\d+\.\d+)\b/g, (m) => decimals.add(m[1] ?? m[0]));
   take(/\b(\d{1,3}(?:,\d{3})+|\d{2,})\b/g, (m) => numbers.add((m[1] ?? m[0]).replace(/,/g, "")));
 
   const lower = text.toLowerCase();
-  for (const w of lower.match(/[a-z']+/g) ?? []) {
+  const pets = new Set<string>();
+  for (const m of lower.matchAll(/[a-z]+(?:['\u2019][a-z]*)?/g)) {
+    // "son's", "son\u2019s", "sons'": the possessive names the same person.
+    const w = m[0].replace(/['\u2019](?:s)?$/, "");
     const k = KIN[w];
     if (k !== undefined) kin.add(k);
+    const pet = PETS[w];
+    if (pet !== undefined) pets.add(pet);
     if (ROOMS.has(w)) places.add(w);
     const r = ROLES.has(w) ? w : w.endsWith("s") && ROLES.has(w.slice(0, -1)) ? w.slice(0, -1) : null;
     if (r !== null) roles.add(r);
     const pole = POLES[w];
-    if (pole !== undefined) poles.add(pole);
+    if (pole !== undefined) {
+      // "none of the parts failed" is a pass: a negator earlier in the clause flips the pole.
+      const before = lower.slice(Math.max(0, (m.index ?? 0) - 60), m.index ?? 0).split(/[.;:!?\n]/).pop() ?? "";
+      const flip = POLE_FLIP.test(before.split(/\s+/).slice(-6).join(" "));
+      poles.add(flip ? `${pole.slice(0, -1)}${pole.endsWith("+") ? "-" : "+"}` : pole);
+    }
   }
+  // Two-word poles: "turned down" an offer, "let the clerk go", "laid off".
+  if (/\bturn(?:ed|s)? down\b/.test(lower)) poles.add("approve:-");
+  if (/\blet (?:[a-z]+ ){1,4}go\b|\blaid off\b/.test(lower)) poles.add("hire:-");
   // Counted things: a number (digits or a word) and the word it counts.
   const numWord = Object.keys(NUMBER_WORDS).join("|");
   // The counted word is a plural noun ("3 nights", "212 active users") or a
   // unit ("1 night", "45 minutes"), one adjective allowed between.
+  // The key is the noun with its modifier: "22 new volunteers" and "212
+  // volunteers" count different things (new ones, all of them), not one thing twice.
   const qre = new RegExp(
-    `(?:^|[^\\w.:/#$-])(\\d{1,3}(?:,\\d{3})+|\\d+|${numWord})\\s+(?:[a-z-]+\\s+)??((?:[a-z-]+[^s\\W]s)|${UNITS})\\b`,
+    `(?:^|[^\\w.:/#$-])(?:(${APPROX})\\s*)?(\\d{1,3}(?:,\\d{3})+|\\d+|${numWord})\\s+(?:([a-z-]+)\\s+)??((?:[a-z-]+[^s\\W]s)|${UNITS})\\b`,
     "g",
   );
   for (const m of lower.matchAll(qre)) {
-    const raw = m[1] ?? "";
-    const unitWord = m[2] ?? "";
+    const raw = m[2] ?? "";
+    const unitWord = m[4] ?? "";
     if (UNIT_SKIP.has(unitWord) || STOP.has(unitWord) || MONTHS[unitWord] !== undefined) continue;
     if (/^(?:19|20)\d\d$/.test(raw)) continue;
-    const v = NUMBER_WORDS[raw] ?? raw.replace(/,/g, "");
-    const unit = stem(unitWord.replace(/-.*$/, ""));
+    const n = Number(NUMBER_WORDS[raw] ?? raw.replace(/,/g, ""));
+    const v = numVal(n, m[1] !== undefined ? Math.max(1, 0.05 * n) : 0);
+    const mod = m[3] !== undefined && !STOP.has(m[3]) && !UNIT_SKIP.has(m[3]) ? `${stem(m[3])} ` : "";
+    const unit = `${mod}${stem(unitWord.replace(/-.*$/, ""))}`;
     const set = (quantities.get(unit) as Set<string> | undefined) ?? new Set<string>();
     set.add(v);
     quantities.set(unit, set);
   }
-  // Named places: a capitalised word after a place preposition ("to Denver", "in Boise").
-  for (const m of text.matchAll(/\b(?:to|in|at|from|near|visit(?:ing|ed)?)\s+([A-Z][a-z]{2,})\b/g)) {
-    const w = (m[1] ?? "").toLowerCase();
-    if (PLACE_STOP.has(w) || MONTHS[w] !== undefined || WEEKDAYS[w] !== undefined) continue;
+  // Named places: a capitalised word after a place preposition ("in Boise"),
+  // after motion and "to" ("flies to Denver"; "mailed it to Dana" is a
+  // recipient), or before a place word ("Elm Street", "the Oak clinic").
+  const addPlace = (raw: string | undefined): void => {
+    const w = (raw ?? "").toLowerCase();
+    if (w.length === 0 || PLACE_STOP.has(w) || MONTHS[w] !== undefined || WEEKDAYS[w] !== undefined) return;
+    if (KIN[w] !== undefined || ROLES.has(w)) return;
     places.add(w);
+  };
+  for (const m of text.matchAll(/\b(?:in|at|from|near|visit(?:ing|ed|s)?)\s+([A-Z][a-z]{2,})\b/g)) addPlace(m[1]);
+  for (const m of text.matchAll(MOTION_TO)) addPlace(m[1]);
+  for (const m of text.matchAll(NAMED_PLACE)) addPlace(m[1]);
+  // Names in subject or possessive position ("Ondrel starts", "Ondrel's
+  // shift", "Grandma Ilvane"), not words that also appear in lower case.
+  const names = new Set<string>();
+  for (const m of text.matchAll(/\b([A-Z][a-z]{2,})(['\u2019]s\b)?(?:\s+([a-z]+))?/g)) {
+    const w = (m[1] ?? "").toLowerCase();
+    const titled = /\b(?:grandma|grandpa|aunt|uncle|cousin|mr|mrs|ms|dr)\.?\s+$/i.test(text.slice(Math.max(0, (m.index ?? 0) - 10), m.index ?? 0));
+    if (m[2] === undefined && !titled && !NAME_VERB.test(m[3] ?? "")) continue;
+    if (NAME_STOP.has(w) || PLACE_STOP.has(w) || places.has(w) || MONTHS[w] !== undefined || WEEKDAYS[w] !== undefined) continue;
+    if (KIN[w] !== undefined || ROLES.has(w) || PETS[w] !== undefined || POLES[w] !== undefined) continue;
+    if (new RegExp(`\\b${w}\\b`).test(text)) continue;
+    names.add(w);
   }
   // Quoted phrases (straight or curly); an apostrophe inside a word (i'll) does not close one.
   for (const m of text.matchAll(/(?:^|[\s(:\[])['"\u2018\u201c]((?:[^'"\u2019\u201d\n]|['\u2019](?=[a-z]))[^\n]{2,160}?)['"\u2019\u201d](?=[\s.,;:)!?\]]|$)/g)) {
@@ -433,6 +580,20 @@ export function extractParticulars(text: string): Particulars {
     if (l.length <= 5 && !/^[A-Z]/.test(w)) continue;
     weekdays.add(day);
   }
+  // "relayed Tuesday": the day of the telling, not of the event.
+  for (const m of text.matchAll(/\b(?:Mon|Tues?|Wed(?:nes)?|Thu(?:rs?)?|Fri|Satur|Sun)(?:day)?\b/gi)) {
+    if (RELAY_DAY.test(text.slice(Math.max(0, (m.index ?? 0) - 24), m.index ?? 0))) {
+      const d = WEEKDAYS[m[0].toLowerCase()];
+      if (d !== undefined) weekdays.delete(d);
+    }
+  }
+  const relDays = new Set<number>();
+  if (/\b(?:yesterday|last night)\b/.test(lower)) relDays.add(-1);
+  if (/\b(?:today|tonight|this (?:morning|afternoon|evening))\b/.test(lower)) relDays.add(0);
+  if (/\btomorrow\b/.test(lower)) relDays.add(1);
+  const another = new Set<string>();
+  for (const m of lower.matchAll(/\b(?:another|yet another|one more|a second|a new)\s+(?:[a-z]+\s+)?([a-z]{3,})/g)) another.add(stem(m[1] ?? ""));
+  for (const m of lower.matchAll(/\b(?:another|yet another|one more|a second|a new)\s+([a-z]{3,})/g)) another.add(stem(m[1] ?? ""));
 
   for (const m of lower.matchAll(NEGATORS)) {
     const w = m[1] ?? "";
@@ -481,6 +642,20 @@ export function extractParticulars(text: string): Particulars {
     open: OPEN_MARKERS.test(lower),
     years, money, quantities, places, roles, poles, quotes, planned, past, negObject, affObject,
     hedged: HEDGES.test(lower),
+    pets, names, relDays, another,
+    shares: new Set([
+      ...[...percents].map((x) => String(Math.round(Number(x)))),
+      ...[...fractions].map((f) => {
+        const [x, y] = f.split("/").map(Number);
+        return y !== undefined && x !== undefined && y > 0 && x <= y ? String(Math.round((100 * x) / y)) : `f${f}`;
+      }),
+    ]),
+    // The seat's own lifecycle: "closed this session", "this session ended".
+    thisSession: /\b(?:clos|end|wrapp|finish|open|start)(?:ed|s|ing)? (?:this|the current) (?:session|seat|chat)\b|\bthis (?:session|seat|chat) (?:closed|ended|wrapped)\b/.test(lower),
+    // A clause that opens on a cue for a separate item.
+    separateItem: /(?:^|[.;:!?\n]\s*)(?:separately|unrelated(?:ly)?|on another note|in other news|side note|another thing)\b(?![-\w])/.test(lower),
+    scheduled: /\b(?:scheduled|booked (?:for|in)|is set for|upcoming|coming up|is planned|planned for)\b/.test(lower),
+    happened: /\b(?:happened|took place|went (?:well|fine|ok|okay|smoothly)|was held|is done|got done|came and went)\b/.test(lower),
   };
 }
 
@@ -499,6 +674,48 @@ function disjoint<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
   return a.size > 0 && b.size > 0 && inter(a, b) === 0;
 }
 
+/**
+ * Keyed values: both sides name the slot and EACH holds a value the other
+ * lacks. One shared value does not hide a differing one ($45 deposit on both,
+ * $300 vs $360 total); a value only one side adds is a union, not a conflict.
+ */
+function differs<T>(a: ReadonlySet<T>, b: ReadonlySet<T>, eq: (x: T, y: T) => boolean = (x, y) => x === y): boolean {
+  if (a.size === 0 || b.size === 0) return false;
+  const lacks = (xs: ReadonlySet<T>, ys: ReadonlySet<T>): boolean => [...xs].some((x) => ![...ys].some((y) => eq(x, y)));
+  return lacks(a, b) && lacks(b, a);
+}
+
+/**
+ * A keyed conflict is hard when nothing is shared, or when both sides are
+ * short lists (a fact naming one or two days, amounts, counts). Two long
+ * lists that share some values and each add others are narratives with
+ * context: soft, a judge reads them.
+ */
+const KEYED_SHORT = 2;
+function keyedConflict<T>(a: ReadonlySet<T>, b: ReadonlySet<T>, eq?: (x: T, y: T) => boolean): "hard" | "soft" | null {
+  if (!differs(a, b, eq)) return null;
+  const e = eq ?? ((x: T, y: T) => x === y);
+  const shared = [...a].some((x) => [...b].some((y) => e(x, y)));
+  return !shared || (a.size <= KEYED_SHORT && b.size <= KEYED_SHORT) ? "hard" : "soft";
+}
+
+/** Clock times agree when equal; a zoned and an unzoned time agree when they differ by whole hours (a zone shift). */
+function timesAgree(x: string, y: string): boolean {
+  const zx = x.endsWith("z");
+  const zy = y.endsWith("z");
+  if (zx === zy) return x === y;
+  return x.slice(3, 5) === y.slice(3, 5);
+}
+/** Times close enough to be one moment relayed twice: within the drift, or a zone shift give or take the drift. */
+function timesNear(x: string, y: string): boolean {
+  if (timesAgree(x, y)) return true;
+  if (x.endsWith("z") !== y.endsWith("z")) {
+    const d = Math.abs(Number(x.slice(3, 5)) - Number(y.slice(3, 5)));
+    return Math.min(d, 60 - d) <= 10;
+  }
+  return minTimeGap(new Set([x]), new Set([y])) <= SAME_TUNABLES.TIME_DRIFT_MIN;
+}
+
 export interface Comparison {
   /** The first slot both sides fill differently, or null. */
   readonly conflict: string | null;
@@ -506,6 +723,10 @@ export interface Comparison {
   readonly conflicts: readonly string[];
   /** Words negated on one side and affirmed on the other (the yes/no slot). */
   readonly flipped: readonly string[];
+  /** when:time conflicts with a time further than TIME_DRIFT_MIN from every time on the other side. */
+  readonly timeHard: boolean;
+  /** Keyed slots where long lists share some values and each adds others (soft: judge reads). */
+  readonly partial: readonly string[];
   /** Strong shared anchors (ids, shas, refs, versions, paths, runs). */
   readonly sharedStrong: number;
   /** All shared particular tokens (strong + days, times, numbers...). */
@@ -538,36 +759,55 @@ export function compareParticulars(pa: Particulars, pb: Particulars): Comparison
   const flag = (name: string): void => {
     if (!conflicts.includes(name)) conflicts.push(name);
   };
+  const partial: string[] = [];
+  const keyed = <T>(name: string, a: ReadonlySet<T>, b: ReadonlySet<T>, eq?: (x: T, y: T) => boolean): void => {
+    const k = keyedConflict(a, b, eq);
+    if (k === "hard") flag(name);
+    else if (k === "soft" && !partial.includes(name)) partial.push(name);
+  };
   // who
-  if (disjoint(pa.kin, pb.kin)) flag("who:kin");
+  keyed("who:kin", pa.kin, pb.kin);
+  keyed("who:pet", pa.pets, pb.pets);
   // when
-  if (disjoint(pa.days, pb.days)) flag("when:day");
-  if (disjoint(pa.weekdays, pb.weekdays)) flag("when:weekday");
+  keyed("when:day", pa.days, pb.days);
+  if (differs(pa.weekdays, pb.weekdays) && !(inter(pa.days, pb.days) > 0 && !differs(pa.days, pb.days))) {
+    flag("when:weekday");
+  }
   // which / how many
-  if (disjoint(pa.versions, pb.versions)) flag("which:version");
-  if (disjoint(pa.fractions, pb.fractions)) flag("how-many:fraction");
+  keyed("which:version", pa.versions, pb.versions);
+  keyed("how-many:fraction", pa.fractions, pb.fractions);
   if (disjoint(pa.storeIds, pb.storeIds)) flag("which:memory-ref");
-  if (disjoint(pa.runs, pb.runs)) flag("which:run");
+  keyed("which:run", pa.runs, pb.runs);
   if (disjoint(pa.refs, pb.refs)) flag("which:numbered-item");
   if (disjoint(pa.shas, pb.shas)) flag("which:commit");
   if (disjoint(pa.decimals, pb.decimals)) flag("how-many:value");
   if (disjoint(pa.percents, pb.percents)) flag("how-many:percent");
-  if (disjoint(pa.money, pb.money)) flag("how-many:money");
-  if (disjoint(pa.years, pb.years)) flag("when:year");
-  if (disjoint(pa.times, pb.times)) flag("when:time");
-  // Counted things: the same unit with different counts, however many other
-  // values the two sides share ("212 active users" vs "236 active users"
-  // stays a conflict next to a shared "180 baseline").
+  // A share told as a percent on one side and "N of M" on the other.
+  const pctOnly = (p: Particulars): boolean => p.percents.size > 0 && p.fractions.size === 0;
+  const fracOnly = (p: Particulars): boolean => p.fractions.size > 0 && p.percents.size === 0;
+  if ((pctOnly(pa) && fracOnly(pb)) || (fracOnly(pa) && pctOnly(pb))) {
+    keyed("how-many:share", pa.shares, pb.shares, (x, y) => x === y || Math.abs(Number(x) - Number(y)) <= 2);
+  }
+  keyed("how-many:money", pa.money, pb.money, valuesAgree);
+  keyed("when:year", pa.years, pb.years);
+  // Clock times: hard when a time on each side is far from every time on the
+  // other; a relay's drift (or a zone shift) is soft.
+  let timeHard = false;
+  if (differs(pa.times, pb.times, timesAgree)) {
+    flag("when:time");
+    timeHard = differs(pa.times, pb.times, timesNear);
+  }
+  // Counted things: the same noun (and modifier) with a different count, however
+  // many other values the two sides share; a relay's rounding ("about 140") agrees.
   for (const [unit, va] of pa.quantities) {
     const vb = pb.quantities.get(unit);
-    if (vb !== undefined && disjoint(va, vb)) {
-      flag("how-many:count");
-      break;
-    }
+    if (vb !== undefined) keyed("how-many:count", va, vb, valuesAgree);
   }
   // where / who (roles)
-  if (disjoint(pa.places, pb.places)) flag("where:place");
-  if (disjoint(pa.roles, pb.roles)) flag("who:role");
+  keyed("where:place", pa.places, pb.places);
+  keyed("who:role", pa.roles, pb.roles);
+  // Names without a person card: soft (seat and tool names read like names too).
+  if (differs(pa.names, pb.names) && !partial.includes("who:name")) partial.push("who:name");
   // yes / no without a negator: opposite poles of one axis (loves / hates).
   for (const x of pa.poles) {
     const axis = x.slice(0, -1);
@@ -612,6 +852,8 @@ export function compareParticulars(pa: Particulars, pb: Particulars): Comparison
   return {
     conflict: conflicts[0] ?? null,
     conflicts,
+    timeHard,
+    partial,
     flipped,
     sharedStrong,
     sharedAll,
@@ -816,6 +1058,30 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
   }
   // --- who, from the words: son vs daughter differ even unresolved.
   if (cmp.conflict === "who:kin") return apart("who:kin");
+  // --- which instance: "closed this session" written by two seats is two sessions.
+  if (A.thisSession && B.thisSession && a.session !== null && b.session !== null && a.session !== b.session) {
+    return apart("which:this-session");
+  }
+  // --- which instance: "another letter" when the other side names a letter
+  //     and does not say "another" itself: a second instance when the times
+  //     or days differ at all, else left to judgement below.
+  const anotherOf = (X: Particulars, Y: Particulars): boolean => [...X.another].some((w) => Y.tokens.has(w) && !Y.another.has(w));
+  const anotherInstance = anotherOf(A, B) || anotherOf(B, A);
+  const apartInTime = (X: Particulars, Y: Particulars): boolean =>
+    [...X.times].some((x) => ![...Y.times].some((y) => timesAgree(x, y)) && minTimeGap(new Set([x]), Y.times) >= 15);
+  if (anotherInstance && ((A.times.size > 0 && B.times.size > 0 && (apartInTime(A, B) || apartInTime(B, A))) || keyedConflict(A.days, B.days) === "hard")) {
+    return apart("which:another-instance");
+  }
+  // --- a separate item, cued in words ("Separately, ..."), on one side only: a bundle.
+  if (A.separateItem !== B.separateItem) return apart("which:separate-item");
+  // --- when, relative to the writing: "yesterday" and "this morning" are two
+  //     days when both were written on the same day.
+  if (A.relDays.size > 0 && B.relDays.size > 0 && a.createdAt !== null && b.createdAt !== null) {
+    const day = (t: number, off: number): string => new Date(t + off * 86_400_000).toISOString().slice(0, 10);
+    const ra = new Set([...A.relDays].map((o) => day(a.createdAt!, o)));
+    const rb = new Set([...B.relDays].map((o) => day(b.createdAt!, o)));
+    if (differs(ra, rb)) return apart("when:relative-day");
+  }
   // --- when, from the store: two recorded event days that differ.
   if (a.eventDay !== null && b.eventDay !== null && a.eventDay.slice(0, 10) !== b.eventDay.slice(0, 10)) {
     return apart("when:event-day");
@@ -842,7 +1108,7 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
   let timeDrift = false;
   const hard = cmp.conflicts.filter((c) => {
     if (c === "yes-no:negation") return false;
-    if (c === "when:time" && minTimeGap(A.times, B.times) <= T.TIME_DRIFT_MIN) {
+    if (c === "when:time" && !cmp.timeHard) {
       timeDrift = true;
       return false;
     }
@@ -864,11 +1130,15 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
   // --- planned, then done: "plans to repair" then "repaired", same thing.
   const [pe, pl] = (a.createdAt ?? 0) <= (b.createdAt ?? 0) ? [A, B] : [B, A];
   const doneNow = [...pe.planned].filter((v) => pl.past.has(v) && !pe.past.has(v) && !pl.planned.has(v));
-  if (doneNow.length > 0 && a.createdAt !== b.createdAt) {
+  const schedThenHappened = pe.scheduled && !pe.happened && pl.happened;
+  if ((doneNow.length > 0 || schedThenHappened) && a.createdAt !== b.createdAt) {
     if (gap <= T.FLIP_WINDOW_MS && cos >= T.COS_FLIP) return laterState("yes-no:plan-done");
     return apart("yes-no:plan-done");
   }
   if (timeDrift) return soft("when:time-drift");
+  if (anotherInstance) return soft("which:another-maybe");
+  // --- long lists that share some values and each add others; names that differ.
+  if (cmp.partial.length > 0) return soft(`${cmp.partial[0]}-partial`);
   // --- quoted words: both sides quote, and each quotes something the other
   //     does not. A reworded quote minutes later replaces the old one; other
   //     quotes may be one event quoted in parts, or two things said.

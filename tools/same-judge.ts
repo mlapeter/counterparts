@@ -32,7 +32,7 @@ import { join } from "node:path";
 import type { Particulars, SameJudgeOpinion, SameMemory } from "../src/core/sleep/same.js";
 
 /** Bump on any edit to the prompt or the parsing: old cache rows stop matching. */
-export const PROMPT_VERSION = "same-judge-v2";
+export const PROMPT_VERSION = "same-judge-v3";
 const MODEL = "haiku";
 const BATCH = 6;
 const TEXT_CAP = 1500;
@@ -228,7 +228,7 @@ function side(label: string, m: SameMemory, p: Particulars): string {
 export function buildPrompt(asks: readonly JudgeAsk[]): string {
   const head = `You judge pairs of notes from one person's AI memory store. Several AI sessions ("seats") write notes at once, so one event is often written two or more times in different words. Decide for each numbered pair whether the two notes record the same thing.
 
-First, for each pair, look for a SEPARATE ITEM: something one note carries that is not part of the shared event at all: another decision, another ask or request, another finding or result, another event, another topic. Details OF the shared event (its time, its reason, who was there, its numbers, what happens next because of it) are not separate items. Name the note that carries one ("A" or "B"), or "none".
+First, for each pair, look for a SEPARATE ITEM: something one note carries that would be a note of its own even if the shared event had never happened: another decision, another ask or request, another finding or result about something else, another event, another topic. Most relays add details OF the shared event, and those are NOT separate items: its time, place, numbers, ids, files or links; its cause or reason; who did it, who reported, relayed or was told; what it means, the lesson drawn from it; the next step it leads to. Name the note that carries a separate item ("A" or "B"), or "none".
 
 Verdicts:
 - merge: a UNION. Both notes record the SAME single event, decision or fact, usually the same moment told by two sessions in different words, and each note may add details of that one event. Every particular both name agrees (who, when, how many, which, where, yes/no, who said it). Only possible when separate_item is "none".

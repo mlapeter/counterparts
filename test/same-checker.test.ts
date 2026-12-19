@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { compareParticulars, extractParticulars, sameVerdict } from "../src/core/sleep/same.js";
-import type { SameMemory, SamePairInput } from "../src/core/sleep/same.js";
+import type { SameJudgeOpinion, SameMemory, SamePairInput } from "../src/core/sleep/same.js";
 
 const T0 = Date.parse("2026-11-03T15:00:00Z");
 const MIN = 60_000;
@@ -46,6 +46,16 @@ function mem(body: string, over: Partial<SameMemory> = {}): SameMemory {
 
 function pair(a: SameMemory, b: SameMemory, cosine: number, linkedBy: string | null = null): SamePairInput {
   return { a, b, cosine, linkedBy };
+}
+
+/** Two independent judge samples with the same opinion (a merge or newer needs two). */
+function samples(o: SameJudgeOpinion): SameJudgeOpinion[] {
+  return [o, o];
+}
+
+/** The pair with two judge samples saying merge/high of the given kind. */
+function judgedMerge(p: SamePairInput, kind = "same-event"): SamePairInput {
+  return { ...p, judge: samples({ verdict: "merge", confidence: "high", keep: null, decidedBy: kind }) };
 }
 
 describe("particulars", () => {
@@ -158,7 +168,7 @@ describe("keep apart: the particular differs, however close the words", () => {
   test("a second topic told in words (a prose bundle) keeps the pair apart", () => {
     const a = mem("On 11-03 at 14:05 Avery approved the spring dinner menu and the venue booking.", { session: "seat-a" });
     const b = mem(
-      "On 11-03 at 14:05 Avery approved the spring dinner menu and venue booking. Separately, the garage door opener needs new batteries before winter weather arrives.",
+      "On 11-03 at 14:05 Avery approved the spring dinner menu and venue booking. The garage door opener needs new batteries before winter weather arrives.",
       { session: "seat-b", createdAt: T0 + 4 * MIN },
     );
     const v = sameVerdict(pair(a, b, 0.9));
@@ -196,9 +206,14 @@ describe("merge: one event told by two seats", () => {
       session: "seat-b",
       createdAt: T0 + 6 * MIN,
     });
-    const v = sameVerdict(pair(a, b, 0.88));
+    // Arithmetic alone never merges a looser tier: it waits for the judge.
+    const off = sameVerdict(pair(a, b, 0.88));
+    expect(off.verdict).toBe("apart");
+    expect(off.decidedBy).toBe("needs-judge:close-and-shared");
+    expect(off.judgeable).toBe(true);
+    const v = sameVerdict(judgedMerge(pair(a, b, 0.88)));
     expect(v.verdict).toBe("merge");
-    expect(v.decidedBy).toBe("close-and-shared");
+    expect(v.decidedBy).toBe("judge:same-event");
     expect(v.keep).toBe(b.id);
   });
 
@@ -208,9 +223,9 @@ describe("merge: one event told by two seats", () => {
       session: "seat-b",
       createdAt: T0 + 20 * MIN,
     });
-    const v = sameVerdict(pair(a, b, 0.78));
+    expect(sameVerdict(pair(a, b, 0.78)).decidedBy).toBe("needs-judge:anchored");
+    const v = sameVerdict(judgedMerge(pair(a, b, 0.78)));
     expect(v.verdict).toBe("merge");
-    expect(v.decidedBy).toBe("anchored");
   });
 
   test("carry names the kinds of particular only the other side holds, never its text", () => {
@@ -219,11 +234,11 @@ describe("merge: one event told by two seats", () => {
       session: "seat-b",
       createdAt: T0 + MIN,
     });
-    const v = sameVerdict(pair(a, b, 0.9));
+    const v = sameVerdict(judgedMerge(pair(a, b, 0.9)));
     expect(v.verdict).toBe("merge");
     expect(v.keep).toBe(b.id);
     expect(v.carry).toBeNull();
-    const w = sameVerdict(pair(b, mem("Backup on 11-03 at 14:05 finished.", { createdAt: T0 + MIN }), 0.9));
+    const w = sameVerdict(judgedMerge(pair(b, mem("Backup on 11-03 at 14:05 finished.", { createdAt: T0 + MIN }), 0.9)));
     expect(w.verdict).toBe("merge");
     expect(w.keep).toBe(b.id);
   });
@@ -238,7 +253,7 @@ describe("newer: a later state, never a blind merge", () => {
     expect(v.verdict).toBe("apart");
     expect(v.judgeable).toBe(true);
     expect(v.decidedBy).toBe("yes-no:status-moved");
-    const on = sameVerdict({ ...pair(a, b, 0.9), judge: { verdict: "newer", confidence: "high", keep: null, decidedBy: "status-moved" } });
+    const on = sameVerdict({ ...pair(a, b, 0.9), judge: samples({ verdict: "newer", confidence: "high", keep: null, decidedBy: "status-moved" }) });
     expect(on.verdict).toBe("newer");
     expect(on.keep).toBe(b.id);
   });
@@ -293,7 +308,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function buildStore(): string {
+function buildStore(cos12 = 0.96): string {
   const dir = mkdtempSync(join(tmpdir(), "same-eval-"));
   dirs.push(dir);
   const db = new Database(join(dir, "counterparts.sqlite"));
@@ -320,7 +335,7 @@ function buildStore(): string {
     "create table neighbours (memory_id text, rank integer, neighbour_id text, cosine real); create table embeddings (memory_id text primary key, dim integer, vec blob)",
   );
   const nb = cache.prepare("insert into neighbours values (?,?,?,?)");
-  nb.run("mem_000000000001", 0, "mem_000000000002", 0.91);
+  nb.run("mem_000000000001", 0, "mem_000000000002", cos12);
   nb.run("mem_000000000001", 1, "mem_000000000003", 0.97);
   nb.run("mem_000000000001", 2, "mem_000000000004", 0.95);
   cache.close();
@@ -366,7 +381,7 @@ describe("tools/same-eval.ts (read-only, ids only)", () => {
     }
     expect(rows[0]?.["verdict"]).toBe("merge");
     expect(rows[0]?.["nominated"]).toBe(true);
-    expect(rows[0]?.["cos"]).toBe(0.91);
+    expect(rows[0]?.["cos"]).toBe(0.96);
     expect(rows[1]?.["verdict"]).toBe("apart");
     expect(rows[1]?.["decided_by"]).toBe("which:version");
     expect(rows[2]?.["verdict"]).toBe("skip");
@@ -423,7 +438,7 @@ describe("adversary lap 1: invented cases", () => {
           { gapMin: 100, cos: 0.8747 },
         ),
       want: "apart",
-      by: "when:time",
+      by: "which:another-instance",
     },
     {
       name: "two prices for one job",
@@ -605,10 +620,10 @@ describe("adversary lap 1: invented cases", () => {
       // judge may call it newer (keeping the later side) but never merge it.
       expect(v.verdict).toBe("apart");
       expect(v.judgeable).toBe(true);
-      const on = sameVerdict({ ...p, judge: { verdict: "newer", confidence: "high", keep: null, decidedBy: "status-moved" } });
+      const on = sameVerdict({ ...p, judge: samples({ verdict: "newer", confidence: "high", keep: null, decidedBy: "status-moved" }) });
       expect(on.verdict).toBe("newer");
       expect(on.keep).toBe(p.b.id);
-      const merged = sameVerdict({ ...p, judge: { verdict: "merge", confidence: "high", keep: p.a.id, decidedBy: "same-event" } });
+      const merged = sameVerdict({ ...p, judge: samples({ verdict: "merge", confidence: "high", keep: p.a.id, decidedBy: "same-event" }) });
       expect(merged.verdict).toBe("apart");
     });
   }
@@ -648,7 +663,7 @@ describe("judge: injected, never over a hard particular", () => {
     const b = relayB();
     const v = sameVerdict({
       ...pair(a, b, 0.8),
-      judge: { verdict: "merge", confidence: "high", keep: a.id, decidedBy: "same-event" },
+      judge: samples({ verdict: "merge", confidence: "high", keep: a.id, decidedBy: "same-event" }),
     });
     expect(v.verdict).toBe("merge");
     expect(v.keep).toBe(a.id);
@@ -658,7 +673,7 @@ describe("judge: injected, never over a hard particular", () => {
   test("a low-confidence judge merge stays apart", () => {
     const v = sameVerdict({
       ...pair(relayA(), relayB(), 0.8),
-      judge: { verdict: "merge", confidence: "low", keep: null, decidedBy: "unsure" },
+      judge: samples({ verdict: "merge", confidence: "low", keep: null, decidedBy: "unsure" }),
     });
     expect(v.verdict).toBe("apart");
   });
@@ -668,7 +683,7 @@ describe("judge: injected, never over a hard particular", () => {
     const b = relayB();
     const v = sameVerdict({
       ...pair(a, b, 0.8),
-      judge: { verdict: "newer", confidence: "high", keep: a.id, decidedBy: "status-moved" },
+      judge: samples({ verdict: "newer", confidence: "high", keep: a.id, decidedBy: "status-moved" }),
     });
     expect(v.verdict).toBe("newer");
     expect(v.keep).toBe(b.id);
@@ -677,7 +692,7 @@ describe("judge: injected, never over a hard particular", () => {
   test("the judge cannot merge over a conflicting particular", () => {
     const a = mem("Booked the lake cabin for 3 nights from 12-18.", { session: "seat-a" });
     const b = mem("The lake cabin is booked for 4 nights from 12-18.", { session: "seat-b", createdAt: T0 + 5 * MIN });
-    const v = sameVerdict({ ...pair(a, b, 0.9), judge: { verdict: "merge", confidence: "high", keep: a.id, decidedBy: "same-event" } });
+    const v = sameVerdict({ ...pair(a, b, 0.9), judge: samples({ verdict: "merge", confidence: "high", keep: a.id, decidedBy: "same-event" }) });
     expect(v.verdict).toBe("apart");
     expect(v.decidedBy).toBe("how-many:count");
     expect(v.judgeable).toBeFalsy();
@@ -689,9 +704,9 @@ describe("judge: injected, never over a hard particular", () => {
       session: "seat-b",
       createdAt: T0 + 6 * MIN,
     });
-    const off = sameVerdict(pair(a, b, 0.88));
+    const off = sameVerdict(judgedMerge(pair(a, b, 0.88)));
     expect(off.verdict).toBe("merge");
-    const on = sameVerdict({ ...pair(a, b, 0.88), judge: { verdict: "apart", confidence: "high", keep: null, decidedBy: "which-instance" } });
+    const on = sameVerdict({ ...pair(a, b, 0.88), judge: samples({ verdict: "apart", confidence: "high", keep: null, decidedBy: "which-instance" }) });
     expect(on.verdict).toBe("apart");
   });
 
@@ -717,9 +732,9 @@ describe("judge: a union merge never folds in a second topic", () => {
     const base = sameVerdict(pair(a, b, 0.86));
     expect(base.verdict).toBe("apart");
     expect(base.decidedBy).toBe("which:second-topic");
-    const union = sameVerdict({ ...pair(a, b, 0.86), judge: { verdict: "merge", confidence: "high", keep: b.id, decidedBy: "same-fact-union" } });
+    const union = sameVerdict({ ...pair(a, b, 0.86), judge: samples({ verdict: "merge", confidence: "high", keep: b.id, decidedBy: "same-fact-union" }) });
     expect(union.verdict).toBe("apart");
-    const event = sameVerdict({ ...pair(a, b, 0.86), judge: { verdict: "merge", confidence: "high", keep: b.id, decidedBy: "same-event" } });
+    const event = sameVerdict({ ...pair(a, b, 0.86), judge: samples({ verdict: "merge", confidence: "high", keep: b.id, decidedBy: "same-event" }) });
     expect(event.verdict).toBe("merge");
   });
 });
