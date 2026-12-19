@@ -291,6 +291,7 @@ describe("the private chat's panel (RES1d)", () => {
     assert.equal(steps[0]?.summary, "came to mind: 1 memory", JSON.stringify(steps));
     // TRY10: the same memory by id, for the page's Subconscious.
     assert.deepEqual(t2["cameToMind"], [odile]);
+    assert.deepEqual((await r.post("state"))["cameToMind"], [odile], "the state door: the last turn's");
     assert.equal(steps[0]?.tool, "recall");
     assert.equal(steps[0]?.ok, true);
     const s = await r.post("state");

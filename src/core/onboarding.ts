@@ -519,12 +519,17 @@ const NOT_A_NAME: ReadonlySet<string> = new Set([
  * them", but a model sent the person's own words ("I'm a nurse... We leave
  * tomorrow to visit my wife's family"), and the memory read in their first
  * person beside everything else written about them. So an answer step's words
- * are turned to the third person here, for every host: I, me, my, mine,
- * myself, we, us, our, ours, ourselves (and their contractions) become they,
- * them, their, theirs, themselves; "I am" / "I was" take "are" / "were". An
- * answer already about them has none of these words and comes through as it
- * was; a fragment with no person in it ("Survive until Friday mostly.") too.
- * Words only: no verb but am/was is touched ("I teach" → "they teach").
+ * in the first person are turned to the third here, for every host: I, me, my,
+ * myself, we, us, our, ours, ourselves (and their contractions, "i" too)
+ * become they, them, their, theirs, themselves; "I am" / "I was" / "I wasn't"
+ * take "are" / "were" / "weren't". Words only: no other verb is touched ("I
+ * teach" → "they teach").
+ *
+ * LEFT AS IT CAME: an answer that already says they, them or their (written
+ * about them, or half so: "Sam told me they're building a boat"), and one with
+ * no first person in it ("Survive until Friday mostly."). An "I" right after a
+ * capitalised word that doesn't start a sentence is a numeral ("Division I",
+ * "Title I", "World War I"), and "mine" is never swapped ("a coal mine").
  */
 const FIRST_PERSON: Readonly<Record<string, string>> = {
   "i'm": "they're",
@@ -538,7 +543,6 @@ const FIRST_PERSON: Readonly<Record<string, string>> = {
   i: "they",
   me: "them",
   my: "their",
-  mine: "theirs",
   myself: "themselves",
   we: "they",
   us: "them",
@@ -547,19 +551,27 @@ const FIRST_PERSON: Readonly<Record<string, string>> = {
   ourselves: "themselves",
 };
 
+const ALREADY_THIRD = /\b(?:they|them|their|theirs|themselves|themself|they're|they've|they'd|they'll)\b/iu;
+
 export function aboutThem(answer: string): string {
   const text = answer.replace(/[’‘]/gu, "'");
-  // "I am" / "I was" first, so the verb agrees; then each word on its own. "US" (the country) is left alone: only "us".
-  const agreed = text.replace(/\bI am\b/gu, "I'm").replace(/\b(I|we) was\b/giu, (_m, who: string) => `${who} were`);
-  const swapped = agreed.replace(/\b(?:I'm|I've|I'd|I'll|[Ww]e're|[Ww]e've|[Ww]e'd|[Ww]e'll|I|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself|[Ww]e|us|Us|[Oo]ur|[Oo]urs|[Oo]urselves)\b/gu, (word: string, at: number, all: string) => {
+  if (ALREADY_THIRD.test(text)) return answer;
+  // The verb that goes with I first, so it agrees: "I am" / "I was" / "I wasn't".
+  const agreed = text
+    .replace(/\b([Ii]) am\b/gu, "$1'm")
+    .replace(/\b([Ii]|[Ww]e) was\b/gu, "$1 were")
+    .replace(/\b([Ii]|[Ww]e) wasn't\b/gu, "$1 weren't");
+  const swapped = agreed.replace(/\b(?:[Ii]'m|[Ii]'ve|[Ii]'d|[Ii]'ll|[Ww]e're|[Ww]e've|[Ww]e'd|[Ww]e'll|[Ii]|[Mm]e|[Mm]y|[Mm]yself|[Ww]e|us|Us|[Oo]ur|[Oo]urs|[Oo]urselves)\b/gu, (word: string, at: number, all: string) => {
     const said = FIRST_PERSON[word.toLowerCase()];
     if (said === undefined) return word;
-    // A capital where a sentence starts (or the answer does); lower case elsewhere, "I" included.
     const before = all.slice(0, at).trimEnd();
     const starts = before.length === 0 || /[.!?]["')\]]*$/u.test(before);
+    // "Division I", "Title I": a capital I after a capitalised word mid-sentence is a numeral.
+    if (word === "I" && !starts && /(?:^|\s)[A-Z][\p{L}.]*$/u.test(before) && !/(?:^|[.!?]\s+)[A-Z][\p{L}.]*$/u.test(before)) return word;
+    // A capital where a sentence starts (or the answer does); lower case elsewhere, "I" included.
     return starts ? said.charAt(0).toUpperCase() + said.slice(1) : said;
   });
-  return swapped === agreed ? answer : swapped;
+  return swapped === agreed && agreed === text ? answer : swapped;
 }
 
 /** The name step's memory, in the template's words. */

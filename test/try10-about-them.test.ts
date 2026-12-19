@@ -15,11 +15,27 @@ describe("aboutThem", () => {
       ["We were in Lisbon; it's ours now.", "They were in Lisbon; it's theirs now."],
       ["Honestly? I teach eighth grade science.", "Honestly? They teach eighth grade science."],
       ["I’ve been baking with my kids.", "They've been baking with their kids."],
+      ["i'm a nurse and we leave tomorrow", "They're a nurse and they leave tomorrow"],
+      ["I wasn't sure about my boss.", "They weren't sure about their boss."],
+      ["Yesterday I went home.", "Yesterday they went home."],
+      ["I coach Division I soccer.", "They coach Division I soccer."],
+      ["I work in a coal mine.", "They work in a coal mine."],
     ];
     for (const [sent, kept] of cases) expect([sent, aboutThem(sent)]).toEqual([sent, kept]);
   });
 
-  test("an answer already about them, or with no person in it, comes through unchanged", () => {
-    for (const s of ["Sam is building a boat.", "Survive until Friday mostly.", "They’re visiting Mimi in May.", "Their trip to the US is in June."]) expect(aboutThem(s)).toBe(s);
+  test("an answer already about them (even in part), or with no person in it, comes through unchanged", () => {
+    for (const s of [
+      "Sam is building a boat.",
+      "Survive until Friday mostly.",
+      "They’re visiting Mimi in May.",
+      "Their trip to the US is in June.",
+      // Already about them, even in part: left whole.
+      "They coach Division I soccer.",
+      "They teach at a Title I school.",
+      "Sam told me they're building a boat.",
+      'Their motto is "I never give up."',
+    ])
+      expect(aboutThem(s)).toBe(s);
   });
 });

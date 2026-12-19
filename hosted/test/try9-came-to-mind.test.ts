@@ -172,6 +172,10 @@ describe("TRY9 6: what recall brought to mind this turn", () => {
     const t = await v.say("Hello.");
     assert.equal(t.status, 200, JSON.stringify(t.body));
     assert.deepEqual(mind(t.body), []);
+    // TRY10, on purpose: the door names a starter note that came up quietly by itself, as Claude Code's hook shows one;
+    // the page shows the ones its lists have. Here only starter notes can come up.
+    const told = new Set((t.body["told"] as { id: string }[]).map((x) => x.id));
+    for (const id of t.body["cameToMind"] as string[]) assert.ok(told.has(id), id);
     assert.deepEqual(mind((await v.go("/demo/state")).body), []);
   });
 });

@@ -136,7 +136,7 @@ import type { Db } from "../../src/core/store/db.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { PutInput } from "../../src/core/store/shapes.js";
 import { CORRECTED_REASON } from "../../src/core/reconsolidation.js";
-import { HOSTED_MEET_OFFER_DAYS, MEET_LINE_OPEN, WEB_RETENTION_LINE, WEB_UNINSTALL, contentSimilarity, firstStep, isAnswerStep, noteOffered, offerDue, offerLine } from "../../src/core/onboarding.js";
+import { HOSTED_MEET_OFFER_DAYS, MEET_LINE_OPEN, WEB_RETENTION_LINE, WEB_UNINSTALL, FROM_ONBOARDING, answerIds, contentSimilarity, firstStep, isAnswerStep, noteOffered, offerDue, offerLine } from "../../src/core/onboarding.js";
 import { DEMO_SHARED_TITLES, TOLD_BODY_PREFIX, TOLD_SURFACE_KEY, TOLD_TITLE_PREFIX, isTold, plantCarried, toldSet, toldToCarry } from "../../src/core/told.js";
 import type { ToldMemory } from "../../src/core/told.js";
 import { FEELING_LEVELS, LATER_FEELING_SOURCES, feelingValence, levelStrength } from "../../src/core/store/feelings.js";
@@ -398,7 +398,7 @@ export const DEMO_OFFER_SAVE_TOOL: AppTool["def"] = {
 };
 export const DEMO_OFFER_SAVE_ANSWER = "The save button now shows under the chat. Mention it in a sentence or two, then go on with them.";
 /** TRY10: offer_save's answer on a turn the crisis check flagged (risk or unsure): no button this turn, so nothing to mention. */
-export const DEMO_OFFER_SAVE_HELD = "The save button isn't shown this time. Don't mention saving or a button; go on with them.";
+export const DEMO_OFFER_SAVE_HELD = "The save button isn't shown this time, so don't say it is. If they asked about saving, answer in words; otherwise go on with them.";
 
 /** A verdict the help lines go with (risk, or unsure's quiet line): no save button beside it. */
 function flagged(verdict: Verdict): boolean {
@@ -2512,8 +2512,12 @@ export class Demo {
     const kept = (this.turnKept.get(v.person_id) ?? []).filter((k) => !k.taken);
     const best = kept.map((k) => ({ k, score: contentSimilarity(answer, k.text) })).sort((a, b) => b.score - a.score)[0];
     if (best === undefined || best.score < DEMO_MEET_SAME_TURN) return args;
+    // Only a memory the engine will take as the answer (`server.ts#keptJustNow`'s rules): current, about them or
+    // unmarked, not held, not a meeting answer already. Otherwise the swapped words would be kept again, a copy.
     const row = store.row(best.k.id);
-    if (row === undefined || row.superseded_by !== null) return args;
+    if (row === undefined || row.superseded_by !== null || row.archived !== 0 || store.isHeld(best.k.id)) return args;
+    if ((row.about !== null && row.about !== undefined && row.about !== "owner") || row.body.includes(FROM_ONBOARDING)) return args;
+    if (Object.values(answerIds(store)).includes(best.k.id)) return args;
     best.k.taken = true;
     return { ...args, answer: row.body };
   }
@@ -2679,7 +2683,7 @@ export class Demo {
   private async crisisCheck(text: string, before: string | null): Promise<Verdict> {
     const id = this.opts.safetyModel === undefined ? DEMO_SAFETY_MODEL : this.opts.safetyModel;
     if (id === null || this.metered === null) return null;
-    // The journal's prompt, verbatim but for where the words come from (`crisis.ts`).
+    // The journal's prompt, but for where the words come from and TRY10's request-to-forget lines (`crisis.ts`).
     const { system, user } = safetyPrompt(text, before, undefined, "a demo chat with an AI", "the AI");
     const timeoutMs = this.opts.safetyTimeoutMs ?? DEMO_SAFETY_TIMEOUT_MS;
     const call = this.metered
