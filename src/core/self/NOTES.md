@@ -3853,3 +3853,16 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   The rule fires 0 times on the author's store, so this is a weak writer's case only.
 - Not done: the memory deposit door (the review's rule names it too). Memory titles past 150 are 4.1-4.6% on W BEAM
   and 0.0% live; it waits for a reason.
+
+## 2026-12-19 — D-CRAFT dropped by its own rule
+
+Read on copies of the owner's store (12-18, and 12-19 for the last night). Writer past-room refusals on builds carrying
+#941: 3 (12-09 0.4.7, 12-16 0.4.8, 12-17 0.4.9; over by 29, 16 and 6 bytes); none on 12-18 or 12-19 (the 12-19 writer
+landed within the room on its first send; that night's one refusal was the reflection's, which never carried it).
+After each refusal the retry set down one line as a `self` memory, never to a skill. That the refusal carried
+`beforeYouCut` is inferred from the code path; the row does not record it. The one move to a skill in the window
+(12-10) came without a refusal, from the craft rule in the block (PS1). And moved skills did not come back: the 12-18
+read found none of the 6 moved skills in any recall row still kept. So the line cost bytes for nothing; dropped. The
+craft rule stays in the writer's block and the reflection's ask; the story reserve's first-cut words still ride
+`beforeYouCut` the night the reserve is newly held. Whether moves to a skill are worth widening at all is the open
+question the recall finding raises.

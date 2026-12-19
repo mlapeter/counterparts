@@ -933,9 +933,9 @@ order moves, the physics do not. **[M]** A memory tagged `story nominated` (`rem
 writer still decides, and nothing keeps an untaken one. **[M]** A named set-down with `skill`
 becomes a `kind: skill` memory, and the set-down's facts and body name it; words a standing
 skill memory already has (the remember door's repeat: case and spacing folded) name that one
-instead, so one write never mints twins (2026-11-20). **[A]** Day's end on an own-form store
-hears the craft rule again, word for word, when its first send is refused past the room
-(`beforeYouCut`, D-CRAFT 2026-12-04): that refusal is where a full page's cuts are chosen.
+instead, so one write never mints twins (2026-11-20). **[A]** The past-room refusal does not
+repeat the craft rule: D-CRAFT (2026-12-04) said it there and was dropped 2026-12-19 by its
+CHECK-AFTER rule, nothing having moved to a skill after a refusal.
 
 **The story reserve (A, 2026-12-04; an experiment, the host's `"lookBack": true`, default
 off).** **[M]** Off, nothing of it is said or held: the writer is told and held to
