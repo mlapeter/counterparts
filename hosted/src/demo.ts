@@ -2401,8 +2401,8 @@ export class Demo {
   /**
    * TRY9 (item 6, the panel's Subconscious): what recall brought to mind in one turn, by id: the memories the turn's
    * recalls that worked DELIVERED (`recallDelivered`, kept in `step_log`'s outcome), each once, in order. Ids only; the
-   * site shows the ones its list has and says nothing came up when there are none. The demo has no per-turn recall of
-   * its own, so this is the model's recall calls.
+   * site shows the ones its list has and says nothing came up when there are none. TRY10: the engine's own per-turn
+   * recall on the visitor's message (`came`, `Demo#ambient`) first, then the model's recall calls; never one forgotten.
    */
   private cameToMind(v: VisitorRow, conversation: number, turn: number): string[] {
     const ids = new Set<string>();
