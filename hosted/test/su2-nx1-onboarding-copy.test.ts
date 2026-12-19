@@ -112,9 +112,9 @@ describe("SU2: the account page with nothing connected", () => {
     assert.equal(html.split('id="cp-instructions-chatgpt"').length, 2, "one box with that id on the page");
     assert.equal(html.split('data-copy="cp-instructions-chatgpt"').length, 2, "one Copy button for it");
     assert.ok(at(gpt, "<strong>Settings &gt; Personalization</strong>. Scroll down to <strong>Custom instructions</strong> and click <strong>Edit</strong>.") > at(gpt, 'id="cp-mcp-chatgpt"'));
-    assert.ok(gpt.includes("Paste this into <strong>Custom instructions</strong>, below anything already there (don&rsquo;t replace it):"));
+    assert.ok(gpt.includes("Paste this into <strong>Custom instructions</strong>. If something is already written there, add this below it; don&rsquo;t replace it."));
     // GAUNTLET-R1 (item 5): the line above the block names who it is written for; claude.ai's block has none.
-    assert.ok(at(gpt, "This is written for ChatGPT, not for you. Just copy and paste it.") < at(gpt, 'id="cp-instructions-chatgpt"'));
+    assert.ok(at(gpt, "This is written for ChatGPT, not for you: copy it and paste it in.") < at(gpt, 'id="cp-instructions-chatgpt"'));
     assert.ok(!html.slice(at(html, '<section class="cp-wiz" id="setup"'), at(html, '<section class="cp-wiz" id="chatgpt">')).includes("This is written for"));
     assert.ok(at(gpt, '<span class="cp-num">2</span> Tell ChatGPT to use it</h3>') < at(gpt, '<span class="cp-num">3</span> Say hi</h3>'));
     assert.ok(gpt.includes("Without these instructions, ChatGPT uses Counterparts only when you name it"));
@@ -138,7 +138,7 @@ describe("SU2: the account page with nothing connected", () => {
     const pressed = await again.form("/login/link", { csrf: csrfOf(opened), token: new URL(link).searchParams.get("token")!, next: "/account" });
     assert.equal(pressed.headers.get("location"), "/dashboard/");
     assert.equal((await again.go("/")).headers.get("location"), "/dashboard/", "the bare address too");
-    assert.equal((await again.go("/login")).headers.get("location"), "/dashboard/", "and /login while signed in");
+    assert.equal((await again.go("/login")).headers.get("location"), "/dashboard/?from=signed-in", "and /login while signed in");
   });
 });
 

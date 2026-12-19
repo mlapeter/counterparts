@@ -167,8 +167,8 @@ describe("06: landing on the dashboard, and its welcome line", () => {
     const pressed = await signInByLink(r, back, "landing@example.com", "", "/account");
     assert.equal(pressed.headers.get("location"), "/dashboard/");
     assert.equal((await back.go("/")).headers.get("location"), "/dashboard/");
-    assert.equal((await back.go("/login")).headers.get("location"), "/dashboard/");
-    assert.equal((await back.go("/login?next=%2Faccount%23your-account")).headers.get("location"), "/account#your-account");
+    assert.equal((await back.go("/login")).headers.get("location"), "/dashboard/?from=signed-in");
+    assert.equal((await back.go("/login?next=%2Faccount%23your-account")).headers.get("location"), "/account?from=signed-in#your-account");
     // The account page is still there, as the dashboard's settings.
     assert.match(await (await back.go("/account")).text(), /<nav class="cp-nav" aria-label="Your pages"><a href="\/dashboard\/">Home<\/a><a href="\/account" aria-current="page">Settings<\/a><\/nav>/);
     // The first look says hello (claude.ai: it was Claude that connected), and sets the cookie; the next says nothing.

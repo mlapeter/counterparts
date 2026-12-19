@@ -130,7 +130,7 @@ describe("ACC1: the account page's connections", () => {
     assert.ok(html.includes(`<p class="muted">${esc(DISCONNECT_WORDS)}</p>`));
     noIdTwice(html);
     // Where a sign-in lands agrees (and the dashboard's welcome says none, as `aiFor` reads `active`).
-    assert.equal((await c.browser.go("/login")).headers.get("location"), "/account");
+    assert.equal((await c.browser.go("/login")).headers.get("location"), "/account?from=signed-in");
     assert.equal((await c.browser.go("/")).headers.get("location"), "/account");
     assert.match(await (await c.browser.go("/dashboard/")).text(), /<meta name="counterparts-ai" content="none">/);
   });

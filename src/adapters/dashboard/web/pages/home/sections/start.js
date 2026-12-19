@@ -34,8 +34,9 @@ const OPEN = { claude: "https://claude.ai/new", chatgpt: "https://chatgpt.com/",
  *   first: the connect tag said "first" (nothing was ever connected here; only counts while nothing is)
  *   called: the called tag said "yes" (the AI has made a tool call: GAUNTLET-R1, 12-19); with no memories, the
  *           words say it is connected and nothing is kept yet, not "say hi" to someone who already talked
+ *   already: the from tag said "signed-in" (a plain sign-up found this browser signed in: GAUNTLET-R1); the top line says so
  */
-export function startWords({ ai, hello, count, setup, first, called }) {
+export function startWords({ ai, hello, count, setup, first, called, already }) {
   const n = Math.max(0, Number(count) || 0);
   const connected = ai !== "none";
   const name = NAMES[ai] || "Your AI";
@@ -54,7 +55,8 @@ export function startWords({ ai, hello, count, setup, first, called }) {
   const talked = called === true && setup !== true;
   const hint = !connected || button === null ? null : n > 0 ? "Try asking: “What do you remember about me?”" : talked ? "Nothing kept yet. Tell it something about you, or say “remember this”." : "Say hi, and tell it something about you.";
   const finish = connected && setup === true ? { label: "A few steps left to finish setup \u2192", href: "/account" } : null;
-  return { eyebrow: hello && connected ? "Welcome! Your memory is connected." : null, heading, line, button, hint, finish };
+  const eyebrow = hello && connected ? "Welcome! Your memory is connected." : already === true ? "You're already signed in, so this is your account." : null;
+  return { eyebrow, heading, line, button, hint, finish };
 }
 
 /** Which AI the server named (`counterparts-ai`), or null with no tag. */
@@ -97,7 +99,7 @@ export function mount() {
 /** Draw the block: `count` and `newest` from `/api/overview` (or 0 and none with no store yet). */
 export function paint({ count, newest }) {
   const ai = meta("counterparts-ai");
-  const w = startWords({ ai, hello: meta("counterparts-welcome") === "hello", count, setup: meta("counterparts-setup") === "unfinished", first: meta("counterparts-connect") === "first", called: meta("counterparts-called") === "yes" });
+  const w = startWords({ ai, hello: meta("counterparts-welcome") === "hello", count, setup: meta("counterparts-setup") === "unfinished", first: meta("counterparts-connect") === "first", called: meta("counterparts-called") === "yes", already: meta("counterparts-from") === "signed-in" });
   byId("ws-finish-link").textContent = w.finish ? w.finish.label : "";
   byId("ws-finish").hidden = !w.finish;
   text("ws-eyebrow", w.eyebrow);

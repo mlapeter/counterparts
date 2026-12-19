@@ -8,13 +8,18 @@
  *   - the setup page drawn BEFORE the Allow (Dana's tab) can tell it is connected now: /account/connected says no, then
  *     yes once ChatGPT holds a token (no call yet), the page carries the script that asks it and may connect to 'self',
  *     and the page it then reloads to is FIN1's, "Connected to ChatGPT ✓" on the step after Allow;
- *   - Home after ChatGPT has called a tool and kept nothing: "ChatGPT is connected", not "say hi".
+ *   - Home after ChatGPT has called a tool and kept nothing: "ChatGPT is connected", not "say hi";
+ *   - a ChatGPT-only account reads ChatGPT where it read Claude (the privacy note, the delete words, the Memories tab's
+ *     "I'm …", hosted's starter note) and finds claude.ai's plugin in a closed fold; a claude.ai account reads as before;
+ *   - someone already signed in who clicks "Sign up" is told so, on /account or Home; mid-connect goes on as before.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { CONNECTED_CHECK_SCRIPT, NONE_CONNECTED_WORDS } from "../src/pages.js";
+import { hooksEnv } from "../src/main.js";
+import { ALREADY_SIGNED_IN_WORDS, CONNECTED_CHECK_SCRIPT, NONE_CONNECTED_WORDS, PLUGIN_FOLD_WORDS } from "../src/pages.js";
+import { toldSet } from "../../src/core/told.js";
 import { rpc, tempRoot } from "./helpers.js";
 import { Browser, bearer, connect, rig, signInByLink } from "./oauth-rig.js";
 import type { Connected, Rig } from "./oauth-rig.js";
@@ -27,10 +32,10 @@ const CHATGPT_CLIENT_INFO = { name: "openai-mcp", version: "1.0.0" };
 const EMAIL = "dana@example.com";
 
 interface StartModule {
-  startWords(x: { ai: string | null; hello: boolean; count: number; setup?: boolean; called?: boolean }): { heading: string; hint: string | null; finish: unknown };
+  startWords(x: { ai: string | null; hello: boolean; count: number; setup?: boolean; called?: boolean; already?: boolean }): { heading: string; hint: string | null; finish: unknown; eyebrow: string | null };
 }
 const start = (await import(new URL("../../src/adapters/dashboard/web/pages/home/sections/start.js", import.meta.url).href)) as StartModule;
-const text = (html: string): string => html.replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ").replace(/&rsquo;/g, "’").replace(/&#10003;/g, "\u2713").replace(/\s+/g, " ");
+const text = (html: string): string => html.replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ").replace(/&rsquo;/g, "’").replace(/&#39;/g, "'").replace(/&#10003;/g, "\u2713").replace(/\s+/g, " ");
 
 let tmp: { root: string; remove: () => void };
 const closers: (() => unknown)[] = [];
@@ -48,8 +53,8 @@ afterEach(async () => {
   tmp.remove();
 });
 
-async function open(): Promise<Rig> {
-  const r = await rig(tmp.root);
+async function open(plugin = false): Promise<Rig> {
+  const r = await rig(tmp.root, plugin ? hooksEnv({ HOSTED_HOOKS_DOOR: "1", HOSTED_HOOKS_PLUGIN_DOWNLOAD: "1" }).options : {});
   closers.push(() => r.close());
   r.cimd.set(CLAUDE_AI_ID, CLAUDE_AI_DOC);
   r.cimd.set(CHATGPT.client_id, CHATGPT);
@@ -145,5 +150,75 @@ describe("GAUNTLET-R1 item 2: the pages notice the connection", () => {
     assert.equal(home.hint, "Nothing kept yet. Tell it something about you, or say “remember this”.");
     // With memories, the count leads as before.
     assert.equal(start.startWords({ ai: "chatgpt", hello: false, count: 2, called: true }).heading, "ChatGPT remembers 2 things about you");
+  });
+});
+
+describe("GAUNTLET-R1 item 4: a ChatGPT account reads ChatGPT, not Claude", () => {
+  test("the account page's privacy note and delete words name ChatGPT; claude.ai's plugin sits in a closed fold; a claude.ai account is as before", async () => {
+    const r = await open(true);
+    const gpt = await connectChatGpt(r);
+    await wakeAs(r, gpt.access, CHATGPT_CLIENT_INFO);
+    const html = await (await gpt.browser.go("/account")).text();
+    assert.match(html, /<h1>Your account<\/h1>/);
+    assert.ok(html.includes("We store what ChatGPT writes through Counterparts&#39;") || html.includes("We store what ChatGPT writes through Counterparts'"), "privacy names ChatGPT");
+    assert.ok(text(html).includes("You can delete a single memory by asking ChatGPT"));
+    assert.ok(text(html).includes("To delete a single memory, ask ChatGPT"));
+    assert.ok(!html.slice(html.indexOf('<h2 id="privacy">')).includes("Claude"), "the privacy note names no Claude");
+    const fold = html.indexOf('<details class="cp-why" id="plugin-fold">');
+    assert.ok(fold >= 0 && html.indexOf('<h2 id="plugin">') > fold, "the plugin block is inside the fold");
+    assert.ok(html.includes(`<summary>${PLUGIN_FOLD_WORDS}</summary>`));
+    // A claude.ai account: the words as Mike wrote them, and the plugin block as FIN1 left it.
+    const claude = await connect(r, { clientId: CLAUDE_AI_ID, email: "claude@example.com" });
+    await wakeAs(r, claude.access, { name: "Anthropic/ClaudeAI", version: "1.0.0" });
+    const c = await (await claude.browser.go("/account")).text();
+    assert.ok(text(c).includes("We store what Claude writes") && text(c).includes("by asking Claude"));
+    assert.ok(!c.includes('id="plugin-fold"') && c.includes('<h2 id="plugin">'));
+  });
+
+  test("the Memories tab's \"I'm …\" follows the AI the server names; hosted's starter note names no one AI (new stores)", async () => {
+    const voice = async (ai: string | null): Promise<string> => {
+      const g = globalThis as { document?: unknown };
+      const had = g.document;
+      g.document = { querySelector: () => (ai === null ? null : { getAttribute: () => ai }) };
+      try {
+        const m = (await import(`../../src/adapters/dashboard/web/shared/voice.js?ai=${String(ai)}`)) as { MY_NAME: string };
+        return m.MY_NAME;
+      } finally {
+        if (had === undefined) delete g.document;
+        else g.document = had;
+      }
+    };
+    assert.equal(await voice("chatgpt"), "ChatGPT");
+    assert.equal(await voice("gemini"), "Gemini");
+    assert.equal(await voice("claude"), "Claude");
+    assert.equal(await voice(null), "Claude");
+    const differ = (surface: "hosted" | "local" | "demo"): string => toldSet(surface).find((m) => m.title === "Told: how I differ from built-in memory")!.body;
+    assert.ok(differ("hosted").includes("the built-in memory of the AI they use (Claude's, ChatGPT's or Gemini's)"));
+    assert.equal(differ("demo"), differ("hosted"));
+    assert.ok(differ("local").includes("Claude's built-in memory"), "local is Claude Code's, unchanged");
+  });
+});
+
+describe("GAUNTLET-R1 (site lane, counterparts-site#23): already signed in, then Sign up", () => {
+  test("lands on /account or Home with a line saying so; an Allow page's next goes on as before", async () => {
+    const r = await open();
+    const b = new Browser(r.origin);
+    await signInByLink(r, b, EMAIL, "", "/account");
+    const went = await b.go("/login");
+    assert.equal(went.headers.get("location"), "/account?from=signed-in");
+    assert.equal((await b.go("/login?next=%2Faccount%23chatgpt")).headers.get("location"), "/account?from=signed-in#chatgpt");
+    const page = text(await (await b.go("/account?from=signed-in")).text());
+    assert.ok(page.includes(`${ALREADY_SIGNED_IN_WORDS} Signed in as ${EMAIL} ; to use another email`), page.slice(0, 300));
+    assert.ok(!text(await (await b.go("/account")).text()).includes(ALREADY_SIGNED_IN_WORDS), "only on that arrival");
+    // Mid-connect: the Allow page, unchanged.
+    assert.equal((await b.go("/login?next=%2Foauth%2Fallow%2Fabc123")).headers.get("location"), "/oauth/allow/abc123");
+    // Connected and in use: Home, with its own line.
+    const gpt = await connectChatGpt(r, b);
+    await wakeAs(r, gpt.access, CHATGPT_CLIENT_INFO);
+    assert.equal((await b.go("/login")).headers.get("location"), "/dashboard/?from=signed-in");
+    const home = await (await b.go("/dashboard/?from=signed-in")).text();
+    assert.match(home, /<meta name="counterparts-from" content="signed-in">/);
+    assert.doesNotMatch(await (await b.go("/dashboard/")).text(), /counterparts-from/);
+    assert.equal(start.startWords({ ai: "chatgpt", hello: false, count: 0, called: true, already: true } as never).eyebrow, "You're already signed in, so this is your account.");
   });
 });

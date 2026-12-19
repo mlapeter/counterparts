@@ -43,7 +43,7 @@ import { BRAIN_LIBRARY, HOSTED_HOST, json, servesView, staticReply, viewReply } 
 import type { Files, Reply } from "../../src/adapters/dashboard/web/respond.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import type { Accounts } from "./accounts.js";
-import { neverConnectedOf, unfinishedSetupOf } from "./pages.js";
+import { neverConnectedOf, unfinishedSetupOf, ALREADY_SIGNED_IN_FROM } from "./pages.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { ICON_LINKS } from "./favicon.js";
 import type { Route } from "./server.js";
@@ -133,6 +133,8 @@ export const MAX_VIEWS_IN_FLIGHT = 2;
  * `counterparts-connect` = `first`, has the line under a count ask for a first connect, not "again" (a move-in).
  * GAUNTLET-R1 (12-19): once the connected AI has made a tool call (`last_seen_on`), a fifth tag, `counterparts-called`
  * = `yes`, has a count of none say "connected, nothing kept yet" rather than "say hi" to someone who already talked.
+ * And a sixth, `counterparts-from` = `signed-in`, when a plain sign-up found this browser signed in already
+ * (`pages.ts#alreadySignedInTarget`): the block's top line says so.
  */
 export type ConnectedAi = "none" | "claude" | "chatgpt" | "gemini" | "other";
 export const WELCOME_COOKIE = "cp_welcomed";
@@ -214,7 +216,7 @@ export function dashboardRoute(opts: DashboardRouteOptions): Route {
         if (ai !== null) {
           const hello = helloFor(ai, parseCookies(req).has(name));
           // FIN1: connected and no tool call yet (pages.ts#unfinishedSetupOf): the page adds one line linking to /account.
-          const tags = `<meta name="counterparts-ai" content="${ai}">\n${hello ? `<meta name="counterparts-welcome" content="hello">\n` : ""}${unfinished ? `<meta name="counterparts-setup" content="unfinished">\n` : ""}${first ? `<meta name="counterparts-connect" content="first">\n` : ""}${called ? `<meta name="counterparts-called" content="yes">\n` : ""}`;
+          const tags = `<meta name="counterparts-ai" content="${ai}">\n${hello ? `<meta name="counterparts-welcome" content="hello">\n` : ""}${unfinished ? `<meta name="counterparts-setup" content="unfinished">\n` : ""}${first ? `<meta name="counterparts-connect" content="first">\n` : ""}${called ? `<meta name="counterparts-called" content="yes">\n` : ""}${url.searchParams.get("from") === ALREADY_SIGNED_IN_FROM ? `<meta name="counterparts-from" content="signed-in">\n` : ""}`;
           const body = asset.body.replace("</head>", `${ICON_LINKS}\n${tags}</head>`);
           const headers: Record<string, string | string[]> = { ...asset.headers };
           if (hello) headers["Set-Cookie"] = cookie(name, "1", { secure, maxAgeS: WELCOME_MAX_AGE_S });

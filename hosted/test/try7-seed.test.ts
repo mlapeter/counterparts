@@ -484,7 +484,8 @@ describe("TRY7: the words", () => {
 
   test("hosted's and local's starter words are unchanged (snapshot of origin/master 764b495d)", () => {
     assert.equal(sha(toldSet("local")), "b3673cccaefc93eb");
-    assert.equal(sha(toldSet("hosted")), "5a051cf01b3c53a6");
+    // GAUNTLET-R1 (12-19) reworded hosted's "how I differ from built-in memory" on purpose (it named Claude alone): was 5a051cf01b3c53a6.
+    assert.equal(sha(toldSet("hosted")), "2a23eaa7fb20e8da");
   });
 
   test("the demo's: five of hosted's word for word but for the one line of how my memory works; four of its own; Étienne's note verbatim", () => {
