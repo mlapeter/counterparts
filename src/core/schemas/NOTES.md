@@ -408,6 +408,35 @@ too: it is not a claim.
   matcher's own word class) and every candidate confirmed by the one rule — so the
   prefilter can skip work without changing an answer (`test/recall-write-side.test.ts`).
 
+## 2026-12-19 — #245: a close, a redate or a status change is read for sameness
+
+**Why.** The 10-09 guard waved a close straight through ("done" or "Redis" need share
+nothing with what they close), and never read `how: open`. Since UR1 (12-06) a `done` with
+`how: open` closes the thread it names. On 12-14 (the QC1 trace) an answer about one thing
+was sent with `how: open`, `status: done` and the wrong id, and closed the owner's open
+question about another until it was fixed by hand. The meaning read alone would not have
+caught it even as a plain `changed`: the pair reads 0.51 under potion-base-8M, above the
+owner's store bar (about 0.44, the 10-11 measure).
+
+**What.** `closeSameness`, looser than `updateRelatedness`, holds a pair only when both say
+at least `SAMENESS_MIN_WORDS` (8) content words, they share under `SAMENESS_SHARED_SHARE`
+(0.1) of the shorter one's and no tag, and they are under the store's bar plus
+`SAMENESS_COSINE_MARGIN` (0.1) in meaning. It is the only read for a close, a redate or a
+status change, and a second read after meaning for any other `changed` or `corrected`.
+`how: open` is read only when the write closes or dates. A hold is the 10-09 hold: no
+`updates`, nothing closed, carried or linked, the same `HELD_HINT` (now also "not
+closed"), and `settle` is the override, with no new flag.
+
+**The calibration** (12-19; scratch scripts, not committed; texts from the backlog walk's
+dumps of the owner's store, read in place, numbers only kept). The 12-14 pair: 80 and 42
+content words, 1 shared (0.024), cosine 0.51 — held. The 67 real declared updates among
+the walk's gold pairs: shared share 0.158 or more, cosine 0.59 or more — none held. All 366
+gold pairs read as one thing (newer state or the same): none held; 3 of 99 read apart were.
+The synthetic cases in `test/update-guard-sameness.test.ts` pass as they should: a terse
+"done", "Going with Redis", a done at a dated reminder, a TRY10-over-TRY9 change, and a
+ten-word answer sharing nothing with a six-word question (too short to judge). One real
+wrong pair is thin: lightly held, CAL.
+
 ## 2026-10-09 — the update guard: a `changed` or `corrected` is read before it moves anything
 
 **Why.** §16's arm settles on the writer's word. A 10-02 benchmark read (counterparts-87,

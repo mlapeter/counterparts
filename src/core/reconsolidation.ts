@@ -160,6 +160,32 @@ export const CONTRADICTION_TUNABLES = {
   /** Most rows `heldCorrections` reads of each name (holds newest first). */
   HELD_READ_ROWS: 5000,
   /**
+   * THE SAMENESS READ's size (2026-12-19, #245): a pair is judged only when
+   * BOTH memories say at least this many content words of their own. A terse
+   * answer ("Done, moved on from it", "Going with Redis") says too little to
+   * judge and goes through, as before. CAL, lightly held.
+   */
+  SAMENESS_MIN_WORDS: 8,
+  /**
+   * THE SAMENESS READ's overlap (2026-12-19, #245): such a pair shares
+   * "essentially nothing" when its shared content words are under this
+   * share of the shorter one's. Measured on the backlog walk's gold pairs
+   * (owner's store, 12-19, numbers only): the 12-14 wrong pair shared 1 of
+   * 42 (0.024); the 67 real declared updates shared 0.158 or more, and of
+   * all 366 pairs read as one thing (newer state or the same), one fell
+   * under 0.1 and none was held by the whole read. CAL.
+   */
+  SAMENESS_SHARED_SHARE: 0.1,
+  /**
+   * THE SAMENESS READ's meaning rescue (2026-12-19, #245): a pair close in
+   * meaning goes through anyway — at the store's guard bar (`guardBar`) plus
+   * this. Not the bar itself: the 12-14 wrong pair read 0.51 under
+   * potion-base-8M (recomputed on its text), above the owner's store bar
+   * (about 0.44, the 10-11 measure), while the lowest of the 67 real declared
+   * updates read 0.59. CAL.
+   */
+  SAMENESS_COSINE_MARGIN: 0.1,
+  /**
    * THE SLOT DETECTOR's meaning bar (2026-10-11, Group 2; reviews 04 and 10
    * C2): a new memory is proposed as the newer state of an older one of the
    * same kind and the same `about` at the embedder's cosine of this or more.
@@ -313,7 +339,7 @@ export function retoldNote(pair: string, over: string, title: string | null): st
 
 /** The same ask, for the memory a write named in `updates` that looked unrelated to it (2026-10-09). */
 export const HELD_HINT =
-  "The memory you named in updates looks unrelated to what you just wrote (few words in common, not close in meaning), so it was left as it was: not changed, not corrected, not linked. Its title and text are here. If the new memory does change or correct it, settle it now: remember with only settle {holds, over, how, why}; text beside it is stored as a separate memory. If not, do nothing.";
+  "The memory you named in updates looks unrelated to what you just wrote (few words in common, not close in meaning), so it was left as it was: not changed, not corrected, not closed, not linked. Its title and text are here. If the new memory does change or correct it, settle it now: remember with only settle {holds, over, how, why}; text beside it is stored as a separate memory. If not, do nothing.";
 
 export type SettleRefusal =
   | "observer"
@@ -2377,6 +2403,47 @@ export function updateRelatedness(input: {
     return { related: cos >= Math.max(CONTRADICTION_TUNABLES.UPDATE_COSINE, input.bar ?? 0), by: "meaning", cosine: round(cos), shared };
   }
   return { related: a.size === 0 || shared.length > 0, by: "words", cosine: null, shared };
+}
+
+/**
+ * DO THESE TWO SHARE ANYTHING AT ALL? (2026-12-19, #245) A looser read than
+ * `updateRelatedness`, and the only one for a write that CLOSES, REDATES or
+ * changes the STATUS of the memory it names (`Counterpart#closesOrRedates`),
+ * whose words ("done", "Redis") need share nothing with what they close. It
+ * holds only the clearly unrelated pair: both say enough to judge
+ * (`SAMENESS_MIN_WORDS` content words each), they share under
+ * `SAMENESS_SHARED_SHARE` of the shorter one's content words and no tag, and,
+ * when there are two vectors, they are not close in meaning (under the
+ * store's bar plus `SAMENESS_COSINE_MARGIN`). The 12-14 trace: a substantive
+ * answer about one thing, sent with the wrong id, closed the owner's open
+ * question about another; the two shared one word in 42. Pure.
+ */
+export function closeSameness(input: {
+  readonly over: string;
+  readonly text: string;
+  readonly overTags?: readonly string[];
+  readonly textTags?: readonly string[];
+  readonly overVec?: readonly number[] | null;
+  readonly textVec?: readonly number[] | null;
+  readonly ignoreNames?: readonly string[];
+  /** The store's guard bar (`guardBar`); absent, `UPDATE_COSINE`. */
+  readonly bar?: number;
+}): UpdateRelatedness {
+  const T = CONTRADICTION_TUNABLES;
+  const ignore = new Set((input.ignoreNames ?? []).flatMap((n) => n.toLowerCase().split(/[^a-z']+/)).filter((w) => w.length >= 3));
+  const a = contentWords(input.over, ignore);
+  const b = contentWords(input.text, ignore);
+  const shared = [...a].filter((w) => b.has(w));
+  const x = input.overVec ?? null;
+  const y = input.textVec ?? null;
+  const cos = x !== null && y !== null && x.length > 0 && x.length === y.length ? cosine(x, y) : null;
+  const tagSet = new Set((input.overTags ?? []).map((t) => t.toLowerCase()));
+  const sharesTag = (input.textTags ?? []).some((t) => tagSet.has(t.toLowerCase()));
+  const tooShort = a.size < T.SAMENESS_MIN_WORDS || b.size < T.SAMENESS_MIN_WORDS;
+  const close = cos !== null && cos >= Math.max(T.UPDATE_COSINE, input.bar ?? 0) + T.SAMENESS_COSINE_MARGIN;
+  const overlaps = shared.length >= T.SAMENESS_SHARED_SHARE * Math.min(a.size, b.size);
+  const related = tooShort || overlaps || sharesTag || close;
+  return { related, by: cos === null ? "words" : "meaning", cosine: cos === null ? null : round(cos), shared };
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   proposeSlot,
   settle as settlePair,
   RETELL_SOURCE,
+  closeSameness,
   updateRelatedness,
   guardBar,
   heldView,
@@ -762,13 +763,19 @@ export function proposeSlotFor(cp: Counterpart, id: string, p: Proposal, session
  * Only where the write would move the old memory on its word alone:
  *
  *   - an AUTHOR's `how` of `changed` (said or defaulted) or `corrected` —
- *     `open` moves nothing and stays as it was, and a sweep sends no `how`;
+ *     `open` moves nothing and stays as it was unless it closes or redates
+ *     (below), and a sweep sends no `how`;
  *   - at an address the author DECLARED and the store resolved — a content
  *     match is the engine's own reading, already held to a score floor and a
  *     margin (`remember/updates.ts`);
- *   - and not a CLOSE or a REDATE (`closesOrRedates`), which acts on that
- *     exact memory by id, usually right after recall showed it, and whose
- *     words ("done") need not share anything with what they close.
+ *   - a CLOSE or a REDATE (`closesOrRedates`) acts on that exact memory by
+ *     id, usually right after recall showed it, and its words ("done") need
+ *     not share anything with what they close, so it is not read for meaning.
+ *     It is read for SAMENESS only (#245, 2026-12-19, `closeSameness`): two
+ *     memories that each say a good deal and share no word, no tag and no
+ *     closeness in meaning are held. The 12-14 trace: an answer sent with
+ *     `how: open` and `status: done` named the wrong id and closed the
+ *     owner's open question about something else.
  *
  * Every door that deposits reaches this, the write-up door and the nightly
  * catch-up's included: a batch writer has nobody to read the reply, so a
@@ -777,13 +784,18 @@ export function proposeSlotFor(cp: Counterpart, id: string, p: Proposal, session
  */
 export async function guardUpdate(cp: Counterpart, p: Proposal, ctx: DepositContext): Promise<HeldUpdate | null> {
   const how = p.how;
-  if (how !== "changed" && how !== "corrected") return null;
+  if (how !== "changed" && how !== "corrected" && how !== "open") return null;
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   if (target === null) return null;
   let row: MemoryRow | undefined;
+  let straight: boolean;
   try {
     row = cp.store.row(target);
-    if (row === undefined || cp["closesOrRedates"](p, target, row, ctx.facts)) return null;
+    if (row === undefined) return null;
+    straight = cp["closesOrRedates"](p, target, row, ctx.facts);
+    // `open` keeps both memories live and moves nothing — unless the write
+    // closes or redates (UR1: a `done` with `how: open` closes the thread).
+    if (how === "open" && !(straight && closesOrDates(p, ctx.facts))) return null;
     // THE OWNER'S CORRECTION OF A BELIEF, BY ITS ID (lane C3, 2026-10-21):
     // "that's wrong" need share no word with the belief it answers, and it is
     // the at-once door (`revision.ts`). Anyone else's update of one is read.
@@ -812,7 +824,7 @@ export async function guardUpdate(cp: Counterpart, p: Proposal, ctx: DepositCont
   } catch {
     // No names to set aside: the words read as they are.
   }
-  const read = updateRelatedness({
+  const pair = {
     over: `${row.title ?? ""}\n${row.body}`,
     text: `${p.title ?? ""}\n${p.content}`,
     overVec,
@@ -820,20 +832,53 @@ export async function guardUpdate(cp: Counterpart, p: Proposal, ctx: DepositCont
     ignoreNames,
     // The store's own bar (2026-10-11): what a random pair reads here.
     ...(overVec !== null && textVec !== null ? { bar: guardBar(cp.store) } : {}),
-  });
+  };
+  // A CLOSE, A REDATE OR A STATUS CHANGE (#245, 2026-12-19) is read too, but
+  // only for sameness: held when the two clearly share nothing (`closeSameness`).
+  // Any other settle is read for meaning as before, and for sameness too: on
+  // a one-topic store a wrong pair can clear the meaning bar (12-14: 0.51
+  // against about 0.44) while sharing one word in 42.
+  const same = () => closeSameness({ ...pair, overTags: tagsOfRow(cp, target), textTags: sentTags(ctx.tags) });
+  let read = straight ? same() : updateRelatedness(pair);
+  if (!straight && read.related) {
+    const sameness = same();
+    if (!sameness.related) read = sameness;
+  }
   cp["emit"]("counterpart.update.read", target, {
     related: read.related,
     by: read.by,
     cosine: read.cosine,
     shared: read.shared.length,
     how,
+    close: straight,
   });
   if (read.related) return null;
   return { over: target, ...heldView(row), how, by: read.by, cosine: read.cosine, shared: read.shared.length };
 }
 
+/** Whether a write closes or dates what it names: a `done`, `unresolved: false`, or a reminder field sent. */
+function closesOrDates(p: Proposal, sent: SentFacts | undefined): boolean {
+  const intent = p.dateIntent;
+  return sent?.status === "done" || (p.threadSaid === true && p.unresolved === false) || (intent !== undefined && (intent.eventDate !== "absent" || intent.remind !== null));
+}
+
+/** The tags a memory carries; none when they cannot be read. */
+function tagsOfRow(cp: Counterpart, id: string): string[] {
+  try {
+    return cp.store.tagsOf(id).map((t) => t.tag);
+  } catch {
+    return [];
+  }
+}
+
+/** The tags a write sent, as plain strings. */
+function sentTags(tags: readonly string[] | null | undefined): string[] {
+  return tags === null || tags === undefined ? [] : tags.filter((t): t is string => typeof t === "string");
+}
+
 /**
- * A CLOSE OR A REDATE goes straight through the update guard (2026-10-09):
+ * A CLOSE OR A REDATE goes straight past the update guard's meaning read
+ * (2026-10-09), to the looser sameness read (#245, `closeSameness`):
  * the write acts on something the memory it names HOLDS, so it is that
  * memory the writer means.
  *
