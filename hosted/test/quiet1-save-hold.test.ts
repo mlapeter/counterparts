@@ -194,9 +194,12 @@ describe("QUIET1: the save hold after a crisis-check flag", () => {
     const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
     try {
       assert.deepEqual({ ...db.get<{ verdict: string; turn: number }>("SELECT verdict, turn FROM quiet")! }, { verdict: "unsure", turn: 2 });
+      // Lines age out at 14 days: the count isn't theirs, so a released conversation stays released.
+      db.run("DELETE FROM lines");
     } finally {
       db.close();
     }
+    assert.equal((await v.go("/demo/state")).body["quiet"], false, "old lines gone: still released");
   });
 
   test("a later unsure restarts the count", async () => {

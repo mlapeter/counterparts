@@ -704,8 +704,8 @@ const DEMO_COLUMNS: readonly { table: string; column: string; type: string; back
   // QUIET1 (12-19): what held a conversation quiet, and at which of their messages (`quietOf`). A row made before
   // these columns is read as its lines say: 'risk' where an assistant line of that conversation carries a risk verdict
   // (recorded since 12-17), otherwise 'unsure' (those rows came from builds whose false positives, TRY9's "please
-  // forget", are fixed since TRY10); its count starts at their messages so far, so it needs three clean turns after
-  // this deploy. Each back-fill runs once, when its column is added, after `lines.verdict` above.
+  // forget", are fixed since TRY10); its count starts at their messages so far (`visitors.messages`), so it needs three
+  // clean turns after this deploy. Each back-fill runs once, when its column is added, after the columns it reads.
   {
     table: "quiet",
     column: "verdict",
@@ -716,7 +716,7 @@ const DEMO_COLUMNS: readonly { table: string; column: string; type: string; back
     table: "quiet",
     column: "turn",
     type: "INTEGER",
-    backfill: "UPDATE quiet SET turn = (SELECT count(*) FROM lines l WHERE l.person_id = quiet.person_id AND l.conversation = quiet.conversation AND l.role = 'user')",
+    backfill: "UPDATE quiet SET turn = coalesce((SELECT messages FROM visitors v WHERE v.person_id = quiet.person_id), 0)",
   },
 ];
 
@@ -2381,7 +2381,8 @@ export class Demo {
    *   - a "risk" verdict holds saving for the whole conversation, as before;
    *   - an "unsure" holds it until three of their messages have passed with no further flag; a later unsure starts the
    *     count again, and a later risk makes it a whole-conversation hold (`noteQuiet`).
-   * The count is their messages in this conversation (user lines), the turn's number when it was flagged.
+   * The count is their lifetime answered messages (`visitors.messages`, only ever counted up), never their lines here:
+   * lines age out at 14 days, and a count that shrank would pause a released conversation again.
    */
   private quietOf(v: VisitorRow): "risk" | "unsure" | null {
     const row = this.db.get<{ verdict: string | null; turn: number | null }>("SELECT verdict, turn FROM quiet WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation);
@@ -2400,14 +2401,15 @@ export class Demo {
     return why === null ? { quiet: false } : { quiet: true, quietWhy: why };
   }
 
-  /** Their messages in this conversation so far (the user lines): the count an unsure hold waits on. */
+  /** Their answered messages so far, read fresh (the row a turn holds is from before it): the count an unsure hold waits on. */
   private theirMessages(v: VisitorRow): number {
-    return this.db.get<{ n: number }>("SELECT count(*) AS n FROM lines WHERE person_id = ? AND conversation = ? AND role = 'user'", v.person_id, v.conversation)!.n;
+    return this.db.get<{ n: number }>("SELECT messages AS n FROM visitors WHERE person_id = ?", v.person_id)?.n ?? 0;
   }
 
   /**
-   * A flagged turn, noted after its line is written (QUIET1): a risk is kept for good (never lowered by a later unsure);
-   * an unsure starts, or starts again, the count from this message.
+   * A flagged turn, noted after its line is written and before its message is counted (QUIET1), so this message's
+   * number is the count plus one: a risk is kept for good (never lowered by a later unsure); an unsure starts, or
+   * starts again, the count from this message.
    */
   private noteQuiet(v: VisitorRow, verdict: "risk" | "unsure"): void {
     this.db.run(
@@ -2415,7 +2417,7 @@ export class Demo {
       v.person_id,
       v.conversation,
       verdict,
-      this.theirMessages(v),
+      this.theirMessages(v) + 1,
     );
   }
 
@@ -3072,7 +3074,7 @@ export class Demo {
       const replyLine = this.addLine(v, "assistant", reply, { ms, outcome: result.ended === "refusal" ? "refusal" : result.text.length === 0 ? "empty" : "ok", verdict: verdictCode(verdict) });
       // From the next turn on, no word about saving in this conversation unless they ask (the wake says so), for the
       // whole conversation after a risk, for three clean messages after an unsure (`quietOf`, QUIET1). After the line
-      // is written, so the count starts at this message. This turn's reply was written beside the check, never after
+      // is written, so the count starts at this message (`noteQuiet`). This turn's reply was written beside the check, never after
       // it, so the frame's own "never while they're upset" is its guard.
       if (verdict === "risk" || verdict === "unsure") this.noteQuiet(v, verdict);
       // The message's number in this conversation: their lines so far, this one included (`nextTurn`).
