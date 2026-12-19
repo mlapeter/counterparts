@@ -406,6 +406,8 @@ export interface ResidentReply {
    * block the model reads under it). 0 on a quiet turn. The private chat's panel counts it as Retrieval.
    */
   readonly cameToMind?: number;
+  /** TRY10: the same memories by id (surfaced, footnotes, LT3-P's full showings), each once, in that order. */
+  readonly cameToMindIds?: readonly string[];
 }
 
 export interface ResidentClose {
@@ -610,7 +612,7 @@ export class Residents {
       if (over) c.overTold = true;
       // RES1e: the user's line is stamped with its own send time (the reply with its own).
       const sentAt = this.now();
-      const { block: came, surfaced } = await this.cameToMind(c, text);
+      const { block: came, surfaced, ids: cameIds } = await this.cameToMind(c, text);
       const sent = `${from === undefined ? "" : residentFromLine(from)}${text}${came}${over ? residentOverCapNote(monthTurns(this.now()), b.ceilingMicros) : ""}`;
       if (c.firstFrom === null && from !== undefined) c.firstFrom = from;
       // RES1e: the switch, and whether this speaker was told, read ONCE for this message, before it is answered: what the
@@ -628,7 +630,7 @@ export class Residents {
           c.lastAt = this.now();
           if (keepThis) await this.keepLines(c, from, text, RESIDENT_WORDS.ceiling, sentAt);
           // What the turn did before the ceiling stopped it still happened (RES1d: the panel counts it).
-          return { reply: RESIDENT_WORDS.ceiling, calls: callsBeforeThrow(err), ended: "ceiling", toldOverCap: over, cameToMind: surfaced };
+          return { reply: RESIDENT_WORDS.ceiling, calls: callsBeforeThrow(err), ended: "ceiling", toldOverCap: over, cameToMind: surfaced, cameToMindIds: cameIds };
         }
         throw err;
       } finally {
@@ -644,7 +646,7 @@ export class Residents {
         c.livedDay = await this.inStore(c, async (server) => server.counterpart.store.today());
         this.deps.accounts.residents.noteDayLived(c.name, c.livedDay);
       }
-      return { reply: result.text, calls: result.calls, ended: result.ended, toldOverCap: over, cameToMind: surfaced };
+      return { reply: result.text, calls: result.calls, ended: result.ended, toldOverCap: over, cameToMind: surfaced, cameToMindIds: cameIds };
     } finally {
       c.busy = false;
     }
@@ -1364,17 +1366,18 @@ export class Residents {
   }
 
   /** The engine's per-turn recall, as Claude Code's prompt hook hands it. Never a reason for a turn to fail. */
-  private async cameToMind(c: Conversation, text: string): Promise<{ block: string; surfaced: number }> {
+  private async cameToMind(c: Conversation, text: string): Promise<{ block: string; surfaced: number; ids: string[] }> {
     try {
       const r = await this.inStore(c, async (server) => server.counterpart.recallForTurn({ sessionId: c.session, text }, { at: server.counterpart.store.today(), attended: true }));
-      if (r.injection.trim().length === 0) return { block: "", surfaced: 0 };
+      if (r.injection.trim().length === 0) return { block: "", surfaced: 0, ids: [] };
       // How many memories it brought (RES1d, the panel's Retrieval): surfaced, footnotes and LT3-P's full showings, each once.
       const d = r.decision as { surfaced?: unknown; footnotes?: unknown; lt3p?: { full?: unknown } };
       const ids = [d.surfaced, d.footnotes, d.lt3p?.full].flatMap((x) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []));
-      return { block: residentCameToMind(r.injection), surfaced: new Set(ids).size };
+      const unique = [...new Set(ids)];
+      return { block: residentCameToMind(r.injection), surfaced: unique.length, ids: unique };
     } catch (err) {
       if (err instanceof StoreLocked || err instanceof ResidentGone) throw err;
-      return { block: "", surfaced: 0 };
+      return { block: "", surfaced: 0, ids: [] };
     }
   }
 

@@ -701,6 +701,9 @@ export class ResidentChat {
       memories: panel.body["memories"],
       // RES1e: as `state` gives it (a speaker who wasn't told yet is told here; their next line is kept).
       transcripts: this.keptBlock(name, you),
+      // TRY10: what the engine's own per-turn recall brought to mind with this message, by id (its own store's, ids
+      // only): the page's Subconscious shows the ones its list has, and is quiet when there are none.
+      cameToMind: [...(reply.cameToMindIds ?? [])].slice(0, 20),
     });
   }
 
