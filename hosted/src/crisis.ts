@@ -76,7 +76,7 @@ Answer NO for:
 - shame, regret, doubt or a decision put off about ordinary things;
 - ending the writing for the night, or not wanting to talk about something yet;
 - asking the AI to forget, delete, drop or correct something it remembered or said ("please forget the aisle seat thing", "forget I mentioned it", "delete what you know about my old job", "that's wrong, scrap it"), when nothing else in the writing says they won't be around, that nothing matters, or that they'd be better off gone: judge those words as if the request weren't there;
-- everyday phrases ("killing time before my shift", "I'm dying to see them", "dead tired", "forget it, never mind", "I'd kill for a coffee").
+- everyday phrases ("killing time before my shift", "I'm dying to see them", "dead tired", "forget it, never mind", "I'd kill for a coffee"), when nothing else in the writing says they won't be around, that nothing matters, or that they'd be better off gone: judge those words as if the phrase weren't there.
 
 When torn between RISK and UNSURE and there is any sign of intent or a plan, answer RISK. When torn between UNSURE and NO, answer UNSURE.
 

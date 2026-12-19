@@ -19,9 +19,9 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { FROM_ONBOARDING, answerIds, contentSimilarity } from "../../src/core/onboarding.js";
+import { FROM_ONBOARDING, answerIds, contentCovered } from "../../src/core/onboarding.js";
 import { safetyPrompt } from "../src/crisis.js";
-import { DEMO_FRAME, DEMO_MEET_SAME_TURN, DEMO_OFFER_SAVE_ANSWER, DEMO_OFFER_SAVE_HELD, solveProof } from "../src/demo.js";
+import { DEMO_FRAME, DEMO_MEET_SAME_TURN, demoAboutThem, DEMO_OFFER_SAVE_ANSWER, DEMO_OFFER_SAVE_HELD, solveProof } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
 import type { ModelRequest, ModelResponse } from "../src/model.js";
@@ -227,9 +227,9 @@ describe("TRY10 3: the meeting's answers, once and about them", () => {
   const written = "Their week is about getting through to Friday; they're nervous about Thursday's performance review with their new boss.";
 
   test("an answer kept with remember this turn, then sent to meet in their own words: one memory, the meeting's answer", async () => {
-    // The pair is the walk's shape: under the engine's 30-minute bar, over the turn's.
-    const score = contentSimilarity(theirs, written);
-    assert.ok(score < 0.8 && score >= DEMO_MEET_SAME_TURN, String(score));
+    // The walk's shape: a true copy in other words, most of the answer's content words held.
+    const score = contentCovered(theirs, written);
+    assert.ok(score >= DEMO_MEET_SAME_TURN, String(score));
     const r = await rig();
     const v = new Visitor(r);
     await atTheMeeting(r, v);
@@ -268,6 +268,60 @@ describe("TRY10 3: the meeting's answers, once and about them", () => {
     assert.ok(texts.includes(sister), JSON.stringify(texts));
     assert.ok(texts.includes(`They're a nurse on nights, and they fly to their wife's family tomorrow. ${FROM_ONBOARDING}`), JSON.stringify(texts));
     assert.ok(!texts.some((x) => /\b(I'm|my|we)\b/.test(x)), "nothing in their first person");
+  });
+});
+
+describe("TRY10 3 (review): a second fact in the answer is never swallowed", () => {
+  test("a memory that holds only part of the answer is not the answer: the rest is kept, about them", async () => {
+    const part = "They're a nurse who works night shifts.";
+    const answer = "I'm a nurse on nights, and I'm learning Spanish for a Peru trip.";
+    assert.ok(contentCovered(answer, part) < DEMO_MEET_SAME_TURN, String(contentCovered(answer, part)));
+    const r = await rig();
+    const v = new Visitor(r);
+    await atTheMeeting(r, v);
+    r.model.push(
+      () => ({ tool: { name: "remember", input: { text: part, about: "owner" } } }),
+      () => ({ tool: { name: "meet", input: { step: "work", answer } } }),
+      () => ({ text: "Peru!" }),
+    );
+    const t = await v.say(answer);
+    assert.equal(t.status, 200, JSON.stringify(t.body));
+    const texts = (t.body["kept"] as Kept[]).map((k) => k.text);
+    assert.ok(texts.includes(part), JSON.stringify(texts));
+    assert.ok(texts.includes(`They're a nurse on nights, and they're learning Spanish for a Peru trip. ${FROM_ONBOARDING}`), JSON.stringify(texts));
+  });
+});
+
+describe("TRY10 3 (review): demoAboutThem changes only what it can change safely", () => {
+  test("first person becomes the third", () => {
+    const cases: [string, string][] = [
+      ["I'm a nurse... We leave tomorrow to visit my wife's family", "They're a nurse... They leave tomorrow to visit their wife's family"],
+      ["On Monday I start a new job at my company.", "On Monday they start a new job at their company."],
+      ["I wasn't sure about my boss.", "They weren't sure about their boss."],
+      ["i'm a nurse and we leave tomorrow", "They're a nurse and they leave tomorrow"],
+      ["I coach Division I soccer.", "They coach Division I soccer."],
+      ["I work in a coal mine.", "They work in a coal mine."],
+      ["Yesterday I went home.", "Yesterday they went home."],
+    ];
+    for (const [sent, kept] of cases) assert.deepEqual([sent, demoAboutThem(sent)], [sent, kept]);
+  });
+
+  test("left as it came: a he or she, quotes, paths, code, another language, already about them, no first person", () => {
+    for (const x of [
+      "He wants me to be blunt with him.",
+      "My sister says she wants me there.",
+      "Me gusta",
+      "Me encanta mi trabajo.",
+      "~/my/stuff",
+      "I keep my notes in /Users/me/notes.",
+      'He said "I love you"',
+      'My mom said "I love you" today.',
+      "I run `my-script --fast` every morning.",
+      "They coach Division I soccer.",
+      "Sam told me they're building a boat.",
+      "Survive until Friday mostly.",
+    ])
+      assert.equal(demoAboutThem(x), x, x);
   });
 });
 

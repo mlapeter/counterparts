@@ -136,7 +136,7 @@ import type { Db } from "../../src/core/store/db.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { PutInput } from "../../src/core/store/shapes.js";
 import { CORRECTED_REASON } from "../../src/core/reconsolidation.js";
-import { HOSTED_MEET_OFFER_DAYS, MEET_LINE_OPEN, WEB_RETENTION_LINE, WEB_UNINSTALL, FROM_ONBOARDING, answerIds, contentSimilarity, firstStep, isAnswerStep, noteOffered, offerDue, offerLine } from "../../src/core/onboarding.js";
+import { HOSTED_MEET_OFFER_DAYS, MEET_LINE_OPEN, WEB_RETENTION_LINE, WEB_UNINSTALL, FROM_ONBOARDING, answerIds, contentCovered, firstStep, isAnswerStep, noteOffered, offerDue, offerLine } from "../../src/core/onboarding.js";
 import { DEMO_SHARED_TITLES, TOLD_BODY_PREFIX, TOLD_SURFACE_KEY, TOLD_TITLE_PREFIX, isTold, plantCarried, toldSet, toldToCarry } from "../../src/core/told.js";
 import type { ToldMemory } from "../../src/core/told.js";
 import { FEELING_LEVELS, LATER_FEELING_SOURCES, feelingValence, levelStrength } from "../../src/core/store/feelings.js";
@@ -250,12 +250,82 @@ export const DEMO_CALL_TIMEOUT_MS = 60_000;
  */
 export const DEMO_AMBIENT_BYTES = 2048;
 /**
- * TRY10 (item 3): how much of a meeting answer's content words a memory kept earlier in the SAME turn must share to be
- * that answer (cosine over content words, `onboarding.ts#contentSimilarity`). Lower than the engine's 30-minute bar
- * (0.8) because the turn is the evidence: the meeting asked one question and remember kept the answer a moment ago. The
- * #1036 review's different things (a teacher and two cats, a trip and a surgery) score 0 to 0.2 on content words.
+ * TRY10 (item 3): the share of a meeting answer's content words a memory kept earlier in the SAME turn must hold to be
+ * that answer (`onboarding.ts#contentCovered`: one-sided, so a memory that holds only part of an answer, "a nurse on
+ * nights" against "a nurse on nights, learning Spanish for a Peru trip" at 0.17, never swallows the rest). A true copy
+ * in other words ("Survive until Friday mostly. Nervous about Thursday: my review with the new boss." against "Their
+ * week is about getting through to Friday; they're nervous about Thursday's performance review...") holds 0.67.
  */
-export const DEMO_MEET_SAME_TURN = 0.4;
+export const DEMO_MEET_SAME_TURN = 0.6;
+
+/**
+ * AN ANSWER WRITTEN ABOUT THEM, IN THE DEMO (TRY10 item 3; the #1047 review narrowed it from every host to here): the
+ * demo's model sent meet the visitor's own words ("I'm a nurse... We leave tomorrow to visit my wife's family"), and the
+ * meeting's memory read in their first person beside everything written about them. An answer meet keeps is turned to
+ * the third person: I, me, my, myself, we, us, our, ours, ourselves (contractions and "i" too) become they, them, their,
+ * theirs, themselves; "I am" / "I was" / "I wasn't" take are / were / weren't. Words only, no other verb.
+ *
+ * LEFT AS IT CAME, whenever a swap could change what it means or garble it: an answer that already says they/them/their
+ * or names a he or she (whose "me" is whose?), one with quotation marks, a path or code, one with letters outside
+ * English or no common English word (another language: "Me gusta" stays), and one with no first person in it. "I" after
+ * a word that numbers things ("Division I", "Title I", "World War I", "Henry I") is a numeral; "mine" is never swapped.
+ */
+const DEMO_FIRST_PERSON: Readonly<Record<string, string>> = {
+  "i'm": "they're",
+  "i've": "they've",
+  "i'd": "they'd",
+  "i'll": "they'll",
+  "we're": "they're",
+  "we've": "they've",
+  "we'd": "they'd",
+  "we'll": "they'll",
+  i: "they",
+  me: "them",
+  my: "their",
+  myself: "themselves",
+  we: "they",
+  us: "them",
+  our: "their",
+  ours: "theirs",
+  ourselves: "themselves",
+};
+const LEAVE_AS_IS: readonly RegExp[] = [
+  // Already about them, or someone with a he or she.
+  /\b(?:they|them|their|theirs|themselves|themself|he|him|his|himself|she|her|hers|herself|he's|she's|he'd|she'd|he'll|she'll)\b/iu,
+  // Quoted words, a path, code.
+  /["“”«»`]|(?:^|\s)'[^']+'(?:\s|[.,!?]|$)/u,
+  /[/\\~{}<>=;|]|\(\)/u,
+  // Letters outside English.
+  /[^\x00-\x7F’‘“”…—–]/u,
+];
+/**
+ * Common English words: an answer with none of them is taken for another language. English's own first person counts
+ * (i, my, we...); "me" and "us" don't, being words elsewhere too ("Me gusta").
+ */
+const ENGLISH = new Set(
+  "i i'm i've i'd i'll my myself we we're we've our ourselves a an the and or but to of in on at for with from by about as is am are was were be been have has had do does did not no so if then than this that it its at up out just very really mostly also too all some more most work job week love like want go going get got make made new old good bad lot time day days today tomorrow yesterday weekend family friends home kids wife husband partner".split(" "),
+);
+const NUMBERED = new Set("division title war phase part chapter level class type act volume book season stage tier round grade henry louis charles james george edward richard elizabeth mary william".split(" "));
+
+export function demoAboutThem(answer: string): string {
+  const text = answer.replace(/[’‘]/gu, "'");
+  if (LEAVE_AS_IS.some((re) => re.test(text))) return answer;
+  const words = text.toLowerCase().split(/[^a-z']+/u).filter((w) => w.length > 0);
+  if (!words.some((w) => ENGLISH.has(w))) return answer;
+  const agreed = text
+    .replace(/\b([Ii]) am\b/gu, "$1'm")
+    .replace(/\b([Ii]|[Ww]e) was\b/gu, "$1 were")
+    .replace(/\b([Ii]|[Ww]e) wasn't\b/gu, "$1 weren't");
+  const swapped = agreed.replace(/\b(?:[Ii]'m|[Ii]'ve|[Ii]'d|[Ii]'ll|[Ww]e're|[Ww]e've|[Ww]e'd|[Ww]e'll|[Ii]|[Mm]e|[Mm]y|[Mm]yself|[Ww]e|us|Us|[Oo]ur|[Oo]urs|[Oo]urselves)\b/gu, (word: string, at: number, all: string) => {
+    const said = DEMO_FIRST_PERSON[word.toLowerCase()];
+    if (said === undefined) return word;
+    const before = all.slice(0, at).trimEnd();
+    if (word === "I" && NUMBERED.has((/([A-Za-z]+)$/u.exec(before)?.[1] ?? "").toLowerCase())) return word;
+    const starts = before.length === 0 || /[.!?)\]]$/u.test(before);
+    return starts ? said.charAt(0).toUpperCase() + said.slice(1) : said;
+  });
+  return swapped === text ? answer : swapped;
+}
 /** The crisis check's clock. */
 export const DEMO_SAFETY_TIMEOUT_MS = 3000;
 const MAX_BODY_BYTES = 8 * 1024;
@@ -2502,22 +2572,22 @@ export class Demo {
    * third-person memory, and the meeting kept a second, verbatim one. The demo knows what this turn kept: an answer
    * step whose words share enough with a memory remember kept earlier in this same turn (`DEMO_MEET_SAME_TURN`, content
    * words) is sent on with that memory's own words, so the engine records it as the step's answer and keeps nothing
-   * new. Each memory answers one step. Anything else goes on as sent (an answer meet keeps is written about them:
-   * `onboarding.ts#aboutThem`).
+   * new. Each memory answers one step. Anything else goes on with its words about them (`demoAboutThem`).
    */
   private meetAnswerKept(v: VisitorRow, args: Record<string, unknown>, store: Store): Record<string, unknown> {
     const step = args["step"];
     const answer = args["answer"];
     if (step === "name" || !isAnswerStep(step) || typeof answer !== "string" || answer.trim().length === 0) return args;
     const kept = (this.turnKept.get(v.person_id) ?? []).filter((k) => !k.taken);
-    const best = kept.map((k) => ({ k, score: contentSimilarity(answer, k.text) })).sort((a, b) => b.score - a.score)[0];
-    if (best === undefined || best.score < DEMO_MEET_SAME_TURN) return args;
+    const about = { ...args, answer: demoAboutThem(answer) };
+    const best = kept.map((k) => ({ k, score: contentCovered(answer, k.text) })).sort((a, b) => b.score - a.score)[0];
+    if (best === undefined || best.score < DEMO_MEET_SAME_TURN) return about;
     // Only a memory the engine will take as the answer (`server.ts#keptJustNow`'s rules): current, about them or
     // unmarked, not held, not a meeting answer already. Otherwise the swapped words would be kept again, a copy.
     const row = store.row(best.k.id);
-    if (row === undefined || row.superseded_by !== null || row.archived !== 0 || store.isHeld(best.k.id)) return args;
-    if ((row.about !== null && row.about !== undefined && row.about !== "owner") || row.body.includes(FROM_ONBOARDING)) return args;
-    if (Object.values(answerIds(store)).includes(best.k.id)) return args;
+    if (row === undefined || row.superseded_by !== null || row.archived !== 0 || store.isHeld(best.k.id)) return about;
+    if ((row.about !== null && row.about !== undefined && row.about !== "owner") || row.body.includes(FROM_ONBOARDING)) return about;
+    if (Object.values(answerIds(store)).includes(best.k.id)) return about;
     best.k.taken = true;
     return { ...args, answer: row.body };
   }

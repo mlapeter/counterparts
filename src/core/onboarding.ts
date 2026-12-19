@@ -513,67 +513,6 @@ const NOT_A_NAME: ReadonlySet<string> = new Set([
   "everyone", "everybody", "all", "folks", "friend", "friends", "y'all", "yall", "guys", "buddy", "mate", "pal", "again",
 ]);
 
-/**
- * AN ANSWER WRITTEN ABOUT THEM (TRY10, 2026-12-18, ROADMAP's prod walk of the
- * demo): the script asks for the answer "in your words, a sentence about
- * them", but a model sent the person's own words ("I'm a nurse... We leave
- * tomorrow to visit my wife's family"), and the memory read in their first
- * person beside everything else written about them. So an answer step's words
- * in the first person are turned to the third here, for every host: I, me, my,
- * myself, we, us, our, ours, ourselves (and their contractions, "i" too)
- * become they, them, their, theirs, themselves; "I am" / "I was" / "I wasn't"
- * take "are" / "were" / "weren't". Words only: no other verb is touched ("I
- * teach" → "they teach").
- *
- * LEFT AS IT CAME: an answer that already says they, them or their (written
- * about them, or half so: "Sam told me they're building a boat"), and one with
- * no first person in it ("Survive until Friday mostly."). An "I" right after a
- * capitalised word that doesn't start a sentence is a numeral ("Division I",
- * "Title I", "World War I"), and "mine" is never swapped ("a coal mine").
- */
-const FIRST_PERSON: Readonly<Record<string, string>> = {
-  "i'm": "they're",
-  "i've": "they've",
-  "i'd": "they'd",
-  "i'll": "they'll",
-  "we're": "they're",
-  "we've": "they've",
-  "we'd": "they'd",
-  "we'll": "they'll",
-  i: "they",
-  me: "them",
-  my: "their",
-  myself: "themselves",
-  we: "they",
-  us: "them",
-  our: "their",
-  ours: "theirs",
-  ourselves: "themselves",
-};
-
-const ALREADY_THIRD = /\b(?:they|them|their|theirs|themselves|themself|they're|they've|they'd|they'll)\b/iu;
-
-export function aboutThem(answer: string): string {
-  const text = answer.replace(/[’‘]/gu, "'");
-  if (ALREADY_THIRD.test(text)) return answer;
-  // The verb that goes with I first, so it agrees: "I am" / "I was" / "I wasn't".
-  const agreed = text
-    .replace(/\b([Ii]) am\b/gu, "$1'm")
-    .replace(/\b([Ii]|[Ww]e) was\b/gu, "$1 were")
-    .replace(/\b([Ii]|[Ww]e) wasn't\b/gu, "$1 weren't");
-  const swapped = agreed.replace(/\b(?:[Ii]'m|[Ii]'ve|[Ii]'d|[Ii]'ll|[Ww]e're|[Ww]e've|[Ww]e'd|[Ww]e'll|[Ii]|[Mm]e|[Mm]y|[Mm]yself|[Ww]e|us|Us|[Oo]ur|[Oo]urs|[Oo]urselves)\b/gu, (word: string, at: number, all: string) => {
-    const said = FIRST_PERSON[word.toLowerCase()];
-    if (said === undefined) return word;
-    const before = all.slice(0, at).trimEnd();
-    const starts = before.length === 0 || /[.!?]["')\]]*$/u.test(before);
-    // "Division I", "Title I": a capital I after a capitalised word mid-sentence is a numeral.
-    if (word === "I" && !starts && /(?:^|\s)[A-Z][\p{L}.]*$/u.test(before) && !/(?:^|[.!?]\s+)[A-Z][\p{L}.]*$/u.test(before)) return word;
-    // A capital where a sentence starts (or the answer does); lower case elsewhere, "I" included.
-    return starts ? said.charAt(0).toUpperCase() + said.slice(1) : said;
-  });
-  return swapped === agreed && agreed === text ? answer : swapped;
-}
-
 /** The name step's memory, in the template's words. */
 export function nameAnswerText(answer: string): string {
   return `They like to be called ${meetName(answer)}.`;
@@ -635,6 +574,21 @@ export function contentSimilarity(a: string, b: string): number {
   }
   for (const n of vb.values()) nb += n * n;
   return na === 0 || nb === 0 ? 0 : dot / Math.sqrt(na * nb);
+}
+
+/**
+ * How much of `answer` a memory holds (TRY10, the demo's same-turn meeting answer): the share of the answer's distinct
+ * content words (`contentSimilarity`'s) that appear in `memory`. 1 when every one does, 0 when none or no content words.
+ * One-sided on purpose: a memory that holds only part of an answer ("a nurse on nights" against "a nurse on nights,
+ * learning Spanish for a Peru trip") scores low, so the rest isn't lost.
+ */
+export function contentCovered(answer: string, memory: string): number {
+  const a = contentCounts(answer);
+  if (a.size === 0) return 0;
+  const m = contentCounts(memory);
+  let held = 0;
+  for (const t of a.keys()) if (m.has(t)) held++;
+  return held / a.size;
 }
 
 /** The result's words when the answer was kept already: the memory's own words, and what to do if it is a different thing. */
