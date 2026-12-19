@@ -8,3 +8,8 @@
   next", and every 5 seconds while in view (30 minutes at most), and reloads once to FIN1's "Connected to ChatGPT ✓"
   page. Home, once the AI has made a tool call and nothing is kept yet, says "ChatGPT is connected" and "Nothing kept
   yet…" instead of "say hi". Hosted only.
+- **The ChatGPT steps match ChatGPT's screens.** Step 1 names ChatGPT's **Add** button (the "+" signs on that page add
+  other plugins), says in one calm sentence what the red "Custom MCP servers introduce risk" box is, and names the
+  "Continue to Counterparts" window. Step 2 gives the whole way to Custom instructions (your name, Settings >
+  Personalization, scroll, Edit), says to paste below what's already there, and says above the block that it is
+  written for ChatGPT, not for you. The claude.ai steps are unchanged. Hosted only.
