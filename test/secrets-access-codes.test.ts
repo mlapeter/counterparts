@@ -6,7 +6,7 @@
  * their digits in shapes it missed: a backup code, digits in two groups ("7731-22"), a
  * leading `#`, and the code said before its name. This widens the `password` family for
  * those, and only those: area codes, zip codes, error codes, promo codes, phone numbers,
- * dates and plain numbers stay as written (#136: contact details and numbers are not
+ * dates and plain numbers stay as written (the credentials-only rule: contact details and numbers are not
  * credentials).
  *
  * The unit tables run the pure function; the last block goes through `remember` on the
@@ -39,7 +39,8 @@ const MUST_REDACT: readonly (readonly [string, string])[] = [
   ["gate code is #1234", "1234"],
   ["the alarm code was 1-2-3-4", "1-2-3-4"],
   ["garage code: 55-21-09", "55-21-09"],
-  ["keypad code 55.21.09", "55.21.09"],
+  // SX1's grouped PIN code, unchanged.
+  ["pin code is 12-34-56", "12-34-56"],
   ["door code: *2580#", "2580"],
   // "code is", "code:", a dash, a clause between, quoted.
   ["Door Code: 12345", "12345"],
@@ -86,6 +87,12 @@ const MUST_KEEP: readonly string[] = [
   "the door code is on the fridge",
   "the backup code is in the safe",
   "3 is the gate code count",
+  // SX1's other code words keep SX1's own shape: a regulation number, a year said first.
+  "building code 1926.501",
+  "building code 1926-501",
+  "2018 is the building code we follow",
+  // A dotted number is not a keypad code.
+  "keypad code 55.21.09 in the manual",
   // A letters-only "code" after an access word is not digits.
   "the door code is SAVE20",
 ];
@@ -182,10 +189,11 @@ describe("REDACT2 through remember (the MCP door)", () => {
     s.counterpart.close();
     closers.length = 0;
 
-    for (const needle of ["7731-22", "#90417", "90417", "58203 is the garage", "backup code is 7731"]) {
+    // In context: five digits alone could turn up inside an id or a timestamp.
+    for (const needle of ["7731-22", "#90417", "58203 is the garage", "backup code is 7731"]) {
       expect(filesHolding(dir, needle)).toEqual([]);
     }
-    // The contact details and plain numbers are kept as written (#136).
+    // The contact details and plain numbers are kept as written (credentials only).
     expect(filesHolding(dir, "area code there is 406").length).toBeGreaterThan(0);
     expect(filesHolding(dir, "zip code is 59801").length).toBeGreaterThan(0);
     expect(filesHolding(dir, "the backup code is [REDACTED:password] if the keypad dies").length).toBeGreaterThan(0);

@@ -263,20 +263,21 @@ function keyShaped(value: string): boolean {
  */
 /**
  * WHAT A CODE OPENS (REDACT2, 2026-12-19): a door, lock, gate, alarm, keypad, garage or
- * backup code given with its digits is a credential. Shared by the name in a sentence
- * ("the door code is 4821") and the value said first ("4821 is the gate code"). `area`,
- * `zip`, `error`, `promo` and `status` are not here: those codes are not keys.
+ * backup code given with its digits is a credential. These words get the wider value
+ * shape (`accessCode`) and the value said first ("4821 is the gate code"). `area`, `zip`,
+ * `error`, `promo` and `status` are not here: those codes are not keys. SX1's other code
+ * words (safe, entry, access, building, locker) keep SX1's own shape: "building code
+ * 1926-501" is a regulation.
  */
-const ACCESS_CODE_WORDS =
-  "door|gate|garage|alarm|lock|lockbox|lock[ -]box|safe|entry|access|building|keypad|locker|backup|back-up";
+const ACCESS_CODE_WORDS = "door|gate|garage|alarm|lock|lockbox|lock[ -]box|keypad|backup|back-up";
+const ACCESS_CODE_NAME = new RegExp(`^(?:${ACCESS_CODE_WORDS})[ -]codes?$`);
 
 /**
- * AN ACCESS CODE'S VALUE (REDACT2): digits, maybe in groups ("7731-22", "1-2-3-4",
- * "55.21.09"), maybe after a `#` or before a `#` / `*` (keypads have both), four to
+ * AN ACCESS CODE'S VALUE (REDACT2): digits, maybe in groups ("7731-22", "1-2-3-4"), maybe after a `#` or before a `#` / `*` (keypads have both), four to
  * sixteen digits in all. Letters are not taken: "promo code SAVE20" is not a lock.
  */
 function accessCode(token: string): boolean {
-  if (!/^#?\d{1,12}(?:[-–.]\d{1,8}){0,5}[#*]?$/.test(token)) return false;
+  if (!/^#?\d{1,12}(?:[-–]\d{1,8}){0,5}[#*]?$/.test(token)) return false;
   const digits = token.replace(/\D/g, "").length;
   return digits >= 4 && digits <= 16;
 }
@@ -292,7 +293,7 @@ const PROSE_NAME =
   "pwd(?<=(?:my|our|your|his|her|their|the)[ \\t]+(?:[\\p{L}\\p{N}'’-]{1,20}[ \\t]+)?pwd)|" +
   // `pass:` only where a field starts (a line, or after `,` `;` `/` `|` `(`): "first pass: 74%" is prose.
   "pass(?<=(?:^|[\\n,;/|(])[ \\t]{0,8}pass)(?=[ \\t]*:)|" +
-  `(?:${ACCESS_CODE_WORDS})[ -]codes?|` +
+  `(?:${ACCESS_CODE_WORDS}|safe|entry|access|building|locker)[ -]codes?|` +
   "(?:locker|lock|safe|bike)[ -]comb(?:o|ination)|wi-?fi[ -]key|" +
   "contraseña|contrasena|mot de passe|mdp|passwort|kennwort|senha)";
 const PROSE_BEFORE = "(?<![\\p{L}\\p{N}_])";
@@ -507,9 +508,9 @@ function proseValue(text: string, start: number, name: string, connector: string
   const nl = reach.search(/\r?\n|\r/);
   const line = nl < 0 ? reach : reach.slice(0, nl);
   // A PIN, a door code or a lock combination is digits. Not a passcode, which may be letters.
-  const combo = /comb(?:o|ination)$/.test(lower);
+  const combo = /comb(?:o|ination)$/.test(lower) || (/codes?$/.test(lower) && !/^pass/.test(lower));
   // A door, gate, alarm, keypad, garage or backup code (REDACT2): digits, grouped or not.
-  const accessName = /codes?$/.test(lower) && !/^pass/.test(lower) && !/^pin/.test(lower);
+  const accessName = ACCESS_CODE_NAME.test(lower);
   const digitsOnly = /^pin/.test(lower) || combo || accessName;
   const seed = /^(?:seed|recovery|mnemonic|backup|secret)[ -]|^mnemonic$/.test(lower);
   // After a value on the NEXT line, a bare name, a dash, an arrow, a cell, a comma, a question
@@ -1003,11 +1004,12 @@ export const SECRET_FAMILIES: readonly SecretPattern[] = [
     // 5. The code first (REDACT2): "4821 is the door code", "#1234 was our gate code". Digits
     //    only (`accessCode`: four digits or more), with a code word from the same list.
     re: new RegExp(
-      `(?<![^\\s"'(])#?\\d[\\d.\\-–]{0,30}[#*]?(?=[ \\t]+(?:is|was)[ \\t]+(?:my|our|the|your|his|her|their)[ \\t]+(?:[\\p{L}-]{1,20}[ \\t]+){0,2}(?:${ACCESS_CODE_WORDS})[ -]code(?![\\p{L}\\p{N}_]))`,
+      `(?<![^\\s"'(])#?\\d[\\d\\-–]{0,30}[#*]?(?=[ \\t]+(?:is|was)[ \\t]+(?:my|our|the|your|his|her|their)[ \\t]+(?:[\\p{L}-]{1,20}[ \\t]+){0,2}(?:${ACCESS_CODE_WORDS})[ -]code(?![\\p{L}\\p{N}_]))`,
       "giu",
     ),
     value: 0,
-    extent: (m) => (accessCode(m[0]) ? [m.index, m.index + m[0].length] : null),
+    // A bare year is not taken: "2018 is the door code we were told about" is rare, a year is not.
+    extent: (m) => (accessCode(m[0]) && !/^(?:19|20)\d\d$/.test(m[0]) ? [m.index, m.index + m[0].length] : null),
     propagate: true,
     propagateIf: secretShaped,
     why: "A door, gate, alarm, keypad, garage or backup code said before its name.",
