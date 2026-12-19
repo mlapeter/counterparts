@@ -3,17 +3,11 @@
    another one later is a one-line change (Mike: "maybe later we can pick a name
    for you together"). */
 
-/** The names "I" goes by, by the AI the hosted server says is connected (`<meta name="counterparts-ai">`). */
-const AI_NAMES = { chatgpt: "ChatGPT", gemini: "Gemini" };
-
-/** The name "I" goes by on the dashboard: Claude, unless the hosted server names ChatGPT or Gemini as the AI connected
- *  (GAUNTLET-R1, 2026-12-19: a ChatGPT-only account's Memories tab said "I'm Claude"). Read once, at import. */
-export const MY_NAME = (() => {
-  if (typeof document === "undefined") return "Claude";
-  const m = document.querySelector('meta[name="counterparts-ai"]');
-  const ai = m ? m.getAttribute("content") : null;
-  return (ai && AI_NAMES[ai]) || "Claude";
-})();
+/** The name "I" goes by on the dashboard. NEUTRAL, NOT THE HOST (GAUNTLET-R1, 2026-12-19, the roadmap's call: one
+ *  counterpart across every AI is the point): a ChatGPT account read "I'm Claude", and naming the host instead would
+ *  split it in two. No name has been picked together yet (nothing in the store holds one); when one is, it goes here,
+ *  for every host. Used mid-sentence: "I'm your counterpart.", "something for your counterpart to remember". */
+export const MY_NAME = "your counterpart";
 
 /** The owner as a possessive — "Mike's" — or "yours" when the store has no name for him. */
 export function ownersWord(owner) {

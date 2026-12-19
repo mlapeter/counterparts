@@ -14,8 +14,10 @@
   Personalization, scroll, Edit), says to paste below what's already there, and says above the block that it is
   written for ChatGPT, not for you. The claude.ai steps are unchanged. Hosted only.
 - **A ChatGPT account reads ChatGPT, not Claude.** On an account whose only AI is ChatGPT (or Gemini), the account
-  page's privacy note and delete words name it where they named Claude, the Memories tab says "I'm ChatGPT", and
-  claude.ai's plugin offer sits in a closed "Use claude.ai too?" fold. Hosted's starter note on built-in memory names
-  no one AI, for new accounts (an account that exists keeps its words). Claude accounts read as before.
+  page's delete words name it where they named Claude, and claude.ai's plugin offer sits in a closed "Use claude.ai
+  too?" fold. The beta privacy note is unchanged. Hosted's starter note on built-in memory names no one AI, for new
+  accounts (an account that exists keeps its words). Claude accounts read as before.
+- **The dashboard's "I" is your counterpart.** The Memories tab said "I'm Claude" on every account, ChatGPT's included;
+  it now says "I'm your counterpart" everywhere, one counterpart across every AI, until a name is picked together.
 - **Already signed in.** Someone already signed in who clicks Sign up lands on their account page (or Home) with a
   line saying so (the account page also names the email). Mid-connect sign-ins go on as before.

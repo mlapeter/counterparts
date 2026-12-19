@@ -9,8 +9,8 @@
  *     yes once ChatGPT holds a token (no call yet), the page carries the script that asks it and may connect to 'self',
  *     and the page it then reloads to is FIN1's, "Connected to ChatGPT ✓" on the step after Allow;
  *   - Home after ChatGPT has called a tool and kept nothing: "ChatGPT is connected", not "say hi";
- *   - a ChatGPT-only account reads ChatGPT where it read Claude (the delete words, the Memories tab's
- *     "I'm …", hosted's starter note) and finds claude.ai's plugin in a closed fold; a claude.ai account reads as before;
+ *   - a ChatGPT-only account reads ChatGPT where it read Claude (the delete words, hosted's starter note), the Memories
+ *     tab says "I'm your counterpart" whatever the AI (one counterpart across every AI) and finds claude.ai's plugin in a closed fold; a claude.ai account reads as before;
  *   - someone already signed in who clicks "Sign up" is told so, on /account or Home; mid-connect goes on as before.
  */
 import assert from "node:assert/strict";
@@ -176,23 +176,12 @@ describe("GAUNTLET-R1 item 4: a ChatGPT account reads ChatGPT, not Claude", () =
     assert.ok(!c.includes('id="plugin-fold"') && c.includes('<h2 id="plugin">'));
   });
 
-  test("the Memories tab's \"I'm …\" follows the AI the server names; hosted's starter note names no one AI (new stores)", async () => {
-    const voice = async (ai: string | null): Promise<string> => {
-      const g = globalThis as { document?: unknown };
-      const had = g.document;
-      g.document = { querySelector: () => (ai === null ? null : { getAttribute: () => ai }) };
-      try {
-        const m = (await import(`../../src/adapters/dashboard/web/shared/voice.js?ai=${String(ai)}`)) as { MY_NAME: string };
-        return m.MY_NAME;
-      } finally {
-        if (had === undefined) delete g.document;
-        else g.document = had;
-      }
-    };
-    assert.equal(await voice("chatgpt"), "ChatGPT");
-    assert.equal(await voice("gemini"), "Gemini");
-    assert.equal(await voice("claude"), "Claude");
-    assert.equal(await voice(null), "Claude");
+  test("the Memories tab's \"I'm …\" names no host, whatever the AI; hosted's starter note names no one AI (new stores)", async () => {
+    // The name is one constant now (no host read): a page that names ChatGPT or Gemini gets the same words.
+    const { MY_NAME } = (await import(new URL("../../src/adapters/dashboard/web/shared/voice.js", import.meta.url).href)) as { MY_NAME: string };
+    assert.equal(MY_NAME, "your counterpart");
+    const index = readFileSync(new URL("../../src/adapters/dashboard/web/pages/memories/index.js", import.meta.url), "utf8");
+    assert.ok(index.includes(`return "I'm " + MY_NAME + ". This is what I've kept from working with " + ownerOr(owner) + ".";`));
     const differ = (surface: "hosted" | "local" | "demo"): string => toldSet(surface).find((m) => m.title === "Told: how I differ from built-in memory")!.body;
     assert.ok(differ("hosted").includes("the built-in memory of the AI they use (Claude's, ChatGPT's or Gemini's)"));
     assert.equal(differ("demo"), differ("hosted"));
