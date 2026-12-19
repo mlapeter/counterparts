@@ -718,6 +718,12 @@ export function sameVerdict(input: SamePairInput, pa?: Particulars, pb?: Particu
  */
 export function applyJudge(base: SameVerdict, j: SameJudgeOpinion, a: SameMemory, b: SameMemory): SameVerdict {
   const tag = (s: string): string => `judge:${s}`;
+  // Where arithmetic saw a second topic (an anchor, a sentence or a quote only
+  // one side holds), a "union" merge would fold that topic in: a bundle.
+  // There only a one-event reading merges.
+  if (j.verdict === "merge" && BUNDLE_RISK.has(base.decidedBy) && j.decidedBy !== "same-event") {
+    return { verdict: "apart", keep: null, carry: null, decidedBy: tag("union-over-second-topic"), judgeable: true };
+  }
   if (j.verdict === "merge" && j.confidence === "high") {
     const keep = j.keep === a.id || j.keep === b.id ? j.keep : fuller(a, b).id;
     return { verdict: "merge", keep, carry: base.verdict === "merge" ? base.carry : null, decidedBy: tag(j.decidedBy), judgeable: true };
@@ -727,6 +733,9 @@ export function applyJudge(base: SameVerdict, j: SameJudgeOpinion, a: SameMemory
   }
   return { verdict: "apart", keep: null, carry: null, decidedBy: tag(j.decidedBy), judgeable: true };
 }
+
+/** Soft guards that mean one side may carry a second topic of its own. */
+const BUNDLE_RISK = new Set(["which:second-topic", "which:second-topic-prose", "which:quote"]);
 
 function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particulars): SameVerdict {
   const { a, b, cosine } = input;

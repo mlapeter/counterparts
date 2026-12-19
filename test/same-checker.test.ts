@@ -690,3 +690,20 @@ describe("judge: injected, never over a hard particular", () => {
     expect(parseAnswer("not json", 1)).toBeNull();
   });
 });
+
+describe("judge: a union merge never folds in a second topic", () => {
+  test("after a second-topic guard only a one-event reading merges", () => {
+    const a = mem("PR #212 merged on 11-03; the owner approved it.", { session: "seat-a" });
+    const b = mem("PR #212 merged on 11-03, the owner approved; PR #214 opened for the docs.", {
+      session: "seat-b",
+      createdAt: T0 + 3 * MIN,
+    });
+    const base = sameVerdict(pair(a, b, 0.86));
+    expect(base.verdict).toBe("apart");
+    expect(base.decidedBy).toBe("which:second-topic");
+    const union = sameVerdict({ ...pair(a, b, 0.86), judge: { verdict: "merge", confidence: "high", keep: b.id, decidedBy: "same-fact-union" } });
+    expect(union.verdict).toBe("apart");
+    const event = sameVerdict({ ...pair(a, b, 0.86), judge: { verdict: "merge", confidence: "high", keep: b.id, decidedBy: "same-event" } });
+    expect(event.verdict).toBe("merge");
+  });
+});
