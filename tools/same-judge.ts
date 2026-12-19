@@ -12,21 +12,34 @@
  * user hooks or memory server run), several pairs per call. The cache stores,
  * per pair: the verdict, confidence, keep side, a deciding KIND from a fixed
  * list, tokens and cost. Never memory text: the model's words are not kept.
- * Any failure (spawn, timeout, parse, count mismatch) caches nothing and
- * leaves the arithmetic verdict standing.
+ * Any failure (spawn, timeout, parse, count mismatch) caches nothing, and a
+ * judgeable pair without its samples stays apart (`applyJudges`).
+ *
+ * Two samples: a merge (or newer) needs two independent calls that both say
+ * so with high confidence. Sample 2 is asked only where sample 1 said
+ * merge/high or newer/high, in a separate call, with the two notes swapped
+ * (A is B) and the batch in another order.
+ *
+ * Timeout: the call runs in its own process group; when the timer fires the
+ * whole group gets SIGKILL and the call counts as failed at once, without
+ * waiting for its pipes to close (a child holding stdout once hung a
+ * synchronous spawn for ~20 minutes past its timeout).
  */
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Particulars, SameJudgeOpinion, SameMemory } from "../src/core/sleep/same.js";
 
 /** Bump on any edit to the prompt or the parsing: old cache rows stop matching. */
-export const PROMPT_VERSION = "same-judge-v1";
+export const PROMPT_VERSION = "same-judge-v2";
 const MODEL = "haiku";
 const BATCH = 6;
 const TEXT_CAP = 1500;
-const TIMEOUT_MS = 180_000;
+/** Per call. SAME_JUDGE_TIMEOUT_MS overrides (tests). */
+const TIMEOUT_MS = Number(process.env["SAME_JUDGE_TIMEOUT_MS"] ?? 180_000);
+/** The CLI to run. SAME_JUDGE_BIN overrides (tests use a fake script; none calls the real model). */
+const BIN = process.env["SAME_JUDGE_BIN"] ?? "claude";
 
 /** The deciding kinds the judge may name; anything else is stored as "other". */
 export const JUDGE_KINDS = [
@@ -50,6 +63,8 @@ export interface JudgeAsk {
   readonly cos: number | null;
   /** The arithmetic's own verdict reason (a rule name). */
   readonly arithmetic: string;
+  /** Which sample this ask is for (1, or 2 after a merge/high or newer/high). */
+  readonly sample?: number;
 }
 
 interface CacheRow {
@@ -68,12 +83,14 @@ interface CacheRow {
   cache_creation_tokens: number;
   cost_usd: number;
   batch: number;
+  /** 1 or 2: which independent sample this is. */
+  sample: number;
   at: string;
 }
 
-function pairKey(a: string, b: string): string {
+function pairKey(a: string, b: string, sample: number): string {
   const [x, y] = a < b ? [a, b] : [b, a];
-  return `${x}|${y}|${PROMPT_VERSION}`;
+  return `${x}|${y}|${PROMPT_VERSION}|s${sample}`;
 }
 
 export class JudgeCache {
@@ -101,10 +118,22 @@ export class JudgeCache {
     }
   }
 
-  get(a: string, b: string): SameJudgeOpinion | null {
-    const r = this.rows.get(pairKey(a, b));
+  /** One sample's opinion, or null when that sample was never taken. */
+  sample(a: string, b: string, sample: number): SameJudgeOpinion | null {
+    const r = this.rows.get(pairKey(a, b, sample));
     if (r === undefined) return null;
     return { verdict: r.verdict, confidence: r.confidence, keep: r.keep, decidedBy: r.decided_by };
+  }
+
+  /** Every sample taken for the pair, in sample order (empty when none). */
+  get(a: string, b: string): SameJudgeOpinion[] {
+    const out: SameJudgeOpinion[] = [];
+    for (let i = 1; i <= 2; i++) {
+      const o = this.sample(a, b, i);
+      if (o === null) break;
+      out.push(o);
+    }
+    return out;
   }
 
   put(r: CacheRow): void {
@@ -129,7 +158,18 @@ export class JudgeCache {
     const n = Math.max(1, all.length);
     const cost = sum((r) => r.cost_usd);
     const verdicts: Record<string, number> = {};
-    for (const r of all) verdicts[`${r.verdict}/${r.confidence}`] = (verdicts[`${r.verdict}/${r.confidence}`] ?? 0) + 1;
+    for (const r of all) verdicts[`s${r.sample}:${r.verdict}/${r.confidence}`] = (verdicts[`s${r.sample}:${r.verdict}/${r.confidence}`] ?? 0) + 1;
+    // Sample agreement: of the pairs with both samples, how many differ in verdict/confidence.
+    let both = 0;
+    let differ = 0;
+    for (const r of all) {
+      if (r.sample !== 2) continue;
+      const one = this.rows.get(pairKey(r.a, r.b, 1));
+      if (one === undefined) continue;
+      both += 1;
+      if (one.verdict !== r.verdict || one.confidence !== r.confidence) differ += 1;
+    }
+    const pairsJudged = all.filter((r) => r.sample === 1).length;
     console.error(
       `judge: ${pairs} pairs in, ${this.judgedNow} judged now in ${this.calls} calls (${this.failures} failed calls), ` +
         `${all.length} cached opinions ${JSON.stringify(verdicts)}; this run ` +
@@ -137,7 +177,9 @@ export class JudgeCache {
         `$${this.spend.cost.toFixed(4)}; per cached pair: in ${Math.round(sum((r) => r.input_tokens) / n)}, ` +
         `out ${Math.round(sum((r) => r.output_tokens) / n)}, cache-read ${Math.round(sum((r) => r.cache_read_tokens) / n)}, ` +
         `cache-create ${Math.round(sum((r) => r.cache_creation_tokens) / n)} tokens, $${(cost / n).toFixed(5)} ` +
-        `(~$${((cost / n) * 1000).toFixed(2)} per 1000 pairs)`,
+        `(~$${((cost / n) * 1000).toFixed(2)} per 1000 samples); per judged pair (both samples) ` +
+        `$${(cost / Math.max(1, pairsJudged)).toFixed(5)} (~$${((cost / Math.max(1, pairsJudged)) * 1000).toFixed(2)} per 1000 pairs); ` +
+        `second samples ${both}, of which ${differ} disagreed with the first`,
     );
   }
 }
@@ -186,18 +228,20 @@ function side(label: string, m: SameMemory, p: Particulars): string {
 export function buildPrompt(asks: readonly JudgeAsk[]): string {
   const head = `You judge pairs of notes from one person's AI memory store. Several AI sessions ("seats") write notes at once, so one event is often written two or more times in different words. Decide for each numbered pair whether the two notes record the same thing.
 
+First, for each pair, look for a SEPARATE ITEM: something one note carries that is not part of the shared event at all: another decision, another ask or request, another finding or result, another event, another topic. Details OF the shared event (its time, its reason, who was there, its numbers, what happens next because of it) are not separate items. Name the note that carries one ("A" or "B"), or "none".
+
 Verdicts:
-- merge: both notes record the SAME single event or fact, usually the same moment told by two sessions in different words. Every particular both name agrees (who, when, how many, which, where, yes/no, who said it). A union, where each note adds a detail the other lacks about that same event, is a merge.
-- newer: the same thing at a later state. A status moved (asked then answered, not done then done, planned then done, waiting then replied), or a value or headline wording was replaced minutes later. The earlier note is now stale.
-- apart: anything else. Two similar but separate events (two letters from one sender, two sessions each closing, two runs or weeks of one report, two days). A bundle: one note carries a second topic of its own that the other does not mention, even when they share one topic. A measurement vs a decision made from it. An owner's statement vs an agent's guess. Different people, times, numbers or places. A general rule vs one instance of it.
+- merge: a UNION. Both notes record the SAME single event, decision or fact, usually the same moment told by two sessions in different words, and each note may add details of that one event. Every particular both name agrees (who, when, how many, which, where, yes/no, who said it). Only possible when separate_item is "none".
+- newer: the same thing at a later state. A status moved (asked then answered, not done then done, scheduled then happened, waiting then replied), or a value or headline wording was replaced minutes later. The earlier note is now stale.
+- apart: anything else. A BUNDLE: either note carries a separate item beyond the shared event (even when they share that event exactly) is apart. Two similar but separate events (two letters from one sender, another letter, two sessions each closing, two runs or weeks of one report, two days). A measurement vs a decision made from it. An owner's statement vs an agent's guess or reading. Different people, pets, times, numbers, amounts or places. A general rule vs one instance of it.
 
 When unsure, answer apart. Answer merge or newer only with high confidence; otherwise give confidence low.
 
-decided_by must be exactly one of: ${JUDGE_KINDS.join(", ")}.
+decided_by must be exactly one of: ${JUDGE_KINDS.join(", ")}. Use "bundle" whenever separate_item is not "none"; "same-event" or "same-fact-union" only for merge; "status-moved" or "wording-replaced" only for newer.
 keep: for merge the fuller note, for newer the later note ("A" or "B"); for apart null.
 
 Answer with ONLY a JSON array, one object per pair, in order, nothing else:
-[{"pair":1,"verdict":"merge|newer|apart","confidence":"high|low","keep":"A|B|null","decided_by":"..."}]
+[{"pair":1,"separate_item":"A|B|none","verdict":"merge|newer|apart","confidence":"high|low","keep":"A|B|null","decided_by":"..."}]
 `;
   const body = asks
     .map((q, i) => {
@@ -208,7 +252,7 @@ Answer with ONLY a JSON array, one object per pair, in order, nothing else:
   return `${head}\n${body}\n`;
 }
 
-interface CliResult {
+export interface CliResult {
   result?: string;
   is_error?: boolean;
   total_cost_usd?: number;
@@ -248,16 +292,32 @@ export function parseAnswer(text: string, n: number): Parsed[] | null {
     const c = x["confidence"] === "high" ? "high" : "low";
     const k = x["keep"] === "A" || x["keep"] === "B" ? x["keep"] : null;
     const d = typeof x["decided_by"] === "string" && (JUDGE_KINDS as readonly string[]).includes(x["decided_by"]) ? x["decided_by"] : "other";
-    out.push({ verdict: v, confidence: c, keep: k, decidedBy: d });
+    // A separate item on either side is a bundle, whatever verdict came with it.
+    const sep = x["separate_item"];
+    if (sep === "A" || sep === "B") out.push({ verdict: "apart", confidence: c, keep: null, decidedBy: "bundle" });
+    else out.push({ verdict: v, confidence: c, keep: k, decidedBy: d });
   }
   return out;
 }
 
-function callModel(prompt: string): CliResult | null {
+/**
+ * Run the CLI once with the prompt on stdin. Resolves null on any failure.
+ * The child leads its own process group; on timeout the group is SIGKILLed
+ * and the promise resolves at once (it does not wait for pipes to close).
+ */
+export function callModel(prompt: string, timeoutMs: number = TIMEOUT_MS): Promise<CliResult | null> {
   const cwd = mkdtempSync(join(tmpdir(), "same-judge-"));
-  try {
-    const r = spawnSync(
-      "claude",
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (r: CliResult | null): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      rmSync(cwd, { recursive: true, force: true });
+      resolve(r);
+    };
+    const child = spawn(
+      BIN,
       [
         "-p",
         "--model",
@@ -273,26 +333,88 @@ function callModel(prompt: string): CliResult | null {
         "json",
         "--no-session-persistence",
       ],
-      { cwd, input: prompt, encoding: "utf8", timeout: TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
+      { cwd, detached: true, stdio: ["pipe", "pipe", "pipe"] },
     );
-    if (r.status !== 0 || typeof r.stdout !== "string") {
-      console.error(`judge: claude exited ${r.status ?? "on a signal"}: ${(r.stderr ?? "").slice(0, 300)}`);
-      return null;
-    }
-    return JSON.parse(r.stdout) as CliResult;
-  } catch (e) {
-    console.error(`judge: call failed: ${String(e).slice(0, 200)}`);
-    return null;
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
+    const killGroup = (): void => {
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // already gone
+        }
+      }
+    };
+    const timer = setTimeout(() => {
+      console.error(`judge: call passed ${timeoutMs} ms; killed its process group`);
+      killGroup();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      child.unref();
+      finish(null);
+    }, timeoutMs);
+    let out = "";
+    let err = "";
+    child.stdout?.setEncoding("utf8").on("data", (d: string) => {
+      out += d;
+    });
+    child.stderr?.setEncoding("utf8").on("data", (d: string) => {
+      err += d;
+    });
+    child.on("error", (e) => {
+      console.error(`judge: call failed: ${String(e).slice(0, 200)}`);
+      finish(null);
+    });
+    child.on("exit", (code) => {
+      if (done) return;
+      // Give the pipes a moment to drain, then read what came; never wait on them for long.
+      setTimeout(() => {
+        if (code !== 0) {
+          console.error(`judge: ${BIN} exited ${code ?? "on a signal"}: ${err.slice(0, 300)}`);
+          killGroup();
+          finish(null);
+          return;
+        }
+        try {
+          finish(JSON.parse(out) as CliResult);
+        } catch {
+          console.error("judge: unreadable CLI output");
+          finish(null);
+        }
+      }, 200);
+    });
+    child.stdin?.on("error", () => {
+      // the child may exit before reading everything
+    });
+    child.stdin?.end(prompt);
+  });
 }
 
-/** Ask the model about every pair, a batch per call, one call at a time; cache what parses. */
-export function runJudge(asks: readonly JudgeAsk[], cache: JudgeCache): void {
-  for (let i = 0; i < asks.length; i += BATCH) {
-    const batch = asks.slice(i, i + BATCH);
-    const res = callModel(buildPrompt(batch));
+/** A deterministic shuffle (sample 2 batches pairs in another order). */
+function shuffled<T>(xs: readonly T[], seed: number): T[] {
+  const out = [...xs];
+  let s = seed >>> 0;
+  for (let i = out.length - 1; i > 0; i--) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}
+
+/**
+ * Ask the model about every pair, a batch per call, one call at a time; cache
+ * what parses as the given sample. Sample 2 swaps the two notes and reorders
+ * the batches, so it is an independent draw, not a repeat of the same prompt.
+ */
+export async function runJudge(asks: readonly JudgeAsk[], cache: JudgeCache, sample = 1): Promise<void> {
+  const order = sample === 1 ? [...asks] : shuffled(asks, 20261219 + sample);
+  const swap = sample % 2 === 0;
+  for (let i = 0; i < order.length; i += BATCH) {
+    const batch = order.slice(i, i + BATCH);
+    const shown = swap ? batch.map((q) => ({ ...q, a: q.b, b: q.a, pa: q.pb, pb: q.pa })) : batch;
+    const res = await callModel(buildPrompt(shown));
     if (res === null || res.is_error === true || typeof res.result !== "string") {
       cache.failures += 1;
       continue;
@@ -310,11 +432,11 @@ export function runJudge(asks: readonly JudgeAsk[], cache: JudgeCache): void {
       continue;
     }
     const share = (x: number): number => x / batch.length;
-    batch.forEach((q, j) => {
+    shown.forEach((q, j) => {
       const p = parsed[j]!;
       const keep = p.keep === "A" ? q.a.id : p.keep === "B" ? q.b.id : null;
       cache.put({
-        key: pairKey(q.a.id, q.b.id),
+        key: pairKey(q.a.id, q.b.id, sample),
         a: q.a.id,
         b: q.b.id,
         prompt: PROMPT_VERSION,
@@ -329,9 +451,10 @@ export function runJudge(asks: readonly JudgeAsk[], cache: JudgeCache): void {
         cache_creation_tokens: share(cc),
         cost_usd: share(cost),
         batch: batch.length,
+        sample,
         at: new Date().toISOString(),
       });
     });
-    console.error(`judge: batch ${i / BATCH + 1}/${Math.ceil(asks.length / BATCH)} ok ($${cost.toFixed(4)})`);
+    console.error(`judge: sample ${sample} batch ${i / BATCH + 1}/${Math.ceil(order.length / BATCH)} ok ($${cost.toFixed(4)})`);
   }
 }

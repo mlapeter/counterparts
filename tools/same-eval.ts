@@ -301,13 +301,20 @@ function evaluate(s: StoreReader, a: string, b: string, nominated: boolean | nul
     ma.createdAt !== null && mb.createdAt !== null ? Math.abs(ma.createdAt - mb.createdAt) : Number.POSITIVE_INFINITY;
   const nom =
     nominated ?? (s.isNeighbour(a, b) || (gap <= SAME_TUNABLES.MERGE_WINDOW_MS && sharesAnchor(pa, pb)));
-  const opinion = judges?.get(a, b) ?? null;
-  const v = sameVerdict({ a: ma, b: mb, cosine: cos, linkedBy, judge: nom ? opinion : null }, pa, pb);
-  // A judgeable, nominated pair with no cached opinion: ask the judge (when on).
-  const ask: JudgeAsk | null =
-    judges !== null && nom && v.judgeable === true && opinion === null
-      ? { a: ma, b: mb, pa, pb, cos, arithmetic: v.decidedBy }
-      : null;
+  const opinions = judges?.get(a, b) ?? [];
+  const v = sameVerdict({ a: ma, b: mb, cosine: cos, linkedBy, judge: nom ? opinions : null }, pa, pb);
+  // A judgeable, nominated pair: ask for sample 1 when it has none, and for
+  // sample 2 when sample 1 said merge/high or newer/high (only then can it count).
+  const s1 = opinions[0];
+  const wantSample =
+    judges === null || !nom || v.judgeable !== true
+      ? 0
+      : s1 === undefined
+        ? 1
+        : opinions.length < 2 && s1.confidence === "high" && s1.verdict !== "apart"
+          ? 2
+          : 0;
+  const ask: JudgeAsk | null = wantSample > 0 ? { a: ma, b: mb, pa, pb, cos, arithmetic: v.decidedBy, sample: wantSample } : null;
   const dbg = DEBUG
     ? (() => {
         const c = compareParticulars(pa, pb);
@@ -362,37 +369,49 @@ interface Evaluated {
  * Evaluate every pair; with a judge on, ask it about the judgeable pairs it
  * has no cached opinion on (up to the limit), then evaluate those again.
  */
-function evaluateAll(s: StoreReader, pairs: Array<{ a: string; b: string; nominated: boolean | null }>, args: Args): OutRow[] {
+async function evaluateAll(
+  s: StoreReader,
+  pairs: Array<{ a: string; b: string; nominated: boolean | null }>,
+  args: Args,
+): Promise<OutRow[]> {
   const judges = args.judge === "haiku" ? new JudgeCache(args.judgeCache) : null;
-  const first = pairs.map((p) => evaluate(s, p.a, p.b, p.nominated, judges));
-  if (judges === null) return first.map((e) => e.row);
-  let asks = first.map((e) => e.ask).filter((x): x is JudgeAsk => x !== null);
-  // Closest in meaning first, so a --judge-limit spends on the likeliest pairs.
-  asks.sort((x, y) => (y.cos ?? 0) - (x.cos ?? 0));
-  const judgeable = asks.length;
-  if (args.judgeLimit !== null) asks = asks.slice(0, args.judgeLimit);
-  console.error(`judge: ${judgeable} judgeable nominated pairs without a cached opinion; asking ${asks.length}`);
-  runJudge(asks, judges);
-  const second = pairs.map((p, i) => ((first[i]?.ask ?? null) === null ? first[i]! : evaluate(s, p.a, p.b, p.nominated, judges)));
+  let cur = pairs.map((p) => evaluate(s, p.a, p.b, p.nominated, judges));
+  if (judges === null) return cur.map((e) => e.row);
+  // Sample 1 for the pairs with none (closest in meaning first, so a
+  // --judge-limit spends on the likeliest pairs), then sample 2 where sample 1
+  // said merge/high or newer/high. Unasked or failed pairs stay apart.
+  let limit = args.judgeLimit ?? Number.POSITIVE_INFINITY;
+  for (const sample of [1, 2]) {
+    let asks = cur.map((e) => e.ask).filter((x): x is JudgeAsk => x !== null && x.sample === sample);
+    asks.sort((x, y) => (y.cos ?? 0) - (x.cos ?? 0));
+    const judgeable = asks.length;
+    if (sample === 1) {
+      asks = asks.slice(0, limit);
+      limit = asks.length;
+    }
+    console.error(`judge: sample ${sample}: ${judgeable} judgeable nominated pairs need it; asking ${asks.length}`);
+    await runJudge(asks, judges, sample);
+    cur = pairs.map((p, i) => ((cur[i]?.ask ?? null) === null ? cur[i]! : evaluate(s, p.a, p.b, p.nominated, judges)));
+  }
   judges.report(pairs.length);
-  return second.map((e) => e.row);
+  return cur.map((e) => e.row);
 }
 
-function runPairs(s: StoreReader, pairsPath: string, out: string, args: Args): void {
+async function runPairs(s: StoreReader, pairsPath: string, out: string, args: Args): Promise<void> {
   const input: Array<{ a: string; b: string; nominated: boolean | null }> = [];
   for (const line of readFileSync(pairsPath, "utf8").split("\n")) {
     if (line.trim().length === 0) continue;
     const p = JSON.parse(line) as { a: string; b: string };
     input.push({ a: p.a, b: p.b, nominated: null });
   }
-  const rows = evaluateAll(s, input, args);
+  const rows = await evaluateAll(s, input, args);
   writeFileSync(out, rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length > 0 ? "\n" : ""));
   const counts: Record<string, number> = {};
   for (const r of rows) counts[r.verdict] = (counts[r.verdict] ?? 0) + 1;
   console.error(`pairs ${rows.length}: ${JSON.stringify(counts)} -> ${out}`);
 }
 
-function runAll(s: StoreReader, since: string | null, out: string, args: Args): void {
+async function runAll(s: StoreReader, since: string | null, out: string, args: Args): Promise<void> {
   const sinceMs = since === null ? 0 : Date.parse(`${since}T00:00:00Z`);
   const ids = s.db
     .query<{ id: string }, [number]>(
@@ -454,7 +473,7 @@ function runAll(s: StoreReader, since: string | null, out: string, args: Args): 
   }
   const rows: OutRow[] = [];
   const counts: Record<string, number> = {};
-  for (const r of evaluateAll(s, [...pairs.values()].map((p) => ({ ...p, nominated: true })), args)) {
+  for (const r of await evaluateAll(s, [...pairs.values()].map((p) => ({ ...p, nominated: true })), args)) {
     counts[r.verdict] = (counts[r.verdict] ?? 0) + 1;
     if (r.verdict === "merge" || r.verdict === "newer") rows.push(r);
   }
@@ -467,8 +486,8 @@ function runAll(s: StoreReader, since: string | null, out: string, args: Args): 
 const DEBUG = process.argv.includes("--debug");
 const args = parseArgs(process.argv.slice(2));
 const reader = new StoreReader(args.storeDir);
-if (args.pairs !== null) runPairs(reader, args.pairs, args.out, args);
-else if (args.all) runAll(reader, args.since, args.out, args);
+if (args.pairs !== null) await runPairs(reader, args.pairs, args.out, args);
+else if (args.all) await runAll(reader, args.since, args.out, args);
 else {
   console.error("give --pairs <file> or --all");
   process.exit(2);

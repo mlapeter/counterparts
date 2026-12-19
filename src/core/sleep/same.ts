@@ -69,8 +69,9 @@ export interface SamePairInput {
   /** How the store already links the pair (e.g. "updates", "dream-merge",
    *  "contradiction", "superseded"); null when it does not. */
   readonly linkedBy: string | null;
-  /** A judge's opinion, applied only when arithmetic leaves the pair judgeable. */
-  readonly judge?: SameJudgeOpinion | null;
+  /** Judge samples (independent calls), applied only when arithmetic leaves
+   *  the pair judgeable. A merge or newer there needs JUDGE_SAMPLES of them. */
+  readonly judge?: SameJudgeOpinion | readonly SameJudgeOpinion[] | null;
 }
 
 export type SameVerdictName = "merge" | "newer" | "apart" | "skip";
@@ -706,36 +707,62 @@ function fuller(a: SameMemory, b: SameMemory): SameMemory {
  */
 export function sameVerdict(input: SamePairInput, pa?: Particulars, pb?: Particulars): SameVerdict {
   const base = arithmeticVerdict(input, pa, pb);
-  if (input.judge === undefined || input.judge === null || base.judgeable !== true) return base;
-  return applyJudge(base, input.judge, input.a, input.b);
+  if (base.judgeable !== true) return base;
+  const j = input.judge;
+  const opinions: readonly SameJudgeOpinion[] =
+    j === undefined || j === null ? [] : Array.isArray(j) ? (j as readonly SameJudgeOpinion[]) : [j as SameJudgeOpinion];
+  return applyJudges(base, opinions, input.a, input.b);
 }
 
+/** Judge samples a merge needs, each merge/high with a merge kind. */
+export const JUDGE_SAMPLES = 2;
+/** The judge's own deciding kinds that allow a merge / a newer. Any other kind is apart. */
+const MERGE_KINDS = new Set(["same-event", "same-fact-union"]);
+const NEWER_KINDS = new Set(["status-moved", "wording-replaced"]);
+
 /**
- * Fold a judge's opinion into a judgeable arithmetic verdict. The judge can
- * keep apart, confirm or refuse a merge, or call a newer; it never sees a
- * pair a hard particular already decided (those are not judgeable). A merge
- * needs the judge's high confidence; a newer always keeps the later side.
+ * Fold judge samples into a judgeable arithmetic verdict. No judgeable pair
+ * merges or turns newer without them: a looser-tier arithmetic merge with
+ * fewer than JUDGE_SAMPLES opinions (judge off, budget out, a failed or
+ * timed-out call) stays apart. The judge's own deciding kind is binding: a
+ * bundle, a which-instance, a different topic, particular or source is apart
+ * whatever verdict it came with. A merge needs every sample to say merge with
+ * high confidence and a merge kind; a newer likewise, and keeps the later side.
+ * The judge never sees a pair a hard particular decided (not judgeable).
  */
-export function applyJudge(base: SameVerdict, j: SameJudgeOpinion, a: SameMemory, b: SameMemory): SameVerdict {
+export function applyJudges(base: SameVerdict, js: readonly SameJudgeOpinion[], a: SameMemory, b: SameMemory): SameVerdict {
   const tag = (s: string): string => `judge:${s}`;
-  // Where arithmetic saw a second topic (an anchor, a sentence or a quote only
-  // one side holds), a "union" merge would fold that topic in: a bundle.
-  // There only a one-event reading merges.
-  if (j.verdict === "merge" && BUNDLE_RISK.has(base.decidedBy) && j.decidedBy !== "same-event") {
-    return { verdict: "apart", keep: null, carry: null, decidedBy: tag("union-over-second-topic"), judgeable: true };
+  const apartBy = (decidedBy: string): SameVerdict => ({ verdict: "apart", keep: null, carry: null, decidedBy, judgeable: true });
+  if (js.length === 0) {
+    return base.verdict === "merge" || base.verdict === "newer" ? apartBy(`needs-judge:${base.decidedBy}`) : base;
   }
-  // A later-state candidate has a particular that moved: newer or apart, never merge.
-  if (j.verdict === "merge" && LATER_STATE.has(base.decidedBy)) {
-    return { verdict: "apart", keep: null, carry: null, decidedBy: tag("no-merge-over-a-moved-particular"), judgeable: true };
+  // A binding kind on any sample: apart, whatever its verdict.
+  const blocking = js.find((j) => !MERGE_KINDS.has(j.decidedBy) && !NEWER_KINDS.has(j.decidedBy));
+  const first = js[0]!;
+  const wantsMerge = js.every((j) => j.verdict === "merge" && j.confidence === "high" && MERGE_KINDS.has(j.decidedBy));
+  const wantsNewer = js.every((j) => j.verdict === "newer" && j.confidence === "high" && NEWER_KINDS.has(j.decidedBy));
+  if (blocking !== undefined) return apartBy(tag(blocking.decidedBy));
+  if (js.length < JUDGE_SAMPLES) {
+    return wantsMerge || wantsNewer ? apartBy(tag("one-sample")) : apartBy(tag(first.decidedBy));
   }
-  if (j.verdict === "merge" && j.confidence === "high") {
-    const keep = j.keep === a.id || j.keep === b.id ? j.keep : fuller(a, b).id;
-    return { verdict: "merge", keep, carry: base.verdict === "merge" ? base.carry : null, decidedBy: tag(j.decidedBy), judgeable: true };
+  if (wantsMerge) {
+    // Where arithmetic saw a second topic (an anchor, a sentence or a quote
+    // only one side holds), a "union" merge would fold that topic in: a
+    // bundle. There only a one-event reading merges.
+    if (BUNDLE_RISK.has(base.decidedBy) && js.some((j) => j.decidedBy !== "same-event")) return apartBy(tag("union-over-second-topic"));
+    // A later-state candidate has a particular that moved: newer or apart, never merge.
+    if (LATER_STATE.has(base.decidedBy)) return apartBy(tag("no-merge-over-a-moved-particular"));
+    const keep = first.keep === a.id || first.keep === b.id ? first.keep : fuller(a, b).id;
+    return { verdict: "merge", keep, carry: base.verdict === "merge" ? base.carry : null, decidedBy: tag(first.decidedBy), judgeable: true };
   }
-  if (j.verdict === "newer" && j.confidence === "high") {
-    return { verdict: "newer", keep: later(a, b).id, carry: null, decidedBy: tag(j.decidedBy), judgeable: true };
-  }
-  return { verdict: "apart", keep: null, carry: null, decidedBy: tag(j.decidedBy), judgeable: true };
+  if (wantsNewer) return { verdict: "newer", keep: later(a, b).id, carry: null, decidedBy: tag(first.decidedBy), judgeable: true };
+  const split = js.some((j) => j.verdict !== first.verdict || j.confidence !== first.confidence);
+  return apartBy(tag(split ? "samples-split" : first.decidedBy));
+}
+
+/** One opinion (kept for callers with a single sample): never enough for a merge or newer. */
+export function applyJudge(base: SameVerdict, j: SameJudgeOpinion, a: SameMemory, b: SameMemory): SameVerdict {
+  return applyJudges(base, [j], a, b);
 }
 
 /** Soft guards that mean one side may carry a second topic of its own. */
