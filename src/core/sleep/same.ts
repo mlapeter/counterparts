@@ -165,7 +165,12 @@ export interface Particulars {
   readonly tokens: ReadonlySet<string>;
 }
 
-const KIN: Readonly<Record<string, string>> = {
+/** A lookup table with no prototype: "constructor" in a memory is not a key. */
+function table<V>(o: Record<string, V>): Readonly<Record<string, V>> {
+  return Object.freeze(Object.assign(Object.create(null) as Record<string, V>, o));
+}
+
+const KIN: Readonly<Record<string, string>> = table({
   son: "son", sons: "son", daughter: "daughter", daughters: "daughter",
   wife: "wife", husband: "husband", mom: "mother", mum: "mother", mother: "mother",
   dad: "father", father: "father", brother: "brother", brothers: "brother",
@@ -173,23 +178,23 @@ const KIN: Readonly<Record<string, string>> = {
   grandma: "grandmother", grandmother: "grandmother", grandpa: "grandfather", grandfather: "grandfather",
   aunt: "aunt", uncle: "uncle", niece: "niece", nephew: "nephew", cousin: "cousin",
   grandson: "grandson", granddaughter: "granddaughter", stepson: "stepson", stepdaughter: "stepdaughter",
-};
+});
 
-const WEEKDAYS: Readonly<Record<string, string>> = {
+const WEEKDAYS: Readonly<Record<string, string>> = table({
   monday: "mon", tuesday: "tue", wednesday: "wed", thursday: "thu", friday: "fri", saturday: "sat", sunday: "sun",
   mon: "mon", tue: "tue", tues: "tue", wed: "wed", thu: "thu", thur: "thu", thurs: "thu", fri: "fri", sat: "sat", sun: "sun",
-};
+});
 
-const MONTHS: Readonly<Record<string, number>> = {
+const MONTHS: Readonly<Record<string, number>> = table({
   jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6,
   jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11,
   dec: 12, december: 12,
-};
+});
 
-const NUMBER_WORDS: Readonly<Record<string, string>> = {
+const NUMBER_WORDS: Readonly<Record<string, string>> = table({
   one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10",
   eleven: "11", twelve: "12", twenty: "20", thirty: "30", hundred: "100",
-};
+});
 
 /** Rooms and named-place cues: a slot for WHERE. */
 const ROOMS = new Set([
@@ -205,7 +210,7 @@ const ROLES = new Set([
 ]);
 
 /** Polar words: each maps to an axis and a sign. Two sides on opposite poles of one axis disagree. */
-const POLES: Readonly<Record<string, string>> = {
+const POLES: Readonly<Record<string, string>> = table({
   love: "like:+", loves: "like:+", loved: "like:+", likes: "like:+", liked: "like:+", enjoys: "like:+",
   hate: "like:-", hates: "like:-", hated: "like:-", dislikes: "like:-", disliked: "like:-", loathes: "like:-",
   passed: "pass:+", passes: "pass:+", failed: "pass:-", fails: "pass:-",
@@ -216,7 +221,7 @@ const POLES: Readonly<Record<string, string>> = {
   enabled: "on:+", disabled: "on:-",
   available: "free:+", unavailable: "free:-",
   healthy: "well:+", sick: "well:-",
-};
+});
 
 /** Singular units a count may name. */
 const UNITS =

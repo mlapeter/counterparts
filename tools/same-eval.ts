@@ -367,7 +367,9 @@ function evaluateAll(s: StoreReader, pairs: Array<{ a: string; b: string; nomina
   const first = pairs.map((p) => evaluate(s, p.a, p.b, p.nominated, judges));
   if (judges === null) return first.map((e) => e.row);
   let asks = first.map((e) => e.ask).filter((x): x is JudgeAsk => x !== null);
+  const judgeable = asks.length;
   if (args.judgeLimit !== null) asks = asks.slice(0, args.judgeLimit);
+  console.error(`judge: ${judgeable} judgeable nominated pairs without a cached opinion; asking ${asks.length}`);
   runJudge(asks, judges);
   const second = pairs.map((p, i) => ((first[i]?.ask ?? null) === null ? first[i]! : evaluate(s, p.a, p.b, p.nominated, judges)));
   judges.report(pairs.length);
