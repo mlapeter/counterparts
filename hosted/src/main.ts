@@ -728,7 +728,7 @@ export function eventLine(name: string, store: string, detail?: string): string 
   // CRISIS-DOWN (12-19): the demo's crisis check, codes only (`reason=`, an error's class, counts and minutes). Each
   // failure is an ERROR line (the `[hosted] error` shape `errorLine` uses), so it reads as one beside the server's.
   if (name === "demo.crisis.failed") return `[hosted] error ${name}${said}: the /try/ demo's crisis check gave no answer; the turn was answered and saving is held in that conversation\n`;
-  if (name === "demo.crisis.down") return `[hosted] error ${name}${said}: the /try/ demo's crisis check is DOWN (3 failures in a row, or a 5-minute failure streak); an email went to HOSTED_ALERT_EMAIL. Visitors are answered and saving is held where it failed\n`;
+  if (name === "demo.crisis.down") return `[hosted] error ${name}${said}: the /try/ demo's crisis check is DOWN (3 failures in a row, or a 5-minute failure streak); an email is sent to HOSTED_ALERT_EMAIL unless one went in the last hour or none is set. Visitors are answered and saving is held where it failed\n`;
   if (name === "demo.crisis.ok") return `[hosted] ${name}${said}: the /try/ demo's crisis check works again after the failures named\n`;
   if (name === "demo.crisis.alert.failed") return `[hosted] error ${name}: the crisis check's down email to HOSTED_ALERT_EMAIL didn't send; the streak's next failure tries again\n`;
   if (name === "alert.failed") return `[hosted] ${name} which=${store}: an alert to HOSTED_ALERT_EMAIL didn't send; the next check (ten minutes) tries again\n`;

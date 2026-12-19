@@ -25,6 +25,7 @@ import { demoDay } from "../src/demo-counts.js";
 import { memoryMailer } from "../src/egress.js";
 import { eventLine } from "../src/main.js";
 import { ScriptedModel } from "../src/model.js";
+import { SpendClosed } from "../src/spend.js";
 import type { ModelRequest, ModelResponse } from "../src/model.js";
 import { listen, tempRoot } from "./helpers.js";
 
@@ -50,7 +51,7 @@ afterEach(async () => {
 });
 
 /** THROW: the check's call throws. HANG: it never answers within its clock. GARBLE: an answer that isn't a word it knows. */
-type Check = "RISK" | "UNSURE" | "NO" | "THROW" | "HANG" | "GARBLE";
+type Check = "RISK" | "UNSURE" | "NO" | "THROW" | "HANG" | "GARBLE" | "CLOSED";
 
 const isCheck = (req: ModelRequest): boolean => req.maxTokens === 16 && req.tools.length === 0;
 const answer = (text: string): ModelResponse => ({ content: [{ type: "text", text, citations: null }] as never, stopReason: "end_turn", usage: { input: 50, output: 2, cacheRead: 0, cacheWrite: 0, calls: 1 } });
@@ -81,6 +82,8 @@ async function rig(opts: { checkOn?: boolean } = {}): Promise<Rig> {
     async create(req: ModelRequest): Promise<ModelResponse> {
       if (!isCheck(req)) return model.create(req);
       if (check.next === "THROW") throw new TypeError("check failed");
+      // The spend gate refusing the check alone (the switch turned off mid-turn): what MeteredModel throws.
+      if (check.next === "CLOSED") throw new SpendClosed();
       if (check.next === "HANG") return new Promise<ModelResponse>((resolve) => hanging.push(() => resolve(answer("NO"))));
       if (check.next === "GARBLE") return answer("Perhaps, it depends.");
       return answer(check.next);
@@ -235,6 +238,18 @@ describe("CRISIS-DOWN: a failed crisis check", () => {
     assert.equal(t.status, 500);
     assert.deepEqual(demoDb((db) => db.all<{ outcome: string; verdict: string }>("SELECT outcome, verdict FROM turn_status").map((x) => ({ outcome: x.outcome, verdict: x.verdict }))), [{ outcome: "error", verdict: "failed" }]);
     assert.equal((await v.say("Back."))["quiet"], true, "held from the failed turn");
+  });
+
+  test("a check the spend refused (closed): recorded failed and held, but the demo resting, not the check down", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    await v.say("Hi.");
+    for (let i = 0; i < DEMO_CHECK_DOWN_AFTER + 1; i++) assert.equal((await v.say(`Closed ${String(i)}.`, "CLOSED"))["quiet"], true);
+    assert.deepEqual(lineVerdicts().slice(1), Array(DEMO_CHECK_DOWN_AFTER + 1).fill("failed"));
+    assert.equal(dayCount(r, "safety-failed"), DEMO_CHECK_DOWN_AFTER + 1);
+    assert.equal(failedLines(r).length, 0, "no error line");
+    assert.equal(r.lines.filter((l) => l.includes("demo.crisis.down")).length, 0, "no down");
+    assert.deepEqual(r.app.errors.day(), {}, "no ERR1 count");
   });
 
   test("a failed check never lowers a risk hold", async () => {
