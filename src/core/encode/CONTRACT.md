@@ -66,7 +66,8 @@ a credential. It is a deliberate, non-ablatable addition.
 ## 4. Drops / simplifies
 
 - **Contact details are out of the secrets gate's scope.** The gate redacts credentials (keys,
-  tokens, private keys, passwords). Email addresses, phone numbers and other contact details
+  tokens, private keys, passwords, and access codes: a door, lock, gate, alarm, keypad,
+  garage or backup code given with its digits). Email addresses, phone numbers and other contact details
   are not credentials and are kept as written; the person can forget any memory. Docs that
   describe the gate say so plainly.
 - **The interpreter's closed operation vocabulary shrinks to what the experiencer can
