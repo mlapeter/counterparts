@@ -32,14 +32,17 @@ const OPEN = { claude: "https://claude.ai/new", chatgpt: "https://chatgpt.com/",
  *   count: memories (starter notes not counted)
  *   setup: the setup tag said "unfinished" (only counts while connected)
  *   first: the connect tag said "first" (nothing was ever connected here; only counts while nothing is)
+ *   called: the called tag said "yes" (the AI has made a tool call: GAUNTLET-R1, 12-19); with no memories, the
+ *           words say it is connected and nothing is kept yet, not "say hi" to someone who already talked
  */
-export function startWords({ ai, hello, count, setup, first }) {
+export function startWords({ ai, hello, count, setup, first, called }) {
   const n = Math.max(0, Number(count) || 0);
   const connected = ai !== "none";
   const name = NAMES[ai] || "Your AI";
   let heading;
   if (n > 0) heading = name + " remembers " + n.toLocaleString("en-US") + " " + (n === 1 ? "thing" : "things") + " about you";
   else if (!connected) heading = "Your memory is ready";
+  else if (called === true && setup !== true) heading = name + " is connected";
   else heading = name + " is ready to remember you";
   const button = !connected
     ? { label: "Connect your AI", href: "/account" }
@@ -48,7 +51,8 @@ export function startWords({ ai, hello, count, setup, first }) {
   const line = !connected ? (n > 0 ? (first === true ? "Connect it to keep going." : "Connect it again to keep going.") : "Connect it to your AI to start.") : null;
   // No button, no hint (WARM3b): "try asking…" goes with "Open Claude", and never hangs alone (an AI we don't
   // know, or no tag at all).
-  const hint = !connected || button === null ? null : n > 0 ? "Try asking: “What do you remember about me?”" : "Say hi, and tell it something about you.";
+  const talked = called === true && setup !== true;
+  const hint = !connected || button === null ? null : n > 0 ? "Try asking: “What do you remember about me?”" : talked ? "Nothing kept yet. Tell it something about you, or say “remember this”." : "Say hi, and tell it something about you.";
   const finish = connected && setup === true ? { label: "A few steps left to finish setup \u2192", href: "/account" } : null;
   return { eyebrow: hello && connected ? "Welcome! Your memory is connected." : null, heading, line, button, hint, finish };
 }
@@ -93,7 +97,7 @@ export function mount() {
 /** Draw the block: `count` and `newest` from `/api/overview` (or 0 and none with no store yet). */
 export function paint({ count, newest }) {
   const ai = meta("counterparts-ai");
-  const w = startWords({ ai, hello: meta("counterparts-welcome") === "hello", count, setup: meta("counterparts-setup") === "unfinished", first: meta("counterparts-connect") === "first" });
+  const w = startWords({ ai, hello: meta("counterparts-welcome") === "hello", count, setup: meta("counterparts-setup") === "unfinished", first: meta("counterparts-connect") === "first", called: meta("counterparts-called") === "yes" });
   byId("ws-finish-link").textContent = w.finish ? w.finish.label : "";
   byId("ws-finish").hidden = !w.finish;
   text("ws-eyebrow", w.eyebrow);

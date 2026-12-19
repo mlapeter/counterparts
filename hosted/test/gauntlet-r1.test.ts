@@ -4,14 +4,19 @@
  * real OAuth connect with ChatGPT's own CIMD document, real `/mcp` calls; mail in memory; a temp root per test):
  *   - wake names the AI that called it: ChatGPT's token (and its real `clientInfo`, "openai-mcp" 1.0.0, from the live
  *     call log) wakes as `chatgpt`, a claude.ai token on the SAME store as `claude-ai`, an unknown client that says
- *     it is Gemini as `gemini`; the scope stays the one `claude-ai:` place for all of them.
+ *     it is Gemini as `gemini`; the scope stays the one `claude-ai:` place for all of them;
+ *   - the setup page drawn BEFORE the Allow (Dana's tab) can tell it is connected now: /account/connected says no, then
+ *     yes once ChatGPT holds a token (no call yet), the page carries the script that asks it and may connect to 'self',
+ *     and the page it then reloads to is FIN1's, "Connected to ChatGPT ✓" on the step after Allow;
+ *   - Home after ChatGPT has called a tool and kept nothing: "ChatGPT is connected", not "say hi".
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
+import { CONNECTED_CHECK_SCRIPT, NONE_CONNECTED_WORDS } from "../src/pages.js";
 import { rpc, tempRoot } from "./helpers.js";
-import { Browser, bearer, connect, rig } from "./oauth-rig.js";
+import { Browser, bearer, connect, rig, signInByLink } from "./oauth-rig.js";
 import type { Connected, Rig } from "./oauth-rig.js";
 
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -20,6 +25,12 @@ const CHATGPT = JSON.parse(readFileSync(new URL("./fixtures/chatgpt-client.json"
 /** What ChatGPT sends at `initialize`, as the live call log showed it on 2026-12-19. */
 const CHATGPT_CLIENT_INFO = { name: "openai-mcp", version: "1.0.0" };
 const EMAIL = "dana@example.com";
+
+interface StartModule {
+  startWords(x: { ai: string | null; hello: boolean; count: number; setup?: boolean; called?: boolean }): { heading: string; hint: string | null; finish: unknown };
+}
+const start = (await import(new URL("../../src/adapters/dashboard/web/pages/home/sections/start.js", import.meta.url).href)) as StartModule;
+const text = (html: string): string => html.replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ").replace(/&rsquo;/g, "’").replace(/&#10003;/g, "\u2713").replace(/\s+/g, " ");
 
 let tmp: { root: string; remove: () => void };
 const closers: (() => unknown)[] = [];
@@ -90,5 +101,49 @@ describe("GAUNTLET-R1 item 1: wake names the AI that called it", () => {
     assert.equal((await wakeAs(r, dcr.access, { name: "Gemini", version: "1.0" }))["host"], "gemini");
     assert.equal((await wakeAs(r, dcr.access, { name: "some-client", version: "1" }))["host"], "claude-ai");
     assert.equal((await wakeAs(r, dcr.access, null))["host"], "claude-ai");
+  });
+});
+
+describe("GAUNTLET-R1 item 2: the pages notice the connection", () => {
+  test("the setup page drawn before Allow asks /account/connected and reloads to FIN1's page once ChatGPT is allowed", async () => {
+    const r = await open();
+    const b = new Browser(r.origin);
+    // Dana signs up and lands on the setup page; this is the tab she leaves open.
+    assert.equal((await signInByLink(r, b, EMAIL, "", "/account")).headers.get("location"), "/account");
+    const before = await b.go("/account");
+    const html = await before.text();
+    assert.ok(text(html).includes(NONE_CONNECTED_WORDS));
+    assert.ok(html.includes(CONNECTED_CHECK_SCRIPT), "the setup page carries the check");
+    assert.match(String(before.headers.get("content-security-policy")), /connect-src 'self'/);
+    assert.deepEqual(await (await b.go("/account/connected")).json(), { connected: false });
+    // Someone signed out is told nothing.
+    const stranger = await new Browser(r.origin).go("/account/connected");
+    assert.equal(stranger.status, 401);
+    assert.deepEqual(await stranger.json(), {});
+    // ChatGPT's Allow, in another tab of the same browser. No tool call yet.
+    const gpt = await connectChatGpt(r, b);
+    const asked = await b.go("/account/connected");
+    assert.equal(asked.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await asked.json(), { connected: true });
+    // The reload the script does: FIN1's page, on ChatGPT's step after Allow, and no "No AI is connected".
+    const after = await (await b.go("/account")).text();
+    assert.match(after, /<h1>Finish setting up<\/h1>/);
+    assert.match(text(after), /Connected to ChatGPT ✓/);
+    assert.ok(after.includes('<section class="cp-wiz" id="chatgpt" data-from="1">'));
+    assert.ok(!text(after).includes(NONE_CONNECTED_WORDS));
+    assert.ok(!after.includes(CONNECTED_CHECK_SCRIPT), "only the setup page asks");
+    // After the first call, Home says it is connected and nothing is kept yet, not "say hi".
+    const dash = async (): Promise<{ heading: string; hint: string | null }> => {
+      const page = await (await b.go("/dashboard/")).text();
+      const ai = /<meta name="counterparts-ai" content="([^"]+)">/.exec(page)?.[1] ?? null;
+      return start.startWords({ ai, hello: false, count: 0, setup: /counterparts-setup" content="unfinished"/.test(page), called: /<meta name="counterparts-called" content="yes">/.test(page) });
+    };
+    assert.equal((await dash()).heading, "ChatGPT is ready to remember you", "before any call");
+    await wakeAs(r, gpt.access, CHATGPT_CLIENT_INFO);
+    const home = await dash();
+    assert.equal(home.heading, "ChatGPT is connected");
+    assert.equal(home.hint, "Nothing kept yet. Tell it something about you, or say “remember this”.");
+    // With memories, the count leads as before.
+    assert.equal(start.startWords({ ai: "chatgpt", hello: false, count: 2, called: true }).heading, "ChatGPT remembers 2 things about you");
   });
 });
