@@ -279,7 +279,73 @@ const ACCESS_CODE_NAME = new RegExp(`^(?:${ACCESS_CODE_WORDS})[ -]codes?$`);
 function accessCode(token: string): boolean {
   if (!/^#?\d{1,12}(?:[-–]\d{1,8}){0,5}[#*]?$/.test(token)) return false;
   const digits = token.replace(/\D/g, "").length;
-  return digits >= 4 && digits <= 16;
+  return digits >= 4 && digits <= 16 && !dateShaped(token);
+}
+
+/**
+ * A DATE OR A RANGE OF YEARS, not a code: "2026-12-19", "12-19-2026", "19-12-2026",
+ * "2024-2025", "2024-25". A bare year after a code word is still taken, as SX1 did
+ * ("the garage door code is 1975"): four digits there are more often a code than a year.
+ */
+function dateShaped(token: string): boolean {
+  const t = token.replace(/^#|[#*]$/g, "");
+  const MONTH = "(?:0?[1-9]|1[0-2])";
+  const DAY = "(?:0?[1-9]|[12]\\d|3[01])";
+  const YEAR = "(?:19|20)\\d\\d";
+  if (new RegExp(`^(?:${YEAR}[-–]${MONTH}[-–]${DAY}|${MONTH}[-–]${DAY}[-–]${YEAR}|${DAY}[-–]${MONTH}[-–]${YEAR})$`).test(t)) return true;
+  const range = /^((?:19|20)\d\d)[-–]((?:19|20)\d\d|\d\d)$/.exec(t);
+  if (range === null) return false;
+  const from = Number(range[1]);
+  const to = range[2]!.length === 2 ? Math.floor(from / 100) * 100 + Number(range[2]) : Number(range[2]);
+  return to > from && to - from <= 50;
+}
+
+/** One access code at the start of a slice, ended by a space, a comma, a stop or the end. Bounded. */
+const CODE_TOKEN = /^(#?\d[\d\-–]{0,30}[#*]?)(?![^\s,.;:)!?])/;
+/** A bullet or a list number before a code on its own line: "- 1234", "• 1234", "1. 1234". */
+const CODE_BULLET = /^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+/;
+/** How many codes one run may hold (backup codes come ten or so at a time). */
+const CODE_RUN_MAX = 32;
+
+/**
+ * A LINE THAT HOLDS ONLY CODES (REDACT2), from `at`: an optional bullet, then access codes
+ * separated by spaces or commas, nothing else. `[start, end)` of the codes, or null.
+ */
+function codeLine(text: string, at: number): [number, number] | null {
+  const seg = text.slice(at, at + 200);
+  const nl = seg.search(/\r?\n|\r/);
+  const line = nl < 0 ? seg : seg.slice(0, nl);
+  const off = CODE_BULLET.exec(line)?.[0].length ?? 0;
+  let first = -1;
+  let last = -1;
+  for (const m of line.slice(off).matchAll(/[^\s,]+/g)) {
+    const core = m[0].replace(/[.;]$/, "");
+    if (!accessCode(core)) return null;
+    if (first < 0) first = m.index;
+    last = m.index + core.length;
+  }
+  return first < 0 ? null : [at + off + first, at + off + last];
+}
+
+/**
+ * WHERE A RUN OF CODES ENDS (REDACT2): after the first code at `end`, more codes on the same
+ * line (by spaces, commas, "and"), and following lines that hold only codes or bulleted codes
+ * ("backup codes:\n1234 5678\n9012 3456"). Bounded: at most `CODE_RUN_MAX` steps.
+ */
+function codeRun(text: string, end: number): number {
+  for (let n = 0; n < CODE_RUN_MAX; n += 1) {
+    const same = /^[ \t]*[,;]?[ \t]*(?:(?:and|or|&)[ \t]+)?/.exec(text.slice(end, end + 16))?.[0] ?? "";
+    const tok = CODE_TOKEN.exec(text.slice(end + same.length, end + same.length + 40));
+    if (same.length > 0 && tok !== null && accessCode(tok[1]!)) {
+      end += same.length + tok[1]!.length;
+      continue;
+    }
+    const brk = /^[ \t]*[,;]?[ \t]*(?:\r?\n|\r)[ \t]*/.exec(text.slice(end, end + 24));
+    const next = brk === null ? null : codeLine(text, end + brk[0].length);
+    if (next === null) break;
+    end = next[1];
+  }
+  return end;
 }
 
 const PROSE_NAME =
@@ -299,7 +365,7 @@ const PROSE_NAME =
 const PROSE_BEFORE = "(?<![\\p{L}\\p{N}_])";
 const PROSE_AFTER = "(?![\\p{L}\\p{N}_])";
 /** is / was, in five languages (and a typo), as a whole word. */
-const PROSE_VERB = "(?:is|iz|was|es|est|ist|war|é|era)(?![\\p{L}\\p{N}])";
+const PROSE_VERB = "(?:is|iz|was|are|were|es|est|ist|war|é|era)(?![\\p{L}\\p{N}])";
 /** A word of the clause before the connector: never the connector itself. */
 const PROSE_WORD = `(?!${PROSE_VERB})[^\\s.,;:!?"'\`“”‘’|[\\]]{1,40}`;
 /** "for the wifi", "to my laptop", "for wifi at moms house": a preposition and up to four words, on one line. */
@@ -499,7 +565,7 @@ function proseValue(text: string, start: number, name: string, connector: string
   const crossLine = gap.includes("\n");
   const bare = kind === "";
   if (bare && lower === "pwd") return null;
-  const wordConnector = bare || /^(?:is|iz|was|es|est|ist|war|é|era|['’]s)\b|^to$/u.test(kind) || /^[-–—]$/.test(kind);
+  const wordConnector = bare || /^(?:is|iz|was|are|were|es|est|ist|war|é|era|['’]s)\b|^to$/u.test(kind) || /^[-–—]$/.test(kind);
   if (wordConnector && !/[ \t]$/.test(connector + gap) && !crossLine) return null;
   if (text.startsWith(REDACTION_MARK, start)) return null;
   // Bounded BEFORE the newline search (an unbounded search per anchor is quadratic on a long
@@ -513,9 +579,17 @@ function proseValue(text: string, start: number, name: string, connector: string
   const accessName = ACCESS_CODE_NAME.test(lower);
   const digitsOnly = /^pin/.test(lower) || combo || accessName;
   const seed = /^(?:seed|recovery|mnemonic|backup|secret)[ -]|^mnemonic$/.test(lower);
+  // "are" / "were" (REDACT2) is only for codes: "my backup codes are 1234-5678 2345-6789".
+  if (/^(?:are|were)\b/.test(kind) && !accessName) return null;
   // After a value on the NEXT line, a bare name, a dash, an arrow, a cell, a comma, a question
   // or `pass:`, only a value that looks like a secret on its own.
   const weak = crossLine || bare || /^(?:[-–—]|->|=>|→|\||,)$/.test(kind) || kind.startsWith("?") || lower === "pass";
+
+  // Codes on the next line (REDACT2): a line holding only codes or bulleted codes, then the rest of the run.
+  if (accessName && crossLine) {
+    const r = codeLine(text, start);
+    return r === null ? null : [r[0], codeRun(text, r[1])];
+  }
 
   // A QUOTED value: the quote has to close on this line, within reach, or nothing is taken.
   const close = QUOTE_CLOSE[line[0] ?? ""];
@@ -561,21 +635,12 @@ function proseValue(text: string, start: number, name: string, connector: string
   if (digitsOnly) {
     const digits = /^\d{4,12}[#*]?$/.test(first) && !(/^pin/.test(lower) && /[#*]$/.test(first));
     if (!digits && !(combo && /^\d{1,4}(?:[-–]\d{1,4}){2,5}$/.test(first)) && !(accessName && accessCode(first))) return null;
+    if (accessName && dateShaped(first)) return null;
     // A year with a noun after it is not a PIN: "PIN 2024 rollout".
     if (/^(?:19|20)\d\d$/.test(first) && /^\p{Ll}+$/u.test(next) && !/^(?:for|to|on|at|in|is|was|and|or)$/.test(next)) return null;
-    if (!accessName || crossLine) return one;
-    // Backup codes come several at once ("backup codes: 1234 5678 9012"): every code in the run.
-    let end = one[1];
-    let at = clause.indexOf(raw) + raw.length;
-    for (let i = 1; i < tokens.length; i += 1) {
-      const t = tokens[i] ?? "";
-      const pos = clause.indexOf(t, at);
-      const core = t.replace(TOKEN_TRAIL, "");
-      if (pos < 0 || !accessCode(core)) break;
-      end = vstart + pos + core.length;
-      at = pos + t.length;
-    }
-    return [one[0], end];
+    if (!accessName) return one;
+    // Backup codes come several at once ("backup codes: 1234 5678, 9012", or one a line): every code in the run.
+    return [one[0], codeRun(text, one[1])];
   }
   if (bare && !/\d/.test(first)) return null;
   if (weak && !secretShaped(first)) return null;
@@ -1004,11 +1069,12 @@ export const SECRET_FAMILIES: readonly SecretPattern[] = [
     // 5. The code first (REDACT2): "4821 is the door code", "#1234 was our gate code". Digits
     //    only (`accessCode`: four digits or more), with a code word from the same list.
     re: new RegExp(
-      `(?<![^\\s"'(])#?\\d[\\d\\-–]{0,30}[#*]?(?=[ \\t]+(?:is|was)[ \\t]+(?:my|our|the|your|his|her|their)[ \\t]+(?:[\\p{L}-]{1,20}[ \\t]+){0,2}(?:${ACCESS_CODE_WORDS})[ -]code(?![\\p{L}\\p{N}_]))`,
+      `(?<![^\\s"'(])#?\\d[\\d\\-–]{0,30}[#*]?(?=[ \\t]+(?:is|was)[ \\t]+(?:my|our|the|your|his|her|their)[ \\t]+(?:[\\p{L}-]{1,20}[ \\t]+){0,2}(?:${ACCESS_CODE_WORDS})[ -]code[ \\t]*(?:[.,;:!?)]|\\r?\\n|\\r|$|[ \\t](?:for|to|at|on|of|in|and|but|so|if|when|now|until)(?![\\p{L}\\p{N}_])))`,
       "giu",
     ),
     value: 0,
-    // A bare year is not taken: "2018 is the door code we were told about" is rare, a year is not.
+    // The code's name ends its clause ("… is the door code." / "… for unit 3"): "Room 1204 is the
+    // door code room" is a room. A bare year or a date said first is not taken.
     extent: (m) => (accessCode(m[0]) && !/^(?:19|20)\d\d$/.test(m[0]) ? [m.index, m.index + m[0].length] : null),
     propagate: true,
     propagateIf: secretShaped,

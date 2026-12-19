@@ -51,10 +51,25 @@ const MUST_REDACT: readonly (readonly [string, string])[] = [
   // Several backup codes at once: every one of them.
   ["backup codes: 1234 5678 9012", "5678"],
   ["backup codes: 1234 5678 9012", "9012"],
+  // "are" / "were", comma lists, one code a line, bullets and numbered lines (review of #1054).
+  ["my backup codes are 1234-5678 2345-6789", "2345-6789"],
+  ["the backup codes were 1234 5678", "5678"],
+  ["backup codes: 1234, 5678, 9012", "5678"],
+  ["backup codes: 1234, 5678, 9012", "9012"],
+  ["backup codes: 1234, 5678 and 9012.", "9012"],
+  ["backup codes:\n1234 5678\n9012 3456\nThat's all.", "3456"],
+  ["backup codes:\n1234 5678\n9012 3456\nThat's all.", "1234"],
+  ["backup codes:\n- 12345678\n- 23456789\n- 34567890", "34567890"],
+  ["backup codes:\n- 12345678\n- 23456789\n- 34567890", "23456789"],
+  ["Backup codes\n1. 1234-5678\n2. 2345-6789", "2345-6789"],
+  // A four-digit code that reads as a year after a code word is still a code (as SX1 took "1975").
+  ["backup code 2026", "2026"],
   // The code before its name.
   ["4821 is the door code", "4821"],
   ["#7731 was our gate code", "7731"],
   ["7731-22 is the property backup code", "7731-22"],
+  ["4821 is the door code.", "4821"],
+  ["4821 is the door code for unit 3", "4821"],
 ];
 
 /** Text that must come out exactly as it went in. */
@@ -91,6 +106,20 @@ const MUST_KEEP: readonly string[] = [
   "building code 1926.501",
   "building code 1926-501",
   "2018 is the building code we follow",
+  // Dates and year ranges after a code word are dates.
+  "door code 2026-12-19",
+  "the door code changed 2026-12-19",
+  "door code 12-19-2026",
+  "backup code 2024-2025",
+  "door code 2024-25",
+  "2026-12-19 is the door code day",
+  // The code word said first must end its clause: these name a room and a PR.
+  "Room 1204 is the door code room",
+  "1054 is the backup code PR",
+  // "are" is for codes only.
+  "the passwords are hunter22",
+  "the door codes are on the fridge",
+  // The run stops at a line that is more than codes.
   // A dotted number is not a keypad code.
   "keypad code 55.21.09 in the manual",
   // A letters-only "code" after an access word is not digits.
@@ -107,6 +136,12 @@ describe("REDACT2: access codes with their digits are credentials", () => {
       expect(JSON.stringify(scanSecrets(text).findings)).not.toContain(value);
     });
   }
+
+  test("a run of codes stops where the codes do", () => {
+    expect(redactSecrets("backup codes:\n1234 5678\n9012 3456\nThat's all.")).toBe("backup codes:\n[REDACTED:password]\nThat's all.");
+    expect(redactSecrets("door code 4821\n2025 plans: more units")).toBe("door code [REDACTED:password]\n2025 plans: more units");
+    expect(redactSecrets("door code 4821, 15 guests coming")).toBe("door code [REDACTED:password], 15 guests coming");
+  });
 
   test("the sentence stays, the digits go", () => {
     expect(redactSecrets("the gate code is #1234, ask Sam for the key")).toBe("the gate code is [REDACTED:password], ask Sam for the key");
