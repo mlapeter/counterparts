@@ -815,6 +815,15 @@ repeat. Any weekly reminder hits this.
   repeat closed in words closes the open occurrence or nothing, whatever its next date. Known follow-up, not in #855: a
   night close (`open-close.ts`) of a quiet dated `planned` or `asked` row writes only the thread flag, and `owedOf` reads
   status first, so the row would stay owed (overdue once past).
+- **An open item closed in words drops its plan and its title, dated or not (W1, 2026-12-20):** the 11-19 drop above
+  was gated on a dated memory, so an UNDATED open item closed by `updates` + `unresolved: false` with no status took
+  the old `asked` / `planned` / `proposed` (`facts.carriedOver: ["status"]`) and the old "… waits on …" title, while an
+  explicit `status: "done"` carried neither. Now the drop also applies when the revised memory is an open item
+  (`counterpart-deposit.ts#closesInWordsAtOpen`), and so does the title's close (`carryTitle` asks for one). Left
+  unset rather than set to `done`: the flag says closed, not how (done, dropped, moot), and the dated path already
+  leaves it unset; `owedOf` and the open-item reads (`openItemHeads`, keyed on the flag) owe nothing from a null
+  status. Kept: an undated plan that was never open, revised with the flag, keeps both (the fence above); a status
+  sent beside the flag wins. Test: `test/close-in-words-status-title.test.ts`.
 - **A closed flag outranks a plan status (2026-11-20, that follow-up):** the night's close and the reflection's
   (`dream/reflect.ts`, both its proposed-close and its close by ids) write only `unresolved: false` on the row, in
   place, and leave `planned` / `asked`, so the closed plan stayed overdue in Coming up and the `coming up` door while

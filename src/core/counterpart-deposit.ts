@@ -252,8 +252,10 @@ export async function deposit(
   const held = readerHeld === null ? await cp["guardUpdate"](result.proposal, ctx) : null;
   let carry = cp["carryReminder"](held === null && readerHeld === null ? result.proposal : withoutUpdates(result.proposal), ctx.facts?.status ?? null, ctx.at ?? null);
   // v12: the writer's three fields, a revision's carried over where unsent.
-  // A plan status is dropped by a close in words only at a DATED memory (its reminder, or a repeat's occurrence).
-  const carried = cp["carryFacts"](carry.proposal, ctx.facts, carry.from !== null || carry.occurrence !== undefined);
+  // A plan status is dropped by a close in words at a DATED memory (its reminder, or a repeat's occurrence),
+  // or at an OPEN ITEM, dated or not (W1, 2026-12-20): there the flag can only close it.
+  const closesOpenInWords = closesInWordsAtOpen(cp, carry.proposal);
+  const carried = cp["carryFacts"](carry.proposal, ctx.facts, carry.from !== null || carry.occurrence !== undefined || closesOpenInWords);
   // A READER HOST NEVER WRITES `said_by = self` (CX2 fix round, `reader-note.ts`):
   // in this store `self` is the counterpart, so not even one a revision would carry.
   const facts = carried !== null && ctx.host !== undefined && carried.saidBy === "self" ? { ...carried, saidBy: null } : carried;
@@ -278,7 +280,14 @@ export async function deposit(
   // A MOVED occurrence (2026-12-04) closes nothing for the title: the one-off
   // on the new day is the reminder, this once, and keeps its words.
   // A date left behind because the words name another day is no close (DB4): the title carries.
-  const closes = (carry.from !== null && carry.proposal.eventDate === null && carry.namedOther === undefined) || (carry.occurrence !== undefined && carry.occurrence.movedTo === undefined) || ctx.facts?.status === "done";
+  // An open item closed in words with no status sent (W1, 2026-12-20) closes
+  // too, dated or not: "X waits on Y" on the memory that says "Done: X" reads
+  // as still waiting. A status sent beside the flag is the writer's word.
+  const closes =
+    (carry.from !== null && carry.proposal.eventDate === null && carry.namedOther === undefined) ||
+    (carry.occurrence !== undefined && carry.occurrence.movedTo === undefined) ||
+    ctx.facts?.status === "done" ||
+    (closesOpenInWords && ctx.facts?.status === undefined);
   const titled = carryTitle(cp, withFacts, closes);
   const titledProposal: Proposal = titled.carried === undefined ? withFacts : { ...withFacts, title: titled.carried.title };
   // v14, lane B: its tags, a revision's carried over when none were sent.
@@ -1013,7 +1022,8 @@ export function carryAbout(cp: Counterpart, p: Proposal, sent: string | null | u
  * that carried `about`, `saidBy`, `status` and the date but not the title.
  * Now the title of the memory it revises (declared and resolved, as
  * `carryFacts` reads it) is carried — EXCEPT when the write closes something
- * (a dated memory's date dropped or spent, or any `status: done`): "Pay
+ * (a dated memory's date dropped or spent, any `status: done`, or an open
+ * item closed by `unresolved: false` with no status sent, W1): "Pay
  * taxes by the 15th" on the memory that says it was paid reads as still
  * open, so nothing is carried and the reply asks for a title. A sent title
  * always wins. The old title passed the gate when stored.
@@ -1065,8 +1075,10 @@ export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undef
   // the handoff's plans and the night's plan checks list it. The status is
   // not carried, and the reply says so (`planDropped`); a sent one still
   // wins. Only at a DATED memory (`targetDated`), past or ahead, quiet or
-  // plain: an undated plan revised with the flag keeps its status. A write
-  // that sends a new date beside the flag is a moved plan, and keeps it.
+  // plain, or at an OPEN ITEM dated or not (W1, 2026-12-20, the caller's
+  // `closesInWordsAtOpen`): an undated plan that was never open, revised with
+  // the flag, keeps its status. A write that sends a new date beside the flag
+  // is a moved plan, and keeps it.
   const priorStatus = statusOf(row?.status ?? null);
   const closesInWords = p.threadSaid === true && p.unresolved === false && p.dateIntent?.eventDate !== "set" && targetDated;
   const planDropped = sent?.status === undefined && closesInWords && priorStatus !== null && PLAN_STATUSES.includes(priorStatus) ? priorStatus : null;
@@ -1185,6 +1197,18 @@ export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStat
   return closes !== null
     ? { proposal: { ...p, unresolved: false, threadSaid: true }, inherited: closes }
     : { proposal: { ...p, unresolved: true, threadSaid: true }, inherited: "open" };
+}
+
+/**
+ * A CLOSE IN WORDS AT AN OPEN ITEM (W1, 2026-12-20): `updates` naming an open
+ * item (declared, resolved, as `carryThread` finds it) with `unresolved: false`
+ * sent and no new date beside it. At an open item the flag can only close it,
+ * so neither its plan status (`carryFacts`) nor its title (`carryTitle`) is
+ * carried. At a memory that was never open the flag may only say "not a
+ * thread", and an undated plan revised that way keeps both (2026-11-19).
+ */
+function closesInWordsAtOpen(cp: Counterpart, p: Proposal): boolean {
+  return p.threadSaid === true && p.unresolved === false && p.dateIntent?.eventDate !== "set" && revisesOpen(cp, p);
 }
 
 /** Whether a proposal names (declared, resolved) an open item, as `carryThread` finds it (FL3, F4). */

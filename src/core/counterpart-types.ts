@@ -567,7 +567,8 @@ export interface DepositFacts {
   /** The memory they were taken from, when any was. */
   readonly from: string | null;
   /** A plan status (`planned`, `proposed`, `asked`) the revised memory had and
-   *  this one did NOT carry, because the write closed it in words (2026-11-19,
+   *  this one did NOT carry, because the write closed it in words at a dated
+   *  memory or an open item (2026-11-19; W1, 2026-12-20,
    *  `counterpart-deposit.ts#carryFacts`). Absent otherwise. */
   readonly planDropped?: MemoryStatus;
 }
