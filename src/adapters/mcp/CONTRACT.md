@@ -385,9 +385,10 @@ actually wrote (chapter), the written self page or the version a write to it pro
     lists. **THE WRITE-UP CHECK** (W2, 2026-12-20, `core/write-up-check.ts`, lightly held):
     before an answer's entry that would be open (asked, planned, proposed, `unresolved`)
     or done is minted, it is read against the store. One a live memory already tells word
-    for word, losing nothing by the skip (no date, trigger, reminder or happened day the
-    twin lacks; an open twin in this folder's project; a done twin from about the same
-    time), is not minted (`write-up-saved`, `skippedFor`). A `done` memory that may settle
+    for word, title and body, losing nothing by the skip (no feelings or traits; no date,
+    trigger, reminder, repeat, happened day, `about` or `kind` the twin lacks or holds
+    otherwise; an open twin in this folder's project; a done twin, itself done, from about
+    the same time), is not minted (`write-up-saved`, `skippedFor`). A `done` memory that may settle
     an open entry is named beside it (`maySettle`); the entry keeps its status and flag.
     A settled arm that would mint it as history instead (`settledBy`) exists behind
     `WRITE_UP_CHECK_TUNABLES.SETTLE`, off until a store-copy dry run labels every would-be

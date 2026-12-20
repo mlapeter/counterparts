@@ -134,18 +134,28 @@ describe("W2: an answer in another folder is shown the open ask", () => {
     expect(JSON.stringify(outcomes)).not.toContain(OPEN_ASK_NOTE);
   });
 
-  test("session_end: an answer last in a long dump still gets its ask (its own slot past the call's neighbour room)", async () => {
+  test("session_end: once the call's neighbour room is spent, one late answer still gets its ask, and only one", async () => {
     const c = brain();
     const ask = await asked(c);
+    const a2 = as(c, "s-alpha-2", ALPHA);
+    const ask2 = (await remember(a2, { title: "Waiting on the plumber about the kitchen tap", text: "Asked the plumber whether he can fix the dripping kitchen tap on Thursday; waiting on his answer.", status: "asked", unresolved: true }))["id"] as string;
+    // Near memories already in beta, so the dump's first entries each list a full set of neighbours.
+    const pre = as(c, "s-beta-pre", BETA);
+    const shed = (n: number): string => `Garden shed plan note ${String(n)}: the cedar shed roof, the cedar shed door and the cedar shed floor boards for the garden shed.`;
+    for (let i = 1; i <= 4; i++) await remember(pre, { title: `Garden shed plan, note ${String(i)}`, text: shed(i) });
     const b = as(c, "s-beta", BETA);
-    // Seven entries that are each other's neighbours, to spend the call's room first.
-    const filler = Array.from({ length: 7 }, (_, i) => ({
-      title: `Garden shed plan, step ${String(i + 1)}`,
-      content: `Garden shed plan step ${String(i + 1)}: the cedar shed roof, the cedar shed door and the cedar shed floor boards, measured twice for the garden shed.`,
-    }));
-    const outcomes = await sessionEnd(b, "s-beta", [...filler, ANSWER]);
-    expect(outcomes.length).toBe(8);
-    expect(flagged(outcomes[7]).map((n) => n.id)).toEqual([ask]);
+    const filler = [5, 6, 7, 8].map((n) => ({ title: `Garden shed plan, note ${String(n)}`, content: shed(n) }));
+    const late2 = { title: "Plumber fixed the kitchen tap", content: "The plumber said yes and fixed the dripping kitchen tap on Thursday.", status: "done" };
+    const outcomes = await sessionEnd(b, "s-beta", [...filler, ANSWER, late2]);
+    expect(outcomes.length).toBe(6);
+    // The room (12 a call) is truly spent by the first four.
+    expect(outcomes.slice(0, 4).reduce((n, o) => n + near(o).length, 0)).toBe(12);
+    expect(flagged(outcomes[4]).map((n) => n.id)).toEqual([ask]);
+    expect(near(outcomes[5])).toEqual([]);
+    // The control: with room, the second answer is shown its own ask, so the cap is what held it back.
+    const b2 = as(c, "s-beta-2", BETA);
+    const alone = await sessionEnd(b2, "s-beta-2", [{ ...late2, title: "Plumber fixed the kitchen tap, again", content: `${late2.content} Checked again.` }]);
+    expect(flagged(alone[0]).map((n) => n.id)).toEqual([ask2]);
   });
 
   test("a folder set off or paused never has its ask pushed into another folder's result; on, it does", async () => {

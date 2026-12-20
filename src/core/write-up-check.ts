@@ -16,10 +16,14 @@
  * store:
  *
  *   - **saved**: a live memory of the same kind (open beside open, done beside
- *     done or no status) clears `SAVED_SKIP` AND tells the same thing word by
- *     word (`reconsolidation.ts#sameTelling`, C1's own test: "at ten" is not
- *     "at nine"), and loses nothing by the skip (`copyOf`): not minted, and
- *     the result names it; otherwise a `maybe`. Open beside an open
+ *     done; a done beside no status is only named) clears `SAVED_SKIP` AND
+ *     tells the same thing word by word, title and body
+ *     (`reconsolidation.ts#sameTelling`, C1's own test: "at ten" is not "at
+ *     nine"; and `particularsDiffer`), and loses nothing by the skip
+ *     (`copyOf`: no feelings, traits, date, trigger, reminder, repeat,
+ *     happened day, `about` or `kind` of its own; an open twin in this
+ *     folder's project; a done twin from about the same time): not minted,
+ *     and the result names it; otherwise a `maybe`. Open beside an open
  *     twin is skipped too: C1 never fades an open twin because that would take
  *     the task off Still open, and here the twin stays open;
  *   - **settled** (`SETTLE`, OFF until measured; off, it is a `maybe`): an open entry, and a `done` memory that is NEWER than the
@@ -43,7 +47,7 @@
 import { particularsDiffer, sameTelling } from "./reconsolidation.js";
 import { similarity } from "./remember/index.js";
 import { headOf, isHandoff } from "./recall/index.js";
-import { rowTombstoned, statusOf } from "./store/index.js";
+import { RECURRING_META, rowTombstoned, statusOf } from "./store/index.js";
 import type { MemoryRow, Store } from "./store/index.js";
 import { UNRESOLVED_META_KEY } from "./mint.js";
 import { SECOND_HAND_META_KEY, SETTLES_WHEN_META_KEY } from "./types.js";
@@ -87,6 +91,12 @@ export interface WriteUpCheckEntry {
   readonly settlesWhen?: unknown;
   readonly remind?: string | null;
   readonly occurredOn?: string | null;
+  /** As sent: a repeat, its `about` mark and `kind`, and how many feelings and traits it carries. */
+  readonly recurring?: unknown;
+  readonly about?: string | null;
+  readonly kind?: string | null;
+  readonly feelings?: number;
+  readonly traits?: number;
 }
 
 export interface WriteUpCheckOptions {
@@ -191,9 +201,10 @@ export function writeUpCheck(store: Store, entry: WriteUpCheckEntry, opts: Write
       if (sim < T.MAYBE) continue;
       const status = statusOf(row.status);
       const open = rowOpen(row, meta);
-      // Saved: the same kind of thing, nearly the same words, the same telling.
+      // Saved: the same kind of thing, nearly the same words, the same telling
+      // (title and body both, and no day, number or negation on one side only).
       const sameKind = kind === "open" ? open : !open && (status === null || status === "done");
-      if (sameKind && sim >= T.SAVED_SKIP && sameTelling(entry.content, row.body)) {
+      if (sameKind && sim >= T.SAVED_SKIP && sameTelling(text, theirs) && !particularsDiffer(text, theirs)) {
         // Not a copy, only named, when skipping it would lose something (review of #1066).
         if (copyOf(row, meta, entry, kind, opts)) {
           if (saved === null || sim > saved.sim) saved = { row, sim };
@@ -224,15 +235,25 @@ function dayOf(v: unknown): string | null {
 }
 
 /**
- * IS THE TWIN A COPY THIS ENTRY MAY BE DROPPED FOR? (review of #1066.) Not when
- * the entry carries a date, a trigger, a reminder or a happened day the twin
- * lacks or holds otherwise (dropping it drops them); not when an open twin is
+ * IS THE TWIN A COPY THIS ENTRY MAY BE DROPPED FOR? (review of #1066 and its
+ * delta review: a skip must lose nothing.) Not when the entry carries
+ * feelings or traits, or a date, a trigger, a reminder, a repeat, a happened
+ * day, an `about` mark or a `kind` the twin lacks or holds otherwise
+ * (dropping it drops them); not a done beside a twin with no status (the twin
+ * never says it was done); not when an open twin is
  * another folder's (this folder's Still open would lose it); not when a done
  * twin happened before the part's day or was written far from it (a recurring
  * event, done again).
  */
 function copyOf(row: MemoryRow, meta: Readonly<Record<string, unknown>>, entry: WriteUpCheckEntry, kind: "open" | "done", opts: WriteUpCheckOptions): boolean {
   const same = (mine: unknown, theirs: unknown): boolean => mine === undefined || mine === null || JSON.stringify(mine) === JSON.stringify(theirs ?? null);
+  // Feelings or traits ride on the entry alone: skipping it would drop them.
+  if ((entry.feelings ?? 0) > 0 || (entry.traits ?? 0) > 0) return false;
+  if (!same(entry.recurring, meta[RECURRING_META])) return false;
+  if (!same(entry.about, row.about)) return false;
+  if (!same(entry.kind, row.kind)) return false;
+  // A done beside a twin with no status: the twin never says it was done.
+  if (kind === "done" && statusOf(row.status) !== "done") return false;
   if (!same(dayOf(entry.eventDate), dayOf(row.event_date))) return false;
   if (!same(entry.settlesWhen, meta[SETTLES_WHEN_META_KEY])) return false;
   if (!same(dayOf(entry.remind), dayOf(meta["remind"]))) return false;

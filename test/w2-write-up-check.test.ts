@@ -29,7 +29,7 @@ import { McpServer } from "../src/adapters/mcp/server.js";
 import type { ToolResult } from "../src/adapters/mcp/server.js";
 import { readSession, recordSession } from "../src/adapters/sessions.js";
 import { setScope, writeScopes } from "../src/adapters/scopes.js";
-import { WRITE_UP_CHECK_TUNABLES, WRITE_UP_SETTLED_BY_META } from "../src/core/write-up-check.js";
+import { WRITE_UP_CHECK_TUNABLES, WRITE_UP_SETTLED_BY_META, writeUpCheck } from "../src/core/write-up-check.js";
 import { particularsDiffer } from "../src/core/reconsolidation.js";
 
 const DAY = 24 * 3_600_000;
@@ -132,6 +132,32 @@ async function writeUp(memories: Record<string, unknown>[], opts: { live?: strin
   expect(fetched["reason"]).toBe("part");
   const out = payload(await s.call("session_end", { session: live, writeUp: ended, part: fetched["part"], memories }));
   return { s, out };
+}
+
+
+/** Saved in PROJ by a live session there (the same folder as the write-up). */
+async function savedHere(memories: Record<string, unknown>[]): Promise<string[]> {
+  recordSession(storeDir, { sessionId: "here-seat", scope: PROJ, phase: "start" });
+  const h = server(PROJ);
+  const ids: string[] = [];
+  for (const m of memories) {
+    const out = payload(await h.call("remember", m));
+    expect(typeof out["id"]).toBe("string");
+    ids.push(out["id"] as string);
+  }
+  return ids;
+}
+
+const TWIN = { title: "Lemon cake order for Saturday", text: "Dana confirmed the bakery takes the lemon cake order for Saturday, pickup at ten.", status: "done" };
+/** The same telling, with "that" (a word C1 lets go), so the store's exact-copy refusal doesn't answer first. */
+const RETOLD = { title: TWIN.title, content: "Dana confirmed that the bakery takes the lemon cake order for Saturday, pickup at ten.", status: "done" };
+
+/** Not skipped: minted, and the twin only named. */
+function namedNotSkipped(out: Record<string, unknown>, twin: string | undefined): void {
+  const outcomes = out["outcomes"] as Record<string, unknown>[];
+  expect(outcomes[0]?.["stored"]).toBe(true);
+  expect(outcomes[0]?.["skippedFor"]).toBeUndefined();
+  if (twin !== undefined) expect((outcomes[0]?.["maySettle"] as Record<string, unknown> | undefined)?.["id"]).toBe(twin);
 }
 
 async function stillOpenIds(s: McpServer): Promise<string[]> {
@@ -293,6 +319,83 @@ describe("W2: a write-up is checked against what was saved since", () => {
     const outcomes = out["outcomes"] as Record<string, unknown>[];
     expect(outcomes[0]?.["skippedFor"]).toBeUndefined();
     expect(outcomes[0]?.["stored"]).toBe(true);
+  });
+
+  test("not a copy (delta review P1): a title that says more is not the same telling", async () => {
+    endedUnwritten("old-1", { daysAgo: 1 });
+    await savedSince([TWIN]);
+    const { out } = await writeUp([{ ...RETOLD, title: "Lemon cake order for Saturday, paid 40 dollars deposit" }]);
+    namedNotSkipped(out, undefined);
+  });
+
+  test("not a copy (P3): an entry with feelings the twin lacks", async () => {
+    endedUnwritten("old-1", { daysAgo: 1 });
+    const [twin] = await savedSince([TWIN]);
+    const { out } = await writeUp([{ ...RETOLD, feelings: [{ whose: "self", core: "happy", emotion: "relieved", strength: 0.7 }] }]);
+    namedNotSkipped(out, twin);
+  });
+
+  test("not a copy (P12): an entry that repeats weekly beside a twin that doesn't", async () => {
+    endedUnwritten("old-1", { daysAgo: 1 });
+    const [twin] = await savedSince([TWIN]);
+    const { out } = await writeUp([{ ...RETOLD, recurring: "weekly" }]);
+    namedNotSkipped(out, twin);
+  });
+
+  test("not a copy (P2, P7, P6): another about, another kind, or a done beside a twin with no status", async () => {
+    for (const [i, [twinExtra, entryExtra]] of ([
+      [{ about: "us" }, { about: "owner" }],
+      [{ kind: "fact" }, { kind: "place" }],
+      [{ status: undefined }, {}],
+    ] as const).entries()) {
+      const tag = ["about", "kind", "status"][i] as string;
+      rmSync(storeDir, { recursive: true, force: true });
+      endedUnwritten(`old-${tag}`, { daysAgo: 1 });
+      const twinArgs: Record<string, unknown> = { ...TWIN, ...twinExtra };
+      if (twinArgs["status"] === undefined) delete twinArgs["status"];
+      const [twin] = await savedSince([twinArgs]);
+      const { out } = await writeUp([{ ...RETOLD, ...entryExtra }], { live: `new-${tag}`, ended: `old-${tag}` });
+      namedNotSkipped(out, twin);
+      for (const c of open.splice(0)) c.close();
+    }
+  });
+
+  test("not a copy: a done twin that happened before the session's day, written within two days, is only named", async () => {
+    endedUnwritten("old-1", { daysAgo: 1 });
+    const before = new Date(Date.now() - 5 * DAY).toISOString().slice(0, 10);
+    const [twin] = await savedSince([{ ...TWIN, occurredOn: before }]);
+    const { out } = await writeUp([RETOLD]);
+    namedNotSkipped(out, twin);
+  });
+
+  test("not a copy: an open entry with a settlesWhen its twin lacks", async () => {
+    endedUnwritten("old-1", { daysAgo: 1 });
+    const [twin] = await savedHere([{ title: STALE.title, text: STALE.content, status: "asked", unresolved: true }]);
+    const { out } = await writeUp([{ ...STALE, content: "Asked Dana whether the bakery takes the lemon cake order for Saturday; waiting on the answer.", settlesWhen: "Dana answers about the cake" }]);
+    namedNotSkipped(out, twin);
+  });
+
+  test("control for the above: the same open entry without settlesWhen is a copy of its twin in this folder", async () => {
+    endedUnwritten("old-1", { daysAgo: 1 });
+    const [twin] = await savedHere([{ title: STALE.title, text: STALE.content, status: "asked", unresolved: true }]);
+    const { out } = await writeUp([{ ...STALE, content: "Asked Dana whether the bakery takes the lemon cake order for Saturday; waiting on the answer." }]);
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect((outcomes[0]?.["skippedFor"] as Record<string, unknown> | undefined)?.["id"]).toBe(twin);
+  });
+
+  test("not a copy: an occurredOn other than the twin's", async () => {
+    endedUnwritten("old-1", { daysAgo: 1 });
+    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - DAY).toISOString().slice(0, 10);
+    const [twin] = await savedSince([{ ...TWIN, occurredOn: today }]);
+    const { out } = await writeUp([{ ...RETOLD, occurredOn: yesterday }]);
+    namedNotSkipped(out, twin);
+  });
+
+  test("no part clock, no check: since 0 returns null", () => {
+    const c = Counterpart.open({ dir: storeDir });
+    open.push(c);
+    expect(writeUpCheck(c.store, { title: "x", content: "Waiting on the bakery.", status: "asked", unresolved: true, updates: null }, { since: 0, day: null })).toBeNull();
   });
 
   test("an entry with updates is not checked: the writer chose its close", async () => {

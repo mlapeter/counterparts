@@ -415,6 +415,11 @@ export async function depositEntries(
               settlesWhen: draft["settlesWhen"],
               remind: typeof draft["remind"] === "string" ? draft["remind"] : null,
               occurredOn: typeof sentFacts.sent.occurredOn === "string" ? sentFacts.sent.occurredOn : null,
+              recurring: draft["recurring"],
+              about: about.mark,
+              kind: typeof draft["kind"] === "string" ? draft["kind"] : null,
+              feelings: feelings.inputs.length,
+              traits: traits.inputs.length,
             },
             { since: check.since, day: writeUp?.happenedOn ?? null, exclude: batch, elsewhere: server["askFolders"](false, scope ?? server.scope).elsewhere, ...(fence === undefined ? {} : { closed: fence }) },
           );
