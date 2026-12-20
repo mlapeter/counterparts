@@ -582,6 +582,22 @@ function fileSize(path: string): number | null {
   }
 }
 
+/**
+ * "SAME AS" LINKS (S2, 2026-12-20): two memories that tell one thing, both
+ * kept, each pointing at the other. Stored in v13's `derivations` table, which
+ * was pre-provisioned with a free-text `how` and that nothing wrote: no DDL,
+ * no store-format bump. `child` is the later (the relay), `parent` the earlier
+ * (the original); read both ways. The owner's removal already deletes a
+ * removed memory's rows on either side (`owner-op-seam.ts`).
+ */
+export const SAME_LINK_HOW = { relay: "same:relay", night: "same:night" } as const;
+export type SameLinkVia = keyof typeof SAME_LINK_HOW;
+/** One "same as" link as read from one side: the other memory, and what laid it. */
+export interface SameLink {
+  readonly other: string;
+  readonly via: SameLinkVia;
+}
+
 export const WRITE_METHODS = [
   "put",
   "putMany",
@@ -688,6 +704,8 @@ export const WRITE_METHODS = [
   "writeCueEdges",
   "sweepCueEdges",
   "dropGateRecords",
+  // S2 (2026-12-20): a "same as" link, in v13's pre-provisioned `derivations` table (no DDL).
+  "linkSame",
 ] as const;
 
 export type WriteMethod = (typeof WRITE_METHODS)[number];
@@ -2855,6 +2873,55 @@ export class Store {
    */
   foldsCiting(id: string): string[] {
     return historyReads.foldsCiting(this, id);
+  }
+
+  /**
+   * Link two memories as "same as" (S2): both stay, each points at the other.
+   * `later` is the relay or the later-written side. Idempotent: a pair already
+   * linked either way, by either route, is left as it is (false). Never links
+   * a memory to itself.
+   */
+  linkSame(later: string, earlier: string, via: SameLinkVia): boolean {
+    return this.mutate("linkSame", () => {
+      if (later === earlier || !this.hasTable("derivations")) return false;
+      const had = this.ops.get<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM derivations WHERE how LIKE 'same:%' AND ((child = ? AND parent = ?) OR (child = ? AND parent = ?))",
+        later,
+        earlier,
+        earlier,
+        later,
+      );
+      if ((had?.n ?? 0) > 0) return false;
+      this.ops.run("INSERT INTO derivations (child, parent, how, day) VALUES (?, ?, ?, ?)", later, earlier, SAME_LINK_HOW[via], this.livedDay());
+      return true;
+    });
+  }
+
+  /** Each memory's "same as" links (S2), read both ways; an id with none is absent. */
+  sameLinksOf(ids: readonly string[]): Map<string, SameLink[]> {
+    const out = new Map<string, SameLink[]>();
+    if (ids.length === 0 || !this.hasTable("derivations")) return out;
+    const viaOf = (how: string): SameLinkVia => (how === SAME_LINK_HOW.relay ? "relay" : "night");
+    const push = (id: string, l: SameLink): void => {
+      const list = out.get(id) ?? [];
+      if (!list.some((x) => x.other === l.other)) list.push(l);
+      out.set(id, list);
+    };
+    for (let i = 0; i < ids.length; i += 400) {
+      const chunk = ids.slice(i, i + 400);
+      const marks = chunk.map(() => "?").join(",");
+      const rows = this.ops.all<{ child: string; parent: string; how: string }>(
+        `SELECT child, parent, how FROM derivations WHERE how LIKE 'same:%' AND (child IN (${marks}) OR parent IN (${marks})) ORDER BY rowid`,
+        ...chunk,
+        ...chunk,
+      );
+      const want = new Set(chunk);
+      for (const r of rows) {
+        if (want.has(r.child)) push(r.child, { other: r.parent, via: viaOf(r.how) });
+        if (want.has(r.parent)) push(r.parent, { other: r.child, via: viaOf(r.how) });
+      }
+    }
+    return out;
   }
 
   /** The OLDER memory of every pair of one `source`, withdrawn ones included (the interference sweep's one-cut rule, FD1 step 3). */
