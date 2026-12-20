@@ -675,12 +675,12 @@ describe("RES1e: every host's tool list unchanged", () => {
     r.model.push(() => ({ text: "Noted." }));
     await post(r, "/resident/reel/turn", { k, text: "A kept line." });
     assert.ok(toolNames(r.model.requests.at(-1)!).includes("forget_conversation"), "the diary's tools were built");
-    assert.equal(sha(toolDefinitions("claude-ai")), "65861f8ef3f2adc6");
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30849);
+    assert.equal(sha(toolDefinitions("claude-ai")), "85af9d883266c0fc"); // GAUNTLET-R2: remember says "nothing here asks" (was 65861f8ef3f2adc6)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30841);
     assert.equal(sha(toolDefinitions("claude-code")), "8fabd1203ed0db4a");
     assert.equal(sha(toolDefinitions("claude-desktop")), "9ecb2986e16cdd8a");
     assert.equal(sha(toolDefinitions("codex")), "8fabd1203ed0db4a");
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "4f62888a17e0c8c9");
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "eaa85e441f5d6e2c"); // GAUNTLET-R2: the same remember words (was 4f62888a17e0c8c9)
     // /mcp's tool list for an account is served from the same definitions: unsigned, it answers 401 as ever.
     const mcp = await fetch(`${r.base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
     assert.equal(mcp.status, 401);

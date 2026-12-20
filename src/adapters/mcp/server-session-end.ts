@@ -549,7 +549,7 @@ export function drewOnField(server: McpServer, raw: unknown, via: "session_end" 
     return {
       credited: [],
       reason: "session-unnamed",
-      detail: `Name your session to say what you drew on: session: <the id wake gave this chat>. This call named none, so it was filed under the most recent ${chatWordsFor(server.host).label} session (${server.session ?? "none"}), which may be another chat's.`,
+      detail: `Name your session to say what you drew on: session: <the id wake gave this chat>. This call named none, so it was filed under the most recent ${chatWordsFor(server.host).sessionWords} (${server.session ?? "none"}), which may be another chat's.`,
     };
   }
   const session = server.session as string;
@@ -735,7 +735,7 @@ export function writeHandoffField(server: McpServer, raw: unknown): Record<strin
 export function unnamedHandoffField(server: McpServer, raw: unknown): Record<string, unknown> | null {
   if (raw === undefined || raw === null) return null;
   const words = chatWordsFor(server.host);
-  const detail = `Name your session to leave or retire a handoff: session: <the id wake gave this chat>${words.codeTabClause}. This call named none, so it was filed under the most recent ${words.label} session (${server.session ?? "none"}), which may be another chat's.`;
+  const detail = `Name your session to leave or retire a handoff: session: <the id wake gave this chat>${words.codeTabClause}. This call named none, so it was filed under the most recent ${words.sessionWords} (${server.session ?? "none"}), which may be another chat's.`;
   try {
     const out = server.counterpart.refuseHandoff("session-unnamed", { session: server.session });
     server["emit"]("mcp.handoff", undefined, { written: false, reason: out.reason, bytes: 0 });

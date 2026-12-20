@@ -84,12 +84,14 @@ describe("GAUNTLET-R1 item 1: wake names the AI that called it", () => {
     const gpt = await connectChatGpt(r);
     const chat = await wakeAs(r, gpt.access, CHATGPT_CLIENT_INFO);
     assert.equal(chat["host"], "chatgpt");
-    assert.equal(chat["scope"], "claude-ai:", "the place every AI on the account shares is unchanged");
+    // GAUNTLET-R2 (item 2): the payload names no scope now (ChatGPT read it out); the place itself is unchanged
+    // (gauntlet-r2.test.ts reads a ChatGPT save's `origin_scope` in the store: `claude-ai:`).
+    assert.ok(!("scope" in chat));
     // The same person (same browser, so the same account) connects claude.ai too.
     const claude = await connect(r, { clientId: CLAUDE_AI_ID, browser: gpt.browser });
     const ai = await wakeAs(r, claude.access, { name: "Anthropic/ClaudeAI", version: "1.0.0" });
     assert.equal(ai["host"], "claude-ai");
-    assert.equal(ai["scope"], "claude-ai:");
+    assert.ok(!("scope" in ai));
     // And ChatGPT again after claude.ai initialized last: still chatgpt.
     assert.equal((await wakeAs(r, gpt.access, null))["host"], "chatgpt");
   });

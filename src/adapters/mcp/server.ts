@@ -980,7 +980,7 @@ export class McpServer {
       if (this.host !== DESKTOP_HOST && (record === null || hostOf(record) !== this.host)) {
         this.callRefusal = {
           reason: "session-unknown",
-          detail: `No ${chatWordsFor(this.host).label} session by that id is recorded. Use the id \`wake\` returned for this conversation, exactly, or call \`wake\` to start one.`,
+          detail: `No ${chatWordsFor(this.host).sessionWords} by that id is recorded. Use the id \`wake\` returned for this conversation, exactly, or call \`wake\` to start one.`,
         };
         return;
       }
@@ -1097,7 +1097,7 @@ export class McpServer {
       {
         ...result.structuredContent,
         sessionRefused: why.reason,
-        sessionNote: `${why.detail} So this call ran with no session, under ${chatWordsFor(this.host).label}'s place (${chatWordsFor(this.host).place}).`,
+        sessionNote: `${why.detail} So this call ran with no session, under ${chatWordsFor(this.host).placeWords}.`,
       },
       result.isError === true,
     );
@@ -4627,9 +4627,13 @@ export class McpServer {
       // The hook's cap (PLG1-F): how many parts the fit left out, and whether it had to cut on a line.
       ...(defer && fitBytes !== undefined ? { trimmed: fitted?.dropped.size ?? 0, cut: fitted?.cut === true || cutHere } : {}),
     });
+    // GAUNTLET-R2 (12-19, item 2): on the remote door the scope is the one `claude-ai:` place every AI on the account
+    // shares, a name no model needs; ChatGPT read it out as "the Claude AI scope". So that door's payload leaves it
+    // out (nothing reads it: the call log and the hooks door take `session`, residents `session` and `wake`). The
+    // scope itself is unchanged, and Desktop's payload keeps it.
     const payload: Record<string, unknown> = {
       session: input.sessionId,
-      scope: this.scope,
+      ...(this.host === CLAUDE_AI_HOST ? {} : { scope: this.scope }),
       host: this.wokenHost(),
       wake: text,
     };

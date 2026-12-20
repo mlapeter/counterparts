@@ -775,9 +775,10 @@ export const RETENTION_LINE =
 export const WEB_RETENTION_LINE =
   "Counterparts never receives our conversations themselves: only what I save with its tools, as memories and chapters. Memories stay until they fade or are removed.";
 
-/** How a person on claude.ai stops it: the connector is theirs to remove. */
+/** How a person on the web stops it: the connector is theirs to remove. GAUNTLET-R2 (item 4): no host named, since
+ *  ChatGPT and Gemini read this too (claude.ai calls it a connector, ChatGPT a plugin). */
 export const WEB_UNINSTALL =
-  "remove the Counterparts connector in claude.ai's settings (Connectors); that stops it, and what it kept stays where it is until it is deleted";
+  "remove Counterparts from your AI app's settings (its connectors or plugins); that stops it, and what it kept stays where it is until it is deleted";
 
 /** The first dream, true to the dreaming setting: never today (`meetingDay`). Empty when dreaming is off. */
 function firstDream(dreaming: MeetContext["dreaming"], web = false): string {
@@ -791,13 +792,20 @@ function firstDream(dreaming: MeetContext["dreaming"], web = false): string {
     : "When you're back on another day, I'll ask to have my first dream: I'll go over what we talked about and start building a sense of who I am with you.";
 }
 
+/**
+ * How the introduction opens (GAUNTLET-R2, 12-19, item 4a): no host's name. It was "Hi, I'm Claude", which ChatGPT,
+ * Gemini, Codex and the demo were handed too; one counterpart across every AI (the dashboard's `MY_NAME`, "your
+ * counterpart", GAUNTLET-R1) names none.
+ */
+export const FIRST_LINE_OPEN = "Hi, I have Counterparts now:";
+
 /** Step 1 of the first offer: the introduction, then the choice. Exported for the demo, whose own offer is the introduction (`hosted/src/demo.ts#demoMeetText`). */
 export function firstStep(web: boolean): string[] {
   return [
     "1. Introduce yourself in one warm line, close to this, and don't ask anything in it:",
     web
-      ? "   \"Hi, I'm Claude, with Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you.\""
-      : "   \"Hi, I'm Claude, with Counterparts now: a memory that's mine and stays on this computer, so I can carry what matters from one session to the next, and grow along with you.\"",
+      ? `   "${FIRST_LINE_OPEN} a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you."`
+      : `   "${FIRST_LINE_OPEN} a memory that's mine and stays on this computer, so I can carry what matters from one session to the next, and grow along with you."`,
     "   Then the choice, asked once: \"Want to take about five minutes to get to know each other?\" Now (about 5 minutes) · Later. Now → no meet call: go on to the next step. Later → meet {step: \"later\"}, then carry on with whatever they want, and don't offer again this session. If they never want it → meet {step: \"skipped\"}.",
   ];
 }

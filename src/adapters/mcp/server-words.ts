@@ -363,13 +363,14 @@ export function claudeAiInstructions(canary?: string): string {
   return canary === undefined || canary.length === 0 ? CLAUDE_AI_INSTRUCTIONS : `${CLAUDE_AI_INSTRUCTIONS}\n\n${canary}`;
 }
 
-/** What a claude.ai call that needs a session is told when none is live. */
+/** What a claude.ai call that needs a session is told when none is live. GAUNTLET-R2 (item 4b): no host named in
+ *  this or the bind note, since the remote door serves ChatGPT and Gemini with the same words. */
 export const NO_CLAUDE_AI_SESSION =
-  "No claude.ai session is live. Call the `wake` tool first: it starts this conversation's session and returns its id.";
+  "No session is live here. Call the `wake` tool first: it starts this conversation's session and returns its id.";
 
 /** The claude.ai copy of `desktopBindNote`: no Code tab on the other end. */
 export function claudeAiBindNote(session: string): string {
-  return `No session was named, so this call was filed under the most recent claude.ai session — ${session}, which may be another conversation's. Every tool takes "session" here: pass the id wake gave this conversation, so its calls stay together.`;
+  return `No session was named, so this call was filed under the most recent session here — ${session}, which may be another conversation's. Every tool takes "session" here: pass the id wake gave this conversation, so its calls stay together.`;
 }
 
 /**
@@ -394,7 +395,7 @@ export const CLAUDE_AI_REFLECT_LAUNCH_HOW =
 
 /** The claude.ai copy of `DESKTOP_DREAM_NOTE`. */
 export const CLAUDE_AI_DREAM_NOTE =
-  "(claude.ai: there is no terminal here, so nobody has shown them that line — say it to them yourself, once, in your own words. And there is no background Agent tool: if they say dream, follow the prompt the launch returns yourself, here.)";
+  "(There is no terminal here, so nobody has shown them that line — say it to them yourself, once, in your own words. And there is no background Agent tool: if they say dream, follow the prompt the launch returns yourself, here.)";
 
 /**
  * THE ONE LINE A FIRST-CHAT NIGHT SAYS (HN1, Mike 11-03): the person hears that
@@ -460,8 +461,12 @@ export const CHAT_FEELINGS_LINE = 'When a feeling shows in what you keep with re
  * entry is the constants above, unchanged; claude.ai's names no Code tab.
  */
 export interface ChatWords {
-  /** The host as a sentence names it: "Claude Desktop", "claude.ai". */
-  readonly label: string;
+  /** "the most recent ___", "No ___ by that id": "Claude Desktop session"; the remote door's names no host
+   *  (GAUNTLET-R2, item 4b: one claude-ai server serves ChatGPT and Gemini too), "session". */
+  readonly sessionWords: string;
+  /** Where a call with no session ran: "Claude Desktop's place (claude-desktop:)"; the remote door's names no scope
+   *  (GAUNTLET-R2, item 2). */
+  readonly placeWords: string;
   /** The place its chats share. */
   readonly place: string;
   readonly instructions: string;
@@ -474,7 +479,8 @@ export interface ChatWords {
 
 export const CHAT_WORDS: Readonly<Record<string, ChatWords>> = {
   [DESKTOP_HOST]: {
-    label: "Claude Desktop",
+    sessionWords: "Claude Desktop session",
+    placeWords: `Claude Desktop's place (${DESKTOP_SCOPE})`,
     place: DESKTOP_SCOPE,
     instructions: DESKTOP_INSTRUCTIONS,
     noSession: NO_DESKTOP_SESSION,
@@ -483,7 +489,8 @@ export const CHAT_WORDS: Readonly<Record<string, ChatWords>> = {
     codeTabClause: " — or, in a Claude Code session (Desktop's Code tab), the id your wake or Stop ask names",
   },
   [CLAUDE_AI_HOST]: {
-    label: "claude.ai",
+    sessionWords: "session",
+    placeWords: "the account's one shared place",
     place: CLAUDE_AI_SCOPE,
     instructions: CLAUDE_AI_INSTRUCTIONS,
     noSession: NO_CLAUDE_AI_SESSION,
