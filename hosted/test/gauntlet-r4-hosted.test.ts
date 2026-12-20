@@ -4,6 +4,7 @@
  *     bundle the last boundary published, yesterday's, so "Coming up" said "none due today" with a plan due today.
  *     That wake now renders the bundle again for today first, under the published room; a second wake that day does
  *     not. The wake budget stays opt-in.
+ *   - item E: the door's 401s are logged with this process's count, why, and the client's name, never the token.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -11,7 +12,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { addDays } from "../../src/core/time.js";
-import { createHostedServer } from "../src/server.js";
+import { eventLine } from "../src/main.js";
+import { clientWord, createHostedServer } from "../src/server.js";
 import type { Caller } from "../src/server.js";
 import { Tenants } from "../src/tenants.js";
 import { listen, rpc, storeId, tempRoot } from "./helpers.js";
@@ -145,5 +147,55 @@ describe("GAUNTLET-R4 item D: the first wake of a day reads today", () => {
     await call(r, "wake", {});
     const secondMs = performance.now() - t1;
     console.log(`GAUNTLET-R4 D latency (400 memories): first wake ${firstMs.toFixed(1)} ms, second ${secondMs.toFixed(1)} ms; ${comingUp(woke.text)}`);
+  });
+});
+
+describe("GAUNTLET-R4 item E: the door's 401s, counted, with the client's name and never the token", () => {
+  test("no token, a bad token (a User-Agent, then a known connection): one line each, counted; no token in any of it", async () => {
+    const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }) });
+    closers.push(() => tenants.closeAll());
+    const caller: Caller = { personId: "person-a", storeId: storeId(), timeZone: "UTC" };
+    const token = randomBytes(24).toString("base64url");
+    const events: { name: string; store: string; detail?: string }[] = [];
+    const server = createHostedServer({
+      tenants,
+      publicOrigin: "https://app.counterparts.ai",
+      authenticate: async (t) => (t === token ? caller : null),
+      onEvent: (name, store, detail) => events.push({ name, store, ...(detail === undefined ? {} : { detail }) }),
+    });
+    const { base, close } = await listen(server);
+    closers.push(close);
+    const url = `${base}/mcp`;
+    const bad = `${randomBytes(24).toString("base64url")}-expired`;
+    assert.equal((await rpc(url, "tools/list", {}, {})).status, 401);
+    assert.equal((await rpc(url, "tools/list", {}, { authorization: `Bearer ${bad}`, "user-agent": "openai-mcp/1.0 (linux; x64)" })).status, 401);
+    // A connection the door met with a good token: its 401 later names the client its initialize gave.
+    const init = await rpc(url, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-ai", version: "0.1.0" } }, { authorization: `Bearer ${token}` });
+    assert.equal(init.status, 200);
+    const conn = String(init.headers.get("mcp-session-id"));
+    assert.equal((await rpc(url, "tools/list", {}, { authorization: `Bearer ${bad}`, "mcp-session-id": conn, "user-agent": "something-else" })).status, 401);
+    const door = events.filter((e) => e.name === "door.unauthorized");
+    // The first sent fetch's own User-Agent (bun's or node's): its product word.
+    assert.match(String(door[0]?.detail), /^n=1 why=no-token client=[\w.-]{1,40}$/);
+    assert.deepEqual(door.slice(1).map((e) => e.detail), ["n=2 why=bad-token client=openai-mcp", "n=3 why=bad-token client=claude-ai"]);
+    for (const e of door) assert.equal(e.store, "none");
+    const lines = door.map((e) => eventLine(e.name, e.store, e.detail)).join("");
+    assert.match(lines, /\[hosted\] door\.unauthorized n=2 why=bad-token client=openai-mcp: a \/mcp call was answered 401/);
+    // Never the token, nor any piece of it.
+    for (const t of [bad, token]) {
+      assert.ok(!JSON.stringify(events).includes(t.slice(0, 12)));
+      assert.ok(!lines.includes(t.slice(0, 12)));
+    }
+  });
+
+  test("clientWord: the product word only, plain, short", () => {
+    assert.equal(clientWord("openai-mcp/1.0 (linux)"), "openai-mcp");
+    assert.equal(clientWord("Claude-User"), "Claude-User");
+    assert.equal(clientWord("evil\nline token=abc"), "evil");
+    assert.equal(clientWord("a=b;c"), "abc");
+    assert.equal(clientWord("x".repeat(90)).length, 40);
+    assert.equal(clientWord(""), "unknown");
+    assert.equal(clientWord(undefined), "unknown");
+    assert.equal(clientWord(null), "unknown");
   });
 });
