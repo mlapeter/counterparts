@@ -30,6 +30,8 @@
  *              contradiction, a supersede). Those are settled elsewhere.
  */
 
+import { addDays, utcDate } from "../time.js";
+
 // ---------------------------------------------------------------------------
 // Inputs
 // ---------------------------------------------------------------------------
@@ -346,7 +348,7 @@ const PLACE_STOP = new Set([
   "the", "a", "an", "i", "my", "our", "his", "her", "this", "that", "it", "claude", "pr", "ci", "npm", "github",
   // product and service names read like places after "in" / "at" / "from"
   "chrome", "safari", "firefox", "railway", "vercel", "slack", "discord", "reddit", "twitter", "gmail", "google",
-  "docs", "drive", "notion", "figma", "linear", "cursor", "codex", "chatgpt", "openai", "anthropic", "haiku",
+  "docs", "drive", "notion", "figma", "linear", "cursor", "codex", "chatgpt", "haiku",
   "sonnet", "opus", "fable", "desktop", "code", "terminal", "finder", "xcode", "vscode", "macos", "linux", "windows",
   "ios", "android", "iphone", "ipad", "mac", "stripe", "cloudflare", "supabase", "postgres", "sqlite", "bun", "node",
   "typescript", "python", "markdown", "json", "html", "zoom", "teams", "telegram", "whatsapp", "messages", "mail",
@@ -1273,7 +1275,7 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
   // --- when, relative to the writing: "yesterday" and "this morning" are two
   //     days when both were written on the same day.
   if (A.relDays.size > 0 && B.relDays.size > 0 && a.createdAt !== null && b.createdAt !== null) {
-    const day = (t: number, off: number): string => new Date(t + off * 86_400_000).toISOString().slice(0, 10);
+    const day = (t: number, off: number): string => addDays(utcDate(t), off);
     const ra = new Set([...A.relDays].map((o) => day(a.createdAt!, o)));
     const rb = new Set([...B.relDays].map((o) => day(b.createdAt!, o)));
     if (differs(ra, rb)) return apart("when:relative-day");
