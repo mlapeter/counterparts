@@ -182,6 +182,8 @@ export interface AppOptions {
   readonly shares?: TenantsOptions["shares"];
   /** `TenantsOptions.sharesPerWeek` (2026-11-13): at most this many shares offered over the last 7 calendar days (every offered share counts, told or not yet; 0 is off). Absent: no cap. */
   readonly sharesPerWeek?: TenantsOptions["sharesPerWeek"];
+  /** `TenantsOptions.sameLinks` (S2, 2026-12-20): true turns "same as" links on for every store. Absent: off on hosted. */
+  readonly sameLinks?: TenantsOptions["sameLinks"];
   /** `TenantsOptions.storeClock`: each store's clock and its server's (tests that move a store across days). Absent: the system clock. Not the accounts' clock (`now`). */
   readonly storeClock?: TenantsOptions["storeClock"];
   /** `TenantsOptions.sessionTtlMs` (2026-11-16): how long a chat's session stays live after its last boundary. Absent: 4 hours. */
@@ -709,6 +711,7 @@ export function createApp(opts: AppOptions): App {
     keepToldWords: resident.keepToldWords,
     ...(opts.shares === undefined ? {} : { shares: opts.shares }),
     ...(opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: opts.sharesPerWeek }),
+    ...(opts.sameLinks === true ? { sameLinks: true } : {}),
     ...(opts.storeClock === undefined ? {} : { storeClock: opts.storeClock }),
     ...(opts.sessionTtlMs === undefined ? {} : { sessionTtlMs: opts.sessionTtlMs }),
     ...(opts.wakeBudgetBytes === undefined ? {} : { wakeBudgetBytes: opts.wakeBudgetBytes }),

@@ -160,6 +160,14 @@ export interface TenantsOptions {
   readonly shares?: "on" | "off";
   readonly sharesPerWeek?: number;
   /**
+   * "Same as" links (S2, 2026-12-20; `CounterpartOptions.sameLinks`): written
+   * into each store's `config.json` for the worker's night and handed to its
+   * server. Hosted's default is OFF: no store's night runs the links phase and a
+   * relay lays no link at birth (its provenance stays in meta). `true` turns them
+   * on (`HOSTED_SAME_LINKS=1`).
+   */
+  readonly sameLinks?: boolean;
+  /**
    * How long a chat's session stays live after its last boundary
    * (`McpServerOptions.sessionTtlMs`, 2026-11-16): a host that runs its own
    * nights hours after the evening (the living journal, ~03:00) names the
@@ -476,6 +484,8 @@ export class Tenants {
     const nights = this.opts.nightsFor?.(storeId) ?? this.opts.nights;
     const place = this.opts.placeFor?.(storeId);
     if (budget !== undefined && (!Number.isInteger(budget) || budget < 1_000)) throw new Error("a store's wake budget must be a whole number of bytes, 1,000 or more");
+    // S2: hosted's "same as" links are off unless the app turned them on.
+    const sameLinks = this.opts.sameLinks === true ? ("on" as const) : ("off" as const);
     const config: AdapterConfig = {
       dataDir: storeDir,
       ...(tenant.timeZone === undefined ? {} : { timeZone: tenant.timeZone }),
@@ -487,6 +497,7 @@ export class Tenants {
       snapshots: { daily: false },
       ...(this.opts.shares === undefined ? {} : { shares: this.opts.shares }),
       ...(this.opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: this.opts.sharesPerWeek }),
+      sameLinks,
       ...(budget === undefined ? {} : { injectionBudgetBytes: budget }),
     };
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
@@ -518,6 +529,7 @@ export class Tenants {
       ...(this.opts.sessionTtlMs === undefined ? {} : { sessionTtlMs: this.opts.sessionTtlMs }),
       ...(this.opts.shares === undefined ? {} : { shares: this.opts.shares }),
       ...(this.opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: this.opts.sharesPerWeek }),
+      sameLinks,
       lifecycle: {
         config,
         configPath,

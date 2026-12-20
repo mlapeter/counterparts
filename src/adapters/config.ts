@@ -465,6 +465,14 @@ export interface AdapterConfig {
   readonly shares?: "on" | "off";
   readonly sharesPerWeek?: number;
   /**
+   * "SAME AS" LINKS, as the host wants them (S2, 2026-12-20;
+   * `CounterpartOptions.sameLinks`): `"sameLinks": "off"` and the night lays no
+   * link and a relay none at birth. Hosted writes it here for the worker's night
+   * (off unless `HOSTED_SAME_LINKS=1`). Read leniently: only `"off"`/`"on"`.
+   * Absent: on.
+   */
+  readonly sameLinks?: "on" | "off";
+  /**
    * SESSION ARMS (2026-11-30, `core/recall/arms.ts`): `"sessionArms": true`
    * opts this store into measured recall changes — each armed change runs its
    * old path in about half the sessions, and the `recall.decision` row says
@@ -579,6 +587,7 @@ export function loadConfig(raw: unknown): LoadedConfig {
     updateCheck?: false;
     shares?: "on" | "off";
     sharesPerWeek?: number;
+    sameLinks?: "on" | "off";
     sessionArms?: true;
     lookBack?: true;
     writer?: { tier: "small" };
@@ -784,6 +793,8 @@ export function loadConfig(raw: unknown): LoadedConfig {
   // THE MORNING SHARE (2026-11-13): lenient and quiet, like the update check.
   const shares = rec["shares"];
   if (shares === "off" || shares === "on") out.shares = shares;
+  const sameLinks = rec["sameLinks"];
+  if (sameLinks === "off" || sameLinks === "on") out.sameLinks = sameLinks;
   const sharesPerWeek = rec["sharesPerWeek"];
   if (typeof sharesPerWeek === "number" && Number.isFinite(sharesPerWeek) && sharesPerWeek >= 0) out.sharesPerWeek = Math.floor(sharesPerWeek);
   // SESSION ARMS (2026-11-30): lenient and quiet; only `true` opts in.
@@ -1184,6 +1195,11 @@ export function shareOptions(config: AdapterConfig): { shares?: "on" | "off"; sh
     ...(config.shares === undefined ? {} : { shares: config.shares }),
     ...(config.sharesPerWeek === undefined ? {} : { sharesPerWeek: config.sharesPerWeek }),
   };
+}
+
+/** The configuration's "same as" links setting (S2), as `Counterpart.open` and `openServer` take it: only what the file set. */
+export function sameLinksOption(config: AdapterConfig): { sameLinks?: "on" | "off" } {
+  return config.sameLinks === undefined ? {} : { sameLinks: config.sameLinks };
 }
 
 /** The configuration's look-back (A, 2026-12-04), as `Counterpart.open` and `openServer` take it: only what the file set. */

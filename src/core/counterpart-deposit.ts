@@ -388,7 +388,8 @@ export async function deposit(
   // or a later state sent as a relay keeps `relayedFrom` as where it came
   // from, is not linked, and the retelling and the slot detector read it as
   // any write (review of #1068).
-  const relay = ctx.relayedFrom === undefined ? null : relayCheck(cp, mint.id, ctx.relayedFrom);
+  // A host with links off (hosted, by default) keeps the provenance meta only.
+  const relay = ctx.relayedFrom === undefined || !cp.sameLinksOn ? null : relayCheck(cp, mint.id, ctx.relayedFrom);
   if (relay !== null && relay.link && !cp.observer) {
     try {
       cp.store.linkSame(mint.id, relay.from, "relay");

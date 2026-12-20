@@ -11,3 +11,6 @@
   order, with the same title, speaker, status, dates, kind and folder; the original stays on top.
   A read by id names the memory it is the same as. Two items one session writes in the same moment
   are never linked. No store-format change.
+- **Hosted keeps "same as" links off for now.** On hosted, no store's night links copies and a
+  relay lays no link (it still records where it came from), unless the operator sets
+  `HOSTED_SAME_LINKS=1`. Local installs have them on.

@@ -364,6 +364,14 @@ export interface CounterpartOptions extends Stance {
    */
   shares?: "on" | "off";
   /**
+   * "SAME AS" LINKS, as the host wants them (S2, 2026-12-20): `off` and the
+   * night's `links` phase does not run, and a relay (`relayedFrom`) keeps its
+   * provenance in meta but lays no link at birth and is read by the write's own
+   * checks as any write: no link row is ever written. Absent or `on`: linked.
+   * Hosted sets `off` unless `HOSTED_SAME_LINKS=1`.
+   */
+  sameLinks?: "on" | "off";
+  /**
    * At most this many morning shares offered a week — by the reflections dated
    * in the last 7 calendar days, in the store's zone
    * (`REFLECT_TUNABLES.SHARE_WEEK_DAYS`); past it, none is offered

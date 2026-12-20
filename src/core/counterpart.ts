@@ -502,6 +502,8 @@ export class Counterpart {
   private readonly vectors: VectorSource | undefined;
   /** The host's `pageWriter.mode` (`session` when absent): who runs the nightly writer. */
   private readonly pageWriterModeOpt: PageWriterMode;
+  /** "Same as" links on (S2; `CounterpartOptions.sameLinks`): false on a host that set them off. */
+  readonly sameLinksOn: boolean;
   /** The package version this process runs, when the adapter said (`CounterpartOptions.build`). */
   private readonly build: string | null;
   private reportedBudget: number | null;
@@ -557,6 +559,7 @@ export class Counterpart {
     if (opts.dir !== undefined) assertSafeDataDir(opts.dir);
     this.observer = isObserver(opts);
     this.pageWriterModeOpt = opts.pageWriterMode ?? "session";
+    this.sameLinksOn = opts.sameLinks !== "off";
     this.build = typeof opts.build === "string" && opts.build.length > 0 ? opts.build : null;
     this.onEvent = opts.onEvent;
     this.nowFn = opts.now ?? ((): number => Date.now());

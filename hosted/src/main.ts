@@ -79,6 +79,8 @@
  *   HOSTED_ARRIVAL_PAGE  "all", or comma-separated email globs (`*gauntlet3*`): after Allow, a claude.ai connect from
  *                      outside the site whose setup isn't finished sees steps 2 and 3 before going back (DIR1,
  *                      oauth.ts#arrivalPage), for everyone or those accounts. Unset or "off": straight back, as before
+ *   HOSTED_SAME_LINKS  "1": the nights link one thing told twice "same as", and a relay (relayedFrom) links at birth
+ *                      (S2). Unset: neither; a relay keeps only its provenance
  *   HOSTED_WELCOME_CONNECTING  "1": a sign-up inside a claude.ai connect gets the welcome for someone already
  *                      connecting (DIR1, email.ts#connectingWelcomeMail). Unset: the welcome as before (DIR3's)
  *   HOSTED_HOOKS_DOOR  "1": the hooks door (/hooks/wake) and the account page's hooks keys (PLG1). Unset: both a 404
@@ -1774,6 +1776,8 @@ async function main(): Promise<void> {
     // for a walk inside claude.ai, the welcome for Mike's words.
     ...arrival.options,
     ...(env["HOSTED_WELCOME_CONNECTING"] === "1" ? { welcomeConnecting: true } : {}),
+    // S2 (2026-12-20): "same as" links on hosted, off unless set to 1.
+    ...(env["HOSTED_SAME_LINKS"] === "1" ? { sameLinks: true } : {}),
     // PLG1 (2026-12-03): the hooks keys and the hooks door, for the Claude plugin. Off unless set to 1.
     // PLG1-Q1 (2026-12-04): the cloud plugin's download with a key inside, for everyone or an allowlist, with the door only.
     ...hooks.options,

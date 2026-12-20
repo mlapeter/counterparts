@@ -1,5 +1,6 @@
 /** `Counterpart` at a boundary: the session's end, the contiguity pass, re-briefing and the wake's refresh, and the records the sleep cycle and the briefing file (bodies moved out of `counterpart.ts`, 2026-10-11; the class keeps a delegate for each). */
 import { sameLinkSweep } from "./same-links.js";
+import type { SameLinkInput } from "./sleep/links.js";
 import { laneHeld } from "./owner-waits.js";
 import { planContiguity, planAtWrite, pairKey } from "./associate/index.js";
 import type { PairDelta, FlushReport } from "./associate/index.js";
@@ -213,8 +214,9 @@ export async function sessionEnd(cp: Counterpart, input: SessionEndInput = {}): 
       // SO1 step 1), and lists what it won't close as "may be done".
       close: (i) => openCloseSweep(cp.store, i),
       // One thing told twice is linked "same as", never merged (S2, 2026-12-20);
-      // the judge off (no opinions are handed in).
-      links: (i) => sameLinkSweep(cp.store, i),
+      // the judge off (no opinions are handed in). A host that set links off
+      // (hosted, unless `HOSTED_SAME_LINKS=1`) skips the whole phase.
+      ...(cp.sameLinksOn ? { links: (i: SameLinkInput) => sameLinkSweep(cp.store, i) } : {}),
       date,
       ...(composeBudget === null ? {} : { budgetBytes: composeBudget }),
       onEvent: (e) => cp["relay"]("sleep", e),
