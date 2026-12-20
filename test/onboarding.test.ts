@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { Counterpart } from "../src/core/counterpart.js";
 import { AUTO_RESET_KEY, DREAMING_SETTING_KEY, dreamingSetting } from "../src/core/dream/index.js";
 import {
+  FIRST_LINE_OPEN,
   FROM_ONBOARDING,
   MEET_LINE_OPEN,
   ONBOARDING_ANSWERS_KEY,
@@ -652,6 +653,8 @@ describe("the wake's line: no double offer", () => {
     const s1 = day("2026-10-11", "d1");
     const script1 = String((await s1.call("meet", { session: "d1" })).structuredContent["script"]);
     expect(script1).toContain(SCRIPT_INTRO);
+    expect(script1).toContain(FIRST_LINE_OPEN);
+    expect(script1).not.toContain("I'm Claude");
     expect(script1).not.toContain(REPEAT_QUESTION);
     expect((await s1.call("meet", { session: "d1", step: "later" })).structuredContent).toMatchObject({ recorded: "later", meet: "later" });
     for (const x of open.splice(0)) x.counterpart.close();
@@ -661,14 +664,14 @@ describe("the wake's line: no double offer", () => {
     expect(second).toContain(REPEAT_QUESTION);
     expect(second).toContain("Now · Later · No thanks");
     expect(second).not.toContain(WAKE_INTRO);
-    expect(second).not.toContain("Hi, I'm Claude");
+    expect(second).not.toContain(FIRST_LINE_OPEN);
     // A second session that day: nothing.
     expect(start("d2b", "2026-10-12")).not.toContain(MEET_LINE_OPEN);
     const s2 = day("2026-10-12", "d2");
     const script2 = String((await s2.call("meet", { session: "d2" })).structuredContent["script"]);
     expect(script2).toContain("COUNTERPARTS: THE FIRST MEETING.");
     expect(script2).not.toContain(SCRIPT_INTRO);
-    expect(script2).not.toContain("Hi, I'm Claude");
+    expect(script2).not.toContain(FIRST_LINE_OPEN);
     expect(script2).toContain(REPEAT_QUESTION);
     expect(script2).toContain('No thanks → meet {step: "skipped"}');
     // A second read the same day still asks no introduction.

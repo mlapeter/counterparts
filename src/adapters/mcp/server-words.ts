@@ -363,13 +363,14 @@ export function claudeAiInstructions(canary?: string): string {
   return canary === undefined || canary.length === 0 ? CLAUDE_AI_INSTRUCTIONS : `${CLAUDE_AI_INSTRUCTIONS}\n\n${canary}`;
 }
 
-/** What a claude.ai call that needs a session is told when none is live. */
+/** What a claude.ai call that needs a session is told when none is live. GAUNTLET-R2 (item 4b): no host named in
+ *  this or the bind note, since the remote door serves ChatGPT and Gemini with the same words. */
 export const NO_CLAUDE_AI_SESSION =
-  "No claude.ai session is live. Call the `wake` tool first: it starts this conversation's session and returns its id.";
+  "No session is live here. Call the `wake` tool first: it starts this conversation's session and returns its id.";
 
 /** The claude.ai copy of `desktopBindNote`: no Code tab on the other end. */
 export function claudeAiBindNote(session: string): string {
-  return `No session was named, so this call was filed under the most recent claude.ai session — ${session}, which may be another conversation's. Every tool takes "session" here: pass the id wake gave this conversation, so its calls stay together.`;
+  return `No session was named, so this call was filed under the most recent session here — ${session}, which may be another conversation's. Every tool takes "session" here: pass the id wake gave this conversation, so its calls stay together.`;
 }
 
 /**

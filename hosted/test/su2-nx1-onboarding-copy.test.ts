@@ -107,7 +107,10 @@ describe("SU2: the account page with nothing connected", () => {
     assert.ok(gpt.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions-chatgpt" tabindex="0" aria-label="instructions for ChatGPT">${esc}</pre>`));
     assert.match(CHATGPT_INSTRUCTIONS, /^I use Counterparts \(the Counterparts connector\)/);
     // TRY3 (12-16): both blocks ask for how I seem to feel, a word with a level, in point 3.
-    for (const block of [SETUP_INSTRUCTIONS, CHATGPT_INSTRUCTIONS]) assert.ok(block.includes('\n3. When something worth keeping comes up') && block.includes('save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don\'t need to ask me each time.'));
+    for (const block of [SETUP_INSTRUCTIONS, CHATGPT_INSTRUCTIONS]) assert.ok(block.includes('\n3. When something worth keeping comes up') && block.includes('save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don\'t need to ask me'));
+    // GAUNTLET-R2 (item 3): ChatGPT's point 3 asks for quiet saves too; claude.ai's is as it was.
+    assert.ok(SETUP_INSTRUCTIONS.includes("You don't need to ask me each time.\n4."));
+    assert.ok(CHATGPT_INSTRUCTIONS.includes("You don't need to ask me or tell me each time.\n4."));
     assert.match(CHATGPT_INSTRUCTIONS, /\n5\. When I say "my memory" or ask what you remember, check Counterparts \(recall\) as well as ChatGPT's memory, and say which one an answer came from\.$/);
     assert.equal(html.split('id="cp-instructions-chatgpt"').length, 2, "one box with that id on the page");
     assert.equal(html.split('data-copy="cp-instructions-chatgpt"').length, 2, "one Copy button for it");
@@ -116,7 +119,8 @@ describe("SU2: the account page with nothing connected", () => {
     // GAUNTLET-R1 (item 5): the line above the block names who it is written for; claude.ai's block has none.
     assert.ok(at(gpt, "This is written for ChatGPT, not for you: copy it and paste it in.") < at(gpt, 'id="cp-instructions-chatgpt"'));
     assert.ok(!html.slice(at(html, '<section class="cp-wiz" id="setup"'), at(html, '<section class="cp-wiz" id="chatgpt">')).includes("This is written for"));
-    assert.ok(at(gpt, '<span class="cp-num">2</span> Tell ChatGPT to use it</h3>') < at(gpt, '<span class="cp-num">3</span> Say hi</h3>'));
+    assert.ok(at(gpt, '<span class="cp-num">2</span> Tell ChatGPT to use it</h3>') < at(gpt, '<span class="cp-num">3</span> Let ChatGPT use it without asking</h3>'));
+    assert.ok(at(gpt, '<span class="cp-num">3</span> Let ChatGPT use it without asking</h3>') < at(gpt, '<span class="cp-num">4</span> Say hi</h3>'));
     assert.ok(gpt.includes("Without these instructions, ChatGPT uses Counterparts only when you name it"));
     assert.doesNotMatch(gpt, /Name it when you want it|Start a message with <strong>@Counterparts<\/strong>/);
     // ACC1: Gemini is a third tab, labelled beta, after ChatGPT (walk4.test.ts reads its steps).

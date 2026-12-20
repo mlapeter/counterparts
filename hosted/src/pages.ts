@@ -464,16 +464,32 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
  * plugin; on the web; no developer mode. Plans: the 12-01 run was on the Free plan (Mike), so that one is named; no
  * claim about others.
  */
-/** ChatGPT's instructions block (CG3, tested 12-05), word for word; for Settings > Personalization > Custom instructions. */
+/** ChatGPT's instructions block (CG3, tested 12-05), word for word; for Settings > Personalization > Custom instructions.
+ *  GAUNTLET-R2 (12-19, item 3): point 3 says "or tell me": the round-1c ChatGPT chat said "I've saved ..." in almost
+ *  every reply. The starter note "show memory, don't announce it" asks the same of what is remembered; this asks it of
+ *  saves, in the one place ChatGPT reads as the person's wish. The site's /get-started/ copy says the same, word for word. */
 export const CHATGPT_INSTRUCTIONS = `I use Counterparts (the Counterparts connector) as my long-term memory, and as yours: it carries who you are and what we've done from one chat to the next.
 1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.
 2. If wake brings something for me (something due today, something left open between us), tell me briefly early on.
-3. When something worth keeping comes up (about me, a decision, how I like to work, a plan with its date), save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don't need to ask me each time.
+3. When something worth keeping comes up (about me, a decision, how I like to work, a plan with its date), save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don't need to ask me or tell me each time.
 4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
 5. When I say "my memory" or ask what you remember, check Counterparts (recall) as well as ChatGPT's memory, and say which one an answer came from.`;
 
 /** GAUNTLET-R1 (item 5): the line above an instructions block, naming the AI it is written for (the site's /get-started/ says the same, counterparts-site#23). */
 export const WRITTEN_FOR = (ai: string): string => `This is written for ${ai}, not for you: copy it and paste it in.`;
+
+/**
+ * GAUNTLET-R2 (item 1a): ChatGPT's approval cards, in the words the site's /get-started/ ChatGPT section uses too
+ * (counterparts-site features/start/GetStarted.tsx), word for word, as HTML. The card's words and buttons are as
+ * round 1c saw them (12-19: "Always allow", "Deny", "Allow once"); the Permission place is the plugin's detail page
+ * as seen there (Settings > Integrations > Plugins). Not claimed: how long "Always allow" lasts (untested), or a
+ * setting to pick (ChatGPT's wider one would cover Delete a memory too).
+ */
+export const CHATGPT_ALLOW_STEP = {
+  title: "Let ChatGPT use it without asking",
+  body: "When ChatGPT first saves something, it may show a card: <strong>&ldquo;Allow ChatGPT to use Counterparts?&rdquo;</strong> Click <strong>Always allow</strong>.",
+  why: "ChatGPT asks before an app saves anything, and the card lists what it&rsquo;s about to save. It&rsquo;s going into your own memory, for you. Otherwise ChatGPT may stop to ask again and again. You can change this later in <strong>Settings &gt; Integrations &gt; Plugins &gt; Counterparts</strong>, under <strong>Permission</strong>.",
+} as const;
 
 function chatgptStepsHtml(mcp: string, from = 0): string {
   return wizardHtml("chatgpt", "In ChatGPT", [
@@ -504,6 +520,14 @@ ${copyBox("cp-instructions-chatgpt", CHATGPT_INSTRUCTIONS, "instructions for Cha
       fold: why(
         `<p class="muted">Without these instructions, ChatGPT uses Counterparts only when you name it (start a message with <strong>@${CONNECTOR_NAME}</strong>). ChatGPT&rsquo;s own memory stays on; the two work side by side, and it says which one an answer came from.</p>`,
       ),
+    },
+    {
+      title: CHATGPT_ALLOW_STEP.title,
+      // GAUNTLET-R2 (12-19, item 1; round 1c): under ChatGPT's default permission ("Allow low-risk") a first chat showed
+      // 8 "Allow ChatGPT to use Counterparts?" cards (saves and the chapter; reads never asked). claude.ai and Gemini
+      // have this step; ChatGPT had none. After "Tell ChatGPT" so FIN1's step after Allow (`STEPS_AFTER_ALLOW`) is unchanged.
+      body: `<p>${CHATGPT_ALLOW_STEP.body}</p>`,
+      fold: why(`<p class="muted">${CHATGPT_ALLOW_STEP.why}</p>`),
     },
     {
       title: "Say hi",

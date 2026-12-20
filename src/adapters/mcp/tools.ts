@@ -1964,7 +1964,8 @@ export const CLAUDE_AI_WORDS: Readonly<
       "Save to long-term memory, in the moment: something about the person, a decision, how they like to work, a plan or promise with its date, how the conversation felt, a line that struck you and why. Nothing reads the conversation afterwards: what isn't saved here or in a chapter is not kept. One idea per call; keep the exact words when they matter.",
     // DIR1: "Err toward too many" said as what it rests on (unused memories fade), not as a push.
     // DIR3 (O12): the every-host "Reading:" sentence said softer here, without "word for word".
-    admission: `As it comes up, not saved for the end: nothing on claude.ai asks at the end of a conversation. Small things too: unused memories fade on their own. ${CLAUDE_AI_REMEMBER_READING} Leave salience unset for routine things.`,
+    // GAUNTLET-R2 (item 4b): "nothing here", not "nothing on claude.ai": hosted serves this one list to every AI on the account.
+    admission: `As it comes up, not saved for the end: nothing here asks at the end of a conversation. Small things too: unused memories fade on their own. ${CLAUDE_AI_REMEMBER_READING} Leave salience unset for routine things.`,
     negativeExamples: [
       "Each call holds one idea: a quote, a fact and a decision are three memories.",
       'A plan not yet done is status "planned".',

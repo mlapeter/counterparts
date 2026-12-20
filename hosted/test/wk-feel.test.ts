@@ -174,7 +174,7 @@ describe("WK-feel: claude.ai's and ChatGPT's wake ask for feelings", () => {
     for (const [host, w] of Object.entries(got)) assert.ok(!w.includes(CHAT_FEELINGS_LINE), `${host}: no line`);
     const shas = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, sha(v)]));
     assert.deepEqual(shas, MASTER_WAKES);
-    assert.equal(sha(toolDefinitions("claude-ai")), "65861f8ef3f2adc6");
+    assert.equal(sha(toolDefinitions("claude-ai")), "85af9d883266c0fc"); // GAUNTLET-R2: remember says "nothing here asks" (was 65861f8ef3f2adc6)
     assert.equal(sha(toolDefinitions("claude-code")), "8fabd1203ed0db4a");
     assert.equal(sha(toolDefinitions("claude-desktop")), "9ecb2986e16cdd8a");
     assert.equal(sha(toolDefinitions("codex")), "8fabd1203ed0db4a");
