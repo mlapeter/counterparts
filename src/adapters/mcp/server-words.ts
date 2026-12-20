@@ -641,8 +641,8 @@ export function deletedNote(title: string, erasedBy: "hosted" | "local"): string
 /**
  * THE NIGHT'S WORDS WITHOUT THE SESSION ID, on the remote door (GAUNTLET-R4, 2026-12-20). ChatGPT read the id that
  * the night's procedure spelled on every call ("session: 1f0c…") as "access secrets", and asked before each. A night
- * call there needs no id (`server.ts#nightClaimSession`), so the words the night's tools answer with drop it: every
- * string in the payload, and its `session` field. The shared core words (the launch prompt, the bundles' part and
+ * call there needs no id (`server.ts#nightClaimSession`), so the words the night's tools answer with drop it from
+ * every string in the payload (a `session` field, which only reports, stays). The shared core words (the launch prompt, the bundles' part and
  * finish lines, day's end's ask) are every host's and are left as they are; this takes the clause out on the way
  * out. A clause it does not know stays, whole: the id said is never wrong, only unneeded.
  */
@@ -652,10 +652,8 @@ export function withoutNightSession<T>(value: T, session: string): T {
   if (Array.isArray(value)) return value.map((v) => withoutNightSession(v, session)) as T;
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (k === "session" && v === session) continue;
-      out[k] = withoutNightSession(v, session);
-    }
+    // A `session` field stays: it reports which session the call went with (review of #641), and asks nothing.
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = k === "session" ? v : withoutNightSession(v, session);
     return out as T;
   }
   return value;

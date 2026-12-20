@@ -2166,7 +2166,7 @@ const CLAUDE_AI_SESSION_TEXT = CLAUDE_AI_SESSION_PROPERTY.description;
  * THE NIGHT'S `session`, said plainly (GAUNTLET-R4, 2026-12-20): ChatGPT took the id for a secret. A night call that
  * leaves it out goes with the conversation running tonight's sorting (`server.ts#nightClaimSession`).
  */
-const CLAUDE_AI_NIGHT_SESSION_TEXT = "A label for this conversation, from wake; not a credential. The night's calls can leave it out.";
+const CLAUDE_AI_NIGHT_SESSION_TEXT = "A label for this chat, from wake; not a credential. Optional.";
 
 /** The sentence of `text` that begins with `opening`; throws when there is none (a reworded base fails loudly). */
 function sentenceOf(text: string, opening: string): string {

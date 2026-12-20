@@ -214,7 +214,7 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
     }
     assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("Run it now, before you reply"));
     // Every call, in order, said as a fact; the ask branch runs the procedure once the person says yes.
-    assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("every call it names runs here, in order. Run"));
+    assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("every call it names runs here, in order. The prompt"));
     assert.ok(claudeAiNightLine({ session: "s1", setting: "ask", reflects: null, who: "the person" }).includes("in order; run it then."));
     // The reflect variant (a reflection cut off): the same shape, for the reflect tool.
     for (const setting of ["auto", "ask"] as const) {
