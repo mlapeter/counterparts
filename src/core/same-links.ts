@@ -199,7 +199,11 @@ function cosineOf(x: readonly number[] | null, y: readonly number[] | null): num
 function alreadyTied(store: Store, a: SameMemory, b: SameMemory, links: ReadonlyMap<string, readonly { other: string }[]>): string | null {
   if (a.updates === b.id || b.updates === a.id) return "updates";
   if ((links.get(a.id) ?? []).some((l) => l.other === b.id)) return "same-as";
-  if ((store.contradictionsOf([a.id]).get(a.id) ?? []).some((p) => p.a === b.id || p.b === b.id)) return "contradiction";
+  // A pair the store already settled, flagged or withdrew is settled elsewhere. The slot
+  // detector's own unsettled guess at write time ("may be a later state") is not: a relay
+  // told minutes later draws one as often as not, and a link says only "the same thing".
+  const pairs = (store.contradictionsOf([a.id]).get(a.id) ?? []).filter((p) => p.a === b.id || p.b === b.id);
+  if (pairs.some((p) => !(p.state === "unsettled" && p.source === "slot"))) return "contradiction";
   return null;
 }
 
