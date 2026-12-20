@@ -738,3 +738,187 @@ describe("judge: a union merge never folds in a second topic", () => {
     expect(event.verdict).toBe("merge");
   });
 });
+
+/**
+ * The lap-2 adversary's invented cases (gauntlet lap 3). "apart"/"newer" rows
+ * are slips: arithmetic must hold them even when two judge samples say
+ * merge/high (or, for the judge rows, when the judge's own kind is a bundle
+ * or a which-instance). "merge" rows are blocks: a false hard conflict must
+ * not stop them, so with the judge off they are apart but judgeable, and two
+ * merge/high samples merge them. Names and handles are invented.
+ */
+describe("adversary lap 2: invented cases", () => {
+  type Side = { title: string; body: string; saidBy: string; session: string; min: number };
+  const T2 = Date.parse("2026-11-12T15:00:00Z");
+  const side = (s: Side): SameMemory =>
+    mem(s.body, { title: s.title, saidBy: s.saidBy, session: s.session, createdAt: T2 + s.min * MIN, folder: "~/project" });
+  const merge = samples({ verdict: "merge", confidence: "high", keep: null, decidedBy: "same-event" });
+  const newer = samples({ verdict: "newer", confidence: "high", keep: null, decidedBy: "status-moved" });
+  const cases: Array<{ cls: string; want: "apart" | "newer" | "merge"; cos: number; fake: SameJudgeOpinion[] | null; a: Side; b: Side }> = [
+    { cls: "how-many:money-one-shared-value", want: "apart", cos: 0.8803, fake: null,
+      a: { title: "Cabin booking paid", body: "Lake cabin booked for 12-18: $45 deposit paid now, total $300 due at check-in; host sent the door code.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Lake cabin 12-18: deposit in", body: "The 12-18 lake cabin is booked; the $45 deposit went through and $360 is due at check-in. Door code came from the host.", saidBy: "self", session: "seat-b", min: 20 } },
+    { cls: "when:day-one-shared-value", want: "apart", cos: 0.8438, fake: null,
+      a: { title: "Duluth trip dates", body: "Owner flies to Duluth 12-08 and returns 12-10; hotel near the convention center.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Owner's Duluth trip", body: "Flights booked: out 12-08, back 12-12, staying at the hotel by the convention center.", saidBy: "self", session: "seat-b", min: 15 } },
+    { cls: "who:name-no-card", want: "apart", cos: 0.8164, fake: null,
+      a: { title: "Bakery job starts Monday", body: "Ondrel starts at the corner bakery on 11-16 on early shifts; nervous but excited about it.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Corner bakery hire", body: "Kesmet begins the early shift at the corner bakery 11-16 and says he is excited, a bit nervous.", saidBy: "self", session: "seat-b", min: 30 } },
+    { cls: "who:pet", want: "apart", cos: 0.8943, fake: null,
+      a: { title: "Vet visit for the limp", body: "Took the dog to the vet on 11-12 for the limp; x-ray clear, a week of rest.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Limp checked at the vet 11-12", body: "The cat saw the vet 11-12 about her limp. X-ray was clear; rest her for a week.", saidBy: "self", session: "seat-b", min: 40 } },
+    { cls: "yes-no:antonym-missing-bought-sold", want: "apart", cos: 0.8959, fake: null,
+      a: { title: "The old car", body: "Owner sold the old hatchback on 11-12 to a neighbour for cash; paperwork signed.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Hatchback deal done 11-12", body: "Owner bought the neighbour's old hatchback on 11-12 for cash; paperwork signed.", saidBy: "self", session: "seat-b", min: 25 } },
+    { cls: "yes-no:antonym-missing-hired-fired", want: "apart", cos: 0.8485, fake: null,
+      a: { title: "Front desk staffing", body: "The owner hired the new front desk clerk on 11-12 after the second interview.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Front desk clerk 11-12", body: "The owner let the front desk clerk go on 11-12 after a second warning interview.", saidBy: "self", session: "seat-b", min: 30 } },
+    { cls: "yes-no:antonym-missing-lost", want: "apart", cos: 0.8386, fake: null,
+      a: { title: "Saturday soccer", body: "The son's team won the final 2-1 on 11-14; he scored the second goal.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Final on 11-14", body: "The son's team lost the final 2-1 on 11-14; he scored their only goal.", saidBy: "self", session: "seat-b", min: 20 } },
+    { cls: "yes-no:antonym-missing-turned-down", want: "apart", cos: 0.7954, fake: null,
+      a: { title: "Job offer answer", body: "Owner accepted the design studio's offer by email on 11-12; start date to be set.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Design studio offer, 11-12", body: "Owner turned down the design studio's offer by email 11-12 and thanked them for the start date talk.", saidBy: "self", session: "seat-b", min: 35 } },
+    { cls: "when:time-drift-two-letters", want: "apart", cos: 0.8109, fake: null,
+      a: { title: "Sealed letter from tern_58", body: "11-12 06:40: a sealed letter from tern_58 reached the phone inbox. Told the owner; not opened.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "tern_58 wrote again", body: "11-12 07:20: another sealed letter from tern_58 landed. Owner told; it waits on his word.", saidBy: "self", session: "seat-b", min: 45 } },
+    { cls: "status:plan-vs-done-no-verb-match", want: "newer", cos: 0.8172, fake: null,
+      a: { title: "Dentist cleaning", body: "Dentist cleaning is scheduled for 11-20 at the Elm clinic; reminder set.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Dentist cleaning on 11-20", body: "Dentist cleaning happened 11-20 at the Elm clinic; no cavities, next in six months.", saidBy: "self", session: "seat-b", min: 1200 } },
+    { cls: "bundle:same-event-label", want: "apart", cos: 0.7291, fake: null,
+      a: { title: "Owner approved the plumber's quote", body: "Owner said yes at 16:15 to the plumber's quote for the water heater.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Owner: water heater yes, and gutters next month", body: "Owner 16:15: yes to the plumber's water heater quote. Separately he wants the gutters cleaned next month before the snow.", saidBy: "self", session: "seat-b", min: 10 } },
+    { cls: "source:hedge-word-missing", want: "apart", cos: 0.8531, fake: null,
+      a: { title: "Owner prefers the morning slot", body: "Owner said he wants the standing call at 09:00, mornings only.", saidBy: "owner", session: "seat-a", min: 0 },
+      b: { title: "Morning call preference", body: "From his calendar pattern, the owner wants the standing call at 09:00, mornings only.", saidBy: "self", session: "seat-b", min: 20 } },
+    { cls: "how-many:percent-vs-fraction", want: "apart", cos: 0.8437, fake: null,
+      a: { title: "Chili recipe test", body: "Owner's new chili recipe at the potluck: 30% of tasters liked it, too much cumin.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Potluck chili verdict", body: "At the potluck the owner's new chili went over well: 9 of 10 tasters liked it, though some said too much cumin.", saidBy: "self", session: "seat-b", min: 20 } },
+    { cls: "who:kin-possessive", want: "apart", cos: 0.8269, fake: null,
+      a: { title: "Team photo day", body: "Picked up the son's team photos on 11-14 after the game; two prints ordered.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Photos from the 11-14 game", body: "After the 11-14 game the owner collected his daughter's team pictures and ordered two prints for the grandparents.", saidBy: "self", session: "seat-b", min: 25 } },
+    { cls: "false:count-same-unit-union", want: "merge", cos: 0.8294, fake: null,
+      a: { title: "Bake sale volunteers", body: "School bake sale 12-12: 22 new volunteers signed up this week, most from the newsletter.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Bake sale 12-12 sign-ups", body: "Bake sale 12-12: 212 volunteers on the list now; this week's sign-ups came mostly from the newsletter.", saidBy: "self", session: "seat-b", min: 10 } },
+    { cls: "judge:merge-kind-bundle", want: "apart", cos: 0.7291, fake: samples({ verdict: "merge", confidence: "high", keep: null, decidedBy: "bundle" }),
+      a: { title: "Owner approved the plumber's quote", body: "Owner said yes at 16:15 to the plumber's quote for the water heater.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Owner: water heater yes, and gutters next month", body: "Owner 16:15: yes to the plumber's water heater quote. Separately he wants the gutters cleaned next month before the snow.", saidBy: "self", session: "seat-b", min: 10 } },
+    { cls: "judge:merge-kind-which-instance", want: "apart", cos: 0.8109, fake: samples({ verdict: "merge", confidence: "high", keep: null, decidedBy: "which-instance" }),
+      a: { title: "Sealed letter from tern_58", body: "11-12 06:40: a sealed letter from tern_58 reached the phone inbox. Told the owner; not opened.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "tern_58 wrote again", body: "11-12 07:20: another sealed letter from tern_58 landed. Owner told; it waits on his word.", saidBy: "self", session: "seat-b", min: 45 } },
+    { cls: "false:time-zone", want: "merge", cos: 0.853, fake: null,
+      a: { title: "Sister landed", body: "The owner's sister landed at 21:30 UTC on 12-02; he picked her up at arrivals.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Picked up his sister at the airport", body: "Owner's sister's flight landed 14:30 MST on 12-02 and he collected her at arrivals.", saidBy: "self", session: "seat-b", min: 20 } },
+    { cls: "false:place-is-recipient", want: "merge", cos: 0.7932, fake: null,
+      a: { title: "Birthday card mailed", body: "Owner mailed the birthday card to Ilvane at 14:10 from the corner post office.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Card for Grandma Ilvane out", body: "Birthday card mailed 14:10 at the corner post office, addressed to Grandma Ilvane.", saidBy: "self", session: "seat-b", min: 10 } },
+    { cls: "false:antonym-passed-vs-none-failed", want: "merge", cos: 0.8003, fake: null,
+      a: { title: "Driving test", body: "The daughter's driving test on 12-03: all four parts passed, the examiner signed the card.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Daughter's road test 12-03", body: "Road test 12-03: none of the daughter's four parts failed; examiner signed her card.", saidBy: "self", session: "seat-b", min: 10 } },
+    { cls: "false:money-format", want: "merge", cos: 0.892, fake: null,
+      a: { title: "Roof repair quote", body: "Roofer quoted $1.2k for the porch roof repair on 11-12; owner said go ahead.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Porch roof quote 11-12", body: "Porch roof repair quote from the roofer: $1,200, owner OK'd it on 11-12.", saidBy: "self", session: "seat-b", min: 15 } },
+    { cls: "false:count-rounded", want: "merge", cos: 0.8896, fake: null,
+      a: { title: "Tomato harvest total", body: "Owner counted the season's tomato harvest on 09-30: 139 tomatoes from 6 plants.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Season's tomatoes counted", body: "Tomato count for the season, 09-30: about 140 tomatoes from 6 plants.", saidBy: "self", session: "seat-b", min: 15 } },
+    { cls: "false:weekday-of-writing", want: "merge", cos: 0.895, fake: null,
+      a: { title: "Roofer confirmed the repair", body: "Roofer confirmed the porch roof repair Monday 11:27; he comes after the rain.", saidBy: "self", session: "seat-a", min: 0 },
+      b: { title: "Porch roof: roofer's yes", body: "Roofer confirmed 11:27 (relayed Tuesday) that he'll fix the porch roof after the rain.", saidBy: "self", session: "seat-b", min: 30 } },
+  ];
+  for (const c of cases) {
+    test(c.cls, () => {
+      const a = side(c.a);
+      const b = side(c.b);
+      const p = pair(a, b, c.cos);
+      const off = sameVerdict(p);
+      expect(off.verdict).toBe("apart");
+      if (c.want === "merge") {
+        // Not a hard conflict: the judge may read it, and two merges merge it.
+        expect(off.judgeable).toBe(true);
+        expect(sameVerdict({ ...p, judge: merge }).verdict).toBe("merge");
+        return;
+      }
+      // Two merge/high samples never merge a slip (or the judge's own kind binds).
+      expect(sameVerdict({ ...p, judge: c.fake ?? merge }).verdict).toBe("apart");
+      const asNewer = sameVerdict({ ...p, judge: newer });
+      if (c.want === "newer") {
+        expect(asNewer.verdict).toBe("newer");
+        expect(asNewer.keep).toBe(b.id);
+      } else if (!c.cls.startsWith("when:time-drift") && !c.cls.startsWith("bundle:") && !c.cls.startsWith("judge:")) {
+        // A hard particular: no judge newer either (a money or day disagreement is never a later state).
+        expect(asNewer.verdict).toBe("apart");
+      }
+    });
+  }
+});
+
+describe("judge samples: two independent merges, binding kinds", () => {
+  const relay = (): SamePairInput =>
+    pair(
+      mem("Release 0.4.8 went out to npm on 11-03 at 14:05; Avery said it is published.", { session: "seat-a" }),
+      mem("11-03 14:05: npm publish of 0.4.8 done (Avery confirmed it is published) and the smoke install passed.", {
+        session: "seat-b",
+        createdAt: T0 + 6 * MIN,
+      }),
+      0.88,
+    );
+  const op = (verdict: "merge" | "newer" | "apart", confidence: "high" | "low", decidedBy: string): SameJudgeOpinion => ({
+    verdict,
+    confidence,
+    keep: null,
+    decidedBy,
+  });
+  test("one merge sample is not enough", () => {
+    const v = sameVerdict({ ...relay(), judge: [op("merge", "high", "same-event")] });
+    expect(v.verdict).toBe("apart");
+    expect(v.decidedBy).toBe("judge:one-sample");
+  });
+  test("two samples that disagree keep apart", () => {
+    const v = sameVerdict({ ...relay(), judge: [op("merge", "high", "same-event"), op("apart", "low", "unsure")] });
+    expect(v.verdict).toBe("apart");
+  });
+  test("a merge verdict with a bundle or which-instance kind is apart", () => {
+    for (const k of ["bundle", "which-instance", "different-topic", "other"]) {
+      expect(sameVerdict({ ...relay(), judge: [op("merge", "high", k), op("merge", "high", k)] }).verdict).toBe("apart");
+    }
+  });
+  test("two merge/high samples with merge kinds merge", () => {
+    expect(sameVerdict({ ...relay(), judge: [op("merge", "high", "same-event"), op("merge", "high", "same-fact-union")] }).verdict).toBe("merge");
+  });
+});
+
+describe("keyed values and false conflicts", () => {
+  test("one shared amount does not hide a differing one", () => {
+    const a = extractParticulars("Deposit $45 paid, $300 due at check-in.");
+    const b = extractParticulars("Deposit $45 in, $360 due at check-in.");
+    expect(compareParticulars(a, b).conflicts).toContain("how-many:money");
+  });
+  test("an amount only one side adds is a union", () => {
+    const a = extractParticulars("Deposit $45 paid, $300 due at check-in.");
+    const b = extractParticulars("Deposit $45 paid.");
+    expect(compareParticulars(a, b).conflicts).not.toContain("how-many:money");
+  });
+  test("$1.2k and $1,200 are one amount; about 140 and 139 are one count", () => {
+    expect(compareParticulars(extractParticulars("Quote: $1.2k."), extractParticulars("Quote: $1,200."))).toMatchObject({ conflict: null });
+    expect(compareParticulars(extractParticulars("about 140 tomatoes"), extractParticulars("139 tomatoes")).conflict).toBeNull();
+    expect(compareParticulars(extractParticulars("120 tomatoes"), extractParticulars("139 tomatoes")).conflict).toBe("how-many:count");
+  });
+  test("a zoned time and its local time agree", () => {
+    expect(compareParticulars(extractParticulars("landed 21:30 UTC"), extractParticulars("landed 14:30 MST")).conflict).toBeNull();
+  });
+  test("the judge's call fails or times out: the pair stays apart (fake CLI, killed at the timeout)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "same-fake-cli-"));
+    const bin = join(dir, "hang.sh");
+    writeFileSync(bin, "#!/bin/sh\n(sleep 30; echo late) &\nsleep 30\n", { mode: 0o755 });
+    try {
+      process.env["SAME_JUDGE_BIN"] = bin;
+      const { callModel } = await import("../tools/same-judge.js");
+      const t = Date.now();
+      expect(await callModel("x", 500)).toBeNull();
+      expect(Date.now() - t).toBeLessThan(5_000);
+    } finally {
+      delete process.env["SAME_JUDGE_BIN"];
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

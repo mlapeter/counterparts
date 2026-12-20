@@ -508,7 +508,7 @@ export function extractParticulars(text: string): Particulars {
     if (pole !== undefined) {
       // "none of the parts failed" is a pass: a negator earlier in the clause flips the pole.
       const before = lower.slice(Math.max(0, (m.index ?? 0) - 60), m.index ?? 0).split(/[.;:!?\n]/).pop() ?? "";
-      const flip = POLE_FLIP.test(before.split(/\s+/).slice(-6).join(" "));
+      const flip = POLE_FLIP.test(before.split(/\s+/).filter((x) => x.length > 0).slice(-7).join(" "));
       poles.add(flip ? `${pole.slice(0, -1)}${pole.endsWith("+") ? "-" : "+"}` : pole);
     }
   }
@@ -918,6 +918,8 @@ export const SAME_TUNABLES = {
   /** Prose bundle guard: a sentence of at least this many content words sharing under this fraction with the other side. */
   STRAY_MIN_WORDS: 6,
   STRAY_MAX_OVERLAP: 0.15,
+  /** Notes this short state one fact: names in them are who it is about. */
+  SHORT_NOTE_CHARS: 240,
   /** Same-batch siblings: one seat writing several rows inside this gap. */
   BATCH_GAP_MS: 90_000,
 } as const;
@@ -1071,6 +1073,12 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
     [...X.times].some((x) => ![...Y.times].some((y) => timesAgree(x, y)) && minTimeGap(new Set([x]), Y.times) >= 15);
   if (anotherInstance && ((A.times.size > 0 && B.times.size > 0 && (apartInTime(A, B) || apartInTime(B, A))) || keyedConflict(A.days, B.days) === "hard")) {
     return apart("which:another-instance");
+  }
+  // --- names without a person card: in two short notes (one fact each) that
+  //     share no name, the names are who the fact is about; in longer notes
+  //     they may be seats or tools, left to judgement.
+  if (disjoint(A.names, B.names) && Math.max(fullText(a).length, fullText(b).length) <= T.SHORT_NOTE_CHARS) {
+    return apart("who:name");
   }
   // --- a separate item, cued in words ("Separately, ..."), on one side only: a bundle.
   if (A.separateItem !== B.separateItem) return apart("which:separate-item");

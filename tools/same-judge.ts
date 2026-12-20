@@ -38,8 +38,10 @@ const BATCH = 6;
 const TEXT_CAP = 1500;
 /** Per call. SAME_JUDGE_TIMEOUT_MS overrides (tests). */
 const TIMEOUT_MS = Number(process.env["SAME_JUDGE_TIMEOUT_MS"] ?? 180_000);
-/** The CLI to run. SAME_JUDGE_BIN overrides (tests use a fake script; none calls the real model). */
-const BIN = process.env["SAME_JUDGE_BIN"] ?? "claude";
+/** The CLI to run, read at each call. SAME_JUDGE_BIN overrides (tests use a fake script; none calls the real model). */
+function bin(): string {
+  return process.env["SAME_JUDGE_BIN"] ?? "claude";
+}
 
 /** The deciding kinds the judge may name; anything else is stored as "other". */
 export const JUDGE_KINDS = [
@@ -316,8 +318,9 @@ export function callModel(prompt: string, timeoutMs: number = TIMEOUT_MS): Promi
       rmSync(cwd, { recursive: true, force: true });
       resolve(r);
     };
+    const cli = bin();
     const child = spawn(
-      BIN,
+      cli,
       [
         "-p",
         "--model",
@@ -371,7 +374,7 @@ export function callModel(prompt: string, timeoutMs: number = TIMEOUT_MS): Promi
       // Give the pipes a moment to drain, then read what came; never wait on them for long.
       setTimeout(() => {
         if (code !== 0) {
-          console.error(`judge: ${BIN} exited ${code ?? "on a signal"}: ${err.slice(0, 300)}`);
+          console.error(`judge: ${cli} exited ${code ?? "on a signal"}: ${err.slice(0, 300)}`);
           killGroup();
           finish(null);
           return;
