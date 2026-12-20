@@ -467,11 +467,13 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
 /** ChatGPT's instructions block (CG3, tested 12-05), word for word; for Settings > Personalization > Custom instructions.
  *  GAUNTLET-R2 (12-19, item 3): point 3 says "or tell me": the round-1c ChatGPT chat said "I've saved ..." in almost
  *  every reply. The starter note "show memory, don't announce it" asks the same of what is remembered; this asks it of
- *  saves, in the one place ChatGPT reads as the person's wish. The site's /get-started/ copy says the same, word for word. */
+ *  saves, in the one place ChatGPT reads as the person's wish. The site's /get-started/ copy says the same, word for word.
+ *  GAUNTLET-R3 (12-20, item 4): round 2 still saw a save mentioned in 5 of 6 replies under "or tell me each time", so
+ *  point 3 now says it outright: "Save quietly: don't ask me first, and don't mention saving unless I ask." */
 export const CHATGPT_INSTRUCTIONS = `I use Counterparts (the Counterparts connector) as my long-term memory, and as yours: it carries who you are and what we've done from one chat to the next.
 1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.
 2. If wake brings something for me (something due today, something left open between us), tell me briefly early on.
-3. When something worth keeping comes up (about me, a decision, how I like to work, a plan with its date), save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don't need to ask me or tell me each time.
+3. When something worth keeping comes up (about me, a decision, how I like to work, a plan with its date), save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". Save quietly: don't ask me first, and don't mention saving unless I ask.
 4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
 5. When I say "my memory" or ask what you remember, check Counterparts (recall) as well as ChatGPT's memory, and say which one an answer came from.`;
 
@@ -482,13 +484,18 @@ export const WRITTEN_FOR = (ai: string): string => `This is written for ${ai}, n
  * GAUNTLET-R2 (item 1a): ChatGPT's approval cards, in the words the site's /get-started/ ChatGPT section uses too
  * (counterparts-site features/start/GetStarted.tsx), word for word, as HTML. The card's words and buttons are as
  * round 1c saw them (12-19: "Always allow", "Deny", "Allow once"); the Permission place is the plugin's detail page
- * as seen there (Settings > Integrations > Plugins). Not claimed: how long "Always allow" lasts (untested), or a
- * setting to pick (ChatGPT's wider one would cover Delete a memory too).
+ * as seen there (Settings > Integrations > Plugins). Not claimed: how long "Always allow" lasts (untested).
+ * GAUNTLET-R3 (12-20, item 3): round 2 found that Always allow sets the whole plugin to ChatGPT's "Allow all tools"
+ * (no per-tool choice, unlike Gemini's step, which keeps Delete a memory asking), so `why` says so plainly, with the
+ * delete's 24-hour undo (delete_memory: hidden now, erased after 24h, `undo: true` restores it).
  */
+/** GAUNTLET-R3 (item 3): what to do with what's already in Custom instructions; the site's /get-started/ says the same, word for word. */
+export const CHATGPT_REPLACE_OLDER = "If an older Counterparts block is there, replace it with this one. Keep anything else you&rsquo;ve written there and add this below it.";
+
 export const CHATGPT_ALLOW_STEP = {
   title: "Let ChatGPT use it without asking",
   body: "When ChatGPT first saves something, it may show a card: <strong>&ldquo;Allow ChatGPT to use Counterparts?&rdquo;</strong> Click <strong>Always allow</strong>.",
-  why: "ChatGPT may ask before an app saves something, and the card lists what it&rsquo;s about to save. It&rsquo;s going into your own memory, for you. Otherwise ChatGPT may stop to ask again and again. You can change this later in <strong>Settings &gt; Integrations &gt; Plugins &gt; Counterparts</strong>, under <strong>Permission</strong>.",
+  why: "ChatGPT may ask before an app saves something, and the card lists what it&rsquo;s about to save. It&rsquo;s going into your own memory, for you. Otherwise ChatGPT may stop to ask again and again. Always allow covers all of Counterparts&rsquo; tools, Delete a memory too, so ChatGPT won&rsquo;t ask before deleting one either; a deleted memory can be brought back for 24 hours. You can change this later in <strong>Settings &gt; Integrations &gt; Plugins &gt; Counterparts</strong>, under <strong>Permission</strong>.",
 } as const;
 
 function chatgptStepsHtml(mcp: string, from = 0): string {
@@ -513,8 +520,11 @@ ${COME_BACK}`,
       title: "Tell ChatGPT to use it",
       // GAUNTLET-R1: the whole way there (Personalization opens on ChatGPT's memory; Custom instructions is further down,
       // behind an Edit button), add below what's already there, and who the block is written for.
-      body: `<p>In ChatGPT, click your name at the bottom left, then <strong>Settings &gt; Personalization</strong>. Scroll down to <strong>Custom instructions</strong> and click <strong>Edit</strong>.</p>
-<p>Paste this into <strong>Custom instructions</strong>. If something is already written there, add this below it; don&rsquo;t replace it.</p>
+      // GAUNTLET-R3 (12-20, item 3, round 2): Custom instructions shows two Edit buttons (ChatGPT and Codex), so the
+      // step names ChatGPT's; and "don't replace" kept a pasted-before Counterparts block beside the new one, so an
+      // older Counterparts block is replaced while the person's own words stay (`CHATGPT_REPLACE_OLDER`, the site too).
+      body: `<p>In ChatGPT, click your name at the bottom left, then <strong>Settings &gt; Personalization</strong>. Scroll down to <strong>Custom instructions</strong> and click the <strong>Edit</strong> next to <strong>ChatGPT</strong> (not the one next to Codex).</p>
+<p>Paste this into <strong>Custom instructions</strong>. ${CHATGPT_REPLACE_OLDER}</p>
 <p class="muted">${escapeHtml(WRITTEN_FOR("ChatGPT"))}</p>
 ${copyBox("cp-instructions-chatgpt", CHATGPT_INSTRUCTIONS, "instructions for ChatGPT", true)}`,
       fold: why(
