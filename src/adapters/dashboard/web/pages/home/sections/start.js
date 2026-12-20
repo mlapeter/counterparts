@@ -43,7 +43,7 @@ export function startWords({ ai, hello, count, setup, first, called, already }) 
   let heading;
   if (n > 0) heading = name + " remembers " + n.toLocaleString("en-US") + " " + (n === 1 ? "thing" : "things") + " about you";
   else if (!connected) heading = "Your memory is ready";
-  else if (called === true && setup !== true) heading = name + " is connected";
+  else if (called === true) heading = name + " is connected";
   else heading = name + " is ready to remember you";
   const button = !connected
     ? { label: "Connect your AI", href: "/account" }
@@ -52,7 +52,8 @@ export function startWords({ ai, hello, count, setup, first, called, already }) 
   const line = !connected ? (n > 0 ? (first === true ? "Connect it to keep going." : "Connect it again to keep going.") : "Connect it to your AI to start.") : null;
   // No button, no hint (WARM3b): "try asking…" goes with "Open Claude", and never hangs alone (an AI we don't
   // know, or no tag at all).
-  const talked = called === true && setup !== true;
+  // DIR1 (12-20): a call with the steps still open (a wake, nothing kept) reads the same; the finish line says the rest.
+  const talked = called === true;
   const hint = !connected || button === null ? null : n > 0 ? "Try asking: “What do you remember about me?”" : talked ? "Nothing kept yet. Tell it something about you, or say “remember this”." : "Say hi, and tell it something about you.";
   const finish = connected && setup === true ? { label: "A few steps left to finish setup \u2192", href: "/account" } : null;
   const eyebrow = hello && connected ? "Welcome! Your memory is connected." : already === true ? "You're already signed in, so this is your account." : null;

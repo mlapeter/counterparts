@@ -26,7 +26,7 @@ import { connectionName, isGeminiRelay } from "../src/oauth.js";
 import { RECONNECT_CHATGPT_HTML, RECONNECT_CLAUDE_HTML, SWITCH_WORDS_ANY, switchWords } from "../src/pages.js";
 import { escapeHtml, safeNext } from "../src/web.js";
 import { followRefresh, pressLink, rpc, tempRoot } from "./helpers.js";
-import { Browser, CALLBACK, bearer, connect, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
+import { Browser, CALLBACK, bearer, connect, csrfOf, followAllow, insecure, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -108,7 +108,7 @@ async function begin(r: Rig, b: Browser, o: { clientId?: string; register?: Reco
 async function allowAndExchange(r: Rig, b: Browser, s: Started): Promise<{ access: string; landed: URL }> {
   const page = await b.go(s.allowPath);
   assert.equal(page.status, 200);
-  let res = await followRefresh(b, await b.form(s.allowPath, { csrf: csrfOf(await page.text()), decision: "allow" }));
+  let res = await followAllow(b, await b.form(s.allowPath, { csrf: csrfOf(await page.text()), decision: "allow" }));
   const back = new URL(s.redirectUri);
   let loc = new URL(r.origin);
   for (let i = 0; i < 6 && res.status === 303; i++) {

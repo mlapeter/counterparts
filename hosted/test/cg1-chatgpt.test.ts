@@ -488,7 +488,10 @@ describe("CG2: ChatGPT asks for `openid memory`", () => {
       const g = new r.app.oauth.provider.Grant({ accountId: personId, clientId });
       g.addResourceScope(at.resource, "memory");
       g.addOIDCScope("memory");
-      earlier.push(await g.save());
+      const id = await g.save();
+      // Connections that worked (used at /mcp): DIR1's clean-up of never-used Allows leaves them alone.
+      r.app.oauth.store.touchGrant(id, 0);
+      earlier.push(id);
     }
     const res = await at.browser.form(at.allowPath, { csrf: csrfOf(at.allowHtml), decision: "allow" });
     assert.equal(res.status, 200, "Allow answers with its own page; the resume waits for the refresh");

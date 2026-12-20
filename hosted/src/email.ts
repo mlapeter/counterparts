@@ -268,11 +268,14 @@ function accountOf(origin: string): string {
  * ONB 5: the welcome's claude.ai steps, one paragraph each, after the button (a site or plain sign-up's welcome only).
  * DRAFT wording for Mike to read before it ships (his signed email).
  */
+/** DIR1 (12-20): claude.ai's steps 2 and 3 in the welcome's words, shared by both welcomes (no forked wording). */
+const WELCOME_PERMISSIONS = "click Counterparts under Your plugins, open its Permissions tab, set the tools to Always allow, leaving Delete a memory on Needs approval.";
+const WELCOME_INSTRUCTIONS = "paste the instructions from your account page into Settings > Your Claude and click Save changes: one paste, about 30 seconds.";
 export const WELCOME_CLAUDE_STEPS = [
   "On claude.ai, it comes down to three things:",
   "First, add Counterparts as a connector at claude.ai/plugins: click Add, then Add custom connector, paste the address from your account page, and click Allow.",
-  "Then click Counterparts under Your plugins, open its Permissions tab, set the tools to Always allow, leaving Delete a memory on Needs approval.",
-  "Last, paste the instructions from your account page into Settings > Your Claude and click Save changes: one paste, about 30 seconds.",
+  `Then ${WELCOME_PERMISSIONS}`,
+  `Last, ${WELCOME_INSTRUCTIONS}`,
 ] as const;
 
 export function welcomeMail(origin: string, unsubscribe: string, directory?: { readonly plugin: boolean }): { subject: string; text: string; html: string } {
@@ -301,6 +304,38 @@ export function welcomeMail(origin: string, unsubscribe: string, directory?: { r
       [{ link: accountOf(origin), button: "Connect your AI" }],
       ...steps,
       ...pointer,
+      ["If anything gets stuck, just reply to this email."],
+    ],
+    sign: SIGN,
+    unsubscribe,
+  });
+}
+
+/**
+ * DIR1 (12-20): THE WELCOME FOR SOMEONE ALREADY CONNECTING, behind its own switch (`AppOptions.welcomeConnecting`,
+ * `HOSTED_WELCOME_CONNECTING=1`), off until Mike approves the words (his signed email). For a sign-up made inside a
+ * claude.ai connect (Claude's directory, or a connector added before the account): it never says to connect, since
+ * they're doing it; it gives the two things left, in the page after Allow's order (the instructions, then Always
+ * allow), in the same sentences as the plain welcome, and the account page, which shows them unfolded.
+ */
+export const WELCOME_CONNECTING = {
+  preheader: "Two quick things so Claude uses your memory well.",
+  lead: "Thanks for signing up for Counterparts. Your memory is ready, and you're connecting it from claude.ai. Two quick things are left so Claude uses it well:",
+  steps: [`${WELCOME_INSTRUCTIONS.charAt(0).toUpperCase()}${WELCOME_INSTRUCTIONS.slice(1)}`, `Then, back in claude.ai, ${WELCOME_PERMISSIONS}`],
+  button: "Open your account page",
+} as const;
+
+export function connectingWelcomeMail(origin: string, unsubscribe: string, opts: { readonly plugin: boolean }): { subject: string; text: string; html: string } {
+  return note({
+    subject: "Welcome to Counterparts",
+    preheader: WELCOME_CONNECTING.preheader,
+    label: "Welcome to Counterparts",
+    body: [
+      ["Hi,"],
+      [WELCOME_CONNECTING.lead],
+      ...WELCOME_CONNECTING.steps.map((line): Para => [line]),
+      [{ link: accountOf(origin), button: WELCOME_CONNECTING.button }],
+      ...(opts.plugin ? [[`${DIRECTORY_WORDS.plugin} `, { link: pluginStepUrl(origin) }] as Para] : []),
       ["If anything gets stuck, just reply to this email."],
     ],
     sign: SIGN,

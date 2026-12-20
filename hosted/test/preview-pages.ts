@@ -35,7 +35,8 @@ import { createApp } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
 import { nudgeMail } from "../src/email.js";
 import { AUTO_CONTINUE_SCRIPT } from "../src/pages.js";
-import { followRefresh, pressLink, tempRoot } from "./helpers.js";
+import { pressLink, tempRoot } from "./helpers.js";
+import { followAllow } from "./oauth-rig.js";
 
 const out = process.argv[2];
 if (out === undefined) {
@@ -162,7 +163,10 @@ try {
   const allowPath = new URL(started.headers.get("location")!, origin).pathname;
   const allowHtml = await save("04-allow", await me.go(allowPath));
   await save("05-allow-form-expired", await me.form(allowPath, { csrf: "stale", decision: "allow" }));
-  let res = await followRefresh(me, await me.form(allowPath, { csrf: csrfOf(allowHtml), decision: "allow" }));
+  // DIR1: a new account's claude.ai Allow shows the two steps first; saved, then its button followed.
+  const allowed = await me.form(allowPath, { csrf: csrfOf(allowHtml), decision: "allow" });
+  await save("05b-after-allow", allowed.clone());
+  let res = await followAllow(me, allowed);
   for (let i = 0; i < 5 && res.status === 303; i++) {
     const loc = new URL(res.headers.get("location")!, origin);
     if (loc.origin !== origin) break;

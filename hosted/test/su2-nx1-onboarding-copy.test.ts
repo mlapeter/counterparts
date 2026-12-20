@@ -57,7 +57,9 @@ describe("SU2: the account page with nothing connected", () => {
     const order = [
       at(html, "<h1>Connect your AI</h1>"),
       at(html, '<section class="cp-wiz" id="setup">'),
-      at(html, 'Open <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>'),
+      // DIR1 (12-20): the directory listing first, then the custom connector in its fold.
+      at(html, 'Open <a href="https://claude.ai/directory/counterparts-memory" target="_blank" rel="noopener">Counterparts Memory in Claude&rsquo;s directory</a>'),
+      at(html, 'On <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>'),
       at(html, "If your claude.ai has <strong>Customize &gt; Connectors</strong> instead"),
       at(html, "Then set <strong>Delete a memory</strong> back to <strong>Needs approval</strong>."),
       at(html, "stays on <strong>Needs approval</strong>"),

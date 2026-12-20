@@ -28,7 +28,7 @@ import type { DemoOptions } from "../src/demo.js";
 import { ScriptedModel } from "../src/model.js";
 import type { ModelRequest } from "../src/model.js";
 import { formFields, tempRoot } from "./helpers.js";
-import { Browser, connect, firstCall, rig } from "./oauth-rig.js";
+import { Browser, connect, firstCall, firstToolCall, rig } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const SITE = "https://counterparts.ai";
@@ -198,7 +198,7 @@ describe("TRY-REVIEW part 4: the demo's day counts, no words", () => {
     // Connected, then two tool calls: the first ever counts the first connect, the second nothing more.
     const c = await connect(r, { browser: b });
     await firstCall(r, c);
-    await firstCall(r, c);
+    await firstToolCall(r, c);
 
     // Without the token, or a wrong one: 401, nothing shown.
     assert.equal((await fetch(`${r.origin}/ops/counts`)).status, 401);

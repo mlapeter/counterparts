@@ -149,6 +149,17 @@ export class OidcStore {
     });
   }
 
+  /**
+   * DIR1 (12-20): a grant that holds no code or token row NOW (no row of any kind under it) and was never used at
+   * /mcp. An Allow pressed twice (a refresh, a resubmit) or a page after Allow closed before its button leaves one;
+   * the next Allow for the same app removes it (`oauth.ts`). A grant whose code or tokens expired unused (and were
+   * swept) reads the same and is removed too, which is harmless: it never reached the person's memory, and the
+   * connect being made replaces it.
+   */
+  neverIssued(grantId: string): boolean {
+    return this.db.get("SELECT 1 AS one FROM oidc WHERE grant_id = ? LIMIT 1", grantId) === undefined && this.lastUsed(grantId) === null;
+  }
+
   /** Every grant of one person (account delete, suspension). */
   revokeAccount(accountId: string): void {
     for (const g of this.grantsOf(accountId)) this.revokeGrant(g.id);

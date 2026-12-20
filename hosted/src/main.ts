@@ -76,6 +76,11 @@
  *                      HOSTED_ALERT_EMAIL at once (default 20; 0: off). The daily error digest goes regardless
  *                      (these four: a malformed value turns its feature off with a warning; the start goes on)
  *   MOVE_IN            "1": the account page's "Bring your local memory" (UP1, move-in.ts). Unset: no section, no door
+ *   HOSTED_ARRIVAL_PAGE  "all", or comma-separated email globs (`*gauntlet3*`): after Allow, a claude.ai connect from
+ *                      outside the site whose setup isn't finished sees steps 2 and 3 before going back (DIR1,
+ *                      oauth.ts#arrivalPage), for everyone or those accounts. Unset or "off": straight back, as before
+ *   HOSTED_WELCOME_CONNECTING  "1": a sign-up inside a claude.ai connect gets the welcome for someone already
+ *                      connecting (DIR1, email.ts#connectingWelcomeMail). Unset: the welcome as before (DIR3's)
  *   HOSTED_HOOKS_DOOR  "1": the hooks door (/hooks/wake) and the account page's hooks keys (PLG1). Unset: both a 404
  *   HOSTED_HOOKS_PLUGIN_DOWNLOAD  "1": the account page's "Download the plugin" (the claude.ai cloud plugin with a
  *                      new hooks key inside, counted against the five; cloud-plugin.ts) for every account
@@ -668,6 +673,20 @@ export function opsEnv(env: Record<string, string | undefined>): { countsToken?:
  * The download does nothing without the door, or without the plugin's files beside the server (`pluginPresent`):
  * each of those is a warning, as is a list naming no account. A warning never echoes a value.
  */
+/**
+ * DIR1: `HOSTED_ARRIVAL_PAGE`: unset, empty or "off" is off; "all" is everyone; anything else a comma-separated list of
+ * email globs. An entry with neither "@" nor "*" (a "1", say) can match no address: kept, and warned about at boot.
+ */
+export function arrivalPageEnv(raw: string | undefined): { options: Pick<AppOptions, "arrivalPage">; warnings: string[] } {
+  const v = (raw ?? "").trim();
+  if (v === "" || v.toLowerCase() === "off") return { options: {}, warnings: [] };
+  if (v.toLowerCase() === "all") return { options: { arrivalPage: true }, warnings: [] };
+  const globs = v.split(",").map((e) => e.trim()).filter((e) => e !== "");
+  const dead = globs.filter((g) => !g.includes("@") && !g.includes("*"));
+  const warnings = dead.length === 0 ? [] : [`HOSTED_ARRIVAL_PAGE: ${String(dead.length)} entries have neither "@" nor "*" and match no address (it takes "all", "off", or email globs such as *gauntlet3*)`];
+  return { options: globs.length === 0 ? {} : { arrivalPage: globs }, warnings };
+}
+
 export function hooksEnv(env: Record<string, string | undefined>, pluginPresent: boolean = cloudPluginPresent()): { options: Pick<AppOptions, "hooksDoor" | "hooksPluginDownload" | "hooksPluginOnly">; warnings: string[] } {
   const warnings: string[] = [];
   const door = env["HOSTED_HOOKS_DOOR"] === "1";
@@ -1707,6 +1726,9 @@ async function main(): Promise<void> {
   for (const w of ops.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   const hooks = hooksEnv(env);
   for (const w of hooks.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
+  // DIR1: the page after Allow's scope; an entry that can match no address is said at boot.
+  const arrival = arrivalPageEnv(env["HOSTED_ARRIVAL_PAGE"]);
+  for (const w of arrival.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   // TRY-REVIEW: who may open /admin/demo; unset, nobody (a 404).
   const admin = adminEnv(env);
   for (const w of admin.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
@@ -1747,6 +1769,11 @@ async function main(): Promise<void> {
     version: serverVersion(env),
     // UP1: "Bring your local memory" on the account page, only when MOVE_IN=1 (Mike's word, after the security review and a drill).
     ...(env["MOVE_IN"] === "1" ? { moveIn: true } : {}),
+    // DIR1 (2026-12-20): the page after Allow for a directory arrival (HOSTED_ARRIVAL_PAGE: `all` or email globs), and
+    // the welcome for someone already connecting (HOSTED_WELCOME_CONNECTING=1). Each off unless set: the page waits
+    // for a walk inside claude.ai, the welcome for Mike's words.
+    ...arrival.options,
+    ...(env["HOSTED_WELCOME_CONNECTING"] === "1" ? { welcomeConnecting: true } : {}),
     // PLG1 (2026-12-03): the hooks keys and the hooks door, for the Claude plugin. Off unless set to 1.
     // PLG1-Q1 (2026-12-04): the cloud plugin's download with a key inside, for everyone or an allowlist, with the door only.
     ...hooks.options,

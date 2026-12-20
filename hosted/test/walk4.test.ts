@@ -144,6 +144,7 @@ describe("ACC1: the account page's connections", () => {
     const personId = r.app.accounts.personByIdentity("email", email)!;
     // Already in use (FIN1: a person with no tool call yet has the steps); noted directly so no connection's "last used" moves.
     r.app.accounts.noteSeen(personId);
+    r.app.accounts.noteSetupDone(personId, "remember");
     const grants = await r.app.oauth.connections.list(personId);
     signOut(r, grants.find((g) => g.client === "ChatGPT")!.id);
     // The first claude.ai one was made two days earlier.

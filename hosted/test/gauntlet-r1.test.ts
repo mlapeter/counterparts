@@ -21,7 +21,7 @@ import { hooksEnv } from "../src/main.js";
 import { ALREADY_SIGNED_IN_WORDS, CONNECTED_CHECK_SCRIPT, NONE_CONNECTED_WORDS, PLUGIN_FOLD_WORDS } from "../src/pages.js";
 import { toldSet } from "../../src/core/told.js";
 import { rpc, tempRoot } from "./helpers.js";
-import { Browser, bearer, connect, rig, signInByLink } from "./oauth-rig.js";
+import { Browser, bearer, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
 import type { Connected, Rig } from "./oauth-rig.js";
 
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -65,6 +65,16 @@ const connectChatGpt = (r: Rig, browser?: Browser): Promise<Connected> =>
   connect(r, { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]!, email: EMAIL, ...(browser === undefined ? {} : { browser }) });
 
 /** `initialize` as `clientInfo` (none: no initialize at all), then `wake`; its structured result. */
+/** DIR1: the person's own "I've done these" under the steps, through the real form (its CSRF from the page). */
+async function pressDone(b: Browser): Promise<void> {
+  const html = await (await b.go("/account")).text();
+  const form = /<form method="post" action="\/account\/setup-done"[\s\S]*?<\/form>/.exec(html)?.[0];
+  assert.ok(form !== undefined, "the steps have the Done form");
+  const res = await b.form("/account/setup-done", { csrf: csrfOf(form) });
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get("location"), "/dashboard/");
+}
+
 async function wakeAs(r: Rig, access: string, clientInfo: { name: string; version: string } | null): Promise<Record<string, unknown>> {
   let headers = bearer(access);
   if (clientInfo !== null) {
@@ -140,7 +150,7 @@ describe("GAUNTLET-R1 item 2: the pages notice the connection", () => {
     assert.ok(!text(after).includes(NONE_CONNECTED_WORDS));
     assert.ok(!after.includes(CONNECTED_CHECK_SCRIPT), "only the setup page asks");
     // After the first call, Home says it is connected and nothing is kept yet, not "say hi".
-    const dash = async (): Promise<{ heading: string; hint: string | null }> => {
+    const dash = async (): Promise<{ heading: string; hint: string | null; finish: unknown }> => {
       const page = await (await b.go("/dashboard/")).text();
       const ai = /<meta name="counterparts-ai" content="([^"]+)">/.exec(page)?.[1] ?? null;
       return start.startWords({ ai, hello: false, count: 0, setup: /counterparts-setup" content="unfinished"/.test(page), called: /<meta name="counterparts-called" content="yes">/.test(page) });
@@ -150,6 +160,10 @@ describe("GAUNTLET-R1 item 2: the pages notice the connection", () => {
     const home = await dash();
     assert.equal(home.heading, "ChatGPT is connected");
     assert.equal(home.hint, "Nothing kept yet. Tell it something about you, or say “remember this”.");
+    // DIR1 (12-20): a wake alone keeps the steps open, so the finish line stays with these words.
+    assert.equal((home.finish as { href: string } | null)?.href, "/account");
+    await pressDone(b);
+    assert.equal((await dash()).finish, null, "Done folds them");
     // With memories, the count leads as before.
     assert.equal(start.startWords({ ai: "chatgpt", hello: false, count: 2, called: true }).heading, "ChatGPT remembers 2 things about you");
   });
@@ -160,6 +174,7 @@ describe("GAUNTLET-R1 item 4: a ChatGPT account reads ChatGPT, not Claude", () =
     const r = await open(true);
     const gpt = await connectChatGpt(r);
     await wakeAs(r, gpt.access, CHATGPT_CLIENT_INFO);
+    await pressDone(gpt.browser);
     const html = await (await gpt.browser.go("/account")).text();
     assert.match(html, /<h1>Your account<\/h1>/);
     // Mike's beta note is word for word for every account (it changes only with him); the delete words name ChatGPT.
@@ -173,6 +188,7 @@ describe("GAUNTLET-R1 item 4: a ChatGPT account reads ChatGPT, not Claude", () =
     // A claude.ai account: the words as Mike wrote them, and the plugin block as FIN1 left it.
     const claude = await connect(r, { clientId: CLAUDE_AI_ID, email: "claude@example.com" });
     await wakeAs(r, claude.access, { name: "Anthropic/ClaudeAI", version: "1.0.0" });
+    await pressDone(claude.browser);
     const c = await (await claude.browser.go("/account")).text();
     assert.ok(text(c).includes("We store what Claude writes") && text(c).includes("by asking Claude"));
     assert.ok(!c.includes('id="plugin-fold"') && c.includes('<h2 id="plugin">'));
@@ -207,6 +223,7 @@ describe("GAUNTLET-R1 (site lane, counterparts-site#23): already signed in, then
     // Connected and in use: Home, with its own line.
     const gpt = await connectChatGpt(r, b);
     await wakeAs(r, gpt.access, CHATGPT_CLIENT_INFO);
+    await pressDone(b);
     assert.equal((await b.go("/login")).headers.get("location"), "/dashboard/?from=signed-in");
     const home = await (await b.go("/dashboard/?from=signed-in")).text();
     assert.match(home, /<meta name="counterparts-arrival" content="signed-in">/);
