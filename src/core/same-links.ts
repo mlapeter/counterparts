@@ -124,9 +124,9 @@ export function sameLinkDecision(input: Omit<SamePairInput, "judge">, judge: rea
  * almost, X over Y). Arithmetic alone never links a pair that differs in one.
  */
 const TURNING_WORDS = new Set([
-  // Not "by", "from", "to", "of": a relay's own lead-in ("relayed by seat A", "from the call")
-  // carries them, and a swap of who-to-whom is the words' order, read apart.
-  "on", "off", "up", "down", "in", "out", "over", "under", "no", "not", "nor",
+  // Not "by", "from", "to", "of": a relay's own lead-in ("relayed by seat A") carries
+  // them, and a swap of who-to-whom is caught by the shared words' order (`wordsTurn`).
+  "on", "off", "up", "down", "in", "out", "over", "under", "no", "not", "nor", "or", "if",
   "he", "she", "his", "her", "hers", "him", "they", "them", "their", "we", "us", "our", "you", "your", "i", "me", "my", "it", "its",
   "almost", "nearly", "barely", "hardly", "only", "just", "unless", "until", "except", "maybe", "probably",
 ]);
@@ -136,6 +136,19 @@ const TURNING_WORDS = new Set([
  * words in another order (who owes whom, Tue->Thu vs Thu->Tue), or a turning
  * word on one side only, is not one telling, whatever the checker's tokens saw.
  */
+/** Longest common subsequence length, two rows. */
+function lcsLength(x: readonly string[], y: readonly string[]): number {
+  let prev = new Array<number>(y.length + 1).fill(0);
+  let cur = new Array<number>(y.length + 1).fill(0);
+  for (let i = 1; i <= x.length; i += 1) {
+    for (let j = 1; j <= y.length; j += 1) {
+      cur[j] = x[i - 1] === y[j - 1] ? (prev[j - 1] ?? 0) + 1 : Math.max(prev[j] ?? 0, cur[j - 1] ?? 0);
+    }
+    [prev, cur] = [cur, prev];
+  }
+  return prev[y.length] ?? 0;
+}
+
 export function wordsTurn(a: SameMemory, b: SameMemory): string | null {
   const seq = (m: SameMemory): string[] => `${m.title ?? ""}\n${m.body}`.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const sa = seq(a);
@@ -152,6 +165,13 @@ export function wordsTurn(a: SameMemory, b: SameMemory): string | null {
   for (const [w, n] of ca) if ((cb.get(w) ?? 0) !== n) diff.push(w);
   for (const [w, n] of cb) if ((ca.get(w) ?? 0) !== n && !ca.has(w)) diff.push(w);
   if (diff.length === 0) return "words:order";
+  // The words both sides hold, in the order each holds them: a lead-in or a tail
+  // one side adds ("Relayed by seat A: ...", "..., per the plumber") passes, a swap
+  // inside the shared telling (Thursday to Tuesday, Sam owes Alex) does not. In
+  // order means the longest common subsequence holds every shared word.
+  let sharedCount = 0;
+  for (const [w, n] of ca) sharedCount += Math.min(n, cb.get(w) ?? 0);
+  if (lcsLength(sa, sb) < sharedCount) return "words:order";
   // A number on one side only (12 vs 21, 3736 vs 36): what the two disagree on.
   if (diff.some((w) => /\d/.test(w))) return "words:number";
   if (diff.some((w) => TURNING_WORDS.has(w))) return "words:turning-word";
