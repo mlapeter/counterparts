@@ -315,10 +315,12 @@ export const SIGN_UP_LINE = "Memory for the AI you already use. Your email is al
  * Only the doors that work end to end on both the account page and the site's /claude-ai/ (Gemini is a beta on the
  * account page only, so it isn't named). "Free while in beta" is the beta note's "a free beta". Not on the demo's
  * keep page (`r=demo`), which has its own words, nor on a sign-in in the middle of connecting an AI.
+ * GAUNTLET-R3 (12-20): ChatGPT's "(beta)" came off after round 2 (a fresh ChatGPT sign-up, connect and first chat went
+ * through cleanly); Gemini keeps its label where it's named (the account page's tab, the emails).
  */
 /** ONB 6a (12-16, walk10 #3): the demo's keep page (`r=demo`) says this much of it too, and nothing else of it. */
 export const SIGN_UP_FREE = "Free while in beta.";
-export const SIGN_UP_NEXT = `${SIGN_UP_FREE} We email you a sign-in link; then you connect Counterparts to claude.ai or ChatGPT (beta), with the steps shown next.`;
+export const SIGN_UP_NEXT = `${SIGN_UP_FREE} We email you a sign-in link; then you connect Counterparts to claude.ai or ChatGPT, with the steps shown next.`;
 export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it instead", href: "https://counterparts.ai/claude-code/#install" } as const;
 
 /*
